@@ -1,4 +1,5 @@
 mod project;
+mod routing;
 mod template;
 pub use project::{Document, VERSION};
 use serde::{Deserialize, Serialize};
@@ -9,25 +10,27 @@ pub use template::Output;
 pub type Templates = std::collections::BTreeMap<&'static str, String>;
 
 pub fn templates() -> Templates {
-    let sections = "{{#if links}}\n## Communication\n{{#each links}}- [{{name}}]({{path}}) · Send in {{send}}, receive in {{receive}}.\n{{/each}}{{/if}}{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
-    [
+    let sections = "{{#if references}}\n## Available documents\n{{#each references}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}}\n{{/each}}{{/if}}{{#if links}}\n## Communication\n{{#each links}}- [{{name}}]({{path}}) · Send in {{send}}, receive in {{receive}}.\n{{#each messages}}  - {{action}} {{kind}} {{tag}} · {{language}}{{#if skill}} · [{{skill.name}}]({{skill.path}}){{/if}}\n{{/each}}{{/each}}{{/if}}{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
+    let mut templates: Templates = [
         (
             "Entry",
             "# {{name}}\n\nRoute each task to the appropriate role.\n",
         ),
         (
             "Role",
-            "# {{name}}\n\nReview the draft and report concrete changes.\n",
+            "# {{name}}\n\n{{#if description}}{{description}}{{/if}}\n",
         ),
         ("Agent", "# {{name}}\n\nModel: `{{model}}`\n"),
         (
             "Shared",
-            "# {{name}}\n\nKeep source citations with each finding.\n",
+            "# {{name}}\n\n{{#if description}}{{description}}{{/if}}\n",
         ),
     ]
     .into_iter()
     .map(|(kind, body)| (kind, format!("{body}{sections}")))
-    .collect()
+    .collect();
+    templates.insert("YamlEntry", routing::ENTRY.into());
+    templates
 }
 
 #[derive(Deserialize, Serialize)]
@@ -42,6 +45,12 @@ struct Node {
     id: String,
     kind: String,
     name: String,
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    yaml: bool,
     path: PathBuf,
     model: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -77,6 +86,33 @@ struct Edge {
     to: String,
     request: String,
     response: String,
+    #[serde(default)]
+    reference: bool,
+    #[serde(default = "enabled")]
+    communicate: bool,
+    #[serde(default)]
+    messages: Vec<Message>,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Direction {
+    Request,
+    Response,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Message {
+    id: String,
+    direction: Direction,
+    kind: String,
+    tag: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill: Option<String>,
 }
 
 pub fn bake(project: &Project, id: &str) -> Output {
@@ -86,15 +122,20 @@ pub fn bake(project: &Project, id: &str) -> Output {
         return out;
     };
     let defaults = templates();
-    let Some(source) = node
-        .body
-        .as_deref()
-        .or_else(|| defaults.get(node.kind.as_str()).map(String::as_str))
-    else {
+    let Some(source) = node.body.as_deref().or_else(|| {
+        defaults
+            .get(if node.yaml {
+                "YamlEntry"
+            } else {
+                node.kind.as_str()
+            })
+            .map(String::as_str)
+    }) else {
         out.issue("TEMPLATE", &node.kind, 1, 1);
         return out;
     };
     let mut links = vec![];
+    let mut references = vec![];
     for (i, e) in project.edges.iter().enumerate() {
         let outgoing = e.from == id;
         if !outgoing && e.to != id {
@@ -105,6 +146,16 @@ pub fn bake(project: &Project, id: &str) -> Output {
             out.issue("EDGE", peer, i + 1, 1);
             continue;
         };
+        if outgoing && e.reference {
+            references.push(
+                json!({"id":peer,"name":target.name,"path":target.path,"kind":target.kind,
+                "description":target.description,"key":routing::role_key(target)}),
+            );
+        }
+        if !e.communicate {
+            continue;
+        }
+        let messages = routing::messages(project, e, outgoing, &mut out);
         let (send, receive) = if outgoing {
             (&e.request, &e.response)
         } else {
@@ -112,7 +163,7 @@ pub fn bake(project: &Project, id: &str) -> Output {
         };
         links.push(
             json!({"id":peer,"name":target.name,"path":target.path,"kind":target.kind,
-            "outgoing":outgoing,"incoming":!outgoing,"send":send,"receive":receive,
+            "messages":messages,"outgoing":outgoing,"incoming":!outgoing,"send":send,"receive":receive,
             "request":e.request,"response":e.response}),
         );
     }
@@ -136,9 +187,12 @@ pub fn bake(project: &Project, id: &str) -> Output {
             }
         })
     }
-    let vars: Value = json!({"id":id,"name":node.name,"kind":node.kind,"path":node.path,
+    let mut vars: Value = json!({"id":id,"description":node.description,"key":routing::role_key(node),"references":references,"name":node.name,"kind":node.kind,"path":node.path,
         "model":node.model,"thinking":thinking,"script":script,"feature":!stack.is_empty(),
         "links":links,"stack":stack});
+    if node.yaml {
+        routing::entry_vars(&mut vars, &mut out);
+    }
     out.render(source, &vars);
     out
 }

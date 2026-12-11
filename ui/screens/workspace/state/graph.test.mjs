@@ -78,7 +78,7 @@ test("live preview tracks nested changes and keeps the original document", () =>
     work.patch({ body: "Custom {{name}}" });
     work.send({ type: "preview" });
     flush();
-    work.language("response", "French");
+    work.connection({ response: "French" });
     flush();
     assert.equal(input().edges[1].response, "French");
     assert.equal(input().edges[1].request, "English");

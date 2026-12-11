@@ -26,7 +26,7 @@ function Preview() {
           </For>
         </div>
       </Show>
-      <Code text={output()?.text ?? ""} readOnly />
+      <Code yaml={w.node?.yaml} text={output()?.text ?? ""} readOnly />
     </Loading>
   );
 }
@@ -36,12 +36,17 @@ function Source() {
   const text = createMemo(
     () => {
       const n = w.node;
-      return n ? (n.body ?? base()?.[n.kind] ?? "") : "";
+      return n ? (n.body ?? base()?.[n.yaml ? "YamlEntry" : n.kind] ?? "") : "";
     },
     { name: "Source.text" },
   );
   return (
-    <Code text={text()} readOnly={false} onEdit={(body) => w.patch({ body })} />
+    <Code
+      yaml={w.node?.yaml}
+      text={text()}
+      readOnly={false}
+      onEdit={(body) => w.patch({ body })}
+    />
   );
 }
 

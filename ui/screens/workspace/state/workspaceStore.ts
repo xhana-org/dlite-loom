@@ -8,13 +8,20 @@ import {
   reorder,
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
-import type { DocumentNode, Edge, Item, Kind } from "../../../services/bake";
+import type {
+  DocumentNode,
+  Edge,
+  Item,
+  Kind,
+  Message,
+} from "../../../services/bake";
 
 import type { FileData } from "../../../services/files";
 const [state, update] = createStore({
   ...sample(),
   revision: 0,
   generation: 0,
+  opening: false,
 });
 function set(fn: (s: ReturnType<typeof sample>) => void) {
   update((s) => {
@@ -22,7 +29,12 @@ function set(fn: (s: ReturnType<typeof sample>) => void) {
     s.revision++;
   });
 }
-type Patch = Partial<Pick<DocumentNode, "name" | "path" | "model" | "body">>;
+type Patch = Partial<
+  Pick<
+    DocumentNode,
+    "name" | "path" | "model" | "body" | "key" | "description" | "yaml"
+  >
+>;
 function edit(fn: (n: DocumentNode) => void) {
   set((s) => {
     const n = s.project.nodes.find((n) => n.id === s.session.document);
@@ -32,6 +44,11 @@ function edit(fn: (n: DocumentNode) => void) {
 
 export const work = {
   state,
+  opening(value: boolean) {
+    update((s) => {
+      s.opening = value;
+    });
+  },
   capture(): FileData {
     return {
       project: snapshot(state.project),
@@ -90,10 +107,35 @@ export const work = {
       Object.assign(n, p);
     });
   },
-  language(key: "request" | "response", value: string) {
+  addMessage(direction: Message["direction"]) {
+    set((s) => {
+      const e = s.project.edges.find((edge) => edge.id === s.session.edge);
+      if (e)
+        e.messages.push({
+          id: String(++s.serial),
+          direction,
+          kind: "",
+          tag: "",
+        });
+    });
+  },
+  message(id: string, patch?: Partial<Omit<Message, "id">>) {
+    set((s) => {
+      const e = s.project.edges.find((edge) => edge.id === s.session.edge);
+      if (!e) return;
+      const m = e.messages.find((m) => m.id === id);
+      if (!patch) e.messages = e.messages.filter((m) => m.id !== id);
+      else if (m) Object.assign(m, patch);
+    });
+  },
+  connection(
+    patch: Partial<
+      Pick<Edge, "request" | "response" | "reference" | "communicate">
+    >,
+  ) {
     set((s) => {
       const e = s.project.edges.find((e) => e.id === s.session.edge);
-      if (e) e[key] = value;
+      if (e) Object.assign(e, patch);
     });
   },
   register() {

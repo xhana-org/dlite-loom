@@ -2,7 +2,7 @@ use super::{Feature, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 #[derive(Deserialize, Serialize)]
 pub struct Document {
@@ -44,7 +44,9 @@ impl Document {
                 return Err("ID");
             }
             nodes.insert(&n.id);
-            if !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared") {
+            if (n.yaml && n.kind != "Entry")
+                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared")
+            {
                 return Err("FORMAT");
             }
             let point = self.positions.get(&n.id).ok_or("REFERENCE")?;
@@ -66,6 +68,16 @@ impl Document {
         for edge in &p.edges {
             if !unique(&edge.id) {
                 return Err("ID");
+            }
+            for message in &edge.messages {
+                if !unique(&message.id) {
+                    return Err("ID");
+                }
+                if let Some(id) = &message.skill
+                    && !p.nodes.iter().any(|n| &n.id == id && n.kind == "Shared")
+                {
+                    return Err("REFERENCE");
+                }
             }
             if !nodes.contains(&edge.from)
                 || !nodes.contains(&edge.to)

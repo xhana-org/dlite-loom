@@ -1,0 +1,141 @@
+import type { FileData } from "../../../services/files";
+import type { DocumentNode, Edge } from "../../../services/bake";
+
+export function routingSample(): FileData {
+  const nodes: DocumentNode[] = [
+    {
+      id: "entry",
+      kind: "Entry",
+      name: "Team",
+      path: "SKILLs.yaml",
+      yaml: true,
+      model: "",
+      stack: [],
+    },
+    {
+      id: "lead",
+      kind: "Role",
+      name: "Orchestrator",
+      key: "orchestrator",
+      description: "Assign work and answer questions.",
+      path: "Orchestrator.md",
+      model: "",
+      stack: [],
+    },
+    {
+      id: "worker",
+      kind: "Role",
+      name: "Worker",
+      key: "worker",
+      description: "Complete assignments and report results.",
+      path: "Worker.md",
+      model: "",
+      stack: [],
+    },
+    {
+      id: "delegate",
+      kind: "Shared",
+      name: "Delegate",
+      description: "State the task, scope and expected result.",
+      path: "delegate.md",
+      model: "",
+      stack: [],
+    },
+    {
+      id: "ask",
+      kind: "Shared",
+      name: "Ask",
+      description: "Ask a question when information is missing.",
+      path: "ask.md",
+      model: "",
+      stack: [],
+    },
+    {
+      id: "report",
+      kind: "Shared",
+      name: "Report",
+      description: "Summarize changes and remaining issues.",
+      path: "report.md",
+      model: "",
+      stack: [],
+    },
+  ];
+  const ref = (id: string, from: string, to: string): Edge => ({
+    id,
+    from,
+    to,
+    reference: true,
+    communicate: false,
+    request: "English",
+    response: "Korean",
+    messages: [],
+  });
+  return {
+    serial: 20,
+    positions: {
+      entry: { x: 14, y: 100 },
+      lead: { x: 233, y: 28 },
+      worker: { x: 233, y: 188 },
+      delegate: { x: 480, y: 8 },
+      ask: { x: 480, y: 108 },
+      report: { x: 480, y: 208 },
+    },
+    project: {
+      nodes,
+      scripts: [],
+      edges: [
+        ref("1", "entry", "lead"),
+        ref("2", "entry", "worker"),
+        ref("3", "lead", "delegate"),
+        ref("4", "worker", "ask"),
+        ref("5", "worker", "report"),
+        {
+          id: "6",
+          from: "lead",
+          to: "worker",
+          reference: false,
+          communicate: true,
+          request: "English",
+          response: "Korean",
+          messages: [
+            {
+              id: "7",
+              direction: "request",
+              kind: "Delegation",
+              tag: "[TASK]",
+              skill: "delegate",
+            },
+            {
+              id: "8",
+              direction: "request",
+              kind: "Answer",
+              tag: "[ANSWER]",
+              skill: "ask",
+            },
+            {
+              id: "9",
+              direction: "response",
+              kind: "Question",
+              tag: "[ASK]",
+              skill: "ask",
+            },
+            {
+              id: "10",
+              direction: "response",
+              kind: "Report",
+              tag: "[DONE]",
+              skill: "report",
+            },
+            {
+              id: "11",
+              direction: "response",
+              kind: "Short report",
+              tag: "[DONE:INLINE]",
+              skill: "report",
+            },
+          ],
+        },
+      ],
+    },
+  };
+}

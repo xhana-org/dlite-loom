@@ -1,10 +1,13 @@
 import { action, createMemo, createSignal, Show } from "solid-js";
 import { openProject, saveProject, type Target } from "../../services/files";
+import { sample } from "./state/graph";
+import { routingSample } from "./state/routingSample";
 import { work as w } from "./state/workspaceStore";
 import { bar, grow, muted } from "./Workspace.css";
 import * as css from "./FileBar.css";
 
-type Operation = "open" | "save" | "saveAs";
+type Replacement = "open" | "editorial" | "routing";
+type Operation = Replacement | "save" | "saveAs";
 const write = action(function* (
   token: string | null,
   data: ReturnType<typeof w.capture>,
@@ -38,7 +41,7 @@ export function FileBar() {
   const [target, setTarget] = createSignal<Target | null>(null);
   const [saved, setSaved] = createSignal(0);
   const [busy, setBusy] = createSignal(false);
-  const [confirm, setConfirm] = createSignal(false);
+  const [confirm, setConfirm] = createSignal<Replacement | null>(null);
   const [error, setError] = createSignal<unknown>();
   const dirty = createMemo(() => w.state.revision !== saved(), {
     name: "FileBar.dirty",
@@ -48,16 +51,28 @@ export function FileBar() {
   async function run(op: Operation, approved = false) {
     if (locked) return;
     setError(() => undefined);
-    if (op === "open" && dirty() && !approved) {
-      setConfirm(() => true);
+    if (op !== "save" && op !== "saveAs" && dirty() && !approved) {
+      setConfirm(() => op);
       return;
     }
-    setConfirm(() => false);
+    setConfirm(() => null);
     locked = true;
     setBusy(() => true);
     const revision = w.state.revision;
     try {
-      if (op === "open") {
+      if (op === "editorial" || op === "routing") {
+        if (op === "routing") w.load(routingSample());
+        else {
+          const { project, session, serial } = sample();
+          w.load(
+            { project, positions: session.positions, serial },
+            session.document,
+          );
+        }
+        setTarget(() => null);
+        setSaved(() => 0);
+      } else if (op === "open") {
+        w.opening(true);
         const result = await openProject();
         if (!result) return;
         if (revision !== w.state.revision) {
@@ -79,6 +94,7 @@ export function FileBar() {
     } catch (reason) {
       setError(() => (typeof reason === "string" ? reason : "IPC"));
     } finally {
+      if (op === "open") w.opening(false);
       locked = false;
       setBusy(() => false);
     }
@@ -90,10 +106,17 @@ export function FileBar() {
         fallback={
           <>
             <strong class={grow}>
-              저장하지 않은 변경 사항을 버리고 열까요?
+              저장하지 않은 변경 사항을 버리고 전환할까요?
             </strong>
-            <button onClick={() => setConfirm(() => false)}>취소</button>
-            <button onClick={() => void run("open", true)}>버리고 열기</button>
+            <button onClick={() => setConfirm(() => null)}>취소</button>
+            <button
+              onClick={() => {
+                const next = confirm();
+                if (next) void run(next, true);
+              }}
+            >
+              버리고 전환
+            </button>
           </>
         }
       >
@@ -109,6 +132,12 @@ export function FileBar() {
                 ? "저장됨"
                 : "미저장"}
         </span>
+        <button disabled={busy()} onClick={() => void run("editorial")}>
+          기본 예제
+        </button>
+        <button disabled={busy()} onClick={() => void run("routing")}>
+          역할 라우팅 예제
+        </button>
         <button disabled={busy()} onClick={() => void run("open")}>
           열기
         </button>

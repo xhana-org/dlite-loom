@@ -110,6 +110,13 @@ export function Graph() {
                 />
                 <path
                   d={curve(edge())}
+                  stroke-dasharray={
+                    edge().communicate
+                      ? "none"
+                      : edge().reference
+                        ? "6 4"
+                        : "2 6"
+                  }
                   stroke="currentColor"
                   stroke-width="2"
                   marker-end="url(#tip)"

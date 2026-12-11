@@ -39,7 +39,7 @@ fn decode<T: DeserializeOwned>(
         version: u32,
     }
     let header: Header = serde_json::from_slice(bytes).map_err(|_| "FORMAT")?;
-    if header.version != version {
+    if !(1..=version).contains(&header.version) {
         return Err("VERSION");
     }
     let file: Envelope<T> = serde_json::from_slice(bytes).map_err(|_| "FORMAT")?;

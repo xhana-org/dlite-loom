@@ -25,7 +25,8 @@ export function sample(): {
           id: "e",
           kind: "Entry",
           name: "Editorial",
-          path: "index.md",
+          path: "index.yaml",
+          yaml: true,
           model: "",
           stack: [],
         },
@@ -33,6 +34,7 @@ export function sample(): {
           id: "r",
           kind: "Role",
           name: "Reviewer",
+          description: "Review the draft and report concrete changes.",
           path: "review.md",
           model: "",
           stack: [
@@ -53,21 +55,43 @@ export function sample(): {
           id: "s",
           kind: "Shared",
           name: "Citations",
+          description: "Keep source citations with each finding.",
           path: "sources.md",
           model: "",
           stack: [],
         },
       ],
       edges: [
-        { id: "4", from: "e", to: "r", request: "English", response: "Korean" },
+        {
+          id: "4",
+          reference: true,
+          communicate: true,
+          messages: [],
+          from: "e",
+          to: "r",
+          request: "English",
+          response: "Korean",
+        },
         {
           id: "5",
+          reference: false,
+          communicate: true,
+          messages: [],
           from: "r",
           to: "a",
           request: "English",
           response: "English",
         },
-        { id: "6", from: "r", to: "s", request: "Korean", response: "English" },
+        {
+          id: "6",
+          reference: true,
+          communicate: true,
+          messages: [],
+          from: "r",
+          to: "s",
+          request: "Korean",
+          response: "English",
+        },
       ],
       scripts: [{ id: "check", path: "check-sources" }],
     },
@@ -99,7 +123,8 @@ export function addNode(s: State, kind: Kind) {
     id,
     kind,
     name: kind + " " + id,
-    path: id + ".md",
+    yaml: kind === "Entry",
+    path: id + (kind === "Entry" ? ".yaml" : ".md"),
     model: "",
     stack: [],
   });
@@ -118,8 +143,16 @@ export function choose(s: State, id: string) {
     (e) => e.from === g.source && e.to === id,
   );
   const key = existing?.id ?? String(++s.serial);
+  const reference = s.project.nodes.some(
+    (n) =>
+      (n.id === g.source && n.kind === "Entry") ||
+      (n.id === id && n.kind === "Shared"),
+  );
   if (!existing)
     s.project.edges.push({
+      reference,
+      communicate: !reference,
+      messages: [],
       id: key,
       from: g.source,
       to: id,
@@ -139,6 +172,8 @@ export function removeSelected(s: State) {
   } else {
     p.nodes = p.nodes.filter((n) => n.id !== id);
     p.edges = p.edges.filter((e) => e.from !== id && e.to !== id);
+    for (const e of p.edges)
+      for (const m of e.messages) if (m.skill === id) delete m.skill;
     delete s.session.positions[id];
     transition(s.session, { type: "select", id: p.nodes[0]?.id ?? "" });
   }

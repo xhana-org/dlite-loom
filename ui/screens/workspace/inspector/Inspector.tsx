@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { bar, grow, muted } from "../Workspace.css";
+import { Routing } from "./Routing";
 import * as css from "./Inspector.css";
 
 const p = w.state.project;
@@ -111,6 +112,42 @@ export function Inspector() {
                     onInput={(e) => w.patch({ path: e.currentTarget.value })}
                   />
                 </label>
+                <Show when={w.node?.kind === "Role"}>
+                  <label>
+                    역할 키
+                    <input
+                      placeholder="비워 두면 이름 사용"
+                      value={w.node?.key ?? ""}
+                      onInput={(e) => w.patch({ key: e.currentTarget.value })}
+                    />
+                  </label>
+                </Show>
+                <Show when={w.node?.kind === "Entry"}>
+                  <label>
+                    문서 형식
+                    <select
+                      onChange={(e) =>
+                        w.patch({ yaml: e.currentTarget.value === "yaml" })
+                      }
+                    >
+                      <option value="yaml" selected={!!w.node?.yaml}>
+                        YAML
+                      </option>
+                      <option value="markdown" selected={!w.node?.yaml}>
+                        Markdown
+                      </option>
+                    </select>
+                  </label>
+                </Show>
+                <label>
+                  설명
+                  <input
+                    value={w.node?.description ?? ""}
+                    onInput={(e) =>
+                      w.patch({ description: e.currentTarget.value })
+                    }
+                  />
+                </label>
                 <Show when={w.node?.kind === "Agent"}>
                   <label>
                     모델 ID
@@ -125,28 +162,7 @@ export function Inspector() {
             </>
           }
         >
-          <div class={css.section}>
-            <strong>
-              {w.node?.name} → {p.nodes.find((n) => n.id === w.edge?.to)?.name}
-            </strong>
-            <label>
-              요청 언어
-              <input
-                value={w.edge?.request ?? ""}
-                onInput={(e) => w.language("request", e.currentTarget.value)}
-              />
-            </label>
-            <label>
-              응답 언어
-              <input
-                value={w.edge?.response ?? ""}
-                onInput={(e) => w.language("response", e.currentTarget.value)}
-              />
-            </label>
-            <button onClick={() => w.pick(w.state.session.document)}>
-              출발 노드 속성
-            </button>
-          </div>
+          <Routing />
         </Show>
       </Show>
       <div class={css.section}>
@@ -187,6 +203,14 @@ export function Inspector() {
             >
               {p.nodes.find((n) => n.id === e.from)?.name} →{" "}
               {p.nodes.find((n) => n.id === e.to)?.name}
+              {" · "}
+              {e.reference
+                ? e.communicate
+                  ? "참조 및 통신"
+                  : "참조"
+                : e.communicate
+                  ? "통신"
+                  : "꺼짐"}
             </button>
           )}
         </For>

@@ -6,11 +6,11 @@
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
 - **core 계층 (4-3):** 아직 없음. 첫 공유 사실이 생길 때 `core/contract`부터 추가.
-- **모듈:** `modules/skill_bake`가 내장 Markdown 템플릿, 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다.
+- **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿, 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다.
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
-| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1 (그래프·위치·ID 카운터) |
+| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1·v2 읽기, v2 저장 (그래프·메시지·위치·ID 카운터) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
 | 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 |
 
@@ -25,7 +25,7 @@
 - **진단 런북:** `docs/sui/when_ui_freeze.md`, 장비 `ui/shell/devDiagnostics.ts` (`OBSERVE.diagnostics`, `DEV`).
 - **i18n:** 백엔드는 코드+페이로드만 발신. 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예(SUI:visual 2 유예 규칙).
 - **화면:** `screens/workspace`에서 메모리 편집 → `services/bake.ts`의 단건 IPC 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
-- **화면 구성:** 아래 표의 시각 컴포넌트는 같은 이름의 `.css.ts`에서 스타일을 정의한다.
+- **화면 구성:** 영역별 `.css.ts`를 사용하며 Routing은 Inspector 스타일을 공유한다.
 
 | 파일 | 역할 |
 |---|---|
@@ -35,6 +35,8 @@
 | Workspace.tsx | 그래프·속성·문서 패널 조립 |
 | graph/Graph.tsx | SVG 노드 이동, 연결 선택 |
 | inspector/Inspector.tsx | 속성, 스택, 스크립트 등록 |
+| inspector/Routing.tsx | 직접 참조와 통신 여부, 방향별 언어·메시지·스킬 ID |
+| state/routingSample.ts | 역할 라우팅 예제 데이터 |
 | document/Document.tsx | 본문 오버라이드와 베이크 조회 |
 | document/Code.tsx | 강조 및 입력 스크롤 동기화 |
 | state/session.ts | 선택, 위치, 조작과 문서 전환 |

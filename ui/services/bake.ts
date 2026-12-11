@@ -12,8 +12,18 @@ export type DocumentNode = {
   name: string;
   path: string;
   model: string;
+  yaml?: boolean;
+  key?: string;
+  description?: string;
   stack: Item[];
   body?: string;
+};
+export type Message = {
+  id: string;
+  direction: "request" | "response";
+  kind: string;
+  tag: string;
+  skill?: string;
 };
 export type Edge = {
   id: string;
@@ -21,6 +31,9 @@ export type Edge = {
   to: string;
   request: string;
   response: string;
+  reference: boolean;
+  communicate: boolean;
+  messages: Message[];
 };
 export type Project = {
   nodes: DocumentNode[];
@@ -32,6 +45,6 @@ export type Result = {
   issues: { code: string; key: string; line: number; column: number }[];
 };
 export const templates = () =>
-  invoke<Readonly<Record<Kind, string>>>("templates");
+  invoke<Readonly<Record<Kind | "YamlEntry", string>>>("templates");
 export const bake = (project: Project, id: string) =>
   invoke<Result>("bake", { project, id });

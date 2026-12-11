@@ -1,0 +1,143 @@
+import { For, Show, createMemo } from "solid-js";
+import { work as w } from "../state/workspaceStore";
+import { grow, muted } from "../Workspace.css";
+import * as css from "./Inspector.css";
+
+export function Routing() {
+  const skills = createMemo(
+    () => w.state.project.nodes.filter((n) => n.kind === "Shared"),
+    { name: "Routing.skills" },
+  );
+  const target = createMemo(
+    () => w.state.project.nodes.find((n) => n.id === w.edge?.to),
+    { name: "Routing.target" },
+  );
+  return (
+    <div class={css.section}>
+      <strong>
+        {w.node?.name} → {target()?.name}
+      </strong>
+      <div class={css.row}>
+        <button
+          aria-pressed={w.edge?.reference ? "true" : "false"}
+          onClick={() => w.connection({ reference: !w.edge?.reference })}
+        >
+          문서 참조
+        </button>
+        <button
+          aria-pressed={w.edge?.communicate ? "true" : "false"}
+          onClick={() => w.connection({ communicate: !w.edge?.communicate })}
+        >
+          양방향 통신
+        </button>
+      </div>
+      <Show when={!w.edge?.reference && !w.edge?.communicate}>
+        <span class={muted}>
+          두 설정이 모두 꺼져 있어 결과에 포함되지 않습니다.
+        </span>
+      </Show>
+      <Show when={w.edge?.communicate}>
+        <label>
+          요청 언어 · {w.node?.name} → {target()?.name}
+          <input
+            value={w.edge?.request ?? ""}
+            onInput={(e) => w.connection({ request: e.currentTarget.value })}
+          />
+        </label>
+        <label>
+          응답 언어 · {target()?.name} → {w.node?.name}
+          <input
+            value={w.edge?.response ?? ""}
+            onInput={(e) => w.connection({ response: e.currentTarget.value })}
+          />
+        </label>
+        <div class={css.row}>
+          <strong class={grow}>메시지</strong>
+          <button onClick={() => w.addMessage("request")}>＋ 요청</button>
+          <button onClick={() => w.addMessage("response")}>＋ 응답</button>
+        </div>
+        <For each={w.edge?.messages ?? []} keyed={(m) => m.id}>
+          {(m) => (
+            <div class={css.item}>
+              <div class={css.row}>
+                <select
+                  class={grow}
+                  aria-label="메시지 방향"
+                  onChange={(e) =>
+                    w.message(m().id, {
+                      direction:
+                        e.currentTarget.value === "request"
+                          ? "request"
+                          : "response",
+                    })
+                  }
+                >
+                  <option
+                    selected={m().direction === "request"}
+                    value="request"
+                  >
+                    요청 · {w.node?.name} → {target()?.name}
+                  </option>
+                  <option
+                    selected={m().direction === "response"}
+                    value="response"
+                  >
+                    응답 · {target()?.name} → {w.node?.name}
+                  </option>
+                </select>
+                <button
+                  aria-label="메시지 삭제"
+                  onClick={() => w.message(m().id)}
+                >
+                  ×
+                </button>
+              </div>
+              <div class={css.row}>
+                <input
+                  class={grow}
+                  aria-label="메시지 종류"
+                  placeholder="종류"
+                  value={m().kind}
+                  onInput={(e) =>
+                    w.message(m().id, { kind: e.currentTarget.value })
+                  }
+                />
+                <input
+                  class={grow}
+                  aria-label="메시지 태그"
+                  placeholder="태그"
+                  value={m().tag}
+                  onInput={(e) =>
+                    w.message(m().id, { tag: e.currentTarget.value })
+                  }
+                />
+              </div>
+              <select
+                aria-label="관련 스킬"
+                onChange={(e) =>
+                  w.message(m().id, {
+                    skill: e.currentTarget.value || undefined,
+                  })
+                }
+              >
+                <option value="" selected={!m().skill}>
+                  관련 스킬 없음
+                </option>
+                <For each={skills()}>
+                  {(n) => (
+                    <option value={n.id} selected={m().skill === n.id}>
+                      {n.name} · {n.path}
+                    </option>
+                  )}
+                </For>
+              </select>
+            </div>
+          )}
+        </For>
+      </Show>
+      <button onClick={() => w.pick(w.state.session.document)}>
+        출발 노드 속성
+      </button>
+    </div>
+  );
+}

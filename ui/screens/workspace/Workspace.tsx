@@ -18,17 +18,17 @@ export function Workspace() {
       <Show when={work.state.generation + 1} keyed>
         {(_generation) => (
           <>
-            <section class={css.graph}>
+            <section inert={work.state.opening} class={css.graph}>
               <Firewall label="그래프">
                 <Graph />
               </Firewall>
             </section>
-            <aside class={css.side}>
+            <aside inert={work.state.opening} class={css.side}>
               <Firewall label="속성">
                 <Inspector />
               </Firewall>
             </aside>
-            <section class={css.editor}>
+            <section inert={work.state.opening} class={css.editor}>
               <Firewall label="문서">
                 <Document />
               </Firewall>

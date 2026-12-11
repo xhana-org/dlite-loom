@@ -1,18 +1,20 @@
 import { createMemo, For, Loading, Show } from "solid-js";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import yaml from "shiki/langs/yaml.mjs";
 import markdown from "shiki/langs/markdown.mjs";
 import dark from "shiki/themes/github-dark.mjs";
 import * as css from "./Document.css";
 
 const ready = createHighlighterCore({
-  langs: [markdown],
+  langs: [markdown, yaml],
   themes: [dark],
   engine: createJavaScriptRegexEngine(),
 });
 
 export function Code(props: {
   text: string;
+  yaml?: boolean;
   readOnly: boolean;
   onEdit?: (text: string) => void;
 }) {
@@ -21,7 +23,7 @@ export function Code(props: {
   const tokens = createMemo(
     () =>
       engine().codeToTokens(props.text, {
-        lang: "markdown",
+        lang: props.yaml ? "yaml" : "markdown",
         theme: "github-dark",
       }).tokens,
     { name: "Code.tokens" },
