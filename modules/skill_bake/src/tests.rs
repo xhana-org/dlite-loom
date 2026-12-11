@@ -3,10 +3,10 @@ use super::*;
 fn example() -> Project {
     serde_json::from_value(json!({
         "nodes":[
-            {"id":"a","kind":"Entry","name":"Start","path":"start.md","model":"","stack":[{"kind":"Rule","value":"First"},{"kind":"Script","value":"s"}]},
+            {"id":"a","kind":"Entry","name":"Start","path":"start.md","model":"","stack":[{"id":"1","kind":"Rule","value":"First"},{"id":"2","kind":"Script","value":"s"}]},
             {"id":"b","kind":"Role","name":"Review","path":"review.md","model":"","stack":[]}
         ],
-        "edges":[{"from":"a","to":"b","request":"EN","response":"KO"}],
+        "edges":[{"id":"3","from":"a","to":"b","request":"EN","response":"KO"}],
         "scripts":[{"id":"s","path":"check"}]
     })).unwrap()
 }

@@ -1,5 +1,7 @@
+mod project;
 mod template;
-use serde::Deserialize;
+pub use project::{Document, VERSION};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 pub use template::Output;
@@ -28,40 +30,49 @@ pub fn templates() -> Templates {
     .collect()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Project {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     scripts: Vec<Script>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Node {
     id: String,
     kind: String,
     name: String,
     path: PathBuf,
     model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
     stack: Vec<Item>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
+struct Item {
+    id: String,
+    #[serde(flatten)]
+    feature: Feature,
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", content = "value")]
-enum Item {
+enum Feature {
     Thinking(String),
     Rule(String),
     Script(String),
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Script {
     id: String,
     path: PathBuf,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Edge {
+    id: String,
     from: String,
     to: String,
     request: String,
@@ -109,13 +120,13 @@ pub fn bake(project: &Project, id: &str) -> Output {
     let mut thinking = None;
     let mut script = None;
     for (i, item) in node.stack.iter().enumerate() {
-        stack.push(match item {
-            Item::Thinking(lang) => {
+        stack.push(match &item.feature {
+            Feature::Thinking(lang) => {
                 thinking.get_or_insert(lang);
                 json!({"kind":"Thinking","value":lang,"text":format!("Think in {lang}.")})
             },
-            Item::Rule(text) => json!({"kind":"Rule","value":text,"text":text}),
-            Item::Script(key) => {
+            Feature::Rule(text) => json!({"kind":"Rule","value":text,"text":text}),
+            Feature::Script(key) => {
                 let Some(entry) = project.scripts.iter().find(|s| s.id == *key) else {
                     out.issue("SCRIPT",key,i+1,1);
                     continue;

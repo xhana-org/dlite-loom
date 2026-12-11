@@ -1,4 +1,4 @@
-import { createStore } from "solid-js";
+import { createStore, snapshot } from "solid-js";
 import {
   sample,
   addNode,
@@ -10,7 +10,18 @@ import {
 import { transition, type Event, type Point } from "./session.ts";
 import type { DocumentNode, Edge, Item, Kind } from "../../../services/bake";
 
-const [state, set] = createStore(sample());
+import type { FileData } from "../../../services/files";
+const [state, update] = createStore({
+  ...sample(),
+  revision: 0,
+  generation: 0,
+});
+function set(fn: (s: ReturnType<typeof sample>) => void) {
+  update((s) => {
+    fn(s);
+    s.revision++;
+  });
+}
 type Patch = Partial<Pick<DocumentNode, "name" | "path" | "model" | "body">>;
 function edit(fn: (n: DocumentNode) => void) {
   set((s) => {
@@ -21,6 +32,24 @@ function edit(fn: (n: DocumentNode) => void) {
 
 export const work = {
   state,
+  capture(): FileData {
+    return {
+      project: snapshot(state.project),
+      positions: snapshot(state.session.positions),
+      serial: state.serial,
+    };
+  },
+  load(data: FileData, selected = data.project.nodes[0]?.id ?? "") {
+    update((s) => {
+      Object.assign(s.project, data.project);
+      s.serial = data.serial;
+      s.session.positions = data.positions;
+      transition(s.session, { type: "select", id: selected });
+      transition(s.session, { type: "edit" });
+      s.revision = 0;
+      s.generation++;
+    });
+  },
   get node() {
     return state.project.nodes.find((n) => n.id === state.session.document);
   },
@@ -28,7 +57,8 @@ export const work = {
     return state.project.edges.find((e) => e.id === state.session.edge);
   },
   send(e: Event) {
-    set((s) => {
+    update((s) => {
+      if (e.type === "move" && s.session.gesture.type === "move") s.revision++;
       transition(s.session, e);
     });
   },
@@ -38,9 +68,11 @@ export const work = {
     });
   },
   pick(id: string, point?: Point) {
-    set((s) => {
+    update((s) => {
+      const previous = s.serial;
       const linking = s.session.gesture.type === "connect";
       choose(s, id);
+      if (previous !== s.serial) s.revision++;
       if (point && !linking)
         transition(s.session, { type: "start", id, point });
     });

@@ -7,7 +7,7 @@ export const layout = style({
   display: "grid",
   height: "100%",
   gridTemplateColumns: "minmax(0,1fr) clamp(316px,28vw,400px)",
-  gridTemplateRows: "minmax(0,54fr) minmax(0,46fr)",
+  gridTemplateRows: "auto minmax(0,54fr) minmax(0,46fr)",
   gap: 1,
   background: c.border,
 });
@@ -19,12 +19,13 @@ const area = style({
   minWidth: 0,
   overflow: "hidden",
 });
-export const graph = style([area, { gridArea: "1/1" }]);
-export const editor = style([area, { gridArea: "2/1" }]);
+export const header = style([area, { gridArea: "1/1/2/3" }]);
+export const graph = style([area, { gridArea: "2/1" }]);
+export const editor = style([area, { gridArea: "3/1" }]);
 export const side = style([
   area,
   {
-    gridArea: "1/2/3/3",
+    gridArea: "2/2/4/3",
     background: c.surface,
     overflowY: "auto",
     scrollbarGutter: "stable",

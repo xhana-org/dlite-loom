@@ -1,0 +1,129 @@
+import { action, createMemo, createSignal, Show } from "solid-js";
+import { openProject, saveProject, type Target } from "../../services/files";
+import { work as w } from "./state/workspaceStore";
+import { bar, grow, muted } from "./Workspace.css";
+import * as css from "./FileBar.css";
+
+type Operation = "open" | "save" | "saveAs";
+const write = action(function* (
+  token: string | null,
+  data: ReturnType<typeof w.capture>,
+) {
+  return (yield saveProject(token, data)) as Target | null;
+});
+
+function failure(code: unknown) {
+  switch (code) {
+    case "VERSION":
+      return "지원하지 않는 파일 버전입니다.";
+    case "FORMAT":
+      return "프로젝트 형식이 올바르지 않습니다.";
+    case "ID":
+    case "REFERENCE":
+      return "중복된 ID 또는 잘못된 참조가 있습니다.";
+    case "CONFLICT":
+      return "대상 파일이 변경됐습니다. 다른 이름으로 저장하세요.";
+    case "EXTENSION":
+      return ".loom 확장자로 저장하세요.";
+    case "READ":
+      return "파일을 읽을 수 없습니다.";
+    case "WRITE":
+      return "파일을 저장할 수 없습니다.";
+    default:
+      return "작업을 완료하지 못했습니다. 다시 시도하세요.";
+  }
+}
+
+export function FileBar() {
+  const [target, setTarget] = createSignal<Target | null>(null);
+  const [saved, setSaved] = createSignal(0);
+  const [busy, setBusy] = createSignal(false);
+  const [confirm, setConfirm] = createSignal(false);
+  const [error, setError] = createSignal<unknown>();
+  const dirty = createMemo(() => w.state.revision !== saved(), {
+    name: "FileBar.dirty",
+  });
+  let locked = false;
+
+  async function run(op: Operation, approved = false) {
+    if (locked) return;
+    setError(() => undefined);
+    if (op === "open" && dirty() && !approved) {
+      setConfirm(() => true);
+      return;
+    }
+    setConfirm(() => false);
+    locked = true;
+    setBusy(() => true);
+    const revision = w.state.revision;
+    try {
+      if (op === "open") {
+        const result = await openProject();
+        if (!result) return;
+        if (revision !== w.state.revision) {
+          setError(() => "CONFLICT");
+          return;
+        }
+        w.load(result.data);
+        setTarget(() => ({ path: result.path, token: result.token }));
+        setSaved(() => 0);
+      } else {
+        const result = await write(
+          op === "save" ? (target()?.token ?? null) : null,
+          w.capture(),
+        );
+        if (!result) return;
+        setTarget(() => result);
+        setSaved(() => revision);
+      }
+    } catch (reason) {
+      setError(() => (typeof reason === "string" ? reason : "IPC"));
+    } finally {
+      locked = false;
+      setBusy(() => false);
+    }
+  }
+  return (
+    <div class={[bar, css.toolbar]}>
+      <Show
+        when={!confirm()}
+        fallback={
+          <>
+            <strong class={grow}>
+              저장하지 않은 변경 사항을 버리고 열까요?
+            </strong>
+            <button onClick={() => setConfirm(() => false)}>취소</button>
+            <button onClick={() => void run("open", true)}>버리고 열기</button>
+          </>
+        }
+      >
+        <span class={grow} title={target()?.path ?? ""}>
+          {target()?.path ?? "새 프로젝트"}
+        </span>
+        <span class={dirty() ? css.changed : muted} role="status">
+          {busy()
+            ? "처리 중…"
+            : dirty()
+              ? "● 변경됨"
+              : target()
+                ? "저장됨"
+                : "미저장"}
+        </span>
+        <button disabled={busy()} onClick={() => void run("open")}>
+          열기
+        </button>
+        <button disabled={busy()} onClick={() => void run("save")}>
+          저장
+        </button>
+        <button disabled={busy()} onClick={() => void run("saveAs")}>
+          다른 이름으로 저장
+        </button>
+      </Show>
+      <Show when={error()}>
+        <span role="alert" class={css.error}>
+          {failure(error())}
+        </span>
+      </Show>
+    </div>
+  );
+}

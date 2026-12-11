@@ -11,7 +11,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+loom_file = { path = "../integrations/loom_file" }
 skill_bake = { path = "../modules/skill_bake" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2.13", features = [] }
 serde.workspace = true
 serde_json.workspace = true

@@ -10,6 +10,7 @@
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
+| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1 (그래프·위치·ID 카운터) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
 | 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 |
 
@@ -29,6 +30,8 @@
 | 파일 | 역할 |
 |---|---|
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
+| services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
+| FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체 확인 |
 | Workspace.tsx | 그래프·속성·문서 패널 조립 |
 | graph/Graph.tsx | SVG 노드 이동, 연결 선택 |
 | inspector/Inspector.tsx | 속성, 스택, 스크립트 등록 |
