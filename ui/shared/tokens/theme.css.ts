@@ -1,0 +1,28 @@
+import { createTheme } from "@vanilla-extract/css";
+import { vars } from "./contract.css";
+
+export { vars };
+
+export const themeClass = createTheme(vars, {
+  color: {
+    bg: "#16181d",
+    surface: "#1f2229",
+    text: "#e6e8ee",
+    textMuted: "#9aa1b1",
+    accent: "#6ea8fe",
+    border: "#2e323c",
+  },
+  font: {
+    family: {
+      ui: "system-ui, 'Segoe UI', sans-serif",
+      mono: "'Cascadia Code', Consolas, monospace",
+    },
+    size: {
+      sm: "clamp(0.75rem, 0.7rem + 0.2vw, 0.8125rem)",
+      md: "clamp(0.875rem, 0.82rem + 0.25vw, 0.9375rem)",
+      lg: "clamp(1rem, 0.94rem + 0.3vw, 1.125rem)",
+    },
+  },
+  space: { xs: "4px", sm: "8px", md: "12px", lg: "20px" },
+  radius: { sm: "4px", md: "8px" },
+});

@@ -1,0 +1,24 @@
+# Architecture INDEX
+책임범위: 프로젝트 전체의 구조도 작성 어떤 파일이 어떤 일을 하는가?
+
+
+/app : Tauri 실행 크레이트 — 컴포지션 루트 (tauri.conf.json, capabilities, icons)
+/ui : Solid.js 프론트엔드 (SUI)
+    /shell : 진입점(main.tsx)·전역 스타일·루트 조립
+    /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
+/index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정
+/Cargo.toml : Rust 워크스페이스 루트
+/docs : 프로젝트 문서들
+    /architecture.md : FSA·SUI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
+    /sui : Solid.js 관련 스펙 및 준수사항
+        /SUI-Architecture.md : 프론트엔드 계층 최상위 문서
+        /runtime.md : 반응성, 안정성 및 상태 관리 규칙
+        /visual.md : 스타일링 관리
+        /when_ui_freeze.md : ui freeze시 대처 방법
+    /INDEX.md : 본 문서
+    /project.md : 전체 프로젝트 지시사항
+/sample-docs
+    /d-light-paseo : paseo ADE를 단일 타겟으로 최적화한 스킬 예시,
+        /bin : 스크립트 파일 (AI가 skills조회시 스크립트내용까지 읽지 않게 하기위한 폴더 분리)
+        /skills : 에이전트 관리 스킬 모음집, 현 프로젝트의 샘플이자, 기본 템플릿 뼈대(일부 수정 필요)
+            / ...

@@ -1,0 +1,40 @@
+# ── 로컬 전용 문서 ──
+docs/project.md
+
+# ── Node / pnpm ──
+node_modules/
+.pnpm-store/
+npm-debug.log*
+pnpm-debug.log*
+
+# ── Vite (frontend build) ──
+dist/
+*.local
+.vite/
+
+# ── Rust / Tauri ──
+target/
+app/gen/schemas/
+
+# ── 환경 변수 / 서명 키 ──
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+
+# ── 에디터 ──
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+
+# ── OS ──
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ── 로그 ──
+*.log
