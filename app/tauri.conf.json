@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "D-light Rig",
+  "productName": "D-light Loom",
   "version": "0.1.0",
-  "identifier": "com.xhana-labs.d-light-rig",
+  "identifier": "com.xhana-labs.d-light-loom",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "D-light Rig",
+        "title": "D-light Loom",
         "width": 1280,
         "height": 800,
         "minWidth": 900,

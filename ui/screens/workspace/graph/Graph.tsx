@@ -44,7 +44,7 @@ export function Graph() {
   return (
     <>
       <div class={bar}>
-        <strong class={css.brand}>D-light Rig</strong>
+        <strong class={css.brand}>D-light Loom</strong>
         <span class={grow} />
         <For each={["Entry", "Role", "Agent", "Shared"] as const}>
           {(kind) => (
