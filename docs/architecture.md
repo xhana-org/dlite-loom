@@ -6,8 +6,13 @@
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
 - **core 계층 (4-3):** 아직 없음. 첫 공유 사실이 생길 때 `core/contract`부터 추가.
-- **도메인/모듈 목록:** 아직 없음.
-- **협력 케이스 표 (6-7):** 아직 없음.
+- **모듈:** `modules/skill_bake`가 내장 Markdown 템플릿, 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다.
+
+| 채널 | 연결 | 데이터 |
+|---|---|---|
+| 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
+| 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 |
+
 - **호출 경계 (5-4):** Tauri IPC — `invoke` 커맨드 + `listen` 이벤트. 커맨드 표면은 `app/`이 소유.
 - **컴포지션 루트:** `app/` (Tauri 실행 크레이트, Cargo 워크스페이스 멤버). 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록.
 
@@ -16,9 +21,23 @@
 - **스택 핀:** solid-js 2.0.5 · @solidjs/web 2.0.5 · @solidjs/vite-plugin 3.0.1 · vite 8.4.2 · TypeScript 7.0.2 · @vanilla-extract/css 1.21.3 · @vanilla-extract/recipes 0.5.7 · @vanilla-extract/vite-plugin 5.2.6 · shiki 4.6.1 · Tauri 2.13 (api/cli/crate)
 - **백엔드 호출 경계:** `@tauri-apps/api` 를 `ui/services/` 에서만 import.
 - **대상 플랫폼:** 데스크톱 단일 창 (플랫폼 매트릭스는 `3`).
-- **진단 런북:** `docs/sui/when_ui_freeze.md`, 장비 `ui/shell/devDiagnostics.ts`(첫 화면 생길 때 생성).
+- **진단 런북:** `docs/sui/when_ui_freeze.md`, 장비 `ui/shell/devDiagnostics.ts` (`OBSERVE.diagnostics`, `DEV`).
 - **i18n:** 백엔드는 코드+페이로드만 발신. 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예(SUI:visual 2 유예 규칙).
-- **화면 목록:** 아직 없음.
+- **화면:** `screens/workspace`에서 메모리 편집 → `services/bake.ts`의 단건 IPC 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
+- **화면 구성:** 아래 표의 시각 컴포넌트는 같은 이름의 `.css.ts`에서 스타일을 정의한다.
+
+| 파일 | 역할 |
+|---|---|
+| shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
+| Workspace.tsx | 그래프·속성·문서 패널 조립 |
+| graph/Graph.tsx | SVG 노드 이동, 연결 선택 |
+| inspector/Inspector.tsx | 속성, 스택, 스크립트 등록 |
+| document/Document.tsx | 본문 오버라이드와 베이크 조회 |
+| document/Code.tsx | 강조 및 입력 스크롤 동기화 |
+| state/session.ts | 선택, 위치, 조작과 문서 전환 |
+| state/graph.ts | 예제, 노드·연결·스택 편집 |
+| state/workspaceStore.ts | 화면 구독 및 변경 API |
+| state/graph.test.mjs | 편집·참조·전환 테스트 |
 
 ## 3. 플랫폼 & 빌드
 
@@ -43,3 +62,5 @@
 | `pnpm tauri dev` | 데스크톱 앱 개발 실행 (Vite 1420 포트) |
 | `pnpm tauri build` | 배포 번들 빌드 |
 | `pnpm typecheck` | TS 타입 검사 |
+| `pnpm test` | 화면 상태 테스트 (Node 24) |
+| `cargo test -p skill_bake` | 문서 변환 테스트 |

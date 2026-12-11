@@ -3,8 +3,12 @@
 
 
 /app : Tauri 실행 크레이트 — 컴포지션 루트 (tauri.conf.json, capabilities, icons)
+/modules/skill_bake : src/lib.rs의 문서별 변수 구성과 src/template.rs의 템플릿 해석, src/tests.rs의 변환 검증
 /ui : Solid.js 프론트엔드 (SUI)
     /shell : 진입점(main.tsx)·전역 스타일·루트 조립
+    /screens/workspace : 그래프·속성·문서와 화면 상태 (파일별 역할은 architecture.md)
+    /services/bake.ts : templates·bake IPC 및 입출력 타입
+    /shared/components/Firewall.tsx : 위젯별 오류 표시
     /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정
 /Cargo.toml : Rust 워크스페이스 루트
@@ -20,5 +24,5 @@
 /sample-docs
     /d-light-paseo : paseo ADE를 단일 타겟으로 최적화한 스킬 예시,
         /bin : 스크립트 파일 (AI가 skills조회시 스크립트내용까지 읽지 않게 하기위한 폴더 분리)
-        /skills : 에이전트 관리 스킬 모음집, 현 프로젝트의 샘플이자, 기본 템플릿 뼈대(일부 수정 필요)
+        /skills : 에이전트 관리 스킬 모음집, 문서 예시 데이터
             / ...

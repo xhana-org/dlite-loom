@@ -8,6 +8,12 @@ export const vars = createThemeContract({
     textMuted: null,
     accent: null,
     border: null,
+    raised: null,
+    selected: null,
+    danger: null,
+    mint: null,
+    gold: null,
+    violet: null,
   },
   font: {
     family: { ui: null, mono: null },

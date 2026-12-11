@@ -1,0 +1,180 @@
+import { createMemo, For, Show } from "solid-js";
+import { work as w } from "../state/workspaceStore";
+import type { Point } from "../state/session";
+import type { Edge } from "../../../services/bake";
+import { bar, grow, muted } from "../Workspace.css";
+import * as css from "./Graph.css";
+
+const session = w.state.session,
+  project = w.state.project;
+const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
+const pos = (id: string): Point => session.positions[id] ?? { x: 0, y: 0 };
+function curve(e: Edge) {
+  const a = pos(e.from),
+    b = pos(e.to);
+  const sign = a.x <= b.x ? 1 : -1;
+  const offset = sign * 7;
+  const x = a.x + 82 + 82 * sign,
+    y = a.y + 34 + offset;
+  const end = b.x + 82 - 82 * sign;
+  const bend = Math.max(32, Math.abs(end - x) / 2) * sign;
+  if (Math.abs(b.x - a.x) < 185 && Math.abs(b.y - a.y) > 70) {
+    const side = Math.max(a.x, b.x) + (a.y < b.y ? 200 : 240);
+    return `M ${a.x + 164} ${y} C ${side} ${y} ${side} ${b.y + 34 + offset} ${b.x + 164} ${b.y + 34 + offset}`;
+  }
+  return `M ${x} ${y} C ${x + bend} ${y} ${end - bend} ${b.y + 34 + offset} ${end} ${b.y + 34 + offset}`;
+}
+
+export function Graph() {
+  const linking = createMemo(() => session.gesture.type === "connect", {
+    name: "Graph.linking",
+  });
+  const bounds = createMemo(
+    () =>
+      project.nodes.reduce(
+        (box, n) => ({
+          x: Math.max(box.x, pos(n.id).x + 230),
+          y: Math.max(box.y, pos(n.id).y + 100 + 22 * n.stack.length),
+        }),
+        { x: 0, y: 0 },
+      ),
+    { name: "Graph.bounds" },
+  );
+  let viewport: HTMLDivElement | undefined;
+  return (
+    <>
+      <div class={bar}>
+        <strong class={css.brand}>D-light Rig</strong>
+        <span class={grow} />
+        <For each={["Entry", "Role", "Agent", "Shared"] as const}>
+          {(kind) => (
+            <button
+              onClick={() => {
+                w.add(kind);
+                requestAnimationFrame(() => {
+                  const p = pos(session.document);
+                  viewport?.scrollTo({ left: p.x - 40, top: p.y - 40 });
+                });
+              }}
+            >
+              ＋ {kind}
+            </button>
+          )}
+        </For>
+        <button
+          aria-pressed={linking() ? "true" : "false"}
+          disabled={!session.document}
+          onClick={() => w.send({ type: linking() ? "cancel" : "connect" })}
+        >
+          {linking() ? "연결 취소" : "↗ 연결"}
+        </button>
+      </div>
+      <div class={css.canvas} ref={viewport}>
+        <svg
+          width={bounds().x}
+          height={bounds().y}
+          class={css.svg}
+          onPointerMove={(e) => {
+            if (session.gesture.type === "move")
+              w.send({ type: "move", point: point(e) });
+          }}
+          onPointerUp={() => w.send({ type: "end" })}
+          onPointerCancel={() => w.send({ type: "cancel" })}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) w.send({ type: "cancel" });
+          }}
+        >
+          <defs>
+            <marker
+              id="tip"
+              markerWidth="6"
+              markerHeight="6"
+              refX="6"
+              refY="3"
+              orient="auto"
+            >
+              <path d="M0 0 L6 3 L0 6Z" fill="context-stroke" />
+            </marker>
+          </defs>
+          <For each={project.edges} keyed={(e) => e.id}>
+            {(edge) => (
+              <g
+                class={css.wire}
+                data-active={session.edge === edge().id ? "true" : "false"}
+                onClick={() => w.selectEdge(edge())}
+              >
+                <path
+                  d={curve(edge())}
+                  stroke="transparent"
+                  stroke-width="16"
+                />
+                <path
+                  d={curve(edge())}
+                  stroke="currentColor"
+                  stroke-width="2"
+                  marker-end="url(#tip)"
+                />
+              </g>
+            )}
+          </For>
+          <For each={project.nodes} keyed={(n) => n.id}>
+            {(node) => (
+              <g
+                class={css.card({ kind: node().kind })}
+                data-active={
+                  session.document === node().id && !session.edge
+                    ? "true"
+                    : "false"
+                }
+                transform={`translate(${pos(node().id).x} ${pos(node().id).y})`}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  w.pick(node().id, point(e));
+                }}
+              >
+                <rect
+                  width="164"
+                  height={68 + 22 * node().stack.length}
+                  rx="9"
+                />
+                <circle cx="16" cy="19" r="4" />
+                <text x="28" y="24" class={css.kind}>
+                  {node().kind}
+                </text>
+                <text x="12" y="49" class={css.name}>
+                  {node().name.slice(0, 16)}
+                </text>
+                <For each={node().stack} keyed={(i) => i.id}>
+                  {(item, i) => (
+                    <text x="12" y={76 + i() * 22} class={css.feature}>
+                      ─ {item().kind} ·{" "}
+                      {(item().kind === "Script"
+                        ? project.scripts.find((s) => s.id === item().value)
+                            ?.path
+                        : item().value
+                      )?.slice(0, 9)}
+                    </text>
+                  )}
+                </For>
+              </g>
+            )}
+          </For>
+        </svg>
+      </div>
+      <div class={[css.status, muted]}>
+        <Show
+          when={linking()}
+          fallback={
+            <>
+              노드 {project.nodes.length}　연결 {project.edges.length}
+              　·　노드를 끌어 이동하거나 연결선을 선택하세요.
+            </>
+          }
+        >
+          {w.node?.name} → 연결할 노드를 선택하세요.
+        </Show>
+      </div>
+    </>
+  );
+}

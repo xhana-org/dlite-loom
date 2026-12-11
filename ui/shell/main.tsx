@@ -5,4 +5,9 @@ import { App } from "./App";
 const root = document.getElementById("root");
 if (!root) throw new Error("#root not found");
 
-render(() => <App />, root);
+if (import.meta.env.DEV) void import("./devDiagnostics");
+render(() => <App />, root, undefined, {
+  onError: (error) => {
+    console.error(error);
+  },
+});
