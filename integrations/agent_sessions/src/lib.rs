@@ -5,7 +5,7 @@
 
 mod turns;
 
-use loom_contract::{Agent, AgentCall, AgentRun, AgentSessions, AgentTurn};
+use loom_contract::{Agent, AgentCall, AgentItem, AgentRun, AgentSessions, AgentTurn};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
@@ -26,6 +26,8 @@ const TAIL_CHUNK: usize = 64 * 1024;
 pub struct AgentLogs {
     /// The log found for a session, so later reads only tail it.
     found: Mutex<HashMap<(&'static str, String, i64), PathBuf>>,
+    /// Each log read so far for its turns, so a later read parses only what was appended.
+    read: Mutex<HashMap<PathBuf, turns::Reader>>,
 }
 
 impl AgentLogs {
@@ -48,8 +50,8 @@ impl AgentLogs {
 impl AgentSessions for AgentLogs {
     type Text = String;
     type Directory = str;
-    type Calls = Vec<AgentCall<String>>;
-    type Turns = Vec<AgentTurn<String, Vec<AgentCall<String>>>>;
+    type Items = Vec<AgentItem<String>>;
+    type Turns = Vec<AgentTurn<String, Vec<AgentItem<String>>>>;
     fn running(&self, agent: Agent, directory: Option<&str>, since_ms: i64) -> Option<Run> {
         let path = self.log(agent, directory, since_ms)?;
         match agent {
@@ -60,7 +62,9 @@ impl AgentSessions for AgentLogs {
     }
     fn turns(&self, agent: Agent, directory: Option<&str>, since_ms: i64) -> Option<Self::Turns> {
         let path = self.log(agent, directory, since_ms)?;
-        turns::read(agent, &path)
+        let mut read = self.read.lock().unwrap();
+        let reader = read.entry(path.clone()).or_insert_with(|| turns::Reader::new(agent));
+        reader.read(&path)
     }
 }
 

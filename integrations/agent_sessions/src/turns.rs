@@ -1,12 +1,14 @@
-//! Each prompt in an agent's own log and the tool calls it led to, so the chat can show what a
-//! one-line summary ("Read 1 file", "Worked for 12s") stands for. Only the logs' own structure is
-//! read: prompt lines, call lines and their answers joined by id. Nothing is taken from how the
-//! terminal drew them.
+//! Each prompt in an agent's own log and what it led to, in order: the answer's text as the model
+//! wrote it (markdown) and the tool calls, so the chat can show a finished turn without reading
+//! the terminal, and what a one-line summary ("Read 1 file", "Worked for 12s") stands for. Only
+//! the logs' own structure is read: prompt lines, answer and call lines, call answers joined by
+//! id, and the line that ends a turn. Nothing is taken from how the terminal drew them.
 
 use super::*;
 
 type Call = AgentCall<String>;
-type Turn = AgentTurn<String, Vec<Call>>;
+type Item = AgentItem<String>;
+type Turn = AgentTurn<String, Vec<Item>>;
 
 /// The most of a log read, from its end.
 const LOG_BYTES: u64 = 64 << 20;
@@ -15,67 +17,121 @@ const DETAIL_CHARS: usize = 2_000;
 const OUTPUT_CHARS: usize = 4_000;
 const OUTPUT_LINES: usize = 40;
 
-pub(super) fn read(agent: Agent, path: &Path) -> Option<Vec<Turn>> {
-    let line = match agent {
-        Agent::Claude => claude_line,
-        Agent::Codex => codex_line,
-        Agent::Antigravity => return None,
-    };
-    let mut file = File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
-    let start = len.saturating_sub(LOG_BYTES);
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut reader = BufReader::new(file);
-    let mut log = Log::default();
-    let mut buf = Vec::new();
-    // Starting inside the file, the first line is cut.
-    if start > 0 {
-        reader.read_until(b'\n', &mut buf).ok()?;
+/// Reads a log's turns, then on each later read only the lines appended since.
+pub(super) struct Reader {
+    line: fn(&Value, &mut Log),
+    /// Where the next line starts.
+    offset: u64,
+    log: Log,
+}
+
+impl Reader {
+    pub(super) fn new(agent: Agent) -> Self {
+        let line = match agent {
+            Agent::Claude => claude_line,
+            Agent::Codex => codex_line,
+            Agent::Antigravity => |_: &Value, _: &mut Log| {},
+        };
+        Self { line, offset: 0, log: Log::default() }
     }
-    loop {
-        buf.clear();
-        match reader.read_until(b'\n', &mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                if let Ok(value) = serde_json::from_slice::<Value>(&buf) {
-                    line(&value, &mut log);
-                }
+
+    pub(super) fn read(&mut self, path: &Path) -> Option<Vec<Turn>> {
+        let mut file = File::open(path).ok()?;
+        let len = file.metadata().ok()?.len();
+        if len < self.offset {
+            // Rewritten from the start.
+            self.offset = 0;
+            self.log = Log::default();
+        }
+        let mut start = self.offset;
+        let mut cut = false;
+        if start == 0 && len > LOG_BYTES {
+            start = len - LOG_BYTES;
+            cut = true;
+        }
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut reader = BufReader::new(file);
+        let mut buf = Vec::new();
+        let mut at = start;
+        // Starting inside the file, the first line is cut.
+        if cut {
+            at += reader.read_until(b'\n', &mut buf).ok()? as u64;
+        }
+        loop {
+            buf.clear();
+            let n = reader.read_until(b'\n', &mut buf).ok()?;
+            // A line still being written is read again next time.
+            if n == 0 || buf.last() != Some(&b'\n') {
+                break;
+            }
+            at += n as u64;
+            if let Ok(value) = serde_json::from_slice::<Value>(&buf) {
+                (self.line)(&value, &mut self.log);
             }
         }
+        self.offset = at;
+        Some(self.log.turns.clone())
     }
-    Some(log.turns)
+}
+
+/// Every turn in a log, read whole.
+#[cfg(test)]
+pub(super) fn read(agent: Agent, path: &Path) -> Option<Vec<Turn>> {
+    Reader::new(agent).read(path)
 }
 
 #[derive(Default)]
 struct Log {
     turns: Vec<Turn>,
-    /// Where each call id is: (turn, call).
+    /// Where each call id is: (turn, item).
     calls: HashMap<String, (usize, usize)>,
 }
 
 impl Log {
+    /// A new prompt ends the one before it.
     fn prompt(&mut self, text: String) {
-        self.turns.push(Turn { prompt: text, calls: Vec::new() });
+        if let Some(last) = self.turns.last_mut() {
+            last.done = true;
+        }
+        self.turns.push(Turn { prompt: text, items: Vec::new(), done: false });
     }
-    /// Calls before the first prompt belong to no turn.
+    /// The agent ended its turn.
+    fn done(&mut self) {
+        if let Some(last) = self.turns.last_mut() {
+            last.done = true;
+        }
+    }
+    /// Answer text and calls before the first prompt belong to no turn.
+    fn text(&mut self, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        if let Some(turn) = self.turns.last_mut() {
+            turn.items.push(Item::Text(text.to_owned()));
+        }
+    }
     fn call(&mut self, id: Option<&str>, name: String, detail: String) {
         let index = self.turns.len().wrapping_sub(1);
         let Some(turn) = self.turns.last_mut() else { return };
         if let Some(id) = id {
-            self.calls.insert(id.to_owned(), (index, turn.calls.len()));
+            self.calls.insert(id.to_owned(), (index, turn.items.len()));
         }
-        turn.calls.push(Call { name, detail: cut(&detail, DETAIL_CHARS, usize::MAX), output: None });
+        turn.items.push(Item::Call(Call { name, detail: cut(&detail, DETAIL_CHARS, usize::MAX), output: None }));
     }
     fn output(&mut self, id: &str, text: String) {
-        if let Some(&(turn, call)) = self.calls.get(id) {
-            self.turns[turn].calls[call].output = Some(cut(&text, OUTPUT_CHARS, OUTPUT_LINES));
+        if let Some(&(turn, item)) = self.calls.get(id)
+            && let Some(Item::Call(call)) = self.turns[turn].items.get_mut(item)
+        {
+            call.output = Some(cut(&text, OUTPUT_CHARS, OUTPUT_LINES));
         }
     }
 }
 
-/// Claude Code: a user line whose content is text is a prompt; `tool_use` items on assistant
-/// lines are calls; `tool_result` items on user lines answer them by id. Subagents write to the
-/// same file (`isSidechain`) and meta lines are the CLI's own.
+/// Claude Code: a user line whose content is text is a prompt; `text` and `tool_use` items on
+/// assistant lines are the answer and its calls; `tool_result` items on user lines answer calls
+/// by id. An assistant line that stops with `end_turn`, or the `turn_duration` line the CLI
+/// writes after a turn, ends it. Subagents write to the same file (`isSidechain`) and meta lines
+/// are the CLI's own.
 fn claude_line(line: &Value, log: &mut Log) {
     if line["isSidechain"] == true {
         return;
@@ -108,17 +164,24 @@ fn claude_line(line: &Value, log: &mut Log) {
         }
         Some("assistant") => {
             for item in content.as_array().map(Vec::as_slice).unwrap_or_default() {
-                if item["type"] == "tool_use" {
-                    log.call(item["id"].as_str(), name(&item["name"]), fields(&item["input"]));
+                match item["type"].as_str() {
+                    Some("text") => log.text(item["text"].as_str().unwrap_or_default()),
+                    Some("tool_use") => log.call(item["id"].as_str(), name(&item["name"]), fields(&item["input"])),
+                    _ => {}
                 }
             }
+            if line["message"]["stop_reason"] == "end_turn" {
+                log.done();
+            }
         }
+        Some("system") if line["subtype"] == "turn_duration" => log.done(),
         _ => {}
     }
 }
 
-/// Codex: `user_message` events are prompts; response items of a `…_call` type are calls and
-/// `…_call_output` items answer them by `call_id`.
+/// Codex: `user_message` events are prompts; assistant `message` response items are the answer
+/// (their `output_text` parts), response items of a `…_call` type are calls and `…_call_output`
+/// items answer them by `call_id`; a `task_complete` or `turn_aborted` event ends the turn.
 fn codex_line(line: &Value, log: &mut Log) {
     let payload = &line["payload"];
     let kind = payload["type"].as_str().unwrap_or_default();
@@ -127,6 +190,12 @@ fn codex_line(line: &Value, log: &mut Log) {
             if let Some(text) = payload["message"].as_str() {
                 log.prompt(text.to_owned());
             }
+        }
+        Some("event_msg") if matches!(kind, "task_complete" | "turn_aborted") => log.done(),
+        Some("response_item") if kind == "message" && payload["role"] == "assistant" => {
+            let parts = payload["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let text: Vec<&str> = parts.iter().filter(|p| p["type"] == "output_text").filter_map(|p| p["text"].as_str()).collect();
+            log.text(&text.join(""));
         }
         Some("response_item") if kind.ends_with("_call_output") => {
             if let Some(id) = payload["call_id"].as_str() {

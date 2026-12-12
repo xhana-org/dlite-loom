@@ -10,19 +10,28 @@
 //! on a reader, and a reader sees each turn either frozen (in the history, gone from the tail)
 //! or live (in the tail), never half of it.
 //!
-//! A turn freezes once it is closed (a later submission's echo is on the screen) and all its
-//! rows have scrolled off the screen, so the agent can no longer draw over it. Its entries are
-//! classified then (user, agent, fold, note, status; see `ChatEntryKind`) and kept until the
-//! frozen rows pass `chat.historyLines`, oldest turn first.
+//! The history is append-only: a frozen turn is never changed, replaced or redrawn, and only a
+//! new agent launch clears it (a new epoch). A turn's words come from one source:
+//!
+//! - An agent that keeps a log (Claude Code, Codex): the submission log gives the user entry and
+//!   the agent's own log gives the answer text and tool calls (`Logged`). The turn freezes when
+//!   that log says it is finished, wherever its rows are on the screen, and the screen is never
+//!   read for it. The screen shows it only while it is live, so a resize, a redraw or a narrow
+//!   window cannot reach the record.
+//! - Anything else (an agent without a log, a submission its log never recorded such as a slash
+//!   command, output before an agent, a shell): the screen's rows. Such a turn freezes once it is
+//!   closed (a later submission's echo is on the screen) and all its rows have scrolled off the
+//!   screen, so the agent can no longer draw over it, or as it is when a later logged turn
+//!   freezes, since turns freeze in order.
 //!
 //! An agent that redraws its conversation (Claude Code or a Windows console after a resize)
-//! shows a submission's echo again. Each submission keeps only its newest copy: blocks after an
-//! older copy are dropped, and a frozen turn whose echo is drawn again on the screen, or after a
-//! turn that is still open, is replaced by the new copy. That rewrite starts a new epoch, so
-//! readers drop what they held and take the history again.
+//! shows a submission's echo again. Each live submission keeps only its newest copy, and the
+//! screen's copies of frozen submissions are ignored. Entries are classified when they freeze
+//! (user, agent, fold, note, status; see `ChatEntryKind`) and kept until the frozen rows pass
+//! `chat.historyLines`, oldest turn first.
 
 use super::{Block, Frame, Row, Submission};
-use loom_contract::{ChatCursor, ChatEntry, ChatHistory, ChatInput, ChatTurn, ChatUpdate};
+use loom_contract::{AgentItem, ChatCursor, ChatEntry, ChatEntryKind, ChatHistory, ChatInput, ChatTurn, ChatUpdate};
 use std::collections::VecDeque;
 use std::sync::{Arc, RwLock};
 
@@ -31,6 +40,26 @@ pub type Turn = ChatTurn<Vec<Entry>>;
 /// What a chat reader gets: frozen turns it lacks, and the live tail (a frame holding only the
 /// blocks not frozen) when that changed.
 pub type ChatView = ChatUpdate<Vec<Arc<Turn>>, Arc<Frame>>;
+
+/// What the running agent's own log holds about the submissions sent to it.
+#[derive(Default, Clone)]
+pub(crate) struct Logged {
+    /// The agent run (its start, Unix milliseconds) this was read for.
+    pub run: Option<i64>,
+    /// The first submission its log can hold (the first one after the agent started); `None`
+    /// when the agent keeps no log or it was not found.
+    pub from: Option<u64>,
+    /// The submissions found in the log, in send order, and what the agent did for each.
+    pub turns: Vec<(u64, Arc<LogTurn>)>,
+}
+
+/// One submission as the agent's log recorded it: its answer and calls in order, and whether the
+/// log says the answer is finished.
+#[derive(Debug, PartialEq)]
+pub(crate) struct LogTurn {
+    pub items: Vec<AgentItem<Arc<str>>>,
+    pub done: bool,
+}
 
 /// An immutable snapshot of a session's chat, replaced whole on every publish.
 #[derive(Default)]
@@ -77,6 +106,10 @@ impl ChatStore {
 pub(crate) struct Archive {
     turns: VecDeque<Arc<Turn>>,
     next_id: u64,
+    /// Submissions below this are frozen (or passed by a later frozen one).
+    next_seq: u64,
+    /// Something froze since the last clear: output before the first submission is history.
+    opened: bool,
     /// Rows kept in frozen turns, held to `chat.historyLines`.
     lines: usize,
     epoch: u64,
@@ -84,20 +117,23 @@ pub(crate) struct Archive {
 }
 
 impl Archive {
-    /// Drops every frozen turn: the conversation started over (a new agent launch).
+    /// Drops every frozen turn: the conversation started over (a new agent launch). The only
+    /// change ever made to frozen turns.
     pub(crate) fn clear(&mut self) {
-        if !self.turns.is_empty() {
+        if self.opened || !self.turns.is_empty() {
             self.turns.clear();
             self.lines = 0;
+            self.next_seq = 0;
+            self.opened = false;
             self.epoch += 1;
         }
     }
 
-    /// Freezes what can be frozen in a presented chat frame and publishes the new snapshot: the
-    /// history and a tail holding the blocks still live. `log` is what was sent, for user
-    /// entries; `cap` the rows to keep.
-    pub(crate) fn publish(&mut self, frame: &Frame, log: &[Submission], cap: usize, store: &ChatStore) {
-        let live = self.update(frame, log, cap);
+    /// Freezes what can be frozen and publishes the new snapshot: the history and a tail holding
+    /// the blocks of `frame` still live. `log` is what was sent, for user entries; `logged` what
+    /// the agent's own log holds; `cap` the rows to keep.
+    pub(crate) fn publish(&mut self, frame: &Frame, log: &[Submission], logged: &Logged, cap: usize, store: &ChatStore) {
+        let live = self.update(frame, log, logged, cap);
         let mut tail = frame.clone();
         // Each block belongs to the echo above it, so a reader can ask what its turn did.
         let mut owner = None;
@@ -118,8 +154,35 @@ impl Archive {
         });
     }
 
+    /// The first submission not frozen yet.
+    pub(crate) fn pending(&self) -> u64 {
+        self.next_seq
+    }
+
+    fn push(&mut self, seq: Option<u64>, entries: Vec<Entry>) {
+        let turn = Turn { id: self.next_id, seq, entries };
+        self.lines += rows(&turn);
+        self.turns.push_back(Arc::new(turn));
+        self.next_id += 1;
+        self.opened = true;
+        if let Some(seq) = seq {
+            self.next_seq = self.next_seq.max(seq + 1);
+        }
+    }
+
+    /// Freezes submission `seq` from the logs: what was sent, then what the agent's log says it
+    /// did. Never reads the screen.
+    fn push_logged(&mut self, seq: u64, turn: &LogTurn, log: &[Submission]) {
+        let mut entries: Vec<Entry> = log.iter().rfind(|s| s.turn == seq).map(|sent| user(seq, sent)).into_iter().collect();
+        entries.extend(turn.items.iter().map(|item| match item {
+            AgentItem::Text(text) => Entry { text: Some(text.clone()), ..empty(ChatEntryKind::Agent, "markdown", seq) },
+            AgentItem::Call(call) => Entry { call: Some(call.clone()), ..empty(ChatEntryKind::Fold, "call", seq) },
+        }));
+        self.push(Some(seq), entries);
+    }
+
     /// The blocks of `frame` that stay live, by index, after freezing the turns that are done.
-    fn update(&mut self, frame: &Frame, log: &[Submission], cap: usize) -> Vec<usize> {
+    fn update(&mut self, frame: &Frame, log: &[Submission], logged: &Logged, cap: usize) -> Vec<usize> {
         let blocks = &frame.blocks;
         // Every echo of a submission, and which one is its newest copy.
         let echoes: Vec<(usize, u64)> = blocks
@@ -138,68 +201,95 @@ impl Archive {
             }
             *slot = current;
         }
-        let last_frozen = |turns: &VecDeque<Arc<Turn>>| turns.iter().rev().find_map(|t| t.seq);
-        // A frozen turn drawn again: its echo is back on the screen, or comes after a turn that
-        // is still open. The new copy replaces it and every turn frozen after it.
-        if let Some(last) = last_frozen(&self.turns) {
-            let open = echoes.iter().find(|e| e.1 > last).map(|e| e.0);
-            let redrawn = self
-                .turns
-                .iter()
-                .filter_map(|t| t.seq)
-                .filter(|&seq| {
-                    newest(seq).is_some_and(|i| blocks[i].start >= frame.history || open.is_some_and(|o| i > o))
-                })
-                .min();
-            if let Some(seq) = redrawn
-                && let Some(at) = self.turns.iter().position(|t| t.seq.is_some_and(|s| s >= seq))
-            {
-                for turn in self.turns.drain(at..) {
-                    self.lines -= rows(&turn);
-                }
-                self.epoch += 1;
-            }
-        }
-        let last = last_frozen(&self.turns);
-        let after = |seq: u64| last.is_none_or(|l| seq > l);
-        // Where the live part starts: the first echo of a turn not frozen yet. Without one, the
-        // grid holds nothing frozen (rows leave it from the top), so it all stays.
-        let anchor = (!self.turns.is_empty())
-            .then(|| echoes.iter().filter(|e| after(e.1)).filter_map(|e| newest(e.1)).min())
-            .flatten();
-        let live: Vec<usize> = (anchor.unwrap_or(0)..blocks.len())
-            .filter(|&i| match owner[i] {
-                None => anchor.is_none(),
-                Some((at, seq)) => newest(seq) == Some(at) && after(seq),
-            })
-            .collect();
-        // Turns in order: a run of live blocks with the same owner. A turn is closed when another
-        // follows it, and safe to freeze once all of it is in the scrollback.
-        let mut segments: Vec<(Option<usize>, Option<u64>, Vec<usize>)> = Vec::new();
+        // Live blocks: those of the newest copy of each submission not frozen yet. Before the
+        // first echo, output is live until something froze (it froze with it, or is a redraw).
+        let is_live = |i: usize, next: u64, opened: bool| match owner[i] {
+            None => !opened || echoes.is_empty(),
+            Some((at, seq)) => newest(seq) == Some(at) && seq >= next,
+        };
+        let live: Vec<usize> = (0..blocks.len()).filter(|&i| is_live(i, self.next_seq, self.opened)).collect();
+        // Turns in order: a run of live blocks with the same owner.
+        let mut segments: Vec<(Option<u64>, Vec<usize>)> = Vec::new();
+        let mut by = None;
         for &i in &live {
             let at = owner[i].map(|o| o.0);
             match segments.last_mut() {
-                Some((by, _, members)) if *by == at => members.push(i),
-                _ => segments.push((at, owner[i].map(|o| o.1), vec![i])),
+                Some((_, members)) if by == Some(at) => members.push(i),
+                _ => segments.push((owner[i].map(|o| o.1), vec![i])),
             }
+            by = Some(at);
         }
-        let mut frozen = 0;
-        for (_, seq, members) in segments.iter().take(segments.len().saturating_sub(1)) {
-            if members.iter().any(|&i| blocks[i].end > frame.history) {
+        let found = |seq: u64| logged.turns.iter().find(|t| t.0 == seq).map(|t| t.1.clone());
+        // The log finished a submission after `seq` (any, for `None`): everything before it is
+        // closed and freezes first, as it is.
+        let finished_after = |seq: Option<u64>| logged.turns.iter().any(|t| t.1.done && seq.is_none_or(|s| t.0 > s));
+        let shown: Vec<u64> = segments.iter().filter_map(|s| s.0).collect();
+        let count = segments.len();
+        for (k, (seq, members)) in segments.iter().enumerate() {
+            if seq.is_some_and(|s| s < self.next_seq) {
+                continue;
+            }
+            // Turns the log finished whose echo is not on the screen go in order first.
+            if !self.freeze_logged(seq.unwrap_or(0), log, logged, &shown) {
                 break;
             }
-            let entries: Vec<Entry> = members.iter().filter_map(|&i| entry(frame, &blocks[i], log)).collect();
-            let turn = Turn { id: self.next_id, seq: *seq, entries };
-            self.lines += rows(&turn);
-            self.turns.push_back(Arc::new(turn));
-            self.next_id += 1;
-            frozen += members.len();
+            if let Some(turn) = seq.and_then(found) {
+                if !turn.done {
+                    break;
+                }
+                self.push_logged(seq.unwrap(), &turn, log);
+                continue;
+            }
+            let forced = finished_after(*seq);
+            let closed = k + 1 < count || forced;
+            let settled = members.iter().all(|&i| blocks[i].end <= frame.history);
+            if !closed || !(settled || forced) {
+                break;
+            }
+            let entries = members.iter().filter_map(|&i| entry(frame, &blocks[i], log)).collect();
+            self.push(*seq, entries);
         }
+        self.freeze_logged(u64::MAX, log, logged, &shown);
         while self.lines > cap && self.turns.len() > 1 {
             let turn = self.turns.pop_front().unwrap();
             self.lines -= rows(&turn);
         }
-        live[frozen..].to_vec()
+        // The editor and the agent's state under it stay, though the turn above them froze.
+        let last_echo = echoes.last().map(|e| e.0);
+        (0..blocks.len())
+            .filter(|&i| {
+                is_live(i, self.next_seq, self.opened)
+                    || last_echo.is_some_and(|e| i > e) && matches!(blocks[i].entry(), None | Some(ChatEntryKind::Status))
+            })
+            .collect()
+    }
+
+    /// Freezes, in order, each submission below `until` that the log finished; false when one
+    /// the log still answers holds back what comes after it. A submission the log never recorded (a slash command, a menu
+    /// answer) is the screen's while the screen shows it (`shown`); otherwise, once the log went
+    /// on past it, only what was sent is kept.
+    fn freeze_logged(&mut self, until: u64, log: &[Submission], logged: &Logged, shown: &[u64]) -> bool {
+        let Some(from) = logged.from else { return true };
+        let mut seq = self.next_seq.max(from);
+        while seq < until {
+            match logged.turns.iter().find(|t| t.0 == seq) {
+                Some((_, turn)) if turn.done => {
+                    let turn = turn.clone();
+                    self.push_logged(seq, &turn, log);
+                }
+                Some(_) => return false,
+                None if !shown.contains(&seq) && logged.turns.iter().any(|t| t.0 > seq && t.1.done) => {
+                    let sent = log.iter().rfind(|s| s.turn == seq).map(|sent| user(seq, sent));
+                    if let Some(entry) = sent {
+                        self.push(Some(seq), vec![entry]);
+                    }
+                    self.next_seq = self.next_seq.max(seq + 1);
+                }
+                None => return true,
+            }
+            seq += 1;
+        }
+        true
     }
 }
 
@@ -217,11 +307,23 @@ fn entry(frame: &Frame, block: &Block, log: &[Submission]) -> Option<Entry> {
         kind: block.entry()?,
         shape: block.kind,
         turn: block.turn,
-        line: (frame.first + block.start) as u64,
+        line: Some((frame.first + block.start) as u64),
         rows: frame.rows[block.start..block.end].to_vec(),
         heading: (block.heading_end - block.start) as u32,
         input,
+        text: None,
+        call: None,
     })
+}
+
+/// An entry from the logs, with nothing from the screen.
+fn empty(kind: ChatEntryKind, shape: &'static str, seq: u64) -> Entry {
+    Entry { kind, shape, turn: Some(seq), line: None, rows: Vec::new(), heading: 0, input: None, text: None, call: None }
+}
+
+/// What was sent for submission `seq`, as a user entry.
+fn user(seq: u64, sent: &Submission) -> Entry {
+    Entry { input: Some(ChatInput { origin: sent.origin, text: sent.text.clone() }), ..empty(ChatEntryKind::User, "input", seq) }
 }
 
 #[cfg(test)]
@@ -258,7 +360,7 @@ mod tests {
     }
     fn read(archive: &mut Archive, frame: &Frame, texts: &[&str], cursor: ChatCursor) -> ChatView {
         let store = ChatStore::default();
-        archive.publish(frame, &sent(texts), 5000, &store);
+        archive.publish(frame, &sent(texts), &Logged::default(), 5000, &store);
         store.read(cursor)
     }
 
@@ -273,7 +375,7 @@ mod tests {
         let store = ChatStore::default();
         let mut log = sent(&["a", "b", "c"]);
         log[1].origin = ChatOrigin::Terminal;
-        archive.publish(&frame, &log, 5000, &store);
+        archive.publish(&frame, &log, &Logged::default(), 5000, &store);
         let out = store.read(ChatCursor::default());
         assert_eq!(
             turns(&out),
@@ -317,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn a_frozen_turn_drawn_again_starts_a_new_epoch() {
+    fn a_frozen_turn_drawn_again_is_never_rewritten() {
         let rows = ["❯ a", "● one", "", "❯ b", "● two", "❯ "];
         let mut frame = with_turns(&rows, &["a", "b"]);
         frame.history = 3;
@@ -325,14 +427,106 @@ mod tests {
         let first = read(&mut archive, &frame, &["a", "b"], ChatCursor::default());
         assert_eq!(first.history.turns.len(), 1);
         let cursor = ChatCursor { epoch: first.history.epoch, turn: Some(first.history.turns[0].id), tail: first.seq };
-        // The agent redraws turn a at the top of the screen after a resize.
-        let rows = ["❯ a", "● one", "", "❯ b", "● two", "❯ a", "● one, new width", "", "❯ b", "● two", "❯ "];
+        // The agent redraws turn a at the top of the screen after a resize, broken by the new
+        // width: the record keeps what it froze, and the redraw is not shown again.
+        let rows = ["❯ a", "● one", "", "❯ b", "● two", "❯ a", "● o", "ne", "", "❯ b", "● two", "❯ "];
         let mut frame = with_turns(&rows, &["a", "b"]);
         frame.history = 5;
         let out = read(&mut archive, &frame, &["a", "b"], cursor);
-        assert_ne!(out.history.epoch, cursor.epoch);
+        assert_eq!(out.history.epoch, cursor.epoch);
         assert!(out.history.turns.is_empty());
-        assert_eq!(tail(&out), ["❯ a", "● one, new width", "❯ b", "● two", "❯"]);
+        assert_eq!(tail(&out), ["❯ b", "● two", "❯"]);
+        assert_eq!(turns(&store_of(&mut archive, &frame, &["a", "b"])).len(), 1);
+    }
+
+    fn store_of(archive: &mut Archive, frame: &Frame, texts: &[&str]) -> ChatView {
+        read(archive, frame, texts, ChatCursor::default())
+    }
+
+    fn logged(from: u64, turns: &[(u64, &[&str], bool)]) -> Logged {
+        Logged {
+            run: Some(1),
+            from: Some(from),
+            turns: turns
+                .iter()
+                .map(|&(seq, texts, done)| {
+                    let items = texts.iter().map(|t| AgentItem::Text(Arc::from(*t))).collect();
+                    (seq, Arc::new(LogTurn { items, done }))
+                })
+                .collect(),
+        }
+    }
+
+    fn publish_logged(archive: &mut Archive, frame: &Frame, texts: &[&str], logged: &Logged) -> ChatView {
+        let store = ChatStore::default();
+        archive.publish(frame, &sent(texts), logged, 5000, &store);
+        store.read(ChatCursor::default())
+    }
+
+    #[test]
+    fn a_turn_its_agents_log_finished_freezes_from_the_log_while_still_on_the_screen() {
+        use ChatEntryKind::*;
+        // The whole conversation is still on the screen, drawn at a width that broke the table.
+        let rows = ["❯ 표 그려줘", "● | a |", "  | b |", "", "❯ ", "  ? for shortcuts"];
+        let mut frame = with_turns(&rows, &["표 그려줘"]);
+        // The agent's state under its editor (the layout says so on a real screen).
+        frame.blocks.last_mut().unwrap().kind = "status";
+        let mut archive = Archive::default();
+        // The log has not finished it: it stays live, from the screen.
+        let out = publish_logged(&mut archive, &frame, &["표 그려줘"], &logged(0, &[(0, &["| a | b |"], false)]));
+        assert!(out.history.turns.is_empty());
+        assert_eq!(tail(&out)[..2], ["❯ 표 그려줘", "● | a |/  | b |"]);
+        // Finished: frozen from the logs alone, the model's own markdown with no screen rows.
+        let out = publish_logged(&mut archive, &frame, &["표 그려줘"], &logged(0, &[(0, &["| a | b |"], true)]));
+        assert_eq!(turns(&out), [(Some(0), vec![(User, String::new()), (Agent, String::new())])]);
+        let entries = &out.history.turns[0].entries;
+        assert_eq!(entries[0].input.as_ref().map(|i| &*i.text), Some("표 그려줘"));
+        assert_eq!(entries[1].text.as_deref(), Some("| a | b |"));
+        assert_eq!(entries[1].line, None);
+        // The editor and the agent's state under it stay live; the screen's copy of the turn does not.
+        assert!(tail(&out).iter().all(|b| !b.contains("표") && !b.contains("| a")));
+        assert!(tail(&out).iter().any(|b| b.contains("for shortcuts")));
+        // Whatever the screen shows of it later, a resize's redraw included, changes nothing.
+        let rows = ["❯ 표 그려줘", "● | a |", "", "❯ 표 그려줘", "● |", "a", "|", "", "❯ "];
+        let redrawn = with_turns(&rows, &["표 그려줘"]);
+        let out = publish_logged(&mut archive, &redrawn, &["표 그려줘"], &logged(0, &[(0, &["| a | b |"], true)]));
+        assert_eq!(out.history.turns.len(), 1);
+        assert_eq!(out.history.turns[0].entries[1].text.as_deref(), Some("| a | b |"));
+        assert!(tail(&out).iter().all(|b| !b.contains("표") && !b.contains('|')));
+    }
+
+    #[test]
+    fn turns_freeze_in_order_and_one_the_log_never_recorded_keeps_its_screen_rows() {
+        use ChatEntryKind::*;
+        // `ls` went to the shell before the agent started (seq 0); `/status` is the agent's own
+        // command, not in its log (seq 2).
+        let rows = ["$ ls", "a.txt", "❯ 안녕", "● 안녕하세요", "❯ /status", "  Model: x", "❯ 고마워", "● 네", "❯ "];
+        let texts = ["ls", "안녕", "/status", "고마워"];
+        let frame = with_turns(&rows, &texts);
+        let mut archive = Archive::default();
+        let out = publish_logged(&mut archive, &frame, &texts, &logged(1, &[(1, &["안녕하세요"], true), (3, &["네"], false)]));
+        // `ls` freezes from the screen as it is, though on the screen still, because a turn
+        // after it is done; `/status` waits for the turn after it.
+        let seqs: Vec<_> = out.history.turns.iter().map(|t| t.seq).collect();
+        assert_eq!(seqs, [Some(0), Some(1)]);
+        let out = publish_logged(&mut archive, &frame, &texts, &logged(1, &[(1, &["안녕하세요"], true), (3, &["네"], true)]));
+        let got = turns(&out);
+        assert_eq!(got.iter().map(|t| t.0).collect::<Vec<_>>(), [Some(0), Some(1), Some(2), Some(3)]);
+        assert_eq!(got[2].1, [(User, "❯ /status".into()), (Agent, "  Model: x".into())]);
+        assert_eq!(got[3].1.iter().map(|e| e.0).collect::<Vec<_>>(), [User, Agent]);
+    }
+
+    #[test]
+    fn without_a_log_the_screen_is_the_source() {
+        // An agent with no log (or none found): the same rows freeze from the screen once closed
+        // and scrolled off.
+        let rows = ["❯ a", "● one", "❯ b", "● two", "❯ "];
+        let mut frame = with_turns(&rows, &["a", "b"]);
+        frame.history = 2;
+        let none = Logged { run: Some(1), from: None, turns: Vec::new() };
+        let out = publish_logged(&mut Archive::default(), &frame, &["a", "b"], &none);
+        assert_eq!(turns(&out).len(), 1);
+        assert_eq!(out.history.turns[0].entries[1].line, Some(1));
     }
 
     #[test]
@@ -342,9 +536,9 @@ mod tests {
         let log = sent(&["a", "b", "c"]);
         let mut archive = Archive::default();
         let store = ChatStore::default();
-        archive.publish(&frame, &log, 5000, &store);
+        archive.publish(&frame, &log, &Logged::default(), 5000, &store);
         assert_eq!(store.read(ChatCursor::default()).history.turns.len(), 2);
-        archive.publish(&frame, &log, 2, &store);
+        archive.publish(&frame, &log, &Logged::default(), 2, &store);
         let out = store.read(ChatCursor::default());
         assert_eq!(out.history.turns.len(), 1);
         assert_eq!(out.history.first, 1);
@@ -386,7 +580,7 @@ mod tests {
             let texts: Vec<&str> = names[..n].iter().map(String::as_str).collect();
             let mut frame = with_turns(&rows, &texts);
             frame.history = rows.len().saturating_sub(6);
-            archive.publish(&frame, &sent(&texts), 5000, &store);
+            archive.publish(&frame, &sent(&texts), &Logged::default(), 5000, &store);
         }
         for reader in readers {
             reader.join().unwrap();
