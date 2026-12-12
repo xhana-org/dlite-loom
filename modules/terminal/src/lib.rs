@@ -252,7 +252,7 @@ where
             }
             other => other,
         };
-        if let Input::Click { x, y } = input {
+        if let Input::Click { x, y } | Input::Wheel { x, y, .. } = input {
             let size = s.size.lock().unwrap();
             if x==0 || y==0 || x>size.0 || y>size.1 { return Err("mouse") }
         }

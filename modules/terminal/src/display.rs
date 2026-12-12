@@ -498,6 +498,46 @@ mod tests {
     }
 
     #[test]
+    fn a_full_screen_tui_keeps_its_turns_when_the_cursor_is_off_the_composer() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(60, 16);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        let rule = "─".repeat(60);
+        // Alternate screen with mouse reporting, as a full-screen agent TUI draws it.
+        let screen = format!(
+            "\x1b[?1049h\x1b[?1000h\x1b[H● 파일을 확인해 보겠습니다.\r\n\r\n  \x1b[2mRan 1 shell command\x1b[0m\r\n\r\n● 숨은 내용은 없었습니다.\r\n  - 크기는 41바이트입니다.\r\n\r\n\x1b[2m✻ Baked for 10s · done\x1b[0m\r\n\r\n{rule}\r\n❯ ㅇㅇㅇㅇ\r\n{rule}\r\n  Future · Sonnet\r\n  auto mode on (shift+tab to cycle)"
+        );
+        parser.advance(&mut term, screen.as_bytes());
+        let kinds = |f: &Frame| f.blocks.iter().map(|b| (b.kind, b.start)).collect::<Vec<_>>();
+        let expected = [
+            ("flow", 0),
+            ("gap", 3),
+            ("flow", 4),
+            ("gap", 6),
+            ("note", 7),
+            ("gap", 8),
+            ("prompt", 10),
+            ("status", 12),
+        ];
+        // The cursor is shown, but on the rule above the composer.
+        parser.advance(&mut term, b"\x1b[10;5H");
+        let frame = Frame::capture(&term, false);
+        assert_eq!(kinds(&frame), expected);
+        assert_eq!(frame.activity.state, "prompt");
+        // Same screen with the cursor on the composer.
+        parser.advance(&mut term, b"\x1b[11;12H");
+        assert_eq!(kinds(&Frame::capture(&term, false)), expected);
+    }
+
+    #[test]
     fn live_status_above_composer_is_replaced_when_cleared() {
         let (tx, _) = sync_channel(8);
         let size = Size(50, 10);

@@ -262,6 +262,18 @@ export function Terminal(){
     const y=1+Math.floor((e.clientY-rect.top+surface.scrollTop)/22)-first;
     if(x>0&&x<=size.cols&&y>0&&y<=size.rows)void write({Click:{x,y}});
   }
+  // A full-screen program (alternate screen) has no scrollback here; it scrolls itself.
+  function wheelSurface(e:WheelEvent){
+    if(chat()||!live()||surface.scrollHeight>surface.clientHeight+1||!e.deltaY)return;
+    e.preventDefault();
+    const rect=surface.getBoundingClientRect();
+    const x=Math.min(size.cols,Math.max(1,1+Math.floor((e.clientX-rect.left)/measure.getBoundingClientRect().width)));
+    const y=Math.min(size.rows,Math.max(1,1+Math.floor((e.clientY-rect.top)/22)));
+    const up=e.deltaY<0;
+    const steps=Math.min(5,Math.max(1,Math.round(Math.abs(e.deltaY)/40)));
+    // A shell that can't take wheel input refuses it; that is not an error to show.
+    for(let i=0;i<steps;i++)queue=queue.then(()=>send({Wheel:{x,y,up}})).then(()=>{},()=>{});
+  }
   let fastUntil=0, polling=false;
   function navigate(){
     fastUntil=performance.now()+400;
@@ -474,7 +486,7 @@ export function Terminal(){
         <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
       </Show>
       <div class={css.surface} ref={surface} aria-hidden={chat()?"true":"false"}
-        onClick={clickSurface}>
+        onClick={clickSurface} onWheel={wheelSurface}>
         <span class={css.measure} ref={measure}>M</span>
         <For each={terminalFrame()?.rows??[]} keyed={false}>{row=>
           <div class={css.row}><Line row={row()} fixed/></div>}
