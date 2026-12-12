@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "DliteLoom"
+version = "0.1.0"
+dependencies = [
+ "loom_file",
+ "loom_storage_io",
+ "serde",
+ "serde_json",
+ "skill_bake",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -526,19 +539,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea691ed9f36489d087419b8b2ba3ef27d89621380b4178c73e2445a379e4e0f4"
 dependencies = [
  "link-section",
-]
-
-[[package]]
-name = "d-light-loom"
-version = "0.1.0"
-dependencies = [
- "loom_file",
- "loom_storage_io",
- "serde",
- "serde_json",
- "skill_bake",
- "tauri",
- "tauri-build",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "D-light Loom",
+  "productName": "DliteLoom",
   "version": "0.1.0",
   "identifier": "xhana.dlightloom",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "D-light Loom",
+        "title": "DliteLoom",
         "decorations": false,
         "width": 1664,
         "height": 1040,

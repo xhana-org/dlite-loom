@@ -1,10 +1,10 @@
 [package]
-name = "d-light-loom"
+name = "DliteLoom"
 edition.workspace = true
 version.workspace = true
 
 [lib]
-name = "d_light_loom_lib"
+name = "dliteloom_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
