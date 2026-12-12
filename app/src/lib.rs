@@ -152,6 +152,18 @@ async fn terminal_frame(state: tauri::State<'_, Terminal>, chat: bool) -> Result
     Ok(state.frame(chat))
 }
 
+type Quota = loom_quota::Meter<agent_quota::AgentQuota>;
+
+#[tauri::command]
+async fn quota_snapshot(app: tauri::AppHandle) -> Result<Vec<loom_quota::Report>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Quota>().snapshot()).await.map_err(|_| "QUOTA")
+}
+
+#[tauri::command]
+async fn quota_refresh(app: tauri::AppHandle, agent: String) -> Result<Option<loom_quota::Report>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Quota>().refresh(&agent)).await.map_err(|_| "QUOTA")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -179,6 +191,7 @@ pub fn run() {
         })
         .manage(Terminal::default())
         .manage(loom_file::Files::default())
+        .manage(Quota::default())
         .invoke_handler(tauri::generate_handler![
             terminal_start,
             terminal_input,
@@ -200,7 +213,9 @@ pub fn run() {
             save_layout,
             save_window,
             usage_history,
-            save_usage_history
+            save_usage_history,
+            quota_snapshot,
+            quota_refresh
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -2,6 +2,7 @@ import { minimize, maximize, requestClose } from "../../services/window";
 import { native } from "../../services/external";
 import { Show } from "solid-js";
 import * as css from "./Workspace.css";
+import { Quota } from "./Quota";
 
 export function TitleBar(props:{editing:boolean; select:(editing:boolean)=>void; importFiles:(files:File[])=>void}) {
   let picker!: HTMLInputElement;
@@ -15,6 +16,7 @@ export function TitleBar(props:{editing:boolean; select:(editing:boolean)=>void;
         e.currentTarget.value = "";
       }}/>
       <button onClick={() => picker.click()}>＋ 문서 가져오기</button>
+      <Quota/>
       <Show when={native}>
         <button aria-label="최소화" onClick={() => void minimize()}>─</button>
         <button aria-label="최대화 또는 복원" onClick={() => void maximize()}>□</button>

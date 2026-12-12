@@ -1,0 +1,9 @@
+[package]
+name = "agent_quota"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+serde_json.workspace = true
+ureq = "3"
