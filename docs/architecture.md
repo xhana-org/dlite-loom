@@ -5,7 +5,8 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다.
+- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다.
+- **모듈:** `modules/git`(loom_git)은 작업 폴더의 git을 층 스택(위에서부터 작업 트리 → 스테이징 → 기준에 없는 HEAD 커밋 최신순 50개, 맨 아래 기준)으로 조립하고, 사용자가 고른 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 소유한다. 기준은 사용자가 고른 값, 없으면 현재 브랜치의 upstream, 그것도 없으면 커밋 층 없음.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
 
 | 채널 | 연결 | 데이터 |
@@ -21,6 +22,8 @@
 | 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 rate_limits, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
 | 6-6 | app → loom_quota::Meter | quota_snapshot·quota_refresh, Claude·Codex는 마지막 조회가 5분 지났을 때만 다시 읽고 Antigravity는 요청 시에만 읽음(호출마다 구글 쪽 쿼터 갱신). 초기화 시각이 지난 창은 0%. 에이전트마다 5h·주간에서 가장 많이 쓴 창 하나씩을 summary로 표시(하단바용) |
 | 6-6 | app → storage_io::AppData + loom_file | quota_view·save_quota_view, quota-view.json에 사용량 표시 방식(false=남음 기본, true=사용됨) 저장 |
+| 6-1 | modules/git → Repository (소유자 git) ← integrations/git_cli::GitCli | 설치된 git 실행 파일의 기계용 출력만 읽음: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(층별 파일, 충돌 경로 1개로 합침), NUL 구분 `log`·`for-each-ref` 서식, 통합 diff 문법(hunk 범위 수만큼 줄 읽기, 파일당 4000줄·8 MiB). 추적 안 된 파일은 `ls-files --others --exclude-standard`, 내용은 `diff --no-index /dev/null`. `GIT_OPTIONAL_LOCKS=0`(index 잠금 안 잡음), `--literal-pathspecs`, 사용자 입력 이름은 `-`로 시작 금지·`--end-of-options`, Windows는 콘솔 창 없이 실행 |
+| 6-6 | app → storage_io::AppData + loom_file + loom_git::Workbench | git_pick_folder·git_open·git_overview·git_set_base·git_files·git_patch·git_switch·git_create_branch, git-view.json에 작업 폴더와 저장소 루트별 기준 저장. 전환·생성 후 새 스택 반환, git의 거절은 GIT_REFUSED + git 원문 |
 | 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
 | 6-6 | app → skill_bake::seed_document | seed_documents, 가져온 문서·프리셋 원문 + 경로 → 생성 섹션이 붙은 본문 |
@@ -60,7 +63,7 @@
 | services/external.ts | 네이티브 드롭 단일 창구(watchDropZone: 진입·이동·이탈·놓기, CSS 픽셀 좌표), 문서 가져오기·파일 조회 IPC |
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
 | services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
-| TitleBar.tsx | 화면 전환, 문서 가져오기, 네이티브 창 조작 |
+| TitleBar.tsx | 화면 전환(세션·스킬 베이크·Git), 문서 가져오기, 네이티브 창 조작 |
 | Divider.tsx | 그래프·문서 너비와 속성 패널 높이 조절, 접기 버튼 및 드래그 시작 비율로 복원 |
 | inspector/Scripts.tsx | 스크립트 등록·명세 편집과 로컬 실행 |
 | state/blocks.ts | 경로 중복 회피, 입력 칩 분리 (템플릿 블록 구간은 bake 결과 `blocks`) |
@@ -91,6 +94,9 @@
 | services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회, 남음·사용됨 표시 방식 IPC |
 | quota/StatusBar.tsx | 하단바, 에이전트별 summary 창(5h·주간)의 남음/사용됨 %, 1분마다 백엔드 최신값 요청, 로그인 없는 에이전트 숨김, 클릭 시 다이얼로그 |
 | quota/QuotaDialog.tsx | 모든 창의 막대·초기화 시각, 남음·사용됨 토글(저장), 에이전트별 다시 조회 |
+| git/Git.tsx | Git 화면: 작업 폴더 선택, 작업 브랜치 표시·전환, 새 브랜치(이름·시작점) 만들고 전환, 기준 선택(자동=upstream), 화면이 보일 때 5초마다 새로 고침 |
+| git/Stack.tsx | 층 스택: 층 번호와 카드(작업 트리·스테이징·커밋), 펼치면 파일 목록(커밋 파일은 펼칠 때 조회), 파일을 누르면 hunk(작업 트리·스테이징은 새로 고침마다 다시 읽음) |
+| services/git.ts | git 스택·파일·hunk 조회, 폴더·기준 설정, 브랜치 전환·생성 IPC |
 | state/session.ts | 단일·다중 선택, 위치, 묶음 이동과 문서 전환 |
 | state/graph.ts | 예제, 노드·연결·기능 스택 편집, 역할 스택(쌓기·복사), graph_rules 데이터의 기계적 적용 |
 | state/workspaceStore.ts | 화면 구독 및 변경 API |

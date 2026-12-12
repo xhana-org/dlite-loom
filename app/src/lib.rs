@@ -201,6 +201,79 @@ async fn save_quota_view(app: tauri::AppHandle, used: bool) -> Result<(), &'stat
     app_data(&app)?.access(Record::QuotaView, |path| loom_file::write_app_json(path, &used))
 }
 
+type Git = loom_git::Workbench<git_cli::GitCli>;
+
+fn git_view(app: &tauri::AppHandle) -> Result<loom_git::View, loom_git::Problem> {
+    Ok(app_data(app)?.access(Record::GitView, loom_file::read_app_json)?)
+}
+
+fn save_git_view(app: &tauri::AppHandle, update: impl FnOnce(&mut loom_git::View)) -> Result<(), loom_git::Problem> {
+    Ok(app_data(app)?.access(Record::GitView, |path| loom_file::update_app_json(path, update))?)
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, loom_git::Problem> + Send + 'static) -> Result<T, loom_git::Problem> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|_| loom_git::Problem::from("GIT_FAILED"))?
+}
+
+#[tauri::command]
+async fn git_pick_folder() -> Result<Option<std::path::PathBuf>, &'static str> {
+    tauri::async_runtime::spawn_blocking(loom_file::pick_repository_folder).await.map_err(|_| "PICK")
+}
+
+/// The saved working folder's stack, or None when no folder is chosen yet.
+#[tauri::command]
+async fn git_overview(app: tauri::AppHandle) -> Result<Option<loom_git::Overview>, loom_git::Problem> {
+    blocking(move || {
+        let view = git_view(&app)?;
+        view.repo.as_deref().map(|repo| app.state::<Git>().overview(repo, &view)).transpose()
+    }).await
+}
+
+/// Makes the repository holding `folder` the working folder.
+#[tauri::command]
+async fn git_open(app: tauri::AppHandle, folder: std::path::PathBuf) -> Result<loom_git::Overview, loom_git::Problem> {
+    blocking(move || {
+        let root = app.state::<Git>().root(&folder)?;
+        save_git_view(&app, |view| view.repo = Some(root.clone()))?;
+        app.state::<Git>().overview(&root, &git_view(&app)?)
+    }).await
+}
+
+/// Sets (or clears, with None) the base the working folder's stack starts from.
+#[tauri::command]
+async fn git_set_base(app: tauri::AppHandle, root: std::path::PathBuf, base: Option<String>) -> Result<loom_git::Overview, loom_git::Problem> {
+    blocking(move || {
+        save_git_view(&app, |view| view.set_base(&root, base))?;
+        app.state::<Git>().overview(&root, &git_view(&app)?)
+    }).await
+}
+
+#[tauri::command]
+async fn git_files(app: tauri::AppHandle, root: std::path::PathBuf, layer: loom_git::LayerKey) -> Result<Vec<loom_git::FileView>, loom_git::Problem> {
+    blocking(move || app.state::<Git>().files(&root, &layer)).await
+}
+
+#[tauri::command]
+async fn git_patch(app: tauri::AppHandle, root: std::path::PathBuf, layer: loom_git::LayerKey, file: loom_git::FileRef) -> Result<loom_git::Patch, loom_git::Problem> {
+    blocking(move || app.state::<Git>().patch(&root, &layer, &file)).await
+}
+
+#[tauri::command]
+async fn git_switch(app: tauri::AppHandle, root: std::path::PathBuf, branch: String) -> Result<loom_git::Overview, loom_git::Problem> {
+    blocking(move || {
+        app.state::<Git>().switch(&root, &branch)?;
+        app.state::<Git>().overview(&root, &git_view(&app)?)
+    }).await
+}
+
+#[tauri::command]
+async fn git_create_branch(app: tauri::AppHandle, root: std::path::PathBuf, branch: String, start: String) -> Result<loom_git::Overview, loom_git::Problem> {
+    blocking(move || {
+        app.state::<Git>().create(&root, &branch, &start)?;
+        app.state::<Git>().overview(&root, &git_view(&app)?)
+    }).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -220,6 +293,7 @@ pub fn run() {
         .manage(Terminal::default())
         .manage(loom_file::Files::default())
         .manage(Quota::default())
+        .manage(Git::default())
         .invoke_handler(tauri::generate_handler![
             terminal_start,
             terminal_input,
@@ -249,7 +323,15 @@ pub fn run() {
             quota_snapshot,
             quota_refresh,
             quota_view,
-            save_quota_view
+            save_quota_view,
+            git_pick_folder,
+            git_overview,
+            git_open,
+            git_set_base,
+            git_files,
+            git_patch,
+            git_switch,
+            git_create_branch
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

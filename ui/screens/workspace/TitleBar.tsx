@@ -3,13 +3,16 @@ import { native } from "../../services/external";
 import { Show } from "solid-js";
 import * as css from "./Workspace.css";
 
-export function TitleBar(props:{editing:boolean; select:(editing:boolean)=>void; importFiles:(files:File[])=>void}) {
+export type Screen = "session"|"bake"|"git";
+
+export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; importFiles:(files:File[])=>void}) {
   let picker!: HTMLInputElement;
   return (
     <nav data-tauri-drag-region class={css.nav}>
       <strong data-tauri-drag-region>◈　DliteLoom</strong>
-      <button aria-pressed={!props.editing ? "true" : "false"} onClick={() => props.select(false)}>세션</button>
-      <button aria-pressed={props.editing ? "true" : "false"} onClick={() => props.select(true)}>스킬 베이크</button>
+      <button aria-pressed={props.screen === "session" ? "true" : "false"} onClick={() => props.select("session")}>세션</button>
+      <button aria-pressed={props.screen === "bake" ? "true" : "false"} onClick={() => props.select("bake")}>스킬 베이크</button>
+      <button aria-pressed={props.screen === "git" ? "true" : "false"} onClick={() => props.select("git")}>Git</button>
       <input hidden ref={picker} type="file" multiple accept=".md,.yaml,.yml" onChange={e => {
         props.importFiles(Array.from(e.currentTarget.files ?? []));
         e.currentTarget.value = "";
