@@ -14,12 +14,17 @@ fn reads_claude_windows() {
     let usage = json!({
         "five_hour": {"utilization": 42.0, "resets_at": "2026-12-13T04:00:00+00:00"},
         "seven_day": {"utilization": 13.5, "resets_at": null},
-        "seven_day_opus": null,
+        "seven_day_opus": {"utilization": 60.0, "resets_at": null},
+        "seven_day_sonnet": null,
         "extra_usage": {"utilization": 99.0}
     });
     let windows = claude_windows(&usage);
-    let labels: Vec<_> = windows.iter().map(|w| (w.label.as_str(), w.used_pct, w.resets_at)).collect();
-    assert_eq!(labels, [("five_hour", 42.0, Some(1_797_134_400)), ("seven_day", 13.5, None)]);
+    let labels: Vec<_> = windows.iter().map(|w| (w.label.as_str(), w.scope.as_deref(), w.used_pct, w.resets_at)).collect();
+    assert_eq!(labels, [
+        ("five_hour", None, 42.0, Some(1_797_134_400)),
+        ("seven_day", None, 13.5, None),
+        ("seven_day", Some("opus"), 60.0, None),
+    ]);
 }
 
 #[test]
@@ -66,9 +71,10 @@ fn reads_agy_buckets() {
             {"id": "c", "name": "Off", "window": "monthly", "disabled": true}
         ]}
     ]}}});
-    let got: Vec<_> = agy_windows(&data).into_iter().map(|w| (w.label, w.used_pct, w.resets_at)).collect();
+    let got: Vec<_> = agy_windows(&data).into_iter().map(|w| (w.label, w.scope, w.used_pct, w.resets_at)).collect();
+    let gemini = Some("Gemini models".to_owned());
     assert_eq!(got, [
-        ("Gemini models · 5h".into(), 25.0, None),
-        ("Gemini models · weekly".into(), 50.0, Some(1_797_134_400)),
+        ("five_hour".into(), gemini.clone(), 25.0, None),
+        ("seven_day".into(), gemini, 50.0, Some(1_797_134_400)),
     ]);
 }
