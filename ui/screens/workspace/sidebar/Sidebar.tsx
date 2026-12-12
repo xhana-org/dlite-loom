@@ -57,7 +57,7 @@ export function Sidebar(props:{
     return <Show when={editing() === p.id} fallback={
       <button class={p.class} title={p.title} onClick={() => p.onClick()} onDblClick={() => setEditing(p.id)}>{p.name}</button>
     }>
-      <input class={css.rename} value={p.name} aria-label="이름" maxLength={48}
+      <input class={css.rename} value={p.name} aria-label="이름" maxlength={48}
         ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
         onKeyDown={e => {
           e.stopPropagation();
@@ -94,7 +94,7 @@ export function Sidebar(props:{
       <For each={props.layout.workspaces} keyed={w => w.id}>{w =>
         <li class={css.workspace} data-active={w().id === props.layout.active ? "" : undefined}>
           <div class={css.head} onContextMenu={e => workspaceMenu(e, w())}>
-            <button class={css.fold} aria-expanded={!w().collapsed} aria-label={w().collapsed ? "탭 펼치기" : "탭 접기"}
+            <button class={css.fold} aria-expanded={w().collapsed ? "false" : "true"} aria-label={w().collapsed ? "탭 펼치기" : "탭 접기"}
               onClick={() => handlers.toggle(w().id)}>{w().collapsed ? "▸" : "▾"}</button>
             <Name id={w().id} name={w().name} class={css.name} title={w().folder ?? "홈 폴더"}
               onClick={() => props.change(l => ops.selectWorkspace(l, w().id))}/>
