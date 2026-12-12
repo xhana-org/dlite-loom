@@ -291,6 +291,11 @@ impl Startup {
         old != self.menu || moved
     }
 
+    /// A menu before the conversation (trust the folder, update) waits for the user's answer.
+    pub fn asking(&self) -> bool {
+        !self.started && self.menu.is_some()
+    }
+
     /// Numbers the conversation's first submission once the chat has started; `turn` is the
     /// number the next submission gets.
     pub fn begin_at(&mut self, turn: u64) {

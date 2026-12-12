@@ -433,6 +433,8 @@ pub(crate) struct Queue {
     items: VecDeque<Line>,
     not_before: Option<Instant>,
     deadline: Option<Instant>,
+    /// Prompts the queue gave up on, for the user to send again.
+    lost: Vec<String>,
 }
 
 /// Time to let the agent take the previous line before the next one is typed.
@@ -449,6 +451,9 @@ pub(crate) struct Ready {
     pub editor_empty: bool,
     /// No output for `QUIET`.
     pub quiet: bool,
+    /// The agent shows a menu that waits for the user (trust the folder, update); its time
+    /// does not count toward `WAIT`.
+    pub asking: bool,
 }
 
 impl Queue {
@@ -468,8 +473,17 @@ impl Queue {
     pub fn push(&mut self, line: Line) {
         self.items.push_back(line);
     }
+    /// Drops the waiting lines; the prompts among them are kept for `take_lost`.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        let lost = std::mem::take(&mut self.lost);
+        let items = std::mem::take(&mut self.items);
+        *self = Self { lost, ..Self::default() };
+        self.lost.extend(items.into_iter().filter(|line| line.then.is_none()).map(|line| line.text));
+    }
+    /// Prompts dropped since the last call: the agent never showed an empty editor in time,
+    /// exited first, or the line could not be written.
+    pub fn take_lost(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.lost)
     }
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
@@ -483,6 +497,10 @@ impl Queue {
     /// The next line, once the agent's editor shows empty (and, for a switch, the screen is still).
     pub fn next(&mut self, ready: Ready, now: Instant) -> Option<Line> {
         let head = self.items.front()?;
+        if ready.asking {
+            self.deadline = self.deadline.map(|_| now + WAIT);
+            return None;
+        }
         if self.deadline.is_some_and(|d| now >= d) {
             self.clear();
             return None;
@@ -624,7 +642,7 @@ mod tests {
     #[test]
     fn the_queue_types_one_line_per_empty_editor() {
         let start = Instant::now();
-        let ready = |editor_empty, quiet| Ready { editor_empty, quiet };
+        let ready = |editor_empty, quiet| Ready { editor_empty, quiet, asking: false };
         let text = |line: Option<Line>| line.map(|l| l.text);
         let mut queue = Queue::default();
         let sonnet = choice("claude", "sonnet", "");
@@ -642,6 +660,21 @@ mod tests {
         queue.set(vec![Line::prompt("late".into())], start);
         assert_eq!(queue.next(ready(false, true), start + WAIT), None);
         assert!(queue.is_empty());
+        assert_eq!(queue.take_lost(), ["late"]);
+        assert!(queue.take_lost().is_empty());
+    }
+
+    #[test]
+    fn a_menu_at_launch_does_not_use_up_the_wait() {
+        let start = Instant::now();
+        let mut queue = Queue::default();
+        queue.set(vec![Line::prompt("hello".into())], start);
+        let asking = Ready { editor_empty: false, quiet: true, asking: true };
+        // The user reads the trust question for longer than the wait; the prompt stays.
+        assert_eq!(queue.next(asking, start + WAIT * 2), None);
+        let empty = Ready { editor_empty: true, quiet: false, asking: false };
+        assert_eq!(queue.next(empty, start + WAIT * 2 + GAP).map(|l| l.text).as_deref(), Some("hello"));
+        assert!(queue.take_lost().is_empty());
     }
 
     #[test]
@@ -656,11 +689,11 @@ mod tests {
         );
         queue.wait(lines, start);
         assert!(queue.switching() && !queue.has_prompt());
-        let busy = Ready { editor_empty: true, quiet: false };
+        let busy = Ready { editor_empty: true, quiet: false, asking: false };
         assert_eq!(queue.next(busy, start + WAIT * 3), None);
         queue.push(Line::prompt("next".into()));
         assert!(queue.has_prompt());
-        let idle = Ready { editor_empty: true, quiet: true };
+        let idle = Ready { editor_empty: true, quiet: true, asking: false };
         assert_eq!(queue.next(idle, start + WAIT * 3).map(|l| l.text).as_deref(), Some("/model opus"));
     }
 }

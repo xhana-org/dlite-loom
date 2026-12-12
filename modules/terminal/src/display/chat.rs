@@ -599,6 +599,7 @@ pub(super) mod tests {
             reports: Default::default(),
             agent: None,
             agent_wait: None,
+            unsent: None,
             agent_known: Default::default(),
             rows,
             blocks,
