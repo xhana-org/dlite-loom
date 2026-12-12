@@ -1,7 +1,7 @@
 import { For, onSettled, Show } from "solid-js";
 import type { QuotaReport } from "../../../services/quota";
 import { grow, muted } from "../Workspace.css";
-import { ERRORS, NAMES, level, percent, resetTime, windowName } from "./format";
+import { ERRORS, level, percent, resetTime, windowName } from "./format";
 import * as css from "./Quota.css";
 
 type Props = {
@@ -9,7 +9,7 @@ type Props = {
   used:boolean;
   busy:string|null;
   choose:(used:boolean)=>void;
-  refresh:(agent:QuotaReport["agent"])=>void;
+  refresh:(agent:string)=>void;
   close:()=>void;
 };
 
@@ -34,7 +34,7 @@ export function QuotaDialog(props:Props) {
       <For each={props.reports} fallback={<p class={muted}>로그인된 에이전트가 없습니다.</p>}>{r=>(
         <section class={css.agent}>
           <div class={css.agentHead}>
-            <strong class={grow}>{NAMES[r.agent]}</strong>
+            <strong class={grow}>{r.name}</strong>
             <Show when={r.fetched_at}>{at=><span class={muted}>{new Date(at()*1000).toLocaleTimeString()} 조회</span>}</Show>
             <button disabled={props.busy!==null} onClick={()=>props.refresh(r.agent)}>
               {props.busy===r.agent?"조회 중…":"다시 조회"}

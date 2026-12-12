@@ -236,7 +236,7 @@ pub(super) fn project(
     let mut editor = None;
     let lines: Vec<_> = rows.iter().map(Line::read).collect();
     // A hidden cursor during a repaint is not evidence that the editor disappeared.
-    let cursor = if cursor == usize::MAX && !ended {
+    let mut cursor = if cursor == usize::MAX && !ended {
         previous
             .and_then(|f| f.blocks.iter().rfind(|b| b.kind == "prompt"))
             .filter(|b| {
@@ -248,9 +248,20 @@ pub(super) fn project(
     } else {
         cursor
     };
-    let status = footer(rows, &lines, cursor, previous);
     let input = echoes(&lines, submitted);
-    let edges = super::startup::borders(&lines, cursor, &input);
+    let mut edges = super::startup::borders(&lines, cursor, &input);
+    // A TUI can show the terminal cursor away from its composer (placed for an input method,
+    // or caught mid-repaint). Its composer is still the one between the rules at the bottom;
+    // without it a full-screen TUI would fall back to one raw screen block.
+    if edges.is_none()
+        && cursor != usize::MAX
+        && !ended
+        && let Some((top, bottom)) = super::startup::borders(&lines, usize::MAX, &input)
+    {
+        edges = Some((top, bottom));
+        cursor = (top + 1..bottom).find(|&j| lines[j].width > 0).unwrap_or(top + 1);
+    }
+    let status = footer(rows, &lines, cursor, previous);
     let edge = |i: usize| edges.is_some_and(|(top, bottom)| i == top || i == bottom);
     let blank = |i: usize| lines[i].width == 0;
     let mut item: Option<usize> = None;

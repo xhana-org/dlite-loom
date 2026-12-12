@@ -16,12 +16,65 @@ pub trait Shell: Sized {
     fn resize(&self, cols: u16, rows: u16) -> bool;
 }
 
-/// A coding agent whose subscription quota can be read.
+/// A coding agent CLI the terminal can run. This is the one list of agents: adding one here,
+/// plus how its quota is read, is the whole change.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Agent {
     Claude,
     Codex,
     Antigravity,
+}
+
+impl Agent {
+    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Antigravity];
+
+    /// Stable key the UI and saved data use.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Antigravity => "antigravity",
+        }
+    }
+
+    /// Product name; a proper noun, so it is not translated.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude",
+            Agent::Codex => "Codex",
+            Agent::Antigravity => "Antigravity",
+        }
+    }
+
+    /// Executable names that start the agent from a shell.
+    pub const fn launchers(self) -> &'static [&'static str] {
+        match self {
+            Agent::Claude => &["claude"],
+            Agent::Codex => &["codex"],
+            Agent::Antigravity => &["agy"],
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Agent> {
+        Agent::ALL.into_iter().find(|agent| agent.key() == key)
+    }
+
+    /// The agent a shell command line starts: its first word, without a directory or a
+    /// `.exe`/`.cmd` suffix, matched case-insensitively against `launchers`.
+    pub fn from_command(command: &str) -> Option<Agent> {
+        let word = command.split_whitespace().next()?;
+        let file = word.rsplit(['/', '\\']).next()?;
+        let stem = [".exe", ".cmd"].iter()
+            .find_map(|ext| strip_suffix_ignore_case(file, ext))
+            .unwrap_or(file);
+        Agent::ALL.into_iter()
+            .find(|agent| agent.launchers().iter().any(|name| name.eq_ignore_ascii_case(stem)))
+    }
+}
+
+fn strip_suffix_ignore_case<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
+    let cut = s.len().checked_sub(suffix.len())?;
+    (s.is_char_boundary(cut) && s[cut..].eq_ignore_ascii_case(suffix)).then(|| &s[..cut])
 }
 
 /// One quota window: how much of it is used and when it resets (Unix seconds).
@@ -50,6 +103,37 @@ pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
     fn fetch(&self, agent: Agent) -> Result<Self::Windows, QuotaError>;
+    /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the
+    /// provider's side), so it is read only when the user asks.
+    fn on_request(&self, _agent: Agent) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Agent;
+
+    #[test]
+    fn every_agent_round_trips_its_key_and_launchers() {
+        for agent in Agent::ALL {
+            assert_eq!(Agent::from_key(agent.key()), Some(agent));
+            for name in agent.launchers() {
+                assert_eq!(Agent::from_command(name), Some(agent));
+            }
+        }
+        assert_eq!(Agent::from_key("gemini"), None);
+    }
+
+    #[test]
+    fn a_launch_command_names_its_agent() {
+        assert_eq!(Agent::from_command("agy --resume"), Some(Agent::Antigravity));
+        assert_eq!(Agent::from_command(r"C:\tools\Claude.EXE"), Some(Agent::Claude));
+        assert_eq!(Agent::from_command("/usr/local/bin/codex.cmd exec"), Some(Agent::Codex));
+        assert_eq!(Agent::from_command("claude-notes"), None);
+        assert_eq!(Agent::from_command("ls"), None);
+        assert_eq!(Agent::from_command("   "), None);
+    }
 }
 
 /// One diff layer of a repository: a commit against its first parent, the index against

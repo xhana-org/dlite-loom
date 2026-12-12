@@ -24,6 +24,12 @@ pub enum Input {
         x: u16,
         y: u16,
     },
+    /// One wheel step over a full-screen program that scrolls itself.
+    Wheel {
+        x: u16,
+        y: u16,
+        up: bool,
+    },
     Resize {
         cols: u16,
         rows: u16,
@@ -37,6 +43,25 @@ impl Input {
         let all = mode.contains(Mode::REPORT_ALL_KEYS_AS_ESC);
         let kitty = all || mode.contains(Mode::DISAMBIGUATE_ESC_CODES);
         let bytes = match self {
+            Self::Wheel { x, y, up } => {
+                if mode.intersects(Mode::MOUSE_MODE) && x > 0 && y > 0 {
+                    let button = if up { 64 } else { 65 };
+                    if mode.contains(Mode::SGR_MOUSE) {
+                        return Ok(format!("\x1b[<{button};{x};{y}M").into_bytes());
+                    }
+                    if x.max(y) > 223 {
+                        return Err("mouse");
+                    }
+                    return Ok(vec![0x1b, b'[', b'M', 32 + button, (x + 32) as u8, (y + 32) as u8]);
+                }
+                // The alternate screen has no scrollback; programs that ask get arrow keys.
+                if mode.contains(Mode::ALT_SCREEN | Mode::ALTERNATE_SCROLL) {
+                    let arrow = if up { 'A' } else { 'B' };
+                    let lead = if mode.contains(Mode::APP_CURSOR) { 'O' } else { '[' };
+                    return Ok(format!("\x1b{lead}{arrow}").into_bytes());
+                }
+                return Err("mouse");
+            }
             Self::Click { x, y } => {
                 if !mode.intersects(Mode::MOUSE_MODE) || x == 0 || y == 0 {
                     return Err("mouse");
@@ -206,4 +231,13 @@ fn click_requires_mouse_reporting() {
         b"\x1b[<0;5;2M\x1b[<0;5;2m"
     );
     assert_eq!(click().encode(mode).unwrap(), b"\x1b[M %\"\x1b[M#%\"");
+}
+
+#[test]
+fn wheel_reaches_full_screen_programs_only() {
+    let up = |mode| Input::Wheel { x: 3, y: 4, up: true }.encode(mode);
+    assert_eq!(up(Mode::MOUSE_REPORT_CLICK | Mode::SGR_MOUSE).unwrap(), b"\x1b[<64;3;4M");
+    assert_eq!(up(Mode::MOUSE_REPORT_CLICK).unwrap(), b"\x1b[M`#$");
+    assert_eq!(up(Mode::ALT_SCREEN | Mode::ALTERNATE_SCROLL).unwrap(), b"\x1b[A");
+    assert!(up(Mode::ALTERNATE_SCROLL).is_err());
 }
