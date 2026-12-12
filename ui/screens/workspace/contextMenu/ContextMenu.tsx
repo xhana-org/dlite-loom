@@ -1,0 +1,112 @@
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { closeMenu, openedMenu, type ContextMenuEntry, type OpenMenu } from "../interactions/contextMenu";
+import * as css from "./ContextMenu.css";
+
+// 화면에 하나만 마운트되는 우클릭 메뉴 — 무엇을 띄울지는 interactions/menus가 정하고, 여기는
+// 그리기·위치 보정·닫기·키보드 이동만 한다.
+
+export function ContextMenu() {
+  return <Show when={openedMenu()} keyed>{(open) => <Panel open={open} />}</Show>;
+}
+
+const EDGE = 4;
+
+function Panel(props: { open: OpenMenu }) {
+  let root!: HTMLDivElement;
+  const [at, setAt] = createSignal({ x: props.open.x, y: props.open.y });
+  onSettled(() => {
+    // 화면 밖으로 나가면 안쪽으로 밀어 넣는다(오른쪽·아래 가장자리 우클릭).
+    const r = root.getBoundingClientRect();
+    setAt(() => ({
+      x: Math.max(EDGE, Math.min(props.open.x, window.innerWidth - r.width - EDGE)),
+      y: Math.max(EDGE, Math.min(props.open.y, window.innerHeight - r.height - EDGE)),
+    }));
+    root.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
+    // 바깥을 누르면 닫는다. contextmenu는 듣지 않는다 — Windows는 오른쪽 버튼을 뗀 뒤
+    // contextmenu가 따라오는데, 메뉴는 그 떼는 순간에 열리므로 듣으면 열자마자 닫힌다.
+    const outside = (e: Event) => { if (!root.contains(e.target as Node)) closeMenu(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+    };
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("wheel", outside, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", closeMenu);
+    window.addEventListener("resize", closeMenu);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("wheel", outside, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", closeMenu);
+      window.removeEventListener("resize", closeMenu);
+    };
+  });
+  return <div ref={root} class={css.menu} role="menu" style={{ left: at().x + "px", top: at().y + "px" }}
+    onContextMenu={(e) => e.preventDefault()}>
+    <Items entries={props.open.entries} />
+  </div>;
+}
+
+/** 같은 목록 안에서 위·아래로 포커스를 옮긴다(끝에서 돈다). */
+function step(from: HTMLElement, delta: number) {
+  const list = from.closest('[role="menu"]');
+  if (!list) return;
+  const buttons = [...list.querySelectorAll<HTMLButtonElement>(":scope > div > button:enabled")];
+  const i = buttons.indexOf(from as HTMLButtonElement);
+  buttons[(i + delta + buttons.length) % buttons.length]?.focus();
+}
+
+function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void }) {
+  const [expanded, setExpanded] = createSignal<string | null>(null);
+  return <For each={props.entries}>{(entry) => {
+    let sub: HTMLDivElement | undefined;
+    let button!: HTMLButtonElement;
+    const open = () => expanded() === entry.id;
+    function expand(focus: boolean) {
+      setExpanded(() => entry.id);
+      requestAnimationFrame(() => {
+        if (!sub) return;
+        sub.dataset.flip = String(sub.getBoundingClientRect().right > window.innerWidth - EDGE);
+        if (focus) sub.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+      });
+    }
+    return <>
+      <Show when={entry.separatorBefore}><div class={css.separator} role="separator" /></Show>
+      <div class={css.row} onPointerEnter={() => entry.submenu ? expand(false) : setExpanded(() => null)}>
+        <button ref={button} class={css.item} role="menuitem" disabled={entry.disabled}
+          aria-haspopup={entry.submenu ? "menu" : undefined}
+          aria-expanded={entry.submenu ? (open() ? "true" : "false") : undefined}
+          onClick={() => {
+            if (entry.submenu) return expand(true);
+            closeMenu();
+            entry.run?.();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              step(e.currentTarget, e.key === "ArrowDown" ? 1 : -1);
+            } else if (e.key === "ArrowRight" && entry.submenu) {
+              e.preventDefault();
+              expand(true);
+            } else if (e.key === "ArrowLeft" && props.collapse) {
+              e.preventDefault();
+              props.collapse();
+            }
+          }}>
+          {entry.label}
+          <Show when={entry.submenu} fallback={<Show when={entry.keys}><span class={css.keys}>{entry.keys}</span></Show>}>
+            <span class={css.keys}>▸</span>
+          </Show>
+        </button>
+        <Show when={entry.submenu && open()}>
+          <div ref={sub} class={css.submenu} role="menu">
+            <Items entries={entry.submenu!} collapse={() => { setExpanded(() => null); button.focus(); }} />
+          </div>
+        </Show>
+      </div>
+    </>;
+  }}</For>;
+}
