@@ -136,6 +136,9 @@ pub struct Frame {
     settling: bool,
     #[serde(skip)]
     history: usize,
+    /// Session-wide number of `rows[0]`. Once the scrollback is full, every scroll drops its
+    /// oldest row; this keeps counting, so `first + i` names the same line across frames.
+    pub(super) first: usize,
     pub(super) reports: super::reports::Status,
     /// What this window started the running agent with, if it did.
     pub(super) agent: Option<super::Choice>,
@@ -145,8 +148,8 @@ pub struct Frame {
     activity: Activity,
     cursor: Option<(usize, usize)>,
     pub(super) ended: bool,
-    /// Items the user clicked in chat: first row and row count at the click. An agent that
-    /// expands an item in place on a click (Claude Code's "Read 1 file") grows it below.
+    /// Items the user clicked in chat: session line number and row count at the click. An
+    /// agent that expands an item in place on a click (Claude Code's "Read 1 file") grows it below.
     #[serde(skip)]
     expanded: Vec<(usize, usize)>,
 }
@@ -157,7 +160,7 @@ impl Frame {
             return;
         };
         if let Some(b) = self.blocks.iter().find(|b| (b.start..b.end).contains(&row)) {
-            let item = (b.start, b.end - b.start);
+            let item = (self.first + b.start, b.end - b.start);
             self.expanded.retain(|&(start, _)| start != item.0);
             self.expanded.push(item);
             if self.expanded.len() > 16 {
@@ -391,19 +394,21 @@ impl Frame {
             rows.push(Row { runs, wrap, aligned, muted: visible && !plain });
         }
         links::annotate(&mut rows, directory);
-        let rows_len = rows.len();
+        let moved = previous.map_or(0, |p| scrolled(&p.rows, p.history, &rows, history));
+        let first = previous.map_or(0, |p| p.first + moved);
         let (blocks, activity) = chat::project(
             &rows,
             surface,
             cursor.map_or(usize::MAX, |(line, _)| line),
             ended,
-            previous,
+            previous.map(|p| (p, moved)),
             submitted,
         );
         Self {
             text_output:false,
             settling: false,
             history,
+            first,
             mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
             reports: Default::default(),
             agent: None,
@@ -413,10 +418,29 @@ impl Frame {
             cursor,
             ended,
             expanded: previous
-                .map(|p| p.expanded.iter().copied().filter(|&(start, _)| start < rows_len).collect())
+                .map(|p| p.expanded.iter().copied().filter(|&(line, _)| line >= first).collect())
                 .unwrap_or_default(),
         }
     }
+}
+
+const SHIFT_WINDOW: usize = 32;
+
+/// Rows the grid moved up between two captures. Once the scrollback is full, every scroll
+/// drops the oldest row and the same index holds the next line. Scrolled-off history rows
+/// never change, so matching them locates the offset. Before the scrollback fills, row 0 stays
+/// the oldest line and nothing moves.
+fn scrolled(old: &[Row], old_history: usize, next: &[Row], history: usize) -> usize {
+    if old.len() != next.len() || old_history != history || history == 0 {
+        return 0;
+    }
+    (0..=history)
+        .find(|&k| {
+            let window = SHIFT_WINDOW.min(history - k);
+            window > 0 && (0..window).all(|j| old[j + k] == next[j])
+        })
+        // Nothing left in common: the whole scrollback was replaced at once.
+        .unwrap_or(history)
 }
 
 #[cfg(test)]
@@ -689,6 +713,84 @@ mod tests {
         let kinds: Vec<_> = frame.blocks.iter().map(|b| (b.kind, b.start)).collect();
         assert_eq!(kinds, [("flow", 0), ("gap", 1), ("prompt", 3), ("status", 5)]);
         assert_eq!(frame.activity.state, "prompt");
+    }
+
+    #[test]
+    fn line_numbers_keep_counting_once_the_scrollback_is_full() {
+        let (tx, _rx) = sync_channel(8);
+        let size = Size(20, 3);
+        let mut term = Term::new(Config { scrolling_history: 4, ..Config::default() }, &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        let mut frame = Frame::capture(&term, false);
+        for i in 0..12 {
+            parser.advance(&mut term, format!("line {i}\r\n").as_bytes());
+            frame = Frame::capture_after(&term, false, Some(&frame), &[]);
+        }
+        // 12 lines and an empty cursor row in 7 rows: the first 6 were dropped.
+        assert_eq!(frame.first, 6);
+        let line = |f: &Frame, n: usize| f.rows[n - f.first].runs.iter().map(|r| r.text.as_str()).collect::<String>();
+        assert_eq!(line(&frame, 6), "line 6");
+        // Several lines between two captures still count.
+        parser.advance(&mut term, b"a\r\nb\r\nc\r\n");
+        frame = Frame::capture_after(&term, false, Some(&frame), &[]);
+        assert_eq!(line(&frame, 12), "a");
+    }
+
+    #[test]
+    fn a_draft_after_the_no_break_space_is_typed_text() {
+        // Typed in the terminal view, the draft follows the no-break space. Read as no composer,
+        // Enter sent nothing to the chat and the turn never showed there.
+        let (tx, _rx) = sync_channel(8);
+        let size = Size(40, 8);
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        let rule = "─".repeat(40);
+        parser.advance(&mut term, format!("\x1b[?25l{rule}\r\n❯\u{a0}hello 안녕\r\n{rule}").as_bytes());
+        let frame = Frame::capture(&term, false);
+        assert!(frame.blocks.iter().any(|b| (b.kind, b.start) == ("prompt", 1)));
+        assert_eq!(frame.typed().as_deref(), Some("hello 안녕"));
+    }
+
+    #[test]
+    fn a_resize_redraw_keeps_the_chat_at_the_first_turn() {
+        // An inline TUI repaints its whole screen after a resize. The terminal's reflow already
+        // pushed the old top rows (its banner) into the scrollback, so the rows above the
+        // conversation grow, and a row number taken at the first submit points into banners.
+        use std::time::Instant;
+        let (tx, _rx) = sync_channel(8);
+        let size = Size(60, 12);
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        let draw = |cols: usize, conversation: &str| {
+            let rule = "─".repeat(cols);
+            format!(
+                "\x1b[H\x1b[J Logo Agent v1\r\n\x1b[2m Model · Plan\r\n  ~/proj\x1b[0m\r\n\r\n{conversation}{rule}\r\n❯\u{a0}\r\n{rule}"
+            )
+        };
+        parser.advance(&mut term, format!("\x1b[?25l{}", draw(60, "")).as_bytes());
+        let before = Frame::capture(&term, false);
+        let mut gate = startup::Startup::default();
+        assert!(gate.input(&crate::Input::Submit("hi".into()), Some(&before), None, Instant::now()));
+        gate.begin_at(0);
+        let log = [Submission::new("hi").unwrap()];
+        let answered = "❯ hi\r\n\r\n● 안녕하세요!\r\n\r\n";
+        parser.advance(&mut term, draw(60, answered).as_bytes());
+        for cols in [50, 40, 45] {
+            term.resize(Size(cols, 12));
+            parser.advance(&mut term, draw(cols as usize, answered).as_bytes());
+        }
+        let mut frame = Frame::capture_in(&term, false, None, &log, &mut Directory::default());
+        assert!(frame.history > 0, "the reflow kept no rows to repeat");
+        gate.present(&mut frame);
+        let text = |b: &Block| frame.rows[b.start..b.end].iter().flat_map(|r| &r.runs).map(|r| r.text.as_str()).collect::<String>();
+        assert_eq!(frame.blocks[0].kind, "input");
+        assert!(frame.blocks.iter().all(|b| !text(b).contains("Agent v1")));
     }
 
     #[test]

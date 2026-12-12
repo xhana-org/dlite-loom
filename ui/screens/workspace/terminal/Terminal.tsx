@@ -16,13 +16,18 @@ function wideCells(run:Run){
   return cells.length&&cells.length*2===run.width?cells:null;
 }
 
-function Line(props:{row:Row; fixed:boolean}) {
+// `trim` drops the leading blanks too: a status row's indent only places it on the terminal grid.
+function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
   const visibleRuns=createMemo(()=>{
-    const runs=props.row.runs;
+    let runs=props.row.runs;
     if(props.fixed)return runs;
     let end=runs.length;
     while(end&&!runs[end-1]!.text.trimEnd())end--;
-    return runs.slice(0,end);
+    let start=0;
+    if(props.trim)while(start<end&&!runs[start]!.text.trim())start++;
+    runs=runs.slice(start,end);
+    if(props.trim&&runs[0])runs=[{...runs[0],text:runs[0].text.trimStart()},...runs.slice(1)];
+    return runs;
   });
   return <For each={visibleRuns()}  keyed={false}>{(run,i) =>
     <span data-run={i} title={run().link ?? undefined} data-link={run().link??undefined}
@@ -40,6 +45,9 @@ function Line(props:{row:Row; fixed:boolean}) {
         ?run().text.trimEnd():run().text}</span>}
   </For>;
 }
+
+/** How long the pane must keep its size before the shell is resized. */
+const RESIZE_SETTLE_MS=150;
 
 const labels = {
   input:"입력", prompt:"", flow:"", stack:"",
@@ -60,7 +68,7 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
     </details>;
   }
   const kind=()=>props.block.kind;
-  const fixed=()=>kind()==="choice"||kind()==="surface"||kind()==="fixed"||kind()==="status";
+  const fixed=()=>kind()==="choice"||kind()==="surface"||kind()==="fixed";
   const canFold=()=>kind()==="stack"&&props.block.heading_end<props.block.end;
   // Aligned rows (tables, box drawing) keep the terminal grid inside the prose.
   // A soft wrap joins rows only when the text ran to the edge, not when a TUI padded it.
@@ -97,9 +105,9 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
   function lines(start:number,end:number,mono:boolean){
     if(mono)return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>gridRow(start+i,row(),css.row)}</For>;
     return <For each={segments(start,end)} keyed={false}>{segment=>
-      <Show when={segment().grid} fallback={
+      <Show when={segment().grid&&kind()!=="status"} fallback={
         <span data-source-row={segment().start}>
-          <Line row={props.rows[segment().start]!} fixed={false}/>
+          <Line row={props.rows[segment().start]!} fixed={false} trim={kind()==="status"}/>
           <Show when={!joined(props.rows[segment().start]!)&&segment().start+1<end}><br/></Show>
         </span>}>
         <div class={css.grid}>
@@ -175,6 +183,18 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
   const [chatFrame,setChatFrame]=createSignal<Frame>();
   const frame=()=>chat()?chatFrame():terminalFrame();
+  // Rows the agent draws below its editor (model, context, hints) stay pinned above the composer,
+  // as they are, whatever they say; the conversation is everything above the editor.
+  const editorAt=createMemo(()=>{
+    const blocks=chatFrame()?.blocks??[];
+    for(let i=blocks.length-1;i>=0;i--)if(blocks[i]!.kind==="prompt")return i;
+    return blocks.length;
+  });
+  const conversation=createMemo(()=>(chatFrame()?.blocks??[]).slice(0,editorAt()).filter(b=>b.kind!=="prompt"));
+  const agentInfo=createMemo(()=>(chatFrame()?.blocks??[]).slice(editorAt()+1).filter(b=>b.kind==="status"));
+  // Turns by their submission, other output by its session line: neither moves as the scrollback
+  // drops old rows, so a message keeps its element while new lines arrive.
+  const key=(b:Block)=>b.turn!=null?"turn "+b.turn:"line "+((chatFrame()?.first??0)+b.start);
   function present(next:Frame,asChat:boolean){
     if(asChat)setChatFrame(()=>next);
     else setTerminalFrame(()=>next);
@@ -578,13 +598,19 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       pane.addEventListener("click",activate,true);
       pane.addEventListener("keydown",activate,true);
     }
+    // Resize the shell once the pane stops changing. Each resize reflows the scrollback and
+    // makes an inline agent repaint its screen, so a window drag would leave a copy per step.
+    let resizeTimer=0;
     const observer=new ResizeObserver(()=>{
-      if(!live()||!surface.clientHeight)return;
-      const next=dimensions();
-      if(next.cols!==size.cols||next.rows!==size.rows){
-        size=next;
-        void write({Resize:next});
-      }
+      clearTimeout(resizeTimer);
+      resizeTimer=window.setTimeout(()=>{
+        if(disposed||!live()||!surface.clientHeight)return;
+        const next=dimensions();
+        if(next.cols!==size.cols||next.rows!==size.rows){
+          size=next;
+          void write({Resize:next});
+        }
+      },RESIZE_SETTLE_MS);
     });
     const clock=window.setInterval(()=>{
       if(sentAt!==undefined)setElapsed(()=>Math.floor((Date.now()-sentAt!)/1000));
@@ -618,6 +644,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       for(const animation of folds.values())animation.cancel();
       folds.clear();
       observer.disconnect();
+      clearTimeout(resizeTimer);
       clearTimeout(timer);
       clearTimeout(quiet);
       clearInterval(clock);
@@ -663,7 +690,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
       </div>
       <div class={css.feed} ref={feed} hidden={!chat()}>
-        <For each={chatFrame()?.blocks.filter(b=>b.kind!=="prompt")??[]} keyed={b=>b.start}>{block=>
+        <For each={conversation()} keyed={key}>{block=>
           <Message block={block()} rows={chatFrame()!.rows} reveal={reveal}/>}
         </For>
         <Show when={chatFrame()?.settling}>
@@ -714,6 +741,13 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         <div hidden={!chat()}>
           <AgentPicker running={frame()?.agent??null} disabled={!live()}
             onChange={next=>{agentChoice=next}} onError={message=>setError(()=>message)}/>
+        </div>
+      </Show>
+      <Show when={chat()&&agentInfo().length}>
+        <div class={css.agentInfo} aria-label="에이전트 정보">
+          <For each={agentInfo().flatMap(b=>chatFrame()!.rows.slice(b.start,b.end))} keyed={false}>{row=>
+            <div><Line row={row()} fixed={false} trim/></div>}
+          </For>
         </div>
       </Show>
       <div hidden={!chat()} class={css.compose}>

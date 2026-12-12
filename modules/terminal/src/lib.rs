@@ -129,6 +129,8 @@ struct Session<P> {
     tx: SyncSender<WriteRequest>,
     previous: Option<Frame>,
     submitted: Arc<Mutex<WriteLog>>,
+    /// Submissions numbered so far; the next one gets this number.
+    turns: u64,
     /// The choice this window started the running agent with; cleared at the next shell prompt.
     launched: Option<Choice>,
     queue: launch::Queue,
@@ -245,6 +247,7 @@ where
             directory: Default::default(),
             cadence: Default::default(),
             view_changed: false,
+            turns: 0,
             startup: Default::default(),
             reports: Default::default(),
             shell,
@@ -366,17 +369,25 @@ where
             e.dirty = true;
             return Ok(());
         }
-        let submitted = match &input {
-            Input::Submit(text) if text.len() <= 65536 => display::Submission::new(text),
-            // Enter typed in the terminal view submits whatever the composer holds.
-            // Read the live screen: the last polled frame may miss the final keystrokes.
+        // Enter typed in the terminal view submits whatever the composer holds.
+        // Read the live screen: the last polled frame may miss the final keystrokes.
+        let typed = match &input {
             Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" => {
                 Frame::capture_in(&e.term, e.ended, s.previous.as_ref(), &[], &mut Default::default())
                     .typed()
-                    .and_then(|text| display::Submission::new(&text))
+                    .filter(|text| !text.trim().is_empty())
             }
             _ => None,
         };
+        let mut submitted = match &input {
+            Input::Submit(text) if text.len() <= 65536 => display::Submission::new(text),
+            _ => typed.as_deref().and_then(display::Submission::new),
+        };
+        if let Some(entry) = submitted.as_mut() {
+            entry.turn = s.turns;
+            s.turns += 1;
+        }
+        let turn = submitted.map_or(s.turns, |entry| entry.turn);
         let entered = matches!(&input, Input::Submit(_))
             || matches!(&input, Input::Key { key, .. } if key == "Enter");
         let shell = e.shell.seen.then(|| display::startup::ShellView {
@@ -391,7 +402,12 @@ where
         {
             e.shell.input = Some(display::input_position(&e.term));
         }
-        let startup_input = (!s.startup.started || matches!(&input, Input::Submit(_) | Input::Key {key:_,..})).then(|| input.clone());
+        let mut startup_input = (!s.startup.started || matches!(&input, Input::Submit(_) | Input::Key {key:_,..})).then(|| input.clone());
+        // Enter in the terminal view while an agent runs sends the agent's draft, not a shell
+        // command; the shell's marks still point at the command that started the agent.
+        if let Some(text) = typed.filter(|_| !shell.as_ref().is_some_and(|v| v.at_prompt)) {
+            startup_input = Some(Input::Submit(text));
+        }
         let interactive = matches!(&input, Input::Key { .. } | Input::Submit(_) | Input::Click { .. } | Input::Resize { .. });
         let submit = matches!(&input, Input::Submit(_));
         let bytes = input.encode(*e.term.mode())?;
@@ -413,6 +429,7 @@ where
         {
             s.view_changed = true;
         }
+        s.startup.begin_at(turn);
         Ok(())
     }
     /// For a hidden tab with nothing to show: when a read would find nothing (no new output,
@@ -471,16 +488,23 @@ where
         } else if !s.reports.busy()
             && let Some(line) = s.queue.next(frame.editor_text().as_deref() == Some(""), Instant::now())
         {
+            let mut entry = display::Submission::new(&line);
+            if let Some(entry) = entry.as_mut() {
+                entry.turn = s.turns;
+                s.turns += 1;
+            }
+            let turn = entry.map_or(s.turns, |entry| entry.turn);
             let sent = Input::Submit(line.clone())
                 .encode(*e.term.mode())
                 .ok()
-                .and_then(|bytes| s.tx.try_send((bytes, display::Submission::new(&line), None)).ok());
+                .and_then(|bytes| s.tx.try_send((bytes, entry, None)).ok());
             if sent.is_some() {
                 let now = Instant::now();
                 s.cadence.interact(now);
                 s.cadence.submitted(now);
                 let shell = display::startup::ShellView { at_prompt: false, command: None };
                 s.view_changed |= s.startup.input(&Input::Submit(line), s.previous.as_ref(), Some(&shell), now);
+                s.startup.begin_at(turn);
             } else {
                 s.queue.clear();
             }
@@ -492,7 +516,7 @@ where
         s.cadence.changed(
             s.previous.as_ref(),
             &frame,
-            s.startup.output_start(),
+            s.startup.output_start(&frame),
             std::mem::take(&mut s.view_changed),
             touched.as_ref(),
             now,
@@ -751,5 +775,33 @@ mod tests {
         console.input("t1", ask(pick("", ""), "")).unwrap();
         settle();
         assert_eq!(typed(&written), "claude\r");
+    }
+
+    #[test]
+    fn enter_in_the_terminal_view_starts_the_chat_at_the_agents_draft() {
+        use std::time::Duration;
+        let console = Console::<FakeShell>::default();
+        console.start("t1", 40, 8, None).unwrap();
+        let (mut out, _written) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let enter = || Input::Key { key: "Enter".into(), ctrl: false, alt: false, shift: false };
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07codex").unwrap();
+        settle();
+        console.frame("t1", true);
+        console.input("t1", enter()).unwrap();
+        settle();
+        let started = || {
+            let session = console.session("t1").unwrap();
+            let s = session.lock().unwrap();
+            (s.startup.started, s.startup.from_turn)
+        };
+        assert_eq!(started(), (false, None));
+        // The agent runs; the shell's marks still name "codex" as the running command.
+        out.write_all("\r\n\x1b]133;C\x07› 안녕".as_bytes()).unwrap();
+        settle();
+        console.frame("t1", true);
+        console.input("t1", enter()).unwrap();
+        // "codex" was the first submission, the draft the second.
+        assert_eq!(started(), (true, Some(1)));
     }
 }

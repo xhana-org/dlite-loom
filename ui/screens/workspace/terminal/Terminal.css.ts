@@ -69,7 +69,7 @@ export const children=style({
 globalStyle(feed+" :is([data-kind=surface],[data-kind=fixed],[data-kind=status],[data-kind=prompt]) ."+content,{
   fontFamily:v.font.family.mono,fontSize:14,fontVariantLigatures:"none",
 });
-globalStyle(feed+" :is([data-kind=fixed],[data-kind=status]) ."+content,{overflowX:"hidden"});
+globalStyle(feed+" [data-kind=fixed] ."+content,{overflowX:"hidden"});
 globalStyle(feed+" details",{overflow:"clip"});
 globalStyle(feed+" summary",{cursor:"pointer",fontWeight:500,whiteSpace:"pre-wrap",overflowWrap:"anywhere"});
 globalStyle(feed+" progress",{display:"block",width:"100%",height:6,accentColor:c.mint,marginTop:10});
@@ -120,3 +120,8 @@ globalStyle(picker+" input",{flex:"1 1 200px",minWidth:0});
 globalStyle(footer+" "+picker+" button",{padding:"5px 12px",borderRadius:8,fontWeight:600});
 globalStyle(footer+" "+picker+" button[data-quiet]",{background:"transparent",color:c.textMuted});
 export const pickerNote=style({color:c.textMuted,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0,flex:"1 1 160px"});
+// What the agent draws below its editor, pinned above the composer as it is.
+export const agentInfo=style({
+  width:"min(100%,880px)",margin:"auto",fontFamily:v.font.family.mono,fontSize:12,lineHeight:1.6,
+  whiteSpace:"pre-wrap",overflowWrap:"anywhere",
+});

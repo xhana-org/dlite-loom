@@ -17,7 +17,7 @@ pub(crate) struct ChatCadence {
     text_output: bool,
     visible_links: std::collections::HashSet<String>,
     shown: Vec<Row>,
-    shown_history: usize,
+    shown_first: usize,
     volatile: Volatile,
     settle: Option<Duration>,
     settle_until: Option<Instant>,
@@ -84,24 +84,6 @@ fn redrawn(touched: Option<&Touched>, row: usize, width: usize) -> bool {
     left < width && (right >= t.last || t.cursor == row)
 }
 
-const SHIFT_LIMIT: usize = 128;
-const SHIFT_WINDOW: usize = 32;
-
-/// Rows the grid moved up between two frames. Once the scrollback is full, every scroll drops
-/// the oldest row and the same index holds the next line. Scrolled-off history rows never
-/// change, so matching them locates the offset.
-fn shift(old: &[Row], old_history: usize, next: &[Row], history: usize) -> usize {
-    if old.len() != next.len() || old_history != history {
-        return 0;
-    }
-    (0..=SHIFT_LIMIT.min(history))
-        .find(|&k| {
-            let window = SHIFT_WINDOW.min(history - k);
-            window > 0 && (0..window).all(|j| old[j + k] == next[j])
-        })
-        .unwrap_or(0)
-}
-
 const VOLATILE_FOR: Duration = Duration::from_secs(2);
 /// Widest growth a ticking row may take in one capture and still count as a tick, generous
 /// enough for counters that jump several digits or gain a unit.
@@ -134,15 +116,15 @@ impl Volatile {
 // clear and its redraw arriving in separate captures stay a rewrite.
 fn change(
     old: &Frame,
-    (shown, shown_history): (&[Row], usize),
+    (shown, shown_first): (&[Row], usize),
     next: &Frame,
     start: usize,
     touched: Option<&Touched>,
     volatile: &mut Volatile,
     now: Instant,
 ) -> Change {
-    let moved = shift(&old.rows, old.history, &next.rows, next.history);
-    let moved_since_shown = shift(shown, shown_history, &next.rows, next.history);
+    let moved = next.first.saturating_sub(old.first);
+    let moved_since_shown = next.first.saturating_sub(shown_first);
     volatile.moved(moved);
     let mut result = Change::Repaint;
     for block in next
@@ -228,7 +210,7 @@ impl ChatCadence {
         self.immediate |=
             view_changed || next.ended || old.is_none_or(|f| f.reports != next.reports);
         let Some(old) = old else { return };
-        let shown = (self.shown.as_slice(), self.shown_history);
+        let shown = (self.shown.as_slice(), self.shown_first);
         // The comparison still runs while settling so ticking rows are learned.
         if change(old, shown, next, start, touched, &mut self.volatile, now) == Change::Growing
             && !self.settling(now)
@@ -276,14 +258,14 @@ impl ChatCadence {
             let mut out = latest.held(self.drawn.as_ref());
             if out.rows == latest.rows {
                 self.shown.clone_from(&latest.rows);
-                self.shown_history = latest.history;
+                self.shown_first = latest.first;
             }
             self.text_output = false;
             out.text_output = false;
             return Some(out);
         }
         self.shown.clone_from(&latest.rows);
-        self.shown_history = latest.history;
+        self.shown_first = latest.first;
         let mut out = latest.clone();
         out.text_output = std::mem::take(&mut self.text_output);
         self.drawn = Some(out.clone());
@@ -504,7 +486,7 @@ mod tests {
         fn feed(&mut self, bytes: &str) -> (Frame, Option<Touched>) {
             self.parser.advance(&mut self.term, bytes.as_bytes());
             let touched = touched(&mut self.term);
-            let next = Frame::capture(&self.term, false);
+            let next = Frame::capture_after(&self.term, false, Some(&self.previous), &[]);
             (std::mem::replace(&mut self.previous, next), touched)
         }
         fn classify(&mut self, bytes: &str) -> Change {
