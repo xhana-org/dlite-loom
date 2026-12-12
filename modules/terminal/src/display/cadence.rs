@@ -106,7 +106,9 @@ impl Volatile {
         }
     }
     fn recent(&self, row: usize, now: Instant) -> bool {
-        self.0.get(&row).is_some_and(|at| now.duration_since(*at) < VOLATILE_FOR)
+        self.0
+            .get(&row)
+            .is_some_and(|at| now.duration_since(*at) < VOLATILE_FOR)
     }
 }
 
@@ -147,8 +149,7 @@ fn change(
                 continue;
             }
             let tick = volatile.recent(i, now) && current_width <= width + TICK_GROWTH;
-            let growing =
-                current.starts_with(&previous) && !tick && !redrawn(touched, i, width);
+            let growing = current.starts_with(&previous) && !tick && !redrawn(touched, i, width);
             if current_width == width && width > 0 {
                 volatile.0.insert(i, now);
             } else {
@@ -161,7 +162,9 @@ fn change(
             }
         }
     }
-    volatile.0.retain(|_, at| now.duration_since(*at) < VOLATILE_FOR);
+    volatile
+        .0
+        .retain(|_, at| now.duration_since(*at) < VOLATILE_FOR);
     result
 }
 
@@ -330,14 +333,36 @@ mod tests {
         let b = draw("context: 10,000 tokens · 10s");
         let one = draw("상태 7");
         let two = draw("상태 78");
-        assert_eq!(change(&one, (&[], 0), &two, 1, None, &mut Volatile::default(), now), Change::Repaint);
-        assert_eq!(change(&a, (&[], 0), &b, 0, None, &mut Volatile::default(), now), Change::Rewrite);
         assert_eq!(
-            change(&draw("answer 42"), (&[], 0), &draw("answer 43"), 0, None, &mut Volatile::default(), now),
+            change(&one, (&[], 0), &two, 1, None, &mut Volatile::default(), now),
+            Change::Repaint
+        );
+        assert_eq!(
+            change(&a, (&[], 0), &b, 0, None, &mut Volatile::default(), now),
             Change::Rewrite
         );
         assert_eq!(
-            change(&draw("answer 4"), (&[], 0), &draw("answer 42"), 0, None, &mut Volatile::default(), now),
+            change(
+                &draw("answer 42"),
+                (&[], 0),
+                &draw("answer 43"),
+                0,
+                None,
+                &mut Volatile::default(),
+                now
+            ),
+            Change::Rewrite
+        );
+        assert_eq!(
+            change(
+                &draw("answer 4"),
+                (&[], 0),
+                &draw("answer 42"),
+                0,
+                None,
+                &mut Volatile::default(),
+                now
+            ),
             Change::Growing
         );
     }
@@ -382,10 +407,20 @@ mod tests {
         cadence.changed(Some(&early), &echoed, 0, false, None, at(120));
         assert!(!cadence.text_output);
         let held = cadence.take(&echoed, true, at(120)).unwrap();
-        let input = held.blocks.iter().find(|b| b.kind == "input").unwrap().clone();
+        let input = held
+            .blocks
+            .iter()
+            .find(|b| b.kind == "input")
+            .unwrap()
+            .clone();
         assert!(held.settling);
         assert!(held.blocks.iter().all(|b| b.end <= input.end));
-        assert!(echoed.blocks.iter().any(|b| b.kind == "flow" && b.start > input.start));
+        assert!(
+            echoed
+                .blocks
+                .iter()
+                .any(|b| b.kind == "flow" && b.start > input.start)
+        );
         // The window ends and the latest frame is released without a new change.
         assert!(cadence.take(&echoed, true, at(499)).is_none());
         let out = cadence.take(&echoed, true, at(500)).unwrap();
@@ -547,7 +582,14 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         let mut step = |cadence: &mut ChatCadence, bytes: &str| {
             let (old, touched) = screen.feed(bytes);
-            cadence.changed(Some(&old), &screen.previous, 0, false, touched.as_ref(), start);
+            cadence.changed(
+                Some(&old),
+                &screen.previous,
+                0,
+                false,
+                touched.as_ref(),
+                start,
+            );
             screen.previous.clone()
         };
         let first = step(&mut cadence, "✻ Thinking (9s)");
@@ -628,7 +670,10 @@ mod tests {
         assert_eq!(screen.classify("45"), Change::Rewrite);
         screen.classify("\x1b[1;8H912346");
         // Generated text grows the row far past a tick.
-        assert_eq!(screen.classify(" and the answer starts here"), Change::Growing);
+        assert_eq!(
+            screen.classify(" and the answer starts here"),
+            Change::Growing
+        );
     }
 
     #[test]

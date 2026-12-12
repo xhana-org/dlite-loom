@@ -195,17 +195,17 @@ impl Startup {
         if let Some(frame) = screen {
             self.before = frame.first
                 + frame
-                .blocks
-                .iter()
-                .rfind(|b| b.kind == "prompt")
-                .map_or_else(
-                    || {
-                        frame
-                            .cursor
-                            .map_or_else(|| last_content(frame).saturating_sub(1), |c| c.0)
-                    },
-                    |b| b.start,
-                );
+                    .blocks
+                    .iter()
+                    .rfind(|b| b.kind == "prompt")
+                    .map_or_else(
+                        || {
+                            frame
+                                .cursor
+                                .map_or_else(|| last_content(frame).saturating_sub(1), |c| c.0)
+                        },
+                        |b| b.start,
+                    );
         }
         true
     }
@@ -237,11 +237,7 @@ impl Startup {
         let mut options = lines
             .iter()
             .enumerate()
-            .filter(|(_, l)| {
-                patterns()
-                    .options
-                    .is_match(patterns().strip_marks(l))
-            })
+            .filter(|(_, l)| patterns().options.is_match(patterns().strip_marks(l)))
             .map(|(i, _)| i);
         let first = options.next();
         let list = first.filter(|_| options.next().is_some());
@@ -251,13 +247,15 @@ impl Startup {
         };
         // A live composer below the notice means the agent is waiting for a prompt, not a
         // pick: an informational box above it (an update notice at launch) asks nothing.
-        let composer = frame.blocks.iter().rfind(|b| b.kind == "prompt").map(|b| b.start);
+        let composer = frame
+            .blocks
+            .iter()
+            .rfind(|b| b.kind == "prompt")
+            .map(|b| b.start);
         let anchor = anchor.filter(|&i| composer.is_none_or(|row| row < start + i));
         self.menu = if let Some(i) = anchor {
             // Only the question/choice identifies a menu. Surrounding rows are live.
-            let key = hash(
-                patterns().strip_marks(lines[i].trim()).trim(),
-            );
+            let key = hash(patterns().strip_marks(lines[i].trim()).trim());
             (moved || self.dismissed != Some(key)).then_some((
                 start + i.saturating_sub(3),
                 end,

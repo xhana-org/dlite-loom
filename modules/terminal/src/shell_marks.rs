@@ -44,7 +44,10 @@ impl Scanner {
         while let Some(at) = rest.windows(2).position(|w| w == b"\x1b]") {
             let body = &rest[at + 2..];
             let known = [&b"133;"[..], b"7;"];
-            if known.iter().any(|p| body.len() < p.len() && p.starts_with(body)) {
+            if known
+                .iter()
+                .any(|p| body.len() < p.len() && p.starts_with(body))
+            {
                 // Too short to tell whether this is a mark.
                 out(Piece::Output(&rest[..at]));
                 self.carry = rest[at..].to_vec();
@@ -55,14 +58,11 @@ impl Scanner {
                 rest = &rest[at + 2..];
                 continue;
             }
-            let end = body
-                .iter()
-                .enumerate()
-                .find_map(|(i, &b)| match b {
-                    0x07 => Some((i, 1)),
-                    0x1b if body.get(i + 1) == Some(&b'\\') => Some((i, 2)),
-                    _ => None,
-                });
+            let end = body.iter().enumerate().find_map(|(i, &b)| match b {
+                0x07 => Some((i, 1)),
+                0x1b if body.get(i + 1) == Some(&b'\\') => Some((i, 2)),
+                _ => None,
+            });
             let Some((len, terminator)) = end else {
                 if body.len() < LIMIT {
                     out(Piece::Output(&rest[..at]));

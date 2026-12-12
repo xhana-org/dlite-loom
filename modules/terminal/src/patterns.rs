@@ -51,7 +51,9 @@ pub(crate) struct Patterns {
 impl Patterns {
     /// The text after a composer mark at the very start of `text`, if it has one.
     pub fn composer_tail<'a>(&self, text: &'a str) -> Option<&'a str> {
-        self.composer.iter().find_map(|mark| text.strip_prefix(mark.as_str()))
+        self.composer
+            .iter()
+            .find_map(|mark| text.strip_prefix(mark.as_str()))
     }
     pub fn is_composer(&self, text: &str) -> bool {
         self.composer_tail(text).is_some()
@@ -166,22 +168,44 @@ fn composer_marks_are_data_with_bundled_fallback() {
     fields.remove("composer");
     fields.remove("selection");
     fields.remove("radio");
-    let old = serde_json::from_value::<PatternData>(file.clone()).unwrap().compile().unwrap();
+    let old = serde_json::from_value::<PatternData>(file.clone())
+        .unwrap()
+        .compile()
+        .unwrap();
     assert_eq!(old.composer_tail("❯ draft"), Some(" draft"));
     assert_eq!(old.strip_marks("  │ › 1. Yes"), "1. Yes");
     file["composer"] = serde_json::json!(["◆"]);
-    let custom = serde_json::from_value::<PatternData>(file.clone()).unwrap().compile().unwrap();
+    let custom = serde_json::from_value::<PatternData>(file.clone())
+        .unwrap()
+        .compile()
+        .unwrap();
     assert_eq!(custom.composer_tail("◆ draft"), Some(" draft"));
     assert_eq!(custom.composer_tail("❯ draft"), None);
-    for bad in [serde_json::json!([]), serde_json::json!(["a b"]), serde_json::json!(["long"])] {
+    for bad in [
+        serde_json::json!([]),
+        serde_json::json!(["a b"]),
+        serde_json::json!(["long"]),
+    ] {
         file["composer"] = bad;
-        assert!(serde_json::from_value::<PatternData>(file.clone()).unwrap().compile().is_none());
+        assert!(
+            serde_json::from_value::<PatternData>(file.clone())
+                .unwrap()
+                .compile()
+                .is_none()
+        );
     }
 }
 
 #[test]
 fn launchers_saved_by_older_versions_are_ignored() {
     let mut file: serde_json::Value = serde_json::from_str(DEFAULT_PATTERNS).unwrap();
-    file.as_object_mut().unwrap().insert("launchers".into(), serde_json::json!(["(?i)^claude$"]));
-    assert!(serde_json::from_value::<PatternData>(file).unwrap().compile().is_some());
+    file.as_object_mut()
+        .unwrap()
+        .insert("launchers".into(), serde_json::json!(["(?i)^claude$"]));
+    assert!(
+        serde_json::from_value::<PatternData>(file)
+            .unwrap()
+            .compile()
+            .is_some()
+    );
 }
