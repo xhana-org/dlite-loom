@@ -1,0 +1,348 @@
+//! User settings: the one list of keys with their defaults and limits, how `settings.json`
+//! is read and written, and the live store that modules subscribe to.
+//!
+//! Adding a setting: a field in `loom_contract::Settings`, a row in [`KEYS`], a line in
+//! [`typed`], and a row in the screen's list (`ui/screens/workspace/settings/catalog.ts`).
+
+use loom_contract::{ChatSettings, Settings, UsageSettings};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use std::sync::Mutex;
+
+/// Format version written to settings.json. Bump it together with a step in `migrate`.
+pub const VERSION: u64 = 1;
+
+/// Lines the chat history archive keeps per session (default 5000).
+pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
+/// Agent usage shows used (true) or remaining (false, the default).
+pub const USAGE_SHOW_USED: &str = "usage.showUsed";
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Kind {
+    /// A whole number kept within `min..=max`.
+    Count { min: u32, max: u32, default: u32 },
+    Toggle { default: bool },
+}
+
+/// One setting. `key` is dotted: `chat.historyLines` is `{"chat":{"historyLines":…}}` in the file.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Key {
+    pub key: &'static str,
+    #[serde(flatten)]
+    pub kind: Kind,
+}
+
+pub const KEYS: &[Key] = &[
+    Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 5_000 } },
+    Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
+];
+
+fn find(key: &str) -> Option<&'static Key> {
+    KEYS.iter().find(|k| k.key == key)
+}
+
+fn default_value(key: &Key) -> Value {
+    match key.kind {
+        Kind::Count { default, .. } => default.into(),
+        Kind::Toggle { default } => default.into(),
+    }
+}
+
+/// The value kept for `key`, or None when it has the wrong type. Counts outside the limits
+/// are pulled to the nearest limit.
+fn check(key: &Key, value: &Value) -> Option<Value> {
+    match key.kind {
+        Kind::Count { min, max, .. } => {
+            let n = value.as_i64().or_else(|| value.as_f64().filter(|f| f.is_finite()).map(|f| f.round() as i64))?;
+            Some(n.clamp(min as i64, max as i64).into())
+        }
+        Kind::Toggle { .. } => value.as_bool().map(Value::from),
+    }
+}
+
+fn pointer(key: &str) -> String {
+    key.split('.').fold(String::new(), |path, part| path + "/" + part)
+}
+
+/// Puts `value` at the dotted `key`, making objects on the way (a non-object in the way is replaced).
+fn place(document: &mut Value, key: &str, value: Value) {
+    let mut node = document;
+    for part in key.split('.') {
+        if !node.is_object() {
+            *node = Value::Object(Map::new());
+        }
+        node = node.as_object_mut().unwrap().entry(part).or_insert(Value::Null);
+    }
+    *node = value;
+}
+
+/// Brings an older file's layout up to [`VERSION`]. A newer file is read as it is: keys this
+/// build doesn't know stay in the file untouched.
+fn migrate(document: &mut Value) {
+    if !document.is_object() {
+        *document = Value::Object(Map::new());
+    }
+    let version = document.get("version").and_then(Value::as_u64).unwrap_or(0);
+    // Version 0 (no field) has the same layout as 1.
+    if version < VERSION {
+        document["version"] = VERSION.into();
+    }
+}
+
+/// Every known key's checked value; a missing or mistyped one is its default.
+fn values(document: &Value) -> Map<String, Value> {
+    KEYS.iter()
+        .map(|key| {
+            let value = document.pointer(&pointer(key.key)).and_then(|v| check(key, v)).unwrap_or_else(|| default_value(key));
+            (key.key.to_owned(), value)
+        })
+        .collect()
+}
+
+fn count(values: &Map<String, Value>, key: &str) -> u32 {
+    values.get(key).and_then(Value::as_u64).unwrap_or(0) as u32
+}
+
+fn toggle(values: &Map<String, Value>, key: &str) -> bool {
+    values.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The typed settings of checked values.
+fn typed(values: &Map<String, Value>) -> Settings {
+    Settings {
+        chat: ChatSettings { history_lines: count(values, CHAT_HISTORY_LINES) },
+        usage: UsageSettings { show_used: toggle(values, USAGE_SHOW_USED) },
+    }
+}
+
+/// Settings from a settings.json document (missing keys, wrong types and unknown keys are fine).
+pub fn read(document: &Value) -> Settings {
+    let mut document = document.clone();
+    migrate(&mut document);
+    typed(&values(&document))
+}
+
+pub fn defaults() -> Settings {
+    read(&Value::Null)
+}
+
+/// What the settings screen shows: every key's value (flat, dotted keys), the key list with
+/// limits, and why the file wasn't used if it wasn't.
+#[derive(Clone, Debug, Serialize)]
+pub struct View {
+    pub values: Map<String, Value>,
+    pub keys: &'static [Key],
+    /// `FORMAT` (the file isn't JSON; saving replaces it) or `READ`; defaults are in use.
+    pub problem: Option<&'static str>,
+}
+
+type Listener = Box<dyn Fn(&Settings) + Send + Sync>;
+
+struct State {
+    /// The file as read, unknown keys included, so a save keeps them.
+    document: Value,
+    settings: Settings,
+    problem: Option<&'static str>,
+}
+
+/// The app's one live settings store. Modules fetch from it themselves (policy subscription,
+/// 6-2): `loom_policy::store().current().chat.history_lines`, or [`Store::subscribe`] to hear
+/// changes. Until the app has loaded settings.json it holds the defaults.
+pub fn store() -> &'static Store {
+    static STORE: std::sync::OnceLock<Store> = std::sync::OnceLock::new();
+    STORE.get_or_init(Store::default)
+}
+
+/// Live settings. The app loads it once from settings.json and saves edits through it;
+/// modules read [`Store::current`] or [`Store::subscribe`] and never open the file.
+pub struct Store {
+    state: Mutex<State>,
+    listeners: Mutex<Vec<Listener>>,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        let mut document = Value::Null;
+        migrate(&mut document);
+        Store {
+            state: Mutex::new(State { settings: read(&document), document, problem: None }),
+            listeners: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl Store {
+    /// Takes the file's content (`Value::Null` when there is no file yet). `older` fills keys the
+    /// file doesn't have from preferences that used to live in their own files; they are written
+    /// on the next save. Notifies subscribers.
+    pub fn load(&self, file: Result<Value, &'static str>, older: impl IntoIterator<Item = (&'static str, Value)>) {
+        let (mut document, problem) = match file {
+            Ok(document) => (document, None),
+            Err(problem) => (Value::Null, Some(problem)),
+        };
+        migrate(&mut document);
+        for (key, value) in older {
+            let known = find(key).and_then(|k| check(k, &value));
+            if let Some(value) = known.filter(|_| document.pointer(&pointer(key)).is_none()) {
+                place(&mut document, key, value);
+            }
+        }
+        let settings = read(&document);
+        *self.state.lock().unwrap() = State { document, settings, problem };
+        self.notify(settings);
+    }
+
+    pub fn current(&self) -> Settings {
+        self.state.lock().unwrap().settings
+    }
+
+    pub fn view(&self) -> View {
+        let state = self.state.lock().unwrap();
+        View { values: values(&state.document), keys: KEYS, problem: state.problem }
+    }
+
+    /// Calls `listener` now with the current settings and again after every load or save.
+    /// A listener must not subscribe from inside its call.
+    pub fn subscribe(&self, listener: impl Fn(&Settings) + Send + Sync + 'static) {
+        let mut listeners = self.listeners.lock().unwrap();
+        listener(&self.current());
+        listeners.push(Box::new(listener));
+    }
+
+    /// Applies `changes` (dotted key → value), hands the whole new document to `persist`, and
+    /// only when that succeeds makes it current and notifies subscribers. An unknown key is
+    /// refused with `KEY`, a wrong type with `VALUE`; counts are kept within their limits.
+    pub fn edit<E: From<&'static str>>(
+        &self,
+        changes: Map<String, Value>,
+        persist: impl FnOnce(&Value) -> Result<(), E>,
+    ) -> Result<View, E> {
+        let settings = {
+            let mut state = self.state.lock().unwrap();
+            let mut document = state.document.clone();
+            for (key, value) in &changes {
+                let known = find(key).ok_or("KEY")?;
+                place(&mut document, key, check(known, value).ok_or("VALUE")?);
+            }
+            persist(&document)?;
+            state.settings = read(&document);
+            state.document = document;
+            state.problem = None;
+            state.settings
+        };
+        self.notify(settings);
+        Ok(self.view())
+    }
+
+    fn notify(&self, settings: Settings) {
+        for listener in self.listeners.lock().unwrap().iter() {
+            listener(&settings);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn changes(value: Value) -> Map<String, Value> {
+        value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn defaults_when_missing_or_mistyped() {
+        assert_eq!(defaults().chat.history_lines, 5_000);
+        assert!(!defaults().usage.show_used);
+        let settings = read(&json!({"chat": {"historyLines": "lots"}, "usage": {"showUsed": 1}}));
+        assert_eq!(settings, defaults());
+        assert_eq!(read(&json!([1, 2])), defaults());
+        assert_eq!(read(&json!({"chat": 3})), defaults());
+    }
+
+    #[test]
+    fn counts_stay_within_limits() {
+        assert_eq!(read(&json!({"chat": {"historyLines": 12}})).chat.history_lines, 500);
+        assert_eq!(read(&json!({"chat": {"historyLines": -4}})).chat.history_lines, 500);
+        assert_eq!(read(&json!({"chat": {"historyLines": 9e9}})).chat.history_lines, 100_000);
+        assert_eq!(read(&json!({"chat": {"historyLines": 7000.4}})).chat.history_lines, 7_000);
+    }
+
+    #[test]
+    fn edit_keeps_unknown_keys_and_writes_nested() {
+        let store = Store::default();
+        store.load(Ok(json!({"version": 1, "chat": {"historyLines": 800, "later": true}, "theme": "x"})), []);
+        let mut written = Value::Null;
+        let view = store
+            .edit(changes(json!({"chat.historyLines": 9000, "usage.showUsed": true})), |doc| {
+                written = doc.clone();
+                Ok::<_, &str>(())
+            })
+            .unwrap();
+        assert_eq!(written, json!({"version": 1, "chat": {"historyLines": 9000, "later": true}, "theme": "x", "usage": {"showUsed": true}}));
+        assert_eq!(view.values["chat.historyLines"], 9000);
+        assert_eq!(store.current().chat.history_lines, 9000);
+        assert!(store.current().usage.show_used);
+    }
+
+    #[test]
+    fn edit_refuses_unknown_key_and_wrong_type() {
+        let store = Store::default();
+        let ok = |_: &Value| Ok::<_, &str>(());
+        assert_eq!(store.edit(changes(json!({"chat.nope": 1})), ok).unwrap_err(), "KEY");
+        assert_eq!(store.edit(changes(json!({"usage.showUsed": "yes"})), ok).unwrap_err(), "VALUE");
+        assert_eq!(store.current(), defaults());
+    }
+
+    #[test]
+    fn failed_save_changes_nothing() {
+        let store = Store::default();
+        let result = store.edit(changes(json!({"chat.historyLines": 900})), |_| Err("WRITE"));
+        assert_eq!(result.unwrap_err(), "WRITE");
+        assert_eq!(store.current(), defaults());
+    }
+
+    #[test]
+    fn subscribers_hear_now_and_after_each_change() {
+        let store = Store::default();
+        let seen = Arc::new(AtomicU32::new(0));
+        let sink = seen.clone();
+        store.subscribe(move |s| sink.store(s.chat.history_lines, Ordering::SeqCst));
+        assert_eq!(seen.load(Ordering::SeqCst), 5_000);
+        store.edit(changes(json!({"chat.historyLines": 1234})), |_| Ok::<_, &str>(())).unwrap();
+        assert_eq!(seen.load(Ordering::SeqCst), 1_234);
+        store.load(Ok(json!({"chat": {"historyLines": 600}})), []);
+        assert_eq!(seen.load(Ordering::SeqCst), 600);
+    }
+
+    #[test]
+    fn older_files_fill_only_missing_keys() {
+        let store = Store::default();
+        store.load(Ok(Value::Null), [(USAGE_SHOW_USED, Value::Bool(true))]);
+        assert!(store.current().usage.show_used);
+        store.load(Ok(json!({"usage": {"showUsed": false}})), [(USAGE_SHOW_USED, Value::Bool(true))]);
+        assert!(!store.current().usage.show_used);
+    }
+
+    #[test]
+    fn broken_file_reports_and_uses_defaults() {
+        let store = Store::default();
+        store.load(Err("FORMAT"), []);
+        assert_eq!(store.view().problem, Some("FORMAT"));
+        assert_eq!(store.current(), defaults());
+        store.edit(changes(json!({"usage.showUsed": true})), |_| Ok::<_, &str>(())).unwrap();
+        assert_eq!(store.view().problem, None);
+    }
+
+    #[test]
+    fn newer_version_is_kept() {
+        let store = Store::default();
+        store.load(Ok(json!({"version": 7})), []);
+        let mut written = Value::Null;
+        store.edit(changes(json!({"usage.showUsed": true})), |doc| { written = doc.clone(); Ok::<_, &str>(()) }).unwrap();
+        assert_eq!(written["version"], 7);
+    }
+}

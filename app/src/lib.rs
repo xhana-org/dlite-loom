@@ -257,15 +257,35 @@ async fn quota_refresh(app: tauri::AppHandle, agent: String) -> Result<Option<lo
     tauri::async_runtime::spawn_blocking(move || app.state::<Quota>().refresh(&agent)).await.map_err(|_| "QUOTA")
 }
 
-/// Whether usage shows as used (true) or remaining (false, the default).
+/// Settings for the screen: every value, the key list with limits, and a file problem if any.
 #[tauri::command]
-async fn quota_view(app: tauri::AppHandle) -> Result<bool, &'static str> {
-    app_data(&app)?.access(Record::QuotaView, loom_file::read_app_json)
+fn settings() -> loom_policy::View {
+    loom_policy::store().view()
 }
 
+/// Saves changed settings (dotted key → value) and returns them as kept; subscribers and the
+/// `settings-changed` event hear about it only once the file is written.
 #[tauri::command]
-async fn save_quota_view(app: tauri::AppHandle, used: bool) -> Result<(), &'static str> {
-    app_data(&app)?.access(Record::QuotaView, |path| loom_file::write_app_json(path, &used))
+async fn save_settings(app: tauri::AppHandle, changes: serde_json::Map<String, serde_json::Value>) -> Result<loom_policy::View, &'static str> {
+    let data = app_data(&app)?;
+    loom_policy::store().edit(changes, |document| {
+        data.access(Record::Settings, |path| loom_file::write_app_json(path, document))
+    })
+}
+
+/// Loads settings.json (taking the usage view from quota-view.json, where it used to live,
+/// if settings.json has none) and tells the screen about every change.
+fn wire_settings(app: &tauri::AppHandle) {
+    let store = loom_policy::store();
+    if let Ok(data) = app_data(app) {
+        let file = data.access(Record::Settings, loom_file::read_app_json::<serde_json::Value>);
+        let older = data.access(Record::QuotaView, loom_file::read_app_json::<Option<bool>>).ok().flatten();
+        store.load(file, older.map(|used| (loom_policy::USAGE_SHOW_USED, used.into())));
+    }
+    let handle = app.clone();
+    store.subscribe(move |_| {
+        let _ = handle.emit("settings-changed", loom_policy::store().view());
+    });
 }
 
 type Git = loom_git::Workbench<git_cli::GitCli>;
@@ -351,6 +371,7 @@ pub fn run() {
     local_shell::set_env(loom_terminal::shell_env());
     tauri::Builder::default()
         .setup(|app| {
+            wire_settings(app.handle());
             #[cfg(desktop)]
             if let Some(window) = app.get_webview_window("main") {
                 let size = app_data(app.handle()).and_then(|data| data.access(Record::Window, loom_file::read_app_json::<(u32,u32)>)).unwrap_or_default();
@@ -403,8 +424,8 @@ pub fn run() {
             save_usage_history,
             quota_snapshot,
             quota_refresh,
-            quota_view,
-            save_quota_view,
+            settings,
+            save_settings,
             git_pick_folder,
             git_overview,
             git_open,

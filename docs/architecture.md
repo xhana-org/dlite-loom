@@ -5,7 +5,8 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다.
+- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다. `Settings`(소유자 policy)는 사용자 설정의 타입 값이다.
+- **core/policy (loom_policy):** 사용자 설정의 키 목록(`KEYS`: 점 표기 키, 종류, 기본값, 한도), `settings.json` 형식(버전, 중첩 객체), 앱 하나의 살아 있는 저장소 `loom_policy::store()`를 소유한다. 읽기는 관대하다: 없는 키·타입이 틀린 키는 기본값, 범위 밖 숫자는 가까운 한도로, 모르는 키(새 버전이 쓴 것 포함)는 파일에 그대로 둔다. 파일이 JSON이 아니면 기본값을 쓰고 화면에 알리며, 저장하면 새로 쓴다. 변경은 파일 쓰기가 성공한 뒤에만 현재 값이 되고 구독자에게 알린다.
 - **모듈:** `modules/git`(loom_git)은 작업 폴더의 git을 층 스택(위에서부터 작업 트리 → 스테이징 → 기준에 없는 HEAD 커밋 최신순 50개, 맨 아래 기준)으로 조립하고, 사용자가 고른 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 소유한다. 기준은 사용자가 고른 값, 없으면 현재 브랜치의 upstream, 그것도 없으면 커밋 층 없음.
 - **모듈:** `modules/workspace`(loom_workspace)는 사이드바 배치(`workspaces.json`)를 소유한다. 워크스페이스 = 작업 폴더 하나(없으면 홈)와 그 아래 탭 목록, 탭 = 터미널 세션 하나(탭 id가 세션 키). 워크스페이스 32개·워크스페이스당 탭 16개, 탭 id는 모든 워크스페이스에서 유일. 재시작 후에는 배치만 복원하고 셸은 탭을 처음 열 때 새로 시작한다.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
@@ -25,7 +26,8 @@
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
 | 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 마지막 rate_limits — 파일 끝에서 거꾸로 읽다 찾으면 멈춤, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
 | 6-6 | app → loom_quota::Meter | quota_snapshot·quota_refresh, Claude·Codex는 마지막 조회가 5분 지났을 때만 다시 읽고 Antigravity는 요청 시에만 읽음(호출마다 구글 쪽 쿼터 갱신). 초기화 시각이 지난 창은 0%. 에이전트마다 5h·주간에서 가장 많이 쓴 창 하나씩을 summary로 표시(하단바용) |
-| 6-6 | app → storage_io::AppData + loom_file | quota_view·save_quota_view, quota-view.json에 사용량 표시 방식(false=남음 기본, true=사용됨) 저장 |
+| 6-6 | app → storage_io::AppData + loom_file + loom_policy::store | settings·save_settings(바뀐 키만, 점 표기 키 → 값), settings.json 읽기·저장과 `settings-changed` 이벤트(전체 View). 시작할 때 settings.json에 `usage.showUsed`가 없으면 예전 quota-view.json 값을 이어받아 다음 저장 때 씀(quota-view.json은 지우지 않음) |
+| 6-2 | modules → loom_policy::store() | 모듈이 설정을 직접 읽음: `store().current()`(타입 값) 또는 `store().subscribe(\|s\| …)`(지금 한 번, 이후 바뀔 때마다). 채팅 기록 보관소가 `chat.historyLines`를 읽을 자리 |
 | 6-1 | modules/git → Repository (소유자 git) ← integrations/git_cli::GitCli | 설치된 git 실행 파일의 기계용 출력만 읽음: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(층별 파일, 충돌 경로 1개로 합침), NUL 구분 `log`·`for-each-ref` 서식, 통합 diff 문법(hunk 범위 수만큼 줄 읽기, 파일당 4000줄·8 MiB). 추적 안 된 파일은 `ls-files --others --exclude-standard`, 내용은 `diff --no-index /dev/null`. `GIT_OPTIONAL_LOCKS=0`(index 잠금 안 잡음), `--literal-pathspecs`, 사용자 입력 이름은 `-`로 시작 금지·`--end-of-options`, Windows는 콘솔 창 없이 실행 |
 | 6-6 | app → storage_io::AppData + loom_file + loom_git::Workbench | git_overview(folder: 보이는 워크스페이스의 폴더, 없으면 저장된 작업 폴더)·git_pick_folder·git_open·git_set_base·git_files·git_patch·git_switch·git_create_branch, git-view.json에 작업 폴더와 저장소 루트별 기준 저장. 전환·생성 후 새 스택 반환, git의 거절은 GIT_REFUSED + git 원문 |
 | 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
@@ -73,7 +75,7 @@
 | services/external.ts | 네이티브 드롭 단일 창구(watchDropZone: 진입·이동·이탈·놓기, CSS 픽셀 좌표), 문서 가져오기·파일 조회 IPC |
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
 | services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
-| TitleBar.tsx | 화면 전환(세션·스킬 베이크·Git), 문서 가져오기, 네이티브 창 조작 |
+| TitleBar.tsx | 화면 전환(세션·스킬 베이크·Git), 문서 가져오기, 설정 열기, 네이티브 창 조작 |
 | Divider.tsx | 그래프·문서 너비와 속성 패널 높이 조절, 접기 버튼 및 드래그 시작 비율로 복원 |
 | inspector/Scripts.tsx | 스크립트 등록·명세 편집과 로컬 실행 |
 | state/blocks.ts | 경로 중복 회피, 입력 칩 분리 (템플릿 블록 구간은 bake 결과 `blocks`) |
@@ -101,9 +103,13 @@
 | document/Catalog.tsx | 탭 계층 모델 정의 편집 |
 | state/models.ts | 모델 정의 파싱·직렬화, 선택 키, when 이력 병합 |
 | services/usage.ts | when 이력 읽기·쓰기 IPC |
-| services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회, 남음·사용됨 표시 방식 IPC |
+| services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회 IPC |
 | quota/StatusBar.tsx | 하단바, 에이전트별 summary 창(5h·주간)의 남음/사용됨 %, 1분마다 백엔드 최신값 요청, 로그인 없는 에이전트 숨김, 클릭 시 다이얼로그 |
-| quota/QuotaDialog.tsx | 모든 창의 막대·초기화 시각, 남음·사용됨 토글(저장), 에이전트별 다시 조회 |
+| quota/QuotaDialog.tsx | 모든 창의 막대·초기화 시각, 남음·사용됨 토글(설정 `usage.showUsed`), 에이전트별 다시 조회 |
+| services/settings.ts | 설정 읽기·저장(바뀐 키만)·`settings-changed` 구독 IPC, 키 이름과 값 타입 |
+| state/settings.ts | 앱 전체가 함께 보는 설정 값(`setting(key)`), 바꾸면 바로 보이고 백엔드가 받아들인 값으로 맞춤, 실패 시 저장된 값으로 되돌림 |
+| settings/SettingsDialog.tsx | 타이틀바에서 여는 설정 창: 왼쪽 분류, 오른쪽 구역별 항목(숫자 입력·기본값 버튼, 두 가지 선택), 설정 파일 문제 안내 |
+| settings/catalog.ts | 설정 창의 구역과 항목(이름·설명·단위·선택지) 목록, 숫자 입력 검사. 한도와 기본값은 백엔드 `KEYS`에서 받음 |
 | git/Git.tsx | Git 화면: 보이는 워크스페이스의 폴더(고른 폴더는 워크스페이스 폴더가 됨), 작업 브랜치 표시·전환, 새 브랜치(이름·시작점) 만들고 전환, 기준 선택(자동=upstream), 화면이 보일 때 5초마다 새로 고침 |
 | git/Stack.tsx | 층 스택: 층 번호와 카드(작업 트리·스테이징·커밋), 펼치면 파일 목록(커밋 파일은 펼칠 때 조회), 파일을 누르면 hunk(작업 트리·스테이징은 새로 고침마다 다시 읽음) |
 | services/git.ts | git 스택·파일·hunk 조회, 폴더·기준 설정, 브랜치 전환·생성 IPC |
@@ -137,3 +143,21 @@
 | `pnpm typecheck` | TS 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
+| `cargo test -p loom_policy` | 설정 읽기·저장·구독 테스트 |
+
+## 5. 사용자 설정
+
+설정은 `AppData/settings.json` 한 파일이고 `core/policy`(loom_policy)가 소유한다. 파일은 중첩 객체, 키는 점 표기로 부른다.
+
+```json
+{ "version": 1, "chat": { "historyLines": 5000 }, "usage": { "showUsed": false } }
+```
+
+| 키 | 종류 | 기본값 | 한도 | 읽는 곳 |
+|---|---|---|---|---|
+| `chat.historyLines` | 정수 | 5000 | 500~100000 | 채팅 기록 보관소(세션마다 보관할 줄 수, 넘으면 오래된 줄부터 버림) |
+| `usage.showUsed` | 켜기/끄기 | false(남음) | | 하단바·사용량 창 |
+
+- **백엔드에서 읽기:** `loom_policy::store().current().chat.history_lines` (u32, 이미 한도 안). 바뀔 때 알고 싶으면 `loom_policy::store().subscribe(move |s| …)`: 등록할 때 한 번, 이후 저장·로드마다 불린다. 리스너 안에서 다시 subscribe하지 않는다.
+- **화면에서 읽기:** `state/settings.ts`의 `setting("chat.historyLines")`, 바꾸기는 `changeSetting(key, value)`.
+- **키 추가:** `loom_contract::Settings`에 필드, `loom_policy::KEYS`에 한 줄(기본값·한도), `typed()`에 한 줄, `ui/services/settings.ts`의 `SettingValues`에 타입, `settings/catalog.ts`에 화면 항목. 형식이 바뀌면 `VERSION`을 올리고 `migrate`에 단계를 넣는다.
