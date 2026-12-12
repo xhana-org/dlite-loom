@@ -1,6 +1,8 @@
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::{Read, Write};
 
+mod integration;
+
 pub struct LocalShell {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
@@ -25,6 +27,8 @@ impl loom_contract::Shell for LocalShell {
         let mut cmd = CommandBuilder::new("powershell.exe");
         #[cfg(windows)]
         cmd.arg("-NoLogo");
+        #[cfg(all(not(test), windows))]
+        cmd.args(["-NoExit", "-EncodedCommand", &integration::powershell()]);
         #[cfg(all(test, windows))]
         cmd.args([
             "-NoProfile",
@@ -33,6 +37,8 @@ impl loom_contract::Shell for LocalShell {
         ]);
         #[cfg(not(windows))]
         let mut cmd = CommandBuilder::new_default_prog();
+        #[cfg(not(windows))]
+        integration::unix(&mut cmd);
         cmd.env("TERM", "xterm-256color");
         if let Some(home) = std::env::home_dir() {
             cmd.cwd(home);

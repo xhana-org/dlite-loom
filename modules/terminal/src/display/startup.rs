@@ -112,6 +112,13 @@ fn launcher(command: &str) -> bool {
         .is_match(name.rsplit(['/', '\\']).next().unwrap_or_default())
 }
 
+/// What the shell's own marks say when Enter is pressed. `None` means the shell sends no
+/// marks, and the prompt's text is all there is to go on.
+pub(crate) struct ShellView {
+    pub at_prompt: bool,
+    pub command: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Startup {
     pub(crate) started: bool,
@@ -122,7 +129,13 @@ pub(crate) struct Startup {
 }
 
 impl Startup {
-    pub fn input(&mut self, input: &Input, screen: Option<&Frame>, now: Instant) -> bool {
+    pub fn input(
+        &mut self,
+        input: &Input,
+        screen: Option<&Frame>,
+        shell: Option<&ShellView>,
+        now: Instant,
+    ) -> bool {
         let mut command = String::new();
         match input {
             Input::Key { key, .. } if matches!(key.as_str(), "ArrowUp" | "ArrowDown") => {
@@ -131,6 +144,10 @@ impl Startup {
             }
             Input::Key { key, .. } if key == "Enter" || key == "Escape" => {
                 if key == "Enter"
+                    && let Some(view) = shell
+                {
+                    command = view.command.clone().unwrap_or_default();
+                } else if key == "Enter"
                     && let Some(frame) = screen
                     && let Some((i, _)) = frame.cursor
                 {
@@ -149,10 +166,13 @@ impl Startup {
         }
         self.arrow = None;
         if self.started {
-            let shell = screen
-                .and_then(|f| f.cursor.map(|(i, _)| text(&f.rows[i])))
-                .is_some_and(|s| s.starts_with("PS ") || s.starts_with("$ "));
-            if shell && launcher(&command) {
+            let at_prompt = match shell {
+                Some(view) => view.at_prompt,
+                None => screen
+                    .and_then(|f| f.cursor.map(|(i, _)| text(&f.rows[i])))
+                    .is_some_and(|s| s.starts_with("PS ") || s.starts_with("$ ")),
+            };
+            if at_prompt && launcher(&command) {
                 *self = Self::default();
                 return true;
             }
