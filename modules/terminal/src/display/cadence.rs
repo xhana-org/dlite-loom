@@ -3,7 +3,7 @@ use alacritty_terminal::{Term, grid::Dimensions, term::TermDamage};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-const INTERVAL: Duration = Duration::from_millis(500);
+const INTERVAL: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub(crate) struct ChatCadence {
@@ -220,7 +220,7 @@ mod tests {
         .enumerate()
         {
             let frame = draw(line);
-            let at = now + Duration::from_millis(50 * (i as u64 + 1));
+            let at = now + Duration::from_millis(30 * (i as u64 + 1));
             cadence.changed(Some(&previous), &frame, 0, false, None);
             assert!(!cadence.text_output, "{line}");
             assert!(cadence.take(&frame, true, at).is_none());
@@ -271,26 +271,26 @@ mod tests {
         };
         let first = repaint(&mut cadence, "⠋ waiting");
         assert!(cadence.take(&first, true, at(0)).is_some());
-        for ms in [50, 150, 300, 499] {
+        for ms in [50, 150, 250, 299] {
             let next = repaint(&mut cadence, &format!("⠹ {ms}"));
             assert!(cadence.take(&next, true, at(ms)).is_none());
         }
-        let next = repaint(&mut cadence, "⠹ 499");
-        assert!(cadence.take(&next, true, at(500)).as_ref() == Some(&next));
-        assert!(cadence.take(&next, true, at(501)).is_none());
+        let next = repaint(&mut cadence, "⠹ 299");
+        assert!(cadence.take(&next, true, at(300)).as_ref() == Some(&next));
+        assert!(cadence.take(&next, true, at(301)).is_none());
         let first = repaint(&mut cadence, "답");
-        assert!(cadence.take(&first, true, at(510)).is_none());
+        assert!(cadence.take(&first, true, at(310)).is_none());
         for (ms, s) in [
-            (540, "답변"),
-            (580, "답변입니다"),
-            (600, "답변입니다\r\n다음 줄"),
+            (340, "답변"),
+            (380, "답변입니다"),
+            (400, "답변입니다\r\n다음 줄"),
         ] {
             let next = repaint(&mut cadence, s);
             assert!(cadence.take(&next, true, at(ms)).is_some());
         }
-        cadence.interact(at(610));
+        cadence.interact(at(410));
         let next = repaint(&mut cadence, "⠹ 1");
-        assert!(cadence.take(&next, true, at(620)).is_some());
+        assert!(cadence.take(&next, true, at(420)).is_some());
         let next = repaint(&mut cadence, "⠹ 2");
         assert!(cadence.take(&next, false, at(1050)).is_some());
     }
@@ -388,7 +388,7 @@ mod tests {
         let redrawn = step(&mut cadence, "✻ Thinking (10s)");
         assert!(!cadence.text_output);
         assert!(cadence.take(&redrawn, true, at(40)).is_none());
-        let out = cadence.take(&redrawn, true, at(500)).unwrap();
+        let out = cadence.take(&redrawn, true, at(300)).unwrap();
         assert!(!out.text_output);
         // A prefix-keeping counter redrawn in the same split stays paced too.
         let first = step(&mut cadence, "\r\x1b[2K상태 7");
