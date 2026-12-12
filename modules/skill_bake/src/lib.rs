@@ -2,44 +2,19 @@ mod bundle;
 pub use bundle::{ExportPlan, export_bundle, plan_export};
 mod external;
 pub use external::{External, inspect_files, run_local};
+mod graph;
+pub use graph::{GraphRules, graph_rules};
 mod project;
 mod routing;
 mod report;
+mod seed;
 mod template;
+pub use seed::{Templates, seed_document, templates};
 pub use project::{Document, Layout, Layouts, VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 pub use template::Output;
-
-pub type Templates = std::collections::BTreeMap<&'static str, String>;
-
-pub fn templates() -> Templates {
-    let sections = "{{#if references}}\n## Available documents\n{{#each references}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}}\n{{/each}}{{/if}}{{#if links}}\n## Communication\n{{#each links}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}} · Send in {{send}}, receive in {{receive}}.\n{{#each messages}}  - {{action}} {{kind}} {{tag}} · {{language}}{{#if skill}} · [{{skill.name}}]({{skill.path}}){{/if}}\n{{/each}}{{/each}}{{/if}}{{#if models}}\n## Model rules\n{{#each models}}- {{role}} · `{{name}}`{{#if when}}: {{when}}{{/if}}\n{{/each}}{{/if}}{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
-    let mut templates: Templates = [
-        (
-            "Entry",
-            "# {{name}}\n\nRoute each task to the appropriate role.\n",
-        ),
-        (
-            "Role",
-            "# {{name}}\n\n{{#if description}}{{description}}{{/if}}\n",
-        ),
-        ("Agent", "# {{name}}\n\nModel: `{{model}}`\n"),
-        (
-            "Shared",
-            "# {{name}}\n\n{{#if description}}{{description}}{{/if}}\n",
-        ),
-    ]
-    .into_iter()
-    .map(|(kind, body)| (kind, format!("{body}{sections}")))
-    .collect();
-    for kind in ["Skill", "SharedSkill"] {
-        templates.insert(kind, templates["Shared"].clone());
-    }
-    templates.insert("YamlEntry", routing::ENTRY.into());
-    templates
-}
 
 #[derive(Deserialize, Serialize)]
 pub struct Project {

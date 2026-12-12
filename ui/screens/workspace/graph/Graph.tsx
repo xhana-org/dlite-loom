@@ -3,7 +3,9 @@ import { cardItems, canDock, kindLabel, stackable } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
-import { register } from "../interactions/shortcuts";
+import { bind, register } from "../interactions/shortcuts";
+import { holdPress, openMenu } from "../interactions/contextMenu";
+import { GRAPH_KEYS, buildGraphCanvasMenu, buildGraphEdgeMenu, buildGraphNodeMenu, type GraphMenuHandlers } from "../interactions/menus";
 import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
 import type { Edge } from "../../../services/bake";
@@ -26,6 +28,8 @@ function rolePair(from: string, to: string) {
 function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
+/** 툴바 '＋ 종류' 버튼과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. */
+const addable = ["Role", "Skill", "SharedSkill", "Model", "Script"] as const;
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
@@ -40,7 +44,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [area, setArea] = createSignal<{x:number;y:number;width:number;height:number} | null>(null);
   const [carry, setCarry] = createSignal<Placement | null>(null);
   const [hovered, setHovered] = createSignal<string | null>(null);
-  let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
+  let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; button?:number; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
   const cards = createMemo(() => {
     const list:Placement[] = [];
@@ -75,7 +79,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       const withinRow = p.y > c.y + 4 && p.y < c.y + c.height - 4;
       const parentRow = c.host && (!withinRow || node(c.id)?.kind === "Script");
       const candidate = kind === "Script" ? (parentRow ? c.host : c.id) : c.root;
-      if (!candidate || !canDock(project,kind,candidate,drag?.copy ? undefined : id)) continue;
+      if (!candidate || !canDock(w.state.rules,project,kind,candidate,drag?.copy ? undefined : id)) continue;
       const distance = Math.hypot(Math.max(c.x-p.x,0,p.x-c.x-width+dockIndent*(c.depth ?? 0)),
         Math.max(c.y-p.y,0,p.y-c.y-c.height));
       if (distance < best) {
@@ -147,6 +151,12 @@ export function Graph(props: { edit: (id: string) => void }) {
       w.pick(id);
       return;
     }
+    // 터치 길게 누르기 = 우클릭. 손가락을 떼거나 움직이면 holdPress가 알아서 취소한다.
+    holdPress(e, (x, y) => {
+      abort();
+      if (id) w.send({ type: "select", id });
+      showMenu(x, y, id);
+    });
     const start = point(e);
     const mod = e.ctrlKey || e.metaKey;
     // Empty canvas: plain drag pans, Ctrl/Cmd+drag selects an area (Shift adds to it).
@@ -156,13 +166,13 @@ export function Graph(props: { edit: (id: string) => void }) {
     if (id && e.button !== 0 && e.button !== 2) return;
     const card = cards().find(c => c.id === id && c.host === host);
     // Stackable cards are carried: dropped on a role they stack, Ctrl copies them.
-    if (id && card && !link && e.button === 0 && !e.shiftKey && stackable(node(id)?.kind) &&
+    if (id && card && !link && e.button === 0 && !e.shiftKey && stackable(w.state.rules,node(id)?.kind) &&
         !(session.selected.length > 1 && session.selected.includes(id))) {
       const copy = e.ctrlKey || e.metaKey;
       if (!copy) w.pick(id);
       (e.currentTarget as Element).setPointerCapture(e.pointerId);
       drag = { mode: "carry", pointer: e.pointerId, id, host, copy, offset: { x: start.x - card.x, y: start.y - card.y },
-        start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+        button: e.button, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
       return;
     }
     if (id && mode === "connect") {
@@ -178,7 +188,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     // A press on the connection ring starts from the port nearest to it.
     const port = link && id ? nearest(box(id), start) : undefined;
     drag = { mode, pointer: e.pointerId, id, port, additive, clear: !id && e.button === 0 && mode === "pan",
-      start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+      button: e.button, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
   }
   // Grabbing an arrow end lifts it: drop on a node to reconnect, on empty canvas to detach.
   function grab(e: PointerEvent, edge: Edge, end: "from" | "to") {
@@ -280,12 +290,52 @@ export function Graph(props: { edit: (id: string) => void }) {
       else if (moved) w.area(hits);
       else w.send({ type: "clear" });
     }
+    // 오른쪽 버튼을 움직이지 않고 떼면 메뉴 — 끌면 연결(노드)·화면 이동(빈 곳)이다. 그래서
+    // contextmenu 이벤트(OS마다 누를 때/뗄 때로 갈린다)가 아니라 여기서 연다.
+    const menu = !cancel && !moved && drag.button === 2;
+    const id = drag.id;
     const mode = drag.mode;
     drag = undefined;
     setSlot(undefined); setCarry(() => null);
     setArea(() => null);
     setDraft(() => null);
     if (mode !== "area" && mode !== "carry" && mode !== "rewire") w.send({ type: cancel ? "cancel" : "end" });
+    if (menu) showMenu(e.clientX, e.clientY, id);
+  }
+  /** 진행 중인 누르기를 아무 효과 없이 거둔다 — 길게 누르기가 메뉴로 넘어갈 때. */
+  function abort() {
+    if (!drag) return;
+    const mode = drag.mode;
+    drag = undefined;
+    setSlot(undefined); setCarry(() => null);
+    setArea(() => null);
+    setDraft(() => null);
+    if (mode !== "area" && mode !== "carry" && mode !== "rewire") w.send({ type: "cancel" });
+  }
+  const menuHandlers: GraphMenuHandlers = {
+    edit: (id) => props.edit(id),
+    connectFrom: (id) => {
+      w.send({ type: "select", id });
+      w.send({ type: "connect" });
+    },
+    remove: () => w.remove(),
+    add: (kind) => {
+      w.add(kind);
+      requestAnimationFrame(fit);
+    },
+    selectAll: () => w.selectAll(),
+    fit: () => fit(),
+    zoomIn: () => zoom(0.8),
+    zoomOut: () => zoom(1.25),
+  };
+  function showMenu(x: number, y: number, id?: string) {
+    openMenu(x, y, id
+      ? buildGraphNodeMenu({ id, handlers: menuHandlers })
+      : buildGraphCanvasMenu({ kinds: addable, handlers: menuHandlers }));
+  }
+  function edgeMenu(x: number, y: number, edge: Edge) {
+    w.selectEdge(edge);
+    openMenu(x, y, buildGraphEdgeMenu({ handlers: menuHandlers }));
   }
   function drop(e: PointerEvent, id: string, from: string | undefined, copy: boolean, offset: Point) {
     const p = point(e), gap = insertion(p,id);
@@ -297,19 +347,17 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [focused, setFocused] = createSignal(false);
   createEffect(() => focused(), (inScope) => {
     if (!inScope) return;
+    // 키 목록은 메뉴 단축키 안내와 같은 표(GRAPH_KEYS)를 읽고, 동작은 메뉴와 같은 핸들러다.
     return register({
-      Delete: () => w.remove(),
-      Backspace: () => w.remove(),
-      Escape: () => {
+      ...bind(GRAPH_KEYS.remove, menuHandlers.remove),
+      ...bind(GRAPH_KEYS.cancel, () => {
         if (linking()) w.send({ type: "cancel" });
         else w.send({ type: "clear" });
-      },
-      "Mod+KeyA": () => w.selectAll(),
-      "Mod+Equal": () => zoom(0.8),
-      "Mod+NumpadAdd": () => zoom(0.8),
-      "Mod+Minus": () => zoom(1.25),
-      "Mod+NumpadSubtract": () => zoom(1.25),
-      "Mod+Digit0": fit,
+      }),
+      ...bind(GRAPH_KEYS.selectAll, menuHandlers.selectAll),
+      ...bind(GRAPH_KEYS.zoomIn, menuHandlers.zoomIn),
+      ...bind(GRAPH_KEYS.zoomOut, menuHandlers.zoomOut),
+      ...bind(GRAPH_KEYS.fit, menuHandlers.fit),
     });
   });
   onSettled(() => {
@@ -369,14 +417,9 @@ export function Graph(props: { edit: (id: string) => void }) {
         <button aria-label="축소" onClick={() => zoom(1.25)}>−</button>
         <button aria-label="확대" onClick={() => zoom(0.8)}>＋</button>
         <span class={grow} />
-        <For each={["Role", "Skill", "SharedSkill", "Model", "Script"] as const}>
+        <For each={addable}>
           {(kind) => (
-            <button
-              onClick={() => {
-                w.add(kind);
-                requestAnimationFrame(fit);
-              }}
-            >
+            <button onClick={() => menuHandlers.add(kind)}>
               ＋ {kindLabel(kind)}
             </button>
           )}
@@ -423,6 +466,8 @@ export function Graph(props: { edit: (id: string) => void }) {
                 onPointerEnter={() => setHovered(() => edge().id)}
                 onPointerLeave={() => setHovered(h => h === edge().id ? null : h)}
                 onClick={() => w.selectEdge(edge())}
+                onContextMenu={e => { e.preventDefault(); edgeMenu(e.clientX, e.clientY, edge()); }}
+                onPointerDown={e => holdPress(e, (x, y) => edgeMenu(x, y, edge()))}
               >
                 <For each={paths(edge())} keyed={false}>
                   {line => <>
@@ -465,7 +510,7 @@ export function Graph(props: { edit: (id: string) => void }) {
           </Show>
           <Show when={draft()}>{active => <>
             <Show when={active().target}>{target =>
-              <Show when={active().port !== undefined && !stackable(node(target())?.kind) && !stackable(node(active().source)?.kind)}>
+              <Show when={active().port !== undefined && !stackable(w.state.rules,node(target())?.kind) && !stackable(w.state.rules,node(active().source)?.kind)}>
                 <g class={css.ports}>
                   <circle cx={ports(box(target()))[active().port!]?.x}
                     cy={ports(box(target()))[active().port!]?.y} r="2.5" data-snap="true"/>

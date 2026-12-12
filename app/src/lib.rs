@@ -6,6 +6,16 @@ fn templates() -> skill_bake::Templates {
 }
 
 #[tauri::command]
+fn seed_documents(documents: Vec<(String, String)>, preset: bool) -> Vec<String> {
+    documents.iter().map(|(text, path)| skill_bake::seed_document(text, path, preset)).collect()
+}
+
+#[tauri::command]
+fn graph_rules() -> &'static skill_bake::GraphRules {
+    skill_bake::graph_rules()
+}
+
+#[tauri::command]
 async fn bake(project: skill_bake::Project, id: String) -> skill_bake::Output {
     skill_bake::bake(&project, &id)
 }
@@ -224,6 +234,8 @@ pub fn run() {
             pick_script,
             inspect_files,
             templates,
+            seed_documents,
+            graph_rules,
             bake,
             open_project,
             save_project,

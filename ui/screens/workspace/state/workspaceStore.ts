@@ -1,5 +1,5 @@
-import { routingSample } from "./routingSample";
-import { documentBody, uniquePath, properties, type PropertyKind } from "./blocks";
+import { routingSample, seededBodies } from "./routingSample";
+import { uniquePath, properties, type PropertyKind } from "./blocks";
 import { createStore, snapshot } from "solid-js";
 import {
   sample,
@@ -27,7 +27,8 @@ import type {
   ScriptAction,
 } from "../../../services/bake";
 
-import type { External } from "../../../services/external";
+import { native, type External } from "../../../services/external";
+import { graphRules, seedDocuments, type GraphRules } from "../../../services/bake";
 import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
 import type { FileData } from "../../../services/files";
@@ -39,11 +40,23 @@ const [state, update] = createStore({
   project: initial.project,
   serial: initial.serial,
   session: { document: "entry", selected: ["entry"], mode: "edit", gesture: { type: "idle" }, positions: initial.positions } as import("./session").Session,
+  /** Graph rules from skill_bake; until they arrive nothing docks or connects. */
+  rules: undefined as GraphRules | undefined,
   revision: 0,
   generation: 0,
   layoutRevision: 0,
   opening: false,
 });
+if (native) {
+  void graphRules().then((rules) => work.useRules(rules), () => {});
+  // The bundled documents open with their own text and receive the generated sections here.
+  const raw = new Map(initial.project.nodes.map((n) => [n.id, n.body]));
+  void seededBodies(initial.project).then((bodies) => update((s) => {
+    if (s.generation) return;
+    for (const n of s.project.nodes)
+      if (Object.hasOwn(bodies, n.id) && n.body === raw.get(n.id)) n.body = bodies[n.id];
+  }), () => {});
+}
 function set(fn: (s: ReturnType<typeof sample>) => void) {
   update((s) => {
     fn(s);
@@ -85,7 +98,7 @@ export const work = {
     update((s) => {
       delete s.project.reportDirectory;
       Object.assign(s.project, data.project);
-      dockReferences(s.project);
+      dockReferences(s.rules, s.project);
       s.serial = data.serial;
       s.session.positions = data.positions;
       transition(s.session, { type: "select", id: selected });
@@ -171,16 +184,25 @@ export const work = {
       removeSelected(s);
     });
   },
-  importDocuments(files: [string, string][]) {
+  async importDocuments(files: [string, string][]) {
     if (!files.length || state.opening) return;
+    const generation = state.generation;
+    // Outside the desktop app there is no bake, so the text stays as it is.
+    const bodies = native
+      ? await seedDocuments(files.map(([name, text]) => [text, name]), false).catch(() => [])
+      : [];
+    if (generation !== state.generation || state.opening) return;
     set((s) => {
-      for (const [name, text] of files) {
+      for (const [i, [name, text]] of files.entries()) {
         const path = uniquePath(name, s.project.nodes.map(n => n.path));
         addNode(s, "Skill");
         const n = s.project.nodes.at(-1)!;
-        Object.assign(n, { name: firstLine(text) ?? path, path, body: documentBody(text, path, false) });
+        Object.assign(n, { name: firstLine(text) ?? path, path, body: bodies[i] ?? text });
       }
     });
+  },
+  useRules(rules: GraphRules) {
+    update((s) => { s.rules = rules; });
   },
   savePrompt(key:string, original:string, body:string, reset:boolean) {
     edit(node => {
@@ -195,7 +217,7 @@ export const work = {
   patch(p: Patch) {
     edit((n) => {
       Object.assign(n, p);
-      if (p.body !== undefined && stackable(n.kind) && !n.named)
+      if (p.body !== undefined && stackable(state.rules, n.kind) && !n.named)
         n.name = firstLine(p.body) ?? n.name;
     });
   },

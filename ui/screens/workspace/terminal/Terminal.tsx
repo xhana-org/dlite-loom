@@ -3,6 +3,8 @@ import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { dropText, openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row } from "../../../services/terminal";
 import * as css from "./Terminal.css";
+import { openMenu } from "../interactions/contextMenu";
+import { buildTerminalMenu } from "../interactions/menus";
 
 function Line(props:{row:Row; fixed:boolean}) {
   const visibleRuns=createMemo(()=>{
@@ -262,6 +264,14 @@ export function Terminal(){
     const y=1+Math.floor((e.clientY-rect.top+surface.scrollTop)/22)-first;
     if(x>0&&x<=size.cols&&y>0&&y<=size.rows)void write({Click:{x,y}});
   }
+  function outputMenu(e:MouseEvent){
+    const t=e.target;
+    if(t instanceof HTMLTextAreaElement||t instanceof HTMLInputElement)return;
+    const body=chat()?feed:surface, selection=window.getSelection();
+    const selectedText=selection&&!selection.isCollapsed&&body.contains(selection.anchorNode)&&body.contains(selection.focusNode)
+      ?selection.toString():"";
+    if(openMenu(e.clientX,e.clientY,buildTerminalMenu({selectedText,body})))e.preventDefault();
+  }
   let fastUntil=0, polling=false;
   function navigate(){
     fastUntil=performance.now()+400;
@@ -469,7 +479,7 @@ export function Terminal(){
     <Show when={source()} keyed>{file=>
       <SourceDialog source={file} close={()=>{setSource(()=>null);requestAnimationFrame(focus)}}/>}
     </Show>
-    <div class={css.output}>
+    <div class={css.output} onContextMenu={outputMenu}>
       <Show when={dropping()}>
         <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
       </Show>

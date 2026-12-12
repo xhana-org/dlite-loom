@@ -19,7 +19,7 @@ fn directions_order_and_references() {
     assert_eq!(a.text, bake(&p, "a").text);
     assert!(
         a.text
-            .contains("[Review](review.md) · Send in EN, receive in KO")
+            .contains("- Review · Send in EN, receive in KO")
     );
     assert!(bake(&p, "b").text.contains("Send in KO, receive in EN"));
     assert!(a.text.contains("First\n- Script: `check`"));
@@ -29,7 +29,7 @@ fn directions_order_and_references() {
     p.edges[0].response = "FR".into();
     let text = bake(&p, "a").text;
     assert!(text.contains("Script: `changed`\n- First"));
-    assert!(text.contains("new.md) · Send in EN, receive in FR"));
+    assert!(text.contains("- Review · Send in EN, receive in FR"));
     assert!(bake(&p, "b").text.contains("Send in FR, receive in EN"));
     p.scripts.clear();
     p.nodes.pop();
@@ -103,7 +103,7 @@ fn stacked_skills_become_role_references() {
     let doc: Document = serde_json::from_value(data.clone()).unwrap();
     doc.validate().unwrap();
     let text = bake(&doc.project, "b").text;
-    assert!(text.contains("[Cite](cite.md)"), "{text}");
+    assert!(text.contains("## Available skills\n- Cite (cite.md)\n"), "{text}");
     data["project"]["nodes"][2]["kind"] = json!("Skill");
     let doc: Document = serde_json::from_value(data.clone()).unwrap();
     assert_eq!(doc.validate(), Err("REFERENCE"));
@@ -147,3 +147,109 @@ fn chosen_models_reach_the_sender_only() {
     assert!(!bake(&project, "a").text.contains("models"));
 }
 
+
+#[test]
+fn graph_rules_answer_the_shared_cases() {
+    let cases: Value = serde_json::from_str(include_str!("../graph-cases.json")).unwrap();
+    let p: Project = serde_json::from_value(cases["project"].clone()).unwrap();
+    let rules = graph_rules();
+    for n in &p.nodes {
+        let expected = cases["orchestrators"].as_array().unwrap().iter().any(|id| id == n.id.as_str());
+        assert_eq!(rules.is_orchestrator(&p, &n.id), expected, "orchestrator {}", n.id);
+    }
+    for c in cases["dock"].as_array().unwrap() {
+        let got = rules.can_dock(&p, c["kind"].as_str().unwrap(), c["host"].as_str().unwrap(), c["moving"].as_str());
+        assert_eq!(got, c["expect"].as_bool().unwrap(), "dock {c}");
+    }
+    for c in cases["connect"].as_array().unwrap() {
+        let got = rules.can_connect(&p, c["from"].as_str().unwrap(), c["to"].as_str().unwrap(), c["except"].as_str());
+        assert_eq!(got, c["expect"].as_bool().unwrap(), "connect {c}");
+    }
+}
+
+fn shared_case_document() -> Value {
+    let cases: Value = serde_json::from_str(include_str!("../graph-cases.json")).unwrap();
+    let positions: serde_json::Map<String, Value> = cases["project"]["nodes"].as_array().unwrap().iter()
+        .map(|n| (n["id"].as_str().unwrap().to_owned(), json!({"x":0,"y":0}))).collect();
+    json!({"project": cases["project"], "positions": positions, "serial": 9})
+}
+
+#[test]
+fn saved_graphs_follow_the_same_rules() {
+    let valid: Document = serde_json::from_value(shared_case_document()).unwrap();
+    valid.validate().unwrap();
+    // A second model on one role.
+    let mut data = shared_case_document();
+    data["project"]["nodes"][2]["docked"] = json!(["m", "m2"]);
+    assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
+    // Both directions between two roles.
+    let mut data = shared_case_document();
+    data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead",
+        "request":"English","response":"English","messages":[]}));
+    assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
+    // Ports past the ones a card draws.
+    let mut data = shared_case_document();
+    data["project"]["edges"][2]["targetPort"] = json!(12);
+    assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
+}
+
+#[test]
+fn every_document_gets_the_same_generated_sections() {
+    let defaults = templates();
+    let seeded = seed_document("# Guide\n", "guide.md", false);
+    // A node made from a file and a node made in the editor end the same way.
+    assert!(defaults["Skill"].ends_with(&seeded["# Guide\n".len()..]), "{seeded}");
+    assert!(seeded.contains("\n## Available skills\n"));
+    let keys = |src: &str| template::source_blocks(src).into_iter().filter_map(|b| b.key).collect::<Vec<_>>();
+    assert_eq!(keys(&seeded), ["references", "links", "models", "stack"]);
+    let placed = seed_document("Body\n{{#if models}}{{#each models}}{{name}}{{/each}}{{/if}}\n", "a.md", false);
+    assert_eq!(keys(&placed), ["models", "references", "links", "stack"]);
+    let yaml = seed_document("name: x\r\n", "Tool.YML", false);
+    assert_eq!(keys(&yaml), ["references", "links", "stack"]);
+    assert!(template::source_blocks(&yaml).iter().filter_map(|b| b.prompt.as_ref()).all(|p| p.yaml));
+}
+
+#[test]
+fn bundled_paseo_documents_replace_their_own_tails() {
+    let worker = include_str!("../../../ui/assets/paseo/RoleWorker.md");
+    let body = seed_document(worker, "RoleWorker.md", true);
+    assert!(!body.contains("- paseo/worker-ask.yaml"));
+    assert_eq!(body.matches("## Available skills").count(), 1);
+    let lead = include_str!("../../../ui/assets/paseo/RoleOrchestrator.md");
+    let body = seed_document(lead, "RoleOrchestrator.md", true);
+    let keys: Vec<_> = template::source_blocks(&body).into_iter().filter_map(|b| b.key).collect();
+    assert_eq!(keys.iter().filter(|k| *k == "models").count(), 1);
+    let entry = include_str!("../../../ui/assets/paseo/SKILLs.yaml");
+    let body = seed_document(entry, "SKILLs.yaml", true);
+    assert!(body.contains("\nroles:{{yaml.roles}}\n") && !body.contains("orchestrator:\n"));
+    assert_eq!(seed_document("no roles", "SKILLs.yaml", true), "no roles");
+    // The same files imported by hand keep every line.
+    assert!(seed_document(worker, "RoleWorker.md", false).starts_with(worker));
+}
+
+#[test]
+fn source_blocks_cover_the_source_in_utf16_units() {
+    let src = "한글 {{name}}\nroles:{{yaml.roles}}\nrest {{#if stack}}\n## 지시\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
+    let blocks = template::source_blocks(src);
+    let units: Vec<u16> = src.encode_utf16().collect();
+    let text = |s: usize, e: usize| String::from_utf16(&units[s..e]).unwrap();
+    assert_eq!(blocks.first().unwrap().start, 0);
+    assert_eq!(blocks.last().unwrap().end, units.len());
+    assert!(blocks.windows(2).all(|w| w[0].end == w[1].start));
+    let roles = blocks.iter().find(|b| b.key.as_deref() == Some("yaml.roles")).unwrap();
+    assert_eq!(text(roles.start, roles.end), "roles:{{yaml.roles}}\n");
+    let prompt = roles.prompt.as_ref().unwrap();
+    assert_eq!((text(prompt.start, prompt.end).as_str(), prompt.yaml), ("roles:", true));
+    let stack = blocks.iter().find(|b| b.key.as_deref() == Some("stack")).unwrap();
+    let prompt = stack.prompt.as_ref().unwrap();
+    assert_eq!((text(prompt.start, prompt.end).as_str(), prompt.yaml), ("## 지시", false));
+    assert!(blocks.iter().find(|b| b.key.as_deref() == Some("name")).unwrap().prompt.is_none());
+    // A broken template stays editable as plain text.
+    let broken = template::source_blocks("a {{#if x}} b");
+    assert_eq!((broken.len(), broken[0].key.is_none()), (1, true));
+    // The keyed blocks line up with the rendered bindings.
+    let mut p = example();
+    p.nodes[1].body = Some(seed_document("# R\n", "r.md", false));
+    let out = bake(&p, "b");
+    assert_eq!(out.blocks.iter().filter(|b| b.key.is_some()).count(), out.bindings.len());
+}

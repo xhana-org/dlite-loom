@@ -369,10 +369,16 @@ pub(super) fn project(
         // A tool call: its first line or the indented row right below it is muted. Everything
         // indented under it is its output, muted or not (an expanded file read, a diff), and
         // stays in the fold instead of becoming a bubble.
+        // Or it grew indented rows right after the user clicked it: the agent expanded it.
+        let grew = previous.is_some_and(|p| {
+            p.expanded
+                .iter()
+                .any(|&(start, len)| start == block.start && block.end - block.start > len)
+        });
         let tool = heading < block.end
             && lines[heading].indent > 0
             && shown(&rows[heading])
-            && (rows[block.start].muted || rows[heading].muted);
+            && (rows[block.start].muted || rows[heading].muted || grew);
         if tool {
             // Text back at the margin is no longer indented under the call.
             let rest = block.end;
@@ -490,6 +496,7 @@ mod tests {
             activity,
             cursor: Some((cursor, 0)),
             ended: false,
+            expanded: Vec::new(),
         }
     }
 
