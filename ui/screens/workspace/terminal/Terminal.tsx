@@ -508,12 +508,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     queue=result.then(()=>{});
     return result;
   }
-  /** A new chat: the agent's command goes to the shell's prompt; a role goes first in the composer. */
+  /** A new chat: the agent's command goes to the shell's prompt; the role line (`role: standalone` for a standalone session) goes first in the composer. */
   async function launch(model:ChatModel,role:string){
     if(!await write({Launch:{provider:model.provider,model:model.model,effort:model.effort}}))
       return error()||"새 채팅을 시작하지 못했습니다.";
     setError(()=>"");
-    if(role&&!composer.value.startsWith(`role: ${role}\n`))composer.value=`role: ${role}\n`+composer.value;
+    if(!composer.value.startsWith(`role: ${role}\n`))composer.value=`role: ${role}\n`+composer.value;
     if(!chat())switchMode(true);
     focus();
     return null;

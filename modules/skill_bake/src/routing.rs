@@ -9,9 +9,9 @@ communication:{{yaml.communication}}
 instructions:{{yaml.instructions}}
 ";
 
-/// The entry's rule for a session no role was assigned to: a request that does not name a role
-/// the way a new chat does (`role: <key>` as its first line) is answered where it was asked.
-pub const ENTRY_RULE: &str = "A request whose first line is not `role: <key>` naming one of the roles is answered in this session; do not route or delegate it.";
+/// The entry's rule for input outside the pipeline: whatever does not follow a form the skill
+/// documents specify is answered where it was asked.
+pub const ENTRY_RULE: &str = "If an input does not follow a form the skill documents specify, answer it directly in this session; do not route or delegate it.";
 
 /// Adds the entry rule to an entry's instructions, ahead of everything else.
 pub(super) fn entry_rule(node: &Node, stack: &mut Vec<Value>) {

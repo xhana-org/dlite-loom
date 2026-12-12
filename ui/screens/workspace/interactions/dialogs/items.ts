@@ -132,8 +132,8 @@ export interface ChatModel { provider: string; model: string; effort: string; wh
 /** 프로젝트의 역할 하나. key는 bake가 라우팅에 쓰는 이름(키가 비면 노드 이름). */
 export interface ChatRole { key: string; name: string; models: ChatModel[] }
 
-/** 역할을 고르지 않은 채팅. 역할 키와 겹치지 않게 빈 문자열이다. */
-export const STANDALONE = "";
+/** 단독 세션. 새 채팅은 역할과 같은 모양(`role: standalone`)으로 보내 에이전트가 묻지 않고 시작한다. 이 키의 역할 노드는 목록에서 빠진다. */
+export const STANDALONE = "standalone";
 
 /** 그래프의 역할 노드들과, 각 역할 아래 모델 노드에서 켠 모델. 같은 키는 처음 것만. */
 export function chatRoles(project: Pick<Project, "nodes">): ChatRole[] {
@@ -141,7 +141,7 @@ export function chatRoles(project: Pick<Project, "nodes">): ChatRole[] {
   for (const node of project.nodes) {
     if (node.kind !== "Role") continue;
     const key = node.key?.trim() || node.name.trim();
-    if (!key || roles.some((role) => role.key === key)) continue;
+    if (!key || key === STANDALONE || roles.some((role) => role.key === key)) continue;
     const models = (node.docked ?? [])
       .map((id) => project.nodes.find((n) => n.id === id))
       .filter((n) => n?.kind === "Model")
@@ -200,7 +200,7 @@ const NEW_CHAT_ITEMS: Record<NewChatDialogItemId, (ctx: NewChatDialogContext) =>
   role: (ctx) => ({
     kind: "select", id: "role", label: "역할",
     options: [
-      { value: STANDALONE, label: "단독", hint: "역할 없이 시작해요. 요청은 이 세션이 직접 답해요." },
+      { value: STANDALONE, label: "단독", hint: `첫 입력에 role: ${STANDALONE} 줄을 넣어 스킬 없이 단독 세션으로 시작해요.` },
       ...ctx.roles.map((r) => ({ value: r.key, label: r.name === r.key ? r.name : `${r.name} (${r.key})`,
         hint: `첫 입력에 role: ${r.key} 줄을 넣어 이 역할로 시작해요.` })),
     ],

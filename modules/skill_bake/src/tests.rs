@@ -255,7 +255,7 @@ fn source_blocks_cover_the_source_in_utf16_units() {
 }
 
 #[test]
-fn the_entry_answers_a_request_without_a_role_itself() {
+fn the_entry_answers_input_outside_the_spec_itself() {
     let mut p = example();
     let entry = bake(&p, "a").text;
     assert!(entry.contains(&format!("## Instructions\n- {}\n- First", routing::ENTRY_RULE)), "{entry}");

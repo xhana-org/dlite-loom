@@ -106,6 +106,7 @@ const project = {
     { id: "3", kind: "Role", name: "reviewer", key: " ", stack: [] },
     { id: "4", kind: "Role", name: "Again", key: "orchestrator", stack: [] },
     { id: "5", kind: "Skill", name: "s", stack: [] },
+    { id: "6", kind: "Role", name: "Solo", key: "standalone", stack: [] },
   ],
 };
 const catalog = [{ name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [{ name: "high" }, { name: "medium", when: "wide" }] },
@@ -128,7 +129,7 @@ test("the new chat dialog offers standalone and each role, and the role's models
   const created = [];
   const view = buildNewChatDialog(newChat({ role: "orchestrator", create: (m, r) => created.push([m.model, r]) }));
   const [role, model] = view.sections[0].items;
-  assert.deepEqual(role.options.map((o) => o.value), ["", "orchestrator", "reviewer"]);
+  assert.deepEqual(role.options.map((o) => o.value), ["standalone", "orchestrator", "reviewer"]);
   assert.equal(role.value, "orchestrator");
   assert.deepEqual(model.options.map((o) => o.label), ["claude · claude-opus-5-5 · high"]);
   assert.equal(model.options[0].hint, "main");
