@@ -27,12 +27,23 @@ pub(super) fn borders(lines: &[Line], cursor: usize, echoes: &[usize]) -> Option
         if echoes[i] != 0 || !patterns().is_composer(text) || choice(lines, i) {
             continue;
         }
+        // A long draft goes on over indented rows of the TUI's own under the first one.
+        let mut last = i;
+        while last + 1 < n
+            && last - i < 64
+            && lines[last + 1].width > 0
+            && lines[last + 1].indent > 0
+            && !rule(&lines[last + 1])
+            && echoes[last + 1] == 0
+        {
+            last += 1;
+        }
         // A TUI that hides the terminal cursor draws its own; its composer is the bottom one,
         // whether it is empty or holds a draft typed in the terminal view.
-        if cursor != i
+        if !(i..=last).contains(&cursor)
             && !(cursor == usize::MAX
-                && lines[i + 1..].iter().filter(|l| l.width > 0).count() <= 4
-                && !lines[i + 1..]
+                && lines[last + 1..].iter().filter(|l| l.width > 0).count() <= 4
+                && !lines[last + 1..]
                     .iter()
                     .any(|l| patterns().is_composer(l.text.trim_start())))
         {
@@ -41,7 +52,7 @@ pub(super) fn borders(lines: &[Line], cursor: usize, echoes: &[usize]) -> Option
         let top = (i.saturating_sub(2)..i)
             .rev()
             .find(|&j| lines[j].width != 0)?;
-        let bottom = (i + 1..(i + 3).min(n)).find(|&j| lines[j].width != 0)?;
+        let bottom = (last + 1..(last + 3).min(n)).find(|&j| lines[j].width != 0)?;
         let (a, b) = (&lines[top], &lines[bottom]);
         if rule(a)
             && rule(b)
