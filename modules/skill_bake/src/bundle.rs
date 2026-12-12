@@ -17,6 +17,7 @@ struct Entry {
     id: String,
     path: PathBuf,
     script: bool,
+    dataset: bool,
     issues: Vec<Issue>,
     #[serde(skip)]
     text: String,
@@ -112,12 +113,13 @@ pub fn plan_export(data: &Document) -> ExportPlan {
     let p = &data.project;
     let mut entries = Vec::new();
     // Model nodes carry routing choices, not a document of their own.
-    for n in p.nodes.iter().filter(|n| n.kind != "Model") {
+    for n in p.nodes.iter().filter(|n| n.kind != "Model" && n.kind != "Script") {
         let result = bake(p, &n.id);
         entries.push(Entry {
             id: n.id.clone(),
             path: n.path.clone(),
             script: false,
+            dataset: false,
             issues: result.issues,
             text: result.text,
         });
@@ -137,8 +139,19 @@ pub fn plan_export(data: &Document) -> ExportPlan {
             id: script.id.clone(),
             path: script.path.clone(),
             script: true,
+            dataset: false,
             issues,
             text: body.clone(),
+        });
+    }
+    if !entries.is_empty() {
+        entries.push(Entry {
+            id: String::new(),
+            path: PathBuf::from("pipeline.loom"),
+            script: false,
+            dataset: true,
+            issues: Vec::new(),
+            text: String::new(),
         });
     }
     check_paths(&mut entries);
@@ -152,6 +165,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
 
 pub fn export_bundle(
     data: &Document,
+    encode: impl FnOnce(u32, &Document) -> Result<Vec<u8>, &'static str>,
     write: impl FnOnce(Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>) -> Result<Option<PathBuf>, &'static str>,
 ) -> Result<Option<PathBuf>, &'static str> {
     let plan = plan_export(data);
@@ -161,5 +175,9 @@ pub fn export_bundle(
     if plan.entries.iter().any(|e| !e.issues.is_empty()) {
         return Err("INVALID");
     }
-    write(plan.entries.into_iter().map(|e| loom_contract::BundleFile { relative: e.path, bytes: e.text.into_bytes() }).collect())
+    let mut project = encode(super::VERSION, data)?;
+    write(plan.entries.into_iter().map(|entry| loom_contract::BundleFile {
+        relative: entry.path,
+        bytes: if entry.dataset { std::mem::take(&mut project) } else { entry.text.into_bytes() },
+    }).collect())
 }

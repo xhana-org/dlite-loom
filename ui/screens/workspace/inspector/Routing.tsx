@@ -1,4 +1,5 @@
-import { languages } from "../state/blocks";
+import { ReportSettings } from "./ReportSettings";
+import { PropertyField } from "./PropertyField";
 import { For, Show, createMemo } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { grow, muted } from "../Workspace.css";
@@ -13,6 +14,7 @@ export function Routing() {
     () => w.state.project.nodes.find((n) => n.id === w.edge?.to),
     { name: "Routing.target" },
   );
+  const rolePair = () => w.node?.kind === "Role" && target()?.kind === "Role";
   return (
     <div class={css.section}>
       <strong>
@@ -38,18 +40,29 @@ export function Routing() {
         </span>
       </Show>
       <Show when={w.edge?.communicate}>
-        <label>
-          요청 언어 · {w.node?.name} → {target()?.name}
-          <select onChange={e => w.connection({ request: e.currentTarget.value })}>
-            <For each={languages}>{lang => <option selected={lang === w.edge?.request}>{lang}</option>}</For>
-          </select>
-        </label>
-        <label>
-          응답 언어 · {target()?.name} → {w.node?.name}
-          <select onChange={e => w.connection({ response: e.currentTarget.value })}>
-            <For each={languages}>{lang => <option selected={lang === w.edge?.response}>{lang}</option>}</For>
-          </select>
-        </label>
+        <Show when={w.edge?.id} keyed>{(_edgeId) =>
+          <div class={css.edgeFields}>
+            <PropertyField owner={w.edge?.from ?? ""} kind="DelegateLang"
+              hint={w.node?.name+" → "+target()?.name} fallback={w.edge?.request}
+              onChange={value => {
+                if (rolePair() || w.node?.stack.some(i => i.kind === "DelegateLang"))
+                  w.setProperty(w.edge!.from,"DelegateLang",value);
+                else w.connection({request:value});
+              }}/>
+            <PropertyField owner={w.edge?.to ?? ""} kind="ReportLang"
+              hint={target()?.name+" → "+w.node?.name} fallback={w.edge?.response}
+              onChange={value => {
+                if (rolePair() || target()?.stack.some(i => i.kind === "ReportLang"))
+                  w.setProperty(w.edge!.to,"ReportLang",value);
+                else w.connection({response:value});
+              }}/>
+            <Show when={rolePair()}>
+              <PropertyField owner={w.edge?.from ?? ""} kind="Thinking" hint={w.node?.name}/>
+              <PropertyField owner={w.edge?.to ?? ""} kind="Thinking" hint={target()?.name}/>
+              <ReportSettings owner={w.edge?.to ?? ""} hint={target()?.name}/>
+            </Show>
+          </div>}
+        </Show>
         <div class={css.row}>
           <strong class={grow}>메시지</strong>
           <button onClick={() => w.addMessage("request")}>＋ 요청</button>

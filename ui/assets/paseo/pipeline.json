@@ -1,0 +1,219 @@
+{
+  "id": "paseo",
+  "serial": 20,
+  "positions": {
+    "entry": {
+      "x": 160,
+      "y": 0
+    },
+    "lead": {
+      "x": 0,
+      "y": 184
+    },
+    "worker": {
+      "x": 320,
+      "y": 184
+    },
+    "delegate": {
+      "x": 10,
+      "y": 278
+    },
+    "manage": {
+      "x": 10,
+      "y": 316
+    },
+    "ask": {
+      "x": 330,
+      "y": 300
+    },
+    "report": {
+      "x": 330,
+      "y": 338
+    },
+    "models": {
+      "x": 330,
+      "y": 376
+    }
+  },
+  "project": {
+    "nodes": [
+      {
+        "id": "entry",
+        "kind": "Entry",
+        "name": "Paseo",
+        "path": "SKILLs.yaml",
+        "yaml": true,
+        "model": "",
+        "stack": []
+      },
+      {
+        "id": "lead",
+        "kind": "Role",
+        "name": "Orchestrator",
+        "key": "orchestrator",
+        "description": "Assign work and answer questions.",
+        "path": "RoleOrchestrator.md",
+        "model": "",
+        "stack": [
+          {
+            "id": "12",
+            "kind": "DelegateLang",
+            "value": "Korean"
+          }
+        ],
+        "docked": [
+          "delegate",
+          "manage"
+        ]
+      },
+      {
+        "id": "worker",
+        "kind": "Role",
+        "name": "Worker",
+        "key": "worker",
+        "description": "Complete assignments and report results.",
+        "path": "RoleWorker.md",
+        "model": "",
+        "stack": [
+          {
+            "id": "13",
+            "kind": "Thinking",
+            "value": "English"
+          },
+          {
+            "id": "14",
+            "kind": "ReportLang",
+            "value": "Korean"
+          },
+          {
+            "id": "15",
+            "kind": "ReportType",
+            "value": "md"
+          }
+        ],
+        "docked": [
+          "ask",
+          "report",
+          "models"
+        ]
+      },
+      {
+        "id": "delegate",
+        "kind": "Skill",
+        "name": "Delegate",
+        "description": "State the task, scope and expected result.",
+        "path": "paseo/delegate.md",
+        "model": "",
+        "stack": []
+      },
+      {
+        "id": "manage",
+        "kind": "Skill",
+        "name": "Manage",
+        "description": "Receive messages, answer questions and manage workers.",
+        "path": "paseo/orchestrator-manage.yaml",
+        "model": "",
+        "stack": []
+      },
+      {
+        "id": "ask",
+        "kind": "Skill",
+        "name": "Ask",
+        "description": "Ask a question when information is missing.",
+        "path": "paseo/worker-ask.yaml",
+        "model": "",
+        "stack": []
+      },
+      {
+        "id": "report",
+        "kind": "Skill",
+        "name": "Report",
+        "description": "Summarize changes and remaining issues.",
+        "path": "paseo/worker-report.yaml",
+        "model": "",
+        "stack": []
+      },
+      {
+        "id": "models",
+        "kind": "Model",
+        "name": "Models",
+        "path": "",
+        "model": "",
+        "stack": []
+      }
+    ],
+    "edges": [
+      {
+        "id": "1",
+        "from": "entry",
+        "to": "lead",
+        "sourcePort": 6,
+        "targetPort": 1,
+        "reference": true,
+        "communicate": false,
+        "request": "English",
+        "response": "Korean",
+        "messages": []
+      },
+      {
+        "id": "2",
+        "from": "entry",
+        "to": "worker",
+        "sourcePort": 8,
+        "targetPort": 1,
+        "reference": true,
+        "communicate": false,
+        "request": "English",
+        "response": "Korean",
+        "messages": []
+      },
+      {
+        "id": "6",
+        "from": "lead",
+        "to": "worker",
+        "reference": false,
+        "communicate": true,
+        "request": "Korean",
+        "response": "Korean",
+        "messages": [
+          {
+            "id": "7",
+            "direction": "request",
+            "kind": "Delegation",
+            "tag": "[TASK]",
+            "skill": "delegate"
+          },
+          {
+            "id": "8",
+            "direction": "request",
+            "kind": "Answer",
+            "tag": "[ANSWER]",
+            "skill": "manage"
+          },
+          {
+            "id": "9",
+            "direction": "response",
+            "kind": "Question",
+            "tag": "[ASK]",
+            "skill": "ask"
+          },
+          {
+            "id": "10",
+            "direction": "response",
+            "kind": "Report",
+            "tag": "[DONE]",
+            "skill": "report"
+          },
+          {
+            "id": "11",
+            "direction": "response",
+            "kind": "Short report",
+            "tag": "[DONE:INLINE]",
+            "skill": "report"
+          }
+        ]
+      }
+    ],
+    "scripts": []
+  }
+}

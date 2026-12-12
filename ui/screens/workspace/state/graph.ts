@@ -100,6 +100,10 @@ export function sample(): {
   };
 }
 export type State = ReturnType<typeof sample>;
+export function cardItems(node?:DocumentNode) {
+  return node?.stack.filter(item => item.kind === "Script" || item.kind === "Rule") ?? [];
+}
+
 export function addNode(s: State, kind: Kind) {
   const id = String(++s.serial);
   let x = 28,
@@ -111,7 +115,7 @@ export function addNode(s: State, kind: Kind) {
         point &&
         Math.abs(point.x - x) < 185 &&
         point.y < y + 90 &&
-        point.y + 90 + 22 * n.stack.length > y
+        point.y + 90 + 22 * cardItems(n).length > y
       );
     })
   ) {
@@ -126,7 +130,7 @@ export function addNode(s: State, kind: Kind) {
     kind,
     name: kindLabel(kind) + " " + id,
     yaml: kind === "Entry",
-    path: kind === "Model" ? "" : id + (kind === "Entry" ? ".yaml" : ".md"),
+    path: kind === "Script" || kind === "Model" ? "" : id + (kind === "Entry" ? ".yaml" : ".md"),
     model: kind === "Agent" ? "gpt-6.2-sol" : "",
     stack: [],
   });
@@ -137,6 +141,9 @@ export function addNode(s: State, kind: Kind) {
   transition(s.session, { type: "edit" });
 }
 
+export const acceptsScript = (kind?:Kind) =>
+  kind !== undefined && kind !== "Script";
+
 export function choose(s: State, id: string) {
   const g = s.session.gesture;
   if (!s.project.nodes.some((n) => n.id === id)) return;
@@ -146,11 +153,12 @@ export function choose(s: State, id: string) {
   const source = s.project.nodes.find(n => n.id === g.source);
   const target = s.project.nodes.find(n => n.id === id);
   if (stackable(source?.kind) || stackable(target?.kind)) {
-    const [skill, role] = stackable(source?.kind) ? [g.source, id] : [id, g.source];
-    if (!dock(s, skill, undefined, role, false, s.session.positions[skill] ?? { x: 0, y: 0 }))
-      transition(s.session, { type: "cancel" });
-    return;
+    const sourceChild = source?.kind === "Script" || (target?.kind !== "Script" && stackable(source?.kind));
+    const [child, host] = sourceChild ? [g.source, id] : [id, g.source];
+    if (dock(s, child, undefined, host, false, s.session.positions[child] ?? {x:0,y:0})) return true;
+    return transition(s.session, {type:"cancel"});
   }
+  if (target?.kind === "Entry") return transition(s.session, {type:"cancel"});
   const roles = source?.kind === "Role" &&
     s.project.nodes.some(n => n.id === id && n.kind === "Role");
   const existing = s.project.edges.find(
@@ -192,6 +200,8 @@ export function removeSelected(s: State) {
     for (const m of e.messages) if (m.skill && ids.has(m.skill)) delete m.skill;
   for (const n of p.nodes)
     if (n.docked?.some((d) => ids.has(d))) n.docked = n.docked.filter((d) => !ids.has(d));
+  for (const n of p.nodes)
+    for (const item of n.stack) if (item.origin && ids.has(item.origin)) delete item.origin;
   for (const id of ids) delete s.session.positions[id];
   transition(s.session, { type: "select", id: p.nodes[0]?.id ?? "" });
 }
@@ -213,9 +223,8 @@ export function kindLabel(kind: Kind) {
   return kind === "Shared" ? "Skill" : kind === "SharedSkill" ? "Shared Skill" : kind;
 }
 
-// Skills and models hang under a role card instead of being wired with edges.
 export const stackable = (kind?: Kind) =>
-  kind === "Skill" || kind === "SharedSkill" || kind === "Shared" || kind === "Model";
+  kind === "Skill" || kind === "SharedSkill" || kind === "Shared" || kind === "Model" || kind === "Script";
 
 export function hosts(p: Project, id: string) {
   return p.nodes.filter((n) => n.docked?.includes(id)).map((n) => n.id);
@@ -230,7 +239,9 @@ export function isOrchestrator(p: Project, id: string) {
 
 export function canDock(p: Project, kind: Kind, role: string, id?: string) {
   const host = p.nodes.find((n) => n.id === role);
-  if (!host || host.kind !== "Role" || !stackable(kind)) return false;
+  if (!host || !stackable(kind)) return false;
+  if (kind === "Script") return acceptsScript(host.kind);
+  if (host.kind !== "Role") return false;
   if (kind !== "Model") return true;
   return !isOrchestrator(p, role) &&
     !(host.docked ?? []).some((d) => d !== id && p.nodes.some((n) => n.id === d && n.kind === "Model"));
@@ -245,8 +256,7 @@ export function firstLine(text?: string) {
   return undefined;
 }
 
-/** Moves, stacks or copies a stackable node. A shared skill copy stacks the same
- * document on another role; any other copy duplicates the document. */
+/** A script or shared skill can be referenced by multiple hosts. */
 export function dock(
   s: State, id: string, from: string | undefined, to: string | undefined,
   copy: boolean, point: Point, before?: string,
@@ -254,15 +264,15 @@ export function dock(
   const p = s.project;
   let node = p.nodes.find((n) => n.id === id);
   if (!node || !stackable(node.kind)) return false;
-  const shared = node.kind === "SharedSkill";
+  const shared = node.kind === "SharedSkill" || (node.kind === "Script" && !!to);
   if (to && !canDock(p, node.kind, to, copy && !shared ? undefined : id)) return false;
   if (copy && shared && !to) return false;
   if (copy && !shared) {
     const clone: DocumentNode = JSON.parse(JSON.stringify(node));
     clone.id = String(++s.serial);
-    // Model nodes have no document, so their copies keep the empty path.
-    if (node.kind !== "Model") clone.path = uniquePath(node.path, p.nodes.map((n) => n.path));
-    delete clone.docked;
+    for (const item of clone.stack) item.id = String(++s.serial);
+    if (node.kind !== "Model" && node.kind !== "Script") clone.path = uniquePath(node.path, p.nodes.map((n) => n.path));
+    if (node.kind === "Script") delete clone.docked;
     p.nodes.push(clone);
     node = p.nodes[p.nodes.length - 1]!;
     from = undefined;
@@ -289,8 +299,24 @@ export function dock(
   return true;
 }
 
-// Older projects wired roles to skills with reference edges; stack those instead.
+
 export function dockReferences(p: Project) {
+  const libraries = new Map(p.nodes.filter(n => n.kind === "Script").map(n => [n.id,n]));
+  for (const host of p.nodes) {
+    if (!acceptsScript(host.kind)) continue;
+    const linked = new Set(host.docked ?? []);
+    host.stack = host.stack.filter(item => {
+      if (!item.origin || item.kind !== "Script") return true;
+      const source = libraries.get(item.origin);
+      if (!source?.stack.some(i => i.kind === "Script" && i.value === item.value && i.action === item.action)) {
+        delete item.origin;
+        return true;
+      }
+      linked.add(source.id);
+      return false;
+    });
+    if (linked.size) host.docked = [...linked];
+  }
   p.edges = p.edges.filter((e) => {
     const target = p.nodes.find((n) => n.id === e.to);
     const host = p.nodes.find((n) => n.id === e.from);
@@ -311,7 +337,7 @@ export function rewire(s: State, id: string, end: "from" | "to", target: string,
   const from = end === "from" ? target : edge.from;
   const to = end === "to" ? target : edge.to;
   const roles = [from, to].every((x) => p.nodes.some((n) => n.id === x && n.kind === "Role"));
-  if (from === to || p.edges.some((e) => e.id !== id &&
+  if (p.nodes.some(n => n.id === to && n.kind === "Entry") || from === to || p.edges.some((e) => e.id !== id &&
       ((e.from === from && e.to === to) || (roles && e.from === to && e.to === from))))
     return false;
   edge.from = from;
@@ -336,6 +362,10 @@ export function detach(s: State, id: string) {
 export const formats = ["yaml", "markdown", "txt"] as const;
 export type Format = (typeof formats)[number];
 const extensions: Record<Format, string> = { yaml: ".yaml", markdown: ".md", txt: ".txt" };
+
+export function formatExtension(format: Format) {
+  return extensions[format];
+}
 
 export function formatOf(path: string): Format {
   return /\.ya?ml$/i.test(path) ? "yaml" : /\.txt$/i.test(path) ? "txt" : "markdown";

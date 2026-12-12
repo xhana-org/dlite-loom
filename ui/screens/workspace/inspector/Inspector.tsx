@@ -1,7 +1,9 @@
-import { formatOf, formats, kindLabel, type Format } from "../state/graph";
-import { languages } from "../state/blocks";
-import { inspectFiles } from "../../../services/external";
-import { createSignal, createEffect, For, Show } from "solid-js";
+import { acceptsScript, formatExtension, formatOf, formats, type Format, isOrchestrator, kindLabel } from "../state/graph";
+import { ReportSettings } from "./ReportSettings";
+import { PropertyField } from "./PropertyField";
+import { properties, property, type PropertyKind } from "../state/blocks";
+import { Scripts } from "./Scripts";
+import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { bar, grow, muted } from "../Workspace.css";
 import { Routing } from "./Routing";
@@ -9,54 +11,46 @@ import { Models } from "./Models";
 import * as css from "./Inspector.css";
 
 const p = w.state.project;
-function PathStatus(props: { path: string }) {
-  const [status, setStatus] = createSignal("");
-  const [check, refresh] = createSignal(0);
-  createEffect(() => [props.path, check()] as const, ([path]) => {
-    let active = true;
-    setStatus(() => "확인 중…");
-    const timer = setTimeout(async () => {
-      try {
-        const [file] = await inspectFiles([path]);
-        if (active) setStatus(() => file?.exists ? "파일 확인됨" : "파일 없음 · 절대 경로 확인");
-      } catch {
-        if (active) setStatus(() => "확인 실패");
-      }
-    }, 300);
-    return () => { active = false; clearTimeout(timer); };
-  });
-  return (
-    <>
-      <span class={[grow, muted]} role="status">{status()}</span>
-      <button onClick={() => refresh((n) => n + 1)}>재확인</button>
-    </>
-  );
+
+
+function workerSelected() {
+  return w.node?.kind === "Role" && !isOrchestrator(p,w.node.id);
 }
 
 function Stack() {
+  const items = () => (w.node?.stack ?? []).filter(i => i.kind !== "ReportType");
+  function move(index:number, delta:number) {
+    const stack = w.node?.stack;
+    const current = items()[index], adjacent = items()[index+delta];
+    if (!stack || !current || !adjacent) return;
+    const from = stack.findIndex(i => i.id === current.id);
+    const to = stack.findIndex(i => i.id === adjacent.id);
+    if (from >= 0 && to >= 0) w.move(from,to-from);
+  }
   return (
     <div class={css.section}>
       <strong>기능 스택</strong>
-      <For each={w.node?.stack ?? []} keyed={(i) => i.id}>
+      <For each={items()} keyed={(i) => i.id}>
         {(item, index) => (
           <div class={css.item}>
             <div class={css.row}>
-              <span class={grow}>
-                {item().kind === "Thinking" ? "Thinking Lang"
-                  : item().kind === "Script" && p.scripts.find((s) => s.id === item().value)?.reference
-                    ? "Reference" : item().kind}
-              </span>
+              <Show when={property(item().kind)} fallback={
+                <span class={grow}>{item().kind === "Script" && p.scripts.find(s => s.id === item().value)?.reference
+                  ? "Reference" : item().kind}</span>
+              }>
+                <PropertyField owner={w.node?.id ?? ""} kind={item().kind as PropertyKind}/>
+              </Show>
               <button
                 aria-label="위로"
                 disabled={index() === 0}
-                onClick={() => w.move(index(), -1)}
+                onClick={() => move(index(), -1)}
               >
                 ↑
               </button>
               <button
                 aria-label="아래로"
-                disabled={index() + 1 === (w.node?.stack.length ?? 0)}
-                onClick={() => w.move(index(), 1)}
+                disabled={index() + 1 === items().length}
+                onClick={() => move(index(), 1)}
               >
                 ↓
               </button>
@@ -70,13 +64,9 @@ function Stack() {
             <Show
               when={item().kind === "Script"}
               fallback={
-                <Show when={item().kind === "Thinking"} fallback={
+                <Show when={item().kind === "Rule"}>
                   <textarea aria-label="사용자 문장" value={item().value}
                     onInput={e => w.change(item().id,e.currentTarget.value)}/>
-                }>
-                  <select aria-label="사고 언어" onChange={e => w.change(item().id,e.currentTarget.value)}>
-                    <For each={languages}>{lang => <option selected={lang === item().value}>{lang}</option>}</For>
-                  </select>
                 </Show>
               }
             >
@@ -105,23 +95,32 @@ function Stack() {
         )}
       </For>
       <div class={css.row}>
-        <button onClick={() => w.append("Thinking")}>+ Thinking Lang</button>
+        <Show when={w.node?.kind !== "Script" && w.node?.kind !== "Model"}>
+        <For each={Object.keys(properties).filter(kind => kind !== "ReportType") as Exclude<PropertyKind,"ReportType">[]}>{kind =>
+          <Show when={kind === "Thinking" || (w.node?.kind === "Role" && (kind === "DelegateLang" || !isOrchestrator(p,w.node.id)))}>
+            <button disabled={w.node?.stack.some(i => i.kind === kind)} onClick={() => w.append(kind)}>+ {properties[kind].label}</button>
+          </Show>}
+        </For>
+        </Show>
         <button disabled={!p.scripts.length} onClick={() => w.append("Script")}>
           + 공용 파일
         </button>
-        <button onClick={() => w.append("Rule")}>+ Rule</button>
+        <Show when={w.node?.kind !== "Script" && w.node?.kind !== "Model"}><button onClick={() => w.append("Rule")}>+ Rule</button></Show>
       </div>
     </div>
   );
 }
-export function Inspector() {
+export function Inspector(props:{collapse:()=>void}) {
+  const count = () => w.state.session.selected.length;
+  const single = () => !w.edge && count() === 1 && w.node?.id === w.state.session.selected[0];
   return (
     <>
-      <div class={bar}>
+      <div class={[bar, css.heading]}>
         <strong>{w.edge ? "방향 연결" : "노드 속성"}</strong>
-        <Show when={!w.edge && w.node} fallback={<span class={grow} />}>
+        <Show when={single() && w.node} fallback={<span class={grow} />}>
           <span class={muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
-          <input class={[grow, css.title]} aria-label="노드 이름" title="클릭해서 이름 수정 · 비우면 문서 첫 줄"
+          <div class={css.nodeHeading}>
+          <input class={css.title} aria-label="노드 이름" title="클릭해서 이름 수정 · 비우면 문서 첫 줄"
             value={w.node?.name ?? ""}
             onChange={e => w.rename(e.currentTarget.value)}
             onKeyDown={e => {
@@ -129,108 +128,63 @@ export function Inspector() {
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key === "Escape") { e.currentTarget.value = w.node?.name ?? ""; e.currentTarget.blur(); }
             }}/>
-          <Show when={w.node?.kind !== "Model"}>
-            <select class={css.format} aria-label="문서 형식" onChange={e => w.format(e.currentTarget.value as Format)}>
-              <For each={formats}>{f => <option value={f} selected={formatOf(w.node?.path ?? "") === f}>{f}</option>}</For>
+          <Show when={w.node?.kind !== "Model" && w.node?.kind !== "Script"}>
+            <span class={css.formatPicker}>
+            <select class={css.fileFormat} aria-label="파일 형식"
+              onChange={e => w.format(e.currentTarget.value as Format)}>
+              <For each={formats}>{format =>
+                <option value={format} selected={formatOf(w.node?.path ?? "") === format}>{formatExtension(format)}</option>}
+              </For>
             </select>
+            </span>
           </Show>
+          </div>
+          <span class={grow}/>
         </Show>
         <button
           class={css.danger}
-          disabled={!w.node}
+          disabled={!w.edge && !count()}
           onClick={() => w.remove()}
         >
-          {w.edge ? "연결 삭제" : "노드 삭제"}
+          {w.edge ? "연결 삭제" : count() > 1 ? "선택 삭제" : "노드 삭제"}
         </button>
+        <button class={css.collapse} aria-label="속성 패널 접기" onClick={props.collapse}>−</button>
       </div>
       <Show
-        when={w.node}
-        fallback={<div class={css.section}>상단에서 노드를 추가하세요.</div>}
+        when={w.edge || single()}
+        fallback={<div class={[css.section,muted]}>{count() > 1
+          ? count()+"개 노드 선택됨 · 속성을 편집하려면 하나만 선택하세요."
+          : "노드나 연결선을 선택하면 속성이 표시됩니다."}</div>}
       >
         <Show
           when={w.edge}
           fallback={
             <>
+              <Show when={workerSelected() || w.node?.kind === "Agent"}>
               <div class={css.section}>
-                <span class={muted}>{w.node?.path}</span>
+                <Show when={workerSelected()}>
+                  <ReportSettings owner={w.node?.id ?? ""}/>
+                </Show>
                 <Show when={w.node?.kind === "Agent"}>
                   <label>모델
                     <select onChange={e => w.patch({model:e.currentTarget.value})}>
-                      <For each={["gpt-6.2-sol","claude-opus-5-5","gemini-4-neon","gemini-4-hydrogen","gemini-4-carbon"]}>
+                      <For each={p.catalog?.flatMap(provider => provider.models.map(model => model.name))}>
                         {model => <option selected={model === w.node?.model}>{model}</option>}
                       </For>
                     </select>
                   </label>
                 </Show>
               </div>
-              <Show when={w.node?.kind === "Model"} fallback={<Stack />}><Models /></Show>
+              </Show>
+              <Show when={w.node?.kind === "Model"}><Models /></Show>
+              <Stack/>
             </>
           }
         >
           <Routing />
         </Show>
       </Show>
-      <div class={css.section}>
-        <div class={css.row}>
-          <strong class={grow}>스크립트 · 참조</strong>
-          <button onClick={() => w.register()}>＋ 사용자 스크립트</button>
-        </div>
-        <For each={p.scripts} keyed={(s) => s.id}>
-          {(s) => (
-            <div class={css.item}>
-              <div class={css.row}>
-                <span class={muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
-                <Show when={s().body !== undefined} fallback={<span class={grow} title={s().path}>{s().path}</span>}>
-                  <input class={grow} aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
-                </Show>
-                <button
-                  aria-label="공용 등록 삭제"
-                  onClick={() => w.script(s().id)}
-                >
-                  ×
-                </button>
-              </div>
-              <Show
-                when={s().body !== undefined}
-                fallback={
-                  <div class={css.row}>
-                    <PathStatus path={s().path} />
-
-                  </div>
-                }
-              >
-                <textarea
-                  aria-label="공용 스크립트 본문"
-                  class={css.script}
-                  spellcheck={false}
-                  value={s().body ?? ""}
-                  onInput={(e) => w.scriptBody(s().id, e.currentTarget.value)}
-                />
-
-              </Show>
-              <Show when={!s().reference}>
-                <For each={s().actions ?? []} keyed={a => a.id}>
-                  {a => <div class={css.action}>
-                    <label>기능 이름<input value={a().name} onInput={e => w.updateAction(s().id,a().id,{name:e.currentTarget.value})}/></label>
-                    <label>하위 명령 (선택)<input placeholder="build" value={a().command ?? ""} onInput={e => w.updateAction(s().id,a().id,{command:e.currentTarget.value})}/></label>
-                    <label>플래그<input placeholder="--format json" value={a().flags} onInput={e => w.updateAction(s().id,a().id,{flags:e.currentTarget.value})}/></label>
-                    <label>인자<input placeholder="input.md" value={a().args} onInput={e => w.updateAction(s().id,a().id,{args:e.currentTarget.value})}/></label>
-                    <div class={css.row}>
-                      <button disabled={!w.node || !!w.edge || w.node.stack.some(i => i.action === a().id)}
-                        onClick={() => w.bindAction(s().id,a().id)}>＋ 선택 노드에 추가</button>
-                      <button title="모든 노드에서 기능 삭제" onClick={() => w.updateAction(s().id,a().id)}>기능 삭제</button>
-                    </div>
-                  </div>}
-                </For>
-                <button onClick={() => w.addAction(s().id)}>＋ 기능 정의</button>
-              </Show>
-            </div>
-          )}
-        </For>
-        <span class={muted}>
-          등록을 삭제하면 모든 노드의 해당 항목도 삭제됩니다.
-        </span>
-      </div>
+      <Show when={single() && acceptsScript(w.node?.kind)}><Scripts/></Show>
     </>
   );
 }

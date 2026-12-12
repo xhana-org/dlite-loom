@@ -1,4 +1,4 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export function subscribe(start: () => Promise<() => void>, failed: () => void) {
@@ -13,4 +13,14 @@ export const watchClose = (request: () => void, failed: () => void) =>
     request();
   }), failed);
 
-export const closeWindow = () => getCurrentWindow().destroy();
+export const minimize = () => getCurrentWindow().minimize();
+export const maximize = () => getCurrentWindow().toggleMaximize();
+export const requestClose = () => getCurrentWindow().close();
+export async function closeWindow() {
+  const win = getCurrentWindow();
+  try {
+    const size = (await win.innerSize()).toLogical(await win.scaleFactor());
+    await invoke("save_window",{size:[Math.round(size.width),Math.round(size.height)]});
+  } catch (error) { console.error(error); }
+  await win.destroy();
+}

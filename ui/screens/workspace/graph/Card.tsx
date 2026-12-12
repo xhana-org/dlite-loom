@@ -1,12 +1,12 @@
-import { For, Show } from "solid-js";
-import { kindLabel } from "../state/graph";
+import { createSignal, For, Show } from "solid-js";
+import { cardItems, kindLabel } from "../state/graph";
 import { work as w } from "../state/workspaceStore";
-import { height, ports, width } from "./ports";
+import { ports, width } from "./ports";
 import * as css from "./Graph.css";
 
 export const dockHeight = 34;
 export const dockIndent = 10;
-export type Placement = { key: string; id: string; host?: string; x: number; y: number; height: number };
+export type Placement = { key: string; id: string; host?: string; parentKey?: string; root?: string; depth?: number; x: number; y: number; height: number };
 
 const project = w.state.project;
 
@@ -19,6 +19,8 @@ function feature(value: string, action?: string) {
 export function Card(props: {
   card: Placement;
   ghost?: boolean;
+  receiving?: boolean;
+  connecting?: boolean;
   onPointerDown?: (e: PointerEvent) => void;
   /** Pressing the invisible ring around a card starts a connection, like a right-drag. */
   onConnect?: (e: PointerEvent) => void;
@@ -26,6 +28,7 @@ export function Card(props: {
   activePort?: number;
   onDblClick?: () => void;
 }) {
+  const [editing, edit] = createSignal(false);
   const ring = 20;
   const halo = () => {
     const h = props.card.height, x = -ring, y = -ring, wd = width + ring * 2, ht = h + ring * 2;
@@ -33,15 +36,33 @@ export function Card(props: {
   };
   const node = () => project.nodes.find((n) => n.id === props.card.id);
   const stacked = () => props.card.host !== undefined || (props.ghost && props.card.height === dockHeight);
-  const summary = () => {
-    const n = node();
-    if (n?.kind !== "Model") return n?.name ?? "";
-    return (n.choices?.filter((c) => !c.off).length ?? 0) + "개 모델";
-  };
+  const title = (x:number,y:number,length:number) => (
+    <Show when={editing() && w.node?.id === props.card.id} fallback={
+      <text x={x} y={y} class={stacked() ? css.feature : css.name}
+        onPointerDown={e => {
+          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.id !== props.card.id || w.state.session.selected.length !== 1) return;
+          e.stopPropagation();
+          edit(true);
+        }}>{node()?.name.slice(0,length)}</text>
+    }>
+      <foreignObject x={x} y={y-19} width={width-x-10} height={30}
+        onPointerDown={e => e.stopPropagation()} onDblClick={e => e.stopPropagation()}>
+        <input aria-label="?? ??" value={node()?.name} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
+          onBlur={e => { if (w.node?.id === props.card.id) w.rename(e.currentTarget.value); edit(false); }}
+          onKeyDown={e => {
+            if (e.isComposing) return;
+            if (e.key === "Escape") e.currentTarget.value = node()?.name ?? "";
+            if (["Escape","Enter"].includes(e.key)) e.currentTarget.blur();
+          }}/>
+      </foreignObject>
+    </Show>
+  );
   return (
     <Show when={node()}>
       <g
         data-node={props.card.id}
+        data-receiving={props.receiving ? "true" : "false"}
+        data-connecting={props.connecting ? "true" : "false"}
         data-host={props.card.host}
         class={[css.card({ kind: node()?.kind ?? "Skill" }), { [css.ghost]: !!props.ghost }]}
         data-active={!props.ghost && w.state.session.selected.includes(props.card.id) && !w.state.session.edge
@@ -54,20 +75,20 @@ export function Card(props: {
           when={!stacked()}
           fallback={
             <>
-              <rect width={width - dockIndent} height={dockHeight} rx="7" />
+              <rect width={width - dockIndent * (props.card.depth ?? 1)} height={dockHeight} rx="7" />
               <circle cx="14" cy={dockHeight / 2} r="4" />
               <text x="26" y={dockHeight / 2 + 4} class={css.kind}>
                 {kindLabel(node()?.kind ?? "Skill")}
               </text>
-              <text x="76" y={dockHeight / 2 + 4} class={css.feature}>{summary().slice(0, 12)}</text>
+              {title(76,dockHeight/2+4,12)}
             </>
           }
         >
-          <rect width={width} height={height(node()?.stack.length ?? 0)} rx="9" />
+          <rect width={width} height={props.card.height} rx="9" />
           <circle cx="16" cy="19" r="4" />
           <text x="28" y="24" class={css.kind}>{kindLabel(node()?.kind ?? "Skill")}</text>
-          <text x="12" y="49" class={css.name}>{summary().slice(0, 16)}</text>
-          <For each={node()?.stack ?? []} keyed={(i) => i.id}>
+          {title(12,49,16)}
+          <For each={cardItems(node())} keyed={(i) => i.id}>
             {(item, i) => (
               <text x="12" y={76 + i() * 22} class={css.feature}>
                 ─ {item().kind === "Script" && project.scripts.find((s) => s.id === item().value)?.reference
@@ -80,7 +101,7 @@ export function Card(props: {
             <g class={css.halo} onPointerDown={(e) => { e.stopPropagation(); props.onConnect?.(e); }}>
               <path d={halo()} fill-rule="evenodd" />
               <For each={ports({ x: 0, y: 0, height: props.card.height })} keyed={false}>
-                {(p, i) => <circle cx={p().x} cy={p().y} r="5"
+                {(p, i) => <circle cx={p().x} cy={p().y} r="2.5"
                   data-active={props.activePort === i ? "true" : "false"} />}
               </For>
             </g>

@@ -6,7 +6,7 @@ Perform the work the orchestrator assigned and report the results.
 
 ## Rules
 
-- Think in English, but write the final report and questions in Korean.
+- Use the report language for questions as well.
 - Keep to the purpose and scope of the assignment, and work from evidence and the request rather than guesses.
 - You may delegate work to your own internal subagents, but do not invoke agents with orchestrator authority (role: orchestrator).
 - Ask the orchestrator when required information is missing or when a major structural change beyond the requested scope is needed.

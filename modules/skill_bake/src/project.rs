@@ -12,7 +12,7 @@ pub struct Document {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Point {
+pub struct Point {
     x: f64,
     y: f64,
 }
@@ -53,7 +53,7 @@ impl Document {
             }
             nodes.insert(&n.id);
             if (n.yaml && n.kind != "Entry")
-                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model")
+                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script")
             {
                 return Err("FORMAT");
             }
@@ -78,7 +78,6 @@ impl Document {
                 }
             }
         }
-        // Stacks: only roles host, only skills and models stack, single-owner kinds once.
         let mut owned = HashSet::new();
         for n in &p.nodes {
             let mut seen = HashSet::new();
@@ -86,9 +85,13 @@ impl Document {
                 let Some(child) = p.nodes.iter().find(|c| &c.id == id) else {
                     return Err("REFERENCE");
                 };
-                let shared = child.kind == "SharedSkill";
-                if n.kind != "Role"
-                    || !(super::is_skill(&child.kind) || child.kind == "Model")
+                let shared = matches!(child.kind.as_str(), "SharedSkill" | "Script");
+                let allowed = if child.kind == "Script" {
+                    n.kind != "Script"
+                } else {
+                    n.kind == "Role" && (super::is_skill(&child.kind) || child.kind == "Model")
+                };
+                if !allowed
                     || !seen.insert(id)
                     || (!shared && !owned.insert(id))
                 {
@@ -115,6 +118,8 @@ impl Document {
                 || edge.source_port.is_some_and(|port| port >= 12)
                 || !nodes.contains(&edge.from)
                 || !nodes.contains(&edge.to)
+                || p.nodes.iter().any(|n| (n.id == edge.to && n.kind == "Entry")
+                    || (n.kind == "Script" && (n.id == edge.from || n.id == edge.to)))
                 || edge.from == edge.to
                 || !pairs.insert((&edge.from, &edge.to))
             {
@@ -124,3 +129,11 @@ impl Document {
         Ok(())
     }
 }
+
+#[derive(Serialize, Deserialize)]
+pub struct Layout {
+    baseline: BTreeMap<String, Point>,
+    positions: BTreeMap<String, Point>,
+}
+
+pub type Layouts = BTreeMap<String, Layout>;

@@ -4,8 +4,34 @@ use serde_json::Value;
 #[derive(Default, Serialize)]
 pub struct Output {
     pub text: String,
+    pub rows: Vec<Vec<BlockRow>>,
+    #[serde(skip)]
+    yaml_rows: std::collections::BTreeMap<String, Vec<BlockRow>>,
+    #[serde(skip)]
+    cursor: usize,
     pub bindings: Vec<String>,
     pub issues: Vec<Issue>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct BlockRow {
+    start: usize,
+    end: usize,
+    target: Option<String>,
+    kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delivery: Option<String>,
+}
+
+impl BlockRow {
+    fn new(start: usize, end: usize, row: &Value) -> Self {
+        Self {
+            start, end,
+            target: row["id"].as_str().map(str::to_owned),
+            kind: row["kind"].as_str().map(str::to_owned),
+            delivery: if row["kind"] == "ReportType" { row["value"].as_str().map(str::to_owned) } else { None },
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -90,6 +116,12 @@ impl Output {
             before.rsplit('\n').next().unwrap_or("").chars().count() + 1,
         );
     }
+    pub fn yaml_row(&mut self, key: &str, row: &Value, text: &str) {
+        let rows = self.yaml_rows.entry(key.to_owned()).or_default();
+        let start = rows.last().map_or(0, |r| r.end);
+        rows.push(BlockRow::new(start, start + text.encode_utf16().count(), row));
+    }
+
     pub fn render(&mut self, src: &str, root: &Value) {
         match parse(src, &mut 0, None, 0) {
             Err(at) => self.located(src, at, "SYNTAX", ""),
@@ -98,11 +130,16 @@ impl Output {
                 let mut budget = 100_000;
                 for part in &parts {
                     let start = self.text.len();
+
+                    if matches!(part, Part::Tag { .. }) {
+                        self.rows.push(Vec::new());
+                    }
                     if let Err(at) = self.expand(src, std::slice::from_ref(part), &mut scope, &mut budget) {
                         self.located(src, at, "LIMIT", "");
                         break;
                     }
                     if matches!(part, Part::Tag { .. }) {
+
                         self.bindings.push(self.text[start..].to_owned());
                     }
                 }
@@ -152,9 +189,15 @@ impl Output {
                                     return Err(*at);
                                 }
                                 *budget -= 1;
+                                let start = self.cursor;
                                 scope.push(row);
                                 self.expand(src, body, scope, budget)?;
                                 scope.pop();
+                                if scope.len() == 1 && self.cursor > start {
+                                    if let Some(ranges) = self.rows.last_mut() {
+                                        ranges.push(BlockRow::new(start, self.cursor, row));
+                                    }
+                                }
                             }
                             continue;
                         }
@@ -169,6 +212,16 @@ impl Output {
             if self.text.len() + text.len() > 2_000_000 {
                 return Err(at);
             }
+            if let Part::Tag { key, .. } = part {
+                if let (Some(rows), Some(dest)) = (self.yaml_rows.get(*key), self.rows.last_mut()) {
+                    for mut row in rows.iter().cloned() {
+                        row.start += self.cursor;
+                        row.end += self.cursor;
+                        dest.push(row);
+                    }
+                }
+            }
+            self.cursor += text.encode_utf16().count();
             self.text.push_str(text);
         }
         Ok(())

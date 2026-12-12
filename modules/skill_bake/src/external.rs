@@ -68,3 +68,26 @@ pub fn inspect_files(
         })
         .collect()
 }
+
+pub fn run_local(
+    path: PathBuf,
+    fields: Vec<String>,
+    execute: impl FnOnce(&Path, &str, &[String]) -> Result<Option<i32>, &'static str>,
+) -> Result<Option<i32>, &'static str> {
+    if !path.is_absolute() || fields.len() > 3 {
+        return Err("SCRIPT_PATH");
+    }
+    let interpreter = match path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+        "ps1" => if cfg!(windows) { "powershell.exe" } else { "pwsh" },
+        "py" => if cfg!(windows) { "python" } else { "python3" },
+        "js" | "mjs" | "cjs" => "node",
+        "sh" => "sh",
+        "bash" => "bash",
+        _ => return Err("SCRIPT_TYPE"),
+    };
+    let mut args = Vec::new();
+    for field in fields {
+        args.extend(shlex::split(&field).ok_or("SCRIPT_ARGS")?);
+    }
+    execute(&path, interpreter, &args)
+}

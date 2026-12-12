@@ -1,6 +1,9 @@
+import { TitleBar } from "./TitleBar";
+import { createDivider, Divider } from "./Divider";
 import { Graph } from "./graph/Graph";
+import { Scripts } from "./inspector/Scripts";
 import { Inspector } from "./inspector/Inspector";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { ExportDialog } from "./exportDialog/ExportDialog";
 import type { FileData } from "../../services/files";
 import { watchDocuments } from "../../services/external";
@@ -53,10 +56,20 @@ function Home(props: { open: (id: string) => void }) {
   </section>;
 }
 
+function Board(props:{edit:(id:string)=>void}) {
+  const split = createDivider(true);
+  return <div class={css.board}>
+    <section class={css.graph}><Firewall label="그래프"><Graph edit={props.edit}/></Firewall></section>
+    <Divider control={split}/>
+    <aside class={css.side} inert={!!split.edge()} aria-label="속성 패널">
+      <div class={css.sideScroll}>
+        <Firewall label="속성"><Inspector collapse={split.collapse}/></Firewall>
+      </div>
+    </aside>
+  </div>;
+}
+
 export function Workspace() {
-  // Properties slide in only for exactly one selected node or a selected connection.
-  const inspecting = createMemo(() => !!w.state.session.edge || w.state.session.selected.length === 1,
-    { name: "Workspace.inspecting" });
   const [snapshot, setSnapshot] = createSignal<FileData | null>(null);
   const [editing, setEditing] = createSignal(false);
   const [notice, setNotice] = createSignal("");
@@ -95,21 +108,11 @@ export function Workspace() {
       paper?.focus({preventScroll:true});
     });
   }
-  let picker!: HTMLInputElement;
   return <div class={css.layout} onDragOver={e => e.preventDefault()} onDrop={e => {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
-    <nav class={css.nav}>
-      <strong>◈　Loom</strong>
-      <button aria-pressed={!editing() ? "true" : "false"} onClick={() => setEditing(() => false)}>ADE 홈</button>
-      <button aria-pressed={editing() ? "true" : "false"} onClick={() => setEditing(() => true)}>스킬 베이크</button>
-      <input hidden ref={picker} type="file" multiple accept=".md,.yaml,.yml" onChange={e => {
-        void importFiles(Array.from(e.currentTarget.files ?? []));
-        e.currentTarget.value = "";
-      }}/>
-      <button onClick={() => picker.click()}>＋ 문서 가져오기</button>
-    </nav>
+    <TitleBar editing={editing()} select={value => setEditing(() => value)} importFiles={importFiles}/>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>
@@ -121,13 +124,9 @@ export function Workspace() {
       <Show when={editing()} fallback={<Home open={open}/>}>
         <Show when={w.state.generation+1} keyed>{(_generation) =>
           <div ref={studio} class={css.studio}>
-            <div class={css.board}>
-              <section class={css.graph}><Firewall label="그래프"><Graph edit={editDocument}/></Firewall></section>
-              <aside class={css.side} data-open={inspecting() ? "true" : "false"} inert={!inspecting()}>
-                <Firewall label="속성"><Inspector/></Firewall>
-              </aside>
-            </div>
-            <section class={css.editor}><Firewall label="문서"><Document/></Firewall></section>
+            <Board edit={editDocument}/>
+            <Divider/>
+            <section class={css.editor}><Firewall label="문서"><Show when={w.node?.kind === "Script"} fallback={<Document/>}><div class={css.scroll}><Scripts/></div></Show></Firewall></section>
           </div>}
         </Show>
       </Show>

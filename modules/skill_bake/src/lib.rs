@@ -1,11 +1,12 @@
 mod bundle;
 pub use bundle::{ExportPlan, export_bundle, plan_export};
 mod external;
-pub use external::{External, inspect_files};
+pub use external::{External, inspect_files, run_local};
 mod project;
 mod routing;
+mod report;
 mod template;
-pub use project::{Document, VERSION};
+pub use project::{Document, Layout, Layouts, VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ pub use template::Output;
 pub type Templates = std::collections::BTreeMap<&'static str, String>;
 
 pub fn templates() -> Templates {
-    let sections = "{{#if references}}\n## Available documents\n{{#each references}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}}\n{{/each}}{{/if}}{{#if links}}\n## Communication\n{{#each links}}- [{{name}}]({{path}}) · Send in {{send}}, receive in {{receive}}.\n{{#each messages}}  - {{action}} {{kind}} {{tag}} · {{language}}{{#if skill}} · [{{skill.name}}]({{skill.path}}){{/if}}\n{{/each}}{{/each}}{{/if}}{{#if models}}\n## Model rules\n{{#each models}}- {{role}} · `{{name}}`{{#if when}}: {{when}}{{/if}}\n{{/each}}{{/if}}{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
+    let sections = "{{#if references}}\n## Available documents\n{{#each references}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}}\n{{/each}}{{/if}}{{#if links}}\n## Communication\n{{#each links}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}} · Send in {{send}}, receive in {{receive}}.\n{{#each messages}}  - {{action}} {{kind}} {{tag}} · {{language}}{{#if skill}} · [{{skill.name}}]({{skill.path}}){{/if}}\n{{/each}}{{/each}}{{/if}}{{#if models}}\n## Model rules\n{{#each models}}- {{role}} · `{{name}}`{{#if when}}: {{when}}{{/if}}\n{{/each}}{{/if}}{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
     let mut templates: Templates = [
         (
             "Entry",
@@ -42,6 +43,8 @@ pub fn templates() -> Templates {
 
 #[derive(Deserialize, Serialize)]
 pub struct Project {
+    #[serde(default, rename = "reportDirectory", skip_serializing_if = "Option::is_none")]
+    report_directory: Option<PathBuf>,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     scripts: Vec<Script>,
@@ -111,19 +114,50 @@ impl Choice {
     }
 }
 
-// Checked models on the model nodes stacked under a role, for whoever sends it work.
+fn children<'a>(project: &'a Project, host: &'a Node, kind: &'static str) -> impl Iterator<Item = &'a Node> + 'a {
+    host.docked.iter().filter_map(move |id| {
+        project.nodes.iter().find(|n| &n.id == id && n.kind == kind)
+    })
+}
+
+fn docked_models<'a>(project: &'a Project, role: &'a Node) -> impl Iterator<Item = &'a Node> + 'a {
+    children(project, role, "Model").filter(move |_| role.kind == "Role")
+}
+
+fn document_items<'a>(project: &'a Project, node: &'a Node) -> impl Iterator<Item = (&'a Item, Option<&'a str>)> + 'a {
+    let mut seen = std::collections::HashSet::new();
+    let sources = std::iter::once(node).chain(docked_models(project, node))
+        .flat_map(move |host| std::iter::once(host).chain(children(project, host, "Script")));
+    sources.flat_map(|source| source.stack.iter().map(move |item| (source,item)))
+        .filter_map(move |(source,item)| {
+            if let Feature::Script(key) = &item.feature {
+                if matches!(node.kind.as_str(), "Model" | "Script") {
+                    return None;
+                }
+                let first = seen.insert((key.as_str(),item.action.as_deref()));
+                if !first && source.id != node.id {
+                    return None;
+                }
+            } else if source.id != node.id {
+                return None;
+            }
+            let origin = if source.kind == "Script" { Some(source.id.as_str()) } else { item.origin.as_deref() };
+            Some((item,origin))
+        })
+}
+
 fn role_models(p: &Project, role: &Node) -> Vec<Value> {
-    role.docked
-        .iter()
-        .filter_map(|id| p.nodes.iter().find(|n| &n.id == id && n.kind == "Model"))
-        .flat_map(|n| n.choices.iter().filter(|c| !c.off))
-        .map(|c| json!({"role":role.name,"name":c.name(),"provider":c.provider,"model":c.model,
+    docked_models(p, role)
+        .flat_map(|n| n.choices.iter().filter(|c| !c.off).map(move |c| (n,c)))
+        .map(|(n,c)| json!({"id":n.id,"role":role.name,"name":c.name(),"provider":c.provider,"model":c.model,
             "effort":c.effort,"when":c.when(&p.catalog)}))
         .collect()
 }
 
 #[derive(Deserialize, Serialize)]
 struct Node {
+    #[serde(default, rename = "promptDefaults", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    prompt_defaults: std::collections::BTreeMap<String,String>,
     id: String,
     kind: String,
     name: String,
@@ -138,7 +172,7 @@ struct Node {
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
     stack: Vec<Item>,
-    /// Role only: ordered ids of the skill and model nodes stacked under it.
+    /// Child node IDs in display order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     docked: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -158,12 +192,17 @@ struct Item {
     feature: Feature,
     #[serde(skip_serializing_if = "Option::is_none")]
     action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", content = "value")]
 enum Feature {
     Thinking(String),
+    ReportLang(String),
+    DelegateLang(String),
+    ReportType(String),
     Rule(String),
     Script(String),
 }
@@ -174,6 +213,8 @@ struct ScriptAction {
     name: String,
     #[serde(default)]
     command: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    notes: String,
     flags: String,
     args: String,
 }
@@ -271,19 +312,21 @@ pub fn bake(project: &Project, id: &str) -> Output {
         if !e.communicate {
             continue;
         }
-        let messages = routing::messages(project, e, outgoing, &mut out);
-        let (send, receive) = if outgoing {
-            (&e.request, &e.response)
+        let languages = if outgoing {
+            routing::languages(node, target, e)
         } else {
-            (&e.response, &e.request)
+            routing::languages(target, node, e)
         };
+        let messages = routing::messages(project, e, outgoing, languages, &mut out);
+        let (send, receive) = if outgoing { languages } else { (languages.1, languages.0) };
         // Model rules guide whoever hands work to a role; the entry routes, it never assigns.
         let models = if outgoing && node.kind != "Entry" { role_models(project, target) } else { vec![] };
         rules.extend(models.iter().cloned());
         links.push(
             json!({"id":peer,"name":target.name,"path":target.path,"kind":target.kind,
+            "description":if outgoing && !e.reference {target.description.as_str()} else {""},
             "messages":messages,"models":models,"outgoing":outgoing,"incoming":!outgoing,"send":send,"receive":receive,
-            "request":e.request,"response":e.response}),
+            "request":languages.0,"response":languages.1}),
         );
     }
     for (i, peer) in node.docked.iter().enumerate() {
@@ -297,14 +340,18 @@ pub fn bake(project: &Project, id: &str) -> Output {
         }
     }
     let mut stack = vec![];
+    let report = report::inject(project, node, &mut stack);
     let mut thinking = None;
     let mut script = None;
-    for (i, item) in node.stack.iter().enumerate() {
+    for (i, (item, owner)) in document_items(project, node).enumerate() {
         stack.push(match &item.feature {
             Feature::Thinking(lang) => {
                 thinking.get_or_insert(lang);
                 json!({"kind":"Thinking","value":lang,"text":format!("Think in {lang}.")})
             },
+            Feature::DelegateLang(lang) => json!({"kind":"DelegateLang","value":lang,"text":format!("Delegate in {lang}.")}),
+            Feature::ReportLang(lang) => json!({"kind":"ReportLang","value":lang,"text":format!("Report in {lang}.")}),
+            Feature::ReportType(_) => continue,
             Feature::Rule(text) => json!({"kind":"Rule","value":text,"text":text}),
             Feature::Script(key) => {
                 let Some(entry) = project.scripts.iter().find(|s| s.id == *key) else {
@@ -334,15 +381,17 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     };
                     let call = [quoted.as_str(), action.command.trim(), action.flags.trim(), action.args.trim()]
                         .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
-                    format!("{}: `{call}`", action.name)
+                    format!("{}: `{call}` {}", action.name, action.notes).trim_end().to_owned()
                 } else {
                     format!("{kind}: `{}`", entry.path.display())
                 };
-                json!({"kind":kind,"value":entry.path,"path":entry.path,"text":text})
+                json!({"id":owner,"kind":kind,"value":entry.path,"path":entry.path,"text":text})
             }
         })
     }
     let mut vars: Value = json!({"id":id,"description":node.description,"key":routing::role_key(node),"references":references,"name":node.name,"kind":node.kind,"path":node.path,
+        "reportDirectory":report.directory,"reportExtension":report.extension,
+        "reportFile":!report.extension.is_empty(),
         "model":node.model,"thinking":thinking,"script":script,"feature":!stack.is_empty(),
         "links":links,"stack":stack,"models":rules});
     if node.yaml || node.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml")) {

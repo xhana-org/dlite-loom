@@ -103,7 +103,7 @@ test("Paseo graph and inline parameters preserve document structure", () => {
     assert.ok(blocks.some(b=>b.key === "stack"));
   }
   const model = parts("claude/claude-opus-5-5/high",[]);
-  assert.deepEqual(model.filter(c=>c.options).map(c=>c.value),["claude","claude-opus-5-5","high"]);
+  assert.deepEqual(model.filter(c=>c.options).map(c=>c.value),[]);
   const worker = nodes.find(n => n.id === "worker");
   assert.deepEqual(templateBlocks(worker.body).filter(b=>b.key).map(b=>b.key), ["references","links","models","stack"]);
   const lead = nodes.find(n => n.id === "lead");
@@ -113,7 +113,7 @@ test("Paseo graph and inline parameters preserve document structure", () => {
   const line = "한글 · Think in English, reply in Korean. <agent> [ASK]";
   const chips = parts(line,[]);
   assert.equal(chips.map(c=>c.value).join(""),line);
-  assert.deepEqual(chips.filter(c=>c.options).map(c=>c.value),["English","Korean","<agent>","[ASK]"]);
+  assert.deepEqual(chips.filter(c=>c.options).map(c=>c.value),["English","Korean","[ASK]"]);
 });
 
 test("imported text stays intact and duplicate paths are disambiguated", () => {
@@ -369,12 +369,13 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   const s = sample();
   addNode(s, "Role");
   const role = s.session.document;
-  assert.ok(rewire(s, "5", "to", "e", 4));
+  assert.ok(!rewire(s, "5", "to", "e", 4));
+  assert.ok(rewire(s, "5", "to", "a", 4));
   let edge = s.project.edges.find((e) => e.id === "5");
-  assert.deepEqual([edge.from, edge.to, edge.targetPort], ["r", "e", 4]);
+  assert.deepEqual([edge.from, edge.to, edge.targetPort], ["r", "a", 4]);
   assert.equal(s.session.edge, "5");
   assert.ok(!rewire(s, "5", "to", "r"));
-  assert.ok(!rewire(s, "5", "from", "e"));
+  assert.ok(!rewire(s, "5", "from", "a"));
   assert.ok(!rewire(s, "5", "to", "s"));
   assert.ok(rewire(s, "5", "to", role, 2));
   edge = s.project.edges.find((e) => e.id === "5");

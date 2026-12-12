@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model";
-export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string };
+export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script";
+export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
 export type Item = {
   id: string;
-  kind: "Thinking" | "Script" | "Rule";
+  kind: "Thinking" | "ReportLang" | "DelegateLang" | "ReportType" | "Script" | "Rule";
   value: string;
   action?: string;
+  origin?: string;
 };
 export type DocumentNode = {
   id: string;
@@ -19,7 +20,8 @@ export type DocumentNode = {
   description?: string;
   stack: Item[];
   body?: string;
-  /** Role only: ordered ids of stacked skill and model nodes. */
+  promptDefaults?: Record<string,string>;
+  /** Child node IDs in display order. */
   docked?: string[];
   /** Model only: catalog entries this role may use, each with when to use it. */
   choices?: ModelChoice[];
@@ -51,6 +53,7 @@ export type Edge = {
   messages: Message[];
 };
 export type Project = {
+  reportDirectory?: string;
   nodes: DocumentNode[];
   edges: Edge[];
   scripts: { id: string; path: string; reference?: boolean; body?: string; actions?: ScriptAction[] }[];
@@ -59,6 +62,7 @@ export type Project = {
 };
 export type Result = {
   text: string;
+  rows: {start:number; end:number; target:string|null; kind:string|null; delivery?:string}[][];
   bindings: string[];
   issues: { code: string; key: string; line: number; column: number }[];
 };

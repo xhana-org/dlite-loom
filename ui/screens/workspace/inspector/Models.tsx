@@ -49,7 +49,7 @@ export function Models() {
           const key = choiceKey(o);
           const choice = () => w.node?.choices?.find((c) => choiceKey(c) === key);
           const checked = () => !!choice() && !choice()?.off;
-          const suggestions = () => [...new Set([...(history()[key] ?? []), ...(o.note ? [o.note] : [])])];
+          const suggestions = () => [...new Set([...(history()[key] ?? []), ...(o.note?.split("\n") ?? [])])];
           return (
             <div class={css.model} data-checked={checked() ? "true" : "false"}>
               <label class={css.check}>

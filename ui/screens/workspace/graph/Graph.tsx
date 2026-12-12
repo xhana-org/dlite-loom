@@ -1,5 +1,5 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { kindLabel, stackable } from "../state/graph";
+import { cardItems, canDock, kindLabel, stackable } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
@@ -18,7 +18,7 @@ function node(id: string) {
   return project.nodes.find(n => n.id === id);
 }
 function box(id: string) {
-  return { ...pos(id), height: height(node(id)?.stack.length ?? 0) };
+  return { ...pos(id), height: height(cardItems(node(id)).length) };
 }
 function rolePair(from: string, to: string) {
   return node(from)?.kind === "Role" && node(to)?.kind === "Role";
@@ -41,26 +41,58 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [carry, setCarry] = createSignal<Placement | null>(null);
   const [hovered, setHovered] = createSignal<string | null>(null);
   let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
-  // Free cards at their stored position; stacked cards laid out under their role.
+  const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
   const cards = createMemo(() => {
-    const list: Placement[] = [];
-    const docked = new Set(project.nodes.flatMap(n => n.kind === "Role" ? n.docked ?? [] : []));
-    for (const n of project.nodes) {
-      if (docked.has(n.id)) continue;
-      const p = pos(n.id), h = height(n.stack.length);
-      list.push({ key: n.id, id: n.id, x: p.x, y: p.y, height: h });
-      if (n.kind !== "Role") continue;
-      let y = p.y + h + 4;
-      for (const d of n.docked ?? []) {
-        if (!node(d)) continue;
-        list.push({ key: n.id + "/" + d, id: d, host: n.id, x: p.x + dockIndent, y, height: dockHeight });
-        y += dockHeight + 4;
+    const list:Placement[] = [];
+    const byId = new Map(project.nodes.map(n => [n.id,n] as const));
+    const docked = new Set(project.nodes.flatMap(n => n.docked ?? []));
+    for (const root of project.nodes) {
+      if (docked.has(root.id)) continue;
+      const p = pos(root.id);
+      let y = p.y;
+      function place(id:string,depth:number,host?:string,parentKey?:string) {
+        const n = byId.get(id);
+        if (!n || depth > 2) return;
+        const key = parentKey ? parentKey+"/"+id : id;
+        const h = depth ? dockHeight : height(cardItems(n).length);
+        list.push({key,id,host,parentKey,root:root.id,depth,x:p.x+depth*dockIndent,y,height:h});
+        y += h+4;
+        for (const child of n.docked ?? []) place(child,depth+1,id,key);
       }
+      place(root.id,0);
     }
     return list;
-  }, { name: "Graph.cards" });
+  }, {name:"Graph.cards"});
   const touches = new Map<number, Point>();
   let pinch: { distance: number } | undefined;
+  function insertion(p: Point, id: string) {
+    const kind = node(id)?.kind;
+    if (!kind) return;
+    let best = 52 / (svg.getScreenCTM()?.a || 1);
+    let key: string | undefined;
+    const list = cards();
+    for (const c of list) {
+      const withinRow = p.y > c.y + 4 && p.y < c.y + c.height - 4;
+      const parentRow = c.host && (!withinRow || node(c.id)?.kind === "Script");
+      const candidate = kind === "Script" ? (parentRow ? c.host : c.id) : c.root;
+      if (!candidate || !canDock(project,kind,candidate,drag?.copy ? undefined : id)) continue;
+      const distance = Math.hypot(Math.max(c.x-p.x,0,p.x-c.x-width+dockIndent*(c.depth ?? 0)),
+        Math.max(c.y-p.y,0,p.y-c.y-c.height));
+      if (distance < best) {
+        key = kind !== "Script" ? c.root : parentRow ? c.parentKey : c.key;
+        best = distance;
+      }
+    }
+    const parent = list.find(c => c.key === key);
+    if (!parent) return;
+    const before = list.find(c => c.parentKey === parent.key && c.id !== id && p.y < c.y+dockHeight/2);
+    const next = before ?? list.find(c => c.root === parent.root && c.y > parent.y && !c.key.startsWith(parent.key+"/"));
+    return {host:parent.id,before:before?.id,parentKey:parent.key,root:parent.root,gapY:next?.y ?? Infinity};
+  }
+  function placed(c: Placement) {
+    const gap = slot();
+    return gap && c.root === gap.root && c.y >= gap.gapY ? {...c,y:c.y+dockHeight+4} : c;
+  }
   function fit() {
     if (!svg) return;
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
@@ -71,7 +103,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       bottom=Math.max(bottom,c.y+c.height);
     }
     if (!project.nodes.length) return;
-    setCamera(() => ({x:left-24,y:top-14,width:right-left+48,height:bottom-top+28}));
+    setCamera(() => ({x:left-8,y:top-8,width:right-left+16,height:bottom-top+16}));
   }
   // Scale the view about a fixed point so the content under it stays put.
   function zoom(factor:number, at?:Point) {
@@ -87,8 +119,6 @@ export function Graph(props: { edit: (id: string) => void }) {
   };
   const point = (e: PointerEvent | WheelEvent) => toSvg({x:e.clientX,y:e.clientY});
   function wheel(e: WheelEvent) {
-    // Plain wheel zooms over empty canvas only; a trackpad pinch (ctrlKey) zooms anywhere.
-    if (!e.ctrlKey && (e.target as Element | null)?.closest?.("[data-node]")) return;
     e.preventDefault();
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
     zoom(Math.exp(delta * (e.ctrlKey ? 0.01 : 0.0015)), point(e));
@@ -107,6 +137,7 @@ export function Graph(props: { edit: (id: string) => void }) {
         drag = undefined;
         setArea(() => null);
         setDraft(() => null);
+        setSlot(undefined); setCarry(() => null);
         pinch = { distance: two.distance };
         return;
       }
@@ -175,6 +206,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     const hit = document.elementFromPoint(e.clientX,e.clientY);
     const target = hit?.closest("[data-node]")?.getAttribute("data-node");
     if (!target || target === source || !svg.contains(hit)) return {};
+    if (node(target)?.kind === "Entry" && node(source)?.kind !== "Script" && drag?.end !== "from") return {};
     const port = rolePair(source,target) ? undefined : snap(box(target),point(e));
     return {target,port};
   }
@@ -203,8 +235,9 @@ export function Graph(props: { edit: (id: string) => void }) {
       if (edge) setDraft(rewireDraft(e, edge, drag.end, drag.id));
     } else if (drag.mode === "carry" && drag.id && drag.offset && Math.hypot(dx, dy) > 4) {
       const p = point(e), host = drag.host;
+      setSlot(insertion(p, drag.id));
       setCarry(() => ({ key: "carry", id: drag!.id!, x: p.x - drag!.offset!.x, y: p.y - drag!.offset!.y,
-        height: host === undefined ? height(node(drag!.id!)?.stack.length ?? 0) : dockHeight }));
+        height: host === undefined ? height(cardItems(node(drag!.id!)).length) : dockHeight }));
     } else if (drag.id && Math.hypot(dx, dy) > 4) {
       const source = drag.id;
       const { target,port } = destination(e,source);
@@ -249,21 +282,14 @@ export function Graph(props: { edit: (id: string) => void }) {
     }
     const mode = drag.mode;
     drag = undefined;
-    setCarry(() => null);
+    setSlot(undefined); setCarry(() => null);
     setArea(() => null);
     setDraft(() => null);
     if (mode !== "area" && mode !== "carry" && mode !== "rewire") w.send({ type: cancel ? "cancel" : "end" });
   }
   function drop(e: PointerEvent, id: string, from: string | undefined, copy: boolean, offset: Point) {
-    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-node]");
-    const hitId = hit?.getAttribute("data-node") ?? undefined;
-    const hitHost = hit?.getAttribute("data-host") ?? undefined;
-    if (hitId === id && hitHost === from && !copy) return;
-    const to = hitHost ?? (hitId && node(hitId)?.kind === "Role" ? hitId : undefined);
-    if (hitId && !to && hitId !== id) return setNotice(() => "역할 노드 위에 놓아야 쌓을 수 있습니다.");
-    const p = point(e);
-    const done = w.dock(id, from, to, copy, { x: p.x - offset.x, y: p.y - offset.y },
-      hitHost && hitId !== id ? hitId : undefined);
+    const p = point(e), gap = insertion(p,id);
+    const done = w.dock(id, from, gap?.host, copy, { x: p.x - offset.x, y: p.y - offset.y }, gap?.before);
     if (!done) setNotice(() => node(id)?.kind === "Model"
       ? "모델은 오케스트레이터가 아닌 역할에 하나만 붙일 수 있습니다."
       : copy ? "공용 스킬 복사는 역할 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
@@ -343,7 +369,7 @@ export function Graph(props: { edit: (id: string) => void }) {
         <button aria-label="축소" onClick={() => zoom(1.25)}>−</button>
         <button aria-label="확대" onClick={() => zoom(0.8)}>＋</button>
         <span class={grow} />
-        <For each={["Role", "Skill", "SharedSkill", "Model"] as const}>
+        <For each={["Role", "Skill", "SharedSkill", "Model", "Script"] as const}>
           {(kind) => (
             <button
               onClick={() => {
@@ -401,7 +427,7 @@ export function Graph(props: { edit: (id: string) => void }) {
                 <For each={paths(edge())} keyed={false}>
                   {line => <>
                     <path d={line()} stroke="transparent" stroke-width={edge().communicate && rolePair(edge().from,edge().to) ? 36 : 18}/>
-                    <path d={line()} stroke="currentColor" stroke-width="2"
+                    <path d={line()} stroke="currentColor" stroke-width="1.1"
                       stroke-dasharray={edge().communicate ? "none" : edge().reference ? "6 4" : "2 6"}
                       marker-end="url(#tip)"/>
                   </>}
@@ -411,7 +437,7 @@ export function Graph(props: { edit: (id: string) => void }) {
           </For>
           <For each={cards()} keyed={(c) => c.key}>
             {(card) => (
-              <Card card={card()} onPointerDown={e => begin(e, card().id, card().host)}
+              <Card card={placed(card())} receiving={slot()?.parentKey === card().key} connecting={!!draft()} onPointerDown={e => begin(e, card().id, card().host)}
                 onConnect={e => begin(e, card().id, card().host, true)}
                 activePort={draft()?.source === card().id && !card().host ? draft()?.from : undefined}
                 onDblClick={() => props.edit(card().id)}/>
@@ -427,7 +453,7 @@ export function Graph(props: { edit: (id: string) => void }) {
                 <For each={[["from", ends(edge()).start], ["to", ends(edge()).end]] as const} keyed={false}>
                   {handle => <g onPointerDown={e => grab(e, edge(), handle()[0])}>
                     <circle class={css.handleHit} cx={handle()[1].x} cy={handle()[1].y} r="11"/>
-                    <circle class={css.handle} cx={handle()[1].x} cy={handle()[1].y} r="5"/>
+                    <circle class={css.handle} cx={handle()[1].x} cy={handle()[1].y} r="2.5"/>
                   </g>}
                 </For>
               </g>
@@ -438,16 +464,14 @@ export function Graph(props: { edit: (id: string) => void }) {
             <rect class={css.area} x={r().x} y={r().y} width={r().width} height={r().height}/>}
           </Show>
           <Show when={draft()}>{active => <>
-            <For each={project.nodes}>{n =>
-              <Show when={n.id !== active().source && !rolePair(active().source,n.id) && !stackable(n.kind) && !stackable(node(active().source)?.kind)}>
-                <g data-node={n.id} class={css.ports}>
-                  <For each={ports(box(n.id))} keyed={false}>{(p,i) =>
-                    <circle cx={p().x} cy={p().y} r="4"
-                      data-snap={active().target === n.id && active().port === i ? "true" : "false"}/>
-                  }</For>
+            <Show when={active().target}>{target =>
+              <Show when={active().port !== undefined && !stackable(node(target())?.kind) && !stackable(node(active().source)?.kind)}>
+                <g class={css.ports}>
+                  <circle cx={ports(box(target()))[active().port!]?.x}
+                    cy={ports(box(target()))[active().port!]?.y} r="2.5" data-snap="true"/>
                 </g>
               </Show>}
-            </For>
+            </Show>
             <For each={active().paths} keyed={false}>{line =>
               <path class={css.draft} d={line()} fill="none" marker-end="url(#tip)"/>
             }</For>

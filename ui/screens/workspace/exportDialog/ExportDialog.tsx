@@ -172,20 +172,23 @@ function Manifest(props: {
           {reason(plan()?.error ?? "INVALID")}
         </p>
       </Show>
+      <Show when={props.data.project.scripts.some(s => s.body === undefined)}>
+        <p class={css.issue}>로컬 경로로 연결된 파일은 경로만 저장됩니다. 다른 PC에서 사용할 스크립트는 스크립트 패널에서 배포본에 포함하세요.</p>
+      </Show>
       <div class={css.list}>
         <For each={plan()?.entries ?? []}>
           {(entry) => (
             <div class={css.row}>
               <div class={css.header}>
                 <span class={[muted, css.label]}>
-                  {entry.script ? "스크립트" : "문서"} ·{" "}
-                  {entry.script
+                  {entry.dataset ? "데이터셋" : entry.script ? "스크립트" : "문서"} ·{" "}
+                  {entry.dataset ? "노드 배치·연결·스크립트 정의" : entry.script
                     ? entry.id
                     : props.data.project.nodes.find((n) => n.id === entry.id)
                         ?.name || entry.id}
                 </span>
                 <span class={css.path}>{entry.path || "경로 없음"}</span>
-                <Show when={entry.issues.length}>
+                <Show when={!entry.dataset && entry.issues.length}>
                   <button
                     disabled={props.busy}
                     onClick={() => props.inspect(entry)}

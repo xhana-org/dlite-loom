@@ -9,7 +9,7 @@ export const brand = style({
 export const canvas = style({
   flex: 1,
   minHeight: 0,
-  overflow: "auto",
+  overflow: "hidden",
   scrollbarGutter: "stable",
   backgroundImage: `radial-gradient(${c.border} 1px,transparent 1px)`,
   backgroundSize: "20px 20px",
@@ -45,6 +45,7 @@ export const card = recipe({
       Skill: { color: c.gold },
       SharedSkill: { color: c.mint },
       Shared: { color: c.gold },
+      Script: { color: c.gold },
       Model: { color: c.violet },
     },
   },
@@ -52,7 +53,7 @@ export const card = recipe({
 globalStyle(`${base} rect`, {
   fill: c.surface,
   stroke: c.border,
-  strokeWidth: 1.5,
+  strokeWidth: 0.85,
 });
 globalStyle(`${base}:is(:hover,[data-active=true]) rect`, {
   stroke: "currentColor",
@@ -62,11 +63,11 @@ export const kind = style({ fontSize: v.font.size.sm, fontWeight: 600 });
 export const name = style({ fill: c.text, fontWeight: 600 });
 export const feature = style({ fill: c.textMuted, fontSize: v.font.size.sm });
 
-export const draft = style({pointerEvents:"none",stroke:c.mint,strokeWidth:2,strokeDasharray:"5 4"});
+export const draft = style({pointerEvents:"none",stroke:c.mint,strokeWidth:1,strokeDasharray:"5 4"});
 
 // Drop-target ports: grey outlined rings, the snapped one in the accent colour.
-export const ports = style({fill:c.surface,stroke:c.textMuted,strokeWidth:1.5});
-globalStyle(ports+" circle[data-snap=true]",{fill:c.mint,stroke:c.mint,strokeWidth:3});
+export const ports = style({pointerEvents:"none",fill:c.surface,stroke:c.textMuted,strokeWidth:1.5});
+globalStyle(ports+" circle[data-snap=true]",{fill:c.mint,stroke:c.mint,strokeWidth:1});
 
 export const area = style({pointerEvents:"none",fill:`rgb(from ${c.accent} r g b / 0.08)`,stroke:c.accent,strokeWidth:1,strokeDasharray:"4 3"});
 export const ghost = style({ pointerEvents: "none", opacity: 0.7 });
@@ -82,10 +83,14 @@ export const handle = style({ fill: c.surface, stroke: "currentColor", strokeWid
 export const halo = style({ cursor: "crosshair" });
 globalStyle(`${halo} path`, { fill: "transparent", stroke: "none" });
 globalStyle(`${halo} circle`, {
-  fill: c.surface, stroke: c.textMuted, strokeWidth: 1.5,
+  fill: c.surface, stroke: c.textMuted, strokeWidth: 0.85,
   opacity: 0, transition: "opacity 120ms, stroke 120ms, fill 120ms",
 });
-globalStyle(`${base}:hover ${halo} circle`, { opacity: 1 });
+globalStyle(`${base}[data-connecting=false]:hover ${halo} circle`, { opacity: 1 });
 globalStyle(`${halo} circle:is(:hover,[data-active=true])`, {
   opacity: 1, fill: c.mint, stroke: c.mint,
 });
+
+globalStyle(base+"[data-receiving=true] rect",{stroke:c.mint,fill:c.selected});
+globalStyle(base+"[data-connecting=true] "+halo+" circle[data-active=false]",{opacity:0});
+globalStyle(base+" foreignObject input",{width:"100%",height:26});

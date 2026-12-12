@@ -32,3 +32,12 @@ export const themeClass = createTheme(vars, {
   space: { xs: "4px", sm: "8px", md: "12px", lg: "20px" },
   radius: { sm: "4px", md: "8px" },
 });
+
+const gray = (color: string) => "hsl(from " + color + " h 0% l)";
+export const neutral = {
+  surface: gray(vars.color.surface),
+  raised: gray(vars.color.raised),
+  border: gray(vars.color.border),
+  muted: gray(vars.color.textMuted),
+  text: gray(vars.color.text),
+};

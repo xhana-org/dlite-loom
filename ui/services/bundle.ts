@@ -6,6 +6,7 @@ export type ExportEntry = {
   id: string;
   path: string;
   script: boolean;
+  dataset: boolean;
   issues: Result["issues"];
 };
 export type ExportPlan = { entries: ExportEntry[]; error: string | null };

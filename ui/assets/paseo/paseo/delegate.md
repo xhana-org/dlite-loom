@@ -10,16 +10,6 @@ To give follow-up work to an existing worker, run `& "<cli>" tell <tab> "Read th
 
 For parallel delegation, ask the user whether to split worktrees; if approved, add `-Worktree "<worktree>"`. The worker then works in a separate worktree and branch forked from the current branch, and the orchestrator makes the merge decision.
 
-## Models
-
-| agent | model | effort |
-|---|---|---|
-| antigravity | gemini-4-neon | low, medium, high, xhigh |
-| antigravity | gemini-4-hydrogen | low, medium, high, xhigh |
-| antigravity | gemini-4-carbon | low, medium, high |
-| claude | claude-opus-5-5 | low, medium, high, xhigh, max |
-| codex | gpt-6.2-sol | low, medium, high, xhigh |
-
 ## Task spec format
 
 ```markdown

@@ -533,6 +533,7 @@ name = "d-light-loom"
 version = "0.1.0"
 dependencies = [
  "loom_file",
+ "loom_storage_io",
  "serde",
  "serde_json",
  "skill_bake",
@@ -1910,6 +1911,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom_storage_io"
+version = "0.1.0"
+
+[[package]]
 name = "markup5ever"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3017,8 +3022,10 @@ version = "0.1.0"
 dependencies = [
  "icu_normalizer",
  "loom_contract",
+ "loom_storage_io",
  "serde",
  "serde_json",
+ "shlex",
 ]
 
 [[package]]

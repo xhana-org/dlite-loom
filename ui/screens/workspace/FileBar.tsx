@@ -1,5 +1,6 @@
 import { watchClose, closeWindow } from "../../services/window";
-import { action, onSettled, createMemo, createSignal, Show } from "solid-js";
+import { layoutSession } from "./state/layout";
+import { action, createEffect, onSettled, createMemo, createSignal, Show } from "solid-js";
 import { openProject, saveProject, type Target } from "../../services/files";
 import { routingSample } from "./state/routingSample";
 import { work as w } from "./state/workspaceStore";
@@ -18,6 +19,8 @@ const write = action(function* (
 
 function failure(code: unknown) {
   switch (code) {
+    case "LAYOUT":
+      return "노드 배치를 로컬에 저장하거나 복원하지 못했습니다. 프로젝트 저장을 이용하세요.";
     case "VERSION":
       return "지원하지 않는 파일 버전입니다.";
     case "FORMAT":
@@ -41,12 +44,32 @@ function failure(code: unknown) {
 export function FileBar(props: { onExport: () => void }) {
   const [target, setTarget] = createSignal<Target | null>(null);
   const [saved, setSaved] = createSignal(0);
+  const [savedLayout, setSavedLayout] = createSignal(0);
   const [busy, setBusy] = createSignal(false);
   const [confirm, setConfirm] = createSignal<Replacement | null>(null);
   const [error, setError] = createSignal<unknown>();
   const dirty = createMemo(() => w.state.revision !== saved(), {
     name: "FileBar.dirty",
   });
+  const layouts = layoutSession(w.positions(), () => setError(() => "LAYOUT"));
+  let lastLayout = w.state.layoutRevision;
+  createEffect(() => w.state.layoutRevision, revision => {
+    if (lastLayout === revision) return;
+    lastLayout = revision;
+    layouts.persist(w.positions());
+  });
+  onSettled(() => {
+    const data = w.capture();
+    const generation = w.state.generation;
+    void layouts.restore(data).then(ok => {
+      if (ok && generation === w.state.generation && !w.state.revision && !w.state.layoutRevision)
+        w.restorePositions(data.positions);
+    });
+  });
+  async function exitWindow() {
+    await layouts.flush();
+    await closeWindow();
+  }
   let locked = false;
   let prompt: HTMLDialogElement | undefined;
   function failed() {
@@ -55,7 +78,7 @@ export function FileBar(props: { onExport: () => void }) {
   onSettled(() => watchClose(() => {
     if (locked || prompt?.open) return;
     if (dirty()) prompt?.showModal();
-    else void closeWindow().catch(failed);
+    else void exitWindow().catch(failed);
   }, failed));
 
   async function run(op: Operation, approved = false, exit = false) {
@@ -71,7 +94,11 @@ export function FileBar(props: { onExport: () => void }) {
     const revision = w.state.revision;
     try {
       if (op === "routing") {
-        w.load(routingSample());
+        w.opening(true);
+        const data = routingSample();
+        if (!await layouts.restore(data)) return;
+        w.load(data);
+        setSavedLayout(() => w.state.layoutRevision);
         setTarget(() => null);
         setSaved(() => 0);
       } else if (op === "open") {
@@ -82,23 +109,29 @@ export function FileBar(props: { onExport: () => void }) {
           setError(() => "CONFLICT");
           return;
         }
+        if (!await layouts.restore(result.data,result.path)) return;
         w.load(result.data);
+        setSavedLayout(() => w.state.layoutRevision);
         setTarget(() => ({ path: result.path, token: result.token }));
         setSaved(() => 0);
       } else {
+        const data = w.capture();
+        const layoutRevision = w.state.layoutRevision;
         const result = await write(
           op === "save" ? (target()?.token ?? null) : null,
-          w.capture(),
+          data,
         );
         if (!result) return;
+        layouts.saved(result.path,data.positions,layoutRevision === w.state.layoutRevision ? undefined : w.positions());
         setTarget(() => result);
         setSaved(() => revision);
-        if (exit && revision === w.state.revision) await closeWindow();
+        setSavedLayout(() => layoutRevision);
+        if (exit && revision === w.state.revision) await exitWindow();
       }
     } catch (reason) {
       setError(() => (typeof reason === "string" ? reason : "IPC"));
     } finally {
-      if (op === "open") w.opening(false);
+      if (op === "open" || op === "routing") w.opening(false);
       locked = false;
       setBusy(() => false);
     }
@@ -116,7 +149,7 @@ export function FileBar(props: { onExport: () => void }) {
           <button onClick={() => prompt?.close()}>취소</button>
           <button onClick={() => {
             prompt?.close();
-            void closeWindow().catch(failed);
+            void exitWindow().catch(failed);
           }}>버리고 종료</button>
           <button onClick={() => {
             prompt?.close();
@@ -151,6 +184,8 @@ export function FileBar(props: { onExport: () => void }) {
             ? "처리 중…"
             : dirty()
               ? "● 변경됨"
+              : w.state.layoutRevision !== savedLayout()
+                ? "배치 변경 · 로컬"
               : target()
                 ? "저장됨"
                 : "미저장"}

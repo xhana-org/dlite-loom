@@ -5,18 +5,24 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다.
+- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿, 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다.
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
-| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`) |
+| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
-| 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 (역할 스택의 스킬은 참조 문서, 모델 노드에서 체크한 모델은 그 역할에 일을 보내는 문서의 모델 규칙 블록 `models`, when이 비면 모델 정의의 추론 강도·모델 설명) |
-| 6-6 | app → loom_file::read_app_json·write_app_json | usage_history·save_usage_history, 앱 데이터 폴더(데스크톱 app_data_dir, 모바일 app_local_data_dir)의 `model-usage.json` — 모델 키별 최근 when 문구 |
-| 6-6 | app → skill_bake::plan_export | plan_export, 문서(모델 노드 제외)와 본문이 있는 공용 스크립트의 출력 경로·진단 |
-| 6-6 | app → skill_bake::export_bundle + loom_file::write_bundle | export_bundle, 같은 스냅샷 재검사 후 BundleFile 목록의 UTF-8 바이트를 새 하위 폴더에 일괄 쓰기 |
+| 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 (역할 스택의 스킬은 참조 문서, 문서·모델의 docked 스크립트는 해당 노드의 선택 항목을 베이크 시 읽고 모델의 스크립트는 연결된 역할의 문서에만 반영, 모델 노드에서 체크한 모델은 그 역할에 일을 보내는 문서의 모델 규칙 블록 `models`, when이 비면 모델 정의의 추론 강도·모델 설명) |
+| 6-6 | app → storage_io::AppData → loom_file::read_app_json·write_app_json | usage_history·save_usage_history, 앱 데이터 폴더(데스크톱 app_data_dir, 모바일 app_local_data_dir)의 `model-usage.json` — 모델 키별 최근 when 문구 |
+| 6-6 | app → storage_io::AppData + loom_file + skill_bake::Layouts | load_layout·save_layout, layouts.json에 데이터셋별 원본 좌표와 작업 좌표 저장 |
+| 6-6 | app → storage_io::AppData + loom_file | 창 시작과 save_window에서 window.json의 논리 너비·높이 복원 및 원자적 저장 |
+| 6-6 | app → loom_file::pick_report_directory + storage_io::default_report_directory | 프로젝트 공용 reportDirectory 선택, 미지정 시 TEMP/xhana.dliteloom/ |
+| 6-3 | skill_bake → storage_io::default_report_directory | 보고서 작성 역할·수신 역할·보고 스킬의 보고 경로, inline이면 파일 지시 생략 |
+| 6-6 | app → loom_file::pick_script·import_script | 로컬 스크립트 경로 선택, 배포용 UTF-8 본문 가져오기 |
+| 6-6 | app → skill_bake::run_local + loom_file::confirm_and_run | run_script의 인터프리터·인자 해석과 실행 확인, 종료 코드 반환 |
+| 6-6 | app → skill_bake::plan_export | plan_export, 문서(모델·스크립트 노드 제외), 본문이 있는 공용 스크립트와 편집용 pipeline.loom의 출력 경로·진단 |
+| 6-6 | app → skill_bake::export_bundle + loom_file::encode_project·write_bundle | export_bundle, 같은 스냅샷 재검사 후 BundleFile 목록의 UTF-8 바이트를 새 하위 폴더에 일괄 쓰기 |
 
 - **호출 경계 (5-4):** Tauri IPC — `invoke` 커맨드 + `listen` 이벤트. 커맨드 표면은 `app/`이 소유.
 - **컴포지션 루트:** `app/` (Tauri 실행 크레이트, Cargo 워크스페이스 멤버). 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록.
@@ -40,17 +46,26 @@
 | services/external.ts | 네이티브 드롭 구독·해제와 파일 조회 IPC |
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
 | services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
+| TitleBar.tsx | 화면 전환, 문서 가져오기, 네이티브 창 조작 |
+| Divider.tsx | 그래프·문서 너비와 속성 패널 높이 조절, 접기 버튼 및 드래그 시작 비율로 복원 |
+| inspector/Scripts.tsx | 스크립트 등록·명세 편집과 로컬 실행 |
+| state/blocks.ts | 문서 템플릿 블록·입력 칩 분리 |
 | FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체·종료 확인 |
-| Workspace.tsx | 좌측 그래프(단일 선택 시 하단 속성 슬라이드)·우측 문서 패널 조립 |
+| Workspace.tsx | 좌측 그래프와 상시 속성 패널(데스크톱 높이 조절·내부 스크롤, 모바일 내용 높이) 및 우측 문서 패널 조립 |
 | interactions/shortcuts.ts | 물리 키 기반 단축키 창구와 스코프 층 |
-| graph/Graph.tsx | 휠·핀치 확대, 영역 다중 선택·묶음 이동, 스킬·모델 끌어 쌓기/Ctrl 복사, 연결과 화살표 끝 재연결·해제, 네이티브 드롭 대상 선택 |
+| graph/Graph.tsx | 휠·핀치 확대, 영역 다중 선택·묶음 이동, 스킬·모델 끌어 쌓기/Ctrl 복사, 스크립트 노드 쌓기·분리·Ctrl 공유 및 하위 스택 배치, 연결과 화살표 끝 재연결·해제, 네이티브 드롭 대상 선택 |
 | graph/Card.tsx | 노드 카드, 역할 아래 스택 카드, 가장자리 연결 영역과 포트 |
 | graph/ports.ts | 포트, 곡선 연결, 역할 간 평행 직선 양방향 화살표 |
-| inspector/Inspector.tsx | 상단 종류·이름 즉석 수정·문서 형식(yaml/markdown/txt) 칩, 속성, 스택, 공용 스크립트·외부 문서 경로 수정과 재확인 |
+| inspector/Inspector.tsx | 상단 이름과 호버·포커스 시 선택 표시되는 파일 확장자(.md·.yaml·.txt), 보고데이터 전달 방식과 속성, 스택, 공용 스크립트·외부 문서 경로 수정과 재확인 |
 | inspector/Models.tsx | 모델 노드의 사용 모델 체크, 모든 모델의 when 상시 입력(미체크는 흐리게)과 이력 추천 |
-| inspector/Routing.tsx | 직접 참조와 통신 여부, 방향별 언어·메시지·스킬 ID |
-| state/routingSample.ts | 역할 라우팅 예제 데이터 |
-| document/Document.tsx | 본문 오버라이드와 베이크 조회 |
+| inspector/ReportSettings.tsx | 역할과 간선에서 보고데이터 전달 방식과 프로젝트 공용 보고서 경로 편집 |
+| inspector/PropertyField.tsx | 노드와 역할 간선에서 공유하는 속성 이름·직접입력·프리셋 선택 |
+| inspector/Routing.tsx | 직접 참조와 통신 여부, 방향별 언어·메시지·스킬 ID, 역할 간선에서 송신자 DelegateLang·수신자 ReportLang 및 ReportType·양쪽 Thinking을 각 역할의 스택에 직접 반영 |
+| state/routingSample.ts | ui/assets/paseo/pipeline.json의 노드·배치·포트·연결 및 원본 문서로 프로젝트 생성 |
+| state/layout.ts | 프리셋 ID 또는 프로젝트 경로별 사용자 배치 복원, 이동 완료 시 저장과 종료 전 반영 |
+| document/Prompt.ts | 자동 주입 문구 편집, 문서별 promptDefaults를 활용한 리셋 |
+| document/reorder.ts | 본문 단락·자동 주입 블록의 포인터 이동과 가장자리 자동 스크롤 |
+| document/Document.tsx | 제목·설명 첫 블록과 본문 단락 편집, 생성 항목별 원본 노드 ID로 문서 이동, 블록뷰·미리보기 전환과 연속 선택 복사 |
 | document/Code.tsx | 강조 및 입력 스크롤 동기화 |
 | document/Catalog.tsx | 탭 계층 모델 정의 편집 |
 | state/models.ts | 모델 정의 파싱·직렬화, 선택 키, when 이력 병합 |

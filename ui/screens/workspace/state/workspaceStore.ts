@@ -1,5 +1,5 @@
 import { routingSample } from "./routingSample";
-import { documentBody, uniquePath } from "./blocks";
+import { documentBody, uniquePath, properties, type PropertyKind } from "./blocks";
 import { createStore, snapshot } from "solid-js";
 import {
   sample,
@@ -41,6 +41,7 @@ const [state, update] = createStore({
   session: { document: "entry", selected: ["entry"], mode: "edit", gesture: { type: "idle" }, positions: initial.positions } as import("./session").Session,
   revision: 0,
   generation: 0,
+  layoutRevision: 0,
   opening: false,
 });
 function set(fn: (s: ReturnType<typeof sample>) => void) {
@@ -69,6 +70,10 @@ export const work = {
       s.opening = value;
     });
   },
+  positions() { return snapshot(state.session.positions); },
+  restorePositions(positions:FileData["positions"]) {
+    update(s => { s.session.positions = positions; });
+  },
   capture(): FileData {
     return {
       project: snapshot(state.project),
@@ -78,6 +83,7 @@ export const work = {
   },
   load(data: FileData, selected = data.project.nodes[0]?.id ?? "") {
     update((s) => {
+      delete s.project.reportDirectory;
       Object.assign(s.project, data.project);
       dockReferences(s.project);
       s.serial = data.serial;
@@ -96,7 +102,9 @@ export const work = {
   },
   send(e: Event) {
     update((s) => {
-      if (e.type === "move" && s.session.gesture.type === "move") s.revision++;
+      const gesture = s.session.gesture;
+      if (e.type === "end" && gesture.type === "move" && Object.entries(gesture.origins).some(([id,p]) =>
+        p.x !== s.session.positions[id]?.x || p.y !== s.session.positions[id]?.y)) s.layoutRevision++;
       transition(s.session, e);
     });
   },
@@ -112,8 +120,10 @@ export const work = {
       if (!linking && additive) return transition(s.session, { type: "toggle", id });
       if (!linking && s.session.selected.length > 1 && s.session.selected.includes(id))
         s.session.document = id;
-      else choose(s, id);
-      if (previous !== s.serial) s.revision++;
+      else {
+        const stacked = choose(s,id);
+        if (stacked || previous !== s.serial) s.revision++;
+      }
       if (point && !linking)
         transition(s.session, { type: "start", id, point });
     });
@@ -131,9 +141,9 @@ export const work = {
       const serial = s.serial;
       transition(s.session,{type:"select",id:source});
       transition(s.session,{type:"connect"});
-      choose(s,target);
+      const stacked = choose(s,target);
       const edge = s.project.edges.find(e => e.id === s.session.edge);
-      let changed = serial !== s.serial;
+      let changed = serial !== s.serial || !!stacked;
       const roles = [source, target].every(id => s.project.nodes.some(n => n.id === id && n.kind === "Role"));
       if (edge && !roles && edge.from === source && edge.to === target) {
         if (targetPort !== undefined && edge.targetPort !== targetPort) { edge.targetPort = targetPort; changed = true; }
@@ -172,6 +182,16 @@ export const work = {
       }
     });
   },
+  savePrompt(key:string, original:string, body:string, reset:boolean) {
+    edit(node => {
+      const defaults = {...node.promptDefaults};
+      if (reset) delete defaults[key];
+      else defaults[key] ??= original;
+      if (Object.keys(defaults).length) node.promptDefaults = defaults;
+      else delete node.promptDefaults;
+      node.body = body;
+    });
+  },
   patch(p: Patch) {
     edit((n) => {
       Object.assign(n, p);
@@ -180,7 +200,7 @@ export const work = {
     });
   },
   format(format: Format) {
-    edit((n) => { if (n.kind !== "Model") setFormat(n, format); });
+    edit((n) => { if (n.kind !== "Model" && n.kind !== "Script") setFormat(n, format); });
   },
   /** An empty name returns the node to following its document's first line. */
   rename(name: string) {
@@ -215,7 +235,12 @@ export const work = {
   },
   dock(id: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {
     let done = false;
-    set((s) => { done = dock(s, id, from, to, copy, point, before); });
+    update(s => {
+      done = dock(s, id, from, to, copy, point, before);
+      if (!done) return;
+      if (!from && !to && !copy) s.layoutRevision++;
+      else s.revision++;
+    });
     return done;
   },
   addMessage(direction: Message["direction"]) {
@@ -283,6 +308,8 @@ export const work = {
     set((s) => {
       const id = String(++s.serial);
       s.project.scripts.push({ id, path: "scripts/tool-" + id + ".ps1", body: "", actions: [] });
+      const library = s.project.nodes.find(n => n.id === s.session.document && n.kind === "Script");
+      if (library) library.stack.push({id:String(++s.serial),kind:"Script",value:id});
     });
   },
   addAction(scriptId: string) {
@@ -306,17 +333,37 @@ export const work = {
       }
     });
   },
-  bindAction(scriptId: string, action: string) {
+  selectScript(scriptId: string, action: string | undefined, selected: boolean) {
     set(s => {
       const node = s.project.nodes.find(n => n.id === s.session.document);
-      if (!node || node.stack.some(i => i.action === action)) return;
+      const script = s.project.scripts.find(f => f.id === scriptId);
+      if (!node || !script || (action && !script.actions?.some(a => a.id === action))) return;
+      const matches = (i:Item) => i.kind === "Script" && i.value === scriptId && i.action === action;
+      if (!selected) {
+        node.stack = node.stack.filter(i => !matches(i));
+        return;
+      }
+      if (node.stack.some(matches)) return;
+      if (action) node.stack = node.stack.filter(i => i.kind !== "Script" || i.value !== scriptId || i.action);
       node.stack.push({id:String(++s.serial), kind:"Script", value:scriptId, action});
     });
+  },
+  bindAction(scriptId: string, action: string) {
+    work.selectScript(scriptId,action,true);
   },
   chooseAction(itemId: string, action: string) {
     edit(n => {
       const item = n.stack.find(i => i.id === itemId);
-      if (item) item.action = action || undefined;
+      if (item) { item.action = action || undefined; delete item.origin; }
+    });
+  },
+  embedScript(id:string, source:string, name:string, body:string) {
+    set(s => {
+      const script = s.project.scripts.find(f => f.id === id && f.path === source && !f.reference);
+      if (!script || script.body !== undefined) return;
+      const used = [...s.project.nodes.map(n => n.path),...s.project.scripts.map(f => f.path)];
+      script.path = uniquePath("scripts/"+name,used);
+      script.body = body;
     });
   },
   scriptBody(id: string, body?: string) {
@@ -332,15 +379,28 @@ export const work = {
       if (item) item.path = path;
     });
   },
-  append(kind: Item["kind"]) {
+  reportDirectory(path?:string) {
+    set(s => {
+      if (path) s.project.reportDirectory = path;
+      else delete s.project.reportDirectory;
+    });
+  },
+  setProperty(nodeId:string, kind:PropertyKind, value:string) {
+    if (!value.trim()) return;
+    set(s => {
+      const node = s.project.nodes.find(n => n.id === nodeId);
+      if (!node) return;
+      const item = node.stack.find(i => i.kind === kind);
+      if (item) item.value = value;
+      else node.stack.push({id:String(++s.serial),kind,value});
+    });
+  },
+  append(kind: Exclude<Item["kind"],"ReportType">) {
     set((s) => {
       const n = s.project.nodes.find((n) => n.id === s.session.document);
-      const value =
-        kind === "Script"
-          ? s.project.scripts[0]?.id
-          : kind === "Thinking"
-            ? "English"
-            : "";
+      if (!n || (kind !== "Script" && kind !== "Rule" && n.stack.some(i => i.kind === kind))) return;
+      const value = kind === "Script" ? s.project.scripts[0]?.id
+        : kind === "Rule" ? "" : properties[kind].options[0];
       if (n && value !== undefined)
         n.stack.push({ id: String(++s.serial), kind, value });
     });
@@ -348,8 +408,9 @@ export const work = {
   change(id: string, value?: string) {
     edit((n) => {
       const item = n.stack.find((i) => i.id === id);
+      if (item?.kind === "ReportType" && !value?.trim()) return;
       if (value === undefined) n.stack = n.stack.filter((i) => i.id !== id);
-      else if (item) { item.value = value; delete item.action; }
+      else if (item) { item.value = value; delete item.action; delete item.origin; }
     });
   },
   move(index: number, delta: number) {

@@ -13,8 +13,9 @@
     "windows": [
       {
         "title": "D-light Loom",
-        "width": 1280,
-        "height": 800,
+        "decorations": false,
+        "width": 1664,
+        "height": 1040,
         "minWidth": 360,
         "minHeight": 480,
         "dragDropEnabled": true

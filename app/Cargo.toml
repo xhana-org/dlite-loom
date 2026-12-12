@@ -11,6 +11,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+loom_storage_io = { path = "../core/storage_io" }
 loom_file = { path = "../integrations/loom_file" }
 skill_bake = { path = "../modules/skill_bake" }
 tauri = { version = "2.13", features = [] }

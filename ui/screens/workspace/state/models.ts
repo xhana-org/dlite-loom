@@ -48,7 +48,8 @@ export function parseCatalog(text: string): Provider[] {
     if (value.startsWith("?")) {
       // A note belongs to the latest effort under the current model, else to the model.
       const target = effort ?? model;
-      if (target) target.when = value.slice(1).trim() || undefined;
+      const note = value.slice(1).trim();
+      if (target && note) target.when = [target.when, note].filter(Boolean).join("\n");
     } else if (level === 0) {
       // A repeated provider, model or effort continues the earlier entry instead of duplicating it.
       provider = catalog.find((p) => p.name === value);
@@ -72,10 +73,10 @@ export function formatCatalog(catalog: Provider[]) {
     lines.push(p.name);
     for (const m of p.models) {
       lines.push("\t" + m.name);
-      if (m.when) lines.push("\t\t? " + m.when);
+      for (const note of m.when?.split("\n") ?? []) lines.push("\t\t? " + note);
       for (const e of m.efforts) {
         lines.push("\t\t" + e.name);
-        if (e.when) lines.push("\t\t\t? " + e.when);
+        for (const note of e.when?.split("\n") ?? []) lines.push("\t\t\t? " + note);
       }
     }
   }

@@ -1,4 +1,6 @@
 mod bundle;
+mod script;
+pub use script::{import_script, pick_script, confirm_and_run};
 
 pub struct NativeFiles;
 
@@ -68,6 +70,17 @@ pub fn read_app_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
     }
 }
 
+pub fn update_app_json<T: DeserializeOwned + Default + Serialize>(
+    path: &Path,
+    update: impl FnOnce(&mut T),
+) -> Result<()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().map_err(|_| "BUSY")?;
+    let mut record = read_app_json(path)?;
+    update(&mut record);
+    write_app_json(path, &record)
+}
+
 /// Replaces an app-owned JSON record atomically, creating its folder on first use.
 pub fn write_app_json<T: Serialize>(path: &Path, data: &T) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(data).map_err(|_| "FORMAT")?;
@@ -104,6 +117,10 @@ fn selected<T>(slot: &mut Option<Target>, path: PathBuf, bytes: Vec<u8>, data: T
         token: result.token.clone(),
     });
     result
+}
+
+pub fn encode_project<T: Serialize>(version: u32, data: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec_pretty(&Envelope { version, data }).map_err(|_| "FORMAT")
 }
 
 impl Files {
@@ -162,7 +179,7 @@ impl Files {
                 path
             }
         };
-        let bytes = serde_json::to_vec_pretty(&Envelope { version, data }).map_err(|_| "FORMAT")?;
+        let bytes = encode_project(version, &data)?;
         let existing = match fs::read(&path) {
             Ok(old) => {
                 decode(&old, version, validate)?;
@@ -206,4 +223,8 @@ pub fn dropped_documents(paths: Vec<PathBuf>) -> Result<Vec<(String, String)>> {
         documents.push((name.to_owned(), text));
     }
     Ok(documents)
+}
+
+pub fn pick_report_directory() -> Option<PathBuf> {
+    rfd::FileDialog::new().pick_folder()
 }

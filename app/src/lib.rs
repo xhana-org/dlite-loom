@@ -1,4 +1,5 @@
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
+use loom_storage_io::{AppData, Record};
 #[tauri::command]
 fn templates() -> skill_bake::Templates {
     skill_bake::templates()
@@ -39,7 +40,34 @@ async fn plan_export(data: skill_bake::Document) -> skill_bake::ExportPlan {
 async fn export_bundle(
     data: skill_bake::Document,
 ) -> Result<Option<std::path::PathBuf>, &'static str> {
-    skill_bake::export_bundle(&data, loom_file::write_bundle)
+    skill_bake::export_bundle(&data, loom_file::encode_project, loom_file::write_bundle)
+}
+
+#[tauri::command]
+async fn import_script() -> Result<Option<(String, String, String)>, &'static str> {
+    tauri::async_runtime::spawn_blocking(loom_file::import_script).await.map_err(|_| "PICK")?
+}
+
+#[tauri::command]
+fn default_report_directory() -> std::path::PathBuf {
+    loom_storage_io::default_report_directory()
+}
+
+#[tauri::command]
+async fn pick_report_directory() -> Result<Option<std::path::PathBuf>, &'static str> {
+    tauri::async_runtime::spawn_blocking(loom_file::pick_report_directory).await.map_err(|_| "PICK")
+}
+
+#[tauri::command]
+async fn pick_script() -> Result<Option<std::path::PathBuf>, &'static str> {
+    tauri::async_runtime::spawn_blocking(loom_file::pick_script).await.map_err(|_| "PICK")
+}
+
+#[tauri::command]
+async fn run_script(path: std::path::PathBuf, args: Vec<String>) -> Result<Option<i32>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        skill_bake::run_local(path, args, loom_file::confirm_and_run)
+    }).await.map_err(|_| "SCRIPT_RUN")?
 }
 
 #[tauri::command]
@@ -53,28 +81,65 @@ async fn inspect_files(
 /// Model key ("provider/model/effort") → recently written "when to use" notes.
 type UsageHistory = std::collections::BTreeMap<String, Vec<String>>;
 
-fn usage_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, &'static str> {
-    use tauri::Manager;
+fn app_data(app: &tauri::AppHandle) -> Result<AppData, &'static str> {
     #[cfg(desktop)]
     let dir = app.path().app_data_dir();
     #[cfg(mobile)]
     let dir = app.path().app_local_data_dir();
-    dir.map(|dir| dir.join("model-usage.json")).map_err(|_| "PATH")
+    dir.map(AppData).map_err(|_| "PATH")
+}
+
+#[tauri::command]
+async fn load_layout(app: tauri::AppHandle, key: String) -> Result<Option<skill_bake::Layout>, &'static str> {
+    app_data(&app)?.access(Record::Layouts, |path| {
+        Ok(loom_file::read_app_json::<skill_bake::Layouts>(path)?.remove(&key))
+    })
+}
+
+#[tauri::command]
+async fn save_layout(app: tauri::AppHandle, key: String, layout: Option<skill_bake::Layout>) -> Result<(), &'static str> {
+    app_data(&app)?.access(Record::Layouts, |path| {
+        loom_file::update_app_json(path, |records: &mut skill_bake::Layouts| {
+            if let Some(layout) = layout {
+                records.insert(key, layout);
+            } else {
+                records.remove(&key);
+            }
+        })
+    })
+}
+
+#[tauri::command]
+async fn save_window(app: tauri::AppHandle, size: (u32,u32)) -> Result<(), &'static str> {
+    app_data(&app)?.access(Record::Window, |path| loom_file::write_app_json(path, &size))
 }
 
 #[tauri::command]
 async fn usage_history(app: tauri::AppHandle) -> Result<UsageHistory, &'static str> {
-    loom_file::read_app_json(&usage_path(&app)?)
+    app_data(&app)?.access(Record::ModelUsage, loom_file::read_app_json)
 }
 
 #[tauri::command]
 async fn save_usage_history(app: tauri::AppHandle, history: UsageHistory) -> Result<(), &'static str> {
-    loom_file::write_app_json(&usage_path(&app)?, &history)
+    app_data(&app)?.access(Record::ModelUsage, |path| loom_file::write_app_json(path, &history))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            #[cfg(desktop)]
+            if let Some(window) = app.get_webview_window("main") {
+                let size = app_data(app.handle()).and_then(|data| data.access(Record::Window, loom_file::read_app_json::<(u32,u32)>)).unwrap_or_default();
+                let (width,height) = if size.0 >= 360 && size.1 >= 480 { size } else { (1664,1040) };
+                if let Ok(Some(screen)) = window.current_monitor() {
+                    let max = screen.work_area().size.to_logical::<u32>(screen.scale_factor());
+                    window.set_size(tauri::LogicalSize::new(width.min(max.width),height.min(max.height)))?;
+                    window.center()?;
+                }
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 let paths = paths.clone();
@@ -86,6 +151,11 @@ pub fn run() {
         })
         .manage(loom_file::Files::default())
         .invoke_handler(tauri::generate_handler![
+            run_script,
+            import_script,
+            default_report_directory,
+            pick_report_directory,
+            pick_script,
             inspect_files,
             templates,
             bake,
@@ -93,6 +163,9 @@ pub fn run() {
             save_project,
             plan_export,
             export_bundle,
+            load_layout,
+            save_layout,
+            save_window,
             usage_history,
             save_usage_history
         ])

@@ -1,4 +1,4 @@
-use super::{Direction, Edge, Node, Output, Project};
+use super::{Direction, Edge, Feature, Node, Output, Project};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -17,7 +17,19 @@ pub fn role_key(n: &Node) -> &str {
     }
 }
 
-pub fn messages(p: &Project, e: &Edge, outgoing: bool, out: &mut Output) -> Vec<Value> {
+pub fn languages<'a>(from: &'a Node, to: &'a Node, e: &'a Edge) -> (&'a str, &'a str) {
+    let request = from.stack.iter().find_map(|item| match &item.feature {
+        Feature::DelegateLang(lang) => Some(lang.as_str()),
+        _ => None,
+    });
+    let response = to.stack.iter().find_map(|item| match &item.feature {
+        Feature::ReportLang(lang) => Some(lang.as_str()),
+        _ => None,
+    });
+    (request.unwrap_or(&e.request), response.unwrap_or(&e.response))
+}
+
+pub fn messages(p: &Project, e: &Edge, outgoing: bool, languages: (&str, &str), out: &mut Output) -> Vec<Value> {
     e.messages
         .iter()
         .enumerate()
@@ -35,7 +47,7 @@ pub fn messages(p: &Project, e: &Edge, outgoing: bool, out: &mut Output) -> Vec<
             });
             json!({"direction":m.direction,"kind":m.kind,"tag":m.tag,"skill":skill,
             "sending":sending,"receiving":!sending,"action":if sending {"Send"}else{"Receive"},
-            "language":if request {&e.request}else{&e.response}})
+            "language":if request {languages.0}else{languages.1}})
         })
         .collect()
 }
@@ -57,27 +69,35 @@ pub fn entry_vars(vars: &mut Value, out: &mut Output) {
                 out.issue("ROLE_KEY", key, i + 1, 1);
                 continue;
             }
-            roles.push_str(&format!(
+            let text = format!(
                 "\n  {}:\n    name: {}\n    description: {}\n    path: {}",
                 r["key"], r["name"], r["description"], r["path"]
-            ));
+            );
+            out.yaml_row("yaml.roles", r, &text);
+            roles.push_str(&text);
         } else {
-            documents.push_str(&format!(
+            let text = format!(
                 "\n  - name: {}\n    description: {}\n    path: {}",
                 r["name"], r["description"], r["path"]
-            ));
+            );
+            out.yaml_row("yaml.documents", r, &text);
+            documents.push_str(&text);
         }
     }
     let mut communication = String::new();
     for link in vars["links"].as_array().into_iter().flatten() {
-        communication.push_str(&format!(
-            "\n  - name: {}\n    path: {}\n    send: {}\n    receive: {}\n    messages: {}",
-            link["name"], link["path"], link["send"], link["receive"], link["messages"]
-        ));
+        let text = format!(
+            "\n  - name: {}\n    path: {}\n    description: {}\n    send: {}\n    receive: {}\n    messages: {}",
+            link["name"], link["path"], link["description"], link["send"], link["receive"], link["messages"]
+        );
+        out.yaml_row("yaml.communication", link, &text);
+        communication.push_str(&text);
     }
     let mut instructions = String::new();
     for item in vars["stack"].as_array().into_iter().flatten() {
-        instructions.push_str(&format!("\n  - {}", item["text"]));
+        let text = format!("\n  - {}", item["text"]);
+        out.yaml_row("yaml.instructions", item, &text);
+        instructions.push_str(&text);
     }
     let list = |body: String| {
         if body.is_empty() {
