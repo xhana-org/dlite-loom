@@ -20,3 +20,5 @@ export const readFrame = (chat:boolean) => invoke<Frame|null>("terminal_frame",{
 export const send = (input:Input) => invoke<void>("terminal_input",{input});
 export type SourcePreview = { path:string; line:number; column:number|null; text:string };
 export const openTarget = (target:string) => invoke<SourcePreview|null>("terminal_link",{target});
+/** Dropped paths quoted for the local shell, space separated, ending in a space. */
+export const dropText = (paths:string[]) => invoke<string>("terminal_drop_text",{paths});

@@ -7,7 +7,7 @@ import { Inspector } from "./inspector/Inspector";
 import { createSignal, onSettled, Show } from "solid-js";
 import { ExportDialog } from "./exportDialog/ExportDialog";
 import type { FileData } from "../../services/files";
-import { watchDocuments } from "../../services/external";
+import { importDocuments, watchDropZone } from "../../services/external";
 import { work as w } from "./state/workspaceStore";
 import { Firewall } from "../../shared/components/Firewall";
 import { FileBar } from "./FileBar";
@@ -43,7 +43,22 @@ export function Workspace() {
     setEditing(() => true);
     setNotice(() => files.length + "개 문서를 추가했습니다. 같은 이름은 번호로 구분합니다.");
   }
-  onSettled(() => watchDocuments(receive, failed));
+  let terminalBox!: HTMLDivElement;
+  // Drops on the visible terminal type paths there (Terminal handles them); elsewhere they import documents.
+  onSettled(() => watchDropZone({
+    over() {},
+    leave() {},
+    async drop(paths, point) {
+      if (!paths.some(path => /\.(md|ya?ml)$/i.test(path))) return;
+      const hit = document.elementFromPoint(point.x, point.y);
+      if (!editing() && hit && terminalBox.contains(hit)) return;
+      const generation = w.state.generation;
+      try {
+        const files = await importDocuments(paths);
+        if (generation === w.state.generation) receive(files);
+      } catch { failed(); }
+    },
+  }, failed));
   async function importFiles(files: File[]) {
     const docs = files.filter(f => /\.(md|ya?ml)$/i.test(f.name));
     if (files.length > 32 || docs.reduce((sum,f) => sum + f.size,0) > 2097152) return failed();
@@ -77,7 +92,7 @@ export function Workspace() {
       <Firewall label="내보내기"><ExportDialog data={data} close={() => setSnapshot(() => null)}/></Firewall>}
     </Show>
     <div inert={w.state.opening} class={css.scroll}>
-      <div hidden={editing()} style={{ height: "100%" }}>
+      <div ref={terminalBox} hidden={editing()} style={{ height: "100%" }}>
         <Firewall label="터미널"><Terminal /></Firewall>
       </div>
       <Show when={editing()}>

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { native } from "../../../services/external";
+import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
-import { openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row } from "../../../services/terminal";
+import { dropText, openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 
 function Line(props:{row:Row; fixed:boolean}) {
@@ -88,6 +88,7 @@ const errors:Record<string,string>={
   unsafe:"제어 문자를 제거하고 입력을 64 KiB 이내로 줄여 주세요.",
   busy:"입력 대기열이 가득 찼습니다. 잠시 후 다시 시도하세요.",
   closed:"셸이 종료되었습니다.",
+  drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
   resize:"터미널 크기를 조정하지 못했습니다.",
 };
 
@@ -371,6 +372,26 @@ export function Terminal(){
       timer=window.setTimeout(poll,!viewport().clientHeight?300:performance.now()<fastUntil?16:50);
     }catch{fail()}finally{polling=false}
   }
+  // Dropped files: the backend quotes the paths for the local shell, then they go where
+  // typing would go — the chat composer at its caret, or the terminal as one paste.
+  const [dropping,setDropping]=createSignal(false);
+  let session!:HTMLElement;
+  const over=(p:Point)=>{
+    if(!live()||source()||!session.clientHeight)return false;
+    const hit=document.elementFromPoint(p.x,p.y);
+    return !!hit&&session.contains(hit);
+  };
+  async function dropPaths(paths:string[]){
+    setError(()=>"");
+    let text:string;
+    try{text=await dropText(paths)}catch(e){setError(()=>errors[String(e)]??errors.drop!);return}
+    if(!live())return;
+    if(chat()){
+      const at=composer.selectionStart, end=composer.selectionEnd, before=composer.value[at-1];
+      composer.setRangeText((before&&!/\s/.test(before)?" ":"")+text,at,end,"end");
+    }else void write({Paste:text});
+    focus();
+  }
   async function connect(){
     setError(()=>"");
     sentAt=undefined;
@@ -408,8 +429,17 @@ export function Terminal(){
     feed.addEventListener("click",toggleDetails);
     observer.observe(surface);
     void connect();
+    const stopDrop=watchDropZone({
+      over:p=>setDropping(()=>over(p)),
+      leave:()=>setDropping(()=>false),
+      drop(paths,p){
+        setDropping(()=>false);
+        if(paths.length&&over(p))void dropPaths(paths);
+      },
+    },()=>setError(()=>"파일 끌어놓기를 연결하지 못했습니다."));
     return ()=>{
       disposed=true;
+      stopDrop?.();
       for(const pane of [feed,surface]){
         pane.removeEventListener("click",activate,true);
         pane.removeEventListener("keydown",activate,true);
@@ -423,7 +453,7 @@ export function Terminal(){
       clearInterval(clock);
     };
   });
-  return <section class={css.session} aria-label="로컬 셸">
+  return <section ref={session} class={css.session} aria-label="로컬 셸" data-dropping={dropping()?"yes":undefined}>
     <header class={css.header}>
       <strong>❯_　로컬 셸</strong>
       <span role="status" data-live={live()?"yes":"no"}>{status()}</span>
@@ -440,6 +470,9 @@ export function Terminal(){
       <SourceDialog source={file} close={()=>{setSource(()=>null);requestAnimationFrame(focus)}}/>}
     </Show>
     <div class={css.output}>
+      <Show when={dropping()}>
+        <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
+      </Show>
       <div class={css.surface} ref={surface} aria-hidden={chat()?"true":"false"}
         onClick={clickSurface}>
         <span class={css.measure} ref={measure}>M</span>
