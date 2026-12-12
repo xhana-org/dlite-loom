@@ -248,6 +248,9 @@ where
         let input = match input {
             Input::ChatClick { y, offset, text } => {
                 let x = display::click_column(&e.term, y, offset, &text).ok_or("mouse")?;
+                if let Some(frame) = s.previous.as_mut() {
+                    frame.clicked(y);
+                }
                 Input::Click { x, y }
             }
             other => other,
