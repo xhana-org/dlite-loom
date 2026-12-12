@@ -46,8 +46,14 @@ fn claude() -> Result<Vec<Window>, QuotaError> {
 fn claude_windows(usage: &Value) -> Vec<Window> {
     let fields = usage.as_object().into_iter().flatten();
     fields
-        .filter(|(key, _)| key.starts_with("five_hour") || key.starts_with("seven_day"))
-        .filter_map(|(key, w)| window(key.clone(), &w["utilization"], w["resets_at"].as_str().and_then(parse_iso)))
+        .filter_map(|(key, w)| {
+            // `seven_day_opus` is the weekly window of the Opus models only.
+            let (span, scope) = ["five_hour", "seven_day"].iter().find_map(|span| match key.strip_prefix(span)? {
+                "" => Some((span, None)),
+                rest => Some((span, Some(rest.strip_prefix('_')?.to_owned()))),
+            })?;
+            window(span.to_string(), scope, &w["utilization"], w["resets_at"].as_str().and_then(parse_iso))
+        })
         .collect()
 }
 
@@ -113,7 +119,7 @@ fn codex_window(slot: &str, w: &Value, minutes: Option<i64>, resets_at: Option<i
         Some(m) => format!("{m}m"),
         None => slot.to_owned(),
     };
-    window(label, &w["used_percent"], resets_at)
+    window(label, None, &w["used_percent"], resets_at)
 }
 
 /// `agy -p /usage --output-format json`. Each run refreshes the quota on Google's side.
@@ -133,8 +139,13 @@ fn agy_windows(data: &Value) -> Vec<Window> {
         let buckets = group["buckets"].as_array().into_iter().flatten();
         buckets.filter(|b| b["disabled"] != true).filter_map(|b| {
             let used = 100.0 - b["remaining_fraction"].as_f64()? * 100.0;
-            let label = format!("{} · {}", group["name"].as_str()?, b["window"].as_str()?);
-            window(label, &used.into(), b["reset_time"].as_str().and_then(parse_iso))
+            let label = match b["window"].as_str()? {
+                "5h" => "five_hour".to_owned(),
+                "weekly" => "seven_day".to_owned(),
+                other => other.to_owned(),
+            };
+            let scope = group["name"].as_str().map(str::to_owned);
+            window(label, scope, &used.into(), b["reset_time"].as_str().and_then(parse_iso))
         }).collect::<Vec<_>>()
     }).collect()
 }
@@ -169,8 +180,8 @@ fn run_agy() -> Result<Vec<u8>, QuotaError> {
     Err(SignedOut)
 }
 
-fn window(label: String, used_pct: &Value, resets_at: Option<i64>) -> Option<Window> {
-    Some(Window { label, used_pct: used_pct.as_f64()? as f32, resets_at: resets_at.filter(|&at| at > 0) })
+fn window(label: String, scope: Option<String>, used_pct: &Value, resets_at: Option<i64>) -> Option<Window> {
+    Some(Window { label, scope, used_pct: used_pct.as_f64()? as f32, resets_at: resets_at.filter(|&at| at > 0) })
 }
 
 fn config_dir(var: &str, default: &str) -> Result<PathBuf, QuotaError> {

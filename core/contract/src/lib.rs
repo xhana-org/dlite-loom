@@ -25,8 +25,11 @@ pub enum Agent {
 }
 
 /// One quota window: how much of it is used and when it resets (Unix seconds).
+/// `label` names the window's span (`five_hour`, `seven_day`, or the agent's own word) and
+/// `scope` the models it covers, when it covers only some.
 pub struct QuotaWindow<L> {
     pub label: L,
+    pub scope: Option<L>,
     pub used_pct: f32,
     pub resets_at: Option<i64>,
 }

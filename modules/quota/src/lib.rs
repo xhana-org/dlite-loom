@@ -13,8 +13,11 @@ const AGENTS: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Antigravity];
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Window {
     pub label: String,
+    pub scope: Option<String>,
     pub used_pct: f32,
     pub resets_at: Option<i64>,
+    /// Shown in the status bar: the agent's five-hour and weekly windows closest to running out.
+    pub summary: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -72,8 +75,10 @@ impl<S: QuotaSource> Meter<S> {
     fn read(&self, agent: Agent, slot: &mut Slot) {
         let windows = self.source.fetch(agent).map(|windows| windows.into_iter().map(|w| Window {
             label: w.label.as_ref().to_owned(),
+            scope: w.scope.as_ref().map(|scope| scope.as_ref().to_owned()),
             used_pct: w.used_pct,
             resets_at: w.resets_at,
+            summary: false,
         }).collect());
         *slot = Slot { at: Some(Instant::now()), fetched_at: Some(now()), result: Some(windows) };
     }
@@ -81,7 +86,7 @@ impl<S: QuotaSource> Meter<S> {
 
 fn report(agent: Agent, slot: &Slot, now: i64) -> Report {
     let (windows, error) = match &slot.result {
-        Some(Ok(windows)) => (windows.iter().map(|w| current(w, now)).collect(), None),
+        Some(Ok(windows)) => (summarize(windows.iter().map(|w| current(w, now)).collect()), None),
         Some(Err(error)) => (Vec::new(), Some(error_key(*error))),
         None => (Vec::new(), None),
     };
@@ -91,9 +96,27 @@ fn report(agent: Agent, slot: &Slot, now: i64) -> Report {
 /// A window whose reset time has passed since it was read starts over at zero.
 fn current(window: &Window, now: i64) -> Window {
     match window.resets_at {
-        Some(at) if at <= now => Window { label: window.label.clone(), used_pct: 0.0, resets_at: None },
+        Some(at) if at <= now => Window { used_pct: 0.0, resets_at: None, ..window.clone() },
         _ => window.clone(),
     }
+}
+
+/// Marks one five-hour and one weekly window, the most used of each, for the status bar; an agent
+/// whose windows have other spans shows its first two.
+fn summarize(mut windows: Vec<Window>) -> Vec<Window> {
+    for span in ["five_hour", "seven_day"] {
+        let most = windows.iter().enumerate().rev()
+            .filter(|(_, w)| w.label == span)
+            .max_by(|a, b| a.1.used_pct.total_cmp(&b.1.used_pct))
+            .map(|(i, _)| i);
+        if let Some(i) = most {
+            windows[i].summary = true;
+        }
+    }
+    if !windows.iter().any(|w| w.summary) {
+        windows.iter_mut().take(2).for_each(|w| w.summary = true);
+    }
+    windows
 }
 
 fn name(agent: Agent) -> &'static str {
@@ -133,11 +156,16 @@ mod tests {
             self.0.fetch_add(1, Ordering::SeqCst);
             match agent {
                 Agent::Claude => Ok(vec![
-                    QuotaWindow { label: "five_hour", used_pct: 40.0, resets_at: Some(i64::MAX) },
-                    QuotaWindow { label: "seven_day", used_pct: 90.0, resets_at: Some(1) },
+                    QuotaWindow { label: "five_hour", scope: None, used_pct: 40.0, resets_at: Some(i64::MAX) },
+                    QuotaWindow { label: "seven_day", scope: None, used_pct: 90.0, resets_at: Some(1) },
                 ]),
                 Agent::Codex => Err(QuotaError::Expired),
-                Agent::Antigravity => Ok(vec![QuotaWindow { label: "g", used_pct: 5.0, resets_at: None }]),
+                Agent::Antigravity => Ok(vec![
+                    QuotaWindow { label: "five_hour", scope: Some("Gemini"), used_pct: 5.0, resets_at: None },
+                    QuotaWindow { label: "seven_day", scope: Some("Gemini"), used_pct: 30.0, resets_at: None },
+                    QuotaWindow { label: "five_hour", scope: Some("Claude"), used_pct: 50.0, resets_at: None },
+                    QuotaWindow { label: "seven_day", scope: Some("Claude"), used_pct: 30.0, resets_at: None },
+                ]),
             }
         }
     }
@@ -157,14 +185,26 @@ mod tests {
     fn a_passed_reset_reads_as_zero() {
         let meter = Meter::<Fake>::default();
         let claude = &meter.snapshot()[0];
-        assert_eq!(claude.windows[1], Window { label: "seven_day".into(), used_pct: 0.0, resets_at: None });
+        let weekly = &claude.windows[1];
+        assert_eq!((weekly.label.as_str(), weekly.used_pct, weekly.resets_at), ("seven_day", 0.0, None));
+    }
+
+    #[test]
+    fn the_bar_gets_the_most_used_five_hour_and_weekly_window() {
+        let meter = Meter::<Fake>::default();
+        let report = meter.refresh("antigravity").unwrap();
+        let summary: Vec<_> = report.windows.iter().filter(|w| w.summary)
+            .map(|w| (w.label.as_str(), w.scope.as_deref())).collect();
+        assert_eq!(summary, [("seven_day", Some("Gemini")), ("five_hour", Some("Claude"))]);
+        let fallback = summarize(vec![Window { label: "60m".into(), scope: None, used_pct: 1.0, resets_at: None, summary: false }]);
+        assert!(fallback[0].summary);
     }
 
     #[test]
     fn refresh_reads_one_agent_by_key() {
         let meter = Meter::<Fake>::default();
         let report = meter.refresh("antigravity").unwrap();
-        assert_eq!(report.windows[0].label, "g");
+        assert_eq!(report.windows[0].scope.as_deref(), Some("Gemini"));
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
         assert!(meter.refresh("gemini").is_none());
     }

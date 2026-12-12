@@ -167,6 +167,17 @@ async fn quota_refresh(app: tauri::AppHandle, agent: String) -> Result<Option<lo
     tauri::async_runtime::spawn_blocking(move || app.state::<Quota>().refresh(&agent)).await.map_err(|_| "QUOTA")
 }
 
+/// Whether usage shows as used (true) or remaining (false, the default).
+#[tauri::command]
+async fn quota_view(app: tauri::AppHandle) -> Result<bool, &'static str> {
+    app_data(&app)?.access(Record::QuotaView, loom_file::read_app_json)
+}
+
+#[tauri::command]
+async fn save_quota_view(app: tauri::AppHandle, used: bool) -> Result<(), &'static str> {
+    app_data(&app)?.access(Record::QuotaView, |path| loom_file::write_app_json(path, &used))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -218,7 +229,9 @@ pub fn run() {
             usage_history,
             save_usage_history,
             quota_snapshot,
-            quota_refresh
+            quota_refresh,
+            quota_view,
+            save_quota_view
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,4 +1,5 @@
 import { TitleBar } from "./TitleBar";
+import { StatusBar } from "./quota/StatusBar";
 import { createDivider, Divider } from "./Divider";
 import { Graph } from "./graph/Graph";
 import { Scripts } from "./inspector/Scripts";
@@ -89,5 +90,6 @@ export function Workspace() {
         </Show>
       </Show>
     </div>
+    <Firewall label="사용량"><StatusBar/></Firewall>
   </div>;
 }
