@@ -5,7 +5,7 @@ use std::{
     path::{Component, PathBuf},
 };
 
-pub fn write_bundle(files: Vec<(PathBuf, String)>) -> Result<Option<PathBuf>, &'static str> {
+pub fn write_bundle(files: Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>) -> Result<Option<PathBuf>, &'static str> {
     let Some(parent) = rfd::FileDialog::new().pick_folder() else {
         return Ok(None);
     };
@@ -14,7 +14,7 @@ pub fn write_bundle(files: Vec<(PathBuf, String)>) -> Result<Option<PathBuf>, &'
         .tempdir_in(&parent)
         .map_err(|_| "FOLDER")?;
     let mut dirs = HashSet::new();
-    for (path, text) in files {
+    for loom_contract::BundleFile { relative: path, bytes } in files {
         let mut target = root.path().to_path_buf();
         let mut components = path.components().peekable();
         while let Some(part) = components.next() {
@@ -33,7 +33,7 @@ pub fn write_bundle(files: Vec<(PathBuf, String)>) -> Result<Option<PathBuf>, &'
             }
         }
         let mut file = File::create_new(target).map_err(|_| "WRITE")?;
-        file.write_all(text.as_bytes())
+        file.write_all(&bytes)
             .and_then(|_| file.sync_all())
             .map_err(|_| "WRITE")?;
     }

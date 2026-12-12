@@ -1895,9 +1895,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "loom_contract"
+version = "0.1.0"
+
+[[package]]
 name = "loom_file"
 version = "0.1.0"
 dependencies = [
+ "loom_contract",
  "rfd",
  "serde",
  "serde_json",
@@ -3011,6 +3016,7 @@ name = "skill_bake"
 version = "0.1.0"
 dependencies = [
  "icu_normalizer",
+ "loom_contract",
  "serde",
  "serde_json",
 ]

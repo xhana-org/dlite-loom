@@ -41,11 +41,20 @@ async fn export_bundle(
     skill_bake::export_bundle(&data, loom_file::write_bundle)
 }
 
+#[tauri::command]
+async fn inspect_files(
+    paths: Vec<std::path::PathBuf>,
+    registered: Vec<(String, std::path::PathBuf)>,
+) -> Vec<skill_bake::External> {
+    skill_bake::inspect_files(paths, registered, loom_file::NativeFiles)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(loom_file::Files::default())
         .invoke_handler(tauri::generate_handler![
+            inspect_files,
             templates,
             bake,
             open_project,

@@ -16,6 +16,7 @@ import type {
   Message,
 } from "../../../services/bake";
 
+import type { External } from "../../../services/external";
 import type { FileData } from "../../../services/files";
 const [state, update] = createStore({
   ...sample(),
@@ -136,6 +137,36 @@ export const work = {
     set((s) => {
       const e = s.project.edges.find((e) => e.id === s.session.edge);
       if (e) Object.assign(e, patch);
+    });
+  },
+  registerFiles(files: External[]) {
+    const ids: string[] = [];
+    update((s) => {
+      for (const file of files) {
+        if (!file.exists) continue;
+        if (file.reuse) {
+          ids.push(file.reuse);
+          continue;
+        }
+        const id = String(++s.serial);
+        s.project.scripts.push({ id, path: file.path, reference: file.reference });
+        ids.push(id);
+        s.revision++;
+      }
+    });
+    return ids;
+  },
+  attachFiles(ids: string[], target: string) {
+    update((s) => {
+      const node = s.project.nodes.find((n) => n.id === target);
+      if (!node) return;
+      transition(s.session, { type: "select", id: target });
+      for (const value of ids) {
+        if (!s.project.scripts.some((f) => f.id === value) ||
+            node.stack.some((i) => i.kind === "Script" && i.value === value)) continue;
+        node.stack.push({ id: String(++s.serial), kind: "Script", value });
+        s.revision++;
+      }
     });
   },
   register() {

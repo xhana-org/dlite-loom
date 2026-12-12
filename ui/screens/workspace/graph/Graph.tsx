@@ -1,4 +1,5 @@
-import { createMemo, For, Show } from "solid-js";
+import { inspectFiles, watchDrop } from "../../../services/external";
+import { createSignal, onSettled, createMemo, For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
 import type { Edge } from "../../../services/bake";
@@ -40,6 +41,48 @@ export function Graph() {
       ),
     { name: "Graph.bounds" },
   );
+  const [pending, setPending] = createSignal<string[]>([]);
+  const [notice, setNotice] = createSignal("");
+  let checking = false;
+  const failed = () => setNotice(() => "파일을 확인할 수 없습니다.");
+  onSettled(() => {
+    let active = true;
+    const stop = watchDrop(async (paths, point) => {
+      if (!active || w.state.opening || !viewport) return;
+      const scale = window.devicePixelRatio;
+      const hit = document.elementFromPoint(point.x / scale, point.y / scale);
+      if (!hit || !viewport.contains(hit)) return;
+      if (checking || pending().length) {
+        setNotice(() => "먼저 이전 파일의 연결을 마쳐 주세요.");
+        return;
+      }
+      const target = hit.closest("[data-node]")?.getAttribute("data-node");
+      const registry = () => project.scripts.filter((s) => s.body === undefined)
+        .map((s): [string, string] => [s.id, s.path]);
+      const before = registry();
+      checking = true;
+      setNotice(() => "파일 확인 중…");
+      try {
+        const files = await inspectFiles(paths, before);
+        if (!active || w.state.opening) return;
+        if (JSON.stringify(before) !== JSON.stringify(registry()) ||
+            (target && !project.nodes.some((n) => n.id === target))) {
+          setNotice(() => "등록 목록이나 노드가 바뀌었습니다. 다시 놓아 주세요.");
+          return;
+        }
+        const ids = w.registerFiles(files);
+        if (target && ids.length) w.attachFiles(ids, target);
+        else setPending(() => ids);
+        const skipped = files.length - ids.length;
+        setNotice(() => skipped ? "누락 파일 또는 폴더 제외 " + skipped + "개" : "");
+      } catch {
+        if (active) failed();
+      } finally {
+        checking = false;
+      }
+    }, failed);
+    return () => { active = false; stop?.(); };
+  });
   let viewport: HTMLDivElement | undefined;
   return (
     <>
@@ -127,6 +170,7 @@ export function Graph() {
           <For each={project.nodes} keyed={(n) => n.id}>
             {(node) => (
               <g
+                data-node={node().id}
                 class={css.card({ kind: node().kind })}
                 data-active={
                   session.document === node().id && !session.edge
@@ -155,7 +199,8 @@ export function Graph() {
                 <For each={node().stack} keyed={(i) => i.id}>
                   {(item, i) => (
                     <text x="12" y={76 + i() * 22} class={css.feature}>
-                      ─ {item().kind} ·{" "}
+                      ─ {item().kind === "Script" && project.scripts.find((s) => s.id === item().value)?.reference
+                        ? "Reference" : item().kind} ·{" "}
                       {(item().kind === "Script"
                         ? project.scripts.find((s) => s.id === item().value)
                             ?.path
@@ -170,12 +215,31 @@ export function Graph() {
         </svg>
       </div>
       <div class={[css.status, muted]}>
+        <span role="status">{notice()}</span>
+        <Show when={pending().length > 0}>
+          <div class={bar}>
+            <span>{pending().length}개 등록</span>
+            <select aria-label="파일을 연결할 노드" onChange={(e) => {
+              const id = e.currentTarget.value;
+              if (!id) return;
+              w.attachFiles(pending(), id);
+              setPending(() => []);
+              setNotice(() => "");
+            }}>
+              <option value="">연결할 노드 선택</option>
+              <For each={project.nodes}>
+                {(n) => <option value={n.id}>{n.name} · {n.id}</option>}
+              </For>
+            </select>
+            <button onClick={() => { setPending(() => []); setNotice(() => ""); }}>등록만 유지</button>
+          </div>
+        </Show>
         <Show
           when={linking()}
           fallback={
             <>
               노드 {project.nodes.length}　연결 {project.edges.length}
-              　·　노드를 끌어 이동하거나 연결선을 선택하세요.
+              　·　파일을 노드나 빈 캔버스에 놓으세요.
             </>
           }
         >

@@ -36,6 +36,9 @@ impl Document {
             if !unique(&s.id) {
                 return Err("ID");
             }
+            if s.reference && s.body.is_some() {
+                return Err("FORMAT");
+            }
             scripts.insert(&s.id);
         }
         let mut nodes = HashSet::new();

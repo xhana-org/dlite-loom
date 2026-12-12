@@ -31,7 +31,7 @@ function reason(code: string) {
     case "PREFIX":
       return "같은 경로를 파일과 폴더로 사용할 수 없습니다.";
     case "SCRIPT_PATH":
-      return "참조한 스크립트의 경로가 비어 있습니다.";
+      return "참조한 파일의 경로가 비어 있습니다.";
     case "EMPTY_SCRIPT":
       return "본문을 입력하거나 외부 참조로 전환하세요.";
     case "SYNTAX":

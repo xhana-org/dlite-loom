@@ -1,5 +1,7 @@
 mod bundle;
 pub use bundle::{ExportPlan, export_bundle, plan_export};
+mod external;
+pub use external::{External, inspect_files};
 mod project;
 mod routing;
 mod template;
@@ -77,6 +79,8 @@ enum Feature {
 
 #[derive(Deserialize, Serialize)]
 struct Script {
+    #[serde(default)]
+    reference: bool,
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
@@ -190,8 +194,13 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     out.issue("SCRIPT_PATH",key,i+1,1);
                     continue;
                 }
-                script.get_or_insert(&entry.path);
-                json!({"kind":"Script","value":entry.path,"path":entry.path,"text":format!("Script: `{}`",entry.path.display())})
+                let kind = if entry.reference {
+                    "Reference"
+                } else {
+                    script.get_or_insert(&entry.path);
+                    "Script"
+                };
+                json!({"kind":kind,"value":entry.path,"path":entry.path,"text":format!("{kind}: `{}`",entry.path.display())})
             }
         })
     }

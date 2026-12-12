@@ -5,16 +5,17 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** 아직 없음. 첫 공유 사실이 생길 때 `core/contract`부터 추가.
+- **core 계층 (4-3):** `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿, 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다.
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
-| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문) |
+| 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
+| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
 | 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 |
 | 6-6 | app → skill_bake::plan_export | plan_export, 문서와 본문이 있는 공용 스크립트의 출력 경로·진단 |
-| 6-6 | app → skill_bake::export_bundle + loom_file::write_bundle | export_bundle, 같은 스냅샷 재검사 후 선택 위치의 새 하위 폴더에 일괄 쓰기 |
+| 6-6 | app → skill_bake::export_bundle + loom_file::write_bundle | export_bundle, 같은 스냅샷 재검사 후 BundleFile 목록의 UTF-8 바이트를 새 하위 폴더에 일괄 쓰기 |
 
 - **호출 경계 (5-4):** Tauri IPC — `invoke` 커맨드 + `listen` 이벤트. 커맨드 표면은 `app/`이 소유.
 - **컴포지션 루트:** `app/` (Tauri 실행 크레이트, Cargo 워크스페이스 멤버). 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록.
@@ -34,12 +35,13 @@
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
 | services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
 | exportDialog/ExportDialog.tsx | 사전 진단, 편집 대상 이동, 내보내기 결과 |
+| services/external.ts | 네이티브 드롭 구독·해제와 파일 조회 IPC |
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
 | services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
 | FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체·종료 확인 |
 | Workspace.tsx | 그래프·속성·문서 패널 조립 |
-| graph/Graph.tsx | SVG 노드 이동, 연결 선택 |
-| inspector/Inspector.tsx | 속성, 스택, 스크립트 등록 |
+| graph/Graph.tsx | SVG 노드 이동, 연결 선택, 물리 좌표를 CSS 좌표로 변환해 드롭 대상 선택 |
+| inspector/Inspector.tsx | 속성, 스택, 공용 스크립트·외부 문서 경로 수정과 재확인 |
 | inspector/Routing.tsx | 직접 참조와 통신 여부, 방향별 언어·메시지·스킬 ID |
 | state/routingSample.ts | 역할 라우팅 예제 데이터 |
 | document/Document.tsx | 본문 오버라이드와 베이크 조회 |

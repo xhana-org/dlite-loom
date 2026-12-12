@@ -151,7 +151,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
 
 pub fn export_bundle(
     data: &Document,
-    write: impl FnOnce(Vec<(PathBuf, String)>) -> Result<Option<PathBuf>, &'static str>,
+    write: impl FnOnce(Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>) -> Result<Option<PathBuf>, &'static str>,
 ) -> Result<Option<PathBuf>, &'static str> {
     let plan = plan_export(data);
     if let Some(code) = plan.error {
@@ -160,5 +160,5 @@ pub fn export_bundle(
     if plan.entries.iter().any(|e| !e.issues.is_empty()) {
         return Err("INVALID");
     }
-    write(plan.entries.into_iter().map(|e| (e.path, e.text)).collect())
+    write(plan.entries.into_iter().map(|e| loom_contract::BundleFile { relative: e.path, bytes: e.text.into_bytes() }).collect())
 }

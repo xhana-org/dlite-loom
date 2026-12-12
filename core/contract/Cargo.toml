@@ -1,0 +1,4 @@
+[package]
+name = "loom_contract"
+version.workspace = true
+edition.workspace = true

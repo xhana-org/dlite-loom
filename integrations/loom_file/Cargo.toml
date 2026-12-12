@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+loom_contract = { path = "../../core/contract" }
 rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
 tempfile = "3"
 serde.workspace = true

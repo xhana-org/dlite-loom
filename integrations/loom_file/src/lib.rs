@@ -1,4 +1,13 @@
 mod bundle;
+
+pub struct NativeFiles;
+
+impl loom_contract::FileProbe<Path> for NativeFiles {
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+}
+
 pub use bundle::write_bundle;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};

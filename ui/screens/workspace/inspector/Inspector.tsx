@@ -1,10 +1,35 @@
-import { For, Show } from "solid-js";
+import { inspectFiles } from "../../../services/external";
+import { createSignal, createEffect, For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { bar, grow, muted } from "../Workspace.css";
 import { Routing } from "./Routing";
 import * as css from "./Inspector.css";
 
 const p = w.state.project;
+function PathStatus(props: { path: string }) {
+  const [status, setStatus] = createSignal("");
+  const [check, refresh] = createSignal(0);
+  createEffect(() => [props.path, check()] as const, ([path]) => {
+    let active = true;
+    setStatus(() => "확인 중…");
+    const timer = setTimeout(async () => {
+      try {
+        const [file] = await inspectFiles([path]);
+        if (active) setStatus(() => file?.exists ? "파일 확인됨" : "파일 없음 · 절대 경로 확인");
+      } catch {
+        if (active) setStatus(() => "확인 실패");
+      }
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  });
+  return (
+    <>
+      <span class={[grow, muted]} role="status">{status()}</span>
+      <button onClick={() => refresh((n) => n + 1)}>재확인</button>
+    </>
+  );
+}
+
 function Stack() {
   return (
     <div class={css.section}>
@@ -14,7 +39,9 @@ function Stack() {
           <div class={css.item}>
             <div class={css.row}>
               <span class={grow}>
-                {item().kind === "Thinking" ? "Thinking Lang" : item().kind}
+                {item().kind === "Thinking" ? "Thinking Lang"
+                  : item().kind === "Script" && p.scripts.find((s) => s.id === item().value)?.reference
+                    ? "Reference" : item().kind}
               </span>
               <button
                 aria-label="위로"
@@ -48,13 +75,13 @@ function Stack() {
               }
             >
               <select
-                aria-label="공용 스크립트 선택"
+                aria-label="공용 파일 선택"
                 onChange={(e) => w.change(item().id, e.currentTarget.value)}
               >
                 <For each={p.scripts}>
                   {(s) => (
                     <option value={s.id} selected={s.id === item().value}>
-                      {s.path} · {s.id}
+                      {s.reference ? "참조" : "스크립트"} · {s.path} · {s.id}
                     </option>
                   )}
                 </For>
@@ -66,7 +93,7 @@ function Stack() {
       <div class={css.row}>
         <button onClick={() => w.append("Thinking")}>+ Thinking Lang</button>
         <button disabled={!p.scripts.length} onClick={() => w.append("Script")}>
-          + Script
+          + 공용 파일
         </button>
         <button onClick={() => w.append("Rule")}>+ Rule</button>
       </div>
@@ -167,26 +194,26 @@ export function Inspector() {
       </Show>
       <div class={css.section}>
         <div class={css.row}>
-          <strong class={grow}>공용 스크립트</strong>
-          <button onClick={() => w.register()}>＋ 등록</button>
+          <strong class={grow}>공용 파일</strong>
+          <button onClick={() => w.register()}>＋ 스크립트</button>
         </div>
         <For each={p.scripts} keyed={(s) => s.id}>
           {(s) => (
             <div class={css.item}>
               <div class={css.row}>
-                <span class={muted}>{s().id}</span>
+                <span class={muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
                 <input
                   class={grow}
                   id={"script-" + s().id}
                   placeholder={
                     s().body === undefined ? "외부 참조 경로" : "출력 상대 경로"
                   }
-                  aria-label="스크립트 경로"
+                  aria-label="공용 파일 경로"
                   value={s().path}
                   onInput={(e) => w.script(s().id, e.currentTarget.value)}
                 />
                 <button
-                  aria-label="스크립트 삭제"
+                  aria-label="공용 등록 삭제"
                   onClick={() => w.script(s().id)}
                 >
                   ×
@@ -196,10 +223,12 @@ export function Inspector() {
                 when={s().body !== undefined}
                 fallback={
                   <div class={css.row}>
-                    <span class={[grow, muted]}>외부 참조만 유지</span>
+                    <PathStatus path={s().path} />
+                    <Show when={!s().reference}>
                     <button onClick={() => w.scriptBody(s().id, "")}>
                       본문 추가
                     </button>
+                    </Show>
                   </div>
                 }
               >

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "modules/skill_bake", "integrations/loom_file"]
+members = ["app", "core/contract", "modules/skill_bake", "integrations/loom_file"]
 
 [workspace.package]
 edition = "2024"
