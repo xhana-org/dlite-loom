@@ -671,6 +671,27 @@ mod tests {
     }
 
     #[test]
+    fn a_composer_with_a_no_break_space_is_not_blank() {
+        // Claude Code 2.1.346 draws its empty composer as "❯" and a no-break space; counted in
+        // bytes, the trailing blank ate the mark and the full-screen chat fell back to one raw block.
+        let (tx, _rx) = sync_channel(8);
+        let size = Size(40, 8);
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        let rule = "─".repeat(40);
+        let screen = format!(
+            "\x1b[?1049h\x1b[?1000h\x1b[?25l\x1b[H● 답입니다.\r\n\r\n\x1b[2m{rule}\r\n❯\u{a0}\r\n{rule}\r\n  ⏵⏵ auto mode on\x1b[0m"
+        );
+        parser.advance(&mut term, screen.as_bytes());
+        let frame = Frame::capture(&term, false);
+        let kinds: Vec<_> = frame.blocks.iter().map(|b| (b.kind, b.start)).collect();
+        assert_eq!(kinds, [("flow", 0), ("gap", 1), ("prompt", 3), ("status", 5)]);
+        assert_eq!(frame.activity.state, "prompt");
+    }
+
+    #[test]
     fn rows_record_muted_color_and_grid_alignment() {
         let (tx, _) = sync_channel(8);
         let size = Size(40, 6);

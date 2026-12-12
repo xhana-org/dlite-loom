@@ -16,7 +16,9 @@ impl Line {
             .iter()
             .map(|r| r.width)
             .sum::<usize>()
-            .saturating_sub(text.len() - text.trim_end().len());
+            // Count trailing blanks in cells, not bytes: a no-break space (which Claude Code
+            // puts after its composer mark) is two bytes but one cell.
+            .saturating_sub(text.chars().rev().take_while(|c| c.is_whitespace()).count());
         let mut chars = text.trim().chars();
         let rule = chars.next().is_some_and(|c| {
             !c.is_alphanumeric() && width >= indent + 8 && chars.all(|other| other == c)

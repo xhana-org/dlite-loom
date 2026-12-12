@@ -338,6 +338,7 @@ async fn git_create_branch(app: tauri::AppHandle, root: std::path::PathBuf, bran
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    local_shell::set_env(loom_terminal::shell_env());
     tauri::Builder::default()
         .setup(|app| {
             #[cfg(desktop)]

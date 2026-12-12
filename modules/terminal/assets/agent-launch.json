@@ -3,6 +3,7 @@
   "agents": [
     {
       "key": "claude",
+      "env": { "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1" },
       "model": ["--model", "{}"],
       "effort": ["--effort", "{}"],
       "switch_model": "/model {}",
@@ -17,6 +18,7 @@
     },
     {
       "key": "codex",
+      "args": ["--no-alt-screen"],
       "model": ["--model", "{}"],
       "effort": ["-c", "model_reasoning_effort={}"],
       "switch_model": "/model {}",
