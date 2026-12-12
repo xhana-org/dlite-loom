@@ -1,0 +1,35 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** GIT_MISSING · GIT_REFUSED (detail = git's own message) · GIT_FAILED · GIT_NAME, or a storage code. */
+export type GitProblem = { code:string; detail:string|null };
+export type LayerKey = { kind:"unstaged" } | { kind:"staged" } | { kind:"commit"; oid:string };
+export type GitChange = "added"|"modified"|"deleted"|"renamed"|"copied"|"type"|"unmerged"|"untracked";
+export type GitFile = { path:string; from:string|null; change:GitChange; added:number|null; removed:number|null; binary:boolean };
+export type GitCommit = { short:string; subject:string; author:string; time:number };
+export type GitLayer = { key:LayerKey; commit:GitCommit|null; files:GitFile[]|null };
+export type GitBranch = { name:string; remote:boolean; upstream:string|null; current:boolean };
+export type GitHead = { branch:string|null; oid:string|null; upstream:string|null; ahead:number; behind:number };
+export type GitOverview = {
+  root:string;
+  head:GitHead;
+  branches:GitBranch[];
+  base:string|null;
+  base_chosen:boolean;
+  base_problem:GitProblem|null;
+  /** Top first: working tree, index, then commits newest to oldest down to the base. */
+  layers:GitLayer[];
+  more_commits:boolean;
+};
+export type GitLine = { kind:"context"|"added"|"removed"|"no-newline"; text:string; old:number|null; new:number|null };
+export type GitHunk = { old_start:number; old_lines:number; new_start:number; new_lines:number; section:string; lines:GitLine[] };
+export type GitPatch = { hunks:GitHunk[]; truncated:boolean };
+
+export const pickGitFolder = () => invoke<string|null>("git_pick_folder");
+export const gitOverview = () => invoke<GitOverview|null>("git_overview");
+export const openGitFolder = (folder:string) => invoke<GitOverview>("git_open",{folder});
+export const setGitBase = (root:string, base:string|null) => invoke<GitOverview>("git_set_base",{root,base});
+export const gitFiles = (root:string, layer:LayerKey) => invoke<GitFile[]>("git_files",{root,layer});
+export const gitPatch = (root:string, layer:LayerKey, file:{path:string; from:string|null; untracked:boolean}) =>
+  invoke<GitPatch>("git_patch",{root,layer,file});
+export const switchBranch = (root:string, branch:string) => invoke<GitOverview>("git_switch",{root,branch});
+export const createBranch = (root:string, branch:string, start:string) => invoke<GitOverview>("git_create_branch",{root,branch,start});

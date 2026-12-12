@@ -3,7 +3,9 @@
 
 
 /app : Tauri 실행 크레이트 — 컴포지션 루트 (tauri.conf.json, capabilities, icons)
-/core/contract : FileProbe와 BundleFile 선언
+/core/contract : FileProbe와 BundleFile 선언, git Repository 계약
+/modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
+/integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
 /modules/skill_bake : src/external.rs의 드롭 분류와 경로 재사용, src/bundle.rs의 내보내기 목록·경로 충돌 검사, src/project.rs의 프로젝트 파일 데이터 및 참조 검사, src/routing.rs의 방향별 메시지와 YAML 역할 목록, src/lib.rs의 문서별 변수 구성과 src/template.rs의 템플릿 해석, src/tests.rs의 변환 검증
 /ui : Solid.js 프론트엔드 (SUI)
@@ -15,6 +17,7 @@
     /services/files.ts : 프로젝트 열기와 저장 IPC
     /services/bake.ts : templates·bake IPC 및 입출력 타입
     /services/usage.ts : 모델별 when 이력 IPC
+    /services/git.ts : git 스택·브랜치 IPC
     /shared/components/Firewall.tsx : 위젯별 오류 표시
     /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정

@@ -1,0 +1,370 @@
+//! Local repositories through the git executable, read only from its machine formats:
+//! `status --porcelain=v2 -z`, `--raw --numstat -z`, NUL-separated `--format` fields and the
+//! unified diff grammar. The same git and config the user and the agents run, so hooks,
+//! worktrees, filters and `safe.directory` behave as they do in the terminal.
+
+use loom_contract::{Branch, Change, Commit, DiffLine, FileChange, GitError, Head, Hunk, Layer, LineKind, Repository};
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// Listing output larger than this is refused rather than read.
+const MAX_LISTING: u64 = 32 * 1024 * 1024;
+/// A file's diff is read up to this many bytes and marked truncated past it.
+const MAX_PATCH: u64 = 8 * 1024 * 1024;
+
+type Error = GitError<String>;
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Default, Clone, Copy)]
+pub struct GitCli;
+
+fn git(root: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(root)
+        .args(["--no-pager", "--literal-pathspecs", "-c", "color.ui=never", "-c", "core.quotepath=off"])
+        // Reads never take the index lock, so an agent's git in the terminal is not blocked.
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Runs git and returns its stdout, up to `cap` bytes; the flag says whether it was cut.
+/// Exit codes outside `ok` are refusals carrying git's own message.
+fn run(mut cmd: Command, ok: &[i32], cap: u64) -> Result<(Vec<u8>, bool)> {
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
+        if e.kind() == ErrorKind::NotFound { GitError::Missing } else { GitError::Failed }
+    })?;
+    let mut out = Vec::new();
+    let stdout = child.stdout.take().ok_or(GitError::Failed)?;
+    stdout.take(cap + 1).read_to_end(&mut out).map_err(|_| GitError::Failed)?;
+    if out.len() as u64 > cap {
+        out.truncate(cap as usize);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Ok((out, true));
+    }
+    let mut err = Vec::new();
+    if let Some(stderr) = child.stderr.take() {
+        let _ = stderr.take(64 * 1024).read_to_end(&mut err);
+    }
+    let status = child.wait().map_err(|_| GitError::Failed)?;
+    match status.code() {
+        Some(code) if ok.contains(&code) => Ok((out, false)),
+        _ => {
+            let text = String::from_utf8_lossy(&err).trim().to_owned();
+            Err(if text.is_empty() { GitError::Failed } else { GitError::Refused(text) })
+        }
+    }
+}
+
+fn listing(cmd: Command) -> Result<Vec<u8>> {
+    match run(cmd, &[0], MAX_LISTING)? {
+        (_, true) => Err(GitError::Failed),
+        (out, false) => Ok(out),
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// NUL-separated fields, without the empty field after a final NUL.
+fn fields(bytes: &[u8]) -> Vec<&[u8]> {
+    let bytes = bytes.strip_suffix(b"\0").unwrap_or(bytes);
+    if bytes.is_empty() { Vec::new() } else { bytes.split(|&b| b == 0).collect() }
+}
+
+/// A name the user gave must not read as an option to git.
+fn guard(name: &str) -> Result<&str> {
+    if name.is_empty() || name.starts_with('-') {
+        Err(GitError::Refused(format!("'{name}'")))
+    } else {
+        Ok(name)
+    }
+}
+
+impl GitCli {
+    /// The diff command for a layer with `options`, the commit (if any) last.
+    fn layer_args(cmd: &mut Command, layer: Layer<&str>, options: &[&str]) -> Result<()> {
+        match layer {
+            Layer::Commit(oid) => {
+                cmd.args(["diff-tree", "-r", "--root", "--no-commit-id", "--diff-merges=first-parent", "-M"]);
+                cmd.args(options).args(["--end-of-options", guard(oid)?]);
+            }
+            Layer::Staged => { cmd.args(["diff", "--cached", "-M"]).args(options); }
+            Layer::Unstaged => { cmd.arg("diff").args(options); }
+        }
+        Ok(())
+    }
+}
+
+impl Repository<Path> for GitCli {
+    type Text = String;
+    type Root = PathBuf;
+    type Branches = Vec<Branch<String>>;
+    type Commits = Vec<Commit<String>>;
+    type Files = Vec<FileChange<String>>;
+    type Lines = Vec<DiffLine<String>>;
+    type Hunks = Vec<Hunk<String, Vec<DiffLine<String>>>>;
+
+    fn root(&self, folder: &Path) -> Result<PathBuf> {
+        if !folder.is_dir() {
+            return Err(GitError::Failed);
+        }
+        let mut cmd = git(folder);
+        cmd.args(["rev-parse", "--show-toplevel"]);
+        let out = listing(cmd)?;
+        let line = out.strip_suffix(b"\n").unwrap_or(&out);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() {
+            return Err(GitError::Failed);
+        }
+        Ok(PathBuf::from(text(line)))
+    }
+
+    fn head(&self, root: &Path) -> Result<Head<String>> {
+        let mut cmd = git(root);
+        cmd.args(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no", "--ignore-submodules=all"]);
+        Ok(parse_head(&listing(cmd)?))
+    }
+
+    fn branches(&self, root: &Path) -> Result<Vec<Branch<String>>> {
+        let mut cmd = git(root);
+        cmd.args([
+            "for-each-ref",
+            "--format=%(refname)%00%(refname:short)%00%(upstream:short)%00%(HEAD)%00%(symref)",
+            "refs/heads", "refs/remotes",
+        ]);
+        Ok(parse_branches(&listing(cmd)?))
+    }
+
+    fn commits(&self, root: &Path, base: &str, limit: usize) -> Result<Vec<Commit<String>>> {
+        let mut cmd = git(root);
+        cmd.args(["log", "-z", "--format=%H%x00%h%x00%at%x00%an%x00%s"])
+            .arg(format!("--max-count={limit}"))
+            .args(["--end-of-options", "HEAD"])
+            .arg(format!("^{}", guard(base)?))
+            .arg("--");
+        Ok(parse_commits(&listing(cmd)?))
+    }
+
+    fn files(&self, root: &Path, layer: Layer<&str>) -> Result<Vec<FileChange<String>>> {
+        let mut cmd = git(root);
+        Self::layer_args(&mut cmd, layer, &["--no-ext-diff", "-z", "--raw", "--numstat"])?;
+        let mut files = parse_changes(&listing(cmd)?);
+        if layer == Layer::Unstaged {
+            let mut others = git(root);
+            others.args(["ls-files", "--others", "--exclude-standard", "-z"]);
+            files.extend(fields(&listing(others)?).into_iter().map(|path| FileChange {
+                path: text(path),
+                from: None,
+                change: Change::Untracked,
+                added: None,
+                removed: None,
+                binary: false,
+            }));
+        }
+        Ok(files)
+    }
+
+    fn hunks(&self, root: &Path, layer: Layer<&str>, path: &str, from: Option<&str>, untracked: bool, max_lines: usize)
+        -> Result<(Self::Hunks, bool)> {
+        let mut cmd = git(root);
+        let ok: &[i32] = if untracked {
+            // `/dev/null` is read by git itself as the empty side, on every platform.
+            cmd.args(["diff", "--no-index", "--no-ext-diff", "-U3", "--", "/dev/null", path]);
+            &[0, 1]
+        } else {
+            Self::layer_args(&mut cmd, layer, &["--no-ext-diff", "-p", "-U3"])?;
+            cmd.args(["--", path]);
+            if let Some(from) = from { cmd.arg(from); }
+            &[0]
+        };
+        let (out, cut) = run(cmd, ok, MAX_PATCH)?;
+        let (hunks, more) = parse_hunks(&out, max_lines);
+        Ok((hunks, cut || more))
+    }
+
+    fn switch(&self, root: &Path, branch: &str) -> Result<()> {
+        let mut cmd = git(root);
+        cmd.args(["switch", guard(branch)?]);
+        listing(cmd).map(drop)
+    }
+
+    fn create(&self, root: &Path, name: &str, start: &str) -> Result<()> {
+        let mut check = git(root);
+        check.args(["check-ref-format", "--branch", guard(name)?]);
+        listing(check)?;
+        let mut cmd = git(root);
+        cmd.args(["switch", "-c", name, guard(start)?]);
+        listing(cmd).map(drop)
+    }
+}
+
+/// `# branch.*` headers of `status --porcelain=v2 --branch -z`.
+fn parse_head(bytes: &[u8]) -> Head<String> {
+    let mut head = Head { branch: None, oid: None, upstream: None, ahead: 0, behind: 0 };
+    for field in fields(bytes) {
+        let Some(header) = field.strip_prefix(b"# ") else { continue };
+        let line = text(header);
+        let (key, value) = line.split_once(' ').unwrap_or((&line, ""));
+        match key {
+            "branch.oid" if value != "(initial)" => head.oid = Some(value.to_owned()),
+            "branch.head" if value != "(detached)" => head.branch = Some(value.to_owned()),
+            "branch.upstream" => head.upstream = Some(value.to_owned()),
+            "branch.ab" => {
+                for count in value.split(' ') {
+                    if let Some(n) = count.strip_prefix('+') { head.ahead = n.parse().unwrap_or(0) }
+                    if let Some(n) = count.strip_prefix('-') { head.behind = n.parse().unwrap_or(0) }
+                }
+            }
+            _ => {}
+        }
+    }
+    head
+}
+
+/// One ref per line (ref names cannot hold a newline), five NUL-separated fields each.
+fn parse_branches(bytes: &[u8]) -> Vec<Branch<String>> {
+    bytes.split(|&b| b == b'\n').filter_map(|line| {
+        let f: Vec<&[u8]> = line.split(|&b| b == 0).collect();
+        let [full, short, upstream, head, symref] = f.as_slice() else { return None };
+        if !symref.is_empty() {
+            return None;
+        }
+        Some(Branch {
+            name: text(short),
+            remote: full.starts_with(b"refs/remotes/"),
+            upstream: (!upstream.is_empty()).then(|| text(upstream)),
+            current: *head == b"*",
+        })
+    }).collect()
+}
+
+fn parse_commits(bytes: &[u8]) -> Vec<Commit<String>> {
+    fields(bytes).chunks_exact(5).map(|c| Commit {
+        oid: text(c[0]),
+        short: text(c[1]),
+        time: text(c[2]).parse().unwrap_or(0),
+        author: text(c[3]),
+        subject: text(c[4]),
+    }).collect()
+}
+
+fn change(letter: u8) -> Change {
+    match letter {
+        b'A' => Change::Added,
+        b'D' => Change::Deleted,
+        b'R' => Change::Renamed,
+        b'C' => Change::Copied,
+        b'T' => Change::TypeChanged,
+        b'U' => Change::Unmerged,
+        _ => Change::Modified,
+    }
+}
+
+/// `--raw --numstat -z`: every raw record (`:modes oids STATUS`, then one path, or two for a
+/// rename or copy), then every numstat record in the same order (`added\tremoved\tpath`, or
+/// `added\tremoved\t` and the two paths). Binary files count as `-`.
+fn parse_changes(bytes: &[u8]) -> Vec<FileChange<String>> {
+    let f = fields(bytes);
+    let mut files = Vec::new();
+    let mut i = 0;
+    while i < f.len() && f[i].first() == Some(&b':') {
+        let status = f[i].rsplit(|&b| b == b' ').next().unwrap_or_default();
+        let letter = status.first().copied().unwrap_or(b'M');
+        let pair = matches!(letter, b'R' | b'C');
+        let (from, path) = if pair {
+            (f.get(i + 1).map(|p| text(p)), f.get(i + 2))
+        } else {
+            (None, f.get(i + 1))
+        };
+        let Some(path) = path else { break };
+        files.push(FileChange { path: text(path), from, change: change(letter), added: None, removed: None, binary: false });
+        i += if pair { 3 } else { 2 };
+    }
+    for file in &mut files {
+        let Some(record) = f.get(i) else { break };
+        let mut parts = record.splitn(3, |&b| b == b'\t');
+        let (added, removed, rest) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+        i += if rest.is_empty() { 3 } else { 1 };
+        if added == b"-" {
+            file.binary = true;
+        } else if file.change != Change::Unmerged {
+            file.added = text(added).parse().ok();
+            file.removed = text(removed).parse().ok();
+        }
+    }
+    // A conflicted path comes twice, `U` then its worktree record; keep one, marked unmerged.
+    files.dedup_by(|next, prev| {
+        let same = prev.change == Change::Unmerged && next.path == prev.path;
+        if same { prev.binary = next.binary; }
+        same
+    });
+    files
+}
+
+/// `@@ -a[,b] +c[,d] @@ section`; a missing count is 1.
+fn parse_range(header: &str) -> Option<(u32, u32, u32, u32, String)> {
+    let rest = header.strip_prefix("@@ ")?;
+    let (ranges, section) = rest.split_once(" @@")?;
+    let mut parts = ranges.split(' ');
+    let span = |part: &str| -> Option<(u32, u32)> {
+        let (start, count) = part.split_once(',').unwrap_or((part, "1"));
+        Some((start.parse().ok()?, count.parse().ok()?))
+    };
+    let (old_start, old_lines) = span(parts.next()?.strip_prefix('-')?)?;
+    let (new_start, new_lines) = span(parts.next()?.strip_prefix('+')?)?;
+    Some((old_start, old_lines, new_start, new_lines, section.trim_start().to_owned()))
+}
+
+/// Unified diff hunks: header lines up to each `@@`, then exactly the lines its range
+/// counts, each marked by its first byte (space, `+`, `-`), and `\` after a line without a
+/// newline. Lines past a hunk's counts are the next file's headers. Stops after `max_lines`
+/// lines; the flag says it stopped.
+fn parse_hunks(bytes: &[u8], max_lines: usize) -> (Vec<Hunk<String, Vec<DiffLine<String>>>>, bool) {
+    let mut hunks: Vec<Hunk<String, Vec<DiffLine<String>>>> = Vec::new();
+    let (mut old, mut new, mut left_old, mut left_new, mut count) = (0, 0, 0, 0, 0);
+    for raw in bytes.split(|&b| b == b'\n') {
+        let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+        let Some(hunk) = hunks.last_mut().filter(|_| left_old + left_new > 0 || raw.first() == Some(&b'\\')) else {
+            if raw.starts_with(b"@@ ") {
+                if let Some((old_start, old_lines, new_start, new_lines, section)) = parse_range(&text(raw)) {
+                    (old, new, left_old, left_new) = (old_start, new_start, old_lines, new_lines);
+                    hunks.push(Hunk { old_start, old_lines, new_start, new_lines, section, lines: Vec::new() });
+                }
+            }
+            continue;
+        };
+        let Some((&mark, body)) = raw.split_first() else { continue };
+        let (kind, old_no, new_no) = match mark {
+            b' ' if left_old > 0 && left_new > 0 => {
+                (left_old, left_new) = (left_old - 1, left_new - 1);
+                (old, new) = (old + 1, new + 1);
+                (LineKind::Context, Some(old - 1), Some(new - 1))
+            }
+            b'+' if left_new > 0 => { left_new -= 1; new += 1; (LineKind::Added, None, Some(new - 1)) }
+            b'-' if left_old > 0 => { left_old -= 1; old += 1; (LineKind::Removed, Some(old - 1), None) }
+            b'\\' => (LineKind::NoNewline, None, None),
+            _ => { (left_old, left_new) = (0, 0); continue }
+        };
+        if count == max_lines {
+            return (hunks, true);
+        }
+        count += 1;
+        let text = if kind == LineKind::NoNewline { String::new() } else { text(body) };
+        hunk.lines.push(DiffLine { kind, text, old: old_no, new: new_no });
+    }
+    (hunks, false)
+}
+
+#[cfg(test)]
+mod tests;
