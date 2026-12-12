@@ -10,9 +10,11 @@
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
-| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1·v2 읽기, v2 저장 (그래프·메시지·위치·ID 카운터) |
+| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
 | 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 |
+| 6-6 | app → skill_bake::plan_export | plan_export, 문서와 본문이 있는 공용 스크립트의 출력 경로·진단 |
+| 6-6 | app → skill_bake::export_bundle + loom_file::write_bundle | export_bundle, 같은 스냅샷 재검사 후 선택 위치의 새 하위 폴더에 일괄 쓰기 |
 
 - **호출 경계 (5-4):** Tauri IPC — `invoke` 커맨드 + `listen` 이벤트. 커맨드 표면은 `app/`이 소유.
 - **컴포지션 루트:** `app/` (Tauri 실행 크레이트, Cargo 워크스페이스 멤버). 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록.
@@ -30,6 +32,8 @@
 | 파일 | 역할 |
 |---|---|
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
+| services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
+| exportDialog/ExportDialog.tsx | 사전 진단, 편집 대상 이동, 내보내기 결과 |
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
 | FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체 확인 |
 | Workspace.tsx | 그래프·속성·문서 패널 조립 |

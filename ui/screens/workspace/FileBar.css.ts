@@ -4,5 +4,10 @@ export const toolbar = style({
   paddingBlock: v.space.xs,
   fontSize: v.font.size.sm,
 });
+export const exportButton = style({
+  selectors: {
+    "button&:enabled": { color: v.color.mint, borderColor: v.color.mint },
+  },
+});
 export const changed = style({ color: v.color.gold });
 export const error = style({ color: v.color.danger });

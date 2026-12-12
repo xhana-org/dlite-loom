@@ -141,7 +141,13 @@ export const work = {
   register() {
     set((s) => {
       const id = String(++s.serial);
-      s.project.scripts.push({ id, path: "script-" + id });
+      s.project.scripts.push({ id, path: "" });
+    });
+  },
+  scriptBody(id: string, body?: string) {
+    set((s) => {
+      const script = s.project.scripts.find((script) => script.id === id);
+      if (script) script.body = body;
     });
   },
   script(id: string, path?: string) {

@@ -38,7 +38,7 @@ export type Edge = {
 export type Project = {
   nodes: DocumentNode[];
   edges: Edge[];
-  scripts: { id: string; path: string }[];
+  scripts: { id: string; path: string; body?: string }[];
 };
 export type Result = {
   text: string;

@@ -1,3 +1,6 @@
+mod bundle;
+pub use bundle::write_bundle;
+
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs,

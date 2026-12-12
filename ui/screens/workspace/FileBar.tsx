@@ -37,7 +37,7 @@ function failure(code: unknown) {
   }
 }
 
-export function FileBar() {
+export function FileBar(props: { onExport: () => void }) {
   const [target, setTarget] = createSignal<Target | null>(null);
   const [saved, setSaved] = createSignal(0);
   const [busy, setBusy] = createSignal(false);
@@ -146,6 +146,13 @@ export function FileBar() {
         </button>
         <button disabled={busy()} onClick={() => void run("saveAs")}>
           다른 이름으로 저장
+        </button>
+        <button
+          disabled={busy()}
+          class={css.exportButton}
+          onClick={() => props.onExport()}
+        >
+          내보내기
         </button>
       </Show>
       <Show when={error()}>

@@ -3,11 +3,12 @@
 
 
 /app : Tauri 실행 크레이트 — 컴포지션 루트 (tauri.conf.json, capabilities, icons)
-/integrations/loom_file : 네이티브 파일 선택, JSON 직렬화, 대상 토큰 및 임시 파일 교체
-/modules/skill_bake : src/project.rs의 프로젝트 파일 데이터 및 참조 검사, src/routing.rs의 방향별 메시지와 YAML 역할 목록, src/lib.rs의 문서별 변수 구성과 src/template.rs의 템플릿 해석, src/tests.rs의 변환 검증
+/integrations/loom_file : 네이티브 파일 선택, JSON 직렬화, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
+/modules/skill_bake : src/bundle.rs의 내보내기 목록·경로 충돌 검사, src/project.rs의 프로젝트 파일 데이터 및 참조 검사, src/routing.rs의 방향별 메시지와 YAML 역할 목록, src/lib.rs의 문서별 변수 구성과 src/template.rs의 템플릿 해석, src/tests.rs의 변환 검증
 /ui : Solid.js 프론트엔드 (SUI)
     /shell : 진입점(main.tsx)·전역 스타일·루트 조립
     /screens/workspace : 그래프·속성·문서와 화면 상태 (파일별 역할은 architecture.md)
+    /services/bundle.ts : 내보내기 진단 및 일괄 쓰기 IPC
     /services/files.ts : 프로젝트 열기와 저장 IPC
     /services/bake.ts : templates·bake IPC 및 입출력 타입
     /shared/components/Firewall.tsx : 위젯별 오류 표시

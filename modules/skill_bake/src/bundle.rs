@@ -1,0 +1,164 @@
+use super::{Document, bake, template::Issue};
+use icu_normalizer::ComposingNormalizerBorrowed;
+use serde::Serialize;
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path, PathBuf},
+};
+
+#[derive(Serialize)]
+pub struct ExportPlan {
+    entries: Vec<Entry>,
+    error: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct Entry {
+    id: String,
+    path: PathBuf,
+    script: bool,
+    issues: Vec<Issue>,
+    #[serde(skip)]
+    text: String,
+}
+
+fn invalid_name(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_uppercase();
+    let device = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        });
+    device
+        || part.ends_with(['.', ' '])
+        || part.len() > 255
+        || part.chars().any(|ch| {
+            ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\\')
+        })
+}
+
+fn portable_components(path: &Path) -> Option<Vec<&str>> {
+    let raw = path.to_str()?;
+    if raw.is_empty()
+        || raw
+            .split(std::path::is_separator)
+            .any(|part| part.is_empty() || matches!(part, "." | ".."))
+    {
+        return None;
+    }
+    path.components()
+        .map(|part| match part {
+            Component::Normal(s) => s.to_str().filter(|s| !invalid_name(s)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn path_issue(entries: &mut [Entry], index: usize, code: &'static str, key: String) {
+    entries[index].issues.push(Issue {
+        code,
+        key,
+        line: 0,
+        column: 0,
+    });
+}
+
+// Track directory prefixes as well as files so detection is independent of output order.
+fn check_paths(entries: &mut [Entry]) {
+    let nfc = ComposingNormalizerBorrowed::new_nfc();
+    let mut seen: BTreeMap<PathBuf, (usize, PathBuf, bool)> = BTreeMap::new();
+    for index in 0..entries.len() {
+        let path = entries[index].path.clone();
+        let Some(parts) = portable_components(&path) else {
+            path_issue(entries, index, "PATH", path.display().to_string());
+            continue;
+        };
+        let mut key = PathBuf::new();
+        let mut actual = PathBuf::new();
+        for (i, part) in parts.iter().enumerate() {
+            let file = i + 1 == parts.len();
+            key.push(nfc.normalize(&part.to_uppercase()).as_ref());
+            actual.push(part);
+            if let Some((prior, spelling, is_file)) = seen.get(&key) {
+                let code = match (file, is_file) {
+                    (true, true) => "DUPLICATE",
+                    (false, false) if spelling == &actual => continue,
+                    (false, false) => "ALIAS",
+                    _ => "PREFIX",
+                };
+                let previous = entries[*prior].path.display().to_string();
+                path_issue(entries, index, code, previous);
+                path_issue(entries, *prior, code, path.display().to_string());
+                break;
+            }
+            seen.insert(key.clone(), (index, actual.clone(), file));
+        }
+    }
+}
+
+pub fn plan_export(data: &Document) -> ExportPlan {
+    let p = &data.project;
+    let mut entries = Vec::new();
+    for n in &p.nodes {
+        let result = bake(p, &n.id);
+        entries.push(Entry {
+            id: n.id.clone(),
+            path: n.path.clone(),
+            script: false,
+            issues: result.issues,
+            text: result.text,
+        });
+    }
+    for script in &p.scripts {
+        let Some(body) = &script.body else { continue };
+        let mut issues = Vec::new();
+        if body.trim().is_empty() {
+            issues.push(Issue {
+                code: "EMPTY_SCRIPT",
+                key: script.id.clone(),
+                line: 0,
+                column: 0,
+            });
+        }
+        entries.push(Entry {
+            id: script.id.clone(),
+            path: script.path.clone(),
+            script: true,
+            issues,
+            text: body.clone(),
+        });
+    }
+    check_paths(&mut entries);
+    let error = if entries.is_empty() {
+        Some("EMPTY")
+    } else {
+        data.validate().err()
+    };
+    ExportPlan { entries, error }
+}
+
+pub fn export_bundle(
+    data: &Document,
+    write: impl FnOnce(Vec<(PathBuf, String)>) -> Result<Option<PathBuf>, &'static str>,
+) -> Result<Option<PathBuf>, &'static str> {
+    let plan = plan_export(data);
+    if let Some(code) = plan.error {
+        return Err(code);
+    }
+    if plan.entries.iter().any(|e| !e.issues.is_empty()) {
+        return Err("INVALID");
+    }
+    write(plan.entries.into_iter().map(|e| (e.path, e.text)).collect())
+}

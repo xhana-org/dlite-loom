@@ -1,3 +1,5 @@
+mod bundle;
+pub use bundle::{ExportPlan, export_bundle, plan_export};
 mod project;
 mod routing;
 mod template;
@@ -76,6 +78,8 @@ enum Feature {
 #[derive(Deserialize, Serialize)]
 struct Script {
     id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    body: Option<String>,
     path: PathBuf,
 }
 
@@ -182,6 +186,10 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     out.issue("SCRIPT",key,i+1,1);
                     continue;
                 };
+                if entry.path.as_os_str().to_string_lossy().trim().is_empty(){
+                    out.issue("SCRIPT_PATH",key,i+1,1);
+                    continue;
+                }
                 script.get_or_insert(&entry.path);
                 json!({"kind":"Script","value":entry.path,"path":entry.path,"text":format!("Script: `{}`",entry.path.display())})
             }

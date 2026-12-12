@@ -29,6 +29,18 @@ async fn save_project(
     )
 }
 
+#[tauri::command]
+async fn plan_export(data: skill_bake::Document) -> skill_bake::ExportPlan {
+    skill_bake::plan_export(&data)
+}
+
+#[tauri::command]
+async fn export_bundle(
+    data: skill_bake::Document,
+) -> Result<Option<std::path::PathBuf>, &'static str> {
+    skill_bake::export_bundle(&data, loom_file::write_bundle)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -37,7 +49,9 @@ pub fn run() {
             templates,
             bake,
             open_project,
-            save_project
+            save_project,
+            plan_export,
+            export_bundle
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

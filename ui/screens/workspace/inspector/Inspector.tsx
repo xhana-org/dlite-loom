@@ -172,20 +172,51 @@ export function Inspector() {
         </div>
         <For each={p.scripts} keyed={(s) => s.id}>
           {(s) => (
-            <div class={css.row}>
-              <span class={muted}>{s().id}</span>
-              <input
-                class={grow}
-                aria-label="스크립트 경로"
-                value={s().path}
-                onInput={(e) => w.script(s().id, e.currentTarget.value)}
-              />
-              <button
-                aria-label="스크립트 삭제"
-                onClick={() => w.script(s().id)}
+            <div class={css.item}>
+              <div class={css.row}>
+                <span class={muted}>{s().id}</span>
+                <input
+                  class={grow}
+                  id={"script-" + s().id}
+                  placeholder={
+                    s().body === undefined ? "외부 참조 경로" : "출력 상대 경로"
+                  }
+                  aria-label="스크립트 경로"
+                  value={s().path}
+                  onInput={(e) => w.script(s().id, e.currentTarget.value)}
+                />
+                <button
+                  aria-label="스크립트 삭제"
+                  onClick={() => w.script(s().id)}
+                >
+                  ×
+                </button>
+              </div>
+              <Show
+                when={s().body !== undefined}
+                fallback={
+                  <div class={css.row}>
+                    <span class={[grow, muted]}>외부 참조만 유지</span>
+                    <button onClick={() => w.scriptBody(s().id, "")}>
+                      본문 추가
+                    </button>
+                  </div>
+                }
               >
-                ×
-              </button>
+                <textarea
+                  aria-label="공용 스크립트 본문"
+                  class={css.script}
+                  spellcheck={false}
+                  value={s().body ?? ""}
+                  onInput={(e) => w.scriptBody(s().id, e.currentTarget.value)}
+                />
+                <div class={css.row}>
+                  <span class={[grow, muted]}>프로젝트에 포함</span>
+                  <button onClick={() => w.scriptBody(s().id)}>
+                    본문 삭제
+                  </button>
+                </div>
+              </Show>
             </div>
           )}
         </For>

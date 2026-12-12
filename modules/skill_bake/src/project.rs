@@ -2,11 +2,11 @@ use super::{Feature, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 #[derive(Deserialize, Serialize)]
 pub struct Document {
-    project: Project,
+    pub(super) project: Project,
     positions: BTreeMap<String, Point>,
     serial: u64,
 }

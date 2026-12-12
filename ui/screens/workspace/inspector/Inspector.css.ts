@@ -26,6 +26,11 @@ globalStyle(`${section} button`, {
   textOverflow: "ellipsis",
 });
 globalStyle(`${row} button`, { padding: `${p.xs} ${p.sm}` });
+export const script = style({
+  minHeight: "7em",
+  resize: "vertical",
+  selectors: { "textarea&": { fontFamily: v.font.family.mono } },
+});
 export const danger = style({
   selectors: { "button&:enabled": { color: v.color.danger } },
 });

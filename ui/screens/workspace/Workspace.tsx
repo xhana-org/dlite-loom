@@ -1,4 +1,6 @@
-import { Show } from "solid-js";
+import { ExportDialog } from "./exportDialog/ExportDialog";
+import type { FileData } from "../../services/files";
+import { createSignal, Show } from "solid-js";
 import { work } from "./state/workspaceStore";
 import { Firewall } from "../../shared/components/Firewall";
 import { FileBar } from "./FileBar";
@@ -8,13 +10,21 @@ import { Document } from "./document/Document";
 import * as css from "./Workspace.css";
 
 export function Workspace() {
+  const [snapshot, setSnapshot] = createSignal<FileData | null>(null);
   return (
     <div class={css.layout}>
       <header class={css.header}>
         <Firewall label="프로젝트">
-          <FileBar />
+          <FileBar onExport={() => setSnapshot(() => work.capture())} />
         </Firewall>
       </header>
+      <Show when={snapshot()} keyed>
+        {(data) => (
+          <Firewall label="내보내기">
+            <ExportDialog data={data} close={() => setSnapshot(() => null)} />
+          </Firewall>
+        )}
+      </Show>
       <Show when={work.state.generation + 1} keyed>
         {(_generation) => (
           <>
