@@ -11,7 +11,7 @@ export type Activity = {
 export type Frame = { text_output:boolean; settling:boolean; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
 type Size = { cols:number; rows:number };
 export type Input = "SendReports" | "DismissBackup" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } |
-  { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
+  { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Chat holds back an agent's first output this long after a submit and shows pending dots. 0 turns it off. */
 export const SUBMIT_SETTLE_MS = 500;
