@@ -15,8 +15,9 @@ const EMPTY:GitOverview = {
   base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false,
 };
 
-/** Local git of the working folder: the user picks the folder, the working branch and the base. */
-export function Git(props:{active:boolean}) {
+/** Local git of the shown workspace's folder (or the saved working folder when the workspace has
+ * none): the user picks the folder, the working branch and the base. */
+export function Git(props:{active:boolean; folder:string|null; workspace:string; chooseFolder:(folder:string)=>void}) {
   const [overview,setOverview] = createSignal<GitOverview|null>(null);
   const [revision,setRevision] = createSignal(0);
   const [problem,setProblem] = createSignal<GitProblem|null>(null);
@@ -26,6 +27,8 @@ export function Git(props:{active:boolean}) {
   const [start,setStart] = createSignal("");
   // A latch read in the same tick as it is set, so it lives outside signals (SUI 1.1).
   let working = false;
+  // A refresh asked for while another request runs (say, the workspace changed): run it after.
+  let again = false;
 
   const locals = createMemo(()=>overview()?.branches.filter(b=>!b.remote) ?? [],{name:"Git.locals"});
   const remotes = createMemo(()=>overview()?.branches.filter(b=>b.remote) ?? [],{name:"Git.remotes"});
@@ -36,7 +39,7 @@ export function Git(props:{active:boolean}) {
   }
   /** Runs one git request at a time; a refusal shows git's message and keeps the last stack. */
   async function act(request:()=>Promise<GitOverview|null>, quiet=false) {
-    if(working)return;
+    if(working)return false;
     working = true;
     if(!quiet)setBusy(()=>true);
     try {
@@ -47,8 +50,12 @@ export function Git(props:{active:boolean}) {
     }
     working = false;
     setBusy(()=>false);
+    if(again){ again = false; void refresh(true); }
+    return true;
   }
-  const refresh = (quiet=false) => act(gitOverview,quiet);
+  async function refresh(quiet=false) {
+    if(!await act(()=>gitOverview(props.folder),quiet))again = true;
+  }
 
   onSettled(()=>{
     if(!native)return;
@@ -57,13 +64,17 @@ export function Git(props:{active:boolean}) {
     },POLL_MS);
     return ()=>clearInterval(clock);
   });
-  createEffect(()=>props.active, active=>{
+  // Switching workspaces (or their folder) shows that folder's repository.
+  createEffect(()=>[props.active, props.folder] as const, ([active])=>{
     if(active && native)void refresh();
   });
 
+  /** The picked folder becomes the workspace's folder; without one it is the saved working folder. */
   async function pick() {
     const folder = await pickGitFolder().catch(()=>null);
-    if(folder)void act(()=>openGitFolder(folder));
+    if(!folder)return;
+    if(props.workspace)props.chooseFolder(folder);
+    else void act(()=>openGitFolder(folder));
   }
   function root() { return overview()?.root ?? ""; }
   function chooseBase(value:string) {
@@ -82,7 +93,7 @@ export function Git(props:{active:boolean}) {
   return <div class={css.screen}>
     <Show when={native} fallback={<p class={css.empty}>Git 화면은 데스크톱 앱에서 열려요.</p>}>
       <div class={css.settings}>
-        <label>작업 폴더</label>
+        <label>작업 폴더 <span class={css.track}>{props.workspace ? "· " + props.workspace + (props.folder ? "" : " (폴더 없음, 마지막 저장소)") : ""}</span></label>
         <div class={css.row}>
           <span class={css.path} title={overview()?.root ?? ""}>{overview()?.root ?? "아직 고르지 않았어요"}</span>
           <button disabled={busy()} onClick={()=>void pick()}>폴더 선택</button>

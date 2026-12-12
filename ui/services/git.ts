@@ -25,7 +25,8 @@ export type GitHunk = { old_start:number; old_lines:number; new_start:number; ne
 export type GitPatch = { hunks:GitHunk[]; truncated:boolean };
 
 export const pickGitFolder = () => invoke<string|null>("git_pick_folder");
-export const gitOverview = () => invoke<GitOverview|null>("git_overview");
+/** The repository holding `folder` (the shown workspace's folder), else the saved working folder. */
+export const gitOverview = (folder:string|null) => invoke<GitOverview|null>("git_overview",{folder});
 export const openGitFolder = (folder:string) => invoke<GitOverview>("git_open",{folder});
 export const setGitBase = (root:string, base:string|null) => invoke<GitOverview>("git_set_base",{root,base});
 export const gitFiles = (root:string, layer:LayerKey) => invoke<GitFile[]>("git_files",{root,layer});

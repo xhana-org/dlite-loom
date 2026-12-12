@@ -4,6 +4,7 @@
 
 /app : Tauri 실행 크레이트 — 컴포지션 루트 (tauri.conf.json, capabilities, icons)
 /core/contract : FileProbe와 BundleFile 선언, git Repository 계약
+/modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=터미널 세션) 정리와 기본값
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기

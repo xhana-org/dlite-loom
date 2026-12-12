@@ -3,19 +3,28 @@ import {
   GRAPH_CANVAS_ITEM_SPECS,
   GRAPH_EDGE_ITEM_SPECS,
   GRAPH_NODE_ITEM_SPECS,
+  SIDEBAR_ITEM_SPECS,
+  TAB_ITEM_SPECS,
   TERMINAL_ITEM_SPECS,
+  WORKSPACE_ITEM_SPECS,
   type GraphCanvasMenuContext,
   type GraphCanvasMenuItemId,
   type GraphEdgeMenuContext,
   type GraphEdgeMenuItemId,
   type GraphNodeMenuContext,
   type GraphNodeMenuItemId,
+  type SidebarMenuContext,
+  type SidebarMenuItemId,
+  type TabMenuContext,
+  type TabMenuItemId,
   type TerminalMenuContext,
   type TerminalMenuItemId,
+  type WorkspaceMenuContext,
+  type WorkspaceMenuItemId,
 } from "./items.ts";
 
 export { GRAPH_KEYS } from "./items.ts";
-export type { GraphMenuHandlers } from "./items.ts";
+export type { GraphMenuHandlers, SidebarMenuHandlers } from "./items.ts";
 
 // 조립부 — 앱 전역의 우클릭 목록은 전부 여기 있다(흩지 않는다). 항목 정의는 items.ts,
 // 메뉴를 그리고 닫는 기계장치는 ../contextMenu.ts와 contextMenu/ContextMenu.tsx.
@@ -45,6 +54,17 @@ const GRAPH_CANVAS_MENU: Blueprint<GraphCanvasMenuItemId> = ["add", "|", "select
 /** 터미널 화면·채팅 피드의 출력 위. 입력칸 위에서는 열지 않는다(네이티브 잘라내기·붙여넣기).
  * 조건부: copy-text(고른 글자가 있을 때만). */
 const TERMINAL_MENU: Blueprint<TerminalMenuItemId> = ["copy-text", "select-all-text"];
+
+/** 사이드바 빈 곳(워크스페이스 목록 아래·제목줄). 조건부: 둘 다 한도에 닿으면 빠짐. */
+const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add-workspace-blank"];
+
+/** 사이드바의 워크스페이스 머리줄. 조건부: new-tab(탭 한도), clear-folder(폴더가 있을 때만),
+ * close-workspace(마지막 하나면 빠짐). */
+// prettier-ignore
+const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["new-tab", "|", "rename-workspace", "choose-folder", "clear-folder", "toggle-chips", "|", "close-workspace"];
+
+/** 워크스페이스 아래 탭 칩. 조건부: close-other-tabs(다른 탭이 있을 때만). */
+const TAB_MENU: Blueprint<TabMenuItemId> = ["rename-tab", "|", "close-tab", "close-other-tabs"];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(
@@ -85,4 +105,19 @@ export function buildGraphCanvasMenu(ctx: GraphCanvasMenuContext): ContextMenuEn
 /** 터미널·채팅 출력 우클릭 — 고른 글자가 없어도 '전체 선택'은 남는다. */
 export function buildTerminalMenu(ctx: TerminalMenuContext): ContextMenuEntry[] {
   return assemble(TERMINAL_MENU, TERMINAL_ITEM_SPECS, ctx);
+}
+
+/** 사이드바 빈 곳 우클릭. */
+export function buildSidebarMenu(ctx: SidebarMenuContext): ContextMenuEntry[] {
+  return assemble(SIDEBAR_MENU, SIDEBAR_ITEM_SPECS, ctx);
+}
+
+/** 워크스페이스 머리줄 우클릭. */
+export function buildWorkspaceMenu(ctx: WorkspaceMenuContext): ContextMenuEntry[] {
+  return assemble(WORKSPACE_MENU, WORKSPACE_ITEM_SPECS, ctx);
+}
+
+/** 탭 칩 우클릭. */
+export function buildTabMenu(ctx: TabMenuContext): ContextMenuEntry[] {
+  return assemble(TAB_MENU, TAB_ITEM_SPECS, ctx);
 }

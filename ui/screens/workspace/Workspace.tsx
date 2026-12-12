@@ -5,10 +5,14 @@ import { createDivider, Divider } from "./Divider";
 import { Graph } from "./graph/Graph";
 import { Scripts } from "./inspector/Scripts";
 import { Inspector } from "./inspector/Inspector";
-import { createSignal, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { ExportDialog } from "./exportDialog/ExportDialog";
 import type { FileData } from "../../services/files";
-import { importDocuments, watchDropZone } from "../../services/external";
+import { importDocuments, native, watchDropZone } from "../../services/external";
+import { loadLayout, saveLayout, type Layout } from "../../services/workspaces";
+import { close as closeSession } from "../../services/terminal";
+import * as tabs from "./state/workspaces";
+import { Sidebar } from "./sidebar/Sidebar";
 import { work as w } from "./state/workspaceStore";
 import { Firewall } from "../../shared/components/Firewall";
 import { FileBar } from "./FileBar";
@@ -31,9 +35,65 @@ function Board(props:{edit:(id:string)=>void}) {
   </div>;
 }
 
+/** Shown outside the desktop app, where nothing is saved (the backend owns the real starter). */
+const PREVIEW_LAYOUT: Layout = {
+  workspaces:[{ id:"w1", name:"작업 1", folder:null, collapsed:false, tabs:[{ id:"t1", name:"터미널 1" }], active:"t1" }],
+  active:"w1",
+};
+
 export function Workspace() {
   const [snapshot, setSnapshot] = createSignal<FileData | null>(null);
   const [screen, setScreen] = createSignal<Screen>("session");
+  // Sidebar layout. `latest` is the same value outside signals, so edits chain without reading back (SUI 1.1).
+  const [layout, setLayout] = createSignal<Layout | null>(null);
+  let latest: Layout | null = null;
+  // Tabs whose terminal was shown in this run: restored tabs start their shell when first opened.
+  const [opened, setOpened] = createSignal<string[]>([]);
+  const picked = createMemo(() => { const l = layout(); return l ? tabs.current(l) : null; }, { name:"Workspace.picked" });
+  const shownTab = () => picked()?.tab?.id ?? null;
+  let saving = Promise.resolve();
+  // Saved only after a successful read, so an unreadable workspaces.json is never overwritten.
+  let persist = false;
+  function show(next: Layout, removed: string[]) {
+    latest = next;
+    setLayout(() => next);
+    const tab = tabs.current(next)?.tab?.id;
+    setOpened(list => {
+      const kept = list.filter(id => !removed.includes(id));
+      return tab && !kept.includes(tab) ? [...kept, tab] : kept;
+    });
+  }
+  function change(op: (layout: Layout) => Layout) {
+    if (!latest) return;
+    const next = op(latest);
+    if (next === latest) return;
+    const removed = tabs.removedTabs(latest, next);
+    show(next, removed);
+    if (!native) return;
+    for (const id of removed) void closeSession(id).catch(() => {});
+    if (!persist) return;
+    saving = saving.then(() => saveLayout(next)).then(() => {}, () => {
+      setNotice(() => "워크스페이스 배치를 저장하지 못했습니다.");
+    });
+  }
+  function newTab(workspace: string) {
+    const id = tabs.newId();
+    change(l => tabs.addTab(l, workspace, id));
+    return id;
+  }
+  function openTab(tab: string) {
+    change(l => tabs.selectTab(l, tab));
+    setScreen(() => "session");
+  }
+  /** A tab's starting folder, read when its shell starts. */
+  const folderOf = (tab: string) => { const l = layout(); return (l && tabs.ownerOf(l, tab)?.folder) ?? null; };
+  onSettled(() => {
+    if (!native) { show(PREVIEW_LAYOUT, []); return; }
+    loadLayout().then(saved => { persist = true; show(saved, []); }, () => {
+      setNotice(() => "workspaces.json을 읽지 못해 이번 실행의 워크스페이스는 저장하지 않습니다.");
+      show(PREVIEW_LAYOUT, []);
+    });
+  });
   const editing = () => screen() === "bake";
   const [notice, setNotice] = createSignal("");
   function failed() {
@@ -94,12 +154,27 @@ export function Workspace() {
     <Show when={snapshot()} keyed>{data =>
       <Firewall label="내보내기"><ExportDialog data={data} close={() => setSnapshot(() => null)}/></Firewall>}
     </Show>
+    <div class={css.panes}>
+    <Show when={layout() && !editing() ? layout() : null}>{current =>
+      <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab} setError={text => setNotice(() => text)}/></Firewall>}
+    </Show>
     <div inert={w.state.opening} class={css.scroll}>
       <div ref={terminalBox} hidden={screen() !== "session"} style={{ height: "100%" }}>
-        <Firewall label="터미널"><Terminal /></Firewall>
+        <For each={opened()}>{tab =>
+          <div hidden={tab !== shownTab()} style={{ height: "100%" }}>
+            <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}/></Firewall>
+          </div>}
+        </For>
+        <Show when={layout() && !shownTab()}>
+          <div class={css.noTab}>
+            <p>{picked()?.workspace.name}에 열린 탭이 없어요.</p>
+            <button onClick={() => { const w = picked()?.workspace; if (w) openTab(newTab(w.id)); }}>＋ 새 탭</button>
+          </div>
+        </Show>
       </div>
       <div hidden={screen() !== "git"} style={{ height: "100%" }}>
-        <Firewall label="Git"><Git active={screen() === "git"}/></Firewall>
+        <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} workspace={picked()?.workspace.name ?? ""}
+          chooseFolder={folder => { const w = picked()?.workspace; if (w) change(l => tabs.setFolder(l, w.id, folder)); }}/></Firewall>
       </div>
       <Show when={editing()}>
         <Show when={w.state.generation+1} keyed>{(_generation) =>
@@ -110,6 +185,7 @@ export function Workspace() {
           </div>}
         </Show>
       </Show>
+    </div>
     </div>
     <Firewall label="사용량"><StatusBar/></Firewall>
     <ContextMenu/>
