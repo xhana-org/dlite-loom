@@ -180,13 +180,14 @@ impl Frame {
             width += take;
         }
         // Capture omits unstyled trailing spaces, including the prompt separator.
-        if column == 2 && matches!(text.as_str(), "›" | "❯") {
+        let marks = crate::patterns::patterns();
+        if column == 2 && marks.composer_tail(&text) == Some("") {
             return Some(String::new());
         }
         if width != column {
             return None;
         }
-        let draft = text.strip_prefix(['›', '❯'])?.strip_prefix(' ')?;
+        let draft = marks.composer_tail(&text)?.strip_prefix(' ')?;
         let full = row.runs.iter().map(|r| r.text.as_str()).collect::<String>();
         if !full.strip_prefix(&text)?.trim().is_empty() {
             // Only dim placeholder runs may follow an empty editor.

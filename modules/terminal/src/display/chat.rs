@@ -2,6 +2,7 @@ use super::{
     Frame, Row,
     layout::{Line, pinned},
 };
+use crate::patterns::patterns;
 use serde::Serialize;
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -27,10 +28,9 @@ pub(super) fn prompt(text: &str) -> Option<&str> {
     {
         return Some(tail.trim_start_matches('>').trim());
     }
-    for mark in ["›", "❯", "➜", "$", "%", "λ"] {
-        if let Some(tail) = text.strip_prefix(mark)
-            && (tail.is_empty() || tail.starts_with(' '))
-        {
+    let shell = ["➜", "$", "%", "λ"].into_iter().filter_map(|mark| text.strip_prefix(mark));
+    for tail in patterns().composer_tail(text).into_iter().chain(shell) {
+        if tail.is_empty() || tail.starts_with(' ') {
             return Some(tail.trim());
         }
     }
@@ -242,7 +242,7 @@ pub(super) fn project(
             .filter(|b| {
                 lines
                     .get(b.start)
-                    .is_some_and(|l| l.text.trim_start().starts_with(['›', '❯']))
+                    .is_some_and(|l| patterns().is_composer(l.text.trim_start()))
             })
             .map_or(cursor, |b| b.start)
     } else {
@@ -311,7 +311,7 @@ pub(super) fn project(
         // A TUI can leave the composer and its hints below a changing status line.
         if ((i..end).contains(&cursor) || edges.is_some_and(|(a, b)| a < i && i < b))
             && !super::startup::choice(&lines, i)
-            && logical.trim_start().starts_with(['›', '❯'])
+            && patterns().is_composer(logical.trim_start())
             && matches!(kind, "candidate" | "prompt")
         {
             editor = Some(blocks.len());

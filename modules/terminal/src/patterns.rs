@@ -12,6 +12,28 @@ pub struct PatternData {
     options: Vec<String>,
     navigation: Vec<String>,
     answers: Vec<String>,
+    // Older saved files predate these lists; they fall back to the bundled marks.
+    #[serde(default = "bundled_composer")]
+    composer: Vec<String>,
+    #[serde(default = "bundled_selection")]
+    selection: Vec<String>,
+    #[serde(default = "bundled_radio")]
+    radio: Vec<String>,
+}
+
+// One source for the defaults: the bundled file.
+fn bundled_marks(field: &str) -> Vec<String> {
+    let file: serde_json::Value = serde_json::from_str(DEFAULT_PATTERNS).unwrap();
+    serde_json::from_value(file[field].clone()).unwrap()
+}
+fn bundled_composer() -> Vec<String> {
+    bundled_marks("composer")
+}
+fn bundled_selection() -> Vec<String> {
+    bundled_marks("selection")
+}
+fn bundled_radio() -> Vec<String> {
+    bundled_marks("radio")
 }
 
 pub(crate) struct Patterns {
@@ -20,6 +42,43 @@ pub(crate) struct Patterns {
     pub options: RegexSet,
     pub navigation: RegexSet,
     pub answers: RegexSet,
+    /// Glyphs an agent draws at the start of its input line (`❯ draft`).
+    pub composer: Vec<String>,
+    /// Extra glyphs a menu draws before its highlighted option.
+    pub selection: Vec<String>,
+    /// Glyphs a menu draws before every option.
+    pub radio: Vec<String>,
+}
+
+impl Patterns {
+    /// The text after a composer mark at the very start of `text`, if it has one.
+    pub fn composer_tail<'a>(&self, text: &'a str) -> Option<&'a str> {
+        self.composer.iter().find_map(|mark| text.strip_prefix(mark.as_str()))
+    }
+    pub fn is_composer(&self, text: &str) -> bool {
+        self.composer_tail(text).is_some()
+    }
+    /// Whether `text` starts with a mark a menu uses for its highlighted option.
+    pub fn is_selected(&self, text: &str) -> bool {
+        self.is_composer(text) || self.selection.iter().any(|m| text.starts_with(m.as_str()))
+    }
+    /// `text` without leading spaces, box edges, composer and selection marks.
+    pub fn strip_marks<'a>(&self, mut text: &'a str) -> &'a str {
+        loop {
+            let next = text.trim_start_matches([' ', '│', '┃']);
+            let next = self
+                .composer
+                .iter()
+                .chain(&self.selection)
+                .chain(&self.radio)
+                .find_map(|mark| next.strip_prefix(mark.as_str()))
+                .unwrap_or(next);
+            if next.len() == text.len() {
+                return text;
+            }
+            text = next;
+        }
+    }
 }
 
 impl PatternData {
@@ -37,12 +96,21 @@ impl PatternData {
                 .ok()?;
             (!set.is_match("")).then_some(set)
         }
+        fn marks(items: Vec<String>) -> Option<Vec<String>> {
+            let valid = |m: &String| {
+                !m.is_empty() && m.chars().count() <= 2 && !m.chars().any(char::is_whitespace)
+            };
+            (items.len() <= 16 && items.iter().all(valid)).then_some(items)
+        }
         Some(Patterns {
             launchers: set(self.launchers)?,
             notices: set(self.notices)?,
             options: set(self.options)?,
             navigation: set(self.navigation)?,
             answers: set(self.answers)?,
+            composer: marks(self.composer).filter(|m| !m.is_empty())?,
+            selection: marks(self.selection)?,
+            radio: marks(self.radio)?,
         })
     }
 }
@@ -92,4 +160,24 @@ fn saved_patterns_ignore_unused_fields_and_keep_custom_rules() {
         .compile()
         .unwrap();
     assert!(rules.answers.is_match("custom"));
+}
+
+#[test]
+fn composer_marks_are_data_with_bundled_fallback() {
+    let mut file: serde_json::Value = serde_json::from_str(DEFAULT_PATTERNS).unwrap();
+    let fields = file.as_object_mut().unwrap();
+    fields.remove("composer");
+    fields.remove("selection");
+    fields.remove("radio");
+    let old = serde_json::from_value::<PatternData>(file.clone()).unwrap().compile().unwrap();
+    assert_eq!(old.composer_tail("❯ draft"), Some(" draft"));
+    assert_eq!(old.strip_marks("  │ › 1. Yes"), "1. Yes");
+    file["composer"] = serde_json::json!(["◆"]);
+    let custom = serde_json::from_value::<PatternData>(file.clone()).unwrap().compile().unwrap();
+    assert_eq!(custom.composer_tail("◆ draft"), Some(" draft"));
+    assert_eq!(custom.composer_tail("❯ draft"), None);
+    for bad in [serde_json::json!([]), serde_json::json!(["a b"]), serde_json::json!(["long"])] {
+        file["composer"] = bad;
+        assert!(serde_json::from_value::<PatternData>(file.clone()).unwrap().compile().is_none());
+    }
 }
