@@ -231,6 +231,10 @@ pub fn pick_report_directory() -> Option<PathBuf> {
     rfd::FileDialog::new().pick_folder()
 }
 
+pub fn pick_repository_folder() -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title("Git 작업 폴더").pick_folder()
+}
+
 pub fn read_seeded_json<T: DeserializeOwned + Serialize>(path: &Path, seed: &str) -> Result<T> {
     match fs::metadata(path) {
         Ok(meta) if meta.len() <= 256 * 1024 => read_app_json::<Option<T>>(path)?.ok_or("FORMAT"),

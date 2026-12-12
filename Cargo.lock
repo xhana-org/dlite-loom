@@ -7,8 +7,10 @@ name = "DliteLoom"
 version = "0.1.0"
 dependencies = [
  "agent_quota",
+ "git_cli",
  "local_shell",
  "loom_file",
+ "loom_git",
  "loom_quota",
  "loom_storage_io",
  "loom_terminal",
@@ -1295,6 +1297,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "git_cli"
+version = "0.1.0"
+dependencies = [
+ "loom_contract",
+ "tempfile",
+]
+
+[[package]]
 name = "glib"
 version = "0.22.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2079,6 +2089,14 @@ dependencies = [
  "tempfile",
  "url",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "loom_git"
+version = "0.1.0"
+dependencies = [
+ "loom_contract",
+ "serde",
 ]
 
 [[package]]

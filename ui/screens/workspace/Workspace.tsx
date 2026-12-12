@@ -1,4 +1,5 @@
-import { TitleBar } from "./TitleBar";
+import { TitleBar, type Screen } from "./TitleBar";
+import { Git } from "./git/Git";
 import { StatusBar } from "./quota/StatusBar";
 import { createDivider, Divider } from "./Divider";
 import { Graph } from "./graph/Graph";
@@ -32,7 +33,8 @@ function Board(props:{edit:(id:string)=>void}) {
 
 export function Workspace() {
   const [snapshot, setSnapshot] = createSignal<FileData | null>(null);
-  const [editing, setEditing] = createSignal(false);
+  const [screen, setScreen] = createSignal<Screen>("session");
+  const editing = () => screen() === "bake";
   const [notice, setNotice] = createSignal("");
   function failed() {
     setNotice(() => "UTF-8 문서를 확인하세요. 한 번에 최대 32개, 합계 2 MiB까지 가능합니다.");
@@ -41,7 +43,7 @@ export function Workspace() {
     if (w.state.opening || snapshot()) return;
     if (!files.length) return;
     w.importDocuments(files);
-    setEditing(() => true);
+    setScreen(() => "bake");
     setNotice(() => files.length + "개 문서를 추가했습니다. 같은 이름은 번호로 구분합니다.");
   }
   let terminalBox!: HTMLDivElement;
@@ -52,7 +54,7 @@ export function Workspace() {
     async drop(paths, point) {
       if (!paths.some(path => /\.(md|ya?ml)$/i.test(path))) return;
       const hit = document.elementFromPoint(point.x, point.y);
-      if (!editing() && hit && terminalBox.contains(hit)) return;
+      if (screen() === "session" && hit && terminalBox.contains(hit)) return;
       const generation = w.state.generation;
       try {
         const files = await importDocuments(paths);
@@ -84,7 +86,7 @@ export function Workspace() {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
-    <TitleBar editing={editing()} select={value => setEditing(() => value)} importFiles={importFiles}/>
+    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles}/>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>
@@ -93,8 +95,11 @@ export function Workspace() {
       <Firewall label="내보내기"><ExportDialog data={data} close={() => setSnapshot(() => null)}/></Firewall>}
     </Show>
     <div inert={w.state.opening} class={css.scroll}>
-      <div ref={terminalBox} hidden={editing()} style={{ height: "100%" }}>
+      <div ref={terminalBox} hidden={screen() !== "session"} style={{ height: "100%" }}>
         <Firewall label="터미널"><Terminal /></Firewall>
+      </div>
+      <div hidden={screen() !== "git"} style={{ height: "100%" }}>
+        <Firewall label="Git"><Git active={screen() === "git"}/></Firewall>
       </div>
       <Show when={editing()}>
         <Show when={w.state.generation+1} keyed>{(_generation) =>

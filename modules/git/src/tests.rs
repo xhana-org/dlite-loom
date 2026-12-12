@@ -1,0 +1,115 @@
+use super::*;
+use loom_contract::{Branch, Commit, DiffLine, FileChange, Head, Hunk, Layer};
+use std::cell::RefCell;
+
+#[derive(Default)]
+struct Fake {
+    upstream: Option<&'static str>,
+    commits: usize,
+    staged: bool,
+    unborn: bool,
+    asked_base: RefCell<Option<String>>,
+}
+
+type E = GitError<String>;
+
+impl Repository<Path> for Fake {
+    type Text = String;
+    type Root = PathBuf;
+    type Branches = Vec<Branch<String>>;
+    type Commits = Vec<Commit<String>>;
+    type Files = Vec<FileChange<String>>;
+    type Lines = Vec<DiffLine<String>>;
+    type Hunks = Vec<Hunk<String, Vec<DiffLine<String>>>>;
+    fn root(&self, folder: &Path) -> std::result::Result<PathBuf, E> {
+        Ok(folder.to_path_buf())
+    }
+    fn head(&self, _: &Path) -> std::result::Result<Head<String>, E> {
+        Ok(Head { branch: Some("feat".into()), oid: (!self.unborn).then(|| "abc".into()), upstream: self.upstream.map(Into::into), ahead: 0, behind: 0 })
+    }
+    fn branches(&self, _: &Path) -> std::result::Result<Self::Branches, E> {
+        Ok(vec![Branch { name: "feat".into(), remote: false, upstream: None, current: true }])
+    }
+    fn commits(&self, _: &Path, base: &str, limit: usize) -> std::result::Result<Self::Commits, E> {
+        *self.asked_base.borrow_mut() = Some(base.into());
+        if base == "missing" {
+            return Err(GitError::Refused("bad revision".into()));
+        }
+        Ok((0..self.commits.min(limit)).map(|i| Commit { oid: format!("c{i}"), short: format!("c{i}"), subject: "s".into(), author: "a".into(), time: 0 }).collect())
+    }
+    fn files(&self, _: &Path, layer: Layer<&str>) -> std::result::Result<Self::Files, E> {
+        let file = |change| FileChange { path: "f".into(), from: None, change, added: Some(1), removed: Some(0), binary: false };
+        Ok(match layer {
+            Layer::Unstaged => vec![file(Change::Modified), file(Change::Untracked)],
+            Layer::Staged if self.staged => vec![file(Change::Added)],
+            _ => vec![],
+        })
+    }
+    fn hunks(&self, _: &Path, _: Layer<&str>, _: &str, _: Option<&str>, untracked: bool, _: usize) -> std::result::Result<(Self::Hunks, bool), E> {
+        let line = DiffLine { kind: if untracked { LineKind::Added } else { LineKind::Context }, text: "x".into(), old: None, new: Some(1) };
+        Ok((vec![Hunk { old_start: 0, old_lines: 0, new_start: 1, new_lines: 1, section: String::new(), lines: vec![line] }], false))
+    }
+    fn switch(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
+    fn create(&self, _: &Path, _: &str, _: &str) -> std::result::Result<(), E> { Ok(()) }
+}
+
+fn root() -> PathBuf {
+    PathBuf::from("repo")
+}
+
+#[test]
+fn stack_is_worktree_index_then_commits_newest_first() {
+    let bench = Workbench::new(Fake { upstream: Some("origin/feat"), commits: 2, staged: true, ..Fake::default() });
+    let o = bench.overview(&root(), &View::default()).unwrap();
+    let keys: Vec<_> = o.layers.iter().map(|l| l.key.clone()).collect();
+    assert_eq!(keys, [LayerKey::Unstaged, LayerKey::Staged, LayerKey::Commit { oid: "c0".into() }, LayerKey::Commit { oid: "c1".into() }]);
+    assert_eq!(o.base.as_deref(), Some("origin/feat"));
+    assert!(!o.base_chosen);
+    assert_eq!(o.layers[0].files.as_ref().unwrap()[1].change, "untracked");
+    assert!(o.layers[2].files.is_none());
+}
+
+#[test]
+fn chosen_base_wins_and_is_kept_per_repository() {
+    let mut view = View::default();
+    view.set_base(&root(), Some("main".into()));
+    let fake = Fake { upstream: Some("origin/feat"), commits: 1, ..Fake::default() };
+    let bench = Workbench::new(fake);
+    let o = bench.overview(&root(), &view).unwrap();
+    assert_eq!((o.base.as_deref(), o.base_chosen), (Some("main"), true));
+    assert_eq!(bench.repo.asked_base.borrow().as_deref(), Some("main"));
+    // Empty index: no staged layer.
+    assert!(!o.layers.iter().any(|l| l.key == LayerKey::Staged));
+    assert!(view.base(Path::new("other")).is_none());
+    view.set_base(&root(), Some(String::new()));
+    assert!(view.base(&root()).is_none());
+}
+
+#[test]
+fn no_base_or_unborn_head_has_no_commit_layers() {
+    let o = Workbench::new(Fake { commits: 3, ..Fake::default() }).overview(&root(), &View::default()).unwrap();
+    assert!(o.base.is_none() && o.layers.len() == 1);
+    let o = Workbench::new(Fake { upstream: Some("origin/feat"), commits: 3, unborn: true, ..Fake::default() }).overview(&root(), &View::default()).unwrap();
+    assert_eq!(o.layers.len(), 1);
+}
+
+#[test]
+fn commit_limit_and_bad_base_are_reported() {
+    let o = Workbench::new(Fake { upstream: Some("u"), commits: COMMIT_LIMIT + 5, ..Fake::default() }).overview(&root(), &View::default()).unwrap();
+    assert!(o.more_commits);
+    assert_eq!(o.layers.len(), 1 + COMMIT_LIMIT);
+    let mut view = View::default();
+    view.set_base(&root(), Some("missing".into()));
+    let o = Workbench::new(Fake::default()).overview(&root(), &view).unwrap();
+    assert_eq!(o.base_problem.unwrap().code, "GIT_REFUSED");
+}
+
+#[test]
+fn names_are_never_options_and_untracked_only_applies_to_the_worktree() {
+    let bench = Workbench::new(Fake::default());
+    assert_eq!(bench.switch(&root(), "-f").unwrap_err().code, "GIT_NAME");
+    assert_eq!(bench.create(&root(), "x", " ").unwrap_err().code, "GIT_NAME");
+    let file = FileRef { path: "f".into(), from: None, untracked: true };
+    assert_eq!(bench.patch(&root(), &LayerKey::Unstaged, &file).unwrap().hunks[0].lines[0].kind, "added");
+    assert_eq!(bench.patch(&root(), &LayerKey::Staged, &file).unwrap().hunks[0].lines[0].kind, "context");
+}
