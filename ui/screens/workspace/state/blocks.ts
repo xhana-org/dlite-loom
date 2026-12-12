@@ -22,7 +22,7 @@ const tags = ["[ASK]", "[ANSWER]", "[DONE]", "[DONE:INLINE]", "[TASK]"];
 export function parts(text: string, paths: string[]) {
   const result: { value: string; start: number; label?: string; options?: string[] }[] = [];
   let pos = 0;
-  const pattern = /<([^<>\r\n]+)>|\[[A-Z:]+\]|\b(?:English|Korean|Japanese|Chinese|Spanish|French|German)\b|[\w./-]{1,255}\.(?:md|ya?ml)\b|(?:gpt|claude|gemini)-[\w.-]+|\b(?:codex|claude|antigravity|low|medium|high|xhigh|max)\b/gi;
+  const pattern = /<([^<>\r\n]+)>|\[[A-Z:]+\]|\b(?:English|Korean|Japanese|Chinese|Spanish|French|German)\b|[\w./-]{1,255}\.(?:md|ya?ml)\b/gi;
   for (const m of text.matchAll(pattern)) {
     const value = m[0], key = m[1], start = m.index;
     const options = languages.includes(value) ? languages : tags.includes(value) ? tags

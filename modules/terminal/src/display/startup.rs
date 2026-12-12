@@ -1,5 +1,6 @@
 use super::{Block, Frame, Row, chat::Activity, layout::Line};
 use crate::patterns::patterns;
+use loom_contract::Agent;
 fn rule(line: &Line) -> bool {
     line.rule && line.width >= 24 && line.text.trim().starts_with('─')
 }
@@ -106,10 +107,7 @@ fn navigation_changed(previous: &Frame, frame: &Frame) -> bool {
 }
 
 fn launcher(command: &str) -> bool {
-    let name = command.split_whitespace().next().unwrap_or_default();
-    patterns()
-        .launchers
-        .is_match(name.rsplit(['/', '\\']).next().unwrap_or_default())
+    Agent::from_command(command).is_some()
 }
 
 /// What the shell's own marks say when Enter is pressed. `None` means the shell sends no
@@ -324,5 +322,24 @@ impl Startup {
             block.heading_end = block.heading_end.max(block.start + 1);
             true
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Startup;
+    use crate::Input;
+    use std::time::Instant;
+
+    #[test]
+    fn every_agent_launcher_keeps_the_startup_screen() {
+        for command in ["claude", "codex", "agy", r"C:\bin\agy.cmd --resume"] {
+            let mut gate = Startup::default();
+            assert!(!gate.input(&Input::Submit(command.into()), None, Instant::now()));
+            assert!(!gate.started, "{command}");
+        }
+        let mut gate = Startup::default();
+        gate.input(&Input::Submit("hello".into()), None, Instant::now());
+        assert!(gate.started);
     }
 }
