@@ -59,6 +59,22 @@ fn decode<T: DeserializeOwned>(
     Ok(file.data)
 }
 
+/// Reads an app-owned JSON record; a missing file is an empty record.
+pub fn read_app_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "FORMAT"),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(T::default()),
+        Err(_) => Err("READ"),
+    }
+}
+
+/// Replaces an app-owned JSON record atomically, creating its folder on first use.
+pub fn write_app_json<T: Serialize>(path: &Path, data: &T) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(data).map_err(|_| "FORMAT")?;
+    fs::create_dir_all(path.parent().ok_or("WRITE")?).map_err(|_| "WRITE")?;
+    replace(path, &bytes, path.exists()).map_err(|_| "WRITE")
+}
+
 fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
     tmp.write_all(bytes)?;
@@ -162,4 +178,32 @@ impl Files {
         replace(&path, &bytes, existing).map_err(|_| "WRITE")?;
         Ok(Some(selected(&mut slot, path, bytes, ())))
     }
+}
+
+pub fn dropped_documents(paths: Vec<PathBuf>) -> Result<Vec<(String, String)>> {
+    use std::io::Read;
+    if paths.len() > 32 {
+        return Err("LIMIT");
+    }
+    let mut remaining = 2_097_152;
+    let mut documents = Vec::new();
+    for path in paths {
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default();
+        if !matches!(ext.to_ascii_lowercase().as_str(), "md" | "yaml" | "yml") {
+            continue;
+        }
+        if !path.is_file() || path.is_symlink() {
+            return Err("READ");
+        }
+        let name = path.file_name().and_then(|s| s.to_str()).ok_or("NAME")?;
+        let mut text = String::new();
+        fs::File::open(&path)
+            .map_err(|_| "READ")?
+            .take(remaining + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| "READ")?;
+        remaining = remaining.checked_sub(text.len() as u64).ok_or("LIMIT")?;
+        documents.push((name.to_owned(), text));
+    }
+    Ok(documents)
 }

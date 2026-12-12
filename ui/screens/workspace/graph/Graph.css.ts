@@ -8,6 +8,7 @@ export const brand = style({
 });
 export const canvas = style({
   flex: 1,
+  minHeight: 0,
   overflow: "auto",
   scrollbarGutter: "stable",
   backgroundImage: `radial-gradient(${c.border} 1px,transparent 1px)`,
@@ -41,7 +42,10 @@ export const card = recipe({
       Entry: { color: c.mint },
       Role: { color: c.accent },
       Agent: { color: c.violet },
+      Skill: { color: c.gold },
+      SharedSkill: { color: c.mint },
       Shared: { color: c.gold },
+      Model: { color: c.violet },
     },
   },
 });
@@ -57,3 +61,31 @@ globalStyle(`${base}:is(:hover,[data-active=true]) rect`, {
 export const kind = style({ fontSize: v.font.size.sm, fontWeight: 600 });
 export const name = style({ fill: c.text, fontWeight: 600 });
 export const feature = style({ fill: c.textMuted, fontSize: v.font.size.sm });
+
+export const draft = style({pointerEvents:"none",stroke:c.mint,strokeWidth:2,strokeDasharray:"5 4"});
+
+// Drop-target ports: grey outlined rings, the snapped one in the accent colour.
+export const ports = style({fill:c.surface,stroke:c.textMuted,strokeWidth:1.5});
+globalStyle(ports+" circle[data-snap=true]",{fill:c.mint,stroke:c.mint,strokeWidth:3});
+
+export const area = style({pointerEvents:"none",fill:`rgb(from ${c.accent} r g b / 0.08)`,stroke:c.accent,strokeWidth:1,strokeDasharray:"4 3"});
+export const ghost = style({ pointerEvents: "none", opacity: 0.7 });
+// Hidden and click-through until their arrow is hovered or selected.
+export const handles = style({
+  color: c.accent, cursor: "grab", opacity: 0, pointerEvents: "none", transition: "opacity 120ms",
+  selectors: { "&[data-active=true]": { opacity: 1, pointerEvents: "auto" } },
+});
+export const handleHit = style({ fill: "transparent", stroke: "none" });
+export const handle = style({ fill: c.surface, stroke: "currentColor", strokeWidth: 2, pointerEvents: "none" });
+// Invisible ring around a card; its ports appear only while the pointer is inside it.
+// Grey outlined rings while the card is hovered; the hovered or dragged-from port turns accent.
+export const halo = style({ cursor: "crosshair" });
+globalStyle(`${halo} path`, { fill: "transparent", stroke: "none" });
+globalStyle(`${halo} circle`, {
+  fill: c.surface, stroke: c.textMuted, strokeWidth: 1.5,
+  opacity: 0, transition: "opacity 120ms, stroke 120ms, fill 120ms",
+});
+globalStyle(`${base}:hover ${halo} circle`, { opacity: 1 });
+globalStyle(`${halo} circle:is(:hover,[data-active=true])`, {
+  opacity: 1, fill: c.mint, stroke: c.mint,
+});

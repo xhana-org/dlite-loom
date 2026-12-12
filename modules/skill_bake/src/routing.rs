@@ -25,7 +25,7 @@ pub fn messages(p: &Project, e: &Edge, outgoing: bool, out: &mut Output) -> Vec<
             let request = m.direction == Direction::Request;
             let sending = request == outgoing;
             let skill = m.skill.as_ref().and_then(|id| {
-                let target = p.nodes.iter().find(|n| n.id == *id && n.kind == "Shared");
+                let target = p.nodes.iter().find(|n| n.id == *id && matches!(n.kind.as_str(), "Shared" | "Skill" | "SharedSkill"));
                 if target.is_none() {
                     out.issue("SKILL", id, index + 1, 1)
                 }

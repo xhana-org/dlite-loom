@@ -1,5 +1,9 @@
+import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
+import { kindLabel, stackable } from "../state/graph";
+import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
-import { createSignal, onSettled, createMemo, For, Show } from "solid-js";
+import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
+import { register } from "../interactions/shortcuts";
 import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
 import type { Edge } from "../../../services/bake";
@@ -8,39 +12,285 @@ import * as css from "./Graph.css";
 
 const session = w.state.session,
   project = w.state.project;
-const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
+
 const pos = (id: string): Point => session.positions[id] ?? { x: 0, y: 0 };
-function curve(e: Edge) {
-  const a = pos(e.from),
-    b = pos(e.to);
-  const sign = a.x <= b.x ? 1 : -1;
-  const offset = sign * 7;
-  const x = a.x + 82 + 82 * sign,
-    y = a.y + 34 + offset;
-  const end = b.x + 82 - 82 * sign;
-  const bend = Math.max(32, Math.abs(end - x) / 2) * sign;
-  if (Math.abs(b.x - a.x) < 185 && Math.abs(b.y - a.y) > 70) {
-    const side = Math.max(a.x, b.x) + (a.y < b.y ? 200 : 240);
-    return `M ${a.x + 164} ${y} C ${side} ${y} ${side} ${b.y + 34 + offset} ${b.x + 164} ${b.y + 34 + offset}`;
-  }
-  return `M ${x} ${y} C ${x + bend} ${y} ${end - bend} ${b.y + 34 + offset} ${end} ${b.y + 34 + offset}`;
+function node(id: string) {
+  return project.nodes.find(n => n.id === id);
+}
+function box(id: string) {
+  return { ...pos(id), height: height(node(id)?.stack.length ?? 0) };
+}
+function rolePair(from: string, to: string) {
+  return node(from)?.kind === "Role" && node(to)?.kind === "Role";
+}
+function ends(edge: Edge) {
+  return anchors(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
+}
+function paths(edge: Edge) {
+  return routes(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 
-export function Graph() {
+export function Graph(props: { edit: (id: string) => void }) {
   const linking = createMemo(() => session.gesture.type === "connect", {
     name: "Graph.linking",
   });
-  const bounds = createMemo(
-    () =>
-      project.nodes.reduce(
-        (box, n) => ({
-          x: Math.max(box.x, pos(n.id).x + 230),
-          y: Math.max(box.y, pos(n.id).y + 100 + 22 * n.stack.length),
-        }),
-        { x: 0, y: 0 },
-      ),
-    { name: "Graph.bounds" },
-  );
+  let svg!: SVGSVGElement;
+  const [camera, setCamera] = createSignal({x:0,y:0,width:710,height:380});
+  const [draft, setDraft] = createSignal<{source:string;target?:string;port?:number;from?:number;paths:string[]} | null>(null);
+  const [area, setArea] = createSignal<{x:number;y:number;width:number;height:number} | null>(null);
+  const [carry, setCarry] = createSignal<Placement | null>(null);
+  const [hovered, setHovered] = createSignal<string | null>(null);
+  let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
+  // Free cards at their stored position; stacked cards laid out under their role.
+  const cards = createMemo(() => {
+    const list: Placement[] = [];
+    const docked = new Set(project.nodes.flatMap(n => n.kind === "Role" ? n.docked ?? [] : []));
+    for (const n of project.nodes) {
+      if (docked.has(n.id)) continue;
+      const p = pos(n.id), h = height(n.stack.length);
+      list.push({ key: n.id, id: n.id, x: p.x, y: p.y, height: h });
+      if (n.kind !== "Role") continue;
+      let y = p.y + h + 4;
+      for (const d of n.docked ?? []) {
+        if (!node(d)) continue;
+        list.push({ key: n.id + "/" + d, id: d, host: n.id, x: p.x + dockIndent, y, height: dockHeight });
+        y += dockHeight + 4;
+      }
+    }
+    return list;
+  }, { name: "Graph.cards" });
+  const touches = new Map<number, Point>();
+  let pinch: { distance: number } | undefined;
+  function fit() {
+    if (!svg) return;
+    let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+    for (const c of cards()) {
+      left=Math.min(left,c.x);
+      top=Math.min(top,c.y);
+      right=Math.max(right,c.x+width);
+      bottom=Math.max(bottom,c.y+c.height);
+    }
+    if (!project.nodes.length) return;
+    setCamera(() => ({x:left-24,y:top-14,width:right-left+48,height:bottom-top+28}));
+  }
+  // Scale the view about a fixed point so the content under it stays put.
+  function zoom(factor:number, at?:Point) {
+    setCamera(c => {
+      const width=Math.min(100000,Math.max(160,c.width*factor));
+      const f=width/c.width, p=at ?? {x:c.x+c.width/2,y:c.y+c.height/2};
+      return {x:p.x-(p.x-c.x)*f,y:p.y-(p.y-c.y)*f,width,height:c.height*f};
+    });
+  }
+  const toSvg = (client: Point) => {
+    const p = new DOMPoint(client.x,client.y).matrixTransform(svg.getScreenCTM()!.inverse());
+    return {x:p.x,y:p.y};
+  };
+  const point = (e: PointerEvent | WheelEvent) => toSvg({x:e.clientX,y:e.clientY});
+  function wheel(e: WheelEvent) {
+    // Plain wheel zooms over empty canvas only; a trackpad pinch (ctrlKey) zooms anywhere.
+    if (!e.ctrlKey && (e.target as Element | null)?.closest?.("[data-node]")) return;
+    e.preventDefault();
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    zoom(Math.exp(delta * (e.ctrlKey ? 0.01 : 0.0015)), point(e));
+  }
+  function spread() {
+    const [a,b] = [...touches.values()];
+    return a && b ? {distance:Math.hypot(a.x-b.x,a.y-b.y), center:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}} : undefined;
+  }
+  function begin(e: PointerEvent, id?: string, host?: string, link = false) {
+    viewport?.focus({ preventScroll: true });
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      const two = spread();
+      if (two) {
+        if (drag) w.send({ type: "cancel" });
+        drag = undefined;
+        setArea(() => null);
+        setDraft(() => null);
+        pinch = { distance: two.distance };
+        return;
+      }
+    }
+    if (drag || pinch) return;
+    if (id && linking() && e.button === 0) {
+      w.pick(id);
+      return;
+    }
+    const start = point(e);
+    const mod = e.ctrlKey || e.metaKey;
+    // Empty canvas: plain drag pans, Ctrl/Cmd+drag selects an area (Shift adds to it).
+    // On a card, Ctrl never starts an area: plain nodes move, stackable cards copy.
+    const additive = e.shiftKey;
+    const mode = !id ? (e.button === 0 && mod ? "area" : "pan") : e.button === 2 || link ? "connect" : "move";
+    if (id && e.button !== 0 && e.button !== 2) return;
+    const card = cards().find(c => c.id === id && c.host === host);
+    // Stackable cards are carried: dropped on a role they stack, Ctrl copies them.
+    if (id && card && !link && e.button === 0 && !e.shiftKey && stackable(node(id)?.kind) &&
+        !(session.selected.length > 1 && session.selected.includes(id))) {
+      const copy = e.ctrlKey || e.metaKey;
+      if (!copy) w.pick(id);
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      drag = { mode: "carry", pointer: e.pointerId, id, host, copy, offset: { x: start.x - card.x, y: start.y - card.y },
+        start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+      return;
+    }
+    if (id && mode === "connect") {
+      e.preventDefault();
+      w.send({ type: "select", id });
+    } else if (id && additive) {
+      w.pick(id, undefined, true);
+      return;
+    } else if (id) w.pick(id, start);
+    else if (linking()) w.send({ type: "cancel" });
+    if (e.button === 1) e.preventDefault();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    // A press on the connection ring starts from the port nearest to it.
+    const port = link && id ? nearest(box(id), start) : undefined;
+    drag = { mode, pointer: e.pointerId, id, port, additive, clear: !id && e.button === 0 && mode === "pan",
+      start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+  }
+  // Grabbing an arrow end lifts it: drop on a node to reconnect, on empty canvas to detach.
+  function grab(e: PointerEvent, edge: Edge, end: "from" | "to") {
+    if (drag || pinch || e.button !== 0) return;
+    e.stopPropagation();
+    viewport?.focus({ preventScroll: true });
+    w.selectEdge(edge);
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    drag = { mode: "rewire", pointer: e.pointerId, edge: edge.id, end, id: end === "to" ? edge.from : edge.to,
+      start: point(e), client: { x: e.clientX, y: e.clientY }, view: camera() };
+  }
+  function rewireDraft(e: PointerEvent, edge: Edge, end: "from" | "to", fixed: string) {
+    const { target, port } = destination(e, fixed);
+    const p = point(e);
+    if (!target) {
+      const anchor = end === "to" ? ends(edge).start : ends(edge).end;
+      return { source: fixed, paths: [end === "to" ? looseCurve(box(fixed), p) : "M " + p.x + " " + p.y + " L " + anchor.x + " " + anchor.y] };
+    }
+    const [from, to] = end === "to" ? [fixed, target] : [target, fixed];
+    const duplex = edge.communicate && rolePair(from, to);
+    const [targetPort, sourcePort] = end === "to" ? [port, edge.sourcePort] : [edge.targetPort, port];
+    return { source: fixed, target, port, paths: routes(box(from), box(to), duplex, targetPort, sourcePort) };
+  }
+  function destination(e: PointerEvent, source: string) {
+    const hit = document.elementFromPoint(e.clientX,e.clientY);
+    const target = hit?.closest("[data-node]")?.getAttribute("data-node");
+    if (!target || target === source || !svg.contains(hit)) return {};
+    const port = rolePair(source,target) ? undefined : snap(box(target),point(e));
+    return {target,port};
+  }
+  function motion(e: PointerEvent) {
+    if (touches.has(e.pointerId)) {
+      touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      const two = spread();
+      if (pinch && two) {
+        zoom(pinch.distance / Math.max(1,two.distance), toSvg(two.center));
+        pinch.distance = two.distance;
+        return;
+      }
+    }
+    if (!drag || drag.pointer !== e.pointerId) return;
+    const dx = e.clientX - drag.client.x, dy = e.clientY - drag.client.y;
+    if (drag.mode === "pan") {
+      const v = drag.view, scale = svg.getScreenCTM()!.a;
+      setCamera({ ...v, x: v.x - dx / scale, y: v.y - dy / scale });
+    } else if (drag.mode === "area") {
+      const p = point(e), s = drag.start;
+      setArea(() => ({x:Math.min(p.x,s.x),y:Math.min(p.y,s.y),width:Math.abs(p.x-s.x),height:Math.abs(p.y-s.y)}));
+    } else if (drag.mode === "move") {
+      w.send({ type: "move", point: point(e) });
+    } else if (drag.mode === "rewire" && drag.id && drag.end && Math.hypot(dx, dy) > 4) {
+      const edge = project.edges.find(x => x.id === drag!.edge);
+      if (edge) setDraft(rewireDraft(e, edge, drag.end, drag.id));
+    } else if (drag.mode === "carry" && drag.id && drag.offset && Math.hypot(dx, dy) > 4) {
+      const p = point(e), host = drag.host;
+      setCarry(() => ({ key: "carry", id: drag!.id!, x: p.x - drag!.offset!.x, y: p.y - drag!.offset!.y,
+        height: host === undefined ? height(node(drag!.id!)?.stack.length ?? 0) : dockHeight }));
+    } else if (drag.id && Math.hypot(dx, dy) > 4) {
+      const source = drag.id;
+      const { target,port } = destination(e,source);
+      const paths = target
+        ? routes(box(source),box(target),rolePair(source,target),port,drag.port)
+        : [looseCurve(box(source),point(e),drag.port)];
+      setDraft({source,target,port,from:drag.port,paths});
+    }
+  }
+  function end(e: PointerEvent, cancel = false) {
+    touches.delete(e.pointerId);
+    if (pinch) {
+      if (touches.size < 2) pinch = undefined;
+      return;
+    }
+    if (!drag || drag.pointer !== e.pointerId) return;
+    const moved = Math.hypot(e.clientX - drag.client.x, e.clientY - drag.client.y) > 4;
+    if (!cancel && drag.mode === "connect" && drag.id && moved) {
+      const { target,port } = destination(e,drag.id);
+      if (target) w.connect(drag.id,target,port,drag.port);
+    }
+    if (drag.mode === "carry" && drag.id && !cancel) {
+      if (!moved && drag.copy) w.pick(drag.id, undefined, true);
+      else if (moved) drop(e, drag.id, drag.host, !!drag.copy, drag.offset ?? { x: 0, y: 0 });
+    }
+    if (drag.clear && !moved && !cancel) w.send({ type: "clear" });
+    if (drag.mode === "rewire" && drag.edge && drag.end && drag.id && moved && !cancel) {
+      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-node]");
+      const { target, port } = destination(e, drag.id);
+      if (!hit || !svg.contains(hit)) w.detach(drag.edge);
+      else if (!target || !w.rewire(drag.edge, drag.end, target, port))
+        setNotice(() => "이 노드에는 연결할 수 없습니다.");
+    }
+    if (drag.mode === "area" && !cancel) {
+      const r = area();
+      const hits = !moved || !r ? [] : [...new Set(cards().filter(b =>
+        b.x < r.x + r.width && b.x + width > r.x && b.y < r.y + r.height && b.y + b.height > r.y,
+      ).map(b => b.id))];
+      if (drag.additive) w.area([...new Set([...session.selected, ...hits])]);
+      else if (moved) w.area(hits);
+      else w.send({ type: "clear" });
+    }
+    const mode = drag.mode;
+    drag = undefined;
+    setCarry(() => null);
+    setArea(() => null);
+    setDraft(() => null);
+    if (mode !== "area" && mode !== "carry" && mode !== "rewire") w.send({ type: cancel ? "cancel" : "end" });
+  }
+  function drop(e: PointerEvent, id: string, from: string | undefined, copy: boolean, offset: Point) {
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-node]");
+    const hitId = hit?.getAttribute("data-node") ?? undefined;
+    const hitHost = hit?.getAttribute("data-host") ?? undefined;
+    if (hitId === id && hitHost === from && !copy) return;
+    const to = hitHost ?? (hitId && node(hitId)?.kind === "Role" ? hitId : undefined);
+    if (hitId && !to && hitId !== id) return setNotice(() => "역할 노드 위에 놓아야 쌓을 수 있습니다.");
+    const p = point(e);
+    const done = w.dock(id, from, to, copy, { x: p.x - offset.x, y: p.y - offset.y },
+      hitHost && hitId !== id ? hitId : undefined);
+    if (!done) setNotice(() => node(id)?.kind === "Model"
+      ? "모델은 오케스트레이터가 아닌 역할에 하나만 붙일 수 있습니다."
+      : copy ? "공용 스킬 복사는 역할 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
+  }
+  const [focused, setFocused] = createSignal(false);
+  createEffect(() => focused(), (inScope) => {
+    if (!inScope) return;
+    return register({
+      Delete: () => w.remove(),
+      Backspace: () => w.remove(),
+      Escape: () => {
+        if (linking()) w.send({ type: "cancel" });
+        else w.send({ type: "clear" });
+      },
+      "Mod+KeyA": () => w.selectAll(),
+      "Mod+Equal": () => zoom(0.8),
+      "Mod+NumpadAdd": () => zoom(0.8),
+      "Mod+Minus": () => zoom(1.25),
+      "Mod+NumpadSubtract": () => zoom(1.25),
+      "Mod+Digit0": fit,
+    });
+  });
+  onSettled(() => {
+    viewport?.addEventListener("wheel", wheel, { passive: false });
+    return () => viewport?.removeEventListener("wheel", wheel);
+  });
+  onSettled(() => { fit(); });
   const [pending, setPending] = createSignal<string[]>([]);
   const [notice, setNotice] = createSignal("");
   let checking = false;
@@ -49,6 +299,8 @@ export function Graph() {
     let active = true;
     const stop = watchDrop(async (paths, point) => {
       if (!active || w.state.opening || !viewport) return;
+      paths = paths.filter(path => !/\.(md|ya?ml)$/i.test(path));
+      if (!paths.length) return;
       const scale = window.devicePixelRatio;
       const hit = document.elementFromPoint(point.x / scale, point.y / scale);
       if (!hit || !viewport.contains(hit)) return;
@@ -87,20 +339,19 @@ export function Graph() {
   return (
     <>
       <div class={bar}>
-        <strong class={css.brand}>D-light Loom</strong>
+        <button onClick={fit} title="전체 노드를 중앙에 맞추기">⊙ 리셋</button>
+        <button aria-label="축소" onClick={() => zoom(1.25)}>−</button>
+        <button aria-label="확대" onClick={() => zoom(0.8)}>＋</button>
         <span class={grow} />
-        <For each={["Entry", "Role", "Agent", "Shared"] as const}>
+        <For each={["Role", "Skill", "SharedSkill", "Model"] as const}>
           {(kind) => (
             <button
               onClick={() => {
                 w.add(kind);
-                requestAnimationFrame(() => {
-                  const p = pos(session.document);
-                  viewport?.scrollTo({ left: p.x - 40, top: p.y - 40 });
-                });
+                requestAnimationFrame(fit);
               }}
             >
-              ＋ {kind}
+              ＋ {kindLabel(kind)}
             </button>
           )}
         </For>
@@ -112,20 +363,19 @@ export function Graph() {
           {linking() ? "연결 취소" : "↗ 연결"}
         </button>
       </div>
-      <div class={css.canvas} ref={viewport}>
+      <div class={css.canvas} ref={viewport} tabindex={-1}
+        onFocusIn={() => setFocused(true)}
+        onFocusOut={e => { if (!viewport?.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
         <svg
-          width={bounds().x}
-          height={bounds().y}
+          ref={svg} width="100%" height="100%"
+          viewBox={[camera().x,camera().y,camera().width,camera().height].join(" ")}
           class={css.svg}
-          onPointerMove={(e) => {
-            if (session.gesture.type === "move")
-              w.send({ type: "move", point: point(e) });
-          }}
-          onPointerUp={() => w.send({ type: "end" })}
-          onPointerCancel={() => w.send({ type: "cancel" })}
-          onPointerDown={(e) => {
-            if (e.target === e.currentTarget) w.send({ type: "cancel" });
-          }}
+          onContextMenu={e => e.preventDefault()}
+          onLostPointerCapture={e => end(e,true)}
+          onPointerMove={motion}
+          onPointerUp={e => end(e)}
+          onPointerCancel={e => end(e,true)}
+          onPointerDown={e => { if (e.target === e.currentTarget) begin(e); }}
         >
           <defs>
             <marker
@@ -144,74 +394,64 @@ export function Graph() {
               <g
                 class={css.wire}
                 data-active={session.edge === edge().id ? "true" : "false"}
+                onPointerEnter={() => setHovered(() => edge().id)}
+                onPointerLeave={() => setHovered(h => h === edge().id ? null : h)}
                 onClick={() => w.selectEdge(edge())}
               >
-                <path
-                  d={curve(edge())}
-                  stroke="transparent"
-                  stroke-width="16"
-                />
-                <path
-                  d={curve(edge())}
-                  stroke-dasharray={
-                    edge().communicate
-                      ? "none"
-                      : edge().reference
-                        ? "6 4"
-                        : "2 6"
-                  }
-                  stroke="currentColor"
-                  stroke-width="2"
-                  marker-end="url(#tip)"
-                />
-              </g>
-            )}
-          </For>
-          <For each={project.nodes} keyed={(n) => n.id}>
-            {(node) => (
-              <g
-                data-node={node().id}
-                class={css.card({ kind: node().kind })}
-                data-active={
-                  session.document === node().id && !session.edge
-                    ? "true"
-                    : "false"
-                }
-                transform={`translate(${pos(node().id).x} ${pos(node().id).y})`}
-                onPointerDown={(e) => {
-                  if (e.button !== 0) return;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  w.pick(node().id, point(e));
-                }}
-              >
-                <rect
-                  width="164"
-                  height={68 + 22 * node().stack.length}
-                  rx="9"
-                />
-                <circle cx="16" cy="19" r="4" />
-                <text x="28" y="24" class={css.kind}>
-                  {node().kind}
-                </text>
-                <text x="12" y="49" class={css.name}>
-                  {node().name.slice(0, 16)}
-                </text>
-                <For each={node().stack} keyed={(i) => i.id}>
-                  {(item, i) => (
-                    <text x="12" y={76 + i() * 22} class={css.feature}>
-                      ─ {item().kind === "Script" && project.scripts.find((s) => s.id === item().value)?.reference
-                        ? "Reference" : item().kind} ·{" "}
-                      {(item().kind === "Script"
-                        ? project.scripts.find((s) => s.id === item().value)
-                            ?.path
-                        : item().value
-                      )?.slice(0, 9)}
-                    </text>
-                  )}
+                <For each={paths(edge())} keyed={false}>
+                  {line => <>
+                    <path d={line()} stroke="transparent" stroke-width={edge().communicate && rolePair(edge().from,edge().to) ? 36 : 18}/>
+                    <path d={line()} stroke="currentColor" stroke-width="2"
+                      stroke-dasharray={edge().communicate ? "none" : edge().reference ? "6 4" : "2 6"}
+                      marker-end="url(#tip)"/>
+                  </>}
                 </For>
               </g>
             )}
           </For>
+          <For each={cards()} keyed={(c) => c.key}>
+            {(card) => (
+              <Card card={card()} onPointerDown={e => begin(e, card().id, card().host)}
+                onConnect={e => begin(e, card().id, card().host, true)}
+                activePort={draft()?.source === card().id && !card().host ? draft()?.from : undefined}
+                onDblClick={() => props.edit(card().id)}/>
+            )}
+          </For>
+          {/* Arrow-end handles sit above the cards so a card never hides them. */}
+          <For each={project.edges} keyed={(e) => e.id}>
+            {(edge) => (
+              <g class={css.handles}
+                data-active={session.edge === edge().id || hovered() === edge().id ? "true" : "false"}
+                onPointerEnter={() => setHovered(() => edge().id)}
+                onPointerLeave={() => setHovered(h => h === edge().id ? null : h)}>
+                <For each={[["from", ends(edge()).start], ["to", ends(edge()).end]] as const} keyed={false}>
+                  {handle => <g onPointerDown={e => grab(e, edge(), handle()[0])}>
+                    <circle class={css.handleHit} cx={handle()[1].x} cy={handle()[1].y} r="11"/>
+                    <circle class={css.handle} cx={handle()[1].x} cy={handle()[1].y} r="5"/>
+                  </g>}
+                </For>
+              </g>
+            )}
+          </For>
+          <Show when={carry()}>{c => <Card card={c()} ghost/>}</Show>
+          <Show when={area()}>{r =>
+            <rect class={css.area} x={r().x} y={r().y} width={r().width} height={r().height}/>}
+          </Show>
+          <Show when={draft()}>{active => <>
+            <For each={project.nodes}>{n =>
+              <Show when={n.id !== active().source && !rolePair(active().source,n.id) && !stackable(n.kind) && !stackable(node(active().source)?.kind)}>
+                <g data-node={n.id} class={css.ports}>
+                  <For each={ports(box(n.id))} keyed={false}>{(p,i) =>
+                    <circle cx={p().x} cy={p().y} r="4"
+                      data-snap={active().target === n.id && active().port === i ? "true" : "false"}/>
+                  }</For>
+                </g>
+              </Show>}
+            </For>
+            <For each={active().paths} keyed={false}>{line =>
+              <path class={css.draft} d={line()} fill="none" marker-end="url(#tip)"/>
+            }</For>
+          </>}</Show>
         </svg>
       </div>
       <div class={[css.status, muted]}>
@@ -239,7 +479,7 @@ export function Graph() {
           fallback={
             <>
               노드 {project.nodes.length}　연결 {project.edges.length}
-              　·　파일을 노드나 빈 캔버스에 놓으세요.
+              　·　스킬·모델은 역할 위로 끌어 쌓기, Ctrl+드래그로 복사 · Ctrl+드래그로 다중 선택 · 빈 공간 드래그로 화면 이동 · 휠·핀치로 확대 · 오른쪽 드래그 또는 노드 가장자리에서 끌어 연결 · 화살표 끝을 끌어 다시 연결, 빈 곳에 놓아 해제 · 더블클릭으로 편집
             </>
           }
         >

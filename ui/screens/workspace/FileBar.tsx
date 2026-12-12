@@ -1,13 +1,13 @@
 import { watchClose, closeWindow } from "../../services/window";
 import { action, onSettled, createMemo, createSignal, Show } from "solid-js";
 import { openProject, saveProject, type Target } from "../../services/files";
-import { sample } from "./state/graph";
 import { routingSample } from "./state/routingSample";
 import { work as w } from "./state/workspaceStore";
 import { bar, grow, muted } from "./Workspace.css";
+import { register } from "./interactions/shortcuts";
 import * as css from "./FileBar.css";
 
-type Replacement = "open" | "editorial" | "routing";
+type Replacement = "open" | "routing";
 type Operation = Replacement | "save" | "saveAs";
 const write = action(function* (
   token: string | null,
@@ -70,15 +70,8 @@ export function FileBar(props: { onExport: () => void }) {
     setBusy(() => true);
     const revision = w.state.revision;
     try {
-      if (op === "editorial" || op === "routing") {
-        if (op === "routing") w.load(routingSample());
-        else {
-          const { project, session, serial } = sample();
-          w.load(
-            { project, positions: session.positions, serial },
-            session.document,
-          );
-        }
+      if (op === "routing") {
+        w.load(routingSample());
         setTarget(() => null);
         setSaved(() => 0);
       } else if (op === "open") {
@@ -110,6 +103,11 @@ export function FileBar(props: { onExport: () => void }) {
       setBusy(() => false);
     }
   }
+  onSettled(() => register({
+    "Mod+KeyS": () => void run("save"),
+    "Mod+Shift+KeyS": () => void run("saveAs"),
+    "Mod+KeyO": () => void run("open"),
+  }));
   return (
     <div class={[bar, css.toolbar]}>
       <dialog ref={prompt} class={css.prompt} aria-label="종료 확인">
@@ -157,19 +155,16 @@ export function FileBar(props: { onExport: () => void }) {
                 ? "저장됨"
                 : "미저장"}
         </span>
-        <button disabled={busy()} onClick={() => void run("editorial")}>
-          기본 예제
-        </button>
         <button disabled={busy()} onClick={() => void run("routing")}>
-          역할 라우팅 예제
+          새 파이프라인
         </button>
-        <button disabled={busy()} onClick={() => void run("open")}>
+        <button disabled={busy()} title="Ctrl+O" onClick={() => void run("open")}>
           열기
         </button>
-        <button disabled={busy()} onClick={() => void run("save")}>
+        <button disabled={busy()} title="Ctrl+S" onClick={() => void run("save")}>
           저장
         </button>
-        <button disabled={busy()} onClick={() => void run("saveAs")}>
+        <button disabled={busy()} title="Ctrl+Shift+S" onClick={() => void run("saveAs")}>
           다른 이름으로 저장
         </button>
         <button

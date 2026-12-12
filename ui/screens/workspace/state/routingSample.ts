@@ -1,3 +1,13 @@
+import entry from "./paseo/SKILLs.yaml?raw";
+import lead from "./paseo/RoleOrchestrator.md?raw";
+import worker from "./paseo/RoleWorker.md?raw";
+import delegate from "./paseo/paseo/delegate.md?raw";
+import manage from "./paseo/paseo/orchestrator-manage.yaml?raw";
+import ask from "./paseo/paseo/worker-ask.yaml?raw";
+import report from "./paseo/paseo/worker-report.yaml?raw";
+import { documentBody } from "./blocks";
+import { firstLine } from "./graph.ts";
+import { catalogChoices, defaultCatalog } from "./models.ts";
 import type { FileData } from "../../../services/files";
 import type { DocumentNode, Edge } from "../../../services/bake";
 
@@ -6,7 +16,7 @@ export function routingSample(): FileData {
     {
       id: "entry",
       kind: "Entry",
-      name: "Team",
+      name: "Paseo",
       path: "SKILLs.yaml",
       yaml: true,
       model: "",
@@ -18,9 +28,10 @@ export function routingSample(): FileData {
       name: "Orchestrator",
       key: "orchestrator",
       description: "Assign work and answer questions.",
-      path: "Orchestrator.md",
+      path: "RoleOrchestrator.md",
       model: "",
       stack: [],
+      docked: ["delegate", "manage"],
     },
     {
       id: "worker",
@@ -28,38 +39,64 @@ export function routingSample(): FileData {
       name: "Worker",
       key: "worker",
       description: "Complete assignments and report results.",
-      path: "Worker.md",
+      path: "RoleWorker.md",
+      model: "",
+      stack: [],
+      docked: ["ask", "report", "models"],
+    },
+    {
+      id: "delegate",
+      kind: "Skill",
+      name: "Delegate",
+      description: "State the task, scope and expected result.",
+      path: "paseo/delegate.md",
       model: "",
       stack: [],
     },
     {
-      id: "delegate",
-      kind: "Shared",
-      name: "Delegate",
-      description: "State the task, scope and expected result.",
-      path: "delegate.md",
+      id: "manage",
+      kind: "Skill",
+      name: "Manage",
+      description: "Receive messages, answer questions and manage workers.",
+      path: "paseo/orchestrator-manage.yaml",
       model: "",
       stack: [],
     },
     {
       id: "ask",
-      kind: "Shared",
+      kind: "Skill",
       name: "Ask",
       description: "Ask a question when information is missing.",
-      path: "ask.md",
+      path: "paseo/worker-ask.yaml",
       model: "",
       stack: [],
     },
     {
       id: "report",
-      kind: "Shared",
+      kind: "Skill",
       name: "Report",
       description: "Summarize changes and remaining issues.",
-      path: "report.md",
+      path: "paseo/worker-report.yaml",
       model: "",
       stack: [],
     },
+    {
+      id: "models",
+      kind: "Model",
+      name: "Models",
+      path: "",
+      model: "",
+      stack: [],
+      choices: catalogChoices(defaultCatalog).map(({ provider, model, effort }) =>
+        ({ provider, model, ...(effort ? { effort } : {}) })),
+    },
   ];
+  const sources: Record<string, string> = { entry, lead, worker, delegate, manage, ask, report };
+  for (const node of nodes) {
+    if (node.kind === "Model") continue;
+    node.body = documentBody(sources[node.id]!, node.path);
+    if (node.kind === "Skill") node.name = firstLine(sources[node.id]) ?? node.name;
+  }
   const ref = (id: string, from: string, to: string): Edge => ({
     id,
     from,
@@ -77,18 +114,18 @@ export function routingSample(): FileData {
       lead: { x: 233, y: 28 },
       worker: { x: 233, y: 188 },
       delegate: { x: 480, y: 8 },
-      ask: { x: 480, y: 108 },
-      report: { x: 480, y: 208 },
+      manage: { x: 472, y: 94 },
+      ask: { x: 472, y: 180 },
+      report: { x: 472, y: 266 },
+      models: { x: 472, y: 352 },
     },
     project: {
       nodes,
       scripts: [],
+      catalog: structuredClone(defaultCatalog),
       edges: [
         ref("1", "entry", "lead"),
         ref("2", "entry", "worker"),
-        ref("3", "lead", "delegate"),
-        ref("4", "worker", "ask"),
-        ref("5", "worker", "report"),
         {
           id: "6",
           from: "lead",
@@ -110,7 +147,7 @@ export function routingSample(): FileData {
               direction: "request",
               kind: "Answer",
               tag: "[ANSWER]",
-              skill: "ask",
+              skill: "manage",
             },
             {
               id: "9",

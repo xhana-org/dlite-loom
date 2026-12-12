@@ -4,6 +4,7 @@ use serde_json::Value;
 #[derive(Default, Serialize)]
 pub struct Output {
     pub text: String,
+    pub bindings: Vec<String>,
     pub issues: Vec<Issue>,
 }
 
@@ -93,8 +94,17 @@ impl Output {
         match parse(src, &mut 0, None, 0) {
             Err(at) => self.located(src, at, "SYNTAX", ""),
             Ok(parts) => {
-                if let Err(at) = self.expand(src, &parts, &mut vec![root], &mut 100_000) {
-                    self.located(src, at, "LIMIT", "");
+                let mut scope = vec![root];
+                let mut budget = 100_000;
+                for part in &parts {
+                    let start = self.text.len();
+                    if let Err(at) = self.expand(src, std::slice::from_ref(part), &mut scope, &mut budget) {
+                        self.located(src, at, "LIMIT", "");
+                        break;
+                    }
+                    if matches!(part, Part::Tag { .. }) {
+                        self.bindings.push(self.text[start..].to_owned());
+                    }
                 }
             }
         }

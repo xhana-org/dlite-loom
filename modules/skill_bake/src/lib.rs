@@ -14,7 +14,7 @@ pub use template::Output;
 pub type Templates = std::collections::BTreeMap<&'static str, String>;
 
 pub fn templates() -> Templates {
-    let sections = "{{#if references}}\n## Available documents\n{{#each references}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}}\n{{/each}}{{/if}}{{#if links}}\n## Communication\n{{#each links}}- [{{name}}]({{path}}) · Send in {{send}}, receive in {{receive}}.\n{{#each messages}}  - {{action}} {{kind}} {{tag}} · {{language}}{{#if skill}} · [{{skill.name}}]({{skill.path}}){{/if}}\n{{/each}}{{/each}}{{/if}}{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
+    let sections = "{{#if references}}\n## Available documents\n{{#each references}}- [{{name}}]({{path}}){{#if description}} · {{description}}{{/if}}\n{{/each}}{{/if}}{{#if links}}\n## Communication\n{{#each links}}- [{{name}}]({{path}}) · Send in {{send}}, receive in {{receive}}.\n{{#each messages}}  - {{action}} {{kind}} {{tag}} · {{language}}{{#if skill}} · [{{skill.name}}]({{skill.path}}){{/if}}\n{{/each}}{{/each}}{{/if}}{{#if models}}\n## Model rules\n{{#each models}}- {{role}} · `{{name}}`{{#if when}}: {{when}}{{/if}}\n{{/each}}{{/if}}{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
     let mut templates: Templates = [
         (
             "Entry",
@@ -33,6 +33,9 @@ pub fn templates() -> Templates {
     .into_iter()
     .map(|(kind, body)| (kind, format!("{body}{sections}")))
     .collect();
+    for kind in ["Skill", "SharedSkill"] {
+        templates.insert(kind, templates["Shared"].clone());
+    }
     templates.insert("YamlEntry", routing::ENTRY.into());
     templates
 }
@@ -42,6 +45,81 @@ pub struct Project {
     nodes: Vec<Node>,
     edges: Vec<Edge>,
     scripts: Vec<Script>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    catalog: Vec<Provider>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Provider {
+    name: String,
+    models: Vec<CatalogModel>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct CatalogModel {
+    name: String,
+    #[serde(default)]
+    efforts: Vec<Effort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    when: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Effort {
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    when: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Choice {
+    provider: String,
+    model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    when: Option<String>,
+    /// Unchecked: the note is kept but the model is not offered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    off: bool,
+}
+
+impl Choice {
+    fn name(&self) -> String {
+        [Some(&self.provider), Some(&self.model), self.effort.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    // A note written on the choice wins; otherwise the catalog's note for that effort or model.
+    fn when<'a>(&'a self, catalog: &'a [Provider]) -> Option<&'a str> {
+        let note = |s: &'a Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        note(&self.when).or_else(|| {
+            let model = catalog
+                .iter()
+                .find(|p| p.name == self.provider)?
+                .models
+                .iter()
+                .find(|m| m.name == self.model)?;
+            let effort = self.effort.as_ref().and_then(|e| model.efforts.iter().find(|x| &x.name == e));
+            effort.and_then(|e| note(&e.when)).or_else(|| note(&model.when))
+        })
+    }
+}
+
+// Checked models on the model nodes stacked under a role, for whoever sends it work.
+fn role_models(p: &Project, role: &Node) -> Vec<Value> {
+    role.docked
+        .iter()
+        .filter_map(|id| p.nodes.iter().find(|n| &n.id == id && n.kind == "Model"))
+        .flat_map(|n| n.choices.iter().filter(|c| !c.off))
+        .map(|c| json!({"role":role.name,"name":c.name(),"provider":c.provider,"model":c.model,
+            "effort":c.effort,"when":c.when(&p.catalog)}))
+        .collect()
 }
 
 #[derive(Deserialize, Serialize)]
@@ -60,6 +138,17 @@ struct Node {
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
     stack: Vec<Item>,
+    /// Role only: ordered ids of the skill and model nodes stacked under it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    docked: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    named: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    choices: Vec<Choice>,
+}
+
+fn is_skill(kind: &str) -> bool {
+    matches!(kind, "Shared" | "Skill" | "SharedSkill")
 }
 
 #[derive(Deserialize, Serialize)]
@@ -67,6 +156,8 @@ struct Item {
     id: String,
     #[serde(flatten)]
     feature: Feature,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    action: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -78,7 +169,19 @@ enum Feature {
 }
 
 #[derive(Deserialize, Serialize)]
+struct ScriptAction {
+    id: String,
+    name: String,
+    #[serde(default)]
+    command: String,
+    flags: String,
+    args: String,
+}
+
+#[derive(Deserialize, Serialize)]
 struct Script {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    actions: Vec<ScriptAction>,
     #[serde(default)]
     reference: bool,
     id: String,
@@ -89,6 +192,10 @@ struct Script {
 
 #[derive(Deserialize, Serialize)]
 struct Edge {
+    #[serde(rename = "targetPort", skip_serializing_if = "Option::is_none")]
+    target_port: Option<u8>,
+    #[serde(rename = "sourcePort", default, skip_serializing_if = "Option::is_none")]
+    source_port: Option<u8>,
     id: String,
     from: String,
     to: String,
@@ -144,6 +251,7 @@ pub fn bake(project: &Project, id: &str) -> Output {
     };
     let mut links = vec![];
     let mut references = vec![];
+    let mut rules = vec![];
     for (i, e) in project.edges.iter().enumerate() {
         let outgoing = e.from == id;
         if !outgoing && e.to != id {
@@ -169,11 +277,24 @@ pub fn bake(project: &Project, id: &str) -> Output {
         } else {
             (&e.response, &e.request)
         };
+        // Model rules guide whoever hands work to a role; the entry routes, it never assigns.
+        let models = if outgoing && node.kind != "Entry" { role_models(project, target) } else { vec![] };
+        rules.extend(models.iter().cloned());
         links.push(
             json!({"id":peer,"name":target.name,"path":target.path,"kind":target.kind,
-            "messages":messages,"outgoing":outgoing,"incoming":!outgoing,"send":send,"receive":receive,
+            "messages":messages,"models":models,"outgoing":outgoing,"incoming":!outgoing,"send":send,"receive":receive,
             "request":e.request,"response":e.response}),
         );
+    }
+    for (i, peer) in node.docked.iter().enumerate() {
+        match project.nodes.iter().find(|n| n.id == *peer) {
+            Some(target) if is_skill(&target.kind) => references.push(
+                json!({"id":peer,"name":target.name,"path":target.path,"kind":target.kind,
+                "description":target.description,"key":routing::role_key(target)}),
+            ),
+            Some(_) => {}
+            None => out.issue("DOCK", peer, i + 1, 1),
+        }
     }
     let mut stack = vec![];
     let mut thinking = None;
@@ -200,14 +321,31 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     script.get_or_insert(&entry.path);
                     "Script"
                 };
-                json!({"kind":kind,"value":entry.path,"path":entry.path,"text":format!("{kind}: `{}`",entry.path.display())})
+                let text = if let Some(action_id) = &item.action {
+                    let Some(action) = entry.actions.iter().find(|a| &a.id == action_id) else {
+                        out.issue("SCRIPT_ACTION", action_id, i+1, 1);
+                        continue;
+                    };
+                    let path = entry.path.to_string_lossy();
+                    let quoted = if path.contains(char::is_whitespace) {
+                        format!("\"{path}\"")
+                    } else {
+                        path.into_owned()
+                    };
+                    let call = [quoted.as_str(), action.command.trim(), action.flags.trim(), action.args.trim()]
+                        .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                    format!("{}: `{call}`", action.name)
+                } else {
+                    format!("{kind}: `{}`", entry.path.display())
+                };
+                json!({"kind":kind,"value":entry.path,"path":entry.path,"text":text})
             }
         })
     }
     let mut vars: Value = json!({"id":id,"description":node.description,"key":routing::role_key(node),"references":references,"name":node.name,"kind":node.kind,"path":node.path,
         "model":node.model,"thinking":thinking,"script":script,"feature":!stack.is_empty(),
-        "links":links,"stack":stack});
-    if node.yaml {
+        "links":links,"stack":stack,"models":rules});
+    if node.yaml || node.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml")) {
         routing::entry_vars(&mut vars, &mut out);
     }
     out.render(source, &vars);

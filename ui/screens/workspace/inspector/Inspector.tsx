@@ -1,8 +1,11 @@
+import { formatOf, formats, kindLabel, type Format } from "../state/graph";
+import { languages } from "../state/blocks";
 import { inspectFiles } from "../../../services/external";
 import { createSignal, createEffect, For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { bar, grow, muted } from "../Workspace.css";
 import { Routing } from "./Routing";
+import { Models } from "./Models";
 import * as css from "./Inspector.css";
 
 const p = w.state.project;
@@ -67,11 +70,14 @@ function Stack() {
             <Show
               when={item().kind === "Script"}
               fallback={
-                <input
-                  aria-label="항목 내용"
-                  value={item().value}
-                  onInput={(e) => w.change(item().id, e.currentTarget.value)}
-                />
+                <Show when={item().kind === "Thinking"} fallback={
+                  <textarea aria-label="사용자 문장" value={item().value}
+                    onInput={e => w.change(item().id,e.currentTarget.value)}/>
+                }>
+                  <select aria-label="사고 언어" onChange={e => w.change(item().id,e.currentTarget.value)}>
+                    <For each={languages}>{lang => <option selected={lang === item().value}>{lang}</option>}</For>
+                  </select>
+                </Show>
               }
             >
               <select
@@ -86,6 +92,14 @@ function Stack() {
                   )}
                 </For>
               </select>
+              <Show when={p.scripts.find(s => s.id === item().value)?.actions?.length}>
+                <select aria-label="스크립트 기능" onChange={e => w.chooseAction(item().id,e.currentTarget.value)}>
+                  <option value="" selected={!item().action}>파일만 참조</option>
+                  <For each={p.scripts.find(s => s.id === item().value)?.actions}>
+                    {a => <option value={a.id} selected={item().action === a.id}>{a.name}</option>}
+                  </For>
+                </select>
+              </Show>
             </Show>
           </div>
         )}
@@ -104,10 +118,23 @@ export function Inspector() {
   return (
     <>
       <div class={bar}>
-        <strong class={grow}>
-          {w.edge ? "방향 연결" : "노드 속성"}　{" "}
-          <span class={muted}>{w.edge ? "" : w.node?.kind}</span>
-        </strong>
+        <strong>{w.edge ? "방향 연결" : "노드 속성"}</strong>
+        <Show when={!w.edge && w.node} fallback={<span class={grow} />}>
+          <span class={muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
+          <input class={[grow, css.title]} aria-label="노드 이름" title="클릭해서 이름 수정 · 비우면 문서 첫 줄"
+            value={w.node?.name ?? ""}
+            onChange={e => w.rename(e.currentTarget.value)}
+            onKeyDown={e => {
+              if (e.isComposing) return;
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") { e.currentTarget.value = w.node?.name ?? ""; e.currentTarget.blur(); }
+            }}/>
+          <Show when={w.node?.kind !== "Model"}>
+            <select class={css.format} aria-label="문서 형식" onChange={e => w.format(e.currentTarget.value as Format)}>
+              <For each={formats}>{f => <option value={f} selected={formatOf(w.node?.path ?? "") === f}>{f}</option>}</For>
+            </select>
+          </Show>
+        </Show>
         <button
           class={css.danger}
           disabled={!w.node}
@@ -125,67 +152,18 @@ export function Inspector() {
           fallback={
             <>
               <div class={css.section}>
-                <label>
-                  이름
-                  <input
-                    value={w.node?.name ?? ""}
-                    onInput={(e) => w.patch({ name: e.currentTarget.value })}
-                  />
-                </label>
-                <label>
-                  출력 경로
-                  <input
-                    value={w.node?.path ?? ""}
-                    onInput={(e) => w.patch({ path: e.currentTarget.value })}
-                  />
-                </label>
-                <Show when={w.node?.kind === "Role"}>
-                  <label>
-                    역할 키
-                    <input
-                      placeholder="비워 두면 이름 사용"
-                      value={w.node?.key ?? ""}
-                      onInput={(e) => w.patch({ key: e.currentTarget.value })}
-                    />
-                  </label>
-                </Show>
-                <Show when={w.node?.kind === "Entry"}>
-                  <label>
-                    문서 형식
-                    <select
-                      onChange={(e) =>
-                        w.patch({ yaml: e.currentTarget.value === "yaml" })
-                      }
-                    >
-                      <option value="yaml" selected={!!w.node?.yaml}>
-                        YAML
-                      </option>
-                      <option value="markdown" selected={!w.node?.yaml}>
-                        Markdown
-                      </option>
+                <span class={muted}>{w.node?.path}</span>
+                <Show when={w.node?.kind === "Agent"}>
+                  <label>모델
+                    <select onChange={e => w.patch({model:e.currentTarget.value})}>
+                      <For each={["gpt-6.2-sol","claude-opus-5-5","gemini-4-neon","gemini-4-hydrogen","gemini-4-carbon"]}>
+                        {model => <option selected={model === w.node?.model}>{model}</option>}
+                      </For>
                     </select>
                   </label>
                 </Show>
-                <label>
-                  설명
-                  <input
-                    value={w.node?.description ?? ""}
-                    onInput={(e) =>
-                      w.patch({ description: e.currentTarget.value })
-                    }
-                  />
-                </label>
-                <Show when={w.node?.kind === "Agent"}>
-                  <label>
-                    모델 ID
-                    <input
-                      value={w.node?.model ?? ""}
-                      onInput={(e) => w.patch({ model: e.currentTarget.value })}
-                    />
-                  </label>
-                </Show>
               </div>
-              <Stack />
+              <Show when={w.node?.kind === "Model"} fallback={<Stack />}><Models /></Show>
             </>
           }
         >
@@ -194,24 +172,17 @@ export function Inspector() {
       </Show>
       <div class={css.section}>
         <div class={css.row}>
-          <strong class={grow}>공용 파일</strong>
-          <button onClick={() => w.register()}>＋ 스크립트</button>
+          <strong class={grow}>스크립트 · 참조</strong>
+          <button onClick={() => w.register()}>＋ 사용자 스크립트</button>
         </div>
         <For each={p.scripts} keyed={(s) => s.id}>
           {(s) => (
             <div class={css.item}>
               <div class={css.row}>
                 <span class={muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
-                <input
-                  class={grow}
-                  id={"script-" + s().id}
-                  placeholder={
-                    s().body === undefined ? "외부 참조 경로" : "출력 상대 경로"
-                  }
-                  aria-label="공용 파일 경로"
-                  value={s().path}
-                  onInput={(e) => w.script(s().id, e.currentTarget.value)}
-                />
+                <Show when={s().body !== undefined} fallback={<span class={grow} title={s().path}>{s().path}</span>}>
+                  <input class={grow} aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
+                </Show>
                 <button
                   aria-label="공용 등록 삭제"
                   onClick={() => w.script(s().id)}
@@ -224,11 +195,7 @@ export function Inspector() {
                 fallback={
                   <div class={css.row}>
                     <PathStatus path={s().path} />
-                    <Show when={!s().reference}>
-                    <button onClick={() => w.scriptBody(s().id, "")}>
-                      본문 추가
-                    </button>
-                    </Show>
+
                   </div>
                 }
               >
@@ -239,12 +206,23 @@ export function Inspector() {
                   value={s().body ?? ""}
                   onInput={(e) => w.scriptBody(s().id, e.currentTarget.value)}
                 />
-                <div class={css.row}>
-                  <span class={[grow, muted]}>프로젝트에 포함</span>
-                  <button onClick={() => w.scriptBody(s().id)}>
-                    본문 삭제
-                  </button>
-                </div>
+
+              </Show>
+              <Show when={!s().reference}>
+                <For each={s().actions ?? []} keyed={a => a.id}>
+                  {a => <div class={css.action}>
+                    <label>기능 이름<input value={a().name} onInput={e => w.updateAction(s().id,a().id,{name:e.currentTarget.value})}/></label>
+                    <label>하위 명령 (선택)<input placeholder="build" value={a().command ?? ""} onInput={e => w.updateAction(s().id,a().id,{command:e.currentTarget.value})}/></label>
+                    <label>플래그<input placeholder="--format json" value={a().flags} onInput={e => w.updateAction(s().id,a().id,{flags:e.currentTarget.value})}/></label>
+                    <label>인자<input placeholder="input.md" value={a().args} onInput={e => w.updateAction(s().id,a().id,{args:e.currentTarget.value})}/></label>
+                    <div class={css.row}>
+                      <button disabled={!w.node || !!w.edge || w.node.stack.some(i => i.action === a().id)}
+                        onClick={() => w.bindAction(s().id,a().id)}>＋ 선택 노드에 추가</button>
+                      <button title="모든 노드에서 기능 삭제" onClick={() => w.updateAction(s().id,a().id)}>기능 삭제</button>
+                    </div>
+                  </div>}
+                </For>
+                <button onClick={() => w.addAction(s().id)}>＋ 기능 정의</button>
               </Show>
             </div>
           )}
@@ -252,28 +230,6 @@ export function Inspector() {
         <span class={muted}>
           등록을 삭제하면 모든 노드의 해당 항목도 삭제됩니다.
         </span>
-      </div>
-      <div class={css.section}>
-        <strong>연결 목록</strong>
-        <For each={p.edges}>
-          {(e) => (
-            <button
-              aria-pressed={e.id === w.state.session.edge ? "true" : "false"}
-              onClick={() => w.selectEdge(e)}
-            >
-              {p.nodes.find((n) => n.id === e.from)?.name} →{" "}
-              {p.nodes.find((n) => n.id === e.to)?.name}
-              {" · "}
-              {e.reference
-                ? e.communicate
-                  ? "참조 및 통신"
-                  : "참조"
-                : e.communicate
-                  ? "통신"
-                  : "꺼짐"}
-            </button>
-          )}
-        </For>
       </div>
     </>
   );

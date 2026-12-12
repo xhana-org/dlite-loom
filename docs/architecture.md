@@ -11,10 +11,11 @@
 | 채널 | 연결 | 데이터 |
 |---|---|---|
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
-| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)) |
+| 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
-| 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 |
-| 6-6 | app → skill_bake::plan_export | plan_export, 문서와 본문이 있는 공용 스크립트의 출력 경로·진단 |
+| 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 (역할 스택의 스킬은 참조 문서, 모델 노드에서 체크한 모델은 그 역할에 일을 보내는 문서의 모델 규칙 블록 `models`, when이 비면 모델 정의의 추론 강도·모델 설명) |
+| 6-6 | app → loom_file::read_app_json·write_app_json | usage_history·save_usage_history, 앱 데이터 폴더(데스크톱 app_data_dir, 모바일 app_local_data_dir)의 `model-usage.json` — 모델 키별 최근 when 문구 |
+| 6-6 | app → skill_bake::plan_export | plan_export, 문서(모델 노드 제외)와 본문이 있는 공용 스크립트의 출력 경로·진단 |
 | 6-6 | app → skill_bake::export_bundle + loom_file::write_bundle | export_bundle, 같은 스냅샷 재검사 후 BundleFile 목록의 UTF-8 바이트를 새 하위 폴더에 일괄 쓰기 |
 
 - **호출 경계 (5-4):** Tauri IPC — `invoke` 커맨드 + `listen` 이벤트. 커맨드 표면은 `app/`이 소유.
@@ -27,6 +28,7 @@
 - **대상 플랫폼:** 데스크톱 단일 창 (플랫폼 매트릭스는 `3`).
 - **진단 런북:** `docs/sui/when_ui_freeze.md`, 장비 `ui/shell/devDiagnostics.ts` (`OBSERVE.diagnostics`, `DEV`).
 - **i18n:** 백엔드는 코드+페이로드만 발신. 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예(SUI:visual 2 유예 규칙).
+- **키 라우팅 창구 (SUI:runtime 2.3):** `screens/workspace/interactions/shortcuts.ts` — 단일 `keydown`, `KeyboardEvent.code` 물리 키, `Mod`=Ctrl/Meta. 적용처: FileBar(열기·저장, 바깥 층), Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소).
 - **화면:** `screens/workspace`에서 메모리 편집 → `services/bake.ts`의 단건 IPC 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
 - **화면 구성:** 영역별 `.css.ts`를 사용하며 Routing은 Inspector 스타일을 공유한다.
 
@@ -39,15 +41,22 @@
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
 | services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
 | FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체·종료 확인 |
-| Workspace.tsx | 그래프·속성·문서 패널 조립 |
-| graph/Graph.tsx | SVG 노드 이동, 연결 선택, 물리 좌표를 CSS 좌표로 변환해 드롭 대상 선택 |
-| inspector/Inspector.tsx | 속성, 스택, 공용 스크립트·외부 문서 경로 수정과 재확인 |
+| Workspace.tsx | 좌측 그래프(단일 선택 시 하단 속성 슬라이드)·우측 문서 패널 조립 |
+| interactions/shortcuts.ts | 물리 키 기반 단축키 창구와 스코프 층 |
+| graph/Graph.tsx | 휠·핀치 확대, 영역 다중 선택·묶음 이동, 스킬·모델 끌어 쌓기/Ctrl 복사, 연결과 화살표 끝 재연결·해제, 네이티브 드롭 대상 선택 |
+| graph/Card.tsx | 노드 카드, 역할 아래 스택 카드, 가장자리 연결 영역과 포트 |
+| graph/ports.ts | 포트, 곡선 연결, 역할 간 평행 직선 양방향 화살표 |
+| inspector/Inspector.tsx | 상단 종류·이름 즉석 수정·문서 형식(yaml/markdown/txt) 칩, 속성, 스택, 공용 스크립트·외부 문서 경로 수정과 재확인 |
+| inspector/Models.tsx | 모델 노드의 사용 모델 체크, 모든 모델의 when 상시 입력(미체크는 흐리게)과 이력 추천 |
 | inspector/Routing.tsx | 직접 참조와 통신 여부, 방향별 언어·메시지·스킬 ID |
 | state/routingSample.ts | 역할 라우팅 예제 데이터 |
 | document/Document.tsx | 본문 오버라이드와 베이크 조회 |
 | document/Code.tsx | 강조 및 입력 스크롤 동기화 |
-| state/session.ts | 선택, 위치, 조작과 문서 전환 |
-| state/graph.ts | 예제, 노드·연결·스택 편집 |
+| document/Catalog.tsx | 탭 계층 모델 정의 편집 |
+| state/models.ts | 모델 정의 파싱·직렬화, 선택 키, when 이력 병합 |
+| services/usage.ts | when 이력 읽기·쓰기 IPC |
+| state/session.ts | 단일·다중 선택, 위치, 묶음 이동과 문서 전환 |
+| state/graph.ts | 예제, 노드·연결·기능 스택 편집, 역할 스택(쌓기·복사·오케스트레이터 판정) |
 | state/workspaceStore.ts | 화면 구독 및 변경 API |
 | state/graph.test.mjs | 편집·참조·전환 테스트 |
 

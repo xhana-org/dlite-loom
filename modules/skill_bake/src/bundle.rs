@@ -111,7 +111,8 @@ fn check_paths(entries: &mut [Entry]) {
 pub fn plan_export(data: &Document) -> ExportPlan {
     let p = &data.project;
     let mut entries = Vec::new();
-    for n in &p.nodes {
+    // Model nodes carry routing choices, not a document of their own.
+    for n in p.nodes.iter().filter(|n| n.kind != "Model") {
         let result = bake(p, &n.id);
         entries.push(Entry {
             id: n.id.clone(),

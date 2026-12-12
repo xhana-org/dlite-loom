@@ -38,3 +38,12 @@ globalStyle(`${code} [data-color="#9ECBFF" i]`, { color: v.color.mint });
 globalStyle(`${code} [data-color="#F97583" i]`, { color: v.color.danger });
 globalStyle(`${code} [data-color="#B392F0" i]`, { color: v.color.violet });
 globalStyle(`${code} [data-color="#6A737D" i]`, { color: v.color.textMuted });
+
+export const catalog = style({
+  selectors: {
+    "textarea&": {
+      fontFamily: v.font.family.mono, tabSize: 4, resize: "none",
+      border: "none", borderRadius: 0, lineHeight: 1.7, whiteSpace: "pre",
+    },
+  },
+});

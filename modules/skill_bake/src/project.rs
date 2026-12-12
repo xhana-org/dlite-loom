@@ -39,6 +39,11 @@ impl Document {
             if s.reference && s.body.is_some() {
                 return Err("FORMAT");
             }
+            for action in &s.actions {
+                if !unique(&action.id) || s.reference {
+                    return Err("FORMAT");
+                }
+            }
             scripts.insert(&s.id);
         }
         let mut nodes = HashSet::new();
@@ -48,20 +53,44 @@ impl Document {
             }
             nodes.insert(&n.id);
             if (n.yaml && n.kind != "Entry")
-                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared")
+                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model")
             {
                 return Err("FORMAT");
             }
             let point = self.positions.get(&n.id).ok_or("REFERENCE")?;
-            if !(point.x >= 0. && point.y >= 0. && point.x.is_finite() && point.y.is_finite()) {
+            if !point.x.is_finite() || !point.y.is_finite() {
                 return Err("FORMAT");
             }
             for item in &n.stack {
                 if !unique(&item.id) {
                     return Err("ID");
                 }
+                if let Some(action) = &item.action {
+                    let Feature::Script(script) = &item.feature else { return Err("FORMAT") };
+                    if !p.scripts.iter().any(|s| &s.id == script && s.actions.iter().any(|a| &a.id == action)) {
+                        return Err("REFERENCE");
+                    }
+                }
                 if let Feature::Script(id) = &item.feature
                     && !scripts.contains(id)
+                {
+                    return Err("REFERENCE");
+                }
+            }
+        }
+        // Stacks: only roles host, only skills and models stack, single-owner kinds once.
+        let mut owned = HashSet::new();
+        for n in &p.nodes {
+            let mut seen = HashSet::new();
+            for id in &n.docked {
+                let Some(child) = p.nodes.iter().find(|c| &c.id == id) else {
+                    return Err("REFERENCE");
+                };
+                let shared = child.kind == "SharedSkill";
+                if n.kind != "Role"
+                    || !(super::is_skill(&child.kind) || child.kind == "Model")
+                    || !seen.insert(id)
+                    || (!shared && !owned.insert(id))
                 {
                     return Err("REFERENCE");
                 }
@@ -77,12 +106,14 @@ impl Document {
                     return Err("ID");
                 }
                 if let Some(id) = &message.skill
-                    && !p.nodes.iter().any(|n| &n.id == id && n.kind == "Shared")
+                    && !p.nodes.iter().any(|n| &n.id == id && matches!(n.kind.as_str(), "Shared" | "Skill" | "SharedSkill"))
                 {
                     return Err("REFERENCE");
                 }
             }
-            if !nodes.contains(&edge.from)
+            if edge.target_port.is_some_and(|port| port >= 12)
+                || edge.source_port.is_some_and(|port| port >= 12)
+                || !nodes.contains(&edge.from)
                 || !nodes.contains(&edge.to)
                 || edge.from == edge.to
                 || !pairs.insert((&edge.from, &edge.to))

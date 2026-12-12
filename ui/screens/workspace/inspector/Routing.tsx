@@ -1,3 +1,4 @@
+import { languages } from "../state/blocks";
 import { For, Show, createMemo } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { grow, muted } from "../Workspace.css";
@@ -5,7 +6,7 @@ import * as css from "./Inspector.css";
 
 export function Routing() {
   const skills = createMemo(
-    () => w.state.project.nodes.filter((n) => n.kind === "Shared"),
+    () => w.state.project.nodes.filter((n) => ["Shared","Skill","SharedSkill"].includes(n.kind)),
     { name: "Routing.skills" },
   );
   const target = createMemo(
@@ -39,17 +40,15 @@ export function Routing() {
       <Show when={w.edge?.communicate}>
         <label>
           요청 언어 · {w.node?.name} → {target()?.name}
-          <input
-            value={w.edge?.request ?? ""}
-            onInput={(e) => w.connection({ request: e.currentTarget.value })}
-          />
+          <select onChange={e => w.connection({ request: e.currentTarget.value })}>
+            <For each={languages}>{lang => <option selected={lang === w.edge?.request}>{lang}</option>}</For>
+          </select>
         </label>
         <label>
           응답 언어 · {target()?.name} → {w.node?.name}
-          <input
-            value={w.edge?.response ?? ""}
-            onInput={(e) => w.connection({ response: e.currentTarget.value })}
-          />
+          <select onChange={e => w.connection({ response: e.currentTarget.value })}>
+            <For each={languages}>{lang => <option selected={lang === w.edge?.response}>{lang}</option>}</For>
+          </select>
         </label>
         <div class={css.row}>
           <strong class={grow}>메시지</strong>
@@ -93,24 +92,14 @@ export function Routing() {
                 </button>
               </div>
               <div class={css.row}>
-                <input
-                  class={grow}
-                  aria-label="메시지 종류"
-                  placeholder="종류"
-                  value={m().kind}
-                  onInput={(e) =>
-                    w.message(m().id, { kind: e.currentTarget.value })
-                  }
-                />
-                <input
-                  class={grow}
-                  aria-label="메시지 태그"
-                  placeholder="태그"
-                  value={m().tag}
-                  onInput={(e) =>
-                    w.message(m().id, { tag: e.currentTarget.value })
-                  }
-                />
+                <select class={grow} aria-label="메시지 종류" onChange={e => {
+                  const [kind, tag] = e.currentTarget.value.split("|");
+                  w.message(m().id, {kind,tag});
+                }}>
+                  <For each={["Delegation|[TASK]","Answer|[ANSWER]","Question|[ASK]","Report|[DONE]","Short report|[DONE:INLINE]"]}>
+                    {pair => <option selected={pair === m().kind+"|"+m().tag} value={pair}>{pair.replace("|"," · ")}</option>}
+                  </For>
+                </select>
               </div>
               <select
                 aria-label="관련 스킬"
