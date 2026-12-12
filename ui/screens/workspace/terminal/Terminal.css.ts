@@ -28,6 +28,10 @@ export const surface=style([pane,{
 export const row=style({display:"block",whiteSpace:"pre",height:22,lineHeight:"22px"});
 export const measure=style({position:"absolute",visibility:"hidden"});
 export const cursor=style({position:"absolute",height:21,width:"1ch",background:c.mint,opacity:.65,pointerEvents:"none"});
+export const preedit=style({
+  position:"absolute",height:22,lineHeight:"22px",whiteSpace:"pre",zIndex:1,pointerEvents:"none",
+  color:c.text,background:c.bg,textDecoration:"underline",textUnderlineOffset:"4px",
+});
 export const keyboard=style({});
 globalStyle(session+" textarea."+keyboard,{
   position:"absolute",top:0,left:0,width:1,height:1,padding:0,border:0,opacity:0,resize:"none",
