@@ -14,6 +14,7 @@ dependencies = [
  "loom_quota",
  "loom_storage_io",
  "loom_terminal",
+ "loom_workspace",
  "serde",
  "serde_json",
  "skill_bake",
@@ -2121,6 +2122,14 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-width",
+]
+
+[[package]]
+name = "loom_workspace"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

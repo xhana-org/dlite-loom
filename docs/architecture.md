@@ -7,14 +7,16 @@
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
 - **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다.
 - **모듈:** `modules/git`(loom_git)은 작업 폴더의 git을 층 스택(위에서부터 작업 트리 → 스테이징 → 기준에 없는 HEAD 커밋 최신순 50개, 맨 아래 기준)으로 조립하고, 사용자가 고른 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 소유한다. 기준은 사용자가 고른 값, 없으면 현재 브랜치의 upstream, 그것도 없으면 커밋 층 없음.
+- **모듈:** `modules/workspace`(loom_workspace)는 사이드바 배치(`workspaces.json`)를 소유한다. 워크스페이스 = 작업 폴더 하나(없으면 홈)와 그 아래 탭 목록, 탭 = 터미널 세션 하나(탭 id가 세션 키). 워크스페이스 32개·워크스페이스당 탭 16개, 탭 id는 모든 워크스페이스에서 유일. 재시작 후에는 배치만 복원하고 셸은 탭을 처음 열 때 새로 시작한다.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
-| 6-1 | modules/terminal → Shell (소유자 terminal) ← integrations/local_shell::LocalShell | 데스크톱 셸의 PTY 열기·크기 조절·입출력 |
+| 6-1 | modules/terminal → Shell (소유자 terminal) ← integrations/local_shell::LocalShell | 데스크톱 셸의 PTY 열기(시작 폴더, 없거나 사라졌으면 홈)·크기 조절·입출력 |
 | 6-6 | app → loom_terminal::Console::open_link + loom_file::terminal_link | terminal_link, 현재 프레임의 링크 확인과 로컬 UTF-8 소스 미리보기(2 MiB) 또는 HTTP(S) 브라우저 열기 |
 | 6-6 | app → storage_io::AppData → loom_file::read_seeded_json + loom_terminal::load_patterns | terminal-patterns.json v1, 첫 세션 시작 시 앱 데이터 폴더에 기본값 생성. notices·options·navigation·answers는 상호작용을 인식하는 Rust 정규식 배열이며(에이전트 실행 명령 인식은 `Agent::from_command`, 예전 파일의 launchers 항목은 무시) 앱 재시작 시 적용. 읽기나 컴파일 실패 시 사용자 파일을 보존하고 내장 데이터 사용. |
-| 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input, 창 단위 세션과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기) |
+| 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input·terminal_close, 탭 id별 세션(동시 64개, 초과 시 거절 `sessions`, 세션마다 셸·화면·채팅 속도·대기열 독립)과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기). terminal_start는 탭의 워크스페이스 폴더에서 셸을 시작 |
+| 6-6 | app → storage_io::AppData + loom_file + loom_workspace::Layout | workspace_layout·save_workspace_layout·workspace_pick_folder, workspaces.json 읽기·저장 전 normalized(잘못된·중복 id, 상대 경로 폴더, 한도 초과, 가리키는 곳 없는 선택 제거, 비면 기본 배치) |
 | 6-6 | app → storage_io::AppData + loom_file + loom_terminal::CustomAgents | agent_catalog·save_agent_entry·save_agent_choice, 채팅 드롭다운 데이터. 내장 목록은 `modules/terminal/assets/agent-launch.json`(에이전트별 실행 인자 `model`·`effort`의 `{}` 치환, 세션 안 전환 명령 `switch_model`·`switch_effort`, 모델별 effort 목록)이고 앱 업데이트로 갱신된다. 사용자가 직접 입력한 프로바이더(셸 명령 한 단어)·모델과 마지막 선택은 `agent-choices.json`(프로바이더 32개·프로바이더당 모델 64개). 값은 따옴표 없이 모든 셸에서 한 단어로 읽히는 글자(영문·숫자·`. _ - : /`, `-`로 시작 금지)만 받는다 |
 | 6-6 | app → loom_terminal::Console::input(Ask) | 채팅 전송에 프로바이더가 골라져 있으면: 셸 마크가 프롬프트라고 할 때 선택대로 CLI를 실행하고 프롬프트는 에이전트 입력칸이 빈 채로 보일 때 넣음(90초 대기). 이 창이 띄운 세션이면 바뀐 모델·effort를 CLI 자체 명령으로 먼저 보내고(줄 사이 0.7초, 입력칸이 빈 뒤), 명령이 없는 변경은 다음 실행부터. 다른 프로바이더가 실행 중이면 거절(`provider`), 대기 중 새 전송은 거절(`queued`). 셸 마크가 없거나 사용자가 직접 띄운 에이전트에는 그대로 전송. terminal_frame.agent에 이 창이 띄운 선택 |
 | 6-6 | app → local_shell::quote_paths | terminal_drop_text, 터미널에 놓은 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요할 때 큰따옴표, `$`·백틱이 있으면 작은따옴표 / 그 외 POSIX·fish 작은따옴표), 공백 구분·끝 공백, 제어 문자·비 UTF-8 경로 제외. 채팅은 입력칸 커서에, 터미널은 한 번의 Paste로 넣음 |
@@ -25,7 +27,7 @@
 | 6-6 | app → loom_quota::Meter | quota_snapshot·quota_refresh, Claude·Codex는 마지막 조회가 5분 지났을 때만 다시 읽고 Antigravity는 요청 시에만 읽음(호출마다 구글 쪽 쿼터 갱신). 초기화 시각이 지난 창은 0%. 에이전트마다 5h·주간에서 가장 많이 쓴 창 하나씩을 summary로 표시(하단바용) |
 | 6-6 | app → storage_io::AppData + loom_file | quota_view·save_quota_view, quota-view.json에 사용량 표시 방식(false=남음 기본, true=사용됨) 저장 |
 | 6-1 | modules/git → Repository (소유자 git) ← integrations/git_cli::GitCli | 설치된 git 실행 파일의 기계용 출력만 읽음: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(층별 파일, 충돌 경로 1개로 합침), NUL 구분 `log`·`for-each-ref` 서식, 통합 diff 문법(hunk 범위 수만큼 줄 읽기, 파일당 4000줄·8 MiB). 추적 안 된 파일은 `ls-files --others --exclude-standard`, 내용은 `diff --no-index /dev/null`. `GIT_OPTIONAL_LOCKS=0`(index 잠금 안 잡음), `--literal-pathspecs`, 사용자 입력 이름은 `-`로 시작 금지·`--end-of-options`, Windows는 콘솔 창 없이 실행 |
-| 6-6 | app → storage_io::AppData + loom_file + loom_git::Workbench | git_pick_folder·git_open·git_overview·git_set_base·git_files·git_patch·git_switch·git_create_branch, git-view.json에 작업 폴더와 저장소 루트별 기준 저장. 전환·생성 후 새 스택 반환, git의 거절은 GIT_REFUSED + git 원문 |
+| 6-6 | app → storage_io::AppData + loom_file + loom_git::Workbench | git_overview(folder: 보이는 워크스페이스의 폴더, 없으면 저장된 작업 폴더)·git_pick_folder·git_open·git_set_base·git_files·git_patch·git_switch·git_create_branch, git-view.json에 작업 폴더와 저장소 루트별 기준 저장. 전환·생성 후 새 스택 반환, git의 거절은 GIT_REFUSED + git 원문 |
 | 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
 | 6-6 | app → skill_bake::seed_document | seed_documents, 가져온 문서·프리셋 원문 + 경로 → 생성 섹션이 붙은 본문 |
@@ -57,8 +59,11 @@
 
 | 파일 | 역할 |
 |---|---|
-| terminal/Terminal.tsx | 초기 화면의 로컬 세션, 공유 프레임 표시와 입력, 파일 끌어놓기 안내와 경로 입력 |
-| services/terminal.ts | 셸 시작·화면 조회·입력·드롭 경로 인용 IPC |
+| terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 1초마다 프레임 조회), 공유 프레임 표시와 입력, 파일 끌어놓기 안내와 경로 입력 |
+| services/terminal.ts | 탭별 셸 시작·화면 조회·입력·종료, 드롭 경로 인용 IPC |
+| sidebar/Sidebar.tsx | 좌측 워크스페이스 목록과 그 아래 탭 칩(접기·펼치기, 추가·닫기·이름 바꾸기, 가운데 클릭 닫기, 우클릭 메뉴). 세션·Git 화면에서만 보임 |
+| state/workspaces.ts | 사이드바 편집 순수 함수(추가·선택·닫기·이름·폴더, 닫힌 탭 목록)와 새 id |
+| services/workspaces.ts | 배치 읽기·저장, 작업 폴더 선택 IPC |
 | services/agents.ts | 채팅 드롭다운 목록·직접 입력 추가/빼기·마지막 선택 저장 IPC |
 | terminal/AgentPicker.tsx | 채팅 입력칸 위 프로바이더 → 모델 → effort 선택(두 목록 맨 위 직접 입력, 모델을 고른 뒤 effort, 실행 중 세션과 다른 선택의 적용 시점 안내) |
 | terminal/agentChoice.ts | 선택 정규화, 모델별 effort, 실행 중 선택과의 비교(전환·다음 실행·다른 에이전트) |
@@ -73,10 +78,10 @@
 | inspector/Scripts.tsx | 스크립트 등록·명세 편집과 로컬 실행 |
 | state/blocks.ts | 경로 중복 회피, 입력 칩 분리 (템플릿 블록 구간은 bake 결과 `blocks`) |
 | FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체·종료 확인 |
-| Workspace.tsx | 좌측 그래프와 상시 속성 패널(데스크톱 높이 조절·내부 스크롤, 모바일 내용 높이) 및 우측 문서 패널 조립 |
+| Workspace.tsx | 사이드바 배치 상태(저장·닫힌 탭의 셸 종료, 읽기 실패 시 저장 안 함), 탭별 터미널 마운트, 좌측 그래프와 상시 속성 패널(데스크톱 높이 조절·내부 스크롤, 모바일 내용 높이) 및 우측 문서 패널 조립 |
 | interactions/shortcuts.ts | 물리 키 기반 단축키 창구와 스코프 층 |
 | interactions/contextMenu.ts | 우클릭 메뉴 창구(화면에 하나만 열기·닫기)와 터치 길게 누르기 |
-| interactions/menus/index.ts | 상황별 우클릭 메뉴 목록 전부(블루프린트, `|` 구분선)와 단일 조립 경로 assemble — 메뉴를 보려면 이 파일 하나만 읽는다 |
+| interactions/menus/index.ts | 상황별 우클릭 메뉴 목록 전부(그래프·터미널·사이드바 빈 곳·워크스페이스·탭 칩)(블루프린트, `|` 구분선)와 단일 조립 경로 assemble — 메뉴를 보려면 이 파일 하나만 읽는다 |
 | interactions/menus/items.ts | 메뉴 항목 정의(대상별 id 유니언·문맥·항목 사전, null이면 빠짐)와 그래프 단축키 표 GRAPH_KEYS |
 | contextMenu/ContextMenu.tsx | 우클릭 메뉴 그리기·화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
 | graph/Graph.tsx | 휠·핀치 확대, 영역 다중 선택·묶음 이동, 스킬·모델 끌어 쌓기/Ctrl 복사, 스크립트 노드 쌓기·분리·Ctrl 공유 및 하위 스택 배치, 연결과 화살표 끝 재연결·해제, 네이티브 드롭 대상 선택 |
@@ -99,7 +104,7 @@
 | services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회, 남음·사용됨 표시 방식 IPC |
 | quota/StatusBar.tsx | 하단바, 에이전트별 summary 창(5h·주간)의 남음/사용됨 %, 1분마다 백엔드 최신값 요청, 로그인 없는 에이전트 숨김, 클릭 시 다이얼로그 |
 | quota/QuotaDialog.tsx | 모든 창의 막대·초기화 시각, 남음·사용됨 토글(저장), 에이전트별 다시 조회 |
-| git/Git.tsx | Git 화면: 작업 폴더 선택, 작업 브랜치 표시·전환, 새 브랜치(이름·시작점) 만들고 전환, 기준 선택(자동=upstream), 화면이 보일 때 5초마다 새로 고침 |
+| git/Git.tsx | Git 화면: 보이는 워크스페이스의 폴더(고른 폴더는 워크스페이스 폴더가 됨), 작업 브랜치 표시·전환, 새 브랜치(이름·시작점) 만들고 전환, 기준 선택(자동=upstream), 화면이 보일 때 5초마다 새로 고침 |
 | git/Stack.tsx | 층 스택: 층 번호와 카드(작업 트리·스테이징·커밋), 펼치면 파일 목록(커밋 파일은 펼칠 때 조회), 파일을 누르면 hunk(작업 트리·스테이징은 새로 고침마다 다시 읽음) |
 | services/git.ts | git 스택·파일·hunk 조회, 폴더·기준 설정, 브랜치 전환·생성 IPC |
 | state/session.ts | 단일·다중 선택, 위치, 묶음 이동과 문서 전환 |

@@ -9,7 +9,12 @@ const border = "1px solid " + c.border;
 export const layout = style({
   height: "100%", display: "flex", flexDirection: "column",
 });
-export const scroll = style({overflow:"auto",flex:1});
+export const scroll = style({overflow:"auto",flex:1,minWidth:0});
+/** Sidebar beside the screens. */
+export const panes = style({display:"flex",flex:1,minHeight:0});
+export const noTab = style({
+  height:"100%",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:p.sm,color:c.textMuted,
+});
 export const nav = style({
   display:"flex",alignItems:"center",padding:"12px 4%",gap:p.sm,
   flexWrap:"wrap",borderBottom:border,background:c.surface,

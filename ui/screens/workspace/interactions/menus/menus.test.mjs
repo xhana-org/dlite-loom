@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildGraphCanvasMenu, buildGraphNodeMenu, buildTerminalMenu, GRAPH_KEYS } from "./index.ts";
+import { assemble, buildGraphCanvasMenu, buildGraphNodeMenu, buildSidebarMenu, buildTabMenu, buildTerminalMenu, buildWorkspaceMenu, GRAPH_KEYS } from "./index.ts";
 import { chordLabel } from "../shortcuts.ts";
 
 const entry = (id) => () => ({ id, label: id });
@@ -52,6 +52,26 @@ test("graph menus call the screen handlers with their target", () => {
 test("terminal copy appears only with selected text", () => {
   assert.deepEqual(ids(buildTerminalMenu({ selectedText: "", body: {} })), ["select-all-text"]);
   assert.deepEqual(ids(buildTerminalMenu({ selectedText: "ls", body: {} })), ["copy-text", "select-all-text"]);
+});
+
+test("workspace and tab chip menus follow their target and limits", () => {
+  const ws = { id: "w1", hasFolder: false, collapsed: false, canAddTab: true, onlyOne: true, tabs: 2, handlers };
+  assert.deepEqual(ids(buildWorkspaceMenu(ws)), ["new-tab", "|rename-workspace", "choose-folder", "toggle-chips"]);
+  const full = buildWorkspaceMenu({ ...ws, hasFolder: true, collapsed: true, canAddTab: false, onlyOne: false });
+  assert.deepEqual(ids(full), ["rename-workspace", "choose-folder", "clear-folder", "toggle-chips", "|close-workspace"]);
+  assert.equal(full[3].label, "탭 펼치기");
+  calls.length = 0;
+  full.forEach((e) => e.run());
+  assert.deepEqual(calls, [["rename", "w1"], ["chooseFolder", "w1"], ["clearFolder", "w1"], ["toggle", "w1"], ["closeWorkspace", "w1"]]);
+
+  assert.deepEqual(ids(buildTabMenu({ id: "t1", hasOthers: false, handlers })), ["rename-tab", "|close-tab"]);
+  const tab = buildTabMenu({ id: "t1", hasOthers: true, handlers });
+  calls.length = 0;
+  tab.forEach((e) => e.run());
+  assert.deepEqual(calls, [["rename", "t1"], ["closeTab", "t1"], ["closeOtherTabs", "t1"]]);
+
+  assert.deepEqual(ids(buildSidebarMenu({ canAdd: true, handlers })), ["add-workspace-folder", "add-workspace-blank"]);
+  assert.deepEqual(buildSidebarMenu({ canAdd: false, handlers }), []);
 });
 
 test("chord labels", () => {

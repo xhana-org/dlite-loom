@@ -8,6 +8,7 @@ pub enum Record {
     QuotaView,
     AgentChoices,
     GitView,
+    Workspaces,
 }
 
 pub struct AppData(pub PathBuf);
@@ -22,6 +23,7 @@ impl AppData {
             Record::QuotaView => "quota-view.json",
             Record::AgentChoices => "agent-choices.json",
             Record::GitView => "git-view.json",
+            Record::Workspaces => "workspaces.json",
         };
         operation(&self.0.join(name))
     }

@@ -20,8 +20,9 @@ fn size(cols: u16, rows: u16) -> PtySize {
 impl loom_contract::Shell for LocalShell {
     type Reader = Box<dyn Read + Send>;
     type Writer = Box<dyn Write + Send>;
+    type Directory = std::path::Path;
 
-    fn open(cols: u16, rows: u16) -> Option<(Self, Self::Reader, Self::Writer)> {
+    fn open(cols: u16, rows: u16, directory: Option<&std::path::Path>) -> Option<(Self, Self::Reader, Self::Writer)> {
         let pair = native_pty_system().openpty(size(cols, rows)).ok()?;
         #[cfg(windows)]
         let mut cmd = CommandBuilder::new("powershell.exe");
@@ -40,8 +41,9 @@ impl loom_contract::Shell for LocalShell {
         #[cfg(not(windows))]
         integration::unix(&mut cmd);
         cmd.env("TERM", "xterm-256color");
-        if let Some(home) = std::env::home_dir() {
-            cmd.cwd(home);
+        // A workspace folder that is gone (moved, unmounted) falls back to home.
+        if let Some(folder) = directory.filter(|d| d.is_dir()).map(std::path::Path::to_path_buf).or_else(std::env::home_dir) {
+            cmd.cwd(folder);
         }
         let reader = pair.master.try_clone_reader().ok()?;
         let writer = pair.master.take_writer().ok()?;
@@ -71,7 +73,7 @@ impl Drop for LocalShell {
 fn conpty_roundtrip() {
     use loom_contract::Shell;
     use std::{sync::mpsc::sync_channel, thread, time::Duration};
-    let (shell, mut reader, mut writer) = LocalShell::open(80, 24).unwrap();
+    let (shell, mut reader, mut writer) = LocalShell::open(80, 24, None).unwrap();
     let (tx, rx) = sync_channel(1);
     thread::spawn(move || {
         let mut ready = false;

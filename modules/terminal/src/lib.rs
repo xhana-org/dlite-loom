@@ -19,6 +19,7 @@ use alacritty_terminal::{
 use loom_contract::Shell;
 use shell_marks::{Mark, Piece};
 use std::{
+    collections::HashMap,
     io::{Read, Write},
     sync::{
         Arc, Mutex,
@@ -30,6 +31,8 @@ use std::{
 
 type Result<T> = std::result::Result<T, &'static str>;
 const HISTORY_LIMIT: usize = 512;
+/// Live sessions at once, one per sidebar tab. Starting one more is refused.
+pub const MAX_SESSIONS: usize = 64;
 
 #[derive(Clone, Copy)]
 struct Size(u16, u16);
@@ -128,10 +131,12 @@ struct Session<P> {
     launched: Option<Choice>,
     queue: launch::Queue,
 }
-pub struct Console<P>(Mutex<Option<Session<P>>>);
+/// Terminal sessions by tab id. Each has its own shell, screen, chat pacing and queues; the map
+/// lock is held only to find or swap a session, so one tab's work never waits on another's.
+pub struct Console<P>(Mutex<HashMap<String, Arc<Mutex<Session<P>>>>>);
 impl<P> Default for Console<P> {
     fn default() -> Self {
-        Self(Mutex::new(None))
+        Self(Mutex::new(HashMap::new()))
     }
 }
 impl<P: Shell> Console<P>
@@ -139,16 +144,23 @@ where
     P::Reader: Read + Send + 'static,
     P::Writer: Write + Send + 'static,
 {
-    pub fn start(&self, cols: u16, rows: u16) -> Result<()> {
-        let mut slot = self.0.lock().unwrap();
-        if let Some(s) = slot.as_mut() {
+    fn session(&self, tab: &str) -> Result<Arc<Mutex<Session<P>>>> {
+        self.0.lock().unwrap().get(tab).cloned().ok_or("closed")
+    }
+    /// Starts the tab's shell in `directory`, or lets a running one be shown again.
+    pub fn start(&self, tab: &str, cols: u16, rows: u16, directory: Option<&P::Directory>) -> Result<()> {
+        let mut sessions = self.0.lock().unwrap();
+        if let Some(s) = sessions.get(tab) {
+            let mut s = s.lock().unwrap();
             if !s.engine.lock().unwrap().ended {
                 s.previous = None;
                 return Ok(());
             }
+        } else if sessions.len() >= MAX_SESSIONS {
+            return Err("sessions");
         }
         let initial = Size(cols.clamp(10, 320), rows.clamp(3, 120));
-        let (shell, mut reader, mut writer) = P::open(initial.0, initial.1).ok_or("start")?;
+        let (shell, mut reader, mut writer) = P::open(initial.0, initial.1, directory).ok_or("start")?;
         let (tx, rx) = sync_channel::<WriteRequest>(64);
         let size = Arc::new(Mutex::new(initial));
         let replies = Replies {
@@ -211,7 +223,7 @@ where
             e.ended = true;
             e.dirty = true;
         });
-        *slot = Some(Session {
+        let replaced = sessions.insert(tab.to_owned(), Arc::new(Mutex::new(Session {
             directory: Default::default(),
             cadence: Default::default(),
             view_changed: false,
@@ -225,26 +237,33 @@ where
             submitted,
             launched: None,
             queue: Default::default(),
-        });
+        })));
+        drop(sessions);
+        drop(replaced);
         Ok(())
     }
+    /// Ends the tab's shell (the shell process is killed when its session drops).
+    pub fn close(&self, tab: &str) {
+        let removed = self.0.lock().unwrap().remove(tab);
+        drop(removed);
+    }
     /// How long chat holds back new output after a submit (default 500 ms, zero disables).
-    pub fn set_submit_settle(&self, settle: std::time::Duration) {
-        if let Some(s) = self.0.lock().unwrap().as_mut() {
-            s.cadence.set_settle(settle);
+    pub fn set_submit_settle(&self, tab: &str, settle: std::time::Duration) {
+        if let Ok(s) = self.session(tab) {
+            s.lock().unwrap().cadence.set_settle(settle);
         }
     }
-    pub fn open_link<T>(&self, target:&str, open:impl FnOnce(&str)->Result<T>)->Result<T>{
-        let slot=self.0.lock().unwrap();
-        if !slot.as_ref().is_some_and(|s| s.cadence.shows_link(target)) {
+    pub fn open_link<T>(&self, tab: &str, target:&str, open:impl FnOnce(&str)->Result<T>)->Result<T>{
+        let shown = self.session(tab).is_ok_and(|s| s.lock().unwrap().cadence.shows_link(target));
+        if !shown {
             return Err("link");
         }
-        drop(slot);
         open(target)
     }
-    pub fn input(&self, input: Input) -> Result<()> {
-        let mut slot = self.0.lock().unwrap();
-        let s = slot.as_mut().ok_or("closed")?;
+    pub fn input(&self, tab: &str, input: Input) -> Result<()> {
+        let session = self.session(tab)?;
+        let mut guard = session.lock().unwrap();
+        let s = &mut *guard;
         let mut e = s.engine.lock().unwrap();
         if e.ended {
             return Err("closed");
@@ -378,9 +397,10 @@ where
         }
         Ok(())
     }
-    pub fn frame(&self, chat: bool) -> Option<Frame> {
-        let mut slot = self.0.lock().unwrap();
-        let s = slot.as_mut()?;
+    pub fn frame(&self, tab: &str, chat: bool) -> Option<Frame> {
+        let session = self.session(tab).ok()?;
+        let mut guard = session.lock().unwrap();
+        let s = &mut *guard;
         let mut e = s.engine.lock().unwrap();
         e.flush_sync();
         let mut log = s.submitted.lock().unwrap();
@@ -536,7 +556,8 @@ mod tests {
     impl Shell for FakeShell {
         type Reader = std::io::PipeReader;
         type Writer = Written;
-        fn open(_: u16, _: u16) -> Option<(Self, Self::Reader, Self::Writer)> {
+        type Directory = str;
+        fn open(_: u16, _: u16, _: Option<&str>) -> Option<(Self, Self::Reader, Self::Writer)> {
             let (reader, writer) = std::io::pipe().ok()?;
             let written = Arc::new(Mutex::new(Vec::new()));
             *FAKE.lock().unwrap() = Some((writer, written.clone()));
@@ -547,11 +568,46 @@ mod tests {
         }
     }
 
+    // A shell that prints nothing and keeps its pipe open, so sessions stay alive.
+    struct QuietShell(#[allow(dead_code)] std::io::PipeWriter);
+    impl Shell for QuietShell {
+        type Reader = std::io::PipeReader;
+        type Writer = std::io::Sink;
+        type Directory = str;
+        fn open(_: u16, _: u16, _: Option<&str>) -> Option<(Self, Self::Reader, Self::Writer)> {
+            let (reader, writer) = std::io::pipe().ok()?;
+            Some((QuietShell(writer), reader, std::io::sink()))
+        }
+        fn resize(&self, _: u16, _: u16) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn tabs_keep_separate_sessions_and_closing_one_leaves_the_rest() {
+        let console = Console::<QuietShell>::default();
+        console.start("a", 40, 6, None).unwrap();
+        console.start("b", 40, 6, None).unwrap();
+        console.input("a", Input::Resize { cols: 20, rows: 4 }).unwrap();
+        assert_eq!(console.session("a").unwrap().lock().unwrap().size.lock().unwrap().0, 20);
+        assert_eq!(console.session("b").unwrap().lock().unwrap().size.lock().unwrap().0, 40);
+        console.close("a");
+        assert_eq!(console.input("a", Input::Text("x".into())), Err("closed"));
+        assert!(console.frame("a", false).is_none());
+        assert!(console.input("b", Input::Text("x".into())).is_ok());
+        for i in 1..MAX_SESSIONS {
+            console.start(&format!("t{i}"), 40, 6, None).unwrap();
+        }
+        assert_eq!(console.start("one-more", 40, 6, None), Err("sessions"));
+        // A tab already open is shown again, not counted twice.
+        assert!(console.start("b", 40, 6, None).is_ok());
+    }
+
     #[test]
     fn a_chat_choice_starts_the_agent_then_types_the_prompt_and_switches_later() {
         use std::time::Duration;
         let console = Console::<FakeShell>::default();
-        console.start(60, 8).unwrap();
+        console.start("t1", 60, 8, None).unwrap();
         let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
         let settle = || thread::sleep(Duration::from_millis(150));
         let typed = |written: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned();
@@ -564,40 +620,40 @@ mod tests {
 
         out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
-        console.frame(true);
-        console.input(ask(pick("opus", "high"), "hello")).unwrap();
+        console.frame("t1", true);
+        console.input("t1", ask(pick("opus", "high"), "hello")).unwrap();
         settle();
         assert_eq!(typed(&written), "claude --model opus --effort high\r");
 
         // The agent starts and draws an empty editor; the prompt follows once it is there.
         out.write_all(b"\r\n\x1b]133;C\x07\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
         settle();
-        console.frame(true);
-        assert_eq!(console.input(Input::Submit("too soon".into())), Err("queued"));
+        console.frame("t1", true);
+        assert_eq!(console.input("t1", Input::Submit("too soon".into())), Err("queued"));
         thread::sleep(Duration::from_millis(700));
-        console.frame(true);
+        console.frame("t1", true);
         settle();
         assert_eq!(typed(&written), "\x1b[200~hello\x1b[201~\r");
-        assert_eq!(console.0.lock().unwrap().as_ref().unwrap().launched, Some(pick("opus", "high")));
+        assert_eq!(console.session("t1").unwrap().lock().unwrap().launched, Some(pick("opus", "high")));
 
         // A new choice for the running session goes through its own commands, then the prompt.
-        console.input(ask(pick("sonnet", "low"), "again")).unwrap();
+        console.input("t1", ask(pick("sonnet", "low"), "again")).unwrap();
         let mut sent = String::new();
         for _ in 0..30 {
             thread::sleep(Duration::from_millis(100));
-            console.frame(true);
+            console.frame("t1", true);
             sent += &typed(&written);
         }
         assert_eq!(sent, "\x1b[200~/model sonnet\x1b[201~\r\x1b[200~/effort low\x1b[201~\r\x1b[200~again\x1b[201~\r");
         let other = Choice { provider: "codex".into(), ..Default::default() };
-        assert_eq!(console.input(ask(other, "x")), Err("provider"));
+        assert_eq!(console.input("t1", ask(other, "x")), Err("provider"));
 
         // Back at the shell prompt, the next send launches again.
         out.write_all(b"\x1b[?2004l\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
-        console.frame(true);
-        assert!(console.0.lock().unwrap().as_ref().unwrap().launched.is_none());
-        console.input(ask(pick("", ""), "")).unwrap();
+        console.frame("t1", true);
+        assert!(console.session("t1").unwrap().lock().unwrap().launched.is_none());
+        console.input("t1", ask(pick("", ""), "")).unwrap();
         settle();
         assert_eq!(typed(&written), "claude\r");
     }
