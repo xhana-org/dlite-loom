@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { Choice } from "./agents";
 
 export type Run = { text:string; width:number; fg:string; bg:string; style:number; link:string|null };
@@ -19,6 +20,10 @@ export const SUBMIT_SETTLE_MS = 500;
 /** Every session call names its tab: each sidebar tab has its own shell. */
 export const start = (tab:string, size:Size, directory:string|null) => invoke<boolean>("terminal_start",{tab,...size,settleMs:SUBMIT_SETTLE_MS,directory});
 export const readFrame = (tab:string, chat:boolean) => invoke<Frame|null>("terminal_frame",{tab,chat});
+/** True when nothing waits to be read: the tab may stop reading until `onWake` names it. */
+export const rest = (tab:string) => invoke<boolean>("terminal_rest",{tab});
+/** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */
+export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake",event=>wake(event.payload));
 export const send = (tab:string, input:Input) => invoke<void>("terminal_input",{tab,input});
 /** Ends a closed tab's shell. */
 export const close = (tab:string) => invoke<void>("terminal_close",{tab});

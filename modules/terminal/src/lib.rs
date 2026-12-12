@@ -78,6 +78,8 @@ struct Engine {
     shell: shell_marks::ShellState,
     dirty: bool,
     ended: bool,
+    /// Set by `Console::rest`; runs once at the next output.
+    wake: Option<Box<dyn FnOnce() + Send>>,
 }
 impl Engine {
     fn feed(&mut self, bytes: &[u8]) {
@@ -183,6 +185,7 @@ where
             shell: Default::default(),
             dirty: true,
             ended: false,
+            wake: None,
         }));
         let submitted = Arc::new(Mutex::new(WriteLog::default()));
         let written = submitted.clone();
@@ -214,14 +217,29 @@ where
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
-                    Ok(n) => output.lock().unwrap().feed(&buf[..n]),
+                    Ok(n) => {
+                        let wake = {
+                            let mut e = output.lock().unwrap();
+                            e.feed(&buf[..n]);
+                            e.wake.take()
+                        };
+                        if let Some(wake) = wake {
+                            wake();
+                        }
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 }
             }
-            let mut e = output.lock().unwrap();
-            e.ended = true;
-            e.dirty = true;
+            let wake = {
+                let mut e = output.lock().unwrap();
+                e.ended = true;
+                e.dirty = true;
+                e.wake.take()
+            };
+            if let Some(wake) = wake {
+                wake();
+            }
         });
         let replaced = sessions.insert(tab.to_owned(), Arc::new(Mutex::new(Session {
             directory: Default::default(),
@@ -397,6 +415,28 @@ where
         }
         Ok(())
     }
+    /// For a hidden tab with nothing to show: when a read would find nothing (no new output,
+    /// queued launch input, report batch, or chat frame held for pacing), keeps `wake` to run
+    /// once at the shell's next output and returns true, so the tab can stop reading until then.
+    pub fn rest(&self, tab: &str, wake: impl FnOnce() + Send + 'static) -> bool {
+        let Ok(session) = self.session(tab) else {
+            return false;
+        };
+        let s = session.lock().unwrap();
+        let mut e = s.engine.lock().unwrap();
+        let quiet = !e.dirty
+            && !e.ended
+            && e.parser.sync_timeout().sync_timeout().is_none()
+            && !s.reports.busy()
+            && s.queue.is_empty()
+            && !s.view_changed
+            && s.cadence.idle()
+            && !s.submitted.lock().unwrap().changed;
+        if quiet {
+            e.wake = Some(Box::new(wake));
+        }
+        quiet
+    }
     pub fn frame(&self, tab: &str, chat: bool) -> Option<Frame> {
         let session = self.session(tab).ok()?;
         let mut guard = session.lock().unwrap();
@@ -486,6 +526,7 @@ mod tests {
             shell: Default::default(),
             dirty: false,
             ended: false,
+            wake: None,
         }
     }
 
@@ -603,9 +644,61 @@ mod tests {
         assert!(console.start("b", 40, 6, None).is_ok());
     }
 
+    // Tests that drive FakeShell share its pipe slot, so they take turns.
+    static FAKE_TURN: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_resting_tab_is_woken_by_its_next_output_only() {
+        use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let console = Console::<FakeShell>::default();
+        assert!(!console.rest("none", || {}));
+        console.start("t1", 60, 8, None).unwrap();
+        let (mut out, _) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = |tx: &std::sync::mpsc::Sender<&'static str>, name| {
+            let tx = tx.clone();
+            move || tx.send(name).unwrap()
+        };
+
+        // Fresh output waits to be read.
+        out.write_all(b"$ ").unwrap();
+        settle();
+        assert!(!console.rest("t1", || {}));
+        assert!(console.frame("t1", false).is_some());
+        assert!(console.rest("t1", wake(&tx, "first")));
+        assert!(rx.try_recv().is_err());
+
+        // The next output runs the wake once; later output runs nothing until it rests again.
+        out.write_all(b"ls\r\n").unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok("first"));
+        out.write_all(b"a b c\r\n").unwrap();
+        settle();
+        assert!(rx.try_recv().is_err());
+        assert!(!console.rest("t1", || {}));
+
+        // A chat frame held back by pacing still has to be read, though no output comes.
+        thread::sleep(Duration::from_millis(300));
+        assert!(console.frame("t1", true).is_some());
+        out.write_all(b"d\r\n").unwrap();
+        settle();
+        assert!(console.frame("t1", true).is_none());
+        assert!(!console.rest("t1", || {}));
+        thread::sleep(Duration::from_millis(300));
+        assert!(console.frame("t1", true).is_some());
+        assert!(console.rest("t1", wake(&tx, "second")));
+
+        // The shell ending wakes it too.
+        drop(out);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok("second"));
+        assert!(console.frame("t1", false).is_some_and(|f| f.ended));
+    }
+
     #[test]
     fn a_chat_choice_starts_the_agent_then_types_the_prompt_and_switches_later() {
         use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let console = Console::<FakeShell>::default();
         console.start("t1", 60, 8, None).unwrap();
         let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
@@ -630,6 +723,8 @@ mod tests {
         settle();
         console.frame("t1", true);
         assert_eq!(console.input("t1", Input::Submit("too soon".into())), Err("queued"));
+        // A hidden tab keeps reading while the prompt waits in the launch queue.
+        assert!(!console.rest("t1", || {}));
         thread::sleep(Duration::from_millis(700));
         console.frame("t1", true);
         settle();

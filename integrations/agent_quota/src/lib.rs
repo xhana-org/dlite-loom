@@ -82,18 +82,59 @@ fn codex_log(sessions: &Path) -> Option<Vec<Window>> {
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));
-    files.iter().take(20).find_map(|(_, path)| codex_log_windows(&std::fs::read_to_string(path).ok()?))
+    // Logs grow to tens of MB and the newest entry sits at the end, so each file is read
+    // backwards and the search stops at the first line with limits.
+    files.iter().take(20).find_map(|(_, path)| last_line(path, TAIL_CHUNK, codex_line_windows))
 }
 
-fn codex_log_windows(log: &str) -> Option<Vec<Window>> {
-    log.lines().rev().filter(|line| line.contains("\"rate_limits\"")).find_map(|line| {
-        let event: Value = serde_json::from_str(line).ok()?;
-        let limits = &event["payload"]["rate_limits"];
-        let windows: Vec<Window> = ["primary", "secondary"].iter()
-            .filter_map(|slot| codex_window(slot, &limits[slot], limits[slot]["window_minutes"].as_i64(), limits[slot]["resets_at"].as_i64()))
-            .collect();
-        (!windows.is_empty()).then_some(windows)
-    })
+fn codex_line_windows(line: &[u8]) -> Option<Vec<Window>> {
+    let line = std::str::from_utf8(line).ok()?;
+    if !line.contains("\"rate_limits\"") {
+        return None;
+    }
+    let event: Value = serde_json::from_str(line).ok()?;
+    let limits = &event["payload"]["rate_limits"];
+    let windows: Vec<Window> = ["primary", "secondary"].iter()
+        .filter_map(|slot| codex_window(slot, &limits[slot], limits[slot]["window_minutes"].as_i64(), limits[slot]["resets_at"].as_i64()))
+        .collect();
+    (!windows.is_empty()).then_some(windows)
+}
+
+const TAIL_CHUNK: usize = 64 * 1024;
+
+/// The first `found` answer over the file's lines from the last one back, reading `chunk` bytes
+/// at a time from the end. A line longer than a chunk is joined from its pieces once complete.
+fn last_line<T>(path: &Path, chunk: usize, mut found: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut pos = file.metadata().ok()?.len();
+    let mut buf = vec![0; chunk];
+    // The line being assembled, its later pieces first.
+    let mut pieces: Vec<Vec<u8>> = Vec::new();
+    let mut line = |head: &[u8], pieces: &mut Vec<Vec<u8>>| -> Option<T> {
+        if pieces.is_empty() {
+            return found(head);
+        }
+        let mut whole = head.to_vec();
+        whole.extend(pieces.drain(..).rev().flatten());
+        found(&whole)
+    };
+    while pos > 0 {
+        let start = pos.saturating_sub(chunk as u64);
+        let len = (pos - start) as usize;
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_exact(&mut buf[..len]).ok()?;
+        pos = start;
+        let mut end = len;
+        while let Some(newline) = buf[..end].iter().rposition(|&b| b == b'\n') {
+            if let Some(hit) = line(&buf[newline + 1..end], &mut pieces) {
+                return Some(hit);
+            }
+            end = newline;
+        }
+        pieces.push(buf[..end].to_vec());
+    }
+    line(&[], &mut pieces)
 }
 
 fn codex_api(root: &Path) -> Result<Vec<Window>, QuotaError> {

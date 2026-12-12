@@ -1,4 +1,4 @@
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use loom_storage_io::{AppData, Record};
 #[tauri::command]
 fn templates() -> skill_bake::Templates {
@@ -215,6 +215,16 @@ async fn terminal_frame(state: tauri::State<'_, Terminal>, tab: String, chat: bo
     Ok(state.frame(&tab, chat))
 }
 
+/// A hidden tab with nothing waiting to be read stops reading; `terminal-wake` (payload: tab)
+/// fires once at its shell's next output.
+#[tauri::command]
+async fn terminal_rest(app: tauri::AppHandle, state: tauri::State<'_, Terminal>, tab: String) -> Result<bool, &'static str> {
+    let id = tab.clone();
+    Ok(state.rest(&tab, move || {
+        let _ = app.emit("terminal-wake", id);
+    }))
+}
+
 /// The sidebar's workspaces and tabs as last saved (the starter layout on first run).
 #[tauri::command]
 async fn workspace_layout(app: tauri::AppHandle) -> Result<loom_workspace::Layout, &'static str> {
@@ -361,6 +371,7 @@ pub fn run() {
             terminal_start,
             terminal_input,
             terminal_frame,
+            terminal_rest,
             terminal_link,
             terminal_close,
             terminal_drop_text,

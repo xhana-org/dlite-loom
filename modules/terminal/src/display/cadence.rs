@@ -203,6 +203,11 @@ impl ChatCadence {
         self.immediate = true;
     }
 
+    /// Nothing held back: a read without new output would hand out no frame.
+    pub fn idle(&self) -> bool {
+        !self.pending && self.settle_until.is_none()
+    }
+
     fn settling(&self, now: Instant) -> bool {
         self.settle_until.is_some_and(|until| now < until)
     }
