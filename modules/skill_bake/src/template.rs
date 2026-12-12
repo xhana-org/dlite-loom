@@ -10,7 +10,132 @@ pub struct Output {
     #[serde(skip)]
     cursor: usize,
     pub bindings: Vec<String>,
+    /// The source cut into the spans the editor shows, in order; the n-th keyed span renders as `bindings[n]`.
+    pub blocks: Vec<SourceBlock>,
     pub issues: Vec<Issue>,
+}
+
+/// A span of the template source in UTF-16 units. `key` is set for a top-level tag or block.
+#[derive(Serialize)]
+pub struct SourceBlock {
+    pub start: usize,
+    pub end: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The editable heading text in front of a generated collection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<PromptSpan>,
+}
+
+/// UTF-16 span of a generated block's heading; a YAML heading must stay a single `key:` line.
+#[derive(Serialize)]
+pub struct PromptSpan {
+    pub start: usize,
+    pub end: usize,
+    pub yaml: bool,
+}
+
+const GENERATED: [&str; 4] = ["models", "links", "stack", "references"];
+const YAML_FIELDS: [&str; 4] = ["yaml.roles", "yaml.documents", "yaml.communication", "yaml.instructions"];
+
+struct Span<'a> {
+    start: usize,
+    end: usize,
+    key: Option<&'a str>,
+}
+
+fn utf16(src: &str, byte: usize) -> usize {
+    src[..byte].encode_utf16().count()
+}
+
+// Byte offset of the first `{{#each ...` or `{{yaml.` tag in `text`.
+fn collection(text: &str) -> Option<(usize, bool)> {
+    let mut from = 0;
+    while let Some(offset) = text[from..].find("{{") {
+        let at = from + offset;
+        let inner = text[at + 2..].trim_start();
+        if inner.starts_with("yaml.") {
+            return Some((at, true));
+        }
+        if let Some(rest) = inner.strip_prefix("#each") && rest.starts_with(char::is_whitespace) {
+            return Some((at, false));
+        }
+        from = at + 2;
+    }
+    None
+}
+
+fn prompt(src: &str, span: &Span) -> Option<PromptSpan> {
+    let key = span.key?;
+    if !GENERATED.contains(&key) && !YAML_FIELDS.contains(&key) {
+        return None;
+    }
+    let block = &src[span.start..span.end];
+    let opening = block
+        .strip_prefix("{{")
+        .filter(|rest| rest.trim_start().strip_prefix("#if").is_some_and(|k| k.starts_with(char::is_whitespace)))
+        .and_then(|rest| rest.find("}}"))
+        .map_or(0, |end| end + 4);
+    let rest = &block[opening..];
+    let (at, yaml) = collection(rest)?;
+    let prefix = &rest[..at];
+    let leading = prefix.len() - prefix.trim_start().len();
+    let text = prefix.trim();
+    let start = span.start + opening + leading;
+    Some(PromptSpan { start: utf16(src, start), end: utf16(src, start + text.len()), yaml })
+}
+
+/// Cuts the source into top-level spans: plain text and whole tags or blocks.
+/// A YAML field keeps its `key:` label and its line break, so it moves as one piece.
+pub fn source_blocks(src: &str) -> Vec<SourceBlock> {
+    let mut spans: Vec<Span> = match parse(src, &mut 0, None, 0) {
+        Err(_) => vec![Span { start: 0, end: src.len(), key: None }],
+        Ok(parts) => {
+            let starts: Vec<(usize, Option<&str>)> = parts
+                .iter()
+                .map(|part| match part {
+                    Part::Text(t) => (t.as_ptr() as usize - src.as_ptr() as usize, None),
+                    Part::Tag { key, at, .. } => (*at, Some(*key)),
+                })
+                .collect();
+            starts
+                .iter()
+                .enumerate()
+                .map(|(i, &(start, key))| Span { start, end: starts.get(i + 1).map_or(src.len(), |s| s.0), key })
+                .collect()
+        }
+    };
+    for i in 0..spans.len() {
+        if !spans[i].key.is_some_and(|k| YAML_FIELDS.contains(&k)) {
+            continue;
+        }
+        if i > 0 && spans[i - 1].key.is_none() {
+            let text = &src[spans[i - 1].start..spans[i].start];
+            let line = text.rfind(['\r', '\n']).map_or(0, |n| n + 1);
+            let label = text[line..].trim_end_matches([' ', '\t']);
+            if label.len() > 1 && label.ends_with(':') {
+                let at = spans[i - 1].start + line;
+                spans[i - 1].end = at;
+                spans[i].start = at;
+            }
+        }
+        if let Some(next) = spans.get(i + 1).filter(|n| n.key.is_none()) {
+            let text = &src[next.start..next.end];
+            let newline = if text.starts_with("\r\n") { 2 } else if text.starts_with('\n') { 1 } else { 0 };
+            spans[i].end += newline;
+            spans[i + 1].start += newline;
+        }
+    }
+    spans
+        .iter()
+        .filter(|s| s.key.is_some() || s.end > s.start)
+        .map(|s| SourceBlock {
+            start: utf16(src, s.start),
+            end: utf16(src, s.end),
+            key: s.key.map(str::to_owned),
+            prompt: prompt(src, s),
+        })
+        .collect()
 }
 
 #[derive(Clone, Serialize)]
@@ -123,6 +248,7 @@ impl Output {
     }
 
     pub fn render(&mut self, src: &str, root: &Value) {
+        self.blocks = source_blocks(src);
         match parse(src, &mut 0, None, 0) {
             Err(at) => self.located(src, at, "SYNTAX", ""),
             Ok(parts) => {

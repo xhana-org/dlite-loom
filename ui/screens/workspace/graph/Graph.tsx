@@ -79,7 +79,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       const withinRow = p.y > c.y + 4 && p.y < c.y + c.height - 4;
       const parentRow = c.host && (!withinRow || node(c.id)?.kind === "Script");
       const candidate = kind === "Script" ? (parentRow ? c.host : c.id) : c.root;
-      if (!candidate || !canDock(project,kind,candidate,drag?.copy ? undefined : id)) continue;
+      if (!candidate || !canDock(w.state.rules,project,kind,candidate,drag?.copy ? undefined : id)) continue;
       const distance = Math.hypot(Math.max(c.x-p.x,0,p.x-c.x-width+dockIndent*(c.depth ?? 0)),
         Math.max(c.y-p.y,0,p.y-c.y-c.height));
       if (distance < best) {
@@ -166,7 +166,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     if (id && e.button !== 0 && e.button !== 2) return;
     const card = cards().find(c => c.id === id && c.host === host);
     // Stackable cards are carried: dropped on a role they stack, Ctrl copies them.
-    if (id && card && !link && e.button === 0 && !e.shiftKey && stackable(node(id)?.kind) &&
+    if (id && card && !link && e.button === 0 && !e.shiftKey && stackable(w.state.rules,node(id)?.kind) &&
         !(session.selected.length > 1 && session.selected.includes(id))) {
       const copy = e.ctrlKey || e.metaKey;
       if (!copy) w.pick(id);
@@ -510,7 +510,7 @@ export function Graph(props: { edit: (id: string) => void }) {
           </Show>
           <Show when={draft()}>{active => <>
             <Show when={active().target}>{target =>
-              <Show when={active().port !== undefined && !stackable(node(target())?.kind) && !stackable(node(active().source)?.kind)}>
+              <Show when={active().port !== undefined && !stackable(w.state.rules,node(target())?.kind) && !stackable(w.state.rules,node(active().source)?.kind)}>
                 <g class={css.ports}>
                   <circle cx={ports(box(target()))[active().port!]?.x}
                     cy={ports(box(target()))[active().port!]?.y} r="2.5" data-snap="true"/>

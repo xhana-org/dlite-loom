@@ -14,7 +14,7 @@ const p = w.state.project;
 
 
 function workerSelected() {
-  return w.node?.kind === "Role" && !isOrchestrator(p,w.node.id);
+  return w.node?.kind === "Role" && !isOrchestrator(w.state.rules,p,w.node.id);
 }
 
 function Stack() {
@@ -97,7 +97,7 @@ function Stack() {
       <div class={css.row}>
         <Show when={w.node?.kind !== "Script" && w.node?.kind !== "Model"}>
         <For each={Object.keys(properties).filter(kind => kind !== "ReportType") as Exclude<PropertyKind,"ReportType">[]}>{kind =>
-          <Show when={kind === "Thinking" || (w.node?.kind === "Role" && (kind === "DelegateLang" || !isOrchestrator(p,w.node.id)))}>
+          <Show when={kind === "Thinking" || (w.node?.kind === "Role" && (kind === "DelegateLang" || !isOrchestrator(w.state.rules,p,w.node.id)))}>
             <button disabled={w.node?.stack.some(i => i.kind === kind)} onClick={() => w.append(kind)}>+ {properties[kind].label}</button>
           </Show>}
         </For>
@@ -184,7 +184,7 @@ export function Inspector(props:{collapse:()=>void}) {
           <Routing />
         </Show>
       </Show>
-      <Show when={single() && acceptsScript(w.node?.kind)}><Scripts/></Show>
+      <Show when={single() && acceptsScript(w.state.rules,w.node?.kind)}><Scripts/></Show>
     </>
   );
 }

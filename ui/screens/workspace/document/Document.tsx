@@ -1,11 +1,11 @@
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
-import { bake, templates, type Result } from "../../../services/bake";
+import { bake, templates, type Result, type SourceBlock } from "../../../services/bake";
 import { native } from "../../../services/external";
 import { work as w } from "../state/workspaceStore";
-import { formatLabel, parts, property, documentBlocks, injectionPrompt } from "../state/blocks";
+import { formatLabel, parts, property } from "../state/blocks";
 import * as css from "../Workspace.css";
 import * as local from "./Document.css";
-import { mountPrompt } from "./Prompt";
+import { mountPrompt, type Prompt } from "./Prompt";
 import { attachGrip } from "./reorder";
 import { Catalog } from "./Catalog";
 
@@ -22,6 +22,17 @@ function serialize(root: Node): string {
   if (root instanceof HTMLBRElement) return "\n";
   return Array.from(root.childNodes, (child,i) =>
     (i && child instanceof HTMLDivElement ? "\n" : "") + serialize(child)).join("");
+}
+
+// The source as the backend cut it; without a bake the whole source is plain text.
+function sourceBlocks(source: string, result?: Result) {
+  const blocks: SourceBlock[] = result?.blocks.length ? result.blocks : [{start:0, end:source.length}];
+  return blocks.map(({start, end, key, prompt: p}) => ({
+    key,
+    source: source.slice(start, end),
+    prompt: p && ({before:source.slice(start,p.start), text:source.slice(p.start,p.end),
+      after:source.slice(p.end,end), yaml:p.yaml} satisfies Prompt),
+  }));
 }
 
 function focusWriting(e:FocusEvent & {currentTarget:HTMLDivElement}) {
@@ -109,7 +120,7 @@ function Editor() {
     }
     let binding = 0;
     const occurrences = new Map<string,number>();
-    for (const block of documentBlocks(source)) {
+    for (const block of sourceBlocks(source, result)) {
       if (block.key !== undefined) {
         const span = document.createElement("span");
         span.contentEditable = "false";
@@ -118,7 +129,7 @@ function Editor() {
         span.title = names[block.key] ?? "연결된 값";
         const index = binding++;
         const value = result?.bindings[index];
-        const prompt = injectionPrompt(block);
+        const prompt = block.prompt;
         if (prompt) {
           span.className = css.block;
           span.dataset.label = span.title + " - 자동 주입 됨";
@@ -237,7 +248,8 @@ function Editor() {
       if (ticket === revision) setError(() => "문서를 불러올 수 없습니다.");
     }
   }
-  createEffect(() => [w.state.revision, preview()], () => {
+  // The body is tracked too: the bundled preset receives its generated sections after it opens.
+  createEffect(() => [w.state.revision, preview(), w.node?.body], () => {
     if (ready && paper.contains(document.activeElement)) return;
     const timer = setTimeout(() => void refresh(), 60);
     return () => clearTimeout(timer);

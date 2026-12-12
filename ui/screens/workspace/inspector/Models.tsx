@@ -41,7 +41,7 @@ export function Models() {
           {host()?.name}에 일을 보내는 문서에 체크한 모델만 들어갑니다.
         </Show>
       </span>
-      <Show when={isOrchestrator(w.state.project, host()?.id ?? "")}>
+      <Show when={isOrchestrator(w.state.rules,w.state.project, host()?.id ?? "")}>
         <span role="alert">오케스트레이터에는 모델을 붙일 수 없습니다.</span>
       </Show>
       <For each={options()}>
