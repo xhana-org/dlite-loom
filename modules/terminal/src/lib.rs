@@ -6,7 +6,7 @@ mod launch;
 pub use launch::{shell_env, Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
-pub use display::Frame;
+pub use display::{AgentWait, Frame};
 pub use input::Input;
 
 use alacritty_terminal::{
@@ -78,14 +78,19 @@ struct Engine {
     shell: shell_marks::ShellState,
     dirty: bool,
     ended: bool,
+    /// When the program last wrote to the screen; a still screen means the agent is idle.
+    output_at: Instant,
     /// Set by `Console::rest`; runs once at the next output.
     wake: Option<Box<dyn FnOnce() + Send>>,
 }
 impl Engine {
     fn feed(&mut self, bytes: &[u8]) {
-        let Self { term, parser, scanner, shell, .. } = self;
+        let Self { term, parser, scanner, shell, output_at, .. } = self;
         scanner.scan(bytes, |piece| match piece {
-            Piece::Output(bytes) => parser.advance(term, bytes),
+            Piece::Output(bytes) => {
+                *output_at = Instant::now();
+                parser.advance(term, bytes);
+            }
             Piece::Mark(Mark::Prompt) => {
                 shell.seen = true;
                 shell.at_prompt = true;
@@ -131,9 +136,29 @@ struct Session<P> {
     submitted: Arc<Mutex<WriteLog>>,
     /// Submissions numbered so far; the next one gets this number.
     turns: u64,
-    /// The choice this window started the running agent with; cleared at the next shell prompt.
+    /// The choice this window started the running agent with, including switches still
+    /// waiting in `queue`; cleared at the next shell prompt.
     launched: Option<Choice>,
+    /// The choice the agent runs now: `launched` without the switches still waiting.
+    applied: Option<Choice>,
     queue: launch::Queue,
+}
+/// A model or effort picked in chat while the agent this window started runs: the CLI's own
+/// commands wait for the agent to be idle with an empty editor. A change the CLI cannot make
+/// itself, or one for another agent, waits for the next launch instead.
+fn switch(launched: &mut Option<Choice>, applied: Option<&Choice>, queue: &mut launch::Queue, choice: Choice) {
+    if queue.has_prompt() {
+        return;
+    }
+    let Some(lines) = applied.and_then(|applied| applied.switch_lines(&choice)) else {
+        return;
+    };
+    if lines.is_empty() {
+        queue.clear();
+    } else {
+        queue.wait(lines, Instant::now());
+    }
+    *launched = Some(choice);
 }
 /// Terminal sessions by tab id. Each has its own shell, screen, chat pacing and queues; the map
 /// lock is held only to find or swap a session, so one tab's work never waits on another's.
@@ -187,6 +212,7 @@ where
             shell: Default::default(),
             dirty: true,
             ended: false,
+            output_at: Instant::now(),
             wake: None,
         }));
         let submitted = Arc::new(Mutex::new(WriteLog::default()));
@@ -257,6 +283,7 @@ where
             previous: None,
             submitted,
             launched: None,
+            applied: None,
             queue: Default::default(),
         })));
         drop(sessions);
@@ -310,7 +337,12 @@ where
                 return Ok(());
             }
             _ if s.reports.busy() => return Err("sending"),
-            Input::Submit(_) | Input::Ask { .. } if !s.queue.is_empty() => return Err("queued"),
+            Input::Submit(_) | Input::Ask { .. } if s.queue.has_prompt() => return Err("queued"),
+            Input::Switch(choice) => {
+                switch(&mut s.launched, s.applied.as_ref(), &mut s.queue, choice);
+                e.dirty = true;
+                return Ok(());
+            }
             _ => {}
         }
         // A chat send with a provider picked: start the agent with that choice at a shell prompt,
@@ -323,24 +355,33 @@ where
                     let first = (!prompt.trim().is_empty()).then_some(prompt);
                     launched = Some((choice, first));
                     Input::Submit(command)
-                } else {
-                    match &s.launched {
-                        Some(running) if running.provider != choice.provider => return Err("provider"),
-                        Some(running) if *running != choice => {
-                            if let Some(mut lines) = running.switches(&choice) {
-                                if !prompt.trim().is_empty() {
-                                    lines.push(prompt);
-                                }
-                                s.queue.set(lines, Instant::now());
-                                s.launched = Some(choice);
-                                e.dirty = true;
-                                return Ok(());
-                            }
-                            Input::Submit(prompt)
-                        }
-                        _ => Input::Submit(prompt),
+                } else if s.launched.as_ref().is_some_and(|running| running.provider == choice.provider) {
+                    // Switches go out first (recomputed from what the agent runs now), then the prompt.
+                    let lines = s.applied.as_ref().and_then(|applied| applied.switch_lines(&choice));
+                    if let Some(lines) = lines {
+                        s.launched = Some(choice);
+                        s.queue.set(lines, Instant::now());
                     }
+                    if s.queue.is_empty() {
+                        Input::Submit(prompt)
+                    } else {
+                        if !prompt.trim().is_empty() {
+                            s.queue.push(launch::Line::prompt(prompt));
+                        }
+                        e.dirty = true;
+                        return Ok(());
+                    }
+                } else if s.launched.is_some() {
+                    return Err("provider");
+                } else {
+                    Input::Submit(prompt)
                 }
+            }
+            Input::Submit(prompt) if s.queue.switching() => {
+                // A plain send waits behind the switch it was typed after.
+                s.queue.push(launch::Line::prompt(prompt));
+                e.dirty = true;
+                return Ok(());
             }
             other => other,
         };
@@ -413,8 +454,9 @@ where
         let bytes = input.encode(*e.term.mode())?;
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
         if let Some((choice, first)) = launched {
-            s.queue.set(first.into_iter().collect(), Instant::now());
-            s.launched = Some(choice);
+            s.queue.set(first.into_iter().map(launch::Line::prompt).collect(), Instant::now());
+            s.launched = Some(choice.clone());
+            s.applied = Some(choice);
         }
         if entered {
             // The command now runs until the shell marks its next prompt.
@@ -484,30 +526,50 @@ where
         frame.reports = s.reports.status();
         if e.shell.seen && e.shell.at_prompt {
             s.launched = None;
+            s.applied = None;
             s.queue.clear();
-        } else if !s.reports.busy()
-            && let Some(line) = s.queue.next(frame.editor_text().as_deref() == Some(""), Instant::now())
-        {
-            let mut entry = display::Submission::new(&line);
-            if let Some(entry) = entry.as_mut() {
-                entry.turn = s.turns;
-                s.turns += 1;
+        } else if !s.reports.busy() {
+            let now = Instant::now();
+            let editor = frame.editor_text();
+            let ready = launch::Ready {
+                editor_empty: editor.as_deref() == Some(""),
+                quiet: now.saturating_duration_since(e.output_at) >= launch::QUIET,
+            };
+            if let Some(line) = s.queue.next(ready, now) {
+                let mut entry = display::Submission::new(&line.text);
+                if let Some(entry) = entry.as_mut() {
+                    entry.turn = s.turns;
+                    s.turns += 1;
+                }
+                let turn = entry.map_or(s.turns, |entry| entry.turn);
+                let sent = Input::Submit(line.text.clone())
+                    .encode(*e.term.mode())
+                    .ok()
+                    .and_then(|bytes| s.tx.try_send((bytes, entry, None)).ok());
+                if sent.is_some() {
+                    if let Some(then) = line.then {
+                        s.applied = Some(then);
+                    }
+                    s.cadence.interact(now);
+                    s.cadence.submitted(now);
+                    let shell = display::startup::ShellView { at_prompt: false, command: None };
+                    s.view_changed |= s.startup.input(&Input::Submit(line.text), s.previous.as_ref(), Some(&shell), now);
+                    s.startup.begin_at(turn);
+                } else {
+                    s.queue.clear();
+                }
             }
-            let turn = entry.map_or(s.turns, |entry| entry.turn);
-            let sent = Input::Submit(line.clone())
-                .encode(*e.term.mode())
-                .ok()
-                .and_then(|bytes| s.tx.try_send((bytes, entry, None)).ok());
-            if sent.is_some() {
-                let now = Instant::now();
-                s.cadence.interact(now);
-                s.cadence.submitted(now);
-                let shell = display::startup::ShellView { at_prompt: false, command: None };
-                s.view_changed |= s.startup.input(&Input::Submit(line), s.previous.as_ref(), Some(&shell), now);
-                s.startup.begin_at(turn);
-            } else {
-                s.queue.clear();
+            if s.queue.switching() {
+                frame.agent_wait = Some(match editor.as_deref() {
+                    Some("") if ready.quiet => AgentWait::Applying,
+                    Some("") | None => AgentWait::Busy,
+                    Some(_) => AgentWait::Draft,
+                });
             }
+        }
+        // A queue that gave up leaves the agent on what it runs now.
+        if s.queue.is_empty() && s.launched != s.applied {
+            s.launched.clone_from(&s.applied);
         }
         frame.agent = s.launched.clone();
         drop(e);
@@ -550,6 +612,7 @@ mod tests {
             shell: Default::default(),
             dirty: false,
             ended: false,
+            output_at: Instant::now(),
             wake: None,
         }
     }
@@ -766,6 +829,64 @@ mod tests {
         assert_eq!(sent, "\x1b[200~/model sonnet\x1b[201~\r\x1b[200~/effort low\x1b[201~\r\x1b[200~again\x1b[201~\r");
         let other = Choice { provider: "codex".into(), ..Default::default() };
         assert_eq!(console.input("t1", ask(other, "x")), Err("provider"));
+
+        // A pick while the agent works waits for a still screen, then goes without a send.
+        let wait = |console: &Console<FakeShell>| {
+            let session = console.session("t1").unwrap();
+            let s = session.lock().unwrap();
+            s.previous.as_ref().and_then(|f| f.agent_wait)
+        };
+        let state = |console: &Console<FakeShell>| {
+            let session = console.session("t1").unwrap();
+            let s = session.lock().unwrap();
+            (s.launched.clone(), s.applied.clone())
+        };
+        console.input("t1", Input::Switch(pick("haiku", "max"))).unwrap();
+        assert_eq!(state(&console), (Some(pick("haiku", "max")), Some(pick("sonnet", "low"))));
+        for _ in 0..25 {
+            // A spinner redrawn in the corner; the cursor stays in the editor.
+            out.write_all(b"\x1b7\x1b[5;1H*\x1b8").unwrap();
+            thread::sleep(Duration::from_millis(100));
+            console.frame("t1", true);
+        }
+        assert_eq!(typed(&written), "");
+        assert_eq!(wait(&console), Some(AgentWait::Busy));
+        let mut sent = String::new();
+        for _ in 0..30 {
+            thread::sleep(Duration::from_millis(100));
+            console.frame("t1", true);
+            sent += &typed(&written);
+        }
+        assert_eq!(sent, "\x1b[200~/model haiku\x1b[201~\r\x1b[200~/effort max\x1b[201~\r");
+        assert_eq!(state(&console), (Some(pick("haiku", "max")), Some(pick("haiku", "max"))));
+
+        // A draft in the agent's editor holds the switch until the editor is empty again; a send
+        // typed meanwhile follows the switch.
+        out.write_all(b"draft").unwrap();
+        settle();
+        console.input("t1", Input::Switch(pick("haiku", "low"))).unwrap();
+        for _ in 0..20 {
+            thread::sleep(Duration::from_millis(100));
+            console.frame("t1", true);
+        }
+        assert_eq!(typed(&written), "");
+        assert_eq!(wait(&console), Some(AgentWait::Draft));
+        console.input("t1", Input::Submit("after".into())).unwrap();
+        out.write_all(b"\x08\x08\x08\x08\x08\x1b[K").unwrap();
+        let mut sent = String::new();
+        for _ in 0..35 {
+            thread::sleep(Duration::from_millis(100));
+            console.frame("t1", true);
+            sent += &typed(&written);
+        }
+        assert_eq!(sent, "\x1b[200~/effort low\x1b[201~\r\x1b[200~after\x1b[201~\r");
+        // Picking what already runs drops a waiting switch.
+        out.write_all(b"draft").unwrap();
+        settle();
+        console.input("t1", Input::Switch(pick("opus", "low"))).unwrap();
+        console.input("t1", Input::Switch(pick("haiku", "low"))).unwrap();
+        assert_eq!(state(&console), (Some(pick("haiku", "low")), Some(pick("haiku", "low"))));
+        assert!(console.session("t1").unwrap().lock().unwrap().queue.is_empty());
 
         // Back at the shell prompt, the next send launches again.
         out.write_all(b"\x1b[?2004l\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();

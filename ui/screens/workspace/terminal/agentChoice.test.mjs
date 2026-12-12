@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describe, effortsOf, normalize, plan } from "./agentChoice.ts";
+import { describe, effortsOf, normalize, plan, waiting } from "./agentChoice.ts";
 
 const claude = { key:"claude", name:"Claude", custom:false, effort:true, switch_model:true, switch_effort:true,
   models:[{ id:"opus", efforts:["low","high"], custom:false }, { id:"claude-next", efforts:["low","high"], custom:true }] };
@@ -32,4 +32,11 @@ test("a change to a running agent switches, waits for the next launch, or is ano
   assert.equal(plan(pick("antigravity", "g", "low"), pick("antigravity", "g", "max"), agy), "switch");
   assert.equal(plan(running, pick("gemini"), gemini), "other");
   assert.equal(describe(pick("claude"), claude), "Claude · 기본 모델");
+});
+
+test("a switch waiting for the agent says what it waits for", () => {
+  assert.equal(waiting(null), "");
+  assert.equal(waiting("busy"), "작업이 끝나면 전환");
+  assert.equal(waiting("draft"), "CLI 입력창이 비면 전환");
+  assert.equal(waiting("applying"), "전환 중");
 });
