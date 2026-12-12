@@ -222,30 +222,57 @@ impl Frame {
     }
     /// What the composer holds when Enter is pressed in the terminal view. Logged like a chat
     /// submit, so its echo shows as the user's input and not as agent output.
+    /// A TUI lays a long draft out over rows of its own (not soft wraps), indented under the
+    /// composer's first row: the draft is that row and the indented rows right under it.
     pub(super) fn typed(&self) -> Option<String> {
-        let row = self
-            .cursor
-            .map(|(line, _)| line)
-            .or_else(|| self.blocks.iter().rfind(|b| b.kind == "prompt").map(|b| b.start))?;
-        if row >= self.rows.len() {
-            return None;
-        }
-        let mut start = row;
-        while start > 0 && self.rows[start - 1].wrap {
-            start -= 1;
-        }
-        let mut end = row + 1;
-        while end < self.rows.len() && self.rows[end - 1].wrap {
-            end += 1;
-        }
         let lines: Vec<_> = self.rows.iter().map(layout::Line::read).collect();
-        if startup::choice(&lines, start) {
+        // The logical line (soft wraps joined) a row is part of.
+        let logical = |row: usize| {
+            let mut start = row;
+            while start > 0 && self.rows[start - 1].wrap {
+                start -= 1;
+            }
+            let mut end = row + 1;
+            while end < self.rows.len() && self.rows[end - 1].wrap {
+                end += 1;
+            }
+            let text: String = lines[start..end].iter().map(|l| l.text.as_str()).collect();
+            (start, end, text)
+        };
+        let continues = |row: usize| {
+            lines.get(row).is_some_and(|l| l.width > 0 && l.indent > 0 && !l.rule)
+        };
+        // The composer's first row: up from the cursor through the draft's indented rows, or
+        // the editor the last capture found when the TUI hides the cursor.
+        let mut top = match self.cursor {
+            Some((row, _)) if row < self.rows.len() => row,
+            _ => self.blocks.iter().rfind(|b| b.kind == "prompt")?.start,
+        };
+        let mut climbed = 0;
+        let first = loop {
+            let (start, _, text) = logical(top);
+            if let Some(tail) = chat::prompt(text.trim()) {
+                top = start;
+                break tail.to_owned();
+            }
+            climbed += 1;
+            if start == 0 || !continues(start) || climbed > 64 {
+                return None;
+            }
+            top = start - 1;
+        };
+        if startup::choice(&lines, top) {
             return None;
         }
-        let text: String = lines[start..end].iter().map(|l| l.text.as_str()).collect();
-        chat::prompt(text.trim())
-            .filter(|tail| !tail.is_empty())
-            .map(str::to_owned)
+        let mut parts = vec![first];
+        let mut next = logical(top).1;
+        while continues(next) && parts.len() <= 64 {
+            let (_, end, text) = logical(next);
+            parts.push(text.trim().to_owned());
+            next = end;
+        }
+        let text = parts.join("\n");
+        (!text.trim().is_empty()).then_some(text)
     }
     pub(super) fn screen_changed(&self, before: &Self) -> bool {
         self.cursor != before.cursor || self.rows != before.rows
@@ -780,6 +807,39 @@ mod tests {
         let frame = Frame::capture(&term, false);
         assert!(frame.blocks.iter().any(|b| (b.kind, b.start) == ("prompt", 1)));
         assert_eq!(frame.typed().as_deref(), Some("hello 안녕"));
+    }
+
+    #[test]
+    fn a_draft_laid_out_over_several_rows_is_typed_whole() {
+        // A long draft goes on over indented rows that the TUI draws itself (not soft wraps).
+        // Read from the first row only, or not at all with the cursor on the last one, Enter
+        // logged nothing and the whole turn was missing from the chat.
+        let (tx, _rx) = sync_channel(8);
+        let size = Size(40, 10);
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        let rule = "─".repeat(40);
+        let draft = format!("● 이전 답변\r\n\r\n{rule}\r\n❯ 첫째 줄입니다\r\n  둘째 줄입니다\r\n  셋째 끝\r\n{rule}\r\n  ? for shortcuts");
+        // Hidden cursor: the composer between the rules holds all three rows.
+        parser.advance(&mut term, format!("\x1b[?25l{draft}").as_bytes());
+        let hidden = Frame::capture(&term, false);
+        assert!(hidden.blocks.iter().any(|b| (b.kind, b.start) == ("prompt", 3)), "{:?}", hidden.blocks);
+        assert_eq!(hidden.typed().as_deref(), Some("첫째 줄입니다\n둘째 줄입니다\n셋째 끝"));
+        // A shown cursor at the end of the draft, on its last row.
+        parser.advance(&mut term, b"\x1b[?25h\x1b[6;11H");
+        let shown = Frame::capture(&term, false);
+        assert_eq!(shown.typed().as_deref(), Some("첫째 줄입니다\n둘째 줄입니다\n셋째 끝"));
+        let log = [Submission::new(&shown.typed().unwrap()).unwrap()];
+        // The agent prints the echo over the same rows, then its answer below.
+        parser.advance(
+            &mut term,
+            format!("\x1b[2J\x1b[H● 이전 답변\r\n\r\n❯ 첫째 줄입니다\r\n  둘째 줄입니다\r\n  셋째 끝\r\n\r\n● 답\r\n{rule}\r\n❯ \r\n{rule}").as_bytes(),
+        );
+        let answered = Frame::capture_after(&term, false, Some(&shown), &log);
+        let input: Vec<_> = answered.blocks.iter().filter(|b| b.kind == "input").map(|b| (b.end - b.start, b.turn)).collect();
+        assert_eq!(input, [(3, Some(0))], "{:?}", answered.blocks);
     }
 
     #[test]
