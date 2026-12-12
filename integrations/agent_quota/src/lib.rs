@@ -25,6 +25,11 @@ impl QuotaSource for AgentQuota {
         };
         if windows.is_empty() { Err(Failed) } else { Ok(windows) }
     }
+
+    /// Each `agy /usage` refreshes the quota on Google's side, so Antigravity waits to be asked.
+    fn on_request(&self, agent: Agent) -> bool {
+        matches!(agent, Agent::Antigravity)
+    }
 }
 
 /// `~/.claude/.credentials.json` token → Claude's OAuth usage endpoint (undocumented).
@@ -151,7 +156,9 @@ fn agy_windows(data: &Value) -> Vec<Window> {
 }
 
 fn run_agy() -> Result<Vec<u8>, QuotaError> {
-    let names: &[&str] = if cfg!(windows) { &["agy", "agy.cmd"] } else { &["agy"] };
+    let launchers = Agent::Antigravity.launchers();
+    let suffixes: &[&str] = if cfg!(windows) { &["", ".cmd"] } else { &[""] };
+    let names = launchers.iter().flat_map(|name| suffixes.iter().map(move |suffix| format!("{name}{suffix}")));
     for name in names {
         let mut command = Command::new(name);
         command.args(["-p", "/usage", "--output-format", "json"])

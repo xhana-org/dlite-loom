@@ -1,8 +1,5 @@
 {
   "version": 1,
-  "launchers": [
-    "(?i)^(?:claude|codex)(?:\\.exe|\\.cmd)?$"
-  ],
   "notices": [
     "(?i)\\b(?:yes\\s*(?:/|or|\\|)\\s*no|y\\s*/\\s*n|do you trust|trust (?:this|the|files))\\b",
     "(?i)\\b(?:do you (?:want|wish) to (?:allow|proceed|continue|run)|would you like to (?:allow|proceed|run)|permission (?:required|requested)|requires approval|approve this|allow once)\\b",

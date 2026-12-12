@@ -1,6 +1,5 @@
 import type { QuotaReport, QuotaWindow } from "../../../services/quota";
 
-export const NAMES = { claude:"Claude", codex:"Codex", antigravity:"Antigravity" } as const;
 export const ERRORS = { SIGNED_OUT:"로그인 없음", EXPIRED:"토큰 만료", REJECTED:"거절됨", FAILED:"조회 실패" } as const;
 const SPANS: Record<string,string> = { five_hour:"5h", seven_day:"주간" };
 

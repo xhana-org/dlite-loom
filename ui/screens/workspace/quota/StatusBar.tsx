@@ -1,11 +1,11 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { native } from "../../../services/external";
 import { quotaSnapshot, quotaView, refreshQuota, saveQuotaView, type QuotaReport } from "../../../services/quota";
-import { ERRORS, NAMES, level, percent, span, visible } from "./format";
+import { ERRORS, level, percent, span, visible } from "./format";
 import { QuotaDialog } from "./QuotaDialog";
 import * as css from "./Quota.css";
 
-/** The backend decides when Claude and Codex are read again; this only asks for the latest answer. */
+/** The backend decides when each agent is read again; this only asks for the latest answer. */
 const POLL_MS = 60_000;
 
 export function StatusBar() {
@@ -21,7 +21,7 @@ export function StatusBar() {
     const clock = window.setInterval(()=>void load(),POLL_MS);
     return ()=>clearInterval(clock);
   });
-  async function refresh(agent:QuotaReport["agent"]) {
+  async function refresh(agent:string) {
     if(busy())return;
     setBusy(()=>agent);
     try{
@@ -40,7 +40,7 @@ export function StatusBar() {
       <button class={css.summary} title="사용량 자세히 보기" onClick={()=>setOpen(()=>true)}>
         <For each={shown()} fallback="사용량">{r=>(
           <span>
-            <b>{NAMES[r.agent]}</b>{" "}
+            <b>{r.name}</b>{" "}
             <Show when={!r.error} fallback={r.error?ERRORS[r.error]:""}>
               <Show when={r.windows.length} fallback="조회 전">
                 <For each={r.windows.filter(w=>w.summary)}>{(w,i)=>(
