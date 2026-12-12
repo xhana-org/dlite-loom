@@ -3,7 +3,7 @@ import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { AgentPicker } from "./AgentPicker";
 import type { Choice } from "../../../services/agents";
-import { dropText, onWake, openTarget, type SourcePreview, readFrame, rest, send, start, type Block, type Frame, type Input, type Row, type Run } from "../../../services/terminal";
+import { dropText, onWake, openTarget, type SourcePreview, readChat, readFrame, rest, send, start, type Block, type ChatCursor, type ChatView, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
 import { buildTerminalMenu } from "../interactions/menus";
@@ -212,6 +212,16 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   // Turns by their submission, other output by its session line: neither moves as the scrollback
   // drops old rows, so a message keeps its element while new lines arrive.
   const key=(b:Block)=>b.turn!=null?"turn "+b.turn:"line "+((chatFrame()?.first??0)+b.start);
+  // Turns frozen out of the terminal, as the backend classified them; the frame holds the rest.
+  const [archived,setArchived]=createSignal<Turn[]>([]);
+  let cursor:ChatCursor={epoch:0,turn:null,tail:0};
+  function keep(view:ChatView){
+    const history=view.history;
+    const held=history.epoch===cursor.epoch?archived():[];
+    const kept=held.filter(t=>t.id>=history.first);
+    if(kept.length!==archived().length||history.turns.length)setArchived(()=>[...kept,...history.turns]);
+    cursor={epoch:history.epoch,turn:archived().at(-1)?.id??null,tail:view.seq};
+  }
   function present(next:Frame,asChat:boolean){
     if(asChat)setChatFrame(()=>next);
     else setTerminalFrame(()=>next);
@@ -270,7 +280,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(e.defaultPrevented||!(details instanceof HTMLDetailsElement))return;
     e.preventDefault();
     animateFold(details,details.dataset.closing==="true"||!details.open);
-    if(chat())expandAgent(e);
+    // A frozen turn is no longer on the agent's screen: it opens with what was kept.
+    if(chat()&&!details.closest("[data-frozen]"))expandAgent(e);
   }
   // A fold only holds what the agent printed. Ask the agent to show the details too: a click
   // where it takes clicks (it expands that item itself), otherwise its own details key. Either
@@ -329,7 +340,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     const snapshot=chatFrame();
     if(snapshot?.mouse_start==null||e.shiftKey||e.button!==0||!e.detail)return;
     const span=e.target instanceof Element?e.target.closest<HTMLElement>("[data-run]"):null;
-    if(!span||!!span.closest("summary")!==summary||!feed.contains(span))return;
+    if(!span||!!span.closest("summary")!==summary||!feed.contains(span)||span.closest("[data-frozen]"))return;
     const index=Number(span.closest<HTMLElement>("[data-source-row]")?.dataset.sourceRow);
     const row=snapshot.rows[index];
     const y=index-snapshot.mouse_start+1;
@@ -363,7 +374,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         clickChat(e);
         // A note is the agent's one-line summary of what it did ("Read 1 file"); without
         // clicks of its own, the agent shows what it covers with its details key.
-        const note=e.target instanceof Element&&e.target.closest("article[data-kind=note]");
+        const note=e.target instanceof Element&&!e.target.closest("[data-frozen]")&&e.target.closest("article[data-kind=note]");
         if(note&&chatFrame()?.mouse_start==null&&e.button===0&&!e.shiftKey)void write("Expand");
       }
       return;
@@ -548,7 +559,13 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       const shown=!!viewport().clientHeight;
       if((shown||performance.now()-hiddenRead>=HIDDEN_READ_MS)&&!window.getSelection()?.toString()){
         if(!shown)hiddenRead=performance.now();
-        const next=await readFrame(props.tab,chat());
+        let next:Frame|null;
+        if(chat()){
+          const view=await readChat(props.tab,cursor);
+          if(disposed)return;
+          if(view)keep(view);
+          next=view?.tail??null;
+        }else next=await readFrame(props.tab,false);
         if(disposed)return;
         if(next){
           const pane=viewport();
@@ -615,6 +632,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     setStatus(()=>"연결 중");
     try{
       size=dimensions();
+      cursor={epoch:0,turn:null,tail:0};
+      setArchived(()=>[]);
       const loaded=await start(props.tab,size,props.directory);
       if(!loaded)setError(()=>"terminal-patterns.json을 읽거나 적용할 수 없어 기본 규칙을 사용합니다.");
       if(disposed)return;
@@ -724,6 +743,14 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
       </div>
       <div class={css.feed} ref={feed} hidden={!chat()}>
+        <For each={archived()} keyed={turn=>turn.id}>{turn=>
+          <For each={turn().entries} keyed={false}>{entry=>
+            <div data-frozen style={{display:"contents"}}>
+              <Message block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
+                entry:entry().kind,turn:entry().turn,kind:entry().shape}} rows={entry().rows} reveal={reveal}/>
+            </div>}
+          </For>}
+        </For>
         <For each={conversation()} keyed={key}>{block=>
           <Message block={block()} rows={chatFrame()!.rows} reveal={reveal}/>}
         </For>

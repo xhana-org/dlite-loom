@@ -4,9 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-loom_contract = { path = "../../core/contract" }
+loom_contract = { path = "../../core/contract", features = ["serde"] }
+loom_policy = { path = "../../core/policy" }
 alacritty_terminal = "0.26"
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 regex = "1"
 unicode-width = "0.2"
 serde_json.workspace = true

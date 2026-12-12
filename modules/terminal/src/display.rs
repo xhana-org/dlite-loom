@@ -29,7 +29,7 @@ pub fn palette(i: usize) -> Rgb {
     }
 }
 #[derive(Serialize, Clone, PartialEq)]
-struct Run {
+pub struct Run {
     text: String,
     width: usize,
     fg: String,
@@ -38,7 +38,7 @@ struct Run {
     link: Option<String>,
 }
 #[derive(Serialize, Clone, PartialEq)]
-struct Row {
+pub struct Row {
     runs: Vec<Run>,
     wrap: bool,
     /// Column-aligned text (tables, box drawing) keeps the terminal's monospace grid.
@@ -119,6 +119,9 @@ pub(super) fn click_column(term: &Term<super::Replies>, y: u16, offset: usize, t
     if current.trim_end() == text.trim_end() { hit } else { None }
 }
 
+mod archive;
+pub use archive::{ChatStore, ChatView};
+pub(super) use archive::Archive;
 mod chat;
 pub(super) use chat::Submission;
 mod layout;
@@ -592,7 +595,7 @@ mod tests {
             &mut term,
             "\x1b[?1000hPS C:\\> echo 한글\r\n한글\r\n다음 줄\r\n⠋ 진행 20%".as_bytes(),
         );
-        let log = [Submission::new("echo 한글").unwrap()];
+        let log = [Submission::new("echo 한글", loom_contract::ChatOrigin::Chat).unwrap()];
         let first = Frame::capture_after(&term, false, None, &log);
         assert_eq!(
             first.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(),
@@ -633,7 +636,7 @@ mod tests {
         );
         let draft = Frame::capture(&term, false);
         assert_eq!(draft.typed().as_deref(), Some("hello"));
-        let log = [Submission::new(&draft.typed().unwrap()).unwrap()];
+        let log = [Submission::new(&draft.typed().unwrap(), loom_contract::ChatOrigin::Terminal).unwrap()];
         parser.advance(
             &mut term,
             // The agent redraws in place: the draft becomes the echo above its answer.
@@ -699,7 +702,7 @@ mod tests {
         );
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term,"\x1b[?1049h› 작업해 줘\r\n• Working (10s • esc to interrupt)\r\n\r\n› placeholder\r\n  ? shortcuts\x1b[4;3H".as_bytes());
-        let log = [Submission::new("작업해 줘").unwrap()];
+        let log = [Submission::new("작업해 줘", loom_contract::ChatOrigin::Chat).unwrap()];
         let frame = Frame::capture_after(&term, false, None, &log);
         assert_eq!(frame.blocks[0].kind, "input");
         assert_eq!(frame.activity.state, "progress");
@@ -831,7 +834,7 @@ mod tests {
         parser.advance(&mut term, b"\x1b[?25h\x1b[6;11H");
         let shown = Frame::capture(&term, false);
         assert_eq!(shown.typed().as_deref(), Some("첫째 줄입니다\n둘째 줄입니다\n셋째 끝"));
-        let log = [Submission::new(&shown.typed().unwrap()).unwrap()];
+        let log = [Submission::new(&shown.typed().unwrap(), loom_contract::ChatOrigin::Terminal).unwrap()];
         // The agent prints the echo over the same rows, then its answer below.
         parser.advance(
             &mut term,
@@ -839,7 +842,9 @@ mod tests {
         );
         let answered = Frame::capture_after(&term, false, Some(&shown), &log);
         let input: Vec<_> = answered.blocks.iter().filter(|b| b.kind == "input").map(|b| (b.end - b.start, b.turn)).collect();
-        assert_eq!(input, [(3, Some(0))], "{:?}", answered.blocks);
+        // The clear pushed the old screen, draft and all, into the scrollback: that copy is the
+        // same submission again, which the archive keeps once.
+        assert!(!input.is_empty() && input.iter().all(|&i| i == (3, Some(0))), "{:?}", answered.blocks);
     }
 
     #[test]
@@ -865,7 +870,7 @@ mod tests {
         let mut gate = startup::Startup::default();
         assert!(gate.input(&crate::Input::Submit("hi".into()), Some(&before), None, Instant::now()));
         gate.begin_at(0);
-        let log = [Submission::new("hi").unwrap()];
+        let log = [Submission::new("hi", loom_contract::ChatOrigin::Chat).unwrap()];
         let answered = "❯ hi\r\n\r\n● 안녕하세요!\r\n\r\n";
         parser.advance(&mut term, draw(60, answered).as_bytes());
         for cols in [50, 40, 45] {

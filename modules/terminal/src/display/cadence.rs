@@ -355,7 +355,7 @@ mod tests {
             },
         );
         let mut parser: Processor = Processor::new();
-        let log = [super::super::Submission::new("hi").unwrap()];
+        let log = [super::super::Submission::new("hi", loom_contract::ChatOrigin::Chat).unwrap()];
         let mut cadence = ChatCadence::default();
         let t0 = Instant::now();
         let at = |ms| t0 + Duration::from_millis(ms);

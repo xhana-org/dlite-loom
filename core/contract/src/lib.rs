@@ -298,3 +298,106 @@ pub struct UsageSettings {
     /// `usage.showUsed`: agent usage shows how much is used (true) or left (false).
     pub show_used: bool,
 }
+
+// The chat history protocol: plain messages any transport can carry (the desktop app's
+// commands today, a socket for a phone later). Owner: the terminal module, the one writer that
+// classifies and freezes turns. A reader keeps the turns it got and sends a `ChatCursor`; it gets
+// back only what changed after it.
+
+/// What a chat entry is. Decided once, by the terminal module, from the screen's layout and the
+/// submission log; a reader never classifies rows itself.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum ChatEntryKind {
+    /// What the user sent, from the submission log only (a chat send or Enter in the terminal).
+    User,
+    /// What the agent wrote: replies, tables, menus, a full screen.
+    Agent,
+    /// A tool call (a file read, a command run): a summary that opens to its details.
+    Fold,
+    /// A muted line of the agent's own (elapsed time, an interruption).
+    Note,
+    /// The agent's state under its editor: progress, mode, hints.
+    Status,
+}
+
+/// Where something sent to the agent came from.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum ChatOrigin {
+    /// Typed in the terminal view and sent with Enter.
+    Terminal,
+    /// Sent from the chat composer.
+    Chat,
+    /// Sent by the app itself: an agent launch command, a model or effort switch.
+    Engine,
+}
+
+/// Exactly what was written to the agent for a user entry, and who sent it, so a view can show,
+/// tidy or hide each kind without working it out from the screen again.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatInput<Text> {
+    pub origin: ChatOrigin,
+    pub text: Text,
+}
+
+/// One entry of a turn. `rows` are the terminal rows it was drawn on; a fold shows its first
+/// `heading` rows as the summary and the rest as its details. `expanded` holds details the agent
+/// only shows on request, once they were seen. `line` is the session line of its first row.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatEntry<Rows, Shape, Text> {
+    pub kind: ChatEntryKind,
+    /// How it is laid out (prose, a fixed grid, a menu); rendering only.
+    pub shape: Shape,
+    /// For a user entry: the submission's number, in send order for the session.
+    pub turn: Option<u64>,
+    pub line: u64,
+    pub rows: Rows,
+    pub heading: u32,
+    pub expanded: Option<Rows>,
+    /// For a user entry: what was sent and where from.
+    pub input: Option<ChatInput<Text>>,
+}
+
+/// A frozen turn: a submission and everything the agent wrote for it, classified once and never
+/// changed. `id` counts freezes and is never reused. `seq` is the submission's number (None for
+/// output from before the first submission).
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatTurn<Entries> {
+    pub id: u64,
+    pub seq: Option<u64>,
+    pub entries: Entries,
+}
+
+/// What a reader holds: the history's epoch, its newest frozen turn and the tail it last saw.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatCursor {
+    pub epoch: u64,
+    pub turn: Option<u64>,
+    pub tail: u64,
+}
+
+/// Frozen history since a cursor. When `epoch` differs from the reader's, the history was
+/// rewritten (an agent redrew turns, a new agent started): the reader drops all its turns first.
+/// Then it drops those older than `first` (the cap let them go) and appends `turns`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatHistory<Turns> {
+    pub epoch: u64,
+    pub first: u64,
+    pub turns: Turns,
+}
+
+/// One read: the history the reader lacks, and the live tail (everything not frozen yet) when it
+/// changed since the reader's `tail`. `seq` is the tail's number to send back next time.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatUpdate<Turns, Tail> {
+    pub history: ChatHistory<Turns>,
+    pub seq: u64,
+    pub tail: Option<Tail>,
+}

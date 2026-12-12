@@ -3,9 +3,10 @@ use super::{
     layout::{Line, pinned},
 };
 use crate::patterns::patterns;
+use loom_contract::{ChatEntryKind, ChatOrigin};
 use serde::Serialize;
 
-#[derive(Serialize, Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub(super) struct Block {
     pub start: usize,
     pub end: usize,
@@ -14,6 +15,35 @@ pub(super) struct Block {
     pub heading_end: usize,
     /// For an input block: the submission it echoes, numbered in send order for the session.
     pub turn: Option<u64>,
+}
+
+impl Block {
+    /// What the block is in the chat, from its layout; None for spacing and the live editor.
+    pub(super) fn entry(&self) -> Option<ChatEntryKind> {
+        Some(match self.kind {
+            "input" if self.turn.is_some() => ChatEntryKind::User,
+            "stack" => ChatEntryKind::Fold,
+            "note" => ChatEntryKind::Note,
+            "status" | "progress" => ChatEntryKind::Status,
+            "gap" | "prompt" | "candidate" | "input" => return None,
+            _ => ChatEntryKind::Agent,
+        })
+    }
+}
+
+impl Serialize for Block {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut out = s.serialize_struct("Block", 7)?;
+        out.serialize_field("start", &self.start)?;
+        out.serialize_field("end", &self.end)?;
+        out.serialize_field("kind", self.kind)?;
+        out.serialize_field("entry", &self.entry())?;
+        out.serialize_field("percent", &self.percent)?;
+        out.serialize_field("heading_end", &self.heading_end)?;
+        out.serialize_field("turn", &self.turn)?;
+        out.end()
+    }
 }
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -142,14 +172,17 @@ fn footer(
     start..cursor
 }
 
-// Only a completed PTY write may supply an input identity. Keep no second
-// copy of submitted text, which may never be echoed by the shell.
-#[derive(Clone, Copy)]
+// Only a completed PTY write may supply an input identity: an echo on the screen is matched to
+// a submission by its non-blank characters. The text is kept as it was written, for the chat
+// history to show what was sent and where from.
+#[derive(Clone)]
 pub(crate) struct Submission {
     count: usize,
     digest: u64,
     /// Send order within the session; not part of the identity.
     pub(crate) turn: u64,
+    pub(crate) origin: ChatOrigin,
+    pub(crate) text: std::sync::Arc<str>,
 }
 
 impl PartialEq for Submission {
@@ -159,13 +192,15 @@ impl PartialEq for Submission {
 }
 
 impl Submission {
-    pub(crate) fn new(text: &str) -> Option<Self> {
+    pub(crate) fn new(text: &str, origin: ChatOrigin) -> Option<Self> {
         let mut hash = std::hash::DefaultHasher::new();
         let count = append(&mut hash, text);
         (count > 0).then(|| Self {
             count,
             digest: std::hash::Hasher::finish(&hash),
             turn: 0,
+            origin,
+            text: text.into(),
         })
     }
 }
@@ -180,13 +215,17 @@ fn append(hash: &mut std::hash::DefaultHasher, text: &str) -> usize {
     count
 }
 
-// Each write can cover at most one range, in submission order. Visual line
-// breaks and the padding introduced by a TUI need not match the submitted text.
-fn echoes(lines: &[Line], mut log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) {
+// Each write covers one range, in submission order. Visual line breaks and the padding
+// introduced by a TUI need not match the submitted text. An agent that redraws its
+// conversation (after a resize) shows an echo again: a match out of order is that same
+// submission once more, not a new one, so it gets the same turn.
+fn echoes(lines: &[Line], log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) {
     use std::hash::Hasher;
     let mut ends = vec![0; lines.len()];
     let mut turns = vec![None; lines.len()];
     let mut limit = lines.len();
+    // Log entries below this one are still unmatched, in order.
+    let mut bound = log.len();
     let max = log.iter().map(|s| s.count).max().unwrap_or(0);
     for start in (0..lines.len()).rev() {
         if log.is_empty() {
@@ -197,7 +236,8 @@ fn echoes(lines: &[Line], mut log: &[Submission]) -> (Vec<usize>, Vec<Option<u64
         };
         let mut hash = std::hash::DefaultHasher::new();
         let mut count = 0;
-        let mut matched = None;
+        // (in order, log index, end row): an in-order match beats a repeat, then the newest.
+        let mut matched: Option<(bool, usize, usize)> = None;
         for (offset, part) in std::iter::once(first)
             .chain(lines[start + 1..limit].iter().map(|l| l.text.trim()))
             .enumerate()
@@ -206,23 +246,27 @@ fn echoes(lines: &[Line], mut log: &[Submission]) -> (Vec<usize>, Vec<Option<u64
             if count > max {
                 break;
             }
-            let key = Submission {
-                count,
-                digest: hash.finish(),
-                turn: 0,
-            };
-            if !part.is_empty()
-                && let Some(index) = log.iter().rposition(|s| *s == key)
+            let key = (count, hash.finish());
+            if part.is_empty() {
+                continue;
+            }
+            let found = log[..bound]
+                .iter()
+                .rposition(|s| (s.count, s.digest) == key)
+                .map(|index| (true, index))
+                .or_else(|| log.iter().rposition(|s| (s.count, s.digest) == key).map(|index| (false, index)));
+            if let Some((order, index)) = found
+                && matched.is_none_or(|(o, best, _)| (order, index) > (o, best))
             {
-                if matched.is_none_or(|(best, _)| index > best) {
-                    matched = Some((index, start + offset + 1));
-                }
+                matched = Some((order, index, start + offset + 1));
             }
         }
-        if let Some((index, end)) = matched {
+        if let Some((order, index, end)) = matched {
             ends[start..end].fill(end);
             turns[start] = Some(log[index].turn);
-            log = &log[..index];
+            if order {
+                bound = index;
+            }
         }
         limit = start;
     }
@@ -502,13 +546,24 @@ pub(super) fn project(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    /// A frame whose log numbers `sent` as turns 0, 1, ...
+    pub(in crate::display) fn with_turns(text: &[&str], sent: &[&str]) -> Frame {
+        let mut frame = with_log(text, None, &[]);
+        let mut log = log(sent);
+        for (i, s) in log.iter_mut().enumerate() {
+            s.turn = i as u64;
+        }
+        let cursor = frame.rows.len() - 1;
+        (frame.blocks, frame.activity) = project(&frame.rows, false, cursor, false, None, &log);
+        frame
+    }
     fn screen(text: &[&str], previous: Option<&Frame>) -> Frame {
         with_log(text, previous, &[])
     }
-    fn log(text: &[&str]) -> Vec<Submission> {
-        text.iter().filter_map(|s| Submission::new(s)).collect()
+    pub(in crate::display) fn log(text: &[&str]) -> Vec<Submission> {
+        text.iter().filter_map(|s| Submission::new(s, ChatOrigin::Chat)).collect()
     }
     fn with_log(text: &[&str], previous: Option<&Frame>, sent: &[&str]) -> Frame {
         let rows: Vec<_> = text
@@ -622,7 +677,7 @@ mod tests {
     }
 
     #[test]
-    fn selection_is_output_and_each_successful_write_accounts_for_one_echo() {
+    fn selection_is_output_and_a_repeated_echo_is_the_same_turn() {
         let menu = [
             "› 1. Update",
             "  2. Skip",
@@ -635,14 +690,25 @@ mod tests {
             assert_eq!((frame.blocks[0].kind, frame.blocks[0].end), ("flow", 3));
             assert!(frame.blocks.iter().all(|b| b.kind != "input"));
         }
+        // Sent once and shown twice: the agent redrew it, so both copies are turn 0. Sent twice:
+        // two turns.
         let rows = ["› hello", "• reply", "› hello", "• reply", "› next", "› "];
-        for sent in [vec!["hello", "next"], vec!["hello", "hello", "next"]] {
-            let frame = with_log(&rows, None, &sent);
-            assert_eq!(
-                frame.blocks.iter().filter(|b| b.kind == "input").count(),
-                sent.len()
-            );
-        }
+        let turns = |sent: &[&str]| {
+            let mut log = log(sent);
+            for (i, s) in log.iter_mut().enumerate() {
+                s.turn = i as u64;
+            }
+            let lines: Vec<_> = with_log(&rows, None, &[]).rows.iter().map(Line::read).collect();
+            echoes(&lines, &log).1.into_iter().flatten().collect::<Vec<_>>()
+        };
+        assert_eq!(turns(&["hello", "next"]), [0, 0, 1]);
+        assert_eq!(turns(&["hello", "hello", "next"]), [0, 1, 2]);
+        // A redraw of the last two turns after a resize repeats them in order.
+        let rows = ["› a", "• 1", "› b", "• 2", "› a", "• 1", "› b", "• 2", "› "];
+        let lines: Vec<_> = with_log(&rows, None, &[]).rows.iter().map(Line::read).collect();
+        let mut sent = log(&["a", "b"]);
+        sent[1].turn = 1;
+        assert_eq!(echoes(&lines, &sent).1.into_iter().flatten().collect::<Vec<_>>(), [0, 1, 0, 1]);
     }
 
     #[test]

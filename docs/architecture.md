@@ -5,7 +5,7 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다. `Settings`(소유자 policy)는 사용자 설정의 타입 값이다. AgentSessions(소유자 terminal)는 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 그 CLI가 쓰는 로그에서 찾아 마지막으로 기록된 모델·effort와 그 줄의 시각을 돌려주는 계약이다.
+- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다. `Settings`(소유자 policy)는 사용자 설정의 타입 값이다. 채팅 기록 프로토콜(소유자 terminal)은 `ChatEntryKind`(user·agent·fold·note·status), `ChatOrigin`(terminal·chat·engine), `ChatInput`·`ChatEntry`·`ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`로, 화면·전송 방식과 무관하게 이어받기 갱신을 주고받는 형식이다(§6). AgentSessions(소유자 terminal)는 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 그 CLI가 쓰는 로그에서 찾아 마지막으로 기록된 모델·effort와 그 줄의 시각을 돌려주는 계약이다.
 - **core/policy (loom_policy):** 사용자 설정의 키 목록(`KEYS`: 점 표기 키, 종류, 기본값, 한도), `settings.json` 형식(버전, 중첩 객체), 앱 하나의 살아 있는 저장소 `loom_policy::store()`를 소유한다. 읽기는 관대하다: 없는 키·타입이 틀린 키는 기본값, 범위 밖 숫자는 가까운 한도로, 모르는 키(새 버전이 쓴 것 포함)는 파일에 그대로 둔다. 파일이 JSON이 아니면 기본값을 쓰고 화면에 알리며, 저장하면 새로 쓴다. 변경은 파일 쓰기가 성공한 뒤에만 현재 값이 되고 구독자에게 알린다.
 - **모듈:** `modules/git`(loom_git)은 작업 폴더의 git을 층 스택(위에서부터 작업 트리 → 스테이징 → 기준에 없는 HEAD 커밋 최신순 50개, 맨 아래 기준)으로 조립하고, 사용자가 고른 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 소유한다. 기준은 사용자가 고른 값, 없으면 현재 브랜치의 upstream, 그것도 없으면 커밋 층 없음.
 - **모듈:** `modules/workspace`(loom_workspace)는 사이드바 배치(`workspaces.json`)를 소유한다. 워크스페이스 = 작업 폴더 하나(없으면 홈)와 그 아래 탭 목록, 탭 = 터미널 세션 하나(탭 id가 세션 키). 워크스페이스 32개·워크스페이스당 탭 16개, 탭 id는 모든 워크스페이스에서 유일. 재시작 후에는 배치만 복원하고 셸은 탭을 처음 열 때 새로 시작한다.
@@ -22,6 +22,7 @@
 | 6-6 | app → loom_terminal::Console::input(Ask) | 채팅 전송에 프로바이더가 골라져 있으면: 셸 마크가 프롬프트라고 할 때 선택대로 CLI를 실행하고 프롬프트는 에이전트 입력칸이 빈 채로 보일 때 넣음(90초 대기). 이 창이 띄운 세션이면 바뀐 모델·effort를 CLI 자체 명령으로 먼저 보내고(줄 사이 0.7초, 입력칸이 빈 뒤), 명령이 없는 변경은 다음 실행부터. 다른 프로바이더가 실행 중이면 거절(`provider`), 프롬프트 대기 중 새 전송은 거절(`queued`). 셸 마크가 없거나 사용자가 직접 띄운 에이전트에는 그대로 전송. terminal_frame.agent에 이 창이 띄운 선택(대기 중인 전환 포함) |
 | 6-6 | app → loom_terminal::Console::input(Switch) | 채팅 드롭다운에서 같은 프로바이더의 모델·effort를 바꾸면 보내기 전에 바로 CLI 자체 명령을 넣음: 에이전트 입력칸이 비고 화면 출력이 1.5초 멈췄을 때만(작업 중이거나 초안이 있으면 기다리며 기한 없음). 기다리는 동안의 전송은 전환 뒤에 이어짐. 지금 실행 중인 선택으로 되돌리면 대기 전환을 버림. CLI에 명령이 없는 변경·다른 프로바이더는 아무것도 보내지 않음. terminal_frame.agent_wait에 대기 이유(`applying`·`busy`·`draft`) |
 | 6-6 | app → loom_terminal::Console::follow | 셸 마크가 묶은 명령줄이 에이전트를 실행하면(채팅 전송이든 터미널 입력이든) 프로바이더는 바로, 모델·effort는 그 에이전트 로그의 첫 턴부터 terminal_frame.agent에 반영. 이 창의 마지막 실행·전환보다 오래된 로그 줄, 대기 중인 전환이 있을 때, 명령줄 한 단어가 아닌 값은 무시. 터미널에서 `/model`을 쳐도 다음 턴 로그로 따라감. 모르는 부분은 terminal_frame.agent_known으로 표시하고 화면은 기본값 대신 '알 수 없음' |
+| 6-6 | app → loom_terminal::Console::chat | terminal_chat(tab, cursor), 채팅 모드 조회: 리더가 가진 커서 뒤의 굳은 턴과, 바뀌었을 때만 살아 있는 꼬리 프레임(§6). 원격 리더는 `Console::chat_reader`의 `ChatStore::read`를 같은 커서로 부름 |
 | 6-6 | app → local_shell::quote_paths | terminal_drop_text, 터미널에 놓은 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요할 때 큰따옴표, `$`·백틱이 있으면 작은따옴표 / 그 외 POSIX·fish 작은따옴표), 공백 구분·끝 공백, 제어 문자·비 UTF-8 경로 제외. 채팅은 입력칸 커서에, 터미널은 한 번의 Paste로 넣음 |
 | 6-6 | app → loom_file::dropped_documents | import_documents, 터미널 밖(편집 화면·타이틀바)에 놓은 Markdown/YAML 읽기(32개·2 MiB) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
@@ -30,7 +31,7 @@
 | 6-1 | modules/terminal → AgentSessions (소유자 terminal) ← integrations/agent_sessions::AgentLogs | app이 terminal_frame에서 Console::follow에 주입(세션당 2초마다). Codex는 `sessions/YYYY/MM/DD/rollout-*.jsonl` 중 첫 줄 `session_meta`의 cwd·timestamp가 맞는 가장 이른 세션의 마지막 `turn_context`(model·effort), Claude Code는 `projects/*/*.jsonl` 중 첫 줄들의 cwd·timestamp가 맞는 세션의 마지막 assistant 줄 `message.model`(서브에이전트·`<synthetic>` 제외, effort 기록 없음). Antigravity는 읽을 로그가 없어 모름. 찾은 파일은 기억해 이후엔 끝에서 거꾸로만 읽음 |
 | 6-6 | app → loom_quota::Meter | quota_snapshot·quota_refresh, Claude·Codex는 마지막 조회가 5분 지났을 때만 다시 읽고 Antigravity는 요청 시에만 읽음(호출마다 구글 쪽 쿼터 갱신). 초기화 시각이 지난 창은 0%. 에이전트마다 5h·주간에서 가장 많이 쓴 창 하나씩을 summary로 표시(하단바용) |
 | 6-6 | app → storage_io::AppData + loom_file + loom_policy::store | settings·save_settings(바뀐 키만, 점 표기 키 → 값), settings.json 읽기·저장과 `settings-changed` 이벤트(전체 View). 시작할 때 settings.json에 `usage.showUsed`가 없으면 예전 quota-view.json 값을 이어받아 다음 저장 때 씀(quota-view.json은 지우지 않음) |
-| 6-2 | modules → loom_policy::store() | 모듈이 설정을 직접 읽음: `store().current()`(타입 값) 또는 `store().subscribe(\|s\| …)`(지금 한 번, 이후 바뀔 때마다). 채팅 기록 보관소가 `chat.historyLines`를 읽을 자리 |
+| 6-2 | modules → loom_policy::store() | 모듈이 설정을 직접 읽음: `store().current()`(타입 값) 또는 `store().subscribe(\|s\| …)`(지금 한 번, 이후 바뀔 때마다). 채팅 기록 보관소는 캡처마다 `chat.historyLines`를 읽음 |
 | 6-1 | modules/git → Repository (소유자 git) ← integrations/git_cli::GitCli | 설치된 git 실행 파일의 기계용 출력만 읽음: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(층별 파일, 충돌 경로 1개로 합침), NUL 구분 `log`·`for-each-ref` 서식, 통합 diff 문법(hunk 범위 수만큼 줄 읽기, 파일당 4000줄·8 MiB). 추적 안 된 파일은 `ls-files --others --exclude-standard`, 내용은 `diff --no-index /dev/null`. `GIT_OPTIONAL_LOCKS=0`(index 잠금 안 잡음), `--literal-pathspecs`, 사용자 입력 이름은 `-`로 시작 금지·`--end-of-options`, Windows는 콘솔 창 없이 실행 |
 | 6-6 | app → storage_io::AppData + loom_file + loom_git::Workbench | git_overview(folder: 보이는 워크스페이스의 폴더, 없으면 저장된 작업 폴더)·git_pick_folder·git_open·git_set_base·git_files·git_patch·git_switch·git_create_branch, git-view.json에 작업 폴더와 저장소 루트별 기준 저장. 전환·생성 후 새 스택 반환, git의 거절은 GIT_REFUSED + git 원문 |
 | 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
@@ -64,8 +65,8 @@
 
 | 파일 | 역할 |
 |---|---|
-| terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 숨은 탭은 에이전트 실행·사이드바 점이 있을 때만 1초마다 프레임 조회하고 아니면 보이거나 `terminal-wake`가 올 때까지 멈춤), 공유 프레임 표시와 입력, 파일 끌어놓기 안내와 경로 입력 |
-| services/terminal.ts | 탭별 셸 시작·화면 조회·쉬기(rest·onWake)·입력·종료, 드롭 경로 인용 IPC |
+| terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 숨은 탭은 에이전트 실행·사이드바 점이 있을 때만 1초마다 프레임 조회하고 아니면 보이거나 `terminal-wake`가 올 때까지 멈춤), 공유 프레임 표시와 입력(채팅 모드는 굳은 턴을 커서로 받아 쌓고 그 아래 살아 있는 꼬리를 그림, 굳은 항목 클릭은 에이전트에 보내지 않음), 파일 끌어놓기 안내와 경로 입력 |
+| services/terminal.ts | 탭별 셸 시작·화면 조회·채팅 기록 조회(readChat, 커서 이어받기)·쉬기(rest·onWake)·입력·종료, 드롭 경로 인용 IPC |
 | sidebar/Sidebar.tsx | 좌측 워크스페이스 목록과 그 아래 탭 칩(접기·펼치기, 추가·닫기·이름 바꾸기, 가운데 클릭 닫기, 우클릭 메뉴, 탭 활동 점: 작업 중·선택 대기·안 보는 사이 끝남). 세션·Git 화면에서만 보임 |
 | state/workspaces.ts | 사이드바 편집 순수 함수(추가·선택·닫기·이름·폴더, 닫힌 탭 목록), 새 id, 탭 활동 점 규칙 |
 | services/workspaces.ts | 배치 읽기·저장, 작업 폴더 선택 IPC |
@@ -164,3 +165,31 @@
 - **백엔드에서 읽기:** `loom_policy::store().current().chat.history_lines` (u32, 이미 한도 안). 바뀔 때 알고 싶으면 `loom_policy::store().subscribe(move |s| …)`: 등록할 때 한 번, 이후 저장·로드마다 불린다. 리스너 안에서 다시 subscribe하지 않는다.
 - **화면에서 읽기:** `state/settings.ts`의 `setting("chat.historyLines")`, 바꾸기는 `changeSetting(key, value)`.
 - **키 추가:** `loom_contract::Settings`에 필드, `loom_policy::KEYS`에 한 줄(기본값·한도), `typed()`에 한 줄, `ui/services/settings.ts`의 `SettingValues`에 타입, `settings/catalog.ts`에 화면 항목. 형식이 바뀌면 `VERSION`을 올리고 `migrate`에 단계를 넣는다.
+
+## 6. 채팅 기록 보관소
+
+`modules/terminal/src/display/archive.rs`. 터미널 화면에서 지나간 대화를 턴 단위로 분류해 굳히고, 여러 리더(데스크톱 화면, 나중의 모바일 WebSocket)가 같은 기록을 이어받게 한다. 형식은 `core/contract`(소유자 terminal), 소스는 그대로 터미널 화면 하나다.
+
+**턴과 항목.** 턴 = 전송 기록의 제출 하나(에코 줄)와 그 아래 다음 에코 전까지의 블록. 턴이 굳을 때 블록마다 항목 하나가 되며 종류는 데이터에 박힌다.
+
+| 종류 | 무엇 | 출처 |
+|---|---|---|
+| `user` | 사용자가 보낸 것 | 전송 기록에 있는 제출의 에코뿐(화면 글자로 추측하지 않음). `input`에 PTY로 보낸 원문과 출처 |
+| `agent` | 에이전트 출력 | 그 밖의 출력 블록 |
+| `fold` | 접을 수 있는 묶음(도구 실행 등) | 들여쓴 흐린 줄 묶음. `expanded`는 펼친 본문(아직 비어 있음) |
+| `note` | 한 줄 메모(“Read 1 file”, 경과 시간 등) | 전부 흐린 블록 |
+| `status` | 상태·진행 표시 | 입력칸 아래 상태 줄, 진행률 |
+
+항목에는 화면 모양 `shape`(블록 종류 이름), 세션 기준 첫 줄 번호 `line`, 원래 행 `rows`, 머리 행 수 `heading`도 담긴다. 살아 있는 꼬리의 블록도 같은 분류를 `entry` 필드로 갖는다(분류 안 되는 빈 줄·프롬프트·후보는 null).
+
+**입력 출처.** 제출마다 PTY에 쓴 정확한 원문과 출처를 남긴다: `terminal`(터미널 뷰에서 Enter로 보낸 입력칸 내용), `chat`(채팅 입력칸 전송), `engine`(앱이 보낸 것: 에이전트 실행 명령, `/model`·`/effort` 전환). 나중에 출처별로 정리해 보이거나 숨기는 화면은 이 두 값만으로 만들고, 화면 글자에서 다시 추론하지 않는다. 메뉴 선택 키와 접기 펼치기 키는 아직 제출 기록에 남지 않는다.
+
+**굳히기.** 턴은 닫혔고(뒤에 다른 제출의 에코가 있음) 모든 행이 스크롤백으로 올라가 에이전트가 더는 덮어쓸 수 없을 때 굳는다. 굳은 턴은 바뀌지 않는 `Arc`이고, 아직 굳지 않은 블록만 꼬리에 남는다. 에이전트가 대화를 다시 그리면(리사이즈 뒤 Claude Code, Windows 콘솔) 제출마다 가장 새 사본만 남기고, 굳은 턴이 다시 그려지면 새 사본으로 바꾸며 epoch를 올린다. 굳은 행 수가 `chat.historyLines`를 넘으면 오래된 턴부터 버린다. 새 에이전트 실행은 기록을 비우고 epoch를 올린다.
+
+**동시성: 작성자 하나, 리더 여럿.**
+- 작성자는 세션 캡처(`Console::frame`) 하나다. 세션 잠금 안에서 돌므로 턴은 캡처 순서대로 하나씩 굳는다.
+- 캡처가 끝나면 새 스냅샷(굳은 턴 목록 + 꼬리 + epoch·seq)을 통째로 만들어 `ChatStore`의 `RwLock<Arc<…>>`에 바꿔 끼운다. 잠금은 포인터 교체 동안만 잡힌다.
+- 리더는 같은 짧은 읽기 잠금으로 `Arc`만 복제하고, 답은 잠금 밖에서 만든다. 리더는 셸이나 캡처를 기다리지 않고, 캡처는 리더를 기다리지 않는다.
+- 그래서 리더는 한 턴을 굳은 상태(기록에 있고 꼬리에 없음) 아니면 살아 있는 상태(꼬리에 있음)로만 본다. 반쯤 굳은 턴은 보이지 않는다.
+
+**이어받기.** 리더는 `ChatCursor { epoch, turn, tail }`(마지막으로 받은 epoch, 굳은 턴 id, 꼬리 seq)을 들고 `ChatStore::read(cursor)`를 부른다. 답 `ChatUpdate`에는 그 id 뒤의 굳은 턴, 지금 보관 중인 가장 오래된 id `first`, 꼬리 seq가 오고, 꼬리 프레임은 seq나 epoch가 다를 때만 온다. epoch가 다르면 리더는 가진 턴을 버리고 받은 기록으로 바꾼다. `first`보다 오래된 턴은 용량 한도로 버려진 것이다. 이 형식은 IPC든 WebSocket이든 같다.
