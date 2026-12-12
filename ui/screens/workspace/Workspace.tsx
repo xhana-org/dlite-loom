@@ -15,6 +15,7 @@ import { Document } from "./document/Document";
 import * as css from "./Workspace.css";
 
 import { Terminal } from "./terminal/Terminal";
+import { ContextMenu } from "./contextMenu/ContextMenu";
 
 function Board(props:{edit:(id:string)=>void}) {
   const split = createDivider(true);
@@ -106,5 +107,6 @@ export function Workspace() {
       </Show>
     </div>
     <Firewall label="사용량"><StatusBar/></Firewall>
+    <ContextMenu/>
   </div>;
 }
