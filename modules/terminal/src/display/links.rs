@@ -63,9 +63,9 @@ pub(super) fn annotate(rows: &mut [Row], directory: &mut Directory) {
         // Without shell marks, a PowerShell prompt is the only hint of the directory.
         if !from_shell
             && let Some((dir, _)) = line
-                .trim_start()
-                .strip_prefix("PS ")
-                .and_then(|s| s.split_once('>'))
+            .trim_start()
+            .strip_prefix("PS ")
+            .and_then(|s| s.split_once('>'))
             && (dir.as_bytes().get(1) == Some(&b':') || dir.starts_with('/'))
         {
             if dir.len() < 4096 {

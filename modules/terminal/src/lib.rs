@@ -1,9 +1,9 @@
 mod patterns;
-pub use patterns::{DEFAULT_PATTERNS, load_patterns};
+pub use patterns::{load_patterns, DEFAULT_PATTERNS};
 mod display;
 mod input;
 mod launch;
-pub use launch::{Catalog, Choice, CustomAgents, CustomEntry, shell_env};
+pub use launch::{shell_env, Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
 pub use display::{AgentWait, Frame};
@@ -85,14 +85,7 @@ struct Engine {
 }
 impl Engine {
     fn feed(&mut self, bytes: &[u8]) {
-        let Self {
-            term,
-            parser,
-            scanner,
-            shell,
-            output_at,
-            ..
-        } = self;
+        let Self { term, parser, scanner, shell, output_at, .. } = self;
         scanner.scan(bytes, |piece| match piece {
             Piece::Output(bytes) => {
                 *output_at = Instant::now();
@@ -153,12 +146,7 @@ struct Session<P> {
 /// A model or effort picked in chat while the agent this window started runs: the CLI's own
 /// commands wait for the agent to be idle with an empty editor. A change the CLI cannot make
 /// itself, or one for another agent, waits for the next launch instead.
-fn switch(
-    launched: &mut Option<Choice>,
-    applied: Option<&Choice>,
-    queue: &mut launch::Queue,
-    choice: Choice,
-) {
+fn switch(launched: &mut Option<Choice>, applied: Option<&Choice>, queue: &mut launch::Queue, choice: Choice) {
     if queue.has_prompt() {
         return;
     }
@@ -189,13 +177,7 @@ where
         self.0.lock().unwrap().get(tab).cloned().ok_or("closed")
     }
     /// Starts the tab's shell in `directory`, or lets a running one be shown again.
-    pub fn start(
-        &self,
-        tab: &str,
-        cols: u16,
-        rows: u16,
-        directory: Option<&P::Directory>,
-    ) -> Result<()> {
+    pub fn start(&self, tab: &str, cols: u16, rows: u16, directory: Option<&P::Directory>) -> Result<()> {
         let mut sessions = self.0.lock().unwrap();
         if let Some(s) = sessions.get(tab) {
             let mut s = s.lock().unwrap();
@@ -207,8 +189,7 @@ where
             return Err("sessions");
         }
         let initial = Size(cols.clamp(10, 320), rows.clamp(3, 120));
-        let (shell, mut reader, mut writer) =
-            P::open(initial.0, initial.1, directory).ok_or("start")?;
+        let (shell, mut reader, mut writer) = P::open(initial.0, initial.1, directory).ok_or("start")?;
         let (tx, rx) = sync_channel::<WriteRequest>(64);
         let size = Arc::new(Mutex::new(initial));
         let replies = Replies {
@@ -288,26 +269,23 @@ where
                 wake();
             }
         });
-        let replaced = sessions.insert(
-            tab.to_owned(),
-            Arc::new(Mutex::new(Session {
-                directory: Default::default(),
-                cadence: Default::default(),
-                view_changed: false,
-                turns: 0,
-                startup: Default::default(),
-                reports: Default::default(),
-                shell,
-                engine,
-                size,
-                tx,
-                previous: None,
-                submitted,
-                launched: None,
-                applied: None,
-                queue: Default::default(),
-            })),
-        );
+        let replaced = sessions.insert(tab.to_owned(), Arc::new(Mutex::new(Session {
+            directory: Default::default(),
+            cadence: Default::default(),
+            view_changed: false,
+            turns: 0,
+            startup: Default::default(),
+            reports: Default::default(),
+            shell,
+            engine,
+            size,
+            tx,
+            previous: None,
+            submitted,
+            launched: None,
+            applied: None,
+            queue: Default::default(),
+        })));
         drop(sessions);
         drop(replaced);
         Ok(())
@@ -323,15 +301,8 @@ where
             s.lock().unwrap().cadence.set_settle(settle);
         }
     }
-    pub fn open_link<T>(
-        &self,
-        tab: &str,
-        target: &str,
-        open: impl FnOnce(&str) -> Result<T>,
-    ) -> Result<T> {
-        let shown = self
-            .session(tab)
-            .is_ok_and(|s| s.lock().unwrap().cadence.shows_link(target));
+    pub fn open_link<T>(&self, tab: &str, target:&str, open:impl FnOnce(&str)->Result<T>)->Result<T>{
+        let shown = self.session(tab).is_ok_and(|s| s.lock().unwrap().cadence.shows_link(target));
         if !shown {
             return Err("link");
         }
@@ -384,16 +355,9 @@ where
                     let first = (!prompt.trim().is_empty()).then_some(prompt);
                     launched = Some((choice, first));
                     Input::Submit(command)
-                } else if s
-                    .launched
-                    .as_ref()
-                    .is_some_and(|running| running.provider == choice.provider)
-                {
+                } else if s.launched.as_ref().is_some_and(|running| running.provider == choice.provider) {
                     // Switches go out first (recomputed from what the agent runs now), then the prompt.
-                    let lines = s
-                        .applied
-                        .as_ref()
-                        .and_then(|applied| applied.switch_lines(&choice));
+                    let lines = s.applied.as_ref().and_then(|applied| applied.switch_lines(&choice));
                     if let Some(lines) = lines {
                         s.launched = Some(choice);
                         s.queue.set(lines, Instant::now());
@@ -433,9 +397,7 @@ where
         };
         if let Input::Click { x, y } | Input::Wheel { x, y, .. } = input {
             let size = s.size.lock().unwrap();
-            if x == 0 || y == 0 || x > size.0 || y > size.1 {
-                return Err("mouse");
-            }
+            if x==0 || y==0 || x>size.0 || y>size.1 { return Err("mouse") }
         }
         if let Input::Resize { cols, rows } = input {
             let next = Size(cols.clamp(10, 320), rows.clamp(3, 120));
@@ -451,20 +413,11 @@ where
         // Enter typed in the terminal view submits whatever the composer holds.
         // Read the live screen: the last polled frame may miss the final keystrokes.
         let typed = match &input {
-            Input::Key {
-                key,
-                ctrl: false,
-                alt: false,
-                shift: false,
-            } if key == "Enter" => Frame::capture_in(
-                &e.term,
-                e.ended,
-                s.previous.as_ref(),
-                &[],
-                &mut Default::default(),
-            )
-            .typed()
-            .filter(|text| !text.trim().is_empty()),
+            Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" => {
+                Frame::capture_in(&e.term, e.ended, s.previous.as_ref(), &[], &mut Default::default())
+                    .typed()
+                    .filter(|text| !text.trim().is_empty())
+            }
             _ => None,
         };
         let mut submitted = match &input {
@@ -480,10 +433,7 @@ where
             || matches!(&input, Input::Key { key, .. } if key == "Enter");
         let shell = e.shell.seen.then(|| display::startup::ShellView {
             at_prompt: e.shell.at_prompt,
-            command: e
-                .shell
-                .input
-                .and_then(|at| display::shell_command(&e.term, at)),
+            command: e.shell.input.and_then(|at| display::shell_command(&e.term, at)),
         });
         // A shell that marks only its prompt: the first keystroke shows where the command starts.
         if e.shell.at_prompt
@@ -493,27 +443,18 @@ where
         {
             e.shell.input = Some(display::input_position(&e.term));
         }
-        let mut startup_input = (!s.startup.started
-            || matches!(&input, Input::Submit(_) | Input::Key { key: _, .. }))
-        .then(|| input.clone());
+        let mut startup_input = (!s.startup.started || matches!(&input, Input::Submit(_) | Input::Key {key:_,..})).then(|| input.clone());
         // Enter in the terminal view while an agent runs sends the agent's draft, not a shell
         // command; the shell's marks still point at the command that started the agent.
         if let Some(text) = typed.filter(|_| !shell.as_ref().is_some_and(|v| v.at_prompt)) {
             startup_input = Some(Input::Submit(text));
         }
-        let interactive = matches!(
-            &input,
-            Input::Key { .. } | Input::Submit(_) | Input::Click { .. } | Input::Resize { .. }
-        );
+        let interactive = matches!(&input, Input::Key { .. } | Input::Submit(_) | Input::Click { .. } | Input::Resize { .. });
         let submit = matches!(&input, Input::Submit(_));
         let bytes = input.encode(*e.term.mode())?;
-        s.tx.try_send((bytes, submitted, None))
-            .map_err(|_| "busy")?;
+        s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
         if let Some((choice, first)) = launched {
-            s.queue.set(
-                first.into_iter().map(launch::Line::prompt).collect(),
-                Instant::now(),
-            );
+            s.queue.set(first.into_iter().map(launch::Line::prompt).collect(), Instant::now());
             s.launched = Some(choice.clone());
             s.applied = Some(choice);
         }
@@ -523,15 +464,10 @@ where
             e.shell.input = None;
         }
         let now = Instant::now();
-        if interactive {
-            s.cadence.interact(now);
-        }
-        if submit {
-            s.cadence.submitted(now);
-        }
+        if interactive { s.cadence.interact(now); }
+        if submit { s.cadence.submitted(now); }
         if let Some(action) = startup_input
-            && s.startup
-                .input(&action, s.previous.as_ref(), shell.as_ref(), now)
+            && s.startup.input(&action, s.previous.as_ref(), shell.as_ref(), now)
         {
             s.view_changed = true;
         }
@@ -567,13 +503,7 @@ where
         let mut e = s.engine.lock().unwrap();
         e.flush_sync();
         let mut log = s.submitted.lock().unwrap();
-        if !e.dirty
-            && !s.reports.busy()
-            && s.queue.is_empty()
-            && !log.changed
-            && !s.view_changed
-            && let Some(latest) = &s.previous
-        {
+        if !e.dirty && !s.reports.busy() && s.queue.is_empty() && !log.changed && !s.view_changed && let Some(latest) = &s.previous {
             drop(log);
             drop(e);
             let mut out = s.cadence.take(latest, chat, Instant::now())?;
@@ -590,11 +520,7 @@ where
         }
         let touched = display::touched(&mut e.term);
         let mut frame = Frame::capture_in(
-            &e.term,
-            e.ended,
-            s.previous.as_ref(),
-            &entries,
-            &mut s.directory,
+            &e.term, e.ended, s.previous.as_ref(), &entries, &mut s.directory,
         );
         s.reports.advance(&frame, *e.term.mode(), &s.tx);
         frame.reports = s.reports.status();
@@ -626,16 +552,8 @@ where
                     }
                     s.cadence.interact(now);
                     s.cadence.submitted(now);
-                    let shell = display::startup::ShellView {
-                        at_prompt: false,
-                        command: None,
-                    };
-                    s.view_changed |= s.startup.input(
-                        &Input::Submit(line.text),
-                        s.previous.as_ref(),
-                        Some(&shell),
-                        now,
-                    );
+                    let shell = display::startup::ShellView { at_prompt: false, command: None };
+                    s.view_changed |= s.startup.input(&Input::Submit(line.text), s.previous.as_ref(), Some(&shell), now);
                     s.startup.begin_at(turn);
                 } else {
                     s.queue.clear();
@@ -655,9 +573,7 @@ where
         }
         frame.agent = s.launched.clone();
         drop(e);
-        s.view_changed |= s
-            .startup
-            .observe(s.previous.as_ref(), &frame, Instant::now());
+        s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
         let now = Instant::now();
         s.cadence.changed(
             s.previous.as_ref(),
@@ -710,10 +626,7 @@ mod tests {
         assert_eq!(e.shell.directory.as_deref(), Some("/home/me/repo"));
         // The prompt and command wrap onto a second row; the mark still points at the command.
         let at = e.shell.input.unwrap();
-        assert_eq!(
-            display::shell_command(&e.term, at).as_deref(),
-            Some("claude --resume")
-        );
+        assert_eq!(display::shell_command(&e.term, at).as_deref(), Some("claude --resume"));
 
         let mut gate = Startup::default();
         gate.started = true;
@@ -803,33 +716,9 @@ mod tests {
         let console = Console::<QuietShell>::default();
         console.start("a", 40, 6, None).unwrap();
         console.start("b", 40, 6, None).unwrap();
-        console
-            .input("a", Input::Resize { cols: 20, rows: 4 })
-            .unwrap();
-        assert_eq!(
-            console
-                .session("a")
-                .unwrap()
-                .lock()
-                .unwrap()
-                .size
-                .lock()
-                .unwrap()
-                .0,
-            20
-        );
-        assert_eq!(
-            console
-                .session("b")
-                .unwrap()
-                .lock()
-                .unwrap()
-                .size
-                .lock()
-                .unwrap()
-                .0,
-            40
-        );
+        console.input("a", Input::Resize { cols: 20, rows: 4 }).unwrap();
+        assert_eq!(console.session("a").unwrap().lock().unwrap().size.lock().unwrap().0, 20);
+        assert_eq!(console.session("b").unwrap().lock().unwrap().size.lock().unwrap().0, 40);
         console.close("a");
         assert_eq!(console.input("a", Input::Text("x".into())), Err("closed"));
         assert!(console.frame("a", false).is_none());
@@ -901,66 +790,44 @@ mod tests {
         console.start("t1", 60, 8, None).unwrap();
         let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
         let settle = || thread::sleep(Duration::from_millis(150));
-        let typed = |written: &Arc<Mutex<Vec<u8>>>| {
-            String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned()
-        };
+        let typed = |written: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned();
         let pick = |model: &str, effort: &str| Choice {
             provider: "claude".into(),
             model: model.into(),
             effort: effort.into(),
         };
-        let ask = |choice: Choice, prompt: &str| Input::Ask {
-            choice,
-            prompt: prompt.into(),
-        };
+        let ask = |choice: Choice, prompt: &str| Input::Ask { choice, prompt: prompt.into() };
 
         out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
         console.frame("t1", true);
-        console
-            .input("t1", ask(pick("opus", "high"), "hello"))
-            .unwrap();
+        console.input("t1", ask(pick("opus", "high"), "hello")).unwrap();
         settle();
         assert_eq!(typed(&written), "claude --model opus --effort high\r");
 
         // The agent starts and draws an empty editor; the prompt follows once it is there.
-        out.write_all(b"\r\n\x1b]133;C\x07\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ")
-            .unwrap();
+        out.write_all(b"\r\n\x1b]133;C\x07\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
         settle();
         console.frame("t1", true);
-        assert_eq!(
-            console.input("t1", Input::Submit("too soon".into())),
-            Err("queued")
-        );
+        assert_eq!(console.input("t1", Input::Submit("too soon".into())), Err("queued"));
         // A hidden tab keeps reading while the prompt waits in the launch queue.
         assert!(!console.rest("t1", || {}));
         thread::sleep(Duration::from_millis(700));
         console.frame("t1", true);
         settle();
         assert_eq!(typed(&written), "\x1b[200~hello\x1b[201~\r");
-        assert_eq!(
-            console.session("t1").unwrap().lock().unwrap().launched,
-            Some(pick("opus", "high"))
-        );
+        assert_eq!(console.session("t1").unwrap().lock().unwrap().launched, Some(pick("opus", "high")));
 
         // A new choice for the running session goes through its own commands, then the prompt.
-        console
-            .input("t1", ask(pick("sonnet", "low"), "again"))
-            .unwrap();
+        console.input("t1", ask(pick("sonnet", "low"), "again")).unwrap();
         let mut sent = String::new();
         for _ in 0..30 {
             thread::sleep(Duration::from_millis(100));
             console.frame("t1", true);
             sent += &typed(&written);
         }
-        assert_eq!(
-            sent,
-            "\x1b[200~/model sonnet\x1b[201~\r\x1b[200~/effort low\x1b[201~\r\x1b[200~again\x1b[201~\r"
-        );
-        let other = Choice {
-            provider: "codex".into(),
-            ..Default::default()
-        };
+        assert_eq!(sent, "\x1b[200~/model sonnet\x1b[201~\r\x1b[200~/effort low\x1b[201~\r\x1b[200~again\x1b[201~\r");
+        let other = Choice { provider: "codex".into(), ..Default::default() };
         assert_eq!(console.input("t1", ask(other, "x")), Err("provider"));
 
         // A pick while the agent works waits for a still screen, then goes without a send.
@@ -974,13 +841,8 @@ mod tests {
             let s = session.lock().unwrap();
             (s.launched.clone(), s.applied.clone())
         };
-        console
-            .input("t1", Input::Switch(pick("haiku", "max")))
-            .unwrap();
-        assert_eq!(
-            state(&console),
-            (Some(pick("haiku", "max")), Some(pick("sonnet", "low")))
-        );
+        console.input("t1", Input::Switch(pick("haiku", "max"))).unwrap();
+        assert_eq!(state(&console), (Some(pick("haiku", "max")), Some(pick("sonnet", "low"))));
         for _ in 0..25 {
             // A spinner redrawn in the corner; the cursor stays in the editor.
             out.write_all(b"\x1b7\x1b[5;1H*\x1b8").unwrap();
@@ -995,22 +857,14 @@ mod tests {
             console.frame("t1", true);
             sent += &typed(&written);
         }
-        assert_eq!(
-            sent,
-            "\x1b[200~/model haiku\x1b[201~\r\x1b[200~/effort max\x1b[201~\r"
-        );
-        assert_eq!(
-            state(&console),
-            (Some(pick("haiku", "max")), Some(pick("haiku", "max")))
-        );
+        assert_eq!(sent, "\x1b[200~/model haiku\x1b[201~\r\x1b[200~/effort max\x1b[201~\r");
+        assert_eq!(state(&console), (Some(pick("haiku", "max")), Some(pick("haiku", "max"))));
 
         // A draft in the agent's editor holds the switch until the editor is empty again; a send
         // typed meanwhile follows the switch.
         out.write_all(b"draft").unwrap();
         settle();
-        console
-            .input("t1", Input::Switch(pick("haiku", "low")))
-            .unwrap();
+        console.input("t1", Input::Switch(pick("haiku", "low"))).unwrap();
         for _ in 0..20 {
             thread::sleep(Duration::from_millis(100));
             console.frame("t1", true);
@@ -1025,47 +879,20 @@ mod tests {
             console.frame("t1", true);
             sent += &typed(&written);
         }
-        assert_eq!(
-            sent,
-            "\x1b[200~/effort low\x1b[201~\r\x1b[200~after\x1b[201~\r"
-        );
+        assert_eq!(sent, "\x1b[200~/effort low\x1b[201~\r\x1b[200~after\x1b[201~\r");
         // Picking what already runs drops a waiting switch.
         out.write_all(b"draft").unwrap();
         settle();
-        console
-            .input("t1", Input::Switch(pick("opus", "low")))
-            .unwrap();
-        console
-            .input("t1", Input::Switch(pick("haiku", "low")))
-            .unwrap();
-        assert_eq!(
-            state(&console),
-            (Some(pick("haiku", "low")), Some(pick("haiku", "low")))
-        );
-        assert!(
-            console
-                .session("t1")
-                .unwrap()
-                .lock()
-                .unwrap()
-                .queue
-                .is_empty()
-        );
+        console.input("t1", Input::Switch(pick("opus", "low"))).unwrap();
+        console.input("t1", Input::Switch(pick("haiku", "low"))).unwrap();
+        assert_eq!(state(&console), (Some(pick("haiku", "low")), Some(pick("haiku", "low"))));
+        assert!(console.session("t1").unwrap().lock().unwrap().queue.is_empty());
 
         // Back at the shell prompt, the next send launches again.
-        out.write_all(b"\x1b[?2004l\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07")
-            .unwrap();
+        out.write_all(b"\x1b[?2004l\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
         console.frame("t1", true);
-        assert!(
-            console
-                .session("t1")
-                .unwrap()
-                .lock()
-                .unwrap()
-                .launched
-                .is_none()
-        );
+        assert!(console.session("t1").unwrap().lock().unwrap().launched.is_none());
         console.input("t1", ask(pick("", ""), "")).unwrap();
         settle();
         assert_eq!(typed(&written), "claude\r");
@@ -1078,14 +905,8 @@ mod tests {
         console.start("t1", 40, 8, None).unwrap();
         let (mut out, _written) = FAKE.lock().unwrap().take().unwrap();
         let settle = || thread::sleep(Duration::from_millis(150));
-        let enter = || Input::Key {
-            key: "Enter".into(),
-            ctrl: false,
-            alt: false,
-            shift: false,
-        };
-        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07codex")
-            .unwrap();
+        let enter = || Input::Key { key: "Enter".into(), ctrl: false, alt: false, shift: false };
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07codex").unwrap();
         settle();
         console.frame("t1", true);
         console.input("t1", enter()).unwrap();
@@ -1097,8 +918,7 @@ mod tests {
         };
         assert_eq!(started(), (false, None));
         // The agent runs; the shell's marks still name "codex" as the running command.
-        out.write_all("\r\n\x1b]133;C\x07› 안녕".as_bytes())
-            .unwrap();
+        out.write_all("\r\n\x1b]133;C\x07› 안녕".as_bytes()).unwrap();
         settle();
         console.frame("t1", true);
         console.input("t1", enter()).unwrap();

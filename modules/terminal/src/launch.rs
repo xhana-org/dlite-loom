@@ -67,24 +67,14 @@ impl AgentData {
     }
     fn valid(&self) -> bool {
         let template = |args: &[String]| args.iter().all(|a| !a.is_empty() && a.len() <= 128);
-        let name = |k: &str| {
-            !k.is_empty()
-                && k.chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        };
+        let name = |k: &str| !k.is_empty() && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
         template(&self.model)
             && template(&self.effort)
             && template(&self.args)
-            && self
-                .env
-                .iter()
-                .all(|(k, v)| name(k) && v.len() <= 128 && !v.contains('\0'))
+            && self.env.iter().all(|(k, v)| name(k) && v.len() <= 128 && !v.contains('\0'))
             && self.efforts.iter().all(|e| plain(e))
             && self.models.iter().all(|m| {
-                plain(&m.id)
-                    && m.efforts
-                        .as_ref()
-                        .is_none_or(|list| list.iter().all(|e| plain(e)))
+                plain(&m.id) && m.efforts.as_ref().is_none_or(|list| list.iter().all(|e| plain(e)))
             })
     }
 }
@@ -117,10 +107,7 @@ pub fn shell_env() -> Vec<(String, String)> {
 
 fn builtin(key: &str) -> Option<&'static AgentData> {
     let agent = Agent::from_key(key)?;
-    bundled()
-        .iter()
-        .find(|(a, _)| *a == agent)
-        .map(|(_, data)| data)
+    bundled().iter().find(|(a, _)| *a == agent).map(|(_, data)| data)
 }
 
 /// A value that goes onto a command line as one word in every shell the terminal starts
@@ -134,13 +121,8 @@ fn plain(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
 }
 
-fn fill<'a>(
-    template: impl IntoIterator<Item = &'a str>,
-    value: &str,
-) -> impl Iterator<Item = String> {
-    template
-        .into_iter()
-        .map(move |part| part.replace("{}", value))
+fn fill<'a>(template: impl IntoIterator<Item = &'a str>, value: &str) -> impl Iterator<Item = String> {
+    template.into_iter().map(move |part| part.replace("{}", value))
 }
 
 /// What the user picked in chat. Empty `model` or `effort` leaves it to the CLI's own setting.
@@ -169,8 +151,7 @@ impl Choice {
                     words.extend(fill(data.model.iter().map(String::as_str), &self.model));
                 }
                 if !self.effort.is_empty() {
-                    if self.model.is_empty() || !data.efforts_of(&self.model).contains(&self.effort)
-                    {
+                    if self.model.is_empty() || !data.efforts_of(&self.model).contains(&self.effort) {
                         return Err("choice");
                     }
                     words.extend(fill(data.effort.iter().map(String::as_str), &self.effort));
@@ -193,12 +174,7 @@ impl Choice {
     /// cannot make every part of that change itself.
     #[cfg(test)]
     pub(crate) fn switches(&self, next: &Choice) -> Option<Vec<String>> {
-        Some(
-            self.switch_lines(next)?
-                .into_iter()
-                .map(|line| line.text)
-                .collect(),
-        )
+        Some(self.switch_lines(next)?.into_iter().map(|line| line.text).collect())
     }
 
     /// The same commands, each with the choice the agent runs once that command is in.
@@ -214,20 +190,14 @@ impl Choice {
                 return None;
             }
             now.model.clone_from(&next.model);
-            lines.push(Line::switch(
-                data.switch_model.as_deref()?.replace("{}", &next.model),
-                &now,
-            ));
+            lines.push(Line::switch(data.switch_model.as_deref()?.replace("{}", &next.model), &now));
         }
         if self.effort != next.effort {
             if next.effort.is_empty() {
                 return None;
             }
             now.effort.clone_from(&next.effort);
-            lines.push(Line::switch(
-                data.switch_effort.as_deref()?.replace("{}", &next.effort),
-                &now,
-            ));
+            lines.push(Line::switch(data.switch_effort.as_deref()?.replace("{}", &next.effort), &now));
         }
         Some(lines)
     }
@@ -313,11 +283,7 @@ impl CustomAgents {
                 }
             }
         }
-        if self
-            .choice
-            .as_ref()
-            .is_some_and(|c| !self.has_provider(&c.provider))
-        {
+        if self.choice.as_ref().is_some_and(|c| !self.has_provider(&c.provider)) {
             self.choice = None;
         }
     }
@@ -361,11 +327,7 @@ impl CustomAgents {
                         custom: false,
                     })
                     .collect();
-                let common = if data.effort.is_empty() {
-                    &[][..]
-                } else {
-                    &data.efforts[..]
-                };
+                let common = if data.effort.is_empty() { &[][..] } else { &data.efforts[..] };
                 models.extend(extra(agent.key(), common));
                 Provider {
                     key: agent.key().to_owned(),
@@ -378,20 +340,15 @@ impl CustomAgents {
                 }
             })
             .collect();
-        providers.extend(
-            self.providers
-                .iter()
-                .filter(|p| custom_command(p))
-                .map(|key| Provider {
-                    key: key.clone(),
-                    name: key.clone(),
-                    custom: true,
-                    effort: false,
-                    switch_model: false,
-                    switch_effort: false,
-                    models: extra(key, &[]),
-                }),
-        );
+        providers.extend(self.providers.iter().filter(|p| custom_command(p)).map(|key| Provider {
+            key: key.clone(),
+            name: key.clone(),
+            custom: true,
+            effort: false,
+            switch_model: false,
+            switch_effort: false,
+            models: extra(key, &[]),
+        }));
         let choice = self
             .choice
             .clone()
@@ -439,10 +396,7 @@ impl Line {
         Self { text, then: None }
     }
     fn switch(text: String, then: &Choice) -> Self {
-        Self {
-            text,
-            then: Some(then.clone()),
-        }
+        Self { text, then: Some(then.clone()) }
     }
 }
 
@@ -553,9 +507,7 @@ mod tests {
             "codex --no-alt-screen --model gpt-6.2-sol -c model_reasoning_effort=xhigh"
         );
         assert_eq!(
-            choice("antigravity", "gemini-pro-orchestrator", "")
-                .command()
-                .unwrap(),
+            choice("antigravity", "gemini-pro-orchestrator", "").command().unwrap(),
             "agy --model gemini-pro-orchestrator"
         );
         // A model typed by the user goes to the flag as it is.
@@ -563,19 +515,13 @@ mod tests {
             choice("claude", "claude-opus-6", "max").command().unwrap(),
             "claude --model claude-opus-6 --effort max"
         );
-        assert_eq!(
-            choice("gemini", "pro-3", "").command().unwrap(),
-            "gemini --model pro-3"
-        );
+        assert_eq!(choice("gemini", "pro-3", "").command().unwrap(), "gemini --model pro-3");
     }
 
     #[test]
     fn agents_run_inline_so_the_chat_keeps_their_history() {
         assert!(shell_env().contains(&("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN".into(), "1".into())));
-        assert_eq!(
-            choice("codex", "", "").command().unwrap(),
-            "codex --no-alt-screen"
-        );
+        assert_eq!(choice("codex", "", "").command().unwrap(), "codex --no-alt-screen");
     }
 
     #[test]
@@ -600,25 +546,16 @@ mod tests {
     fn a_running_session_switches_with_its_own_commands() {
         let running = choice("claude", "opus", "high");
         assert_eq!(
-            running
-                .switches(&choice("claude", "sonnet", "low"))
-                .unwrap(),
+            running.switches(&choice("claude", "sonnet", "low")).unwrap(),
             ["/model sonnet", "/effort low"]
         );
         assert_eq!(running.switches(&running).unwrap(), Vec::<String>::new());
         // Back to the CLI's own default, another provider, or no switch command: next launch.
         assert!(running.switches(&choice("claude", "", "")).is_none());
-        assert!(
-            running
-                .switches(&choice("codex", "gpt-6.2-sol", ""))
-                .is_none()
-        );
+        assert!(running.switches(&choice("codex", "gpt-6.2-sol", "")).is_none());
         let agy = choice("antigravity", "a", "low");
         assert!(agy.switches(&choice("antigravity", "b", "low")).is_none());
-        assert_eq!(
-            agy.switches(&choice("antigravity", "a", "max")).unwrap(),
-            ["/effort max"]
-        );
+        assert_eq!(agy.switches(&choice("antigravity", "a", "max")).unwrap(), ["/effort max"]);
         assert_eq!(
             choice("codex", "gpt-6.2-sol", "low")
                 .switches(&choice("codex", "gpt-6.2-sol", "high"))
@@ -630,60 +567,15 @@ mod tests {
     #[test]
     fn custom_entries_join_the_catalog_and_survive_a_round_trip() {
         let mut custom = CustomAgents::default();
-        custom
-            .add(&CustomEntry {
-                provider: "claude".into(),
-                model: Some("claude-opus-6".into()),
-            })
-            .unwrap();
-        custom
-            .add(&CustomEntry {
-                provider: "claude".into(),
-                model: Some("opus".into()),
-            })
-            .unwrap();
-        custom
-            .add(&CustomEntry {
-                provider: "gemini".into(),
-                model: None,
-            })
-            .unwrap();
-        custom
-            .add(&CustomEntry {
-                provider: "gemini".into(),
-                model: Some("pro-3".into()),
-            })
-            .unwrap();
-        assert!(
-            custom
-                .add(&CustomEntry {
-                    provider: "codex.cmd".into(),
-                    model: None
-                })
-                .is_err()
-        );
-        assert!(
-            custom
-                .add(&CustomEntry {
-                    provider: "nope".into(),
-                    model: Some("m".into())
-                })
-                .is_err()
-        );
-        assert!(
-            custom
-                .add(&CustomEntry {
-                    provider: "rm -rf".into(),
-                    model: None
-                })
-                .is_err()
-        );
+        custom.add(&CustomEntry { provider: "claude".into(), model: Some("claude-opus-6".into()) }).unwrap();
+        custom.add(&CustomEntry { provider: "claude".into(), model: Some("opus".into()) }).unwrap();
+        custom.add(&CustomEntry { provider: "gemini".into(), model: None }).unwrap();
+        custom.add(&CustomEntry { provider: "gemini".into(), model: Some("pro-3".into()) }).unwrap();
+        assert!(custom.add(&CustomEntry { provider: "codex.cmd".into(), model: None }).is_err());
+        assert!(custom.add(&CustomEntry { provider: "nope".into(), model: Some("m".into()) }).is_err());
+        assert!(custom.add(&CustomEntry { provider: "rm -rf".into(), model: None }).is_err());
         custom.choose(Some(choice("gemini", "pro-3", ""))).unwrap();
-        assert!(
-            custom
-                .choose(Some(choice("claude", "opus", "turbo")))
-                .is_err()
-        );
+        assert!(custom.choose(Some(choice("claude", "opus", "turbo"))).is_err());
 
         let saved = serde_json::to_string(&custom).unwrap();
         let custom: CustomAgents = serde_json::from_str(&saved).unwrap();
@@ -691,12 +583,7 @@ mod tests {
         let providers = catalog["providers"].as_array().unwrap();
         assert_eq!(providers.len(), Agent::ALL.len() + 1);
         let claude = &providers[0]["models"];
-        let ids: Vec<_> = claude
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m["id"].as_str().unwrap())
-            .collect();
+        let ids: Vec<_> = claude.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["fable", "opus", "sonnet", "haiku", "claude-opus-6"]);
         assert_eq!(claude[4]["efforts"].as_array().unwrap().len(), 5);
         assert_eq!(providers[3]["key"], "gemini");
@@ -704,50 +591,29 @@ mod tests {
         assert_eq!(catalog["choice"]["provider"], "gemini");
 
         let mut custom = custom;
-        custom.remove(&CustomEntry {
-            provider: "gemini".into(),
-            model: None,
-        });
+        custom.remove(&CustomEntry { provider: "gemini".into(), model: None });
         let catalog = serde_json::to_value(custom.catalog()).unwrap();
-        assert_eq!(
-            catalog["providers"].as_array().unwrap().len(),
-            Agent::ALL.len()
-        );
+        assert_eq!(catalog["providers"].as_array().unwrap().len(), Agent::ALL.len());
         assert!(catalog["choice"].is_null());
     }
 
     #[test]
     fn the_queue_types_one_line_per_empty_editor() {
         let start = Instant::now();
-        let ready = |editor_empty, quiet| Ready {
-            editor_empty,
-            quiet,
-        };
+        let ready = |editor_empty, quiet| Ready { editor_empty, quiet };
         let text = |line: Option<Line>| line.map(|l| l.text);
         let mut queue = Queue::default();
         let sonnet = choice("claude", "sonnet", "");
         let lines = choice("claude", "opus", "").switch_lines(&sonnet).unwrap();
-        queue.set(
-            lines
-                .into_iter()
-                .chain([Line::prompt("hello".into())])
-                .collect(),
-            start,
-        );
+        queue.set(lines.into_iter().chain([Line::prompt("hello".into())]).collect(), start);
         assert_eq!(queue.next(ready(true, true), start), None);
         assert_eq!(queue.next(ready(false, true), start + GAP), None);
         // A switch waits for a still screen; the prompt after it only for an empty editor.
         assert_eq!(queue.next(ready(true, false), start + GAP), None);
         let first = queue.next(ready(true, true), start + GAP).unwrap();
-        assert_eq!(
-            (first.text.as_str(), first.then),
-            ("/model sonnet", Some(sonnet))
-        );
+        assert_eq!((first.text.as_str(), first.then), ("/model sonnet", Some(sonnet)));
         assert_eq!(queue.next(ready(true, true), start + GAP), None);
-        assert_eq!(
-            text(queue.next(ready(true, false), start + GAP * 2)).as_deref(),
-            Some("hello")
-        );
+        assert_eq!(text(queue.next(ready(true, false), start + GAP * 2)).as_deref(), Some("hello"));
         assert!(queue.is_empty());
         queue.set(vec![Line::prompt("late".into())], start);
         assert_eq!(queue.next(ready(false, true), start + WAIT), None);
@@ -759,35 +625,18 @@ mod tests {
         let start = Instant::now();
         let mut queue = Queue::default();
         let target = choice("claude", "opus", "max");
-        let lines = choice("claude", "sonnet", "low")
-            .switch_lines(&target)
-            .unwrap();
+        let lines = choice("claude", "sonnet", "low").switch_lines(&target).unwrap();
         assert_eq!(
-            lines
-                .iter()
-                .map(|l| l.then.clone().unwrap())
-                .collect::<Vec<_>>(),
+            lines.iter().map(|l| l.then.clone().unwrap()).collect::<Vec<_>>(),
             [choice("claude", "opus", "low"), target.clone()]
         );
         queue.wait(lines, start);
         assert!(queue.switching() && !queue.has_prompt());
-        let busy = Ready {
-            editor_empty: true,
-            quiet: false,
-        };
+        let busy = Ready { editor_empty: true, quiet: false };
         assert_eq!(queue.next(busy, start + WAIT * 3), None);
         queue.push(Line::prompt("next".into()));
         assert!(queue.has_prompt());
-        let idle = Ready {
-            editor_empty: true,
-            quiet: true,
-        };
-        assert_eq!(
-            queue
-                .next(idle, start + WAIT * 3)
-                .map(|l| l.text)
-                .as_deref(),
-            Some("/model opus")
-        );
+        let idle = Ready { editor_empty: true, quiet: true };
+        assert_eq!(queue.next(idle, start + WAIT * 3).map(|l| l.text).as_deref(), Some("/model opus"));
     }
 }

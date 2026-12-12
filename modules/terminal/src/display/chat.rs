@@ -30,9 +30,7 @@ pub(super) fn prompt(text: &str) -> Option<&str> {
     {
         return Some(tail.trim_start_matches('>').trim());
     }
-    let shell = ["➜", "$", "%", "λ"]
-        .into_iter()
-        .filter_map(|mark| text.strip_prefix(mark));
+    let shell = ["➜", "$", "%", "λ"].into_iter().filter_map(|mark| text.strip_prefix(mark));
     for tail in patterns().composer_tail(text).into_iter().chain(shell) {
         if tail.is_empty() || tail.starts_with(char::is_whitespace) {
             return Some(tail.trim());
@@ -107,10 +105,7 @@ fn classify(line: &str) -> (&'static str, Option<u8>) {
 fn continues(current: &str, next: &str) -> bool {
     !current.trim().is_empty()
         && !current.ends_with("  ")
-        && !matches!(
-            classify(next).0,
-            "gap" | "candidate" | "prompt" | "progress"
-        )
+        && !matches!(classify(next).0, "gap" | "candidate" | "prompt" | "progress")
 }
 
 fn footer(
@@ -134,7 +129,9 @@ fn footer(
         let right = start < cursor
             && line.indent > line.width / 3
             && line.width.abs_diff(lines[start].width) <= 3;
-        if classify(&line.text).0 != "text" && !(right && percentage(&line.text).is_some()) {
+        if classify(&line.text).0 != "text"
+            && !(right && percentage(&line.text).is_some())
+        {
             break;
         }
         if !(line.rule || right || pinned(rows, i, cursor, previous)) {
@@ -280,9 +277,7 @@ pub(super) fn project(
         && let Some((top, bottom)) = super::startup::borders(&lines, usize::MAX, &input)
     {
         edges = Some((top, bottom));
-        cursor = (top + 1..bottom)
-            .find(|&j| lines[j].width > 0)
-            .unwrap_or(top + 1);
+        cursor = (top + 1..bottom).find(|&j| lines[j].width > 0).unwrap_or(top + 1);
     }
     let status = footer(rows, &lines, cursor, previous);
     let edge = |i: usize| edges.is_some_and(|(top, bottom)| i == top || i == bottom);
@@ -374,9 +369,7 @@ pub(super) fn project(
         let gap = blocks.last().is_some_and(|b| b.kind == "gap");
         let joins = item.is_some_and(|index| {
             let current = &blocks[index];
-            let note = rows[current.start..current.end]
-                .iter()
-                .all(|r| r.muted || r.runs.is_empty());
+            let note = rows[current.start..current.end].iter().all(|r| r.muted || r.runs.is_empty());
             // A muted row at the margin (elapsed time) never extends a reply above it.
             let margin_note = lines[i].indent == 0 && rows[i].muted && !note;
             !margin_note && (lines[i].indent > 0 || !gap && (note == rows[i].muted))
@@ -401,21 +394,14 @@ pub(super) fn project(
         }
         let shown = |r: &Row| !r.runs.iter().all(|run| run.text.trim().is_empty());
         // Every row muted: a status note wrapped by the agent itself, nothing to unfold.
-        if rows[block.start..block.end]
-            .iter()
-            .all(|r| r.muted || !shown(r))
-        {
+        if rows[block.start..block.end].iter().all(|r| r.muted || !shown(r)) {
             block.kind = "note";
             shaped.push(block);
             continue;
         }
         let mut heading = block.start + 1;
         // A blank row after a wrap is padding a TUI wrote to the edge, not more of the heading.
-        while heading < block.end
-            && rows[heading - 1].wrap
-            && !rows[heading].muted
-            && shown(&rows[heading])
-        {
+        while heading < block.end && rows[heading - 1].wrap && !rows[heading].muted && shown(&rows[heading]) {
             heading += 1;
         }
         // A tool call: its first line or the indented row right below it is muted. Everything
@@ -423,9 +409,9 @@ pub(super) fn project(
         // stays in the fold instead of becoming a bubble.
         // Or it grew indented rows right after the user clicked it: the agent expanded it.
         let grew = previous.is_some_and(|p| {
-            p.expanded.iter().any(|&(line, len)| {
-                line == p.first + moved + block.start && block.end - block.start > len
-            })
+            p.expanded
+                .iter()
+                .any(|&(line, len)| line == p.first + moved + block.start && block.end - block.start > len)
         });
         // A first line that lines up with the grid under it is the top of a table, not a
         // call: a table's header is drawn in color, so it reads as muted like a call would.
@@ -468,10 +454,7 @@ pub(super) fn project(
             }
             continue;
         }
-        if rows[block.start..block.end]
-            .iter()
-            .all(|r| r.muted || !shown(r))
-        {
+        if rows[block.start..block.end].iter().all(|r| r.muted || !shown(r)) {
             block.kind = "note";
         }
         block.heading_end = block.end;
@@ -555,14 +538,7 @@ mod tests {
             })
             .collect();
         let cursor = rows.len() - 1;
-        let (blocks, activity) = project(
-            &rows,
-            false,
-            cursor,
-            false,
-            previous.map(|p| (p, 0)),
-            &log(sent),
-        );
+        let (blocks, activity) = project(&rows, false, cursor, false, previous.map(|p| (p, 0)), &log(sent));
         Frame {
             text_output: false,
             settling: false,
@@ -820,12 +796,7 @@ mod tests {
         let mut frame = screen(&lines, None);
         (frame.blocks, frame.activity) = project(&frame.rows, false, 11, false, None, &[]);
         frame.cursor = Some((11, 2));
-        assert!(
-            frame
-                .blocks
-                .iter()
-                .any(|b| b.kind == "prompt" && b.start == 11)
-        );
+        assert!(frame.blocks.iter().any(|b| b.kind == "prompt" && b.start == 11));
         let mut gate = Startup::default();
         gate.observe(None, &frame, now);
         let mut out = frame.clone();
@@ -835,14 +806,7 @@ mod tests {
         assert!(gate.input(&Input::Submit("안녕".into()), Some(&frame), None, now));
         assert!(gate.started);
         // The same notice with no composer below it (Codex's update menu) is still a choice.
-        let menu = screen(
-            &[
-                "✨Update available! 0.177.1 -> 0.177.3",
-                "› 1. Update now",
-                "  2. Skip",
-            ],
-            None,
-        );
+        let menu = screen(&["✨Update available! 0.177.1 -> 0.177.3", "› 1. Update now", "  2. Skip"], None);
         let mut gate = Startup::default();
         gate.observe(None, &menu, now);
         let mut out = menu.clone();
@@ -857,44 +821,18 @@ mod tests {
     fn a_draft_typed_in_the_terminal_stays_in_the_hidden_cursor_composer() {
         let rule = "────────────────────────────────────────────────────";
         let frame = screen(
-            &[
-                "● 답변입니다.",
-                "",
-                rule,
-                "❯ 터미널에서 치던 중",
-                rule,
-                "  ? for shortcuts",
-            ],
+            &["● 답변입니다.", "", rule, "❯ 터미널에서 치던 중", rule, "  ? for shortcuts"],
             None,
         );
         let (blocks, activity) = project(&frame.rows, false, usize::MAX, false, None, &[]);
         assert_eq!(
-            blocks
-                .iter()
-                .map(|b| (b.kind, b.start, b.end))
-                .collect::<Vec<_>>(),
-            [
-                ("flow", 0, 1),
-                ("gap", 1, 2),
-                ("prompt", 3, 4),
-                ("status", 5, 6)
-            ]
+            blocks.iter().map(|b| (b.kind, b.start, b.end)).collect::<Vec<_>>(),
+            [("flow", 0, 1), ("gap", 1, 2), ("prompt", 3, 4), ("status", 5, 6)]
         );
         assert_eq!(activity.state, "prompt");
         // An earlier echoed input between rules higher up is not the composer.
         let frame = screen(
-            &[
-                rule,
-                "❯ 예전 입력",
-                rule,
-                "● 답변",
-                "",
-                "",
-                "",
-                "",
-                "",
-                "❯ 아래 다른 줄",
-            ],
+            &[rule, "❯ 예전 입력", rule, "● 답변", "", "", "", "", "", "❯ 아래 다른 줄"],
             None,
         );
         let (blocks, _) = project(&frame.rows, false, usize::MAX, false, None, &[]);
@@ -958,12 +896,7 @@ mod tests {
         frame.rows[1].muted = true;
         let (blocks, _) = project(&frame.rows, false, 4, false, None, &[]);
         assert_eq!(
-            (
-                blocks[0].kind,
-                blocks[0].start,
-                blocks[0].heading_end,
-                blocks[0].end
-            ),
+            (blocks[0].kind, blocks[0].start, blocks[0].heading_end, blocks[0].end),
             ("stack", 0, 1, 4)
         );
         assert_eq!(blocks[1].kind, "prompt");
@@ -983,10 +916,7 @@ mod tests {
         frame.rows[2].muted = true;
         let (blocks, _) = project(&frame.rows, false, 5, false, None, &[]);
         assert_eq!(
-            blocks
-                .iter()
-                .map(|b| (b.kind, b.start, b.end))
-                .collect::<Vec<_>>(),
+            blocks.iter().map(|b| (b.kind, b.start, b.end)).collect::<Vec<_>>(),
             [
                 ("flow", 0, 1),
                 ("gap", 1, 2),
@@ -1013,10 +943,7 @@ mod tests {
         frame.rows[0].muted = true;
         let (blocks, _) = project(&frame.rows, false, 8, false, None, &[]);
         assert_eq!(
-            blocks
-                .iter()
-                .map(|b| (b.kind, b.start, b.heading_end, b.end))
-                .collect::<Vec<_>>(),
+            blocks.iter().map(|b| (b.kind, b.start, b.heading_end, b.end)).collect::<Vec<_>>(),
             [
                 ("stack", 0, 1, 6),
                 ("gap", 6, 7, 7),
@@ -1088,10 +1015,7 @@ mod tests {
         frame.rows[5].muted = true;
         let (blocks, _) = project(&frame.rows, false, 6, false, None, &log(&["next"]));
         assert_eq!(
-            blocks
-                .iter()
-                .map(|b| (b.kind, b.heading_end))
-                .collect::<Vec<_>>(),
+            blocks.iter().map(|b| (b.kind, b.heading_end)).collect::<Vec<_>>(),
             [("flow", 3), ("input", 4), ("stack", 5), ("prompt", 7)]
         );
     }

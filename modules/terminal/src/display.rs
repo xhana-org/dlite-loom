@@ -28,44 +28,6 @@ pub fn palette(i: usize) -> Rgb {
         b: hex as u8,
     }
 }
-/// Text drawn in (nearly) its background's color, like a palette entry that matches the
-/// theme's background, is lifted toward the default foreground so it stays readable, as
-/// terminals with a minimum contrast setting do.
-fn readable(fg: Rgb, bg: Rgb, foreground: Rgb) -> Rgb {
-    let luminance = |c: Rgb| {
-        let channel = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.03928 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
-    };
-    let contrast = |a: Rgb, b: Rgb| {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    };
-    const MINIMUM: f32 = 1.5;
-    if contrast(fg, bg) >= MINIMUM {
-        return fg;
-    }
-    let mix = |t: f32| {
-        let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
-        Rgb {
-            r: lerp(bg.r, foreground.r),
-            g: lerp(bg.g, foreground.g),
-            b: lerp(bg.b, foreground.b),
-        }
-    };
-    // The default foreground itself may sit on a light background; fall back to it as is.
-    (1..=10)
-        .map(|i| mix(0.4 + 0.06 * i as f32))
-        .find(|&c| contrast(c, bg) >= 3.0)
-        .unwrap_or(foreground)
-}
-
 #[derive(Serialize, Clone, PartialEq)]
 struct Run {
     text: String,
@@ -88,9 +50,7 @@ struct Row {
 fn wrapped(term: &Term<super::Replies>, line: i32) -> bool {
     let grid = term.grid();
     line >= -(grid.history_size() as i32)
-        && grid[Line(line)][Column(grid.columns() - 1)]
-            .flags
-            .contains(Flags::WRAPLINE)
+        && grid[Line(line)][Column(grid.columns() - 1)].flags.contains(Flags::WRAPLINE)
 }
 
 /// Where the cursor sits: rows after the start of its logical line, and column.
@@ -104,10 +64,7 @@ pub(super) fn input_position(term: &Term<super::Replies>) -> (usize, usize) {
 }
 
 /// The command on the cursor's logical line, from the position the shell marked as its start.
-pub(super) fn shell_command(
-    term: &Term<super::Replies>,
-    (rows, column): (usize, usize),
-) -> Option<String> {
+pub(super) fn shell_command(term: &Term<super::Replies>, (rows, column): (usize, usize)) -> Option<String> {
     let grid = term.grid();
     let mut start = grid.cursor.point.line.0;
     while wrapped(term, start - 1) {
@@ -124,10 +81,7 @@ pub(super) fn shell_command(
         let from = if line == first { column } else { 0 };
         for x in from..grid.columns() {
             let cell = &row[Column(x)];
-            if !cell
-                .flags
-                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-            {
+            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
                 text.push(cell.c);
             }
         }
@@ -140,16 +94,8 @@ pub(super) fn shell_command(
 }
 
 // Resolve the clicked UTF-16 text offset against the live terminal cells.
-pub(super) fn click_column(
-    term: &Term<super::Replies>,
-    y: u16,
-    offset: usize,
-    text: &str,
-) -> Option<u16> {
-    if y == 0
-        || y as usize > term.grid().screen_lines()
-        || !term.mode().intersects(TermMode::MOUSE_MODE)
-    {
+pub(super) fn click_column(term: &Term<super::Replies>, y: u16, offset: usize, text: &str) -> Option<u16> {
+    if y == 0 || y as usize > term.grid().screen_lines() || !term.mode().intersects(TermMode::MOUSE_MODE) {
         return None;
     }
     let row = &term.grid()[Line(y as i32 - 1)];
@@ -158,15 +104,11 @@ pub(super) fn click_column(
     let mut hit = None;
     for x in 0..term.grid().columns() {
         let cell = &row[Column(x)];
-        if cell
-            .flags
-            .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-        {
+        if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
             continue;
         }
         let start = units;
-        for c in std::iter::once(cell.c).chain(cell.zerowidth().unwrap_or_default().iter().copied())
-        {
+        for c in std::iter::once(cell.c).chain(cell.zerowidth().unwrap_or_default().iter().copied()) {
             current.push(c);
             units += c.len_utf16();
         }
@@ -174,11 +116,7 @@ pub(super) fn click_column(
             hit = Some(x as u16 + 1);
         }
     }
-    if current.trim_end() == text.trim_end() {
-        hit
-    } else {
-        None
-    }
+    if current.trim_end() == text.trim_end() { hit } else { None }
 }
 
 mod chat;
@@ -205,7 +143,7 @@ pub enum AgentWait {
 
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Frame {
-    text_output: bool,
+    text_output:bool,
     /// Output is held back right after a submit; the chat shows its pending dots.
     settling: bool,
     #[serde(skip)]
@@ -246,10 +184,7 @@ impl Frame {
     }
     #[cfg(test)]
     pub(super) fn has_link(&self, target: &str) -> bool {
-        self.rows
-            .iter()
-            .flat_map(|row| &row.runs)
-            .any(|run| run.link.as_deref() == Some(target))
+        self.rows.iter().flat_map(|row| &row.runs).any(|run| run.link.as_deref()==Some(target))
     }
     /// What chat shows while a submit settles: the newly echoed input and nothing the agent
     /// wrote below it, or the last drawn frame if the echo has not arrived yet.
@@ -264,8 +199,7 @@ impl Frame {
                     .iter()
                     .rfind(|b| b.kind == "input")
                     .map_or(0, |b| b.end);
-                out.blocks
-                    .retain(|b| b.end <= cut || matches!(b.kind, "prompt" | "status"));
+                out.blocks.retain(|b| b.end <= cut || matches!(b.kind, "prompt" | "status"));
                 out
             }
         };
@@ -279,12 +213,10 @@ impl Frame {
     /// What the composer holds when Enter is pressed in the terminal view. Logged like a chat
     /// submit, so its echo shows as the user's input and not as agent output.
     pub(super) fn typed(&self) -> Option<String> {
-        let row = self.cursor.map(|(line, _)| line).or_else(|| {
-            self.blocks
-                .iter()
-                .rfind(|b| b.kind == "prompt")
-                .map(|b| b.start)
-        })?;
+        let row = self
+            .cursor
+            .map(|(line, _)| line)
+            .or_else(|| self.blocks.iter().rfind(|b| b.kind == "prompt").map(|b| b.start))?;
         if row >= self.rows.len() {
             return None;
         }
@@ -364,10 +296,7 @@ impl Frame {
     }
     #[cfg(test)]
     pub(super) fn capture_after(
-        term: &Term<super::Replies>,
-        ended: bool,
-        previous: Option<&Self>,
-        submitted: &[Submission],
+        term: &Term<super::Replies>, ended: bool, previous: Option<&Self>, submitted: &[Submission],
     ) -> Self {
         Self::capture_in(term, ended, previous, submitted, &mut Directory::default())
     }
@@ -396,12 +325,8 @@ impl Frame {
                     term.colors()[i].unwrap_or_else(|| palette(i))
                 }
             };
-            rgb
+            format!("#{:02x}{:02x}{:02x}", rgb.r, rgb.g, rgb.b)
         };
-        let hex = |rgb: Rgb| format!("#{:02x}{:02x}{:02x}", rgb.r, rgb.g, rgb.b);
-        let foreground = color(Color::Named(
-            alacritty_terminal::vte::ansi::NamedColor::Foreground,
-        ));
         let mut rows = Vec::new();
         let surface = term
             .mode()
@@ -438,7 +363,12 @@ impl Frame {
                 }
                 // Wide characters get runs of their own, so a fixed grid can give each one exactly
                 // two cells whatever width the font draws it at.
-                let key = (c.fg, c.bg, f - Flags::WRAPLINE, c.hyperlink());
+                let key = (
+                    c.fg,
+                    c.bg,
+                    f - Flags::WRAPLINE,
+                    c.hyperlink(),
+                );
                 if prev.as_ref() != Some(&key) {
                     let (fg, bg) = if f.contains(Flags::INVERSE) {
                         (c.bg, c.fg)
@@ -453,8 +383,8 @@ impl Frame {
                     runs.push(Run {
                         text: String::new(),
                         width: 0,
-                        fg: hex(readable(color(fg), color(bg), foreground)),
-                        bg: hex(color(bg)),
+                        fg: color(fg),
+                        bg: color(bg),
                         style,
                         link: key.3.as_ref().map(|l| l.uri().to_owned()),
                     });
@@ -475,14 +405,8 @@ impl Frame {
                     r.text.extend(c.zerowidth().unwrap_or_default());
                 }
             }
-            let aligned =
-                layout::aligned(&runs.iter().map(|r| r.text.as_str()).collect::<String>());
-            rows.push(Row {
-                runs,
-                wrap,
-                aligned,
-                muted: visible && !plain,
-            });
+            let aligned = layout::aligned(&runs.iter().map(|r| r.text.as_str()).collect::<String>());
+            rows.push(Row { runs, wrap, aligned, muted: visible && !plain });
         }
         links::annotate(&mut rows, directory);
         let moved = previous.map_or(0, |p| scrolled(&p.rows, p.history, &rows, history));
@@ -496,12 +420,11 @@ impl Frame {
             submitted,
         );
         Self {
-            text_output: false,
+            text_output:false,
             settling: false,
             history,
             first,
-            mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE))
-                .then_some(history),
+            mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
             reports: Default::default(),
             agent: None,
             agent_wait: None,
@@ -511,13 +434,7 @@ impl Frame {
             cursor,
             ended,
             expanded: previous
-                .map(|p| {
-                    p.expanded
-                        .iter()
-                        .copied()
-                        .filter(|&(line, _)| line >= first)
-                        .collect()
-                })
+                .map(|p| p.expanded.iter().copied().filter(|&(line, _)| line >= first).collect())
                 .unwrap_or_default(),
         }
     }
@@ -553,14 +470,9 @@ mod tests {
     fn chat_click_tracks_delivered_links_and_live_cells() {
         let size = Size(40, 5);
         let (tx, _) = sync_channel(8);
-        let mut term = Term::new(
-            Config::default(),
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term, "\x1b[?1000h한글 src/main.rs:10".as_bytes());
         let before = Frame::capture(&term, false);
@@ -687,8 +599,7 @@ mod tests {
         parser.advance(
             &mut term,
             // The agent redraws in place: the draft becomes the echo above its answer.
-            format!("\x1b[3A\r\x1b[J❯ hello\r\n\r\n● 답변\r\n\r\n{rule}\r\n❯ \r\n{rule}")
-                .as_bytes(),
+            format!("\x1b[3A\r\x1b[J❯ hello\r\n\r\n● 답변\r\n\r\n{rule}\r\n❯ \r\n{rule}").as_bytes(),
         );
         let answered = Frame::capture_after(&term, false, Some(&draft), &log);
         let kinds: Vec<_> = answered.blocks.iter().map(|b| (b.kind, b.start)).collect();
@@ -716,15 +627,9 @@ mod tests {
         );
         let mut parser: Processor = Processor::new();
         // Nothing here is dim or tinted, so color alone can't tell a tool call from a reply.
-        parser.advance(
-            &mut term,
-            "\x1b[?1000h● Read 1 file (ctrl+o to expand)\r\n\r\n❯ ".as_bytes(),
-        );
+        parser.advance(&mut term, "\x1b[?1000h● Read 1 file (ctrl+o to expand)\r\n\r\n❯ ".as_bytes());
         let mut collapsed = Frame::capture(&term, false);
-        assert_eq!(
-            (collapsed.blocks[0].kind, collapsed.blocks[0].end),
-            ("flow", 1)
-        );
+        assert_eq!((collapsed.blocks[0].kind, collapsed.blocks[0].end), ("flow", 1));
         let plain = collapsed.clone();
         collapsed.clicked(1);
         parser.advance(
@@ -736,16 +641,10 @@ mod tests {
         let shape = |f: &Frame| (f.blocks[0].kind, f.blocks[0].heading_end, f.blocks[0].end);
         assert_eq!(shape(&opened), ("stack", 1, 3));
         // The click carries over to later frames.
-        assert_eq!(
-            shape(&Frame::capture_after(&term, false, Some(&opened), &[])),
-            ("stack", 1, 3)
-        );
+        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&opened), &[])), ("stack", 1, 3));
         // Without the click, the same rows read as one reply with a nested list.
         assert_eq!(shape(&expanded), ("flow", 3, 3));
-        assert_eq!(
-            shape(&Frame::capture_after(&term, false, Some(&plain), &[])),
-            ("flow", 3, 3)
-        );
+        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&plain), &[])), ("flow", 3, 3));
     }
 
     #[test]
@@ -790,12 +689,7 @@ mod tests {
             "\x1b[?1049h\x1b[?1000h\x1b[H● 파일을 확인해 보겠습니다.\r\n\r\n  \x1b[2mRan 1 shell command\x1b[0m\r\n\r\n● 숨은 내용은 없었습니다.\r\n  - 크기는 41바이트입니다.\r\n\r\n\x1b[2m✻ Baked for 10s · done\x1b[0m\r\n\r\n{rule}\r\n❯ ㅇㅇㅇㅇ\r\n{rule}\r\n  Future · Sonnet\r\n  auto mode on (shift+tab to cycle)"
         );
         parser.advance(&mut term, screen.as_bytes());
-        let kinds = |f: &Frame| {
-            f.blocks
-                .iter()
-                .map(|b| (b.kind, b.start))
-                .collect::<Vec<_>>()
-        };
+        let kinds = |f: &Frame| f.blocks.iter().map(|b| (b.kind, b.start)).collect::<Vec<_>>();
         let expected = [
             ("flow", 0),
             ("gap", 3),
@@ -822,14 +716,9 @@ mod tests {
         // bytes, the trailing blank ate the mark and the full-screen chat fell back to one raw block.
         let (tx, _rx) = sync_channel(8);
         let size = Size(40, 8);
-        let mut term = Term::new(
-            Config::default(),
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
         let mut parser: Processor = Processor::new();
         let rule = "─".repeat(40);
         let screen = format!(
@@ -838,10 +727,7 @@ mod tests {
         parser.advance(&mut term, screen.as_bytes());
         let frame = Frame::capture(&term, false);
         let kinds: Vec<_> = frame.blocks.iter().map(|b| (b.kind, b.start)).collect();
-        assert_eq!(
-            kinds,
-            [("flow", 0), ("gap", 1), ("prompt", 3), ("status", 5)]
-        );
+        assert_eq!(kinds, [("flow", 0), ("gap", 1), ("prompt", 3), ("status", 5)]);
         assert_eq!(frame.activity.state, "prompt");
     }
 
@@ -849,17 +735,9 @@ mod tests {
     fn line_numbers_keep_counting_once_the_scrollback_is_full() {
         let (tx, _rx) = sync_channel(8);
         let size = Size(20, 3);
-        let mut term = Term::new(
-            Config {
-                scrolling_history: 4,
-                ..Config::default()
-            },
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
+        let mut term = Term::new(Config { scrolling_history: 4, ..Config::default() }, &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
         let mut parser: Processor = Processor::new();
         let mut frame = Frame::capture(&term, false);
         for i in 0..12 {
@@ -868,13 +746,7 @@ mod tests {
         }
         // 12 lines and an empty cursor row in 7 rows: the first 6 were dropped.
         assert_eq!(frame.first, 6);
-        let line = |f: &Frame, n: usize| {
-            f.rows[n - f.first]
-                .runs
-                .iter()
-                .map(|r| r.text.as_str())
-                .collect::<String>()
-        };
+        let line = |f: &Frame, n: usize| f.rows[n - f.first].runs.iter().map(|r| r.text.as_str()).collect::<String>();
         assert_eq!(line(&frame, 6), "line 6");
         // Several lines between two captures still count.
         parser.advance(&mut term, b"a\r\nb\r\nc\r\n");
@@ -888,27 +760,14 @@ mod tests {
         // Enter sent nothing to the chat and the turn never showed there.
         let (tx, _rx) = sync_channel(8);
         let size = Size(40, 8);
-        let mut term = Term::new(
-            Config::default(),
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
         let mut parser: Processor = Processor::new();
         let rule = "─".repeat(40);
-        parser.advance(
-            &mut term,
-            format!("\x1b[?25l{rule}\r\n❯\u{a0}hello 안녕\r\n{rule}").as_bytes(),
-        );
+        parser.advance(&mut term, format!("\x1b[?25l{rule}\r\n❯\u{a0}hello 안녕\r\n{rule}").as_bytes());
         let frame = Frame::capture(&term, false);
-        assert!(
-            frame
-                .blocks
-                .iter()
-                .any(|b| (b.kind, b.start) == ("prompt", 1))
-        );
+        assert!(frame.blocks.iter().any(|b| (b.kind, b.start) == ("prompt", 1)));
         assert_eq!(frame.typed().as_deref(), Some("hello 안녕"));
     }
 
@@ -920,14 +779,9 @@ mod tests {
         use std::time::Instant;
         let (tx, _rx) = sync_channel(8);
         let size = Size(60, 12);
-        let mut term = Term::new(
-            Config::default(),
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
         let mut parser: Processor = Processor::new();
         let draw = |cols: usize, conversation: &str| {
             let rule = "─".repeat(cols);
@@ -938,12 +792,7 @@ mod tests {
         parser.advance(&mut term, format!("\x1b[?25l{}", draw(60, "")).as_bytes());
         let before = Frame::capture(&term, false);
         let mut gate = startup::Startup::default();
-        assert!(gate.input(
-            &crate::Input::Submit("hi".into()),
-            Some(&before),
-            None,
-            Instant::now()
-        ));
+        assert!(gate.input(&crate::Input::Submit("hi".into()), Some(&before), None, Instant::now()));
         gate.begin_at(0);
         let log = [Submission::new("hi").unwrap()];
         let answered = "❯ hi\r\n\r\n● 안녕하세요!\r\n\r\n";
@@ -955,61 +804,18 @@ mod tests {
         let mut frame = Frame::capture_in(&term, false, None, &log, &mut Directory::default());
         assert!(frame.history > 0, "the reflow kept no rows to repeat");
         gate.present(&mut frame);
-        let text = |b: &Block| {
-            frame.rows[b.start..b.end]
-                .iter()
-                .flat_map(|r| &r.runs)
-                .map(|r| r.text.as_str())
-                .collect::<String>()
-        };
+        let text = |b: &Block| frame.rows[b.start..b.end].iter().flat_map(|r| &r.runs).map(|r| r.text.as_str()).collect::<String>();
         assert_eq!(frame.blocks[0].kind, "input");
         assert!(frame.blocks.iter().all(|b| !text(b).contains("Agent v1")));
-    }
-
-    #[test]
-    fn text_in_the_background_color_stays_readable() {
-        let (tx, _) = sync_channel(8);
-        let size = Size(40, 3);
-        let mut term = Term::new(
-            Config::default(),
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
-        let mut parser: Processor = Processor::new();
-        // ANSI black is the theme's background; a header drawn in it must not vanish.
-        parser.advance(
-            &mut term,
-            "\x1b[1;30m 1  2\x1b[0m \x1b[38;2;239;118;127mred\x1b[0m\r\n\x1b[7m sel \x1b[0m"
-                .as_bytes(),
-        );
-        let frame = Frame::capture(&term, false);
-        let runs = &frame.rows[0].runs;
-        assert_eq!(runs[0].text, " 1  2");
-        assert_ne!(runs[0].fg, runs[0].bg);
-        assert_ne!(runs[0].fg, "#16181d");
-        assert_eq!(runs[2].fg, "#ef767f", "readable colors stay as they are");
-        let inverse = &frame.rows[1].runs[0];
-        assert_eq!(
-            (inverse.fg.as_str(), inverse.bg.as_str()),
-            ("#16181d", "#e6e8ee")
-        );
     }
 
     #[test]
     fn rows_record_muted_color_and_grid_alignment() {
         let (tx, _) = sync_channel(8);
         let size = Size(40, 6);
-        let mut term = Term::new(
-            Config::default(),
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
         let mut parser: Processor = Processor::new();
         parser.advance(
             &mut term,
@@ -1051,11 +857,7 @@ mod tests {
         let frame = Frame::capture(&term, false);
         assert_eq!(frame.blocks[0].kind, "stack");
         assert_eq!(frame.blocks[0].end, 2);
-        let wide: Vec<_> = frame.rows[1]
-            .runs
-            .iter()
-            .map(|r| (r.text.as_str(), r.width))
-            .collect();
+        let wide: Vec<_> = frame.rows[1].runs.iter().map(|r| (r.text.as_str(), r.width)).collect();
         assert_eq!(wide, [("  ", 2), ("한글", 4)]);
         assert_eq!(frame.rows[2].runs[0].text, "done");
         parser.advance(&mut term, b"\x1b[?1049h");
