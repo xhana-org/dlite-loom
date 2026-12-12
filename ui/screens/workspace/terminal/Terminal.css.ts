@@ -33,32 +33,26 @@ globalStyle(session+" textarea."+keyboard,{
   position:"absolute",top:0,left:0,width:1,height:1,padding:0,border:0,opacity:0,resize:"none",
 });
 export const feed=style([pane,{overflowAnchor:"none",padding:"8px max(4px, (100% - 880px) / 2) 32px",lineHeight:1.75}]);
-globalStyle(feed+" article",{
-  width:"fit-content",maxWidth:"94%",marginBlock:10,padding:"11px 17px 13px",
-  borderRadius:"5px 18px 18px 18px",background:c.surface,border,
-});
+// Agent output reads as plain text on the page, like the agents' own terminals; only the
+// user's input keeps a bubble.
+globalStyle(feed+" article",{position:"relative",maxWidth:"100%",marginBlock:10});
 globalStyle(feed+" article[data-kind=input]",{
-  marginLeft:"auto",borderRadius:"18px 5px 18px 18px",background:c.selected,
-  borderColor:"color-mix(in srgb, "+c.accent+" 40%, transparent)",
+  width:"fit-content",maxWidth:"94%",marginLeft:"auto",padding:"11px 17px 13px",
+  borderRadius:"18px 5px 18px 18px",background:c.selected,
+  border:"1px solid color-mix(in srgb, "+c.accent+" 40%, transparent)",
 });
-globalStyle(feed+" article[data-kind=prompt]",{
-  background:"transparent",border:"none",padding:"6px 0",color:c.textMuted,
+export const copy=style({
+  position:"absolute",top:-4,right:0,padding:"2px 8px",fontSize:12,fontWeight:500,
+  color:c.textMuted,background:c.bg,border,borderRadius:6,opacity:0,userSelect:"none",
+  selectors:{"article:hover > &, &:focus-visible":{opacity:1}},
 });
+globalStyle(feed+" article[data-kind=prompt]",{padding:"6px 0",color:c.textMuted});
 globalStyle(feed+" article[data-kind=gap]",{padding:0,height:3,margin:0,border:0});
 globalStyle(feed+" article[data-kind=choice]",{
-  width:"100%",maxWidth:"100%",border:0,background:"transparent",padding:"8px 0",
-  fontFamily:v.font.family.mono,fontSize:14,lineHeight:1.7,
-});
-globalStyle(feed+" article:is([data-kind=fixed],[data-kind=surface])",{
-  background:c.bg,maxWidth:"100%",borderRadius:10,
-});
-globalStyle(feed+" article:is([data-kind=fixed],[data-kind=status])",{border:0,background:c.bg,maxWidth:"100%"});
-globalStyle(feed+" article[data-kind=stack]",{
-  border:0,borderRadius:0,background:"transparent",padding:0,width:"100%",maxWidth:"100%",
+  padding:"8px 0",fontFamily:v.font.family.mono,fontSize:14,lineHeight:1.7,
 });
 globalStyle(feed+" article:is([data-kind=progress],[data-kind=note])",{
-  background:"transparent",border:0,borderRadius:0,padding:0,marginBlock:6,
-  fontSize:v.font.size.sm,color:c.textMuted,maxWidth:"100%",
+  marginBlock:6,fontSize:v.font.size.sm,color:c.textMuted,
 });
 globalStyle(feed+" article[data-kind=progress]",{width:"100%"});
 export const label=style({fontSize:12,fontWeight:650,color:c.textMuted,marginBottom:3,userSelect:"none"});
@@ -99,10 +93,12 @@ export const current=style({
 });
 globalStyle(output+" [data-link]",{cursor:"pointer",textUnderlineOffset:"3px",textDecorationColor:c.accent});
 globalStyle(output+" [data-link]:hover",{outline:"1px solid "+c.accent,borderRadius:2});
-export const aligned=style({
-  display:"block",whiteSpace:"pre",overflowX:"auto",
+export const grid=style({
+  display:"block",overflowX:"auto",overflowY:"hidden",
   fontFamily:v.font.family.mono,fontSize:14,fontVariantLigatures:"none",
 });
+export const aligned=style({display:"block",whiteSpace:"pre",width:"max-content"});
+export const wide=style({display:"inline-block",width:"2ch",textAlign:"center",overflow:"visible"});
 export const dots=style({display:"inline-flex",gap:5,alignItems:"center",height:18});
 const blink=keyframes({"0%, 80%, 100%":{opacity:.25,transform:"translateY(0)"},"40%":{opacity:1,transform:"translateY(-2px)"}});
 globalStyle(dots+" i",{
