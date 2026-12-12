@@ -9,6 +9,17 @@ communication:{{yaml.communication}}
 instructions:{{yaml.instructions}}
 ";
 
+/// The entry's rule for a session no role was assigned to: a request that does not name a role
+/// the way a new chat does (`role: <key>` as its first line) is answered where it was asked.
+pub const ENTRY_RULE: &str = "A request whose first line is not `role: <key>` naming one of the roles is answered in this session; do not route or delegate it.";
+
+/// Adds the entry rule to an entry's instructions, ahead of everything else.
+pub(super) fn entry_rule(node: &Node, stack: &mut Vec<Value>) {
+    if node.kind == "Entry" {
+        stack.push(json!({"kind":"EntryRule","value":ENTRY_RULE,"text":ENTRY_RULE}));
+    }
+}
+
 pub fn role_key(n: &Node) -> &str {
     if n.key.trim().is_empty() {
         &n.name

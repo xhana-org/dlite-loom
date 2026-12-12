@@ -44,6 +44,7 @@ export const text = style({flex:1, minWidth:0, display:"flex", flexDirection:"co
 globalStyle(`${text} > span`, {color:c.textMuted, fontSize:v.font.size.sm});
 export const control = style({display:"flex", alignItems:"center", gap:p.xs, flex:"0 0 auto"});
 globalStyle(`${control} input`, {width:"7em", textAlign:"right", fontVariantNumeric:"tabular-nums"});
+export const select = style({flex:"0 1 22em", minWidth:"10em", maxWidth:"60%"});
 export const stack = style({display:"flex", flexDirection:"column", alignItems:"flex-end", gap:2});
 export const segment = style({display:"flex"});
 globalStyle(`${segment} > button:not(:first-child)`, {borderTopLeftRadius:0, borderBottomLeftRadius:0, marginLeft:-1});

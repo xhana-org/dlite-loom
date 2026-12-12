@@ -176,6 +176,8 @@ pub struct Frame {
     /// Why a model or effort switch picked in chat has not reached the agent yet.
     pub(super) agent_wait: Option<AgentWait>,
     pub(super) agent_known: AgentKnown,
+    /// The shell's own marked prompt is showing: a new chat can type its agent there.
+    pub(super) shell_prompt: bool,
     pub(super) unsent: Option<Unsent>,
     mouse_start: Option<usize>,
     rows: Vec<Row>,
@@ -480,6 +482,7 @@ impl Frame {
             agent_wait: None,
             unsent: None,
             agent_known: Default::default(),
+            shell_prompt: false,
             activity,
             rows,
             blocks,

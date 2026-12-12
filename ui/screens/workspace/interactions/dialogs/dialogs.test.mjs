@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildQuotaDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { assemble, buildNewChatDialog, buildQuotaDialog, buildSettingsDialog, catalogModels, chatRoles, modelKey, parseCount, STANDALONE } from "./index.ts";
 import { GROUPS } from "../../settings/catalog.ts";
 
 const button = (id) => () => ({ kind: "button", id, label: id, run() {} });
@@ -94,4 +94,62 @@ test("the quota window has one section per agent and locks refresh while one run
   assert.equal(agy.items[0].kind, "note");
   assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).sections.length, 0);
   assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).empty, "로그인된 에이전트가 없습니다.");
+});
+
+const project = {
+  nodes: [
+    { id: "1", kind: "Role", name: "Orchestrator", key: "orchestrator", docked: ["2", "5"], stack: [] },
+    { id: "2", kind: "Model", name: "m", docked: [], stack: [], choices: [
+      { provider: "claude", model: "claude-opus-5-5", effort: "high", when: "main" },
+      { provider: "codex", model: "gpt-6.2-sol", effort: "medium", off: true },
+    ] },
+    { id: "3", kind: "Role", name: "reviewer", key: " ", stack: [] },
+    { id: "4", kind: "Role", name: "Again", key: "orchestrator", stack: [] },
+    { id: "5", kind: "Skill", name: "s", stack: [] },
+  ],
+};
+const catalog = [{ name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [{ name: "high" }, { name: "medium", when: "wide" }] },
+  { name: "plain", efforts: [] }] }];
+
+const newChat = (over) => ({
+  roles: chatRoles(project), catalog: catalogModels(catalog), role: STANDALONE, model: "", ready: true, busy: false, failure: "",
+  pickRole() {}, pickModel() {}, create() {}, close() {}, ...over,
+});
+
+test("new chat roles come from role nodes, models from the role's model node", () => {
+  const roles = chatRoles(project);
+  assert.deepEqual(roles.map((r) => [r.key, r.name]), [["orchestrator", "Orchestrator"], ["reviewer", "reviewer"]]);
+  assert.deepEqual(roles[0].models, [{ provider: "claude", model: "claude-opus-5-5", effort: "high", when: "main" }]);
+  assert.deepEqual(roles[1].models, []);
+  assert.deepEqual(catalogModels(catalog).map(modelKey), ["codex\tgpt-6.2-sol\thigh", "codex\tgpt-6.2-sol\tmedium", "codex\tplain\t"]);
+});
+
+test("the new chat dialog offers standalone and each role, and the role's models", () => {
+  const created = [];
+  const view = buildNewChatDialog(newChat({ role: "orchestrator", create: (m, r) => created.push([m.model, r]) }));
+  const [role, model] = view.sections[0].items;
+  assert.deepEqual(role.options.map((o) => o.value), ["", "orchestrator", "reviewer"]);
+  assert.equal(role.value, "orchestrator");
+  assert.deepEqual(model.options.map((o) => o.label), ["claude · claude-opus-5-5 · high"]);
+  assert.equal(model.options[0].hint, "main");
+  assert.deepEqual(view.banner, []);
+  const create = view.footer.find((i) => i.id === "create");
+  assert.ok(!create.disabled);
+  create.run();
+  assert.deepEqual(created, [["claude-opus-5-5", "orchestrator"]]);
+});
+
+test("a role without models and standalone use the catalog; a missing shell prompt blocks create", () => {
+  const reviewer = buildNewChatDialog(newChat({ role: "reviewer", model: "codex\tgpt-6.2-sol\tmedium" }));
+  const items = reviewer.sections[0].items;
+  assert.equal(items[1].value, "codex\tgpt-6.2-sol\tmedium");
+  assert.equal(items[2].id, "role-note");
+  const gone = buildNewChatDialog(newChat({ role: "deleted", ready: false }));
+  assert.equal(gone.sections[0].items[0].value, STANDALONE);
+  assert.equal(gone.sections[0].items[1].value, "codex\tgpt-6.2-sol\thigh");
+  assert.equal(gone.banner[0].id, "not-ready");
+  assert.ok(gone.footer.find((i) => i.id === "create").disabled);
+  const empty = buildNewChatDialog(newChat({ catalog: [] }));
+  assert.equal(empty.sections[0].items[1].kind, "note");
+  assert.ok(empty.footer.find((i) => i.id === "create").disabled);
 });

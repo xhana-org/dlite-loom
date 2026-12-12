@@ -1,3 +1,4 @@
+import type { Project, Provider as CatalogProvider } from "../../../../services/bake";
 import type { QuotaReport } from "../../../../services/quota";
 import type { SettingKey, SettingRule, SettingValues } from "../../../../services/settings";
 import { ERRORS, level, percent, resetTime, windowName } from "../../quota/format.ts";
@@ -122,4 +123,119 @@ export const QUOTA_DIALOG_SPECS: DialogSpecs<QuotaDialogItemId, QuotaDialogSecti
   sections: {
     agents: (ctx) => ctx.reports.map((r) => agentSection(r, ctx)),
   },
+};
+
+// ── 새 채팅 ───────────────────────────────────────────────────────────────────
+
+/** 새 채팅이 시작할 에이전트 — 터미널의 Choice와 같은 모양(빈 effort는 CLI 기본). */
+export interface ChatModel { provider: string; model: string; effort: string; when?: string }
+/** 프로젝트의 역할 하나. key는 bake가 라우팅에 쓰는 이름(키가 비면 노드 이름). */
+export interface ChatRole { key: string; name: string; models: ChatModel[] }
+
+/** 역할을 고르지 않은 채팅. 역할 키와 겹치지 않게 빈 문자열이다. */
+export const STANDALONE = "";
+
+/** 그래프의 역할 노드들과, 각 역할 아래 모델 노드에서 켠 모델. 같은 키는 처음 것만. */
+export function chatRoles(project: Pick<Project, "nodes">): ChatRole[] {
+  const roles: ChatRole[] = [];
+  for (const node of project.nodes) {
+    if (node.kind !== "Role") continue;
+    const key = node.key?.trim() || node.name.trim();
+    if (!key || roles.some((role) => role.key === key)) continue;
+    const models = (node.docked ?? [])
+      .map((id) => project.nodes.find((n) => n.id === id))
+      .filter((n) => n?.kind === "Model")
+      .flatMap((n) => n?.choices ?? [])
+      .filter((c) => !c.off && c.provider && c.model)
+      .map((c) => ({ provider: c.provider, model: c.model, effort: c.effort ?? "", when: c.when }));
+    roles.push({ key, name: node.name.trim() || key, models });
+  }
+  return roles;
+}
+
+/** 모델 노드들이 함께 쓰는 모델 정의를 provider · model · effort 한 줄씩 펼친 것. */
+export function catalogModels(catalog: readonly CatalogProvider[]): ChatModel[] {
+  return catalog.flatMap((p) => p.models.flatMap((m) =>
+    m.efforts.length
+      ? m.efforts.map((e) => ({ provider: p.name, model: m.name, effort: e.name, when: e.when ?? m.when }))
+      : [{ provider: p.name, model: m.name, effort: "", when: m.when }]));
+}
+
+export const modelKey = (m: ChatModel) => [m.provider, m.model, m.effort].join("\t");
+const modelLabel = (m: ChatModel) => [m.provider, m.model, m.effort].filter(Boolean).join(" · ");
+
+export interface NewChatDialogContext {
+  roles: ChatRole[];
+  /** 모델 노드가 없는 역할과 단독 채팅이 고르는 목록(프로젝트 모델 정의). */
+  catalog: ChatModel[];
+  /** 고른 역할 키(STANDALONE이면 단독). */
+  role: string;
+  /** 고른 모델의 modelKey. 목록에 없으면 첫 항목. */
+  model: string;
+  /** 셸 프롬프트가 보여 에이전트를 칠 수 있다. */
+  ready: boolean;
+  busy: boolean;
+  failure: string;
+  pickRole: (key: string) => void;
+  pickModel: (key: string) => void;
+  create: (model: ChatModel, role: string) => void;
+  close: () => void;
+}
+export type NewChatDialogItemId = "role" | "model" | "role-note" | "not-ready" | "cancel" | "create";
+export type NewChatDialogSectionId = "start";
+
+const roleOf = (ctx: NewChatDialogContext) => ctx.roles.find((r) => r.key === ctx.role);
+/** 고른 역할이 쓸 모델 목록: 역할의 모델 노드가 켠 것, 없으면 프로젝트 모델 정의 전체. */
+export function modelsFor(ctx: Pick<NewChatDialogContext, "roles" | "catalog" | "role">) {
+  const role = ctx.roles.find((r) => r.key === ctx.role);
+  return role?.models.length ? role.models : ctx.catalog;
+}
+/** 지금 고른 모델(목록에 없으면 첫 항목). */
+export const pickedModel = (ctx: NewChatDialogContext) => {
+  const models = modelsFor(ctx);
+  return models.find((m) => modelKey(m) === ctx.model) ?? models[0] ?? null;
+};
+
+const NEW_CHAT_ITEMS: Record<NewChatDialogItemId, (ctx: NewChatDialogContext) => DialogItem | null> = {
+  role: (ctx) => ({
+    kind: "select", id: "role", label: "역할",
+    options: [
+      { value: STANDALONE, label: "단독", hint: "역할 없이 시작해요. 요청은 이 세션이 직접 답해요." },
+      ...ctx.roles.map((r) => ({ value: r.key, label: r.name === r.key ? r.name : `${r.name} (${r.key})`,
+        hint: `첫 입력에 role: ${r.key} 줄을 넣어 이 역할로 시작해요.` })),
+    ],
+    value: roleOf(ctx) ? ctx.role : STANDALONE, pick: (key) => ctx.pickRole(key),
+  }),
+  model: (ctx) => {
+    const models = modelsFor(ctx), picked = pickedModel(ctx);
+    if (!picked) return { kind: "note", id: "model", label: "모델", text: "모델 노드나 모델 정의에 모델이 없어요", tone: "danger" };
+    return {
+      kind: "select", id: "model", label: "모델",
+      options: models.map((m) => ({ value: modelKey(m), label: modelLabel(m), hint: m.when })),
+      value: modelKey(picked), pick: (key) => ctx.pickModel(key),
+    };
+  },
+  "role-note": (ctx) => {
+    const role = roleOf(ctx);
+    return role && !role.models.length
+      ? { kind: "note", id: "role-note", text: "이 역할 아래 모델 노드에 켠 모델이 없어 프로젝트 모델 정의 전체를 보여줘요." }
+      : null;
+  },
+  "not-ready": (ctx) => (ctx.ready ? null
+    : { kind: "note", id: "not-ready", tone: "warn", text: "셸 프롬프트가 보일 때 시작할 수 있어요. 실행 중인 명령이 끝나길 기다려 주세요." }),
+  cancel: (ctx) => ({ kind: "button", id: "cancel", label: "취소", run: ctx.close }),
+  create: (ctx) => {
+    const picked = pickedModel(ctx);
+    return { kind: "button", id: "create", label: ctx.busy ? "시작 중…" : "만들기", primary: true,
+      disabled: !ctx.ready || ctx.busy || !picked, run: () => picked && ctx.create(picked, roleOf(ctx) ? ctx.role : STANDALONE) };
+  },
+};
+
+export const NEW_CHAT_DIALOG_SPECS: DialogSpecs<NewChatDialogItemId, NewChatDialogSectionId, NewChatDialogContext> = {
+  items: NEW_CHAT_ITEMS,
+  sections: {
+    start: (ctx) => ({ id: "start", title: "시작",
+      items: (["role", "model", "role-note"] as const).map((id) => NEW_CHAT_ITEMS[id](ctx)).filter((i): i is DialogItem => i !== null) }),
+  },
+  status: (ctx) => ctx.failure || undefined,
 };

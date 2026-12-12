@@ -253,3 +253,16 @@ fn source_blocks_cover_the_source_in_utf16_units() {
     let out = bake(&p, "b");
     assert_eq!(out.blocks.iter().filter(|b| b.key.is_some()).count(), out.bindings.len());
 }
+
+#[test]
+fn the_entry_answers_a_request_without_a_role_itself() {
+    let mut p = example();
+    let entry = bake(&p, "a").text;
+    assert!(entry.contains(&format!("## Instructions\n- {}\n- First", routing::ENTRY_RULE)), "{entry}");
+    assert!(!bake(&p, "b").text.contains(routing::ENTRY_RULE));
+    p.nodes[0].yaml = true;
+    p.nodes[0].path = "start.yaml".into();
+    p.nodes[0].body = None;
+    let yaml = bake(&p, "a").text;
+    assert!(yaml.contains(&format!("instructions:\n  - \"{}\"", routing::ENTRY_RULE)), "{yaml}");
+}

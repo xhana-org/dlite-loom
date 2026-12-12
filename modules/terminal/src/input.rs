@@ -8,6 +8,8 @@ pub enum Input {
     Submit(String),
     /// A model or effort picked in chat for the running agent, applied once it is idle.
     Switch(crate::Choice),
+    /// Start an agent with this choice at the shell's prompt (a new chat), typed as its command.
+    Launch(crate::Choice),
     QueueReport(String),
     SendReports,
     DismissBackup,
@@ -183,7 +185,7 @@ impl Input {
                     }
                 }
             }
-            Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_)
+            Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_) | Self::Launch(_)
             | Self::QueueReport(_)
             | Self::SendReports
             | Self::DismissBackup => unreachable!(),
