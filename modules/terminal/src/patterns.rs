@@ -7,7 +7,6 @@ pub const DEFAULT_PATTERNS: &str = include_str!("../assets/terminal-patterns.jso
 #[derive(Deserialize, Serialize)]
 pub struct PatternData {
     version: u32,
-    launchers: Vec<String>,
     notices: Vec<String>,
     options: Vec<String>,
     navigation: Vec<String>,
@@ -15,7 +14,6 @@ pub struct PatternData {
 }
 
 pub(crate) struct Patterns {
-    pub launchers: RegexSet,
     pub notices: RegexSet,
     pub options: RegexSet,
     pub navigation: RegexSet,
@@ -38,7 +36,6 @@ impl PatternData {
             (!set.is_match("")).then_some(set)
         }
         Some(Patterns {
-            launchers: set(self.launchers)?,
             notices: set(self.notices)?,
             options: set(self.options)?,
             navigation: set(self.navigation)?,
@@ -92,4 +89,11 @@ fn saved_patterns_ignore_unused_fields_and_keep_custom_rules() {
         .compile()
         .unwrap();
     assert!(rules.answers.is_match("custom"));
+}
+
+#[test]
+fn launchers_saved_by_older_versions_are_ignored() {
+    let mut file: serde_json::Value = serde_json::from_str(DEFAULT_PATTERNS).unwrap();
+    file.as_object_mut().unwrap().insert("launchers".into(), serde_json::json!(["(?i)^claude$"]));
+    assert!(serde_json::from_value::<PatternData>(file).unwrap().compile().is_some());
 }

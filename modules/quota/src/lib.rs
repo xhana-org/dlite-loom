@@ -5,10 +5,10 @@ use serde::Serialize;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Claude and Codex are read again once their last answer is this old. Antigravity is read only
-/// on request, because each `agy /usage` refreshes the quota on Google's side.
+/// An agent is read again once its last answer is this old, unless its source reads it only on
+/// request.
 pub const POLL: Duration = Duration::from_secs(300);
-const AGENTS: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Antigravity];
+const COUNT: usize = Agent::ALL.len();
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Window {
@@ -23,6 +23,7 @@ pub struct Window {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Report {
     pub agent: &'static str,
+    pub name: &'static str,
     pub manual: bool,
     pub fetched_at: Option<i64>,
     pub windows: Vec<Window>,
@@ -39,7 +40,7 @@ struct Slot {
 
 pub struct Meter<S> {
     source: S,
-    slots: [Mutex<Slot>; 3],
+    slots: [Mutex<Slot>; COUNT],
 }
 
 impl<S: Default> Default for Meter<S> {
@@ -53,23 +54,25 @@ impl<S: QuotaSource> Meter<S> {
         Self { source, slots: Default::default() }
     }
 
-    /// Every agent's last answer, reading Claude and Codex again when theirs is older than POLL.
+    /// Every agent's last answer, reading again each polled agent whose answer is older than POLL.
     pub fn snapshot(&self) -> Vec<Report> {
-        AGENTS.iter().zip(&self.slots).map(|(&agent, slot)| {
+        Agent::ALL.iter().zip(&self.slots).map(|(&agent, slot)| {
             let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-            if agent != Agent::Antigravity && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
+            let manual = self.source.on_request(agent);
+            if !manual && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
                 self.read(agent, &mut slot);
             }
-            report(agent, &slot, now())
+            report(agent, manual, &slot, now())
         }).collect()
     }
 
-    /// Reads one agent now, by its key (`claude`, `codex`, `antigravity`).
+    /// Reads one agent now, by its key.
     pub fn refresh(&self, key: &str) -> Option<Report> {
-        let index = AGENTS.iter().position(|&agent| name(agent) == key)?;
+        let agent = Agent::from_key(key)?;
+        let index = Agent::ALL.iter().position(|&a| a == agent)?;
         let mut slot = self.slots[index].lock().unwrap_or_else(|e| e.into_inner());
-        self.read(AGENTS[index], &mut slot);
-        Some(report(AGENTS[index], &slot, now()))
+        self.read(agent, &mut slot);
+        Some(report(agent, self.source.on_request(agent), &slot, now()))
     }
 
     fn read(&self, agent: Agent, slot: &mut Slot) {
@@ -84,13 +87,13 @@ impl<S: QuotaSource> Meter<S> {
     }
 }
 
-fn report(agent: Agent, slot: &Slot, now: i64) -> Report {
+fn report(agent: Agent, manual: bool, slot: &Slot, now: i64) -> Report {
     let (windows, error) = match &slot.result {
         Some(Ok(windows)) => (summarize(windows.iter().map(|w| current(w, now)).collect()), None),
         Some(Err(error)) => (Vec::new(), Some(error_key(*error))),
         None => (Vec::new(), None),
     };
-    Report { agent: name(agent), manual: agent == Agent::Antigravity, fetched_at: slot.fetched_at, windows, error }
+    Report { agent: agent.key(), name: agent.name(), manual, fetched_at: slot.fetched_at, windows, error }
 }
 
 /// A window whose reset time has passed since it was read starts over at zero.
@@ -119,14 +122,6 @@ fn summarize(mut windows: Vec<Window>) -> Vec<Window> {
     windows
 }
 
-fn name(agent: Agent) -> &'static str {
-    match agent {
-        Agent::Claude => "claude",
-        Agent::Codex => "codex",
-        Agent::Antigravity => "antigravity",
-    }
-}
-
 fn error_key(error: QuotaError) -> &'static str {
     match error {
         QuotaError::SignedOut => "SIGNED_OUT",
@@ -150,6 +145,9 @@ mod tests {
     struct Fake(AtomicUsize);
 
     impl QuotaSource for Fake {
+        fn on_request(&self, agent: Agent) -> bool {
+            agent == Agent::Antigravity
+        }
         type Label = &'static str;
         type Windows = Vec<QuotaWindow<&'static str>>;
         fn fetch(&self, agent: Agent) -> Result<Self::Windows, QuotaError> {
