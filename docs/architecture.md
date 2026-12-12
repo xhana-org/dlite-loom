@@ -15,7 +15,7 @@
 | 6-1 | modules/terminal → Shell (소유자 terminal) ← integrations/local_shell::LocalShell | 데스크톱 셸의 PTY 열기(시작 폴더, 없거나 사라졌으면 홈)·크기 조절·입출력 |
 | 6-6 | app → loom_terminal::Console::open_link + loom_file::terminal_link | terminal_link, 현재 프레임의 링크 확인과 로컬 UTF-8 소스 미리보기(2 MiB) 또는 HTTP(S) 브라우저 열기 |
 | 6-6 | app → storage_io::AppData → loom_file::read_seeded_json + loom_terminal::load_patterns | terminal-patterns.json v1, 첫 세션 시작 시 앱 데이터 폴더에 기본값 생성. notices·options·navigation·answers는 상호작용을 인식하는 Rust 정규식 배열이며(에이전트 실행 명령 인식은 `Agent::from_command`, 예전 파일의 launchers 항목은 무시) 앱 재시작 시 적용. 읽기나 컴파일 실패 시 사용자 파일을 보존하고 내장 데이터 사용. |
-| 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input·terminal_close, 탭 id별 세션(동시 64개, 초과 시 거절 `sessions`, 세션마다 셸·화면·채팅 속도·대기열 독립)과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기). terminal_start는 탭의 워크스페이스 폴더에서 셸을 시작 |
+| 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input·terminal_close·terminal_rest(읽을 게 없으면 다음 셸 출력 때 `terminal-wake` 이벤트 한 번 예약), 탭 id별 세션(동시 64개, 초과 시 거절 `sessions`, 세션마다 셸·화면·채팅 속도·대기열 독립)과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기). terminal_start는 탭의 워크스페이스 폴더에서 셸을 시작 |
 | 6-6 | app → storage_io::AppData + loom_file + loom_workspace::Layout | workspace_layout·save_workspace_layout·workspace_pick_folder, workspaces.json 읽기·저장 전 normalized(잘못된·중복 id, 상대 경로 폴더, 한도 초과, 가리키는 곳 없는 선택 제거, 비면 기본 배치) |
 | 6-6 | app → storage_io::AppData + loom_file + loom_terminal::CustomAgents | agent_catalog·save_agent_entry·save_agent_choice, 채팅 드롭다운 데이터. 내장 목록은 `modules/terminal/assets/agent-launch.json`(에이전트별 실행 인자 `model`·`effort`의 `{}` 치환, 세션 안 전환 명령 `switch_model`·`switch_effort`, 모델별 effort 목록)이고 앱 업데이트로 갱신된다. 사용자가 직접 입력한 프로바이더(셸 명령 한 단어)·모델과 마지막 선택은 `agent-choices.json`(프로바이더 32개·프로바이더당 모델 64개). 값은 따옴표 없이 모든 셸에서 한 단어로 읽히는 글자(영문·숫자·`. _ - : /`, `-`로 시작 금지)만 받는다 |
 | 6-6 | app → loom_terminal::Console::input(Ask) | 채팅 전송에 프로바이더가 골라져 있으면: 셸 마크가 프롬프트라고 할 때 선택대로 CLI를 실행하고 프롬프트는 에이전트 입력칸이 빈 채로 보일 때 넣음(90초 대기). 이 창이 띄운 세션이면 바뀐 모델·effort를 CLI 자체 명령으로 먼저 보내고(줄 사이 0.7초, 입력칸이 빈 뒤), 명령이 없는 변경은 다음 실행부터. 다른 프로바이더가 실행 중이면 거절(`provider`), 대기 중 새 전송은 거절(`queued`). 셸 마크가 없거나 사용자가 직접 띄운 에이전트에는 그대로 전송. terminal_frame.agent에 이 창이 띄운 선택 |
@@ -23,7 +23,7 @@
 | 6-6 | app → loom_file::dropped_documents | import_documents, 터미널 밖(편집 화면·타이틀바)에 놓은 Markdown/YAML 읽기(32개·2 MiB) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
-| 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 rate_limits, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
+| 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 마지막 rate_limits — 파일 끝에서 거꾸로 읽다 찾으면 멈춤, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
 | 6-6 | app → loom_quota::Meter | quota_snapshot·quota_refresh, Claude·Codex는 마지막 조회가 5분 지났을 때만 다시 읽고 Antigravity는 요청 시에만 읽음(호출마다 구글 쪽 쿼터 갱신). 초기화 시각이 지난 창은 0%. 에이전트마다 5h·주간에서 가장 많이 쓴 창 하나씩을 summary로 표시(하단바용) |
 | 6-6 | app → storage_io::AppData + loom_file | quota_view·save_quota_view, quota-view.json에 사용량 표시 방식(false=남음 기본, true=사용됨) 저장 |
 | 6-1 | modules/git → Repository (소유자 git) ← integrations/git_cli::GitCli | 설치된 git 실행 파일의 기계용 출력만 읽음: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(층별 파일, 충돌 경로 1개로 합침), NUL 구분 `log`·`for-each-ref` 서식, 통합 diff 문법(hunk 범위 수만큼 줄 읽기, 파일당 4000줄·8 MiB). 추적 안 된 파일은 `ls-files --others --exclude-standard`, 내용은 `diff --no-index /dev/null`. `GIT_OPTIONAL_LOCKS=0`(index 잠금 안 잡음), `--literal-pathspecs`, 사용자 입력 이름은 `-`로 시작 금지·`--end-of-options`, Windows는 콘솔 창 없이 실행 |
@@ -59,8 +59,8 @@
 
 | 파일 | 역할 |
 |---|---|
-| terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 1초마다 프레임 조회), 공유 프레임 표시와 입력, 파일 끌어놓기 안내와 경로 입력 |
-| services/terminal.ts | 탭별 셸 시작·화면 조회·입력·종료, 드롭 경로 인용 IPC |
+| terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 숨은 탭은 에이전트 실행·사이드바 점이 있을 때만 1초마다 프레임 조회하고 아니면 보이거나 `terminal-wake`가 올 때까지 멈춤), 공유 프레임 표시와 입력, 파일 끌어놓기 안내와 경로 입력 |
+| services/terminal.ts | 탭별 셸 시작·화면 조회·쉬기(rest·onWake)·입력·종료, 드롭 경로 인용 IPC |
 | sidebar/Sidebar.tsx | 좌측 워크스페이스 목록과 그 아래 탭 칩(접기·펼치기, 추가·닫기·이름 바꾸기, 가운데 클릭 닫기, 우클릭 메뉴, 탭 활동 점: 작업 중·선택 대기·안 보는 사이 끝남). 세션·Git 화면에서만 보임 |
 | state/workspaces.ts | 사이드바 편집 순수 함수(추가·선택·닫기·이름·폴더, 닫힌 탭 목록), 새 id, 탭 활동 점 규칙 |
 | services/workspaces.ts | 배치 읽기·저장, 작업 폴더 선택 IPC |

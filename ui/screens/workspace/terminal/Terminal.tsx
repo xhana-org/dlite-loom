@@ -3,7 +3,7 @@ import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { AgentPicker } from "./AgentPicker";
 import type { Choice } from "../../../services/agents";
-import { dropText, openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row, type Run } from "../../../services/terminal";
+import { dropText, onWake, openTarget, type SourcePreview, readFrame, rest, send, start, type Block, type Frame, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
 import { buildTerminalMenu } from "../interactions/menus";
@@ -147,7 +147,8 @@ const errors:Record<string,string>={
   resize:"터미널 크기를 조정하지 못했습니다.",
 };
 
-/** How often a hidden tab reads its frame (launch queues and reports advance on reads). */
+/** How often a hidden tab reads its frame while it has a reason to (launch queues and reports
+ * advance on reads, and the sidebar dot follows them). Without one it rests until woken. */
 const HIDDEN_READ_MS = 1000;
 const terminalKeys = [
   ["↑","ArrowUp"],["↓","ArrowDown"],["←","ArrowLeft"],["→","ArrowRight"],
@@ -156,7 +157,8 @@ const terminalKeys = [
 ] as const;
 
 /** One sidebar tab's session. A hidden tab keeps its shell, screen and drafts; it reads its
- * frame slowly so a queued agent start still goes out. */
+ * frame slowly while an agent runs or its sidebar dot is lit, so a queued agent start still goes
+ * out. Otherwise, once nothing waits to be read, it stops until shown or its shell prints. */
 /** What the sidebar dot shows for a tab: an agent working, asking to pick, or neither. */
 export type Reported="busy"|"choice"|null;
 /** The dot state a frame implies; other states keep the last one. */
@@ -359,10 +361,25 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(openMenu(e.clientX,e.clientY,buildTerminalMenu({selectedText,body})))e.preventDefault();
   }
   let fastUntil=0, polling=false, hiddenRead=0;
+  // Resting: a hidden tab with nothing to read, polling stopped until `wake`. `listening` once
+  // the wake event is subscribed; `woken` catches a wake that lands before `rest` answers.
+  let resting=false, listening=false, woken=false, agentRunning=false, reportsSending=false;
+  function wake(now=false){
+    if(now)hiddenRead=0;
+    if(!resting||disposed)return;
+    resting=false;
+    clearTimeout(timer);
+    timer=window.setTimeout(poll,0);
+  }
+  // Shown again: read at once.
+  createEffect(()=>props.active,active=>{
+    if(active)wake(true);
+  });
   // Last dot state sent to the sidebar, kept outside signals (SUI 1.1).
   let reported:Reported=null;
   function navigate(){
     fastUntil=performance.now()+400;
+    resting=false;
     if(!polling&&!disposed){
       clearTimeout(timer);
       timer=window.setTimeout(poll,8);
@@ -374,6 +391,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(pending>=64){setError(()=>errors.busy!);return Promise.resolve(false)}
     pending++;
     const result=queue.then(()=>send(props.tab,input)).then(()=>{
+      wake(true);
       if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"Ask" in input||"ChatClick" in input))navigate();
       return true;
     },e=>{
@@ -493,6 +511,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
             quiet=window.setTimeout(()=>setReceiving(()=>false),800);
           }
           present(next,chat());
+          agentRunning=!!next.agent;
+          reportsSending=next.reports.sending;
           const report=reportOf(next,reported);
           if(report!==reported){reported=report;props.onActivity?.(report)}
           if(follow)requestAnimationFrame(()=>{
@@ -501,6 +521,14 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
             }
           });
           if(next.ended){setLive(()=>false);setStatus(()=>"종료됨");return}
+        }
+        // No agent, no lit dot: rest once the backend has nothing left to hand out.
+        if(listening&&!shown&&!reported&&!agentRunning&&!reportsSending){
+          woken=false;
+          if(await rest(props.tab).catch(()=>false)){
+            if(disposed)return;
+            if(!woken&&!props.active&&!viewport().clientHeight){resting=true;return}
+          }
         }
       }
       timer=window.setTimeout(poll,!viewport().clientHeight?300:performance.now()<fastUntil?16:50);
@@ -539,6 +567,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       setLive(()=>true);
       setStatus(()=>"연결됨");
       requestAnimationFrame(focus);
+      resting=false;
       void poll();
     }catch{fail()}
   }
@@ -563,6 +592,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     feed.addEventListener("click",toggleDetails);
     observer.observe(surface);
     void connect();
+    const stopWake=onWake(tab=>{
+      if(tab!==props.tab)return;
+      woken=true;
+      wake();
+    });
+    stopWake.then(()=>{listening=true},()=>{});
     const stopDrop=watchDropZone({
       over:p=>setDropping(()=>over(p)),
       leave:()=>setDropping(()=>false),
@@ -573,6 +608,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     },()=>setError(()=>"파일 끌어놓기를 연결하지 못했습니다."));
     return ()=>{
       disposed=true;
+      void stopWake.then(stop=>stop(),()=>{});
       stopDrop?.();
       for(const pane of [feed,surface]){
         pane.removeEventListener("click",activate,true);
