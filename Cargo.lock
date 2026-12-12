@@ -7,6 +7,7 @@ name = "DliteLoom"
 version = "0.1.0"
 dependencies = [
  "agent_quota",
+ "agent_sessions",
  "git_cli",
  "local_shell",
  "loom_file",
@@ -36,6 +37,14 @@ dependencies = [
  "loom_contract",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "agent_sessions"
+version = "0.1.0"
+dependencies = [
+ "loom_contract",
+ "serde_json",
 ]
 
 [[package]]

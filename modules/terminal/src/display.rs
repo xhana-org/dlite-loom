@@ -129,6 +129,14 @@ pub(super) use cadence::{ChatCadence, touched};
 pub(super) mod startup;
 use chat::{Activity, Block};
 
+/// Which parts of `Frame::agent` come from what the agent was started with, switched to, or
+/// wrote in its own log; the rest is unknown (an agent started by typing in the terminal).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct AgentKnown {
+    pub model: bool,
+    pub effort: bool,
+}
+
 /// What a switch picked in chat waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -156,6 +164,7 @@ pub struct Frame {
     pub(super) agent: Option<super::Choice>,
     /// Why a model or effort switch picked in chat has not reached the agent yet.
     pub(super) agent_wait: Option<AgentWait>,
+    pub(super) agent_known: AgentKnown,
     mouse_start: Option<usize>,
     rows: Vec<Row>,
     blocks: Vec<Block>,
@@ -206,6 +215,7 @@ impl Frame {
         out.reports = self.reports.clone();
         out.agent = self.agent.clone();
         out.agent_wait = self.agent_wait;
+        out.agent_known = self.agent_known;
         out.ended = self.ended;
         out.settling = true;
         out
@@ -428,6 +438,7 @@ impl Frame {
             reports: Default::default(),
             agent: None,
             agent_wait: None,
+            agent_known: Default::default(),
             activity,
             rows,
             blocks,

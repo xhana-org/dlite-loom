@@ -112,7 +112,7 @@ fn builtin(key: &str) -> Option<&'static AgentData> {
 
 /// A value that goes onto a command line as one word in every shell the terminal starts
 /// (PowerShell, POSIX shells, fish) without quoting, and never reads as a flag.
-fn plain(value: &str) -> bool {
+pub(crate) fn plain(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && !value.starts_with('-')
@@ -334,6 +334,7 @@ impl CustomAgents {
                     name: agent.name().to_owned(),
                     custom: false,
                     effort: !data.effort.is_empty(),
+                    efforts: common.to_vec(),
                     switch_model: data.switch_model.is_some(),
                     switch_effort: data.switch_effort.is_some(),
                     models,
@@ -345,6 +346,7 @@ impl CustomAgents {
             name: key.clone(),
             custom: true,
             effort: false,
+            efforts: Vec::new(),
             switch_model: false,
             switch_effort: false,
             models: extra(key, &[]),
@@ -370,6 +372,8 @@ struct Provider {
     custom: bool,
     /// Whether the CLI takes an effort level at all.
     effort: bool,
+    /// Effort levels for a model the list does not name (one the running agent reported).
+    efforts: Vec<String>,
     /// Whether a running session can change model or effort with its own command.
     switch_model: bool,
     switch_effort: bool,

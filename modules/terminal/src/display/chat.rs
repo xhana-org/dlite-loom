@@ -534,6 +534,7 @@ mod tests {
             reports: Default::default(),
             agent: None,
             agent_wait: None,
+            agent_known: Default::default(),
             rows,
             blocks,
             activity,

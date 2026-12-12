@@ -21,6 +21,7 @@ loom_terminal = { path = "../modules/terminal" }
 local_shell = { path = "../integrations/local_shell" }
 loom_quota = { path = "../modules/quota" }
 agent_quota = { path = "../integrations/agent_quota" }
+agent_sessions = { path = "../integrations/agent_sessions" }
 loom_git = { path = "../modules/git" }
 git_cli = { path = "../integrations/git_cli" }
 loom_workspace = { path = "../modules/workspace" }
