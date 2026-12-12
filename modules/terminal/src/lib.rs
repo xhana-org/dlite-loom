@@ -269,6 +269,13 @@ where
         }
         let submitted = match &input {
             Input::Submit(text) if text.len() <= 65536 => display::Submission::new(text),
+            // Enter typed in the terminal view submits whatever the composer holds.
+            // Read the live screen: the last polled frame may miss the final keystrokes.
+            Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" => {
+                Frame::capture_in(&e.term, e.ended, s.previous.as_ref(), &[], &mut String::new())
+                    .typed()
+                    .and_then(|text| display::Submission::new(&text))
+            }
             _ => None,
         };
         let startup_input = (!s.startup.started || matches!(&input, Input::Submit(_) | Input::Key {key:_,..})).then(|| input.clone());
