@@ -231,6 +231,13 @@ pub fn pick_report_directory() -> Option<PathBuf> {
     rfd::FileDialog::new().pick_folder()
 }
 
+/// A picked folder and its display name (the last part, or the whole path for a drive root).
+pub fn pick_workspace_folder() -> Option<(PathBuf, String)> {
+    let folder = rfd::FileDialog::new().set_title("작업 폴더").pick_folder()?;
+    let name = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned();
+    Some((folder, name))
+}
+
 pub fn pick_repository_folder() -> Option<PathBuf> {
     rfd::FileDialog::new().set_title("Git 작업 폴더").pick_folder()
 }

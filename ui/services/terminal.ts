@@ -16,10 +16,13 @@ export type Input = "SendReports" | "DismissBackup" | { QueueReport:string } | {
 
 /** Chat holds back an agent's first output this long after a submit and shows pending dots. 0 turns it off. */
 export const SUBMIT_SETTLE_MS = 500;
-export const start = (size:Size) => invoke<boolean>("terminal_start",{...size,settleMs:SUBMIT_SETTLE_MS});
-export const readFrame = (chat:boolean) => invoke<Frame|null>("terminal_frame",{chat});
-export const send = (input:Input) => invoke<void>("terminal_input",{input});
+/** Every session call names its tab: each sidebar tab has its own shell. */
+export const start = (tab:string, size:Size, directory:string|null) => invoke<boolean>("terminal_start",{tab,...size,settleMs:SUBMIT_SETTLE_MS,directory});
+export const readFrame = (tab:string, chat:boolean) => invoke<Frame|null>("terminal_frame",{tab,chat});
+export const send = (tab:string, input:Input) => invoke<void>("terminal_input",{tab,input});
+/** Ends a closed tab's shell. */
+export const close = (tab:string) => invoke<void>("terminal_close",{tab});
 export type SourcePreview = { path:string; line:number; column:number|null; text:string };
-export const openTarget = (target:string) => invoke<SourcePreview|null>("terminal_link",{target});
+export const openTarget = (tab:string, target:string) => invoke<SourcePreview|null>("terminal_link",{tab,target});
 /** Dropped paths quoted for the local shell, space separated, ending in a space. */
 export const dropText = (paths:string[]) => invoke<string>("terminal_drop_text",{paths});

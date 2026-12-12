@@ -1,0 +1,224 @@
+//! The sidebar's saved layout: workspaces (a working folder each) and the tabs under them.
+//! A tab is one terminal session; its id is the session key, so a tab's shell never mixes
+//! with another's. Only the layout is kept across restarts, never a running shell.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+pub const MAX_WORKSPACES: usize = 32;
+pub const MAX_TABS: usize = 16;
+const MAX_NAME: usize = 48;
+const MAX_ID: usize = 64;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Tab {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Workspace {
+    pub id: String,
+    pub name: String,
+    /// The folder its new shells start in and the Git screen reads. None: the home folder.
+    #[serde(default)]
+    pub folder: Option<PathBuf>,
+    /// Chips hidden under the header.
+    #[serde(default)]
+    pub collapsed: bool,
+    #[serde(default)]
+    pub tabs: Vec<Tab>,
+    /// The tab shown when this workspace is picked.
+    #[serde(default)]
+    pub active: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Layout {
+    #[serde(default)]
+    pub workspaces: Vec<Workspace>,
+    /// The workspace shown now.
+    #[serde(default)]
+    pub active: Option<String>,
+}
+
+/// Ids name sessions and DOM keys, so they stay short and plain.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_ID
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn tidy_name(name: &str, fallback: impl FnOnce() -> String) -> String {
+    let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_NAME)
+        .collect();
+    if name.is_empty() { fallback() } else { name }
+}
+
+impl Layout {
+    /// The first run's layout: one workspace in the home folder with one tab.
+    pub fn starter() -> Self {
+        Self {
+            workspaces: vec![Workspace {
+                id: "w1".into(),
+                name: "작업 1".into(),
+                folder: None,
+                collapsed: false,
+                tabs: vec![Tab {
+                    id: "t1".into(),
+                    name: "터미널 1".into(),
+                }],
+                active: Some("t1".into()),
+            }],
+            active: Some("w1".into()),
+        }
+    }
+
+    /// Drops what the screen cannot show: bad or repeated ids (tab ids are unique across all
+    /// workspaces, since each is a session key), entries past the limits, a folder that is not
+    /// absolute, and picks that point nowhere. Empty: the starter layout.
+    pub fn normalized(mut self) -> Self {
+        let mut workspace_ids = HashSet::new();
+        let mut tab_ids = HashSet::new();
+        self.workspaces
+            .retain(|w| plain_id(&w.id) && workspace_ids.insert(w.id.clone()));
+        self.workspaces.truncate(MAX_WORKSPACES);
+        for (index, w) in self.workspaces.iter_mut().enumerate() {
+            w.name = tidy_name(&w.name, || format!("작업 {}", index + 1));
+            if w.folder.as_ref().is_some_and(|f| !f.is_absolute()) {
+                w.folder = None;
+            }
+            w.tabs
+                .retain(|t| plain_id(&t.id) && tab_ids.insert(t.id.clone()));
+            w.tabs.truncate(MAX_TABS);
+            for (n, t) in w.tabs.iter_mut().enumerate() {
+                t.name = tidy_name(&t.name, || format!("터미널 {}", n + 1));
+            }
+            if !w
+                .active
+                .as_ref()
+                .is_some_and(|a| w.tabs.iter().any(|t| &t.id == a))
+            {
+                w.active = w.tabs.first().map(|t| t.id.clone());
+            }
+        }
+        if self.workspaces.is_empty() {
+            return Self::starter();
+        }
+        if !self
+            .active
+            .as_ref()
+            .is_some_and(|a| self.workspaces.iter().any(|w| &w.id == a))
+        {
+            self.active = self.workspaces.first().map(|w| w.id.clone());
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab(id: &str) -> Tab {
+        Tab {
+            id: id.into(),
+            name: String::new(),
+        }
+    }
+
+    #[test]
+    fn an_empty_or_missing_file_starts_with_one_workspace_and_tab() {
+        let layout: Layout = serde_json::from_str("{}").unwrap();
+        let layout = layout.normalized();
+        assert_eq!(layout, Layout::starter());
+    }
+
+    #[test]
+    fn repeated_ids_bad_folders_and_dangling_picks_are_dropped() {
+        let layout = Layout {
+            workspaces: vec![
+                Workspace {
+                    id: "a".into(),
+                    name: "  my\n  repo ".into(),
+                    folder: Some("relative/dir".into()),
+                    tabs: vec![tab("x"), tab("x"), tab("bad id"), tab("y")],
+                    active: Some("gone".into()),
+                    ..Default::default()
+                },
+                Workspace {
+                    id: "a".into(),
+                    ..Default::default()
+                },
+                // A tab id already used in another workspace would share its session.
+                Workspace {
+                    id: "b".into(),
+                    tabs: vec![tab("y"), tab("z")],
+                    ..Default::default()
+                },
+            ],
+            active: Some("nowhere".into()),
+        }
+        .normalized();
+        let names: Vec<_> = layout.workspaces.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["my repo", "작업 2"]);
+        let a = &layout.workspaces[0];
+        assert_eq!(a.folder, None);
+        assert_eq!(
+            a.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["x", "y"]
+        );
+        assert_eq!(a.tabs[1].name, "터미널 2");
+        assert_eq!(a.active.as_deref(), Some("x"));
+        assert_eq!(
+            layout.workspaces[1]
+                .tabs
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            ["z"]
+        );
+        assert_eq!(layout.active.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_workspace_may_have_no_tabs_and_limits_hold() {
+        let many = Layout {
+            workspaces: (0..40)
+                .map(|i| Workspace {
+                    id: format!("w{i}"),
+                    tabs: (0..20).map(|t| tab(&format!("w{i}t{t}"))).collect(),
+                    ..Default::default()
+                })
+                .chain([Workspace {
+                    id: "empty".into(),
+                    ..Default::default()
+                }])
+                .collect(),
+            active: Some("w3".into()),
+        }
+        .normalized();
+        assert_eq!(many.workspaces.len(), MAX_WORKSPACES);
+        assert!(many.workspaces.iter().all(|w| w.tabs.len() == MAX_TABS));
+        assert_eq!(many.active.as_deref(), Some("w3"));
+
+        let empty = Layout {
+            workspaces: vec![Workspace {
+                id: "e".into(),
+                name: "x".repeat(100),
+                ..Default::default()
+            }],
+            active: None,
+        }
+        .normalized();
+        assert!(empty.workspaces[0].tabs.is_empty() && empty.workspaces[0].active.is_none());
+        assert_eq!(empty.workspaces[0].name.chars().count(), MAX_NAME);
+    }
+}

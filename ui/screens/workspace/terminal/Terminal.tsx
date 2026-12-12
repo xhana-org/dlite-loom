@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { AgentPicker } from "./AgentPicker";
@@ -147,13 +147,17 @@ const errors:Record<string,string>={
   resize:"터미널 크기를 조정하지 못했습니다.",
 };
 
+/** How often a hidden tab reads its frame (launch queues and reports advance on reads). */
+const HIDDEN_READ_MS = 1000;
 const terminalKeys = [
   ["↑","ArrowUp"],["↓","ArrowDown"],["←","ArrowLeft"],["→","ArrowRight"],
   ["Enter","Enter"],["Esc","Escape"],["Tab","Tab"],
   ...Array.from("1234567890",digit=>[digit,digit] as const),
 ] as const;
 
-export function Terminal(){
+/** One sidebar tab's session. A hidden tab keeps its shell, screen and drafts; it reads its
+ * frame slowly so a queued agent start still goes out. */
+export function Terminal(props:{tab:string; directory:string|null; active:boolean}){
   const [showKeys,setShowKeys]=createSignal(false);
   const [chat,setChat]=createSignal(false);
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
@@ -197,6 +201,10 @@ export function Terminal(){
   let size={cols:100,rows:28};
   const viewport=()=>chat()?feed:surface;
   const focus=()=> (chat()?composer:keyboard).focus({preventScroll:true});
+  // Shown again: take the keyboard (the resize observer sends the new size).
+  createEffect(()=>props.active,active=>{
+    if(active&&live())requestAnimationFrame(focus);
+  });
   const following=[true,true];
   const folds=new Map<HTMLDetailsElement,Animation>();
   let foldRevision=0;
@@ -303,7 +311,7 @@ export function Terminal(){
     opening=true;
     setError(()=>"");
     try{
-      const result=await openTarget(target);
+      const result=await openTarget(props.tab,target);
       if(result)setSource(()=>result);
       else focus();
     }catch(reason){
@@ -330,7 +338,7 @@ export function Terminal(){
     const up=e.deltaY<0;
     const steps=Math.min(5,Math.max(1,Math.round(Math.abs(e.deltaY)/40)));
     // A shell that can't take wheel input refuses it; that is not an error to show.
-    for(let i=0;i<steps;i++)queue=queue.then(()=>send({Wheel:{x,y,up}})).then(()=>{},()=>{});
+    for(let i=0;i<steps;i++)queue=queue.then(()=>send(props.tab,{Wheel:{x,y,up}})).then(()=>{},()=>{});
   }
   function outputMenu(e:MouseEvent){
     const t=e.target;
@@ -340,7 +348,7 @@ export function Terminal(){
       ?selection.toString():"";
     if(openMenu(e.clientX,e.clientY,buildTerminalMenu({selectedText,body})))e.preventDefault();
   }
-  let fastUntil=0, polling=false;
+  let fastUntil=0, polling=false, hiddenRead=0;
   function navigate(){
     fastUntil=performance.now()+400;
     if(!polling&&!disposed){
@@ -353,7 +361,7 @@ export function Terminal(){
     if(!live())return Promise.resolve(false);
     if(pending>=64){setError(()=>errors.busy!);return Promise.resolve(false)}
     pending++;
-    const result=queue.then(()=>send(input)).then(()=>{
+    const result=queue.then(()=>send(props.tab,input)).then(()=>{
       if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"Ask" in input||"ChatClick" in input))navigate();
       return true;
     },e=>{
@@ -452,8 +460,10 @@ export function Terminal(){
     if(disposed||polling)return;
     polling=true;
     try{
-      if(viewport().clientHeight&&!window.getSelection()?.toString()){
-        const next=await readFrame(chat());
+      const shown=!!viewport().clientHeight;
+      if((shown||performance.now()-hiddenRead>=HIDDEN_READ_MS)&&!window.getSelection()?.toString()){
+        if(!shown)hiddenRead=performance.now();
+        const next=await readFrame(props.tab,chat());
         if(disposed)return;
         if(next){
           const pane=viewport();
@@ -508,7 +518,7 @@ export function Terminal(){
     setStatus(()=>"연결 중");
     try{
       size=dimensions();
-      const loaded=await start(size);
+      const loaded=await start(props.tab,size,props.directory);
       if(!loaded)setError(()=>"terminal-patterns.json을 읽거나 적용할 수 없어 기본 규칙을 사용합니다.");
       if(disposed)return;
       setLive(()=>true);

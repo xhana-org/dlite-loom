@@ -144,27 +144,34 @@ async fn save_usage_history(app: tauri::AppHandle, history: UsageHistory) -> Res
 type Terminal = loom_terminal::Console<local_shell::LocalShell>;
 
 #[tauri::command]
-async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, Terminal>, cols: u16, rows: u16, settle_ms: Option<u64>) -> Result<bool, &'static str> {
+async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, Terminal>, tab: String, cols: u16, rows: u16, settle_ms: Option<u64>, directory: Option<std::path::PathBuf>) -> Result<bool, &'static str> {
     let loaded = loom_terminal::load_patterns(|| {
         app_data(&app)?.access(Record::TerminalPatterns, |path| {
             loom_file::read_seeded_json(path, loom_terminal::DEFAULT_PATTERNS)
         })
     });
-    state.start(cols, rows)?;
+    state.start(&tab, cols, rows, directory.as_deref())?;
     if let Some(ms) = settle_ms {
-        state.set_submit_settle(std::time::Duration::from_millis(ms.min(5_000)));
+        state.set_submit_settle(&tab, std::time::Duration::from_millis(ms.min(5_000)));
     }
     Ok(loaded)
 }
 
 #[tauri::command]
-async fn terminal_input(state: tauri::State<'_, Terminal>, input: loom_terminal::Input) -> Result<(), &'static str> {
-    state.input(input)
+async fn terminal_input(state: tauri::State<'_, Terminal>, tab: String, input: loom_terminal::Input) -> Result<(), &'static str> {
+    state.input(&tab, input)
 }
 
 #[tauri::command]
-async fn terminal_link(state: tauri::State<'_, Terminal>, target: String) -> Result<Option<loom_file::SourcePreview>, &'static str> {
-    state.open_link(&target, loom_file::terminal_link)
+async fn terminal_link(state: tauri::State<'_, Terminal>, tab: String, target: String) -> Result<Option<loom_file::SourcePreview>, &'static str> {
+    state.open_link(&tab, &target, loom_file::terminal_link)
+}
+
+/// Ends a closed tab's shell.
+#[tauri::command]
+async fn terminal_close(state: tauri::State<'_, Terminal>, tab: String) -> Result<(), &'static str> {
+    state.close(&tab);
+    Ok(())
 }
 
 /// Dropped paths typed the way the local shell reads them; the screen decides where they go.
@@ -204,8 +211,28 @@ async fn save_agent_choice(app: tauri::AppHandle, choice: Option<loom_terminal::
 }
 
 #[tauri::command]
-async fn terminal_frame(state: tauri::State<'_, Terminal>, chat: bool) -> Result<Option<loom_terminal::Frame>, &'static str> {
-    Ok(state.frame(chat))
+async fn terminal_frame(state: tauri::State<'_, Terminal>, tab: String, chat: bool) -> Result<Option<loom_terminal::Frame>, &'static str> {
+    Ok(state.frame(&tab, chat))
+}
+
+/// The sidebar's workspaces and tabs as last saved (the starter layout on first run).
+#[tauri::command]
+async fn workspace_layout(app: tauri::AppHandle) -> Result<loom_workspace::Layout, &'static str> {
+    let layout: loom_workspace::Layout = app_data(&app)?.access(Record::Workspaces, loom_file::read_app_json)?;
+    Ok(layout.normalized())
+}
+
+/// Saves the sidebar layout and returns it as kept.
+#[tauri::command]
+async fn save_workspace_layout(app: tauri::AppHandle, layout: loom_workspace::Layout) -> Result<loom_workspace::Layout, &'static str> {
+    let layout = layout.normalized();
+    app_data(&app)?.access(Record::Workspaces, |path| loom_file::write_app_json(path, &layout))?;
+    Ok(layout)
+}
+
+#[tauri::command]
+async fn workspace_pick_folder() -> Result<Option<(std::path::PathBuf, String)>, &'static str> {
+    tauri::async_runtime::spawn_blocking(loom_file::pick_workspace_folder).await.map_err(|_| "PICK")
 }
 
 type Quota = loom_quota::Meter<agent_quota::AgentQuota>;
@@ -250,12 +277,17 @@ async fn git_pick_folder() -> Result<Option<std::path::PathBuf>, &'static str> {
     tauri::async_runtime::spawn_blocking(loom_file::pick_repository_folder).await.map_err(|_| "PICK")
 }
 
-/// The saved working folder's stack, or None when no folder is chosen yet.
+/// The stack of the repository holding `folder` (the shown workspace's folder), else of the
+/// saved working folder; None when neither is there.
 #[tauri::command]
-async fn git_overview(app: tauri::AppHandle) -> Result<Option<loom_git::Overview>, loom_git::Problem> {
+async fn git_overview(app: tauri::AppHandle, folder: Option<std::path::PathBuf>) -> Result<Option<loom_git::Overview>, loom_git::Problem> {
     blocking(move || {
         let view = git_view(&app)?;
-        view.repo.as_deref().map(|repo| app.state::<Git>().overview(repo, &view)).transpose()
+        let root = match folder {
+            Some(folder) => Some(app.state::<Git>().root(&folder)?),
+            None => view.repo.clone(),
+        };
+        root.map(|root| app.state::<Git>().overview(&root, &view)).transpose()
     }).await
 }
 
@@ -330,7 +362,11 @@ pub fn run() {
             terminal_input,
             terminal_frame,
             terminal_link,
+            terminal_close,
             terminal_drop_text,
+            workspace_layout,
+            save_workspace_layout,
+            workspace_pick_folder,
             agent_catalog,
             save_agent_entry,
             save_agent_choice,

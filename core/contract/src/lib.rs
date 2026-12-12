@@ -12,7 +12,11 @@ pub struct BundleFile<P, B> {
 pub trait Shell: Sized {
     type Reader;
     type Writer;
-    fn open(cols: u16, rows: u16) -> Option<(Self, Self::Reader, Self::Writer)>;
+    /// How the implementation names a folder (a path on a desktop).
+    type Directory: ?Sized;
+    /// Opens a shell of this size that starts in `directory`, or wherever the implementation
+    /// starts by default when it is None or cannot be used.
+    fn open(cols: u16, rows: u16, directory: Option<&Self::Directory>) -> Option<(Self, Self::Reader, Self::Writer)>;
     fn resize(&self, cols: u16, rows: u16) -> bool;
 }
 
