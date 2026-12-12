@@ -6,7 +6,9 @@ mod launch;
 pub use launch::{shell_env, Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
-pub use display::{AgentKnown, AgentWait, Frame};
+pub use display::{AgentKnown, AgentWait, ChatStore, ChatView, Frame};
+pub use loom_contract::ChatCursor;
+use loom_contract::ChatOrigin;
 pub use input::Input;
 
 use alacritty_terminal::{
@@ -152,6 +154,10 @@ struct Session<P> {
     /// The agent the shell's marks say was started at the prompt, whose log `follow` reads.
     running: Option<Running>,
     queue: launch::Queue,
+    /// Chat turns frozen out of the grid; the writer side of `chat`.
+    archive: display::Archive,
+    /// What chat readers see, published by `archive`.
+    chat: Arc<ChatStore>,
     /// The agent shows its tool details after its expand key; the next prompt hides them first.
     detail: bool,
 }
@@ -317,6 +323,8 @@ where
             known: Default::default(),
             running: None,
             queue: Default::default(),
+            archive: Default::default(),
+            chat: Default::default(),
             detail: false,
         })));
         drop(sessions);
@@ -486,14 +494,17 @@ where
             _ => None,
         };
         let mut submitted = match &input {
-            Input::Submit(text) if text.len() <= 65536 => display::Submission::new(text),
-            _ => typed.as_deref().and_then(display::Submission::new),
+            // A launch command the app wrote for a chat send is the engine's, not the user's words.
+            Input::Submit(text) if text.len() <= 65536 => {
+                display::Submission::new(text, if launched.is_some() { ChatOrigin::Engine } else { ChatOrigin::Chat })
+            }
+            _ => typed.as_deref().and_then(|text| display::Submission::new(text, ChatOrigin::Terminal)),
         };
         if let Some(entry) = submitted.as_mut() {
             entry.turn = s.turns;
             s.turns += 1;
         }
-        let turn = submitted.map_or(s.turns, |entry| entry.turn);
+        let turn = submitted.as_ref().map_or(s.turns, |entry| entry.turn);
         let entered = matches!(&input, Input::Submit(_))
             || matches!(&input, Input::Key { key, .. } if key == "Enter");
         let shell = e.shell.seen.then(|| display::startup::ShellView {
@@ -628,6 +639,30 @@ where
         let session = self.session(tab).ok()?;
         let mut guard = session.lock().unwrap();
         let s = &mut *guard;
+        let out = Self::capture(s, chat)?;
+        // The one writer of the chat history: under the session's lock, in capture order.
+        if chat {
+            if !s.startup.started {
+                s.archive.clear();
+            }
+            let cap = loom_policy::store().current().chat.history_lines as usize;
+            let log = s.submitted.lock().unwrap().entries.clone();
+            s.archive.publish(&out, &log, cap, &s.chat);
+        }
+        Some(out)
+    }
+    /// The chat for a reader holding `cursor`: frozen turns it lacks and the live tail if it
+    /// changed. Captures the screen first, as `frame` does.
+    pub fn chat(&self, tab: &str, cursor: ChatCursor) -> Option<ChatView> {
+        self.frame(tab, true);
+        Some(self.chat_reader(tab)?.read(cursor))
+    }
+    /// The tab's chat history for readers on other threads (another client): reading it never
+    /// waits on the shell or the session, and a capture never waits on a reader.
+    pub fn chat_reader(&self, tab: &str) -> Option<Arc<ChatStore>> {
+        Some(self.session(tab).ok()?.lock().unwrap().chat.clone())
+    }
+    fn capture(s: &mut Session<P>, chat: bool) -> Option<Frame> {
         let mut e = s.engine.lock().unwrap();
         e.flush_sync();
         let mut log = s.submitted.lock().unwrap();
@@ -667,12 +702,14 @@ where
                 quiet: now.saturating_duration_since(e.output_at) >= launch::QUIET,
             };
             if let Some(line) = s.queue.next(ready, now) {
-                let mut entry = display::Submission::new(&line.text);
+                // A switch is the app's own command; a prompt waiting behind it is the user's.
+                let origin = if line.then.is_some() { ChatOrigin::Engine } else { ChatOrigin::Chat };
+                let mut entry = display::Submission::new(&line.text, origin);
                 if let Some(entry) = entry.as_mut() {
                     entry.turn = s.turns;
                     s.turns += 1;
                 }
-                let turn = entry.map_or(s.turns, |entry| entry.turn);
+                let turn = entry.as_ref().map_or(s.turns, |entry| entry.turn);
                 let sent = Input::Submit(line.text.clone())
                     .encode(*e.term.mode())
                     .ok()

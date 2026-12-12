@@ -221,6 +221,18 @@ async fn terminal_frame(
     Ok(state.frame(&tab, chat))
 }
 
+/// The chat for a reader holding `cursor`: frozen turns it lacks and the live tail if it changed.
+#[tauri::command]
+async fn terminal_chat(
+    state: tauri::State<'_, Terminal>,
+    logs: tauri::State<'_, agent_sessions::AgentLogs>,
+    tab: String,
+    cursor: loom_terminal::ChatCursor,
+) -> Result<Option<loom_terminal::ChatView>, &'static str> {
+    state.follow(&tab, &*logs);
+    Ok(state.chat(&tab, cursor))
+}
+
 /// A hidden tab with nothing waiting to be read stops reading; `terminal-wake` (payload: tab)
 /// fires once at its shell's next output.
 #[tauri::command]
@@ -399,6 +411,7 @@ pub fn run() {
             terminal_start,
             terminal_input,
             terminal_frame,
+            terminal_chat,
             terminal_rest,
             terminal_link,
             terminal_close,

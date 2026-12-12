@@ -4,7 +4,9 @@ import type { Choice } from "./agents";
 
 export type Run = { text:string; width:number; fg:string; bg:string; style:number; link:string|null };
 export type Row = { runs:Run[]; wrap:boolean; aligned:boolean };
-export type Block = { start:number; end:number; heading_end:number; percent:number|null;
+/** What a chat entry is, decided by the backend: never worked out from rows here. */
+export type EntryKind = "user"|"agent"|"fold"|"note"|"status";
+export type Block = { start:number; end:number; heading_end:number; percent:number|null; entry:EntryKind|null;
   /** For an input block: the submission it echoes, numbered in send order for the session. */
   turn:number|null;
   kind:"input"|"prompt"|"progress"|"note"|"gap"|"flow"|"stack"|"fixed"|"surface"|"status"|"choice" };
@@ -18,6 +20,16 @@ export type Frame = {
   first:number;
   text_output:boolean; agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; settling:boolean; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
 type Size = { cols:number; rows:number };
+/** Where something sent to the agent came from: Enter in the terminal, the chat composer, or the app itself. */
+export type Origin = "terminal"|"chat"|"engine";
+/** One entry of a frozen turn: its own rows; a fold's first `heading` rows are its summary. */
+export type Entry = { kind:EntryKind; shape:Block["kind"]; turn:number|null; line:number; rows:Row[]; heading:number;
+  expanded:Row[]|null; input:{origin:Origin; text:string}|null };
+/** A turn frozen out of the terminal: classified once, never changed. */
+export type Turn = { id:number; seq:number|null; entries:Entry[] };
+export type ChatCursor = { epoch:number; turn:number|null; tail:number };
+/** Frozen turns the reader lacks and the live tail (a frame of the blocks not frozen) if it changed. */
+export type ChatView = { history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Frame|null };
 /** Why a model or effort picked in chat has not reached the running agent yet. */
 export type AgentWait = "applying"|"busy"|"draft";
 /** Which parts of the running agent's model and effort are known; the rest show as unknown. */
@@ -30,6 +42,8 @@ export const SUBMIT_SETTLE_MS = 500;
 /** Every session call names its tab: each sidebar tab has its own shell. */
 export const start = (tab:string, size:Size, directory:string|null) => invoke<boolean>("terminal_start",{tab,...size,settleMs:SUBMIT_SETTLE_MS,directory});
 export const readFrame = (tab:string, chat:boolean) => invoke<Frame|null>("terminal_frame",{tab,chat});
+/** The chat: a reader keeps the turns it got and sends back its cursor. */
+export const readChat = (tab:string, cursor:ChatCursor) => invoke<ChatView|null>("terminal_chat",{tab,cursor});
 /** True when nothing waits to be read: the tab may stop reading until `onWake` names it. */
 export const rest = (tab:string) => invoke<boolean>("terminal_rest",{tab});
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */

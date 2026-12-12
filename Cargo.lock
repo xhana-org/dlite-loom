@@ -2087,6 +2087,9 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "loom_contract"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "loom_file"
@@ -2137,6 +2140,7 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "loom_contract",
+ "loom_policy",
  "regex",
  "serde",
  "serde_json",
