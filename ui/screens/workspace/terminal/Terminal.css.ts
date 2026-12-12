@@ -1,0 +1,95 @@
+import { globalStyle, style } from "@vanilla-extract/css";
+import { vars as v } from "../../../shared/tokens/theme.css";
+const c=v.color;
+const border="1px solid "+c.border;
+export const session=style({
+  height:"100%",display:"flex",flexDirection:"column",padding:"0 clamp(14px,3vw,54px)",
+});
+export const header=style({
+  display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",paddingBlock:14,borderBottom:border,
+  color:c.textMuted,fontSize:v.font.size.sm,
+});
+globalStyle(header+" strong",{color:c.text,fontSize:v.font.size.md});
+globalStyle(header+" [data-live=yes]",{color:c.mint});
+export const tabs=style({display:"flex",gap:4,marginLeft:"auto"});
+globalStyle(session+" "+tabs+" button",{padding:"8px 18px",borderRadius:9});
+export const output=style({position:"relative",flex:1,minHeight:0,marginTop:14});
+const pane=style({position:"absolute",inset:0,overflow:"auto",userSelect:"text",scrollbarGutter:"stable"});
+export const surface=style([pane,{
+  fontFamily:v.font.family.mono,fontSize:14,lineHeight:"22px",fontVariantLigatures:"none",cursor:"text",
+  selectors:{'&[aria-hidden=true]':{visibility:"hidden"}},
+}]);
+export const row=style({display:"block",whiteSpace:"pre",height:22,lineHeight:"22px"});
+export const measure=style({position:"absolute",visibility:"hidden"});
+export const cursor=style({position:"absolute",height:21,width:"1ch",background:c.mint,opacity:.65,pointerEvents:"none"});
+export const keyboard=style({});
+globalStyle(session+" textarea."+keyboard,{
+  position:"absolute",top:0,left:0,width:1,height:1,padding:0,border:0,opacity:0,resize:"none",
+});
+export const feed=style([pane,{overflowAnchor:"none",padding:"8px max(4px, (100% - 880px) / 2) 32px",lineHeight:1.75}]);
+globalStyle(feed+" article",{
+  width:"fit-content",maxWidth:"94%",marginBlock:10,padding:"11px 17px 13px",
+  borderRadius:"5px 18px 18px 18px",background:c.surface,border,
+});
+globalStyle(feed+" article[data-kind=input]",{
+  marginLeft:"auto",borderRadius:"18px 5px 18px 18px",background:c.selected,
+  borderColor:"color-mix(in srgb, "+c.accent+" 40%, transparent)",
+});
+globalStyle(feed+" article[data-kind=prompt]",{
+  background:"transparent",border:"none",padding:"6px 0",color:c.textMuted,
+});
+globalStyle(feed+" article[data-kind=gap]",{padding:0,height:3,margin:0,border:0});
+globalStyle(feed+" article[data-kind=choice]",{
+  width:"100%",maxWidth:"100%",border:0,background:"transparent",padding:"8px 0",
+  fontFamily:v.font.family.mono,fontSize:14,lineHeight:1.7,
+});
+globalStyle(feed+" article:is([data-kind=fixed],[data-kind=surface])",{
+  background:c.bg,maxWidth:"100%",borderRadius:10,
+});
+globalStyle(feed+" article:is([data-kind=fixed],[data-kind=status])",{border:0,background:c.bg,maxWidth:"100%"});
+globalStyle(feed+" article[data-kind=stack]",{
+  border:0,borderRadius:0,background:"transparent",padding:0,width:"100%",maxWidth:"100%",
+});
+globalStyle(feed+" article:is([data-kind=progress],[data-kind=timing])",{
+  background:"transparent",border:0,borderRadius:0,padding:0,marginBlock:6,
+  fontSize:v.font.size.sm,color:c.textMuted,maxWidth:"100%",
+});
+globalStyle(feed+" article[data-kind=progress]",{width:"100%"});
+export const label=style({fontSize:12,fontWeight:650,color:c.textMuted,marginBottom:3,userSelect:"none"});
+globalStyle(feed+" [data-kind=input] ."+label,{color:c.accent});
+export const content=style({whiteSpace:"pre-wrap",overflowWrap:"anywhere",overflowX:"auto"});
+export const children=style({
+  marginTop:6,paddingLeft:14,whiteSpace:"pre-wrap",overflowWrap:"anywhere",
+  fontFamily:v.font.family.mono,fontSize:14,fontVariantLigatures:"none",
+});
+globalStyle(feed+" :is([data-kind=surface],[data-kind=fixed],[data-kind=status],[data-kind=prompt]) ."+content,{
+  fontFamily:v.font.family.mono,fontSize:14,fontVariantLigatures:"none",
+});
+globalStyle(feed+" :is([data-kind=fixed],[data-kind=status]) ."+content,{overflowX:"hidden"});
+globalStyle(feed+" details",{overflow:"clip"});
+globalStyle(feed+" summary",{cursor:"pointer",fontWeight:500,whiteSpace:"pre-wrap",overflowWrap:"anywhere"});
+globalStyle(feed+" progress",{display:"block",width:"100%",height:6,accentColor:c.mint,marginTop:10});
+export const activity=style({
+  display:"flex",gap:12,alignItems:"center",width:"min(100%,880px)",margin:"auto",
+  fontVariantNumeric:"tabular-nums",flexWrap:"wrap",
+});
+globalStyle(activity+" [role=status]",{color:c.text});
+globalStyle(activity+" [role=status]::before",{
+  content:'""',display:"inline-block",width:7,height:7,borderRadius:"50%",background:c.textMuted,marginRight:8,
+});
+globalStyle(activity+" [data-active=yes]::before",{background:c.mint,boxShadow:"0 0 0 4px #69d9b91f"});
+export const keys=style({display:"flex",flexWrap:"wrap",gap:5,width:"min(100%,880px)",margin:"auto"});
+globalStyle(session+" ."+activity+" button:first-of-type",{marginLeft:"auto"});
+globalStyle(session+" :is(."+activity+",."+keys+") button",{
+  padding:"4px 10px",fontWeight:500,color:c.textMuted,background:"transparent",borderRadius:7,
+});
+export const footer=style({minHeight:132,paddingBlock:10,gap:8,display:"grid",alignItems:"center",borderTop:border,color:c.textMuted,fontSize:v.font.size.sm});
+export const compose=style({});
+globalStyle(footer+" ."+compose+":not([hidden])",{display:"flex",gap:10,width:"min(100%,880px)",margin:"auto"});
+globalStyle(footer+" textarea",{flex:1,resize:"none",fontSize:v.font.size.md,lineHeight:1.6,background:c.surface,borderRadius:12,padding:12});
+globalStyle(footer+" button",{background:c.mint,color:c.bg,fontWeight:700,borderRadius:12,paddingInline:18});
+export const current=style({
+  flex:"1 1 0",minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",color:c.mint,
+});
+globalStyle(output+" [data-link]",{cursor:"pointer",textUnderlineOffset:"3px",textDecorationColor:c.accent});
+globalStyle(output+" [data-link]:hover",{outline:"1px solid "+c.accent,borderRadius:2});

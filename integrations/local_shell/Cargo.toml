@@ -1,0 +1,8 @@
+[package]
+name = "local_shell"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+portable-pty = "0.9"

@@ -124,6 +124,34 @@ async fn save_usage_history(app: tauri::AppHandle, history: UsageHistory) -> Res
     app_data(&app)?.access(Record::ModelUsage, |path| loom_file::write_app_json(path, &history))
 }
 
+type Terminal = loom_terminal::Console<local_shell::LocalShell>;
+
+#[tauri::command]
+async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, Terminal>, cols: u16, rows: u16) -> Result<bool, &'static str> {
+    let loaded = loom_terminal::load_patterns(|| {
+        app_data(&app)?.access(Record::TerminalPatterns, |path| {
+            loom_file::read_seeded_json(path, loom_terminal::DEFAULT_PATTERNS)
+        })
+    });
+    state.start(cols, rows)?;
+    Ok(loaded)
+}
+
+#[tauri::command]
+async fn terminal_input(state: tauri::State<'_, Terminal>, input: loom_terminal::Input) -> Result<(), &'static str> {
+    state.input(input)
+}
+
+#[tauri::command]
+async fn terminal_link(state: tauri::State<'_, Terminal>, target: String) -> Result<Option<loom_file::SourcePreview>, &'static str> {
+    state.open_link(&target, loom_file::terminal_link)
+}
+
+#[tauri::command]
+async fn terminal_frame(state: tauri::State<'_, Terminal>, chat: bool) -> Result<Option<loom_terminal::Frame>, &'static str> {
+    Ok(state.frame(chat))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -149,8 +177,13 @@ pub fn run() {
                 });
             }
         })
+        .manage(Terminal::default())
         .manage(loom_file::Files::default())
         .invoke_handler(tauri::generate_handler![
+            terminal_start,
+            terminal_input,
+            terminal_frame,
+            terminal_link,
             run_script,
             import_script,
             default_report_directory,

@@ -17,3 +17,5 @@ skill_bake = { path = "../modules/skill_bake" }
 tauri = { version = "2.13", features = [] }
 serde.workspace = true
 serde_json.workspace = true
+loom_terminal = { path = "../modules/terminal" }
+local_shell = { path = "../integrations/local_shell" }

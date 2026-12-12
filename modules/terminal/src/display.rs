@@ -1,0 +1,444 @@
+use alacritty_terminal::{
+    Term,
+    grid::Dimensions,
+    index::{Column, Line},
+    term::{TermMode, cell::Flags},
+    vte::ansi::{Color, Rgb},
+};
+use serde::Serialize;
+
+pub fn palette(i: usize) -> Rgb {
+    let hex = match i {
+        0..=15 => [
+            0x16181d, 0xef767f, 0x69d9b9, 0xebbe79, 0x6ea8fe, 0xbd9df9, 0x61cddc, 0xd0d4df,
+            0x858d9e, 0xff9299, 0x93efbe, 0xffda90, 0x94bfff, 0xdbbaff, 0x9beeef, 0xffffff,
+        ][i],
+        16..=231 => {
+            let n = i - 16;
+            let level = |v: usize| [0, 95, 135, 175, 215, 255][v % 6];
+            level(n / 36) << 16 | level(n / 6) << 8 | level(n)
+        }
+        232..=255 => (8 + (i - 232) * 10) * 0x010101,
+        257 => 0x16181d,
+        _ => 0xe6e8ee,
+    };
+    Rgb {
+        r: (hex >> 16) as u8,
+        g: (hex >> 8) as u8,
+        b: hex as u8,
+    }
+}
+#[derive(Serialize, Clone, PartialEq)]
+struct Run {
+    text: String,
+    width: usize,
+    fg: String,
+    bg: String,
+    style: u16,
+    link: Option<String>,
+}
+#[derive(Serialize, Clone, PartialEq)]
+struct Row {
+    runs: Vec<Run>,
+    wrap: bool,
+}
+// Resolve the clicked UTF-16 text offset against the live terminal cells.
+pub(super) fn click_column(term: &Term<super::Replies>, y: u16, offset: usize, text: &str) -> Option<u16> {
+    if y == 0 || y as usize > term.grid().screen_lines() || !term.mode().intersects(TermMode::MOUSE_MODE) {
+        return None;
+    }
+    let row = &term.grid()[Line(y as i32 - 1)];
+    let mut current = String::new();
+    let mut units = 0;
+    let mut hit = None;
+    for x in 0..term.grid().columns() {
+        let cell = &row[Column(x)];
+        if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            continue;
+        }
+        let start = units;
+        for c in std::iter::once(cell.c).chain(cell.zerowidth().unwrap_or_default().iter().copied()) {
+            current.push(c);
+            units += c.len_utf16();
+        }
+        if (start..units).contains(&offset) && !cell.flags.contains(Flags::HIDDEN) {
+            hit = Some(x as u16 + 1);
+        }
+    }
+    if current.trim_end() == text.trim_end() { hit } else { None }
+}
+
+mod chat;
+pub(super) use chat::Submission;
+mod layout;
+mod links;
+mod cadence;
+pub(super) use cadence::ChatCadence;
+pub(super) mod startup;
+use chat::{Activity, Block};
+
+#[derive(Serialize, Clone, PartialEq)]
+pub struct Frame {
+    text_output:bool,
+    pub(super) reports: super::reports::Status,
+    mouse_start: Option<usize>,
+    rows: Vec<Row>,
+    blocks: Vec<Block>,
+    activity: Activity,
+    cursor: Option<(usize, usize)>,
+    pub(super) ended: bool,
+}
+impl Frame {
+    #[cfg(test)]
+    pub(super) fn has_link(&self, target: &str) -> bool {
+        self.rows.iter().flat_map(|row| &row.runs).any(|run| run.link.as_deref()==Some(target))
+    }
+    pub(super) fn screen_changed(&self, before: &Self) -> bool {
+        self.cursor != before.cursor || self.rows != before.rows
+    }
+    pub(super) fn editor_text(&self) -> Option<String> {
+        let (line, column) = self.cursor?;
+        if self.activity.state != "prompt" || self.ended || line > 0 && self.rows[line - 1].wrap {
+            return None;
+        }
+        let row = self.rows.get(line)?;
+        if row.wrap || column < 2 {
+            return None;
+        }
+        let mut text = String::new();
+        let mut width = 0;
+        for run in &row.runs {
+            if width >= column {
+                break;
+            }
+            let take = (column - width).min(run.width);
+            if take == run.width {
+                text.push_str(&run.text);
+            } else if run.text.chars().count() == run.width {
+                text.extend(run.text.chars().take(take));
+            } else {
+                return None;
+            }
+            width += take;
+        }
+        // Capture omits unstyled trailing spaces, including the prompt separator.
+        if column == 2 && matches!(text.as_str(), "›" | "❯") {
+            return Some(String::new());
+        }
+        if width != column {
+            return None;
+        }
+        let draft = text.strip_prefix(['›', '❯'])?.strip_prefix(' ')?;
+        let full = row.runs.iter().map(|r| r.text.as_str()).collect::<String>();
+        if !full.strip_prefix(&text)?.trim().is_empty() {
+            // Only dim placeholder runs may follow an empty editor.
+            if !draft.is_empty()
+                || row
+                    .runs
+                    .iter()
+                    .skip(1)
+                    .any(|r| !r.text.trim().is_empty() && r.style & 8 == 0)
+                || row.runs.first()?.text.trim_end().chars().count() > 1
+            {
+                return None;
+            }
+        }
+        Some(draft.to_owned())
+    }
+    #[cfg(test)]
+    pub(super) fn capture(term: &Term<super::Replies>, ended: bool) -> Self {
+        Self::capture_after(term, ended, None, &[])
+    }
+    #[cfg(test)]
+    pub(super) fn capture_after(
+        term: &Term<super::Replies>, ended: bool, previous: Option<&Self>, submitted: &[Submission],
+    ) -> Self {
+        Self::capture_in(term, ended, previous, submitted, &mut String::new())
+    }
+
+    pub(super) fn capture_in(
+        term: &Term<super::Replies>,
+        ended: bool,
+        previous: Option<&Self>,
+        submitted: &[Submission],
+        directory: &mut String,
+    ) -> Self {
+        let grid = term.grid();
+        let history = grid.history_size();
+        let point = grid.cursor.point;
+        let cursor = (!ended && term.mode().contains(TermMode::SHOW_CURSOR))
+            .then_some((history + point.line.0 as usize, point.column.0));
+        let color = |c: Color| {
+            let rgb = match c {
+                Color::Spec(rgb) => rgb,
+                c => {
+                    let i = match c {
+                        Color::Named(n) => n as usize,
+                        Color::Indexed(i) => i as usize,
+                        _ => unreachable!(),
+                    };
+                    term.colors()[i].unwrap_or_else(|| palette(i))
+                }
+            };
+            format!("#{:02x}{:02x}{:02x}", rgb.r, rgb.g, rgb.b)
+        };
+        let mut rows = Vec::new();
+        let surface = term
+            .mode()
+            .intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE);
+        for y in -(history as i32)..grid.screen_lines() as i32 {
+            let line = &grid[Line(y)];
+            let wrap = line[Column(grid.columns() - 1)]
+                .flags
+                .contains(Flags::WRAPLINE);
+            let mut runs: Vec<Run> = Vec::new();
+            let mut prev = None;
+            let limit = if wrap {
+                grid.columns()
+            } else {
+                (0..grid.columns())
+                    .rfind(|&x| {
+                        let c = &line[Column(x)];
+                        c.c != ' '
+                            || c.bg
+                                != Color::Named(
+                                    alacritty_terminal::vte::ansi::NamedColor::Background,
+                                )
+                            || !c.flags.is_empty()
+                            || c.zerowidth().is_some()
+                    })
+                    .map_or(0, |x| x + 1)
+            };
+            for x in 0..limit {
+                let c = &line[Column(x)];
+                let f = c.flags;
+                if f.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                    continue;
+                }
+                let key = (
+                    c.fg,
+                    c.bg,
+                    f - Flags::WIDE_CHAR - Flags::WRAPLINE,
+                    c.hyperlink(),
+                );
+                if prev.as_ref() != Some(&key) {
+                    let (fg, bg) = if f.contains(Flags::INVERSE) {
+                        (c.bg, c.fg)
+                    } else {
+                        (c.fg, c.bg)
+                    };
+                    let style = (f.contains(Flags::BOLD) as u16)
+                        | (f.contains(Flags::ITALIC) as u16) << 1
+                        | (f.intersects(Flags::ALL_UNDERLINES) as u16) << 2
+                        | (f.contains(Flags::DIM) as u16) << 3
+                        | (f.contains(Flags::STRIKEOUT) as u16) << 4;
+                    runs.push(Run {
+                        text: String::new(),
+                        width: 0,
+                        fg: color(fg),
+                        bg: color(bg),
+                        style,
+                        link: key.3.as_ref().map(|l| l.uri().to_owned()),
+                    });
+                    prev = Some(key);
+                }
+                let r = runs.last_mut().unwrap();
+                r.width += if f.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
+                if f.contains(Flags::HIDDEN) {
+                    r.text.push(' ')
+                } else {
+                    r.text.push(c.c);
+                    r.text.extend(c.zerowidth().unwrap_or_default());
+                }
+            }
+            rows.push(Row { runs, wrap });
+        }
+        links::annotate(&mut rows, directory);
+        let (blocks, activity) = chat::project(
+            &rows,
+            surface,
+            cursor.map_or(usize::MAX, |(line, _)| line),
+            ended,
+            previous,
+            submitted,
+        );
+        Self {
+            text_output:false,
+            mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
+            reports: Default::default(),
+            activity,
+            rows,
+            blocks,
+            cursor,
+            ended,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Replies, Size};
+    use alacritty_terminal::{term::Config, vte::ansi::Processor};
+    use std::sync::{Arc, Mutex, mpsc::sync_channel};
+
+    #[test]
+    fn chat_click_tracks_delivered_links_and_live_cells() {
+        let size = Size(40, 5);
+        let (tx, _) = sync_channel(8);
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, "\x1b[?1000h한글 src/main.rs:10".as_bytes());
+        let before = Frame::capture(&term, false);
+        assert!(before.has_link("src/main.rs:10"));
+        assert_eq!(click_column(&term, 1, 3, "한글 src/main.rs:10"), Some(6));
+        parser.advance(&mut term, b"\r\x1b[2Knext");
+        let after = Frame::capture(&term, false);
+        assert_eq!(click_column(&term, 1, 3, "한글 src/main.rs:10"), None);
+        assert!(!after.has_link("src/main.rs:10"));
+    }
+
+    #[test]
+    fn manual_reports_preserve_the_draft_and_only_drain_the_confirmed_batch() {
+        let size = Size(48, 6);
+        let (tx, rx) = sync_channel(8);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx: tx.clone(),
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        let mut reports = crate::reports::Reports::default();
+        let mode = TermMode::BRACKETED_PASTE;
+        reports.enqueue("first".into()).unwrap();
+        parser.advance(&mut term, "› 초안".as_bytes());
+        let draft = Frame::capture(&term, false);
+        assert_eq!(draft.editor_text().as_deref(), Some("초안"));
+        reports.begin(&draft, mode, &tx).unwrap();
+        assert_eq!(rx.try_recv().unwrap().0, b"\x7f\x7f");
+        reports.enqueue("second".into()).unwrap();
+        reports.advance(&draft, mode, &tx);
+        assert!(rx.try_recv().is_err());
+        parser.advance(&mut term, "\r\x1b[2K› ".as_bytes());
+        let blank = Frame::capture(&term, false);
+        assert_eq!(blank.editor_text().as_deref(), Some(""));
+        reports.advance(&blank, mode, &tx);
+        let (bytes, entry, report) = rx.try_recv().unwrap();
+        assert!(entry.is_none());
+        assert_eq!(
+            bytes,
+            "\x1b[200~[워커 완료보고]\nfirst\x1b[201~\r".as_bytes()
+        );
+        report.unwrap().send(()).unwrap();
+        reports.advance(&blank, mode, &tx);
+        assert!(rx.try_recv().is_err());
+        parser.advance(&mut term, "\r\x1b[2Kreceived\r\n› ".as_bytes());
+        let next = Frame::capture(&term, false);
+        reports.advance(&next, mode, &tx);
+        assert_eq!(
+            rx.try_recv().unwrap().0,
+            "\x1b[200~초안\x1b[201~".as_bytes()
+        );
+        reports.advance(&draft, mode, &tx);
+        assert!(!reports.busy());
+        reports.begin(&blank, mode, &tx).unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap().0,
+            "\x1b[200~[워커 완료보고]\nsecond\x1b[201~\r".as_bytes()
+        );
+    }
+
+    #[test]
+    fn chat_uses_only_echoed_rows_and_replaces_progress() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(34, 12);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            "\x1b[?1000hPS C:\\> echo 한글\r\n한글\r\n다음 줄\r\n⠋ 진행 20%".as_bytes(),
+        );
+        let log = [Submission::new("echo 한글").unwrap()];
+        let first = Frame::capture_after(&term, false, None, &log);
+        assert_eq!(
+            first.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(),
+            ["input", "flow", "progress"]
+        );
+        assert_eq!(first.blocks[1].end, 3);
+        assert_eq!(first.activity.percent, Some(20));
+        parser.advance(&mut term, "\r\x1b[2K⠹ 진행 90%".as_bytes());
+        let next = Frame::capture_after(&term, false, Some(&first), &log);
+        assert_eq!(next.blocks.len(), 3);
+        assert_eq!(next.activity.percent, Some(90));
+        parser.advance(&mut term, b"\r\nPS C:\\> ");
+        let idle = Frame::capture(&term, false);
+        assert_eq!(idle.activity.state, "prompt");
+        assert_eq!(idle.activity.percent, None);
+        assert_eq!(Frame::capture(&term, true).activity.state, "ended");
+    }
+
+    #[test]
+    fn live_status_above_composer_is_replaced_when_cleared() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(50, 10);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term,"\x1b[?1049h› 작업해 줘\r\n• Working (10s • esc to interrupt)\r\n\r\n› placeholder\r\n  ? shortcuts\x1b[4;3H".as_bytes());
+        let log = [Submission::new("작업해 줘").unwrap()];
+        let frame = Frame::capture_after(&term, false, None, &log);
+        assert_eq!(frame.blocks[0].kind, "input");
+        assert_eq!(frame.activity.state, "progress");
+        assert_eq!(frame.activity.line, Some(1));
+        parser.advance(&mut term, b"\x1b[2;1H\x1b[2Kdone\x1b[4;3H");
+        assert_eq!(Frame::capture(&term, false).activity.state, "prompt");
+    }
+
+    #[test]
+    fn shared_rows_survive_redraw_and_screen_switch() {
+        let (tx, rx) = sync_channel(8);
+        let size = Size(12, 6);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            "• Build\r\n  한글\r\nwaiting\r\x1b[2Kdone\x1b[6n".as_bytes(),
+        );
+        assert_eq!(rx.try_recv().unwrap().0, b"\x1b[3;5R");
+        let frame = Frame::capture(&term, false);
+        assert_eq!(frame.blocks[0].kind, "stack");
+        assert_eq!(frame.blocks[0].end, 2);
+        assert_eq!(frame.rows[1].runs[0].text, "  한글");
+        assert_eq!(frame.rows[1].runs[0].width, 6);
+        assert_eq!(frame.rows[2].runs[0].text, "done");
+        parser.advance(&mut term, b"\x1b[?1049h");
+        assert_eq!(Frame::capture(&term, false).blocks[0].kind, "surface");
+        parser.advance(&mut term, b"\x1b[?1049l");
+        assert!(frame == Frame::capture(&term, false));
+    }
+}

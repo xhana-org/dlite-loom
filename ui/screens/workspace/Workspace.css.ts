@@ -15,25 +15,6 @@ export const nav = style({
   flexWrap:"wrap",borderBottom:border,background:c.surface,
 });
 globalStyle(nav+" strong",{fontSize:"18px",marginRight:"auto",color:c.mint});
-export const home = style({maxWidth:980,margin:"0 auto",padding:"clamp(24px, 7vh, 80px) 5%"});
-export const eyebrow = style({color:c.mint,fontSize:"12px",letterSpacing:"0.15em",fontWeight:700});
-globalStyle(home+" h1",{fontSize:"clamp(26px,4vw,38px)",margin:"12px 0"});
-export const sub = style({color:c.textMuted,lineHeight:1.7});
-export const columns = style({
-  display:"grid",gridTemplateColumns:"minmax(220px, 32%) minmax(0,1fr)",gap:p.lg,marginTop:32,
-  [mobile]:{[narrow]:{gridTemplateColumns:"minmax(0,1fr)"}},
-});
-export const rail = style({
-  display:"flex",flexDirection:"column",gap:6,minWidth:0,
-  [mobile]:{[narrow]:{flexDirection:"row",overflowX:"auto",paddingBottom:8}},
-});
-export const number = style({color:c.textMuted,fontFamily:v.font.family.mono,fontSize:"12px",marginRight:10});
-export const detail = style({
-  background:c.surface,border,borderRadius:16,padding:"clamp(20px,4vw,42px)",lineHeight:1.65,
-});
-globalStyle(detail+" h2",{fontSize:"26px",margin:"22px 0 8px"});
-globalStyle(detail+" p",{color:c.textMuted,marginBottom:32});
-export const file = style({display:"block",width:"100%",marginTop:8});
 export const studio = style({
   display:"grid",height:"100%",gridTemplateColumns:"var(--board, 50%) 0 minmax(0,1fr)",background:c.border,
   [mobile]:{[narrow]:{height:"auto",gridTemplateColumns:"minmax(0,1fr)",gridTemplateRows:"auto 60vh"}},
@@ -159,10 +140,6 @@ globalStyle(`${layout} *`, {
   scrollbarWidth: "thin",
 });
 
-globalStyle(layout+" :is("+rail+" button,button"+file+")",{
-  minHeight:46,padding:"12px 16px",textAlign:"left",borderRadius:9,fontSize:v.font.size.md,
-  overflow:"hidden",textOverflow:"ellipsis",flexShrink:0,
-});
 globalStyle(layout+" "+chip,{
   color:c.text,borderRadius:24,background:c.bg,border:"1px solid "+c.border,
   padding:"2px 8px",fontSize:v.font.size.sm,maxWidth:"100%",width:"auto",fieldSizing:"content",

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "launchers": [
+    "(?i)^(?:claude|codex)(?:\\.exe|\\.cmd)?$"
+  ],
+  "notices": [
+    "(?i)\\b(?:yes\\s*(?:/|or|\\|)\\s*no|y\\s*/\\s*n|do you trust|trust (?:this|the|files))\\b",
+    "(?i)\\b(?:do you (?:want|wish) to (?:allow|proceed|continue|run)|would you like to (?:allow|proceed|run)|permission (?:required|requested)|requires approval|approve this|allow once)\\b",
+    "(?i)\\b(?:(?:new )?(?:update|upgrade|new version)\\s+(?:is\\s+)?available|update now)\\b",
+    "업데이트 (?:가능|알림|하시|사용)|신뢰하|권한 (?:요청|승인)|허용하시|승인하시|예\\s*/\\s*아니"
+  ],
+  "options": [
+    "(?i)^(?:[1-9][.)]\\s+|(?:yes|no|allow|deny|accept|reject|approve|cancel|trust|skip|update|예|아니요|허용|거부|승인|취소|업데이트)(?:$|[ ,.:]))"
+  ],
+  "navigation": [
+    "(?i)\\b(?:enter to (?:select|confirm|accept)|use (?:the )?arrow keys|to navigate)\\b|선택하려면"
+  ],
+  "answers": [
+    "(?i)^(?:[1-9]|yes|no|y|n|예|아니요)$"
+  ]
+}

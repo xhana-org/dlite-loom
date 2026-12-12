@@ -1,0 +1,502 @@
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { native } from "../../../services/external";
+import { SourceDialog } from "./SourcePreview";
+import { openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row } from "../../../services/terminal";
+import * as css from "./Terminal.css";
+
+function Line(props:{row:Row; fixed:boolean}) {
+  const visibleRuns=createMemo(()=>{
+    const runs=props.row.runs;
+    if(props.fixed)return runs;
+    let end=runs.length;
+    while(end&&!runs[end-1]!.text.trimEnd())end--;
+    return runs.slice(0,end);
+  });
+  return <For each={visibleRuns()}  keyed={false}>{(run,i) =>
+    <span data-run={i} title={run().link ?? undefined} data-link={run().link??undefined}
+      role={run().link?"link":undefined} tabindex={run().link?0:undefined} style={{
+      display:props.fixed?"inline-block":"inline",
+      width:props.fixed?run().width+"ch":undefined,
+      color:run().fg, "background-color":!props.fixed||run().bg==="#16181d"?"transparent":run().bg,
+      "font-weight":run().style&1?"bold":"normal",
+      "font-style":run().style&2?"italic":"normal",
+      "text-decoration":run().link||run().style&4?"underline":run().style&16?"line-through":"none",
+      opacity:run().style&8?"0.65":"1",
+    }}>{!props.fixed&&i===visibleRuns().length-1&&(!props.row.wrap||run().text.endsWith("  "))
+      ?run().text.trimEnd():run().text}</span>}
+  </For>;
+}
+
+const labels = {
+  input:"입력", prompt:"", flow:"", stack:"",
+  timing:"", progress:"", fixed:"", status:"", choice:"", surface:"터미널 화면", gap:"",
+};
+const activityLabels = {
+  choice:"선택 대기", idle:"입력 대기", ended:"셸 종료", surface:"터미널 화면", prompt:"입력 대기",
+  editing:"프롬프트", progress:"진행 표시", group:"출력", output:"출력",
+};
+
+function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElement)=>void}) {
+  function Fold(){
+    let details!:HTMLDetailsElement;
+    onSettled(()=>props.reveal(details));
+    return <details ref={details}>
+      <summary>{lines(props.block.start,props.block.heading_end,false)}</summary>
+      <div class={css.children}>{lines(props.block.heading_end,props.block.end,false)}</div>
+    </details>;
+  }
+  const kind=()=>props.block.kind;
+  const fixed=()=>kind()==="choice"||kind()==="surface"||kind()==="fixed"||kind()==="status";
+  const canFold=()=>kind()==="stack"&&props.block.heading_end<props.block.end;
+  function lines(start:number,end:number,mono:boolean){
+    return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>
+      <span data-source-row={start+i} class={mono?css.row:undefined}>
+        <Line row={row()} fixed={mono}/>
+        <Show when={!mono&&!row().wrap&&start+i+1<end}><br/></Show>
+      </span>}
+    </For>;
+  }
+  return <article data-kind={kind()}>
+    <Show when={kind()!=="gap"}>
+      <Show when={labels[kind()]}><div class={css.label}>{labels[kind()]}</div></Show>
+      <Show when={canFold()} fallback={
+        <div class={css.content}>{lines(props.block.start,props.block.end,fixed())}</div>
+      }>
+        <Fold/>
+      </Show>
+      <Show when={props.block.percent!==null}>
+        <progress max={100} value={props.block.percent??0} aria-label="출력에 표시된 진행률"/>
+      </Show>
+    </Show>
+  </article>;
+}
+
+const errors:Record<string,string>={
+  path:"파일을 찾거나 읽을 수 없습니다. 경로와 작업 폴더를 확인하세요.",
+  binary:"UTF-8 텍스트 파일만 미리 볼 수 있습니다.",
+  large:"2 MiB 이하의 파일만 미리 볼 수 있습니다.",
+  link:"이 링크를 열 수 없습니다. 대상 주소를 확인하세요.",
+  mouse:"현재 터미널에서 이 위치로 클릭을 전달할 수 없습니다.",
+  editor:"에이전트 입력칸이 준비되고 커서가 한 줄 초안 끝에 있을 때 전송할 수 있습니다.",
+  sending:"보고 전송과 입력 복원이 끝날 때까지 기다려 주세요.",
+  multiline:"현재 셸에서는 여러 줄을 안전하게 보낼 수 없습니다. 한 줄씩 전송하세요.",
+  unsafe:"제어 문자를 제거하고 입력을 64 KiB 이내로 줄여 주세요.",
+  busy:"입력 대기열이 가득 찼습니다. 잠시 후 다시 시도하세요.",
+  closed:"셸이 종료되었습니다.",
+  resize:"터미널 크기를 조정하지 못했습니다.",
+};
+
+const terminalKeys = [
+  ["↑","ArrowUp"],["↓","ArrowDown"],["←","ArrowLeft"],["→","ArrowRight"],
+  ["Enter","Enter"],["Esc","Escape"],["Tab","Tab"],
+  ...Array.from("1234567890",digit=>[digit,digit] as const),
+] as const;
+
+export function Terminal(){
+  const [showKeys,setShowKeys]=createSignal(false);
+  const [chat,setChat]=createSignal(false);
+  const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
+  const [chatFrame,setChatFrame]=createSignal<Frame>();
+  const frame=()=>chat()?chatFrame():terminalFrame();
+  function present(next:Frame,asChat:boolean){
+    if(asChat)setChatFrame(()=>next);
+    else setTerminalFrame(()=>next);
+  }
+  const [status,setStatus]=createSignal(native?"연결 중":"데스크톱 앱에서 열어 주세요");
+  const [error,setError]=createSignal("");
+  const [elapsed,setElapsed]=createSignal<number|null>(null);
+  const [receiving,setReceiving]=createSignal(false);
+  let sentAt:number|undefined, quiet=0;
+  const activity=()=>frame()?.activity;
+  const reports=()=>frame()?.reports;
+  async function sendReports(){
+    if(composing||writing||pending||reports()?.sending)return;
+    if(await write("SendReports")) focus();
+  }
+  const state=()=>activity()?.state??"idle";
+  const activityLine=()=>{
+    const index=activity()?.line;
+    return index==null?"":frame()?.rows[index]?.runs.map(run=>run.text).join("").trim();
+  };
+  function markSubmission(){
+    sentAt=Date.now();
+    setElapsed(()=>0);
+  }
+  function interrupt(){
+    void write({Key:{key:"c",ctrl:true,shift:false,alt:false}});
+    focus();
+  }
+  const [live,setLive]=createSignal(false);
+  let surface!:HTMLDivElement, feed!:HTMLDivElement, measure!:HTMLSpanElement;
+  let keyboard!:HTMLTextAreaElement, composer!:HTMLTextAreaElement;
+  let timer=0, disposed=false, writing=false, pending=0, composing=false;
+  let size={cols:100,rows:28};
+  const viewport=()=>chat()?feed:surface;
+  const focus=()=> (chat()?composer:keyboard).focus({preventScroll:true});
+  const following=[true,true];
+  const folds=new Map<HTMLDetailsElement,Animation>();
+  let foldRevision=0;
+  function reveal(details:HTMLDetailsElement){
+    animateFold(details,true);
+    return ()=>{
+      folds.get(details)?.cancel();
+      folds.delete(details);
+    };
+  }
+  function toggleDetails(e:MouseEvent){
+    const summary=e.target instanceof Element?e.target.closest("summary"):null;
+    const details=summary?.parentElement;
+    if(e.defaultPrevented||!(details instanceof HTMLDetailsElement))return;
+    e.preventDefault();
+    animateFold(details,details.dataset.closing==="true"||!details.open);
+  }
+  function animateFold(details:HTMLDetailsElement,opening:boolean){
+    const summary=details.querySelector("summary")!;
+    const body=details.lastElementChild as HTMLElement;
+    const start=details.getBoundingClientRect().height;
+    folds.get(details)?.cancel();
+    folds.delete(details);
+    delete details.dataset.closing;
+    if(!start||window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+      details.open=opening;
+      return;
+    }
+    foldRevision++;
+    // Keep the summary in normal flow and measure the child independently.
+    details.style.height=start+"px";
+    details.open=true;
+    const collapsed=summary.getBoundingClientRect().height;
+    const target=opening?collapsed+body.offsetHeight+parseFloat(getComputedStyle(body).marginTop):collapsed;
+    if(!opening)details.dataset.closing="true";
+    const animation=details.animate(
+      [{height:start+"px"},{height:target+"px"}],
+      {duration:220,easing:"cubic-bezier(.22,.8,.25,1)",fill:"both"},
+    );
+    folds.set(details,animation);
+    animation.onfinish=()=>{
+      if(folds.get(details)!==animation)return;
+      details.open=opening;
+      details.style.removeProperty("height");
+      delete details.dataset.closing;
+      folds.delete(details);
+      animation.cancel();
+    };
+  }
+  function switchMode(next:boolean){
+    if(next===chat())return;
+    const old=viewport();
+    following[Number(chat())]=old.scrollHeight-old.scrollTop-old.clientHeight<32;
+    const latest=frame();
+    if(latest)present(latest,next);
+    setChat(()=>next);
+    requestAnimationFrame(()=>{
+      if(following[Number(next)])viewport().scrollTop=viewport().scrollHeight;
+      focus();
+    });
+  }
+  const [source,setSource]=createSignal<SourcePreview|null>(null);
+  let opening=false;
+  function clickChat(e:MouseEvent){
+    const snapshot=chatFrame();
+    if(snapshot?.mouse_start==null||e.shiftKey||e.button!==0||!e.detail)return;
+    const span=e.target instanceof Element?e.target.closest<HTMLElement>("[data-run]"):null;
+    if(!span||span.closest("summary")||!feed.contains(span))return;
+    const index=Number(span.closest<HTMLElement>("[data-source-row]")?.dataset.sourceRow);
+    const row=snapshot.rows[index];
+    const y=index-snapshot.mouse_start+1;
+    if(!row||y<1||y>size.rows)return;
+
+    // Locate the actual glyph, including wrapped proportional text and wide characters.
+    const range=document.createRange();
+    const walker=document.createTreeWalker(span,NodeFilter.SHOW_TEXT);
+    let offset=row.runs.slice(0,Number(span.dataset.run)).reduce((n,r)=>n+r.text.length,0);
+    for(let node=walker.nextNode();node;node=walker.nextNode()){
+      let at=0;
+      for(const glyph of node.textContent??""){
+        range.setStart(node,at);
+        at+=glyph.length;
+        range.setEnd(node,at);
+        const rect=range.getBoundingClientRect();
+        if(e.clientX>=rect.left&&e.clientX<rect.right&&e.clientY>=rect.top&&e.clientY<rect.bottom){
+          void write({ChatClick:{y,offset,text:row.runs.map(r=>r.text).join("")}});
+          return;
+        }
+        offset+=glyph.length;
+      }
+    }
+  }
+  async function activate(e:MouseEvent|KeyboardEvent){
+    const target=e.target instanceof Element?e.target.closest<HTMLElement>("[data-link]")?.dataset.link:null;
+    if(e instanceof KeyboardEvent&&e.key!=="Enter")return;
+    if(e instanceof MouseEvent&&window.getSelection()?.toString())return;
+    if(!target){
+      if(e instanceof MouseEvent&&chat())clickChat(e);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if(opening)return;
+    opening=true;
+    setError(()=>"");
+    try{
+      const result=await openTarget(target);
+      if(result)setSource(()=>result);
+      else focus();
+    }catch(reason){
+      setError(()=>(errors[String(reason)]??errors.link!)+"  "+target);
+    }finally{opening=false}
+  }
+  function clickSurface(e:MouseEvent){
+    if(window.getSelection()?.toString()||!(e.target instanceof Element)||e.target.closest("[data-link]"))return;
+    focus();
+    const first=terminalFrame()?.mouse_start;
+    if(first==null||e.shiftKey||e.button!==0)return;
+    const rect=surface.getBoundingClientRect();
+    const x=1+Math.floor((e.clientX-rect.left+surface.scrollLeft)/measure.getBoundingClientRect().width);
+    const y=1+Math.floor((e.clientY-rect.top+surface.scrollTop)/22)-first;
+    if(x>0&&x<=size.cols&&y>0&&y<=size.rows)void write({Click:{x,y}});
+  }
+  let fastUntil=0, polling=false;
+  function navigate(){
+    fastUntil=performance.now()+400;
+    if(!polling&&!disposed){
+      clearTimeout(timer);
+      timer=window.setTimeout(poll,8);
+    }
+  }
+  let queue=Promise.resolve();
+  function write(input:Input){
+    if(!live())return Promise.resolve(false);
+    if(pending>=64){setError(()=>errors.busy!);return Promise.resolve(false)}
+    pending++;
+    const result=queue.then(()=>send(input)).then(()=>{
+      if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"ChatClick" in input))navigate();
+      return true;
+    },e=>{
+      setError(()=>errors[String(e)]??"입력을 전달하지 못했습니다.");
+      return false;
+    }).finally(()=>pending--);
+    queue=result.then(()=>{});
+    return result;
+  }
+  async function submit(){
+    if(writing||composing)return;
+    writing=true;
+    const value=composer.value;
+    const answering=state()==="choice";
+    if(await write({Submit:value})){
+      if(composer.value===value)composer.value="";
+      if(!answering)markSubmission();
+      feed.scrollTop=feed.scrollHeight;
+    }
+    writing=false;
+    focus();
+  }
+  function pressKey(key:string){
+    void write({Key:{key,ctrl:false,alt:false,shift:false}});
+    focus();
+  }
+  function keydown(e:KeyboardEvent){
+    e.stopPropagation();
+    if(composing||e.isComposing||e.keyCode===229)return;
+    if(chat()){
+      if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void submit()}
+      else if(!composer.value&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&
+        (e.key.startsWith("Arrow")||e.key==="Escape")){
+        e.preventDefault();
+        pressKey(e.key);
+      }
+      return;
+    }
+    if(e.metaKey||e.ctrlKey&&e.code==="KeyV")return;
+    if(e.ctrlKey&&e.code==="KeyC"&&window.getSelection()?.toString())return;
+    if(!["Enter","Escape","Tab","Backspace","Delete","Insert","Home","End","PageDown","PageUp",
+      "ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)&&
+      !((e.ctrlKey||e.altKey)&&e.key.length===1))return;
+    e.preventDefault();
+    void write({Key:{key:e.key,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey}}).then(ok=>{
+      if(ok&&e.key==="Enter")markSubmission();
+    });
+  }
+  function type(){
+    if(composing||!keyboard.value)return;
+    void write({Text:keyboard.value});
+    keyboard.value="";
+  }
+  function dimensions(){
+    return {cols:Math.max(10,Math.min(320,Math.floor((surface.clientWidth-12)/measure.getBoundingClientRect().width))),
+      rows:Math.max(3,Math.min(120,Math.floor(surface.clientHeight/22)))};
+  }
+  function fail(){
+    sentAt=undefined;
+    setLive(()=>false);
+    setStatus(()=>"연결 실패");
+    setError(()=>"로컬 셸에 연결하지 못했습니다.");
+  }
+  async function poll(){
+    if(disposed||polling)return;
+    polling=true;
+    try{
+      if(viewport().clientHeight&&!window.getSelection()?.toString()){
+        const next=await readFrame(chat());
+        if(disposed)return;
+        if(next){
+          const pane=viewport();
+          const revision=foldRevision;
+          const follow=(pane!==feed||!folds.size)&&pane.scrollHeight-pane.scrollTop-pane.clientHeight<32;
+          if(next.ended||["idle","prompt","choice"].includes(next.activity.state)){
+            sentAt=undefined;
+            setElapsed(()=>null);
+            clearTimeout(quiet);
+            setReceiving(()=>false);
+          }else if(next.text_output){
+            clearTimeout(quiet);
+            setReceiving(()=>true);
+            quiet=window.setTimeout(()=>setReceiving(()=>false),800);
+          }
+          present(next,chat());
+          if(follow)requestAnimationFrame(()=>{
+            if(pane.clientHeight&&(pane!==feed||revision===foldRevision&&!folds.size)){
+              pane.scrollTop=pane.scrollHeight;
+            }
+          });
+          if(next.ended){setLive(()=>false);setStatus(()=>"종료됨");return}
+        }
+      }
+      timer=window.setTimeout(poll,!viewport().clientHeight?300:performance.now()<fastUntil?16:50);
+    }catch{fail()}finally{polling=false}
+  }
+  async function connect(){
+    setError(()=>"");
+    sentAt=undefined;
+    setElapsed(()=>null);
+    setStatus(()=>"연결 중");
+    try{
+      size=dimensions();
+      const loaded=await start(size);
+      if(!loaded)setError(()=>"terminal-patterns.json을 읽거나 적용할 수 없어 기본 규칙을 사용합니다.");
+      if(disposed)return;
+      setLive(()=>true);
+      setStatus(()=>"연결됨");
+      requestAnimationFrame(focus);
+      void poll();
+    }catch{fail()}
+  }
+  onSettled(()=>{
+    if(!native)return;
+    // Handle links before a native details/summary toggles or the terminal takes focus.
+    for(const pane of [feed,surface]){
+      pane.addEventListener("click",activate,true);
+      pane.addEventListener("keydown",activate,true);
+    }
+    const observer=new ResizeObserver(()=>{
+      if(!live()||!surface.clientHeight)return;
+      const next=dimensions();
+      if(next.cols!==size.cols||next.rows!==size.rows){
+        size=next;
+        void write({Resize:next});
+      }
+    });
+    const clock=window.setInterval(()=>{
+      if(sentAt!==undefined)setElapsed(()=>Math.floor((Date.now()-sentAt!)/1000));
+    },1000);
+    feed.addEventListener("click",toggleDetails);
+    observer.observe(surface);
+    void connect();
+    return ()=>{
+      disposed=true;
+      for(const pane of [feed,surface]){
+        pane.removeEventListener("click",activate,true);
+        pane.removeEventListener("keydown",activate,true);
+      }
+      feed.removeEventListener("click",toggleDetails);
+      for(const animation of folds.values())animation.cancel();
+      folds.clear();
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(quiet);
+      clearInterval(clock);
+    };
+  });
+  return <section class={css.session} aria-label="로컬 셸">
+    <header class={css.header}>
+      <strong>❯_　로컬 셸</strong>
+      <span role="status" data-live={live()?"yes":"no"}>{status()}</span>
+      <Show when={native&&!live()&&status()!=="연결 중"}>
+        <button onClick={connect}>다시 연결</button>
+      </Show>
+      <div class={css.tabs}>
+        <button aria-pressed={chat()?"false":"true"} onClick={()=>switchMode(false)}>터미널</button>
+        <button aria-pressed={chat()?"true":"false"} onClick={()=>switchMode(true)}>채팅</button>
+      </div>
+    </header>
+    <Show when={error()}><button role="alert" onClick={()=>setError(()=>"")}>{error()}　×</button></Show>
+    <Show when={source()} keyed>{file=>
+      <SourceDialog source={file} close={()=>{setSource(()=>null);requestAnimationFrame(focus)}}/>}
+    </Show>
+    <div class={css.output}>
+      <div class={css.surface} ref={surface} aria-hidden={chat()?"true":"false"}
+        onClick={clickSurface}>
+        <span class={css.measure} ref={measure}>M</span>
+        <For each={terminalFrame()?.rows??[]} keyed={false}>{row=>
+          <div class={css.row}><Line row={row()} fixed/></div>}
+        </For>
+        <span class={css.cursor} hidden={!terminalFrame()?.cursor}
+          style={{top:(terminalFrame()?.cursor?.[0]??0)*22+"px",left:(terminalFrame()?.cursor?.[1]??0)+"ch"}}/>
+        <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 키 입력" spellcheck={false}
+          onKeyDown={keydown} onInput={e=>{if(!e.isComposing)type()}}
+          onCompositionStart={()=>{composing=true}} onCompositionEnd={()=>{composing=false;type()}}
+          onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
+      </div>
+      <div class={css.feed} ref={feed} hidden={!chat()}>
+        <For each={chatFrame()?.blocks.filter(b=>b.kind!=="prompt")??[]} keyed={b=>b.start}>{block=>
+          <Message block={block()} rows={chatFrame()!.rows} reveal={reveal}/>}
+        </For>
+      </div>
+    </div>
+    <footer class={css.footer}>
+      <Show when={reports()?.count||reports()?.sending||reports()?.interrupted}>
+        <div class={css.activity}>
+          <span role="status">{reports()?.sending?"보고 전송·입력 복원 중":chat()?"워커 보고":"사용자 직접 제어 · 워커 보고"} {reports()?.count}건 대기</span>
+          <button disabled={!live()||reports()?.sending||!!reports()?.backup||!reports()?.count} onClick={sendReports}>완료보고 전송</button>
+        </div>
+        <Show when={reports()?.interrupted}>
+          <div class={css.activity}>
+            <span>전송 또는 복원을 확인하지 못했습니다. 터미널을 확인하세요.</span>
+            <Show when={reports()?.backup}><input aria-label="입력 백업" readonly value={reports()?.backup??""} onClick={e=>e.currentTarget.select()}/></Show>
+            <button onClick={()=>void write("DismissBackup")}>확인 후 백업 닫기</button>
+          </div>
+        </Show>
+      </Show>
+      <Show when={chat()}>
+        <div class={css.activity}>
+          <span role="status" data-active={receiving()?"yes":"no"}>
+            {live()?(receiving()&&state()==="output"?"출력 수신 중":activityLabels[state()]):status()}
+            {activity()?.percent!=null&&!activityLine()?" · "+activity()!.percent+"%":""}
+          </span>
+          <Show when={live()&&activityLine()}>
+            <span class={css.current} title={activityLine()}>{activityLine()}</span>
+          </Show>
+          <Show when={elapsed()!==null&&live()}>
+            <span>전송 후 {Math.floor(elapsed()!/60)}분 {elapsed()!%60}초</span>
+          </Show>
+          <button aria-expanded={showKeys()?"true":"false"} onClick={()=>setShowKeys(v=>!v)}>터미널 키</button>
+          <button disabled={!live()} title="Ctrl+C 전송" onClick={interrupt}>중단 요청</button>
+        </div>
+        <Show when={showKeys()}>
+          <div class={css.keys} role="group" aria-label="터미널에 키 하나만 전송">
+            {terminalKeys.map(([label,key])=>
+              <button disabled={!live()} title={key+" 키만 전송"} onClick={()=>pressKey(key)}>{label}</button>)}
+          </div>
+        </Show>
+      </Show>
+      <div hidden={chat()}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
+      <div hidden={!chat()} class={css.compose}>
+        <textarea ref={composer} rows={2} disabled={!live()} aria-label="셸에 보낼 내용"
+          placeholder={state()==="choice"?"선택지 입력 또는 ↑ ↓ 이동 · Enter 확인":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
+          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={()=>{composing=false}}/>
+        <button disabled={!live()} onClick={submit}>전송 ↑</button>
+      </div>
+    </footer>
+  </section>;
+}

@@ -1,3 +1,5 @@
+mod terminal_link;
+pub use terminal_link::{terminal_link, SourcePreview};
 mod bundle;
 mod script;
 pub use script::{import_script, pick_script, confirm_and_run};
@@ -227,4 +229,30 @@ pub fn dropped_documents(paths: Vec<PathBuf>) -> Result<Vec<(String, String)>> {
 
 pub fn pick_report_directory() -> Option<PathBuf> {
     rfd::FileDialog::new().pick_folder()
+}
+
+pub fn read_seeded_json<T: DeserializeOwned + Serialize>(path: &Path, seed: &str) -> Result<T> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.len() <= 256 * 1024 => read_app_json::<Option<T>>(path)?.ok_or("FORMAT"),
+        Ok(_) => Err("SIZE"),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let data:T = serde_json::from_str(seed).map_err(|_| "FORMAT")?;
+            write_app_json(path, &data)?;
+            Ok(data)
+        }
+        Err(_) => Err("READ"),
+    }
+}
+
+#[test]
+fn seeded_patterns_preserve_local_edits_and_format_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("patterns.json");
+    let read = || read_seeded_json::<Vec<String>>(&path, r#"["default"]"#);
+    assert_eq!(read().unwrap(), ["default"]);
+    write_app_json(&path, &["custom"]).unwrap();
+    assert_eq!(read().unwrap(), ["custom"]);
+    fs::write(&path, "[").unwrap();
+    assert_eq!(read().unwrap_err(), "FORMAT");
+    assert_eq!(fs::read_to_string(path).unwrap(), "[");
 }

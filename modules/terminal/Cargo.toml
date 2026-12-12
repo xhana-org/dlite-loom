@@ -1,0 +1,12 @@
+[package]
+name = "loom_terminal"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+alacritty_terminal = "0.26"
+serde.workspace = true
+regex = "1"
+unicode-width = "0.2"
+serde_json.workspace = true

@@ -8,7 +8,7 @@ export function TitleBar(props:{editing:boolean; select:(editing:boolean)=>void;
   return (
     <nav data-tauri-drag-region class={css.nav}>
       <strong data-tauri-drag-region>◈　DliteLoom</strong>
-      <button aria-pressed={!props.editing ? "true" : "false"} onClick={() => props.select(false)}>ADE 홈</button>
+      <button aria-pressed={!props.editing ? "true" : "false"} onClick={() => props.select(false)}>세션</button>
       <button aria-pressed={props.editing ? "true" : "false"} onClick={() => props.select(true)}>스킬 베이크</button>
       <input hidden ref={picker} type="file" multiple accept=".md,.yaml,.yml" onChange={e => {
         props.importFiles(Array.from(e.currentTarget.files ?? []));

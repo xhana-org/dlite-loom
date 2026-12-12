@@ -10,6 +10,11 @@
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
+| 6-1 | modules/terminal → Shell (소유자 terminal) ← integrations/local_shell::LocalShell | 데스크톱 셸의 PTY 열기·크기 조절·입출력 |
+| 6-6 | app → loom_terminal::Console::open_link + loom_file::terminal_link | terminal_link, 현재 프레임의 링크 확인과 로컬 UTF-8 소스 미리보기(2 MiB) 또는 HTTP(S) 브라우저 열기 |
+| 6-6 | app → storage_io::AppData → loom_file::read_seeded_json + loom_terminal::load_patterns | terminal-patterns.json v1, 첫 세션 시작 시 앱 데이터 폴더에 기본값 생성. launchers·notices·options·navigation·answers는 실행 명령과 상호작용을 인식하는 Rust 정규식 배열이며 앱 재시작 시 적용. 읽기나 컴파일 실패 시 사용자 파일을 보존하고 내장 데이터 사용. |
+| 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input, 창 단위 세션과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기) |
+| 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
 | 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
@@ -40,6 +45,8 @@
 
 | 파일 | 역할 |
 |---|---|
+| terminal/Terminal.tsx | 초기 화면의 로컬 세션, 공유 프레임 표시와 입력 |
+| services/terminal.ts | 셸 시작·화면 조회·입력 IPC |
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
 | services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
 | exportDialog/ExportDialog.tsx | 사전 진단, 편집 대상 이동, 내보내기 결과 |
