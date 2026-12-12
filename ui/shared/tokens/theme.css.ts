@@ -5,14 +5,14 @@ export { vars };
 
 export const themeClass = createTheme(vars, {
   color: {
-    bg: "#16181d",
-    surface: "#1f2229",
+    bg: "#20201E",
+    surface: "#31302E",
     text: "#e6e8ee",
     textMuted: "#9aa1b1",
     accent: "#6ea8fe",
     border: "#383e4c",
     raised: "#292e39",
-    selected: "#213853",
+    selected: "#413A32",
     danger: "#ff9299",
     mint: "#69d9b9",
     gold: "#ebbe79",
