@@ -6,11 +6,6 @@ pub enum Input {
     Text(String),
     Paste(String),
     Submit(String),
-    /// A chat send with a provider picked: starts or switches the agent, then submits `prompt`.
-    Ask {
-        choice: crate::Choice,
-        prompt: String,
-    },
     /// A model or effort picked in chat for the running agent, applied once it is idle.
     Switch(crate::Choice),
     QueueReport(String),
@@ -188,7 +183,7 @@ impl Input {
                     }
                 }
             }
-            Self::ChatClick { .. } | Self::Resize { .. } | Self::Ask { .. } | Self::Switch(_)
+            Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_)
             | Self::QueueReport(_)
             | Self::SendReports
             | Self::DismissBackup => unreachable!(),

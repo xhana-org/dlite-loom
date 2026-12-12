@@ -386,62 +386,20 @@ where
                 return Ok(());
             }
             _ if s.reports.busy() => return Err("sending"),
-            // A send while the first prompt still waits for the agent's editor goes behind it,
-            // except an answer to the menu the agent shows before its editor (trust, update).
-            Input::Submit(prompt) | Input::Ask { prompt, .. }
-                if s.queue.has_prompt() && !s.startup.asking() =>
-            {
-                s.queue.push(launch::Line::prompt(prompt));
-                e.dirty = true;
-                return Ok(());
-            }
             Input::Switch(choice) => {
                 switch(&mut s.launched, s.applied.as_ref(), &mut s.queue, choice);
                 e.dirty = true;
                 return Ok(());
             }
-            _ => {}
-        }
-        // A chat send with a provider picked: start the agent with that choice at a shell prompt,
-        // switch a session this window started with the CLI's own commands, or send as it is.
-        let mut launched = None;
-        let input = match input {
-            Input::Ask { choice, prompt } => {
-                let command = choice.command()?;
-                if e.shell.seen && e.shell.at_prompt {
-                    let first = (!prompt.trim().is_empty()).then_some(prompt);
-                    launched = Some((choice, first));
-                    Input::Submit(command)
-                } else if s.launched.as_ref().is_some_and(|running| running.provider == choice.provider) {
-                    // Switches go out first (recomputed from what the agent runs now), then the prompt.
-                    let lines = s.applied.as_ref().and_then(|applied| applied.switch_lines(&choice));
-                    if let Some(lines) = lines {
-                        s.launched = Some(choice);
-                        s.queue.set(lines, Instant::now());
-                    }
-                    if s.queue.is_empty() {
-                        Input::Submit(prompt)
-                    } else {
-                        if !prompt.trim().is_empty() {
-                            s.queue.push(launch::Line::prompt(prompt));
-                        }
-                        e.dirty = true;
-                        return Ok(());
-                    }
-                } else if s.launched.is_some() {
-                    return Err("provider");
-                } else {
-                    Input::Submit(prompt)
-                }
-            }
-            Input::Submit(prompt) if s.queue.switching() => {
-                // A plain send waits behind the switch it was typed after.
-                s.queue.push(launch::Line::prompt(prompt));
+            // A send typed after a model or effort switch waits behind it, except an answer to a
+            // menu the agent shows before its conversation starts (trust, update).
+            Input::Submit(prompt) if !s.queue.is_empty() && !s.startup.asking() => {
+                s.queue.push(launch::Line::prompt(prompt), Instant::now());
                 e.dirty = true;
                 return Ok(());
             }
-            other => other,
-        };
+            _ => {}
+        }
         // The running agent: the one this window started, or the one the user typed.
         let provider = s.launched.as_ref().map(|c| c.provider.clone())
             .or_else(|| s.startup.agent.map(|a| a.key().to_owned()));
@@ -510,9 +468,8 @@ where
             _ => None,
         };
         let mut submitted = match &input {
-            // A launch command the app wrote for a chat send is the engine's, not the user's words.
             Input::Submit(text) if text.len() <= 65536 => {
-                display::Submission::new(text, if launched.is_some() { ChatOrigin::Engine } else { ChatOrigin::Chat })
+                display::Submission::new(text, ChatOrigin::Chat)
             }
             _ => typed.as_deref().and_then(|text| display::Submission::new(text, ChatOrigin::Terminal)),
         };
@@ -545,7 +502,7 @@ where
         let submit = matches!(&input, Input::Submit(_));
         // The command line entered at a prompt the shell marked, as the marks bound it.
         let started = match (&input, &shell) {
-            (_, Some(view)) if !view.at_prompt || launched.is_some() => None,
+            (_, Some(view)) if !view.at_prompt => None,
             (Input::Submit(text), Some(_)) => Some(text.clone()),
             (Input::Key { .. }, Some(view)) if entered => view.command.clone(),
             _ => None,
@@ -557,13 +514,7 @@ where
             bytes = prefix;
         }
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
-        if let Some((choice, first)) = launched {
-            s.queue.set(first.into_iter().map(launch::Line::prompt).collect(), Instant::now());
-            s.running = Agent::from_key(&choice.provider).map(|agent| Running::new(agent, e.shell.directory.clone(), s.turns));
-            s.launched = Some(choice.clone());
-            s.applied = Some(choice);
-            s.known = AgentKnown { model: true, effort: true };
-        } else if let Some(agent) = started.and_then(Agent::from_command) {
+        if let Some(agent) = started.and_then(Agent::from_command) {
             // Typed in the terminal: the provider is known, model and effort wait for its log.
             s.running = Some(Running::new(agent, e.shell.directory.clone(), s.turns));
             s.queue.clear();
@@ -1017,7 +968,7 @@ mod tests {
     }
 
     #[test]
-    fn a_trust_menu_at_launch_takes_its_answer_and_the_prompt_follows() {
+    fn a_trust_menu_takes_its_answer_while_a_switch_and_a_send_wait() {
         use std::time::Duration;
         let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let console = Console::<FakeShell>::default();
@@ -1025,7 +976,7 @@ mod tests {
         let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
         let settle = || thread::sleep(Duration::from_millis(150));
         let typed = |written: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned();
-        let pick = Choice { provider: "claude".into(), model: "opus".into(), effort: "high".into() };
+        let pick = Choice { provider: "claude".into(), model: "opus".into(), effort: String::new() };
         let unsent = |console: &Console<FakeShell>| {
             let session = console.session("t1").unwrap();
             let s = session.lock().unwrap();
@@ -1035,45 +986,50 @@ mod tests {
         out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
         console.frame("t1", true);
-        console.input("t1", Input::Ask { choice: pick.clone(), prompt: "hello".into() }).unwrap();
+        console.input("t1", Input::Submit("claude".into())).unwrap();
         settle();
         typed(&written);
 
-        // The agent asks whether to trust the folder before it draws its editor.
+        // The agent asks whether to trust the folder before it draws its editor; a model picked
+        // and a send typed meanwhile wait for the editor.
         out.write_all(b"\r\n\x1b]133;C\x07\x1b[2J\x1b[H Trust this folder?\r\n\xe2\x9d\xaf 1. Yes\r\n  2. No").unwrap();
         settle();
         console.frame("t1", true);
         console.frame("t1", true);
         assert!(console.session("t1").unwrap().lock().unwrap().startup.asking());
-        // The answer from chat reaches the menu instead of waiting behind the prompt.
+        console.input("t1", Input::Switch(pick.clone())).unwrap();
+        // The answer from chat reaches the menu instead of waiting behind the switch.
         console.input("t1", Input::Submit("1".into())).unwrap();
         settle();
         assert_eq!(typed(&written), "1\r");
 
-        // Then the editor shows and the first prompt goes in.
+        // Then the editor shows and the switch goes in.
         out.write_all(b"\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
         settle();
-        console.frame("t1", true);
-        thread::sleep(Duration::from_millis(700));
-        console.frame("t1", true);
-        settle();
-        assert_eq!(typed(&written), "\x1b[200~hello\x1b[201~\r");
+        console.input("t1", Input::Submit("hello".into())).unwrap();
+        let mut sent = String::new();
+        for _ in 0..12 {
+            thread::sleep(Duration::from_millis(100));
+            console.frame("t1", true);
+            sent += &typed(&written);
+        }
+        assert_eq!(sent, "\x1b[200~/model opus\x1b[201~\r\x1b[200~hello\x1b[201~\r");
         assert_eq!(unsent(&console), None);
 
-        // A prompt still waiting when the agent exits goes back to the user.
-        console.input("t1", Input::Submit("later".into())).unwrap();
-        let more = Choice { model: "sonnet".into(), ..pick.clone() };
-        console.input("t1", Input::Ask { choice: more, prompt: "after the switch".into() }).unwrap();
+        // A send still waiting when the agent exits goes back to the user.
+        out.write_all(b"draft").unwrap();
+        settle();
+        console.input("t1", Input::Switch(Choice { model: "sonnet".into(), ..pick.clone() })).unwrap();
+        console.input("t1", Input::Submit("after the switch".into())).unwrap();
         out.write_all(b"\x1b]133;D;0\x07\r\n\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
         console.frame("t1", true);
         let back = unsent(&console).unwrap();
-        assert_eq!(back.seq, 1);
-        assert!(back.texts.contains(&"after the switch".to_owned()), "{back:?}");
+        assert_eq!((back.seq, back.texts), (1, vec!["after the switch".to_owned()]));
     }
 
     #[test]
-    fn a_chat_choice_starts_the_agent_then_types_the_prompt_and_switches_later() {
+    fn a_model_picked_in_chat_switches_the_running_agent_and_sends_follow() {
         use std::time::Duration;
         let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let console = Console::<FakeShell>::default();
@@ -1086,44 +1042,34 @@ mod tests {
             model: model.into(),
             effort: effort.into(),
         };
-        let ask = |choice: Choice, prompt: &str| Input::Ask { choice, prompt: prompt.into() };
 
+        // The agent is started at the shell prompt: only its provider is known.
         out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
         console.frame("t1", true);
-        console.input("t1", ask(pick("opus", "high"), "hello")).unwrap();
+        console.input("t1", Input::Submit("claude".into())).unwrap();
         settle();
-        assert_eq!(typed(&written), "claude --model opus --effort high\r");
-
-        // The agent starts and draws an empty editor; the prompt follows once it is there.
+        assert_eq!(typed(&written), "claude\r");
         out.write_all(b"\r\n\x1b]133;C\x07\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
         settle();
         console.frame("t1", true);
-        // A send while the first prompt waits goes behind it.
-        console.input("t1", Input::Submit("too soon".into())).unwrap();
-        // A hidden tab keeps reading while the prompt waits in the launch queue.
-        assert!(!console.rest("t1", || {}));
-        thread::sleep(Duration::from_millis(700));
-        console.frame("t1", true);
-        settle();
-        assert_eq!(typed(&written), "\x1b[200~hello\x1b[201~\r");
-        thread::sleep(Duration::from_millis(700));
-        console.frame("t1", true);
-        settle();
-        assert_eq!(typed(&written), "\x1b[200~too soon\x1b[201~\r");
-        assert_eq!(console.session("t1").unwrap().lock().unwrap().launched, Some(pick("opus", "high")));
+        assert_eq!(console.session("t1").unwrap().lock().unwrap().launched, Some(pick("", "")));
 
-        // A new choice for the running session goes through its own commands, then the prompt.
-        console.input("t1", ask(pick("sonnet", "low"), "again")).unwrap();
+        // A pick goes through the agent's own commands; a send typed right after it follows the
+        // switch without waiting for the screen to stay still.
+        console.input("t1", Input::Switch(pick("sonnet", "low"))).unwrap();
+        console.input("t1", Input::Submit("again".into())).unwrap();
         let mut sent = String::new();
         for _ in 0..30 {
+            // A spinner redrawn in the corner; the cursor stays in the editor.
+            out.write_all(b"\x1b7\x1b[5;1H*\x1b8").unwrap();
             thread::sleep(Duration::from_millis(100));
             console.frame("t1", true);
             sent += &typed(&written);
         }
         assert_eq!(sent, "\x1b[200~/model sonnet\x1b[201~\r\x1b[200~/effort low\x1b[201~\r\x1b[200~again\x1b[201~\r");
-        let other = Choice { provider: "codex".into(), ..Default::default() };
-        assert_eq!(console.input("t1", ask(other, "x")), Err("provider"));
+        // A hidden tab has nothing left to read for.
+        assert!(console.session("t1").unwrap().lock().unwrap().queue.is_empty());
 
         // A pick while the agent works waits for a still screen, then goes without a send.
         let wait = |console: &Console<FakeShell>| {
@@ -1188,9 +1134,9 @@ mod tests {
         settle();
         console.frame("t1", true);
         assert!(console.session("t1").unwrap().lock().unwrap().launched.is_none());
-        console.input("t1", ask(pick("", ""), "")).unwrap();
+        console.input("t1", Input::Submit("ls".into())).unwrap();
         settle();
-        assert_eq!(typed(&written), "claude\r");
+        assert_eq!(typed(&written), "ls\r");
     }
 
     struct FakeLogs(Mutex<Option<(Option<&'static str>, Option<&'static str>, i64)>>);
