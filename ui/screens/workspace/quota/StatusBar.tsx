@@ -1,6 +1,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { native } from "../../../services/external";
-import { quotaSnapshot, quotaView, refreshQuota, saveQuotaView, type QuotaReport } from "../../../services/quota";
+import { quotaSnapshot, refreshQuota, type QuotaReport } from "../../../services/quota";
+import { changeSetting, setting } from "../state/settings";
 import { ERRORS, level, percent, span, visible } from "./format";
 import { QuotaDialog } from "./QuotaDialog";
 import * as css from "./Quota.css";
@@ -10,13 +11,12 @@ const POLL_MS = 60_000;
 
 export function StatusBar() {
   const [reports,setReports] = createSignal<QuotaReport[]>([]);
-  const [used,setUsed] = createSignal(false);
+  const used = () => setting("usage.showUsed");
   const [open,setOpen] = createSignal(false);
   const [busy,setBusy] = createSignal<string|null>(null);
   const load = () => quotaSnapshot().then(next=>setReports(()=>next)).catch(console.error);
   onSettled(()=>{
     if(!native)return;
-    quotaView().then(next=>setUsed(()=>next)).catch(console.error);
     void load();
     const clock = window.setInterval(()=>void load(),POLL_MS);
     return ()=>clearInterval(clock);
@@ -31,8 +31,7 @@ export function StatusBar() {
     setBusy(()=>null);
   }
   function choose(next:boolean) {
-    setUsed(()=>next);
-    saveQuotaView(next).catch(console.error);
+    changeSetting("usage.showUsed",next).catch(console.error);
   }
   const shown = () => visible(reports());
   return (

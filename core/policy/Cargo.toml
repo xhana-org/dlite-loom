@@ -1,0 +1,9 @@
+[package]
+name = "loom_policy"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+loom_contract = { path = "../contract" }
+serde.workspace = true
+serde_json.workspace = true

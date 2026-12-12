@@ -13,6 +13,3 @@ export type QuotaReport = {
 
 export const quotaSnapshot = () => invoke<QuotaReport[]>("quota_snapshot");
 export const refreshQuota = (agent:string) => invoke<QuotaReport|null>("quota_refresh",{agent});
-/** true shows how much is used, false how much is left. */
-export const quotaView = () => invoke<boolean>("quota_view");
-export const saveQuotaView = (used:boolean) => invoke<void>("save_quota_view",{used});

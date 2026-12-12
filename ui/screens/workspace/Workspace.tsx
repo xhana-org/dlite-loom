@@ -21,6 +21,8 @@ import * as css from "./Workspace.css";
 
 import { Terminal } from "./terminal/Terminal";
 import { ContextMenu } from "./contextMenu/ContextMenu";
+import { SettingsDialog } from "./settings/SettingsDialog";
+import { startSettings } from "./state/settings";
 
 function Board(props:{edit:(id:string)=>void}) {
   const split = createDivider(true);
@@ -112,6 +114,8 @@ export function Workspace() {
     });
   });
   const editing = () => screen() === "bake";
+  const [settingsOpen,setSettingsOpen] = createSignal(false);
+  onSettled(() => startSettings());
   const [notice, setNotice] = createSignal("");
   function failed() {
     setNotice(() => "UTF-8 문서를 확인하세요. 한 번에 최대 32개, 합계 2 MiB까지 가능합니다.");
@@ -163,7 +167,7 @@ export function Workspace() {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
-    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles}/>
+    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles} openSettings={() => setSettingsOpen(() => true)}/>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>
@@ -206,6 +210,7 @@ export function Workspace() {
     </div>
     </div>
     <Firewall label="사용량"><StatusBar/></Firewall>
+    <Show when={settingsOpen()}><Firewall label="설정"><SettingsDialog close={() => setSettingsOpen(() => false)}/></Firewall></Show>
     <ContextMenu/>
   </div>;
 }

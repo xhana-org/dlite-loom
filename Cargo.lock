@@ -11,6 +11,7 @@ dependencies = [
  "local_shell",
  "loom_file",
  "loom_git",
+ "loom_policy",
  "loom_quota",
  "loom_storage_io",
  "loom_terminal",
@@ -2098,6 +2099,15 @@ version = "0.1.0"
 dependencies = [
  "loom_contract",
  "serde",
+]
+
+[[package]]
+name = "loom_policy"
+version = "0.1.0"
+dependencies = [
+ "loom_contract",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

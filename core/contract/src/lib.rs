@@ -258,3 +258,24 @@ pub trait Repository<P: ?Sized> {
     /// Creates `name` at `start` and switches to it.
     fn create(&self, root: &P, name: &str, start: &str) -> Result<(), GitError<Self::Text>>;
 }
+
+/// User settings as typed values. core/policy owns their defaults, limits and file
+/// (`settings.json`); a module takes these values from it, never from the file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Settings {
+    pub chat: ChatSettings,
+    pub usage: UsageSettings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ChatSettings {
+    /// `chat.historyLines`: lines the chat history archive keeps per session before it
+    /// drops the oldest.
+    pub history_lines: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct UsageSettings {
+    /// `usage.showUsed`: agent usage shows how much is used (true) or left (false).
+    pub show_used: bool,
+}
