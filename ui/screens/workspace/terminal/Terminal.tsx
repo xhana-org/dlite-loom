@@ -157,7 +157,17 @@ const terminalKeys = [
 
 /** One sidebar tab's session. A hidden tab keeps its shell, screen and drafts; it reads its
  * frame slowly so a queued agent start still goes out. */
-export function Terminal(props:{tab:string; directory:string|null; active:boolean}){
+/** What the sidebar dot shows for a tab: an agent working, asking to pick, or neither. */
+export type Reported="busy"|"choice"|null;
+/** The dot state a frame implies; other states keep the last one. */
+function reportOf(frame:Frame,last:Reported):Reported{
+  const state=frame.activity.state;
+  if(frame.ended||["idle","prompt","editing"].includes(state))return null;
+  if(state==="choice")return "choice";
+  if(state==="progress"||state==="output"&&frame.text_output)return "busy";
+  return last;
+}
+export function Terminal(props:{tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void}){
   const [showKeys,setShowKeys]=createSignal(false);
   const [chat,setChat]=createSignal(false);
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
@@ -349,6 +359,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(openMenu(e.clientX,e.clientY,buildTerminalMenu({selectedText,body})))e.preventDefault();
   }
   let fastUntil=0, polling=false, hiddenRead=0;
+  // Last dot state sent to the sidebar, kept outside signals (SUI 1.1).
+  let reported:Reported=null;
   function navigate(){
     fastUntil=performance.now()+400;
     if(!polling&&!disposed){
@@ -451,6 +463,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       rows:Math.max(3,Math.min(120,Math.floor(surface.clientHeight/22)))};
   }
   function fail(){
+    if(reported){reported=null;props.onActivity?.(null)}
     sentAt=undefined;
     setLive(()=>false);
     setStatus(()=>"연결 실패");
@@ -480,6 +493,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
             quiet=window.setTimeout(()=>setReceiving(()=>false),800);
           }
           present(next,chat());
+          const report=reportOf(next,reported);
+          if(report!==reported){reported=report;props.onActivity?.(report)}
           if(follow)requestAnimationFrame(()=>{
             if(pane.clientHeight&&(pane!==feed||revision===foldRevision&&!folds.size)){
               pane.scrollTop=pane.scrollHeight;
