@@ -14,6 +14,8 @@ pub(crate) struct ChatCadence {
     text_output: bool,
     visible_links: std::collections::HashSet<String>,
     shown: Vec<Row>,
+    shown_history: usize,
+    volatile: Volatile,
 }
 
 /// Cells the terminal touched between two captures, keyed by absolute row.
@@ -75,17 +77,66 @@ fn redrawn(touched: Option<&Touched>, row: usize, width: usize) -> bool {
     left < width && (right >= t.last || t.cursor == row)
 }
 
-// Compare the same grid coordinates even when the chat projection splits a block.
-// Style, link and run boundaries carry no information about text growth.
+const SHIFT_LIMIT: usize = 128;
+const SHIFT_WINDOW: usize = 32;
+
+/// Rows the grid moved up between two frames. Once the scrollback is full, every scroll drops
+/// the oldest row and the same index holds the next line. Scrolled-off history rows never
+/// change, so matching them locates the offset.
+fn shift(old: &[Row], old_history: usize, next: &[Row], history: usize) -> usize {
+    if old.len() != next.len() || old_history != history {
+        return 0;
+    }
+    (0..=SHIFT_LIMIT.min(history))
+        .find(|&k| {
+            let window = SHIFT_WINDOW.min(history - k);
+            window > 0 && (0..window).all(|j| old[j + k] == next[j])
+        })
+        .unwrap_or(0)
+}
+
+const VOLATILE_FOR: Duration = Duration::from_secs(2);
+/// Widest growth a ticking row may take in one capture and still count as a tick, generous
+/// enough for counters that jump several digits or gain a unit.
+const TICK_GROWTH: usize = 8;
+
+/// Rows whose last change kept the text width but replaced characters: clocks, counters and
+/// spinners. Small growth on such a row is the next tick (`7` → `78`), even when the program
+/// wrote only the new cell; generated text grows by more.
+#[derive(Default)]
+struct Volatile(HashMap<usize, Instant>);
+
+impl Volatile {
+    fn moved(&mut self, shift: usize) {
+        if shift > 0 {
+            self.0 = self
+                .0
+                .drain()
+                .filter_map(|(row, at)| row.checked_sub(shift).map(|row| (row, at)))
+                .collect();
+        }
+    }
+    fn recent(&self, row: usize, now: Instant) -> bool {
+        self.0.get(&row).is_some_and(|at| now.duration_since(*at) < VOLATILE_FOR)
+    }
+}
+
+// Compare the same lines even when the chat projection splits a block or the full
+// scrollback shifts indices. Style, link and run boundaries carry no information about growth.
 // A row blanked since the last draw is compared with what the user still sees, so a
 // clear and its redraw arriving in separate captures stay a rewrite.
 fn change(
     old: &Frame,
-    shown: &[Row],
+    (shown, shown_history): (&[Row], usize),
     next: &Frame,
     start: usize,
     touched: Option<&Touched>,
+    volatile: &mut Volatile,
+    now: Instant,
 ) -> Change {
+    let moved = shift(&old.rows, old.history, &next.rows, next.history);
+    let moved_since_shown = shift(shown, shown_history, &next.rows, next.history);
+    volatile.moved(moved);
     let mut result = Change::Repaint;
     for block in next
         .blocks
@@ -94,24 +145,34 @@ fn change(
     {
         for i in block.start.max(start)..block.end {
             let row = &next.rows[i];
-            let prior = old.rows.get(i);
+            let prior = old.rows.get(i + moved);
             if prior == Some(row) {
                 continue;
             }
-            let (current, _) = written(Some(row));
+            let (current, current_width) = written(Some(row));
             let (mut previous, mut width) = written(prior);
             if previous.is_empty() {
-                (previous, width) = written(shown.get(i));
+                (previous, width) = written(shown.get(i + moved_since_shown));
             }
             if current == previous {
                 continue;
             }
-            if current.starts_with(&previous) && !redrawn(touched, i, width) {
-                return Change::Growing;
+            let tick = volatile.recent(i, now) && current_width <= width + TICK_GROWTH;
+            let growing =
+                current.starts_with(&previous) && !tick && !redrawn(touched, i, width);
+            if current_width == width && width > 0 {
+                volatile.0.insert(i, now);
+            } else {
+                volatile.0.remove(&i);
             }
-            result = Change::Rewrite;
+            if growing {
+                result = Change::Growing;
+            } else if result == Change::Repaint {
+                result = Change::Rewrite;
+            }
         }
     }
+    volatile.0.retain(|_, at| now.duration_since(*at) < VOLATILE_FOR);
     result
 }
 
@@ -127,6 +188,7 @@ impl ChatCadence {
         start: usize,
         view_changed: bool,
         touched: Option<&Touched>,
+        now: Instant,
     ) {
         if !view_changed && old == Some(next) {
             return;
@@ -135,7 +197,8 @@ impl ChatCadence {
         self.immediate |=
             view_changed || next.ended || old.is_none_or(|f| f.reports != next.reports);
         let Some(old) = old else { return };
-        if change(old, &self.shown, next, start, touched) == Change::Growing {
+        let shown = (self.shown.as_slice(), self.shown_history);
+        if change(old, shown, next, start, touched, &mut self.volatile, now) == Change::Growing {
             self.text_output = true;
             self.immediate = true;
         }
@@ -170,6 +233,7 @@ impl ChatCadence {
                 .filter_map(|r| r.link.clone()),
         );
         self.shown.clone_from(&latest.rows);
+        self.shown_history = latest.history;
         let mut out = latest.clone();
         out.text_output = std::mem::take(&mut self.text_output);
         Some(out)
@@ -203,7 +267,7 @@ mod tests {
             Frame::capture(&term, false)
         };
         let mut previous = draw("answer 42");
-        cadence.changed(None, &previous, 0, false, None);
+        cadence.changed(None, &previous, 0, false, None, now);
         cadence.take(&previous, true, now).unwrap();
         for (i, line) in [
             "ans\x1b[33mwer 42",
@@ -221,7 +285,7 @@ mod tests {
         {
             let frame = draw(line);
             let at = now + Duration::from_millis(30 * (i as u64 + 1));
-            cadence.changed(Some(&previous), &frame, 0, false, None);
+            cadence.changed(Some(&previous), &frame, 0, false, None, at);
             assert!(!cadence.text_output, "{line}");
             assert!(cadence.take(&frame, true, at).is_none());
             previous = frame;
@@ -233,14 +297,14 @@ mod tests {
         let b = draw("context: 10,000 tokens · 10s");
         let one = draw("상태 7");
         let two = draw("상태 78");
-        assert_eq!(change(&one, &[], &two, 1, None), Change::Repaint);
-        assert_eq!(change(&a, &[], &b, 0, None), Change::Rewrite);
+        assert_eq!(change(&one, (&[], 0), &two, 1, None, &mut Volatile::default(), now), Change::Repaint);
+        assert_eq!(change(&a, (&[], 0), &b, 0, None, &mut Volatile::default(), now), Change::Rewrite);
         assert_eq!(
-            change(&draw("answer 42"), &[], &draw("answer 43"), 0, None),
+            change(&draw("answer 42"), (&[], 0), &draw("answer 43"), 0, None, &mut Volatile::default(), now),
             Change::Rewrite
         );
         assert_eq!(
-            change(&draw("answer 4"), &[], &draw("answer 42"), 0, None),
+            change(&draw("answer 4"), (&[], 0), &draw("answer 42"), 0, None, &mut Volatile::default(), now),
             Change::Growing
         );
     }
@@ -265,7 +329,7 @@ mod tests {
         let mut repaint = |cadence: &mut ChatCadence, s: &str| {
             parser.advance(&mut term, format!("\r\x1b[2K{s}").as_bytes());
             let next = Frame::capture(&term, false);
-            cadence.changed(previous.as_ref(), &next, 0, false, None);
+            cadence.changed(previous.as_ref(), &next, 0, false, None, start);
             previous = Some(next.clone());
             next
         };
@@ -300,13 +364,21 @@ mod tests {
         term: Term<Replies>,
         parser: Processor,
         previous: Frame,
+        volatile: Volatile,
+        now: Instant,
     }
     impl Screen {
         fn new(cols: u16, lines: u16) -> Self {
+            Self::with_history(cols, lines, Config::default().scrolling_history)
+        }
+        fn with_history(cols: u16, lines: u16, history: usize) -> Self {
             let size = Size(cols, lines);
             let (tx, _) = sync_channel(64);
             let term = Term::new(
-                Config::default(),
+                Config {
+                    scrolling_history: history,
+                    ..Config::default()
+                },
                 &size,
                 Replies {
                     tx,
@@ -318,6 +390,8 @@ mod tests {
                 term,
                 parser: Processor::new(),
                 previous,
+                volatile: Volatile::default(),
+                now: Instant::now(),
             };
             touched(&mut screen.term);
             screen
@@ -330,7 +404,15 @@ mod tests {
         }
         fn classify(&mut self, bytes: &str) -> Change {
             let (old, touched) = self.feed(bytes);
-            change(&old, &[], &self.previous, 0, touched.as_ref())
+            change(
+                &old,
+                (&[], 0),
+                &self.previous,
+                0,
+                touched.as_ref(),
+                &mut self.volatile,
+                self.now,
+            )
         }
     }
 
@@ -378,7 +460,7 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         let mut step = |cadence: &mut ChatCadence, bytes: &str| {
             let (old, touched) = screen.feed(bytes);
-            cadence.changed(Some(&old), &screen.previous, 0, false, touched.as_ref());
+            cadence.changed(Some(&old), &screen.previous, 0, false, touched.as_ref(), start);
             screen.previous.clone()
         };
         let first = step(&mut cadence, "✻ Thinking (9s)");
@@ -400,5 +482,76 @@ mod tests {
         step(&mut cadence, "\r\n답");
         let next = step(&mut cadence, "변");
         assert!(cadence.take(&next, true, at(1100)).unwrap().text_output);
+    }
+
+    #[test]
+    fn growth_on_a_ticking_row_is_the_next_tick() {
+        // Minimal-diff renderers write only the changed cells, so `7` -> `78` touches just
+        // the new cell. The earlier same-width tick marks the row.
+        let mut screen = Screen::new(40, 4);
+        screen.classify("상태 6");
+        assert_eq!(screen.classify("\x1b[1;6H7"), Change::Rewrite);
+        assert_eq!(screen.classify("\x1b[1;7H8"), Change::Rewrite);
+        // The mark fades once the row stops ticking.
+        screen.now += VOLATILE_FOR;
+        assert_eq!(screen.classify("\x1b[1;8H9"), Change::Growing);
+    }
+
+    #[test]
+    fn text_replacing_a_spinner_streams_at_once() {
+        let mut screen = Screen::new(40, 4);
+        screen.classify("⠋ waiting");
+        screen.classify("\r⠹ waiting");
+        screen.classify("\r⠸ waiting");
+        // Replaced in place by text of another width.
+        screen.classify("\r\x1b[2K답");
+        assert_eq!(screen.classify("변"), Change::Growing);
+        // Cleared first, then streamed.
+        screen.classify("\r\n⠋ 1");
+        screen.classify("\r⠹ 1");
+        screen.classify("\r\x1b[2K");
+        screen.classify("다");
+        assert_eq!(screen.classify("음"), Change::Growing);
+    }
+
+    #[test]
+    fn full_scrollback_shifts_rows_without_losing_streaming() {
+        let mut screen = Screen::with_history(20, 3, 4);
+        for i in 0..10 {
+            screen.classify(&format!("line {i}\r\n"));
+        }
+        screen.classify("답변");
+        assert_eq!(screen.classify("입니다\r\n다음"), Change::Growing);
+        assert_eq!(screen.classify(" 줄\r\n"), Change::Growing);
+        // A ticking counter keeps its mark while the rows above it scroll away.
+        screen.classify("상태 6");
+        screen.classify("\r상태 7");
+        screen.classify("\x1b[s\r\n\r\nscrolled\x1b[u");
+        assert_eq!(screen.classify("\x1b[1;7H8"), Change::Rewrite);
+    }
+
+    #[test]
+    fn ticking_rows_still_stream_when_text_arrives_in_bulk() {
+        let mut screen = Screen::new(80, 4);
+        screen.classify("tokens 9");
+        screen.classify("\x1b[1;8H8");
+        // A counter that jumps several characters at once is still a tick.
+        assert_eq!(screen.classify("\x1b[1;8H8123"), Change::Rewrite);
+        screen.classify("\x1b[1;8H9123");
+        assert_eq!(screen.classify("45"), Change::Rewrite);
+        screen.classify("\x1b[1;8H912346");
+        // Generated text grows the row far past a tick.
+        assert_eq!(screen.classify(" and the answer starts here"), Change::Growing);
+    }
+
+    #[test]
+    fn slow_token_streaming_on_a_quiet_row_is_immediate() {
+        let mut screen = Screen::new(80, 4);
+        for token in ["The", " answer", " is", " 4", "2", "."] {
+            assert_eq!(screen.classify(token), Change::Growing, "{token}");
+        }
+        for token in ["답", "변", "입", "니", "다"] {
+            assert_eq!(screen.classify(token), Change::Growing, "{token}");
+        }
     }
 }

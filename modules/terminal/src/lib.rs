@@ -310,6 +310,7 @@ where
             s.startup.output_start(),
             std::mem::take(&mut s.view_changed),
             touched.as_ref(),
+            now,
         );
         let latest = s.previous.insert(frame);
         let mut out = s.cadence.take(latest, chat, now)?;

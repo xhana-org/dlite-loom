@@ -80,6 +80,8 @@ use chat::{Activity, Block};
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Frame {
     text_output:bool,
+    #[serde(skip)]
+    history: usize,
     pub(super) reports: super::reports::Status,
     mouse_start: Option<usize>,
     rows: Vec<Row>,
@@ -264,6 +266,7 @@ impl Frame {
         );
         Self {
             text_output:false,
+            history,
             mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
             reports: Default::default(),
             activity,
