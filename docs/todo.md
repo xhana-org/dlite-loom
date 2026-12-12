@@ -103,7 +103,7 @@ ui/screens/workspace/graph
 ### B8 (P3) 감사 보고서에서 남은 것
 - **#7 표시 판단이 프론트로 샘:** `Terminal.tsx` `joined`(`endsWith("  ")`), 모노 그리드 종류 목록, `run().bg==="#16181d"` 기본 배경 비교, 턴 종료 상태 목록. 블록 kind/state가 문자열.
 - **#4 셀 크기 8×22 단일 출처 아님:** `lib.rs` `TextAreaSizeRequest`, `local_shell` 픽셀 크기, `Terminal.tsx` `/22`·`*22`, CSS `lineHeight 22px`. 폰트·줌 바꾸면 클릭 좌표와 PTY 크기가 어긋남.
-- 방향은 `/mnt/project-files/dlite-loom/tech-debt-audit-2026-12-13.md` 항목 4·7 그대로.
+- 방향은 2026-12-13 기술부채 감사 보고서 항목 4·7 그대로 (kind/state enum, 백엔드가 `joined`·그리드 여부·팔레트 인덱스 전달, 프론트가 실측 셀 크기를 resize에 실어 보냄).
 
 ### B9 (P3) 웹뷰 기본 메뉴는 릴리스 빌드에서만 막음 (#12)
 - **어디:** `ui/shell/main.tsx`
