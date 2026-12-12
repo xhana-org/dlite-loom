@@ -123,7 +123,12 @@ pub(crate) struct Startup {
     menu: Option<(usize, usize, Option<u64>)>,
     dismissed: Option<u64>,
     arrow: Option<Instant>,
+    /// Session line number (`Frame::first` + row) where the chat starts, until the first
+    /// turn's echo shows where it really is.
     before: usize,
+    /// The first submission of the conversation. Its echo is where the chat starts, wherever
+    /// a redraw or a resize moves it.
+    pub(crate) from_turn: Option<u64>,
 }
 
 impl Startup {
@@ -188,7 +193,8 @@ impl Startup {
         }
         self.started = true;
         if let Some(frame) = screen {
-            self.before = frame
+            self.before = frame.first
+                + frame
                 .blocks
                 .iter()
                 .rfind(|b| b.kind == "prompt")
@@ -206,22 +212,6 @@ impl Startup {
 
     pub fn observe(&mut self, previous: Option<&Frame>, frame: &Frame, now: Instant) -> bool {
         if self.started {
-            // The startup boundary belongs to the session, not the banner's text.
-            // A redraw can move the first submitted prompt above its original row.
-            if self.before > 0 {
-                self.before = self.before.min(frame.rows.len());
-                if let Some(input) = frame.blocks.iter().find(|b| {
-                    b.kind == "input"
-                        && b.start < self.before
-                        && previous.is_some_and(|old| {
-                            !old.blocks
-                                .iter()
-                                .any(|prior| prior.kind == "input" && prior.start == b.start)
-                        })
-                }) {
-                    self.before = input.start;
-                }
-            }
             return false;
         }
         if frame.ended {
@@ -281,12 +271,28 @@ impl Startup {
         old != self.menu || moved
     }
 
-    pub fn output_start(&self) -> usize {
-        if self.started {
-            self.before
-        } else {
-            usize::MAX
+    /// Numbers the conversation's first submission once the chat has started; `turn` is the
+    /// number the next submission gets.
+    pub fn begin_at(&mut self, turn: u64) {
+        if self.started && self.from_turn.is_none() {
+            self.from_turn = Some(turn);
         }
+    }
+
+    /// The first chat row of a frame: the echo of the conversation's first submission, or the
+    /// row the chat started at until that echo shows.
+    pub fn output_start(&self, frame: &Frame) -> usize {
+        if !self.started {
+            return usize::MAX;
+        }
+        self.from_turn
+            .and_then(|from| {
+                frame
+                    .blocks
+                    .iter()
+                    .find(|b| b.turn.is_some_and(|turn| turn >= from))
+            })
+            .map_or_else(|| self.before.saturating_sub(frame.first), |b| b.start)
     }
 
     pub fn present(&self, frame: &mut Frame) {
@@ -308,12 +314,13 @@ impl Startup {
                     end,
                     heading_end: end,
                     percent: None,
+                    turn: None,
                 });
                 frame.activity.state = "choice";
             }
             return;
         }
-        let before = self.before;
+        let before = self.output_start(frame);
         frame.blocks.retain_mut(|block| {
             if block.end <= before {
                 return false;

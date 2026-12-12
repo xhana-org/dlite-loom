@@ -12,6 +12,8 @@ pub(super) struct Block {
     pub kind: &'static str,
     pub percent: Option<u8>,
     pub heading_end: usize,
+    /// For an input block: the submission it echoes, numbered in send order for the session.
+    pub turn: Option<u64>,
 }
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -30,7 +32,7 @@ pub(super) fn prompt(text: &str) -> Option<&str> {
     }
     let shell = ["➜", "$", "%", "λ"].into_iter().filter_map(|mark| text.strip_prefix(mark));
     for tail in patterns().composer_tail(text).into_iter().chain(shell) {
-        if tail.is_empty() || tail.starts_with(' ') {
+        if tail.is_empty() || tail.starts_with(char::is_whitespace) {
             return Some(tail.trim());
         }
     }
@@ -142,10 +144,18 @@ fn footer(
 
 // Only a completed PTY write may supply an input identity. Keep no second
 // copy of submitted text, which may never be echoed by the shell.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(crate) struct Submission {
     count: usize,
     digest: u64,
+    /// Send order within the session; not part of the identity.
+    pub(crate) turn: u64,
+}
+
+impl PartialEq for Submission {
+    fn eq(&self, other: &Self) -> bool {
+        (self.count, self.digest) == (other.count, other.digest)
+    }
 }
 
 impl Submission {
@@ -155,6 +165,7 @@ impl Submission {
         (count > 0).then(|| Self {
             count,
             digest: std::hash::Hasher::finish(&hash),
+            turn: 0,
         })
     }
 }
@@ -171,9 +182,10 @@ fn append(hash: &mut std::hash::DefaultHasher, text: &str) -> usize {
 
 // Each write can cover at most one range, in submission order. Visual line
 // breaks and the padding introduced by a TUI need not match the submitted text.
-fn echoes(lines: &[Line], mut log: &[Submission]) -> Vec<usize> {
+fn echoes(lines: &[Line], mut log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) {
     use std::hash::Hasher;
     let mut ends = vec![0; lines.len()];
+    let mut turns = vec![None; lines.len()];
     let mut limit = lines.len();
     let max = log.iter().map(|s| s.count).max().unwrap_or(0);
     for start in (0..lines.len()).rev() {
@@ -197,6 +209,7 @@ fn echoes(lines: &[Line], mut log: &[Submission]) -> Vec<usize> {
             let key = Submission {
                 count,
                 digest: hash.finish(),
+                turn: 0,
             };
             if !part.is_empty()
                 && let Some(index) = log.iter().rposition(|s| *s == key)
@@ -208,11 +221,12 @@ fn echoes(lines: &[Line], mut log: &[Submission]) -> Vec<usize> {
         }
         if let Some((index, end)) = matched {
             ends[start..end].fill(end);
+            turns[start] = Some(log[index].turn);
             log = &log[..index];
         }
         limit = start;
     }
-    ends
+    (ends, turns)
 }
 
 // Output is grouped by layout, not by the characters an agent happens to use:
@@ -228,9 +242,12 @@ pub(super) fn project(
     surface: bool,
     cursor: usize,
     ended: bool,
-    previous: Option<&Frame>,
+    // The last capture and how many rows the scrollback moved up since it.
+    previous: Option<(&Frame, usize)>,
     submitted: &[Submission],
 ) -> (Vec<Block>, Activity) {
+    let moved = previous.map_or(0, |(_, moved)| moved);
+    let previous = previous.map(|(frame, _)| frame);
     let mut blocks: Vec<Block> = Vec::new();
     let mut conversation = false;
     let mut editor = None;
@@ -239,16 +256,17 @@ pub(super) fn project(
     let mut cursor = if cursor == usize::MAX && !ended {
         previous
             .and_then(|f| f.blocks.iter().rfind(|b| b.kind == "prompt"))
-            .filter(|b| {
+            .and_then(|b| b.start.checked_sub(moved))
+            .filter(|&start| {
                 lines
-                    .get(b.start)
+                    .get(start)
                     .is_some_and(|l| patterns().is_composer(l.text.trim_start()))
             })
-            .map_or(cursor, |b| b.start)
+            .unwrap_or(cursor)
     } else {
         cursor
     };
-    let input = echoes(&lines, submitted);
+    let (input, turns) = echoes(&lines, submitted);
     let mut edges = super::startup::borders(&lines, cursor, &input);
     // A TUI can show the terminal cursor away from its composer (placed for an input method,
     // or caught mid-repaint). Its composer is still the one between the rules at the bottom;
@@ -278,6 +296,7 @@ pub(super) fn project(
                 heading_end: end,
                 kind,
                 percent,
+                turn: None,
             });
         }
     };
@@ -290,6 +309,7 @@ pub(super) fn project(
         }
         if input[i] > i {
             push(&mut blocks, i, input[i], "input", None);
+            blocks.last_mut().unwrap().turn = turns[i];
             conversation = true;
             item = None;
             i = input[i];
@@ -373,8 +393,15 @@ pub(super) fn project(
             continue;
         }
         let shown = |r: &Row| !r.runs.iter().all(|run| run.text.trim().is_empty());
+        // Every row muted: a status note wrapped by the agent itself, nothing to unfold.
+        if rows[block.start..block.end].iter().all(|r| r.muted || !shown(r)) {
+            block.kind = "note";
+            shaped.push(block);
+            continue;
+        }
         let mut heading = block.start + 1;
-        while heading < block.end && rows[heading - 1].wrap && !rows[heading].muted {
+        // A blank row after a wrap is padding a TUI wrote to the edge, not more of the heading.
+        while heading < block.end && rows[heading - 1].wrap && !rows[heading].muted && shown(&rows[heading]) {
             heading += 1;
         }
         // A tool call: its first line or the indented row right below it is muted. Everything
@@ -384,7 +411,7 @@ pub(super) fn project(
         let grew = previous.is_some_and(|p| {
             p.expanded
                 .iter()
-                .any(|&(start, len)| start == block.start && block.end - block.start > len)
+                .any(|&(line, len)| line == p.first + moved + block.start && block.end - block.start > len)
         });
         let tool = heading < block.end
             && lines[heading].indent > 0
@@ -408,6 +435,7 @@ pub(super) fn project(
                     heading_end: rest,
                     kind: if note { "note" } else { "flow" },
                     percent: None,
+                    turn: None,
                 });
             }
             continue;
@@ -428,6 +456,7 @@ pub(super) fn project(
             heading_end: rows.len(),
             kind: "surface",
             percent: None,
+            turn: None,
         }];
         editor = None;
     }
@@ -495,11 +524,12 @@ mod tests {
             })
             .collect();
         let cursor = rows.len() - 1;
-        let (blocks, activity) = project(&rows, false, cursor, false, previous, &log(sent));
+        let (blocks, activity) = project(&rows, false, cursor, false, previous.map(|p| (p, 0)), &log(sent));
         Frame {
             text_output: false,
             settling: false,
             history: 0,
+            first: 0,
             mouse_start: None,
             reports: Default::default(),
             agent: None,
@@ -510,6 +540,34 @@ mod tests {
             ended: false,
             expanded: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_reply_padded_to_the_edge_is_not_a_fold() {
+        // Codex writes a reply row out to the last column, so the terminal marks it wrapped and
+        // the next row is blank. Its muted "Worked for" line below is not tool output.
+        let row = |text: &str, wrap: bool, muted: bool| Row {
+            runs: vec![super::super::Run {
+                text: text.to_string(),
+                width: text.chars().count(),
+                fg: "#fff".into(),
+                bg: "#16181d".into(),
+                style: 0,
+                link: None,
+            }],
+            wrap,
+            aligned: false,
+            muted,
+        };
+        let rows = vec![
+            row("• 안녕하세요!", true, false),
+            row("", false, false),
+            row("  Worked for 2s • 4:47 AM", false, true),
+            row("", false, false),
+            row("› ", false, false),
+        ];
+        let (blocks, _) = project(&rows, false, 4, false, None, &[]);
+        assert_eq!(blocks[0].kind, "flow");
     }
 
     #[test]
@@ -560,6 +618,7 @@ mod tests {
         );
         assert!(!gate.observe(Some(&a), &b, now));
         assert!(gate.input(&Input::Submit("hello".into()), Some(&a), None, now));
+        gate.begin_at(0);
         let blank = screen(&["", "", ""], Some(&a));
         gate.observe(Some(&a), &blank, now);
         gate.observe(Some(&blank), &b, now);
@@ -570,7 +629,7 @@ mod tests {
         gate.present(&mut redraw);
         assert_eq!(redraw.blocks[0].start, 0);
         assert_eq!(redraw.blocks[0].kind, "input");
-        let (blocks, _) = project(&a.rows, false, usize::MAX, false, Some(&a), &[]);
+        let (blocks, _) = project(&a.rows, false, usize::MAX, false, Some((&a, 0)), &[]);
         assert!(blocks.iter().any(|b| b.kind == "prompt" && b.start == 2));
     }
 
@@ -700,6 +759,7 @@ mod tests {
                 &frame.rows.iter().map(Line::read).collect::<Vec<_>>(),
                 &log(&["not echoed"])
             )
+            .0
             .iter()
             .all(|end| *end == 0)
         );
