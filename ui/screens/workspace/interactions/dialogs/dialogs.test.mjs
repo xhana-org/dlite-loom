@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { assemble, buildQuotaDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { GROUPS } from "../../settings/catalog.ts";
+
+const button = (id) => () => ({ kind: "button", id, label: id, run() {} });
+const none = () => null;
+const blueprint = (over) => ({ title: "t", size: "narrow", nav: false, header: [], banner: [], sections: [], footer: [], ...over });
+
+test("assemble drops null items and keeps blueprint order", () => {
+  const specs = { items: { a: button("a"), gone: none, c: button("c") }, sections: {} };
+  const view = assemble(blueprint({ header: ["c", "gone", "a"], footer: ["gone"] }), specs, {});
+  assert.deepEqual(view.header.map((i) => i.id), ["c", "a"]);
+  assert.deepEqual(view.footer, []);
+});
+
+test("assemble flattens section lists and drops empty sections without empty text", () => {
+  const note = { kind: "note", id: "n", text: "x" };
+  const specs = { items: {}, sections: {
+    many: () => [{ id: "one", title: "1", items: [note] }, { id: "two", title: "2", items: [] }],
+    waiting: () => ({ id: "three", title: "3", items: [], empty: "nothing yet" }),
+    gone: none,
+  } };
+  const view = assemble(blueprint({ sections: ["gone", "many", "waiting"] }), specs, {});
+  assert.deepEqual(view.sections.map((s) => s.id), ["one", "three"]);
+});
+
+test("assemble passes the context and the status", () => {
+  const specs = { items: { a: (ctx) => (ctx.show ? button("a")() : null) }, sections: {}, status: (ctx) => ctx.status };
+  assert.equal(assemble(blueprint({ header: ["a"] }), specs, { show: false }).header.length, 0);
+  const view = assemble(blueprint({ header: ["a"] }), specs, { show: true, status: "failed" });
+  assert.equal(view.header.length, 1);
+  assert.equal(view.status, "failed");
+});
+
+test("parseCount takes whole numbers within limits", () => {
+  const rule = { min: 500, max: 100000 };
+  assert.equal(parseCount("5000", rule), 5000);
+  assert.equal(parseCount(" 12,000 ", rule), 12000);
+  assert.equal(parseCount("499", rule), null);
+  assert.equal(parseCount("100001", rule), null);
+  assert.equal(parseCount("5e3", rule), null);
+  assert.equal(parseCount("-1", rule), null);
+  assert.equal(parseCount("", rule), null);
+});
+
+const settings = (over) => ({
+  values: { "chat.historyLines": 5000, "usage.showUsed": false }, rules: [], problem: null, native: true,
+  failure: "", save() {}, close() {}, ...over,
+});
+
+test("each setting has one row and the settings window shows every group", () => {
+  const keys = GROUPS.flatMap((group) => group.rows.map((row) => row.key));
+  assert.equal(new Set(keys).size, keys.length);
+  const view = buildSettingsDialog(settings());
+  assert.deepEqual(view.sections.map((s) => s.id), GROUPS.map((g) => g.id));
+  assert.ok(view.nav);
+});
+
+test("settings fields follow the backend's rules and wait for them", () => {
+  const saved = [];
+  const rules = [
+    { key: "chat.historyLines", kind: "count", min: 500, max: 100000, default: 5000 },
+    { key: "usage.showUsed", kind: "toggle", default: false },
+  ];
+  const view = buildSettingsDialog(settings({ rules, save: (key, value) => saved.push([key, value]), problem: "FORMAT", failure: "x" }));
+  const fields = view.sections.flatMap((s) => s.items);
+  const count = fields.find((f) => f.id === "chat.historyLines");
+  assert.equal(count.kind, "count");
+  assert.equal(count.fallback, 5000);
+  const toggle = fields.find((f) => f.id === "usage.showUsed");
+  assert.equal(toggle.kind, "choice");
+  assert.equal(toggle.value, "off");
+  toggle.pick("on");
+  assert.deepEqual(saved, [["usage.showUsed", true]]);
+  assert.equal(view.banner[0].tone, "warn");
+  assert.equal(view.status, "x");
+  const waiting = buildSettingsDialog(settings()).sections.flatMap((s) => s.items);
+  assert.ok(waiting.every((f) => f.kind === "note" && f.text === "불러오는 중…"));
+});
+
+test("the quota window has one section per agent and locks refresh while one runs", () => {
+  const report = (agent, over) => ({ agent, name: agent, windows: [], error: null, manual: false, fetched_at: null, ...over });
+  const windows = [{ label: "five_hour", scope: null, used_pct: 80, resets_at: null, summary: true }];
+  const ctx = { reports: [report("claude", { windows }), report("agy", { manual: true })], used: false, busy: "claude",
+    choose() {}, refresh() {}, close() {} };
+  const view = buildQuotaDialog(ctx);
+  assert.deepEqual(view.header.map((i) => [i.id, i.pressed]), [["show-left", true], ["show-used", false], ["close", undefined]]);
+  assert.deepEqual(view.sections.map((s) => s.id), ["claude", "agy"]);
+  const [claude, agy] = view.sections;
+  assert.deepEqual(claude.items.map((i) => [i.kind, i.percent, i.level]), [["meter", 20, "warn"]]);
+  assert.equal(claude.actions[0].label, "조회 중…");
+  assert.ok(agy.actions[0].disabled);
+  assert.equal(agy.items[0].kind, "note");
+  assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).sections.length, 0);
+  assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).empty, "로그인된 에이전트가 없습니다.");
+});
