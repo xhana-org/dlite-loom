@@ -180,7 +180,7 @@ const errors:Record<string,string>={
   closed:"셸이 종료되었습니다.",
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
   choice:"고른 모델이나 effort를 이 CLI에 쓸 수 없습니다. 선택을 확인하세요.",
-  queued:"CLI 입력칸이 준비되면 앞서 보낸 내용을 차례로 넣는 중입니다. 잠시 후 다시 보내 주세요.",
+  unsent:"CLI 입력칸을 찾지 못해 보낸 내용을 넣지 못했어요. 입력창에 되돌려 두었으니 다시 보내 주세요.",
   provider:"다른 에이전트가 실행 중입니다. 그 에이전트를 종료한 뒤 보내면 고른 에이전트로 시작합니다.",
   resize:"터미널 크기를 조정하지 못했습니다.",
   // An agent with no details key keeps its fold as it is; nothing to report.
@@ -482,6 +482,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   });
   // Last dot state sent to the sidebar, kept outside signals (SUI 1.1).
   let reported:Reported=null;
+  /** The last batch of unsent prompts handed back; the first frame only sets where to start. */
+  let unsentSeq:number|undefined;
   function navigate(){
     fastUntil=performance.now()+400;
     resting=false;
@@ -595,6 +597,17 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     setStatus(()=>"연결 실패");
     setError(()=>"로컬 셸에 연결하지 못했습니다.");
   }
+  // Prompts the agent never took go back into the composer, after anything typed since.
+  function restoreUnsent(next:Frame){
+    const seq=next.unsent?.seq??0;
+    const first=unsentSeq===undefined;
+    if(seq===unsentSeq)return;
+    unsentSeq=seq;
+    if(first||!next.unsent)return;
+    const back=next.unsent.texts.join("\n\n");
+    composer.value=composer.value?`${composer.value}\n\n${back}`:back;
+    setError(()=>errors.unsent!);
+  }
   async function poll(){
     if(disposed||polling)return;
     polling=true;
@@ -625,6 +638,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
             quiet=window.setTimeout(()=>setReceiving(()=>false),800);
           }
           present(next,chat());
+          restoreUnsent(next);
           agentRunning=!!next.agent;
           reportsSending=next.reports.sending;
           const report=reportOf(next,reported);

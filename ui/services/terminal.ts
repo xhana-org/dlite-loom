@@ -20,7 +20,7 @@ export type Activity = {
 export type Frame = {
   /** Session line number of rows[0]; keeps counting as the scrollback drops old rows. */
   first:number;
-  text_output:boolean; agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; settling:boolean; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
+  text_output:boolean; agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; unsent:Unsent|null; settling:boolean; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
 type Size = { cols:number; rows:number };
 /** Where something sent to the agent came from: Enter in the terminal, the chat composer, or the app itself. */
 export type Origin = "terminal"|"chat"|"engine";
@@ -38,6 +38,8 @@ export type ChatView = { history:{ epoch:number; first:number; turns:Turn[] }; s
 export type AgentWait = "applying"|"busy"|"draft";
 /** Which parts of the running agent's model and effort are known; the rest show as unknown. */
 export type AgentKnown = { model:boolean; effort:boolean };
+/** Prompts sent in chat that never reached the agent; `seq` grows with every new batch. */
+export type Unsent = { seq:number; texts:string[] };
 export type Input = "SendReports" | "DismissBackup" | "Expand" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Ask:{choice:Choice; prompt:string} } | { Switch:Choice } |
   { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 

@@ -6,7 +6,7 @@ mod launch;
 pub use launch::{shell_env, Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
-pub use display::{AgentKnown, AgentWait, ChatStore, ChatView, Frame};
+pub use display::{AgentKnown, AgentWait, ChatStore, ChatView, Frame, Unsent};
 pub use loom_contract::{AgentCall, ChatCursor};
 use loom_contract::ChatOrigin;
 pub use input::Input;
@@ -162,6 +162,8 @@ struct Session<P> {
     chat: Arc<ChatStore>,
     /// The agent shows its tool details after its expand key; the next prompt hides them first.
     detail: bool,
+    /// The last prompts the queue gave up on.
+    unsent: Option<Unsent>,
 }
 /// A model or effort picked in chat while the agent this window started runs: the CLI's own
 /// commands wait for the agent to be idle with an empty editor. A change the CLI cannot make
@@ -331,6 +333,7 @@ where
             archive: Default::default(),
             chat: Default::default(),
             detail: false,
+            unsent: None,
         })));
         drop(sessions);
         drop(replaced);
@@ -383,7 +386,15 @@ where
                 return Ok(());
             }
             _ if s.reports.busy() => return Err("sending"),
-            Input::Submit(_) | Input::Ask { .. } if s.queue.has_prompt() => return Err("queued"),
+            // A send while the first prompt still waits for the agent's editor goes behind it,
+            // except an answer to the menu the agent shows before its editor (trust, update).
+            Input::Submit(prompt) | Input::Ask { prompt, .. }
+                if s.queue.has_prompt() && !s.startup.asking() =>
+            {
+                s.queue.push(launch::Line::prompt(prompt));
+                e.dirty = true;
+                return Ok(());
+            }
             Input::Switch(choice) => {
                 switch(&mut s.launched, s.applied.as_ref(), &mut s.queue, choice);
                 e.dirty = true;
@@ -742,6 +753,7 @@ where
             let ready = launch::Ready {
                 editor_empty: editor.as_deref() == Some(""),
                 quiet: now.saturating_duration_since(e.output_at) >= launch::QUIET,
+                asking: s.startup.asking(),
             };
             if let Some(line) = s.queue.next(ready, now) {
                 // A switch is the app's own command; a prompt waiting behind it is the user's.
@@ -782,10 +794,16 @@ where
                 });
             }
         }
-        // A queue that gave up leaves the agent on what it runs now.
+        // A queue that gave up leaves the agent on what it runs now, and its prompts go back
+        // to the user.
         if s.queue.is_empty() && s.launched != s.applied {
             s.launched.clone_from(&s.applied);
         }
+        let lost = s.queue.take_lost();
+        if !lost.is_empty() {
+            s.unsent = Some(Unsent { seq: s.unsent.as_ref().map_or(1, |u| u.seq + 1), texts: lost });
+        }
+        frame.unsent = s.unsent.clone();
         frame.agent = s.launched.clone();
         frame.agent_known = s.known;
         drop(e);
@@ -999,6 +1017,62 @@ mod tests {
     }
 
     #[test]
+    fn a_trust_menu_at_launch_takes_its_answer_and_the_prompt_follows() {
+        use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let console = Console::<FakeShell>::default();
+        console.start("t1", 60, 8, None).unwrap();
+        let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let typed = |written: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned();
+        let pick = Choice { provider: "claude".into(), model: "opus".into(), effort: "high".into() };
+        let unsent = |console: &Console<FakeShell>| {
+            let session = console.session("t1").unwrap();
+            let s = session.lock().unwrap();
+            s.previous.as_ref().and_then(|f| f.unsent.clone())
+        };
+
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame("t1", true);
+        console.input("t1", Input::Ask { choice: pick.clone(), prompt: "hello".into() }).unwrap();
+        settle();
+        typed(&written);
+
+        // The agent asks whether to trust the folder before it draws its editor.
+        out.write_all(b"\r\n\x1b]133;C\x07\x1b[2J\x1b[H Trust this folder?\r\n\xe2\x9d\xaf 1. Yes\r\n  2. No").unwrap();
+        settle();
+        console.frame("t1", true);
+        console.frame("t1", true);
+        assert!(console.session("t1").unwrap().lock().unwrap().startup.asking());
+        // The answer from chat reaches the menu instead of waiting behind the prompt.
+        console.input("t1", Input::Submit("1".into())).unwrap();
+        settle();
+        assert_eq!(typed(&written), "1\r");
+
+        // Then the editor shows and the first prompt goes in.
+        out.write_all(b"\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
+        settle();
+        console.frame("t1", true);
+        thread::sleep(Duration::from_millis(700));
+        console.frame("t1", true);
+        settle();
+        assert_eq!(typed(&written), "\x1b[200~hello\x1b[201~\r");
+        assert_eq!(unsent(&console), None);
+
+        // A prompt still waiting when the agent exits goes back to the user.
+        console.input("t1", Input::Submit("later".into())).unwrap();
+        let more = Choice { model: "sonnet".into(), ..pick.clone() };
+        console.input("t1", Input::Ask { choice: more, prompt: "after the switch".into() }).unwrap();
+        out.write_all(b"\x1b]133;D;0\x07\r\n\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame("t1", true);
+        let back = unsent(&console).unwrap();
+        assert_eq!(back.seq, 1);
+        assert!(back.texts.contains(&"after the switch".to_owned()), "{back:?}");
+    }
+
+    #[test]
     fn a_chat_choice_starts_the_agent_then_types_the_prompt_and_switches_later() {
         use std::time::Duration;
         let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
@@ -1025,13 +1099,18 @@ mod tests {
         out.write_all(b"\r\n\x1b]133;C\x07\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
         settle();
         console.frame("t1", true);
-        assert_eq!(console.input("t1", Input::Submit("too soon".into())), Err("queued"));
+        // A send while the first prompt waits goes behind it.
+        console.input("t1", Input::Submit("too soon".into())).unwrap();
         // A hidden tab keeps reading while the prompt waits in the launch queue.
         assert!(!console.rest("t1", || {}));
         thread::sleep(Duration::from_millis(700));
         console.frame("t1", true);
         settle();
         assert_eq!(typed(&written), "\x1b[200~hello\x1b[201~\r");
+        thread::sleep(Duration::from_millis(700));
+        console.frame("t1", true);
+        settle();
+        assert_eq!(typed(&written), "\x1b[200~too soon\x1b[201~\r");
         assert_eq!(console.session("t1").unwrap().lock().unwrap().launched, Some(pick("opus", "high")));
 
         // A new choice for the running session goes through its own commands, then the prompt.
@@ -1221,6 +1300,7 @@ mod tests {
     #[test]
     fn enter_in_the_terminal_view_starts_the_chat_at_the_agents_draft() {
         use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let console = Console::<FakeShell>::default();
         console.start("t1", 40, 8, None).unwrap();
         let (mut out, _written) = FAKE.lock().unwrap().take().unwrap();
@@ -1249,6 +1329,7 @@ mod tests {
     #[test]
     fn the_agents_expand_key_shows_details_and_a_prompt_hides_them_first() {
         use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let console = Console::<FakeShell>::default();
         console.start("x1", 40, 8, None).unwrap();
         let (mut out, written) = FAKE.lock().unwrap().take().unwrap();

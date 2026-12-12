@@ -140,6 +140,14 @@ pub struct AgentKnown {
     pub effort: bool,
 }
 
+/// Prompts sent in chat that never reached the agent: its editor did not show in time, or it
+/// exited first. `seq` grows with every new batch, so a reader hands each batch back once.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Unsent {
+    pub seq: u64,
+    pub texts: Vec<String>,
+}
+
 /// What a switch picked in chat waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -168,6 +176,7 @@ pub struct Frame {
     /// Why a model or effort switch picked in chat has not reached the agent yet.
     pub(super) agent_wait: Option<AgentWait>,
     pub(super) agent_known: AgentKnown,
+    pub(super) unsent: Option<Unsent>,
     mouse_start: Option<usize>,
     rows: Vec<Row>,
     blocks: Vec<Block>,
@@ -219,6 +228,7 @@ impl Frame {
         out.agent = self.agent.clone();
         out.agent_wait = self.agent_wait;
         out.agent_known = self.agent_known;
+        out.unsent.clone_from(&self.unsent);
         out.ended = self.ended;
         out.settling = true;
         out
@@ -468,6 +478,7 @@ impl Frame {
             reports: Default::default(),
             agent: None,
             agent_wait: None,
+            unsent: None,
             agent_known: Default::default(),
             activity,
             rows,
