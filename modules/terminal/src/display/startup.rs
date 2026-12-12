@@ -249,6 +249,10 @@ impl Startup {
             (Some(i), Some(j)) => Some(i.min(j)),
             (i, j) => i.or(j),
         };
+        // A live composer below the notice means the agent is waiting for a prompt, not a
+        // pick: an informational box above it (an update notice at launch) asks nothing.
+        let composer = frame.blocks.iter().rfind(|b| b.kind == "prompt").map(|b| b.start);
+        let anchor = anchor.filter(|&i| composer.is_none_or(|row| row < start + i));
         self.menu = if let Some(i) = anchor {
             // Only the question/choice identifies a menu. Surrounding rows are live.
             let key = hash(
