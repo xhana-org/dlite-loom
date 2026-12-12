@@ -695,6 +695,51 @@ mod tests {
         );
     }
 
+    // Codex opens with an "Update available" box above its banner when a newer version is out.
+    // The box only informs; with the composer live below it, a chat send is the first prompt.
+    #[test]
+    fn an_update_notice_above_a_live_composer_is_not_a_menu() {
+        use crate::{Input, display::startup::Startup};
+        use std::time::Instant;
+        let now = Instant::now();
+        let rule = "────────────────────────────────────────────────────";
+        let lines = [
+            "╭──────────────────────────────────────────╮",
+            "│ ✨Update available! 0.177.1 -> 0.177.3   │",
+            "│ Run npm install -g @openai/codex to update│",
+            "╰──────────────────────────────────────────╯",
+            "",
+            ">_ OpenAI Codex (v0.177.1)",
+            "",
+            "/init - create an AGENTS.md file with instructions for Codex",
+            "",
+            "                         ⚠ 5h limit: only <1% left",
+            rule,
+            "› Ask Codex to do anything",
+            rule,
+            "  GPT-6-Luna low · ~ · Context 0% used",
+        ];
+        let mut frame = screen(&lines, None);
+        (frame.blocks, frame.activity) = project(&frame.rows, false, 11, false, None, &[]);
+        frame.cursor = Some((11, 2));
+        assert!(frame.blocks.iter().any(|b| b.kind == "prompt" && b.start == 11));
+        let mut gate = Startup::default();
+        gate.observe(None, &frame, now);
+        let mut out = frame.clone();
+        gate.present(&mut out);
+        assert!(out.blocks.iter().all(|b| b.kind != "choice"));
+        assert_ne!(out.activity.state, "choice");
+        assert!(gate.input(&Input::Submit("안녕".into()), Some(&frame), None, now));
+        assert!(gate.started);
+        // The same notice with no composer below it (Codex's update menu) is still a choice.
+        let menu = screen(&["✨Update available! 0.177.1 -> 0.177.3", "› 1. Update now", "  2. Skip"], None);
+        let mut gate = Startup::default();
+        gate.observe(None, &menu, now);
+        let mut out = menu.clone();
+        gate.present(&mut out);
+        assert_eq!(out.blocks[0].kind, "choice");
+    }
+
     // Typing in the terminal view leaves the draft in the TUI's own composer. Claude Code
     // hides the terminal cursor and draws its own, so the composer must be found by its
     // paired rules alone, draft or not.
