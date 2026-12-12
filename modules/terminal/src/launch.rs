@@ -457,21 +457,17 @@ pub(crate) struct Ready {
 }
 
 impl Queue {
-    /// Lines that follow a launch or a send; they give up after `WAIT` without an empty editor.
-    pub fn set(&mut self, items: Vec<Line>, now: Instant) {
-        self.items = items.into();
-        self.not_before = Some(now + GAP);
-        self.deadline = Some(now + WAIT);
-    }
     /// Switch commands picked while the agent works: they wait as long as the work takes.
     pub fn wait(&mut self, items: Vec<Line>, now: Instant) {
         self.items = items.into();
         self.not_before = Some(now);
         self.deadline = None;
     }
-    /// Adds a prompt after the lines already waiting.
-    pub fn push(&mut self, line: Line) {
+    /// Adds a prompt after the lines already waiting. The user is waiting on it, so the queue
+    /// gives up after `WAIT` (handing it back) rather than wait on the agent forever.
+    pub fn push(&mut self, line: Line, now: Instant) {
         self.items.push_back(line);
+        self.deadline.get_or_insert(now + WAIT);
     }
     /// Drops the waiting lines; the prompts among them are kept for `take_lost`.
     pub fn clear(&mut self) {
@@ -505,15 +501,19 @@ impl Queue {
             self.clear();
             return None;
         }
+        // A switch waits for a still screen so it never lands in the middle of the agent's work;
+        // once the user sent a prompt behind it, the empty editor is enough.
         if !ready.editor_empty
-            || head.then.is_some() && !ready.quiet
+            || head.then.is_some() && !ready.quiet && !self.has_prompt()
             || self.not_before.is_some_and(|t| now < t)
         {
             return None;
         }
         self.not_before = Some(now + GAP);
-        self.deadline = Some(now + WAIT);
-        self.items.pop_front()
+        let line = self.items.pop_front();
+        // The next line gets its own wait; an empty queue keeps none for a later send.
+        self.deadline = (!self.items.is_empty()).then_some(now + WAIT);
+        line
     }
 }
 
@@ -646,18 +646,18 @@ mod tests {
         let text = |line: Option<Line>| line.map(|l| l.text);
         let mut queue = Queue::default();
         let sonnet = choice("claude", "sonnet", "");
-        let lines = choice("claude", "opus", "").switch_lines(&sonnet).unwrap();
-        queue.set(lines.into_iter().chain([Line::prompt("hello".into())]).collect(), start);
-        assert_eq!(queue.next(ready(true, true), start), None);
-        assert_eq!(queue.next(ready(false, true), start + GAP), None);
-        // A switch waits for a still screen; the prompt after it only for an empty editor.
-        assert_eq!(queue.next(ready(true, false), start + GAP), None);
-        let first = queue.next(ready(true, true), start + GAP).unwrap();
+        queue.wait(choice("claude", "opus", "").switch_lines(&sonnet).unwrap(), start);
+        // A switch alone waits for a still screen with an empty editor.
+        assert_eq!(queue.next(ready(true, false), start), None);
+        assert_eq!(queue.next(ready(false, true), start), None);
+        let first = queue.next(ready(true, true), start).unwrap();
         assert_eq!((first.text.as_str(), first.then), ("/model sonnet", Some(sonnet)));
-        assert_eq!(queue.next(ready(true, true), start + GAP), None);
-        assert_eq!(text(queue.next(ready(true, false), start + GAP * 2)).as_deref(), Some("hello"));
+        // A send goes once the editor is empty again, a gap after the line before it.
+        queue.push(Line::prompt("hello".into()), start);
+        assert_eq!(queue.next(ready(true, true), start), None);
+        assert_eq!(text(queue.next(ready(true, false), start + GAP)).as_deref(), Some("hello"));
         assert!(queue.is_empty());
-        queue.set(vec![Line::prompt("late".into())], start);
+        queue.push(Line::prompt("late".into()), start);
         assert_eq!(queue.next(ready(false, true), start + WAIT), None);
         assert!(queue.is_empty());
         assert_eq!(queue.take_lost(), ["late"]);
@@ -665,12 +665,12 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_at_launch_does_not_use_up_the_wait() {
+    fn a_menu_before_the_conversation_does_not_use_up_the_wait() {
         let start = Instant::now();
         let mut queue = Queue::default();
-        queue.set(vec![Line::prompt("hello".into())], start);
+        queue.push(Line::prompt("hello".into()), start);
         let asking = Ready { editor_empty: false, quiet: true, asking: true };
-        // The user reads the trust question for longer than the wait; the prompt stays.
+        // The user reads the trust question for longer than the wait; the send stays.
         assert_eq!(queue.next(asking, start + WAIT * 2), None);
         let empty = Ready { editor_empty: true, quiet: false, asking: false };
         assert_eq!(queue.next(empty, start + WAIT * 2 + GAP).map(|l| l.text).as_deref(), Some("hello"));
@@ -678,7 +678,21 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_picked_during_work_waits_as_long_as_the_work() {
+    fn a_send_behind_a_switch_never_waits_forever() {
+        let start = Instant::now();
+        let mut queue = Queue::default();
+        let lines = choice("claude", "sonnet", "").switch_lines(&choice("claude", "opus", "")).unwrap();
+        queue.wait(lines, start);
+        queue.push(Line::prompt("hello".into()), start);
+        // The agent never shows an empty editor (a picker it opened, say): the send comes back.
+        let stuck = Ready { editor_empty: false, quiet: true, asking: false };
+        assert_eq!(queue.next(stuck, start + WAIT), None);
+        assert!(queue.is_empty());
+        assert_eq!(queue.take_lost(), ["hello"]);
+    }
+
+    #[test]
+    fn a_switch_picked_during_work_waits_until_the_work_ends_or_a_send() {
         let start = Instant::now();
         let mut queue = Queue::default();
         let target = choice("claude", "opus", "max");
@@ -691,9 +705,9 @@ mod tests {
         assert!(queue.switching() && !queue.has_prompt());
         let busy = Ready { editor_empty: true, quiet: false, asking: false };
         assert_eq!(queue.next(busy, start + WAIT * 3), None);
-        queue.push(Line::prompt("next".into()));
+        // Once the user sends, an empty editor is enough: the agent takes input again.
+        queue.push(Line::prompt("next".into()), start + WAIT * 3);
         assert!(queue.has_prompt());
-        let idle = Ready { editor_empty: true, quiet: true, asking: false };
-        assert_eq!(queue.next(idle, start + WAIT * 3).map(|l| l.text).as_deref(), Some("/model opus"));
+        assert_eq!(queue.next(busy, start + WAIT * 3).map(|l| l.text).as_deref(), Some("/model opus"));
     }
 }
