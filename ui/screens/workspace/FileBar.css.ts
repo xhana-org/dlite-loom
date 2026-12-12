@@ -1,5 +1,11 @@
 import { style } from "@vanilla-extract/css";
 import { vars as v } from "../../shared/tokens/theme.css";
+export const prompt = style({
+  background: v.color.surface,
+  color: v.color.text,
+  border: `1px solid ${v.color.border}`,
+  padding: v.space.md,
+});
 export const toolbar = style({
   paddingBlock: v.space.xs,
   fontSize: v.font.size.sm,

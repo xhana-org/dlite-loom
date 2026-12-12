@@ -9,6 +9,7 @@
     /shell : 진입점(main.tsx)·전역 스타일·루트 조립
     /screens/workspace : 그래프·속성·문서와 화면 상태 (파일별 역할은 architecture.md)
     /services/bundle.ts : 내보내기 진단 및 일괄 쓰기 IPC
+    /services/window.ts : 창 닫기 요청 구독과 종료
     /services/files.ts : 프로젝트 열기와 저장 IPC
     /services/bake.ts : templates·bake IPC 및 입출력 타입
     /shared/components/Firewall.tsx : 위젯별 오류 표시

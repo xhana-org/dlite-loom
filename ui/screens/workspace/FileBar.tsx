@@ -1,4 +1,5 @@
-import { action, createMemo, createSignal, Show } from "solid-js";
+import { watchClose, closeWindow } from "../../services/window";
+import { action, onSettled, createMemo, createSignal, Show } from "solid-js";
 import { openProject, saveProject, type Target } from "../../services/files";
 import { sample } from "./state/graph";
 import { routingSample } from "./state/routingSample";
@@ -47,8 +48,17 @@ export function FileBar(props: { onExport: () => void }) {
     name: "FileBar.dirty",
   });
   let locked = false;
+  let prompt: HTMLDialogElement | undefined;
+  function failed() {
+    setError(() => "IPC");
+  }
+  onSettled(() => watchClose(() => {
+    if (locked || prompt?.open) return;
+    if (dirty()) prompt?.showModal();
+    else void closeWindow().catch(failed);
+  }, failed));
 
-  async function run(op: Operation, approved = false) {
+  async function run(op: Operation, approved = false, exit = false) {
     if (locked) return;
     setError(() => undefined);
     if (op !== "save" && op !== "saveAs" && dirty() && !approved) {
@@ -90,6 +100,7 @@ export function FileBar(props: { onExport: () => void }) {
         if (!result) return;
         setTarget(() => result);
         setSaved(() => revision);
+        if (exit && revision === w.state.revision) await closeWindow();
       }
     } catch (reason) {
       setError(() => (typeof reason === "string" ? reason : "IPC"));
@@ -101,6 +112,20 @@ export function FileBar(props: { onExport: () => void }) {
   }
   return (
     <div class={[bar, css.toolbar]}>
+      <dialog ref={prompt} class={css.prompt} aria-label="종료 확인">
+        <p>변경 사항을 저장하고 종료할까요?</p>
+        <div class={bar}>
+          <button onClick={() => prompt?.close()}>취소</button>
+          <button onClick={() => {
+            prompt?.close();
+            void closeWindow().catch(failed);
+          }}>버리고 종료</button>
+          <button onClick={() => {
+            prompt?.close();
+            void run("save", false, true);
+          }}>저장 후 종료</button>
+        </div>
+      </dialog>
       <Show
         when={!confirm()}
         fallback={

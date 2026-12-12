@@ -35,7 +35,8 @@
 | services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
 | exportDialog/ExportDialog.tsx | 사전 진단, 편집 대상 이동, 내보내기 결과 |
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
-| FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체 확인 |
+| services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
+| FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체·종료 확인 |
 | Workspace.tsx | 그래프·속성·문서 패널 조립 |
 | graph/Graph.tsx | SVG 노드 이동, 연결 선택 |
 | inspector/Inspector.tsx | 속성, 스택, 스크립트 등록 |
