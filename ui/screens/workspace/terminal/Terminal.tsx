@@ -2,7 +2,6 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { AgentPicker } from "./AgentPicker";
-import type { Choice } from "../../../services/agents";
 import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
@@ -181,7 +180,6 @@ const errors:Record<string,string>={
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
   choice:"고른 모델이나 effort를 이 CLI에 쓸 수 없습니다. 선택을 확인하세요.",
   unsent:"CLI 입력칸을 찾지 못해 보낸 내용을 넣지 못했어요. 입력창에 되돌려 두었으니 다시 보내 주세요.",
-  provider:"다른 에이전트가 실행 중입니다. 그 에이전트를 종료한 뒤 보내면 고른 에이전트로 시작합니다.",
   resize:"터미널 크기를 조정하지 못했습니다.",
   // An agent with no details key keeps its fold as it is; nothing to report.
   expand:"",
@@ -247,8 +245,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const [error,setError]=createSignal("");
   const [elapsed,setElapsed]=createSignal<number|null>(null);
   const [receiving,setReceiving]=createSignal(false);
-  // Provider, model and effort for the next send; null types the text into the shell as it is.
-  let agentChoice:Choice|null=null;
   let sentAt:number|undefined, quiet=0;
   const activity=()=>frame()?.activity;
   const reports=()=>frame()?.reports;
@@ -514,8 +510,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     writing=true;
     const value=composer.value;
     const answering=state()==="choice";
-    const input:Input=agentChoice&&!answering?{Ask:{choice:agentChoice,prompt:value}}:{Submit:value};
-    if(await write(input)){
+    if(await write({Submit:value})){
       if(composer.value===value)composer.value="";
       if(!answering)markSubmission();
       feed.scrollTop=feed.scrollHeight;
@@ -858,12 +853,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         </Show>
       </Show>
       <div hidden={chat()}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
-      <Show when={native}>
+      <Show when={native&&frame()?.agent}>{running=>
         <div hidden={!chat()}>
-          <AgentPicker running={frame()?.agent??null} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()}
-            onChange={next=>{agentChoice=next}} onSwitch={next=>void write({Switch:next})}
+          <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()}
+            onSwitch={next=>void write({Switch:next})}
             onError={message=>setError(()=>message)}/>
-        </div>
+        </div>}
       </Show>
       <Show when={chat()&&agentInfo().length}>
         <div class={css.agentInfo} aria-label="에이전트 정보">

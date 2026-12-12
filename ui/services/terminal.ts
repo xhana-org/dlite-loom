@@ -40,7 +40,7 @@ export type AgentWait = "applying"|"busy"|"draft";
 export type AgentKnown = { model:boolean; effort:boolean };
 /** Prompts sent in chat that never reached the agent; `seq` grows with every new batch. */
 export type Unsent = { seq:number; texts:string[] };
-export type Input = "SendReports" | "DismissBackup" | "Expand" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Ask:{choice:Choice; prompt:string} } | { Switch:Choice } |
+export type Input = "SendReports" | "DismissBackup" | "Expand" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Switch:Choice } |
   { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Chat holds back an agent's first output this long after a submit and shows pending dots. 0 turns it off. */
