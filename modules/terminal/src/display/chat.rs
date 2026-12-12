@@ -366,26 +366,27 @@ pub(super) fn project(
         while heading < block.end && rows[heading - 1].wrap && !rows[heading].muted {
             heading += 1;
         }
-        let details = (heading..block.end)
-            .find(|&j| !(rows[j].muted && lines[j].indent > 0))
-            .unwrap_or(block.end);
-        if details > heading && !rows[block.start].muted {
+        // A tool call: its first line or the indented row right below it is muted. Everything
+        // indented under it is its output, muted or not (an expanded file read, a diff), and
+        // stays in the fold instead of becoming a bubble.
+        let tool = heading < block.end
+            && lines[heading].indent > 0
+            && shown(&rows[heading])
+            && (rows[block.start].muted || rows[heading].muted);
+        if tool {
+            // Text back at the margin is no longer indented under the call.
             let rest = block.end;
+            let end = (heading..rest)
+                .find(|&j| shown(&rows[j]) && lines[j].indent == 0)
+                .unwrap_or(rest);
             block.kind = "stack";
-            block.end = details;
             block.heading_end = heading;
+            block.end = end;
             shaped.push(block);
-            let mut start = details;
-            while start < rest && !shown(&rows[start]) {
-                start += 1;
-            }
-            if start > details {
-                shaped.push(Block { start: details, end: start, heading_end: start, kind: "gap", percent: None });
-            }
-            if start < rest {
-                let note = rows[start..rest].iter().all(|r| r.muted || !shown(r));
+            if end < rest {
+                let note = rows[end..rest].iter().all(|r| r.muted || !shown(r));
                 shaped.push(Block {
-                    start,
+                    start: end,
                     end: rest,
                     heading_end: rest,
                     kind: if note { "note" } else { "flow" },
@@ -660,7 +661,9 @@ mod tests {
     }
 
     #[test]
-    fn tool_and_report_share_one_repaint_without_losing_the_first_line() {
+    fn tool_output_stays_in_its_fold_even_when_not_muted() {
+        // Detail below a plain heading: the muted first detail marks the tool call, and the
+        // default-colored lines after it are still its output.
         let mut frame = screen(
             &["● run", "    tool detail", "  first", "  second", "❯ "],
             None,
@@ -668,10 +671,61 @@ mod tests {
         frame.rows[1].wrap = true;
         frame.rows[1].muted = true;
         let (blocks, _) = project(&frame.rows, false, 4, false, None, &[]);
-        assert_eq!((blocks[0].kind, blocks[0].end), ("stack", 2));
         assert_eq!(
-            (blocks[1].kind, blocks[1].start, blocks[1].end),
-            ("flow", 2, 4)
+            (blocks[0].kind, blocks[0].start, blocks[0].heading_end, blocks[0].end),
+            ("stack", 0, 1, 4)
+        );
+        assert_eq!(blocks[1].kind, "prompt");
+        // A collapsed group ("Read 1 file") is a dim line; expanded, its file lines are
+        // default-colored and may contain blank rows. One plain fold, never a bubble.
+        let mut frame = screen(
+            &[
+                "● 답변입니다.",
+                "",
+                "● Read 1 file (ctrl+o to expand)",
+                "",
+                "● 다음 답변",
+                "❯ ",
+            ],
+            None,
+        );
+        frame.rows[2].muted = true;
+        let (blocks, _) = project(&frame.rows, false, 5, false, None, &[]);
+        assert_eq!(
+            blocks.iter().map(|b| (b.kind, b.start, b.end)).collect::<Vec<_>>(),
+            [
+                ("flow", 0, 1),
+                ("gap", 1, 2),
+                ("note", 2, 3),
+                ("gap", 3, 4),
+                ("flow", 4, 5),
+                ("prompt", 5, 6),
+            ]
+        );
+        let mut frame = screen(
+            &[
+                "● Read 1 file (ctrl+o to collapse)",
+                "  ⎿  src/main.rs",
+                "     fn main() {",
+                "",
+                "         run();",
+                "     }",
+                "",
+                "● 다음 답변",
+                "❯ ",
+            ],
+            None,
+        );
+        frame.rows[0].muted = true;
+        let (blocks, _) = project(&frame.rows, false, 8, false, None, &[]);
+        assert_eq!(
+            blocks.iter().map(|b| (b.kind, b.start, b.heading_end, b.end)).collect::<Vec<_>>(),
+            [
+                ("stack", 0, 1, 6),
+                ("gap", 6, 7, 7),
+                ("flow", 7, 8, 8),
+                ("prompt", 8, 9, 9),
+            ]
         );
     }
 
