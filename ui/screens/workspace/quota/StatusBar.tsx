@@ -3,7 +3,8 @@ import { native } from "../../../services/external";
 import { quotaSnapshot, refreshQuota, type QuotaReport } from "../../../services/quota";
 import { changeSetting, setting } from "../state/settings";
 import { ERRORS, level, percent, span, visible } from "./format";
-import { QuotaDialog } from "./QuotaDialog";
+import { closeDialog, openDialog } from "../interactions/dialog";
+import { buildQuotaDialog } from "../interactions/dialogs";
 import * as css from "./Quota.css";
 
 /** The backend decides when each agent is read again; this only asks for the latest answer. */
@@ -12,7 +13,6 @@ const POLL_MS = 60_000;
 export function StatusBar() {
   const [reports,setReports] = createSignal<QuotaReport[]>([]);
   const used = () => setting("usage.showUsed");
-  const [open,setOpen] = createSignal(false);
   const [busy,setBusy] = createSignal<string|null>(null);
   const load = () => quotaSnapshot().then(next=>setReports(()=>next)).catch(console.error);
   onSettled(()=>{
@@ -34,9 +34,12 @@ export function StatusBar() {
     changeSetting("usage.showUsed",next).catch(console.error);
   }
   const shown = () => visible(reports());
+  const open = () => openDialog("quota",()=>buildQuotaDialog({
+    reports:shown(), used:used(), busy:busy(), choose, refresh, close:()=>closeDialog("quota"),
+  }));
   return (
     <footer class={css.bar}>
-      <button class={css.summary} title="사용량 자세히 보기" onClick={()=>setOpen(()=>true)}>
+      <button class={css.summary} title="사용량 자세히 보기" onClick={open}>
         <For each={shown()} fallback="사용량">{r=>(
           <span>
             <b>{r.name}</b>{" "}
@@ -51,9 +54,6 @@ export function StatusBar() {
         )}</For>
         <Show when={shown().length}><span>{used()?"사용됨":"남음"}</span></Show>
       </button>
-      <Show when={open()}>
-        <QuotaDialog reports={shown()} used={used()} busy={busy()} choose={choose} refresh={refresh} close={()=>setOpen(()=>false)}/>
-      </Show>
     </footer>
   );
 }

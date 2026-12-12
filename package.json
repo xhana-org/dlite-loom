@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --conditions=browser --test ui/screens/workspace/state/graph.test.mjs ui/screens/workspace/exportDialog/target.test.mjs ui/screens/workspace/interactions/menus/menus.test.mjs ui/screens/workspace/terminal/agentChoice.test.mjs ui/screens/workspace/state/workspaces.test.mjs ui/screens/workspace/settings/catalog.test.mjs",
+    "test": "node --conditions=browser --test ui/screens/workspace/state/graph.test.mjs ui/screens/workspace/exportDialog/target.test.mjs ui/screens/workspace/interactions/menus/menus.test.mjs ui/screens/workspace/terminal/agentChoice.test.mjs ui/screens/workspace/state/workspaces.test.mjs ui/screens/workspace/interactions/dialogs/dialogs.test.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

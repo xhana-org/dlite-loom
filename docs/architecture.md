@@ -91,6 +91,10 @@
 | interactions/menus/index.ts | 상황별 우클릭 메뉴 목록 전부(그래프·터미널·사이드바 빈 곳·워크스페이스·탭 칩)(블루프린트, `|` 구분선)와 단일 조립 경로 assemble — 메뉴를 보려면 이 파일 하나만 읽는다 |
 | interactions/menus/items.ts | 메뉴 항목 정의(대상별 id 유니언·문맥·항목 사전, null이면 빠짐)와 그래프 단축키 표 GRAPH_KEYS |
 | contextMenu/ContextMenu.tsx | 우클릭 메뉴 그리기·화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
+| interactions/dialog.ts | 다이얼로그 창구(화면에 하나만 열기·닫기)와 칸 모양(버튼·고르기·숫자·안내·막대), 섹션·보기 타입 |
+| interactions/dialogs/index.ts | 다이얼로그 목록 전부(설정·사용량)의 설계도(제목·크기·목차, 머리줄·알림·섹션·아래 줄 id 순서)와 단일 조립 경로 assemble — 다이얼로그를 보려면 이 파일 하나만 읽는다 |
+| interactions/dialogs/items.ts | 다이얼로그 칸·섹션 정의(다이얼로그별 id 유니언·문맥·사전, null이면 빠짐, 섹션 정의는 여러 섹션을 낼 수 있음)와 숫자 입력 검사 parseCount. 문맥만 읽는 순수 함수이고 신호·저장은 여는 자리가 문맥에 담는다 |
+| dialog/Dialog.tsx | 다이얼로그 껍데기 하나: 모달·Esc 닫기, 넓은 창의 왼쪽 목차, 섹션 머리(제목·흐린 글·버튼), 칸 그리기. 같은 id 칸은 제자리에서 고침(입력 중 칸 유지) |
 | graph/Graph.tsx | 휠·핀치 확대, 영역 다중 선택·묶음 이동, 스킬·모델 끌어 쌓기/Ctrl 복사, 스크립트 노드 쌓기·분리·Ctrl 공유 및 하위 스택 배치, 연결과 화살표 끝 재연결·해제, 네이티브 드롭 대상 선택 |
 | graph/Card.tsx | 노드 카드, 역할 아래 스택 카드, 가장자리 연결 영역과 포트 |
 | graph/ports.ts | 포트, 곡선 연결, 역할 간 평행 직선 양방향 화살표 |
@@ -109,12 +113,11 @@
 | state/models.ts | 모델 정의 파싱·직렬화, 선택 키, when 이력 병합 |
 | services/usage.ts | when 이력 읽기·쓰기 IPC |
 | services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회 IPC |
-| quota/StatusBar.tsx | 하단바, 에이전트별 summary 창(5h·주간)의 남음/사용됨 %, 1분마다 백엔드 최신값 요청, 로그인 없는 에이전트 숨김, 클릭 시 다이얼로그 |
-| quota/QuotaDialog.tsx | 모든 창의 막대·초기화 시각, 남음·사용됨 토글(설정 `usage.showUsed`), 에이전트별 다시 조회 |
+| quota/StatusBar.tsx | 하단바, 에이전트별 summary 창(5h·주간)의 남음/사용됨 %, 1분마다 백엔드 최신값 요청, 로그인 없는 에이전트 숨김, 누르면 사용량 다이얼로그(모든 창의 막대·초기화 시각, 남음·사용됨 토글 `usage.showUsed`, 에이전트별 다시 조회)를 연다 |
 | services/settings.ts | 설정 읽기·저장(바뀐 키만)·`settings-changed` 구독 IPC, 키 이름과 값 타입 |
 | state/settings.ts | 앱 전체가 함께 보는 설정 값(`setting(key)`), 바꾸면 바로 보이고 백엔드가 받아들인 값으로 맞춤, 실패 시 저장된 값으로 되돌림 |
-| settings/SettingsDialog.tsx | 타이틀바에서 여는 설정 창: 왼쪽 분류, 오른쪽 구역별 항목(숫자 입력·기본값 버튼, 두 가지 선택), 설정 파일 문제 안내 |
-| settings/catalog.ts | 설정 창의 구역과 항목(이름·설명·단위·선택지) 목록, 숫자 입력 검사. 한도와 기본값은 백엔드 `KEYS`에서 받음 |
+| settings/openSettings.ts | 타이틀바 톱니로 설정 다이얼로그를 연다: 설정 값·한도·문제·저장 실패를 문맥에 담음 |
+| settings/catalog.ts | 설정 창의 구역과 항목(이름·설명·단위·선택지) 목록. 한도와 기본값은 백엔드 `KEYS`에서 받음 |
 | git/Git.tsx | Git 화면: 보이는 워크스페이스의 폴더(고른 폴더는 워크스페이스 폴더가 됨), 작업 브랜치 표시·전환, 새 브랜치(이름·시작점) 만들고 전환, 기준 선택(자동=upstream), 화면이 보일 때 5초마다 새로 고침 |
 | git/Stack.tsx | 층 스택: 층 번호와 카드(작업 트리·스테이징·커밋), 펼치면 파일 목록(커밋 파일은 펼칠 때 조회), 파일을 누르면 hunk(작업 트리·스테이징은 새로 고침마다 다시 읽음) |
 | services/git.ts | git 스택·파일·hunk 조회, 폴더·기준 설정, 브랜치 전환·생성 IPC |

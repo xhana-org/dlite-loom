@@ -15,6 +15,10 @@ ui/screens/workspace/graph
 
 
 
+
+- 다이얼로그 레지스트리로 옮길 것 (interactions/dialogs)
+    설정·사용량은 옮겼다. 남은 것: 내보내기(exportDialog/ExportDialog.tsx, 진단 목록·이동 버튼·결과 단계가 있어 '목록' 칸 종류가 필요), 종료 확인(FileBar.tsx의 저장 안 한 변경 확인, 버튼 셋이라 아래 줄만 쓰면 됨), 소스 미리보기(terminal/SourcePreview.tsx, 코드 본문이라 '본문' 칸 종류가 필요).
+
 ---
 
 # 성능 부담 · 임시방편 정리 (2026-12-13, main 8e570a1 기준, PR #1~#23)

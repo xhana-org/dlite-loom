@@ -21,7 +21,8 @@ import * as css from "./Workspace.css";
 
 import { Terminal } from "./terminal/Terminal";
 import { ContextMenu } from "./contextMenu/ContextMenu";
-import { SettingsDialog } from "./settings/SettingsDialog";
+import { Dialog } from "./dialog/Dialog";
+import { openSettings } from "./settings/openSettings";
 import { startSettings } from "./state/settings";
 
 function Board(props:{edit:(id:string)=>void}) {
@@ -114,7 +115,6 @@ export function Workspace() {
     });
   });
   const editing = () => screen() === "bake";
-  const [settingsOpen,setSettingsOpen] = createSignal(false);
   onSettled(() => startSettings());
   const [notice, setNotice] = createSignal("");
   function failed() {
@@ -167,7 +167,7 @@ export function Workspace() {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
-    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles} openSettings={() => setSettingsOpen(() => true)}/>
+    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles} openSettings={openSettings}/>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>
@@ -210,7 +210,7 @@ export function Workspace() {
     </div>
     </div>
     <Firewall label="사용량"><StatusBar/></Firewall>
-    <Show when={settingsOpen()}><Firewall label="설정"><SettingsDialog close={() => setSettingsOpen(() => false)}/></Firewall></Show>
+    <Firewall label="다이얼로그"><Dialog/></Firewall>
     <ContextMenu/>
   </div>;
 }
