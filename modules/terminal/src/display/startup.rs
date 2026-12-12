@@ -26,10 +26,14 @@ pub(super) fn borders(lines: &[Line], cursor: usize, echoes: &[usize]) -> Option
         if echoes[i] != 0 || !text.starts_with(['›', '❯']) || choice(lines, i) {
             continue;
         }
+        // A TUI that hides the terminal cursor draws its own; its composer is the bottom one,
+        // whether it is empty or holds a draft typed in the terminal view.
         if cursor != i
             && !(cursor == usize::MAX
-                && text.chars().count() == 1
-                && lines[i + 1..].iter().filter(|l| l.width > 0).count() <= 4)
+                && lines[i + 1..].iter().filter(|l| l.width > 0).count() <= 4
+                && !lines[i + 1..]
+                    .iter()
+                    .any(|l| l.text.trim_start().starts_with(['›', '❯'])))
         {
             continue;
         }

@@ -20,7 +20,7 @@ pub(super) struct Activity {
     pub percent: Option<u8>,
 }
 
-fn prompt(text: &str) -> Option<&str> {
+pub(super) fn prompt(text: &str) -> Option<&str> {
     let path = text.strip_prefix("PS ").unwrap_or(text);
     if (text.starts_with("PS ") || path.as_bytes().get(1..3) == Some(b":\\"))
         && let Some((_, tail)) = path.split_once('>')
@@ -436,7 +436,7 @@ pub(super) fn project(
     } else if let Some(b) = last {
         activity.state = match b.kind {
             "surface" => "surface",
-            "prompt" if (b.start..b.end).contains(&cursor) => "prompt",
+            "prompt" if (b.start..b.end).contains(&cursor) || cursor == usize::MAX => "prompt",
             "input" if (b.start..b.end).contains(&cursor) => "editing",
             "progress" => {
                 activity.line = Some(b.start);
@@ -613,6 +613,31 @@ mod tests {
                 .iter()
                 .any(|b| b.start == 3 && b.kind == "flow")
         );
+    }
+
+    // Typing in the terminal view leaves the draft in the TUI's own composer. Claude Code
+    // hides the terminal cursor and draws its own, so the composer must be found by its
+    // paired rules alone, draft or not.
+    #[test]
+    fn a_draft_typed_in_the_terminal_stays_in_the_hidden_cursor_composer() {
+        let rule = "────────────────────────────────────────────────────";
+        let frame = screen(
+            &["● 답변입니다.", "", rule, "❯ 터미널에서 치던 중", rule, "  ? for shortcuts"],
+            None,
+        );
+        let (blocks, activity) = project(&frame.rows, false, usize::MAX, false, None, &[]);
+        assert_eq!(
+            blocks.iter().map(|b| (b.kind, b.start, b.end)).collect::<Vec<_>>(),
+            [("flow", 0, 1), ("gap", 1, 2), ("prompt", 3, 4), ("status", 5, 6)]
+        );
+        assert_eq!(activity.state, "prompt");
+        // An earlier echoed input between rules higher up is not the composer.
+        let frame = screen(
+            &[rule, "❯ 예전 입력", rule, "● 답변", "", "", "", "", "", "❯ 아래 다른 줄"],
+            None,
+        );
+        let (blocks, _) = project(&frame.rows, false, usize::MAX, false, None, &[]);
+        assert!(blocks.iter().all(|b| !(b.kind == "prompt" && b.start == 1)));
     }
 
     #[test]

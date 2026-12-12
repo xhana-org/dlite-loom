@@ -124,6 +124,33 @@ impl Frame {
         out.settling = true;
         out
     }
+    /// What the composer holds when Enter is pressed in the terminal view. Logged like a chat
+    /// submit, so its echo shows as the user's input and not as agent output.
+    pub(super) fn typed(&self) -> Option<String> {
+        let row = self
+            .cursor
+            .map(|(line, _)| line)
+            .or_else(|| self.blocks.iter().rfind(|b| b.kind == "prompt").map(|b| b.start))?;
+        if row >= self.rows.len() {
+            return None;
+        }
+        let mut start = row;
+        while start > 0 && self.rows[start - 1].wrap {
+            start -= 1;
+        }
+        let mut end = row + 1;
+        while end < self.rows.len() && self.rows[end - 1].wrap {
+            end += 1;
+        }
+        let lines: Vec<_> = self.rows.iter().map(layout::Line::read).collect();
+        if startup::choice(&lines, start) {
+            return None;
+        }
+        let text: String = lines[start..end].iter().map(|l| l.text.as_str()).collect();
+        chat::prompt(text.trim())
+            .filter(|tail| !tail.is_empty())
+            .map(str::to_owned)
+    }
     pub(super) fn screen_changed(&self, before: &Self) -> bool {
         self.cursor != before.cursor || self.rows != before.rows
     }
@@ -428,6 +455,46 @@ mod tests {
         assert_eq!(idle.activity.state, "prompt");
         assert_eq!(idle.activity.percent, None);
         assert_eq!(Frame::capture(&term, true).activity.state, "ended");
+    }
+
+    #[test]
+    fn enter_in_the_terminal_view_logs_the_composer_draft_as_input() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(30, 12);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        let rule = "─".repeat(30);
+        // Claude Code hides the cursor while the user types a draft.
+        parser.advance(
+            &mut term,
+            format!("\x1b[?25l● 이전 답변\r\n\r\n{rule}\r\n❯ hello\r\n{rule}\r\n  ? for shortcuts")
+                .as_bytes(),
+        );
+        let draft = Frame::capture(&term, false);
+        assert_eq!(draft.typed().as_deref(), Some("hello"));
+        let log = [Submission::new(&draft.typed().unwrap()).unwrap()];
+        parser.advance(
+            &mut term,
+            // The agent redraws in place: the draft becomes the echo above its answer.
+            format!("\x1b[3A\r\x1b[J❯ hello\r\n\r\n● 답변\r\n\r\n{rule}\r\n❯ \r\n{rule}").as_bytes(),
+        );
+        let answered = Frame::capture_after(&term, false, Some(&draft), &log);
+        let kinds: Vec<_> = answered.blocks.iter().map(|b| (b.kind, b.start)).collect();
+        assert!(kinds.contains(&("input", 2)), "{kinds:?}");
+        assert!(kinds.contains(&("flow", 4)), "{kinds:?}");
+
+        parser.advance(
+            &mut term,
+            format!("\x1b[2J\x1b[H{rule}\r\n Trust this folder?\r\n❯ 1. Yes\r\n  2. No").as_bytes(),
+        );
+        assert_eq!(Frame::capture(&term, false).typed(), None);
     }
 
     #[test]
