@@ -1,5 +1,6 @@
-import type { Prompt } from "../state/blocks";
 import * as local from "./Document.css";
+
+export type Prompt = { before:string; text:string; after:string; yaml:boolean };
 
 export function mountPrompt(
   host:HTMLElement, prompt:Prompt, original:string,

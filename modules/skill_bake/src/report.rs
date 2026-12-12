@@ -2,14 +2,9 @@ use super::{Feature, Node, Project, Direction};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+// Every role but the orchestrator reports its results.
 fn requires_report(project: &Project, node: &Node) -> bool {
-    if node.kind != "Role" {
-        return false;
-    }
-    let role = |id: &str| project.nodes.iter().any(|n| n.id == id && n.kind == "Role");
-    let sends = project.edges.iter().any(|e| e.communicate && e.from == node.id && role(&e.to));
-    let receives = project.edges.iter().any(|e| e.communicate && e.to == node.id && role(&e.from));
-    !sends || receives
+    node.kind == "Role" && !super::graph_rules().is_orchestrator(project, &node.id)
 }
 
 fn report_instruction(kind: &str) -> Value {

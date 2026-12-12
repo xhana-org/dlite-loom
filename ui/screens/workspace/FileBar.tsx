@@ -2,7 +2,7 @@ import { watchClose, closeWindow } from "../../services/window";
 import { layoutSession } from "./state/layout";
 import { action, createEffect, onSettled, createMemo, createSignal, Show } from "solid-js";
 import { openProject, saveProject, type Target } from "../../services/files";
-import { routingSample } from "./state/routingSample";
+import { seededSample } from "./state/routingSample";
 import { work as w } from "./state/workspaceStore";
 import { bar, grow, muted } from "./Workspace.css";
 import { register } from "./interactions/shortcuts";
@@ -95,7 +95,7 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
     try {
       if (op === "routing") {
         w.opening(true);
-        const data = routingSample();
+        const data = await seededSample();
         if (!await layouts.restore(data)) return;
         w.load(data);
         setSavedLayout(() => w.state.layoutRevision);

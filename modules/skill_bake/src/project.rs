@@ -46,12 +46,10 @@ impl Document {
             }
             scripts.insert(&s.id);
         }
-        let mut nodes = HashSet::new();
         for n in &p.nodes {
             if !unique(&n.id) {
                 return Err("ID");
             }
-            nodes.insert(&n.id);
             if (n.yaml && n.kind != "Entry")
                 || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script")
             {
@@ -78,22 +76,22 @@ impl Document {
                 }
             }
         }
+        let rules = super::graph_rules();
+        let kind = |id: &String| p.nodes.iter().find(|n| &n.id == id).map(|n| n.kind.as_str());
         let mut owned = HashSet::new();
         for n in &p.nodes {
             let mut seen = HashSet::new();
+            let mut held: BTreeMap<&str, usize> = BTreeMap::new();
             for id in &n.docked {
-                let Some(child) = p.nodes.iter().find(|c| &c.id == id) else {
+                let Some(child) = kind(id) else {
                     return Err("REFERENCE");
                 };
-                let shared = matches!(child.kind.as_str(), "SharedSkill" | "Script");
-                let allowed = if child.kind == "Script" {
-                    n.kind != "Script"
-                } else {
-                    n.kind == "Role" && (super::is_skill(&child.kind) || child.kind == "Model")
-                };
-                if !allowed
+                let count = held.entry(child).or_default();
+                *count += 1;
+                if !rules.can_hold(&n.kind, child)
+                    || rules.per_host(child).is_some_and(|limit| *count > limit)
                     || !seen.insert(id)
-                    || (!shared && !owned.insert(id))
+                    || (!rules.is_shared(child) && !owned.insert(id))
                 {
                     return Err("REFERENCE");
                 }
@@ -114,13 +112,14 @@ impl Document {
                     return Err("REFERENCE");
                 }
             }
-            if edge.target_port.is_some_and(|port| port >= 12)
-                || edge.source_port.is_some_and(|port| port >= 12)
-                || !nodes.contains(&edge.from)
-                || !nodes.contains(&edge.to)
-                || p.nodes.iter().any(|n| (n.id == edge.to && n.kind == "Entry")
-                    || (n.kind == "Script" && (n.id == edge.from || n.id == edge.to)))
+            let (Some(from), Some(to)) = (kind(&edge.from), kind(&edge.to)) else {
+                return Err("REFERENCE");
+            };
+            if edge.target_port.is_some_and(|port| port >= rules.ports())
+                || edge.source_port.is_some_and(|port| port >= rules.ports())
+                || !rules.can_end(from, to)
                 || edge.from == edge.to
+                || (rules.paired(from, to) && pairs.contains(&(&edge.to, &edge.from)))
                 || !pairs.insert((&edge.from, &edge.to))
             {
                 return Err("REFERENCE");

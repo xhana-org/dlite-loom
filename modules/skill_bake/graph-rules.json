@@ -1,0 +1,16 @@
+{
+  "ports": 12,
+  "children": {
+    "Shared": { "hosts": ["Role"] },
+    "Skill": { "hosts": ["Role"] },
+    "SharedSkill": { "hosts": ["Role"], "shared": true },
+    "Model": { "hosts": ["Role"], "perHost": 1, "orchestrator": false },
+    "Script": { "hosts": ["Entry", "Role", "Agent", "Shared", "Skill", "SharedSkill", "Model"], "shared": true }
+  },
+  "edges": {
+    "noTarget": ["Entry"],
+    "noEndpoint": ["Script"],
+    "pairs": [["Role", "Role"]]
+  },
+  "orchestrator": { "kind": "Role", "sendsTo": "Role", "receivesFrom": "Role" }
+}
