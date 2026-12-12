@@ -6,6 +6,11 @@ pub enum Input {
     Text(String),
     Paste(String),
     Submit(String),
+    /// A chat send with a provider picked: starts or switches the agent, then submits `prompt`.
+    Ask {
+        choice: crate::Choice,
+        prompt: String,
+    },
     QueueReport(String),
     SendReports,
     DismissBackup,
@@ -177,7 +182,7 @@ impl Input {
                     }
                 }
             }
-            Self::ChatClick { .. } | Self::Resize { .. }
+            Self::ChatClick { .. } | Self::Resize { .. } | Self::Ask { .. }
             | Self::QueueReport(_)
             | Self::SendReports
             | Self::DismissBackup => unreachable!(),

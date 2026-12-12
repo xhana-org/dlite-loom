@@ -1,6 +1,8 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
+import { AgentPicker } from "./AgentPicker";
+import type { Choice } from "../../../services/agents";
 import { dropText, openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
@@ -139,6 +141,9 @@ const errors:Record<string,string>={
   busy:"입력 대기열이 가득 찼습니다. 잠시 후 다시 시도하세요.",
   closed:"셸이 종료되었습니다.",
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
+  choice:"고른 모델이나 effort를 이 CLI에 쓸 수 없습니다. 선택을 확인하세요.",
+  queued:"CLI 입력칸이 준비되면 앞서 보낸 내용을 차례로 넣는 중입니다. 잠시 후 다시 보내 주세요.",
+  provider:"다른 에이전트가 실행 중입니다. 그 에이전트를 종료한 뒤 보내면 고른 에이전트로 시작합니다.",
   resize:"터미널 크기를 조정하지 못했습니다.",
 };
 
@@ -162,6 +167,8 @@ export function Terminal(){
   const [error,setError]=createSignal("");
   const [elapsed,setElapsed]=createSignal<number|null>(null);
   const [receiving,setReceiving]=createSignal(false);
+  // Provider, model and effort for the next send; null types the text into the shell as it is.
+  let agentChoice:Choice|null=null;
   let sentAt:number|undefined, quiet=0;
   const activity=()=>frame()?.activity;
   const reports=()=>frame()?.reports;
@@ -346,7 +353,7 @@ export function Terminal(){
     if(pending>=64){setError(()=>errors.busy!);return Promise.resolve(false)}
     pending++;
     const result=queue.then(()=>send(input)).then(()=>{
-      if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"ChatClick" in input))navigate();
+      if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"Ask" in input||"ChatClick" in input))navigate();
       return true;
     },e=>{
       setError(()=>errors[String(e)]??"입력을 전달하지 못했습니다.");
@@ -360,7 +367,8 @@ export function Terminal(){
     writing=true;
     const value=composer.value;
     const answering=state()==="choice";
-    if(await write({Submit:value})){
+    const input:Input=agentChoice&&!answering?{Ask:{choice:agentChoice,prompt:value}}:{Submit:value};
+    if(await write(input)){
       if(composer.value===value)composer.value="";
       if(!answering)markSubmission();
       feed.scrollTop=feed.scrollHeight;
@@ -604,6 +612,12 @@ export function Terminal(){
         </Show>
       </Show>
       <div hidden={chat()}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
+      <Show when={native}>
+        <div hidden={!chat()}>
+          <AgentPicker running={frame()?.agent??null} disabled={!live()}
+            onChange={next=>{agentChoice=next}} onError={message=>setError(()=>message)}/>
+        </div>
+      </Show>
       <div hidden={!chat()} class={css.compose}>
         <textarea ref={composer} rows={2} disabled={!live()} aria-label="셸에 보낼 내용"
           placeholder={state()==="choice"?"선택지 입력 또는 ↑ ↓ 이동 · Enter 확인":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}

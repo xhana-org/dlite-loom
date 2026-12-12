@@ -15,6 +15,8 @@
 | 6-6 | app → loom_terminal::Console::open_link + loom_file::terminal_link | terminal_link, 현재 프레임의 링크 확인과 로컬 UTF-8 소스 미리보기(2 MiB) 또는 HTTP(S) 브라우저 열기 |
 | 6-6 | app → storage_io::AppData → loom_file::read_seeded_json + loom_terminal::load_patterns | terminal-patterns.json v1, 첫 세션 시작 시 앱 데이터 폴더에 기본값 생성. notices·options·navigation·answers는 상호작용을 인식하는 Rust 정규식 배열이며(에이전트 실행 명령 인식은 `Agent::from_command`, 예전 파일의 launchers 항목은 무시) 앱 재시작 시 적용. 읽기나 컴파일 실패 시 사용자 파일을 보존하고 내장 데이터 사용. |
 | 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input, 창 단위 세션과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기) |
+| 6-6 | app → storage_io::AppData + loom_file + loom_terminal::CustomAgents | agent_catalog·save_agent_entry·save_agent_choice, 채팅 드롭다운 데이터. 내장 목록은 `modules/terminal/assets/agent-launch.json`(에이전트별 실행 인자 `model`·`effort`의 `{}` 치환, 세션 안 전환 명령 `switch_model`·`switch_effort`, 모델별 effort 목록)이고 앱 업데이트로 갱신된다. 사용자가 직접 입력한 프로바이더(셸 명령 한 단어)·모델과 마지막 선택은 `agent-choices.json`(프로바이더 32개·프로바이더당 모델 64개). 값은 따옴표 없이 모든 셸에서 한 단어로 읽히는 글자(영문·숫자·`. _ - : /`, `-`로 시작 금지)만 받는다 |
+| 6-6 | app → loom_terminal::Console::input(Ask) | 채팅 전송에 프로바이더가 골라져 있으면: 셸 마크가 프롬프트라고 할 때 선택대로 CLI를 실행하고 프롬프트는 에이전트 입력칸이 빈 채로 보일 때 넣음(90초 대기). 이 창이 띄운 세션이면 바뀐 모델·effort를 CLI 자체 명령으로 먼저 보내고(줄 사이 0.7초, 입력칸이 빈 뒤), 명령이 없는 변경은 다음 실행부터. 다른 프로바이더가 실행 중이면 거절(`provider`), 대기 중 새 전송은 거절(`queued`). 셸 마크가 없거나 사용자가 직접 띄운 에이전트에는 그대로 전송. terminal_frame.agent에 이 창이 띄운 선택 |
 | 6-6 | app → local_shell::quote_paths | terminal_drop_text, 터미널에 놓은 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요할 때 큰따옴표, `$`·백틱이 있으면 작은따옴표 / 그 외 POSIX·fish 작은따옴표), 공백 구분·끝 공백, 제어 문자·비 UTF-8 경로 제외. 채팅은 입력칸 커서에, 터미널은 한 번의 Paste로 넣음 |
 | 6-6 | app → loom_file::dropped_documents | import_documents, 터미널 밖(편집 화면·타이틀바)에 놓은 Markdown/YAML 읽기(32개·2 MiB) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
@@ -57,6 +59,9 @@
 |---|---|
 | terminal/Terminal.tsx | 초기 화면의 로컬 세션, 공유 프레임 표시와 입력, 파일 끌어놓기 안내와 경로 입력 |
 | services/terminal.ts | 셸 시작·화면 조회·입력·드롭 경로 인용 IPC |
+| services/agents.ts | 채팅 드롭다운 목록·직접 입력 추가/빼기·마지막 선택 저장 IPC |
+| terminal/AgentPicker.tsx | 채팅 입력칸 위 프로바이더 → 모델 → effort 선택(두 목록 맨 위 직접 입력, 모델을 고른 뒤 effort, 실행 중 세션과 다른 선택의 적용 시점 안내) |
+| terminal/agentChoice.ts | 선택 정규화, 모델별 effort, 실행 중 선택과의 비교(전환·다음 실행·다른 에이전트) |
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
 | services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
 | exportDialog/ExportDialog.tsx | 사전 진단, 편집 대상 이동, 내보내기 결과 |

@@ -2,6 +2,8 @@ mod patterns;
 pub use patterns::{load_patterns, DEFAULT_PATTERNS};
 mod display;
 mod input;
+mod launch;
+pub use launch::{Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
 pub use display::Frame;
@@ -122,6 +124,9 @@ struct Session<P> {
     tx: SyncSender<WriteRequest>,
     previous: Option<Frame>,
     submitted: Arc<Mutex<WriteLog>>,
+    /// The choice this window started the running agent with; cleared at the next shell prompt.
+    launched: Option<Choice>,
+    queue: launch::Queue,
 }
 pub struct Console<P>(Mutex<Option<Session<P>>>);
 impl<P> Default for Console<P> {
@@ -218,6 +223,8 @@ where
             tx,
             previous: None,
             submitted,
+            launched: None,
+            queue: Default::default(),
         });
         Ok(())
     }
@@ -263,8 +270,40 @@ where
                 return Ok(());
             }
             _ if s.reports.busy() => return Err("sending"),
+            Input::Submit(_) | Input::Ask { .. } if !s.queue.is_empty() => return Err("queued"),
             _ => {}
         }
+        // A chat send with a provider picked: start the agent with that choice at a shell prompt,
+        // switch a session this window started with the CLI's own commands, or send as it is.
+        let mut launched = None;
+        let input = match input {
+            Input::Ask { choice, prompt } => {
+                let command = choice.command()?;
+                if e.shell.seen && e.shell.at_prompt {
+                    let first = (!prompt.trim().is_empty()).then_some(prompt);
+                    launched = Some((choice, first));
+                    Input::Submit(command)
+                } else {
+                    match &s.launched {
+                        Some(running) if running.provider != choice.provider => return Err("provider"),
+                        Some(running) if *running != choice => {
+                            if let Some(mut lines) = running.switches(&choice) {
+                                if !prompt.trim().is_empty() {
+                                    lines.push(prompt);
+                                }
+                                s.queue.set(lines, Instant::now());
+                                s.launched = Some(choice);
+                                e.dirty = true;
+                                return Ok(());
+                            }
+                            Input::Submit(prompt)
+                        }
+                        _ => Input::Submit(prompt),
+                    }
+                }
+            }
+            other => other,
+        };
         let input = match input {
             Input::ChatClick { y, offset, text } => {
                 let x = display::click_column(&e.term, y, offset, &text).ok_or("mouse")?;
@@ -320,6 +359,10 @@ where
         let submit = matches!(&input, Input::Submit(_));
         let bytes = input.encode(*e.term.mode())?;
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
+        if let Some((choice, first)) = launched {
+            s.queue.set(first.into_iter().collect(), Instant::now());
+            s.launched = Some(choice);
+        }
         if entered {
             // The command now runs until the shell marks its next prompt.
             e.shell.at_prompt = false;
@@ -341,7 +384,7 @@ where
         let mut e = s.engine.lock().unwrap();
         e.flush_sync();
         let mut log = s.submitted.lock().unwrap();
-        if !e.dirty && !s.reports.busy() && !log.changed && !s.view_changed && let Some(latest) = &s.previous {
+        if !e.dirty && !s.reports.busy() && s.queue.is_empty() && !log.changed && !s.view_changed && let Some(latest) = &s.previous {
             drop(log);
             drop(e);
             let mut out = s.cadence.take(latest, chat, Instant::now())?;
@@ -362,6 +405,27 @@ where
         );
         s.reports.advance(&frame, *e.term.mode(), &s.tx);
         frame.reports = s.reports.status();
+        if e.shell.seen && e.shell.at_prompt {
+            s.launched = None;
+            s.queue.clear();
+        } else if !s.reports.busy()
+            && let Some(line) = s.queue.next(frame.editor_text().as_deref() == Some(""), Instant::now())
+        {
+            let sent = Input::Submit(line.clone())
+                .encode(*e.term.mode())
+                .ok()
+                .and_then(|bytes| s.tx.try_send((bytes, display::Submission::new(&line), None)).ok());
+            if sent.is_some() {
+                let now = Instant::now();
+                s.cadence.interact(now);
+                s.cadence.submitted(now);
+                let shell = display::startup::ShellView { at_prompt: false, command: None };
+                s.view_changed |= s.startup.input(&Input::Submit(line), s.previous.as_ref(), Some(&shell), now);
+            } else {
+                s.queue.clear();
+            }
+        }
+        frame.agent = s.launched.clone();
         drop(e);
         s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
         let now = Instant::now();
@@ -454,5 +518,87 @@ mod tests {
         let frame = Frame::capture_in(&e.term, false, None, &[], &mut directory);
         assert!(frame.has_link("/home/me/repo/src/lib.rs:7"));
         assert_eq!(directory.path, "/home/me/repo");
+    }
+
+    // A shell the test drives: what it prints goes in through a pipe, what the app writes is kept.
+    struct FakeShell;
+    struct Written(Arc<Mutex<Vec<u8>>>);
+    impl Write for Written {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    static FAKE: Mutex<Option<(std::io::PipeWriter, Arc<Mutex<Vec<u8>>>)>> = Mutex::new(None);
+    impl Shell for FakeShell {
+        type Reader = std::io::PipeReader;
+        type Writer = Written;
+        fn open(_: u16, _: u16) -> Option<(Self, Self::Reader, Self::Writer)> {
+            let (reader, writer) = std::io::pipe().ok()?;
+            let written = Arc::new(Mutex::new(Vec::new()));
+            *FAKE.lock().unwrap() = Some((writer, written.clone()));
+            Some((FakeShell, reader, Written(written)))
+        }
+        fn resize(&self, _: u16, _: u16) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_chat_choice_starts_the_agent_then_types_the_prompt_and_switches_later() {
+        use std::time::Duration;
+        let console = Console::<FakeShell>::default();
+        console.start(60, 8).unwrap();
+        let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let typed = |written: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned();
+        let pick = |model: &str, effort: &str| Choice {
+            provider: "claude".into(),
+            model: model.into(),
+            effort: effort.into(),
+        };
+        let ask = |choice: Choice, prompt: &str| Input::Ask { choice, prompt: prompt.into() };
+
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame(true);
+        console.input(ask(pick("opus", "high"), "hello")).unwrap();
+        settle();
+        assert_eq!(typed(&written), "claude --model opus --effort high\r");
+
+        // The agent starts and draws an empty editor; the prompt follows once it is there.
+        out.write_all(b"\r\n\x1b]133;C\x07\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
+        settle();
+        console.frame(true);
+        assert_eq!(console.input(Input::Submit("too soon".into())), Err("queued"));
+        thread::sleep(Duration::from_millis(700));
+        console.frame(true);
+        settle();
+        assert_eq!(typed(&written), "\x1b[200~hello\x1b[201~\r");
+        assert_eq!(console.0.lock().unwrap().as_ref().unwrap().launched, Some(pick("opus", "high")));
+
+        // A new choice for the running session goes through its own commands, then the prompt.
+        console.input(ask(pick("sonnet", "low"), "again")).unwrap();
+        let mut sent = String::new();
+        for _ in 0..30 {
+            thread::sleep(Duration::from_millis(100));
+            console.frame(true);
+            sent += &typed(&written);
+        }
+        assert_eq!(sent, "\x1b[200~/model sonnet\x1b[201~\r\x1b[200~/effort low\x1b[201~\r\x1b[200~again\x1b[201~\r");
+        let other = Choice { provider: "codex".into(), ..Default::default() };
+        assert_eq!(console.input(ask(other, "x")), Err("provider"));
+
+        // Back at the shell prompt, the next send launches again.
+        out.write_all(b"\x1b[?2004l\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame(true);
+        assert!(console.0.lock().unwrap().as_ref().unwrap().launched.is_none());
+        console.input(ask(pick("", ""), "")).unwrap();
+        settle();
+        assert_eq!(typed(&written), "claude\r");
     }
 }

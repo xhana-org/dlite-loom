@@ -502,6 +502,7 @@ mod tests {
             history: 0,
             mouse_start: None,
             reports: Default::default(),
+            agent: None,
             rows,
             blocks,
             activity,

@@ -1,0 +1,36 @@
+import type { Catalog, Choice, Provider } from "../../../services/agents";
+
+export const providerOf = (catalog:Catalog|undefined, key:string):Provider|undefined =>
+  catalog?.providers.find(p=>p.key===key);
+
+/** Effort levels for the picked model; null when the provider takes no effort at all. */
+export function effortsOf(catalog:Catalog|undefined, choice:Choice):string[]|null{
+  const provider=providerOf(catalog,choice.provider);
+  if(!provider?.effort)return null;
+  return provider.models.find(m=>m.id===choice.model)?.efforts??[];
+}
+
+/** The choice with any model or effort the catalog no longer offers left to the CLI. */
+export function normalize(catalog:Catalog, choice:Choice|null):Choice|null{
+  const provider=choice&&providerOf(catalog,choice.provider);
+  if(!choice||!provider)return null;
+  const model=provider.models.some(m=>m.id===choice.model)?choice.model:"";
+  const effort=model&&effortsOf(catalog,{...choice,model})?.includes(choice.effort)?choice.effort:"";
+  return {provider:provider.key,model,effort};
+}
+
+/**
+ * What a send does to the agent this window started: nothing changes, the CLI switches with its
+ * own commands, the change waits for the next launch, or another agent is running.
+ */
+export function plan(running:Choice|null, choice:Choice, provider:Provider|undefined):"same"|"switch"|"next"|"other"|null{
+  if(!running)return null;
+  if(running.provider!==choice.provider)return "other";
+  if(running.model===choice.model&&running.effort===choice.effort)return "same";
+  const model=running.model===choice.model||choice.model!==""&&!!provider?.switch_model;
+  const effort=running.effort===choice.effort||choice.effort!==""&&!!provider?.switch_effort;
+  return model&&effort?"switch":"next";
+}
+
+export const describe = (choice:Choice, provider:Provider|undefined) =>
+  [provider?.name??choice.provider, choice.model||"기본 모델", choice.effort].filter(Boolean).join(" · ");

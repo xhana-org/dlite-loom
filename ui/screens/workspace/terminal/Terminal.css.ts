@@ -107,3 +107,12 @@ globalStyle(dots+" i",{
 globalStyle(dots+" i:nth-child(2)",{animationDelay:".15s"});
 globalStyle(dots+" i:nth-child(3)",{animationDelay:".3s"});
 globalStyle(feed+" article[data-kind=pending]",{padding:"9px 16px"});
+// Provider → model → effort row above the chat composer.
+export const picker=style({display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",width:"min(100%,880px)",margin:"auto"});
+globalStyle(picker+" :is(select,input)",{
+  background:c.surface,color:c.text,border,borderRadius:8,padding:"5px 8px",fontSize:v.font.size.sm,
+});
+globalStyle(picker+" input",{flex:"1 1 200px",minWidth:0});
+globalStyle(footer+" "+picker+" button",{padding:"5px 12px",borderRadius:8,fontWeight:600});
+globalStyle(footer+" "+picker+" button[data-quiet]",{background:"transparent",color:c.textMuted});
+export const pickerNote=style({color:c.textMuted,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0,flex:"1 1 160px"});

@@ -137,6 +137,8 @@ pub struct Frame {
     #[serde(skip)]
     history: usize,
     pub(super) reports: super::reports::Status,
+    /// What this window started the running agent with, if it did.
+    pub(super) agent: Option<super::Choice>,
     mouse_start: Option<usize>,
     rows: Vec<Row>,
     blocks: Vec<Block>,
@@ -185,6 +187,7 @@ impl Frame {
             }
         };
         out.reports = self.reports.clone();
+        out.agent = self.agent.clone();
         out.ended = self.ended;
         out.settling = true;
         out
@@ -403,6 +406,7 @@ impl Frame {
             history,
             mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
             reports: Default::default(),
+            agent: None,
             activity,
             rows,
             blocks,
