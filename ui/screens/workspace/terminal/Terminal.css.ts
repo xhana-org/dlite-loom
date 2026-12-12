@@ -58,6 +58,7 @@ globalStyle(feed+" article[data-kind=choice]",{
 globalStyle(feed+" article:is([data-kind=progress],[data-kind=note])",{
   marginBlock:6,fontSize:v.font.size.sm,color:c.textMuted,
 });
+globalStyle(feed+" article[data-kind=note]",{cursor:"pointer"});
 globalStyle(feed+" article[data-kind=progress]",{width:"100%"});
 export const label=style({fontSize:12,fontWeight:650,color:c.textMuted,marginBottom:3,userSelect:"none"});
 globalStyle(feed+" [data-kind=input] ."+label,{color:c.accent});

@@ -22,6 +22,9 @@ pub enum Input {
         ctrl: bool,
         alt: bool,
     },
+    /// Show (or hide again) the running agent's details for its tool calls, with the agent's own
+    /// key from the launch list. Agents that expand an item on a click get a `ChatClick` instead.
+    Expand,
     ChatClick {
         y: u16,
         offset: usize,
@@ -69,6 +72,7 @@ impl Input {
                 }
                 return Err("mouse");
             }
+            Self::Expand => return Err("expand"),
             Self::Click { x, y } => {
                 if !mode.intersects(Mode::MOUSE_MODE) || x == 0 || y == 0 {
                     return Err("mouse");

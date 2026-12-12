@@ -152,6 +152,8 @@ struct Session<P> {
     /// The agent the shell's marks say was started at the prompt, whose log `follow` reads.
     running: Option<Running>,
     queue: launch::Queue,
+    /// The agent shows its tool details after its expand key; the next prompt hides them first.
+    detail: bool,
 }
 /// A model or effort picked in chat while the agent this window started runs: the CLI's own
 /// commands wait for the agent to be idle with an empty editor. A change the CLI cannot make
@@ -315,6 +317,7 @@ where
             known: Default::default(),
             running: None,
             queue: Default::default(),
+            detail: false,
         })));
         drop(sessions);
         drop(replaced);
@@ -415,6 +418,38 @@ where
             }
             other => other,
         };
+        // The running agent: the one this window started, or the one the user typed.
+        let provider = s.launched.as_ref().map(|c| c.provider.clone())
+            .or_else(|| s.startup.agent.map(|a| a.key().to_owned()));
+        let expand = provider.as_deref().and_then(launch::expand_key);
+        let mut prefix = Vec::new();
+        let input = match input {
+            Input::Expand => {
+                // At the shell's own prompt the key would reach the shell, not an agent.
+                if e.shell.seen && e.shell.at_prompt {
+                    return Err("expand");
+                }
+                let key = expand.ok_or("expand")?;
+                s.detail = !s.detail;
+                key
+            }
+            // The agent's own key typed in the terminal view toggles the same details.
+            Input::Key { ref key, ctrl, shift: false, alt: false }
+                if matches!(&expand, Some(Input::Key { key: k, ctrl: c, .. }) if k == key && *c == ctrl) =>
+            {
+                s.detail = !s.detail;
+                input
+            }
+            // A prompt goes to the agent's editor, which its details view hides.
+            Input::Submit(text) if s.detail => {
+                if let Some(key) = expand {
+                    prefix = key.encode(*e.term.mode())?;
+                }
+                s.detail = false;
+                Input::Submit(text)
+            }
+            other => other,
+        };
         let input = match input {
             Input::ChatClick { y, offset, text } => {
                 let x = display::click_column(&e.term, y, offset, &text).ok_or("mouse")?;
@@ -489,7 +524,11 @@ where
             _ => None,
         };
         let started = started.as_deref();
-        let bytes = input.encode(*e.term.mode())?;
+        let mut bytes = input.encode(*e.term.mode())?;
+        if !prefix.is_empty() {
+            prefix.append(&mut bytes);
+            bytes = prefix;
+        }
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
         if let Some((choice, first)) = launched {
             s.queue.set(first.into_iter().map(launch::Line::prompt).collect(), Instant::now());
@@ -614,6 +653,7 @@ where
         s.reports.advance(&frame, *e.term.mode(), &s.tx);
         frame.reports = s.reports.status();
         if e.shell.seen && e.shell.at_prompt {
+            s.detail = false;
             s.launched = None;
             s.applied = None;
             s.running = None;
@@ -1101,5 +1141,35 @@ mod tests {
         console.input("t1", enter()).unwrap();
         // "codex" was the first submission, the draft the second.
         assert_eq!(started(), (true, Some(1)));
+    }
+
+    #[test]
+    fn the_agents_expand_key_shows_details_and_a_prompt_hides_them_first() {
+        use std::time::Duration;
+        let console = Console::<FakeShell>::default();
+        console.start("x1", 40, 8, None).unwrap();
+        let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let sent = || std::mem::take(&mut *written.lock().unwrap());
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame("x1", true);
+        // At the shell's prompt the key would reach the shell.
+        assert_eq!(console.input("x1", Input::Expand), Err("expand"));
+        console.input("x1", Input::Submit("claude".into())).unwrap();
+        out.write_all("\r\n\x1b]133;C\x07\u{276f}\u{a0}".as_bytes()).unwrap();
+        settle();
+        console.frame("x1", true);
+        sent();
+        console.input("x1", Input::Expand).unwrap();
+        settle();
+        assert_eq!(sent(), b"\x0f");
+        console.input("x1", Input::Submit("next".into())).unwrap();
+        settle();
+        assert_eq!(sent(), b"\x0fnext\r");
+        // Details are off again, so the next prompt goes as it is.
+        console.input("x1", Input::Submit("more".into())).unwrap();
+        settle();
+        assert_eq!(sent(), b"more\r");
     }
 }

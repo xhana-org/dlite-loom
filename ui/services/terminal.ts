@@ -22,7 +22,7 @@ type Size = { cols:number; rows:number };
 export type AgentWait = "applying"|"busy"|"draft";
 /** Which parts of the running agent's model and effort are known; the rest show as unknown. */
 export type AgentKnown = { model:boolean; effort:boolean };
-export type Input = "SendReports" | "DismissBackup" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Ask:{choice:Choice; prompt:string} } | { Switch:Choice } |
+export type Input = "SendReports" | "DismissBackup" | "Expand" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Ask:{choice:Choice; prompt:string} } | { Switch:Choice } |
   { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Chat holds back an agent's first output this long after a submit and shows pending dots. 0 turns it off. */

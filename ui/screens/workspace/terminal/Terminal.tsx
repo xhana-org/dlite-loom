@@ -176,6 +176,8 @@ const errors:Record<string,string>={
   queued:"CLI 입력칸이 준비되면 앞서 보낸 내용을 차례로 넣는 중입니다. 잠시 후 다시 보내 주세요.",
   provider:"다른 에이전트가 실행 중입니다. 그 에이전트를 종료한 뒤 보내면 고른 에이전트로 시작합니다.",
   resize:"터미널 크기를 조정하지 못했습니다.",
+  // An agent with no details key keeps its fold as it is; nothing to report.
+  expand:"",
 };
 
 /** How often a hidden tab reads its frame while it has a reason to (launch queues and reports
@@ -276,6 +278,14 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(e.defaultPrevented||!(details instanceof HTMLDetailsElement))return;
     e.preventDefault();
     animateFold(details,details.dataset.closing==="true"||!details.open);
+    if(chat())expandAgent(e);
+  }
+  // A fold only holds what the agent printed. Ask the agent to show the details too: a click
+  // where it takes clicks (it expands that item itself), otherwise its own details key. Either
+  // way the chat then shows what it draws.
+  function expandAgent(e:MouseEvent){
+    if(chatFrame()?.mouse_start!=null)clickChat(e,true);
+    else void write("Expand");
   }
   function animateFold(details:HTMLDetailsElement,opening:boolean){
     const summary=details.querySelector("summary")!;
@@ -323,11 +333,11 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   }
   const [source,setSource]=createSignal<SourcePreview|null>(null);
   let opening=false;
-  function clickChat(e:MouseEvent){
+  function clickChat(e:MouseEvent,summary=false){
     const snapshot=chatFrame();
     if(snapshot?.mouse_start==null||e.shiftKey||e.button!==0||!e.detail)return;
     const span=e.target instanceof Element?e.target.closest<HTMLElement>("[data-run]"):null;
-    if(!span||span.closest("summary")||!feed.contains(span))return;
+    if(!span||!!span.closest("summary")!==summary||!feed.contains(span))return;
     const index=Number(span.closest<HTMLElement>("[data-source-row]")?.dataset.sourceRow);
     const row=snapshot.rows[index];
     const y=index-snapshot.mouse_start+1;
@@ -357,7 +367,13 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(e instanceof KeyboardEvent&&e.key!=="Enter")return;
     if(e instanceof MouseEvent&&window.getSelection()?.toString())return;
     if(!target){
-      if(e instanceof MouseEvent&&chat())clickChat(e);
+      if(e instanceof MouseEvent&&chat()){
+        clickChat(e);
+        // A note is the agent's one-line summary of what it did ("Read 1 file"); without
+        // clicks of its own, the agent shows what it covers with its details key.
+        const note=e.target instanceof Element&&e.target.closest("article[data-kind=note]");
+        if(note&&chatFrame()?.mouse_start==null&&e.button===0&&!e.shiftKey)void write("Expand");
+      }
       return;
     }
     e.preventDefault();
@@ -438,7 +454,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"Ask" in input||"ChatClick" in input))navigate();
       return true;
     },e=>{
-      setError(()=>errors[String(e)]??"입력을 전달하지 못했습니다.");
+      const message=errors[String(e)]??"입력을 전달하지 못했습니다.";
+      if(message)setError(()=>message);
       return false;
     }).finally(()=>pending--);
     queue=result.then(()=>{});
@@ -495,6 +512,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(held&&ending[e.code]===held.key){held=null;clearTimeout(heldTimer)}
     if(chat()){
       if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void submit()}
+      // The agent's details key, as in its own terminal (the webview would open a file dialog).
+      else if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.code==="KeyO"){e.preventDefault();void write("Expand")}
       else if(!composer.value&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&
         (e.key.startsWith("Arrow")||e.key==="Escape")){
         e.preventDefault();

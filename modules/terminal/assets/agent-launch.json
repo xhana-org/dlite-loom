@@ -8,6 +8,7 @@
       "effort": ["--effort", "{}"],
       "switch_model": "/model {}",
       "switch_effort": "/effort {}",
+      "expand": "ctrl+o",
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "models": [
         { "id": "fable" },
