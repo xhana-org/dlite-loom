@@ -2,6 +2,7 @@ use super::{
     Frame, Row,
     layout::{Line, pinned},
 };
+use crate::patterns::patterns;
 use serde::Serialize;
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -27,10 +28,9 @@ pub(super) fn prompt(text: &str) -> Option<&str> {
     {
         return Some(tail.trim_start_matches('>').trim());
     }
-    for mark in ["›", "❯", "➜", "$", "%", "λ"] {
-        if let Some(tail) = text.strip_prefix(mark)
-            && (tail.is_empty() || tail.starts_with(' '))
-        {
+    let shell = ["➜", "$", "%", "λ"].into_iter().filter_map(|mark| text.strip_prefix(mark));
+    for tail in patterns().composer_tail(text).into_iter().chain(shell) {
+        if tail.is_empty() || tail.starts_with(' ') {
             return Some(tail.trim());
         }
     }
@@ -242,7 +242,7 @@ pub(super) fn project(
             .filter(|b| {
                 lines
                     .get(b.start)
-                    .is_some_and(|l| l.text.trim_start().starts_with(['›', '❯']))
+                    .is_some_and(|l| patterns().is_composer(l.text.trim_start()))
             })
             .map_or(cursor, |b| b.start)
     } else {
@@ -322,7 +322,7 @@ pub(super) fn project(
         // A TUI can leave the composer and its hints below a changing status line.
         if ((i..end).contains(&cursor) || edges.is_some_and(|(a, b)| a < i && i < b))
             && !super::startup::choice(&lines, i)
-            && logical.trim_start().starts_with(['›', '❯'])
+            && patterns().is_composer(logical.trim_start())
             && matches!(kind, "candidate" | "prompt")
         {
             editor = Some(blocks.len());
@@ -380,10 +380,16 @@ pub(super) fn project(
         // A tool call: its first line or the indented row right below it is muted. Everything
         // indented under it is its output, muted or not (an expanded file read, a diff), and
         // stays in the fold instead of becoming a bubble.
+        // Or it grew indented rows right after the user clicked it: the agent expanded it.
+        let grew = previous.is_some_and(|p| {
+            p.expanded
+                .iter()
+                .any(|&(start, len)| start == block.start && block.end - block.start > len)
+        });
         let tool = heading < block.end
             && lines[heading].indent > 0
             && shown(&rows[heading])
-            && (rows[block.start].muted || rows[heading].muted);
+            && (rows[block.start].muted || rows[heading].muted || grew);
         if tool {
             // Text back at the margin is no longer indented under the call.
             let rest = block.end;
@@ -501,6 +507,7 @@ mod tests {
             activity,
             cursor: Some((cursor, 0)),
             ended: false,
+            expanded: Vec::new(),
         }
     }
 
@@ -547,10 +554,11 @@ mod tests {
                 alt: false,
             },
             Some(&a),
+            None,
             now,
         );
         assert!(!gate.observe(Some(&a), &b, now));
-        assert!(gate.input(&Input::Submit("hello".into()), Some(&a), now));
+        assert!(gate.input(&Input::Submit("hello".into()), Some(&a), None, now));
         let blank = screen(&["", "", ""], Some(&a));
         gate.observe(Some(&a), &blank, now);
         gate.observe(Some(&blank), &b, now);
@@ -576,7 +584,7 @@ mod tests {
         gate.observe(None, &intro, now);
         gate.present(&mut out);
         assert!(out.blocks.is_empty());
-        assert!(!gate.input(&Input::Submit("codex".into()), Some(&intro), now));
+        assert!(!gate.input(&Input::Submit("codex".into()), Some(&intro), None, now));
         for lines in [
             vec!["Update available", "› 1. Update", "  2. Skip"],
             vec!["Trust this folder?", "› 1. Yes", "2. No", "3. Later"],
@@ -587,7 +595,7 @@ mod tests {
             let mut out = menu.clone();
             gate.present(&mut out);
             assert_eq!(out.blocks[0].kind, "choice");
-            assert!(gate.input(&Input::Submit("1".into()), Some(&menu), now));
+            assert!(gate.input(&Input::Submit("1".into()), Some(&menu), None, now));
             gate.observe(Some(&menu), &menu, now);
             gate.present(&mut out);
             assert!(out.blocks.is_empty());
@@ -605,13 +613,13 @@ mod tests {
             shift: false,
             alt: false,
         };
-        gate.input(&key("ArrowDown"), Some(&intro), now);
+        gate.input(&key("ArrowDown"), Some(&intro), None, now);
         assert!(!gate.observe(Some(&intro), &intro, now));
         let changed = screen(&["first", "❯ second"], None);
         assert!(gate.observe(Some(&intro), &changed, now));
-        assert!(gate.input(&key("Enter"), Some(&changed), now));
+        assert!(gate.input(&key("Enter"), Some(&changed), None, now));
         gate.observe(Some(&changed), &intro, now);
-        assert!(gate.input(&Input::Submit("hi".into()), Some(&intro), now));
+        assert!(gate.input(&Input::Submit("hi".into()), Some(&intro), None, now));
         let mut answer = with_log(
             &["Claude Code", "welcome", "❯ hi", "● answer", "❯ "],
             None,

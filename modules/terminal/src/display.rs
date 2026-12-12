@@ -47,6 +47,52 @@ struct Row {
     #[serde(skip)]
     muted: bool,
 }
+fn wrapped(term: &Term<super::Replies>, line: i32) -> bool {
+    let grid = term.grid();
+    line >= -(grid.history_size() as i32)
+        && grid[Line(line)][Column(grid.columns() - 1)].flags.contains(Flags::WRAPLINE)
+}
+
+/// Where the cursor sits: rows after the start of its logical line, and column.
+pub(super) fn input_position(term: &Term<super::Replies>) -> (usize, usize) {
+    let point = term.grid().cursor.point;
+    let mut rows = 0;
+    while wrapped(term, point.line.0 - rows as i32 - 1) {
+        rows += 1;
+    }
+    (rows, point.column.0)
+}
+
+/// The command on the cursor's logical line, from the position the shell marked as its start.
+pub(super) fn shell_command(term: &Term<super::Replies>, (rows, column): (usize, usize)) -> Option<String> {
+    let grid = term.grid();
+    let mut start = grid.cursor.point.line.0;
+    while wrapped(term, start - 1) {
+        start -= 1;
+    }
+    let first = start + rows as i32;
+    if first > grid.cursor.point.line.0 {
+        return None;
+    }
+    let mut text = String::new();
+    let mut line = first;
+    loop {
+        let row = &grid[Line(line)];
+        let from = if line == first { column } else { 0 };
+        for x in from..grid.columns() {
+            let cell = &row[Column(x)];
+            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                text.push(cell.c);
+            }
+        }
+        if !wrapped(term, line) || line + 1 >= grid.screen_lines() as i32 {
+            break;
+        }
+        line += 1;
+    }
+    Some(text.trim().to_owned())
+}
+
 // Resolve the clicked UTF-16 text offset against the live terminal cells.
 pub(super) fn click_column(term: &Term<super::Replies>, y: u16, offset: usize, text: &str) -> Option<u16> {
     if y == 0 || y as usize > term.grid().screen_lines() || !term.mode().intersects(TermMode::MOUSE_MODE) {
@@ -77,6 +123,7 @@ mod chat;
 pub(super) use chat::Submission;
 mod layout;
 mod links;
+pub(super) use links::Directory;
 mod cadence;
 pub(super) use cadence::{ChatCadence, touched};
 pub(super) mod startup;
@@ -96,8 +143,26 @@ pub struct Frame {
     activity: Activity,
     cursor: Option<(usize, usize)>,
     pub(super) ended: bool,
+    /// Items the user clicked in chat: first row and row count at the click. An agent that
+    /// expands an item in place on a click (Claude Code's "Read 1 file") grows it below.
+    #[serde(skip)]
+    expanded: Vec<(usize, usize)>,
 }
 impl Frame {
+    /// Records a chat click on screen row `y` (1-based), forwarded to the agent.
+    pub(super) fn clicked(&mut self, y: u16) {
+        let Some(row) = self.mouse_start.map(|first| first + y as usize - 1) else {
+            return;
+        };
+        if let Some(b) = self.blocks.iter().find(|b| (b.start..b.end).contains(&row)) {
+            let item = (b.start, b.end - b.start);
+            self.expanded.retain(|&(start, _)| start != item.0);
+            self.expanded.push(item);
+            if self.expanded.len() > 16 {
+                self.expanded.remove(0);
+            }
+        }
+    }
     #[cfg(test)]
     pub(super) fn has_link(&self, target: &str) -> bool {
         self.rows.iter().flat_map(|row| &row.runs).any(|run| run.link.as_deref()==Some(target))
@@ -180,13 +245,14 @@ impl Frame {
             width += take;
         }
         // Capture omits unstyled trailing spaces, including the prompt separator.
-        if column == 2 && matches!(text.as_str(), "›" | "❯") {
+        let marks = crate::patterns::patterns();
+        if column == 2 && marks.composer_tail(&text) == Some("") {
             return Some(String::new());
         }
         if width != column {
             return None;
         }
-        let draft = text.strip_prefix(['›', '❯'])?.strip_prefix(' ')?;
+        let draft = marks.composer_tail(&text)?.strip_prefix(' ')?;
         let full = row.runs.iter().map(|r| r.text.as_str()).collect::<String>();
         if !full.strip_prefix(&text)?.trim().is_empty() {
             // Only dim placeholder runs may follow an empty editor.
@@ -211,7 +277,7 @@ impl Frame {
     pub(super) fn capture_after(
         term: &Term<super::Replies>, ended: bool, previous: Option<&Self>, submitted: &[Submission],
     ) -> Self {
-        Self::capture_in(term, ended, previous, submitted, &mut String::new())
+        Self::capture_in(term, ended, previous, submitted, &mut Directory::default())
     }
 
     pub(super) fn capture_in(
@@ -219,7 +285,7 @@ impl Frame {
         ended: bool,
         previous: Option<&Self>,
         submitted: &[Submission],
-        directory: &mut String,
+        directory: &mut Directory,
     ) -> Self {
         let grid = term.grid();
         let history = grid.history_size();
@@ -320,6 +386,7 @@ impl Frame {
             rows.push(Row { runs, wrap, aligned, muted: visible && !plain });
         }
         links::annotate(&mut rows, directory);
+        let rows_len = rows.len();
         let (blocks, activity) = chat::project(
             &rows,
             surface,
@@ -339,6 +406,9 @@ impl Frame {
             blocks,
             cursor,
             ended,
+            expanded: previous
+                .map(|p| p.expanded.iter().copied().filter(|&(start, _)| start < rows_len).collect())
+                .unwrap_or_default(),
         }
     }
 }
@@ -495,6 +565,40 @@ mod tests {
             format!("\x1b[2J\x1b[H{rule}\r\n Trust this folder?\r\n❯ 1. Yes\r\n  2. No").as_bytes(),
         );
         assert_eq!(Frame::capture(&term, false).typed(), None);
+    }
+
+    #[test]
+    fn an_item_that_grows_after_a_chat_click_becomes_a_fold() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(40, 8);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        // Nothing here is dim or tinted, so color alone can't tell a tool call from a reply.
+        parser.advance(&mut term, "\x1b[?1000h● Read 1 file (ctrl+o to expand)\r\n\r\n❯ ".as_bytes());
+        let mut collapsed = Frame::capture(&term, false);
+        assert_eq!((collapsed.blocks[0].kind, collapsed.blocks[0].end), ("flow", 1));
+        let plain = collapsed.clone();
+        collapsed.clicked(1);
+        parser.advance(
+            &mut term,
+            "\x1b[H\x1b[K● Read 1 file (ctrl+o to collapse)\r\n\x1b[K  ⎿  src/main.rs\r\n\x1b[K     fn main() {}\r\n\x1b[K\r\n\x1b[K❯ ".as_bytes(),
+        );
+        let expanded = Frame::capture(&term, false);
+        let opened = Frame::capture_after(&term, false, Some(&collapsed), &[]);
+        let shape = |f: &Frame| (f.blocks[0].kind, f.blocks[0].heading_end, f.blocks[0].end);
+        assert_eq!(shape(&opened), ("stack", 1, 3));
+        // The click carries over to later frames.
+        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&opened), &[])), ("stack", 1, 3));
+        // Without the click, the same rows read as one reply with a nested list.
+        assert_eq!(shape(&expanded), ("flow", 3, 3));
+        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&plain), &[])), ("flow", 3, 3));
     }
 
     #[test]

@@ -60,13 +60,34 @@ export type Project = {
   /** Model definitions shared by every model node, edited as tab-indented text. */
   catalog?: Provider[];
 };
+/** A span of the template source in UTF-16 units; `key` marks a top-level tag or block. */
+export type SourceBlock = {
+  start: number;
+  end: number;
+  key?: string;
+  /** The editable heading in front of a generated collection; a YAML heading stays one `key:` line. */
+  prompt?: { start: number; end: number; yaml: boolean };
+};
 export type Result = {
   text: string;
   rows: {start:number; end:number; target:string|null; kind:string|null; delivery?:string}[][];
+  /** The n-th keyed block renders as bindings[n]. */
   bindings: string[];
+  blocks: SourceBlock[];
   issues: { code: string; key: string; line: number; column: number }[];
+};
+/** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
+export type GraphRules = {
+  ports: number;
+  children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number; orchestrator?: boolean }>>;
+  edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][] };
+  orchestrator: { kind: Kind; sendsTo: Kind; receivesFrom: Kind };
 };
 export const templates = () =>
   invoke<Readonly<Record<Kind | "YamlEntry", string>>>("templates");
+/** Document bodies for existing files: each text followed by the generated sections. */
+export const seedDocuments = (documents: [text: string, path: string][], preset: boolean) =>
+  invoke<string[]>("seed_documents", { documents, preset });
+export const graphRules = () => invoke<GraphRules>("graph_rules");
 export const bake = (project: Project, id: string) =>
   invoke<Result>("bake", { project, id });

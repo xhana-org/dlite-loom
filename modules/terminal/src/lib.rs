@@ -3,6 +3,7 @@ pub use patterns::{load_patterns, DEFAULT_PATTERNS};
 mod display;
 mod input;
 mod reports;
+mod shell_marks;
 pub use display::Frame;
 pub use input::Input;
 
@@ -14,6 +15,7 @@ use alacritty_terminal::{
     vte::ansi::Processor,
 };
 use loom_contract::Shell;
+use shell_marks::{Mark, Piece};
 use std::{
     io::{Read, Write},
     sync::{
@@ -67,12 +69,28 @@ impl EventListener for Replies {
 struct Engine {
     term: Term<Replies>,
     parser: Processor,
+    scanner: shell_marks::Scanner,
+    shell: shell_marks::ShellState,
     dirty: bool,
     ended: bool,
 }
 impl Engine {
     fn feed(&mut self, bytes: &[u8]) {
-        self.parser.advance(&mut self.term, bytes);
+        let Self { term, parser, scanner, shell, .. } = self;
+        scanner.scan(bytes, |piece| match piece {
+            Piece::Output(bytes) => parser.advance(term, bytes),
+            Piece::Mark(Mark::Prompt) => {
+                shell.seen = true;
+                shell.at_prompt = true;
+                shell.input = None;
+            }
+            Piece::Mark(Mark::Input) => shell.input = Some(display::input_position(term)),
+            Piece::Mark(Mark::Command) => {
+                shell.at_prompt = false;
+                shell.input = None;
+            }
+            Piece::Mark(Mark::Directory(path)) => shell.directory = Some(path),
+        });
         self.dirty = true;
     }
     fn flush_sync(&mut self) {
@@ -93,7 +111,7 @@ struct WriteLog {
     changed: bool,
 }
 struct Session<P> {
-    directory: String,
+    directory: display::Directory,
     cadence: display::ChatCadence,
     view_changed: bool,
     startup: display::startup::Startup,
@@ -144,6 +162,8 @@ where
         let engine = Arc::new(Mutex::new(Engine {
             term,
             parser: Processor::new(),
+            scanner: Default::default(),
+            shell: Default::default(),
             dirty: true,
             ended: false,
         }));
@@ -187,7 +207,7 @@ where
             e.dirty = true;
         });
         *slot = Some(Session {
-            directory: String::new(),
+            directory: Default::default(),
             cadence: Default::default(),
             view_changed: false,
             startup: Default::default(),
@@ -248,6 +268,9 @@ where
         let input = match input {
             Input::ChatClick { y, offset, text } => {
                 let x = display::click_column(&e.term, y, offset, &text).ok_or("mouse")?;
+                if let Some(frame) = s.previous.as_mut() {
+                    frame.clicked(y);
+                }
                 Input::Click { x, y }
             }
             other => other,
@@ -272,22 +295,41 @@ where
             // Enter typed in the terminal view submits whatever the composer holds.
             // Read the live screen: the last polled frame may miss the final keystrokes.
             Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" => {
-                Frame::capture_in(&e.term, e.ended, s.previous.as_ref(), &[], &mut String::new())
+                Frame::capture_in(&e.term, e.ended, s.previous.as_ref(), &[], &mut Default::default())
                     .typed()
                     .and_then(|text| display::Submission::new(&text))
             }
             _ => None,
         };
+        let entered = matches!(&input, Input::Submit(_))
+            || matches!(&input, Input::Key { key, .. } if key == "Enter");
+        let shell = e.shell.seen.then(|| display::startup::ShellView {
+            at_prompt: e.shell.at_prompt,
+            command: e.shell.input.and_then(|at| display::shell_command(&e.term, at)),
+        });
+        // A shell that marks only its prompt: the first keystroke shows where the command starts.
+        if e.shell.at_prompt
+            && e.shell.input.is_none()
+            && !entered
+            && matches!(&input, Input::Text(_) | Input::Paste(_) | Input::Key { .. })
+        {
+            e.shell.input = Some(display::input_position(&e.term));
+        }
         let startup_input = (!s.startup.started || matches!(&input, Input::Submit(_) | Input::Key {key:_,..})).then(|| input.clone());
         let interactive = matches!(&input, Input::Key { .. } | Input::Submit(_) | Input::Click { .. } | Input::Resize { .. });
         let submit = matches!(&input, Input::Submit(_));
         let bytes = input.encode(*e.term.mode())?;
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
+        if entered {
+            // The command now runs until the shell marks its next prompt.
+            e.shell.at_prompt = false;
+            e.shell.input = None;
+        }
         let now = Instant::now();
         if interactive { s.cadence.interact(now); }
         if submit { s.cadence.submitted(now); }
         if let Some(action) = startup_input
-            && s.startup.input(&action, s.previous.as_ref(), now)
+            && s.startup.input(&action, s.previous.as_ref(), shell.as_ref(), now)
         {
             s.view_changed = true;
         }
@@ -310,6 +352,10 @@ where
         log.changed = false;
         let entries = log.entries.clone();
         drop(log);
+        if let Some(path) = &e.shell.directory {
+            s.directory.path.clone_from(path);
+            s.directory.from_shell = true;
+        }
         let touched = display::touched(&mut e.term);
         let mut frame = Frame::capture_in(
             &e.term, e.ended, s.previous.as_ref(), &entries, &mut s.directory,
@@ -331,5 +377,82 @@ where
         let mut out = s.cadence.take(latest, chat, now)?;
         s.startup.present(&mut out);
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use display::startup::{ShellView, Startup};
+
+    fn engine(cols: u16) -> Engine {
+        let (tx, _) = sync_channel(8);
+        let size = Size(cols, 6);
+        Engine {
+            term: Term::new(
+                Config::default(),
+                &size,
+                Replies {
+                    tx,
+                    size: Arc::new(Mutex::new(size)),
+                },
+            ),
+            parser: Processor::new(),
+            scanner: Default::default(),
+            shell: Default::default(),
+            dirty: false,
+            ended: false,
+        }
+    }
+
+    #[test]
+    fn shell_marks_find_the_command_and_directory_without_reading_the_prompt() {
+        let mut e = engine(16);
+        e.feed(b"\x1b]133;A\x07\x1b]7;file://box/home/me/re");
+        e.feed(b"po\x07me@box repo \xce\xbb\xce\xbb \x1b]133;B\x07claude --resume");
+        assert!(e.shell.seen && e.shell.at_prompt);
+        assert_eq!(e.shell.directory.as_deref(), Some("/home/me/repo"));
+        // The prompt and command wrap onto a second row; the mark still points at the command.
+        let at = e.shell.input.unwrap();
+        assert_eq!(display::shell_command(&e.term, at).as_deref(), Some("claude --resume"));
+
+        let mut gate = Startup::default();
+        gate.started = true;
+        let enter = Input::Key {
+            key: "Enter".into(),
+            shift: false,
+            ctrl: false,
+            alt: false,
+        };
+        let busy = ShellView {
+            at_prompt: false,
+            command: Some("claude".into()),
+        };
+        assert!(!gate.input(&enter, None, Some(&busy), Instant::now()));
+        let idle = ShellView {
+            at_prompt: true,
+            command: display::shell_command(&e.term, at),
+        };
+        assert!(gate.input(&enter, None, Some(&idle), Instant::now()));
+        assert!(!gate.started);
+
+        e.feed(b"\r\n\x1b]133;C\x07");
+        assert!(!e.shell.at_prompt && e.shell.input.is_none());
+        e.feed(b"\x1b]133;D;0\x07\x1b]133;A\x07$ ");
+        assert!(e.shell.at_prompt);
+        assert_eq!(display::input_position(&e.term), (0, 2));
+    }
+
+    #[test]
+    fn a_shell_directory_replaces_prompt_text_for_links() {
+        let mut e = engine(40);
+        e.feed(b"PS E:\\other> cat\r\nsrc/lib.rs:7");
+        let mut directory = display::Directory {
+            path: "/home/me/repo".into(),
+            from_shell: true,
+        };
+        let frame = Frame::capture_in(&e.term, false, None, &[], &mut directory);
+        assert!(frame.has_link("/home/me/repo/src/lib.rs:7"));
+        assert_eq!(directory.path, "/home/me/repo");
     }
 }

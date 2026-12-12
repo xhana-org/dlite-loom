@@ -6,7 +6,7 @@
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
 - **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이다.
-- **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿, 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다.
+- **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
@@ -23,6 +23,8 @@
 | 6-6 | app → storage_io::AppData + loom_file | quota_view·save_quota_view, quota-view.json에 사용량 표시 방식(false=남음 기본, true=사용됨) 저장 |
 | 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
+| 6-6 | app → skill_bake::seed_document | seed_documents, 가져온 문서·프리셋 원문 + 경로 → 생성 섹션이 붙은 본문 |
+| 6-6 | app → skill_bake::graph_rules | graph_rules, 쌓기·연결 판정 규칙 데이터 (저장 검증·보고 판정과 같은 데이터) |
 | 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 (역할 스택의 스킬은 참조 문서, 문서·모델의 docked 스크립트는 해당 노드의 선택 항목을 베이크 시 읽고 모델의 스크립트는 연결된 역할의 문서에만 반영, 모델 노드에서 체크한 모델은 그 역할에 일을 보내는 문서의 모델 규칙 블록 `models`, when이 비면 모델 정의의 추론 강도·모델 설명) |
 | 6-6 | app → storage_io::AppData → loom_file::read_app_json·write_app_json | usage_history·save_usage_history, 앱 데이터 폴더(데스크톱 app_data_dir, 모바일 app_local_data_dir)의 `model-usage.json` — 모델 키별 최근 when 문구 |
 | 6-6 | app → storage_io::AppData + loom_file + skill_bake::Layouts | load_layout·save_layout, layouts.json에 데이터셋별 원본 좌표와 작업 좌표 저장 |
@@ -44,7 +46,7 @@
 - **대상 플랫폼:** 데스크톱 단일 창 (플랫폼 매트릭스는 `3`).
 - **진단 런북:** `docs/sui/when_ui_freeze.md`, 장비 `ui/shell/devDiagnostics.ts` (`OBSERVE.diagnostics`, `DEV`).
 - **i18n:** 백엔드는 코드+페이로드만 발신. 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예(SUI:visual 2 유예 규칙).
-- **키 라우팅 창구 (SUI:runtime 2.3):** `screens/workspace/interactions/shortcuts.ts` — 단일 `keydown`, `KeyboardEvent.code` 물리 키, `Mod`=Ctrl/Meta. 적용처: FileBar(열기·저장, 바깥 층), Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소).
+- **키 라우팅 창구 (SUI:runtime 2.3):** `screens/workspace/interactions/shortcuts.ts` — 단일 `keydown`, `KeyboardEvent.code` 물리 키, `Mod`=Ctrl/Meta. 적용처: FileBar(열기·저장, 바깥 층), Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소). Graph의 키 목록은 메뉴 단축키 안내와 같은 표(`interactions/menus/items.ts`의 GRAPH_KEYS)를 읽는다.
 - **화면:** `screens/workspace`에서 메모리 편집 → `services/bake.ts`의 단건 IPC 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
 - **화면 구성:** 영역별 `.css.ts`를 사용하며 Routing은 Inspector 스타일을 공유한다.
 
@@ -61,10 +63,14 @@
 | TitleBar.tsx | 화면 전환, 문서 가져오기, 네이티브 창 조작 |
 | Divider.tsx | 그래프·문서 너비와 속성 패널 높이 조절, 접기 버튼 및 드래그 시작 비율로 복원 |
 | inspector/Scripts.tsx | 스크립트 등록·명세 편집과 로컬 실행 |
-| state/blocks.ts | 문서 템플릿 블록·입력 칩 분리 |
+| state/blocks.ts | 경로 중복 회피, 입력 칩 분리 (템플릿 블록 구간은 bake 결과 `blocks`) |
 | FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체·종료 확인 |
 | Workspace.tsx | 좌측 그래프와 상시 속성 패널(데스크톱 높이 조절·내부 스크롤, 모바일 내용 높이) 및 우측 문서 패널 조립 |
 | interactions/shortcuts.ts | 물리 키 기반 단축키 창구와 스코프 층 |
+| interactions/contextMenu.ts | 우클릭 메뉴 창구(화면에 하나만 열기·닫기)와 터치 길게 누르기 |
+| interactions/menus/index.ts | 상황별 우클릭 메뉴 목록 전부(블루프린트, `|` 구분선)와 단일 조립 경로 assemble — 메뉴를 보려면 이 파일 하나만 읽는다 |
+| interactions/menus/items.ts | 메뉴 항목 정의(대상별 id 유니언·문맥·항목 사전, null이면 빠짐)와 그래프 단축키 표 GRAPH_KEYS |
+| contextMenu/ContextMenu.tsx | 우클릭 메뉴 그리기·화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
 | graph/Graph.tsx | 휠·핀치 확대, 영역 다중 선택·묶음 이동, 스킬·모델 끌어 쌓기/Ctrl 복사, 스크립트 노드 쌓기·분리·Ctrl 공유 및 하위 스택 배치, 연결과 화살표 끝 재연결·해제, 네이티브 드롭 대상 선택 |
 | graph/Card.tsx | 노드 카드, 역할 아래 스택 카드, 가장자리 연결 영역과 포트 |
 | graph/ports.ts | 포트, 곡선 연결, 역할 간 평행 직선 양방향 화살표 |
@@ -73,7 +79,7 @@
 | inspector/ReportSettings.tsx | 역할과 간선에서 보고데이터 전달 방식과 프로젝트 공용 보고서 경로 편집 |
 | inspector/PropertyField.tsx | 노드와 역할 간선에서 공유하는 속성 이름·직접입력·프리셋 선택 |
 | inspector/Routing.tsx | 직접 참조와 통신 여부, 방향별 언어·메시지·스킬 ID, 역할 간선에서 송신자 DelegateLang·수신자 ReportLang 및 ReportType·양쪽 Thinking을 각 역할의 스택에 직접 반영 |
-| state/routingSample.ts | ui/assets/paseo/pipeline.json의 노드·배치·포트·연결 및 원본 문서로 프로젝트 생성 |
+| state/routingSample.ts | ui/assets/paseo/pipeline.json의 노드·배치·포트·연결 및 원본 문서로 프로젝트 생성, 생성 섹션은 seed_documents로 받음 |
 | state/layout.ts | 프리셋 ID 또는 프로젝트 경로별 사용자 배치 복원, 이동 완료 시 저장과 종료 전 반영 |
 | document/Prompt.ts | 자동 주입 문구 편집, 문서별 promptDefaults를 활용한 리셋 |
 | document/reorder.ts | 본문 단락·자동 주입 블록의 포인터 이동과 가장자리 자동 스크롤 |
@@ -86,7 +92,7 @@
 | quota/StatusBar.tsx | 하단바, 에이전트별 summary 창(5h·주간)의 남음/사용됨 %, 1분마다 백엔드 최신값 요청, 로그인 없는 에이전트 숨김, 클릭 시 다이얼로그 |
 | quota/QuotaDialog.tsx | 모든 창의 막대·초기화 시각, 남음·사용됨 토글(저장), 에이전트별 다시 조회 |
 | state/session.ts | 단일·다중 선택, 위치, 묶음 이동과 문서 전환 |
-| state/graph.ts | 예제, 노드·연결·기능 스택 편집, 역할 스택(쌓기·복사·오케스트레이터 판정) |
+| state/graph.ts | 예제, 노드·연결·기능 스택 편집, 역할 스택(쌓기·복사), graph_rules 데이터의 기계적 적용 |
 | state/workspaceStore.ts | 화면 구독 및 변경 API |
 | state/graph.test.mjs | 편집·참조·전환 테스트 |
 

@@ -11,9 +11,13 @@ import {
   detach,
 } from "./graph.ts";
 import { transition } from "./session.ts";
+import { readFileSync as read } from "node:fs";
+
+// skill_bake owns these rules; the desktop app hands the same file to the UI.
+const rules = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-rules.json", import.meta.url), "utf8"));
 
 test("connect, cancel, remove endpoint, preserve overrides and mode", () => {
-  const s = sample();
+  const s = sample(rules);
   const role = s.project.nodes[1];
   role.body = "custom {{name}}";
   transition(s.session, { type: "connect" });
@@ -40,7 +44,7 @@ test("connect, cancel, remove endpoint, preserve overrides and mode", () => {
 });
 
 test("move cancellation and stack ownership", () => {
-  const s = sample();
+  const s = sample(rules);
   const origin = s.session.positions.r;
   transition(s.session, { type: "start", id: "r", point: { x: 0, y: 0 } });
   transition(s.session, { type: "move", point: { x: 30, y: 20 } });
@@ -71,12 +75,12 @@ test("move cancellation and stack ownership", () => {
 import { createMemo, createRoot, deep, flush } from "solid-js";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { templateBlocks, parts } from "./blocks.ts";
+import { parts } from "./blocks.ts";
 
 // Node runs these tests directly, without Vite's raw text loader.
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === "./routingSample" || specifier === "./blocks")
+    if (specifier.startsWith(".") && !/\.\w+(\?raw)?$/.test(specifier))
       return next(specifier + ".ts", context);
     return next(specifier, context);
   },
@@ -88,6 +92,7 @@ const hooks = registerHooks({
 });
 const { work } = await import("./workspaceStore.ts");
 hooks.deregister();
+work.useRules(rules);
 const routing = structuredClone(work.capture());
 
 test("Paseo graph and inline parameters preserve document structure", () => {
@@ -97,17 +102,9 @@ test("Paseo graph and inline parameters preserve document structure", () => {
   assert.equal(edges.length,3);
   assert.deepEqual(nodes.find(n => n.id === "lead").docked, ["delegate","manage"]);
   assert.equal(nodes.find(n => n.id === "delegate").name, "Delegating work");
-  for (const node of nodes.filter(n => n.kind !== "Model")) {
-    const blocks = templateBlocks(node.body);
-    assert.equal(blocks.map(b=>b.source).join(""),node.body);
-    assert.ok(blocks.some(b=>b.key === "stack"));
-  }
   const model = parts("claude/claude-opus-5-5/high",[]);
   assert.deepEqual(model.filter(c=>c.options).map(c=>c.value),[]);
-  const worker = nodes.find(n => n.id === "worker");
-  assert.deepEqual(templateBlocks(worker.body).filter(b=>b.key).map(b=>b.key), ["references","links","models","stack"]);
   const lead = nodes.find(n => n.id === "lead");
-  assert.equal(templateBlocks(lead.body).filter(b => b.key === "models").length, 1);
   assert.ok(!lead.body.includes("Agent allocation principles"));
   assert.equal(nodes.find(n => n.id === "models").choices.length, 7);
   const line = "한글 · Think in English, reply in Korean. <agent> [ASK]";
@@ -116,18 +113,32 @@ test("Paseo graph and inline parameters preserve document structure", () => {
   assert.deepEqual(chips.filter(c=>c.options).map(c=>c.value),["English","Korean","[ASK]"]);
 });
 
-test("imported text stays intact and duplicate paths are disambiguated", () => {
+test("imported text stays intact and duplicate paths are disambiguated", async () => {
   const text = "## Role\r\n\r\n- <agent> · Korean\r\n";
-  work.importDocuments([["guide.md",text],["guide.md",text]]);
+  // Outside the desktop app there is no bake, so the generated sections are not added.
+  await work.importDocuments([["guide.md",text],["guide.md",text]]);
   flush();
   assert.equal(work.node.path,"guide-2.md");
-  assert.equal(templateBlocks(work.node.body)[0].source,text);
-  assert.ok(templateBlocks(work.node.body).some(b=>b.key==="stack"));
+  assert.equal(work.node.body,text);
+});
+
+test("dock and connect answers match the shared skill_bake cases", async () => {
+  const { canDock, canConnect, isOrchestrator } = await import("./graph.ts");
+  const { ports } = await import("../graph/ports.ts");
+  const cases = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-cases.json", import.meta.url), "utf8"));
+  const p = cases.project;
+  assert.deepEqual(p.nodes.filter(n => isOrchestrator(rules,p,n.id)).map(n => n.id), cases.orchestrators);
+  for (const c of cases.dock)
+    assert.equal(canDock(rules,p,c.kind,c.host,c.moving), c.expect, JSON.stringify(c));
+  for (const c of cases.connect)
+    assert.equal(canConnect(rules,p,c.from,c.to,c.except), c.expect, JSON.stringify(c));
+  assert.equal(ports({x:0,y:0,width:100,height:60}).length, rules.ports);
+  assert.equal(canDock(undefined,p,"Skill","lead"), false);
 });
 
 test("live preview tracks nested changes and keeps the original document", () => {
   createRoot((dispose) => {
-    const {project,session,serial} = sample();
+    const {project,session,serial} = sample(rules);
     work.load({project,positions:session.positions,serial},session.document);
     flush();
     const input = createMemo(() => deep(work.state.project));
@@ -229,7 +240,7 @@ test("independent script features can be attached and removed without losing sib
 import { ports, routes, snap } from "../graph/ports.ts";
 
 test("movement crosses both origin axes", () => {
-  const {session} = sample();
+  const {session} = sample(rules);
   const {x,y} = session.positions.r;
   transition(session,{type:"start",id:"r",point:{x,y}});
   transition(session,{type:"move",point:{x:-180,y:-90}});
@@ -255,7 +266,7 @@ test("role pair uses facing centers and opposite paths under one edge", () => {
   const [down,up]=routes(a,b,true);
   assert.equal(down,"M 87 68 L 87 160");
   assert.equal(up,"M 77 160 L 77 68");
-  const s=sample();
+  const s=sample(rules);
   addNode(s,"Role");
   const id=s.session.document;
   transition(s.session,{type:"connect"});
@@ -279,7 +290,7 @@ test("shortcut chords follow physical keys, not IME characters", () => {
 });
 
 test("area selection moves, cancels and removes nodes as one group", () => {
-  const s = sample();
+  const s = sample(rules);
   const { e, r } = structuredClone(s.session.positions);
   transition(s.session, { type: "area", ids: ["e", "r"] });
   transition(s.session, { type: "start", id: "r", point: { x: 0, y: 0 } });
@@ -366,7 +377,7 @@ test("copies always find a free path, including empty and extensionless names", 
 });
 
 test("arrow ends reconnect to other nodes or detach, rejecting invalid results", () => {
-  const s = sample();
+  const s = sample(rules);
   addNode(s, "Role");
   const role = s.session.document;
   assert.ok(!rewire(s, "5", "to", "e", 4));
@@ -414,7 +425,7 @@ test("an existing edge takes the ports the user drew from and to", () => {
   assert.deepEqual([edge().sourcePort, edge().targetPort], [5, 9]);
   // Worker ↔ Orchestrator already communicate, so this would duplicate the role pair.
   assert.ok(!work.rewire(edge().id, "from", "worker", 7));
-  const s = sample();
+  const s = sample(rules);
   assert.ok(rewire(s, "4", "from", "a", 7));
   assert.equal(s.project.edges.find(e => e.id === "4").sourcePort, 7);
   const a = { x: 0, y: 0, height: 68 }, b = { x: 300, y: 0, height: 68 };

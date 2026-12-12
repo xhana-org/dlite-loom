@@ -1,13 +1,15 @@
-import type { DocumentNode, Kind, Project } from "../../../services/bake";
+import type { DocumentNode, GraphRules, Kind, Project } from "../../../services/bake";
 import { transition, type Point, type Session } from "./session.ts";
 import { uniquePath } from "./blocks.ts";
 
-export function sample(): {
+export function sample(rules?: GraphRules): {
   project: Project;
   session: Session;
   serial: number;
+  rules?: GraphRules;
 } {
   return {
+    rules,
     serial: 10,
     session: {
       document: "r",
@@ -136,13 +138,13 @@ export function addNode(s: State, kind: Kind) {
   });
   s.session.positions[id] = { x, y };
   const role = s.session.selected.length === 1 ? s.session.document : "";
-  if (role && canDock(s.project, kind, role)) dock(s, id, undefined, role, false, { x, y });
+  if (role && canDock(s.rules, s.project, kind, role)) dock(s, id, undefined, role, false, { x, y });
   transition(s.session, { type: "select", id });
   transition(s.session, { type: "edit" });
 }
 
-export const acceptsScript = (kind?:Kind) =>
-  kind !== undefined && kind !== "Script";
+export const acceptsScript = (rules: GraphRules | undefined, kind?: Kind) =>
+  kind !== undefined && !!rules?.children.Script?.hosts.includes(kind);
 
 export function choose(s: State, id: string) {
   const g = s.session.gesture;
@@ -152,19 +154,17 @@ export function choose(s: State, id: string) {
   if (g.source === id) return transition(s.session, { type: "cancel" });
   const source = s.project.nodes.find(n => n.id === g.source);
   const target = s.project.nodes.find(n => n.id === id);
-  if (stackable(source?.kind) || stackable(target?.kind)) {
-    const sourceChild = source?.kind === "Script" || (target?.kind !== "Script" && stackable(source?.kind));
+  if (stackable(s.rules, source?.kind) || stackable(s.rules, target?.kind)) {
+    const sourceChild = source?.kind === "Script" || (target?.kind !== "Script" && stackable(s.rules, source?.kind));
     const [child, host] = sourceChild ? [g.source, id] : [id, g.source];
     if (dock(s, child, undefined, host, false, s.session.positions[child] ?? {x:0,y:0})) return true;
     return transition(s.session, {type:"cancel"});
   }
-  if (target?.kind === "Entry") return transition(s.session, {type:"cancel"});
-  const roles = source?.kind === "Role" &&
-    s.project.nodes.some(n => n.id === id && n.kind === "Role");
+  const pair = !!source && !!target && paired(s.rules, source.kind, target.kind);
   const existing = s.project.edges.find(
-    e => (e.from === g.source && e.to === id) ||
-      (roles && e.communicate && e.from === id && e.to === g.source),
+    e => (e.from === g.source && e.to === id) || (pair && e.from === id && e.to === g.source),
   );
+  if (!existing && !canConnect(s.rules, s.project, g.source, id)) return transition(s.session, {type:"cancel"});
   const key = existing?.id ?? String(++s.serial);
   const reference = s.project.nodes.some(
     (n) =>
@@ -223,28 +223,46 @@ export function kindLabel(kind: Kind) {
   return kind === "Shared" ? "Skill" : kind === "SharedSkill" ? "Shared Skill" : kind;
 }
 
-export const stackable = (kind?: Kind) =>
-  kind === "Skill" || kind === "SharedSkill" || kind === "Shared" || kind === "Model" || kind === "Script";
+/** Kinds that stack under a host instead of standing alone. */
+export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
+  kind !== undefined && !!rules && Object.hasOwn(rules.children, kind);
 
 export function hosts(p: Project, id: string) {
   return p.nodes.filter((n) => n.docked?.includes(id)).map((n) => n.id);
 }
 
-// The orchestrator only sends work to other roles; it never receives it.
-export function isOrchestrator(p: Project, id: string) {
-  const role = (x: string) => p.nodes.some((n) => n.id === x && n.kind === "Role");
-  return p.edges.some((e) => e.communicate && e.from === id && role(e.to)) &&
-    !p.edges.some((e) => e.communicate && e.to === id && role(e.from));
+const kindOf = (p: Project, id: string) => p.nodes.find((n) => n.id === id)?.kind;
+
+export function isOrchestrator(rules: GraphRules | undefined, p: Project, id: string) {
+  if (!rules) return false;
+  const o = rules.orchestrator;
+  return kindOf(p, id) === o.kind &&
+    p.edges.some((e) => e.communicate && e.from === id && kindOf(p, e.to) === o.sendsTo) &&
+    !p.edges.some((e) => e.communicate && e.to === id && kindOf(p, e.from) === o.receivesFrom);
 }
 
-export function canDock(p: Project, kind: Kind, role: string, id?: string) {
-  const host = p.nodes.find((n) => n.id === role);
-  if (!host || !stackable(kind)) return false;
-  if (kind === "Script") return acceptsScript(host.kind);
-  if (host.kind !== "Role") return false;
-  if (kind !== "Model") return true;
-  return !isOrchestrator(p, role) &&
-    !(host.docked ?? []).some((d) => d !== id && p.nodes.some((n) => n.id === d && n.kind === "Model"));
+/** `moving` is the child itself when it is already placed somewhere. */
+export function canDock(rules: GraphRules | undefined, p: Project, kind: Kind, host: string, moving?: string) {
+  const target = p.nodes.find((n) => n.id === host);
+  const child = rules?.children[kind];
+  if (!target || !child || !child.hosts.includes(target.kind)) return false;
+  if (child.orchestrator === false && isOrchestrator(rules, p, host)) return false;
+  return child.perHost === undefined || (target.docked ?? []).filter((d) =>
+    d !== moving && kindOf(p, d) === kind).length < child.perHost;
+}
+
+export const paired = (rules: GraphRules | undefined, a: Kind, b: Kind) =>
+  !!rules?.edges.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+
+/** Whether an edge from → to may exist next to the other edges, leaving out the edge `except`. */
+export function canConnect(rules: GraphRules | undefined, p: Project, from: string, to: string, except?: string) {
+  const a = kindOf(p, from), b = kindOf(p, to);
+  if (!rules || !a || !b || from === to) return false;
+  const { noEndpoint, noTarget } = rules.edges;
+  if (noEndpoint.includes(a) || noEndpoint.includes(b) || noTarget.includes(b)) return false;
+  const pair = paired(rules, a, b);
+  return !p.edges.some((e) => e.id !== except &&
+    ((e.from === from && e.to === to) || (pair && e.from === to && e.to === from)));
 }
 
 // First meaningful line of a document, used as the default node name.
@@ -263,9 +281,10 @@ export function dock(
 ) {
   const p = s.project;
   let node = p.nodes.find((n) => n.id === id);
-  if (!node || !stackable(node.kind)) return false;
-  const shared = node.kind === "SharedSkill" || (node.kind === "Script" && !!to);
-  if (to && !canDock(p, node.kind, to, copy && !shared ? undefined : id)) return false;
+  if (!node || !stackable(s.rules, node.kind)) return false;
+  // A free script copies into a new one; docked, it is shared like any shared child.
+  const shared = !!s.rules?.children[node.kind]?.shared && (node.kind !== "Script" || !!to);
+  if (to && !canDock(s.rules, p, node.kind, to, copy && !shared ? undefined : id)) return false;
   if (copy && shared && !to) return false;
   if (copy && !shared) {
     const clone: DocumentNode = JSON.parse(JSON.stringify(node));
@@ -300,10 +319,10 @@ export function dock(
 }
 
 
-export function dockReferences(p: Project) {
+export function dockReferences(rules: GraphRules | undefined, p: Project) {
   const libraries = new Map(p.nodes.filter(n => n.kind === "Script").map(n => [n.id,n]));
   for (const host of p.nodes) {
-    if (!acceptsScript(host.kind)) continue;
+    if (!acceptsScript(rules, host.kind)) continue;
     const linked = new Set(host.docked ?? []);
     host.stack = host.stack.filter(item => {
       if (!item.origin || item.kind !== "Script") return true;
@@ -320,7 +339,7 @@ export function dockReferences(p: Project) {
   p.edges = p.edges.filter((e) => {
     const target = p.nodes.find((n) => n.id === e.to);
     const host = p.nodes.find((n) => n.id === e.from);
-    if (!e.reference || !target || host?.kind !== "Role" || !canDock(p, target.kind, host.id, target.id))
+    if (!e.reference || !target || host?.kind !== "Role" || !canDock(rules, p, target.kind, host.id, target.id))
       return true;
     if (target.kind !== "SharedSkill" && hosts(p, target.id).length) return false;
     if (!host.docked?.includes(target.id)) host.docked = [...(host.docked ?? []), target.id];
@@ -333,13 +352,11 @@ export function rewire(s: State, id: string, end: "from" | "to", target: string,
   const p = s.project;
   const edge = p.edges.find((e) => e.id === id);
   const node = p.nodes.find((n) => n.id === target);
-  if (!edge || !node || stackable(node.kind)) return false;
+  if (!edge || !node || stackable(s.rules, node.kind)) return false;
   const from = end === "from" ? target : edge.from;
   const to = end === "to" ? target : edge.to;
-  const roles = [from, to].every((x) => p.nodes.some((n) => n.id === x && n.kind === "Role"));
-  if (p.nodes.some(n => n.id === to && n.kind === "Entry") || from === to || p.edges.some((e) => e.id !== id &&
-      ((e.from === from && e.to === to) || (roles && e.from === to && e.to === from))))
-    return false;
+  if (!canConnect(s.rules, p, from, to, id)) return false;
+  const roles = [from, to].every((x) => kindOf(p, x) === "Role");
   edge.from = from;
   edge.to = to;
   const key = end === "to" ? "targetPort" : "sourcePort";

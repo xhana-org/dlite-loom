@@ -1,0 +1,49 @@
+{
+  "project": {
+    "nodes": [
+      {"id": "e", "kind": "Entry", "name": "Entry", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
+      {"id": "lead", "kind": "Role", "name": "Lead", "path": "lead.md", "model": "", "stack": [], "docked": ["s"]},
+      {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "model": "", "stack": [], "docked": ["m", "x"]},
+      {"id": "a", "kind": "Agent", "name": "Agent", "path": "agent.md", "model": "", "stack": []},
+      {"id": "s", "kind": "Skill", "name": "Skill", "path": "skill.md", "model": "", "stack": []},
+      {"id": "ss", "kind": "SharedSkill", "name": "Shared", "path": "shared.md", "model": "", "stack": []},
+      {"id": "m", "kind": "Model", "name": "Model", "path": "", "model": "", "stack": []},
+      {"id": "m2", "kind": "Model", "name": "Model 2", "path": "", "model": "", "stack": []},
+      {"id": "x", "kind": "Script", "name": "Script", "path": "", "model": "", "stack": []}
+    ],
+    "edges": [
+      {"id": "1", "from": "e", "to": "lead", "request": "English", "response": "English", "reference": true, "communicate": false, "messages": []},
+      {"id": "2", "from": "lead", "to": "worker", "request": "English", "response": "English", "reference": false, "communicate": true, "messages": []},
+      {"id": "3", "from": "worker", "to": "a", "request": "English", "response": "English", "reference": false, "communicate": true, "messages": []}
+    ],
+    "scripts": []
+  },
+  "orchestrators": ["lead"],
+  "dock": [
+    {"kind": "Model", "host": "lead", "expect": false},
+    {"kind": "Model", "host": "worker", "expect": false},
+    {"kind": "Model", "host": "worker", "moving": "m", "expect": true},
+    {"kind": "Model", "host": "a", "expect": false},
+    {"kind": "Skill", "host": "lead", "expect": true},
+    {"kind": "Skill", "host": "a", "expect": false},
+    {"kind": "SharedSkill", "host": "worker", "expect": true},
+    {"kind": "Script", "host": "worker", "expect": true},
+    {"kind": "Script", "host": "e", "expect": true},
+    {"kind": "Script", "host": "m", "expect": true},
+    {"kind": "Script", "host": "x", "expect": false},
+    {"kind": "Role", "host": "lead", "expect": false},
+    {"kind": "Skill", "host": "missing", "expect": false}
+  ],
+  "connect": [
+    {"from": "worker", "to": "e", "expect": false},
+    {"from": "x", "to": "lead", "expect": false},
+    {"from": "lead", "to": "x", "expect": false},
+    {"from": "lead", "to": "lead", "expect": false},
+    {"from": "worker", "to": "lead", "expect": false},
+    {"from": "worker", "to": "lead", "except": "2", "expect": true},
+    {"from": "lead", "to": "worker", "expect": false},
+    {"from": "a", "to": "worker", "expect": true},
+    {"from": "e", "to": "worker", "expect": true},
+    {"from": "lead", "to": "a", "expect": true}
+  ]
+}

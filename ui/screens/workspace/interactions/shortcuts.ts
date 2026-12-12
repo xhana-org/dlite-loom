@@ -39,3 +39,20 @@ export function register(table: Shortcuts) {
     if (!layers.length) window.removeEventListener("keydown", dispatch);
   };
 }
+
+/** Same handler under several chords (e.g. Delete and Backspace). */
+export function bind(chords: readonly string[], handler: (e: KeyboardEvent) => void): Shortcuts {
+  return Object.fromEntries(chords.map((key) => [key, handler]));
+}
+
+/** Display form of a chord for menus: "Mod+KeyA" → "Ctrl+A". Mod reads as Ctrl because
+ * the hint is only text; routing above still accepts Meta. */
+export function chordLabel(key: string) {
+  return key.split("+").map((part) =>
+    part === "Mod" ? "Ctrl"
+    : part === "Equal" || part === "NumpadAdd" ? "="
+    : part === "Minus" || part === "NumpadSubtract" ? "-"
+    : part === "Delete" ? "Del"
+    : part === "Escape" ? "Esc"
+    : part.replace(/^(Key|Digit)/, "")).join("+");
+}

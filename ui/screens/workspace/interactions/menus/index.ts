@@ -1,0 +1,88 @@
+import type { ContextMenuEntry } from "../contextMenu";
+import {
+  GRAPH_CANVAS_ITEM_SPECS,
+  GRAPH_EDGE_ITEM_SPECS,
+  GRAPH_NODE_ITEM_SPECS,
+  TERMINAL_ITEM_SPECS,
+  type GraphCanvasMenuContext,
+  type GraphCanvasMenuItemId,
+  type GraphEdgeMenuContext,
+  type GraphEdgeMenuItemId,
+  type GraphNodeMenuContext,
+  type GraphNodeMenuItemId,
+  type TerminalMenuContext,
+  type TerminalMenuItemId,
+} from "./items.ts";
+
+export { GRAPH_KEYS } from "./items.ts";
+export type { GraphMenuHandlers } from "./items.ts";
+
+// 조립부 — 앱 전역의 우클릭 목록은 전부 여기 있다(흩지 않는다). 항목 정의는 items.ts,
+// 메뉴를 그리고 닫는 기계장치는 ../contextMenu.ts와 contextMenu/ContextMenu.tsx.
+//
+// 여는 자리(호출부)는 아래 build*Menu 하나를 부르고 결과를 openMenu에 넘길 뿐이다. 목록이
+// 비면 openMenu가 아무것도 띄우지 않는다. 메뉴가 없는 자리의 웹뷰 기본 메뉴는
+// shell/main.tsx가 막는다(입력칸·개발 빌드 제외).
+
+/** 뜨는 순서대로 나열한 항목 id. '|'는 구분선. */
+export type Blueprint<Id extends string> = readonly (Id | "|")[];
+
+// ── 상황별 메뉴 ────────────────────────────────────────────────────────────────
+// 목록에 있어도 사전이 null을 내면 그 자리에서 빠진다. 조건부 항목은 조건을 주석에 적는다.
+
+/** 그래프 노드 카드(스택에 쌓인 카드 포함). 오른쪽 버튼을 누른 채 끌면 연결이고, 움직이지
+ * 않고 떼면 이 메뉴다(Graph end) — 그래서 메뉴는 버튼을 뗄 때 뜬다. 터치는 길게 누르기. */
+const GRAPH_NODE_MENU: Blueprint<GraphNodeMenuItemId> = ["edit", "connect-from", "|", "delete"];
+
+/** 그래프 연결선(화살표). 끝 손잡이 끌기(재연결·해제)는 메뉴와 겹치지 않는다. */
+const GRAPH_EDGE_MENU: Blueprint<GraphEdgeMenuItemId> = ["delete-edge"];
+
+/** 그래프 빈 곳 — 오른쪽 끌기는 화면 이동이고, 움직이지 않고 떼면 이 메뉴다.
+ * 조건부: add(추가할 종류 목록이 비면 빠짐). */
+// prettier-ignore
+const GRAPH_CANVAS_MENU: Blueprint<GraphCanvasMenuItemId> = ["add", "|", "select-all", "|", "fit", "zoom-in", "zoom-out"];
+
+/** 터미널 화면·채팅 피드의 출력 위. 입력칸 위에서는 열지 않는다(네이티브 잘라내기·붙여넣기).
+ * 조건부: copy-text(고른 글자가 있을 때만). */
+const TERMINAL_MENU: Blueprint<TerminalMenuItemId> = ["copy-text", "select-all-text"];
+
+/** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
+export function assemble<Id extends string, Ctx>(
+  blueprint: Blueprint<Id>,
+  specs: Record<Id, (ctx: Ctx) => ContextMenuEntry | null>,
+  ctx: Ctx,
+): ContextMenuEntry[] {
+  const entries: ContextMenuEntry[] = [];
+  let separatorPending = false;
+  for (const id of blueprint) {
+    if (id === "|") {
+      separatorPending = entries.length > 0;
+      continue;
+    }
+    const entry = specs[id as Id](ctx);
+    if (!entry) continue;
+    entries.push(separatorPending ? { ...entry, separatorBefore: true } : entry);
+    separatorPending = false;
+  }
+  return entries;
+}
+
+/** 그래프 노드 우클릭. */
+export function buildGraphNodeMenu(ctx: GraphNodeMenuContext): ContextMenuEntry[] {
+  return assemble(GRAPH_NODE_MENU, GRAPH_NODE_ITEM_SPECS, ctx);
+}
+
+/** 그래프 연결선 우클릭. */
+export function buildGraphEdgeMenu(ctx: GraphEdgeMenuContext): ContextMenuEntry[] {
+  return assemble(GRAPH_EDGE_MENU, GRAPH_EDGE_ITEM_SPECS, ctx);
+}
+
+/** 그래프 빈 곳 우클릭. */
+export function buildGraphCanvasMenu(ctx: GraphCanvasMenuContext): ContextMenuEntry[] {
+  return assemble(GRAPH_CANVAS_MENU, GRAPH_CANVAS_ITEM_SPECS, ctx);
+}
+
+/** 터미널·채팅 출력 우클릭 — 고른 글자가 없어도 '전체 선택'은 남는다. */
+export function buildTerminalMenu(ctx: TerminalMenuContext): ContextMenuEntry[] {
+  return assemble(TERMINAL_MENU, TERMINAL_ITEM_SPECS, ctx);
+}
