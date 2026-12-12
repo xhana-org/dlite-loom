@@ -138,6 +138,7 @@ export function Terminal(){
   let surface!:HTMLDivElement, feed!:HTMLDivElement, measure!:HTMLSpanElement;
   let keyboard!:HTMLTextAreaElement, composer!:HTMLTextAreaElement;
   let timer=0, disposed=false, writing=false, pending=0, composing=false;
+  const [preedit,setPreedit]=createSignal("");
   let size={cols:100,rows:28};
   const viewport=()=>chat()?feed:surface;
   const focus=()=> (chat()?composer:keyboard).focus({preventScroll:true});
@@ -324,9 +325,37 @@ export function Terminal(){
     void write({Key:{key,ctrl:false,alt:false,shift:false}});
     focus();
   }
+  // A key that ends an IME composition (Enter, Tab, an arrow) arrives as a composing keydown,
+  // often with key "Process". Some browsers send it again once the text is committed and some
+  // don't, so remember it by its physical code and replay it only if no second keydown comes.
+  let held:{key:string;ctrl:boolean;alt:boolean;shift:boolean}|null=null, heldTimer=0;
+  const ending:Record<string,string>={Enter:"Enter",NumpadEnter:"Enter",Tab:"Tab",Escape:"Escape",
+    ArrowUp:"ArrowUp",ArrowDown:"ArrowDown",ArrowLeft:"ArrowLeft",ArrowRight:"ArrowRight"};
+  function hold(e:KeyboardEvent){
+    const key=ending[e.code];
+    held=key?{key,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey}:null;
+  }
+  function endComposition(){
+    composing=false;
+    setPreedit(()=>"");
+    if(!chat())type();
+    clearTimeout(heldTimer);
+    if(held)heldTimer=window.setTimeout(()=>{
+      const key=held;
+      held=null;
+      if(!key||!live())return;
+      if(chat()){
+        if(key.key==="Enter"&&!key.shift){
+          composer.value=composer.value.replace(/\r?\n$/,"");
+          void submit();
+        }
+      }else void write({Key:key}).then(ok=>{if(ok&&key.key==="Enter")markSubmission()});
+    },30);
+  }
   function keydown(e:KeyboardEvent){
     e.stopPropagation();
-    if(composing||e.isComposing||e.keyCode===229)return;
+    if(composing||e.isComposing||e.keyCode===229){hold(e);return}
+    if(held&&ending[e.code]===held.key){held=null;clearTimeout(heldTimer)}
     if(chat()){
       if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void submit()}
       else if(!composer.value&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&
@@ -348,8 +377,10 @@ export function Terminal(){
   }
   function type(){
     if(composing||!keyboard.value)return;
-    void write({Text:keyboard.value});
+    // An Enter held from the composition is replayed as a key, not as a typed newline.
+    const text=held?.key==="Enter"?keyboard.value.replace(/\r?\n$/,""):keyboard.value;
     keyboard.value="";
+    if(text)void write({Text:text});
   }
   function dimensions(){
     return {cols:Math.max(10,Math.min(320,Math.floor((surface.clientWidth-12)/measure.getBoundingClientRect().width))),
@@ -503,9 +534,15 @@ export function Terminal(){
         </For>
         <span class={css.cursor} hidden={!terminalFrame()?.cursor}
           style={{top:(terminalFrame()?.cursor?.[0]??0)*22+"px",left:(terminalFrame()?.cursor?.[1]??0)+"ch"}}/>
+        {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}
+        <span class={css.preedit} hidden={!preedit()||!terminalFrame()?.cursor}
+          style={{top:(terminalFrame()?.cursor?.[0]??0)*22+"px",left:(terminalFrame()?.cursor?.[1]??0)+"ch"}}>{preedit()}</span>
+        {/* Kept at the cursor so the IME candidate window opens there. */}
         <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 키 입력" spellcheck={false}
+          style={{top:(terminalFrame()?.cursor?.[0]??0)*22+"px",left:(terminalFrame()?.cursor?.[1]??0)+"ch"}}
           onKeyDown={keydown} onInput={e=>{if(!e.isComposing)type()}}
-          onCompositionStart={()=>{composing=true}} onCompositionEnd={()=>{composing=false;type()}}
+          onCompositionStart={()=>{composing=true}} onCompositionUpdate={e=>setPreedit(()=>e.data)}
+          onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
           onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
       </div>
       <div class={css.feed} ref={feed} hidden={!chat()}>
@@ -559,7 +596,7 @@ export function Terminal(){
       <div hidden={!chat()} class={css.compose}>
         <textarea ref={composer} rows={2} disabled={!live()} aria-label="셸에 보낼 내용"
           placeholder={state()==="choice"?"선택지 입력 또는 ↑ ↓ 이동 · Enter 확인":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
-          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={()=>{composing=false}}/>
+          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
         <button disabled={!live()} onClick={submit}>전송 ↑</button>
       </div>
     </footer>
