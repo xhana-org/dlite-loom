@@ -1,0 +1,90 @@
+use super::*;
+use std::io::Write;
+
+/// A fresh folder under the system temp dir, removed when dropped.
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("agent_sessions-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+    fn write(&self, relative: &str, lines: &[&str]) -> PathBuf {
+        let path = self.0.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut file = File::create(&path).unwrap();
+        for line in lines {
+            writeln!(file, "{line}").unwrap();
+        }
+        path
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const SINCE: &str = "2026-12-12T20:00:00.000Z";
+
+#[test]
+fn codex_reads_the_last_turn_context_of_this_terminals_session() {
+    let root = Scratch::new("codex");
+    let since = parse_iso(SINCE).unwrap();
+    let meta = |at: &str, cwd: &str| format!(r#"{{"timestamp":"{at}","type":"session_meta","payload":{{"id":"x","timestamp":"{at}","cwd":"{cwd}"}}}}"#);
+    let turn = |at: &str, model: &str, effort: &str| format!(r#"{{"timestamp":"{at}","type":"turn_context","payload":{{"cwd":"/w","model":"{model}","effort":"{effort}"}}}}"#);
+    // Another folder, an older session, and a later session in the same folder.
+    root.write("2026/12/12/rollout-a.jsonl", &[&meta("2026-12-12T20:00:03Z", "/other")]);
+    root.write("2026/12/12/rollout-b.jsonl", &[&meta("2026-12-12T19:00:00Z", "/w")]);
+    root.write("2026/12/12/rollout-d.jsonl", &[&meta("2026-12-12T20:09:00Z", "/w/"), &turn("2026-12-12T20:09:01Z", "gpt-6-luna", "max")]);
+    let mine = root.write("2026/12/12/rollout-c.jsonl", &[
+        &meta("2026-12-12T20:00:02Z", "/w"),
+        &turn("2026-12-12T20:00:05Z", "gpt-6.2-sol", "high"),
+        r#"{"timestamp":"2026-12-12T20:00:06Z","type":"response_item","payload":{}}"#,
+        &turn("2026-12-12T20:01:00.250Z", "gpt-6.3-astra", "low"),
+        r#"{"timestamp":"2026-12-12T20:01:01Z","type":"event_msg","payload":{}}"#,
+    ]);
+    // File times are now, well after `since`.
+    assert_eq!(codex_log(&root.0, Some("/w"), since), Some(mine.clone()));
+    let run = last_line(&mine, 64, codex_turn).unwrap();
+    assert_eq!((run.model.as_deref(), run.effort.as_deref()), (Some("gpt-6.3-astra"), Some("low")));
+    assert_eq!(run.at_ms, parse_iso("2026-12-12T20:01:00.250Z").unwrap());
+    assert_eq!(codex_log(&root.0, Some("/nowhere"), since), None);
+}
+
+#[test]
+fn claude_reads_the_main_threads_model_and_no_effort() {
+    let root = Scratch::new("claude");
+    let since = parse_iso(SINCE).unwrap();
+    let line = |kind: &str, at: &str, extra: &str| format!(r#"{{"type":"{kind}","timestamp":"{at}","cwd":"/w","sessionId":"s"{extra}}}"#);
+    root.write("-other/old.jsonl", &[&line("user", "2026-12-12T18:00:00Z", "")]);
+    let mine = root.write("-w/s.jsonl", &[
+        r#"{"type":"file-history-snapshot","messageId":"m"}"#,
+        &line("user", "2026-12-12T20:00:01Z", ""),
+        &line("assistant", "2026-12-12T20:00:04Z", r#","message":{"model":"claude-sonnet-5-5"}"#),
+        &line("assistant", "2026-12-12T20:00:05Z", r#","isSidechain":true,"message":{"model":"claude-haiku-5-5"}"#),
+        &line("assistant", "2026-12-12T20:00:06Z", r#","message":{"model":"<synthetic>"}"#),
+        &line("user", "2026-12-12T20:00:07Z", ""),
+    ]);
+    assert_eq!(claude_log(&root.0, Some("/w"), since), Some(mine.clone()));
+    let run = last_line(&mine, 64, claude_turn).unwrap();
+    assert_eq!((run.model.as_deref(), run.effort), (Some("claude-sonnet-5-5"), None));
+    assert_eq!(claude_log(&root.0, Some("/other"), since), None);
+}
+
+#[test]
+fn folders_compare_across_slashes_and_drive_forms() {
+    assert!(same_directory("/home/me/repo/", "/home/me/repo"));
+    assert!(same_directory("/C:/Users/me", r"C:\Users\me"));
+    assert!(!same_directory("/home/me/repo", "/home/me/rep"));
+    assert_eq!(cfg!(windows), same_directory(r"C:\Users\Me", "c:/users/me"));
+}
+
+#[test]
+fn timestamps_keep_milliseconds_and_offsets() {
+    assert_eq!(parse_iso("1970-01-01T00:00:01.5Z"), Some(1500));
+    assert_eq!(parse_iso("1970-01-01T09:00:00+09:00"), Some(0));
+    assert_eq!(parse_iso("1970-01-01T00:00:00.123456Z"), Some(123));
+    assert_eq!(parse_iso("yesterday"), None);
+}

@@ -413,9 +413,23 @@ pub(super) fn project(
                 .iter()
                 .any(|&(line, len)| line == p.first + moved + block.start && block.end - block.start > len)
         });
+        // A first line that lines up with the grid under it is the top of a table, not a
+        // call: a table's header is drawn in color, so it reads as muted like a call would.
+        let table = rows[block.start].aligned && rows[heading].aligned;
+        // A call names itself on its first line; a lone marker there (a reply whose first
+        // line is a table of empty cells) has nothing to fold under.
+        let named = rows[block.start]
+            .runs
+            .iter()
+            .flat_map(|r| r.text.chars())
+            .filter(|c| !c.is_whitespace())
+            .nth(1)
+            .is_some();
         let tool = heading < block.end
+            && named
             && lines[heading].indent > 0
             && shown(&rows[heading])
+            && !table
             && (rows[block.start].muted || rows[heading].muted || grew);
         if tool {
             // Text back at the margin is no longer indented under the call.
@@ -534,6 +548,7 @@ mod tests {
             reports: Default::default(),
             agent: None,
             agent_wait: None,
+            agent_known: Default::default(),
             rows,
             blocks,
             activity,
@@ -569,6 +584,65 @@ mod tests {
         ];
         let (blocks, _) = project(&rows, false, 4, false, None, &[]);
         assert_eq!(blocks[0].kind, "flow");
+    }
+
+    #[test]
+    fn a_table_with_a_colored_header_is_a_reply_not_a_fold() {
+        // Codex starts a reply that is a table with the colored header on the bullet's row,
+        // then dim separators and plain rows indented under it.
+        let row = |text: &str, muted: bool| Row {
+            runs: vec![super::super::Run {
+                text: text.to_string(),
+                width: text.chars().count(),
+                fg: "#fff".into(),
+                bg: "#16181d".into(),
+                style: 0,
+                link: None,
+            }],
+            wrap: false,
+            aligned: super::super::layout::aligned(text),
+            muted,
+        };
+        let rows = vec![
+            row("• 열1    열2    열3", true),
+            row("  ━━━━━  ━━━━━  ━━━━━", true),
+            row("   A1     B1     C1", false),
+            row("  ─────  ─────  ─────", true),
+            row("   A2     B2     C2", false),
+            row("", false),
+            row("  Worked for 2s • 5:28 AM", true),
+            row("", false),
+            row("› ", false),
+        ];
+        let (blocks, _) = project(&rows, false, 8, false, None, &[]);
+        assert_eq!(
+            (blocks[0].kind, blocks[0].start, blocks[0].end),
+            ("flow", 0, 7)
+        );
+        // The same table with empty cells leaves the bullet alone on its row.
+        let rows = vec![
+            row("•", true),
+            row("  ━━━━━  ━━━━━  ━━━━━", true),
+            row("", false),
+            row("  ─────  ─────  ─────", true),
+            row("", false),
+            row("", false),
+            row("  Worked for 2s • 5:28 AM", true),
+            row("", false),
+            row("› ", false),
+        ];
+        let (blocks, _) = project(&rows, false, 8, false, None, &[]);
+        assert_ne!(blocks[0].kind, "stack");
+        // A call above its output still folds.
+        let rows = vec![
+            row("• Ran cargo test", false),
+            row("  └ running 3 tests", true),
+            row("    test a ... ok", true),
+            row("", false),
+            row("› ", false),
+        ];
+        let (blocks, _) = project(&rows, false, 4, false, None, &[]);
+        assert_eq!(blocks[0].kind, "stack");
     }
 
     #[test]

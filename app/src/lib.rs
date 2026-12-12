@@ -211,7 +211,13 @@ async fn save_agent_choice(app: tauri::AppHandle, choice: Option<loom_terminal::
 }
 
 #[tauri::command]
-async fn terminal_frame(state: tauri::State<'_, Terminal>, tab: String, chat: bool) -> Result<Option<loom_terminal::Frame>, &'static str> {
+async fn terminal_frame(
+    state: tauri::State<'_, Terminal>,
+    logs: tauri::State<'_, agent_sessions::AgentLogs>,
+    tab: String,
+    chat: bool,
+) -> Result<Option<loom_terminal::Frame>, &'static str> {
+    state.follow(&tab, &*logs);
     Ok(state.frame(&tab, chat))
 }
 
@@ -387,6 +393,7 @@ pub fn run() {
         .manage(Terminal::default())
         .manage(loom_file::Files::default())
         .manage(Quota::default())
+        .manage(agent_sessions::AgentLogs::default())
         .manage(Git::default())
         .invoke_handler(tauri::generate_handler![
             terminal_start,

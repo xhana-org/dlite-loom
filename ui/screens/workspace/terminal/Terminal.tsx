@@ -91,12 +91,35 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
   function gridRow(index:number,row:Row,cls:string){
     return <span data-source-row={index} class={cls}><Line row={row} fixed/></span>;
   }
+  // The blank cells a TUI leaves after its text fill the row to the terminal's width; in a
+  // table they would only widen the grid past the pane and add a scrollbar.
+  function trimmed(row:Row):Row{
+    const runs=row.runs.slice();
+    while(runs.length){
+      const run=runs[runs.length-1]!;
+      if(run.bg!=="#16181d")break;
+      const text=run.text.trimEnd();
+      if(text){runs[runs.length-1]={...run,text,width:run.width-(run.text.length-text.length)};break;}
+      runs.pop();
+    }
+    // A blank row keeps one cell so it still takes its line in the grid.
+    if(!runs.length&&row.runs[0])runs.push({...row.runs[0],text:" ",width:1});
+    return {...row,runs};
+  }
   // Consecutive aligned rows (a table, a box) share one grid, so a wide one scrolls as a
   // whole with a single scrollbar under it.
   function segments(start:number,end:number){
     const out:{start:number;end:number;grid:boolean}[]=[];
+    // What the user typed is a message, not a table, even with spaces lined up in it.
+    const aligned=(j:number)=>!!props.rows[j]?.aligned&&kind()!=="input"&&kind()!=="status";
+    const blank=(j:number)=>!props.rows[j]?.runs.some(r=>r.text.trim());
     for(let j=start;j<end;j++){
-      const grid=!!props.rows[j]?.aligned, last=out[out.length-1];
+      const last=out[out.length-1];
+      // Blank rows between grid rows (a table's empty cells) stay inside that grid.
+      let next=j;
+      while(next<end&&blank(next))next++;
+      const inside=last?.grid&&next>j&&next<end&&aligned(next);
+      const grid=aligned(j)||!!inside;
       if(last&&last.grid&&grid)last.end=j+1;
       else out.push({start:j,end:j+1,grid});
     }
@@ -105,14 +128,14 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
   function lines(start:number,end:number,mono:boolean){
     if(mono)return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>gridRow(start+i,row(),css.row)}</For>;
     return <For each={segments(start,end)} keyed={false}>{segment=>
-      <Show when={segment().grid&&kind()!=="status"} fallback={
+      <Show when={segment().grid} fallback={
         <span data-source-row={segment().start}>
           <Line row={props.rows[segment().start]!} fixed={false} trim={kind()==="status"}/>
           <Show when={!joined(props.rows[segment().start]!)&&segment().start+1<end}><br/></Show>
         </span>}>
         <div class={css.grid}>
           <For each={props.rows.slice(segment().start,segment().end)} keyed={false}>{(row,i)=>
-            gridRow(segment().start+i,row(),css.aligned)}
+            gridRow(segment().start+i,trimmed(row()),css.aligned)}
           </For>
         </div>
       </Show>}
@@ -758,7 +781,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       <div hidden={chat()}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
       <Show when={native}>
         <div hidden={!chat()}>
-          <AgentPicker running={frame()?.agent??null} wait={frame()?.agent_wait??null} disabled={!live()}
+          <AgentPicker running={frame()?.agent??null} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()}
             onChange={next=>{agentChoice=next}} onSwitch={next=>void write({Switch:next})}
             onError={message=>setError(()=>message)}/>
         </div>

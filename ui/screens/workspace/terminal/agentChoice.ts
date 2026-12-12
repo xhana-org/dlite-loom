@@ -1,5 +1,5 @@
 import type { Catalog, Choice, Provider } from "../../../services/agents";
-import type { AgentWait } from "../../../services/terminal";
+import type { AgentKnown, AgentWait } from "../../../services/terminal";
 
 export const providerOf = (catalog:Catalog|undefined, key:string):Provider|undefined =>
   catalog?.providers.find(p=>p.key===key);
@@ -8,7 +8,8 @@ export const providerOf = (catalog:Catalog|undefined, key:string):Provider|undef
 export function effortsOf(catalog:Catalog|undefined, choice:Choice):string[]|null{
   const provider=providerOf(catalog,choice.provider);
   if(!provider?.effort)return null;
-  return provider.models.find(m=>m.id===choice.model)?.efforts??[];
+  const model=provider.models.find(m=>m.id===choice.model);
+  return model?model.efforts:choice.model?provider.efforts??[]:[];
 }
 
 /** The choice with any model or effort the catalog no longer offers left to the CLI. */
@@ -34,9 +35,14 @@ export function plan(running:Choice|null, choice:Choice, provider:Provider|undef
   return model&&effort?"switch":"next";
 }
 
-export const describe = (choice:Choice, provider:Provider|undefined) =>
-  [provider?.name??choice.provider, choice.model||"기본 모델", choice.effort].filter(Boolean).join(" · ");
+export const describe = (choice:Choice, provider:Provider|undefined, known:AgentKnown={model:true,effort:true}) =>
+  [provider?.name??choice.provider, choice.model||(known.model?"기본 모델":"모델 알 수 없음"),
+    choice.effort||(known.effort||!provider?.effort?"":"effort 알 수 없음")].filter(Boolean).join(" · ");
 
 /** The picker's note while a switch waits for the agent. */
 export const waiting = (wait:AgentWait|null) =>
   wait==="applying"?"전환 중":wait==="busy"?"작업이 끝나면 전환":wait==="draft"?"CLI 입력창이 비면 전환":"";
+
+/** Same provider, model and effort. */
+export const sameChoice = (a:Choice|null, b:Choice|null) =>
+  a===b||!!a&&!!b&&a.provider===b.provider&&a.model===b.model&&a.effort===b.effort;
