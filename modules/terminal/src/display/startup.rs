@@ -6,7 +6,7 @@ fn rule(line: &Line) -> bool {
 
 pub(super) fn choice(lines: &[Line], i: usize) -> bool {
     let text = lines[i].text.trim_start();
-    let Some(tail) = text.strip_prefix(['›', '❯']) else {
+    let Some(tail) = patterns().composer_tail(text) else {
         return false;
     };
     let tail = tail.trim_start();
@@ -23,7 +23,7 @@ pub(super) fn borders(lines: &[Line], cursor: usize, echoes: &[usize]) -> Option
     let n = lines.len();
     for i in (1..n.saturating_sub(1)).rev() {
         let text = lines[i].text.trim();
-        if echoes[i] != 0 || !text.starts_with(['›', '❯']) || choice(lines, i) {
+        if echoes[i] != 0 || !patterns().is_composer(text) || choice(lines, i) {
             continue;
         }
         // A TUI that hides the terminal cursor draws its own; its composer is the bottom one,
@@ -33,7 +33,7 @@ pub(super) fn borders(lines: &[Line], cursor: usize, echoes: &[usize]) -> Option
                 && lines[i + 1..].iter().filter(|l| l.width > 0).count() <= 4
                 && !lines[i + 1..]
                     .iter()
-                    .any(|l| l.text.trim_start().starts_with(['›', '❯'])))
+                    .any(|l| patterns().is_composer(l.text.trim_start())))
         {
             continue;
         }
@@ -94,7 +94,7 @@ fn navigation_changed(previous: &Frame, frame: &Frame) -> bool {
         }
         let before = text(a);
         let after = text(b);
-        let selected = |s: &str| s.trim_start().starts_with(['›', '❯', '>', '→']);
+        let selected = |s: &str| patterns().is_selected(s.trim_start());
         if selected(&before) != selected(&after) {
             return true;
         }
@@ -112,6 +112,13 @@ fn launcher(command: &str) -> bool {
         .is_match(name.rsplit(['/', '\\']).next().unwrap_or_default())
 }
 
+/// What the shell's own marks say when Enter is pressed. `None` means the shell sends no
+/// marks, and the prompt's text is all there is to go on.
+pub(crate) struct ShellView {
+    pub at_prompt: bool,
+    pub command: Option<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Startup {
     pub(crate) started: bool,
@@ -122,7 +129,13 @@ pub(crate) struct Startup {
 }
 
 impl Startup {
-    pub fn input(&mut self, input: &Input, screen: Option<&Frame>, now: Instant) -> bool {
+    pub fn input(
+        &mut self,
+        input: &Input,
+        screen: Option<&Frame>,
+        shell: Option<&ShellView>,
+        now: Instant,
+    ) -> bool {
         let mut command = String::new();
         match input {
             Input::Key { key, .. } if matches!(key.as_str(), "ArrowUp" | "ArrowDown") => {
@@ -131,6 +144,10 @@ impl Startup {
             }
             Input::Key { key, .. } if key == "Enter" || key == "Escape" => {
                 if key == "Enter"
+                    && let Some(view) = shell
+                {
+                    command = view.command.clone().unwrap_or_default();
+                } else if key == "Enter"
                     && let Some(frame) = screen
                     && let Some((i, _)) = frame.cursor
                 {
@@ -149,10 +166,13 @@ impl Startup {
         }
         self.arrow = None;
         if self.started {
-            let shell = screen
-                .and_then(|f| f.cursor.map(|(i, _)| text(&f.rows[i])))
-                .is_some_and(|s| s.starts_with("PS ") || s.starts_with("$ "));
-            if shell && launcher(&command) {
+            let at_prompt = match shell {
+                Some(view) => view.at_prompt,
+                None => screen
+                    .and_then(|f| f.cursor.map(|(i, _)| text(&f.rows[i])))
+                    .is_some_and(|s| s.starts_with("PS ") || s.starts_with("$ ")),
+            };
+            if at_prompt && launcher(&command) {
                 *self = Self::default();
                 return true;
             }
@@ -232,7 +252,7 @@ impl Startup {
             .filter(|(_, l)| {
                 patterns()
                     .options
-                    .is_match(l.trim_start_matches([' ', '│', '┃', '›', '❯', '>', '→', '●', '◯']))
+                    .is_match(patterns().strip_marks(l))
             })
             .map(|(i, _)| i);
         let first = options.next();
@@ -244,10 +264,7 @@ impl Startup {
         self.menu = if let Some(i) = anchor {
             // Only the question/choice identifies a menu. Surrounding rows are live.
             let key = hash(
-                lines[i]
-                    .trim()
-                    .trim_start_matches(['›', '❯', '>', '→'])
-                    .trim(),
+                patterns().strip_marks(lines[i].trim()).trim(),
             );
             (moved || self.dismissed != Some(key)).then_some((
                 start + i.saturating_sub(3),

@@ -15,6 +15,9 @@
   "navigation": [
     "(?i)\\b(?:enter to (?:select|confirm|accept)|use (?:the )?arrow keys|to navigate)\\b|선택하려면"
   ],
+  "composer": ["›", "❯"],
+  "selection": [">", "→"],
+  "radio": ["●", "◯"],
   "answers": [
     "(?i)^(?:[1-9]|yes|no|y|n|예|아니요)$"
   ]

@@ -47,6 +47,52 @@ struct Row {
     #[serde(skip)]
     muted: bool,
 }
+fn wrapped(term: &Term<super::Replies>, line: i32) -> bool {
+    let grid = term.grid();
+    line >= -(grid.history_size() as i32)
+        && grid[Line(line)][Column(grid.columns() - 1)].flags.contains(Flags::WRAPLINE)
+}
+
+/// Where the cursor sits: rows after the start of its logical line, and column.
+pub(super) fn input_position(term: &Term<super::Replies>) -> (usize, usize) {
+    let point = term.grid().cursor.point;
+    let mut rows = 0;
+    while wrapped(term, point.line.0 - rows as i32 - 1) {
+        rows += 1;
+    }
+    (rows, point.column.0)
+}
+
+/// The command on the cursor's logical line, from the position the shell marked as its start.
+pub(super) fn shell_command(term: &Term<super::Replies>, (rows, column): (usize, usize)) -> Option<String> {
+    let grid = term.grid();
+    let mut start = grid.cursor.point.line.0;
+    while wrapped(term, start - 1) {
+        start -= 1;
+    }
+    let first = start + rows as i32;
+    if first > grid.cursor.point.line.0 {
+        return None;
+    }
+    let mut text = String::new();
+    let mut line = first;
+    loop {
+        let row = &grid[Line(line)];
+        let from = if line == first { column } else { 0 };
+        for x in from..grid.columns() {
+            let cell = &row[Column(x)];
+            if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                text.push(cell.c);
+            }
+        }
+        if !wrapped(term, line) || line + 1 >= grid.screen_lines() as i32 {
+            break;
+        }
+        line += 1;
+    }
+    Some(text.trim().to_owned())
+}
+
 // Resolve the clicked UTF-16 text offset against the live terminal cells.
 pub(super) fn click_column(term: &Term<super::Replies>, y: u16, offset: usize, text: &str) -> Option<u16> {
     if y == 0 || y as usize > term.grid().screen_lines() || !term.mode().intersects(TermMode::MOUSE_MODE) {
@@ -77,6 +123,7 @@ mod chat;
 pub(super) use chat::Submission;
 mod layout;
 mod links;
+pub(super) use links::Directory;
 mod cadence;
 pub(super) use cadence::{ChatCadence, touched};
 pub(super) mod startup;
@@ -180,13 +227,14 @@ impl Frame {
             width += take;
         }
         // Capture omits unstyled trailing spaces, including the prompt separator.
-        if column == 2 && matches!(text.as_str(), "›" | "❯") {
+        let marks = crate::patterns::patterns();
+        if column == 2 && marks.composer_tail(&text) == Some("") {
             return Some(String::new());
         }
         if width != column {
             return None;
         }
-        let draft = text.strip_prefix(['›', '❯'])?.strip_prefix(' ')?;
+        let draft = marks.composer_tail(&text)?.strip_prefix(' ')?;
         let full = row.runs.iter().map(|r| r.text.as_str()).collect::<String>();
         if !full.strip_prefix(&text)?.trim().is_empty() {
             // Only dim placeholder runs may follow an empty editor.
@@ -211,7 +259,7 @@ impl Frame {
     pub(super) fn capture_after(
         term: &Term<super::Replies>, ended: bool, previous: Option<&Self>, submitted: &[Submission],
     ) -> Self {
-        Self::capture_in(term, ended, previous, submitted, &mut String::new())
+        Self::capture_in(term, ended, previous, submitted, &mut Directory::default())
     }
 
     pub(super) fn capture_in(
@@ -219,7 +267,7 @@ impl Frame {
         ended: bool,
         previous: Option<&Self>,
         submitted: &[Submission],
-        directory: &mut String,
+        directory: &mut Directory,
     ) -> Self {
         let grid = term.grid();
         let history = grid.history_size();

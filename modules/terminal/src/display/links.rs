@@ -37,7 +37,17 @@ fn target(raw: &str, cwd: &str) -> Option<String> {
     }
 }
 
-pub(super) fn annotate(rows: &mut [Row], cwd: &mut String) {
+/// The directory relative links resolve against.
+#[derive(Default)]
+pub(crate) struct Directory {
+    pub path: String,
+    /// The shell reports it (OSC 7), so prompt text is not read for it.
+    pub from_shell: bool,
+}
+
+pub(super) fn annotate(rows: &mut [Row], directory: &mut Directory) {
+    let from_shell = directory.from_shell;
+    let cwd = &mut directory.path;
     let mut start = 0;
     for i in 0..rows.len() {
         if rows[i].wrap && i + 1 < rows.len() {
@@ -50,7 +60,9 @@ pub(super) fn annotate(rows: &mut [Row], cwd: &mut String) {
             .flat_map(|r| &r.runs)
             .map(|r| r.text.as_str())
             .collect();
-        if let Some((dir, _)) = line
+        // Without shell marks, a PowerShell prompt is the only hint of the directory.
+        if !from_shell
+            && let Some((dir, _)) = line
             .trim_start()
             .strip_prefix("PS ")
             .and_then(|s| s.split_once('>'))
@@ -151,7 +163,7 @@ mod tests {
         );
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term,b"PS E:\\repo> test\r\nat src/terminal/\x1b[31mmain.rs:42:3\x1b[0m ok\r\n\x1b]8;;file:///E:/a.rs#L8\x1b\\source\x1b]8;;\x1b\\");
-        let mut cwd = String::new();
+        let mut cwd = Directory::default();
         let frame = super::super::Frame::capture_in(&term, false, None, &[], &mut cwd);
         let runs: Vec<_> = frame.rows.iter().flat_map(|row| &row.runs).collect();
         let linked: String = runs
