@@ -155,13 +155,17 @@
 설정은 `AppData/settings.json` 한 파일이고 `core/policy`(loom_policy)가 소유한다. 파일은 중첩 객체, 키는 점 표기로 부른다.
 
 ```json
-{ "version": 1, "chat": { "historyLines": 5000 }, "usage": { "showUsed": false } }
+{ "version": 1, "chat": { "historyLines": 5000 }, "usage": { "showUsed": false }, "terminal": { "columns": 120, "rows": 40 } }
 ```
 
 | 키 | 종류 | 기본값 | 한도 | 읽는 곳 |
 |---|---|---|---|---|
 | `chat.historyLines` | 정수 | 5000 | 500~100000 | 채팅 기록 보관소(세션마다 보관할 줄 수, 넘으면 오래된 줄부터 버림) |
 | `usage.showUsed` | 켜기/끄기 | false(남음) | | 하단바·사용량 창 |
+| `terminal.columns` | 정수 | 120 | 60~320 | 모든 터미널(PTY)의 폭. 창 크기와 상관없음 |
+| `terminal.rows` | 정수 | 40 | 12~120 | 모든 터미널(PTY)의 높이 |
+
+**터미널 크기는 창과 따로다.** 창 크기가 바뀌어도 PTY에는 리사이즈를 보내지 않는다. 리사이즈를 받으면 인라인 에이전트(Claude Code)는 보이는 화면을 새 폭으로 다시 그리고, 스크롤백의 옛 폭 사본과 섞인다. 크기는 `terminal.*` 설정 하나로 정하고, 설정을 바꿀 때만 열린 터미널에 한 번 적용한다. 터미널 보기는 넘치면 가로·세로로 스크롤하고, 입력 중이면 커서가 보이게 가로 스크롤을 따라간다. 채팅은 기록에서 그리므로 폭과 상관없다. 나중에 붙을 모바일 같은 다른 크기 클라이언트도 PTY 크기를 바꾸지 않고 기록을 읽는다.
 
 - **백엔드에서 읽기:** `loom_policy::store().current().chat.history_lines` (u32, 이미 한도 안). 바뀔 때 알고 싶으면 `loom_policy::store().subscribe(move |s| …)`: 등록할 때 한 번, 이후 저장·로드마다 불린다. 리스너 안에서 다시 subscribe하지 않는다.
 - **화면에서 읽기:** `state/settings.ts`의 `setting("chat.historyLines")`, 바꾸기는 `changeSetting(key, value)`.

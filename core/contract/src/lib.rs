@@ -307,6 +307,18 @@ pub trait Repository<P: ?Sized> {
 pub struct Settings {
     pub chat: ChatSettings,
     pub usage: UsageSettings,
+    pub terminal: TerminalSettings,
+}
+
+/// The size every session's terminal (PTY) runs at, whatever the window's size. A window resize
+/// never reaches an agent, so it never redraws its screen for one; the terminal view scrolls
+/// instead, and the chat is drawn from the history, not the terminal's width.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TerminalSettings {
+    /// `terminal.columns`.
+    pub columns: u32,
+    /// `terminal.rows`.
+    pub rows: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
