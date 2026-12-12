@@ -51,6 +51,20 @@ export function Workspace() {
   const [opened, setOpened] = createSignal<string[]>([]);
   const picked = createMemo(() => { const l = layout(); return l ? tabs.current(l) : null; }, { name:"Workspace.picked" });
   const shownTab = () => picked()?.tab?.id ?? null;
+  // Sidebar dots by tab; `dots` is the same value outside signals (SUI 1.1).
+  const [activity, setActivity] = createSignal<Record<string, tabs.TabActivity>>({});
+  let dots: Record<string, tabs.TabActivity> = {};
+  function setDots(next: Record<string, tabs.TabActivity>) { dots = next; setActivity(() => next); }
+  function dot(tab: string, state: tabs.TabActivity | undefined) {
+    if (dots[tab] === state) return;
+    const next = { ...dots };
+    if (state) next[tab] = state; else delete next[tab];
+    setDots(next);
+  }
+  function report(tab: string, state: "busy" | "choice" | null) {
+    const shown = screen() === "session" && tab === (latest && tabs.current(latest)?.tab?.id);
+    dot(tab, tabs.nextActivity(dots[tab], state, shown));
+  }
   let saving = Promise.resolve();
   // Saved only after a successful read, so an unreadable workspaces.json is never overwritten.
   let persist = false;
@@ -58,6 +72,8 @@ export function Workspace() {
     latest = next;
     setLayout(() => next);
     const tab = tabs.current(next)?.tab?.id;
+    for (const id of removed) dot(id, undefined);
+    if (tab && dots[tab] === "done") dot(tab, undefined);
     setOpened(list => {
       const kept = list.filter(id => !removed.includes(id));
       return tab && !kept.includes(tab) ? [...kept, tab] : kept;
@@ -83,6 +99,7 @@ export function Workspace() {
   }
   function openTab(tab: string) {
     change(l => tabs.selectTab(l, tab));
+    if (dots[tab] === "done") dot(tab, undefined);
     setScreen(() => "session");
   }
   /** A tab's starting folder, read when its shell starts. */
@@ -156,13 +173,14 @@ export function Workspace() {
     </Show>
     <div class={css.panes}>
     <Show when={layout() && !editing() ? layout() : null}>{current =>
-      <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab} setError={text => setNotice(() => text)}/></Firewall>}
+      <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab} activity={activity()} setError={text => setNotice(() => text)}/></Firewall>}
     </Show>
     <div inert={w.state.opening} class={css.scroll}>
       <div ref={terminalBox} hidden={screen() !== "session"} style={{ height: "100%" }}>
         <For each={opened()}>{tab =>
           <div hidden={tab !== shownTab()} style={{ height: "100%" }}>
-            <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}/></Firewall>
+            <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
+              onActivity={state => report(tab, state)}/></Firewall>
           </div>}
         </For>
         <Show when={layout() && !shownTab()}>

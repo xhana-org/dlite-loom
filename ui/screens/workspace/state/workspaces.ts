@@ -112,3 +112,15 @@ export function removedTabs(before:Layout, after:Layout): string[] {
   const kept = new Set(after.workspaces.flatMap(w => w.tabs.map(t => t.id)));
   return before.workspaces.flatMap(w => w.tabs.map(t => t.id)).filter(id => !kept.has(id));
 }
+
+/** 탭 표시 점: 에이전트가 일하는 중, 선택을 묻는 중, 안 보는 사이에 끝남. */
+export type TabActivity = "busy" | "choice" | "done";
+/** 터미널이 알린 상태(busy/choice/null)로 탭의 점을 고른다. 안 보던 탭이 일을 마치면 done으로 남는다. */
+export function nextActivity(before:TabActivity|undefined, reported:"busy"|"choice"|null, shown:boolean): TabActivity|undefined {
+  if(reported)return reported;
+  return before && before !== "done" && !shown ? "done" : shown ? undefined : before;
+}
+/** 접힌 워크스페이스에 보일 점 하나: 묻는 중 > 일하는 중 > 끝남. */
+export function strongest(states:(TabActivity|undefined)[]): TabActivity|undefined {
+  return (["choice", "busy", "done"] as const).find(s => states.includes(s));
+}

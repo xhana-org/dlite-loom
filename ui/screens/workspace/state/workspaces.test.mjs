@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addTab, addWorkspace, closeOtherTabs, closeTab, closeWorkspace, current, MAX_TABS,
-  removedTabs, rename, selectTab, setFolder, toggleCollapsed,
+  nextActivity, removedTabs, rename, selectTab, setFolder, strongest, toggleCollapsed,
 } from "./workspaces.ts";
 
 const starter = {
@@ -56,4 +56,17 @@ test("rename trims and ignores empty names; folder changes stay on the workspace
   assert.equal(layout.workspaces[0].name, "작업 1");
   assert.equal(setFolder(layout, "w1", "/srv").workspaces[0].folder, "/srv");
   assert.deepEqual(tabIds(layout, "w1"), ["t1"]);
+});
+
+test("a tab that finishes out of sight keeps a done dot until it is shown", () => {
+  assert.equal(nextActivity(undefined, "busy", false), "busy");
+  assert.equal(nextActivity("busy", null, false), "done");
+  assert.equal(nextActivity("busy", null, true), undefined);
+  assert.equal(nextActivity("done", null, false), "done");
+  assert.equal(nextActivity("done", null, true), undefined);
+  assert.equal(nextActivity(undefined, null, false), undefined);
+  assert.equal(nextActivity("choice", null, false), "done");
+  assert.equal(strongest(["done", "busy", undefined]), "busy");
+  assert.equal(strongest(["busy", "choice"]), "choice");
+  assert.equal(strongest([undefined]), undefined);
 });
