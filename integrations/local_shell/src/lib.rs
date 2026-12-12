@@ -3,6 +3,13 @@ use std::io::{Read, Write};
 
 mod integration;
 
+static ENV: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+
+/// Variables every shell starts with, unless the user's own environment already sets them.
+pub fn set_env(vars: Vec<(String, String)>) {
+    let _ = ENV.set(vars);
+}
+
 pub struct LocalShell {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
@@ -40,6 +47,11 @@ impl loom_contract::Shell for LocalShell {
         #[cfg(not(windows))]
         integration::unix(&mut cmd);
         cmd.env("TERM", "xterm-256color");
+        for (key, value) in ENV.get().into_iter().flatten() {
+            if std::env::var_os(key).is_none() {
+                cmd.env(key, value);
+            }
+        }
         if let Some(home) = std::env::home_dir() {
             cmd.cwd(home);
         }

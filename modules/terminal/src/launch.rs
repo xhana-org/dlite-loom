@@ -24,6 +24,12 @@ struct Bundled {
 #[derive(Deserialize)]
 struct AgentData {
     key: String,
+    /// Arguments every launch from the picker gets, before the model and effort.
+    #[serde(default)]
+    args: Vec<String>,
+    /// Environment the shell starts with, so the agent behaves the same when typed by hand.
+    #[serde(default)]
+    env: std::collections::BTreeMap<String, String>,
     /// Launch arguments; `{}` is replaced by the value.
     #[serde(default)]
     model: Vec<String>,
@@ -61,8 +67,11 @@ impl AgentData {
     }
     fn valid(&self) -> bool {
         let template = |args: &[String]| args.iter().all(|a| !a.is_empty() && a.len() <= 128);
+        let name = |k: &str| !k.is_empty() && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
         template(&self.model)
             && template(&self.effort)
+            && template(&self.args)
+            && self.env.iter().all(|(k, v)| name(k) && v.len() <= 128 && !v.contains('\0'))
             && self.efforts.iter().all(|e| plain(e))
             && self.models.iter().all(|m| {
                 plain(&m.id) && m.efforts.as_ref().is_none_or(|list| list.iter().all(|e| plain(e)))
@@ -85,6 +94,15 @@ fn bundled() -> &'static [(Agent, AgentData)] {
             .filter_map(|data| Some((Agent::from_key(&data.key)?, data)))
             .collect()
     })
+}
+
+/// Variables the local shell starts with. Agents that would take over the whole screen run
+/// inline instead, so their past output stays in the terminal's scrollback for the chat view.
+pub fn shell_env() -> Vec<(String, String)> {
+    bundled()
+        .iter()
+        .flat_map(|(_, data)| data.env.iter().map(|(k, v)| (k.clone(), v.clone())))
+        .collect()
 }
 
 fn builtin(key: &str) -> Option<&'static AgentData> {
@@ -128,6 +146,7 @@ impl Choice {
             Some(data) => {
                 let agent = Agent::from_key(&self.provider).ok_or("choice")?;
                 words.push(agent.launchers()[0].to_owned());
+                words.extend(data.args.iter().cloned());
                 if !self.model.is_empty() {
                     words.extend(fill(data.model.iter().map(String::as_str), &self.model));
                 }
@@ -428,7 +447,7 @@ mod tests {
         );
         assert_eq!(
             choice("codex", "gpt-6.2-sol", "xhigh").command().unwrap(),
-            "codex --model gpt-6.2-sol -c model_reasoning_effort=xhigh"
+            "codex --no-alt-screen --model gpt-6.2-sol -c model_reasoning_effort=xhigh"
         );
         assert_eq!(
             choice("antigravity", "gemini-pro-orchestrator", "").command().unwrap(),
@@ -440,6 +459,12 @@ mod tests {
             "claude --model claude-opus-6 --effort max"
         );
         assert_eq!(choice("gemini", "pro-3", "").command().unwrap(), "gemini --model pro-3");
+    }
+
+    #[test]
+    fn agents_run_inline_so_the_chat_keeps_their_history() {
+        assert!(shell_env().contains(&("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN".into(), "1".into())));
+        assert_eq!(choice("codex", "", "").command().unwrap(), "codex --no-alt-screen");
     }
 
     #[test]

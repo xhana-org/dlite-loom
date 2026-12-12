@@ -3,7 +3,7 @@ pub use patterns::{load_patterns, DEFAULT_PATTERNS};
 mod display;
 mod input;
 mod launch;
-pub use launch::{Catalog, Choice, CustomAgents, CustomEntry};
+pub use launch::{shell_env, Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
 pub use display::Frame;
