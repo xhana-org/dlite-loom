@@ -172,25 +172,34 @@ impl Choice {
 
     /// The in-session commands that turn a running `self` into `next`, or `None` when the CLI
     /// cannot make every part of that change itself.
+    #[cfg(test)]
     pub(crate) fn switches(&self, next: &Choice) -> Option<Vec<String>> {
+        Some(self.switch_lines(next)?.into_iter().map(|line| line.text).collect())
+    }
+
+    /// The same commands, each with the choice the agent runs once that command is in.
+    pub(crate) fn switch_lines(&self, next: &Choice) -> Option<Vec<Line>> {
         if self.provider != next.provider {
             return None;
         }
         let data = builtin(&next.provider)?;
-        let mut commands = Vec::new();
+        let mut lines = Vec::new();
+        let mut now = self.clone();
         if self.model != next.model {
             if next.model.is_empty() {
                 return None;
             }
-            commands.push(data.switch_model.as_deref()?.replace("{}", &next.model));
+            now.model.clone_from(&next.model);
+            lines.push(Line::switch(data.switch_model.as_deref()?.replace("{}", &next.model), &now));
         }
         if self.effort != next.effort {
             if next.effort.is_empty() {
                 return None;
             }
-            commands.push(data.switch_effort.as_deref()?.replace("{}", &next.effort));
+            now.effort.clone_from(&next.effort);
+            lines.push(Line::switch(data.switch_effort.as_deref()?.replace("{}", &next.effort), &now));
         }
-        Some(commands)
+        Some(lines)
     }
 }
 
@@ -374,11 +383,30 @@ struct Model {
     custom: bool,
 }
 
+/// A line waiting for the agent's editor.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Line {
+    pub text: String,
+    /// For a switch command, the choice the agent runs once it is in; `None` for a prompt.
+    pub then: Option<Choice>,
+}
+
+impl Line {
+    pub fn prompt(text: String) -> Self {
+        Self { text, then: None }
+    }
+    fn switch(text: String, then: &Choice) -> Self {
+        Self { text, then: Some(then.clone()) }
+    }
+}
+
 /// Lines waiting for the agent's editor: the first prompt after a launch, or the switch
-/// commands and the prompt for a running session. Each goes once the editor is empty again.
+/// commands and the prompt for a running session. A prompt goes once the editor is empty; a
+/// switch command also waits until the screen has been still for `QUIET`, so it never lands in
+/// the middle of the agent's work.
 #[derive(Default)]
 pub(crate) struct Queue {
-    items: VecDeque<String>,
+    items: VecDeque<Line>,
     not_before: Option<Instant>,
     deadline: Option<Instant>,
 }
@@ -387,12 +415,34 @@ pub(crate) struct Queue {
 const GAP: Duration = Duration::from_millis(700);
 /// How long the queue waits for an empty editor before it gives up (a CLI that failed to start).
 const WAIT: Duration = Duration::from_secs(90);
+/// How long the screen stays unchanged before a switch command counts the agent as idle. Agents
+/// redraw a spinner or a timer at least every second while they work.
+pub(crate) const QUIET: Duration = Duration::from_millis(1500);
+
+/// What the agent's screen allows right now.
+#[derive(Clone, Copy)]
+pub(crate) struct Ready {
+    pub editor_empty: bool,
+    /// No output for `QUIET`.
+    pub quiet: bool,
+}
 
 impl Queue {
-    pub fn set(&mut self, items: Vec<String>, now: Instant) {
+    /// Lines that follow a launch or a send; they give up after `WAIT` without an empty editor.
+    pub fn set(&mut self, items: Vec<Line>, now: Instant) {
         self.items = items.into();
         self.not_before = Some(now + GAP);
         self.deadline = Some(now + WAIT);
+    }
+    /// Switch commands picked while the agent works: they wait as long as the work takes.
+    pub fn wait(&mut self, items: Vec<Line>, now: Instant) {
+        self.items = items.into();
+        self.not_before = Some(now);
+        self.deadline = None;
+    }
+    /// Adds a prompt after the lines already waiting.
+    pub fn push(&mut self, line: Line) {
+        self.items.push_back(line);
     }
     pub fn clear(&mut self) {
         *self = Self::default();
@@ -400,16 +450,23 @@ impl Queue {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
-    /// The next line, once the agent's editor shows empty.
-    pub fn next(&mut self, editor_empty: bool, now: Instant) -> Option<String> {
-        if self.items.is_empty() {
-            return None;
-        }
+    pub fn has_prompt(&self) -> bool {
+        self.items.iter().any(|line| line.then.is_none())
+    }
+    pub fn switching(&self) -> bool {
+        self.items.iter().any(|line| line.then.is_some())
+    }
+    /// The next line, once the agent's editor shows empty (and, for a switch, the screen is still).
+    pub fn next(&mut self, ready: Ready, now: Instant) -> Option<Line> {
+        let head = self.items.front()?;
         if self.deadline.is_some_and(|d| now >= d) {
             self.clear();
             return None;
         }
-        if !editor_empty || self.not_before.is_some_and(|t| now < t) {
+        if !ready.editor_empty
+            || head.then.is_some() && !ready.quiet
+            || self.not_before.is_some_and(|t| now < t)
+        {
             return None;
         }
         self.not_before = Some(now + GAP);
@@ -543,16 +600,43 @@ mod tests {
     #[test]
     fn the_queue_types_one_line_per_empty_editor() {
         let start = Instant::now();
+        let ready = |editor_empty, quiet| Ready { editor_empty, quiet };
+        let text = |line: Option<Line>| line.map(|l| l.text);
         let mut queue = Queue::default();
-        queue.set(vec!["/model sonnet".into(), "hello".into()], start);
-        assert_eq!(queue.next(true, start), None);
-        assert_eq!(queue.next(false, start + GAP), None);
-        assert_eq!(queue.next(true, start + GAP).as_deref(), Some("/model sonnet"));
-        assert_eq!(queue.next(true, start + GAP), None);
-        assert_eq!(queue.next(true, start + GAP * 2).as_deref(), Some("hello"));
+        let sonnet = choice("claude", "sonnet", "");
+        let lines = choice("claude", "opus", "").switch_lines(&sonnet).unwrap();
+        queue.set(lines.into_iter().chain([Line::prompt("hello".into())]).collect(), start);
+        assert_eq!(queue.next(ready(true, true), start), None);
+        assert_eq!(queue.next(ready(false, true), start + GAP), None);
+        // A switch waits for a still screen; the prompt after it only for an empty editor.
+        assert_eq!(queue.next(ready(true, false), start + GAP), None);
+        let first = queue.next(ready(true, true), start + GAP).unwrap();
+        assert_eq!((first.text.as_str(), first.then), ("/model sonnet", Some(sonnet)));
+        assert_eq!(queue.next(ready(true, true), start + GAP), None);
+        assert_eq!(text(queue.next(ready(true, false), start + GAP * 2)).as_deref(), Some("hello"));
         assert!(queue.is_empty());
-        queue.set(vec!["late".into()], start);
-        assert_eq!(queue.next(false, start + WAIT), None);
+        queue.set(vec![Line::prompt("late".into())], start);
+        assert_eq!(queue.next(ready(false, true), start + WAIT), None);
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn a_switch_picked_during_work_waits_as_long_as_the_work() {
+        let start = Instant::now();
+        let mut queue = Queue::default();
+        let target = choice("claude", "opus", "max");
+        let lines = choice("claude", "sonnet", "low").switch_lines(&target).unwrap();
+        assert_eq!(
+            lines.iter().map(|l| l.then.clone().unwrap()).collect::<Vec<_>>(),
+            [choice("claude", "opus", "low"), target.clone()]
+        );
+        queue.wait(lines, start);
+        assert!(queue.switching() && !queue.has_prompt());
+        let busy = Ready { editor_empty: true, quiet: false };
+        assert_eq!(queue.next(busy, start + WAIT * 3), None);
+        queue.push(Line::prompt("next".into()));
+        assert!(queue.has_prompt());
+        let idle = Ready { editor_empty: true, quiet: true };
+        assert_eq!(queue.next(idle, start + WAIT * 3).map(|l| l.text).as_deref(), Some("/model opus"));
     }
 }

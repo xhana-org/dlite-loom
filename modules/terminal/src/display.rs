@@ -129,6 +129,18 @@ pub(super) use cadence::{ChatCadence, touched};
 pub(super) mod startup;
 use chat::{Activity, Block};
 
+/// What a switch picked in chat waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentWait {
+    /// The agent is idle with an empty editor: the command goes now.
+    Applying,
+    /// The agent is working.
+    Busy,
+    /// The agent's editor holds a draft.
+    Draft,
+}
+
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Frame {
     text_output:bool,
@@ -142,6 +154,8 @@ pub struct Frame {
     pub(super) reports: super::reports::Status,
     /// What this window started the running agent with, if it did.
     pub(super) agent: Option<super::Choice>,
+    /// Why a model or effort switch picked in chat has not reached the agent yet.
+    pub(super) agent_wait: Option<AgentWait>,
     mouse_start: Option<usize>,
     rows: Vec<Row>,
     blocks: Vec<Block>,
@@ -191,6 +205,7 @@ impl Frame {
         };
         out.reports = self.reports.clone();
         out.agent = self.agent.clone();
+        out.agent_wait = self.agent_wait;
         out.ended = self.ended;
         out.settling = true;
         out
@@ -412,6 +427,7 @@ impl Frame {
             mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
             reports: Default::default(),
             agent: None,
+            agent_wait: None,
             activity,
             rows,
             blocks,

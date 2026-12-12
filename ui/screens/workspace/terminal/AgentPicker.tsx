@@ -1,6 +1,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { loadCatalog, saveChoice, saveEntry, type Catalog, type Choice } from "../../../services/agents";
-import { describe, effortsOf, normalize, plan, providerOf } from "./agentChoice";
+import { describe, effortsOf, normalize, plan, providerOf, waiting } from "./agentChoice";
+import type { AgentWait } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 
 const CUSTOM = "*custom";
@@ -9,7 +10,8 @@ const CUSTOM = "*custom";
  * Provider → model → effort for the chat composer. Both lists open with a custom entry, so a
  * model released after this build is typed in once and kept. No provider sends text to the shell.
  */
-export function AgentPicker(props:{ running:Choice|null; disabled:boolean; onChange:(choice:Choice|null)=>void; onError:(message:string)=>void }){
+export function AgentPicker(props:{ running:Choice|null; wait:AgentWait|null; disabled:boolean; onChange:(choice:Choice|null)=>void;
+  onSwitch:(choice:Choice)=>void; onError:(message:string)=>void }){
   const [catalog,setCatalog]=createSignal<Catalog>();
   const [choice,setChoice]=createSignal<Choice|null>(null);
   const [typing,setTyping]=createSignal<"provider"|"model"|null>(null);
@@ -21,6 +23,8 @@ export function AgentPicker(props:{ running:Choice|null; disabled:boolean; onCha
   function pick(next:Choice|null,save=true){
     setChoice(()=>next);
     props.onChange(next);
+    // The agent this window started takes a model or effort change with its own commands now.
+    if(next&&save&&plan(props.running,next,providerOf(catalog(),next.provider))==="switch")props.onSwitch(next);
     if(save)void saveChoice(next).catch(()=>props.onError("모델 선택을 저장하지 못했습니다."));
   }
   function applyCatalog(next:Catalog,wanted:Choice|null){
@@ -64,10 +68,10 @@ export function AgentPicker(props:{ running:Choice|null; disabled:boolean; onCha
     if(!c||!running)return "";
     const runningName=describe(running,providerOf(catalog(),running.provider));
     switch(plan(running,c,provider())){
-      case "switch":return `실행 중: ${runningName} → 보낼 때 전환`;
+      case "switch":return `실행 중: ${runningName} → 전환 대기`;
       case "next":return `실행 중: ${runningName} · 이 변경은 다음 실행부터`;
       case "other":return `실행 중: ${runningName} · 종료 후 보내면 ${provider()?.name??c.provider}로 시작`;
-      default:return `실행 중: ${runningName}`;
+      default:return props.wait?`${waiting(props.wait)}: ${runningName}`:`실행 중: ${runningName}`;
     }
   };
 

@@ -533,6 +533,7 @@ mod tests {
             mouse_start: None,
             reports: Default::default(),
             agent: None,
+            agent_wait: None,
             rows,
             blocks,
             activity,

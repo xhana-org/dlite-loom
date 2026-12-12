@@ -739,8 +739,9 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       <div hidden={chat()}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
       <Show when={native}>
         <div hidden={!chat()}>
-          <AgentPicker running={frame()?.agent??null} disabled={!live()}
-            onChange={next=>{agentChoice=next}} onError={message=>setError(()=>message)}/>
+          <AgentPicker running={frame()?.agent??null} wait={frame()?.agent_wait??null} disabled={!live()}
+            onChange={next=>{agentChoice=next}} onSwitch={next=>void write({Switch:next})}
+            onError={message=>setError(()=>message)}/>
         </div>
       </Show>
       <Show when={chat()&&agentInfo().length}>

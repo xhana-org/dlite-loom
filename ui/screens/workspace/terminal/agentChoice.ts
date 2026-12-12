@@ -1,4 +1,5 @@
 import type { Catalog, Choice, Provider } from "../../../services/agents";
+import type { AgentWait } from "../../../services/terminal";
 
 export const providerOf = (catalog:Catalog|undefined, key:string):Provider|undefined =>
   catalog?.providers.find(p=>p.key===key);
@@ -20,8 +21,9 @@ export function normalize(catalog:Catalog, choice:Choice|null):Choice|null{
 }
 
 /**
- * What a send does to the agent this window started: nothing changes, the CLI switches with its
- * own commands, the change waits for the next launch, or another agent is running.
+ * What a pick does to the agent this window started: nothing changes, the CLI switches with its
+ * own commands (right away, or once it is idle), the change waits for the next launch, or another
+ * agent is running.
  */
 export function plan(running:Choice|null, choice:Choice, provider:Provider|undefined):"same"|"switch"|"next"|"other"|null{
   if(!running)return null;
@@ -34,3 +36,7 @@ export function plan(running:Choice|null, choice:Choice, provider:Provider|undef
 
 export const describe = (choice:Choice, provider:Provider|undefined) =>
   [provider?.name??choice.provider, choice.model||"기본 모델", choice.effort].filter(Boolean).join(" · ");
+
+/** The picker's note while a switch waits for the agent. */
+export const waiting = (wait:AgentWait|null) =>
+  wait==="applying"?"전환 중":wait==="busy"?"작업이 끝나면 전환":wait==="draft"?"CLI 입력창이 비면 전환":"";

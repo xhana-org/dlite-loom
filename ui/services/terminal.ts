@@ -16,9 +16,11 @@ export type Activity = {
 export type Frame = {
   /** Session line number of rows[0]; keeps counting as the scrollback drops old rows. */
   first:number;
-  text_output:boolean; agent:Choice|null; settling:boolean; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
+  text_output:boolean; agent:Choice|null; agent_wait:AgentWait|null; settling:boolean; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
 type Size = { cols:number; rows:number };
-export type Input = "SendReports" | "DismissBackup" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Ask:{choice:Choice; prompt:string} } |
+/** Why a model or effort picked in chat has not reached the running agent yet. */
+export type AgentWait = "applying"|"busy"|"draft";
+export type Input = "SendReports" | "DismissBackup" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Ask:{choice:Choice; prompt:string} } | { Switch:Choice } |
   { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Chat holds back an agent's first output this long after a submit and shows pending dots. 0 turns it off. */
