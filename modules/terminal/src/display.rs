@@ -498,6 +498,29 @@ mod tests {
     }
 
     #[test]
+    fn live_status_above_composer_is_replaced_when_cleared() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(50, 10);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term,"\x1b[?1049h› 작업해 줘\r\n• Working (10s • esc to interrupt)\r\n\r\n› placeholder\r\n  ? shortcuts\x1b[4;3H".as_bytes());
+        let log = [Submission::new("작업해 줘").unwrap()];
+        let frame = Frame::capture_after(&term, false, None, &log);
+        assert_eq!(frame.blocks[0].kind, "input");
+        assert_eq!(frame.activity.state, "progress");
+        assert_eq!(frame.activity.line, Some(1));
+        parser.advance(&mut term, b"\x1b[2;1H\x1b[2Kdone\x1b[4;3H");
+        assert_eq!(Frame::capture(&term, false).activity.state, "prompt");
+    }
+
+    #[test]
     fn a_full_screen_tui_keeps_its_turns_when_the_cursor_is_off_the_composer() {
         let (tx, _) = sync_channel(8);
         let size = Size(60, 16);
@@ -535,29 +558,6 @@ mod tests {
         // Same screen with the cursor on the composer.
         parser.advance(&mut term, b"\x1b[11;12H");
         assert_eq!(kinds(&Frame::capture(&term, false)), expected);
-    }
-
-    #[test]
-    fn live_status_above_composer_is_replaced_when_cleared() {
-        let (tx, _) = sync_channel(8);
-        let size = Size(50, 10);
-        let mut term = Term::new(
-            Config::default(),
-            &size,
-            Replies {
-                tx,
-                size: Arc::new(Mutex::new(size)),
-            },
-        );
-        let mut parser: Processor = Processor::new();
-        parser.advance(&mut term,"\x1b[?1049h› 작업해 줘\r\n• Working (10s • esc to interrupt)\r\n\r\n› placeholder\r\n  ? shortcuts\x1b[4;3H".as_bytes());
-        let log = [Submission::new("작업해 줘").unwrap()];
-        let frame = Frame::capture_after(&term, false, None, &log);
-        assert_eq!(frame.blocks[0].kind, "input");
-        assert_eq!(frame.activity.state, "progress");
-        assert_eq!(frame.activity.line, Some(1));
-        parser.advance(&mut term, b"\x1b[2;1H\x1b[2Kdone\x1b[4;3H");
-        assert_eq!(Frame::capture(&term, false).activity.state, "prompt");
     }
 
     #[test]
