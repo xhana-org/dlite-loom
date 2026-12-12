@@ -6,7 +6,7 @@ mod launch;
 pub use launch::{shell_env, Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
-pub use display::{AgentWait, Frame};
+pub use display::{AgentKnown, AgentWait, Frame};
 pub use input::Input;
 
 use alacritty_terminal::{
@@ -16,7 +16,7 @@ use alacritty_terminal::{
     term::Config,
     vte::ansi::Processor,
 };
-use loom_contract::Shell;
+use loom_contract::{Agent, AgentSessions, Shell};
 use shell_marks::{Mark, Piece};
 use std::{
     collections::HashMap,
@@ -83,6 +83,12 @@ struct Engine {
     /// Set by `Console::rest`; runs once at the next output.
     wake: Option<Box<dyn FnOnce() + Send>>,
 }
+impl Running {
+    fn new(agent: Agent, directory: Option<String>) -> Self {
+        let now = now_ms();
+        Self { agent, directory, since_ms: now, told_ms: now, next_read: Instant::now() }
+    }
+}
 impl Engine {
     fn feed(&mut self, bytes: &[u8]) {
         let Self { term, parser, scanner, shell, output_at, .. } = self;
@@ -141,6 +147,10 @@ struct Session<P> {
     launched: Option<Choice>,
     /// The choice the agent runs now: `launched` without the switches still waiting.
     applied: Option<Choice>,
+    /// Which parts of `applied` are known rather than left blank.
+    known: AgentKnown,
+    /// The agent the shell's marks say was started at the prompt, whose log `follow` reads.
+    running: Option<Running>,
     queue: launch::Queue,
 }
 /// A model or effort picked in chat while the agent this window started runs: the CLI's own
@@ -159,6 +169,24 @@ fn switch(launched: &mut Option<Choice>, applied: Option<&Choice>, queue: &mut l
         queue.wait(lines, Instant::now());
     }
     *launched = Some(choice);
+}
+/// An agent started at the shell prompt, by a chat send or by typing its command.
+struct Running {
+    agent: Agent,
+    /// The folder the shell reported when the agent started.
+    directory: Option<String>,
+    /// When it started, Unix milliseconds.
+    since_ms: i64,
+    /// When this window last told the agent its model or effort; older log lines are stale.
+    told_ms: i64,
+    next_read: Instant,
+}
+/// How often the agent's own log is read for its model and effort.
+const FOLLOW: std::time::Duration = std::time::Duration::from_secs(2);
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 /// Terminal sessions by tab id. Each has its own shell, screen, chat pacing and queues; the map
 /// lock is held only to find or swap a session, so one tab's work never waits on another's.
@@ -284,6 +312,8 @@ where
             submitted,
             launched: None,
             applied: None,
+            known: Default::default(),
+            running: None,
             queue: Default::default(),
         })));
         drop(sessions);
@@ -451,12 +481,30 @@ where
         }
         let interactive = matches!(&input, Input::Key { .. } | Input::Submit(_) | Input::Click { .. } | Input::Resize { .. });
         let submit = matches!(&input, Input::Submit(_));
+        // The command line entered at a prompt the shell marked, as the marks bound it.
+        let started = match (&input, &shell) {
+            (_, Some(view)) if !view.at_prompt || launched.is_some() => None,
+            (Input::Submit(text), Some(_)) => Some(text.clone()),
+            (Input::Key { .. }, Some(view)) if entered => view.command.clone(),
+            _ => None,
+        };
+        let started = started.as_deref();
         let bytes = input.encode(*e.term.mode())?;
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
         if let Some((choice, first)) = launched {
             s.queue.set(first.into_iter().map(launch::Line::prompt).collect(), Instant::now());
+            s.running = Agent::from_key(&choice.provider).map(|agent| Running::new(agent, e.shell.directory.clone()));
             s.launched = Some(choice.clone());
             s.applied = Some(choice);
+            s.known = AgentKnown { model: true, effort: true };
+        } else if let Some(agent) = started.and_then(Agent::from_command) {
+            // Typed in the terminal: the provider is known, model and effort wait for its log.
+            s.running = Some(Running::new(agent, e.shell.directory.clone()));
+            s.queue.clear();
+            let choice = Choice { provider: agent.key().into(), ..Default::default() };
+            s.launched = Some(choice.clone());
+            s.applied = Some(choice);
+            s.known = AgentKnown::default();
         }
         if entered {
             // The command now runs until the shell marks its next prompt.
@@ -496,6 +544,47 @@ where
         }
         quiet
     }
+    /// Reads the running agent's own log, at most every `FOLLOW`, and takes the model and
+    /// effort it last recorded as what the agent runs. A switch still waiting, or a log line
+    /// older than this window's last launch or switch, changes nothing.
+    pub fn follow<L: AgentSessions<Directory = str>>(&self, tab: &str, logs: &L) {
+        let Ok(session) = self.session(tab) else { return };
+        let (agent, directory, since_ms) = {
+            let mut s = session.lock().unwrap();
+            let switching = s.queue.switching();
+            let Some(running) = s.running.as_mut() else { return };
+            let now = Instant::now();
+            if switching || now < running.next_read {
+                return;
+            }
+            running.next_read = now + FOLLOW;
+            (running.agent, running.directory.clone(), running.since_ms)
+        };
+        // The log is read without holding the session.
+        let Some(log) = logs.running(agent, directory.as_deref(), since_ms) else { return };
+        let mut guard = session.lock().unwrap();
+        let s = &mut *guard;
+        let fresh = s.running.as_ref().is_some_and(|r| r.since_ms == since_ms && log.at_ms >= r.told_ms);
+        if !fresh || s.queue.switching() {
+            return;
+        }
+        let mut next = s.applied.clone().unwrap_or_else(|| Choice { provider: agent.key().into(), ..Default::default() });
+        let mut known = s.known;
+        if let Some(model) = log.model.as_ref().map(|m| m.as_ref()).filter(|m| launch::plain(m)) {
+            next.model = model.into();
+            known.model = true;
+        }
+        if let Some(effort) = log.effort.as_ref().map(|e| e.as_ref()).filter(|e| launch::plain(e)) {
+            next.effort = effort.into();
+            known.effort = true;
+        }
+        if s.applied.as_ref() != Some(&next) || s.known != known {
+            s.launched = Some(next.clone());
+            s.applied = Some(next);
+            s.known = known;
+            s.engine.lock().unwrap().dirty = true;
+        }
+    }
     pub fn frame(&self, tab: &str, chat: bool) -> Option<Frame> {
         let session = self.session(tab).ok()?;
         let mut guard = session.lock().unwrap();
@@ -527,6 +616,8 @@ where
         if e.shell.seen && e.shell.at_prompt {
             s.launched = None;
             s.applied = None;
+            s.running = None;
+            s.known = AgentKnown::default();
             s.queue.clear();
         } else if !s.reports.busy() {
             let now = Instant::now();
@@ -548,7 +639,12 @@ where
                     .and_then(|bytes| s.tx.try_send((bytes, entry, None)).ok());
                 if sent.is_some() {
                     if let Some(then) = line.then {
+                        s.known.model |= !then.model.is_empty();
+                        s.known.effort |= !then.effort.is_empty();
                         s.applied = Some(then);
+                        if let Some(running) = s.running.as_mut() {
+                            running.told_ms = now_ms();
+                        }
                     }
                     s.cadence.interact(now);
                     s.cadence.submitted(now);
@@ -572,6 +668,7 @@ where
             s.launched.clone_from(&s.applied);
         }
         frame.agent = s.launched.clone();
+        frame.agent_known = s.known;
         drop(e);
         s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
         let now = Instant::now();
@@ -896,6 +993,86 @@ mod tests {
         console.input("t1", ask(pick("", ""), "")).unwrap();
         settle();
         assert_eq!(typed(&written), "claude\r");
+    }
+
+    struct FakeLogs(Mutex<Option<(Option<&'static str>, Option<&'static str>, i64)>>);
+    impl AgentSessions for FakeLogs {
+        type Text = &'static str;
+        type Directory = str;
+        fn running(&self, agent: Agent, _: Option<&str>, _: i64) -> Option<loom_contract::AgentRun<&'static str>> {
+            assert_eq!(agent, Agent::Codex);
+            let (model, effort, at_ms) = (*self.0.lock().unwrap())?;
+            Some(loom_contract::AgentRun { model, effort, at_ms })
+        }
+    }
+
+    #[test]
+    fn an_agent_typed_in_the_terminal_is_followed_through_its_own_log() {
+        use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let console = Console::<FakeShell>::default();
+        console.start("t1", 60, 8, None).unwrap();
+        let (mut out, _written) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let enter = || Input::Key { key: "Enter".into(), ctrl: false, alt: false, shift: false };
+        let state = |console: &Console<FakeShell>| {
+            let session = console.session("t1").unwrap();
+            let mut s = session.lock().unwrap();
+            if let Some(r) = s.running.as_mut() {
+                r.next_read = Instant::now();
+            }
+            (s.applied.clone(), s.known)
+        };
+        let codex = |model: &str, effort: &str| Some(Choice { provider: "codex".into(), model: model.into(), effort: effort.into() });
+        let known = |model, effort| AgentKnown { model, effort };
+
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07codex").unwrap();
+        settle();
+        console.frame("t1", true);
+        console.input("t1", enter()).unwrap();
+        // The provider is known at once; model and effort wait for the agent's first turn.
+        assert_eq!(state(&console), (codex("", ""), known(false, false)));
+        let logs = FakeLogs(Mutex::new(None));
+        console.follow("t1", &logs);
+        assert_eq!(state(&console), (codex("", ""), known(false, false)));
+        *logs.0.lock().unwrap() = Some((Some("gpt-6-luna"), Some("max"), now_ms()));
+        console.follow("t1", &logs);
+        assert_eq!(state(&console), (codex("gpt-6-luna", "max"), known(true, true)));
+        let frame = console.frame("t1", true).unwrap();
+        assert_eq!((frame.agent.clone(), frame.agent_known), (codex("gpt-6-luna", "max"), known(true, true)));
+
+        // A pick in chat waits for the agent; its log does not undo it meanwhile.
+        out.write_all("\r\n\x1b]133;C\x07\x1b[2J\x1b[H\u{203a} ".as_bytes()).unwrap();
+        settle();
+        console.frame("t1", true);
+        console.input("t1", Input::Switch(codex("gpt-6-luna", "low").unwrap())).unwrap();
+        console.follow("t1", &logs);
+        assert_eq!(console.session("t1").unwrap().lock().unwrap().launched, codex("gpt-6-luna", "low"));
+        for _ in 0..30 {
+            thread::sleep(Duration::from_millis(100));
+            console.frame("t1", true);
+            if !console.session("t1").unwrap().lock().unwrap().queue.switching() {
+                break;
+            }
+        }
+        // Applied; the log's older turn does not take it back, a newer one (/model typed in the
+        // terminal) does.
+        assert_eq!(state(&console), (codex("gpt-6-luna", "low"), known(true, true)));
+        console.follow("t1", &logs);
+        assert_eq!(state(&console), (codex("gpt-6-luna", "low"), known(true, true)));
+        *logs.0.lock().unwrap() = Some((Some("gpt-6.2-sol"), None, now_ms() + 1));
+        console.follow("t1", &logs);
+        assert_eq!(state(&console), (codex("gpt-6.2-sol", "low"), known(true, true)));
+        // A value that would not be a plain word on a command line is not taken.
+        *logs.0.lock().unwrap() = Some((Some("a b"), None, now_ms() + 2));
+        console.follow("t1", &logs);
+        assert_eq!(state(&console).0, codex("gpt-6.2-sol", "low"));
+
+        // Back at the prompt, nothing runs.
+        out.write_all(b"\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame("t1", true);
+        assert_eq!(state(&console), (None, known(false, false)));
     }
 
     #[test]

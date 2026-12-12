@@ -114,6 +114,25 @@ pub trait QuotaSource {
     }
 }
 
+/// What a running agent's own session log last recorded about it. `None` is a value the log
+/// does not carry (Claude Code records no effort; Antigravity keeps no readable log).
+pub struct AgentRun<S> {
+    pub model: Option<S>,
+    pub effort: Option<S>,
+    /// When the log line that says it was written, Unix milliseconds.
+    pub at_ms: i64,
+}
+
+/// Reads what an agent CLI writes about its own session.
+pub trait AgentSessions {
+    type Text: AsRef<str>;
+    type Directory: ?Sized;
+    /// The newest model and effort in the log of the `agent` session started in `directory`
+    /// (any directory when `None`) at or after `since_ms` (Unix milliseconds), or `None` when
+    /// no such log is found.
+    fn running(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<AgentRun<Self::Text>>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::Agent;
