@@ -1,0 +1,533 @@
+//! Starting an agent CLI with the provider, model and effort picked in chat, and switching a
+//! running one with its own commands. The built-in list is `assets/agent-launch.json`; users add
+//! providers and models themselves (`CustomAgents`), so a new model needs no app update.
+use loom_contract::Agent;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+
+const BUNDLED: &str = include_str!("../assets/agent-launch.json");
+const MAX_PROVIDERS: usize = 32;
+const MAX_MODELS: usize = 64;
+/// A custom provider takes its model the way most agent CLIs do; its effort is unknown.
+const CUSTOM_MODEL_ARGS: [&str; 2] = ["--model", "{}"];
+
+#[derive(Deserialize)]
+struct Bundled {
+    version: u32,
+    agents: Vec<AgentData>,
+}
+
+#[derive(Deserialize)]
+struct AgentData {
+    key: String,
+    /// Launch arguments; `{}` is replaced by the value.
+    #[serde(default)]
+    model: Vec<String>,
+    #[serde(default)]
+    effort: Vec<String>,
+    /// The CLI's own in-session command; `{}` is replaced by the value.
+    #[serde(default)]
+    switch_model: Option<String>,
+    #[serde(default)]
+    switch_effort: Option<String>,
+    /// Effort levels for a model that does not list its own (custom models included).
+    #[serde(default)]
+    efforts: Vec<String>,
+    #[serde(default)]
+    models: Vec<ModelData>,
+}
+
+#[derive(Deserialize)]
+struct ModelData {
+    id: String,
+    #[serde(default)]
+    efforts: Option<Vec<String>>,
+}
+
+impl AgentData {
+    fn efforts_of(&self, model: &str) -> &[String] {
+        if self.effort.is_empty() {
+            return &[];
+        }
+        self.models
+            .iter()
+            .find(|m| m.id == model)
+            .and_then(|m| m.efforts.as_deref())
+            .unwrap_or(&self.efforts)
+    }
+    fn valid(&self) -> bool {
+        let template = |args: &[String]| args.iter().all(|a| !a.is_empty() && a.len() <= 128);
+        template(&self.model)
+            && template(&self.effort)
+            && self.efforts.iter().all(|e| plain(e))
+            && self.models.iter().all(|m| {
+                plain(&m.id) && m.efforts.as_ref().is_none_or(|list| list.iter().all(|e| plain(e)))
+            })
+    }
+}
+
+fn bundled() -> &'static [(Agent, AgentData)] {
+    static DATA: OnceLock<Vec<(Agent, AgentData)>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let Ok(file) = serde_json::from_str::<Bundled>(BUNDLED) else {
+            return Vec::new();
+        };
+        if file.version != 1 {
+            return Vec::new();
+        }
+        file.agents
+            .into_iter()
+            .filter(AgentData::valid)
+            .filter_map(|data| Some((Agent::from_key(&data.key)?, data)))
+            .collect()
+    })
+}
+
+fn builtin(key: &str) -> Option<&'static AgentData> {
+    let agent = Agent::from_key(key)?;
+    bundled().iter().find(|(a, _)| *a == agent).map(|(_, data)| data)
+}
+
+/// A value that goes onto a command line as one word in every shell the terminal starts
+/// (PowerShell, POSIX shells, fish) without quoting, and never reads as a flag.
+fn plain(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.starts_with('-')
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
+}
+
+fn fill<'a>(template: impl IntoIterator<Item = &'a str>, value: &str) -> impl Iterator<Item = String> {
+    template.into_iter().map(move |part| part.replace("{}", value))
+}
+
+/// What the user picked in chat. Empty `model` or `effort` leaves it to the CLI's own setting.
+#[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    pub provider: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub effort: String,
+}
+
+impl Choice {
+    /// Checks the choice and returns the command line that starts it.
+    pub(crate) fn command(&self) -> super::Result<String> {
+        let mut words: Vec<String> = Vec::new();
+        if !self.model.is_empty() && !plain(&self.model) {
+            return Err("choice");
+        }
+        match builtin(&self.provider) {
+            Some(data) => {
+                let agent = Agent::from_key(&self.provider).ok_or("choice")?;
+                words.push(agent.launchers()[0].to_owned());
+                if !self.model.is_empty() {
+                    words.extend(fill(data.model.iter().map(String::as_str), &self.model));
+                }
+                if !self.effort.is_empty() {
+                    if self.model.is_empty() || !data.efforts_of(&self.model).contains(&self.effort) {
+                        return Err("choice");
+                    }
+                    words.extend(fill(data.effort.iter().map(String::as_str), &self.effort));
+                }
+            }
+            None => {
+                if !custom_command(&self.provider) || !self.effort.is_empty() {
+                    return Err("choice");
+                }
+                words.push(self.provider.clone());
+                if !self.model.is_empty() {
+                    words.extend(fill(CUSTOM_MODEL_ARGS, &self.model));
+                }
+            }
+        }
+        Ok(words.join(" "))
+    }
+
+    /// The in-session commands that turn a running `self` into `next`, or `None` when the CLI
+    /// cannot make every part of that change itself.
+    pub(crate) fn switches(&self, next: &Choice) -> Option<Vec<String>> {
+        if self.provider != next.provider {
+            return None;
+        }
+        let data = builtin(&next.provider)?;
+        let mut commands = Vec::new();
+        if self.model != next.model {
+            if next.model.is_empty() {
+                return None;
+            }
+            commands.push(data.switch_model.as_deref()?.replace("{}", &next.model));
+        }
+        if self.effort != next.effort {
+            if next.effort.is_empty() {
+                return None;
+            }
+            commands.push(data.switch_effort.as_deref()?.replace("{}", &next.effort));
+        }
+        Some(commands)
+    }
+}
+
+/// A command the user names as their own provider: one plain word that is not a built-in agent.
+fn custom_command(command: &str) -> bool {
+    plain(command) && Agent::from_key(command).is_none() && Agent::from_command(command).is_none()
+}
+
+/// Providers and models the user typed in, and the last choice; saved in the app data folder.
+#[derive(Default, Serialize, Deserialize)]
+pub struct CustomAgents {
+    #[serde(default)]
+    providers: Vec<String>,
+    /// Extra models per provider key (a built-in agent's key or a custom command).
+    #[serde(default)]
+    models: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    choice: Option<Choice>,
+}
+
+/// A provider (`model: None`) or a model for a provider, as typed in chat.
+#[derive(Deserialize)]
+pub struct CustomEntry {
+    pub provider: String,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+impl CustomAgents {
+    fn has_provider(&self, key: &str) -> bool {
+        builtin(key).is_some() || self.providers.iter().any(|p| p == key)
+    }
+
+    pub fn add(&mut self, entry: &CustomEntry) -> super::Result<()> {
+        let key = entry.provider.trim();
+        match entry.model.as_deref().map(str::trim) {
+            None => {
+                if self.has_provider(key) {
+                    return Ok(());
+                }
+                if !custom_command(key) {
+                    return Err("choice");
+                }
+                if self.providers.len() >= MAX_PROVIDERS {
+                    return Err("busy");
+                }
+                self.providers.push(key.to_owned());
+            }
+            Some(model) => {
+                if !self.has_provider(key) || !plain(model) {
+                    return Err("choice");
+                }
+                if builtin(key).is_some_and(|data| data.models.iter().any(|m| m.id == model)) {
+                    return Ok(());
+                }
+                let list = self.models.entry(key.to_owned()).or_default();
+                if list.iter().any(|m| m == model) {
+                    return Ok(());
+                }
+                if list.len() >= MAX_MODELS {
+                    return Err("busy");
+                }
+                list.push(model.to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, entry: &CustomEntry) {
+        match entry.model.as_deref() {
+            None => {
+                self.providers.retain(|p| *p != entry.provider);
+                self.models.remove(&entry.provider);
+            }
+            Some(model) => {
+                if let Some(list) = self.models.get_mut(&entry.provider) {
+                    list.retain(|m| m != model);
+                    if list.is_empty() {
+                        self.models.remove(&entry.provider);
+                    }
+                }
+            }
+        }
+        if self.choice.as_ref().is_some_and(|c| !self.has_provider(&c.provider)) {
+            self.choice = None;
+        }
+    }
+
+    /// Remembers the last choice, or forgets it with `None`.
+    pub fn choose(&mut self, choice: Option<Choice>) -> super::Result<()> {
+        if let Some(c) = &choice
+            && (!self.has_provider(&c.provider) || c.command().is_err())
+        {
+            return Err("choice");
+        }
+        self.choice = choice;
+        Ok(())
+    }
+
+    /// The dropdown data: built-in agents first, then custom providers, each with built-in
+    /// models first and custom ones after.
+    pub fn catalog(&self) -> Catalog {
+        let extra = |key: &str, efforts: &[String]| -> Vec<Model> {
+            self.models
+                .get(key)
+                .into_iter()
+                .flatten()
+                .filter(|id| plain(id))
+                .map(|id| Model {
+                    id: id.clone(),
+                    efforts: efforts.to_vec(),
+                    custom: true,
+                })
+                .collect()
+        };
+        let mut providers: Vec<Provider> = bundled()
+            .iter()
+            .map(|(agent, data)| {
+                let mut models: Vec<Model> = data
+                    .models
+                    .iter()
+                    .map(|m| Model {
+                        id: m.id.clone(),
+                        efforts: data.efforts_of(&m.id).to_vec(),
+                        custom: false,
+                    })
+                    .collect();
+                let common = if data.effort.is_empty() { &[][..] } else { &data.efforts[..] };
+                models.extend(extra(agent.key(), common));
+                Provider {
+                    key: agent.key().to_owned(),
+                    name: agent.name().to_owned(),
+                    custom: false,
+                    effort: !data.effort.is_empty(),
+                    switch_model: data.switch_model.is_some(),
+                    switch_effort: data.switch_effort.is_some(),
+                    models,
+                }
+            })
+            .collect();
+        providers.extend(self.providers.iter().filter(|p| custom_command(p)).map(|key| Provider {
+            key: key.clone(),
+            name: key.clone(),
+            custom: true,
+            effort: false,
+            switch_model: false,
+            switch_effort: false,
+            models: extra(key, &[]),
+        }));
+        let choice = self
+            .choice
+            .clone()
+            .filter(|c| self.has_provider(&c.provider) && c.command().is_ok());
+        Catalog { providers, choice }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Catalog {
+    providers: Vec<Provider>,
+    choice: Option<Choice>,
+}
+
+#[derive(Serialize)]
+struct Provider {
+    key: String,
+    name: String,
+    custom: bool,
+    /// Whether the CLI takes an effort level at all.
+    effort: bool,
+    /// Whether a running session can change model or effort with its own command.
+    switch_model: bool,
+    switch_effort: bool,
+    models: Vec<Model>,
+}
+
+#[derive(Serialize)]
+struct Model {
+    id: String,
+    efforts: Vec<String>,
+    custom: bool,
+}
+
+/// Lines waiting for the agent's editor: the first prompt after a launch, or the switch
+/// commands and the prompt for a running session. Each goes once the editor is empty again.
+#[derive(Default)]
+pub(crate) struct Queue {
+    items: VecDeque<String>,
+    not_before: Option<Instant>,
+    deadline: Option<Instant>,
+}
+
+/// Time to let the agent take the previous line before the next one is typed.
+const GAP: Duration = Duration::from_millis(700);
+/// How long the queue waits for an empty editor before it gives up (a CLI that failed to start).
+const WAIT: Duration = Duration::from_secs(90);
+
+impl Queue {
+    pub fn set(&mut self, items: Vec<String>, now: Instant) {
+        self.items = items.into();
+        self.not_before = Some(now + GAP);
+        self.deadline = Some(now + WAIT);
+    }
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+    /// The next line, once the agent's editor shows empty.
+    pub fn next(&mut self, editor_empty: bool, now: Instant) -> Option<String> {
+        if self.items.is_empty() {
+            return None;
+        }
+        if self.deadline.is_some_and(|d| now >= d) {
+            self.clear();
+            return None;
+        }
+        if !editor_empty || self.not_before.is_some_and(|t| now < t) {
+            return None;
+        }
+        self.not_before = Some(now + GAP);
+        self.deadline = Some(now + WAIT);
+        self.items.pop_front()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choice(provider: &str, model: &str, effort: &str) -> Choice {
+        Choice {
+            provider: provider.into(),
+            model: model.into(),
+            effort: effort.into(),
+        }
+    }
+
+    #[test]
+    fn the_bundled_list_covers_every_agent() {
+        assert_eq!(bundled().len(), Agent::ALL.len());
+        for agent in Agent::ALL {
+            assert!(builtin(agent.key()).is_some(), "{}", agent.key());
+        }
+    }
+
+    #[test]
+    fn a_choice_becomes_the_cli_flags() {
+        assert_eq!(choice("claude", "", "").command().unwrap(), "claude");
+        assert_eq!(
+            choice("claude", "opus", "high").command().unwrap(),
+            "claude --model opus --effort high"
+        );
+        assert_eq!(
+            choice("codex", "gpt-6.2-sol", "xhigh").command().unwrap(),
+            "codex --model gpt-6.2-sol -c model_reasoning_effort=xhigh"
+        );
+        assert_eq!(
+            choice("antigravity", "gemini-pro-orchestrator", "").command().unwrap(),
+            "agy --model gemini-pro-orchestrator"
+        );
+        // A model typed by the user goes to the flag as it is.
+        assert_eq!(
+            choice("claude", "claude-opus-6", "max").command().unwrap(),
+            "claude --model claude-opus-6 --effort max"
+        );
+        assert_eq!(choice("gemini", "pro-3", "").command().unwrap(), "gemini --model pro-3");
+    }
+
+    #[test]
+    fn unsafe_or_unknown_values_are_refused() {
+        for bad in [
+            choice("claude", "opus; rm -rf ~", ""),
+            choice("claude", "--dangerously-skip-permissions", ""),
+            choice("claude", "opus $(x)", ""),
+            choice("claude", "", "high"),
+            choice("claude", "opus", "turbo"),
+            choice("codex", "gpt-6.2-sol", "max"),
+            choice("gemini", "pro", "high"),
+            choice("claude.exe", "", ""),
+            choice("", "", ""),
+        ] {
+            assert!(bad.command().is_err(), "{bad:?}");
+        }
+        assert!(choice("codex", "gpt-6-luna", "max").command().is_ok());
+    }
+
+    #[test]
+    fn a_running_session_switches_with_its_own_commands() {
+        let running = choice("claude", "opus", "high");
+        assert_eq!(
+            running.switches(&choice("claude", "sonnet", "low")).unwrap(),
+            ["/model sonnet", "/effort low"]
+        );
+        assert_eq!(running.switches(&running).unwrap(), Vec::<String>::new());
+        // Back to the CLI's own default, another provider, or no switch command: next launch.
+        assert!(running.switches(&choice("claude", "", "")).is_none());
+        assert!(running.switches(&choice("codex", "gpt-6.2-sol", "")).is_none());
+        let agy = choice("antigravity", "a", "low");
+        assert!(agy.switches(&choice("antigravity", "b", "low")).is_none());
+        assert_eq!(agy.switches(&choice("antigravity", "a", "max")).unwrap(), ["/effort max"]);
+        assert_eq!(
+            choice("codex", "gpt-6.2-sol", "low")
+                .switches(&choice("codex", "gpt-6.2-sol", "high"))
+                .unwrap(),
+            ["/model --reasoning=high"]
+        );
+    }
+
+    #[test]
+    fn custom_entries_join_the_catalog_and_survive_a_round_trip() {
+        let mut custom = CustomAgents::default();
+        custom.add(&CustomEntry { provider: "claude".into(), model: Some("claude-opus-6".into()) }).unwrap();
+        custom.add(&CustomEntry { provider: "claude".into(), model: Some("opus".into()) }).unwrap();
+        custom.add(&CustomEntry { provider: "gemini".into(), model: None }).unwrap();
+        custom.add(&CustomEntry { provider: "gemini".into(), model: Some("pro-3".into()) }).unwrap();
+        assert!(custom.add(&CustomEntry { provider: "codex.cmd".into(), model: None }).is_err());
+        assert!(custom.add(&CustomEntry { provider: "nope".into(), model: Some("m".into()) }).is_err());
+        assert!(custom.add(&CustomEntry { provider: "rm -rf".into(), model: None }).is_err());
+        custom.choose(Some(choice("gemini", "pro-3", ""))).unwrap();
+        assert!(custom.choose(Some(choice("claude", "opus", "turbo"))).is_err());
+
+        let saved = serde_json::to_string(&custom).unwrap();
+        let custom: CustomAgents = serde_json::from_str(&saved).unwrap();
+        let catalog = serde_json::to_value(custom.catalog()).unwrap();
+        let providers = catalog["providers"].as_array().unwrap();
+        assert_eq!(providers.len(), Agent::ALL.len() + 1);
+        let claude = &providers[0]["models"];
+        let ids: Vec<_> = claude.as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["fable", "opus", "sonnet", "haiku", "claude-opus-6"]);
+        assert_eq!(claude[4]["efforts"].as_array().unwrap().len(), 5);
+        assert_eq!(providers[3]["key"], "gemini");
+        assert_eq!(providers[3]["effort"], false);
+        assert_eq!(catalog["choice"]["provider"], "gemini");
+
+        let mut custom = custom;
+        custom.remove(&CustomEntry { provider: "gemini".into(), model: None });
+        let catalog = serde_json::to_value(custom.catalog()).unwrap();
+        assert_eq!(catalog["providers"].as_array().unwrap().len(), Agent::ALL.len());
+        assert!(catalog["choice"].is_null());
+    }
+
+    #[test]
+    fn the_queue_types_one_line_per_empty_editor() {
+        let start = Instant::now();
+        let mut queue = Queue::default();
+        queue.set(vec!["/model sonnet".into(), "hello".into()], start);
+        assert_eq!(queue.next(true, start), None);
+        assert_eq!(queue.next(false, start + GAP), None);
+        assert_eq!(queue.next(true, start + GAP).as_deref(), Some("/model sonnet"));
+        assert_eq!(queue.next(true, start + GAP), None);
+        assert_eq!(queue.next(true, start + GAP * 2).as_deref(), Some("hello"));
+        assert!(queue.is_empty());
+        queue.set(vec!["late".into()], start);
+        assert_eq!(queue.next(false, start + WAIT), None);
+        assert!(queue.is_empty());
+    }
+}

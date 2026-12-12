@@ -6,6 +6,7 @@ pub enum Record {
     Window,
     TerminalPatterns,
     QuotaView,
+    AgentChoices,
 }
 
 pub struct AppData(pub PathBuf);
@@ -18,6 +19,7 @@ impl AppData {
             Record::ModelUsage => "model-usage.json",
             Record::Window => "window.json",
             Record::QuotaView => "quota-view.json",
+            Record::AgentChoices => "agent-choices.json",
         };
         operation(&self.0.join(name))
     }

@@ -173,6 +173,36 @@ fn terminal_drop_text(paths: Vec<std::path::PathBuf>) -> Result<String, &'static
     local_shell::quote_paths(&paths)
 }
 
+/// Providers and models for the chat dropdowns: the built-in list plus what the user typed in.
+#[tauri::command]
+async fn agent_catalog(app: tauri::AppHandle) -> Result<loom_terminal::Catalog, &'static str> {
+    let custom: loom_terminal::CustomAgents = app_data(&app)?.access(Record::AgentChoices, loom_file::read_app_json)?;
+    Ok(custom.catalog())
+}
+
+/// Adds (or with `remove`, drops) a provider or model the user typed in.
+#[tauri::command]
+async fn save_agent_entry(app: tauri::AppHandle, entry: loom_terminal::CustomEntry, remove: bool) -> Result<loom_terminal::Catalog, &'static str> {
+    let mut result = Ok(());
+    app_data(&app)?.access(Record::AgentChoices, |path| {
+        loom_file::update_app_json(path, |custom: &mut loom_terminal::CustomAgents| {
+            if remove { custom.remove(&entry) } else { result = custom.add(&entry) }
+        })
+    })?;
+    result?;
+    agent_catalog(app).await
+}
+
+/// Remembers the last provider, model and effort picked in chat (`None`: send to the shell as typed).
+#[tauri::command]
+async fn save_agent_choice(app: tauri::AppHandle, choice: Option<loom_terminal::Choice>) -> Result<(), &'static str> {
+    let mut result = Ok(());
+    app_data(&app)?.access(Record::AgentChoices, |path| {
+        loom_file::update_app_json(path, |custom: &mut loom_terminal::CustomAgents| result = custom.choose(choice))
+    })?;
+    result
+}
+
 #[tauri::command]
 async fn terminal_frame(state: tauri::State<'_, Terminal>, chat: bool) -> Result<Option<loom_terminal::Frame>, &'static str> {
     Ok(state.frame(chat))
@@ -226,6 +256,9 @@ pub fn run() {
             terminal_frame,
             terminal_link,
             terminal_drop_text,
+            agent_catalog,
+            save_agent_entry,
+            save_agent_choice,
             import_documents,
             run_script,
             import_script,

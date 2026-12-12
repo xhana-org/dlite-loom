@@ -1,0 +1,126 @@
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { loadCatalog, saveChoice, saveEntry, type Catalog, type Choice } from "../../../services/agents";
+import { describe, effortsOf, normalize, plan, providerOf } from "./agentChoice";
+import * as css from "./Terminal.css";
+
+const CUSTOM = "*custom";
+
+/**
+ * Provider → model → effort for the chat composer. Both lists open with a custom entry, so a
+ * model released after this build is typed in once and kept. No provider sends text to the shell.
+ */
+export function AgentPicker(props:{ running:Choice|null; disabled:boolean; onChange:(choice:Choice|null)=>void; onError:(message:string)=>void }){
+  const [catalog,setCatalog]=createSignal<Catalog>();
+  const [choice,setChoice]=createSignal<Choice|null>(null);
+  const [typing,setTyping]=createSignal<"provider"|"model"|null>(null);
+  let field!:HTMLInputElement;
+  const provider=()=>providerOf(catalog(),choice()?.provider??"");
+  const efforts=()=>{const c=choice();return c?effortsOf(catalog(),c):null};
+  const model=()=>provider()?.models.find(m=>m.id===choice()?.model);
+
+  function pick(next:Choice|null,save=true){
+    setChoice(()=>next);
+    props.onChange(next);
+    if(save)void saveChoice(next).catch(()=>props.onError("모델 선택을 저장하지 못했습니다."));
+  }
+  function applyCatalog(next:Catalog,wanted:Choice|null){
+    setCatalog(()=>next);
+    pick(normalize(next,wanted),false);
+  }
+  onSettled(()=>{
+    loadCatalog().then(next=>applyCatalog(next,next.choice),()=>props.onError("모델 목록을 읽지 못했습니다."));
+  });
+
+  function startTyping(kind:"provider"|"model"){
+    setTyping(()=>kind);
+    requestAnimationFrame(()=>field?.focus());
+  }
+  async function add(){
+    const text=field.value.trim();
+    const kind=typing();
+    if(!text||!kind)return;
+    const entry=kind==="provider"?{provider:text}:{provider:choice()!.provider,model:text};
+    try{
+      const next=await saveEntry(entry);
+      setTyping(()=>null);
+      const wanted=kind==="provider"?{provider:text,model:"",effort:""}:{provider:entry.provider,model:text,effort:""};
+      applyCatalog(next,wanted);
+      void saveChoice(choice()).catch(()=>{});
+    }catch(reason){
+      props.onError(String(reason)==="busy"?"직접 입력 항목이 너무 많습니다. 안 쓰는 항목을 빼 주세요.":
+        kind==="provider"?"셸 명령 이름 하나를 입력하세요 (영문·숫자·. _ - : /, 기본 에이전트 이름 제외).":
+        "모델 이름은 공백 없이 영문·숫자·. _ - : / 로 입력하세요.");
+    }
+  }
+  async function forget(){
+    const c=choice();
+    if(!c)return;
+    const entry=model()?.custom?{provider:c.provider,model:c.model}:{provider:c.provider};
+    try{applyCatalog(await saveEntry(entry,true),entry.model?{...c,model:"",effort:""}:null)}
+    catch{props.onError("목록에서 빼지 못했습니다.")}
+  }
+  const note=()=>{
+    const c=choice(), running=props.running;
+    if(!c||!running)return "";
+    const runningName=describe(running,providerOf(catalog(),running.provider));
+    switch(plan(running,c,provider())){
+      case "switch":return `실행 중: ${runningName} → 보낼 때 전환`;
+      case "next":return `실행 중: ${runningName} · 이 변경은 다음 실행부터`;
+      case "other":return `실행 중: ${runningName} · 종료 후 보내면 ${provider()?.name??c.provider}로 시작`;
+      default:return `실행 중: ${runningName}`;
+    }
+  };
+
+  return <div class={css.picker} role="group" aria-label="에이전트 선택">
+    <select aria-label="프로바이더" disabled={props.disabled} onChange={e=>{
+      const value=e.currentTarget.value;
+      if(value===CUSTOM){startTyping("provider");e.currentTarget.value=choice()?.provider??"";return}
+      setTyping(()=>null);
+      pick(value?{provider:value,model:"",effort:""}:null);
+    }}>
+      <option value={CUSTOM}>직접 입력…</option>
+      <option value="" selected={!choice()}>셸에 그대로</option>
+      <For each={catalog()?.providers??[]}>{p=>
+        <option value={p.key} selected={choice()?.provider===p.key}>{p.name}</option>}
+      </For>
+    </select>
+    <select aria-label="모델" disabled={props.disabled||!choice()} onChange={e=>{
+      const value=e.currentTarget.value;
+      if(value===CUSTOM){startTyping("model");e.currentTarget.value=choice()?.model??"";return}
+      setTyping(()=>null);
+      pick({...choice()!,model:value,effort:""});
+    }}>
+      <option value={CUSTOM}>직접 입력…</option>
+      <option value="" selected={!choice()?.model}>CLI 기본 모델</option>
+      <For each={provider()?.models??[]}>{m=>
+        <option value={m.id} selected={choice()?.model===m.id}>{m.id}</option>}
+      </For>
+    </select>
+    <Show when={efforts()!==null}>
+      <select aria-label="effort" disabled={props.disabled||!choice()?.model||!efforts()?.length}
+        title={!choice()?.model?"모델을 고르면 effort를 정할 수 있습니다":undefined}
+        onChange={e=>pick({...choice()!,effort:e.currentTarget.value})}>
+        <option value="" selected={!choice()?.effort}>기본 effort</option>
+        <For each={efforts()??[]}>{level=>
+          <option value={level} selected={choice()?.effort===level}>{level}</option>}
+        </For>
+      </select>
+    </Show>
+    <Show when={typing()}>
+      <input ref={field} aria-label={typing()==="provider"?"프로바이더 명령 직접 입력":"모델 직접 입력"}
+        placeholder={typing()==="provider"?"셸에서 실행할 명령 (예: gemini)":"모델 이름 그대로 (예: claude-opus-6)"}
+        spellcheck={false}
+        onKeyDown={e=>{
+          if(e.isComposing)return;
+          if(e.key==="Enter"){e.preventDefault();void add()}
+          else if(e.key==="Escape")setTyping(()=>null);
+        }}/>
+      <button onClick={()=>void add()}>추가</button>
+      <button data-quiet onClick={()=>setTyping(()=>null)}>취소</button>
+    </Show>
+    <Show when={!typing()&&(model()?.custom||(provider()?.custom&&!choice()?.model))}>
+      <button data-quiet onClick={()=>void forget()}>목록에서 빼기</button>
+    </Show>
+    <Show when={note()}><span class={css.pickerNote}>{note()}</span></Show>
+  </div>;
+}
