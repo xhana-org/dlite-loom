@@ -416,17 +416,7 @@ pub(super) fn project(
         // A first line that lines up with the grid under it is the top of a table, not a
         // call: a table's header is drawn in color, so it reads as muted like a call would.
         let table = rows[block.start].aligned && rows[heading].aligned;
-        // A call names itself on its first line; a lone marker there (a reply whose first
-        // line is a table of empty cells) has nothing to fold under.
-        let named = rows[block.start]
-            .runs
-            .iter()
-            .flat_map(|r| r.text.chars())
-            .filter(|c| !c.is_whitespace())
-            .nth(1)
-            .is_some();
         let tool = heading < block.end
-            && named
             && lines[heading].indent > 0
             && shown(&rows[heading])
             && !table
@@ -619,20 +609,6 @@ mod tests {
             (blocks[0].kind, blocks[0].start, blocks[0].end),
             ("flow", 0, 7)
         );
-        // The same table with empty cells leaves the bullet alone on its row.
-        let rows = vec![
-            row("•", true),
-            row("  ━━━━━  ━━━━━  ━━━━━", true),
-            row("", false),
-            row("  ─────  ─────  ─────", true),
-            row("", false),
-            row("", false),
-            row("  Worked for 2s • 5:28 AM", true),
-            row("", false),
-            row("› ", false),
-        ];
-        let (blocks, _) = project(&rows, false, 8, false, None, &[]);
-        assert_ne!(blocks[0].kind, "stack");
         // A call above its output still folds.
         let rows = vec![
             row("• Ran cargo test", false),
