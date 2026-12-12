@@ -127,13 +127,16 @@ async fn save_usage_history(app: tauri::AppHandle, history: UsageHistory) -> Res
 type Terminal = loom_terminal::Console<local_shell::LocalShell>;
 
 #[tauri::command]
-async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, Terminal>, cols: u16, rows: u16) -> Result<bool, &'static str> {
+async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, Terminal>, cols: u16, rows: u16, settle_ms: Option<u64>) -> Result<bool, &'static str> {
     let loaded = loom_terminal::load_patterns(|| {
         app_data(&app)?.access(Record::TerminalPatterns, |path| {
             loom_file::read_seeded_json(path, loom_terminal::DEFAULT_PATTERNS)
         })
     });
     state.start(cols, rows)?;
+    if let Some(ms) = settle_ms {
+        state.set_submit_settle(std::time::Duration::from_millis(ms.min(5_000)));
+    }
     Ok(loaded)
 }
 

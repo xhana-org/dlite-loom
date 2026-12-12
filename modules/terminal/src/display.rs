@@ -41,6 +41,11 @@ struct Run {
 struct Row {
     runs: Vec<Run>,
     wrap: bool,
+    /// Column-aligned text (tables, box drawing) keeps the terminal's monospace grid.
+    aligned: bool,
+    /// Every visible cell is dim or uses a set foreground color, never the default one.
+    #[serde(skip)]
+    muted: bool,
 }
 // Resolve the clicked UTF-16 text offset against the live terminal cells.
 pub(super) fn click_column(term: &Term<super::Replies>, y: u16, offset: usize, text: &str) -> Option<u16> {
@@ -80,6 +85,8 @@ use chat::{Activity, Block};
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Frame {
     text_output:bool,
+    /// Output is held back right after a submit; the chat shows its pending dots.
+    settling: bool,
     #[serde(skip)]
     history: usize,
     pub(super) reports: super::reports::Status,
@@ -94,6 +101,28 @@ impl Frame {
     #[cfg(test)]
     pub(super) fn has_link(&self, target: &str) -> bool {
         self.rows.iter().flat_map(|row| &row.runs).any(|run| run.link.as_deref()==Some(target))
+    }
+    /// What chat shows while a submit settles: the newly echoed input and nothing the agent
+    /// wrote below it, or the last drawn frame if the echo has not arrived yet.
+    pub(super) fn held(&self, drawn: Option<&Self>) -> Self {
+        let inputs = |f: &Self| f.blocks.iter().filter(|b| b.kind == "input").count();
+        let mut out = match drawn {
+            Some(drawn) if inputs(self) <= inputs(drawn) => drawn.clone(),
+            _ => {
+                let mut out = self.clone();
+                let cut = out
+                    .blocks
+                    .iter()
+                    .rfind(|b| b.kind == "input")
+                    .map_or(0, |b| b.end);
+                out.blocks.retain(|b| b.end <= cut || matches!(b.kind, "prompt" | "status"));
+                out
+            }
+        };
+        out.reports = self.reports.clone();
+        out.ended = self.ended;
+        out.settling = true;
+        out
     }
     pub(super) fn screen_changed(&self, before: &Self) -> bool {
         self.cursor != before.cursor || self.rows != before.rows
@@ -195,6 +224,7 @@ impl Frame {
                 .contains(Flags::WRAPLINE);
             let mut runs: Vec<Run> = Vec::new();
             let mut prev = None;
+            let (mut visible, mut plain) = (false, false);
             let limit = if wrap {
                 grid.columns()
             } else {
@@ -244,6 +274,12 @@ impl Frame {
                     });
                     prev = Some(key);
                 }
+                if c.c != ' ' && !f.contains(Flags::HIDDEN) {
+                    visible = true;
+                    plain |= !f.intersects(Flags::DIM | Flags::INVERSE)
+                        && c.fg
+                            == Color::Named(alacritty_terminal::vte::ansi::NamedColor::Foreground);
+                }
                 let r = runs.last_mut().unwrap();
                 r.width += if f.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
                 if f.contains(Flags::HIDDEN) {
@@ -253,7 +289,8 @@ impl Frame {
                     r.text.extend(c.zerowidth().unwrap_or_default());
                 }
             }
-            rows.push(Row { runs, wrap });
+            let aligned = layout::aligned(&runs.iter().map(|r| r.text.as_str()).collect::<String>());
+            rows.push(Row { runs, wrap, aligned, muted: visible && !plain });
         }
         links::annotate(&mut rows, directory);
         let (blocks, activity) = chat::project(
@@ -266,6 +303,7 @@ impl Frame {
         );
         Self {
             text_output:false,
+            settling: false,
             history,
             mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
             reports: Default::default(),
@@ -416,6 +454,33 @@ mod tests {
     }
 
     #[test]
+    fn rows_record_muted_color_and_grid_alignment() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(40, 6);
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        parser.advance(
+            &mut term,
+            concat!(
+                "\x1b[2m✻ Sautéed for 7s\x1b[0m\r\n",
+                "\x1b[38;5;245m  ⎿  Read 10 lines\x1b[0m\r\n",
+                "\x1b[32m●\x1b[0m \x1b[1mRead\x1b[0m(a.rs)\r\n",
+                "key    value\r\n",
+                "│ a │ b │",
+            )
+            .as_bytes(),
+        );
+        let frame = Frame::capture(&term, false);
+        let muted: Vec<_> = frame.rows[..5].iter().map(|r| r.muted).collect();
+        assert_eq!(muted, [true, true, false, false, false]);
+        let aligned: Vec<_> = frame.rows[..5].iter().map(|r| r.aligned).collect();
+        assert_eq!(aligned, [false, true, false, true, true]);
+        assert!(!frame.rows[5].muted);
+    }
+
+    #[test]
     fn shared_rows_survive_redraw_and_screen_switch() {
         let (tx, rx) = sync_channel(8);
         let size = Size(12, 6);
@@ -430,7 +495,7 @@ mod tests {
         let mut parser: Processor = Processor::new();
         parser.advance(
             &mut term,
-            "• Build\r\n  한글\r\nwaiting\r\x1b[2Kdone\x1b[6n".as_bytes(),
+            "• Build\r\n\x1b[2m  한글\x1b[0m\r\nwaiting\r\x1b[2Kdone\x1b[6n".as_bytes(),
         );
         assert_eq!(rx.try_recv().unwrap().0, b"\x1b[3;5R");
         let frame = Frame::capture(&term, false);

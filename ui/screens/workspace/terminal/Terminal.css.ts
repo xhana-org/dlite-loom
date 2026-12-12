@@ -1,4 +1,4 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { vars as v } from "../../../shared/tokens/theme.css";
 const c=v.color;
 const border="1px solid "+c.border;
@@ -50,7 +50,7 @@ globalStyle(feed+" article:is([data-kind=fixed],[data-kind=status])",{border:0,b
 globalStyle(feed+" article[data-kind=stack]",{
   border:0,borderRadius:0,background:"transparent",padding:0,width:"100%",maxWidth:"100%",
 });
-globalStyle(feed+" article:is([data-kind=progress],[data-kind=timing])",{
+globalStyle(feed+" article:is([data-kind=progress],[data-kind=note])",{
   background:"transparent",border:0,borderRadius:0,padding:0,marginBlock:6,
   fontSize:v.font.size.sm,color:c.textMuted,maxWidth:"100%",
 });
@@ -93,3 +93,15 @@ export const current=style({
 });
 globalStyle(output+" [data-link]",{cursor:"pointer",textUnderlineOffset:"3px",textDecorationColor:c.accent});
 globalStyle(output+" [data-link]:hover",{outline:"1px solid "+c.accent,borderRadius:2});
+export const aligned=style({
+  display:"block",whiteSpace:"pre",overflowX:"auto",
+  fontFamily:v.font.family.mono,fontSize:14,fontVariantLigatures:"none",
+});
+export const dots=style({display:"inline-flex",gap:5,alignItems:"center",height:18});
+const blink=keyframes({"0%, 80%, 100%":{opacity:.25,transform:"translateY(0)"},"40%":{opacity:1,transform:"translateY(-2px)"}});
+globalStyle(dots+" i",{
+  width:6,height:6,borderRadius:"50%",background:c.textMuted,animation:`${blink} 1.2s infinite ease-in-out`,
+});
+globalStyle(dots+" i:nth-child(2)",{animationDelay:".15s"});
+globalStyle(dots+" i:nth-child(3)",{animationDelay:".3s"});
+globalStyle(feed+" article[data-kind=pending]",{padding:"9px 16px"});

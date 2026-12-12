@@ -28,21 +28,13 @@ impl Line {
             rule,
         }
     }
+}
 
-    pub fn body_column(&self) -> Option<usize> {
-        let mut chars = self.text.trim_start().chars();
-        chars.next()?;
-        let padding = chars.take_while(|c| *c == ' ').count();
-        (padding > 0).then_some(self.indent + 1 + padding)
-    }
-
-    pub fn paragraph(&self, column: usize) -> bool {
-        self.indent == column
-            && !self.rule
-            && self.text.trim().contains(char::is_alphanumeric)
-            && !self.text.trim().contains("  ")
-            && !self.text.contains('\t')
-    }
+/// Spacing that only lines up on a character grid: runs of spaces inside the text, or
+/// box-drawing and block cells.
+pub(super) fn aligned(text: &str) -> bool {
+    let text = text.trim();
+    text.contains("  ") || text.contains(|c| ('\u{2500}'..='\u{259f}').contains(&c))
 }
 
 // Compare offsets from the editor, since scrollback can grow between frames.

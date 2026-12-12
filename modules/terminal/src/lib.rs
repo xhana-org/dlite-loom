@@ -201,6 +201,12 @@ where
         });
         Ok(())
     }
+    /// How long chat holds back new output after a submit (default 500 ms, zero disables).
+    pub fn set_submit_settle(&self, settle: std::time::Duration) {
+        if let Some(s) = self.0.lock().unwrap().as_mut() {
+            s.cadence.set_settle(settle);
+        }
+    }
     pub fn open_link<T>(&self, target:&str, open:impl FnOnce(&str)->Result<T>)->Result<T>{
         let slot=self.0.lock().unwrap();
         if !slot.as_ref().is_some_and(|s| s.cadence.shows_link(target)) {
@@ -267,10 +273,12 @@ where
         };
         let startup_input = (!s.startup.started || matches!(&input, Input::Submit(_) | Input::Key {key:_,..})).then(|| input.clone());
         let interactive = matches!(&input, Input::Key { .. } | Input::Submit(_) | Input::Click { .. } | Input::Resize { .. });
+        let submit = matches!(&input, Input::Submit(_));
         let bytes = input.encode(*e.term.mode())?;
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
         let now = Instant::now();
         if interactive { s.cadence.interact(now); }
+        if submit { s.cadence.submitted(now); }
         if let Some(action) = startup_input
             && s.startup.input(&action, s.previous.as_ref(), now)
         {
