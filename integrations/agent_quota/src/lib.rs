@@ -1,0 +1,242 @@
+//! Reads each agent's remaining subscription quota from what its own CLI keeps on this machine.
+//! Tokens are only read, never refreshed: the CLI that wrote them owns them.
+
+use loom_contract::{Agent, QuotaError, QuotaSource, QuotaWindow};
+use serde_json::Value;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use QuotaError::{Expired, Failed, Rejected, SignedOut};
+
+type Window = QuotaWindow<String>;
+
+#[derive(Default)]
+pub struct AgentQuota;
+
+impl QuotaSource for AgentQuota {
+    type Label = String;
+    type Windows = Vec<Window>;
+    fn fetch(&self, agent: Agent) -> Result<Vec<Window>, QuotaError> {
+        let windows = match agent {
+            Agent::Claude => claude()?,
+            Agent::Codex => codex()?,
+            Agent::Antigravity => antigravity()?,
+        };
+        if windows.is_empty() { Err(Failed) } else { Ok(windows) }
+    }
+}
+
+/// `~/.claude/.credentials.json` token → Claude's OAuth usage endpoint (undocumented).
+fn claude() -> Result<Vec<Window>, QuotaError> {
+    let creds = read_json(&config_dir("CLAUDE_CONFIG_DIR", ".claude")?.join(".credentials.json"))?;
+    let oauth = &creds["claudeAiOauth"];
+    let token = oauth["accessToken"].as_str().ok_or(SignedOut)?;
+    if oauth["expiresAt"].as_i64().is_some_and(|ms| ms <= now() * 1000) {
+        return Err(Expired);
+    }
+    let bearer = format!("Bearer {token}");
+    let usage = get(
+        "https://api.anthropic.com/api/oauth/usage",
+        &[("Authorization", &bearer), ("anthropic-beta", "oauth-2025-04-20")],
+    )?;
+    Ok(claude_windows(&usage))
+}
+
+fn claude_windows(usage: &Value) -> Vec<Window> {
+    let fields = usage.as_object().into_iter().flatten();
+    fields
+        .filter(|(key, _)| key.starts_with("five_hour") || key.starts_with("seven_day"))
+        .filter_map(|(key, w)| window(key.clone(), &w["utilization"], w["resets_at"].as_str().and_then(parse_iso)))
+        .collect()
+}
+
+/// Newest Codex session log with rate limits; the usage endpoint (undocumented) only when the
+/// log's windows have all reset since.
+fn codex() -> Result<Vec<Window>, QuotaError> {
+    let root = config_dir("CODEX_HOME", ".codex")?;
+    let logged = codex_log(&root.join("sessions")).unwrap_or_default();
+    if logged.iter().any(|w| w.resets_at.is_some_and(|at| at > now())) {
+        return Ok(logged);
+    }
+    codex_api(&root).or_else(|error| if logged.is_empty() { Err(error) } else { Ok(logged) })
+}
+
+fn codex_log(sessions: &Path) -> Option<Vec<Window>> {
+    // sessions/YYYY/MM/DD/rollout-*.jsonl: look in the two newest days, newest write first.
+    let days: Vec<PathBuf> = newest(sessions, 2).iter()
+        .flat_map(|year| newest(year, 2)).flat_map(|month| newest(&month, 2)).collect();
+    let mut files: Vec<(SystemTime, PathBuf)> = days.iter()
+        .flat_map(|day| std::fs::read_dir(day).into_iter().flatten().flatten())
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    files.iter().take(20).find_map(|(_, path)| codex_log_windows(&std::fs::read_to_string(path).ok()?))
+}
+
+fn codex_log_windows(log: &str) -> Option<Vec<Window>> {
+    log.lines().rev().filter(|line| line.contains("\"rate_limits\"")).find_map(|line| {
+        let event: Value = serde_json::from_str(line).ok()?;
+        let limits = &event["payload"]["rate_limits"];
+        let windows: Vec<Window> = ["primary", "secondary"].iter()
+            .filter_map(|slot| codex_window(slot, &limits[slot], limits[slot]["window_minutes"].as_i64(), limits[slot]["resets_at"].as_i64()))
+            .collect();
+        (!windows.is_empty()).then_some(windows)
+    })
+}
+
+fn codex_api(root: &Path) -> Result<Vec<Window>, QuotaError> {
+    let auth = read_json(&root.join("auth.json"))?;
+    let tokens = &auth["tokens"];
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().ok_or(SignedOut)?);
+    let mut headers = vec![("Authorization", bearer.as_str())];
+    if let Some(id) = tokens["account_id"].as_str() {
+        headers.push(("ChatGPT-Account-Id", id));
+    }
+    Ok(wham_windows(&get("https://chatgpt.com/backend-api/wham/usage", &headers)?))
+}
+
+fn wham_windows(usage: &Value) -> Vec<Window> {
+    let limit = &usage["rate_limit"];
+    [("primary", "primary_window"), ("secondary", "secondary_window")].iter()
+        .filter_map(|(slot, field)| {
+            let w = &limit[field];
+            codex_window(slot, w, w["limit_window_seconds"].as_i64().map(|s| s / 60), w["reset_at"].as_i64())
+        })
+        .collect()
+}
+
+fn codex_window(slot: &str, w: &Value, minutes: Option<i64>, resets_at: Option<i64>) -> Option<Window> {
+    let label = match minutes {
+        Some(300) => "five_hour".to_owned(),
+        Some(10080) => "seven_day".to_owned(),
+        Some(m) => format!("{m}m"),
+        None => slot.to_owned(),
+    };
+    window(label, &w["used_percent"], resets_at)
+}
+
+/// `agy -p /usage --output-format json`. Each run refreshes the quota on Google's side.
+fn antigravity() -> Result<Vec<Window>, QuotaError> {
+    let data: Value = serde_json::from_slice(&run_agy()?).map_err(|_| Failed)?;
+    if data["status"] != "SUCCESS" {
+        // A Gemini API key sign-in has no subscription quota.
+        let message = data["error"].as_str().unwrap_or_default().to_ascii_lowercase();
+        return Err(if message.contains("api key") || message.contains("api_key") { SignedOut } else { Failed });
+    }
+    Ok(agy_windows(&data))
+}
+
+fn agy_windows(data: &Value) -> Vec<Window> {
+    let groups = data["command"]["data"]["groups"].as_array().into_iter().flatten();
+    groups.flat_map(|group| {
+        let buckets = group["buckets"].as_array().into_iter().flatten();
+        buckets.filter(|b| b["disabled"] != true).filter_map(|b| {
+            let used = 100.0 - b["remaining_fraction"].as_f64()? * 100.0;
+            let label = format!("{} · {}", group["name"].as_str()?, b["window"].as_str()?);
+            window(label, &used.into(), b["reset_time"].as_str().and_then(parse_iso))
+        }).collect::<Vec<_>>()
+    }).collect()
+}
+
+fn run_agy() -> Result<Vec<u8>, QuotaError> {
+    let names: &[&str] = if cfg!(windows) { &["agy", "agy.cmd"] } else { &["agy"] };
+    for name in names {
+        let mut command = Command::new(name);
+        command.args(["-p", "/usage", "--output-format", "json"])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let Ok(mut child) = command.spawn() else { continue };
+        let mut stdout = child.stdout.take().ok_or(Failed)?;
+        let reader = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            stdout.read_to_end(&mut out).map(|_| out)
+        });
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while child.try_wait().ok().flatten().is_none() {
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                return Err(Failed);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        return reader.join().ok().and_then(Result::ok).ok_or(Failed);
+    }
+    Err(SignedOut)
+}
+
+fn window(label: String, used_pct: &Value, resets_at: Option<i64>) -> Option<Window> {
+    Some(Window { label, used_pct: used_pct.as_f64()? as f32, resets_at: resets_at.filter(|&at| at > 0) })
+}
+
+fn config_dir(var: &str, default: &str) -> Result<PathBuf, QuotaError> {
+    std::env::var_os(var).map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(default)))
+        .ok_or(SignedOut)
+}
+
+fn read_json(path: &Path) -> Result<Value, QuotaError> {
+    let text = std::fs::read_to_string(path).map_err(|_| SignedOut)?;
+    serde_json::from_str(&text).map_err(|_| SignedOut)
+}
+
+fn get(url: &str, headers: &[(&str, &str)]) -> Result<Value, QuotaError> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let request = headers.iter().fold(agent.get(url), |r, (k, v)| r.header(*k, *v));
+    let mut response = request.call().map_err(|_| Failed)?;
+    match response.status().as_u16() {
+        200..=299 => {}
+        401 | 403 => return Err(Rejected),
+        _ => return Err(Failed),
+    }
+    let body = response.body_mut().read_to_string().map_err(|_| Failed)?;
+    serde_json::from_str(&body).map_err(|_| Failed)
+}
+
+fn newest(dir: &Path, count: usize) -> Vec<PathBuf> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    entries.sort_by(|a, b| b.cmp(a));
+    entries.truncate(count);
+    entries
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// `2026-12-13T04:00:00.123+09:00` or `…Z` → Unix seconds.
+fn parse_iso(text: &str) -> Option<i64> {
+    let (date, time) = text.split_once('T')?;
+    let num = |s: &str| s.parse::<i64>().ok();
+    let mut d = date.splitn(3, '-').map(num);
+    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    let mut t = time.get(..8)?.splitn(3, ':').map(num);
+    let (h, min, s) = (t.next()??, t.next()??, t.next()??);
+    let zone = time[8..].trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let offset = match zone {
+        "" | "Z" => 0,
+        _ => {
+            let (zh, zm) = zone[1..].split_once(':')?;
+            let sign = if zone.starts_with('-') { -1 } else { 1 };
+            sign * (num(zh)? * 3600 + num(zm)? * 60)
+        }
+    };
+    // Days from civil date (H. Hinnant).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(days * 86_400 + h * 3600 + min * 60 + s - offset)
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,8 @@
+[package]
+name = "loom_quota"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+serde.workspace = true

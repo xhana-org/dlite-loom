@@ -5,7 +5,7 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다.
+- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(사용률·초기화 Unix 초)을 읽는 계약이다.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿, 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다.
 
 | 채널 | 연결 | 데이터 |
@@ -16,6 +16,8 @@
 | 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input, 창 단위 세션과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
+| 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 rate_limits, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
+| 6-6 | app → loom_quota::Meter | quota_snapshot·quota_refresh, Claude·Codex는 마지막 조회가 5분 지났을 때만 다시 읽고 Antigravity는 요청 시에만 읽음(호출마다 구글 쪽 쿼터 갱신). 초기화 시각이 지난 창은 0% |
 | 6-6 | app → loom_file::Files + skill_bake::Document::validate | open_project·save_project, .loom v1~v3 읽기, v3 저장 (그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 reference 플래그(기본 false)·연결의 출발/도착 포트 `sourcePort`·`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 선택 `choices`·모델 정의 `catalog`·Script 노드의 파일/기능 선택 `stack`·스크립트 기능 설명 `notes`·위임·보고 언어와 형식 `DelegateLang`/`ReportLang`/`ReportType`) |
 | 6-6 | app → skill_bake::templates | 노드 종류별 기본 본문 |
 | 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 (역할 스택의 스킬은 참조 문서, 문서·모델의 docked 스크립트는 해당 노드의 선택 항목을 베이크 시 읽고 모델의 스크립트는 연결된 역할의 문서에만 반영, 모델 노드에서 체크한 모델은 그 역할에 일을 보내는 문서의 모델 규칙 블록 `models`, when이 비면 모델 정의의 추론 강도·모델 설명) |
@@ -77,6 +79,8 @@
 | document/Catalog.tsx | 탭 계층 모델 정의 편집 |
 | state/models.ts | 모델 정의 파싱·직렬화, 선택 키, when 이력 병합 |
 | services/usage.ts | when 이력 읽기·쓰기 IPC |
+| services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회 IPC |
+| Quota.tsx | 타이틀바의 에이전트별 사용률(1분마다 백엔드 최신값 요청, 클릭 시 다시 조회, 로그인 없는 에이전트 숨김) |
 | state/session.ts | 단일·다중 선택, 위치, 묶음 이동과 문서 전환 |
 | state/graph.ts | 예제, 노드·연결·기능 스택 편집, 역할 스택(쌓기·복사·오케스트레이터 판정) |
 | state/workspaceStore.ts | 화면 구독 및 변경 API |
