@@ -102,8 +102,6 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
       if(text){runs[runs.length-1]={...run,text,width:run.width-(run.text.length-text.length)};break;}
       runs.pop();
     }
-    // A blank row keeps one cell so it still takes its line in the grid.
-    if(!runs.length&&row.runs[0])runs.push({...row.runs[0],text:" ",width:1});
     return {...row,runs};
   }
   // Consecutive aligned rows (a table, a box) share one grid, so a wide one scrolls as a
@@ -112,14 +110,8 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
     const out:{start:number;end:number;grid:boolean}[]=[];
     // What the user typed is a message, not a table, even with spaces lined up in it.
     const aligned=(j:number)=>!!props.rows[j]?.aligned&&kind()!=="input"&&kind()!=="status";
-    const blank=(j:number)=>!props.rows[j]?.runs.some(r=>r.text.trim());
     for(let j=start;j<end;j++){
-      const last=out[out.length-1];
-      // Blank rows between grid rows (a table's empty cells) stay inside that grid.
-      let next=j;
-      while(next<end&&blank(next))next++;
-      const inside=last?.grid&&next>j&&next<end&&aligned(next);
-      const grid=aligned(j)||!!inside;
+      const last=out[out.length-1], grid=aligned(j);
       if(last&&last.grid&&grid)last.end=j+1;
       else out.push({start:j,end:j+1,grid});
     }
