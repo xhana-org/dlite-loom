@@ -1,8 +1,11 @@
 //! Reads which model and effort a running agent CLI uses from the session log it writes itself:
 //! Codex's rollout file (`turn_context` lines) and Claude Code's transcript (`message.model` on
-//! assistant lines). Antigravity keeps no readable log, so it stays unknown.
+//! assistant lines). Antigravity keeps no readable log, so it stays unknown. The same logs give
+//! each prompt's tool calls (`turns`).
 
-use loom_contract::{Agent, AgentRun, AgentSessions};
+mod turns;
+
+use loom_contract::{Agent, AgentCall, AgentRun, AgentSessions, AgentTurn};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
@@ -25,29 +28,39 @@ pub struct AgentLogs {
     found: Mutex<HashMap<(&'static str, String, i64), PathBuf>>,
 }
 
+impl AgentLogs {
+    /// The log of the `agent` session started in `directory` at or after `since_ms`.
+    fn log(&self, agent: Agent, directory: Option<&str>, since_ms: i64) -> Option<PathBuf> {
+        let key = (agent.key(), directory.unwrap_or_default().to_owned(), since_ms);
+        if let Some(path) = self.found.lock().unwrap().get(&key) {
+            return Some(path.clone());
+        }
+        let path = match agent {
+            Agent::Codex => codex_log(&home("CODEX_HOME", ".codex")?.join("sessions"), directory, since_ms)?,
+            Agent::Claude => claude_log(&home("CLAUDE_CONFIG_DIR", ".claude")?.join("projects"), directory, since_ms)?,
+            Agent::Antigravity => return None,
+        };
+        self.found.lock().unwrap().insert(key, path.clone());
+        Some(path)
+    }
+}
+
 impl AgentSessions for AgentLogs {
     type Text = String;
     type Directory = str;
+    type Calls = Vec<AgentCall<String>>;
+    type Turns = Vec<AgentTurn<String, Vec<AgentCall<String>>>>;
     fn running(&self, agent: Agent, directory: Option<&str>, since_ms: i64) -> Option<Run> {
-        let key = (agent.key(), directory.unwrap_or_default().to_owned(), since_ms);
-        let known = self.found.lock().unwrap().get(&key).cloned();
-        let path = match known {
-            Some(path) => path,
-            None => {
-                let path = match agent {
-                    Agent::Codex => codex_log(&home("CODEX_HOME", ".codex")?.join("sessions"), directory, since_ms)?,
-                    Agent::Claude => claude_log(&home("CLAUDE_CONFIG_DIR", ".claude")?.join("projects"), directory, since_ms)?,
-                    Agent::Antigravity => return None,
-                };
-                self.found.lock().unwrap().insert(key, path.clone());
-                path
-            }
-        };
+        let path = self.log(agent, directory, since_ms)?;
         match agent {
             Agent::Codex => last_line(&path, TAIL_CHUNK, codex_turn),
             Agent::Claude => last_line(&path, TAIL_CHUNK, claude_turn),
             Agent::Antigravity => None,
         }
+    }
+    fn turns(&self, agent: Agent, directory: Option<&str>, since_ms: i64) -> Option<Self::Turns> {
+        let path = self.log(agent, directory, since_ms)?;
+        turns::read(agent, &path)
     }
 }
 

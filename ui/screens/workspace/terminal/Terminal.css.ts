@@ -60,6 +60,15 @@ globalStyle(feed+" article:is([data-kind=progress],[data-kind=note])",{
 });
 globalStyle(feed+" article[data-kind=note]",{cursor:"pointer"});
 globalStyle(feed+" article[data-kind=progress]",{width:"100%"});
+// What a turn read and ran, from the agent's own log, under the note or fold that sums it up.
+export const calls=style({
+  margin:"4px 0 2px",padding:"0 0 0 14px",listStyle:"none",borderLeft:border,
+  fontFamily:v.font.family.mono,fontSize:13,lineHeight:1.55,color:c.text,
+});
+export const call=style({marginBlock:6});
+export const callName=style({fontWeight:650,color:c.accent});
+export const callText=style({margin:0,whiteSpace:"pre-wrap",overflowWrap:"anywhere"});
+globalStyle(calls+" details > summary",{cursor:"pointer",color:c.textMuted,fontSize:12});
 export const label=style({fontSize:12,fontWeight:650,color:c.textMuted,marginBottom:3,userSelect:"none"});
 globalStyle(feed+" [data-kind=input] ."+label,{color:c.accent});
 export const content=style({whiteSpace:"pre-wrap",overflowWrap:"anywhere",overflowX:"auto"});

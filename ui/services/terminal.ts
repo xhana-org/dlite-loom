@@ -9,6 +9,8 @@ export type EntryKind = "user"|"agent"|"fold"|"note"|"status";
 export type Block = { start:number; end:number; heading_end:number; percent:number|null; entry:EntryKind|null;
   /** For an input block: the submission it echoes, numbered in send order for the session. */
   turn:number|null;
+  /** The submission whose turn the block is in (the echo above it), for asking what that turn did. */
+  owner:number|null;
   kind:"input"|"prompt"|"progress"|"note"|"gap"|"flow"|"stack"|"fixed"|"surface"|"status"|"choice" };
 export type Activity = {
   line:number|null;
@@ -24,7 +26,9 @@ type Size = { cols:number; rows:number };
 export type Origin = "terminal"|"chat"|"engine";
 /** One entry of a frozen turn: its own rows; a fold's first `heading` rows are its summary. */
 export type Entry = { kind:EntryKind; shape:Block["kind"]; turn:number|null; line:number; rows:Row[]; heading:number;
-  expanded:Row[]|null; input:{origin:Origin; text:string}|null };
+  input:{origin:Origin; text:string}|null };
+/** A tool call the agent logged: its input as written and what came back (cut short), if anything yet. */
+export type Call = { name:string; detail:string; output:string|null };
 /** A turn frozen out of the terminal: classified once, never changed. */
 export type Turn = { id:number; seq:number|null; entries:Entry[] };
 export type ChatCursor = { epoch:number; turn:number|null; tail:number };
@@ -44,6 +48,8 @@ export const start = (tab:string, size:Size, directory:string|null) => invoke<bo
 export const readFrame = (tab:string, chat:boolean) => invoke<Frame|null>("terminal_frame",{tab,chat});
 /** The chat: a reader keeps the turns it got and sends back its cursor. */
 export const readChat = (tab:string, cursor:ChatCursor) => invoke<ChatView|null>("terminal_chat",{tab,cursor});
+/** What submission `turn` led the running agent to do, from its own log; null when it keeps none or the submission is not in it. */
+export const readActivity = (tab:string, turn:number) => invoke<Call[]|null>("terminal_activity",{tab,turn});
 /** True when nothing waits to be read: the tab may stop reading until `onWake` names it. */
 export const rest = (tab:string) => invoke<boolean>("terminal_rest",{tab});
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */

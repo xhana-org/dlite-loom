@@ -335,6 +335,7 @@ impl Startup {
                     heading_end: end,
                     percent: None,
                     turn: None,
+                    owner: None,
                 });
                 frame.activity.state = "choice";
             }

@@ -123,14 +123,37 @@ pub struct AgentRun<S> {
     pub at_ms: i64,
 }
 
+/// One tool call an agent made, as its own log records it: the tool's `name`, its input as the
+/// log wrote it (`detail`), and what came back (`output`, cut to a readable size; `None` while
+/// the call runs or when the log has no answer for it).
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct AgentCall<S> {
+    pub name: S,
+    pub detail: S,
+    pub output: Option<S>,
+}
+
+/// A prompt in an agent's log, as the agent recorded it, and the tool calls it made before the
+/// next prompt.
+pub struct AgentTurn<S, Calls> {
+    pub prompt: S,
+    pub calls: Calls,
+}
+
 /// Reads what an agent CLI writes about its own session.
 pub trait AgentSessions {
     type Text: AsRef<str>;
     type Directory: ?Sized;
+    type Calls: IntoIterator<Item = AgentCall<Self::Text>>;
+    type Turns: IntoIterator<Item = AgentTurn<Self::Text, Self::Calls>>;
     /// The newest model and effort in the log of the `agent` session started in `directory`
     /// (any directory when `None`) at or after `since_ms` (Unix milliseconds), or `None` when
     /// no such log is found.
     fn running(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<AgentRun<Self::Text>>;
+    /// Every prompt in the same session's log, oldest first, with the tool calls each led to;
+    /// `None` when no such log is found or the agent keeps none.
+    fn turns(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<Self::Turns>;
 }
 
 #[cfg(test)]
@@ -343,8 +366,9 @@ pub struct ChatInput<Text> {
 }
 
 /// One entry of a turn. `rows` are the terminal rows it was drawn on; a fold shows its first
-/// `heading` rows as the summary and the rest as its details. `expanded` holds details the agent
-/// only shows on request, once they were seen. `line` is the session line of its first row.
+/// `heading` rows as the summary and the rest as its details. `line` is the session line of its
+/// first row. What a fold or note stands for (the files read, the commands run) is not on the
+/// screen; the turn's tool calls are read from the agent's own log on request (`AgentCall`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChatEntry<Rows, Shape, Text> {
@@ -356,7 +380,6 @@ pub struct ChatEntry<Rows, Shape, Text> {
     pub line: u64,
     pub rows: Rows,
     pub heading: u32,
-    pub expanded: Option<Rows>,
     /// For a user entry: what was sent and where from.
     pub input: Option<ChatInput<Text>>,
 }
