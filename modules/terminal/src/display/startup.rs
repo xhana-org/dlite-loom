@@ -129,6 +129,8 @@ pub(crate) struct Startup {
     /// The first submission of the conversation. Its echo is where the chat starts, wherever
     /// a redraw or a resize moves it.
     pub(crate) from_turn: Option<u64>,
+    /// The agent the user started by typing its command, when this window did not start it.
+    pub(crate) agent: Option<Agent>,
 }
 
 impl Startup {
@@ -176,7 +178,7 @@ impl Startup {
                     .is_some_and(|s| s.starts_with("PS ") || s.starts_with("$ ")),
             };
             if at_prompt && launcher(&command) {
-                *self = Self::default();
+                *self = Self { agent: Agent::from_command(&command), ..Self::default() };
                 return true;
             }
             return false;
@@ -189,6 +191,9 @@ impl Startup {
             return false;
         }
         if command.is_empty() || launcher(&command) {
+            if let Some(agent) = Agent::from_command(&command) {
+                self.agent = Some(agent);
+            }
             return false;
         }
         self.started = true;

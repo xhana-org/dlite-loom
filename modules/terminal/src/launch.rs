@@ -40,6 +40,10 @@ struct AgentData {
     switch_model: Option<String>,
     #[serde(default)]
     switch_effort: Option<String>,
+    /// The CLI's key that shows the details of its tool calls (what was read, what ran), as
+    /// `ctrl+<letter>`. The same key hides them again.
+    #[serde(default)]
+    expand: Option<String>,
     /// Effort levels for a model that does not list its own (custom models included).
     #[serde(default)]
     efforts: Vec<String>,
@@ -69,6 +73,7 @@ impl AgentData {
         let template = |args: &[String]| args.iter().all(|a| !a.is_empty() && a.len() <= 128);
         let name = |k: &str| !k.is_empty() && k.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
         template(&self.model)
+            && self.expand.as_deref().is_none_or(|key| key_of(key).is_some())
             && template(&self.effort)
             && template(&self.args)
             && self.env.iter().all(|(k, v)| name(k) && v.len() <= 128 && !v.contains('\0'))
@@ -103,6 +108,21 @@ pub fn shell_env() -> Vec<(String, String)> {
         .iter()
         .flat_map(|(_, data)| data.env.iter().map(|(k, v)| (k.clone(), v.clone())))
         .collect()
+}
+
+fn key_of(key: &str) -> Option<crate::Input> {
+    let letter = key.strip_prefix("ctrl+")?;
+    (letter.len() == 1 && letter.bytes().all(|b| b.is_ascii_lowercase())).then(|| crate::Input::Key {
+        key: letter.to_owned(),
+        shift: false,
+        ctrl: true,
+        alt: false,
+    })
+}
+
+/// The key that shows a running agent's tool details, when its launch entry names one.
+pub(crate) fn expand_key(provider: &str) -> Option<crate::Input> {
+    builtin(provider)?.expand.as_deref().and_then(key_of)
 }
 
 fn builtin(key: &str) -> Option<&'static AgentData> {
