@@ -99,3 +99,102 @@ fn conpty_roundtrip() {
     writer.flush().unwrap();
     rx.recv_timeout(Duration::from_secs(10)).unwrap();
 }
+
+/// Dropped files as one line for the shell `LocalShell::open` starts (PowerShell on Windows,
+/// the user's login shell elsewhere), the way a terminal emulator types them: each path
+/// quoted only when needed, separated by spaces, with a trailing space to keep typing.
+/// Paths that are not UTF-8 or hold control characters cannot be typed safely and are
+/// skipped; `Err("drop")` when none is left.
+pub fn quote_paths(paths: &[std::path::PathBuf]) -> Result<String, &'static str> {
+    let mut line = String::new();
+    for path in paths {
+        let Some(text) = path.to_str() else { continue };
+        if text.is_empty() || text.chars().any(char::is_control) {
+            continue;
+        }
+        line.push_str(&quote(text));
+        line.push(' ');
+    }
+    if line.is_empty() {
+        Err("drop")
+    } else {
+        Ok(line)
+    }
+}
+
+fn plain(c: char) -> bool {
+    c.is_alphanumeric()
+        || matches!(c, '/' | '.' | '_' | '-' | '+' | ':' | '%' | '=')
+        // PowerShell reads a bare `,` as an array and `@` as splatting.
+        || if cfg!(windows) { c == '\\' } else { matches!(c, ',' | '@') }
+}
+
+fn quote(text: &str) -> String {
+    if text.chars().all(plain) {
+        return text.to_owned();
+    }
+    // PowerShell expands `$` and backticks inside double quotes; its single quotes are literal.
+    #[cfg(windows)]
+    {
+        if text.contains(['$', '`']) {
+            format!("'{}'", text.replace('\'', "''"))
+        } else {
+            format!("\"{text}\"")
+        }
+    }
+    // POSIX shells and fish both read 'a'\''b' as a'b.
+    #[cfg(not(windows))]
+    {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::quote_paths;
+    use std::path::PathBuf;
+
+    fn line(paths: &[&str]) -> Result<String, &'static str> {
+        quote_paths(&paths.iter().map(PathBuf::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn plain_paths_stay_bare_and_end_with_a_space() {
+        assert_eq!(
+            line(&["/tmp/a.rs", "/home/me/문서/보고서.md"]).unwrap(),
+            "/tmp/a.rs /home/me/문서/보고서.md "
+        );
+    }
+
+    #[test]
+    fn control_characters_and_empty_input_are_refused() {
+        assert_eq!(line(&["/tmp/bad\nname"]), Err("drop"));
+        assert_eq!(line(&[]), Err("drop"));
+        assert_eq!(line(&["/tmp/bad\nname", "/tmp/ok"]).unwrap(), "/tmp/ok ");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn posix_paths_with_spaces_or_quotes_are_single_quoted() {
+        assert_eq!(line(&["/tmp/my file.png"]).unwrap(), "'/tmp/my file.png' ");
+        assert_eq!(
+            line(&["/tmp/it's $HOME"]).unwrap(),
+            r"'/tmp/it'\''s $HOME' "
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_use_double_quotes_unless_powershell_would_expand() {
+        assert_eq!(line(&[r"C:\Users\me\a.rs"]).unwrap(), r"C:\Users\me\a.rs ");
+        assert_eq!(
+            line(&[r"C:\My Files\a.png"]).unwrap(),
+            "\"C:\\My Files\\a.png\" "
+        );
+        assert_eq!(
+            line(&[r"C:\cost $5\it's.txt"]).unwrap(),
+            r"'C:\cost $5\it''s.txt' "
+        );
+        assert_eq!(line(&[r"C:\a,b@c.txt"]).unwrap(), "\"C:\\a,b@c.txt\" ");
+    }
+}

@@ -14,6 +14,8 @@
 | 6-6 | app → loom_terminal::Console::open_link + loom_file::terminal_link | terminal_link, 현재 프레임의 링크 확인과 로컬 UTF-8 소스 미리보기(2 MiB) 또는 HTTP(S) 브라우저 열기 |
 | 6-6 | app → storage_io::AppData → loom_file::read_seeded_json + loom_terminal::load_patterns | terminal-patterns.json v1, 첫 세션 시작 시 앱 데이터 폴더에 기본값 생성. launchers·notices·options·navigation·answers는 실행 명령과 상호작용을 인식하는 Rust 정규식 배열이며 앱 재시작 시 적용. 읽기나 컴파일 실패 시 사용자 파일을 보존하고 내장 데이터 사용. |
 | 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input, 창 단위 세션과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기) |
+| 6-6 | app → local_shell::quote_paths | terminal_drop_text, 터미널에 놓은 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요할 때 큰따옴표, `$`·백틱이 있으면 작은따옴표 / 그 외 POSIX·fish 작은따옴표), 공백 구분·끝 공백, 제어 문자·비 UTF-8 경로 제외. 채팅은 입력칸 커서에, 터미널은 한 번의 Paste로 넣음 |
+| 6-6 | app → loom_file::dropped_documents | import_documents, 터미널 밖(편집 화면·타이틀바)에 놓은 Markdown/YAML 읽기(32개·2 MiB) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
 | 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 rate_limits, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
@@ -47,12 +49,12 @@
 
 | 파일 | 역할 |
 |---|---|
-| terminal/Terminal.tsx | 초기 화면의 로컬 세션, 공유 프레임 표시와 입력 |
-| services/terminal.ts | 셸 시작·화면 조회·입력 IPC |
+| terminal/Terminal.tsx | 초기 화면의 로컬 세션, 공유 프레임 표시와 입력, 파일 끌어놓기 안내와 경로 입력 |
+| services/terminal.ts | 셸 시작·화면 조회·입력·드롭 경로 인용 IPC |
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
 | services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
 | exportDialog/ExportDialog.tsx | 사전 진단, 편집 대상 이동, 내보내기 결과 |
-| services/external.ts | 네이티브 드롭 구독·해제와 파일 조회 IPC |
+| services/external.ts | 네이티브 드롭 단일 창구(watchDropZone: 진입·이동·이탈·놓기, CSS 픽셀 좌표), 문서 가져오기·파일 조회 IPC |
 | services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
 | services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
 | TitleBar.tsx | 화면 전환, 문서 가져오기, 네이티브 창 조작 |

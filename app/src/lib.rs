@@ -1,4 +1,4 @@
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use loom_storage_io::{AppData, Record};
 #[tauri::command]
 fn templates() -> skill_bake::Templates {
@@ -68,6 +68,13 @@ async fn run_script(path: std::path::PathBuf, args: Vec<String>) -> Result<Optio
     tauri::async_runtime::spawn_blocking(move || {
         skill_bake::run_local(path, args, loom_file::confirm_and_run)
     }).await.map_err(|_| "SCRIPT_RUN")?
+}
+
+/// Markdown/YAML among dropped paths, read for import. The screen calls this only for drops
+/// outside the terminal, so a path dropped there is typed instead of imported.
+#[tauri::command]
+async fn import_documents(paths: Vec<std::path::PathBuf>) -> Result<Vec<(String, String)>, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || loom_file::dropped_documents(paths)).await.map_err(|_| "READ")?
 }
 
 #[tauri::command]
@@ -150,6 +157,12 @@ async fn terminal_link(state: tauri::State<'_, Terminal>, target: String) -> Res
     state.open_link(&target, loom_file::terminal_link)
 }
 
+/// Dropped paths typed the way the local shell reads them; the screen decides where they go.
+#[tauri::command]
+fn terminal_drop_text(paths: Vec<std::path::PathBuf>) -> Result<String, &'static str> {
+    local_shell::quote_paths(&paths)
+}
+
 #[tauri::command]
 async fn terminal_frame(state: tauri::State<'_, Terminal>, chat: bool) -> Result<Option<loom_terminal::Frame>, &'static str> {
     Ok(state.frame(chat))
@@ -183,15 +196,6 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                let paths = paths.clone();
-                let window = window.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    let _ = window.emit("loom-documents", loom_file::dropped_documents(paths));
-                });
-            }
-        })
         .manage(Terminal::default())
         .manage(loom_file::Files::default())
         .manage(Quota::default())
@@ -200,6 +204,8 @@ pub fn run() {
             terminal_input,
             terminal_frame,
             terminal_link,
+            terminal_drop_text,
+            import_documents,
             run_script,
             import_script,
             default_report_directory,

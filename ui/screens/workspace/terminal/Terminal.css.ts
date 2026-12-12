@@ -14,6 +14,12 @@ globalStyle(header+" [data-live=yes]",{color:c.mint});
 export const tabs=style({display:"flex",gap:4,marginLeft:"auto"});
 globalStyle(session+" "+tabs+" button",{padding:"8px 18px",borderRadius:9});
 export const output=style({position:"relative",flex:1,minHeight:0,marginTop:14});
+// Shown while files are dragged over the terminal; never takes the pointer.
+export const dropHint=style({
+  position:"absolute",inset:0,zIndex:2,display:"grid",placeItems:"center",pointerEvents:"none",
+  borderRadius:12,border:"2px dashed "+c.accent,color:c.text,fontSize:v.font.size.md,
+  background:"color-mix(in srgb, "+c.bg+" 72%, transparent)",
+});
 const pane=style({position:"absolute",inset:0,overflow:"auto",userSelect:"text",scrollbarGutter:"stable"});
 export const surface=style([pane,{
   fontFamily:v.font.family.mono,fontSize:14,lineHeight:"22px",fontVariantLigatures:"none",cursor:"text",
