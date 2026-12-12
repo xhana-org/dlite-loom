@@ -92,12 +92,12 @@ export function Scripts() {
         <span role="status">{message()}</span>
         <For each={p.scripts} keyed={(s) => s.id}>
           {(s) => (
-            <div class={css.item}>
+            <div class={css.item} id={"script-" + s().id} tabindex={-1}>
               <div class={css.row}>
                 <ScriptChoice script={s().id}/>
                 <span class={muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
                 <Show when={s().body !== undefined} fallback={<span class={grow} title={s().path}>{s().path}</span>}>
-                  <input class={grow} aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
+                  <input class={grow} data-field="path" aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
                 </Show>
                 <button
                   aria-label="공용 등록 삭제"
@@ -120,6 +120,7 @@ export function Scripts() {
                 }
               >
                 <textarea
+                  data-field="body"
                   aria-label="공용 스크립트 본문"
                   class={css.script}
                   spellcheck={false}

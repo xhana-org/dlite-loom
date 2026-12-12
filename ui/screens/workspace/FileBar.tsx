@@ -41,7 +41,7 @@ function failure(code: unknown) {
   }
 }
 
-export function FileBar(props: { onExport: () => void }) {
+export function FileBar(props: { active: boolean; onExport: () => void }) {
   const [target, setTarget] = createSignal<Target | null>(null);
   const [saved, setSaved] = createSignal(0);
   const [savedLayout, setSavedLayout] = createSignal(0);
@@ -136,11 +136,15 @@ export function FileBar(props: { onExport: () => void }) {
       setBusy(() => false);
     }
   }
-  onSettled(() => register({
-    "Mod+KeyS": () => void run("save"),
-    "Mod+Shift+KeyS": () => void run("saveAs"),
-    "Mod+KeyO": () => void run("open"),
-  }));
+  // Shortcuts live only while the bar is on screen; the terminal view keeps FileBar mounted but hidden.
+  createEffect(() => props.active, active => {
+    if (!active) return;
+    return register({
+      "Mod+KeyS": () => void run("save"),
+      "Mod+Shift+KeyS": () => void run("saveAs"),
+      "Mod+KeyO": () => void run("open"),
+    });
+  });
   return (
     <div class={[bar, css.toolbar]}>
       <dialog ref={prompt} class={css.prompt} aria-label="종료 확인">
