@@ -17,6 +17,7 @@ import { Firewall } from "../../../shared/components/Firewall";
 import { work } from "../state/workspaceStore";
 import { grow, muted } from "../Workspace.css";
 import * as css from "./ExportDialog.css";
+import { scriptField, scriptHost } from "./target";
 
 function reason(code: string) {
   switch (code) {
@@ -97,15 +98,19 @@ export function ExportDialog(props: Props) {
   }
   function inspect(entry: ExportEntry) {
     if (locked) return;
+    // Scripts are edited in the Script node's panel, so open that node first, then the field.
+    const target = entry.script ? scriptHost(work.state.project, entry.id) : entry.id;
+    if (!target) return;
     props.close();
-    if (entry.script) {
-      requestAnimationFrame(() =>
-        document.getElementById("script-" + entry.id)?.focus(),
-      );
-    } else {
-      work.send({ type: "select", id: entry.id });
-      work.send({ type: "edit" });
-    }
+    work.send({ type: "select", id: target });
+    work.send({ type: "edit" });
+    if (!entry.script) return;
+    const field = scriptField(entry.issues);
+    requestAnimationFrame(() => {
+      const item = document.getElementById("script-" + entry.id);
+      item?.scrollIntoView({ block: "nearest" });
+      (item?.querySelector<HTMLElement>(`[data-field="${field}"]`) ?? item)?.focus({ preventScroll: true });
+    });
   }
   return (
     <dialog class={css.dialog} aria-labelledby="export-heading" ref={panel}>
@@ -188,7 +193,8 @@ function Manifest(props: {
                         ?.name || entry.id}
                 </span>
                 <span class={css.path}>{entry.path || "경로 없음"}</span>
-                <Show when={!entry.dataset && entry.issues.length}>
+                <Show when={!entry.dataset && entry.issues.length &&
+                  (!entry.script || scriptHost(props.data.project, entry.id))}>
                   <button
                     disabled={props.busy}
                     onClick={() => props.inspect(entry)}

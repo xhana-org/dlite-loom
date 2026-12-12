@@ -85,7 +85,7 @@ export function Workspace() {
   }}>
     <TitleBar editing={editing()} select={value => setEditing(() => value)} importFiles={importFiles}/>
     <div hidden={!editing()}>
-      <Firewall label="프로젝트"><FileBar onExport={() => setSnapshot(() => w.capture())}/></Firewall>
+      <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>
     <Show when={notice()}><button role="status" onClick={() => setNotice(() => "")}>{notice()}　×</button></Show>
     <Show when={snapshot()} keyed>{data =>
