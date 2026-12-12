@@ -295,6 +295,7 @@ where
         log.changed = false;
         let entries = log.entries.clone();
         drop(log);
+        let touched = display::touched(&mut e.term);
         let mut frame = Frame::capture_in(
             &e.term, e.ended, s.previous.as_ref(), &entries, &mut s.directory,
         );
@@ -303,7 +304,14 @@ where
         drop(e);
         s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
         let now = Instant::now();
-        s.cadence.changed(s.previous.as_ref(), &frame, s.startup.output_start(), std::mem::take(&mut s.view_changed));
+        s.cadence.changed(
+            s.previous.as_ref(),
+            &frame,
+            s.startup.output_start(),
+            std::mem::take(&mut s.view_changed),
+            touched.as_ref(),
+            now,
+        );
         let latest = s.previous.insert(frame);
         let mut out = s.cadence.take(latest, chat, now)?;
         s.startup.present(&mut out);

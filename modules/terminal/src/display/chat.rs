@@ -446,6 +446,7 @@ mod tests {
         let (blocks, activity) = project(&rows, false, cursor, false, previous, &log(sent));
         Frame {
             text_output: false,
+            history: 0,
             mouse_start: None,
             reports: Default::default(),
             rows,
