@@ -76,13 +76,6 @@ fn classify(line: &str) -> (&'static str, Option<u8>) {
             None,
         );
     }
-    if text.split_once(" • ").is_some_and(|(duration, clock)| {
-        duration.ends_with('s')
-            && duration.contains(|c: char| c.is_ascii_digit())
-            && clock.contains(':')
-    }) {
-        return ("timing", None);
-    }
     let percent = percentage(text);
     // Presentation only. A compact status line has a symbol and grouped fields.
     let indicator = text.split_once(' ').is_some_and(|(mark, body)| {
@@ -102,29 +95,15 @@ fn classify(line: &str) -> (&'static str, Option<u8>) {
     {
         return ("progress", percent);
     }
-    if text.starts_with(['•', '●', '▸', '⏺', '◆', '✓', '✔', '✗', '✘']) || text.starts_with("- ")
-    {
-        return ("stack", None);
-    }
-    if line.starts_with(' ')
-        || text.contains("  ")
-        || text.contains(['│', '┌', '─', '|', '└', '├', '╭', '╰'])
-    {
-        return ("fixed", None);
-    }
-    ("flow", None)
+    ("text", None)
 }
 
-// A full-width TUI repaint can set WRAPLINE even across separate messages.
+// WRAPLINE joins two rows only when the text really ran to the edge. A full-width TUI
+// repaint pads separate messages with spaces and can set the flag between them.
 fn continues(current: &str, next: &str) -> bool {
-    if current.trim().is_empty() || current.ends_with("  ") || next.trim_start().starts_with('■')
-    {
-        return false;
-    }
-    !matches!(
-        classify(next).0,
-        "candidate" | "prompt" | "stack" | "progress" | "timing" | "gap"
-    )
+    !current.trim().is_empty()
+        && !current.ends_with("  ")
+        && !matches!(classify(next).0, "gap" | "candidate" | "prompt" | "progress")
 }
 
 fn footer(
@@ -148,7 +127,7 @@ fn footer(
         let right = start < cursor
             && line.indent > line.width / 3
             && line.width.abs_diff(lines[start].width) <= 3;
-        if !matches!(classify(&line.text).0, "fixed" | "flow")
+        if classify(&line.text).0 != "text"
             && !(right && percentage(&line.text).is_some())
         {
             break;
@@ -236,6 +215,14 @@ fn echoes(lines: &[Line], mut log: &[Submission]) -> Vec<usize> {
     ends
 }
 
+// Output is grouped by layout, not by the characters an agent happens to use:
+// - a row starting at column 0 after a blank row opens a new item; indented rows, and rows
+//   directly below without a blank, stay in it, so one reply with nested lists and wrapped
+//   lines is one block;
+// - indented rows that are muted (dim or tinted) right below an item's first line are its
+//   details (a tool call), shown as a fold;
+// - an item whose every row is muted is a note (elapsed time, interruptions): no bubble;
+// - everything below the live editor is the TUI's own footer.
 pub(super) fn project(
     rows: &[Row],
     surface: bool,
@@ -245,8 +232,6 @@ pub(super) fn project(
     submitted: &[Submission],
 ) -> (Vec<Block>, Activity) {
     let mut blocks: Vec<Block> = Vec::new();
-    let mut start = 0;
-    let mut logical = String::new();
     let mut conversation = false;
     let mut editor = None;
     let lines: Vec<_> = rows.iter().map(Line::read).collect();
@@ -266,94 +251,14 @@ pub(super) fn project(
     let status = footer(rows, &lines, cursor, previous);
     let input = echoes(&lines, submitted);
     let edges = super::startup::borders(&lines, cursor, &input);
-    let mut reply_column = None;
-    for (i, row) in rows.iter().enumerate() {
-        if edges.is_some_and(|(top, bottom)| i == top || i == bottom) {
-            start = i + 1;
-            logical.clear();
-            reply_column = None;
-            continue;
-        }
-        let text = &lines[i].text;
-        logical.push_str(text);
-        let end = i + 1;
-        if end < input[i] {
-            continue;
-        }
-        if row.wrap
-            && !edges.is_some_and(|(top, bottom)| end == top || end == bottom)
-            && input[i] == 0
-            && input.get(end).copied().unwrap_or(0) == 0
-            && !status.contains(&i)
-            && !status.contains(&end)
-            && lines.get(end).is_some_and(|next| {
-                !next.rule
-                    && !(next.indent > 0 && next.indent < lines[i].indent)
-                    && continues(text, &next.text)
-            })
+    let edge = |i: usize| edges.is_some_and(|(top, bottom)| i == top || i == bottom);
+    let blank = |i: usize| lines[i].width == 0;
+    let mut item: Option<usize> = None;
+    let push = |blocks: &mut Vec<Block>, start: usize, end: usize, kind, percent| {
+        if let Some(last) = blocks
+            .last_mut()
+            .filter(|b| b.end == start && b.kind == kind && matches!(kind, "gap" | "status"))
         {
-            continue;
-        }
-        let (mut kind, percent) = if input[start] != 0 {
-            ("input", None)
-        } else if status.contains(&start) {
-            ("status", None)
-        } else {
-            classify(&logical)
-        };
-        // A TUI can leave the composer and its hints below a changing status line.
-        if ((start..end).contains(&cursor) || edges.is_some_and(|(a, b)| a < start && start < b))
-            && !super::startup::choice(&lines, start)
-            && logical.trim_start().starts_with(['›', '❯'])
-            && matches!(kind, "candidate" | "prompt")
-        {
-            editor = Some(blocks.len());
-            kind = "prompt";
-        } else if kind == "candidate" {
-            kind = "fixed";
-        }
-        conversation |= matches!(kind, "input" | "prompt");
-        // Returning from nested output to the heading's text column starts a
-        // sibling region, including the first line even in a single repaint.
-        if kind == "fixed"
-            && let Some(last) = blocks.iter().rev().find(|b| b.kind != "gap")
-            && last.kind == "stack"
-            && last.end > last.heading_end
-            && let Some(col) = lines[last.start].body_column()
-            && lines[start].paragraph(col)
-            && (lines[last.end - 1].indent > col || last.end < start)
-        {
-            kind = "flow";
-            reply_column = Some(col);
-        }
-        if kind == "fixed" && reply_column.is_some_and(|col| lines[start].paragraph(col)) {
-            if blocks.last().is_some_and(|b| b.kind == "gap") {
-                blocks.pop();
-            }
-            let reply = blocks.last_mut().unwrap();
-            reply.kind = "flow";
-            reply.end = end;
-            reply.heading_end = end;
-            start = end;
-            logical.clear();
-            continue;
-        }
-        if kind == "stack" {
-            let after_gap = lines.get(end).is_some_and(|l| l.width == 0);
-            let wrapped = (row.wrap && !text.ends_with("  ")) || end > start + 1;
-            reply_column = lines[start].body_column().filter(|_| after_gap || wrapped);
-        } else if kind != "gap" && !(kind == "flow" && lines[start].indent > 0) {
-            reply_column = None;
-        }
-        if let Some(last) = blocks.last_mut().filter(|last| {
-            last.end == start
-                && last.kind == kind
-                && matches!(kind, "flow" | "gap" | "fixed" | "status")
-                || last.kind == "stack"
-                    && kind == "fixed"
-                    && logical.starts_with(' ')
-                    && !lines[start].rule
-        }) {
             last.end = end;
         } else {
             blocks.push(Block {
@@ -364,14 +269,140 @@ pub(super) fn project(
                 percent,
             });
         }
-        start = end;
-        logical.clear();
-    }
-    for block in &mut blocks {
-        if block.kind == "stack" && block.heading_end == block.end {
-            block.kind = "flow";
+    };
+    let mut i = 0;
+    while i < rows.len() {
+        if edge(i) {
+            item = None;
+            i += 1;
+            continue;
         }
+        if input[i] > i {
+            push(&mut blocks, i, input[i], "input", None);
+            conversation = true;
+            item = None;
+            i = input[i];
+            continue;
+        }
+        if status.contains(&i) || editor.is_some() && !blank(i) {
+            push(&mut blocks, i, i + 1, "status", None);
+            item = None;
+            i += 1;
+            continue;
+        }
+        if blank(i) {
+            push(&mut blocks, i, i + 1, "gap", None);
+            i += 1;
+            continue;
+        }
+        // One logical line: the rows the terminal soft-wrapped.
+        let mut end = i + 1;
+        while end < rows.len()
+            && rows[end - 1].wrap
+            && input[end] == 0
+            && !edge(end)
+            && !status.contains(&end)
+            && continues(&lines[end - 1].text, &lines[end].text)
+        {
+            end += 1;
+        }
+        let logical: String = lines[i..end].iter().map(|l| l.text.as_str()).collect();
+        let (kind, percent) = classify(&logical);
+        // A TUI can leave the composer and its hints below a changing status line.
+        if ((i..end).contains(&cursor) || edges.is_some_and(|(a, b)| a < i && i < b))
+            && !super::startup::choice(&lines, i)
+            && logical.trim_start().starts_with(['›', '❯'])
+            && matches!(kind, "candidate" | "prompt")
+        {
+            editor = Some(blocks.len());
+            conversation = true;
+            push(&mut blocks, i, end, "prompt", None);
+            item = None;
+            i = end;
+            continue;
+        }
+        // An empty shell prompt left in the scrollback.
+        if kind == "prompt" {
+            conversation = true;
+            push(&mut blocks, i, end, "prompt", None);
+            item = None;
+            i = end;
+            continue;
+        }
+        if kind == "progress" {
+            push(&mut blocks, i, end, "progress", percent);
+            item = None;
+            i = end;
+            continue;
+        }
+        let gap = blocks.last().is_some_and(|b| b.kind == "gap");
+        let joins = item.is_some_and(|index| {
+            let current = &blocks[index];
+            let note = rows[current.start..current.end].iter().all(|r| r.muted || r.runs.is_empty());
+            // A muted row at the margin (elapsed time) never extends a reply above it.
+            let margin_note = lines[i].indent == 0 && rows[i].muted && !note;
+            !margin_note && (lines[i].indent > 0 || !gap && (note == rows[i].muted))
+        });
+        if let Some(index) = item.filter(|_| joins) {
+            while blocks.len() > index + 1 {
+                blocks.pop();
+            }
+            blocks[index].end = end;
+        } else {
+            push(&mut blocks, i, end, "flow", None);
+            item = Some(blocks.len() - 1);
+        }
+        i = end;
     }
+    // Shape each item: a fold for tool calls, no bubble for notes.
+    let mut shaped = Vec::with_capacity(blocks.len());
+    for mut block in blocks {
+        if block.kind != "flow" {
+            shaped.push(block);
+            continue;
+        }
+        let shown = |r: &Row| !r.runs.iter().all(|run| run.text.trim().is_empty());
+        let mut heading = block.start + 1;
+        while heading < block.end && rows[heading - 1].wrap && !rows[heading].muted {
+            heading += 1;
+        }
+        let details = (heading..block.end)
+            .find(|&j| !(rows[j].muted && lines[j].indent > 0))
+            .unwrap_or(block.end);
+        if details > heading && !rows[block.start].muted {
+            let rest = block.end;
+            block.kind = "stack";
+            block.end = details;
+            block.heading_end = heading;
+            shaped.push(block);
+            let mut start = details;
+            while start < rest && !shown(&rows[start]) {
+                start += 1;
+            }
+            if start > details {
+                shaped.push(Block { start: details, end: start, heading_end: start, kind: "gap", percent: None });
+            }
+            if start < rest {
+                let note = rows[start..rest].iter().all(|r| r.muted || !shown(r));
+                shaped.push(Block {
+                    start,
+                    end: rest,
+                    heading_end: rest,
+                    kind: if note { "note" } else { "flow" },
+                    percent: None,
+                });
+            }
+            continue;
+        }
+        if rows[block.start..block.end].iter().all(|r| r.muted || !shown(r)) {
+            block.kind = "note";
+        }
+        block.heading_end = block.end;
+        shaped.push(block);
+    }
+    let mut blocks = shaped;
+    // Shaping can insert blocks, so find the editor again.
+    editor = editor.and_then(|_| blocks.iter().rposition(|b| b.kind == "prompt"));
     if surface && !conversation {
         blocks = vec![Block {
             start: 0,
@@ -380,15 +411,16 @@ pub(super) fn project(
             kind: "surface",
             percent: None,
         }];
+        editor = None;
     }
-    if blocks.last().is_some_and(|b| b.kind == "gap") {
+    while blocks.last().is_some_and(|b| b.kind == "gap") {
         blocks.pop();
     }
     let last = if let Some(index) = editor {
         blocks[..index]
             .iter()
             .rev()
-            .find(|b| !matches!(b.kind, "gap" | "fixed" | "status"))
+            .find(|b| !matches!(b.kind, "gap" | "note" | "status"))
             .filter(|b| b.kind == "progress" && cursor.saturating_sub(b.end) < 5)
             .or_else(|| blocks.get(index))
     } else {
@@ -440,12 +472,15 @@ mod tests {
                     link: None,
                 }],
                 wrap: false,
+                aligned: super::super::layout::aligned(s),
+                muted: false,
             })
             .collect();
         let cursor = rows.len() - 1;
         let (blocks, activity) = project(&rows, false, cursor, false, previous, &log(sent));
         Frame {
             text_output: false,
+            settling: false,
             history: 0,
             mouse_start: None,
             reports: Default::default(),
@@ -468,7 +503,7 @@ mod tests {
         ];
         for sent in [vec![], vec!["1"], vec!["tool"]] {
             let frame = with_log(&menu, None, &sent);
-            assert_eq!((frame.blocks[0].kind, frame.blocks[0].end), ("fixed", 3));
+            assert_eq!((frame.blocks[0].kind, frame.blocks[0].end), ("flow", 3));
             assert!(frame.blocks.iter().all(|b| b.kind != "input"));
         }
         let rows = ["› hello", "• reply", "› hello", "• reply", "› next", "› "];
@@ -631,6 +666,7 @@ mod tests {
             None,
         );
         frame.rows[1].wrap = true;
+        frame.rows[1].muted = true;
         let (blocks, _) = project(&frame.rows, false, 4, false, None, &[]);
         assert_eq!((blocks[0].kind, blocks[0].end), ("stack", 2));
         assert_eq!(
@@ -677,7 +713,7 @@ mod tests {
 
     #[test]
     fn preserve_indented_tables_and_new_turns() {
-        let frame = with_log(
+        let mut frame = with_log(
             &[
                 "● answer",
                 "",
@@ -692,7 +728,17 @@ mod tests {
         );
         assert_eq!(
             frame.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(),
-            ["flow", "gap", "fixed", "input", "stack", "prompt"]
+            ["flow", "input", "flow", "prompt"]
+        );
+        // The table stays inside the reply on the monospace grid.
+        assert_eq!((frame.blocks[0].start, frame.blocks[0].end), (0, 3));
+        assert!(frame.rows[2].aligned && !frame.rows[0].aligned);
+        // Muted output under a tool call folds.
+        frame.rows[5].muted = true;
+        let (blocks, _) = project(&frame.rows, false, 6, false, None, &log(&["next"]));
+        assert_eq!(
+            blocks.iter().map(|b| (b.kind, b.heading_end)).collect::<Vec<_>>(),
+            [("flow", 3), ("input", 4), ("stack", 5), ("prompt", 7)]
         );
     }
     #[test]
@@ -727,6 +773,8 @@ mod tests {
                 .sum::<usize>();
             let bg = if text.is_empty() || text.starts_with('›') {
                 "\x1b[48;5;238m"
+            } else if text.starts_with("Worked") {
+                "\x1b[0;2m"
             } else {
                 "\x1b[0m"
             };
@@ -746,12 +794,13 @@ mod tests {
         assert_eq!(
             frame.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(),
             [
-                "gap", "input", "flow", "timing", "input", "flow", "input", "progress"
+                "gap", "input", "flow", "note", "input", "flow", "input", "progress"
             ]
         );
         assert_eq!(frame.activity.state, "progress");
         assert!(continues("› long text", "continued text"));
-        assert!(!continues("› long text", "• reply"));
+        assert!(!continues("› padded      ", "• reply"));
+        assert!(!continues("answer", "› next"));
     }
 
     #[test]
@@ -766,11 +815,100 @@ mod tests {
             assert_eq!(classify(text).0, "candidate");
         }
         assert_eq!(classify("PS C:\\> ").0, "prompt");
-        assert_eq!(classify("x > y").0, "flow");
+        assert_eq!(classify("x > y").0, "text");
         assert_eq!(classify("⠹ Working").0, "progress");
         assert_eq!(classify("Download [██░] 67%"), ("progress", Some(67)));
         assert_eq!(classify("107%").1, None);
         assert_eq!(classify("1.5%").1, None);
+    }
+
+    // One Claude Code reply with nested bullets, a soft-wrapped row that overflowed to
+    // column 0, hanging indents, a closing paragraph and the dim elapsed-time line.
+    #[test]
+    fn one_reply_keeps_nested_bullets_and_wrapped_lines_in_one_box() {
+        let text = [
+            "❯ 신중하게 고민해봐",
+            "",
+            "● 다시 살펴봤습니다. 파일 내용은 한 줄이 전부입니다.",
+            "",
+            "  - \"사과\"는 동음이의어입니다. 과일일 수도 있고 잘못을 비는 사과일 수도 있어요. 내가 뭐라고 했",
+            "게?에 사과라고 답하는 건 말장난 같습니다. 미안하다고 했다는",
+            "    뜻이거나, 과일 사과와 헷갈리게 하는 퀴즈일 수 있어요.",
+            "  - \"내가\"가 누구인지는 알 수 없습니다. 그래서 정답이 맞는지 확인할 수",
+            "    없어요.",
+            "  - 파일에 제게 시키는 지시는 없습니다.",
+            "",
+            "  제가 놓친 의도가 있다면 알려주세요. 말씀해 주시면 거",
+            "  들겠습니다.",
+            "",
+            "✻ Sautéed for 7s · done 3:06 AM",
+            "",
+            "❯ ",
+        ];
+        let sent = log(&["신중하게 고민해봐"]);
+        for overflow_flag in [true, false] {
+            let mut frame = with_log(&text, None, &[]);
+            frame.rows[4].wrap = overflow_flag;
+            frame.rows[14].muted = true;
+            let (blocks, activity) = project(&frame.rows, false, 16, false, None, &sent);
+            let ranges: Vec<_> = blocks.iter().map(|b| (b.kind, b.start, b.end)).collect();
+            assert_eq!(
+                ranges,
+                [
+                    ("input", 0, 1),
+                    ("gap", 1, 2),
+                    ("flow", 2, 13),
+                    ("gap", 13, 14),
+                    ("note", 14, 15),
+                    ("gap", 15, 16),
+                    ("prompt", 16, 17),
+                ]
+            );
+            assert_eq!(activity.state, "prompt");
+        }
+    }
+
+    #[test]
+    fn tool_calls_fold_but_hard_wrapped_replies_do_not() {
+        let mut frame = screen(
+            &[
+                "● 답변 첫 줄이 길어서 다음 줄로",
+                "  이어집니다. 접히면 안 됩니다.",
+                "",
+                "● Read(src/main.rs)",
+                "  ⎿  Read 10 lines",
+                "",
+                "• Ran cargo test",
+                "  └ ok",
+                "",
+                "■ Interrupted",
+                "❯ ",
+                "  ? for shortcuts",
+            ],
+            None,
+        );
+        for i in [4, 7, 9] {
+            frame.rows[i].muted = true;
+        }
+        let (blocks, _) = project(&frame.rows, false, 10, false, None, &[]);
+        let ranges: Vec<_> = blocks
+            .iter()
+            .map(|b| (b.kind, b.start, b.end, b.heading_end))
+            .collect();
+        assert_eq!(
+            ranges,
+            [
+                ("flow", 0, 2, 2),
+                ("gap", 2, 3, 3),
+                ("stack", 3, 5, 4),
+                ("gap", 5, 6, 6),
+                ("stack", 6, 8, 7),
+                ("gap", 8, 9, 9),
+                ("note", 9, 10, 10),
+                ("prompt", 10, 11, 11),
+                ("status", 11, 12, 12),
+            ]
+        );
     }
 
     #[test]
@@ -786,6 +924,8 @@ mod tests {
                 link: None,
             }],
             wrap: false,
+            aligned: false,
+            muted: false,
         };
         let rows = [
             row("› 긴 입력", "#333"),
@@ -802,6 +942,6 @@ mod tests {
         );
         assert_eq!(blocks[0].kind, "input");
         assert_eq!(blocks[0].end, 2);
-        assert_eq!(blocks[1].kind, "fixed");
+        assert_eq!(blocks[1].kind, "flow");
     }
 }

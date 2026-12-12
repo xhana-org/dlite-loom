@@ -4,6 +4,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const INTERVAL: Duration = Duration::from_millis(300);
+/// How long chat holds back an agent's first output after a submit, while the tick memory
+/// learns which rows are counters and spinners. The app's pending dots cover the wait.
+pub const SUBMIT_SETTLE: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 pub(crate) struct ChatCadence {
@@ -16,6 +19,10 @@ pub(crate) struct ChatCadence {
     shown: Vec<Row>,
     shown_history: usize,
     volatile: Volatile,
+    settle: Option<Duration>,
+    settle_until: Option<Instant>,
+    /// The last frame handed out, before the startup gate. Shown again while a submit settles.
+    drawn: Option<Frame>,
 }
 
 /// Cells the terminal touched between two captures, keyed by absolute row.
@@ -181,6 +188,25 @@ impl ChatCadence {
         self.interactive_until = Some(now + Duration::from_millis(400));
     }
 
+    pub fn set_settle(&mut self, settle: Duration) {
+        self.settle = Some(settle);
+    }
+
+    /// A chat submit: hold new output for the settle window and draw the pending state now.
+    pub fn submitted(&mut self, now: Instant) {
+        let settle = self.settle.unwrap_or(SUBMIT_SETTLE);
+        if settle.is_zero() {
+            return;
+        }
+        self.settle_until = Some(now + settle);
+        self.pending = true;
+        self.immediate = true;
+    }
+
+    fn settling(&self, now: Instant) -> bool {
+        self.settle_until.is_some_and(|until| now < until)
+    }
+
     pub fn changed(
         &mut self,
         old: Option<&Frame>,
@@ -198,7 +224,10 @@ impl ChatCadence {
             view_changed || next.ended || old.is_none_or(|f| f.reports != next.reports);
         let Some(old) = old else { return };
         let shown = (self.shown.as_slice(), self.shown_history);
-        if change(old, shown, next, start, touched, &mut self.volatile, now) == Change::Growing {
+        // The comparison still runs while settling so ticking rows are learned.
+        if change(old, shown, next, start, touched, &mut self.volatile, now) == Change::Growing
+            && !self.settling(now)
+        {
             self.text_output = true;
             self.immediate = true;
         }
@@ -209,6 +238,12 @@ impl ChatCadence {
     }
 
     pub fn take(&mut self, latest: &Frame, chat: bool, now: Instant) -> Option<Frame> {
+        if self.settle_until.is_some_and(|until| now >= until) {
+            // Release everything held back at once.
+            self.settle_until = None;
+            self.pending = true;
+            self.immediate = true;
+        }
         if !self.pending {
             return None;
         }
@@ -232,10 +267,21 @@ impl ChatCadence {
                 .flat_map(|r| &r.runs)
                 .filter_map(|r| r.link.clone()),
         );
+        if chat && self.settling(now) {
+            let mut out = latest.held(self.drawn.as_ref());
+            if out.rows == latest.rows {
+                self.shown.clone_from(&latest.rows);
+                self.shown_history = latest.history;
+            }
+            self.text_output = false;
+            out.text_output = false;
+            return Some(out);
+        }
         self.shown.clone_from(&latest.rows);
         self.shown_history = latest.history;
         let mut out = latest.clone();
         out.text_output = std::mem::take(&mut self.text_output);
+        self.drawn = Some(out.clone());
         Some(out)
     }
 }
@@ -307,6 +353,60 @@ mod tests {
             change(&draw("answer 4"), (&[], 0), &draw("answer 42"), 0, None, &mut Volatile::default(), now),
             Change::Growing
         );
+    }
+
+    #[test]
+    fn submit_holds_new_output_until_the_settle_window_ends() {
+        let size = Size(40, 8);
+        let (tx, _) = sync_channel(8);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        let log = [super::super::Submission::new("hi").unwrap()];
+        let mut cadence = ChatCadence::default();
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        parser.advance(&mut term, "● earlier answer\r\n\r\n❯ ".as_bytes());
+        let before = Frame::capture_after(&term, false, None, &log);
+        cadence.changed(None, &before, 0, false, None, t0);
+        cadence.take(&before, true, t0).unwrap();
+        // The submit draws the pending state at once, with nothing new yet.
+        cadence.interact(t0);
+        cadence.submitted(t0);
+        let pending = cadence.take(&before, true, t0).unwrap();
+        assert!(pending.settling && pending.blocks == before.blocks);
+        // The agent's first partial output stays hidden; a TUI that has not echoed yet
+        // keeps the previous screen.
+        parser.advance(&mut term, "\r\x1b[2K✻ 0".as_bytes());
+        let early = Frame::capture_after(&term, false, Some(&before), &log);
+        cadence.changed(Some(&before), &early, 0, false, None, at(40));
+        assert!(!cadence.text_output);
+        let shown = cadence.take(&early, true, at(40)).unwrap();
+        assert!(shown.settling && shown.blocks == before.blocks);
+        // Once the input is echoed it shows, still without the output below it.
+        parser.advance(&mut term, "\r\x1b[2K❯ hi\r\n\r\n● 답".as_bytes());
+        let echoed = Frame::capture_after(&term, false, Some(&early), &log);
+        cadence.changed(Some(&early), &echoed, 0, false, None, at(120));
+        assert!(!cadence.text_output);
+        let held = cadence.take(&echoed, true, at(120)).unwrap();
+        let input = held.blocks.iter().find(|b| b.kind == "input").unwrap().clone();
+        assert!(held.settling);
+        assert!(held.blocks.iter().all(|b| b.end <= input.end));
+        assert!(echoed.blocks.iter().any(|b| b.kind == "flow" && b.start > input.start));
+        // The window ends and the latest frame is released without a new change.
+        assert!(cadence.take(&echoed, true, at(499)).is_none());
+        let out = cadence.take(&echoed, true, at(500)).unwrap();
+        assert!(!out.settling && out.blocks == echoed.blocks);
+        // Zero turns the hold off.
+        cadence.set_settle(Duration::ZERO);
+        cadence.submitted(at(600));
+        assert!(cadence.take(&echoed, true, at(600)).is_none());
     }
 
     #[test]

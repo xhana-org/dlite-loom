@@ -29,7 +29,7 @@ function Line(props:{row:Row; fixed:boolean}) {
 
 const labels = {
   input:"입력", prompt:"", flow:"", stack:"",
-  timing:"", progress:"", fixed:"", status:"", choice:"", surface:"터미널 화면", gap:"",
+  note:"", progress:"", fixed:"", status:"", choice:"", surface:"터미널 화면", gap:"",
 };
 const activityLabels = {
   choice:"선택 대기", idle:"입력 대기", ended:"셸 종료", surface:"터미널 화면", prompt:"입력 대기",
@@ -48,12 +48,17 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
   const kind=()=>props.block.kind;
   const fixed=()=>kind()==="choice"||kind()==="surface"||kind()==="fixed"||kind()==="status";
   const canFold=()=>kind()==="stack"&&props.block.heading_end<props.block.end;
+  // Aligned rows (tables, box drawing) keep the terminal grid inside a prose bubble.
+  // A soft wrap joins rows only when the text ran to the edge, not when a TUI padded it.
+  const joined=(row:Row)=>row.wrap&&!row.runs.map(r=>r.text).join("").endsWith("  ");
   function lines(start:number,end:number,mono:boolean){
-    return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>
-      <span data-source-row={start+i} class={mono?css.row:undefined}>
-        <Line row={row()} fixed={mono}/>
-        <Show when={!mono&&!row().wrap&&start+i+1<end}><br/></Show>
-      </span>}
+    return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>{
+      const grid=()=>mono||row().aligned;
+      return <span data-source-row={start+i} class={mono?css.row:grid()?css.aligned:undefined}>
+        <Line row={row()} fixed={grid()}/>
+        <Show when={!grid()&&!joined(row())&&start+i+1<end}><br/></Show>
+      </span>;
+    }}
     </For>;
   }
   return <article data-kind={kind()}>
@@ -452,6 +457,11 @@ export function Terminal(){
         <For each={chatFrame()?.blocks.filter(b=>b.kind!=="prompt")??[]} keyed={b=>b.start}>{block=>
           <Message block={block()} rows={chatFrame()!.rows} reveal={reveal}/>}
         </For>
+        <Show when={chatFrame()?.settling}>
+          <article data-kind="pending" role="status" aria-label="응답 기다리는 중">
+            <span class={css.dots}><i/><i/><i/></span>
+          </article>
+        </Show>
       </div>
     </div>
     <footer class={css.footer}>
