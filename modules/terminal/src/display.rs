@@ -73,7 +73,7 @@ pub(super) use chat::Submission;
 mod layout;
 mod links;
 mod cadence;
-pub(super) use cadence::ChatCadence;
+pub(super) use cadence::{ChatCadence, touched};
 pub(super) mod startup;
 use chat::{Activity, Block};
 
