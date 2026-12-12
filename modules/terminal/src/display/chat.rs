@@ -15,6 +15,8 @@ pub(super) struct Block {
     pub heading_end: usize,
     /// For an input block: the submission it echoes, numbered in send order for the session.
     pub turn: Option<u64>,
+    /// In the chat's live tail: the submission whose echo is above it (its turn).
+    pub owner: Option<u64>,
 }
 
 impl Block {
@@ -34,7 +36,7 @@ impl Block {
 impl Serialize for Block {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut out = s.serialize_struct("Block", 7)?;
+        let mut out = s.serialize_struct("Block", 8)?;
         out.serialize_field("start", &self.start)?;
         out.serialize_field("end", &self.end)?;
         out.serialize_field("kind", self.kind)?;
@@ -42,6 +44,7 @@ impl Serialize for Block {
         out.serialize_field("percent", &self.percent)?;
         out.serialize_field("heading_end", &self.heading_end)?;
         out.serialize_field("turn", &self.turn)?;
+        out.serialize_field("owner", &self.owner)?;
         out.end()
     }
 }
@@ -341,6 +344,7 @@ pub(super) fn project(
                 kind,
                 percent,
                 turn: None,
+                owner: None,
             });
         }
     };
@@ -494,6 +498,7 @@ pub(super) fn project(
                     kind: if note { "note" } else { "flow" },
                     percent: None,
                     turn: None,
+                    owner: None,
                 });
             }
             continue;
@@ -515,6 +520,7 @@ pub(super) fn project(
             kind: "surface",
             percent: None,
             turn: None,
+            owner: None,
         }];
         editor = None;
     }

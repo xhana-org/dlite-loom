@@ -99,7 +99,15 @@ impl Archive {
     pub(crate) fn publish(&mut self, frame: &Frame, log: &[Submission], cap: usize, store: &ChatStore) {
         let live = self.update(frame, log, cap);
         let mut tail = frame.clone();
-        tail.blocks = live.into_iter().map(|i| frame.blocks[i].clone()).collect();
+        // Each block belongs to the echo above it, so a reader can ask what its turn did.
+        let mut owner = None;
+        for block in &mut tail.blocks {
+            if block.kind == "input" && block.turn.is_some() {
+                owner = block.turn;
+            }
+            block.owner = owner;
+        }
+        tail.blocks = live.into_iter().map(|i| tail.blocks[i].clone()).collect();
         self.seq += 1;
         store.publish(Published {
             epoch: self.epoch,
@@ -212,7 +220,6 @@ fn entry(frame: &Frame, block: &Block, log: &[Submission]) -> Option<Entry> {
         line: (frame.first + block.start) as u64,
         rows: frame.rows[block.start..block.end].to_vec(),
         heading: (block.heading_end - block.start) as u32,
-        expanded: None,
         input,
     })
 }
@@ -286,6 +293,8 @@ mod tests {
         assert_eq!(entry["input"], serde_json::json!({"origin": "terminal", "text": "b"}));
         assert_eq!(json["history"]["turns"][1]["entries"][1]["kind"], "agent");
         assert_eq!(json["tail"]["blocks"][0]["entry"], "user");
+        // Each live block names the turn it belongs to, for asking what that turn did.
+        assert_eq!(json["tail"]["blocks"][1]["owner"], 2);
         // A reader holding all of it gets nothing again, not even the tail.
         let cursor = ChatCursor { epoch: out.history.epoch, turn: Some(1), tail: out.seq };
         let again = store.read(cursor);

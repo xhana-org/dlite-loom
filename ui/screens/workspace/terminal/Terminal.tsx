@@ -3,7 +3,7 @@ import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { AgentPicker } from "./AgentPicker";
 import type { Choice } from "../../../services/agents";
-import { dropText, onWake, openTarget, type SourcePreview, readChat, readFrame, rest, send, start, type Block, type ChatCursor, type ChatView, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
+import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
 import { buildTerminalMenu } from "../interactions/menus";
@@ -58,7 +58,9 @@ const activityLabels = {
   editing:"프롬프트", progress:"진행 표시", group:"출력", output:"출력",
 };
 
-function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElement)=>void}) {
+/** `line` is the session line of the block's first row: the same before and after its turn freezes. `calls` are
+ * what its turn did, shown under it once asked for. */
+function Message(props:{block:Block; rows:Row[]; line:number; calls?:Call[]; reveal:(details:HTMLDetailsElement)=>void}) {
   function Fold(){
     let details!:HTMLDetailsElement;
     onSettled(()=>props.reveal(details));
@@ -141,7 +143,7 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
       </Show>}
     </For>;
   }
-  return <article data-kind={kind()}>
+  return <article data-kind={kind()} data-line={props.line} data-owner={props.block.owner??undefined}>
     <Show when={kind()!=="gap"}>
       <Show when={copyable()}>
         <button class={css.copy} title="이 출력 복사" onClick={copyText}>{copied()?"복사됨":"복사"}</button>
@@ -154,6 +156,19 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
       </Show>
       <Show when={props.block.percent!==null}>
         <progress max={100} value={props.block.percent??0} aria-label="출력에 표시된 진행률"/>
+      </Show>
+      <Show when={props.calls}>{calls=>
+        <ol class={css.calls} data-calls aria-label="이 턴에서 읽고 실행한 것">
+          <For each={calls()} keyed={false}>{call=>
+            <li class={css.call}>
+              <span class={css.callName}>{call().name}</span>
+              <pre class={css.callText}>{call().detail}</pre>
+              <Show when={call().output}>{output=>
+                <details><summary>결과</summary><pre class={css.callText}>{output()}</pre></details>}
+              </Show>
+            </li>}
+          </For>
+        </ol>}
       </Show>
     </Show>
   </article>;
@@ -222,6 +237,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const key=(b:Block)=>b.turn!=null?"turn "+b.turn:"line "+((chatFrame()?.first??0)+b.start);
   // Turns frozen out of the terminal, as the backend classified them; the frame holds the rest.
   const [archived,setArchived]=createSignal<Turn[]>([]);
+  /** Tool calls shown under a fold or note, by the block's session line. */
+  const [shownCalls,setShownCalls]=createSignal<Map<number,Call[]>>(new Map());
   let cursor:ChatCursor={epoch:0,turn:null,tail:0};
   function keep(view:ChatView){
     const history=view.history;
@@ -285,11 +302,31 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   function toggleDetails(e:MouseEvent){
     const summary=e.target instanceof Element?e.target.closest("summary"):null;
     const details=summary?.parentElement;
-    if(e.defaultPrevented||!(details instanceof HTMLDetailsElement))return;
+    // The calls' own result folds open as plain details.
+    if(e.defaultPrevented||!(details instanceof HTMLDetailsElement)||details.closest("[data-calls]"))return;
     e.preventDefault();
     animateFold(details,details.dataset.closing==="true"||!details.open);
-    // A frozen turn is no longer on the agent's screen: it opens with what was kept.
-    if(chat()&&!details.closest("[data-frozen]"))expandAgent(e);
+    if(!chat())return;
+    // What the turn did comes from the agent's log; without it, ask the agent to show it, unless the
+    // turn is frozen (no longer on the agent's screen: it opens with what was kept).
+    void showCalls(details.closest("article")).then(shown=>{
+      if(!shown&&!details.closest("[data-frozen]"))expandAgent(e);
+    });
+  }
+  /** Shows or hides, under a fold or note, the tool calls its turn made as the agent logged them.
+   * False when there are none to show. */
+  async function showCalls(article:Element|null){
+    const line=Number((article as HTMLElement|null)?.dataset.line);
+    const owner=(article as HTMLElement|null)?.dataset.owner;
+    if(!article||owner===undefined||Number.isNaN(line))return false;
+    if(shownCalls().has(line)){
+      setShownCalls(map=>{const next=new Map(map);next.delete(line);return next});
+      return true;
+    }
+    const calls=await readActivity(props.tab,Number(owner)).catch(()=>null);
+    if(!calls?.length)return false;
+    setShownCalls(map=>new Map(map).set(line,calls));
+    return true;
   }
   // A fold only holds what the agent printed. Ask the agent to show the details too: a click
   // where it takes clicks (it expands that item itself), otherwise its own details key. Either
@@ -379,11 +416,17 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(e instanceof MouseEvent&&window.getSelection()?.toString())return;
     if(!target){
       if(e instanceof MouseEvent&&chat()){
-        clickChat(e);
-        // A note is the agent's one-line summary of what it did ("Read 1 file"); without
-        // clicks of its own, the agent shows what it covers with its details key.
-        const note=e.target instanceof Element&&!e.target.closest("[data-frozen]")&&e.target.closest("article[data-kind=note]");
-        if(note&&chatFrame()?.mouse_start==null&&e.button===0&&!e.shiftKey)void write("Expand");
+        // A note is the agent's one-line summary of what it did ("Read 1 file"). It opens with the
+        // calls the agent logged; without a log, the agent is asked to show what it covers: by a
+        // click where it takes clicks, otherwise with its details key.
+        const note=e.target instanceof Element?e.target.closest("article[data-kind=note]"):null;
+        if(e.target instanceof Element&&e.target.closest("[data-calls]"))return;
+        if(!note||e.button!==0||e.shiftKey){clickChat(e);return}
+        void showCalls(note).then(shown=>{
+          if(shown||note.closest("[data-frozen]"))return;
+          if(chatFrame()?.mouse_start!=null)clickChat(e);
+          else void write("Expand");
+        });
       }
       return;
     }
@@ -642,6 +685,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       size=dimensions();
       cursor={epoch:0,turn:null,tail:0};
       setArchived(()=>[]);
+      setShownCalls(()=>new Map());
       const loaded=await start(props.tab,size,props.directory);
       if(!loaded)setError(()=>"terminal-patterns.json을 읽거나 적용할 수 없어 기본 규칙을 사용합니다.");
       if(disposed)return;
@@ -755,12 +799,14 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           <For each={turn().entries} keyed={false}>{entry=>
             <div data-frozen style={{display:"contents"}}>
               <Message block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
-                entry:entry().kind,turn:entry().turn,kind:entry().shape}} rows={entry().rows} reveal={reveal}/>
+                entry:entry().kind,turn:entry().turn,owner:turn().seq,kind:entry().shape}} rows={entry().rows}
+                line={entry().line} calls={shownCalls().get(entry().line)} reveal={reveal}/>
             </div>}
           </For>}
         </For>
         <For each={conversation()} keyed={key}>{block=>
-          <Message block={block()} rows={chatFrame()!.rows} reveal={reveal}/>}
+          <Message block={block()} rows={chatFrame()!.rows} line={chatFrame()!.first+block().start}
+            calls={shownCalls().get(chatFrame()!.first+block().start)} reveal={reveal}/>}
         </For>
         <Show when={chatFrame()?.settling}>
           <article data-kind="pending" role="status" aria-label="응답 기다리는 중">

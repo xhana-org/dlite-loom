@@ -7,7 +7,7 @@ pub use launch::{shell_env, Catalog, Choice, CustomAgents, CustomEntry};
 mod reports;
 mod shell_marks;
 pub use display::{AgentKnown, AgentWait, ChatStore, ChatView, Frame};
-pub use loom_contract::ChatCursor;
+pub use loom_contract::{AgentCall, ChatCursor};
 use loom_contract::ChatOrigin;
 pub use input::Input;
 
@@ -86,9 +86,9 @@ struct Engine {
     wake: Option<Box<dyn FnOnce() + Send>>,
 }
 impl Running {
-    fn new(agent: Agent, directory: Option<String>) -> Self {
+    fn new(agent: Agent, directory: Option<String>, first_turn: u64) -> Self {
         let now = now_ms();
-        Self { agent, directory, since_ms: now, told_ms: now, next_read: Instant::now() }
+        Self { agent, directory, since_ms: now, first_turn, told_ms: now, next_read: Instant::now() }
     }
 }
 impl Engine {
@@ -153,6 +153,8 @@ struct Session<P> {
     known: AgentKnown,
     /// The agent the shell's marks say was started at the prompt, whose log `follow` reads.
     running: Option<Running>,
+    /// The agent that ran last, once back at the prompt: its log still tells what its turns did.
+    last_run: Option<Running>,
     queue: launch::Queue,
     /// Chat turns frozen out of the grid; the writer side of `chat`.
     archive: display::Archive,
@@ -185,6 +187,8 @@ struct Running {
     directory: Option<String>,
     /// When it started, Unix milliseconds.
     since_ms: i64,
+    /// The first submission sent to it; earlier ones went to the shell.
+    first_turn: u64,
     /// When this window last told the agent its model or effort; older log lines are stale.
     told_ms: i64,
     next_read: Instant,
@@ -322,6 +326,7 @@ where
             applied: None,
             known: Default::default(),
             running: None,
+            last_run: None,
             queue: Default::default(),
             archive: Default::default(),
             chat: Default::default(),
@@ -543,13 +548,13 @@ where
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
         if let Some((choice, first)) = launched {
             s.queue.set(first.into_iter().map(launch::Line::prompt).collect(), Instant::now());
-            s.running = Agent::from_key(&choice.provider).map(|agent| Running::new(agent, e.shell.directory.clone()));
+            s.running = Agent::from_key(&choice.provider).map(|agent| Running::new(agent, e.shell.directory.clone(), s.turns));
             s.launched = Some(choice.clone());
             s.applied = Some(choice);
             s.known = AgentKnown { model: true, effort: true };
         } else if let Some(agent) = started.and_then(Agent::from_command) {
             // Typed in the terminal: the provider is known, model and effort wait for its log.
-            s.running = Some(Running::new(agent, e.shell.directory.clone()));
+            s.running = Some(Running::new(agent, e.shell.directory.clone(), s.turns));
             s.queue.clear();
             let choice = Choice { provider: agent.key().into(), ..Default::default() };
             s.launched = Some(choice.clone());
@@ -635,6 +640,41 @@ where
             s.engine.lock().unwrap().dirty = true;
         }
     }
+    /// The tool calls the running agent made for submission `turn`, from its own log: what a
+    /// fold or note of that turn stands for. Prompts in the log are matched to what was sent in
+    /// order, by the same identity as echoes (non-blank characters); `None` when the agent keeps
+    /// no log or the submission is not in it (a slash command, a menu answer).
+    pub fn activity<L: AgentSessions<Directory = str>>(&self, tab: &str, turn: u64, logs: &L) -> Option<Vec<AgentCall<String>>> {
+        let session = self.session(tab).ok()?;
+        let (agent, directory, since_ms, sent) = {
+            let s = session.lock().unwrap();
+            let running = s.running.as_ref().or(s.last_run.as_ref())?;
+            let sent: Vec<display::Submission> = s.submitted.lock().unwrap().entries.iter()
+                .filter(|e| (running.first_turn..=turn).contains(&e.turn))
+                .cloned()
+                .collect();
+            (running.agent, running.directory.clone(), running.since_ms, sent)
+        };
+        // The log is read without holding the session.
+        let logged: Vec<_> = logs.turns(agent, directory.as_deref(), since_ms)?.into_iter().collect();
+        let mut bound = 0;
+        for entry in &sent {
+            let found = logged[bound..].iter().position(|t| {
+                display::Submission::new(t.prompt.as_ref(), ChatOrigin::Chat).is_some_and(|p| p == *entry)
+            });
+            let Some(at) = found.map(|i| bound + i) else { continue };
+            if entry.turn == turn {
+                let calls = logged.into_iter().nth(at)?.calls;
+                return Some(calls.into_iter().map(|c| AgentCall {
+                    name: c.name.as_ref().to_owned(),
+                    detail: c.detail.as_ref().to_owned(),
+                    output: c.output.map(|o| o.as_ref().to_owned()),
+                }).collect());
+            }
+            bound = at + 1;
+        }
+        None
+    }
     pub fn frame(&self, tab: &str, chat: bool) -> Option<Frame> {
         let session = self.session(tab).ok()?;
         let mut guard = session.lock().unwrap();
@@ -691,7 +731,9 @@ where
             s.detail = false;
             s.launched = None;
             s.applied = None;
-            s.running = None;
+            if let Some(run) = s.running.take() {
+                s.last_run = Some(run);
+            }
             s.known = AgentKnown::default();
             s.queue.clear();
         } else if !s.reports.busy() {
@@ -1076,6 +1118,14 @@ mod tests {
     impl AgentSessions for FakeLogs {
         type Text = &'static str;
         type Directory = str;
+        type Calls = Vec<AgentCall<&'static str>>;
+        type Turns = Vec<loom_contract::AgentTurn<&'static str, Self::Calls>>;
+        fn turns(&self, _: Agent, _: Option<&str>, _: i64) -> Option<Self::Turns> {
+            Some(vec![
+                loom_contract::AgentTurn { prompt: "다른 질문", calls: vec![] },
+                loom_contract::AgentTurn { prompt: "파일  읽어줘", calls: vec![AgentCall { name: "Read", detail: "file_path: a.txt", output: Some("사과") }] },
+            ])
+        }
         fn running(&self, agent: Agent, _: Option<&str>, _: i64) -> Option<loom_contract::AgentRun<&'static str>> {
             assert_eq!(agent, Agent::Codex);
             let (model, effort, at_ms) = (*self.0.lock().unwrap())?;
@@ -1145,11 +1195,27 @@ mod tests {
         console.follow("t1", &logs);
         assert_eq!(state(&console).0, codex("gpt-6.2-sol", "low"));
 
+        // What a turn's folds stand for comes from the log's prompt with the same text, in order;
+        // a submission the log has no prompt for (a slash command) has none.
+        for text in ["다른 질문", "/status", "파일 읽어줘"] {
+            console.input("t1", Input::Submit(text.into())).unwrap();
+            settle();
+        }
+        let sent: Vec<(String, u64)> = console.session("t1").unwrap().lock().unwrap().submitted.lock().unwrap()
+            .entries.iter().map(|e| (e.text.to_string(), e.turn)).collect();
+        let turn = |text: &str| sent.iter().find(|(t, _)| t == text).unwrap().1;
+        assert_eq!(console.activity("t1", turn("다른 질문"), &logs), Some(vec![]));
+        assert_eq!(console.activity("t1", turn("/status"), &logs), None);
+        let read = console.activity("t1", turn("파일 읽어줘"), &logs).unwrap();
+        assert_eq!((read[0].name.as_str(), read[0].detail.as_str(), read[0].output.as_deref()), ("Read", "file_path: a.txt", Some("사과")));
+
         // Back at the prompt, nothing runs.
         out.write_all(b"\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
         settle();
         console.frame("t1", true);
         assert_eq!(state(&console), (None, known(false, false)));
+        // Its log still tells what its turns did.
+        assert!(console.activity("t1", turn("파일 읽어줘"), &logs).is_some_and(|calls| calls.len() == 1));
     }
 
     #[test]

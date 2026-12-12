@@ -88,3 +88,50 @@ fn timestamps_keep_milliseconds_and_offsets() {
     assert_eq!(parse_iso("1970-01-01T00:00:00.123456Z"), Some(123));
     assert_eq!(parse_iso("yesterday"), None);
 }
+
+#[test]
+fn claude_turns_join_each_call_to_its_result() {
+    let root = Scratch::new("claude-turns");
+    let path = root.write("-w/s.jsonl", &[
+        r#"{"type":"user","message":{"role":"user","content":"첫 질문"}}"#,
+        r#"{"type":"user","isMeta":true,"message":{"role":"user","content":"caveat"}}"#,
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/w/note.txt","limit":3}}]}}"#,
+        r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"tool_use","id":"t9","name":"Grep","input":{}}]}}"#,
+        r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"1\t사과\n2\t배"}]}}"#,
+        r#"{"type":"assistant","message":{"content":[{"type":"text","text":"사과예요."},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}}]}}"#,
+        r#"{"type":"user","message":{"content":[{"type":"text","text":"둘째"}]}}"#,
+    ]);
+    let turns = turns::read(Agent::Claude, &path).unwrap();
+    assert_eq!(turns.iter().map(|t| t.prompt.as_str()).collect::<Vec<_>>(), ["첫 질문", "둘째"]);
+    let calls = &turns[0].calls;
+    assert_eq!(calls.len(), 2);
+    assert_eq!((calls[0].name.as_str(), calls[0].detail.as_str()), ("Read", "file_path: /w/note.txt\nlimit: 3"));
+    assert_eq!(calls[0].output.as_deref(), Some("1\t사과\n2\t배"));
+    assert_eq!((calls[1].name.as_str(), calls[1].output.as_deref()), ("Bash", None));
+    assert!(turns[1].calls.is_empty());
+}
+
+#[test]
+fn codex_turns_read_calls_of_any_kind_and_their_outputs() {
+    let root = Scratch::new("codex-turns");
+    let long = "x\n".repeat(100);
+    let output = serde_json::json!({"output": long, "metadata": {"exit_code": 0}}).to_string();
+    let lines = [
+        r#"{"type":"session_meta","payload":{"cwd":"/w"}}"#.to_owned(),
+        r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>"}]}}"#.to_owned(),
+        r#"{"type":"event_msg","payload":{"type":"user_message","message":"목록 보여줘"}}"#.to_owned(),
+        r#"{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"ls\"]}","call_id":"c1"}}"#.to_owned(),
+        serde_json::json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":output}}).to_string(),
+        r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch","call_id":"c2"}}"#.to_owned(),
+        r#"{"type":"response_item","payload":{"type":"web_search_call","action":{"query":"rust"}}}"#.to_owned(),
+    ];
+    let path = root.write("2026/12/12/rollout-a.jsonl", &lines.iter().map(String::as_str).collect::<Vec<_>>());
+    let turns = turns::read(Agent::Codex, &path).unwrap();
+    assert_eq!(turns.len(), 1);
+    let calls = &turns[0].calls;
+    assert_eq!(calls.iter().map(|c| (c.name.as_str(), c.detail.as_str())).collect::<Vec<_>>(),
+        [("shell", r#"command: ["ls"]"#), ("apply_patch", "*** Begin Patch"), ("web_search", "query: rust")]);
+    let shown = calls[0].output.as_deref().unwrap();
+    assert_eq!(shown.lines().count(), 41);
+    assert!(shown.ends_with('…'));
+}
