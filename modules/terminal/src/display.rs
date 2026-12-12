@@ -143,8 +143,26 @@ pub struct Frame {
     activity: Activity,
     cursor: Option<(usize, usize)>,
     pub(super) ended: bool,
+    /// Items the user clicked in chat: first row and row count at the click. An agent that
+    /// expands an item in place on a click (Claude Code's "Read 1 file") grows it below.
+    #[serde(skip)]
+    expanded: Vec<(usize, usize)>,
 }
 impl Frame {
+    /// Records a chat click on screen row `y` (1-based), forwarded to the agent.
+    pub(super) fn clicked(&mut self, y: u16) {
+        let Some(row) = self.mouse_start.map(|first| first + y as usize - 1) else {
+            return;
+        };
+        if let Some(b) = self.blocks.iter().find(|b| (b.start..b.end).contains(&row)) {
+            let item = (b.start, b.end - b.start);
+            self.expanded.retain(|&(start, _)| start != item.0);
+            self.expanded.push(item);
+            if self.expanded.len() > 16 {
+                self.expanded.remove(0);
+            }
+        }
+    }
     #[cfg(test)]
     pub(super) fn has_link(&self, target: &str) -> bool {
         self.rows.iter().flat_map(|row| &row.runs).any(|run| run.link.as_deref()==Some(target))
@@ -368,6 +386,7 @@ impl Frame {
             rows.push(Row { runs, wrap, aligned, muted: visible && !plain });
         }
         links::annotate(&mut rows, directory);
+        let rows_len = rows.len();
         let (blocks, activity) = chat::project(
             &rows,
             surface,
@@ -387,6 +406,9 @@ impl Frame {
             blocks,
             cursor,
             ended,
+            expanded: previous
+                .map(|p| p.expanded.iter().copied().filter(|&(start, _)| start < rows_len).collect())
+                .unwrap_or_default(),
         }
     }
 }
@@ -543,6 +565,40 @@ mod tests {
             format!("\x1b[2J\x1b[H{rule}\r\n Trust this folder?\r\n❯ 1. Yes\r\n  2. No").as_bytes(),
         );
         assert_eq!(Frame::capture(&term, false).typed(), None);
+    }
+
+    #[test]
+    fn an_item_that_grows_after_a_chat_click_becomes_a_fold() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(40, 8);
+        let mut term = Term::new(
+            Config::default(),
+            &size,
+            Replies {
+                tx,
+                size: Arc::new(Mutex::new(size)),
+            },
+        );
+        let mut parser: Processor = Processor::new();
+        // Nothing here is dim or tinted, so color alone can't tell a tool call from a reply.
+        parser.advance(&mut term, "\x1b[?1000h● Read 1 file (ctrl+o to expand)\r\n\r\n❯ ".as_bytes());
+        let mut collapsed = Frame::capture(&term, false);
+        assert_eq!((collapsed.blocks[0].kind, collapsed.blocks[0].end), ("flow", 1));
+        let plain = collapsed.clone();
+        collapsed.clicked(1);
+        parser.advance(
+            &mut term,
+            "\x1b[H\x1b[K● Read 1 file (ctrl+o to collapse)\r\n\x1b[K  ⎿  src/main.rs\r\n\x1b[K     fn main() {}\r\n\x1b[K\r\n\x1b[K❯ ".as_bytes(),
+        );
+        let expanded = Frame::capture(&term, false);
+        let opened = Frame::capture_after(&term, false, Some(&collapsed), &[]);
+        let shape = |f: &Frame| (f.blocks[0].kind, f.blocks[0].heading_end, f.blocks[0].end);
+        assert_eq!(shape(&opened), ("stack", 1, 3));
+        // The click carries over to later frames.
+        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&opened), &[])), ("stack", 1, 3));
+        // Without the click, the same rows read as one reply with a nested list.
+        assert_eq!(shape(&expanded), ("flow", 3, 3));
+        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&plain), &[])), ("flow", 3, 3));
     }
 
     #[test]
