@@ -335,11 +335,11 @@ mod tests {
     fn every_agent_launcher_keeps_the_startup_screen() {
         for command in ["claude", "codex", "agy", r"C:\bin\agy.cmd --resume"] {
             let mut gate = Startup::default();
-            assert!(!gate.input(&Input::Submit(command.into()), None, Instant::now()));
+            assert!(!gate.input(&Input::Submit(command.into()), None, None, Instant::now()));
             assert!(!gate.started, "{command}");
         }
         let mut gate = Startup::default();
-        gate.input(&Input::Submit("hello".into()), None, Instant::now());
+        gate.input(&Input::Submit("hello".into()), None, None, Instant::now());
         assert!(gate.started);
     }
 }

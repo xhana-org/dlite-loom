@@ -340,10 +340,12 @@ impl Frame {
                 if f.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
                     continue;
                 }
+                // Wide characters get runs of their own, so a fixed grid can give each one exactly
+                // two cells whatever width the font draws it at.
                 let key = (
                     c.fg,
                     c.bg,
-                    f - Flags::WIDE_CHAR - Flags::WRAPLINE,
+                    f - Flags::WRAPLINE,
                     c.hyperlink(),
                 );
                 if prev.as_ref() != Some(&key) {
@@ -712,8 +714,8 @@ mod tests {
         let frame = Frame::capture(&term, false);
         assert_eq!(frame.blocks[0].kind, "stack");
         assert_eq!(frame.blocks[0].end, 2);
-        assert_eq!(frame.rows[1].runs[0].text, "  한글");
-        assert_eq!(frame.rows[1].runs[0].width, 6);
+        let wide: Vec<_> = frame.rows[1].runs.iter().map(|r| (r.text.as_str(), r.width)).collect();
+        assert_eq!(wide, [("  ", 2), ("한글", 4)]);
         assert_eq!(frame.rows[2].runs[0].text, "done");
         parser.advance(&mut term, b"\x1b[?1049h");
         assert_eq!(Frame::capture(&term, false).blocks[0].kind, "surface");

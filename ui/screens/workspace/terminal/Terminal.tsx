@@ -1,10 +1,18 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
-import { dropText, openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row } from "../../../services/terminal";
+import { dropText, openTarget, type SourcePreview, readFrame, send, start, type Block, type Frame, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
 import { buildTerminalMenu } from "../interactions/menus";
+
+const graphemes=new Intl.Segmenter(undefined,{granularity:"grapheme"});
+// The backend gives wide characters runs of their own. On a fixed grid each one gets exactly two
+// cells, since fallback fonts draw Hangul and other wide glyphs at their own widths.
+function wideCells(run:Run){
+  const cells=Array.from(graphemes.segment(run.text),s=>s.segment);
+  return cells.length&&cells.length*2===run.width?cells:null;
+}
 
 function Line(props:{row:Row; fixed:boolean}) {
   const visibleRuns=createMemo(()=>{
@@ -24,8 +32,10 @@ function Line(props:{row:Row; fixed:boolean}) {
       "font-style":run().style&2?"italic":"normal",
       "text-decoration":run().link||run().style&4?"underline":run().style&16?"line-through":"none",
       opacity:run().style&8?"0.65":"1",
-    }}>{!props.fixed&&i===visibleRuns().length-1&&(!props.row.wrap||run().text.endsWith("  "))
-      ?run().text.trimEnd():run().text}</span>}
+    }}>{props.fixed&&wideCells(run())
+      ?<For each={wideCells(run())!} keyed={false}>{cell=><span class={css.wide}>{cell()}</span>}</For>
+      :!props.fixed&&i===visibleRuns().length-1&&(!props.row.wrap||run().text.endsWith("  "))
+        ?run().text.trimEnd():run().text}</span>}
   </For>;
 }
 
@@ -50,21 +60,59 @@ function Message(props:{block:Block; rows:Row[]; reveal:(details:HTMLDetailsElem
   const kind=()=>props.block.kind;
   const fixed=()=>kind()==="choice"||kind()==="surface"||kind()==="fixed"||kind()==="status";
   const canFold=()=>kind()==="stack"&&props.block.heading_end<props.block.end;
-  // Aligned rows (tables, box drawing) keep the terminal grid inside a prose bubble.
+  // Aligned rows (tables, box drawing) keep the terminal grid inside the prose.
   // A soft wrap joins rows only when the text ran to the edge, not when a TUI padded it.
   const joined=(row:Row)=>row.wrap&&!row.runs.map(r=>r.text).join("").endsWith("  ");
+  const copyable=()=>kind()!=="input"&&kind()!=="choice"&&kind()!=="status"&&kind()!=="progress";
+  const [copied,setCopied]=createSignal(false);
+  // Copy the block's text with soft wraps joined, as the agent meant it.
+  async function copyText(){
+    const rows=props.rows.slice(props.block.start,props.block.end);
+    const text=rows.map(row=>{
+      const line=row.runs.map(r=>r.text).join("");
+      return joined(row)?line:line.trimEnd()+"\n";
+    }).join("").trimEnd();
+    try{
+      await navigator.clipboard.writeText(text);
+      setCopied(()=>true);
+      setTimeout(()=>setCopied(()=>false),1200);
+    }catch{}
+  }
+  function gridRow(index:number,row:Row,cls:string){
+    return <span data-source-row={index} class={cls}><Line row={row} fixed/></span>;
+  }
+  // Consecutive aligned rows (a table, a box) share one grid, so a wide one scrolls as a
+  // whole with a single scrollbar under it.
+  function segments(start:number,end:number){
+    const out:{start:number;end:number;grid:boolean}[]=[];
+    for(let j=start;j<end;j++){
+      const grid=!!props.rows[j]?.aligned, last=out[out.length-1];
+      if(last&&last.grid&&grid)last.end=j+1;
+      else out.push({start:j,end:j+1,grid});
+    }
+    return out;
+  }
   function lines(start:number,end:number,mono:boolean){
-    return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>{
-      const grid=()=>mono||row().aligned;
-      return <span data-source-row={start+i} class={mono?css.row:grid()?css.aligned:undefined}>
-        <Line row={row()} fixed={grid()}/>
-        <Show when={!grid()&&!joined(row())&&start+i+1<end}><br/></Show>
-      </span>;
-    }}
+    if(mono)return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>gridRow(start+i,row(),css.row)}</For>;
+    return <For each={segments(start,end)} keyed={false}>{segment=>
+      <Show when={segment().grid} fallback={
+        <span data-source-row={segment().start}>
+          <Line row={props.rows[segment().start]!} fixed={false}/>
+          <Show when={!joined(props.rows[segment().start]!)&&segment().start+1<end}><br/></Show>
+        </span>}>
+        <div class={css.grid}>
+          <For each={props.rows.slice(segment().start,segment().end)} keyed={false}>{(row,i)=>
+            gridRow(segment().start+i,row(),css.aligned)}
+          </For>
+        </div>
+      </Show>}
     </For>;
   }
   return <article data-kind={kind()}>
     <Show when={kind()!=="gap"}>
+      <Show when={copyable()}>
+        <button class={css.copy} title="이 출력 복사" onClick={copyText}>{copied()?"복사됨":"복사"}</button>
+      </Show>
       <Show when={labels[kind()]}><div class={css.label}>{labels[kind()]}</div></Show>
       <Show when={canFold()} fallback={
         <div class={css.content}>{lines(props.block.start,props.block.end,fixed())}</div>
