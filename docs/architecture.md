@@ -73,7 +73,7 @@
 | services/workspaces.ts | 배치 읽기·저장, 작업 폴더 선택 IPC |
 | services/agents.ts | 채팅 드롭다운 목록·직접 입력 추가/빼기·마지막 선택 저장 IPC |
 | terminal/AgentPicker.tsx | 실행 중인 에이전트일 때 채팅 입력칸 위: 프로바이더 이름, 모델 → effort 선택(모델 목록 맨 위 직접 입력, 실행 중 세션과 다른 선택의 적용 시점 안내) |
-| terminal/newChat.ts | 에이전트 없는 채팅의 ＋ 새 채팅: 새 채팅 다이얼로그를 그래프에 열린 프로젝트의 역할·모델로 열고, 만들면 Launch 후 입력창 첫 줄에 `role: <key>`(단독은 `role: standalone`, 같은 키의 역할 노드는 목록에서 빠짐). 마지막 역할·모델은 다음 새 채팅에 남음 |
+| terminal/newChat.ts | 에이전트 없는 채팅의 ＋ 새 채팅: 새 채팅 다이얼로그를 그래프에 열린 프로젝트의 역할·모델로 열고, 만들면 Launch(역할 전달은 CLI 쪽 몫, 단독 키의 역할 노드는 목록에서 빠짐). 마지막 역할·모델은 다음 새 채팅에 남음 |
 | terminal/agentChoice.ts | 선택 정규화, 모델별 effort, 실행 중 선택과의 비교(전환·다음 실행·다른 에이전트) |
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
 | services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
