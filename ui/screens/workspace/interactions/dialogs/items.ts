@@ -132,7 +132,7 @@ export interface ChatModel { provider: string; model: string; effort: string; wh
 /** 프로젝트의 역할 하나. key는 bake가 라우팅에 쓰는 이름(키가 비면 노드 이름). */
 export interface ChatRole { key: string; name: string; models: ChatModel[] }
 
-/** 단독 세션. 새 채팅은 역할과 같은 모양(`role: standalone`)으로 보내 에이전트가 묻지 않고 시작한다. 이 키의 역할 노드는 목록에서 빠진다. */
+/** 단독 세션. 이 키의 역할 노드는 목록에서 빠진다. */
 export const STANDALONE = "standalone";
 
 /** 그래프의 역할 노드들과, 각 역할 아래 모델 노드에서 켠 모델. 같은 키는 처음 것만. */
