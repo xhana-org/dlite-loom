@@ -24,13 +24,11 @@ export type Frame = {
 type Size = { cols:number; rows:number };
 /** Where something sent to the agent came from: Enter in the terminal, the chat composer, or the app itself. */
 export type Origin = "terminal"|"chat"|"engine";
+/** One entry of a frozen turn: its own rows; a fold's first `heading` rows are its summary. */
+export type Entry = { kind:EntryKind; shape:Block["kind"]; turn:number|null; line:number; rows:Row[]; heading:number;
+  input:{origin:Origin; text:string}|null };
 /** A tool call the agent logged: its input as written and what came back (cut short), if anything yet. */
 export type Call = { name:string; detail:string; output:string|null };
-/** One entry of a frozen turn, from one source. From the agent's own log: `text` (its answer, markdown) or `call`,
- * with no rows and no `line`. From the screen: its own rows, a fold's first `heading` rows being its summary, and
- * the session line of the first. A user entry's words are always `input`, what was sent. */
-export type Entry = { kind:EntryKind; shape:Block["kind"]|"markdown"|"call"; turn:number|null; line:number|null; rows:Row[]; heading:number;
-  input:{origin:Origin; text:string}|null; text:string|null; call:Call|null };
 /** A turn frozen out of the terminal: classified once, never changed. */
 export type Turn = { id:number; seq:number|null; entries:Entry[] };
 export type ChatCursor = { epoch:number; turn:number|null; tail:number };
@@ -52,7 +50,7 @@ export const start = (tab:string, size:Size, directory:string|null) => invoke<bo
 export const readFrame = (tab:string, chat:boolean) => invoke<Frame|null>("terminal_frame",{tab,chat});
 /** The chat: a reader keeps the turns it got and sends back its cursor. */
 export const readChat = (tab:string, cursor:ChatCursor) => invoke<ChatView|null>("terminal_chat",{tab,cursor});
-/** What submission `turn` led the agent to do, from its own log; empty when the log has nothing for it, null when the agent keeps no log. */
+/** What submission `turn` led the running agent to do, from its own log; null when it keeps none or the submission is not in it. */
 export const readActivity = (tab:string, turn:number) => invoke<Call[]|null>("terminal_activity",{tab,turn});
 /** True when nothing waits to be read: the tab may stop reading until `onWake` names it. */
 export const rest = (tab:string) => invoke<boolean>("terminal_rest",{tab});

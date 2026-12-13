@@ -18,7 +18,7 @@ use alacritty_terminal::{
     term::Config,
     vte::ansi::Processor,
 };
-use loom_contract::{Agent, AgentItem, AgentSessions, AgentTurn, Shell};
+use loom_contract::{Agent, AgentSessions, Shell};
 use shell_marks::{Mark, Piece};
 use std::{
     collections::HashMap,
@@ -88,7 +88,7 @@ struct Engine {
 impl Running {
     fn new(agent: Agent, directory: Option<String>, first_turn: u64) -> Self {
         let now = now_ms();
-        Self { agent, directory, since_ms: now, first_turn, told_ms: now, next_read: Instant::now(), next_turns: Instant::now() }
+        Self { agent, directory, since_ms: now, first_turn, told_ms: now, next_read: Instant::now() }
     }
 }
 impl Engine {
@@ -160,10 +160,6 @@ struct Session<P> {
     archive: display::Archive,
     /// What chat readers see, published by `archive`.
     chat: Arc<ChatStore>,
-    /// What the running (or last) agent's own log holds about the submissions sent to it.
-    logged: display::Logged,
-    /// `logged` changed since the archive last saw it.
-    logged_changed: bool,
     /// The agent shows its tool details after its expand key; the next prompt hides them first.
     detail: bool,
     /// The last prompts the queue gave up on.
@@ -198,12 +194,9 @@ struct Running {
     /// When this window last told the agent its model or effort; older log lines are stale.
     told_ms: i64,
     next_read: Instant,
-    next_turns: Instant,
 }
 /// How often the agent's own log is read for its model and effort.
 const FOLLOW: std::time::Duration = std::time::Duration::from_secs(2);
-/// How often the agent's own log is read for the chat while a turn sent to it is not frozen.
-const TURNS: std::time::Duration = std::time::Duration::from_millis(500);
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -339,8 +332,6 @@ where
             queue: Default::default(),
             archive: Default::default(),
             chat: Default::default(),
-            logged: Default::default(),
-            logged_changed: false,
             detail: false,
             unsent: None,
         })));
@@ -457,6 +448,9 @@ where
         let input = match input {
             Input::ChatClick { y, offset, text } => {
                 let x = display::click_column(&e.term, y, offset, &text).ok_or("mouse")?;
+                if let Some(frame) = s.previous.as_mut() {
+                    frame.clicked(y);
+                }
                 Input::Click { x, y }
             }
             other => other,
@@ -582,8 +576,7 @@ where
             && s.queue.is_empty()
             && !s.view_changed
             && s.cadence.idle()
-            && !s.submitted.lock().unwrap().changed
-            && !s.logged_changed;
+            && !s.submitted.lock().unwrap().changed;
         if quiet {
             e.wake = Some(Box::new(wake));
         }
@@ -594,7 +587,6 @@ where
     /// older than this window's last launch or switch, changes nothing.
     pub fn follow<L: AgentSessions<Directory = str>>(&self, tab: &str, logs: &L) {
         let Ok(session) = self.session(tab) else { return };
-        Self::read_turns(&session, logs);
         let (agent, directory, since_ms) = {
             let mut s = session.lock().unwrap();
             let switching = s.queue.switching();
@@ -631,102 +623,46 @@ where
             s.engine.lock().unwrap().dirty = true;
         }
     }
-    /// The tool calls the agent made for submission `turn`, as its own log has them (read by
-    /// `follow` for the chat): what a fold or note of that turn stands for. Empty when the log has
-    /// none for it (a slash command, a menu answer, a turn the log has not reached yet); `None` when
-    /// the agent keeps no log, so the screen is all there is.
-    pub fn activity(&self, tab: &str, turn: u64) -> Option<Vec<AgentCall<String>>> {
+    /// The tool calls the running agent made for submission `turn`, from its own log: what a
+    /// fold or note of that turn stands for. Prompts in the log are matched to what was sent in
+    /// order, by the same identity as echoes (non-blank characters); `None` when the agent keeps
+    /// no log or the submission is not in it (a slash command, a menu answer).
+    pub fn activity<L: AgentSessions<Directory = str>>(&self, tab: &str, turn: u64, logs: &L) -> Option<Vec<AgentCall<String>>> {
         let session = self.session(tab).ok()?;
-        let s = session.lock().unwrap();
-        let running = s.running.as_ref().or(s.last_run.as_ref())?;
-        if !running.agent.keeps_log() {
-            return None;
-        }
-        let items = s.logged.turns.iter()
-            .filter(|_| s.logged.run == Some(running.since_ms))
-            .find(|t| t.0 == turn)
-            .map(|t| t.1.items.as_slice())
-            .unwrap_or_default();
-        Some(items.iter().filter_map(|item| match item {
-            AgentItem::Call(c) => Some(AgentCall {
-                name: c.name.to_string(),
-                detail: c.detail.to_string(),
-                output: c.output.as_ref().map(|o| o.to_string()),
-            }),
-            AgentItem::Text(_) => None,
-        }).collect())
-    }
-    /// Reads the running agent's own log for the chat, at most every `TURNS` and only while a
-    /// submission sent to it is not frozen: the answer text and calls of each submission found
-    /// in it, which the archive freezes instead of the screen.
-    fn read_turns<L: AgentSessions<Directory = str>>(session: &Mutex<Session<P>>, logs: &L) {
         let (agent, directory, since_ms, sent) = {
-            let mut guard = session.lock().unwrap();
-            let s = &mut *guard;
-            let Some(running) = s.running.as_mut() else { return };
-            let now = Instant::now();
-            let pending = s.archive.pending();
-            let first = running.first_turn;
+            let s = session.lock().unwrap();
+            let running = s.running.as_ref().or(s.last_run.as_ref())?;
             let sent: Vec<display::Submission> = s.submitted.lock().unwrap().entries.iter()
-                .filter(|e| e.turn >= first)
+                .filter(|e| (running.first_turn..=turn).contains(&e.turn))
                 .cloned()
                 .collect();
-            if now < running.next_turns || !sent.iter().any(|e| e.turn >= pending) {
-                return;
-            }
-            running.next_turns = now + TURNS;
             (running.agent, running.directory.clone(), running.since_ms, sent)
         };
         // The log is read without holding the session.
-        let found = logs.turns(agent, directory.as_deref(), since_ms).map(|t| t.into_iter().collect::<Vec<_>>());
-        let mut guard = session.lock().unwrap();
-        let s = &mut *guard;
-        let Some(running) = s.running.as_ref().filter(|r| r.since_ms == since_ms) else { return };
-        let next = match found {
-            Some(logged) => display::Logged {
-                run: Some(since_ms),
-                from: Some(running.first_turn),
-                turns: {
-                    let found = matched(&sent, &logged);
-                    let mut logged: Vec<_> = logged.into_iter().map(Some).collect();
-                    found.into_iter().filter_map(|(seq, at)| Some((seq, logged[at].take()?))).map(|(seq, turn)| {
-                    let items = turn.items.into_iter().map(|item| match item {
-                        AgentItem::Text(text) => AgentItem::Text(Arc::from(text.as_ref())),
-                        AgentItem::Call(c) => AgentItem::Call(AgentCall {
-                            name: Arc::from(c.name.as_ref()),
-                            detail: Arc::from(c.detail.as_ref()),
-                            output: c.output.map(|o| Arc::from(o.as_ref())),
-                        }),
-                    }).collect();
-                    (seq, Arc::new(display::LogTurn { items, done: turn.done }))
-                    }).collect()
-                },
-            },
-            // No log found. An agent writes it by its first prompt, so until a second is sent the
-            // log is only late; after that the screen is all there is.
-            None => display::Logged {
-                run: Some(since_ms),
-                from: (sent.len() < 2 && running.agent.keeps_log()).then_some(running.first_turn),
-                turns: Vec::new(),
-            },
-        };
-        if s.logged.turns != next.turns || s.logged.from != next.from || s.logged.run != next.run {
-            s.logged = next;
-            s.logged_changed = true;
+        let logged: Vec<_> = logs.turns(agent, directory.as_deref(), since_ms)?.into_iter().collect();
+        let mut bound = 0;
+        for entry in &sent {
+            let found = logged[bound..].iter().position(|t| {
+                display::Submission::new(t.prompt.as_ref(), ChatOrigin::Chat).is_some_and(|p| p == *entry)
+            });
+            let Some(at) = found.map(|i| bound + i) else { continue };
+            if entry.turn == turn {
+                let calls = logged.into_iter().nth(at)?.calls;
+                return Some(calls.into_iter().map(|c| AgentCall {
+                    name: c.name.as_ref().to_owned(),
+                    detail: c.detail.as_ref().to_owned(),
+                    output: c.output.map(|o| o.as_ref().to_owned()),
+                }).collect());
+            }
+            bound = at + 1;
         }
+        None
     }
     pub fn frame(&self, tab: &str, chat: bool) -> Option<Frame> {
         let session = self.session(tab).ok()?;
         let mut guard = session.lock().unwrap();
         let s = &mut *guard;
-        let out = Self::capture(s, chat);
-        // The agent's log finished a turn while the screen stayed the same: freeze it anyway.
-        let republish = out.is_none() && chat && std::mem::take(&mut s.logged_changed);
-        let out = match out {
-            Some(out) => out,
-            None if republish => s.previous.clone()?,
-            None => return None,
-        };
+        let out = Self::capture(s, chat)?;
         // The one writer of the chat history: under the session's lock, in capture order.
         if chat {
             if !s.startup.started {
@@ -734,20 +670,9 @@ where
             }
             let cap = loom_policy::store().current().chat.history_lines as usize;
             let log = s.submitted.lock().unwrap().entries.clone();
-            // A newly started agent with a log: its turns wait for that log, not the screen.
-            if let Some(running) = &s.running
-                && s.logged.run != Some(running.since_ms)
-            {
-                s.logged = display::Logged {
-                    run: Some(running.since_ms),
-                    from: running.agent.keeps_log().then_some(running.first_turn),
-                    turns: Vec::new(),
-                };
-            }
-            s.archive.publish(&out, &log, &s.logged, cap, &s.chat);
-            s.logged_changed = false;
+            s.archive.publish(&out, &log, cap, &s.chat);
         }
-        (!republish).then_some(out)
+        Some(out)
     }
     /// The chat for a reader holding `cursor`: frozen turns it lacks and the live tail if it
     /// changed. Captures the screen first, as `frame` does.
@@ -870,24 +795,6 @@ where
         s.startup.present(&mut out);
         Some(out)
     }
-}
-
-/// Which prompt of an agent's log each sent submission is, as (submission, index in `logged`):
-/// in order, by the same identity as echoes (non-blank characters). A submission the log never
-/// recorded (a slash command, a menu answer) has none.
-fn matched<S: AsRef<str>, I>(sent: &[display::Submission], logged: &[AgentTurn<S, I>]) -> Vec<(u64, usize)> {
-    let mut out = Vec::new();
-    let mut bound = 0;
-    for entry in sent {
-        let found = logged[bound..].iter().position(|t| {
-            display::Submission::new(t.prompt.as_ref(), ChatOrigin::Chat).is_some_and(|p| p == *entry)
-        });
-        if let Some(at) = found.map(|i| bound + i) {
-            out.push((entry.turn, at));
-            bound = at + 1;
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -1332,16 +1239,12 @@ mod tests {
     impl AgentSessions for FakeLogs {
         type Text = &'static str;
         type Directory = str;
-        type Items = Vec<AgentItem<&'static str>>;
-        type Turns = Vec<AgentTurn<&'static str, Self::Items>>;
+        type Calls = Vec<AgentCall<&'static str>>;
+        type Turns = Vec<loom_contract::AgentTurn<&'static str, Self::Calls>>;
         fn turns(&self, _: Agent, _: Option<&str>, _: i64) -> Option<Self::Turns> {
             Some(vec![
-                AgentTurn { prompt: "다른 질문", items: vec![AgentItem::Text("| a | b |\n|---|---|")], done: true },
-                AgentTurn {
-                    prompt: "파일  읽어줘",
-                    items: vec![AgentItem::Call(AgentCall { name: "Read", detail: "file_path: a.txt", output: Some("사과") })],
-                    done: false,
-                },
+                loom_contract::AgentTurn { prompt: "다른 질문", calls: vec![] },
+                loom_contract::AgentTurn { prompt: "파일  읽어줘", calls: vec![AgentCall { name: "Read", detail: "file_path: a.txt", output: Some("사과") }] },
             ])
         }
         fn running(&self, agent: Agent, _: Option<&str>, _: i64) -> Option<loom_contract::AgentRun<&'static str>> {
@@ -1422,39 +1325,10 @@ mod tests {
         let sent: Vec<(String, u64)> = console.session("t1").unwrap().lock().unwrap().submitted.lock().unwrap()
             .entries.iter().map(|e| (e.text.to_string(), e.turn)).collect();
         let turn = |text: &str| sent.iter().find(|(t, _)| t == text).unwrap().1;
-        // What the chat read of the log answers it; nothing is read again for a click.
-        let mut read = Vec::new();
-        for _ in 0..30 {
-            console.follow("t1", &logs);
-            read = console.activity("t1", turn("파일 읽어줘")).unwrap();
-            if !read.is_empty() {
-                break;
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        assert_eq!(console.activity("t1", turn("다른 질문")), Some(vec![]));
-        assert_eq!(console.activity("t1", turn("/status")), Some(vec![]));
+        assert_eq!(console.activity("t1", turn("다른 질문"), &logs), Some(vec![]));
+        assert_eq!(console.activity("t1", turn("/status"), &logs), None);
+        let read = console.activity("t1", turn("파일 읽어줘"), &logs).unwrap();
         assert_eq!((read[0].name.as_str(), read[0].detail.as_str(), read[0].output.as_deref()), ("Read", "file_path: a.txt", Some("사과")));
-
-        // The chat freezes a turn its log finished from the logs alone: what was sent, then the
-        // answer as the model wrote it. The screen is not read for it.
-        let mut history = Vec::new();
-        for _ in 0..30 {
-            console.follow("t1", &logs);
-            history = console.chat("t1", ChatCursor::default()).unwrap().history.turns;
-            if history.iter().any(|t| t.seq == Some(turn("다른 질문"))) {
-                break;
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        let asked = history.iter().find(|t| t.seq == Some(turn("다른 질문"))).expect("frozen from the log");
-        let shown: Vec<_> = asked.entries.iter().map(|e| (e.kind, e.input.as_ref().map(|i| &*i.text), e.text.as_deref(), e.rows.len())).collect();
-        assert_eq!(shown, [
-            (loom_contract::ChatEntryKind::User, Some("다른 질문"), None, 0),
-            (loom_contract::ChatEntryKind::Agent, None, Some("| a | b |\n|---|---|"), 0),
-        ]);
-        // One the log still answers is not frozen, nor anything sent after it.
-        assert!(history.iter().all(|t| t.seq.is_none_or(|seq| seq < turn("/status"))));
 
         // Back at the prompt, nothing runs.
         out.write_all(b"\r\n\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
@@ -1462,7 +1336,7 @@ mod tests {
         console.frame("t1", true);
         assert_eq!(state(&console), (None, known(false, false)));
         // Its log still tells what its turns did.
-        assert!(console.activity("t1", turn("파일 읽어줘")).is_some_and(|calls| calls.len() == 1));
+        assert!(console.activity("t1", turn("파일 읽어줘"), &logs).is_some_and(|calls| calls.len() == 1));
     }
 
     #[test]

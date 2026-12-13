@@ -68,9 +68,6 @@ export const calls=style({
 export const call=style({marginBlock:6});
 export const callName=style({fontWeight:650,color:c.accent});
 export const callText=style({margin:0,whiteSpace:"pre-wrap",overflowWrap:"anywhere"});
-globalStyle(callText+"[data-output]",{marginTop:6,color:c.textMuted});
-export const callSummary=style({color:c.textMuted,fontFamily:v.font.family.mono,fontSize:13});
-globalStyle(feed+" article[data-kind=call]",{marginBlock:6,fontSize:v.font.size.sm});
 globalStyle(calls+" details > summary",{cursor:"pointer",color:c.textMuted,fontSize:12});
 export const label=style({fontSize:12,fontWeight:650,color:c.textMuted,marginBottom:3,userSelect:"none"});
 globalStyle(feed+" [data-kind=input] ."+label,{color:c.accent});
@@ -138,31 +135,3 @@ export const agentInfo=style({
   width:"min(100%,880px)",margin:"auto",fontFamily:v.font.family.mono,fontSize:12,lineHeight:1.6,
   whiteSpace:"pre-wrap",overflowWrap:"anywhere",
 });
-// An answer from the agent's own log, drawn from its markdown.
-export const markdown=style({whiteSpace:"normal",overflowWrap:"anywhere"});
-globalStyle(markdown+" > :first-child",{marginTop:0});
-globalStyle(markdown+" > :last-child",{marginBottom:0});
-globalStyle(markdown+" :is(p,ul,ol,blockquote,pre)",{marginBlock:"0.55em"});
-globalStyle(markdown+" :is(h1,h2,h3,h4,h5,h6)",{marginBlock:"0.9em 0.4em",lineHeight:1.35});
-globalStyle(markdown+" h1",{fontSize:"1.35em"});
-globalStyle(markdown+" h2",{fontSize:"1.2em"});
-globalStyle(markdown+" :is(h3,h4,h5,h6)",{fontSize:"1.05em"});
-globalStyle(markdown+" :is(ul,ol)",{paddingLeft:"1.4em"});
-globalStyle(markdown+" li[data-task=done]",{listStyle:"'☑ '"});
-globalStyle(markdown+" li[data-task=open]",{listStyle:"'☐ '"});
-globalStyle(markdown+" li > p",{marginBlock:"0.15em"});
-globalStyle(markdown+" blockquote",{margin:0,paddingLeft:12,borderLeft:"3px solid "+c.border,color:c.textMuted});
-globalStyle(markdown+" hr",{border:0,borderTop:border,marginBlock:"0.9em"});
-globalStyle(markdown+" :not(pre) > code",{
-  fontFamily:v.font.family.mono,fontSize:"0.9em",padding:"1px 5px",borderRadius:5,background:c.surface,
-});
-export const codeBlock=style({
-  padding:"10px 12px",borderRadius:8,background:c.surface,overflowX:"auto",whiteSpace:"pre",
-  fontFamily:v.font.family.mono,fontSize:13,lineHeight:1.55,fontVariantLigatures:"none",
-});
-export const mdLink=style({color:c.accent,textDecoration:"underline",textUnderlineOffset:"3px",cursor:"help"});
-// Only the table scrolls sideways when it is wider than the chat.
-export const table=style({overflowX:"auto",marginBlock:"0.55em",maxWidth:"100%"});
-globalStyle(table+" table",{borderCollapse:"collapse",fontVariantNumeric:"tabular-nums"});
-globalStyle(table+" :is(th,td)",{border,padding:"5px 10px",verticalAlign:"top",textAlign:"left"});
-globalStyle(table+" th",{fontWeight:650,background:c.surface});

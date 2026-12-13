@@ -233,15 +233,16 @@ async fn terminal_chat(
     Ok(state.chat(&tab, cursor))
 }
 
-/// What submission `turn` led the agent to do (files read, commands run), from its own log;
-/// empty when the log has nothing for it, `None` when the agent keeps no log.
+/// What submission `turn` led the running agent to do (files read, commands run), from its own
+/// log; `None` when the agent keeps no log or the submission is not in it.
 #[tauri::command]
 async fn terminal_activity(
     state: tauri::State<'_, Terminal>,
+    logs: tauri::State<'_, agent_sessions::AgentLogs>,
     tab: String,
     turn: u64,
 ) -> Result<Option<Vec<loom_terminal::AgentCall<String>>>, &'static str> {
-    Ok(state.activity(&tab, turn))
+    Ok(state.activity(&tab, turn, &*logs))
 }
 
 /// A hidden tab with nothing waiting to be read stops reading; `terminal-wake` (payload: tab)

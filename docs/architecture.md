@@ -23,13 +23,13 @@
 | 6-6 | app → loom_terminal::Console::input(Switch) | 채팅 드롭다운(실행 중인 에이전트의 모델·effort만, 프로바이더는 실행 중인 것)에서 고르면 보내기 전에 바로 CLI 자체 명령을 넣음: 에이전트 입력칸이 비고 화면 출력이 1.5초 멈췄을 때만(작업 중이거나 초안이 있으면 기다림). 기다리는 동안의 전송은 전환 뒤에 줄 서고, 그때부터는 입력칸이 비기만 하면 전환과 전송이 차례로 들어감(줄 사이 0.7초, 90초 안에 못 넣으면 포기). 대화 전 메뉴(폴더 신뢰·업데이트)가 떠 있으면 전송은 그 답으로 바로 가고 그 시간은 90초에 넣지 않음. 못 넣은 전송은 terminal_frame.unsent(`seq`, `texts`)로 돌려주고 UI가 입력창에 되돌림. 지금 실행 중인 선택으로 되돌리면 대기 전환을 버림. CLI에 명령이 없는 변경은 아무것도 보내지 않음. 채팅 입력과 드롭다운은 에이전트를 띄우지 않음(새 채팅의 Launch가 띄움). terminal_frame.agent에 실행 중인 선택(대기 중인 전환 포함), agent_wait에 대기 이유(`applying`·`busy`·`draft`) |
 | 6-6 | app → loom_terminal::Console::follow | 셸 마크가 묶은 명령줄이 에이전트를 실행하면(채팅 전송이든 터미널 입력이든) 프로바이더는 바로, 모델·effort는 그 에이전트 로그의 첫 턴부터 terminal_frame.agent에 반영. 이 창의 마지막 실행·전환보다 오래된 로그 줄, 대기 중인 전환이 있을 때, 명령줄 한 단어가 아닌 값은 무시. 터미널에서 `/model`을 쳐도 다음 턴 로그로 따라감. 모르는 부분은 terminal_frame.agent_known으로 표시하고 화면은 기본값 대신 '알 수 없음' |
 | 6-6 | app → loom_terminal::Console::chat | terminal_chat(tab, cursor), 채팅 모드 조회: 리더가 가진 커서 뒤의 굳은 턴과, 바뀌었을 때만 살아 있는 꼬리 프레임(§6). 원격 리더는 `Console::chat_reader`의 `ChatStore::read`를 같은 커서로 부름 |
-| 6-6 | app → loom_terminal::Console::activity | terminal_activity(tab, turn), 제출 하나가 에이전트에게 시킨 도구 호출. 채팅이 이미 읽어 둔 로그(`follow`, 제출과 로그 프롬프트를 에코와 같은 식별로 순서대로 맞춘 것)에서 꺼내고 로그를 다시 읽지 않음. 이 창이 기억하는 마지막 에이전트 실행(프롬프트로 돌아온 뒤에도) 기준. 로그에 그 제출이 없으면(슬래시 명령, 메뉴 답, 아직 안 적힘) 빈 목록, 로그를 남기지 않는 에이전트면 null |
+| 6-6 | app → loom_terminal::Console::activity + agent_sessions::AgentLogs | terminal_activity(tab, turn), 제출 하나가 에이전트에게 시킨 도구 호출. 이 창이 기억하는 마지막 에이전트 실행(프롬프트로 돌아온 뒤에도) 이후의 제출과 로그 프롬프트를 에코와 같은 식별(공백 뺀 글자)로 순서대로 맞춤. 로그가 없거나 그 제출이 로그에 없으면(슬래시 명령, 메뉴 답) null |
 | 6-6 | app → local_shell::quote_paths | terminal_drop_text, 터미널에 놓은 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요할 때 큰따옴표, `$`·백틱이 있으면 작은따옴표 / 그 외 POSIX·fish 작은따옴표), 공백 구분·끝 공백, 제어 문자·비 UTF-8 경로 제외. 채팅은 입력칸 커서에, 터미널은 한 번의 Paste로 넣음 |
 | 6-6 | app → loom_file::dropped_documents | import_documents, 터미널 밖(편집 화면·타이틀바)에 놓은 Markdown/YAML 읽기(32개·2 MiB) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
 | 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 마지막 rate_limits — 파일 끝에서 거꾸로 읽다 찾으면 멈춤, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
-| 6-1 | modules/terminal → AgentSessions (소유자 terminal) ← integrations/agent_sessions::AgentLogs | app이 terminal_frame에서 Console::follow에 주입(세션당 2초마다). Codex는 `sessions/YYYY/MM/DD/rollout-*.jsonl` 중 첫 줄 `session_meta`의 cwd·timestamp가 맞는 가장 이른 세션의 마지막 `turn_context`(model·effort), Claude Code는 `projects/*/*.jsonl` 중 첫 줄들의 cwd·timestamp가 맞는 세션의 마지막 assistant 줄 `message.model`(서브에이전트·`<synthetic>` 제외, effort 기록 없음). Antigravity는 읽을 로그가 없어 모름. 찾은 파일은 기억해 이후엔 끝에서 거꾸로만 읽음. 턴별 답변·도구 호출(채팅에 아직 안 굳은 제출이 있을 때 0.5초마다, 처음엔 파일 끝 64 MiB 뒤로는 덧붙은 줄만): Claude Code는 텍스트 user 줄이 프롬프트, assistant 줄의 `tool_use`가 호출, user 줄의 `tool_result`가 id로 결과. Codex는 `user_message` 이벤트가 프롬프트, `…_call` 응답 항목이 호출, `…_call_output`이 `call_id`로 결과. 입력은 `키: 값` 줄로, 결과는 40줄·4000자까지 |
+| 6-1 | modules/terminal → AgentSessions (소유자 terminal) ← integrations/agent_sessions::AgentLogs | app이 terminal_frame에서 Console::follow에 주입(세션당 2초마다). Codex는 `sessions/YYYY/MM/DD/rollout-*.jsonl` 중 첫 줄 `session_meta`의 cwd·timestamp가 맞는 가장 이른 세션의 마지막 `turn_context`(model·effort), Claude Code는 `projects/*/*.jsonl` 중 첫 줄들의 cwd·timestamp가 맞는 세션의 마지막 assistant 줄 `message.model`(서브에이전트·`<synthetic>` 제외, effort 기록 없음). Antigravity는 읽을 로그가 없어 모름. 찾은 파일은 기억해 이후엔 끝에서 거꾸로만 읽음. 턴별 도구 호출(요청 때만, 파일 끝 64 MiB): Claude Code는 텍스트 user 줄이 프롬프트, assistant 줄의 `tool_use`가 호출, user 줄의 `tool_result`가 id로 결과. Codex는 `user_message` 이벤트가 프롬프트, `…_call` 응답 항목이 호출, `…_call_output`이 `call_id`로 결과. 입력은 `키: 값` 줄로, 결과는 40줄·4000자까지 |
 | 6-6 | app → loom_quota::Meter | quota_snapshot·quota_refresh, Claude·Codex는 마지막 조회가 5분 지났을 때만 다시 읽고 Antigravity는 요청 시에만 읽음(호출마다 구글 쪽 쿼터 갱신). 초기화 시각이 지난 창은 0%. 에이전트마다 5h·주간에서 가장 많이 쓴 창 하나씩을 summary로 표시(하단바용) |
 | 6-6 | app → storage_io::AppData + loom_file + loom_policy::store | settings·save_settings(바뀐 키만, 점 표기 키 → 값), settings.json 읽기·저장과 `settings-changed` 이벤트(전체 View). 시작할 때 settings.json에 `usage.showUsed`가 없으면 예전 quota-view.json 값을 이어받아 다음 저장 때 씀(quota-view.json은 지우지 않음) |
 | 6-2 | modules → loom_policy::store() | 모듈이 설정을 직접 읽음: `store().current()`(타입 값) 또는 `store().subscribe(\|s\| …)`(지금 한 번, 이후 바뀔 때마다). 채팅 기록 보관소는 캡처마다 `chat.historyLines`를 읽음 |
@@ -66,7 +66,7 @@
 
 | 파일 | 역할 |
 |---|---|
-| terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 숨은 탭은 에이전트 실행·사이드바 점이 있을 때만 1초마다 프레임 조회하고 아니면 보이거나 `terminal-wake`가 올 때까지 멈춤), 공유 프레임 표시와 입력(채팅 모드는 굳은 턴을 커서로 받아 쌓고 그 아래 살아 있는 꼬리를 그림, 굳은 항목 클릭은 에이전트에 보내지 않음. 접기·노트를 누르면 그 턴의 도구 호출을 로그에서 읽어 아래에 펼치고, 로그를 남기지 않는 에이전트에만 화면 펼치기를 요청. 입력창 밖 대화 영역에 포커스가 있으면 방향키·Enter·Esc는 에이전트로), 파일 끌어놓기 안내와 경로 입력 |
+| terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 숨은 탭은 에이전트 실행·사이드바 점이 있을 때만 1초마다 프레임 조회하고 아니면 보이거나 `terminal-wake`가 올 때까지 멈춤), 공유 프레임 표시와 입력(채팅 모드는 굳은 턴을 커서로 받아 쌓고 그 아래 살아 있는 꼬리를 그림, 굳은 항목 클릭은 에이전트에 보내지 않음. 접기·노트를 누르면 그 턴의 도구 호출을 아래에 펼치고, 없을 때만 에이전트에 펼치기를 요청. 입력창 밖 대화 영역에 포커스가 있으면 방향키·Enter·Esc는 에이전트로), 파일 끌어놓기 안내와 경로 입력 |
 | services/terminal.ts | 탭별 셸 시작·화면 조회·채팅 기록 조회(readChat, 커서 이어받기)·턴 도구 호출 조회(readActivity)·쉬기(rest·onWake)·입력·종료, 드롭 경로 인용 IPC |
 | sidebar/Sidebar.tsx | 좌측 워크스페이스 목록과 그 아래 탭 칩(접기·펼치기, 추가·닫기·이름 바꾸기, 가운데 클릭 닫기, 우클릭 메뉴, 탭 활동 점: 작업 중·선택 대기·안 보는 사이 끝남). 세션·Git 화면에서만 보임 |
 | state/workspaces.ts | 사이드바 편집 순수 함수(추가·선택·닫기·이름·폴더, 닫힌 탭 목록), 새 id, 탭 활동 점 규칙 |
@@ -177,32 +177,25 @@
 
 ## 6. 채팅 기록 보관소
 
-`modules/terminal/src/display/archive.rs`. 지나간 대화를 턴 단위로 굳히고, 여러 리더(데스크톱 화면, 나중의 모바일 WebSocket)가 같은 기록을 이어받게 한다. 형식은 `core/contract`(소유자 terminal).
-
-**기록은 순수 기록자다.** 한 번 굳은 턴은 절대 바뀌지 않는다(다시 그려져도, 리사이즈돼도). 기록을 지우는 건 새 에이전트 실행 하나뿐이고 그때만 epoch가 오른다.
-
-**턴의 출처는 하나다.**
-- 로그를 남기는 에이전트(Claude Code, Codex): 사용자 항목은 전송 기록에서, 답변 본문(모델이 쓴 마크다운 원문)과 도구 호출은 에이전트 자체 세션 로그에서 온다. 로그가 그 턴이 끝났다고 하면(Claude: `stop_reason` `end_turn` 또는 `turn_duration` 줄, Codex: `task_complete`/`turn_aborted`, 둘 다 다음 프롬프트) 화면 위치와 상관없이 바로 굳는다. 화면은 읽지 않는다. 그래서 리사이즈나 다시 그리기, 좁은 창이 기록에 닿을 수 없다. 화면은 아직 답하는 중인 턴을 보여줄 때만 쓴다.
-- 그 밖(로그 없는 에이전트 agy, 로그에 없는 제출(슬래시 명령, 메뉴 답), 에이전트 전 출력, 셸): 화면 행.
-- 로그는 `Console::follow`가 캡처 잠금 밖에서 0.5초마다, 굳지 않은 제출이 있을 때만 읽는다. 파일은 덧붙은 부분만 다시 파싱한다(`agent_sessions::turns::Reader`). 제출과 로그 프롬프트는 보낸 순서대로, 에코와 같은 기준(공백 뺀 글자)으로 짝짓는다. 첫 제출 뒤 두 번째를 보낼 때까지 로그가 안 보이면 늦은 것으로 보고 기다리고, 그 뒤에도 없으면 화면으로 돌아간다.
+`modules/terminal/src/display/archive.rs`. 터미널 화면에서 지나간 대화를 턴 단위로 분류해 굳히고, 여러 리더(데스크톱 화면, 나중의 모바일 WebSocket)가 같은 기록을 이어받게 한다. 형식은 `core/contract`(소유자 terminal), 소스는 그대로 터미널 화면 하나다.
 
 **턴과 항목.** 턴 = 전송 기록의 제출 하나(에코 줄)와 그 아래 다음 에코 전까지의 블록. 턴이 굳을 때 블록마다 항목 하나가 되며 종류는 데이터에 박힌다.
 
 | 종류 | 무엇 | 출처 |
 |---|---|---|
-| `user` | 사용자가 보낸 것 | 전송 기록에 있는 제출(화면 글자로 추측하지 않음). `input`에 PTY로 보낸 원문과 출처 |
-| `agent` | 에이전트 출력 | 로그: 답변 조각 하나(`text`, 마크다운). 화면: 그 밖의 출력 블록 |
-| `fold` | 접을 수 있는 묶음(도구 실행 등) | 로그: 도구 호출 하나(`call`). 화면: 들여쓴 흐린 줄 묶음 |
+| `user` | 사용자가 보낸 것 | 전송 기록에 있는 제출의 에코뿐(화면 글자로 추측하지 않음). `input`에 PTY로 보낸 원문과 출처 |
+| `agent` | 에이전트 출력 | 그 밖의 출력 블록 |
+| `fold` | 접을 수 있는 묶음(도구 실행 등) | 들여쓴 흐린 줄 묶음 |
 | `note` | 한 줄 메모(“Read 1 file”, 경과 시간 등) | 전부 흐린 블록 |
 | `status` | 상태·진행 표시 | 입력칸 아래 상태 줄, 진행률 |
 
-화면에서 온 항목에는 화면 모양 `shape`(블록 종류 이름), 세션 기준 첫 줄 번호 `line`, 원래 행 `rows`, 머리 행 수 `heading`이 담긴다. 로그에서 온 항목은 `line`이 없고 `rows`가 비며, `shape`는 `markdown`/`call`/`input`이다. 프런트는 마크다운을 `marked`로 토큰만 나눈 뒤 직접 요소로 그린다(HTML로 넣지 않음). 표는 진짜 표라서 창 폭이 모양을 바꾸지 않는다. 살아 있는 꼬리의 블록도 같은 분류를 `entry` 필드로 갖고(분류 안 되는 빈 줄·프롬프트·후보는 null), `owner`에 속한 턴(위쪽 에코의 제출 번호)을 갖는다.
+항목에는 화면 모양 `shape`(블록 종류 이름), 세션 기준 첫 줄 번호 `line`, 원래 행 `rows`, 머리 행 수 `heading`도 담긴다. 살아 있는 꼬리의 블록도 같은 분류를 `entry` 필드로 갖고(분류 안 되는 빈 줄·프롬프트·후보는 null), `owner`에 속한 턴(위쪽 에코의 제출 번호)을 갖는다.
 
-**접기·노트가 가리키는 것(살아 있는 턴과 화면 턴).** 로그 턴은 호출이 항목에 바로 들어 있다. "Read 1 file", "Worked for 12s" 같은 요약이 어떤 파일을 읽고 무엇을 실행했는지는 화면에 없다. 그래서 항목에 담지 않고, 리더가 그 턴의 제출 번호로 `terminal_activity`를 불러 채팅이 읽어 둔 에이전트 로그에서 꺼낸다. 로그를 남기지 않는 에이전트(null)만 화면에서 펼치도록 에이전트에 클릭이나 펼치기 키를 보낸다. 로그를 남기는 에이전트에 펼치기 키(Claude Code의 Ctrl+O)를 보내면 화면 전체를 다시 그리므로 채팅이 대신 보내지 않는다. 한 턴에 요약이 여러 개면 모두 같은 턴 전체 호출을 보여준다: 요약과 호출 묶음을 하나씩 짝짓는 건 화면 글자를 추측해야 해서 하지 않는다.
+**접기·노트가 가리키는 것.** "Read 1 file", "Worked for 12s" 같은 요약이 어떤 파일을 읽고 무엇을 실행했는지는 화면에 없다. 그래서 항목에 담지 않고, 리더가 그 턴의 제출 번호로 `terminal_activity`를 불러 에이전트 자체 로그에서 읽는다(파일 읽기라 캡처 잠금 밖에서, 요청 때만). 한 턴에 요약이 여러 개면 모두 같은 턴 전체 호출을 보여준다: 요약과 호출 묶음을 하나씩 짝짓는 건 화면 글자를 추측해야 해서 하지 않는다.
 
 **입력 출처.** 제출마다 PTY에 쓴 정확한 원문과 출처를 남긴다: `terminal`(터미널 뷰에서 Enter로 보낸 입력칸 내용), `chat`(채팅 입력칸 전송), `engine`(앱이 보낸 것: 에이전트 실행 명령, `/model`·`/effort` 전환). 나중에 출처별로 정리해 보이거나 숨기는 화면은 이 두 값만으로 만들고, 화면 글자에서 다시 추론하지 않는다. 메뉴 선택 키와 접기 펼치기 키는 아직 제출 기록에 남지 않는다.
 
-**굳히기.** 턴은 제출 순서대로만 굳는다. 로그 턴은 로그가 끝났다고 할 때, 화면 턴은 닫혔고(뒤에 다른 제출의 에코가 있음) 모든 행이 스크롤백으로 올라가 에이전트가 더는 덮어쓸 수 없을 때 굳는다. 뒤의 로그 턴이 끝났는데 앞에 화면 턴이 남아 있으면 그 화면 턴은 그 자리의 모습 그대로 먼저 굳는다. 로그에 없고 화면에도 없는 제출은 보낸 내용만 남는다. 굳은 턴은 바뀌지 않는 `Arc`이고, 아직 굳지 않은 블록만 꼬리에 남는다(입력칸과 그 아래 상태 줄은 위 턴이 굳어도 남음). 에이전트가 대화를 다시 그리면(설정에서 터미널 크기를 바꾼 뒤, Windows 콘솔) 살아 있는 제출은 가장 새 사본만 남기고, 이미 굳은 제출의 화면 사본은 무시한다. 굳은 행 수가 `chat.historyLines`를 넘으면 오래된 턴부터 버린다.
+**굳히기.** 턴은 닫혔고(뒤에 다른 제출의 에코가 있음) 모든 행이 스크롤백으로 올라가 에이전트가 더는 덮어쓸 수 없을 때 굳는다. 굳은 턴은 바뀌지 않는 `Arc`이고, 아직 굳지 않은 블록만 꼬리에 남는다. 에이전트가 대화를 다시 그리면(리사이즈 뒤 Claude Code, Windows 콘솔) 제출마다 가장 새 사본만 남기고, 굳은 턴이 다시 그려지면 새 사본으로 바꾸며 epoch를 올린다. 굳은 행 수가 `chat.historyLines`를 넘으면 오래된 턴부터 버린다. 새 에이전트 실행은 기록을 비우고 epoch를 올린다.
 
 **동시성: 작성자 하나, 리더 여럿.**
 - 작성자는 세션 캡처(`Console::frame`) 하나다. 세션 잠금 안에서 돌므로 턴은 캡처 순서대로 하나씩 굳는다.
@@ -210,4 +203,4 @@
 - 리더는 같은 짧은 읽기 잠금으로 `Arc`만 복제하고, 답은 잠금 밖에서 만든다. 리더는 셸이나 캡처를 기다리지 않고, 캡처는 리더를 기다리지 않는다.
 - 그래서 리더는 한 턴을 굳은 상태(기록에 있고 꼬리에 없음) 아니면 살아 있는 상태(꼬리에 있음)로만 본다. 반쯤 굳은 턴은 보이지 않는다.
 
-**이어받기.** 리더는 `ChatCursor { epoch, turn, tail }`(마지막으로 받은 epoch, 굳은 턴 id, 꼬리 seq)을 들고 `ChatStore::read(cursor)`를 부른다. 답 `ChatUpdate`에는 그 id 뒤의 굳은 턴, 지금 보관 중인 가장 오래된 id `first`, 꼬리 seq가 오고, 꼬리 프레임은 seq나 epoch가 다를 때만 온다. epoch가 다르면(새 에이전트 실행) 리더는 가진 턴을 버리고 받은 기록으로 바꾼다. `first`보다 오래된 턴은 용량 한도로 버려진 것이다. 이 형식은 IPC든 WebSocket이든 같다.
+**이어받기.** 리더는 `ChatCursor { epoch, turn, tail }`(마지막으로 받은 epoch, 굳은 턴 id, 꼬리 seq)을 들고 `ChatStore::read(cursor)`를 부른다. 답 `ChatUpdate`에는 그 id 뒤의 굳은 턴, 지금 보관 중인 가장 오래된 id `first`, 꼬리 seq가 오고, 꼬리 프레임은 seq나 epoch가 다를 때만 온다. epoch가 다르면 리더는 가진 턴을 버리고 받은 기록으로 바꾼다. `first`보다 오래된 턴은 용량 한도로 버려진 것이다. 이 형식은 IPC든 WebSocket이든 같다.
