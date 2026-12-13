@@ -8,6 +8,9 @@ globalStyle("html, body, #root", {
   height: "100%",
 });
 
+// The page does not bounce past its edges (pull-to-refresh, rubber banding).
+globalStyle("html, body", { overscrollBehavior: "none" });
+
 globalStyle("body", {
   background: vars.color.bg,
   color: vars.color.text,

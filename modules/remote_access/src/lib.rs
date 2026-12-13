@@ -32,10 +32,6 @@ pub const MAX_REQUESTS: usize = 4;
 /// A device not seen for this long is dropped and has to pair again.
 pub const IDLE_EXPIRY_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 pub const MAX_DEVICES: usize = 32;
-/// The most a device may do, whatever scope it was approved with. Typing into sessions and
-/// changing settings remotely belong to remote execution (Zero-App phase 3); until that ships,
-/// every device signs in as view. The approved scope is kept, so raising this is the only change.
-pub const SCOPE_CEILING: Scope = Scope::View;
 /// An Easy Connect ticket lets devices in for this long, and pairs one of them.
 pub const TICKET_TTL_MS: u64 = 5 * 60 * 1000;
 /// Easy Connect offers answered per minute (from paired keys and ticket holders together).
@@ -49,10 +45,6 @@ pub const EASY_VERSION: u64 = 1;
 pub const DEFAULT_RELAYS: [&str; 3] = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
 const SDP_BYTES: usize = 64 * 1024;
 
-/// `scope`, lowered to [`SCOPE_CEILING`].
-pub fn effective(scope: Scope) -> Scope {
-    if scope > SCOPE_CEILING { SCOPE_CEILING } else { scope }
-}
 /// `last_seen` is saved at most this often; it only has to be good enough for the expiry.
 const SEEN_SAVE_MS: u64 = 60 * 60 * 1000;
 const NAME_CHARS: usize = 40;
@@ -619,7 +611,7 @@ impl<E: RemoteExposure> Remote<E> {
                     }
                     let stale = now >= device.last_seen_ms + SEEN_SAVE_MS;
                     device.last_seen_ms = device.last_seen_ms.max(now);
-                    (Some((device.id.clone(), effective(device.scope))), stale || binding)
+                    (Some((device.id.clone(), device.scope)), stale || binding)
                 }
             },
             None => (None, false),
@@ -756,6 +748,16 @@ impl<E: RemoteExposure> Remote<E> {
         state.saved.devices.iter()
             .filter(|d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS))
             .map(Self::view).collect()
+    }
+
+    /// Changes what a device may do, from its next sign-in (the caller also makes its
+    /// connections sign in again).
+    pub fn set_scope(&self, id: &str, scope: Scope, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
+        let mut state = self.lock();
+        let mut next = state.saved.clone();
+        let device = next.devices.iter_mut().find(|d| d.id == id).ok_or("UNKNOWN")?;
+        device.scope = scope;
+        Self::commit(&mut state, next, save)
     }
 
     /// Removes a device; its token stops working at once (the caller also drops its connections).

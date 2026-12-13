@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildQuotaDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { assemble, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
 import { catalogModels, chatRoles, modelKey, chatSelection, STANDALONE } from "../../terminal/newChat.ts";
 import { GROUPS } from "../../settings/catalog.ts";
 
@@ -47,15 +47,32 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, ...over,
+  failure: "", save() {}, close() {}, notify: notify(), ...over,
 });
+const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
 test("each setting has one row and the settings window shows every group", () => {
   const keys = GROUPS.flatMap((group) => group.rows.map((row) => row.key));
   assert.equal(new Set(keys).size, keys.length);
   const view = buildSettingsDialog(settings());
-  assert.deepEqual(view.sections.map((s) => s.id), GROUPS.map((g) => g.id));
+  assert.deepEqual(view.sections.map((s) => s.id), [...GROUPS.map((g) => g.id), "notify"]);
   assert.ok(view.nav);
+});
+
+test("the notification section subscribes this device and sends a test", () => {
+  const calls = [];
+  const section = (over) => buildSettingsDialog(settings({ notify: notify({ toggle: (on) => calls.push(on), test: () => calls.push("test"), ...over }) }))
+    .sections.find((s) => s.id === "notify").items;
+  const [here, send] = section({ subscribed: true });
+  assert.equal(here.value, "on");
+  here.pick("off");
+  send.run();
+  assert.deepEqual(calls, [false, "test"]);
+  // A browser that cannot subscribe says why; the desktop only sends.
+  assert.equal(section({ support: "unsupported" })[0].kind, "note");
+  assert.deepEqual(section({ desktop: true, support: "unsupported" }).map((i) => i.id), ["notify-test"]);
+  assert.ok(section({ busy: true }).find((i) => i.id === "notify-test").disabled);
+  assert.equal(section({ result: "done" }).at(-1).text, "done");
 });
 
 test("appearance choices save each display preference separately", () => {
@@ -91,7 +108,7 @@ test("settings fields follow the backend's rules and wait for them", () => {
   assert.deepEqual(saved, [["usage.showUsed", true]]);
   assert.equal(view.banner[0].tone, "warn");
   assert.equal(view.status, "x");
-  const waiting = buildSettingsDialog(settings()).sections.flatMap((s) => s.items);
+  const waiting = buildSettingsDialog(settings()).sections.filter((s) => s.id !== "notify").flatMap((s) => s.items);
   assert.ok(waiting.every((f) => f.kind === "note" && f.text === "불러오는 중…"));
 });
 
@@ -149,4 +166,20 @@ test("preparation limits effort to the chosen model and falls back for missing r
   assert.deepEqual(review.efforts.map(m=>m.effort), ["high","medium"]);
   assert.equal(chatSelection(roles,models,"deleted","").role, STANDALONE);
   assert.equal(chatSelection(roles,[],STANDALONE,"").picked, undefined);
+});
+
+test("a paired device's scope is changed from its row", () => {
+  const changed = [];
+  const view = buildRemoteDialog({
+    view: null, code: null, requests: [], chosen: {}, busy: false, easyLink: null, failure: "", now: 0,
+    devices: [{ id: "d1", name: "Pixel", scope: "view", created_ms: 0, last_seen_ms: 0 }],
+    toggle() {}, toggleEasy() {}, newEasyLink() {}, saveSite() {}, copy() {}, newCode() {}, choose() {}, approve() {}, deny() {},
+    setScope: (device, scope) => changed.push([device, scope]), revoke() {}, close() {},
+  });
+  const row = view.sections.find((s) => s.id === "device:d1");
+  assert.equal(row.aside, "조회");
+  const scope = row.items.find((i) => i.id === "scope");
+  assert.equal(scope.value, "view");
+  scope.pick("input");
+  assert.deepEqual(changed, [["d1", "input"]]);
 });

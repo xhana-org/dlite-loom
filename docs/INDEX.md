@@ -4,9 +4,11 @@
 
 /app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, capabilities, icons)
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
-/core/contract : FileProbe와 BundleFile 선언, git Repository 계약, 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약
+/core/contract : FileProbe와 BundleFile 선언, git Repository 계약, 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
-/integrations/web_host : 루프백 HTTP/WebSocket 호스트(Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일), WebSocket·DataChannel 공통 세션
+/modules/push : 알림의 VAPID 키·기기별 구독(push.json), 시험 알림 전송과 사라진 구독 정리
+/integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)
+/integrations/web_host : 루프백 HTTP/WebSocket 호스트(Host·Origin 검사, 핸드셰이크, 권한 검사, 재전송 중복 방지, 이벤트 발행, 정적 파일), WebSocket·DataChannel 공통 세션
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
 /integrations/nostr_signal : Nostr 릴레이로 서명·NIP-44 암호화된 협상 메시지 주고받기와 검증(신선도·중복·서명·수신자)
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
@@ -27,6 +29,7 @@
     /services/easyTarget.ts : Easy Connect 대상(주소 조각의 데스크톱 키·릴레이·티켓, 기기 키 보관)
     /services/easy.ts : Easy Connect 협상(Nostr)과 WebRTC DataChannel 연결 (지연 로딩)
     /services/remote.ts : 원격 접근·페어링·기기 관리 명령
+    /services/push.ts : 이 기기의 알림 구독·해지(브라우저 Push API)와 시험 알림 명령
     /services/external.ts : 네이티브 드롭 이벤트와 외부 파일 조회 IPC
     /services/files.ts : 프로젝트 열기와 저장 IPC
     /services/bake.ts : templates·bake 호스트 명령 및 입출력 타입
@@ -36,7 +39,7 @@
     /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
-/public : 웹 앱 매니페스트·서비스 워커·아이콘 (빌드 시 dist로 복사)
+/public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들
     /architecture.md : FSA·SUI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)

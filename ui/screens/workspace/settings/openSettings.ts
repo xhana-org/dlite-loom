@@ -2,12 +2,66 @@ import { createSignal } from "solid-js";
 import { closeDialog, openDialog } from "../interactions/dialog";
 import { buildSettingsDialog } from "../interactions/dialogs";
 import { changeSetting, settingsView } from "../state/settings";
+import { currentStatus } from "../../../services/host";
+import { pushSubscribed, pushSupport, pushTest, subscribePush, unsubscribePush, type PushReport } from "../../../services/push";
 
 const [failure,setFailure] = createSignal("");
+const [subscribed,setSubscribed] = createSignal<boolean|null>(null);
+const [support,setSupport] = createSignal(pushSupport());
+const [busy,setBusy] = createSignal(false);
+const [result,setResult] = createSignal("");
+
+const PUSH_FAILURES: Record<string,string> = {
+  OFFLINE: "데스크톱과 연결되어 있지 않아요.",
+  DENIED: "알림이 허용되지 않았어요. 브라우저(또는 기기) 설정에서 이 사이트의 알림을 허용해 주세요.",
+  UNSUPPORTED: "이 브라우저에서는 알림을 받을 수 없어요.",
+  PUSH_ENDPOINT: "이 브라우저의 알림 서버는 쓸 수 없어요.",
+  PUSH_FULL: "알림을 받는 기기가 너무 많아요. 쓰지 않는 기기를 원격 접근 창에서 철회해 주세요.",
+  PUSH_BUSY: "시험 알림을 너무 자주 보냈어요. 1분 뒤 다시 해 주세요.",
+};
+const pushFailed = (reason:unknown) => setResult(()=>PUSH_FAILURES[String(reason)] ?? "처리하지 못했어요. 잠시 뒤 다시 해 주세요.");
+
+function reported(report:PushReport, desktop:boolean) {
+  const { delivered, gone, failed } = report;
+  if (delivered + gone + failed === 0)
+    return desktop ? "알림을 켠 기기가 없어요. 휴대폰의 설정 창에서 '이 기기에서 받기'를 켜 주세요." : "이 기기는 알림을 받고 있지 않아요. 먼저 '이 기기에서 받기'를 켜 주세요.";
+  const parts = [`${delivered}곳에 보냈어요.`];
+  if (gone) parts.push(`${gone}곳은 구독이 끝나 목록에서 뺐어요.`);
+  if (failed) parts.push(`${failed}곳에는 보내지 못했어요.`);
+  return parts.join(" ");
+}
+
+async function readPush() {
+  setSupport(()=>pushSupport());
+  try { const now = await pushSubscribed(); setSubscribed(()=>now); }
+  catch { setSubscribed(()=>null); }
+}
+
+async function togglePush(on:boolean) {
+  setBusy(()=>true);
+  setResult(()=>"");
+  try {
+    await (on ? subscribePush() : unsubscribePush());
+    setSubscribed(()=>on);
+    if (on) setResult(()=>"이 기기에서 알림을 받아요. '알림 전송'으로 확인해 보세요.");
+  } catch (reason) { pushFailed(reason); }
+  finally { setBusy(()=>false); setSupport(()=>pushSupport()); }
+}
+
+async function testPush(desktop:boolean) {
+  setBusy(()=>true);
+  setResult(()=>"");
+  try { const report = await pushTest(); setResult(()=>reported(report, desktop)); }
+  catch (reason) { pushFailed(reason); }
+  finally { setBusy(()=>false); }
+}
 
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
 export function openSettings() {
   setFailure(()=>"");
+  setResult(()=>"");
+  void readPush();
+  const desktop = currentStatus().principal.kind === "local";
   openDialog("settings",()=>buildSettingsDialog({
     values:settingsView().values,
     rules:settingsView().keys,
@@ -16,6 +70,11 @@ export function openSettings() {
     save:(key,value)=>{
       setFailure(()=>"");
       changeSetting(key,value as never).catch(()=>setFailure(()=>"저장하지 못했어요. 잠시 뒤 다시 해 주세요."));
+    },
+    notify:{
+      desktop, support:support(), subscribed:subscribed(), busy:busy(), result:result(),
+      toggle:on=>void togglePush(on),
+      test:()=>void testPush(desktop),
     },
     close:()=>closeDialog("settings"),
   }));

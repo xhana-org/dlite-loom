@@ -20,6 +20,8 @@ watchStatus((next) => {
   if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
 });
 startHost();
+// The theme sits on the root element, so the page behind the app (an overscroll, a portal) has its colors too.
+document.documentElement.classList.add(themeClass);
 
 /** Why Easy Connect is not getting through, in words; null for an ordinary drop. */
 function problemText(problem: Status["problem"]): string | null {
@@ -39,7 +41,7 @@ function problemText(problem: Status["problem"]): string | null {
 export function App() {
   const link = () => status().link;
   return (
-    <main class={[themeClass, css.root]}>
+    <main class={css.root}>
       <Switch>
         <Match when={entered()}>
           <Loading fallback={<p class={css.notice}>불러오는 중…</p>}>

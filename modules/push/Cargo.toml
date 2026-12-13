@@ -1,0 +1,13 @@
+[package]
+name = "loom_push"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

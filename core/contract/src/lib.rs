@@ -232,6 +232,42 @@ pub trait RemoteExposure {
     fn withdraw(&self, port: u16) -> Result<(), ExposeError<Self::Text>>;
 }
 
+/// A browser's Web Push subscription, as the browser reported it: the push service URL and its
+/// keys (unpadded base64url). Owner: `modules/push`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PushTarget<S> {
+    pub endpoint: S,
+    pub p256dh: S,
+    pub auth: S,
+}
+
+/// How one push went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PushSent {
+    Delivered,
+    /// The push service says the subscription is gone (unsubscribed or expired); drop it.
+    Gone,
+    /// Never sent: the endpoint or its address is not one pushes may go to.
+    Refused,
+    /// Sent but not accepted, or the service could not be reached.
+    Failed,
+}
+
+/// Sends Web Push messages (RFC 8291 encryption, RFC 8292 VAPID) to the browsers' push services,
+/// and only to them. Owner: `modules/push`.
+pub trait PushTransport {
+    /// A new VAPID signing key (a P-256 private scalar).
+    fn new_key(&self) -> Option<[u8; 32]>;
+    /// The key's public half, as browsers subscribe with it (an uncompressed point).
+    fn public_key(&self, key: &[u8; 32]) -> Option<[u8; 65]>;
+    /// Whether `target` names a push service this transport sends to and keys it can encrypt for.
+    fn accepts(&self, target: PushTarget<&str>) -> bool;
+    /// Encrypts `payload` for `target` and sends it, signed with `key`. `subject` is the
+    /// contact the push service may use (a URL), `ttl_s` how long the service may hold it.
+    fn send(&self, key: &[u8; 32], subject: &str, target: PushTarget<&str>, payload: &[u8], ttl_s: u32)
+        -> impl core::future::Future<Output = PushSent> + Send;
+}
+
 /// How a client reached the host.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reach<K> {

@@ -40,10 +40,10 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 
 // ── 다이얼로그 목록 ────────────────────────────────────────────────────────────
 
-/** 설정 창(타이틀바 톱니). 섹션은 settings/catalog의 분류마다 하나. 조건부: problem(settings.json을 못 쓸 때만). */
+/** 설정 창(타이틀바 톱니). 섹션은 settings/catalog의 분류마다 하나와 알림(이 기기 구독·시험 전송). 조건부: problem(settings.json을 못 쓸 때만). */
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", size: "wide", nav: true,
-  header: ["close"], banner: ["problem"], sections: ["groups"], footer: [],
+  header: ["close"], banner: ["problem"], sections: ["groups", "notify"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */

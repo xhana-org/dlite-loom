@@ -25,5 +25,7 @@ export const approveDevice = (request:string, scope:Scope) => call<RemoteDevice>
 export const denyDevice = (request:string) => call<null>("remote_deny",{request});
 export const remoteDevices = () => call<RemoteDevice[]>("remote_devices");
 export const revokeDevice = (device:string) => call<null>("remote_revoke",{device});
+/** Changes what a paired device may do; its open connections sign in again with it. */
+export const setDeviceScope = (device:string, scope:Scope) => call<null>("remote_set_scope",{device,scope});
 /** Anything about remote access changed (toggle, a claim, an approval, a revoke). */
 export const watchRemote = (heard:()=>void) => listen("remote-changed",heard);

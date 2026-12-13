@@ -38,6 +38,7 @@ type Terminal = loom_terminal::Console<local_shell::LocalShell>;
 type Quota = loom_quota::Meter<agent_quota::AgentQuota>;
 type Git = loom_git::Workbench<git_cli::GitCli>;
 type Remote = loom_remote::Remote<Exposure>;
+type Push = loom_push::Push<web_push::WebPush>;
 
 /// How remote access reaches the user's devices. The official way is Tailscale Serve;
 /// `Fixed` exists only in development builds of the runner, for testing without a tailnet.
@@ -88,6 +89,7 @@ pub(crate) struct Core {
     logs: agent_sessions::AgentLogs,
     git: Git,
     remote: Remote,
+    push: Push,
     host: OnceLock<Host<Hub>>,
     versions: Versions,
     easy: easy::Slot,
@@ -111,11 +113,22 @@ impl Core {
         self.host.get().map_or(0, Host::port)
     }
 
+    pub(crate) fn save_push(&self) -> impl Fn(&loom_push::Saved) -> loom_push::Result<()> + '_ {
+        move |saved| self.data().access(Record::Push, |path| loom_file::write_app_json(path, saved))
+    }
+
     pub(crate) fn save_remote(&self) -> impl Fn(&loom_remote::Saved) -> loom_remote::Result<()> + '_ {
         move |saved| self.data().access(Record::Remote, |path| loom_file::write_app_json(path, saved))
     }
 
     /// Ends the connections `drop` picks (a revoked device, or a way in that was turned off).
+    /// Makes a device's connections sign in again, with what it may do now.
+    pub(crate) fn resync(&self, device: &str) {
+        if let Some(host) = self.host.get() {
+            host.resync(|_, principal| matches!(principal, Principal::Device { id, .. } if id == device));
+        }
+    }
+
     pub(crate) fn disconnect(&self, drop: impl Fn(&Reach<String>, &Principal<String>) -> bool) {
         if let Some(host) = self.host.get() {
             host.disconnect(drop);
@@ -141,13 +154,15 @@ pub fn access(name: &str) -> Option<Access> {
         | "load_layout" | "usage_history" | "terminal_frame" | "terminal_chat" | "terminal_activity"
         | "terminal_rest" | "workspace_layout" | "agent_catalog" | "quota_snapshot" | "settings"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
+        // Notifications to the caller's own device (the desktop's test goes to every device).
+        "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
         // Input drives a shell, which can already read what the shell can.
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link"
         | "save_agent_choice" => Access::Device(Input),
         "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
-        | "remote_deny" | "remote_devices" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
+        | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
         | "remote_easy_link" | "remote_easy_site" => Access::Local,
         _ => return None,
     })
@@ -289,6 +304,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let secret = loom_remote::secret::<32>().map_err(|_| std::io::Error::other("random"))?;
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
+    let pushes: loom_push::Saved = data.access(Record::Push, loom_file::read_app_json).unwrap_or_default();
     let core = Arc::new(Core {
         dir: config.data,
         secret,
@@ -297,6 +313,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         logs: agent_sessions::AgentLogs::default(),
         git: Git::default(),
         remote: Remote::new(config.exposure, saved),
+        // The push services see the web app's address as the contact, never a person's.
+        push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes),
         host: OnceLock::new(),
         versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
         easy: Default::default(),

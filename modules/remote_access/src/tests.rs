@@ -122,8 +122,8 @@ fn the_token_is_given_once_and_only_its_hash_is_saved() {
     let request = remote.claim(&code.code, "Pixel\n\u{7}  Chrome", 0).unwrap();
     assert_eq!(remote.collect(&request, 0), Collected::Waiting);
     assert_eq!(remote.requests(0).len(), 1);
-    let view = remote.approve(&request, Scope::Input, 0, |s| { *saved.borrow_mut() = s.clone(); Ok(()) }).unwrap();
-    assert_eq!(view.name, "Pixel  Chrome");
+    let device = remote.approve(&request, Scope::Input, 0, |s| { *saved.borrow_mut() = s.clone(); Ok(()) }).unwrap();
+    assert_eq!(device.name, "Pixel  Chrome");
     let token = match remote.collect(&request, 1) {
         Collected::Approved { token, scope, .. } => { assert_eq!(scope, Scope::Input); token }
         other => panic!("{other:?}"),
@@ -133,18 +133,29 @@ fn the_token_is_given_once_and_only_its_hash_is_saved() {
     assert_eq!(saved.devices.len(), 1);
     assert!(!saved.devices[0].token_hash.contains(&token));
     assert_ne!(saved.devices[0].token_hash, token);
-    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((view.id, Scope::View)));
+    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((device.id, Scope::Input)));
     assert_eq!(remote.authenticate("guess", None, 2, ok), None);
 }
 
 #[test]
-fn devices_act_as_view_until_remote_execution_whatever_they_were_approved_for() {
-    assert_eq!(SCOPE_CEILING, Scope::View);
+fn the_desktop_changes_what_a_device_may_do() {
+    let remote = on();
+    let (id, token) = pair(&remote, Scope::View, 0);
+    assert_eq!(remote.set_scope(&id, Scope::Manage, |_| Err("DISK")), Err("DISK"));
+    assert_eq!(remote.authenticate(&token, None, 1, ok), Some((id.clone(), Scope::View)));
+    remote.set_scope(&id, Scope::Input, ok).unwrap();
+    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((id.clone(), Scope::Input)));
+    remote.set_scope(&id, Scope::View, ok).unwrap();
+    assert_eq!(remote.authenticate(&token, None, 3, ok), Some((id.clone(), Scope::View)));
+    assert_eq!(remote.set_scope("nobody", Scope::Manage, ok), Err("UNKNOWN"));
+}
+
+#[test]
+fn devices_act_with_the_scope_they_were_approved_for() {
     let remote = on();
     for (scope, now) in [(Scope::View, 0), (Scope::Input, 70_000), (Scope::Manage, 140_000)] {
         let (id, token) = pair(&remote, scope, now);
-        assert_eq!(remote.authenticate(&token, None, now, ok), Some((id.clone(), Scope::View)));
-        // The approval itself is kept for when the ceiling rises.
+        assert_eq!(remote.authenticate(&token, None, now, ok), Some((id.clone(), scope)));
         assert_eq!(remote.devices(now).iter().find(|d| d.id == id).unwrap().scope, scope);
     }
 }

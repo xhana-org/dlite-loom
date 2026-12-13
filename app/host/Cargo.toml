@@ -22,6 +22,8 @@ web_host = { path = "../../integrations/web_host" }
 tailscale = { path = "../../integrations/tailscale" }
 nostr_signal = { path = "../../integrations/nostr_signal" }
 rtc_host = { path = "../../integrations/rtc_host" }
+loom_push = { path = "../../modules/push" }
+web_push = { path = "../../integrations/web_push" }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
