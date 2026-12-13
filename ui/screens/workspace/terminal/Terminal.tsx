@@ -332,14 +332,14 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     e.preventDefault();
     animateFold(details,details.dataset.closing==="true"||!details.open);
     if(!chat())return;
-    // What the turn did comes from the agent's log; without it, ask the agent to show it, unless the
-    // turn is frozen (no longer on the agent's screen: it opens with what was kept).
-    void showCalls(details.closest("article")).then(shown=>{
-      if(!shown&&!details.closest("[data-frozen]"))expandAgent(e);
+    // What the turn did comes from the agent's log. An agent without one is asked to show it,
+    // unless the turn is frozen (no longer on the agent's screen: it opens with what was kept).
+    void showCalls(details.closest("article")).then(logged=>{
+      if(!logged&&!details.closest("[data-frozen]"))expandAgent(e);
     });
   }
   /** Shows or hides, under a fold or note, the tool calls its turn made as the agent logged them.
-   * False when there are none to show. */
+   * False when the agent keeps no log, so only its own screen can show more. */
   async function showCalls(article:Element|null){
     const line=Number((article as HTMLElement|null)?.dataset.line);
     const owner=(article as HTMLElement|null)?.dataset.owner;
@@ -349,13 +349,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       return true;
     }
     const calls=await readActivity(props.tab,Number(owner)).catch(()=>null);
-    if(!calls?.length)return false;
-    setShownCalls(map=>new Map(map).set(line,calls));
+    if(!calls)return false;
+    if(calls.length)setShownCalls(map=>new Map(map).set(line,calls));
     return true;
   }
-  // A fold only holds what the agent printed. Ask the agent to show the details too: a click
-  // where it takes clicks (it expands that item itself), otherwise its own details key. Either
-  // way the chat then shows what it draws.
+  // An agent without a log: a fold only holds what it printed, so ask it to show the details: a
+  // click where it takes clicks, otherwise its own details key. The chat then shows what it draws.
   function expandAgent(e:MouseEvent){
     if(chatFrame()?.mouse_start!=null)clickChat(e,true);
     else void write("Expand");
@@ -442,13 +441,13 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(!target){
       if(e instanceof MouseEvent&&chat()){
         // A note is the agent's one-line summary of what it did ("Read 1 file"). It opens with the
-        // calls the agent logged; without a log, the agent is asked to show what it covers: by a
+        // calls the agent logged; an agent without a log is asked to show what it covers: by a
         // click where it takes clicks, otherwise with its details key.
         const note=e.target instanceof Element?e.target.closest("article[data-kind=note]"):null;
         if(e.target instanceof Element&&e.target.closest("[data-calls]"))return;
         if(!note||e.button!==0||e.shiftKey){clickChat(e);return}
-        void showCalls(note).then(shown=>{
-          if(shown||note.closest("[data-frozen]"))return;
+        void showCalls(note).then(logged=>{
+          if(logged||note.closest("[data-frozen]"))return;
           if(chatFrame()?.mouse_start!=null)clickChat(e);
           else void write("Expand");
         });

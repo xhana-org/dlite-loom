@@ -457,9 +457,6 @@ where
         let input = match input {
             Input::ChatClick { y, offset, text } => {
                 let x = display::click_column(&e.term, y, offset, &text).ok_or("mouse")?;
-                if let Some(frame) = s.previous.as_mut() {
-                    frame.clicked(y);
-                }
                 Input::Click { x, y }
             }
             other => other,
@@ -634,30 +631,27 @@ where
             s.engine.lock().unwrap().dirty = true;
         }
     }
-    /// The tool calls the running agent made for submission `turn`, from its own log: what a
-    /// fold or note of that turn stands for. Prompts in the log are matched to what was sent in
-    /// order, by the same identity as echoes (non-blank characters); `None` when the agent keeps
-    /// no log or the submission is not in it (a slash command, a menu answer).
-    pub fn activity<L: AgentSessions<Directory = str>>(&self, tab: &str, turn: u64, logs: &L) -> Option<Vec<AgentCall<String>>> {
+    /// The tool calls the agent made for submission `turn`, as its own log has them (read by
+    /// `follow` for the chat): what a fold or note of that turn stands for. Empty when the log has
+    /// none for it (a slash command, a menu answer, a turn the log has not reached yet); `None` when
+    /// the agent keeps no log, so the screen is all there is.
+    pub fn activity(&self, tab: &str, turn: u64) -> Option<Vec<AgentCall<String>>> {
         let session = self.session(tab).ok()?;
-        let (agent, directory, since_ms, sent) = {
-            let s = session.lock().unwrap();
-            let running = s.running.as_ref().or(s.last_run.as_ref())?;
-            let sent: Vec<display::Submission> = s.submitted.lock().unwrap().entries.iter()
-                .filter(|e| (running.first_turn..=turn).contains(&e.turn))
-                .cloned()
-                .collect();
-            (running.agent, running.directory.clone(), running.since_ms, sent)
-        };
-        // The log is read without holding the session.
-        let logged: Vec<_> = logs.turns(agent, directory.as_deref(), since_ms)?.into_iter().collect();
-        let at = matched(&sent, &logged).into_iter().find(|m| m.0 == turn)?.1;
-        let items = logged.into_iter().nth(at)?.items;
-        Some(items.into_iter().filter_map(|item| match item {
+        let s = session.lock().unwrap();
+        let running = s.running.as_ref().or(s.last_run.as_ref())?;
+        if !running.agent.keeps_log() {
+            return None;
+        }
+        let items = s.logged.turns.iter()
+            .filter(|_| s.logged.run == Some(running.since_ms))
+            .find(|t| t.0 == turn)
+            .map(|t| t.1.items.as_slice())
+            .unwrap_or_default();
+        Some(items.iter().filter_map(|item| match item {
             AgentItem::Call(c) => Some(AgentCall {
-                name: c.name.as_ref().to_owned(),
-                detail: c.detail.as_ref().to_owned(),
-                output: c.output.map(|o| o.as_ref().to_owned()),
+                name: c.name.to_string(),
+                detail: c.detail.to_string(),
+                output: c.output.as_ref().map(|o| o.to_string()),
             }),
             AgentItem::Text(_) => None,
         }).collect())
@@ -1388,9 +1382,18 @@ mod tests {
         let sent: Vec<(String, u64)> = console.session("t1").unwrap().lock().unwrap().submitted.lock().unwrap()
             .entries.iter().map(|e| (e.text.to_string(), e.turn)).collect();
         let turn = |text: &str| sent.iter().find(|(t, _)| t == text).unwrap().1;
-        assert_eq!(console.activity("t1", turn("다른 질문"), &logs), Some(vec![]));
-        assert_eq!(console.activity("t1", turn("/status"), &logs), None);
-        let read = console.activity("t1", turn("파일 읽어줘"), &logs).unwrap();
+        // What the chat read of the log answers it; nothing is read again for a click.
+        let mut read = Vec::new();
+        for _ in 0..30 {
+            console.follow("t1", &logs);
+            read = console.activity("t1", turn("파일 읽어줘")).unwrap();
+            if !read.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(console.activity("t1", turn("다른 질문")), Some(vec![]));
+        assert_eq!(console.activity("t1", turn("/status")), Some(vec![]));
         assert_eq!((read[0].name.as_str(), read[0].detail.as_str(), read[0].output.as_deref()), ("Read", "file_path: a.txt", Some("사과")));
 
         // The chat freezes a turn its log finished from the logs alone: what was sent, then the
@@ -1419,7 +1422,7 @@ mod tests {
         console.frame("t1", true);
         assert_eq!(state(&console), (None, known(false, false)));
         // Its log still tells what its turns did.
-        assert!(console.activity("t1", turn("파일 읽어줘"), &logs).is_some_and(|calls| calls.len() == 1));
+        assert!(console.activity("t1", turn("파일 읽어줘")).is_some_and(|calls| calls.len() == 1));
     }
 
     #[test]
