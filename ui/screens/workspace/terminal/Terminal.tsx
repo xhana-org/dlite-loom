@@ -7,6 +7,7 @@ import { openNewChat } from "./newChat";
 import type { ChatModel } from "../interactions/dialogs";
 import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Entry, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
+import { loadSettings, onSettingsChanged, type SettingValues } from "../../../services/settings";
 import { openMenu } from "../interactions/contextMenu";
 import { buildTerminalMenu } from "../interactions/menus";
 
@@ -47,9 +48,6 @@ function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
         ?run().text.trimEnd():run().text}</span>}
   </For>;
 }
-
-/** How long the pane must keep its size before the shell is resized. */
-const RESIZE_SETTLE_MS=150;
 
 const labels = {
   input:"입력", prompt:"", flow:"", stack:"",
@@ -309,7 +307,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   let keyboard!:HTMLTextAreaElement, composer!:HTMLTextAreaElement;
   let timer=0, disposed=false, writing=false, pending=0, composing=false;
   const [preedit,setPreedit]=createSignal("");
-  let size={cols:100,rows:28};
+  let size={cols:120,rows:40};
   const viewport=()=>chat()?feed:surface;
   const focus=()=> (chat()?composer:keyboard).focus({preventScroll:true});
   // Shown again: take the keyboard (the resize observer sends the new size).
@@ -485,8 +483,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(chat()||!live()||surface.scrollHeight>surface.clientHeight+1||!e.deltaY)return;
     e.preventDefault();
     const rect=surface.getBoundingClientRect();
-    const x=Math.min(size.cols,Math.max(1,1+Math.floor((e.clientX-rect.left)/measure.getBoundingClientRect().width)));
-    const y=Math.min(size.rows,Math.max(1,1+Math.floor((e.clientY-rect.top)/22)));
+    const x=Math.min(size.cols,Math.max(1,1+Math.floor((e.clientX-rect.left+surface.scrollLeft)/measure.getBoundingClientRect().width)));
+    const y=Math.min(size.rows,Math.max(1,1+Math.floor((e.clientY-rect.top+surface.scrollTop)/22)));
     const up=e.deltaY<0;
     const steps=Math.min(5,Math.max(1,Math.round(Math.abs(e.deltaY)/40)));
     // A shell that can't take wheel input refuses it; that is not an error to show.
@@ -631,10 +629,14 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     keyboard.value="";
     if(text)void write({Text:text});
   }
-  function dimensions(){
-    return {cols:Math.max(10,Math.min(320,Math.floor((surface.clientWidth-12)/measure.getBoundingClientRect().width))),
-      rows:Math.max(3,Math.min(120,Math.floor(surface.clientHeight/22)))};
+  /** The terminal's size: the `terminal.columns` and `terminal.rows` settings, never the window's. A window
+   * resize would make an inline agent repaint its screen at the new width over its scrollback; at a fixed
+   * size it never sees one, and the terminal view scrolls instead. */
+  async function configuredSize(){
+    const values=await loadSettings().then(view=>view.values,()=>null);
+    return values?sizeOf(values):size;
   }
+  const sizeOf=(values:SettingValues)=>({cols:values["terminal.columns"],rows:values["terminal.rows"]});
   function fail(){
     if(reported){reported=null;props.onActivity?.(null)}
     sentAt=undefined;
@@ -693,6 +695,13 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
               pane.scrollTop=pane.scrollHeight;
             }
           });
+          // A terminal wider than the pane scrolls sideways to keep the cursor in view while typing.
+          if(pane===surface&&next.cursor)requestAnimationFrame(()=>{
+            const cell=measure.getBoundingClientRect().width, at=next.cursor![1]*cell;
+            if(at<surface.scrollLeft||at+cell*2>surface.scrollLeft+surface.clientWidth){
+              surface.scrollLeft=Math.max(0,at-surface.clientWidth/2);
+            }
+          });
           if(next.ended){setLive(()=>false);setStatus(()=>"종료됨");return}
         }
         // No agent, no lit dot: rest once the backend has nothing left to hand out.
@@ -733,7 +742,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     setElapsed(()=>null);
     setStatus(()=>"연결 중");
     try{
-      size=dimensions();
+      size=await configuredSize();
       cursor={epoch:0,turn:null,tail:0};
       setArchived(()=>[]);
       setShownCalls(()=>new Map());
@@ -754,25 +763,17 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       pane.addEventListener("click",activate,true);
       pane.addEventListener("keydown",activate,true);
     }
-    // Resize the shell once the pane stops changing. Each resize reflows the scrollback and
-    // makes an inline agent repaint its screen, so a window drag would leave a copy per step.
-    let resizeTimer=0;
-    const observer=new ResizeObserver(()=>{
-      clearTimeout(resizeTimer);
-      resizeTimer=window.setTimeout(()=>{
-        if(disposed||!live()||!surface.clientHeight)return;
-        const next=dimensions();
-        if(next.cols!==size.cols||next.rows!==size.rows){
-          size=next;
-          void write({Resize:next});
-        }
-      },RESIZE_SETTLE_MS);
+    // Only a change to the size settings resizes the terminal, once; the window never does.
+    const stopSettings=onSettingsChanged(view=>{
+      const next=sizeOf(view.values);
+      if(disposed||!live()||next.cols===size.cols&&next.rows===size.rows)return;
+      size=next;
+      void write({Resize:next});
     });
     const clock=window.setInterval(()=>{
       if(sentAt!==undefined)setElapsed(()=>Math.floor((Date.now()-sentAt!)/1000));
     },1000);
     feed.addEventListener("click",toggleDetails);
-    observer.observe(surface);
     void connect();
     const stopWake=onWake(tab=>{
       if(tab!==props.tab)return;
@@ -799,8 +800,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       feed.removeEventListener("click",toggleDetails);
       for(const animation of folds.values())animation.cancel();
       folds.clear();
-      observer.disconnect();
-      clearTimeout(resizeTimer);
+      void stopSettings.then(stop=>stop(),()=>{});
       clearTimeout(timer);
       clearTimeout(quiet);
       clearInterval(clock);

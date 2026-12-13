@@ -4,7 +4,7 @@
 //! Adding a setting: a field in `loom_contract::Settings`, a row in [`KEYS`], a line in
 //! [`typed`], and a row in the screen's list (`ui/screens/workspace/settings/catalog.ts`).
 
-use loom_contract::{ChatSettings, Settings, UsageSettings};
+use loom_contract::{ChatSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -16,6 +16,10 @@ pub const VERSION: u64 = 1;
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";
+/// Columns every terminal runs at, whatever the window's width (default 120).
+pub const TERMINAL_COLUMNS: &str = "terminal.columns";
+/// Rows every terminal runs at, whatever the window's height (default 40).
+pub const TERMINAL_ROWS: &str = "terminal.rows";
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -36,6 +40,8 @@ pub struct Key {
 pub const KEYS: &[Key] = &[
     Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 5_000 } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
+    Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 120 } },
+    Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 40 } },
 ];
 
 fn find(key: &str) -> Option<&'static Key> {
@@ -113,6 +119,7 @@ fn typed(values: &Map<String, Value>) -> Settings {
     Settings {
         chat: ChatSettings { history_lines: count(values, CHAT_HISTORY_LINES) },
         usage: UsageSettings { show_used: toggle(values, USAGE_SHOW_USED) },
+        terminal: TerminalSettings { columns: count(values, TERMINAL_COLUMNS), rows: count(values, TERMINAL_ROWS) },
     }
 }
 
@@ -257,6 +264,7 @@ mod tests {
     fn defaults_when_missing_or_mistyped() {
         assert_eq!(defaults().chat.history_lines, 5_000);
         assert!(!defaults().usage.show_used);
+        assert_eq!(defaults().terminal, TerminalSettings { columns: 120, rows: 40 });
         let settings = read(&json!({"chat": {"historyLines": "lots"}, "usage": {"showUsed": 1}}));
         assert_eq!(settings, defaults());
         assert_eq!(read(&json!([1, 2])), defaults());

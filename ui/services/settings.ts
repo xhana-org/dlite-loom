@@ -5,6 +5,8 @@ import { listen } from "@tauri-apps/api/event";
 export type SettingValues = {
   "chat.historyLines": number;
   "usage.showUsed": boolean;
+  "terminal.columns": number;
+  "terminal.rows": number;
 };
 export type SettingKey = keyof SettingValues;
 export type CountRule = { key:SettingKey; kind:"count"; min:number; max:number; default:number };
