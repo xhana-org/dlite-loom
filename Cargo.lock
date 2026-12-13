@@ -3011,9 +3011,11 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "nostr",
+ "rustls",
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

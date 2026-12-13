@@ -102,3 +102,18 @@ fn replays_stale_and_tampered_events_are_dropped() {
     assert!(host.open(&changed).is_none(), "content changed after signing");
     assert!(host.open(&event(&phone, &Keys::generate(), "not for me", now())).is_none());
 }
+
+/// A `wss://` relay is reached over TLS with this crate's own crypto provider: a server that does
+/// not speak TLS is a failed connection, not a panic (which would end the relay's task for good).
+#[tokio::test]
+async fn a_secure_relay_that_fails_its_handshake_is_just_a_failed_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            drop(socket);
+        }
+    });
+    let attempt = tokio::spawn(async move { connect(&format!("wss://127.0.0.1:{port}")).await.is_err() });
+    assert!(attempt.await.expect("no panic"), "not a TLS server");
+}
