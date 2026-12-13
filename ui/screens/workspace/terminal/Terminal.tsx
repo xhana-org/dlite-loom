@@ -3,8 +3,9 @@ import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { AgentPicker } from "./AgentPicker";
 import { openNewChat } from "./newChat";
+import { keep } from "./chatHistory";
 import type { ChatModel } from "../interactions/dialogs";
-import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
+import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { loadSettings, onSettingsChanged, type SettingValues } from "../../../services/settings";
 import { openMenu } from "../interactions/contextMenu";
@@ -231,13 +232,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   /** Tool calls shown under a fold or note, by the block's session line. */
   const [shownCalls,setShownCalls]=createSignal<Map<number,Call[]>>(new Map());
   let cursor:ChatCursor={epoch:0,turn:null,tail:0};
-  function keep(view:ChatView){
-    const history=view.history;
-    const held=history.epoch===cursor.epoch?archived():[];
-    const kept=held.filter(t=>t.id>=history.first);
-    if(kept.length!==archived().length||history.turns.length)setArchived(()=>[...kept,...history.turns]);
-    cursor={epoch:history.epoch,turn:archived().at(-1)?.id??null,tail:view.seq};
-  }
   function present(next:Frame,asChat:boolean){
     if(asChat)setChatFrame(()=>next);
     else setTerminalFrame(()=>next);
@@ -629,7 +623,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         if(chat()){
           const view=await readChat(props.tab,cursor);
           if(disposed)return;
-          if(view)keep(view);
+          if(view)cursor=keep(archived,setArchived,cursor,view);
           next=view?.tail??null;
         }else next=await readFrame(props.tab,false);
         if(disposed)return;
