@@ -140,6 +140,8 @@ export interface RemoteDialogContext {
   failure: string;
   now: number;
   toggle: (on: boolean) => void;
+  /** Copies the page the user must open to allow serving. */
+  copy: (text: string) => void;
   newCode: () => void;
   choose: (request: string, scope: Scope) => void;
   approve: (request: string) => void;
@@ -147,7 +149,7 @@ export interface RemoteDialogContext {
   revoke: (device: string) => void;
   close: () => void;
 }
-export type RemoteDialogItemId = "close" | "problem";
+export type RemoteDialogItemId = "close" | "problem" | "copy-link";
 export type RemoteDialogSectionId = "access" | "address" | "code" | "requests" | "devices";
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] = [
@@ -165,6 +167,7 @@ export function exposeProblem(problem: string, port: number, detail?: string | n
     case "STOPPED": return "Tailscale이 꺼져 있거나 로그인되지 않았어요. Tailscale을 켜고 로그인한 뒤 다시 켜 주세요.";
     case "NO_HTTPS": return "tailnet에서 HTTPS 인증서가 꺼져 있어요. Tailscale 관리 콘솔의 DNS 설정에서 MagicDNS와 HTTPS Certificates를 켠 뒤 다시 켜 주세요.";
     case "TAKEN": return `이 컴퓨터의 Tailscale Serve 443 포트를 다른 설정이 쓰고 있어 그대로 두었어요. 정리한 뒤 다시 켜거나 직접 실행하세요: ${SERVE(port)}`;
+    case "CONSENT": return `tailnet에서 이 컴퓨터의 Serve(HTTPS) 사용을 아직 허용하지 않았어요. 아래 링크를 브라우저로 열어 허용한 뒤 다시 켜 주세요: ${detail ?? ""}`;
     case "PUBLIC": return "443 포트가 Funnel(공개 인터넷)로 열려 있어 그대로 두었어요. 공개 노출은 지원하지 않아요. Funnel을 끈 뒤 다시 켜 주세요.";
     default: return `Tailscale 설정에 실패했어요${detail ? `(${detail})` : ""}. 직접 실행해 보세요: ${SERVE(port)}`;
   }
@@ -180,9 +183,15 @@ const ago = (ms: number, now: number) => {
 export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSectionId, RemoteDialogContext> = {
   items: {
     close: (ctx) => closeButton(ctx.close),
+    "copy-link": (ctx) => {
+      const status = ctx.view?.status;
+      return status?.problem === "CONSENT" && status.detail
+        ? { kind: "button", id: "copy-link", label: "허용 링크 복사", run: () => ctx.copy(status.detail!) }
+        : null;
+    },
     problem: (ctx) => {
       const status = ctx.view?.status;
-      return status?.enabled && status.problem
+      return status?.problem
         ? { kind: "note", id: "problem", tone: "warn", text: exposeProblem(status.problem, ctx.view!.port, status.detail) }
         : null;
     },
@@ -195,7 +204,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSe
           hint: "Tailscale로 같은 tailnet의 기기에서만 열려요. 공개 인터넷(Funnel)에는 열지 않아요.",
           options: [{ value: "off", label: "끔" }, { value: "on", label: "켬" }],
           value: ctx.view?.status.enabled ? "on" : "off", pick: (value) => ctx.toggle(value === "on") },
-        ...(ctx.busy ? [{ kind: "note" as const, id: "busy", text: "설정하는 중…" }] : []),
+        ...(ctx.busy ? [{ kind: "note" as const, id: "busy", text: "Tailscale을 설정하는 중… (최대 20초)" }] : []),
       ],
     }),
     address: (ctx) => (ctx.view?.url

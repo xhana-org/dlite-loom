@@ -131,6 +131,9 @@ struct State {
 pub struct Remote<E> {
     exposure: E,
     state: Mutex<State>,
+    /// Turning on, off and restoring run one at a time. The exposure tool can take seconds, so
+    /// `state` is never held across it: status, pairing and sign-in keep answering meanwhile.
+    changing: Mutex<()>,
 }
 
 fn random_bytes<const N: usize>() -> Result<[u8; N]> {
@@ -179,13 +182,14 @@ fn expose_code<S: AsRef<str>>(error: &ExposeError<S>) -> (&'static str, Option<S
         ExposeError::NoHttps => ("NO_HTTPS", None),
         ExposeError::Taken => ("TAKEN", None),
         ExposeError::Public => ("PUBLIC", None),
+        ExposeError::Consent(link) => ("CONSENT", Some(link.as_ref().to_owned())),
         ExposeError::Failed(detail) => ("FAILED", Some(detail.as_ref().to_owned())),
     }
 }
 
 impl<E: RemoteExposure> Remote<E> {
     pub fn new(exposure: E, saved: Saved) -> Self {
-        Remote { exposure, state: Mutex::new(State { saved, ..State::default() }) }
+        Remote { exposure, state: Mutex::new(State { saved, ..State::default() }), changing: Mutex::new(()) }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -214,8 +218,13 @@ impl<E: RemoteExposure> Remote<E> {
         state.saved.enabled.then(|| state.host.clone()).flatten()
     }
 
-    fn expose(&self, state: &mut State, port: u16) -> bool {
-        match self.exposure.expose(port) {
+    fn changing(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Records what exposing gave: the host, or why there is none.
+    fn exposed(state: &mut State, result: std::result::Result<E::Text, ExposeError<E::Text>>) -> bool {
+        match result {
             Ok(host) => {
                 state.host = Some(host.as_ref().trim_end_matches('.').to_ascii_lowercase());
                 state.problem = None;
@@ -232,9 +241,11 @@ impl<E: RemoteExposure> Remote<E> {
     /// Turns remote access on: exposes `port`, then saves. Nothing is saved when exposing fails,
     /// and the status tells why.
     pub fn enable(&self, port: u16, save: impl FnOnce(&Saved) -> Result<()>) -> Status {
+        let _one = self.changing();
+        let result = self.exposure.expose(port);
         {
             let mut state = self.lock();
-            if self.expose(&mut state, port) && !state.saved.enabled {
+            if Self::exposed(&mut state, result) && !state.saved.enabled {
                 let next = Saved { enabled: true, ..state.saved.clone() };
                 if let Err(code) = Self::commit(&mut state, next, save) {
                     state.problem = Some((code, None));
@@ -244,10 +255,12 @@ impl<E: RemoteExposure> Remote<E> {
         self.status()
     }
 
-    /// Turns remote access off. It is off for this run even if withdrawing fails (the server
-    /// then refuses the remote host anyway); the status tells why it could not be withdrawn.
+    /// Turns remote access off. Devices lose access at once, before the exposure is withdrawn;
+    /// it is off for this run even if withdrawing fails (the server then refuses the remote host
+    /// anyway), and the status tells why it could not be withdrawn.
     pub fn disable(&self, port: u16, save: impl FnOnce(&Saved) -> Result<()>) -> Status {
-        {
+        let _one = self.changing();
+        let saved = {
             let mut state = self.lock();
             let next = Saved { enabled: false, ..state.saved.clone() };
             let saved = Self::commit(&mut state, next, save);
@@ -255,7 +268,12 @@ impl<E: RemoteExposure> Remote<E> {
             state.host = None;
             state.code = None;
             state.requests.clear();
-            state.problem = match (self.exposure.withdraw(port), saved) {
+            saved
+        };
+        let withdrawn = self.exposure.withdraw(port);
+        {
+            let mut state = self.lock();
+            state.problem = match (withdrawn, saved) {
                 (Err(error), _) => Some(expose_code(&error)),
                 (Ok(()), Err(code)) => Some((code, None)),
                 (Ok(()), Ok(())) => None,
@@ -266,11 +284,10 @@ impl<E: RemoteExposure> Remote<E> {
 
     /// At start: exposes again when remote access was left on.
     pub fn restore(&self, port: u16) -> Status {
-        {
-            let mut state = self.lock();
-            if state.saved.enabled {
-                self.expose(&mut state, port);
-            }
+        let _one = self.changing();
+        if self.lock().saved.enabled {
+            let result = self.exposure.expose(port);
+            Self::exposed(&mut self.lock(), result);
         }
         self.status()
     }

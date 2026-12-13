@@ -55,6 +55,7 @@ export function openRemote() {
     view:view(), code:code(), requests:requests(), devices:devices(), chosen:chosen(),
     busy:busy(), failure:failure(), now:now(),
     toggle:on=>void toggle(on),
+    copy:text=>void navigator.clipboard.writeText(text).catch(fail),
     newCode:()=>void newPairingCode().then(next=>{ setNow(()=>Date.now()); setCode(()=>next); },fail),
     choose:(request,scope)=>setChosen(current=>({...current,[request]:scope})),
     approve:request=>void approveDevice(request,chosen()[request] ?? "view").then(()=>setCode(()=>null),fail),
