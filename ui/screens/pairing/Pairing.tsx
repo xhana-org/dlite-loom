@@ -17,6 +17,8 @@ type Collected =
 
 const WAITING_KEY = "loom.pairing";
 const POLL_MS = 2000;
+/** A check with no answer by then is asked again (the link may have dropped without notice). */
+const POLL_WAIT_MS = 10000;
 
 const FAILURES: Record<string, string> = {
   CODE_INVALID: easyTicket
@@ -61,7 +63,12 @@ export function Pairing(props: { revoked: boolean }) {
 
   async function poll(request: string) {
     let answer: Collected;
-    try { answer = await call<Collected>("pair_collect", { request }); }
+    try {
+      answer = await Promise.race([
+        call<Collected>("pair_collect", { request }),
+        new Promise<never>((_, reject) => setTimeout(() => reject("TIMEOUT"), POLL_WAIT_MS)),
+      ]);
+    }
     catch { wait(request); return; }
     switch (answer.state) {
       case "waiting": wait(request); return;

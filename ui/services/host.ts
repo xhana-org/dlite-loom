@@ -191,6 +191,8 @@ function missed(problem: EasyProblem) {
 }
 
 async function connect() {
+  // One attempt at a time: a second offer from this device would replace the first at the desktop.
+  if (socket) return;
   set({ link: signedIn ? "offline" : status.link === "revoked" ? "revoked" : "connecting" });
   let secret: string|null;
   try { secret = await credential(); } catch { schedule(); return; }
@@ -244,6 +246,7 @@ export function retryNow() {
 }
 
 function reconnect() {
+  clearTimeout(timer);
   const old = socket;
   socket = null;
   signedIn = false;
