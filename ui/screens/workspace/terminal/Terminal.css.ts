@@ -123,6 +123,7 @@ export const grid=style({
 });
 export const aligned=style({display:"block",whiteSpace:"pre",width:"max-content"});
 export const wide=style({display:"inline-block",width:"2ch",textAlign:"center",overflow:"visible"});
+export const narrow=style({display:"inline-block",width:"1ch",textAlign:"center",overflow:"visible"});
 export const dots=style({display:"inline-flex",gap:5,alignItems:"center",height:18});
 const blink=keyframes({"0%, 80%, 100%":{opacity:.25,transform:"translateY(0)"},"40%":{opacity:1,transform:"translateY(-2px)"}});
 globalStyle(dots+" i",{
