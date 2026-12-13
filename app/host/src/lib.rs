@@ -18,8 +18,8 @@ pub use web_host::PROTOCOL_VERSION;
 
 /// The port the desktop and the remote proxy use; the next ones are tried when it is taken.
 pub const DEFAULT_PORT: u16 = 47831;
-/// Where the official release publishes the web app (`.github/workflows/web-app.yml`), the same
-/// address for every release.
+/// Where the official web app is published (`wrangler.jsonc`, deployed by Cloudflare Workers
+/// Builds), the same address for every release.
 pub const OFFICIAL_SITE: &str = "https://app.dliteloom.com/";
 /// The web app Easy Connect's links open: the official site, or another one named at build time
 /// (`LOOM_EASY_SITE`). The user can name their own in the remote access dialog.
