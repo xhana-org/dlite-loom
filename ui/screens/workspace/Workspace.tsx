@@ -24,6 +24,7 @@ import { ContextMenu } from "./contextMenu/ContextMenu";
 import { Dialog } from "./dialog/Dialog";
 import { openSettings } from "./settings/openSettings";
 import { openRemote } from "./remote/openRemote";
+import { offerInstall } from "./install/offerInstall";
 import { setting, startSettings } from "./state/settings";
 
 function Board(props:{edit:(id:string)=>void}) {
@@ -117,6 +118,7 @@ export function Workspace() {
   });
   const editing = () => screen() === "bake";
   onSettled(() => startSettings());
+  onSettled(() => offerInstall());
   const [notice, setNotice] = createSignal("");
   function failed() {
     setNotice(() => "UTF-8 문서를 확인하세요. 한 번에 최대 32개, 합계 2 MiB까지 가능합니다.");

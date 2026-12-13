@@ -3,6 +3,9 @@ import { closeDialog, openDialog } from "../interactions/dialog";
 import { buildSettingsDialog } from "../interactions/dialogs";
 import { changeSetting, settingsView } from "../state/settings";
 import { currentStatus } from "../../../services/host";
+import { native } from "../../../services/native";
+import { installWay, watchInstall, type InstallWay } from "../../../shell/platform/install";
+import type { AppInstallContext } from "../interactions/dialogs";
 import { pushSubscribed, pushSupport, pushTest, subscribePush, unsubscribePush, type PushReport } from "../../../services/push";
 
 const [failure,setFailure] = createSignal("");
@@ -10,6 +13,18 @@ const [subscribed,setSubscribed] = createSignal<boolean|null>(null);
 const [support,setSupport] = createSignal(pushSupport());
 const [busy,setBusy] = createSignal(false);
 const [result,setResult] = createSignal("");
+const [install,setInstall] = createSignal<InstallWay>({ kind:"none" });
+let watchingInstall = false;
+
+/** The mobile section's install row: the browser's own prompt, or steps to follow. */
+function appInstall(way:InstallWay): AppInstallContext {
+  switch (way.kind) {
+    case "installed": return { way:"installed", steps:[], install:()=>{} };
+    case "prompt": return { way:"prompt", steps:[], install:()=>void way.install() };
+    case "manual": return { way:"steps", steps:way.steps, install:()=>{} };
+    case "none": return { way:"steps", steps:["브라우저 주소창이나 메뉴에서 '설치'(또는 '홈 화면에 추가')를 누릅니다."], install:()=>{} };
+  }
+}
 
 const PUSH_FAILURES: Record<string,string> = {
   OFFLINE: "데스크톱과 연결되어 있지 않아요.",
@@ -62,6 +77,10 @@ export function openSettings() {
   setFailure(()=>"");
   setResult(()=>"");
   void readPush();
+  if (!native) {
+    setInstall(()=>installWay());
+    if (!watchingInstall) { watchingInstall = true; watchInstall(next=>setInstall(()=>next)); }
+  }
   const desktop = currentStatus().principal.kind === "local";
   openDialog("settings",()=>buildSettingsDialog({
     values:settingsView().values,
@@ -77,6 +96,7 @@ export function openSettings() {
       toggle:on=>void togglePush(on),
       test:()=>void testPush(desktop),
     },
+    app: native ? null : appInstall(install()),
     close:()=>closeDialog("settings"),
   }));
 }
