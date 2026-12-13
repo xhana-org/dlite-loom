@@ -9,7 +9,7 @@
 - **core/policy (loom_policy):** 사용자 설정의 키 목록(`KEYS`: 점 표기 키, 종류, 기본값, 한도), `settings.json` 형식(버전, 중첩 객체), 앱 하나의 살아 있는 저장소 `loom_policy::store()`를 소유한다. 읽기는 관대하다: 없는 키·타입이 틀린 키는 기본값, 범위 밖 숫자는 가까운 한도로, 모르는 키(새 버전이 쓴 것 포함)는 파일에 그대로 둔다. 파일이 JSON이 아니면 기본값을 쓰고 화면에 알리며, 저장하면 새로 쓴다. 변경은 파일 쓰기가 성공한 뒤에만 현재 값이 되고 구독자에게 알린다.
 - **모듈:** `modules/git`(loom_git)은 작업 폴더의 git을 층 스택(위에서부터 작업 트리 → 스테이징 → 기준에 없는 HEAD 커밋 최신순 50개, 맨 아래 기준)으로 조립하고, 사용자가 고른 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 소유한다. 기준은 사용자가 고른 값, 없으면 현재 브랜치의 upstream, 그것도 없으면 커밋 층 없음.
 - **모듈:** `modules/workspace`(loom_workspace)는 사이드바 배치(`workspaces.json`)를 소유한다. 워크스페이스 = 작업 폴더 하나(없으면 홈)와 그 아래 탭 목록, 탭 = 터미널 세션 하나(탭 id가 세션 키). 워크스페이스 32개·워크스페이스당 탭 16개, 탭 id는 모든 워크스페이스에서 유일. 재시작 후에는 배치만 복원하고 셸은 탭을 처음 열 때 새로 시작한다.
-- **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
+- **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. 진입점(Entry) 문서의 지시 맨 앞에는 `routing::ENTRY_RULE`(스킬 문서가 정한 형식을 따르지 않은 입력은 라우팅·위임 없이 그 세션이 직접 답함)이 구조적으로 들어간다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
 
 | 채널 | 연결 | 데이터 |
 |---|---|---|
@@ -19,7 +19,8 @@
 | 6-6 | app → loom_terminal::Console | terminal_start·terminal_frame·terminal_input·terminal_close·terminal_rest(읽을 게 없으면 다음 셸 출력 때 `terminal-wake` 이벤트 한 번 예약), 탭 id별 세션(동시 64개, 초과 시 거절 `sessions`, 세션마다 셸·화면·채팅 속도·대기열 독립)과 터미널·채팅 공용 화면, 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기). terminal_start는 탭의 워크스페이스 폴더에서 셸을 시작 |
 | 6-6 | app → storage_io::AppData + loom_file + loom_workspace::Layout | workspace_layout·save_workspace_layout·workspace_pick_folder, workspaces.json 읽기·저장 전 normalized(잘못된·중복 id, 상대 경로 폴더, 한도 초과, 가리키는 곳 없는 선택 제거, 비면 기본 배치) |
 | 6-6 | app → storage_io::AppData + loom_file + loom_terminal::CustomAgents | agent_catalog·save_agent_entry·save_agent_choice, 채팅 드롭다운 데이터. 내장 목록은 `modules/terminal/assets/agent-launch.json`(에이전트별 실행 인자 `model`·`effort`의 `{}` 치환, 세션 안 전환 명령 `switch_model`·`switch_effort`, 모델별 effort 목록)이고 앱 업데이트로 갱신된다. 사용자가 직접 입력한 프로바이더(셸 명령 한 단어)·모델과 마지막 선택은 `agent-choices.json`(프로바이더 32개·프로바이더당 모델 64개). 값은 따옴표 없이 모든 셸에서 한 단어로 읽히는 글자(영문·숫자·`. _ - : /`, `-`로 시작 금지)만 받는다 |
-| 6-6 | app → loom_terminal::Console::input(Switch) | 채팅 드롭다운(실행 중인 에이전트의 모델·effort만, 프로바이더는 실행 중인 것)에서 고르면 보내기 전에 바로 CLI 자체 명령을 넣음: 에이전트 입력칸이 비고 화면 출력이 1.5초 멈췄을 때만(작업 중이거나 초안이 있으면 기다림). 기다리는 동안의 전송은 전환 뒤에 줄 서고, 그때부터는 입력칸이 비기만 하면 전환과 전송이 차례로 들어감(줄 사이 0.7초, 90초 안에 못 넣으면 포기). 대화 전 메뉴(폴더 신뢰·업데이트)가 떠 있으면 전송은 그 답으로 바로 가고 그 시간은 90초에 넣지 않음. 못 넣은 전송은 terminal_frame.unsent(`seq`, `texts`)로 돌려주고 UI가 입력창에 되돌림. 지금 실행 중인 선택으로 되돌리면 대기 전환을 버림. CLI에 명령이 없는 변경은 아무것도 보내지 않음. 채팅은 에이전트를 띄우지 않음. terminal_frame.agent에 실행 중인 선택(대기 중인 전환 포함), agent_wait에 대기 이유(`applying`·`busy`·`draft`) |
+| 6-6 | app → loom_terminal::Console::input(Launch) | 새 채팅 다이얼로그의 선택(프로바이더·모델·effort)으로 셸이 표시한 프롬프트(OSC 133)가 보일 때만 CLI 실행 명령을 입력(제출 출처 engine, 실행 선택과 알려진 모델·effort를 그 선택으로). 프롬프트가 아니면 `launch`, 명령줄에 못 넣는 선택이면 `choice` 오류. terminal_frame.shell_prompt가 그 프롬프트가 보이는지 알림 |
+| 6-6 | app → loom_terminal::Console::input(Switch) | 채팅 드롭다운(실행 중인 에이전트의 모델·effort만, 프로바이더는 실행 중인 것)에서 고르면 보내기 전에 바로 CLI 자체 명령을 넣음: 에이전트 입력칸이 비고 화면 출력이 1.5초 멈췄을 때만(작업 중이거나 초안이 있으면 기다림). 기다리는 동안의 전송은 전환 뒤에 줄 서고, 그때부터는 입력칸이 비기만 하면 전환과 전송이 차례로 들어감(줄 사이 0.7초, 90초 안에 못 넣으면 포기). 대화 전 메뉴(폴더 신뢰·업데이트)가 떠 있으면 전송은 그 답으로 바로 가고 그 시간은 90초에 넣지 않음. 못 넣은 전송은 terminal_frame.unsent(`seq`, `texts`)로 돌려주고 UI가 입력창에 되돌림. 지금 실행 중인 선택으로 되돌리면 대기 전환을 버림. CLI에 명령이 없는 변경은 아무것도 보내지 않음. 채팅 입력과 드롭다운은 에이전트를 띄우지 않음(새 채팅의 Launch가 띄움). terminal_frame.agent에 실행 중인 선택(대기 중인 전환 포함), agent_wait에 대기 이유(`applying`·`busy`·`draft`) |
 | 6-6 | app → loom_terminal::Console::follow | 셸 마크가 묶은 명령줄이 에이전트를 실행하면(채팅 전송이든 터미널 입력이든) 프로바이더는 바로, 모델·effort는 그 에이전트 로그의 첫 턴부터 terminal_frame.agent에 반영. 이 창의 마지막 실행·전환보다 오래된 로그 줄, 대기 중인 전환이 있을 때, 명령줄 한 단어가 아닌 값은 무시. 터미널에서 `/model`을 쳐도 다음 턴 로그로 따라감. 모르는 부분은 terminal_frame.agent_known으로 표시하고 화면은 기본값 대신 '알 수 없음' |
 | 6-6 | app → loom_terminal::Console::chat | terminal_chat(tab, cursor), 채팅 모드 조회: 리더가 가진 커서 뒤의 굳은 턴과, 바뀌었을 때만 살아 있는 꼬리 프레임(§6). 원격 리더는 `Console::chat_reader`의 `ChatStore::read`를 같은 커서로 부름 |
 | 6-6 | app → loom_terminal::Console::activity + agent_sessions::AgentLogs | terminal_activity(tab, turn), 제출 하나가 에이전트에게 시킨 도구 호출. 이 창이 기억하는 마지막 에이전트 실행(프롬프트로 돌아온 뒤에도) 이후의 제출과 로그 프롬프트를 에코와 같은 식별(공백 뺀 글자)로 순서대로 맞춤. 로그가 없거나 그 제출이 로그에 없으면(슬래시 명령, 메뉴 답) null |
@@ -71,7 +72,8 @@
 | state/workspaces.ts | 사이드바 편집 순수 함수(추가·선택·닫기·이름·폴더, 닫힌 탭 목록), 새 id, 탭 활동 점 규칙 |
 | services/workspaces.ts | 배치 읽기·저장, 작업 폴더 선택 IPC |
 | services/agents.ts | 채팅 드롭다운 목록·직접 입력 추가/빼기·마지막 선택 저장 IPC |
-| terminal/AgentPicker.tsx | 채팅 입력칸 위 프로바이더 → 모델 → effort 선택(두 목록 맨 위 직접 입력, 모델을 고른 뒤 effort, 실행 중 세션과 다른 선택의 적용 시점 안내) |
+| terminal/AgentPicker.tsx | 실행 중인 에이전트일 때 채팅 입력칸 위: 프로바이더 이름, 모델 → effort 선택(모델 목록 맨 위 직접 입력, 실행 중 세션과 다른 선택의 적용 시점 안내) |
+| terminal/newChat.ts | 에이전트 없는 채팅의 ＋ 새 채팅: 새 채팅 다이얼로그를 그래프에 열린 프로젝트의 역할·모델로 열고, 만들면 Launch 후 입력창 첫 줄에 `role: <key>`(단독은 `role: standalone`, 같은 키의 역할 노드는 목록에서 빠짐). 마지막 역할·모델은 다음 새 채팅에 남음 |
 | terminal/agentChoice.ts | 선택 정규화, 모델별 effort, 실행 중 선택과의 비교(전환·다음 실행·다른 에이전트) |
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
 | services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
@@ -90,8 +92,8 @@
 | interactions/menus/index.ts | 상황별 우클릭 메뉴 목록 전부(그래프·터미널·사이드바 빈 곳·워크스페이스·탭 칩)(블루프린트, `|` 구분선)와 단일 조립 경로 assemble — 메뉴를 보려면 이 파일 하나만 읽는다 |
 | interactions/menus/items.ts | 메뉴 항목 정의(대상별 id 유니언·문맥·항목 사전, null이면 빠짐)와 그래프 단축키 표 GRAPH_KEYS |
 | contextMenu/ContextMenu.tsx | 우클릭 메뉴 그리기·화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
-| interactions/dialog.ts | 다이얼로그 창구(화면에 하나만 열기·닫기)와 칸 모양(버튼·고르기·숫자·안내·막대), 섹션·보기 타입 |
-| interactions/dialogs/index.ts | 다이얼로그 목록 전부(설정·사용량)의 설계도(제목·크기·목차, 머리줄·알림·섹션·아래 줄 id 순서)와 단일 조립 경로 assemble — 다이얼로그를 보려면 이 파일 하나만 읽는다 |
+| interactions/dialog.ts | 다이얼로그 창구(화면에 하나만 열기·닫기)와 칸 모양(버튼·고르기·드롭다운·숫자·안내·막대), 섹션·보기 타입 |
+| interactions/dialogs/index.ts | 다이얼로그 목록 전부(설정·사용량·새 채팅)의 설계도(제목·크기·목차, 머리줄·알림·섹션·아래 줄 id 순서)와 단일 조립 경로 assemble — 다이얼로그를 보려면 이 파일 하나만 읽는다 |
 | interactions/dialogs/items.ts | 다이얼로그 칸·섹션 정의(다이얼로그별 id 유니언·문맥·사전, null이면 빠짐, 섹션 정의는 여러 섹션을 낼 수 있음)와 숫자 입력 검사 parseCount. 문맥만 읽는 순수 함수이고 신호·저장은 여는 자리가 문맥에 담는다 |
 | dialog/Dialog.tsx | 다이얼로그 껍데기 하나: 모달·Esc 닫기, 넓은 창의 왼쪽 목차, 섹션 머리(제목·흐린 글·버튼), 칸 그리기. 같은 id 칸은 제자리에서 고침(입력 중 칸 유지) |
 | graph/Graph.tsx | 휠·핀치 확대, 영역 다중 선택·묶음 이동, 스킬·모델 끌어 쌓기/Ctrl 복사, 스크립트 노드 쌓기·분리·Ctrl 공유 및 하위 스택 배치, 연결과 화살표 끝 재연결·해제, 네이티브 드롭 대상 선택 |

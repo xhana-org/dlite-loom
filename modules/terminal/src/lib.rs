@@ -400,6 +400,19 @@ where
             }
             _ => {}
         }
+        // A new chat: the agent's command typed at the shell's own prompt, as the user would.
+        let mut launched = None;
+        let input = match input {
+            Input::Launch(choice) => {
+                if !(e.shell.seen && e.shell.at_prompt) {
+                    return Err("launch");
+                }
+                let command = choice.command()?;
+                launched = Some(choice);
+                Input::Submit(command)
+            }
+            other => other,
+        };
         // The running agent: the one this window started, or the one the user typed.
         let provider = s.launched.as_ref().map(|c| c.provider.clone())
             .or_else(|| s.startup.agent.map(|a| a.key().to_owned()));
@@ -468,8 +481,9 @@ where
             _ => None,
         };
         let mut submitted = match &input {
+            // A launch command the app wrote is the engine's, not the user's words.
             Input::Submit(text) if text.len() <= 65536 => {
-                display::Submission::new(text, ChatOrigin::Chat)
+                display::Submission::new(text, if launched.is_some() { ChatOrigin::Engine } else { ChatOrigin::Chat })
             }
             _ => typed.as_deref().and_then(|text| display::Submission::new(text, ChatOrigin::Terminal)),
         };
@@ -514,7 +528,14 @@ where
             bytes = prefix;
         }
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
-        if let Some(agent) = started.and_then(Agent::from_command) {
+        if let Some(choice) = launched {
+            // Started from a new chat: model and effort are what its command line named.
+            s.running = Agent::from_key(&choice.provider).map(|agent| Running::new(agent, e.shell.directory.clone(), s.turns));
+            s.queue.clear();
+            s.known = AgentKnown { model: !choice.model.is_empty(), effort: !choice.effort.is_empty() };
+            s.launched = Some(choice.clone());
+            s.applied = Some(choice);
+        } else if let Some(agent) = started.and_then(Agent::from_command) {
             // Typed in the terminal: the provider is known, model and effort wait for its log.
             s.running = Some(Running::new(agent, e.shell.directory.clone(), s.turns));
             s.queue.clear();
@@ -757,6 +778,7 @@ where
         frame.unsent = s.unsent.clone();
         frame.agent = s.launched.clone();
         frame.agent_known = s.known;
+        frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
         drop(e);
         s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
         let now = Instant::now();
@@ -965,6 +987,40 @@ mod tests {
         drop(out);
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok("second"));
         assert!(console.frame("t1", false).is_some_and(|f| f.ended));
+    }
+
+    #[test]
+    fn a_new_chat_types_its_agent_at_the_shell_prompt_only() {
+        use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let console = Console::<FakeShell>::default();
+        console.start("t1", 60, 8, None).unwrap();
+        let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let typed = |written: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned();
+        let pick = Choice { provider: "claude".into(), model: "opus".into(), effort: "high".into() };
+
+        // Before the shell marks a prompt there is nowhere to type the command.
+        assert_eq!(console.input("t1", Input::Launch(pick.clone())).err(), Some("launch"));
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        assert!(console.frame("t1", true).unwrap().shell_prompt);
+        // A choice the command line can't carry is refused, not typed.
+        let bad = Choice { model: "two words".into(), ..pick.clone() };
+        assert_eq!(console.input("t1", Input::Launch(bad)).err(), Some("choice"));
+        console.input("t1", Input::Launch(pick.clone())).unwrap();
+        settle();
+        assert_eq!(typed(&written), format!("{}\r", pick.command().unwrap()));
+        {
+            let session = console.session("t1").unwrap();
+            let s = session.lock().unwrap();
+            assert_eq!((s.launched.clone(), s.applied.clone()), (Some(pick.clone()), Some(pick.clone())));
+            assert_eq!(s.known, AgentKnown { model: true, effort: true });
+            let sent = s.submitted.lock().unwrap();
+            assert_eq!(sent.entries.last().map(|e| e.origin), Some(ChatOrigin::Engine));
+        }
+        // The agent now owns the prompt: a second launch is refused until the shell's next prompt.
+        assert_eq!(console.input("t1", Input::Launch(pick)).err(), Some("launch"));
     }
 
     #[test]

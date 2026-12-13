@@ -28,6 +28,18 @@ export interface ChoiceField {
   pick: (value: string) => void;
 }
 
+/** 긴 목록에서 하나 — 드롭다운으로 그린다. 고른 항목의 설명은 hint 자리에 뜬다. */
+export interface SelectField {
+  kind: "select";
+  id: string;
+  label: string;
+  hint?: string;
+  options: readonly { value: string; label: string; hint?: string }[];
+  value: string;
+  pick: (value: string) => void;
+  disabled?: boolean;
+}
+
 /** 범위가 있는 정수. 범위 밖이나 정수가 아닌 입력은 껍데기가 되돌리고 범위를 붉게 보인다. */
 export interface CountField {
   kind: "count";
@@ -64,7 +76,7 @@ export interface MeterField {
   aside?: string;
 }
 
-export type DialogItem = DialogButton | ChoiceField | CountField | NoteField | MeterField;
+export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | NoteField | MeterField;
 
 export interface DialogSection {
   id: string;

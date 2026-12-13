@@ -4,7 +4,8 @@ root:
 cli: $HOME\.xhana-labs\d-light-paseo\bin\d-light-paseo.ps1
 
 rules:
-  - Start as the orchestrator unless assigned the worker role.
+  - If no role has been assigned to you, ask whether to proceed as a standalone session or as the orchestrator before reading any other documents.
+  - In a standalone session, do not read any sub-skills and do not use this skill.
   - Read the role document for your current role and learn the skills it requires.
   - All document paths are relative to root.
   - Use the agent's own tools for local work.

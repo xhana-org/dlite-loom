@@ -2,6 +2,8 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
 import { AgentPicker } from "./AgentPicker";
+import { openNewChat } from "./newChat";
+import type { ChatModel } from "../interactions/dialogs";
 import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
@@ -179,6 +181,7 @@ const errors:Record<string,string>={
   closed:"셸이 종료되었습니다.",
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
   choice:"고른 모델이나 effort를 이 CLI에 쓸 수 없습니다. 선택을 확인하세요.",
+  launch:"셸 프롬프트가 보일 때 새 채팅을 시작할 수 있습니다.",
   unsent:"CLI 입력칸을 찾지 못해 보낸 내용을 넣지 못했어요. 입력창에 되돌려 두었으니 다시 보내 주세요.",
   resize:"터미널 크기를 조정하지 못했습니다.",
   // An agent with no details key keeps its fold as it is; nothing to report.
@@ -495,7 +498,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     pending++;
     const result=queue.then(()=>send(props.tab,input)).then(()=>{
       wake(true);
-      if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"Ask" in input||"ChatClick" in input))navigate();
+      if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"Launch" in input||"ChatClick" in input))navigate();
       return true;
     },e=>{
       const message=errors[String(e)]??"입력을 전달하지 못했습니다.";
@@ -505,6 +508,17 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     queue=result.then(()=>{});
     return result;
   }
+  /** A new chat: the agent's command goes to the shell's prompt; the role line (`role: standalone` for a standalone session) goes first in the composer. */
+  async function launch(model:ChatModel,role:string){
+    if(!await write({Launch:{provider:model.provider,model:model.model,effort:model.effort}}))
+      return error()||"새 채팅을 시작하지 못했습니다.";
+    setError(()=>"");
+    if(!composer.value.startsWith(`role: ${role}\n`))composer.value=`role: ${role}\n`+composer.value;
+    if(!chat())switchMode(true);
+    focus();
+    return null;
+  }
+  const newChat=()=>openNewChat({ready:()=>!!frame()?.shell_prompt,launch});
   async function submit(){
     if(writing||composing)return;
     writing=true;
@@ -853,6 +867,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         </Show>
       </Show>
       <div hidden={chat()}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
+      <Show when={native&&chat()&&!frame()?.agent}>
+        <div class={css.activity}>
+          <button disabled={!live()||!frame()?.shell_prompt} title={frame()?.shell_prompt?"":"셸 프롬프트가 보일 때 시작할 수 있어요"}
+            onClick={newChat}>＋ 새 채팅</button>
+        </div>
+      </Show>
       <Show when={native&&frame()?.agent}>{running=>
         <div hidden={!chat()}>
           <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()}

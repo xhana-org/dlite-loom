@@ -1,8 +1,12 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import {
+  NEW_CHAT_DIALOG_SPECS,
   QUOTA_DIALOG_SPECS,
   SETTINGS_DIALOG_SPECS,
   type DialogSpecs,
+  type NewChatDialogContext,
+  type NewChatDialogItemId,
+  type NewChatDialogSectionId,
   type QuotaDialogContext,
   type QuotaDialogItemId,
   type QuotaDialogSectionId,
@@ -11,8 +15,8 @@ import {
   type SettingsDialogSectionId,
 } from "./items.ts";
 
-export { parseCount } from "./items.ts";
-export type { QuotaDialogContext, SettingsDialogContext } from "./items.ts";
+export { catalogModels, chatRoles, modelKey, parseCount, STANDALONE } from "./items.ts";
+export type { ChatModel, ChatRole, NewChatDialogContext, QuotaDialogContext, SettingsDialogContext } from "./items.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
 // 띄우고 닫는 기계장치는 ../dialog.ts, 그리는 껍데기는 dialog/Dialog.tsx 하나다.
@@ -48,6 +52,14 @@ const QUOTA_DIALOG: DialogBlueprint<QuotaDialogItemId, QuotaDialogSectionId> = {
   empty: "로그인된 에이전트가 없습니다.",
 };
 
+/** 새 채팅(채팅 화면에 에이전트가 없을 때). 역할은 프로젝트의 역할 노드 + 단독, 모델은 그 역할의
+ * 모델 노드에서 켠 것(없으면 프로젝트 모델 정의 전체). 조건부: not-ready(셸 프롬프트가 안 보일 때),
+ * role-note(역할에 켠 모델이 없을 때). */
+const NEW_CHAT_DIALOG: DialogBlueprint<NewChatDialogItemId, NewChatDialogSectionId> = {
+  title: "새 채팅", size: "narrow", nav: false,
+  header: [], banner: ["not-ready"], sections: ["start"], footer: ["cancel", "create"],
+};
+
 /** 모든 다이얼로그가 지나는 유일한 조립 경로. null인 칸·섹션과, 빈 글이 없는 빈 섹션은 빠진다. */
 export function assemble<Item extends string, Section extends string, Ctx>(
   blueprint: DialogBlueprint<Item, Section>,
@@ -68,6 +80,10 @@ export function assemble<Item extends string, Section extends string, Ctx>(
 
 export function buildSettingsDialog(ctx: SettingsDialogContext): DialogView {
   return assemble(SETTINGS_DIALOG, SETTINGS_DIALOG_SPECS, ctx);
+}
+
+export function buildNewChatDialog(ctx: NewChatDialogContext): DialogView {
+  return assemble(NEW_CHAT_DIALOG, NEW_CHAT_DIALOG_SPECS, ctx);
 }
 
 export function buildQuotaDialog(ctx: QuotaDialogContext): DialogView {

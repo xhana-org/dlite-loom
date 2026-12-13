@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onSettled, Show, untrack, type Accessor } from "solid-js";
-import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog } from "../interactions/dialog";
+import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type SelectField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import * as css from "./Dialog.css";
 
@@ -91,6 +91,7 @@ function Item(props:{item:Accessor<DialogItem>}) {
   switch(kind){
     case "button": return <Button item={as<DialogButton>()}/>;
     case "choice": return <Choice item={as<ChoiceField>()}/>;
+    case "select": return <Select item={as<SelectField>()}/>;
     case "count": return <Count item={as<CountField>()}/>;
     case "note": return <Note item={as<NoteField>()}/>;
     case "meter": return <Meter item={as<MeterField>()}/>;
@@ -127,6 +128,20 @@ function Choice(props:{item:Accessor<ChoiceField>}) {
             onClick={()=>props.item().pick(option().value)}>{option().label}</button>
         )}</For>
       </div>
+    </Labeled>
+  );
+}
+
+function Select(props:{item:Accessor<SelectField>}) {
+  const picked = () => props.item().options.find(option=>option.value===props.item().value);
+  return (
+    <Labeled id={props.item().id} label={props.item().label} hint={picked()?.hint ?? props.item().hint}>
+      <select class={css.select} aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
+        value={props.item().value} onChange={e=>props.item().pick(e.currentTarget.value)}>
+        <For each={props.item().options} keyed={option=>option.value}>{option=>
+          <option value={option().value} selected={option().value===props.item().value}>{option().label}</option>}
+        </For>
+      </select>
     </Labeled>
   );
 }

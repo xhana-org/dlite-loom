@@ -601,6 +601,7 @@ pub(super) mod tests {
             agent_wait: None,
             unsent: None,
             agent_known: Default::default(),
+            shell_prompt: false,
             rows,
             blocks,
             activity,
