@@ -1,12 +1,18 @@
+import { chatSelection, modelKey } from "./newChat.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describe, effortsOf, plan, sameChoice, waiting } from "./agentChoice.ts";
+import { describe, effortsOf, plan, sameChoice, waiting, withModel } from "./agentChoice.ts";
 
 const claude = { key:"claude", name:"Claude", custom:false, effort:true, efforts:["low","high","max"], switch_model:true, switch_effort:true,
   models:[{ id:"opus", efforts:["low","high"], custom:false }, { id:"claude-next", efforts:["low","high"], custom:true }] };
 const agy = { key:"antigravity", name:"Antigravity", custom:false, effort:true, switch_model:false, switch_effort:true, models:[{ id:"g", efforts:["low"], custom:true }] };
 const catalog = { providers:[claude, agy], choice:null };
 const pick = (provider, model = "", effort = "") => ({ provider, model, effort });
+
+test("a newly entered model preserves the running effort only when supported", () => {
+  assert.equal(withModel(catalog,pick("claude","opus","high"),"claude-next").effort,"high");
+  assert.equal(withModel(catalog,pick("claude","opus","max"),"claude-next").effort,"");
+});
 
 test("effort follows the picked model and hides for providers without one", () => {
   assert.deepEqual(effortsOf(catalog, pick("claude", "opus")), ["low", "high"]);
@@ -43,4 +49,24 @@ test("what the terminal could not learn reads as unknown, not as a default", () 
   assert.ok(sameChoice(running, { ...running }));
   assert.ok(!sameChoice(running, pick("claude", "opus")));
   assert.ok(!sameChoice(running, null));
+});
+
+test("a saved full model and effort are available before launch, including with an empty project", () => {
+  const picked = pick("claude","claude-next","ultra");
+  const data = { providers:[{ ...claude, models:[{ id:picked.model, custom:true, efforts:["low","ultra"] }] }] };
+  const empty = chatSelection([], [], "standalone", modelKey(picked), data);
+  assert.deepEqual(empty.picked,picked);
+  assert.deepEqual(empty.efforts.map(m=>m.effort), ["","low","ultra"]);
+  const project = chatSelection([], [picked], "standalone", "", data);
+  assert.equal(project.families.length,1);
+  assert.equal(project.efforts.filter(m=>m.effort==="ultra").length,1);
+  assert.equal(project.picked,picked);
+});
+
+test("a trial stays local until the shared catalog includes the successful model",()=>{
+  const trial=pick("claude","claude-future","new");
+  const draft=chatSelection([],[],"standalone",modelKey(trial),catalog,trial);
+  assert.deepEqual(draft.picked,trial);
+  assert.deepEqual(draft.efforts.map(m=>m.effort),["","low","high","max","new"]);
+  assert.equal(chatSelection([],[],"standalone","",catalog).families.some(m=>m.model===trial.model),false);
 });

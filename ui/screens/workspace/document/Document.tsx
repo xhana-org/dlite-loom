@@ -1,3 +1,4 @@
+import { editDropdown } from "../../../shared/components/Dropdown";
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { bake, templates, type Result, type SourceBlock } from "../../../services/bake";
 import { native } from "../../../services/external";
@@ -200,18 +201,10 @@ function Editor() {
           const options = part.options;
           chip.onclick = () => {
             if (!window.getSelection()?.isCollapsed || chip.firstElementChild) return;
-            const select = document.createElement("select");
-            select.setAttribute("aria-label",part.value);
-            for (const option of options) select.add(new Option(option,option,false,option === chip.dataset.source));
-            select.onchange = () => {
-              chip.dataset.source = select.value;
+            editDropdown(chip, part.value, options, chip.dataset.source ?? "", value => {
+              chip.dataset.source = value;
               commit();
-              select.blur();
-            };
-            select.onblur = () => { chip.textContent = chip.dataset.source ?? ""; };
-            chip.replaceChildren(select);
-            select.focus();
-            try { select.showPicker?.(); } catch { select.focus(); }
+            }, () => { chip.textContent = chip.dataset.source ?? ""; });
           };
         }
         appendInline(chip);

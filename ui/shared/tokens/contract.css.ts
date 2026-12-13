@@ -15,10 +15,18 @@ export const vars = createThemeContract({
     gold: null,
     violet: null,
   },
+  control: {
+    dropdownHeight: null, dropdownWidth: null,
+    line: null, hover: null, active: null, focus: null, ink: null, shadow: null,
+    slide: null, ease: null, composer: null,
+    sidebar: null, terminalRow: null,
+    icon: null, smallIcon: null, compact: null, target: null, touchTarget: null, check: null, stroke: null, ring: null,
+    radius: null, tipWidth: null, duration: null,
+  },
   font: {
     family: { ui: null, mono: null },
     size: { sm: null, md: null, lg: null },
   },
-  space: { xs: null, sm: null, md: null, lg: null },
-  radius: { sm: null, md: null },
+  space: { hair: null, tight: null, inset: null, xs: null, sm: null, md: null, lg: null },
+  radius: { pill: null, panel: null, sm: null, md: null },
 });

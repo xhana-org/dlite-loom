@@ -48,6 +48,7 @@ pub(super) fn read(agent: Agent, path: &Path) -> Option<Vec<Turn>> {
 
 #[derive(Default)]
 struct Log {
+    model: Option<String>,
     turns: Vec<Turn>,
     /// Where each call id is: (turn, call).
     calls: HashMap<String, (usize, usize)>,
@@ -55,7 +56,12 @@ struct Log {
 
 impl Log {
     fn prompt(&mut self, text: String) {
-        self.turns.push(Turn { prompt: text, calls: Vec::new() });
+        self.turns.push(Turn { prompt: text, response_model: None, calls: Vec::new() });
+    }
+    fn answered(&mut self, model: Option<String>) {
+        if let Some(turn) = self.turns.last_mut() {
+            turn.response_model = model;
+        }
     }
     /// Calls before the first prompt belong to no turn.
     fn call(&mut self, id: Option<&str>, name: String, detail: String) {
@@ -107,6 +113,12 @@ fn claude_line(line: &Value, log: &mut Log) {
             }
         }
         Some("assistant") => {
+            if line["isApiErrorMessage"] != true && line["error"].is_null()
+                && content.as_array().is_some_and(|items| items.iter().any(|item|
+                    item["type"] == "tool_use" || item["text"].as_str().is_some_and(|s| !s.trim().is_empty())))
+            {
+                log.answered(text(&line["message"]["model"]).filter(|m| !m.starts_with('<')));
+            }
             for item in content.as_array().map(Vec::as_slice).unwrap_or_default() {
                 if item["type"] == "tool_use" {
                     log.call(item["id"].as_str(), name(&item["name"]), fields(&item["input"]));
@@ -123,6 +135,15 @@ fn codex_line(line: &Value, log: &mut Log) {
     let payload = &line["payload"];
     let kind = payload["type"].as_str().unwrap_or_default();
     match line["type"].as_str() {
+        Some("turn_context") => log.model = text(&payload["model"]),
+        Some("response_item") if kind == "message" && payload["role"] == "assistant"
+            && payload["content"].as_array().is_some_and(|items| items.iter().any(|i|
+                i["text"].as_str().is_some_and(|s| !s.trim().is_empty()))) => {
+            log.answered(log.model.clone());
+        }
+        Some("event_msg") if kind == "agent_message" && payload["message"].as_str().is_some_and(|s| !s.trim().is_empty()) => {
+            log.answered(log.model.clone());
+        }
         Some("event_msg") if kind == "user_message" => {
             if let Some(text) = payload["message"].as_str() {
                 log.prompt(text.to_owned());

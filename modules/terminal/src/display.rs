@@ -177,6 +177,8 @@ pub struct Frame {
     pub(super) agent_wait: Option<AgentWait>,
     pub(super) agent_known: AgentKnown,
     /// The shell's own marked prompt is showing: a new chat can type its agent there.
+    pub(super) first_pending: bool,
+    pub(super) startup_menu: Option<u32>,
     pub(super) shell_prompt: bool,
     pub(super) unsent: Option<Unsent>,
     mouse_start: Option<usize>,
@@ -212,6 +214,7 @@ impl Frame {
     /// What chat shows while a submit settles: the newly echoed input and nothing the agent
     /// wrote below it, or the last drawn frame if the echo has not arrived yet.
     pub(super) fn held(&self, drawn: Option<&Self>) -> Self {
+        if self.startup_menu.is_some() { return self.clone(); }
         let inputs = |f: &Self| f.blocks.iter().filter(|b| b.kind == "input").count();
         let mut out = match drawn {
             Some(drawn) if inputs(self) <= inputs(drawn) => drawn.clone(),
@@ -228,6 +231,9 @@ impl Frame {
         };
         out.reports = self.reports.clone();
         out.agent = self.agent.clone();
+        out.shell_prompt = self.shell_prompt;
+        out.first_pending = self.first_pending;
+        out.startup_menu = None;
         out.agent_wait = self.agent_wait;
         out.agent_known = self.agent_known;
         out.unsent.clone_from(&self.unsent);
@@ -295,6 +301,39 @@ impl Frame {
     pub(super) fn screen_changed(&self, before: &Self) -> bool {
         self.cursor != before.cursor || self.rows != before.rows
     }
+    /// A freshly launched TUI can draw a hint in place of the draft, and hide or
+    /// relocate its cursor. Do not use this relaxed check after manual input.
+    pub(super) fn opening_editor(&self, paste_mode: bool) -> Option<usize> {
+        if self.ended || matches!(self.activity.state, "progress" | "choice") {
+            return None;
+        }
+        let marks = crate::patterns::patterns();
+        let lines: Vec<_> = self.rows[self.history..].iter().map(layout::Line::read).collect();
+        let i = lines.iter().rposition(|line| marks.is_composer(line.text.trim_start()))?;
+        let index = self.history + i;
+        let row = &self.rows[index];
+        if row.wrap || index > 0 && self.rows[index-1].wrap || startup::choice(&lines, i) {
+            return None;
+        }
+        let text = &lines[i].text;
+        let tail = marks.composer_tail(text.trim_start())?;
+        if !tail.is_empty() && !tail.starts_with(char::is_whitespace) { return None; }
+        if let Some((line, column)) = self.cursor.filter(|&(line,_)| line == index) {
+            let start = text.chars().count() - tail.trim_start().chars().count();
+            return (column == start || tail.trim().is_empty() && column == start + 1).then_some(line);
+        }
+        let framed = startup::borders(&lines, usize::MAX, &vec![0; lines.len()])
+            .is_some_and(|(a,b)| a < i && b == i+1);
+        if !framed && !(paste_mode && self.cursor.is_none()
+            && lines[i+1..].iter().filter(|line| line.width != 0).count() <= 2) {
+            return None;
+        }
+        let hint = row.runs.iter().skip(1).all(|run|
+            run.text.trim().is_empty() || run.style & 8 != 0 || run.fg != row.runs[0].fg);
+        (tail.trim().is_empty() || row.muted || hint && row.runs[0].text.trim().chars().count() == 1)
+            .then_some(index)
+    }
+
     /// What the agent's editor holds while it waits for input, for anything that types into it
     /// unasked (a model switch): the text before the cursor, or the whole composer when the TUI
     /// hides the cursor (Claude Code draws its own). `None` while the agent works or shows no editor.
@@ -305,7 +344,17 @@ impl Frame {
         if self.activity.state != "prompt" || self.ended {
             return None;
         }
-        self.composer().map(|text| text.trim().to_owned())
+        let draft = self.composer()?;
+        let row = self.rows.get(self.blocks.iter().rfind(|b| b.kind == "prompt")?.start)?;
+        // Some TUIs draw a dim hint in place of an empty editor, hiding the cursor.
+        if !row.wrap && !draft.trim().is_empty()
+            && row.runs.first().is_some_and(|r| r.text.trim().chars().count() == 1)
+            && row.runs.iter().skip(1).all(|r| r.text.trim().is_empty() || r.style & 8 != 0)
+            && row.runs.iter().skip(1).map(|r| r.text.as_str()).collect::<String>().trim() == draft.trim()
+        {
+            return Some(String::new());
+        }
+        Some(draft.trim().to_owned())
     }
     pub(super) fn editor_text(&self) -> Option<String> {
         let (line, column) = self.cursor?;
@@ -497,6 +546,8 @@ impl Frame {
             agent_wait: None,
             unsent: None,
             agent_known: Default::default(),
+            first_pending: false,
+            startup_menu: None,
             shell_prompt: false,
             activity,
             rows,
@@ -641,6 +692,27 @@ mod tests {
         assert_eq!(idle.activity.state, "prompt");
         assert_eq!(idle.activity.percent, None);
         assert_eq!(Frame::capture(&term, true).activity.state, "ended");
+    }
+
+    #[test]
+    fn startup_editor_accepts_a_drawn_caret_but_not_a_menu_or_draft() {
+        let (tx, _) = sync_channel(8);
+        let size = Size(60, 12);
+        let mut term = Term::new(Config::default(), &size, Replies {
+            tx, size: Arc::new(Mutex::new(size)),
+        });
+        let mut parser: Processor = Processor::new();
+        let rule = "─".repeat(48);
+        let mut editor = |screen: &str| {
+            parser.advance(&mut term, format!("\x1b[2J\x1b[H{screen}").as_bytes());
+            Frame::capture(&term, false).opening_editor(true)
+        };
+        assert_eq!(editor("  › Ask a question\x1b[1;5H"), Some(0));
+        assert_eq!(editor("  › actual draft"), None);
+        assert_eq!(editor(&format!("\x1b[?25l{rule}\r\n❯\u{a0}\x1b[90mTry a task\x1b[0m\r\n{rule}\r\n  shortcuts")), Some(1));
+        assert_eq!(editor(&format!("{rule}\r\n❯ typed draft\r\n{rule}")), None);
+        assert_eq!(editor("Trust this folder?\r\n❯ 1. Yes\r\n  2. No"), None);
+        assert_eq!(editor("PS C:\\> "), None);
     }
 
     #[test]

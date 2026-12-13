@@ -207,6 +207,11 @@ impl Startup {
             }
             return false;
         }
+        self.start(screen);
+        true
+    }
+
+    pub fn start(&mut self, screen: Option<&Frame>) {
         self.started = true;
         if let Some(frame) = screen {
             self.before = frame.first
@@ -223,7 +228,6 @@ impl Startup {
                     |b| b.start,
                 );
         }
-        true
     }
 
     pub fn observe(&mut self, previous: Option<&Frame>, frame: &Frame, now: Instant) -> bool {

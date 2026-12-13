@@ -1,16 +1,27 @@
+import { Dropdown } from "../../../shared/components/Dropdown";
+import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
+import { SquareTerminal, MessagesSquare, ArrowUp, Keyboard, Copy } from "@lucide/solid";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
+import { answered, type Choice } from "../../../services/agents";
+import { rememberEntry, agents, ensureAgents, CustomChoice, CUSTOM, REMOVE, forgetEntry, type Part } from "./CustomChoice";
+import { providerOf } from "./agentChoice";
 import { AgentPicker } from "./AgentPicker";
-import { openNewChat } from "./newChat";
+import { SlideToggle } from "../../../shared/components/SlideToggle";
+import { Snackbar } from "../../../shared/components/Snackbar";
+import { catalogModels, chatRoles, chatSelection, familyKey, modelKey, STANDALONE } from "./newChat";
+import { defaultCatalog } from "../state/models";
+import { work } from "../state/workspaceStore";
 import { keep } from "./chatHistory";
-import type { ChatModel } from "../interactions/dialogs";
+
 import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { loadSettings, onSettingsChanged, type SettingValues } from "../../../services/settings";
 import { openMenu } from "../interactions/contextMenu";
 import { buildTerminalMenu } from "../interactions/menus";
 
+let lastRole = STANDALONE, lastModel = "";
 const graphemes=new Intl.Segmenter(undefined,{granularity:"grapheme"});
 // The backend gives wide characters runs of their own. On a fixed grid each one gets exactly two
 // cells, since fallback fonts draw Hangul and other wide glyphs at their own widths.
@@ -37,7 +48,7 @@ function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
       role={run().link?"link":undefined} tabindex={run().link?0:undefined} style={{
       display:props.fixed?"inline-block":"inline",
       width:props.fixed?run().width+"ch":undefined,
-      color:run().fg, "background-color":!props.fixed||run().bg==="#16181d"?"transparent":run().bg,
+      color:run().fg, "background-color":!props.fixed||run().bg===terminalDefaultBackground?"transparent":run().bg,
       "font-weight":run().style&1?"bold":"normal",
       "font-style":run().style&2?"italic":"normal",
       "text-decoration":run().link||run().style&4?"underline":run().style&16?"line-through":"none",
@@ -49,10 +60,6 @@ function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
   </For>;
 }
 
-const labels = {
-  input:"입력", prompt:"", flow:"", stack:"",
-  note:"", progress:"", fixed:"", status:"", choice:"", surface:"터미널 화면", gap:"",
-};
 const activityLabels = {
   choice:"선택 대기", idle:"입력 대기", ended:"셸 종료", surface:"터미널 화면", prompt:"입력 대기",
   editing:"프롬프트", progress:"진행 표시", group:"출력", output:"출력",
@@ -99,7 +106,7 @@ function Message(props:{block:Block; rows:Row[]; line:number; calls?:Call[]; rev
     const runs=row.runs.slice();
     while(runs.length){
       const run=runs[runs.length-1]!;
-      if(run.bg!=="#16181d")break;
+      if(run.bg!==terminalDefaultBackground)break;
       const text=run.text.trimEnd();
       if(text){runs[runs.length-1]={...run,text,width:run.width-(run.text.length-text.length)};break;}
       runs.pop();
@@ -138,9 +145,8 @@ function Message(props:{block:Block; rows:Row[]; line:number; calls?:Call[]; rev
   return <article data-kind={kind()} data-line={props.line} data-owner={props.block.owner??undefined}>
     <Show when={kind()!=="gap"}>
       <Show when={copyable()}>
-        <button class={css.copy} title="이 출력 복사" onClick={copyText}>{copied()?"복사됨":"복사"}</button>
+        <button class={css.copy} data-tip="이 출력 복사" onClick={copyText}><Copy/> {copied()?"복사됨":"복사"}</button>
       </Show>
-      <Show when={labels[kind()]}><div class={css.label}>{labels[kind()]}</div></Show>
       <Show when={canFold()} fallback={
         <div class={css.content}>{lines(props.block.start,props.block.end,fixed())}</div>
       }>
@@ -180,8 +186,10 @@ const errors:Record<string,string>={
   closed:"셸이 종료되었습니다.",
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
   choice:"고른 모델이나 effort를 이 CLI에 쓸 수 없습니다. 선택을 확인하세요.",
+  prompt:"첫 메시지를 입력해 주세요.",
+  draft:"터미널에 입력 중인 명령이 있습니다. 터미널에서 먼저 확인해 주세요.",
   launch:"셸 프롬프트가 보일 때 새 채팅을 시작할 수 있습니다.",
-  unsent:"CLI 입력칸을 찾지 못해 보낸 내용을 넣지 못했어요. 입력창에 되돌려 두었으니 다시 보내 주세요.",
+  stale_menu:"CLI 화면이 변경되었습니다. 선택지를 다시 확인하세요.",
   resize:"터미널 크기를 조정하지 못했습니다.",
   // An agent with no details key keeps its fold as it is; nothing to report.
   expand:"",
@@ -211,7 +219,7 @@ function reportOf(frame:Frame,last:Reported):Reported{
 }
 export function Terminal(props:{tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void}){
   const [showKeys,setShowKeys]=createSignal(false);
-  const [chat,setChat]=createSignal(false);
+  const [chat,setChat]=createSignal(true);
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
   const [chatFrame,setChatFrame]=createSignal<Frame>();
   const frame=()=>chat()?chatFrame():terminalFrame();
@@ -236,6 +244,64 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(asChat)setChatFrame(()=>next);
     else setTerminalFrame(()=>next);
   }
+  const [role,setRole]=createSignal(lastRole);
+  const [model,setModel]=createSignal(lastModel);
+  const roles=createMemo(()=>chatRoles(work.state.project));
+  const catalog=createMemo(()=>catalogModels(work.state.project.catalog ?? defaultCatalog));
+  const [trial,setTrial]=createSignal<Choice>();
+  const selection=createMemo(()=>chatSelection(roles(),catalog(),role(),model(),agents(),trial()));
+  function tryChoice(next:Choice){
+    setTrial(()=>next);
+    setModel(()=>modelKey(next));
+  }
+  let checking=false;
+  const [firstMessage,setFirstMessage]=createSignal<{prompt:string;original:string}>();
+  const [unsent,setUnsent]=createSignal<string[]>([]);
+  let verification:{choice:Choice;prompt:string;next:number;attempts:number}|undefined;
+  function watchReply(choice:Choice,prompt:string){
+    const candidate=trial();
+    if(!candidate||familyKey(candidate)!==familyKey(choice))return;
+    verification={choice:{provider:choice.provider,model:choice.model,effort:candidate.effort===choice.effort?choice.effort:""},
+      prompt,next:0,attempts:0};
+  }
+  async function verifyReply(){
+    const task=verification;
+    if(!task||checking||performance.now()<task.next||frame()?.first_pending||frame()?.agent_wait)return;
+    if(task.attempts>=32||frame()?.ended){verification=undefined;return}
+    task.attempts++;
+    checking=true;
+    try{
+      if(!await answered(props.tab,task.choice,task.prompt)||task!==verification||disposed)return;
+      verification=undefined;
+      await rememberEntry(task.choice);
+      if(trial()&&familyKey(trial()!)===familyKey(task.choice)){
+        lastModel=modelKey(task.choice);
+        setTrial(()=>undefined);
+      }
+    }catch{
+      setError(()=>"모델 응답을 확인하거나 목록에 저장하지 못했습니다.");
+    }finally{
+      checking=false;
+      task.next=performance.now()+Math.min(15000,task.attempts*1500);
+    }
+  }
+  const [editingChoice,setEditingChoice]=createSignal<Part|null>(null);
+  const selectedProvider=()=>providerOf(agents(),selection().picked?.provider??"");
+  const selectedEntry=()=>selectedProvider()?.models.find(m=>m.id===selection().picked?.model);
+  function editChoice(part:Part, control:HTMLSelectElement){
+    if(control.value!==CUSTOM&&control.value!==REMOVE)return false;
+    const remove=control.value===REMOVE;
+    const picked=selection().picked;
+    control.value=picked?(part==="model"?familyKey(picked):modelKey(picked)):"";
+    if(remove&&picked){
+      void forgetEntry(picked,part).catch(()=>setError(()=>"목록에서 빼지 못했습니다."));
+    } else setEditingChoice(()=>part);
+    return true;
+  }
+  const [seenPrompt,setSeenPrompt]=createSignal(false);
+  const preparing=()=>!frame()?.ended&&!frame()?.agent&&(!seenPrompt()||!!frame()?.shell_prompt);
+  const centered=()=>preparing()&&!firstMessage()&&!unsent().length&&!archived().length&&!conversation().some(b=>b.turn!=null);
+  const [starting,setStarting]=createSignal(false);
   const [status,setStatus]=createSignal(native?"연결 중":"데스크톱 앱에서 열어 주세요");
   const [error,setError]=createSignal("");
   const [elapsed,setElapsed]=createSignal<number|null>(null);
@@ -490,7 +556,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     pending++;
     const result=queue.then(()=>send(props.tab,input)).then(()=>{
       wake(true);
-      if(chat()&&typeof input==="object"&&("Key" in input||"Submit" in input||"Launch" in input||"ChatClick" in input))navigate();
+      if(chat()&&typeof input==="object"&&("Key" in input||"StartupKey" in input||"Submit" in input||"LaunchChat" in input||"ChatClick" in input))navigate();
       return true;
     },e=>{
       const message=errors[String(e)]??"입력을 전달하지 못했습니다.";
@@ -500,33 +566,48 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     queue=result.then(()=>{});
     return result;
   }
-  /** A new chat: the agent's command goes to the shell's prompt. */
-  async function launch(model:ChatModel){
-    if(!await write({Launch:{provider:model.provider,model:model.model,effort:model.effort}}))
-      return error()||"새 채팅을 시작하지 못했습니다.";
-    setError(()=>"");
-    if(!chat())switchMode(true);
-    focus();
-    return null;
-  }
-  const newChat=()=>openNewChat({ready:()=>!!frame()?.shell_prompt,launch});
-  async function submit(){
-    if(writing||composing)return;
-    writing=true;
-    const value=composer.value;
+  async function submit(retry?:string){
+    if(writing||composing||!live()||frame()?.first_pending)return;
+    const value=retry??composer.value;
+    const first=preparing();
+    const {picked,role:as}=selection();
+    if(first&&(editingChoice()||!frame()?.shell_prompt||!picked||!value.trim()))return;
     const answering=state()==="choice";
-    if(await write({Submit:value})){
-      if(composer.value===value)composer.value="";
-      if(!answering)markSubmission();
-      feed.scrollTop=feed.scrollHeight;
+    if(retry!==undefined&&!first&&(answering||!frame()?.agent))return;
+    writing=true;
+    try {
+      if(first)setStarting(()=>true);
+      const input:Input=first&&picked ? {LaunchChat:{
+        choice:{provider:picked.provider,model:picked.model,effort:picked.effort},
+        prompt:as===STANDALONE||value.startsWith(`role: ${as}\n\n`)?value:`role: ${as}\n\n${value}`,
+      }} : {Submit:value};
+      if(await write(input)){
+        if(first&&picked){
+          lastRole=as;
+          if(typeof input==="object"&&"LaunchChat" in input){
+            const prompt=input.LaunchChat.prompt;
+            setFirstMessage(()=>({prompt,original:value}));
+            watchReply(picked,input.LaunchChat.prompt);
+          }
+          if(!trial()||familyKey(trial()!)!==familyKey(picked))lastModel=modelKey(picked);
+          setError(()=>"");
+        }
+        if(!first&&!answering&&frame()?.agent)watchReply(frame()!.agent!,value);
+        if(retry!==undefined)setUnsent(items=>items.slice(1));
+        else if(composer.value===value)composer.value="";
+        if(!answering)markSubmission();
+        feed.scrollTop=feed.scrollHeight;
+      }
+    } finally {
+      writing=false;
+      setStarting(()=>false);
+      if(props.active)focus();
     }
-    writing=false;
-    focus();
   }
   /** In chat, while the composer doesn't have focus, arrows, Enter and Esc go to the agent; other
    * fields, dialogs and menus keep theirs, and Enter still presses a focused button or link. */
   function agentKey(e:KeyboardEvent){
-    if(!props.active||!chat()||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!/^(Arrow|Enter$|Escape$)/.test(e.key))return;
+    if(!props.active||!chat()||preparing()||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!/^(Arrow|Enter$|Escape$)/.test(e.key))return;
     const at=document.activeElement;
     if(at===composer||at instanceof HTMLElement&&(at.isContentEditable||at.closest("input,textarea,select,dialog,[role=dialog],[role=menu]")||
       e.key==="Enter"&&at.closest("button,a,summary,[data-link]")))return;
@@ -605,26 +686,43 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     setStatus(()=>"연결 실패");
     setError(()=>"로컬 셸에 연결하지 못했습니다.");
   }
-  // Prompts the agent never took go back into the composer, after anything typed since.
+  const question=()=>chat()&&props.active&&frame()?.startup_menu!=null?frame()?.blocks.find(b=>b.kind==="choice"):undefined;
+  const menuRows=createMemo(()=>{
+    const block=question();
+    return block?frame()!.rows.slice(block.start,block.end):[];
+  });
+  let menu!:HTMLDialogElement;
+  let confirmChoice!:HTMLButtonElement;
+  function menuKey(key:string){
+    const revision=frame()?.startup_menu;
+    if(revision!=null)void write({StartupKey:{revision,key}});
+  }
+  createEffect(()=>!!question(),open=>{
+    if(!open)return;
+    menu.showModal();
+    return ()=>menu.close();
+  });
   function restoreUnsent(next:Frame){
     const seq=next.unsent?.seq??0;
     const first=unsentSeq===undefined;
     if(seq===unsentSeq)return;
     unsentSeq=seq;
     if(first||!next.unsent)return;
-    const back=next.unsent.texts.join("\n\n");
-    composer.value=composer.value?`${composer.value}\n\n${back}`:back;
-    setError(()=>errors.unsent!);
+    const firstSend=firstMessage();
+    const back=next.unsent.texts.map((text,i)=>i===0&&text===firstSend?.prompt?firstSend.original:text);
+    verification=undefined;
+    setUnsent(items=>[...items,...back]);
   }
   async function poll(){
     if(disposed||polling)return;
     polling=true;
     try{
-      const shown=!!viewport().clientHeight;
+      const shown=!!session.clientHeight;
       if((shown||performance.now()-hiddenRead>=HIDDEN_READ_MS)&&!window.getSelection()?.toString()){
         if(!shown)hiddenRead=performance.now();
         let next:Frame|null;
-        if(chat()){
+        const readingChat=chat();
+        if(readingChat){
           const view=await readChat(props.tab,cursor);
           if(disposed)return;
           if(view)cursor=keep(archived,setArchived,cursor,view);
@@ -645,8 +743,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
             setReceiving(()=>true);
             quiet=window.setTimeout(()=>setReceiving(()=>false),800);
           }
-          present(next,chat());
+          if(next.shell_prompt||next.agent)setSeenPrompt(()=>true);
+          const ready=frame()?.first_pending&&!next.first_pending&&!next.ended;
+          present(next,readingChat);
+          if(ready&&props.active&&chat()&&document.activeElement===document.body)requestAnimationFrame(focus);
           restoreUnsent(next);
+          if(!next.first_pending&&(next.agent||next.shell_prompt||next.ended))setFirstMessage(()=>undefined);
           agentRunning=!!next.agent;
           reportsSending=next.reports.sending;
           const report=reportOf(next,reported);
@@ -670,11 +772,11 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           woken=false;
           if(await rest(props.tab).catch(()=>false)){
             if(disposed)return;
-            if(!woken&&!props.active&&!viewport().clientHeight){resting=true;return}
+            if(!woken&&!props.active&&!session.clientHeight){resting=true;return}
           }
         }
       }
-      timer=window.setTimeout(poll,!viewport().clientHeight?300:performance.now()<fastUntil?16:50);
+      timer=window.setTimeout(poll,!session.clientHeight?300:performance.now()<fastUntil?16:50);
     }catch{fail()}finally{polling=false}
   }
   // Dropped files: the backend quotes the paths for the local shell, then they go where
@@ -705,6 +807,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     try{
       size=await configuredSize();
       cursor={epoch:0,turn:null,tail:0};
+      setSeenPrompt(()=>false);
       setArchived(()=>[]);
       setShownCalls(()=>new Map());
       const loaded=await start(props.tab,size,props.directory);
@@ -719,6 +822,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   }
   onSettled(()=>{
     if(!native)return;
+    void ensureAgents().catch(()=>setError(()=>"사용자 모델 목록을 읽지 못했습니다."));
     // Handle links before a native details/summary toggles or the terminal takes focus.
     for(const pane of [feed,surface]){
       pane.addEventListener("click",activate,true);
@@ -732,6 +836,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       void write({Resize:next});
     });
     const clock=window.setInterval(()=>{
+      void verifyReply();
       if(sentAt!==undefined)setElapsed(()=>Math.floor((Date.now()-sentAt!)/1000));
     },1000);
     feed.addEventListener("click",toggleDetails);
@@ -770,6 +875,31 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     };
   });
   return <section ref={session} class={css.session} aria-label="로컬 셸" data-dropping={dropping()?"yes":undefined}>
+    <dialog ref={menu} class={css.startupDialog} aria-label="CLI 시작 확인"
+      onCancel={e=>{e.preventDefault();switchMode(false)}}
+      onKeyDown={e=>{
+        if(["ArrowUp","ArrowDown","y","n"].includes(e.key)&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.isComposing){
+          e.preventDefault();menuKey(e.key);
+          if(e.key.startsWith("Arrow"))confirmChoice.focus();
+        }
+      }}>
+      <strong>CLI 시작 확인</strong>
+      <div class={css.menuText} aria-live="polite">
+        <For each={menuRows()} keyed={false}>{row=>
+          <div><Line row={row()} fixed={false}/></div>}
+        </For>
+      </div>
+      <div class={css.choices}>
+        <button onClick={()=>switchMode(false)}>터미널에서 보기</button>
+        <Show when={menuRows().some(row=>/\by\s*\/\s*n\b/i.test(row.runs.map(r=>r.text).join("")))}>
+          <button onClick={()=>menuKey("n")}>N</button>
+          <button onClick={()=>menuKey("y")}>Y</button>
+        </Show>
+        <button aria-label="이전 선택지" onClick={()=>menuKey("ArrowUp")}>↑</button>
+        <button aria-label="다음 선택지" onClick={()=>menuKey("ArrowDown")}>↓</button>
+        <button ref={confirmChoice} onClick={()=>menuKey("Enter")}>선택 확정 (Enter)</button>
+      </div>
+    </dialog>
     <header class={css.header}>
       <strong>❯_　로컬 셸</strong>
       <span role="status" data-live={live()?"yes":"no"}>{status()}</span>
@@ -777,19 +907,20 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         <button onClick={connect}>다시 연결</button>
       </Show>
       <div class={css.tabs}>
-        <button aria-pressed={chat()?"false":"true"} onClick={()=>switchMode(false)}>터미널</button>
-        <button aria-pressed={chat()?"true":"false"} onClick={()=>switchMode(true)}>채팅</button>
+        <SlideToggle label="보기 방식" value={chat()?"chat":"terminal"}
+          options={[{value:"chat",label:"채팅",icon:<MessagesSquare/>},{value:"terminal",label:"터미널",icon:<SquareTerminal/>}]}
+          pick={value=>switchMode(value==="chat")}/>
       </div>
     </header>
-    <Show when={error()}><button role="alert" onClick={()=>setError(()=>"")}>{error()}　×</button></Show>
+    <Snackbar message={error()} urgent dismiss={()=>setError(()=>"")}/>
     <Show when={source()} keyed>{file=>
       <SourceDialog source={file} close={()=>{setSource(()=>null);requestAnimationFrame(focus)}}/>}
     </Show>
-    <div class={css.output} onContextMenu={outputMenu}>
+    <div class={css.output} data-mode={chat()?"chat":"terminal"}>
       <Show when={dropping()}>
         <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
       </Show>
-      <div class={css.surface} ref={surface} aria-hidden={chat()?"true":"false"}
+      <div class={css.surface} ref={surface} inert={chat()} onContextMenu={outputMenu} aria-hidden={chat()?"true":"false"}
         onClick={clickSurface} onWheel={wheelSurface}>
         <span class={css.measure} ref={measure}>M</span>
         <For each={terminalFrame()?.rows??[]} keyed={false}>{row=>
@@ -808,7 +939,9 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
           onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
       </div>
-      <div class={css.feed} ref={feed} hidden={!chat()}>
+      <div class={css.terminalHint} aria-hidden={chat()?"true":"false"}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
+      <div class={css.chatPage} inert={!chat()} aria-hidden={chat()?"false":"true"} data-preparing={preparing()?"yes":undefined} data-centered={centered()?"yes":undefined}>
+      <div class={css.feed} ref={feed} hidden={centered()} onContextMenu={outputMenu}>
         <For each={archived()} keyed={turn=>turn.id}>{turn=>
           <For each={turn().entries} keyed={false}>{entry=>
             <div data-frozen style={{display:"contents"}}>
@@ -822,14 +955,128 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           <Message block={block()} rows={chatFrame()!.rows} line={chatFrame()!.first+block().start}
             calls={shownCalls().get(chatFrame()!.first+block().start)} reveal={reveal}/>}
         </For>
-        <Show when={chatFrame()?.settling}>
+        <Show when={unsent()[0]}>{text=>
+          <div>
+            <article data-kind="input" class={css.outgoing}>{text()}</article>
+            <div class={css.delivery}>
+              <button disabled={!live()||starting()||!!frame()?.first_pending||state()==="choice"}
+                onClick={()=>void submit(text())}>다시 보내기</button>
+              <button onClick={()=>{
+                composer.value+=(composer.value?"\n\n":"")+text();
+                setUnsent(items=>items.slice(1));
+                composer.focus();
+              }}>수정</button>
+              <button onClick={()=>setUnsent(items=>items.slice(1))}>닫기</button>
+            </div>
+          </div>}
+        </Show>
+        <Show when={firstMessage()}>{message=>
+          <div>
+            <article data-kind="input" class={css.outgoing}>{message().original}</article>
+            <div class={css.delivery}>
+              <button onClick={()=>void write("CancelFirst")}>전송 취소</button>
+            </div>
+          </div>}
+        </Show>
+        <Show when={firstMessage()||chatFrame()?.settling}>
           <article data-kind="pending" role="status" aria-label="응답 기다리는 중">
             <span class={css.dots}><i/><i/><i/></span>
           </article>
         </Show>
       </div>
+      <footer class={css.footer}>
+      <Show when={!preparing()}>
+        <div class={css.activity}>
+          <span role="status" data-active={receiving()?"yes":"no"}>
+            {live()?(receiving()&&state()==="output"?"출력 수신 중":activityLabels[state()]):status()}
+            {activity()?.percent!=null&&!activityLine()?" · "+activity()!.percent+"%":""}
+          </span>
+          <Show when={live()&&activityLine()}>
+            <span class={css.current} data-tip={activityLine()}>{activityLine()}</span>
+          </Show>
+          <Show when={elapsed()!==null&&live()}>
+            <span>전송 후 {Math.floor(elapsed()!/60)}분 {elapsed()!%60}초</span>
+          </Show>
+          <button aria-expanded={showKeys()?"true":"false"} onClick={()=>setShowKeys(v=>!v)}><Keyboard/> 터미널 키</button>
+          <button disabled={!live()} data-tip="Ctrl+C 전송" onClick={interrupt}>중단 요청</button>
+        </div>
+        <Show when={showKeys()}>
+          <div class={css.keys} role="group" aria-label="터미널에 키 하나만 전송">
+            {terminalKeys.map(([label,key])=>
+              <button disabled={!live()} data-tip={key+" 키만 전송"} onClick={()=>pressKey(key)}>{label}</button>)}
+          </div>
+        </Show>
+      </Show>
+      <Show when={native&&frame()?.agent}>{running=>
+        <div hidden={!chat()}>
+          <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()||!!frame()?.first_pending}
+            onTrial={tryChoice} onSwitch={next=>void write({Switch:next})}
+            onError={message=>setError(()=>message)}/>
+        </div>}
+      </Show>
+      <Show when={chat()&&agentInfo().length}>
+        <div class={css.agentInfo} aria-label="에이전트 정보">
+          <For each={agentInfo().flatMap(b=>chatFrame()!.rows.slice(b.start,b.end))} keyed={false}>{row=>
+            <div><Line row={row()} fixed={false} trim/></div>}
+          </For>
+        </div>
+      </Show>
+      <Show when={centered()}>
+        <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
+      </Show>
+      <div class={css.compose}>
+        <textarea ref={composer} rows={preparing()?4:2} disabled={native&&!live()||!!frame()?.first_pending} aria-label={preparing()?"첫 메시지":"셸에 보낼 내용"}
+          placeholder={preparing()?"작업할 내용이나 질문을 입력하세요":state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
+          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
+        <Show when={preparing()}>
+          <div class={css.choices}>
+            <Dropdown data-dropdown="quiet" aria-label="역할" disabled={starting()||!!editingChoice()} onChange={e=>{
+              const key=e.currentTarget.value;
+              setRole(()=>key); setModel(()=>"");
+            }}>
+              <option value={STANDALONE} selected={selection().role===STANDALONE}>단독</option>
+              <For each={roles()} keyed={r=>r.key}>{r=><option value={r().key} selected={selection().role===r().key}>{r().name}</option>}</For>
+            </Dropdown>
+            <Dropdown data-dropdown="quiet" aria-label="모델" disabled={starting()||!!editingChoice()||(!selection().picked&&!agents())}
+              onChange={e=>{
+                if(editChoice("model",e.currentTarget))return;
+                const family=e.currentTarget.value;
+                const next=selection().models.find(m=>familyKey(m)===family);
+                if(next)setModel(()=>modelKey(next));
+              }}>
+              <Show when={!selection().picked}><option value="" disabled selected>모델 선택</option></Show>
+              <For each={selection().families} keyed={familyKey}>{m=><option value={familyKey(m())}
+                selected={selection().picked?.provider===m().provider&&selection().picked?.model===m().model}>
+                {m().provider} · {m().model}</option>}</For>
+              <Show when={agents()?.providers.length}><option value={CUSTOM}>전체 모델명 직접 입력…</option></Show>
+              <Show when={selectedEntry()?.custom}><option value={REMOVE}>사용자 모델 목록에서 빼기</option></Show>
+            </Dropdown>
+            <Dropdown data-dropdown="quiet" aria-label="Effort" disabled={starting()||!!editingChoice()||!selection().picked||(!selectedProvider()?.effort&&selection().efforts.length<2)}
+              onChange={e=>{if(editChoice("effort",e.currentTarget))return;const key=e.currentTarget.value;setModel(()=>key)}}>
+              <For each={selection().efforts} keyed={modelKey}>{m=><option value={modelKey(m())}
+                selected={selection().picked===m()}>{m().effort||"기본 강도"}</option>}</For>
+              <Show when={selectedProvider()?.effort}><option value={CUSTOM}>Effort 직접 입력…</option></Show>
+              <Show when={selectedEntry()?.custom_efforts?.includes(selection().picked?.effort??"")}><option value={REMOVE}>이 Effort 빼기</option></Show>
+            </Dropdown>
+          </div>
+        </Show>
+        <button aria-label="전송" disabled={!live()||!!frame()?.first_pending||starting()||preparing()&&(!!editingChoice()||!frame()?.shell_prompt||!selection().picked)}
+          onClick={()=>void submit()}><Show when={!preparing()}>전송 </Show><ArrowUp/></button>
+        <Show when={preparing()&&editingChoice()} keyed>{part=>
+          <CustomChoice part={part} current={selection().picked??{provider:"",model:"",effort:""}}
+            cancel={()=>setEditingChoice(()=>null)} added={next=>{
+              tryChoice(next);
+              setEditingChoice(()=>null);
+            }}/> }
+        </Show>
+      </div>
+      <Show when={preparing()}>
+        <span class={css.guidance}>{!selection().picked?"프로젝트에 사용할 모델이 없습니다.":
+          starting()?"에이전트 시작 중…":native&&!frame()?.shell_prompt?"셸이 준비되면 전송할 수 있습니다.":selection().fallback?"역할에 지정된 모델이 없어 전체 목록을 표시합니다.":"Enter로 전송 · Shift+Enter로 줄바꿈"}</span>
+      </Show>
+      </footer>
+      </div>
     </div>
-    <footer class={css.footer}>
       <Show when={reports()?.count||reports()?.sending||reports()?.interrupted}>
         <div class={css.activity}>
           <span role="status">{reports()?.sending?"보고 전송·입력 복원 중":chat()?"워커 보고":"사용자 직접 제어 · 워커 보고"} {reports()?.count}건 대기</span>
@@ -843,55 +1090,5 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           </div>
         </Show>
       </Show>
-      <Show when={chat()}>
-        <div class={css.activity}>
-          <span role="status" data-active={receiving()?"yes":"no"}>
-            {live()?(receiving()&&state()==="output"?"출력 수신 중":activityLabels[state()]):status()}
-            {activity()?.percent!=null&&!activityLine()?" · "+activity()!.percent+"%":""}
-          </span>
-          <Show when={live()&&activityLine()}>
-            <span class={css.current} title={activityLine()}>{activityLine()}</span>
-          </Show>
-          <Show when={elapsed()!==null&&live()}>
-            <span>전송 후 {Math.floor(elapsed()!/60)}분 {elapsed()!%60}초</span>
-          </Show>
-          <button aria-expanded={showKeys()?"true":"false"} onClick={()=>setShowKeys(v=>!v)}>터미널 키</button>
-          <button disabled={!live()} title="Ctrl+C 전송" onClick={interrupt}>중단 요청</button>
-        </div>
-        <Show when={showKeys()}>
-          <div class={css.keys} role="group" aria-label="터미널에 키 하나만 전송">
-            {terminalKeys.map(([label,key])=>
-              <button disabled={!live()} title={key+" 키만 전송"} onClick={()=>pressKey(key)}>{label}</button>)}
-          </div>
-        </Show>
-      </Show>
-      <div hidden={chat()}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
-      <Show when={native&&chat()&&!frame()?.agent}>
-        <div class={css.activity}>
-          <button disabled={!live()||!frame()?.shell_prompt} title={frame()?.shell_prompt?"":"셸 프롬프트가 보일 때 시작할 수 있어요"}
-            onClick={newChat}>＋ 새 채팅</button>
-        </div>
-      </Show>
-      <Show when={native&&frame()?.agent}>{running=>
-        <div hidden={!chat()}>
-          <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()}
-            onSwitch={next=>void write({Switch:next})}
-            onError={message=>setError(()=>message)}/>
-        </div>}
-      </Show>
-      <Show when={chat()&&agentInfo().length}>
-        <div class={css.agentInfo} aria-label="에이전트 정보">
-          <For each={agentInfo().flatMap(b=>chatFrame()!.rows.slice(b.start,b.end))} keyed={false}>{row=>
-            <div><Line row={row()} fixed={false} trim/></div>}
-          </For>
-        </div>
-      </Show>
-      <div hidden={!chat()} class={css.compose}>
-        <textarea ref={composer} rows={2} disabled={!live()} aria-label="셸에 보낼 내용"
-          placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
-          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
-        <button disabled={!live()} onClick={submit}>전송 ↑</button>
-      </div>
-    </footer>
   </section>;
 }

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** A tab is one terminal session; its id is the session key. */
-export type Tab = { id:string; name:string };
+export type Tab = { id:string; name:string; parent?:string; folded?:boolean };
 /** A workspace is a working folder (null: home) with its own tabs. */
 export type WorkspaceEntry = { id:string; name:string; folder:string|null; collapsed:boolean; tabs:Tab[]; active:string|null };
 export type Layout = { workspaces:WorkspaceEntry[]; active:string|null };

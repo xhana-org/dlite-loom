@@ -1,3 +1,4 @@
+import { Dropdown } from "../../../shared/components/Dropdown";
 import { acceptsScript, formatExtension, formatOf, formats, type Format, isOrchestrator, kindLabel } from "../state/graph";
 import { ReportSettings } from "./ReportSettings";
 import { PropertyField } from "./PropertyField";
@@ -70,7 +71,7 @@ function Stack() {
                 </Show>
               }
             >
-              <select
+              <Dropdown
                 aria-label="공용 파일 선택"
                 onChange={(e) => w.change(item().id, e.currentTarget.value)}
               >
@@ -81,14 +82,14 @@ function Stack() {
                     </option>
                   )}
                 </For>
-              </select>
+              </Dropdown>
               <Show when={p.scripts.find(s => s.id === item().value)?.actions?.length}>
-                <select aria-label="스크립트 기능" onChange={e => w.chooseAction(item().id,e.currentTarget.value)}>
+                <Dropdown aria-label="스크립트 기능" onChange={e => w.chooseAction(item().id,e.currentTarget.value)}>
                   <option value="" selected={!item().action}>파일만 참조</option>
                   <For each={p.scripts.find(s => s.id === item().value)?.actions}>
                     {a => <option value={a.id} selected={item().action === a.id}>{a.name}</option>}
                   </For>
-                </select>
+                </Dropdown>
               </Show>
             </Show>
           </div>
@@ -120,7 +121,7 @@ export function Inspector(props:{collapse:()=>void}) {
         <Show when={single() && w.node} fallback={<span class={grow} />}>
           <span class={muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
           <div class={css.nodeHeading}>
-          <input class={css.title} aria-label="노드 이름" title="클릭해서 이름 수정 · 비우면 문서 첫 줄"
+          <input class={css.title} aria-label="노드 이름" data-tip="클릭해서 이름 수정 · 비우면 문서 첫 줄"
             value={w.node?.name ?? ""}
             onChange={e => w.rename(e.currentTarget.value)}
             onKeyDown={e => {
@@ -130,12 +131,12 @@ export function Inspector(props:{collapse:()=>void}) {
             }}/>
           <Show when={w.node?.kind !== "Model" && w.node?.kind !== "Script"}>
             <span class={css.formatPicker}>
-            <select class={css.fileFormat} aria-label="파일 형식"
+            <Dropdown data-dropdown="inline" aria-label="파일 형식"
               onChange={e => w.format(e.currentTarget.value as Format)}>
               <For each={formats}>{format =>
                 <option value={format} selected={formatOf(w.node?.path ?? "") === format}>{formatExtension(format)}</option>}
               </For>
-            </select>
+            </Dropdown>
             </span>
           </Show>
           </div>
@@ -167,11 +168,11 @@ export function Inspector(props:{collapse:()=>void}) {
                 </Show>
                 <Show when={w.node?.kind === "Agent"}>
                   <label>모델
-                    <select onChange={e => w.patch({model:e.currentTarget.value})}>
+                    <Dropdown onChange={e => w.patch({model:e.currentTarget.value})}>
                       <For each={p.catalog?.flatMap(provider => provider.models.map(model => model.name))}>
                         {model => <option selected={model === w.node?.model}>{model}</option>}
                       </For>
-                    </select>
+                    </Dropdown>
                   </label>
                 </Show>
               </div>

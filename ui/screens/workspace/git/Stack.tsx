@@ -88,7 +88,7 @@ export function Stack(props:{overview:GitOverview; revision:number}) {
       const id = () => layerId(layer().key);
       const kind = () => layer().key.kind;
       return <div class={css.floor}>
-        <span class={css.level} title="층">{floors()-index()}</span>
+        <span class={css.level} data-tip="층">{floors()-index()}</span>
         <section class={[css.card, css.tone[kind()]]}>
           <button class={css.head} aria-expanded={open().includes(id())?"true":"false"} onClick={()=>toggleLayer(layer())}>
             <span class={css.badge}>{kind()==="unstaged"?"작업 트리":kind()==="staged"?"스테이징":layer().commit?.short ?? ""}</span>
@@ -107,7 +107,7 @@ export function Stack(props:{overview:GitOverview; revision:number}) {
                 <For each={loaded} keyed={f=>fileId(layer().key,f)} fallback={<div class={css.note}>바뀐 파일이 없어요.</div>}>{f=>{
                   const fid = () => fileId(layer().key,f());
                   return <>
-                    <button class={css.file} aria-expanded={openFiles().includes(fid())?"true":"false"} onClick={()=>toggleFile(layer().key,f())} title={CHANGE[f().change][1]}>
+                    <button class={css.file} aria-expanded={openFiles().includes(fid())?"true":"false"} onClick={()=>toggleFile(layer().key,f())} data-tip={CHANGE[f().change][1]}>
                       <span class={[css.letter, css.letterTone[f().change]]}>{CHANGE[f().change][0]}</span>
                       <span class={css.filePath}>{f().from ? f().from + " → " + f().path : f().path}</span>
                       <span class={css.meta}>

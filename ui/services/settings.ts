@@ -3,6 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 
 /** The backend (core/policy) owns the keys, their defaults and limits; this mirrors their names and types. */
 export type SettingValues = {
+  "appearance.largeText": boolean;
+  "appearance.highContrast": boolean;
+  "appearance.reduceMotion": boolean;
   "chat.historyLines": number;
   "usage.showUsed": boolean;
   "terminal.columns": number;

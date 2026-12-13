@@ -1,3 +1,4 @@
+import { FolderOpen, Save, SaveAll as FileSaveAs, Upload, Plus } from "@lucide/solid";
 import { watchClose, closeWindow } from "../../services/window";
 import { layoutSession } from "./state/layout";
 import { action, createEffect, onSettled, createMemo, createSignal, Show } from "solid-js";
@@ -180,7 +181,7 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
           </>
         }
       >
-        <span class={grow} title={target()?.path ?? ""}>
+        <span class={grow} data-tip={target()?.path ?? ""}>
           {target()?.path ?? "새 프로젝트"}
         </span>
         <span class={dirty() ? css.changed : muted} role="status">
@@ -195,23 +196,23 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
                 : "미저장"}
         </span>
         <button disabled={busy()} onClick={() => void run("routing")}>
-          새 파이프라인
+          <Plus/> 새 파이프라인
         </button>
-        <button disabled={busy()} title="Ctrl+O" onClick={() => void run("open")}>
-          열기
+        <button disabled={busy()} data-tip="Ctrl+O" onClick={() => void run("open")}>
+          <FolderOpen/> 열기
         </button>
-        <button disabled={busy()} title="Ctrl+S" onClick={() => void run("save")}>
-          저장
+        <button disabled={busy()} data-tip="Ctrl+S" onClick={() => void run("save")}>
+          <Save/> 저장
         </button>
-        <button disabled={busy()} title="Ctrl+Shift+S" onClick={() => void run("saveAs")}>
-          다른 이름으로 저장
+        <button disabled={busy()} data-tip="Ctrl+Shift+S" onClick={() => void run("saveAs")}>
+          <FileSaveAs/> 다른 이름으로 저장
         </button>
         <button
           disabled={busy()}
           class={css.exportButton}
           onClick={() => props.onExport()}
         >
-          내보내기
+          <Upload/> 내보내기
         </button>
       </Show>
       <Show when={error()}>

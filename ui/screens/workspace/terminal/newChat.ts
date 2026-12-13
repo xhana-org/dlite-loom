@@ -1,35 +1,69 @@
-import { createSignal } from "solid-js";
-import { closeDialog, openDialog } from "../interactions/dialog";
-import { buildNewChatDialog, catalogModels, chatRoles, STANDALONE, type ChatModel } from "../interactions/dialogs";
-import { defaultCatalog } from "../state/models";
-import { work as w } from "../state/workspaceStore";
+import type { Catalog } from "../../../services/agents";
+import type { Project, Provider as CatalogProvider } from "../../../services/bake";
 
-// The last role and model picked stay picked for the next new chat in any tab.
-const [role,setRole] = createSignal(STANDALONE);
-const [model,setModel] = createSignal("");
-const [busy,setBusy] = createSignal(false);
-const [failure,setFailure] = createSignal("");
+/** 새 채팅이 시작할 에이전트 — 터미널의 Choice와 같은 모양(빈 effort는 CLI 기본). */
+export interface ChatModel { provider: string; model: string; effort: string; when?: string }
+/** 프로젝트의 역할 하나. key는 bake가 라우팅에 쓰는 이름(키가 비면 노드 이름). */
+export interface ChatRole { key: string; name: string; models: ChatModel[] }
 
-/** Opens the new-chat dialog for one tab. Roles and models come from the project open in the graph. */
-export function openNewChat(tab:{ ready:()=>boolean; launch:(model:ChatModel, role:string)=>Promise<string|null> }) {
-  setFailure(()=>"");
-  openDialog("new-chat",()=>buildNewChatDialog({
-    roles:chatRoles(w.state.project),
-    catalog:catalogModels(w.state.project.catalog ?? defaultCatalog),
-    role:role(), model:model(), ready:tab.ready(), busy:busy(), failure:failure(),
-    pickRole:key=>{ setRole(()=>key); setModel(()=>""); },
-    pickModel:key=>setModel(()=>key),
-    create:(picked,as)=>void start(tab,picked,as),
-    close:()=>closeDialog("new-chat"),
-  }));
+/** 단독 세션. 이 키의 역할 노드는 목록에서 빠진다. */
+export const STANDALONE = "standalone";
+
+/** 그래프의 역할 노드들과, 각 역할 아래 모델 노드에서 켠 모델. 같은 키는 처음 것만. */
+export function chatRoles(project: Pick<Project, "nodes">): ChatRole[] {
+  const roles: ChatRole[] = [];
+  for (const node of project.nodes) {
+    if (node.kind !== "Role") continue;
+    const key = node.key?.trim() || node.name.trim();
+    if (!key || key === STANDALONE || roles.some((role) => role.key === key)) continue;
+    const models = (node.docked ?? [])
+      .map((id) => project.nodes.find((n) => n.id === id))
+      .filter((n) => n?.kind === "Model")
+      .flatMap((n) => n?.choices ?? [])
+      .filter((c) => !c.off && c.provider && c.model)
+      .map((c) => ({ provider: c.provider, model: c.model, effort: c.effort ?? "", when: c.when }));
+    roles.push({ key, name: node.name.trim() || key, models });
+  }
+  return roles;
 }
 
-async function start(tab:{ launch:(model:ChatModel, role:string)=>Promise<string|null> }, picked:ChatModel, as:string) {
-  if(busy())return;
-  setBusy(()=>true);
-  setFailure(()=>"");
-  const problem = await tab.launch(picked,as);
-  setBusy(()=>false);
-  if(problem)setFailure(()=>problem);
-  else closeDialog("new-chat");
+/** 모델 노드들이 함께 쓰는 모델 정의를 provider · model · effort 한 줄씩 펼친 것. */
+export function catalogModels(catalog: readonly CatalogProvider[]): ChatModel[] {
+  return catalog.flatMap((p) => p.models.flatMap((m) =>
+    m.efforts.length
+      ? m.efforts.map((e) => ({ provider: p.name, model: m.name, effort: e.name, when: e.when ?? m.when }))
+      : [{ provider: p.name, model: m.name, effort: "", when: m.when }]));
+}
+
+export const modelKey = (m: ChatModel) => [m.provider, m.model, m.effort].join("\t");
+
+export const familyKey = (m:ChatModel) => [m.provider,m.model].join("\t");
+
+export function chatSelection(roles:ChatRole[], catalog:ChatModel[], roleKey:string, selected:string, agents?:Catalog, trial?:ChatModel) {
+  const role = roles.find(r=>r.key===roleKey);
+  const models = [...(role?.models.length ? role.models : catalog)];
+  const keys = new Set(models.map(modelKey));
+  for(const provider of agents?.providers??[]){
+    for(const model of provider.models){
+      if(!model.custom)continue;
+      for(const effort of ["", ...model.efforts]){
+        const extra={provider:provider.key,model:model.id,effort};
+        if(keys.has(modelKey(extra)))continue;
+        keys.add(modelKey(extra));
+        models.push(extra);
+      }
+    }
+  }
+  if(trial){
+    const provider=agents?.providers.find(p=>p.key===trial.provider);
+    const levels=provider?.models.find(m=>m.id===trial.model)?.efforts??provider?.efforts??[];
+    for(const effort of new Set(["",...levels,trial.effort])){
+      const extra={...trial,effort};
+      if(!keys.has(modelKey(extra)))models.push(extra);
+    }
+  }
+  const picked = models.find(m=>modelKey(m)===selected) ?? models[0];
+  const families = [...new Map(models.map(m=>[familyKey(m),m])).values()];
+  const efforts = picked ? models.filter(m=>familyKey(m)===familyKey(picked)) : [];
+  return {role:role?.key ?? STANDALONE,models,picked,families,efforts,fallback:!!role&&!role.models.length};
 }

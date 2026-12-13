@@ -1,3 +1,4 @@
+import { Dropdown } from "../../../shared/components/Dropdown";
 import { createSignal, For, Show } from "solid-js";
 import { formatLabel, properties, type PropertyKind } from "../state/blocks";
 import { work as w } from "../state/workspaceStore";
@@ -37,13 +38,13 @@ export function PropertyField(props:{
       <Show when={props.hint}><small>{props.hint}</small></Show>
     </span>
     <div class={css.propertyValue}>
-      <select aria-label={label()} onChange={e => choose(e.currentTarget.value)}>
+      <Dropdown aria-label={label()} onChange={e => choose(e.currentTarget.value)}>
         <option value="" selected={custom()}>직접입력</option>
         <Show when={!value() && !manual()}><option disabled selected value="unset">선택 안 함</option></Show>
         <For each={definition().options}>{option =>
           <option value={option} selected={!custom() && value() === option}>{props.kind === "ReportType" ? formatLabel(option) : option}</option>}
         </For>
-      </select>
+      </Dropdown>
       <Show when={custom()}>
         <input ref={el => {input = el;}} aria-label={label()+" 직접입력"}
           placeholder="직접입력" value={value()}

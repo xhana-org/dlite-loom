@@ -96,7 +96,7 @@ export function Scripts() {
               <div class={css.row}>
                 <ScriptChoice script={s().id}/>
                 <span class={muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
-                <Show when={s().body !== undefined} fallback={<span class={grow} title={s().path}>{s().path}</span>}>
+                <Show when={s().body !== undefined} fallback={<span class={grow} data-tip={s().path}>{s().path}</span>}>
                   <input class={grow} data-field="path" aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
                 </Show>
                 <button
@@ -142,7 +142,7 @@ export function Scripts() {
                         <button disabled={busy()} onClick={() => void run(s().path,[a().command ?? "",a().flags,a().args])}>기능 실행</button>
                       </Show>
                       <ScriptChoice script={s().id} action={a().id}/>
-                      <button title="모든 노드에서 기능 삭제" onClick={() => w.updateAction(s().id,a().id)}>기능 삭제</button>
+                      <button data-tip="모든 노드에서 기능 삭제" onClick={() => w.updateAction(s().id,a().id)}>기능 삭제</button>
                     </div>
                   </div>}
                 </For>

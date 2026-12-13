@@ -12,6 +12,7 @@ use std::{
 const BUNDLED: &str = include_str!("../assets/agent-launch.json");
 const MAX_PROVIDERS: usize = 32;
 const MAX_MODELS: usize = 64;
+const MAX_EFFORTS: usize = 32;
 /// A custom provider takes its model the way most agent CLIs do; its effort is unknown.
 const CUSTOM_MODEL_ARGS: [&str; 2] = ["--model", "{}"];
 
@@ -158,6 +159,14 @@ pub struct Choice {
 impl Choice {
     /// Checks the choice and returns the command line that starts it.
     pub(crate) fn command(&self) -> super::Result<String> {
+        self.command_with(None)
+    }
+
+    pub(crate) fn command_with(&self, custom: Option<&CustomAgents>) -> super::Result<String> {
+        self.launch_command(custom, false)
+    }
+
+    pub(crate) fn launch_command(&self, custom: Option<&CustomAgents>, trial: bool) -> super::Result<String> {
         let mut words: Vec<String> = Vec::new();
         if !self.model.is_empty() && !plain(&self.model) {
             return Err("choice");
@@ -171,7 +180,10 @@ impl Choice {
                     words.extend(fill(data.model.iter().map(String::as_str), &self.model));
                 }
                 if !self.effort.is_empty() {
-                    if self.model.is_empty() || !data.efforts_of(&self.model).contains(&self.effort) {
+                    if self.model.is_empty() || data.effort.is_empty() || !plain(&self.effort)
+                        || !(trial || data.efforts_of(&self.model).contains(&self.effort)
+                            || custom.is_some_and(|saved| saved.levels(&self.provider, &self.model).contains(&self.effort)))
+                    {
                         return Err("choice");
                     }
                     words.extend(fill(data.effort.iter().map(String::as_str), &self.effort));
@@ -206,14 +218,14 @@ impl Choice {
         let mut lines = Vec::new();
         let mut now = self.clone();
         if self.model != next.model {
-            if next.model.is_empty() {
+            if !plain(&next.model) {
                 return None;
             }
             now.model.clone_from(&next.model);
             lines.push(Line::switch(data.switch_model.as_deref()?.replace("{}", &next.model), &now));
         }
         if self.effort != next.effort {
-            if next.effort.is_empty() {
+            if !plain(&next.effort) {
                 return None;
             }
             now.effort.clone_from(&next.effort);
@@ -237,6 +249,8 @@ pub struct CustomAgents {
     #[serde(default)]
     models: BTreeMap<String, Vec<String>>,
     #[serde(default)]
+    efforts: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    #[serde(default)]
     choice: Option<Choice>,
 }
 
@@ -246,15 +260,25 @@ pub struct CustomEntry {
     pub provider: String,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 impl CustomAgents {
+    fn levels(&self, provider: &str, model: &str) -> &[String] {
+        self.efforts.get(provider).and_then(|models| models.get(model)).map(Vec::as_slice).unwrap_or_default()
+    }
+
     fn has_provider(&self, key: &str) -> bool {
         builtin(key).is_some() || self.providers.iter().any(|p| p == key)
     }
 
     pub fn add(&mut self, entry: &CustomEntry) -> super::Result<()> {
         let key = entry.provider.trim();
+        let effort = entry.effort.as_deref().map(str::trim);
+        if effort.is_some() && entry.model.is_none() {
+            return Err("choice");
+        }
         match entry.model.as_deref().map(str::trim) {
             None => {
                 if self.has_provider(key) {
@@ -272,17 +296,30 @@ impl CustomAgents {
                 if !self.has_provider(key) || !plain(model) {
                     return Err("choice");
                 }
-                if builtin(key).is_some_and(|data| data.models.iter().any(|m| m.id == model)) {
-                    return Ok(());
+                if let Some(level) = effort {
+                    let data = builtin(key).ok_or("choice")?;
+                    if !plain(level) || data.effort.is_empty() {
+                        return Err("choice");
+                    }
+                    let levels = self.levels(key, model);
+                    if levels.iter().any(|e| e == level) {
+                        return Ok(());
+                    }
+                    if levels.len() >= MAX_EFFORTS {
+                        return Err("busy");
+                    }
                 }
                 let list = self.models.entry(key.to_owned()).or_default();
-                if list.iter().any(|m| m == model) {
-                    return Ok(());
+                if !list.iter().any(|m| m == model) {
+                    if list.len() >= MAX_MODELS {
+                        return Err("busy");
+                    }
+                    list.push(model.to_owned());
                 }
-                if list.len() >= MAX_MODELS {
-                    return Err("busy");
+                if let Some(level) = effort {
+                    self.efforts.entry(key.to_owned()).or_default()
+                        .entry(model.to_owned()).or_default().push(level.to_owned());
                 }
-                list.push(model.to_owned());
             }
         }
         Ok(())
@@ -293,8 +330,18 @@ impl CustomAgents {
             None => {
                 self.providers.retain(|p| *p != entry.provider);
                 self.models.remove(&entry.provider);
+                self.efforts.remove(&entry.provider);
             }
             Some(model) => {
+                if let Some(models) = self.efforts.get_mut(&entry.provider) {
+                    if let Some(level) = &entry.effort {
+                        if let Some(levels) = models.get_mut(model) {
+                            levels.retain(|e| e != level);
+                        }
+                        return;
+                    }
+                    models.remove(model);
+                }
                 if let Some(list) = self.models.get_mut(&entry.provider) {
                     list.retain(|m| m != model);
                     if list.is_empty() {
@@ -311,7 +358,7 @@ impl CustomAgents {
     /// Remembers the last choice, or forgets it with `None`.
     pub fn choose(&mut self, choice: Option<Choice>) -> super::Result<()> {
         if let Some(c) = &choice
-            && (!self.has_provider(&c.provider) || c.command().is_err())
+            && (!self.has_provider(&c.provider) || c.command_with(Some(self)).is_err())
         {
             return Err("choice");
         }
@@ -327,10 +374,11 @@ impl CustomAgents {
                 .get(key)
                 .into_iter()
                 .flatten()
-                .filter(|id| plain(id))
+                .filter(|id| plain(id) && !builtin(key).is_some_and(|d| d.models.iter().any(|m| m.id == **id)))
                 .map(|id| Model {
                     id: id.clone(),
                     efforts: efforts.to_vec(),
+                    custom_efforts: Vec::new(),
                     custom: true,
                 })
                 .collect()
@@ -345,6 +393,7 @@ impl CustomAgents {
                         id: m.id.clone(),
                         efforts: data.efforts_of(&m.id).to_vec(),
                         custom: false,
+                        custom_efforts: Vec::new(),
                     })
                     .collect();
                 let common = if data.effort.is_empty() { &[][..] } else { &data.efforts[..] };
@@ -371,10 +420,21 @@ impl CustomAgents {
             switch_effort: false,
             models: extra(key, &[]),
         }));
+        for provider in &mut providers {
+            for model in &mut provider.models {
+                model.custom |= self.models.get(&provider.key).is_some_and(|ids| ids.contains(&model.id));
+                for level in self.levels(&provider.key, &model.id) {
+                    if provider.effort && plain(level) && !model.efforts.contains(level) {
+                        model.efforts.push(level.clone());
+                        model.custom_efforts.push(level.clone());
+                    }
+                }
+            }
+        }
         let choice = self
             .choice
             .clone()
-            .filter(|c| self.has_provider(&c.provider) && c.command().is_ok());
+            .filter(|c| self.has_provider(&c.provider) && c.command_with(Some(self)).is_ok());
         Catalog { providers, choice }
     }
 }
@@ -403,6 +463,7 @@ struct Provider {
 #[derive(Serialize)]
 struct Model {
     id: String,
+    custom_efforts: Vec<String>,
     efforts: Vec<String>,
     custom: bool,
 }
@@ -481,11 +542,19 @@ impl Queue {
     pub fn take_lost(&mut self) -> Vec<String> {
         std::mem::take(&mut self.lost)
     }
+    /// Restore an undelivered head before the remaining prompts, in submission order.
+    pub fn failed(&mut self, head: Line) {
+        self.items.push_front(head);
+        self.clear();
+    }
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
     pub fn has_prompt(&self) -> bool {
         self.items.iter().any(|line| line.then.is_none())
+    }
+    pub fn needs_paste(&self) -> bool {
+        self.items.front().is_some_and(|line| line.text.contains(['\r', '\n']))
     }
     pub fn switching(&self) -> bool {
         self.items.iter().any(|line| line.then.is_some())
@@ -607,15 +676,32 @@ mod tests {
     }
 
     #[test]
+    fn custom_effort_only_applies_to_its_saved_model() {
+        let mut saved = CustomAgents::default();
+        let mut entry = CustomEntry { provider: "codex".into(), model: Some("future".into()), effort: Some("ultra".into()) };
+        saved.add(&entry).unwrap();
+        saved.add(&entry).unwrap();
+        let mut saved: CustomAgents = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        let picked = choice("codex", "future", "ultra");
+        assert!(picked.command_with(Some(&saved)).unwrap().contains("model_reasoning_effort=ultra"));
+        assert!(choice("codex", "other", "ultra").command_with(Some(&saved)).is_err());
+        assert_eq!(saved.levels("codex", "future"), ["ultra"]);
+        saved.remove(&entry);
+        assert!(picked.command_with(Some(&saved)).is_err());
+        entry.effort = Some("x; y".into());
+        assert!(saved.add(&entry).is_err());
+    }
+
+    #[test]
     fn custom_entries_join_the_catalog_and_survive_a_round_trip() {
         let mut custom = CustomAgents::default();
-        custom.add(&CustomEntry { provider: "claude".into(), model: Some("claude-opus-6".into()) }).unwrap();
-        custom.add(&CustomEntry { provider: "claude".into(), model: Some("opus".into()) }).unwrap();
-        custom.add(&CustomEntry { provider: "gemini".into(), model: None }).unwrap();
-        custom.add(&CustomEntry { provider: "gemini".into(), model: Some("pro-3".into()) }).unwrap();
-        assert!(custom.add(&CustomEntry { provider: "codex.cmd".into(), model: None }).is_err());
-        assert!(custom.add(&CustomEntry { provider: "nope".into(), model: Some("m".into()) }).is_err());
-        assert!(custom.add(&CustomEntry { provider: "rm -rf".into(), model: None }).is_err());
+        custom.add(&CustomEntry { effort: None, provider: "claude".into(), model: Some("claude-opus-6".into()) }).unwrap();
+        custom.add(&CustomEntry { effort: None, provider: "claude".into(), model: Some("opus".into()) }).unwrap();
+        custom.add(&CustomEntry { effort: None, provider: "gemini".into(), model: None }).unwrap();
+        custom.add(&CustomEntry { effort: None, provider: "gemini".into(), model: Some("pro-3".into()) }).unwrap();
+        assert!(custom.add(&CustomEntry { effort: None, provider: "codex.cmd".into(), model: None }).is_err());
+        assert!(custom.add(&CustomEntry { effort: None, provider: "nope".into(), model: Some("m".into()) }).is_err());
+        assert!(custom.add(&CustomEntry { effort: None, provider: "rm -rf".into(), model: None }).is_err());
         custom.choose(Some(choice("gemini", "pro-3", ""))).unwrap();
         assert!(custom.choose(Some(choice("claude", "opus", "turbo"))).is_err());
 
@@ -633,7 +719,7 @@ mod tests {
         assert_eq!(catalog["choice"]["provider"], "gemini");
 
         let mut custom = custom;
-        custom.remove(&CustomEntry { provider: "gemini".into(), model: None });
+        custom.remove(&CustomEntry { effort: None, provider: "gemini".into(), model: None });
         let catalog = serde_json::to_value(custom.catalog()).unwrap();
         assert_eq!(catalog["providers"].as_array().unwrap().len(), Agent::ALL.len());
         assert!(catalog["choice"].is_null());

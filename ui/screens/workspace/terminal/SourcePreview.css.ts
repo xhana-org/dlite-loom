@@ -2,9 +2,9 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { vars as v } from "../../../shared/tokens/theme.css";
 const c=v.color;
 export const dialog=style({
-  background:c.surface,color:c.text,border:"1px solid "+c.border,borderRadius:12,padding:0,
+  background:c.surface,color:c.text,border:"1px solid "+c.border,borderRadius:v.radius.md,padding:0,
   width:"min(1000px,94vw)",height:"min(760px,86vh)",overflow:"hidden",
-  selectors:{"&[open]":{display:"flex",flexDirection:"column"},"&::backdrop":{background:"#0009"}},
+  selectors:{"&[open]":{display:"flex",flexDirection:"column"},"&::backdrop":{background:`rgb(from ${c.bg} r g b / 0.76)`}},
 });
 globalStyle(dialog+" :is(header,footer)",{display:"flex",alignItems:"center",padding:12,gap:12,fontSize:13});
 globalStyle(dialog+" header span",{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",flex:1,direction:"rtl",textAlign:"left",color:c.textMuted});

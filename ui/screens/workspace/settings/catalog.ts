@@ -14,6 +14,11 @@ export type Group = { id:string; title:string; rows:Row[] };
 
 /** The screen's sections in order. A new setting gets its row here once core/policy has its key. */
 export const GROUPS:Group[] = [
+  { id:"appearance", title:"화면 및 접근성", rows:[
+    { key:"appearance.largeText", label:"글자 크기", choices:["기본","크게"], hint:"버튼과 입력란, 안내 문구를 크게 표시해요." },
+    { key:"appearance.highContrast", label:"대비", choices:["기본","높게"], hint:"컨트롤의 윤곽과 글자를 선명하게 표시해요." },
+    { key:"appearance.reduceMotion", label:"동작 줄이기", choices:["끔","켬"], hint:"화면 전환과 버튼 효과를 줄여요." },
+  ]},
   { id:"chat", title:"채팅", rows:[
     { key:"chat.historyLines", label:"기록 보관 줄 수", unit:"줄",
       hint:"세션마다 채팅 기록을 이만큼 보관하고, 넘으면 오래된 줄부터 버려요." },

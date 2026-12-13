@@ -34,7 +34,7 @@ export function SourceDialog(props:{source:SourcePreview; close:()=>void}){
   return <dialog class={css.dialog} ref={dialog} aria-label="소스 미리보기" onCancel={e=>{e.preventDefault();props.close()}}>
     <header>
       <strong>파일 미리보기</strong>
-      <span title={file.path}>{file.path}</span>
+      <span data-tip={file.path}>{file.path}</span>
       <button onClick={props.close} aria-label="미리보기 닫기">닫기 ×</button>
     </header>
     <div ref={body} class={css.code} tabindex={0}>

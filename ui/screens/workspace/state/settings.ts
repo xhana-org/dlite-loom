@@ -3,7 +3,11 @@ import { native } from "../../../services/external";
 import { loadSettings, onSettingsChanged, saveSettings, type SettingKey, type SettingValues, type SettingsView } from "../../../services/settings";
 
 /** Values until the backend answers, and in the browser preview. No limits: those come only from the backend. */
-const PREVIEW:SettingsView = { values:{"chat.historyLines":5000,"usage.showUsed":false,"terminal.columns":120,"terminal.rows":40}, keys:[], problem:null };
+const PREVIEW:SettingsView = { values:{"appearance.largeText":false,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":5000,"usage.showUsed":false,"terminal.columns":120,"terminal.rows":40}, keys:[], problem:null };
+if (!native) {
+  for (const key of ["appearance.largeText","appearance.highContrast","appearance.reduceMotion"] as const)
+    PREVIEW.keys.push({key,kind:"toggle",default:PREVIEW.values[key]});
+}
 const [view,setView] = createSignal<SettingsView>(PREVIEW);
 let started = false;
 

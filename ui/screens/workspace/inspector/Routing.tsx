@@ -1,3 +1,4 @@
+import { Dropdown } from "../../../shared/components/Dropdown";
 import { ReportSettings } from "./ReportSettings";
 import { PropertyField } from "./PropertyField";
 import { For, Show, createMemo } from "solid-js";
@@ -72,7 +73,7 @@ export function Routing() {
           {(m) => (
             <div class={css.item}>
               <div class={css.row}>
-                <select
+                <Dropdown
                   class={grow}
                   aria-label="메시지 방향"
                   onChange={(e) =>
@@ -96,7 +97,7 @@ export function Routing() {
                   >
                     응답 · {target()?.name} → {w.node?.name}
                   </option>
-                </select>
+                </Dropdown>
                 <button
                   aria-label="메시지 삭제"
                   onClick={() => w.message(m().id)}
@@ -105,16 +106,16 @@ export function Routing() {
                 </button>
               </div>
               <div class={css.row}>
-                <select class={grow} aria-label="메시지 종류" onChange={e => {
+                <Dropdown class={grow} aria-label="메시지 종류" onChange={e => {
                   const [kind, tag] = e.currentTarget.value.split("|");
                   w.message(m().id, {kind,tag});
                 }}>
                   <For each={["Delegation|[TASK]","Answer|[ANSWER]","Question|[ASK]","Report|[DONE]","Short report|[DONE:INLINE]"]}>
                     {pair => <option selected={pair === m().kind+"|"+m().tag} value={pair}>{pair.replace("|"," · ")}</option>}
                   </For>
-                </select>
+                </Dropdown>
               </div>
-              <select
+              <Dropdown
                 aria-label="관련 스킬"
                 onChange={(e) =>
                   w.message(m().id, {
@@ -132,7 +133,7 @@ export function Routing() {
                     </option>
                   )}
                 </For>
-              </select>
+              </Dropdown>
             </div>
           )}
         </For>

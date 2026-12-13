@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addTab, addWorkspace, closeOtherTabs, closeTab, closeWorkspace, current, MAX_TABS,
-  nextActivity, removedTabs, rename, selectTab, setFolder, strongest, toggleCollapsed,
+  visibleTabs, toggleWorkers, nextActivity, removedTabs, rename, selectTab, setFolder, strongest, toggleCollapsed,
 } from "./workspaces.ts";
 
 const starter = {
@@ -69,4 +69,19 @@ test("a tab that finishes out of sight keeps a done dot until it is shown", () =
   assert.equal(strongest(["done", "busy", undefined]), "busy");
   assert.equal(strongest(["busy", "choice"]), "choice");
   assert.equal(strongest([undefined]), undefined);
+});
+
+test("workers group under their terminal and survive closing the parent", () => {
+  const roots = addTab(starter,"w1","t2");
+  const tree = addTab(addTab(roots,"w1","a","t1"),"w1","b","t1");
+  const shown = l => visibleTabs(current(l).workspace.tabs).map(r => r.tab.id);
+  assert.deepEqual(shown(tree),["t1","a","b","t2"]);
+  assert.equal(addTab(tree,"w1","nested","a"),tree);
+  const folded = toggleWorkers(tree,"t1");
+  assert.deepEqual(shown(folded),["t1","t2"]);
+  assert.deepEqual(shown(addTab(folded,"w1","c","t1")),["t1","a","b","c","t2"]);
+  const kept = closeTab(folded,"t1");
+  assert.deepEqual(removedTabs(tree,kept),["t1"]);
+  assert.deepEqual(shown(kept),["a","b","t2"]);
+  assert.deepEqual(shown(closeOtherTabs(tree,"a")),["a"]);
 });

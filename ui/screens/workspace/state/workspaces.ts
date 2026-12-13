@@ -43,12 +43,30 @@ export function addWorkspace(layout:Layout, id:string, tab:string, folder:{path:
   return { workspaces:[...layout.workspaces, workspace], active:id };
 }
 
-export function addTab(layout:Layout, workspace:string, id:string): Layout {
+export function addTab(layout:Layout, workspace:string, id:string, parent?:string): Layout {
   const owner = layout.workspaces.find(w => w.id === workspace);
   if(!owner || owner.tabs.length >= MAX_TABS)return layout;
-  const tab = { id, name:freshName(owner.tabs.map(t => t.name), "터미널") };
-  // 새 탭은 칩이 보이도록 펼친다.
-  return { ...edit(layout, workspace, w => ({ ...w, collapsed:false, tabs:[...w.tabs, tab], active:id })), active:workspace };
+  if(parent && !owner.tabs.some(t => t.id === parent && !t.parent))return layout;
+  const name = freshName(owner.tabs.map(t => t.name), parent ? "워커" : "터미널");
+  const tabs = owner.tabs.map(t => t.id === parent ? {...t, folded:false} : t);
+  if(parent) {
+    const last = tabs.reduce((at,t,i) => t.id === parent || t.parent === parent ? i : at, -1);
+    tabs.splice(last + 1, 0, {id, name, parent});
+  } else tabs.push({id, name});
+  return { ...edit(layout, workspace, w => ({ ...w, collapsed:false, tabs, active:id })), active:workspace };
+}
+
+export function toggleWorkers(layout:Layout, parent:string):Layout {
+  const owner = ownerOf(layout,parent);
+  if(!owner?.tabs.some(t => t.parent === parent))return layout;
+  return edit(layout,owner.id,w => ({...w, tabs:w.tabs.map(t => t.id === parent ? {...t,folded:!t.folded} : t)}));
+}
+
+export function visibleTabs(tabs:Tab[]) {
+  return tabs.filter(t => !t.parent).flatMap(root => {
+    const children = tabs.filter(t => t.parent === root.id);
+    return [{tab:root,children}, ...root.folded ? [] : children.map(tab => ({tab,children:[] as Tab[]}))];
+  });
 }
 
 export function selectWorkspace(layout:Layout, workspace:string): Layout {
@@ -66,16 +84,17 @@ export function closeTab(layout:Layout, tab:string): Layout {
   if(!owner)return layout;
   return edit(layout, owner.id, w => {
     const at = w.tabs.findIndex(t => t.id === tab);
-    const tabs = w.tabs.filter(t => t.id !== tab);
+    const tabs = w.tabs.filter(t => t.id !== tab).map(t => t.parent === tab ? {id:t.id,name:t.name} : t);
     const active = w.active === tab ? (tabs[at] ?? tabs[at-1] ?? null)?.id ?? null : w.active;
-    return { ...w, tabs, active };
+    const parent = tabs.find(t => t.id === active)?.parent;
+    return { ...w, tabs:tabs.map(t => t.id === parent ? {...t,folded:false} : t), active };
   });
 }
 
 export function closeOtherTabs(layout:Layout, tab:string): Layout {
   const owner = ownerOf(layout, tab);
   if(!owner)return layout;
-  return edit(layout, owner.id, w => ({ ...w, tabs:w.tabs.filter(t => t.id === tab), active:tab }));
+  return edit(layout, owner.id, w => ({ ...w, tabs:w.tabs.filter(t => t.id === tab).map(({id,name}) => ({id,name})), active:tab }));
 }
 
 /** 마지막 워크스페이스는 닫지 않는다 — 사이드바가 비지 않게. */

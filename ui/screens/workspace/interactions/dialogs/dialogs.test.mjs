@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildNewChatDialog, buildQuotaDialog, buildSettingsDialog, catalogModels, chatRoles, modelKey, parseCount, STANDALONE } from "./index.ts";
+import { assemble, buildQuotaDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { catalogModels, chatRoles, modelKey, chatSelection, STANDALONE } from "../../terminal/newChat.ts";
 import { GROUPS } from "../../settings/catalog.ts";
 
 const button = (id) => () => ({ kind: "button", id, label: id, run() {} });
@@ -55,6 +56,21 @@ test("each setting has one row and the settings window shows every group", () =>
   const view = buildSettingsDialog(settings());
   assert.deepEqual(view.sections.map((s) => s.id), GROUPS.map((g) => g.id));
   assert.ok(view.nav);
+});
+
+test("appearance choices save each display preference separately", () => {
+  const keys = ["appearance.largeText", "appearance.highContrast", "appearance.reduceMotion"];
+  const saved = [];
+  const view = buildSettingsDialog(settings({
+    rules: keys.map(key => ({key, kind:"toggle", default:false})),
+    values: Object.fromEntries(keys.map(key => [key, true])),
+    save: (key, value) => saved.push([key, value]),
+  }));
+  for (const field of view.sections.find(section => section.id === "appearance").items) {
+    assert.equal(field.value, "on");
+    field.pick("off");
+  }
+  assert.deepEqual(saved, keys.map(key => [key, false]));
 });
 
 test("settings fields follow the backend's rules and wait for them", () => {
@@ -112,10 +128,6 @@ const project = {
 const catalog = [{ name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [{ name: "high" }, { name: "medium", when: "wide" }] },
   { name: "plain", efforts: [] }] }];
 
-const newChat = (over) => ({
-  roles: chatRoles(project), catalog: catalogModels(catalog), role: STANDALONE, model: "", ready: true, busy: false, failure: "",
-  pickRole() {}, pickModel() {}, create() {}, close() {}, ...over,
-});
 
 test("new chat roles come from role nodes, models from the role's model node", () => {
   const roles = chatRoles(project);
@@ -125,32 +137,16 @@ test("new chat roles come from role nodes, models from the role's model node", (
   assert.deepEqual(catalogModels(catalog).map(modelKey), ["codex\tgpt-6.2-sol\thigh", "codex\tgpt-6.2-sol\tmedium", "codex\tplain\t"]);
 });
 
-test("the new chat dialog offers standalone and each role, and the role's models", () => {
-  const created = [];
-  const view = buildNewChatDialog(newChat({ role: "orchestrator", create: (m, r) => created.push([m.model, r]) }));
-  const [role, model] = view.sections[0].items;
-  assert.deepEqual(role.options.map((o) => o.value), ["standalone", "orchestrator", "reviewer"]);
-  assert.equal(role.value, "orchestrator");
-  assert.deepEqual(model.options.map((o) => o.label), ["claude · claude-opus-5-5 · high"]);
-  assert.equal(model.options[0].hint, "main");
-  assert.deepEqual(view.banner, []);
-  const create = view.footer.find((i) => i.id === "create");
-  assert.ok(!create.disabled);
-  create.run();
-  assert.deepEqual(created, [["claude-opus-5-5", "orchestrator"]]);
-});
-
-test("a role without models and standalone use the catalog; a missing shell prompt blocks create", () => {
-  const reviewer = buildNewChatDialog(newChat({ role: "reviewer", model: "codex\tgpt-6.2-sol\tmedium" }));
-  const items = reviewer.sections[0].items;
-  assert.equal(items[1].value, "codex\tgpt-6.2-sol\tmedium");
-  assert.equal(items[2].id, "role-note");
-  const gone = buildNewChatDialog(newChat({ role: "deleted", ready: false }));
-  assert.equal(gone.sections[0].items[0].value, STANDALONE);
-  assert.equal(gone.sections[0].items[1].value, "codex\tgpt-6.2-sol\thigh");
-  assert.equal(gone.banner[0].id, "not-ready");
-  assert.ok(gone.footer.find((i) => i.id === "create").disabled);
-  const empty = buildNewChatDialog(newChat({ catalog: [] }));
-  assert.equal(empty.sections[0].items[1].kind, "note");
-  assert.ok(empty.footer.find((i) => i.id === "create").disabled);
+test("preparation limits effort to the chosen model and falls back for missing roles", () => {
+  const roles = chatRoles(project), models = catalogModels(catalog);
+  const main = chatSelection(roles, models, "orchestrator", "");
+  assert.equal(main.picked.model, "claude-opus-5-5");
+  assert.equal(main.picked.when, "main");
+  const review = chatSelection(roles, models, "reviewer", modelKey(models[1]));
+  assert.ok(review.fallback);
+  assert.equal(review.picked.effort, "medium");
+  assert.equal(review.families.length, 2);
+  assert.deepEqual(review.efforts.map(m=>m.effort), ["high","medium"]);
+  assert.equal(chatSelection(roles,models,"deleted","").role, STANDALONE);
+  assert.equal(chatSelection(roles,[],STANDALONE,"").picked, undefined);
 });

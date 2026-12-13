@@ -23,7 +23,7 @@ import { Terminal } from "./terminal/Terminal";
 import { ContextMenu } from "./contextMenu/ContextMenu";
 import { Dialog } from "./dialog/Dialog";
 import { openSettings } from "./settings/openSettings";
-import { startSettings } from "./state/settings";
+import { setting, startSettings } from "./state/settings";
 
 function Board(props:{edit:(id:string)=>void}) {
   const split = createDivider(true);
@@ -43,6 +43,8 @@ const PREVIEW_LAYOUT: Layout = {
   workspaces:[{ id:"w1", name:"작업 1", folder:null, collapsed:false, tabs:[{ id:"t1", name:"터미널 1" }], active:"t1" }],
   active:"w1",
 };
+
+import { Tooltip } from "./Tooltip";
 
 export function Workspace() {
   const [snapshot, setSnapshot] = createSignal<FileData | null>(null);
@@ -163,7 +165,10 @@ export function Workspace() {
       paper?.focus({preventScroll:true});
     });
   }
-  return <div class={css.layout} onDragOver={e => e.preventDefault()} onDrop={e => {
+  return <div class={css.layout}
+    data-large={setting("appearance.largeText")?"yes":undefined}
+    data-contrast={setting("appearance.highContrast")?"yes":undefined}
+    data-reduce={setting("appearance.reduceMotion")?"yes":undefined} onDragOver={e => e.preventDefault()} onDrop={e => {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
@@ -180,7 +185,7 @@ export function Workspace() {
       <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab} activity={activity()} setError={text => setNotice(() => text)}/></Firewall>}
     </Show>
     <div inert={w.state.opening} class={css.scroll}>
-      <div ref={terminalBox} hidden={screen() !== "session"} style={{ height: "100%" }}>
+      <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
         <For each={opened()}>{tab =>
           <div hidden={tab !== shownTab()} style={{ height: "100%" }}>
             <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
@@ -194,7 +199,7 @@ export function Workspace() {
           </div>
         </Show>
       </div>
-      <div hidden={screen() !== "git"} style={{ height: "100%" }}>
+      <div hidden={screen() !== "git"} class={css.sessionPane}>
         <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} workspace={picked()?.workspace.name ?? ""}
           chooseFolder={folder => { const w = picked()?.workspace; if (w) change(l => tabs.setFolder(l, w.id, folder)); }}/></Firewall>
       </div>
@@ -211,6 +216,7 @@ export function Workspace() {
     </div>
     <Firewall label="사용량"><StatusBar/></Firewall>
     <Firewall label="다이얼로그"><Dialog/></Firewall>
+    <Tooltip/>
     <ContextMenu/>
   </div>;
 }

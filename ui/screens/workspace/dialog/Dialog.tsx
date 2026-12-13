@@ -1,3 +1,5 @@
+import { Dropdown } from "../../../shared/components/Dropdown";
+import { SlideToggle } from "../../../shared/components/SlideToggle";
 import { createMemo, createSignal, For, onSettled, Show, untrack, type Accessor } from "solid-js";
 import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type SelectField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
@@ -100,7 +102,7 @@ function Item(props:{item:Accessor<DialogItem>}) {
 
 function Button(props:{item:Accessor<DialogButton>}) {
   return (
-    <button class={props.item().primary?css.primary:undefined} disabled={props.item().disabled} title={props.item().title}
+    <button class={props.item().primary?css.primary:undefined} disabled={props.item().disabled} data-tip={props.item().title}
       aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
       onClick={()=>props.item().run()}>{props.item().label}</button>
   );
@@ -122,12 +124,8 @@ function Labeled(props:{id:string; label:string; hint?:string; children:any}) {
 function Choice(props:{item:Accessor<ChoiceField>}) {
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
-      <div class={css.segment} role="group" aria-labelledby={`field-${props.item().id}`}>
-        <For each={props.item().options} keyed={option=>option.value}>{option=>(
-          <button aria-pressed={props.item().value===option().value?"true":"false"}
-            onClick={()=>props.item().pick(option().value)}>{option().label}</button>
-        )}</For>
-      </div>
+      <SlideToggle label={props.item().label} options={props.item().options}
+        value={props.item().value} pick={value=>props.item().pick(value)}/>
     </Labeled>
   );
 }
@@ -136,12 +134,12 @@ function Select(props:{item:Accessor<SelectField>}) {
   const picked = () => props.item().options.find(option=>option.value===props.item().value);
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={picked()?.hint ?? props.item().hint}>
-      <select class={css.select} aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
+      <Dropdown class={css.select} aria-labelledby={`field-${props.item().id}`} disabled={props.item().disabled}
         value={props.item().value} onChange={e=>props.item().pick(e.currentTarget.value)}>
         <For each={props.item().options} keyed={option=>option.value}>{option=>
           <option value={option().value} selected={option().value===props.item().value}>{option().label}</option>}
         </For>
-      </select>
+      </Dropdown>
     </Labeled>
   );
 }
@@ -167,7 +165,7 @@ function Count(props:{item:Accessor<CountField>}) {
               if(e.key==="Escape"){ e.stopPropagation(); e.currentTarget.value = String(props.item().value); setWrong(()=>false); }
             }}/>
           <Show when={props.item().unit}>{unit=><span class={css.muted}>{unit()}</span>}</Show>
-          <button disabled={props.item().value===props.item().fallback} title={`기본값 ${number(props.item().fallback)}`}
+          <button disabled={props.item().value===props.item().fallback} data-tip={`기본값 ${number(props.item().fallback)}`}
             onClick={()=>{ setWrong(()=>false); props.item().save(props.item().fallback); }}>기본값</button>
         </div>
         <span class={wrong()?css.danger:css.muted}>{number(props.item().min)}~{number(props.item().max)} 사이 정수</span>

@@ -9,7 +9,7 @@ export const section = style({
   padding: p.md,
   borderBottom: `1px solid ${v.color.border}`,
 });
-export const row = style({ display: "flex", alignItems: "center", gap: p.xs });
+export const row = style({ display: "flex", flexWrap:"wrap", minWidth:0, alignItems: "center", gap: p.tight });
 export const item = style({
   display: "grid",
   gap: p.xs,
@@ -23,10 +23,12 @@ globalStyle(`${section} label`, {
   fontSize: v.font.size.sm,
 });
 globalStyle(`${section} button`, {
-  overflow: "hidden",
-  textOverflow: "ellipsis",
+  flex:"0 0 auto", maxWidth:"100%", whiteSpace:"normal", wordBreak:"keep-all",
+  overflowWrap:"anywhere", lineHeight:1.45, minHeight:v.control.target,
 });
-globalStyle(`${row} button`, { padding: `${p.xs} ${p.sm}` });
+globalStyle(`${section} ${row} button`, {padding:`${p.xs} ${p.md}`, borderRadius:v.control.radius});
+globalStyle(`${section} ${row} button[aria-label]`, {minWidth:v.control.target,paddingInline:p.tight});
+globalStyle(`${row} > :is(input,select,textarea)`, {maxWidth:"100%"});
 export const script = style({
   minHeight: "7em",
   resize: "vertical",
@@ -76,34 +78,7 @@ export const title = style({
   },
 });
 export const nodeHeading = style({display:"flex",alignItems:"center",gap:p.xs,minWidth:0,maxWidth:"100%"});
-export const formatPicker = style({
-  position:"relative",display:"inline-flex",flexShrink:0,alignItems:"center",
-  "::after":{
-    content:'""',position:"absolute",right:7,width:5,height:5,marginTop:-3,
-    borderRight:"1px solid currentColor",borderBottom:"1px solid currentColor",
-    transform:"rotate(45deg)",pointerEvents:"none",opacity:0,transition:"opacity 120ms ease",
-  },
-  selectors:{"&:is(:hover,:focus-within)::after":{opacity:1}},
-});
-export const fileFormat = style({
-  selectors:{
-    [bar+" "+formatPicker+" select&"]:{
-      appearance:"none",fieldSizing:"content",color:neutral.text,background:"transparent",
-      border:"1px solid transparent",padding:"2px 18px 2px 2px",cursor:"pointer",
-      fontSize:"inherit",fontWeight:600,colorScheme:"dark",outline:"none",
-      transition:"background 120ms ease, border-color 120ms ease",
-    },
-    [bar+" "+formatPicker+" select&:is(:hover,:focus-visible)"]:{
-      background:neutral.raised,borderColor:neutral.border,
-    },
-  },
-});
-globalStyle(section+" select",{
-  backgroundColor:neutral.raised,color:neutral.text,border:"1px solid "+neutral.border,
-  borderRadius:v.radius.sm,padding:p.sm,cursor:"pointer",fontSize:v.font.size.sm,colorScheme:"dark",
-});
-globalStyle(section+" select:hover",{borderColor:neutral.muted});
-globalStyle(section+" select:focus-visible",{outline:"1px solid "+neutral.text});
+export const formatPicker = style({display:"inline-flex",flexShrink:0,alignItems:"center"});
 
 export const property = style({
   display:"grid",flex:1,minWidth:0,alignItems:"center",gap:p.sm,
@@ -129,7 +104,7 @@ export const heading = style({position:"sticky",top:0,zIndex:1});
 export const collapse = style({
   selectors:{
     [bar+" button&"]:{
-      width:32,height:32,padding:0,fontSize:v.font.size.lg,lineHeight:1,
+      width:v.control.target,height:v.control.target,padding:0,fontSize:v.font.size.lg,lineHeight:1,
       color:neutral.text,background:neutral.raised,borderColor:neutral.border,
     },
   },

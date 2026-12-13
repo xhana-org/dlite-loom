@@ -5,20 +5,18 @@ import { buildSidebarMenu, buildTabMenu, buildWorkspaceMenu, type SidebarMenuHan
 import * as ops from "../state/workspaces";
 import * as css from "./Sidebar.css";
 
+import { ChevronRight as Chevron, Plus, SquareTerminal, Bot, X as Cross } from "@lucide/solid";
+
 const newId = ops.newId;
 
-const glyph = { width:10, height:10, viewBox:"0 0 10 10", fill:"none", stroke:"currentColor", "stroke-width":1.5, "stroke-linecap":"round", "stroke-linejoin":"round", "aria-hidden":"true" } as const;
-const Chevron = () => <svg {...glyph}><path d="M3.5 2 6.5 5 3.5 8"/></svg>;
-const Plus = () => <svg {...glyph}><path d="M5 1.5v7M1.5 5h7"/></svg>;
-const Cross = () => <svg {...glyph} width={8} height={8}><path d="M2 2l6 6M8 2 2 8"/></svg>;
 const ACTIVITY_LABEL:Record<ops.TabActivity,string> = { busy:"작업 중", choice:"선택을 기다림", done:"새 출력" };
 function Dot(props:{state:ops.TabActivity|undefined}) {
   return <Show when={props.state}>{state =>
-    <span class={css.dot} data-state={state()} role="img" aria-label={ACTIVITY_LABEL[state()]} title={ACTIVITY_LABEL[state()]}/>}
+    <span class={css.dot} data-state={state()} role="img" aria-label={ACTIVITY_LABEL[state()]} data-tip={ACTIVITY_LABEL[state()]}/>}
   </Show>;
 }
 
-/** Workspaces (a working folder each) with their tabs as chips underneath. A tab is one shell. */
+/** Workspaces (a working folder each) with their terminals and workers. A tab is one shell. */
 export function Sidebar(props:{
   layout:Layout;
   change:(op:(layout:Layout)=>Layout)=>void;
@@ -66,10 +64,10 @@ export function Sidebar(props:{
     setEditing(null);
     props.change(l => ops.rename(l, id, value));
   }
-  /** A name that renames on double-click; a plain click bubbles to its row or chip. */
-  function Name(p:{id:string; name:string; class:string; title?:string}) {
+  /** A name that renames on double-click; a plain click bubbles to its row. */
+  function Name(p:{id:string; name:string; class:string; title?:string; current?:boolean}) {
     return <Show when={editing() === p.id} fallback={
-      <button class={p.class} title={p.title} onDblClick={() => setEditing(p.id)}>{p.name}</button>
+      <button class={p.class} aria-current={p.current ? "true" : undefined} data-tip={p.title} onDblClick={() => setEditing(p.id)}>{p.name}</button>
     }>
       <input class={css.rename} value={p.name} aria-label="이름" maxlength={48}
         ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
@@ -97,10 +95,10 @@ export function Sidebar(props:{
     const canAdd = props.layout.workspaces.length < ops.MAX_WORKSPACES;
     if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers })))e.preventDefault();
   }
-  return <aside class={css.sidebar} aria-label="워크스페이스" onContextMenu={emptyMenu}>
+  return <aside class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
     <header class={css.title}>
       <span>워크스페이스</span>
-      <button class={css.icon} title="폴더로 새 워크스페이스" aria-label="새 워크스페이스"
+      <button class={css.icon} data-tip="폴더로 새 워크스페이스" aria-label="새 워크스페이스"
         disabled={props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><Plus/></button>
     </header>
@@ -117,26 +115,49 @@ export function Sidebar(props:{
                 <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
                 {w().tabs.length || ""}
               </span>
-              <button class={css.icon} title="새 탭" aria-label="새 탭" disabled={w().tabs.length >= ops.MAX_TABS}
+              <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={w().tabs.length >= ops.MAX_TABS}
                 onClick={e => { e.stopPropagation(); handlers.addTab(w().id); }}><Plus/></button>
             </span>
           </div>
           <Show when={!w().collapsed && w().tabs.length}>
-            <div class={css.chips} role="tablist" aria-label={w().name + " 탭"}>
-              <For each={w().tabs} keyed={t => t.id}>{t =>
-                <span class={css.chip} role="tab" aria-selected={w().active === t().id ? "true" : "false"}
-                  data-shown={w().id === props.layout.active && w().active === t().id ? "" : undefined}
+            <ul class={css.chips} aria-label={w().name + " 터미널"}>
+              <For each={ops.visibleTabs(w().tabs)} keyed={row => row.tab.id}>{row => {
+                const t = () => row().tab;
+                const children = () => row().children;
+                const shown = () => w().id === props.layout.active && w().active === t().id;
+                const foldedActive = () => t().folded && children().some(child => child.id === w().active);
+                return <li class={css.chip} data-worker={t().parent ? "" : undefined}
+                  data-shown={shown() ? "" : undefined}
+                  data-branch={foldedActive() && w().id === props.layout.active ? "" : undefined}
                   onContextMenu={e => tabMenu(e, w(), t().id)}
                   onClick={() => { if(editing() !== t().id)props.openTab(t().id); }}
                   onMouseDown={e => { if(e.button === 1)e.preventDefault(); }}
                   onMouseUp={e => { if(e.button === 1){ e.preventDefault(); handlers.closeTab(t().id); } }}>
-                  <Dot state={props.activity[t().id]}/>
-                  <Name id={t().id} name={t().name} class={css.chipName}/>
-                  <button class={css.close} aria-label={t().name + " 닫기"} title="탭 닫기(셸 종료)"
+                  <Show when={children().length} fallback={
+                    <span class={css.glyph}><Show when={t().parent} fallback={<SquareTerminal/>}><Bot/></Show></span>
+                  }>
+                    <button class={css.fold} aria-expanded={t().folded ? "false" : "true"}
+                      aria-label={t().name + (t().folded ? " 워커 펼치기" : " 워커 접기")}
+                      data-tip={`워커 ${children().length}개 ${t().folded ? "펼치기" : "접기"}`}
+                      onClick={e => { e.stopPropagation(); props.change(l => ops.toggleWorkers(l,t().id)); }}><Chevron/></button>
+                  </Show>
+                  <Name id={t().id} name={t().name} class={css.chipName} title={t().name} current={shown()}/>
+                  <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
+                  <Show when={!t().parent}>
+                    <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 터미널 추가"
+                      disabled={w().tabs.length >= ops.MAX_TABS}
+                      onClick={e => {
+                        e.stopPropagation();
+                        const id = newId();
+                        props.change(l => ops.addTab(l,w().id,id,t().id));
+                        props.openTab(id);
+                      }}><Plus/></button>
+                  </Show>
+                  <button class={css.close} aria-label={t().name + " 닫기"} data-tip={children().length ? "터미널만 닫기 · 워커 유지" : "터미널 닫기(셸 종료)"}
                     onClick={e => { e.stopPropagation(); handlers.closeTab(t().id); }}><Cross/></button>
-                </span>}
-              </For>
-            </div>
+                </li>;
+              }}</For>
+            </ul>
           </Show>
         </li>}
       </For>

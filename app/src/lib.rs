@@ -158,8 +158,8 @@ async fn terminal_start(app: tauri::AppHandle, state: tauri::State<'_, Terminal>
 }
 
 #[tauri::command]
-async fn terminal_input(state: tauri::State<'_, Terminal>, tab: String, input: loom_terminal::Input) -> Result<(), &'static str> {
-    state.input(&tab, input)
+async fn terminal_input(app: tauri::AppHandle, state: tauri::State<'_, Terminal>, tab: String, input: loom_terminal::Input) -> Result<(), &'static str> {
+    state.input_with_catalog(&tab, input, || app_data(&app)?.access(Record::AgentChoices, loom_file::read_app_json))
 }
 
 #[tauri::command]
@@ -178,6 +178,15 @@ async fn terminal_close(state: tauri::State<'_, Terminal>, tab: String) -> Resul
 #[tauri::command]
 fn terminal_drop_text(paths: Vec<std::path::PathBuf>) -> Result<String, &'static str> {
     local_shell::quote_paths(&paths)
+}
+
+#[tauri::command]
+async fn terminal_answered(
+    state: tauri::State<'_, Terminal>,
+    logs: tauri::State<'_, agent_sessions::AgentLogs>,
+    tab: String, choice: loom_terminal::Choice, prompt: String,
+) -> Result<bool, &'static str> {
+    Ok(state.answered(&tab, &choice, &prompt, &*logs))
 }
 
 /// Providers and models for the chat dropdowns: the built-in list plus what the user typed in.
@@ -434,6 +443,7 @@ pub fn run() {
             workspace_pick_folder,
             agent_catalog,
             save_agent_entry,
+            terminal_answered,
             save_agent_choice,
             import_documents,
             run_script,

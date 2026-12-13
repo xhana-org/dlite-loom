@@ -10,6 +10,10 @@ pub enum Input {
     Switch(crate::Choice),
     /// Start an agent with this choice at the shell's prompt (a new chat), typed as its command.
     Launch(crate::Choice),
+    /// Start the selected CLI and hold the first message for its editor.
+    LaunchChat { choice: crate::Choice, prompt: String },
+    StartupKey { revision: u32, key: String },
+    CancelFirst,
     QueueReport(String),
     SendReports,
     DismissBackup,
@@ -185,7 +189,7 @@ impl Input {
                     }
                 }
             }
-            Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_) | Self::Launch(_)
+            Self::StartupKey { .. } | Self::CancelFirst | Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_) | Self::Launch(_) | Self::LaunchChat { .. }
             | Self::QueueReport(_)
             | Self::SendReports
             | Self::DismissBackup => unreachable!(),

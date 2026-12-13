@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { neutral, vars as v } from "../../shared/tokens/theme.css";
+import { accessible, charcoal, neutral, vars as v } from "../../shared/tokens/theme.css";
 
 const c = v.color,
   p = v.space;
@@ -16,10 +16,10 @@ export const noTab = style({
   height:"100%",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:p.sm,color:c.textMuted,
 });
 export const nav = style({
-  display:"flex",alignItems:"center",padding:"12px 4%",gap:p.sm,
+  display:"flex",alignItems:"center",padding:`${p.sm} ${p.lg}`,gap:p.xs,
   flexWrap:"wrap",borderBottom:border,background:c.surface,
 });
-globalStyle(nav+" strong",{fontSize:"18px",marginRight:"auto",color:c.mint});
+globalStyle(nav+" strong",{display:"inline-flex",alignItems:"center",gap:p.sm,fontSize:v.font.size.lg,letterSpacing:"-0.035em",marginRight:p.lg,color:c.text});
 export const studio = style({
   display:"grid",height:"100%",gridTemplateColumns:"var(--board, 50%) 0 minmax(0,1fr)",background:c.border,
   [mobile]:{[narrow]:{height:"auto",gridTemplateColumns:"minmax(0,1fr)",gridTemplateRows:"auto 60vh"}},
@@ -114,7 +114,7 @@ export const grow = style({
   textOverflow: "ellipsis",
 });
 export const muted = style({ color: c.textMuted, fontSize: v.font.size.sm });
-globalStyle(`${layout} :is(button,input,select,textarea)`, {
+globalStyle(`${layout} :is(button,input,select,textarea):where(:not([data-dropdown]))`, {
   font: "inherit",
   color: c.text,
   background: c.bg,
@@ -136,7 +136,7 @@ globalStyle(`${layout} button[aria-pressed=true]`, {
   borderColor: c.accent,
   color: c.accent,
 });
-globalStyle(`${layout} :focus-visible`, {
+globalStyle(`${layout} :focus-visible:where(:not([data-dropdown]))`, {
   outline: `2px solid ${c.accent}`,
   outlineOffset: -2,
 });
@@ -149,7 +149,6 @@ globalStyle(layout+" "+chip,{
   color:c.text,borderRadius:24,background:c.bg,border:"1px solid "+c.border,
   padding:"2px 8px",fontSize:v.font.size.sm,maxWidth:"100%",width:"auto",fieldSizing:"content",
 });
-globalStyle(paper+" select",{color:c.text,borderRadius:20,maxWidth:"100%",fieldSizing:"content",padding:"2px 6px"});
 
 export const block = style({
   display:"block",padding:p.md,marginBlock:p.sm,border:"1px solid "+neutral.border,
@@ -176,4 +175,62 @@ export const blockItem = style({
 export const paragraph = style({
   display:"block",minHeight:"1.5em",borderRadius:v.radius.sm,
   ":hover":{background:neutral.surface},
+});
+
+const u = v.control;
+export const sessionPane = style({vars:charcoal,background:c.bg,color:c.text,height:"100%"});
+globalStyle(`${nav}, ${side}, ${editor}, [data-appearance], ${layout} dialog, ${layout} [role=tooltip], ${layout} > footer`,{vars:charcoal});
+globalStyle(`${editor}, ${side}, ${nav}`,{color:c.text});
+const scope = `:where(:not(${graph}, ${graph} *, [role=menu], [role=menu] *, ${divider}, ${horizontalBar}))`;
+const button = `${layout} button${scope}`;
+const line = `${u.stroke} solid ${u.line}`;
+globalStyle(`${layout} :is(input,textarea)${scope}`,{border:line,borderRadius:u.radius,colorScheme:"dark",accentColor:c.mint});
+globalStyle(`${layout} input[type=checkbox]${scope}`,{
+  margin:0,padding:0,width:u.check,height:u.check,flexShrink:0,cursor:"pointer",verticalAlign:"middle",
+});
+globalStyle(button,{
+  border:line,borderRadius:v.radius.pill,fontWeight:500,padding:`${p.tight} ${p.inset}`,
+  transition:`background-color ${u.duration}, border-color ${u.duration}, color ${u.duration}`,
+});
+globalStyle(button+" > svg.lucide",{
+  width:u.icon,height:u.icon,verticalAlign:"middle",pointerEvents:"none",flexShrink:0,
+});
+globalStyle(button+":where(:enabled:hover)",{backgroundColor:u.hover,borderColor:c.textMuted});
+globalStyle(button+":where(:enabled:active)",{borderColor:u.focus});
+globalStyle(button+"[aria-pressed=true]",{color:u.focus,background:u.active,borderColor:c.mint});
+globalStyle(`${layout} :is(button,input,textarea,summary,a)${scope}:focus-visible`,{
+  outline:`${u.ring} solid ${u.focus}`,outlineOffset:p.hair,
+});
+globalStyle(button+"[aria-pressed=true]:focus-visible",{outlineOffset:p.hair});
+globalStyle(nav+" strong svg",{color:c.mint,width:u.icon,height:u.icon,pointerEvents:"none"});
+globalStyle(`${layout} ${nav} button`,{
+  display:"inline-flex",alignItems:"center",justifyContent:"center",gap:p.tight,borderRadius:v.radius.pill,paddingInline:p.md,
+  minHeight:u.target,background:"transparent",borderColor:"transparent",color:c.textMuted,
+});
+globalStyle(`${layout} ${nav} button:hover:enabled`,{background:u.hover,color:c.text});
+globalStyle(`${layout} ${nav} button[aria-pressed=true]`,{
+  background:c.mint,color:u.ink,fontWeight:650,
+});
+globalStyle(`${nav} input + button`,{marginInlineStart:"auto"});
+globalStyle(`${layout} ${nav} button[aria-label]`,{width:u.target,padding:0});
+globalStyle(`${layout} ${nav} button[data-close]:enabled:hover`,{background:c.danger,color:c.bg});
+globalStyle(`${layout} button[aria-label] > svg.lucide${scope}`,{width:u.smallIcon,height:u.smallIcon});
+const controls = ":is([data-appearance],button,input,textarea,select,label,small,dialog,nav,header,footer,[role=status],[role=tooltip])";
+globalStyle(`${layout}[data-large] ${controls}${scope}`,{vars:{
+  [v.font.size.sm]:accessible.type.sm,[v.font.size.md]:accessible.type.md,[v.font.size.lg]:accessible.type.lg,
+  [u.icon]:accessible.type.md,[u.check]:accessible.type.lg,
+}});
+globalStyle(`${layout}[data-contrast] ${controls}${scope}`,{vars:{
+  [c.text]:accessible.contrast.text,[c.textMuted]:accessible.contrast.muted,
+  [u.line]:accessible.contrast.line,[u.focus]:accessible.contrast.focus,
+}});
+const still = {transitionDuration:"0s !important",animationDuration:"0s !important",animationIterationCount:"1 !important"} as const;
+for(const suffix of ["","::before","::after"]){
+  globalStyle(`${layout}[data-reduce] *${scope}${suffix}`,still);
+  globalStyle(`${layout} *${scope}${suffix}`,{"@media":{"(prefers-reduced-motion: reduce)":still}});
+}
+export const tooltip = style({
+  position:"fixed",inset:"auto",margin:0,pointerEvents:"none",maxWidth:`min(90vw, ${u.tipWidth})`,
+  background:c.bg,color:c.text,border:line,boxShadow:u.shadow,borderRadius:u.radius,
+  padding:`${p.tight} ${p.inset}`,fontSize:v.font.size.sm,overflowWrap:"anywhere",
 });

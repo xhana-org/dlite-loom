@@ -39,7 +39,7 @@ export function StatusBar() {
   }));
   return (
     <footer class={css.bar}>
-      <button class={css.summary} title="사용량 자세히 보기" onClick={open}>
+      <button class={css.summary} data-tip="사용량 자세히 보기" onClick={open}>
         <For each={shown()} fallback="사용량">{r=>(
           <span>
             <b>{r.name}</b>{" "}

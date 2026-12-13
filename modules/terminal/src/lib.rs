@@ -135,6 +135,10 @@ struct Session<P> {
     cadence: display::ChatCadence,
     view_changed: bool,
     startup: display::startup::Startup,
+    menu_revision: u32,
+    first_pending: bool,
+    opening_row: Option<(usize, Instant)>,
+    manual_input: bool,
     reports: reports::Reports,
     shell: P,
     engine: Arc<Mutex<Engine>>,
@@ -317,6 +321,10 @@ where
             view_changed: false,
             turns: 0,
             startup: Default::default(),
+            menu_revision: 0,
+            first_pending: false,
+            opening_row: None,
+            manual_input: false,
             reports: Default::default(),
             shell,
             engine,
@@ -358,6 +366,15 @@ where
         open(target)
     }
     pub fn input(&self, tab: &str, input: Input) -> Result<()> {
+        self.input_with_catalog(tab, input, || Err("choice"))
+    }
+    pub fn input_with_catalog(&self, tab: &str, input: Input, load: impl FnOnce() -> Result<CustomAgents>) -> Result<()> {
+        // Only an effort outside the bundled list needs the saved catalog. Read before locking the PTY.
+        let custom = match &input {
+            Input::Launch(choice)
+                if !choice.effort.is_empty() && choice.command().is_err() => Some(load()?),
+            _ => None,
+        };
         let session = self.session(tab)?;
         let mut guard = session.lock().unwrap();
         let s = &mut *guard;
@@ -365,6 +382,29 @@ where
         if e.ended {
             return Err("closed");
         }
+        if s.first_pending && !s.startup.asking() && matches!(&input, Input::Text(_) | Input::Paste(_) | Input::Key { .. }) {
+            s.manual_input = true;
+        }
+        let input = match input {
+            Input::StartupKey { revision, key } => {
+                if !s.startup.asking() || e.dirty || e.shell.at_prompt
+                    || s.previous.as_ref().and_then(|f| f.startup_menu) != Some(revision)
+                    || !matches!(key.as_str(), "Enter" | "ArrowUp" | "ArrowDown" | "Escape" | "y" | "n")
+                {
+                    return Err("stale_menu");
+                }
+                Input::Key { key, shift: false, ctrl: false, alt: false }
+            }
+            Input::CancelFirst if s.first_pending => {
+                s.queue.clear();
+                s.first_pending = false;
+                e.dirty = true;
+                return Ok(());
+            }
+            Input::CancelFirst => return Err("editor"),
+            Input::Submit(_) if s.first_pending && !s.startup.asking() => return Err("editor"),
+            other => other,
+        };
         match input {
             Input::QueueReport(text) => {
                 s.reports.enqueue(text)?;
@@ -402,12 +442,25 @@ where
         }
         // A new chat: the agent's command typed at the shell's own prompt, as the user would.
         let mut launched = None;
+        let (input, first_prompt) = match input {
+            Input::LaunchChat { choice, prompt } => {
+                if e.shell.input.and_then(|at| display::shell_command(&e.term, at)).is_some_and(|s| !s.is_empty()) {
+                    return Err("draft");
+                }
+                if prompt.trim().is_empty() {
+                    return Err("prompt");
+                }
+                Input::Submit(prompt.clone()).encode(alacritty_terminal::term::TermMode::BRACKETED_PASTE)?;
+                (Input::Launch(choice), Some(prompt))
+            }
+            other => (other, None),
+        };
         let input = match input {
             Input::Launch(choice) => {
                 if !(e.shell.seen && e.shell.at_prompt) {
                     return Err("launch");
                 }
-                let command = choice.command()?;
+                let command = choice.launch_command(custom.as_ref(), first_prompt.is_some())?;
                 launched = Some(choice);
                 Input::Submit(command)
             }
@@ -473,7 +526,7 @@ where
         // Enter typed in the terminal view submits whatever the composer holds.
         // Read the live screen: the last polled frame may miss the final keystrokes.
         let typed = match &input {
-            Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" => {
+            Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" && !s.startup.asking() => {
                 Frame::capture_in(&e.term, e.ended, s.previous.as_ref(), &[], &mut Default::default())
                     .typed()
                     .filter(|text| !text.trim().is_empty())
@@ -532,6 +585,16 @@ where
             // Started from a new chat: model and effort are what its command line named.
             s.running = Agent::from_key(&choice.provider).map(|agent| Running::new(agent, e.shell.directory.clone(), s.turns));
             s.queue.clear();
+            s.startup = Default::default();
+            s.startup.agent = Agent::from_key(&choice.provider);
+            startup_input = None;
+            e.dirty = true;
+            s.first_pending = first_prompt.is_some();
+            s.opening_row = None;
+            s.manual_input = false;
+            if let Some(prompt) = first_prompt {
+                s.queue.wait(vec![launch::Line::prompt(prompt)], Instant::now());
+            }
             s.known = AgentKnown { model: !choice.model.is_empty(), effort: !choice.effort.is_empty() };
             s.launched = Some(choice.clone());
             s.applied = Some(choice);
@@ -623,6 +686,26 @@ where
             s.engine.lock().unwrap().dirty = true;
         }
     }
+    /// Verify a pending custom choice against the current run's submitted prompt and reply.
+    pub fn answered<L: AgentSessions<Directory = str>>(&self, tab: &str, choice: &Choice, prompt: &str, logs: &L) -> bool {
+        let Ok(session) = self.session(tab) else { return false };
+        let (agent, directory, since_ms, occurrence) = {
+            let s = session.lock().unwrap();
+            let Some(run) = &s.running else { return false };
+            if run.agent.key() != choice.provider || s.first_pending || s.queue.has_prompt() {
+                return false;
+            }
+            let sent = s.submitted.lock().unwrap().entries.iter()
+                .filter(|e| e.turn >= run.first_turn && e.origin == ChatOrigin::Chat && e.text.as_ref() == prompt).count();
+            if sent == 0 { return false; }
+            (run.agent, run.directory.clone(), run.since_ms, sent - 1)
+        };
+        let Some(turns) = logs.turns(agent, directory.as_deref(), since_ms) else { return false };
+        let normalized = prompt.replace("\r\n", "\n");
+        turns.into_iter().filter(|t| t.prompt.as_ref().trim() == normalized.trim()).nth(occurrence)
+            .and_then(|t| t.response_model).is_some_and(|model| model.as_ref() == choice.model)
+    }
+
     /// The tool calls the running agent made for submission `turn`, from its own log: what a
     /// fold or note of that turn stands for. Prompts in the log are matched to what was sent in
     /// order, by the same identity as echoes (non-blank characters); `None` when the agent keeps
@@ -710,7 +793,8 @@ where
         );
         s.reports.advance(&frame, *e.term.mode(), &s.tx);
         frame.reports = s.reports.status();
-        if e.shell.seen && e.shell.at_prompt {
+        s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
+        if e.ended || e.shell.seen && e.shell.at_prompt {
             s.detail = false;
             s.launched = None;
             s.applied = None;
@@ -722,8 +806,24 @@ where
         } else if !s.reports.busy() {
             let now = Instant::now();
             let editor = frame.editor_draft();
+            let mut empty = editor.as_deref() == Some("");
+            if s.first_pending {
+                let paste = e.term.mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
+                let row = if !s.startup.asking() && !s.manual_input {
+                    frame.opening_editor(paste)
+                } else { None };
+                let stable = std::time::Duration::from_millis(80);
+                s.opening_row = row.map(|i| {
+                    let since = s.opening_row.filter(|&(previous,_)| previous == i)
+                        .map_or(now, |(_,since)| since);
+                    (i, since)
+                });
+                let still = now.saturating_duration_since(e.output_at) >= stable;
+                let stable_editor = s.opening_row.is_some_and(|(_,since)| still || now.duration_since(since) >= stable);
+                empty = (empty && still || stable_editor) && (paste || !s.queue.needs_paste());
+            }
             let ready = launch::Ready {
-                editor_empty: editor.as_deref() == Some(""),
+                editor_empty: empty,
                 quiet: now.saturating_duration_since(e.output_at) >= launch::QUIET,
                 asking: s.startup.asking(),
             };
@@ -752,10 +852,16 @@ where
                     s.cadence.interact(now);
                     s.cadence.submitted(now);
                     let shell = display::startup::ShellView { at_prompt: false, command: None };
-                    s.view_changed |= s.startup.input(&Input::Submit(line.text), s.previous.as_ref(), Some(&shell), now);
+                    if s.first_pending {
+                        // A queued user message is never a launcher or a menu answer, even "y".
+                        s.startup.start(Some(&frame));
+                        s.view_changed = true;
+                    } else {
+                        s.view_changed |= s.startup.input(&Input::Submit(line.text), s.previous.as_ref(), Some(&shell), now);
+                    }
                     s.startup.begin_at(turn);
                 } else {
-                    s.queue.clear();
+                    s.queue.failed(line);
                 }
             }
             if s.queue.switching() {
@@ -779,8 +885,15 @@ where
         frame.agent = s.launched.clone();
         frame.agent_known = s.known;
         frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
+        s.first_pending &= s.queue.has_prompt();
+        frame.first_pending = s.first_pending;
+        if s.launched.is_some() && s.startup.asking() {
+            if s.previous.as_ref().is_none_or(|p| p.startup_menu.is_none() || frame.screen_changed(p)) {
+                s.menu_revision = s.menu_revision.wrapping_add(1);
+            }
+            frame.startup_menu = Some(s.menu_revision);
+        }
         drop(e);
-        s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
         let now = Instant::now();
         s.cadence.changed(
             s.previous.as_ref(),
@@ -1008,7 +1121,7 @@ mod tests {
         // A choice the command line can't carry is refused, not typed.
         let bad = Choice { model: "two words".into(), ..pick.clone() };
         assert_eq!(console.input("t1", Input::Launch(bad)).err(), Some("choice"));
-        console.input("t1", Input::Launch(pick.clone())).unwrap();
+        console.input("t1", Input::LaunchChat { choice: pick.clone(), prompt: "first message".into() }).unwrap();
         settle();
         assert_eq!(typed(&written), format!("{}\r", pick.command().unwrap()));
         {
@@ -1021,6 +1134,56 @@ mod tests {
         }
         // The agent now owns the prompt: a second launch is refused until the shell's next prompt.
         assert_eq!(console.input("t1", Input::Launch(pick)).err(), Some("launch"));
+        assert!(console.session("t1").unwrap().lock().unwrap().queue.has_prompt());
+        out.write_all(b"\r\n\x1b]133;C\x07\x1b[2J\x1b[H Trust this folder?\r\n\xe2\x9d\xaf 1. Yes\r\n  2. No").unwrap();
+        settle();
+        let menu = console.frame("t1", true).unwrap();
+        assert!(menu.first_pending);
+        let revision = menu.startup_menu.unwrap();
+        assert_eq!(serde_json::to_value(&menu).unwrap()["activity"]["state"], "choice");
+        let answer = |revision| Input::StartupKey { revision, key: "Enter".into() };
+        assert_eq!(console.input("t1", answer(revision + 1)), Err("stale_menu"));
+        assert!(typed(&written).is_empty());
+        console.input("t1", answer(revision)).unwrap();
+        settle();
+        assert_eq!(typed(&written), "\r");
+        assert_eq!(console.input("t1", answer(revision)), Err("stale_menu"));
+        out.write_all(b"\r\n\x1b]133;C\x07\x1b[?2004h\x1b[2J\x1b[H\xe2\x80\xba ").unwrap();
+        settle();
+        console.frame("t1", true);
+        settle();
+        assert_eq!(typed(&written), "\x1b[200~first message\x1b[201~\r");
+        console.frame("t1", true);
+        assert!(typed(&written).is_empty());
+
+        out.write_all(b"\x1b[?2004l\x1b[2J\x1b[H\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame("t1", true);
+        let trial = Choice { provider: "codex".into(), model: "future".into(), effort: "ultra".into() };
+        console.input("t1", Input::LaunchChat { choice: trial, prompt: "cancel me".into() }).unwrap();
+        settle();
+        assert!(typed(&written).contains("model_reasoning_effort=ultra"));
+        console.input("t1", Input::CancelFirst).unwrap();
+        let cancelled = console.frame("t1", true).unwrap();
+        assert!(!cancelled.first_pending);
+        assert_eq!(cancelled.unsent.unwrap().texts, ["cancel me"]);
+        assert!(typed(&written).is_empty());
+
+        // A continuously repainted footer must not starve a stable input field.
+        out.write_all(b"\x1b[2J\x1b[H\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame("t1", true);
+        let choice = Choice { provider: "codex".into(), ..Default::default() };
+        console.input("t1", Input::LaunchChat { choice, prompt: "첫 줄\n둘째 줄".into() }).unwrap();
+        settle();
+        typed(&written);
+        for n in 0..12 {
+            out.write_all(format!("\x1b[?2004h\x1b[H  › Type here\r\n  status {n}\x1b[1;5H").as_bytes()).unwrap();
+            thread::sleep(Duration::from_millis(20));
+            console.frame("t1", true);
+        }
+        settle();
+        assert_eq!(typed(&written), "\x1b[200~첫 줄\n둘째 줄\x1b[201~\r");
     }
 
     #[test]
@@ -1243,8 +1406,8 @@ mod tests {
         type Turns = Vec<loom_contract::AgentTurn<&'static str, Self::Calls>>;
         fn turns(&self, _: Agent, _: Option<&str>, _: i64) -> Option<Self::Turns> {
             Some(vec![
-                loom_contract::AgentTurn { prompt: "다른 질문", calls: vec![] },
-                loom_contract::AgentTurn { prompt: "파일  읽어줘", calls: vec![AgentCall { name: "Read", detail: "file_path: a.txt", output: Some("사과") }] },
+                loom_contract::AgentTurn { response_model: None, prompt: "다른 질문", calls: vec![] },
+                loom_contract::AgentTurn { response_model: Some("gpt-6.2-sol"), prompt: "파일 읽어줘", calls: vec![AgentCall { name: "Read", detail: "file_path: a.txt", output: Some("사과") }] },
             ])
         }
         fn running(&self, agent: Agent, _: Option<&str>, _: i64) -> Option<loom_contract::AgentRun<&'static str>> {
@@ -1326,6 +1489,10 @@ mod tests {
             .entries.iter().map(|e| (e.text.to_string(), e.turn)).collect();
         let turn = |text: &str| sent.iter().find(|(t, _)| t == text).unwrap().1;
         assert_eq!(console.activity("t1", turn("다른 질문"), &logs), Some(vec![]));
+        let choice = codex("gpt-6.2-sol", "").unwrap();
+        assert!(!console.answered("t1", &choice, "다른 질문", &logs));
+        assert!(!console.answered("t1", &codex("invalid", "").unwrap(), "파일 읽어줘", &logs));
+        assert!(console.answered("t1", &choice, "파일 읽어줘", &logs));
         assert_eq!(console.activity("t1", turn("/status"), &logs), None);
         let read = console.activity("t1", turn("파일 읽어줘"), &logs).unwrap();
         assert_eq!((read[0].name.as_str(), read[0].detail.as_str(), read[0].output.as_deref()), ("Read", "file_path: a.txt", Some("사과")));

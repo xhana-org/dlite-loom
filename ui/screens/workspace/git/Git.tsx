@@ -1,3 +1,4 @@
+import { Dropdown } from "../../../shared/components/Dropdown";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { native } from "../../../services/external";
 import {
@@ -95,7 +96,7 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
       <div class={css.settings}>
         <label>작업 폴더 <span class={css.track}>{props.workspace ? "· " + props.workspace + (props.folder ? "" : " (폴더 없음, 마지막 저장소)") : ""}</span></label>
         <div class={css.row}>
-          <span class={css.path} title={overview()?.root ?? ""}>{overview()?.root ?? "아직 고르지 않았어요"}</span>
+          <span class={css.path} data-tip={overview()?.root ?? ""}>{overview()?.root ?? "아직 고르지 않았어요"}</span>
           <button disabled={busy()} onClick={()=>void pick()}>폴더 선택</button>
           <button disabled={busy() || !overview()} onClick={()=>void refresh()}>새로 고침</button>
         </div>
@@ -106,28 +107,28 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
             <Show when={overview()?.head.upstream}>
               <span class={css.track}>{overview()?.head.upstream} 기준 ↑{overview()?.head.ahead ?? 0} ↓{overview()?.head.behind ?? 0}</span>
             </Show>
-            <select aria-label="전환할 브랜치" value={target()} onChange={e=>setTarget(()=>e.currentTarget.value)}>
+            <Dropdown aria-label="전환할 브랜치" value={target()} onChange={e=>setTarget(()=>e.currentTarget.value)}>
               <option value="">다른 브랜치…</option>
               <For each={locals().filter(b=>!b.current)}>{b=><option value={b.name}>{b.name}</option>}</For>
-            </select>
+            </Dropdown>
             <button disabled={busy() || !target()} onClick={switchTo}>전환</button>
           </div>
           <label>새 브랜치</label>
           <div class={css.row}>
             <input aria-label="새 브랜치 이름" placeholder="이름" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
               onKeyDown={e=>{ if(e.key==="Enter")create(); }}/>
-            <select aria-label="시작점" value={start()} onChange={e=>setStart(()=>e.currentTarget.value)}>
+            <Dropdown aria-label="시작점" value={start()} onChange={e=>setStart(()=>e.currentTarget.value)}>
               <option value="">현재 위치에서</option>
               <For each={[...locals(),...remotes()]}>{b=><option value={b.name}>{b.name}</option>}</For>
-            </select>
+            </Dropdown>
             <button disabled={busy() || !name().trim()} onClick={create}>만들고 전환</button>
           </div>
           <label>기준</label>
           <div class={css.row}>
-            <select aria-label="기준 브랜치" value={overview()?.base_chosen ? overview()?.base ?? "" : ""} onChange={e=>chooseBase(e.currentTarget.value)}>
+            <Dropdown aria-label="기준 브랜치" value={overview()?.base_chosen ? overview()?.base ?? "" : ""} onChange={e=>chooseBase(e.currentTarget.value)}>
               <option value="">{overview()?.head.upstream ? "자동 (upstream " + overview()?.head.upstream + ")" : "없음"}</option>
               <For each={[...locals(),...remotes()].filter(b=>!b.current)}>{b=><option value={b.name}>{b.name}</option>}</For>
-            </select>
+            </Dropdown>
             <span class={css.track}>이 브랜치에 없는 커밋이 위로 쌓여요</span>
           </div>
         </Show>

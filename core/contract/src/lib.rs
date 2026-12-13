@@ -137,6 +137,8 @@ pub struct AgentCall<S> {
 /// A prompt in an agent's log, as the agent recorded it, and the tool calls it made before the
 /// next prompt.
 pub struct AgentTurn<S, Calls> {
+    /// Model associated with an actual assistant response to this prompt.
+    pub response_model: Option<S>,
     pub prompt: S,
     pub calls: Calls,
 }
@@ -305,9 +307,17 @@ pub trait Repository<P: ?Sized> {
 /// (`settings.json`); a module takes these values from it, never from the file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settings {
+    pub appearance: AppearanceSettings,
     pub chat: ChatSettings,
     pub usage: UsageSettings,
     pub terminal: TerminalSettings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AppearanceSettings {
+    pub large_text: bool,
+    pub high_contrast: bool,
+    pub reduce_motion: bool,
 }
 
 /// The size every session's terminal (PTY) runs at, whatever the window's size. A window resize

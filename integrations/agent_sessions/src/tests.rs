@@ -90,6 +90,30 @@ fn timestamps_keep_milliseconds_and_offsets() {
 }
 
 #[test]
+fn only_assistant_output_confirms_the_model_of_a_prompt() {
+    let root = Scratch::new("answers");
+    let path = root.write("s/claude.jsonl", &[
+        r#"{"type":"user","message":{"content":"bad"}}"#,
+        r#"{"type":"assistant","isApiErrorMessage":true,"message":{"model":"bad","content":[{"type":"text","text":"error"}]}}"#,
+        r#"{"type":"user","message":{"content":"hello"}}"#,
+        r#"{"type":"assistant","message":{"model":"next","content":[{"type":"text","text":"ok"}]}}"#,
+    ]);
+    let turns = turns::read(Agent::Claude, &path).unwrap();
+    assert_eq!(turns[0].response_model, None);
+    assert_eq!(turns[1].response_model.as_deref(), Some("next"));
+    let path = root.write("s/codex.jsonl", &[
+        r#"{"type":"turn_context","payload":{"model":"bad"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"user_message","message":"bad"}}"#,
+        r#"{"type":"turn_context","payload":{"model":"next"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"user_message","message":"hello"}}"#,
+        r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"text":"ok"}]}}"#,
+    ]);
+    let turns = turns::read(Agent::Codex, &path).unwrap();
+    assert_eq!(turns[0].response_model, None);
+    assert_eq!(turns[1].response_model.as_deref(), Some("next"));
+}
+
+#[test]
 fn claude_turns_join_each_call_to_its_result() {
     let root = Scratch::new("claude-turns");
     let path = root.write("-w/s.jsonl", &[

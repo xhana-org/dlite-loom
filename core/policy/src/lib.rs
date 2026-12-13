@@ -4,7 +4,7 @@
 //! Adding a setting: a field in `loom_contract::Settings`, a row in [`KEYS`], a line in
 //! [`typed`], and a row in the screen's list (`ui/screens/workspace/settings/catalog.ts`).
 
-use loom_contract::{ChatSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{AppearanceSettings, ChatSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -37,7 +37,14 @@ pub struct Key {
     pub kind: Kind,
 }
 
+pub const LARGE_TEXT: &str = "appearance.largeText";
+pub const HIGH_CONTRAST: &str = "appearance.highContrast";
+pub const REDUCE_MOTION: &str = "appearance.reduceMotion";
+
 pub const KEYS: &[Key] = &[
+    Key { key: LARGE_TEXT, kind: Kind::Toggle { default: false } },
+    Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
+    Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
     Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 5_000 } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
     Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 120 } },
@@ -117,6 +124,11 @@ fn toggle(values: &Map<String, Value>, key: &str) -> bool {
 /// The typed settings of checked values.
 fn typed(values: &Map<String, Value>) -> Settings {
     Settings {
+        appearance: AppearanceSettings {
+            large_text: toggle(values, LARGE_TEXT),
+            high_contrast: toggle(values, HIGH_CONTRAST),
+            reduce_motion: toggle(values, REDUCE_MOTION),
+        },
         chat: ChatSettings { history_lines: count(values, CHAT_HISTORY_LINES) },
         usage: UsageSettings { show_used: toggle(values, USAGE_SHOW_USED) },
         terminal: TerminalSettings { columns: count(values, TERMINAL_COLUMNS), rows: count(values, TERMINAL_ROWS) },
@@ -269,6 +281,13 @@ mod tests {
         assert_eq!(settings, defaults());
         assert_eq!(read(&json!([1, 2])), defaults());
         assert_eq!(read(&json!({"chat": 3})), defaults());
+    }
+
+    #[test]
+    fn appearance_toggles_are_independent() {
+        let settings = read(&json!({"appearance":{"largeText":true,"highContrast":true}}));
+        assert!(settings.appearance.large_text && settings.appearance.high_contrast);
+        assert!(!settings.appearance.reduce_motion);
     }
 
     #[test]

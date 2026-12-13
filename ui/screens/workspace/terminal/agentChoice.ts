@@ -12,6 +12,12 @@ export function effortsOf(catalog:Catalog|undefined, choice:Choice):string[]|nul
   return model?model.efforts:choice.model?provider.efforts??[]:[];
 }
 
+/** Picking a model only changes effort when the target does not offer the current one. */
+export function withModel(catalog:Catalog|undefined, previous:Choice, model:string):Choice {
+  const next={...previous,model};
+  return {...next,effort:effortsOf(catalog,next)?.includes(previous.effort)?previous.effort:""};
+}
+
 /**
  * What a pick does to the running agent: nothing changes, the CLI switches with its own commands
  * (right away, or once it is idle), or the CLI has no command for it.

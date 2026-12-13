@@ -7,7 +7,7 @@ const tint = (color:string, amount:number) => `color-mix(in srgb, ${color} ${amo
 
 const base = {
   padding:0, display:"flex", flexDirection:"column", background:c.surface, color:c.text,
-  border:`1px solid ${neutral.border}`, borderRadius:r.md, overflow:"hidden",
+  border:`1px solid ${neutral.border}`, borderRadius:r.panel, boxShadow:v.control.shadow, overflow:"hidden",
   selectors:{"&::backdrop":{background:`rgb(from ${c.bg} r g b / 0.76)`}},
 } as const;
 export const wide = style({...base, width:"min(720px,90vw)", height:"min(520px,85vh)"});
@@ -23,11 +23,11 @@ export const nav = style({
   borderRight:`1px solid ${neutral.border}`, background:`color-mix(in srgb, ${c.surface} 45%, ${c.bg})`,
 });
 globalStyle(`${nav} button`, {
-  background:"transparent", border:"none", textAlign:"left", padding:`6px ${p.sm}`, borderRadius:r.md,
+  background:"transparent", border:"none", textAlign:"left", padding:`6px ${p.sm}`, borderRadius:r.pill,
   color:c.textMuted, fontSize:v.font.size.sm,
 });
 globalStyle(`${nav} button:hover`, {background:tint(c.text, 6), color:c.text});
-globalStyle(`${nav} button[aria-current=true]`, {background:tint(c.text, 9), color:c.text});
+globalStyle(`${nav} button[aria-current=true]`, {background:v.control.active, color:v.control.focus});
 export const sections = style({flex:1, minWidth:0, overflowY:"auto", padding:`${p.sm} ${p.lg} ${p.lg}`});
 export const section = style({paddingBlock:p.md, borderTop:`1px solid ${neutral.border}`, selectors:{"&:first-child":{borderTop:"none"}}});
 export const sectionHead = style({display:"flex", alignItems:"center", gap:p.sm, marginBottom:p.sm});
@@ -37,7 +37,9 @@ globalStyle(`${wide} ${sectionHead} > h3`, {fontSize:11, letterSpacing:"0.08em",
 export const footer = style({
   display:"flex", justifyContent:"flex-end", gap:p.sm, padding:`${p.md} ${p.lg}`, borderTop:`1px solid ${neutral.border}`,
 });
-export const primary = style({background:c.mint, color:c.bg, borderColor:c.mint});
+export const primary = style({});
+globalStyle(`button.${primary}:enabled`,{background:c.mint,color:v.control.ink,borderColor:c.mint});
+globalStyle(`button.${primary}:enabled:hover`,{background:v.control.focus});
 
 export const row = style({display:"flex", alignItems:"flex-start", gap:p.lg, paddingBlock:p.sm});
 export const text = style({flex:1, minWidth:0, display:"flex", flexDirection:"column", gap:2});
@@ -46,10 +48,6 @@ export const control = style({display:"flex", alignItems:"center", gap:p.xs, fle
 globalStyle(`${control} input`, {width:"7em", textAlign:"right", fontVariantNumeric:"tabular-nums"});
 export const select = style({flex:"0 1 22em", minWidth:"10em", maxWidth:"60%"});
 export const stack = style({display:"flex", flexDirection:"column", alignItems:"flex-end", gap:2});
-export const segment = style({display:"flex"});
-globalStyle(`${segment} > button:not(:first-child)`, {borderTopLeftRadius:0, borderBottomLeftRadius:0, marginLeft:-1});
-globalStyle(`${segment} > button:not(:last-child)`, {borderTopRightRadius:0, borderBottomRightRadius:0});
-
 export const muted = style({color:c.textMuted, fontSize:v.font.size.sm, margin:0});
 export const danger = style({color:c.danger, fontSize:v.font.size.sm, margin:0});
 export const warn = style({

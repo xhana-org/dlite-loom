@@ -13,6 +13,10 @@ const MAX_ID: usize = 64;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Tab {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub folded: bool,
     pub id: String,
     pub name: String,
 }
@@ -24,7 +28,7 @@ pub struct Workspace {
     /// The folder its new shells start in and the Git screen reads. None: the home folder.
     #[serde(default)]
     pub folder: Option<PathBuf>,
-    /// Chips hidden under the header.
+    /// Terminals hidden under the header.
     #[serde(default)]
     pub collapsed: bool,
     #[serde(default)]
@@ -74,6 +78,7 @@ impl Layout {
                 tabs: vec![Tab {
                     id: "t1".into(),
                     name: "터미널 1".into(),
+                    ..Default::default()
                 }],
                 active: Some("t1".into()),
             }],
@@ -98,7 +103,14 @@ impl Layout {
             w.tabs
                 .retain(|t| plain_id(&t.id) && tab_ids.insert(t.id.clone()));
             w.tabs.truncate(MAX_TABS);
+            // Only a top-level terminal in the same workspace can own workers.
+            let roots: HashSet<_> = w.tabs.iter().filter(|t| t.parent.is_none()).map(|t| t.id.clone()).collect();
+            for t in &mut w.tabs {
+                t.parent = t.parent.take().filter(|id| roots.contains(id));
+            }
+            let parents: HashSet<_> = w.tabs.iter().filter_map(|t| t.parent.clone()).collect();
             for (n, t) in w.tabs.iter_mut().enumerate() {
+                t.folded &= parents.contains(&t.id);
                 t.name = tidy_name(&t.name, || format!("터미널 {}", n + 1));
             }
             if !w
@@ -131,7 +143,21 @@ mod tests {
         Tab {
             id: id.into(),
             name: String::new(),
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn worker_links_stay_local_and_acyclic() {
+        let mut layout = Layout::starter();
+        for (id, parent) in [("worker", "t1"), ("missing", "other"), ("a", "b"), ("b", "a")] {
+            layout.workspaces[0].tabs.push(Tab { parent: Some(parent.into()), ..tab(id) });
+        }
+        let normalized = layout.normalized();
+        let tabs = &normalized.workspaces[0].tabs;
+        assert_eq!(tabs[1].parent.as_deref(), Some("t1"));
+        assert!(tabs[2..].iter().all(|t| t.parent.is_none()));
+        assert_eq!(normalized.clone().normalized(), normalized);
     }
 
     #[test]
