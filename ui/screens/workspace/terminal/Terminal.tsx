@@ -523,9 +523,13 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     writing=false;
     focus();
   }
-  /** The chat view itself has focus (not the composer): arrows, Enter and Esc go to the agent. */
-  function feedKey(e:KeyboardEvent){
-    if(e.target!==feed||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!/^(Arrow|Enter$|Escape$)/.test(e.key))return;
+  /** In chat, while the composer doesn't have focus, arrows, Enter and Esc go to the agent; other
+   * fields, dialogs and menus keep theirs, and Enter still presses a focused button or link. */
+  function agentKey(e:KeyboardEvent){
+    if(!props.active||!chat()||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!/^(Arrow|Enter$|Escape$)/.test(e.key))return;
+    const at=document.activeElement;
+    if(at===composer||at instanceof HTMLElement&&(at.isContentEditable||at.closest("input,textarea,select,dialog,[role=dialog],[role=menu]")||
+      e.key==="Enter"&&at.closest("button,a,summary,[data-link]")))return;
     e.preventDefault();void write({Key:{key:e.key,ctrl:false,alt:false,shift:false}});
   }
   function pressKey(key:string){
@@ -731,6 +735,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       if(sentAt!==undefined)setElapsed(()=>Math.floor((Date.now()-sentAt!)/1000));
     },1000);
     feed.addEventListener("click",toggleDetails);
+    document.addEventListener("keydown",agentKey);
     void connect();
     const stopWake=onWake(tab=>{
       if(tab!==props.tab)return;
@@ -755,6 +760,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         pane.removeEventListener("keydown",activate,true);
       }
       feed.removeEventListener("click",toggleDetails);
+      document.removeEventListener("keydown",agentKey);
       for(const animation of folds.values())animation.cancel();
       folds.clear();
       void stopSettings.then(stop=>stop(),()=>{});
@@ -802,7 +808,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
           onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
       </div>
-      <div class={css.feed} ref={feed} hidden={!chat()} tabindex="-1" onKeyDown={feedKey}>
+      <div class={css.feed} ref={feed} hidden={!chat()}>
         <For each={archived()} keyed={turn=>turn.id}>{turn=>
           <For each={turn().entries} keyed={false}>{entry=>
             <div data-frozen style={{display:"contents"}}>
@@ -882,7 +888,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       </Show>
       <div hidden={!chat()} class={css.compose}>
         <textarea ref={composer} rows={2} disabled={!live()} aria-label="셸에 보낼 내용"
-          placeholder={state()==="choice"?"선택지 입력 · 대화 영역을 누르면 ↑ ↓ Enter가 메뉴로":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
+          placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
         <button disabled={!live()} onClick={submit}>전송 ↑</button>
       </div>
