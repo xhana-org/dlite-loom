@@ -35,7 +35,7 @@
     /shared/components/Firewall.tsx : 위젯별 오류 표시
     /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
-/.github/workflows/web-app.yml : 릴리즈 발행 때 웹 앱 빌드를 GitHub Pages로 배포 (Easy Connect 사이트)
+/.github/workflows/web-app.yml : 릴리즈 발행 때 웹 앱 빌드를 Cloudflare Pages로 배포(정적 파일만) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커·아이콘 (빌드 시 dist로 복사)
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들
