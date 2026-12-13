@@ -796,7 +796,7 @@ where
             s.queue.clear();
         } else if !s.reports.busy() {
             let now = Instant::now();
-            let editor = frame.editor_text();
+            let editor = frame.editor_draft();
             let ready = launch::Ready {
                 editor_empty: editor.as_deref() == Some(""),
                 quiet: now.saturating_duration_since(e.output_at) >= launch::QUIET,
@@ -1286,6 +1286,46 @@ mod tests {
         console.input("t1", Input::Submit("ls".into())).unwrap();
         settle();
         assert_eq!(typed(&written), "ls\r");
+    }
+
+    #[test]
+    fn a_switch_reaches_an_agent_that_hides_its_cursor_in_an_empty_editor() {
+        use std::time::Duration;
+        let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let console = Console::<FakeShell>::default();
+        console.start("t1", 60, 10, None).unwrap();
+        let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
+        let settle = || thread::sleep(Duration::from_millis(150));
+        let typed = |written: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *written.lock().unwrap())).into_owned();
+        let pick = |model: &str| Choice { provider: "claude".into(), model: model.into(), effort: String::new() };
+
+        out.write_all(b"\x1b]133;A\x07$ \x1b]133;B\x07").unwrap();
+        settle();
+        console.frame("t1", true);
+        console.input("t1", Input::Launch(pick("haiku"))).unwrap();
+        settle();
+        assert_eq!(typed(&written), "claude --model haiku\r");
+        // Claude Code draws its own cursor: the terminal's is hidden over an empty composer
+        // between two rules, with its status line under them.
+        let rule = "─".repeat(60);
+        out.write_all(format!("\r\n\x1b]133;C\x07\x1b[?2004h\x1b[?25l Claude Code\r\n\r\n{rule}\r\n❯ \r\n{rule}\r\n  ? for shortcuts").as_bytes()).unwrap();
+        settle();
+        console.frame("t1", true);
+
+        // The switch goes once the screen is still, and a send behind it follows.
+        console.input("t1", Input::Switch(pick("sonnet"))).unwrap();
+        console.input("t1", Input::Submit("again".into())).unwrap();
+        let mut sent = String::new();
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(100));
+            console.frame("t1", true);
+            sent += &typed(&written);
+        }
+        assert_eq!(sent, "\x1b[200~/model sonnet\x1b[201~\r\x1b[200~again\x1b[201~\r");
+        let session = console.session("t1").unwrap();
+        let s = session.lock().unwrap();
+        assert_eq!(s.applied, Some(pick("sonnet")));
+        assert!(s.queue.is_empty());
     }
 
     struct FakeLogs(Mutex<Option<(Option<&'static str>, Option<&'static str>, i64)>>);

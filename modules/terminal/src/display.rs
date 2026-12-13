@@ -222,6 +222,10 @@ impl Frame {
     /// A TUI lays a long draft out over rows of its own (not soft wraps), indented under the
     /// composer's first row: the draft is that row and the indented rows right under it.
     pub(super) fn typed(&self) -> Option<String> {
+        self.composer().filter(|text| !text.trim().is_empty())
+    }
+    /// What the composer holds, empty included: the logic of `typed`.
+    fn composer(&self) -> Option<String> {
         let lines: Vec<_> = self.rows.iter().map(layout::Line::read).collect();
         // The logical line (soft wraps joined) a row is part of.
         let logical = |row: usize| {
@@ -268,11 +272,22 @@ impl Frame {
             parts.push(text.trim().to_owned());
             next = end;
         }
-        let text = parts.join("\n");
-        (!text.trim().is_empty()).then_some(text)
+        Some(parts.join("\n"))
     }
     pub(super) fn screen_changed(&self, before: &Self) -> bool {
         self.cursor != before.cursor || self.rows != before.rows
+    }
+    /// What the agent's editor holds while it waits for input, for anything that types into it
+    /// unasked (a model switch): the text before the cursor, or the whole composer when the TUI
+    /// hides the cursor (Claude Code draws its own). `None` while the agent works or shows no editor.
+    pub(super) fn editor_draft(&self) -> Option<String> {
+        if self.cursor.is_some() {
+            return self.editor_text();
+        }
+        if self.activity.state != "prompt" || self.ended {
+            return None;
+        }
+        self.composer().map(|text| text.trim().to_owned())
     }
     pub(super) fn editor_text(&self) -> Option<String> {
         let (line, column) = self.cursor?;
