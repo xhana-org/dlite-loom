@@ -1,13 +1,14 @@
 import { minimize, maximize, requestClose } from "../../services/window";
 import { native } from "../../services/external";
+import { currentStatus } from "../../services/host";
 import { Show } from "solid-js";
 import * as css from "./Workspace.css";
 
 export type Screen = "session"|"bake"|"git";
 
-import { Layers, MessagesSquare, Workflow, GitBranch, FilePlus, Settings, Minus, Square, X } from "@lucide/solid";
+import { Layers, MessagesSquare, Workflow, GitBranch, FilePlus, Settings, Smartphone, Minus, Square, X } from "@lucide/solid";
 
-export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; importFiles:(files:File[])=>void; openSettings:()=>void}) {
+export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; importFiles:(files:File[])=>void; openSettings:()=>void; openRemote:()=>void}) {
   let picker!: HTMLInputElement;
   return (
     <nav data-tauri-drag-region class={css.nav}>
@@ -20,6 +21,9 @@ export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; imp
         e.currentTarget.value = "";
       }}/>
       <button onClick={() => picker.click()}><FilePlus/>문서 가져오기</button>
+      <Show when={currentStatus().principal.kind === "local"}>
+        <button aria-label="원격 접근" data-tip="원격 접근" onClick={() => props.openRemote()}><Smartphone/></button>
+      </Show>
       <button aria-label="설정" data-tip="설정" onClick={() => props.openSettings()}><Settings/></button>
       <Show when={native}>
         <button aria-label="최소화" data-tip="최소화" onClick={() => void minimize()}><Minus/></button>

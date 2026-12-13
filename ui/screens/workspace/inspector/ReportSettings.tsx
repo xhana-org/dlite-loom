@@ -14,7 +14,7 @@ export function ReportSettings(props:{owner:string;hint?:string}) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal(false);
   onSettled(() => {
-    if (native) void defaultReportDirectory().then(path => setStandard(path)).catch(() => setError(true));
+    void defaultReportDirectory().then(path => setStandard(path)).catch(() => setError(true));
   });
   async function pick() {
     const generation = w.state.generation;

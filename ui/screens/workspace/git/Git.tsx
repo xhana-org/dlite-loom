@@ -1,6 +1,7 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { native } from "../../../services/external";
+import { native } from "../../../services/native";
+import { can } from "../../../services/host";
 import {
   createBranch, gitOverview, openGitFolder, pickGitFolder, setGitBase, switchBranch,
   type GitOverview, type GitProblem,
@@ -59,7 +60,6 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
   }
 
   onSettled(()=>{
-    if(!native)return;
     const clock = window.setInterval(()=>{
       if(props.active && document.visibilityState==="visible")void refresh(true);
     },POLL_MS);
@@ -67,7 +67,7 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
   });
   // Switching workspaces (or their folder) shows that folder's repository.
   createEffect(()=>[props.active, props.folder] as const, ([active])=>{
-    if(active && native)void refresh();
+    if(active)void refresh();
   });
 
   /** The picked folder becomes the workspace's folder; without one it is the saved working folder. */
@@ -92,12 +92,12 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
   }
 
   return <div class={css.screen}>
-    <Show when={native} fallback={<p class={css.empty}>Git 화면은 데스크톱 앱에서 열려요.</p>}>
+    <Show when={can("view")} fallback={<p class={css.empty}>이 기기에는 Git 화면을 볼 권한이 없어요.</p>}>
       <div class={css.settings}>
         <label>작업 폴더 <span class={css.track}>{props.workspace ? "· " + props.workspace + (props.folder ? "" : " (폴더 없음, 마지막 저장소)") : ""}</span></label>
         <div class={css.row}>
           <span class={css.path} data-tip={overview()?.root ?? ""}>{overview()?.root ?? "아직 고르지 않았어요"}</span>
-          <button disabled={busy()} onClick={()=>void pick()}>폴더 선택</button>
+          <Show when={native}><button disabled={busy()} onClick={()=>void pick()}>폴더 선택</button></Show>
           <button disabled={busy() || !overview()} onClick={()=>void refresh()}>새로 고침</button>
         </div>
         <Show when={overview()}>

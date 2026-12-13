@@ -1,11 +1,50 @@
+import { createSignal, lazy, Loading, Match, onCleanup, Show, Switch } from "solid-js";
 import { themeClass } from "../shared/tokens/theme.css";
-import { Workspace } from "../screens/workspace/Workspace";
+import { currentStatus, startHost, watchStatus } from "../services/host";
+import { Pairing } from "../screens/pairing/Pairing";
 import * as css from "./App.css";
 
+// The workspace loads only once the host has let this page in: its screens call the host as they
+// start, which a device that is not paired yet may not do.
+const Workspace = lazy(() => import("../screens/workspace/Workspace"), { export: "Workspace" });
+
 export function App() {
+  const [status, setStatus] = createSignal(currentStatus());
+  /** Signed in at least once since the last pairing; the workspace then stays up across drops. */
+  const [entered, setEntered] = createSignal(false);
+  onCleanup(watchStatus((next) => {
+    setStatus(() => next);
+    if (next.link === "open") setEntered(() => true);
+    if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
+  }));
+  startHost();
+  const link = () => status().link;
   return (
     <main class={[themeClass, css.root]}>
-      <Workspace />
+      <Switch>
+        <Match when={entered()}>
+          <Loading fallback={<p class={css.notice}>불러오는 중…</p>}>
+            <Workspace/>
+          </Loading>
+        </Match>
+        <Match when={link() === "pairing" || link() === "revoked"}>
+          <Pairing revoked={link() === "revoked"}/>
+        </Match>
+        <Match when={link() === "outdated"}>
+          <p class={css.notice}>데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.</p>
+        </Match>
+        <Match when={link() === "offline"}>
+          <p class={css.notice}>데스크톱에 연결할 수 없어요. 다시 연결하는 중…</p>
+        </Match>
+        <Match when={true}>
+          <p class={css.notice}>연결하는 중…</p>
+        </Match>
+      </Switch>
+      <Show when={entered() && (link() === "offline" || link() === "outdated")}>
+        <div class={css.banner} role="status">
+          {link() === "outdated" ? "데스크톱 앱과 버전이 달라요. 업데이트 후 다시 열어 주세요." : "연결이 끊겼어요. 다시 연결하는 중…"}
+        </div>
+      </Show>
     </main>
   );
 }

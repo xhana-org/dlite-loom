@@ -1,3 +1,4 @@
+import { native } from "../../../services/native";
 import { createSignal, For, Show } from "solid-js";
 import { pickWorkspaceFolder, type Layout, type WorkspaceEntry } from "../../../services/workspaces";
 import { openMenu } from "../interactions/contextMenu";
@@ -83,7 +84,7 @@ export function Sidebar(props:{
     e.stopPropagation();
     const entries = buildWorkspaceMenu({
       id:w.id, hasFolder:!!w.folder, collapsed:w.collapsed, canAddTab:w.tabs.length < ops.MAX_TABS,
-      onlyOne:props.layout.workspaces.length === 1, tabs:w.tabs.length, handlers,
+      onlyOne:props.layout.workspaces.length === 1, tabs:w.tabs.length, handlers, noPicker:!native,
     });
     if(openMenu(e.clientX, e.clientY, entries))e.preventDefault();
   }
@@ -93,7 +94,7 @@ export function Sidebar(props:{
   }
   function emptyMenu(e:MouseEvent) {
     const canAdd = props.layout.workspaces.length < ops.MAX_WORKSPACES;
-    if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers })))e.preventDefault();
+    if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers, noPicker:!native })))e.preventDefault();
   }
   return <aside class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
     <header class={css.title}>

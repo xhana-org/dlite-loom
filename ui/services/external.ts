@@ -1,4 +1,4 @@
-import { isTauri, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { subscribe } from "./window";
 
@@ -47,7 +47,7 @@ export function watchDropZone(zone: DropZone, failed: () => void) {
 /** Markdown/YAML among dropped paths, read for import (at most 32 files, 2 MiB). */
 export const importDocuments = (paths: string[]) => invoke<[string, string][]>("import_documents", { paths });
 
-export const native = isTauri();
+export { native } from "./native";
 
 export const pickScript = () => invoke<string | null>("pick_script");
 export const runScript = (path:string, args:string[]) => invoke<number | null>("run_script",{path,args});

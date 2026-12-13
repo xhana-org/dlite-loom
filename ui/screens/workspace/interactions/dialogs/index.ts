@@ -1,18 +1,23 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import {
   QUOTA_DIALOG_SPECS,
+  REMOTE_DIALOG_SPECS,
   SETTINGS_DIALOG_SPECS,
   type DialogSpecs,
   type QuotaDialogContext,
   type QuotaDialogItemId,
   type QuotaDialogSectionId,
+  type RemoteDialogContext,
+  type RemoteDialogItemId,
+  type RemoteDialogSectionId,
   type SettingsDialogContext,
   type SettingsDialogItemId,
   type SettingsDialogSectionId,
 } from "./items.ts";
 
 export { parseCount } from "./items.ts";
-export type { QuotaDialogContext, SettingsDialogContext } from "./items.ts";
+export type { QuotaDialogContext, RemoteDialogContext, SettingsDialogContext } from "./items.ts";
+export { exposeProblem, SCOPES } from "./items.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
 // 띄우고 닫는 기계장치는 ../dialog.ts, 그리는 껍데기는 dialog/Dialog.tsx 하나다.
@@ -48,6 +53,12 @@ const QUOTA_DIALOG: DialogBlueprint<QuotaDialogItemId, QuotaDialogSectionId> = {
   empty: "로그인된 에이전트가 없습니다.",
 };
 
+/** 원격 접근(타이틀바, 데스크톱에서만). 조건부: problem(켰는데 노출하지 못했을 때), address(주소가 있을 때),
+ * code(켜져 있을 때). 섹션 requests·devices는 요청·기기마다 하나. */
+const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> = {
+  title: "원격 접근", size: "narrow", nav: false,
+  header: ["close"], banner: ["problem"], sections: ["access", "address", "code", "requests", "devices"], footer: [],
+};
 
 /** 모든 다이얼로그가 지나는 유일한 조립 경로. null인 칸·섹션과, 빈 글이 없는 빈 섹션은 빠진다. */
 export function assemble<Item extends string, Section extends string, Ctx>(
@@ -74,4 +85,8 @@ export function buildSettingsDialog(ctx: SettingsDialogContext): DialogView {
 
 export function buildQuotaDialog(ctx: QuotaDialogContext): DialogView {
   return assemble(QUOTA_DIALOG, QUOTA_DIALOG_SPECS, ctx);
+}
+
+export function buildRemoteDialog(ctx: RemoteDialogContext): DialogView {
+  return assemble(REMOTE_DIALOG, REMOTE_DIALOG_SPECS, ctx);
 }

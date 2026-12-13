@@ -27,7 +27,7 @@ import type {
   ScriptAction,
 } from "../../../services/bake";
 
-import { native, type External } from "../../../services/external";
+import type { External } from "../../../services/external";
 import { graphRules, seedDocuments, type GraphRules } from "../../../services/bake";
 import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
@@ -47,7 +47,7 @@ const [state, update] = createStore({
   layoutRevision: 0,
   opening: false,
 });
-if (native) {
+{
   void graphRules().then((rules) => work.useRules(rules), () => {});
   // The bundled documents open with their own text and receive the generated sections here.
   const raw = new Map(initial.project.nodes.map((n) => [n.id, n.body]));
@@ -187,10 +187,8 @@ export const work = {
   async importDocuments(files: [string, string][]) {
     if (!files.length || state.opening) return;
     const generation = state.generation;
-    // Outside the desktop app there is no bake, so the text stays as it is.
-    const bodies = native
-      ? await seedDocuments(files.map(([name, text]) => [text, name]), false).catch(() => [])
-      : [];
+    // Without the host's answer the text stays as it is.
+    const bodies = await seedDocuments(files.map(([name, text]) => [text, name]), false).catch(() => []);
     if (generation !== state.generation || state.opening) return;
     set((s) => {
       for (const [i, [name, text]] of files.entries()) {

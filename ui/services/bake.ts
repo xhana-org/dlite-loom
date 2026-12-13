@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "./host";
 
 export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script";
 export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
@@ -84,10 +84,10 @@ export type GraphRules = {
   orchestrator: { kind: Kind; sendsTo: Kind; receivesFrom: Kind };
 };
 export const templates = () =>
-  invoke<Readonly<Record<Kind | "YamlEntry", string>>>("templates");
+  call<Readonly<Record<Kind | "YamlEntry", string>>>("templates");
 /** Document bodies for existing files: each text followed by the generated sections. */
 export const seedDocuments = (documents: [text: string, path: string][], preset: boolean) =>
-  invoke<string[]>("seed_documents", { documents, preset });
-export const graphRules = () => invoke<GraphRules>("graph_rules");
+  call<string[]>("seed_documents", { documents, preset });
+export const graphRules = () => call<GraphRules>("graph_rules");
 export const bake = (project: Project, id: string) =>
-  invoke<Result>("bake", { project, id });
+  call<Result>("bake", { project, id });

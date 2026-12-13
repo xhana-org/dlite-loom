@@ -1,0 +1,19 @@
+//! Runs the host without the desktop window, for trying the web UI in a browser.
+//! `LOOM_DATA` (required): a scratch data folder. `LOOM_FAKE_REMOTE`: a host name to treat as
+//! the remote address instead of Tailscale. Prints the URL and the local secret.
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let data = std::env::var_os("LOOM_DATA").expect("LOOM_DATA").into();
+    let exposure = match std::env::var("LOOM_FAKE_REMOTE") {
+        Ok(host) => loom_host::Exposure::Fixed(host),
+        Err(_) => loom_host::Exposure::Tailscale(Default::default()),
+    };
+    let port = std::env::var("LOOM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::DEFAULT_PORT);
+    let config = loom_host::Config { data, port, extra_local: vec![], app_version: env!("CARGO_PKG_VERSION").into(), exposure };
+    let (running, server) = loom_host::start(config).await?;
+    println!("url {}", running.url());
+    println!("secret {}", running.secret());
+    server.await;
+    Ok(())
+}

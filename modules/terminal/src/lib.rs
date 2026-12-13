@@ -352,6 +352,11 @@ where
         let removed = self.0.lock().unwrap().remove(tab);
         drop(removed);
     }
+    /// Ends every shell, as the app quits.
+    pub fn close_all(&self) {
+        let removed: Vec<_> = self.0.lock().unwrap().drain().collect();
+        drop(removed);
+    }
     /// How long chat holds back new output after a submit (default 500 ms, zero disables).
     pub fn set_submit_settle(&self, tab: &str, settle: std::time::Duration) {
         if let Ok(s) = self.session(tab) {

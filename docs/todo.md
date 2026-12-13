@@ -134,3 +134,22 @@ ui/screens/workspace/graph
 - [ ] **workspaces.json**, **layouts.json**, **git-view.json**, **model-usage.json** → 사용자가 고르는 설정이 아니라 작업 상태라 옮기지 않음.
 - [ ] 코드 상수 중 설정 후보: `SUBMIT_SETTLE_MS`(채팅 전송 후 출력 보류 0.5초), 터미널 기록 512행, Git 새로 고침 5초, 쿼터 조회 5분, 숨은 탭 프레임 1초. 채팅·터미널 쪽은 해당 작업이 끝난 뒤 키로 뺄지 정한다.
 - [ ] 설정 창: 검색, 항목이 늘면 분류별 화면 나누기, "settings.json 열기" 버튼.
+
+---
+
+# Zero-App Phase 1·2 (모바일 원격) 구현 계획 (2026-12-13 확정)
+
+근거: `docs/ZeroAppArchitecture.md`. Phase 3·4·Atlas·Watchdog 구현은 제외(이벤트 봉투만 Watchdog이 쓸 수 있게 일반형).
+
+**확정 사항**
+- 별도 데몬 없음: 현재 Tauri 앱이 트레이 상주. 창 닫기 = 트레이로 숨김, 명시적 종료 = 서버·셸 정상 종료. 창을 다시 열어도 코어·서버 재생성 없음.
+- 데스크톱·브라우저 모두 같은 HTTP/WS. Tauri IPC는 기동(로컬 세션), 창 조작, 네이티브 기능(파일 대화상자·드롭·스크립트 실행·프로젝트 열기/저장/내보내기)에만. 한 기능에 전송 하나.
+- 로컬 HTTP/WS 서버는 항상 루프백. 원격 토글은 외부 노출(Tailscale Serve, Funnel 금지, 기존 serve 설정 안 덮음)만 제어. 코어는 contract `RemoteExposure`만 안다.
+- 로컬 시크릿: 실행마다 메모리 생성, IPC로만 전달(디스크 없음).
+- 페어링: 주소 QR(인증 정보 없음) → 홈 화면 추가 → PWA에서 데스크톱이 띄운 6자리 일회용 코드 입력(만료·재사용 방지·시도 제한) → 데스크톱 승인(권한 선택). 기기 토큰은 해시만 저장, 미사용 30일 만료, 철회 시 활성 연결 즉시 종료.
+- 권한: 조회 ⊂ 입력 ⊂ 관리(원격) / 로컬 전용(원격 토글·기기 승인·철회·보안 설정·네이티브 파일·스크립트). 검사는 Rust 서버에서.
+- 브라우저: iOS Safari 16.4+, Android Chrome 우선, 그 밖은 웹 표준 범위. 공통 구현+기능 감지, 확인된 차이만 파일 분리해 주입.
+
+**크레이트(승인)**: `integrations/web_host`(Axum), `integrations/tailscale`, `modules/remote_access`, `app/host`(Tauri 무관 컴포지션: 명령 표·서버 조립). 새 core 계층 없음.
+
+**완료 조건(이 환경)**: cargo test(인증·권한·코드 만료/재사용/시도 제한·철회·Host/Origin·핸드셰이크), typecheck·pnpm test, 개발 러너 + Chromium 모바일 에뮬레이션 확인. 실제 iOS/Android·Tauri 빌드(webkit2gtk 없음)는 사용자 확인 단계.

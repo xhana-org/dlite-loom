@@ -1,7 +1,6 @@
 import { editDropdown } from "../../../shared/components/Dropdown";
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { bake, templates, type Result, type SourceBlock } from "../../../services/bake";
-import { native } from "../../../services/external";
 import { work as w } from "../state/workspaceStore";
 import { formatLabel, parts, property } from "../state/blocks";
 import * as css from "../Workspace.css";
@@ -225,8 +224,8 @@ function Editor() {
     const node = project.nodes.find(n => n.id === id);
     if (!node) return;
     try {
-      const source = node.body ?? (native ? (await templates())[node.yaml ? "YamlEntry" : node.kind] : "");
-      const result = native ? await bake(project,id) : undefined;
+      const source = node.body ?? (await templates())[node.yaml ? "YamlEntry" : node.kind];
+      const result = await bake(project,id);
       if (ticket !== revision || w.node?.id !== id || !paper.isConnected) return;
       setOutput(() => result?.text ?? "");
       const selection = window.getSelection();
@@ -255,7 +254,7 @@ function Editor() {
       <Show when={!preview()}><button onClick={addParagraph}>＋ 본문 블록</button></Show>
       <div role="group" aria-label="문서 보기" class={local.toggle} data-preview={preview() ? "true" : "false"}>
         <button aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({type:"edit"})}>블록뷰</button>
-        <button disabled={!native} aria-pressed={preview() ? "true" : "false"}
+        <button aria-pressed={preview() ? "true" : "false"}
           onClick={() => { commit(); w.send({type:"preview"}); void refresh(); }}>미리보기</button>
       </div>
     </div>

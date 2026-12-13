@@ -1,0 +1,227 @@
+use super::*;
+use futures_util::{SinkExt, StreamExt};
+use loom_contract::Scope;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
+
+const REMOTE: &str = "pc.tail1.ts.net";
+
+struct Fake {
+    remote: Mutex<Option<String>>,
+}
+
+impl Service for Fake {
+    type Id = u32;
+    fn authenticate(&self, credential: &str, local: bool) -> Principal<u32> {
+        match credential {
+            "local-secret" if local => Principal::Local,
+            "view-token" => Principal::Device { id: 1, scope: Scope::View },
+            "input-token" => Principal::Device { id: 2, scope: Scope::Input },
+            _ => Principal::Anonymous,
+        }
+    }
+    fn access(&self, name: &str) -> Option<Access> {
+        Some(match name {
+            "ping" => Access::Public,
+            "look" => Access::Device(Scope::View),
+            "type" => Access::Device(Scope::Input),
+            "admin" => Access::Local,
+            _ => return None,
+        })
+    }
+    async fn call(&self, _caller: &Principal<u32>, name: &str, args: Value) -> Result<Value, Value> {
+        Ok(json!({"name":name,"args":args}))
+    }
+    fn remote_host(&self) -> Option<String> {
+        lock(&self.remote).clone()
+    }
+    fn asset(&self, path: &str) -> Option<Asset> {
+        (path == "index.html").then(|| Asset { bytes: Cow::Borrowed(b"<!doctype html>"), mime: "text/html", immutable: false })
+    }
+    fn versions(&self) -> Versions {
+        Versions { app: "0.1.0".into(), protocol: PROTOCOL_VERSION, asset: "abc".into() }
+    }
+}
+
+async fn start() -> Host<Fake> {
+    let listener = bind(0, 0).await.unwrap();
+    let (host, server) = Host::start(listener, Fake { remote: Mutex::new(None) }, &[]).unwrap();
+    tokio::spawn(server);
+    host
+}
+
+async fn get(port: u16, path: &str, host: &str) -> String {
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut text = String::new();
+    stream.read_to_string(&mut text).await.unwrap();
+    text
+}
+
+type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn open(port: u16, host: &str, origin: Option<&str>, extra: &[(&str, &str)]) -> Result<Ws, tungstenite::Error> {
+    let mut request = format!("ws://127.0.0.1:{port}/ws").into_client_request().unwrap();
+    let headers = request.headers_mut();
+    headers.insert("host", host.parse().unwrap());
+    if let Some(origin) = origin {
+        headers.insert("origin", origin.parse().unwrap());
+    }
+    for (k, v) in extra {
+        headers.insert(tungstenite::http::HeaderName::from_bytes(k.as_bytes()).unwrap(), v.parse().unwrap());
+    }
+    tokio_tungstenite::connect_async(request).await.map(|(ws, _)| ws)
+}
+
+async fn next(ws: &mut Ws) -> Value {
+    loop {
+        match ws.next().await.unwrap().unwrap() {
+            tungstenite::Message::Text(text) => return serde_json::from_str(text.as_str()).unwrap(),
+            tungstenite::Message::Close(frame) => return json!({"t":"closed","code":frame.map(|f| u16::from(f.code))}),
+            _ => {}
+        }
+    }
+}
+
+async fn say(ws: &mut Ws, value: Value) {
+    ws.send(tungstenite::Message::Text(value.to_string().into())).await.unwrap();
+}
+
+async fn signed_in(port: u16, credential: Option<&str>, extra: &[(&str, &str)]) -> (Ws, Value) {
+    let host = format!("127.0.0.1:{port}");
+    let mut ws = open(port, &host, Some(&format!("http://{host}")), extra).await.unwrap();
+    say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":credential})).await;
+    let welcome = next(&mut ws).await;
+    (ws, welcome)
+}
+
+async fn call(ws: &mut Ws, id: u32, name: &str) -> Value {
+    say(ws, json!({"t":"call","id":id,"name":name,"args":{"x":1}})).await;
+    next(ws).await
+}
+
+#[tokio::test]
+async fn only_allowed_hosts_are_served() {
+    let host = start().await;
+    let port = host.port();
+    let ok = get(port, "/", &format!("127.0.0.1:{port}")).await;
+    assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+    assert!(ok.to_ascii_lowercase().contains("content-security-policy"));
+    assert!(ok.to_ascii_lowercase().contains("frame-ancestors 'none'"));
+    // A rebinding name pointing at 127.0.0.1 is refused.
+    assert!(get(port, "/", "evil.example:80").await.starts_with("HTTP/1.1 421"));
+    // The remote host only while remote access is on.
+    assert!(get(port, "/", REMOTE).await.starts_with("HTTP/1.1 421"));
+    *lock(&host.service().remote) = Some(REMOTE.into());
+    assert!(get(port, "/", REMOTE).await.starts_with("HTTP/1.1 200"));
+    // Screen paths get the app; dot files and api paths do not.
+    assert!(get(port, "/pair", REMOTE).await.starts_with("HTTP/1.1 200"));
+    assert!(get(port, "/.env", REMOTE).await.starts_with("HTTP/1.1 404"));
+    assert!(get(port, "/missing.js", REMOTE).await.starts_with("HTTP/1.1 404"));
+    let version = get(port, "/api/version", REMOTE).await;
+    assert!(version.contains("\"protocol\":1"), "{version}");
+}
+
+#[tokio::test]
+async fn sockets_need_their_own_origin() {
+    let host = start().await;
+    let port = host.port();
+    let local = format!("127.0.0.1:{port}");
+    assert!(open(port, &local, None, &[]).await.is_err());
+    assert!(open(port, &local, Some("https://evil.example"), &[]).await.is_err());
+    *lock(&host.service().remote) = Some(REMOTE.into());
+    assert!(open(port, REMOTE, Some(&format!("http://{local}")), &[]).await.is_err());
+    assert!(open(port, REMOTE, Some(&format!("https://{REMOTE}")), &[]).await.is_ok());
+}
+
+#[tokio::test]
+async fn another_protocol_is_told_to_reload() {
+    let host = start().await;
+    let port = host.port();
+    let local = format!("127.0.0.1:{port}");
+    let mut ws = open(port, &local, Some(&format!("http://{local}")), &[]).await.unwrap();
+    say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION + 1,"credential":"local-secret"})).await;
+    assert_eq!(next(&mut ws).await["t"], "incompatible");
+    assert_eq!(next(&mut ws).await["code"], CLOSE_INCOMPATIBLE);
+}
+
+#[tokio::test]
+async fn local_needs_the_secret_and_no_proxy() {
+    let host = start().await;
+    let port = host.port();
+    let (mut ws, welcome) = signed_in(port, Some("local-secret"), &[]).await;
+    assert_eq!(welcome["principal"]["kind"], "local");
+    assert_eq!(call(&mut ws, 1, "admin").await["ok"]["name"], "admin");
+
+    let (mut ws, welcome) = signed_in(port, Some("local-secret"), &[("x-forwarded-for", "100.64.0.2")]).await;
+    assert_eq!(welcome["principal"]["kind"], "anonymous");
+    assert_eq!(welcome["rejected"], true);
+    assert_eq!(call(&mut ws, 1, "admin").await["err"], "DENIED");
+    let (_, welcome) = signed_in(port, Some("local-secret"), &[("tailscale-user-login", "a@b")]).await;
+    assert_eq!(welcome["principal"]["kind"], "anonymous");
+}
+
+#[tokio::test]
+async fn every_call_is_checked() {
+    let host = start().await;
+    let port = host.port();
+    let (mut anon, _) = signed_in(port, None, &[]).await;
+    assert_eq!(call(&mut anon, 1, "ping").await["ok"]["args"]["x"], 1);
+    assert_eq!(call(&mut anon, 2, "look").await["err"], "DENIED");
+    assert_eq!(call(&mut anon, 3, "nope").await["err"], "UNKNOWN");
+    let (mut view, welcome) = signed_in(port, Some("view-token"), &[]).await;
+    assert_eq!(welcome["principal"]["scope"], "view");
+    assert_eq!(call(&mut view, 1, "look").await["id"], 1);
+    assert_eq!(call(&mut view, 2, "type").await["err"], "DENIED");
+    assert_eq!(call(&mut view, 3, "admin").await["err"], "DENIED");
+    let (mut input, _) = signed_in(port, Some("input-token"), &[]).await;
+    assert!(call(&mut input, 1, "type").await.get("ok").is_some());
+    assert_eq!(call(&mut input, 2, "admin").await["err"], "DENIED");
+}
+
+#[tokio::test]
+async fn events_follow_access_and_revoking_closes_the_socket() {
+    let host = start().await;
+    let port = host.port();
+    let (mut local, _) = signed_in(port, Some("local-secret"), &[]).await;
+    let (mut view, _) = signed_in(port, Some("view-token"), &[]).await;
+    host.publish(Event { name: "secret", access: Access::Local, data: json!(1) });
+    host.publish(Event { name: "shared", access: Access::Device(Scope::View), data: json!(2) });
+    assert_eq!(next(&mut local).await["name"], "secret");
+    assert_eq!(next(&mut local).await["name"], "shared");
+    assert_eq!(next(&mut view).await["name"], "shared");
+    host.disconnect(|id| *id == 1);
+    assert_eq!(next(&mut view).await["code"], CLOSE_REVOKED);
+    // The desktop stays.
+    assert!(call(&mut local, 9, "look").await.get("ok").is_some());
+}
+
+#[tokio::test]
+async fn a_client_that_falls_behind_is_dropped() {
+    let host = start().await;
+    let port = host.port();
+    let (mut view, _) = signed_in(port, Some("view-token"), &[]).await;
+    // Flood without reading: the queue fills and the socket is closed for a resync.
+    let big = json!("x".repeat(64 * 1024));
+    for _ in 0..(SEND_QUEUE * 8) {
+        host.publish(Event { name: "flood", access: Access::Device(Scope::View), data: big.clone() });
+    }
+    let mut code = None;
+    for _ in 0..(SEND_QUEUE * 8 + 2) {
+        let message = next(&mut view).await;
+        if message["t"] == "closed" {
+            code = message["code"].as_u64();
+            break;
+        }
+    }
+    assert_eq!(code, Some(u64::from(CLOSE_SLOW)));
+}
+
+#[tokio::test]
+async fn shutdown_closes_sockets() {
+    let host = start().await;
+    let (mut ws, _) = signed_in(host.port(), Some("local-secret"), &[]).await;
+    host.shutdown();
+    assert_eq!(next(&mut ws).await["code"], 1001);
+}

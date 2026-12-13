@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { call, listen } from "./host";
 import type { Choice } from "./agents";
 
 export type Run = { text:string; width:number; fg:string; bg:string; style:number; link:string|null };
@@ -46,20 +46,20 @@ export type Input = "CancelFirst" | { StartupKey:{revision:number;key:string} } 
 /** Chat holds back an agent's first output this long after a submit and shows pending dots. 0 turns it off. */
 export const SUBMIT_SETTLE_MS = 500;
 /** Every session call names its tab: each sidebar tab has its own shell. */
-export const start = (tab:string, size:Size, directory:string|null) => invoke<boolean>("terminal_start",{tab,...size,settleMs:SUBMIT_SETTLE_MS,directory});
-export const readFrame = (tab:string, chat:boolean) => invoke<Frame|null>("terminal_frame",{tab,chat});
+export const start = (tab:string, size:Size, directory:string|null) => call<boolean>("terminal_start",{tab,...size,settleMs:SUBMIT_SETTLE_MS,directory});
+export const readFrame = (tab:string, chat:boolean) => call<Frame|null>("terminal_frame",{tab,chat});
 /** The chat: a reader keeps the turns it got and sends back its cursor. */
-export const readChat = (tab:string, cursor:ChatCursor) => invoke<ChatView|null>("terminal_chat",{tab,cursor});
+export const readChat = (tab:string, cursor:ChatCursor) => call<ChatView|null>("terminal_chat",{tab,cursor});
 /** What submission `turn` led the running agent to do, from its own log; null when it keeps none or the submission is not in it. */
-export const readActivity = (tab:string, turn:number) => invoke<Call[]|null>("terminal_activity",{tab,turn});
+export const readActivity = (tab:string, turn:number) => call<Call[]|null>("terminal_activity",{tab,turn});
 /** True when nothing waits to be read: the tab may stop reading until `onWake` names it. */
-export const rest = (tab:string) => invoke<boolean>("terminal_rest",{tab});
+export const rest = (tab:string) => call<boolean>("terminal_rest",{tab});
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */
-export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake",event=>wake(event.payload));
-export const send = (tab:string, input:Input) => invoke<void>("terminal_input",{tab,input});
+export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake",wake);
+export const send = (tab:string, input:Input) => call<void>("terminal_input",{tab,input});
 /** Ends a closed tab's shell. */
-export const close = (tab:string) => invoke<void>("terminal_close",{tab});
+export const close = (tab:string) => call<void>("terminal_close",{tab});
 export type SourcePreview = { path:string; line:number; column:number|null; text:string };
-export const openTarget = (tab:string, target:string) => invoke<SourcePreview|null>("terminal_link",{tab,target});
+export const openTarget = (tab:string, target:string) => call<SourcePreview|null>("terminal_link",{tab,target});
 /** Dropped paths quoted for the local shell, space separated, ending in a space. */
 export const dropText = (paths:string[]) => invoke<string>("terminal_drop_text",{paths});

@@ -2,26 +2,36 @@
 책임범위: 프로젝트 전체의 구조도 작성 어떤 파일이 어떤 일을 하는가?
 
 
-/app : Tauri 실행 크레이트 — 컴포지션 루트 (tauri.conf.json, capabilities, icons)
-/core/contract : FileProbe와 BundleFile 선언, git Repository 계약
+/app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, capabilities, icons)
+/app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
+/core/contract : FileProbe와 BundleFile 선언, git Repository 계약, 호스트 권한(Scope·Principal·Access)과 RemoteExposure 계약
+/modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR
+/integrations/web_host : 루프백 HTTP/WebSocket 호스트(Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일)
+/integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
 /modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=터미널 세션) 정리와 기본값
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
 /modules/skill_bake : src/external.rs의 드롭 분류와 경로 재사용, src/bundle.rs의 내보내기 목록·경로 충돌 검사, src/project.rs의 프로젝트 파일 데이터 및 참조 검사, src/routing.rs의 방향별 메시지와 YAML 역할 목록, src/lib.rs의 문서별 변수 구성과 src/template.rs의 템플릿 해석, src/tests.rs의 변환 검증
 /ui : Solid.js 프론트엔드 (SUI)
-    /shell : 진입점(main.tsx)·전역 스타일·루트 조립
+    /shell : 진입점(main.tsx, 서비스 워커 등록)·전역 스타일·연결 상태별 루트 조립(App.tsx)
+        /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
+    /screens/pairing : 등록 안 된 기기의 홈 화면 추가 안내와 페어링 코드 입력
     /screens/workspace : 그래프·속성·문서와 화면 상태 (파일별 역할은 architecture.md)
-    /services/bundle.ts : 내보내기 진단 및 일괄 쓰기 IPC
-    /services/window.ts : 창 닫기 요청 구독과 종료
+    /services/bundle.ts : 내보내기 진단(호스트) 및 일괄 쓰기(IPC)
+    /services/window.ts : 창 최소화·최대화·닫기(트레이로)
+    /services/native.ts : 데스크톱 창 여부, 로컬 세션, 종료 확인 IPC
+    /services/host.ts : 호스트 WebSocket 연결 하나(명령·이벤트·연결 상태·재연결·버전 새로고침)
+    /services/remote.ts : 원격 접근·페어링·기기 관리 명령
     /services/external.ts : 네이티브 드롭 이벤트와 외부 파일 조회 IPC
     /services/files.ts : 프로젝트 열기와 저장 IPC
-    /services/bake.ts : templates·bake IPC 및 입출력 타입
-    /services/usage.ts : 모델별 when 이력 IPC
-    /services/git.ts : git 스택·브랜치 IPC
+    /services/bake.ts : templates·bake 호스트 명령 및 입출력 타입
+    /services/usage.ts : 모델별 when 이력 호스트 명령
+    /services/git.ts : git 스택·브랜치 호스트 명령, 폴더 고르기 IPC
     /shared/components/Firewall.tsx : 위젯별 오류 표시
     /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
-/index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정
+/index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
+/public : 웹 앱 매니페스트·서비스 워커·아이콘 (빌드 시 dist로 복사)
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들
     /architecture.md : FSA·SUI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)

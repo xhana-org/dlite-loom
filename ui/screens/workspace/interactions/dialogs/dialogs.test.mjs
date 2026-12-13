@@ -46,7 +46,7 @@ test("parseCount takes whole numbers within limits", () => {
 });
 
 const settings = (over) => ({
-  values: { "chat.historyLines": 5000, "usage.showUsed": false }, rules: [], problem: null, native: true,
+  values: { "chat.historyLines": 5000, "usage.showUsed": false }, rules: [], problem: null,
   failure: "", save() {}, close() {}, ...over,
 });
 

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { call } from "./host";
 
 /** GIT_MISSING · GIT_REFUSED (detail = git's own message) · GIT_FAILED · GIT_NAME, or a storage code. */
 export type GitProblem = { code:string; detail:string|null };
@@ -26,11 +27,11 @@ export type GitPatch = { hunks:GitHunk[]; truncated:boolean };
 
 export const pickGitFolder = () => invoke<string|null>("git_pick_folder");
 /** The repository holding `folder` (the shown workspace's folder), else the saved working folder. */
-export const gitOverview = (folder:string|null) => invoke<GitOverview|null>("git_overview",{folder});
-export const openGitFolder = (folder:string) => invoke<GitOverview>("git_open",{folder});
-export const setGitBase = (root:string, base:string|null) => invoke<GitOverview>("git_set_base",{root,base});
-export const gitFiles = (root:string, layer:LayerKey) => invoke<GitFile[]>("git_files",{root,layer});
+export const gitOverview = (folder:string|null) => call<GitOverview|null>("git_overview",{folder});
+export const openGitFolder = (folder:string) => call<GitOverview>("git_open",{folder});
+export const setGitBase = (root:string, base:string|null) => call<GitOverview>("git_set_base",{root,base});
+export const gitFiles = (root:string, layer:LayerKey) => call<GitFile[]>("git_files",{root,layer});
 export const gitPatch = (root:string, layer:LayerKey, file:{path:string; from:string|null; untracked:boolean}) =>
-  invoke<GitPatch>("git_patch",{root,layer,file});
-export const switchBranch = (root:string, branch:string) => invoke<GitOverview>("git_switch",{root,branch});
-export const createBranch = (root:string, branch:string, start:string) => invoke<GitOverview>("git_create_branch",{root,branch,start});
+  call<GitPatch>("git_patch",{root,layer,file});
+export const switchBranch = (root:string, branch:string) => call<GitOverview>("git_switch",{root,branch});
+export const createBranch = (root:string, branch:string, start:string) => call<GitOverview>("git_create_branch",{root,branch,start});

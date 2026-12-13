@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { call } from "./host";
 import type { Project } from "./bake";
 
 export type FileData = {
@@ -13,8 +14,8 @@ export const saveProject = (token: string | null, data: FileData) =>
   invoke<Target | null>("save_project", { token, data });
 
 export type Layout = Pick<FileData, "positions"> & {baseline: FileData["positions"]};
-export const loadLayout = (key:string) => invoke<Layout | null>("load_layout",{key});
-export const saveLayout = (key:string, layout:Layout | null) => invoke<void>("save_layout",{key,layout});
+export const loadLayout = (key:string) => call<Layout | null>("load_layout",{key});
+export const saveLayout = (key:string, layout:Layout | null) => call<void>("save_layout",{key,layout});
 
-export const defaultReportDirectory = () => invoke<string>("default_report_directory");
+export const defaultReportDirectory = () => call<string>("default_report_directory");
 export const pickReportDirectory = () => invoke<string | null>("pick_report_directory");

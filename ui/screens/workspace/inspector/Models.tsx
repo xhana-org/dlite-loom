@@ -1,5 +1,4 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { native } from "../../../services/external";
 import { saveUsageHistory, usageHistory, type UsageHistory } from "../../../services/usage";
 import { hosts, isOrchestrator } from "../state/graph";
 import { catalogChoices, choiceKey, defaultCatalog, remember } from "../state/models";
@@ -11,7 +10,7 @@ import * as css from "./Inspector.css";
 const [history, setHistory] = createSignal<UsageHistory>({});
 let loaded = false;
 function load() {
-  if (loaded || !native) return;
+  if (loaded) return;
   loaded = true;
   usageHistory().then((h) => setHistory(() => h), () => { loaded = false; });
 }
@@ -20,7 +19,7 @@ function record(key: string, when: string) {
   const next = remember(current, key, when);
   if (next === current) return;
   setHistory(() => next);
-  if (native) void saveUsageHistory(next).catch(() => {});
+  void saveUsageHistory(next).catch(() => {});
 }
 
 export function Models() {
