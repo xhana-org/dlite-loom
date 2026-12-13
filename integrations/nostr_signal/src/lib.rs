@@ -121,13 +121,35 @@ impl Shared {
     }
 }
 
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// TLS for `wss://` relays: the web's root certificates, with this crate's own crypto provider.
+fn tls() -> Option<Arc<rustls::ClientConfig>> {
+    static TLS: std::sync::OnceLock<Option<Arc<rustls::ClientConfig>>> = std::sync::OnceLock::new();
+    TLS.get_or_init(|| {
+        let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .ok()?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Some(Arc::new(config))
+    })
+    .clone()
+}
+
+async fn connect(url: &str) -> Result<Socket, tokio_tungstenite::tungstenite::Error> {
+    let connector = tls().map(tokio_tungstenite::Connector::Rustls);
+    tokio_tungstenite::connect_async_tls_with_config(url, None, false, connector).await.map(|(socket, _)| socket)
+}
+
 async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receiver<String>, mut stop: watch::Receiver<bool>) {
     let mut pause = Duration::from_secs(1);
     loop {
         if *stop.borrow() {
             return;
         }
-        if let Ok(Ok((mut socket, _))) = tokio::time::timeout(CONNECT_WAIT, tokio_tungstenite::connect_async(url.as_str())).await {
+        if let Ok(Ok(mut socket)) = tokio::time::timeout(CONNECT_WAIT, connect(&url)).await {
             let filter = json!({"kinds":[KIND],"#p":[shared.keys.public_key().to_hex()],"since":now().saturating_sub(FRESH_SECS)});
             if socket.send(Frame::text(json!(["REQ", "loom", filter]).to_string())).await.is_ok() {
                 shared.connected.fetch_add(1, Ordering::Relaxed);
