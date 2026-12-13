@@ -1,0 +1,10 @@
+// Cloudflare Workers Static Assets for Easy Connect's web app: only the existing build (dist/),
+// no Worker script. A missing path answers 404 (the default), which the app relies on to tell a
+// static site from a desktop host (api/version), so no single-page fallback is set.
+{
+  "name": "dliteloom",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "workers_dev": false,
+  "routes": [{ "pattern": "app.dliteloom.com", "custom_domain": true }]
+}

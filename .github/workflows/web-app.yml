@@ -1,8 +1,8 @@
-# Publishes the web app (the same Solid.js build the desktop app embeds) to Cloudflare Pages, for
-# Easy Connect: static files only, no Functions. It runs for each published release (not
+# Publishes the web app (the same Solid.js build the desktop app embeds) to Cloudflare Workers
+# Static Assets, for Easy Connect: static files only, no Worker script (wrangler.jsonc). It runs for each published release (not
 # pre-releases), from the release's tag, so the desktop app and its web app come from the same
-# source; by hand, only from a tag. Needs the secrets CLOUDFLARE_API_TOKEN (Pages: Edit) and
-# CLOUDFLARE_ACCOUNT_ID, and a Pages project named as PROJECT below.
+# source; by hand, only from a tag. Needs the secrets CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID.
 name: web-app
 
 on:
@@ -15,9 +15,6 @@ permissions: {}
 concurrency:
   group: web-app
   cancel-in-progress: false
-
-env:
-  PROJECT: dliteloom
 
 jobs:
   deploy:
@@ -44,4 +41,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=${{ env.PROJECT }} --branch=main --commit-dirty=true
+          wranglerVersion: "4"
+          command: deploy
