@@ -1,5 +1,5 @@
 import { localSession, native } from "./native";
-import { easyTarget, type EasyProblem, type Wire } from "./easyTarget";
+import { adoptLink, dropTicket, easyTarget, shareLink, type EasyProblem, type Wire } from "./easyTarget";
 
 // The one connection to the host, for the desktop window and paired devices alike: commands
 // and events over a WebSocket to the page's own origin, or over Easy Connect's WebRTC link when
@@ -31,6 +31,24 @@ const easy = native ? null : easyTarget();
 export const viaEasy = easy !== null;
 /** The QR link's one-time ticket, which pairs this device in place of the code. */
 export const easyTicket = easy?.ticket ?? null;
+/** The QR link again, for pasting into the home-screen app (which may not share this storage). */
+export const easyShareLink = easy ? shareLink(easy) : null;
+/** Easy Connect tries in a row before waiting for the user (or the app coming back to the front). */
+const EASY_TRIES = 6;
+let easyMisses = 0;
+
+/** Takes a pasted Easy Connect link and starts over with it; false if it is not one. */
+export function openEasyLink(text:string): boolean {
+  if (!adoptLink(text)) return false;
+  location.reload();
+  return true;
+}
+
+/** The ticket is spent: this device signed in with the token it paired for, or the desktop refused it. */
+function spendTicket() {
+  dropTicket();
+  if (easy) easy.ticket = null;
+}
 const TOKEN_KEY = easy ? `loom.device.${easy.host}` : "loom.device";
 const RELOAD_KEY = "loom.reloadedFor";
 const RANK: Record<Scope,number> = { view:0, input:1, manage:2 };
@@ -114,9 +132,12 @@ function receive(message: any) {
       firstAsset ??= versions.asset;
       sessionStorage.removeItem(RELOAD_KEY);
       retry = 500;
+      easyMisses = 0;
       if (message.rejected && !native) forget();
       signedIn = true;
       const principal: Principal = message.principal;
+      // Signed in as a paired device: its key is bound now, so the ticket is no longer needed.
+      if (principal.kind === "device") spendTicket();
       set({ principal, versions, problem:null, link: principal.kind === "anonymous" && !native ? "pairing" : "open" });
       return;
     }
@@ -161,10 +182,12 @@ async function hostless() {
 function missed(problem: EasyProblem) {
   socket = null;
   if (problem === "OUTDATED") { set({ link:"outdated", problem }); return; }
+  if (problem === "DENIED") spendTicket();
   if (problem === "DENIED" && savedToken()) { forget(); set({ link:"revoked", principal:{ kind:"anonymous" }, problem }); return; }
   set({ link: signedIn ? "offline" : status.link === "revoked" ? "revoked" : "offline", problem });
-  // Not let in without a fresh QR link: retrying only spends the desktop's offer budget.
-  if (problem !== "DENIED") schedule();
+  // Not let in without a fresh QR link: retrying only spends the desktop's offer budget. Other
+  // misses are retried a few times, then left to the user or the app's return to the front.
+  if (problem !== "DENIED" && ++easyMisses < EASY_TRIES) schedule();
 }
 
 async function connect() {
@@ -214,6 +237,12 @@ function schedule() {
   retry = Math.min(retry * 2, easy ? 15000 : 5000);
 }
 
+/** Tries again now (the user asked). */
+export function retryNow() {
+  easyMisses = 0;
+  reconnect();
+}
+
 function reconnect() {
   const old = socket;
   socket = null;
@@ -230,10 +259,10 @@ export function startHost() {
   started = true;
   void connect();
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && !socket) { retry = 500; schedule(); }
+    if (document.visibilityState === "visible" && !socket && status.problem !== "DENIED") { retry = 500; easyMisses = 0; schedule(); }
   });
   // A new network: a WebRTC path made on the old one is gone, so negotiate a new one now.
-  if (easy) window.addEventListener("online", () => { if (status.problem !== "DENIED") reconnect(); });
+  if (easy) window.addEventListener("online", () => { if (status.problem !== "DENIED") retryNow(); });
 }
 
 /**

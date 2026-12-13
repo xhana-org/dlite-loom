@@ -4,6 +4,7 @@
   "description": "데스크톱 DliteLoom을 휴대폰에서 이어서 쓰는 원격 화면",
   "lang": "ko",
   "id": "./",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#292826",

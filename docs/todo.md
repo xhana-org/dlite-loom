@@ -164,4 +164,6 @@ ui/screens/workspace/graph
 - Tauri 빌드(Windows): 새 의존성(webrtc, nostr)으로 `pnpm tauri build`.
 - 실제 기기: iOS Safari·Android Chrome에서 QR 열기 → 승인 → 재접속, 홈 화면 추가 후 주소 조각(`#h=…`) 유지, 백그라운드 복귀·Wi-Fi↔LTE 전환 뒤 재연결.
 - 공개 Relay(damus·nos.lol·primal)와 STUN(google·cloudflare)이 실제로 kind 25050을 전달·응답하는지.
-- GitHub Pages 켜기(Settings → Pages → Source: GitHub Actions)와 데스크톱 릴리즈 빌드의 `LOOM_EASY_SITE` 설정.
+- GitHub Pages 켜기(Settings → Pages → Source: GitHub Actions). 저장소가 비공개라 Pages에는 유료 플랜이 필요하고 사이트는 공개된다. `github-pages` 환경의 배포 규칙에 릴리즈 태그(예: `v*`)를 허용해야 릴리즈 배포가 통과한다. 공식 주소는 `loom_host::OFFICIAL_SITE`(`https://xhana-labs.github.io/dlite-loom/`); 사용자 도메인으로 바꾸면 이 상수도 함께 바꾼다.
+- iOS: Safari에서 "연결 링크 복사" → 홈 화면 앱에서 붙여 넣기 흐름, Android: 설치 앱이 저장소를 공유해 바로 페어링되는지.
+- 늦은 후보 묶음이 실제 이동통신망(LTE·5G)에서 연결을 살리는지.

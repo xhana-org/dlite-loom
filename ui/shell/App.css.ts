@@ -20,3 +20,8 @@ export const banner = style({
   background: vars.color.raised, color: vars.color.text, border: `1px solid ${vars.color.border}`,
   fontSize: vars.font.size.sm,
 });
+
+export const retry = style({
+  minHeight: vars.control.touchTarget, padding: `0 ${vars.space.md}`, fontFamily: "inherit", fontSize: vars.font.size.md,
+  color: vars.color.text, background: vars.color.raised, border: `1px solid ${vars.color.border}`, borderRadius: vars.radius.md,
+});

@@ -28,72 +28,116 @@ const PIECE = 16 * 1024 - 1;
 const now = () => Math.floor(Date.now() / 1000);
 const randomHex = (bytes:number) => bytesToHex(crypto.getRandomValues(new Uint8Array(bytes)));
 
-/** Sends the offer through every relay and waits for the desktop's signed answer to it. */
-function negotiate(target:Target, sdp:string): Promise<string> {
+/** How long after the offer late candidates are collected before they go out together. */
+const LATE_MS = 10000;
+
+/**
+ * One negotiation's talk with the desktop over every relay: `offer` sends the offer and waits for
+ * the desktop's signed answer to it; `send` sends a later message of the same session; the
+ * desktop's late candidates arrive at `onCandidates`.
+ */
+function signaling(target:Target) {
   const secret = hexToBytes(target.secret);
   const me = getPublicKey(secret);
   const key = getConversationKey(secret, target.host);
   const session = randomHex(16);
-  const body = { v:VERSION, type:"offer", session, sdp, ticket:target.ticket };
-  const offer = finalizeEvent({ kind:KIND, created_at:now(), tags:[["p", target.host]], content:encrypt(JSON.stringify(body), key) }, secret);
   const sockets: WebSocket[] = [];
   const seen = new Set<string>();
-  return new Promise<string>((resolve, reject) => {
-    let failed = 0;
-    const timer = setTimeout(() => reject("NO_ANSWER"), ANSWER_MS);
-    const heard = (event:any) => {
-      if (!event || event.kind !== KIND || event.pubkey !== target.host || seen.has(event.id)) return;
-      if (Math.abs(event.created_at - now()) > FRESH_S || !verifyEvent(event)) return;
-      seen.add(event.id);
-      let message: any;
-      try { message = JSON.parse(decrypt(event.content, key)); } catch { return; }
-      if (message?.session !== session) return;
-      clearTimeout(timer);
-      if (message.type === "answer" && typeof message.sdp === "string") resolve(message.sdp);
-      else reject(message.code ?? "FAILED");
+  const ready: string[] = [];
+  let failed = 0;
+  let answered: ((sdp:string)=>void)|null = null;
+  let refused: ((problem:string)=>void)|null = null;
+  const talk = {
+    onCandidates: (_candidates:string[]) => {},
+    send(body:object) {
+      const event = finalizeEvent({ kind:KIND, created_at:now(), tags:[["p", target.host]], content:encrypt(JSON.stringify({ v:VERSION, session, ...body }), key) }, secret);
+      const frame = JSON.stringify(["EVENT", event]);
+      // A relay still connecting sends it once open (the desktop drops the copies).
+      if (sockets.some((socket) => socket.readyState === WebSocket.CONNECTING)) ready.push(frame);
+      for (const socket of sockets) if (socket.readyState === WebSocket.OPEN) socket.send(frame);
+    },
+    offer(sdp:string, ticket:string|null) {
+      return new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject("NO_ANSWER"), ANSWER_MS);
+        answered = (sdp) => { clearTimeout(timer); resolve(sdp); };
+        refused = (problem) => { clearTimeout(timer); reject(problem); };
+        if (failed === sockets.length) refused("NO_RELAY");
+        talk.send({ type:"offer", sdp, ticket });
+      });
+    },
+    close() { for (const socket of sockets) socket.close(); },
+  };
+  const heard = (event:any) => {
+    if (!event || event.kind !== KIND || event.pubkey !== target.host || seen.has(event.id)) return;
+    if (Math.abs(event.created_at - now()) > FRESH_S || !verifyEvent(event)) return;
+    seen.add(event.id);
+    let message: any;
+    try { message = JSON.parse(decrypt(event.content, key)); } catch { return; }
+    if (message?.session !== session) return;
+    if (message.type === "answer" && typeof message.sdp === "string") answered?.(message.sdp);
+    else if (message.type === "candidates" && Array.isArray(message.candidates)) talk.onCandidates(message.candidates.filter((c:unknown) => typeof c === "string"));
+    else if (message.type === "error") refused?.(message.code ?? "FAILED");
+  };
+  for (const url of target.relays) {
+    let socket: WebSocket;
+    try { socket = new WebSocket(url); } catch { continue; }
+    sockets.push(socket);
+    socket.onopen = () => {
+      socket.send(JSON.stringify(["REQ", "loom", { kinds:[KIND], "#p":[me], authors:[target.host], since:now() - 10 }]));
+      for (const frame of ready) socket.send(frame);
     };
-    for (const url of target.relays) {
-      let socket: WebSocket;
-      try { socket = new WebSocket(url); } catch { failed++; continue; }
-      sockets.push(socket);
-      socket.onopen = () => {
-        socket.send(JSON.stringify(["REQ", "loom", { kinds:[KIND], "#p":[me], authors:[target.host], since:now() - 10 }]));
-        socket.send(JSON.stringify(["EVENT", offer]));
-      };
-      socket.onmessage = (message) => {
-        try {
-          const parts = JSON.parse(String(message.data));
-          if (parts[0] === "EVENT") heard(parts[2]);
-        } catch { /* not ours */ }
-      };
-      socket.onerror = () => { if (++failed === target.relays.length) { clearTimeout(timer); reject("NO_RELAY"); } };
-    }
-    if (failed === target.relays.length) { clearTimeout(timer); reject("NO_RELAY"); }
-  }).finally(() => { for (const socket of sockets) socket.close(); });
+    socket.onmessage = (message) => {
+      try {
+        const parts = JSON.parse(String(message.data));
+        if (parts[0] === "EVENT") heard(parts[2]);
+      } catch { /* not ours */ }
+    };
+    socket.onerror = () => { if (++failed === sockets.length) refused?.("NO_RELAY"); };
+  }
+  return talk;
 }
 
-function gathered(peer:RTCPeerConnection) {
+function gathered(peer:RTCPeerConnection, wait:number) {
   return new Promise<void>((resolve) => {
     if (peer.iceGatheringState === "complete") return resolve();
-    setTimeout(resolve, GATHER_MS);
+    setTimeout(resolve, wait);
     peer.addEventListener("icegatheringstatechange", () => { if (peer.iceGatheringState === "complete") resolve(); });
   });
 }
 
 /**
  * Opens a link to the desktop: a new connection each time (a changed network, or a phone back
- * from sleep, negotiates afresh).
+ * from sleep, negotiates afresh). Candidates found after the offer went out follow in one batch.
  * Rejects with an EasyProblem (easyTarget.ts).
  */
 export async function openEasy(target:Target): Promise<Wire> {
   const peer = new RTCPeerConnection({ iceServers:[{ urls:STUN }] });
   const channel = peer.createDataChannel(CHANNEL);
   channel.binaryType = "arraybuffer";
+  const talk = signaling(target);
+  const late: string[] = [];
+  let offered = false;
+  peer.addEventListener("icecandidate", (event) => { if (offered && event.candidate?.candidate) late.push(event.candidate.candidate); });
+  // The desktop's late candidates, kept until its answer is in place.
+  let theirs: string[] = [];
+  let placed = false;
+  const add = (candidate:string) => peer.addIceCandidate({ candidate, sdpMLineIndex:0 }).catch(() => {});
+  talk.onCandidates = (candidates) => { if (placed) candidates.forEach(add); else theirs.push(...candidates); };
   try {
     await peer.setLocalDescription(await peer.createOffer());
-    await gathered(peer);
-    const answer = await negotiate(target, peer.localDescription!.sdp);
+    await gathered(peer, GATHER_MS);
+    offered = true;
+    const answer = await talk.offer(peer.localDescription!.sdp, target.ticket);
     await peer.setRemoteDescription({ type:"answer", sdp:answer });
+    placed = true;
+    theirs.forEach(add);
+    theirs = [];
+    // Sent after the answer, so the desktop has the connection to add them to.
+    void gathered(peer, LATE_MS).then(() => {
+      if (late.length && peer.connectionState !== "connected" && peer.connectionState !== "closed") {
+        talk.send({ type:"candidates", candidates:late.splice(0, 32) });
+      }
+    });
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject("NO_ROUTE"), OPEN_MS);
       channel.onopen = () => { clearTimeout(timer); resolve(); };
@@ -104,6 +148,8 @@ export async function openEasy(target:Target): Promise<Wire> {
   } catch (problem) {
     peer.close();
     throw typeof problem === "string" ? problem : "FAILED";
+  } finally {
+    talk.close();
   }
   return wire(peer, channel);
 }

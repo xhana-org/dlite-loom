@@ -18,9 +18,15 @@ pub use web_host::PROTOCOL_VERSION;
 
 /// The port the desktop and the remote proxy use; the next ones are tried when it is taken.
 pub const DEFAULT_PORT: u16 = 47831;
-/// The web app Easy Connect's links open, named by the release build (`LOOM_EASY_SITE` at build
-/// time, the same release that publishes it). Unset, the user names their own.
-pub const EASY_SITE: Option<&str> = option_env!("LOOM_EASY_SITE");
+/// Where the official release publishes the web app (`.github/workflows/web-app.yml`), the same
+/// address for every release.
+pub const OFFICIAL_SITE: &str = "https://xhana-labs.github.io/dlite-loom/";
+/// The web app Easy Connect's links open: the official site, or another one named at build time
+/// (`LOOM_EASY_SITE`). The user can name their own in the remote access dialog.
+pub const EASY_SITE: Option<&str> = match option_env!("LOOM_EASY_SITE") {
+    Some(site) => Some(site),
+    None => Some(OFFICIAL_SITE),
+};
 
 /// Public STUN servers for Easy Connect.
 pub fn default_stun() -> Vec<String> {

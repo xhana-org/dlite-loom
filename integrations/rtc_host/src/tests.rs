@@ -54,7 +54,7 @@ async fn whole(channel: &Arc<dyn DataChannel>) -> String {
 async fn a_device_offer_becomes_a_link_that_carries_long_messages() {
     let rtc = Rtc::new(vec![]);
     let (peer, channel, offer) = device().await;
-    let (answer, opening) = rtc.answer("phone", &offer).await.unwrap();
+    let Answer { sdp: answer, opening, .. } = rtc.answer("phone", "s1", &offer).await.unwrap();
     assert!(answer.contains("a=fingerprint:sha-256"));
     peer.set_remote_description(RTCSessionDescription::answer(answer).unwrap()).await.unwrap();
     let mut link = opening.opened().await.expect("the channel opens");
@@ -94,9 +94,9 @@ async fn a_device_offer_becomes_a_link_that_carries_long_messages() {
 async fn a_new_offer_from_the_same_device_replaces_the_old_connection() {
     let rtc = Rtc::new(vec![]);
     let (_, _, offer) = device().await;
-    let (_, _first) = rtc.answer("phone", &offer).await.unwrap();
+    let _first = rtc.answer("phone", "s1", &offer).await.unwrap();
     let (_, _, again) = device().await;
-    let (_, _second) = rtc.answer("phone", &again).await.unwrap();
+    let _second = rtc.answer("phone", "s2", &again).await.unwrap();
     for _ in 0..50 {
         if rtc.count() == 1 {
             break;
@@ -104,5 +104,23 @@ async fn a_new_offer_from_the_same_device_replaces_the_old_connection() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(rtc.count(), 1);
-    assert_eq!(rtc.answer("other", "not an offer").await.err(), Some("OFFER"));
+    assert_eq!(rtc.answer("other", "s3", "not an offer").await.err(), Some("OFFER"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn candidates_that_come_after_the_offer_are_still_used() {
+    let rtc = Rtc::new(vec![]);
+    let (peer, _channel, offer) = device().await;
+    // The offer went out before any candidate was found; they follow in one batch.
+    let candidates: Vec<String> = offer.lines().filter_map(|l| l.strip_prefix("a=")).filter(|l| l.starts_with("candidate:")).map(str::to_owned).collect();
+    assert!(!candidates.is_empty());
+    let bare: String = offer.split_inclusive("\r\n").filter(|l| !l.starts_with("a=candidate:")).collect();
+    let Answer { sdp, opening, .. } = rtc.answer("phone", "s1", &bare).await.unwrap();
+    // Nor does the device learn the host's: only the batch can make a path.
+    let sdp: String = sdp.split_inclusive("\r\n").filter(|l| !l.starts_with("a=candidate:")).collect();
+    peer.set_remote_description(RTCSessionDescription::answer(sdp).unwrap()).await.unwrap();
+    rtc.add_candidates("phone", "another session", &candidates).await;
+    rtc.add_candidates("phone", "s1", &candidates).await;
+    assert!(opening.opened().await.is_some());
+    let _ = peer.close().await;
 }

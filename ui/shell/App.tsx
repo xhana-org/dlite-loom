@@ -1,7 +1,8 @@
 import { createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { themeClass } from "../shared/tokens/theme.css";
-import { currentStatus, startHost, watchStatus, type Status } from "../services/host";
+import { currentStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
 import { Pairing } from "../screens/pairing/Pairing";
+import { NeedLink } from "../screens/pairing/EasyLink";
 import * as css from "./App.css";
 
 // The workspace loads only once the host has let this page in: its screens call the host as they
@@ -51,8 +52,12 @@ export function App() {
         <Match when={link() === "outdated"}>
           <p class={css.notice}>데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.</p>
         </Match>
+        <Match when={link() === "offline" && (status().problem === "NO_TARGET" || status().problem === "DENIED")}>
+          <NeedLink message={problemText(status().problem)!}/>
+        </Match>
         <Match when={link() === "offline"}>
           <p class={css.notice}>{problemText(status().problem) ?? "데스크톱에 연결할 수 없어요. 다시 연결하는 중…"}</p>
+          <Show when={viaEasy}><p class={css.notice}><button class={css.retry} onClick={retryNow}>지금 다시 연결</button></p></Show>
         </Match>
         <Match when={true}>
           <p class={css.notice}>연결하는 중…</p>
@@ -61,6 +66,7 @@ export function App() {
       <Show when={entered() && (link() === "offline" || link() === "outdated")}>
         <div class={css.banner} role="status">
           {link() === "outdated" ? "데스크톱 앱과 버전이 달라요. 업데이트 후 다시 열어 주세요." : problemText(status().problem) ?? "연결이 끊겼어요. 다시 연결하는 중…"}
+          <Show when={viaEasy && link() === "offline"}> <button class={css.retry} onClick={retryNow}>다시 연결</button></Show>
         </div>
       </Show>
     </main>

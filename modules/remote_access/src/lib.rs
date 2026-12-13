@@ -38,8 +38,11 @@ pub const MAX_DEVICES: usize = 32;
 pub const SCOPE_CEILING: Scope = Scope::View;
 /// An Easy Connect ticket lets devices in for this long, and pairs one of them.
 pub const TICKET_TTL_MS: u64 = 5 * 60 * 1000;
-/// Easy Connect offers, from anyone, taken per minute.
+/// Easy Connect offers answered per minute (from paired keys and ticket holders together).
 pub const OFFERS_PER_MINUTE: usize = 30;
+/// Refusals sent back per minute: anyone can sign an offer, and each refusal is a message this
+/// computer publishes to the relays.
+pub const REFUSALS_PER_MINUTE: usize = 10;
 /// The Easy Connect envelope version both sides speak; a device on another one is told to update.
 pub const EASY_VERSION: u64 = 1;
 /// Relays used when `remote.json` names none.
@@ -206,6 +209,32 @@ impl Offer {
     }
 }
 
+/// Candidates one side found after its offer or answer went out, sent once, together:
+/// `{v, type:"candidates", session, candidates:["candidate:…", …]}`.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub struct Candidates {
+    pub session: String,
+    pub candidates: Vec<String>,
+}
+
+impl Candidates {
+    /// Reads a candidates message; `None` for anything else (an offer, or not usable).
+    pub fn parse(text: &str) -> Option<Candidates> {
+        let envelope: Envelope = serde_json::from_str(text).ok()?;
+        if envelope.v != EASY_VERSION || envelope.kind != "candidates" {
+            return None;
+        }
+        let found: Candidates = serde_json::from_str(text).ok()?;
+        let usable = !found.session.is_empty() && found.session.len() <= 64 && found.candidates.len() <= 32
+            && found.candidates.iter().all(|c| c.starts_with("candidate:") && c.len() <= 512);
+        usable.then_some(found)
+    }
+
+    pub fn text(session: &str, candidates: &[String]) -> String {
+        serde_json::json!({"v":EASY_VERSION,"type":"candidates","session":session,"candidates":candidates}).to_string()
+    }
+}
+
 /// Tells a device why it was not let in (`session` may be unknown when the offer did not parse).
 pub fn refusal(session: Option<&str>, code: &str) -> String {
     serde_json::json!({"v":EASY_VERSION,"type":"error","session":session,"code":code}).to_string()
@@ -248,6 +277,7 @@ struct State {
     requests: Vec<Pending>,
     ticket: Option<LiveTicket>,
     offers: Vec<u64>,
+    refusals: Vec<u64>,
     host: Option<String>,
     problem: Option<(&'static str, Option<String>)>,
 }
@@ -443,6 +473,7 @@ impl<E: RemoteExposure> Remote<E> {
             state.ticket = None;
         }
         state.offers.retain(|&at| now < at + 60_000);
+        state.refusals.retain(|&at| now < at + 60_000);
         state.claims.retain(|&at| now < at + 60_000);
         state.requests.retain(|p| now < p.request.created_ms + REQUEST_TTL_MS);
     }
@@ -681,14 +712,30 @@ impl<E: RemoteExposure> Remote<E> {
         if !state.saved.easy {
             return Err("REMOTE_OFF");
         }
+        let paired = state.saved.devices.iter()
+            .any(|d| d.key.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
+        let ticketed = matches!((ticket, &state.ticket), (Some(given), Some(live)) if same(&live.value, given));
+        if !paired && !ticketed {
+            return Err("DENIED");
+        }
+        // Only offers that would be answered count, so strangers cannot use up a paired device's turn.
         if state.offers.len() >= OFFERS_PER_MINUTE {
             return Err("BUSY");
         }
         state.offers.push(now);
-        let paired = state.saved.devices.iter()
-            .any(|d| d.key.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
-        let ticketed = matches!((ticket, &state.ticket), (Some(given), Some(live)) if same(&live.value, given));
-        if paired || ticketed { Ok(()) } else { Err("DENIED") }
+        Ok(())
+    }
+
+    /// Whether a refusal may be sent back now ([`REFUSALS_PER_MINUTE`]); past it, refused
+    /// offers go unanswered and the device times out.
+    pub fn may_refuse(&self, now: u64) -> bool {
+        let mut state = self.lock();
+        Self::prune(&mut state, now);
+        if state.refusals.len() >= REFUSALS_PER_MINUTE {
+            return false;
+        }
+        state.refusals.push(now);
+        true
     }
 
     fn view(device: &Device) -> DeviceView {

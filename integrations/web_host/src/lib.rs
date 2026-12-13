@@ -229,12 +229,12 @@ impl<S: Service> Inner<S> {
     /// Which allowed name the request is for, or None to refuse it.
     fn reach(&self, headers: &HeaderMap) -> Option<(Reach<String>, String)> {
         let host = headers.get(header::HOST)?.to_str().ok()?.to_ascii_lowercase();
-        if self.local_hosts.iter().any(|h| *h == host) {
+        if self.local_hosts.contains(&host) {
             let proxied = PROXY_HEADERS.iter().any(|name| headers.contains_key(*name));
             return Some((if proxied { Reach::Remote } else { Reach::Local }, host));
         }
         let remote = self.service.remote_host()?.to_ascii_lowercase();
-        (host == remote || host == format!("{remote}:443")).then(|| (Reach::Remote, remote))
+        (host == remote || host == format!("{remote}:443")).then_some((Reach::Remote, remote))
     }
 
     /// A page on a loopback name is `http`, a page on the private address `https`.

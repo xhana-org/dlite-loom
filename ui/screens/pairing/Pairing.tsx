@@ -1,5 +1,6 @@
 import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
-import { call, easyTicket, signIn, type Scope } from "../../services/host";
+import { call, easyShareLink, easyTicket, signIn, viaEasy, type Scope } from "../../services/host";
+import { LinkPaste } from "./EasyLink";
 import { installWay, watchInstall, type InstallWay } from "../../shell/platform/install";
 import * as css from "./Pairing.css";
 
@@ -88,6 +89,11 @@ export function Pairing(props: { revoked: boolean }) {
   }
 
   const pairing = () => way().kind === "installed" || way().kind === "none" || here();
+  const [copied, setCopied] = createSignal(false);
+  async function copyLink() {
+    try { await navigator.clipboard.writeText(easyShareLink!); setCopied(() => true); }
+    catch { setProblem(() => "링크를 복사하지 못했어요."); }
+  }
 
   return (
     <div class={css.page}>
@@ -108,10 +114,18 @@ export function Pairing(props: { revoked: boolean }) {
                 <ol><For each={(manual() as Extract<InstallWay, { kind: "manual" }>).steps}>{(step) => <li>{step}</li>}</For></ol>
               )}</Match>
             </Switch>
+            <Show when={easyShareLink}>
+              <p>홈 화면 앱을 처음 열었을 때 연결 링크를 물으면, 여기서 복사한 링크를 붙여 넣으세요(5분 안에).</p>
+              <button onClick={() => void copyLink()}>{copied() ? "복사했어요" : "연결 링크 복사"}</button>
+            </Show>
             <button onClick={() => setHere(() => true)}>이 브라우저에서 등록</button>
           </div>
         </Show>
-        <Show when={pairing()}>
+        <Show when={pairing() && viaEasy && !easyTicket && !waiting()}>
+          <p>데스크톱 원격 접근 창에서 새 QR을 받아 휴대폰으로 열거나, 그 페이지에서 복사한 연결 링크를 붙여 넣으세요.</p>
+          <LinkPaste/>
+        </Show>
+        <Show when={pairing() && (!viaEasy || easyTicket || waiting())}>
           <Show when={waiting()} fallback={
             <form class={css.form} onSubmit={(event) => void submit(event)}>
               <Show when={!easyTicket} fallback={<p>이 기기의 이름을 정하고 등록을 요청하세요. 데스크톱에서 승인하면 연결돼요.</p>}>

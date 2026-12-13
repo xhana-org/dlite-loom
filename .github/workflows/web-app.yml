@@ -1,6 +1,6 @@
 # Publishes the web app (the same Solid.js build the desktop app embeds) to GitHub Pages, for
-# Easy Connect. It runs for each published release, so the desktop app and its web app ship
-# together; the desktop build names this site with LOOM_EASY_SITE.
+# Easy Connect. It runs for each published release (not pre-releases), from the release's tag, so
+# the desktop app and its web app come from the same source; by hand, only from a tag.
 name: web-app
 
 on:
@@ -8,10 +8,7 @@ on:
     types: [published]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
@@ -19,9 +16,16 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -38,6 +42,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

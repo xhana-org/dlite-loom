@@ -307,13 +307,24 @@ fn a_key_binding_that_cannot_be_saved_signs_nobody_in() {
 #[test]
 fn offers_are_rate_limited_and_need_easy_connect_on() {
     let remote = easy();
-    for _ in 0..OFFERS_PER_MINUTE {
-        let _ = remote.admit("x", None, 0);
+    let ticket = remote.ticket(0).unwrap();
+    // Strangers are refused without using up the budget a paired device or ticket needs.
+    for _ in 0..100 {
+        assert_eq!(remote.admit("stranger", None, 0), Err("DENIED"));
     }
-    assert_eq!(remote.admit("x", None, 1), Err("BUSY"));
-    assert_eq!(remote.admit("x", None, 60_001), Err("DENIED"));
+    for _ in 0..OFFERS_PER_MINUTE {
+        assert_eq!(remote.admit("phone", Some(&ticket.ticket), 0), Ok(()));
+    }
+    assert_eq!(remote.admit("phone", Some(&ticket.ticket), 1), Err("BUSY"));
+    assert_eq!(remote.admit("phone", Some(&ticket.ticket), 60_001), Ok(()));
+    // Refusals sent back are limited too.
+    for _ in 0..REFUSALS_PER_MINUTE {
+        assert!(remote.may_refuse(0));
+    }
+    assert!(!remote.may_refuse(1));
+    assert!(remote.may_refuse(60_001));
     remote.easy_disable(ok).unwrap();
-    assert_eq!(remote.admit("x", None, 60_002), Err("REMOTE_OFF"));
+    assert_eq!(remote.admit("phone", None, 60_002), Err("REMOTE_OFF"));
     assert_eq!(remote.ticket(0), Err("REMOTE_OFF"));
 }
 
@@ -327,6 +338,11 @@ fn offers_are_read_strictly() {
     assert_eq!(Offer::parse(&good.replace("fingerprint", "nothing")), Err("BAD"));
     assert_eq!(Offer::parse(&good.replace("offer", "answer")), Err("BAD"));
     assert_eq!(Offer::parse("not json"), Err("BAD"));
+    // Late candidates are their own message, read just as strictly.
+    let late = Candidates::text("s1", &["candidate:1 1 udp 1 10.0.0.2 5000 typ host".into()]);
+    assert_eq!(Candidates::parse(&late).map(|c| c.candidates.len()), Some(1));
+    assert_eq!(Candidates::parse(&good), None);
+    assert_eq!(Candidates::parse(&late.replace("candidate:1", "a=evil")), None);
 }
 
 #[test]

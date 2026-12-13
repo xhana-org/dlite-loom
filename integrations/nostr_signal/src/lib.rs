@@ -147,10 +147,10 @@ async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receive
                         incoming = socket.next() => match incoming {
                             Some(Ok(Frame::Text(text))) => {
                                 let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(text.as_str()) else { continue };
-                                if parts.first().and_then(Value::as_str) == Some("EVENT") {
-                                    if let Some(message) = parts.get(2).and_then(|event| shared.open(event)) {
-                                        let _ = shared.inbox.try_send(message);
-                                    }
+                                if parts.first().and_then(Value::as_str) == Some("EVENT")
+                                    && let Some(message) = parts.get(2).and_then(|event| shared.open(event))
+                                {
+                                    let _ = shared.inbox.try_send(message);
                                 }
                             }
                             Some(Ok(Frame::Close(_))) | Some(Err(_)) | None => break,

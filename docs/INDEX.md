@@ -18,7 +18,7 @@
 /ui : Solid.js 프론트엔드 (SUI)
     /shell : 진입점(main.tsx, 서비스 워커 등록)·전역 스타일·연결 상태별 루트 조립(App.tsx)
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
-    /screens/pairing : 등록 안 된 기기의 홈 화면 추가 안내와 페어링 코드 입력
+    /screens/pairing : 등록 안 된 기기의 홈 화면 추가 안내와 페어링 코드 입력, Easy Connect 링크 복사·붙여 넣기
     /screens/workspace : 그래프·속성·문서와 화면 상태 (파일별 역할은 architecture.md)
     /services/bundle.ts : 내보내기 진단(호스트) 및 일괄 쓰기(IPC)
     /services/window.ts : 창 최소화·최대화·닫기(트레이로)

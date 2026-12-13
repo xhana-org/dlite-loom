@@ -1,6 +1,7 @@
 //! Easy Connect wiring: a signed, encrypted offer from the relays is read and admitted by
 //! remote access, answered by WebRTC, and its channel runs the same session as every other
-//! client. A refusal goes back to the device as a code.
+//! client. Candidates either side finds after its message went out follow in one batch. A
+//! refusal goes back to the device as a code, within remote access's refusal budget.
 
 use crate::{Core, now_ms};
 use std::sync::{Arc, Mutex, Weak};
@@ -53,23 +54,38 @@ async fn answer(core: Weak<Core>, signal: Arc<nostr_signal::Signal>, rtc: Arc<rt
     while let Some(message) = inbox.recv().await {
         let Some(core) = core.upgrade() else { return };
         let from = message.from;
+        if let Some(late) = loom_remote::Candidates::parse(&message.text) {
+            rtc.add_candidates(&from, &late.session, &late.candidates).await;
+            continue;
+        }
         let offer = match loom_remote::Offer::parse(&message.text) {
             Ok(offer) => offer,
             Err(code) => {
-                signal.send(&from, &loom_remote::refusal(None, code));
+                if core.remote.may_refuse(now_ms()) {
+                    signal.send(&from, &loom_remote::refusal(None, code));
+                }
                 continue;
             }
         };
         if let Err(code) = core.remote.admit(&from, offer.ticket.as_deref(), now_ms()) {
-            signal.send(&from, &loom_remote::refusal(Some(&offer.session), code));
+            if core.remote.may_refuse(now_ms()) {
+                signal.send(&from, &loom_remote::refusal(Some(&offer.session), code));
+            }
             continue;
         }
-        match rtc.answer(&from, &offer.sdp).await {
-            Ok((sdp, opening)) => {
-                signal.send(&from, &offer.answer(&sdp));
+        match rtc.answer(&from, &offer.session, &offer.sdp).await {
+            Ok(answer) => {
+                signal.send(&from, &offer.answer(&answer.sdp));
                 let Some(host) = core.host.get().cloned() else { continue };
+                let (late, signal, to) = (answer.late, signal.clone(), from.clone());
                 tokio::spawn(async move {
-                    if let Some(link) = opening.opened().await {
+                    let found = late.found().await;
+                    if !found.is_empty() {
+                        signal.send(&to, &loom_remote::Candidates::text(&offer.session, &found));
+                    }
+                });
+                tokio::spawn(async move {
+                    if let Some(link) = answer.opening.opened().await {
                         host.serve(link, from).await;
                     }
                 });
