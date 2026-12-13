@@ -498,6 +498,9 @@ impl<E: RemoteExposure> Remote<E> {
             }
             if let Some(t) = state.ticket.as_mut() {
                 t.claimed = true;
+                // Its device may drop and come back while the request waits for approval: the
+                // ticket lets it back in for as long as the request lasts.
+                t.expires_ms = t.expires_ms.max(now + REQUEST_TTL_MS);
             }
             return Self::request(&mut state, name, now);
         }

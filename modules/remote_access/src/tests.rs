@@ -279,7 +279,8 @@ fn only_a_ticket_or_a_paired_key_is_let_in() {
     assert_eq!(remote.claim(&ticket.ticket, "Other", 3), Err("CODE_INVALID"));
     // Until it expires it still lets its device back in (a dropped link while waiting).
     assert_eq!(remote.admit("phone", Some(&ticket.ticket), 4), Ok(()));
-    assert_eq!(remote.admit("phone", Some(&ticket.ticket), TICKET_TTL_MS), Err("DENIED"));
+    // Claimed at 2: it lets its device back in while the request waits (until 2 + REQUEST_TTL_MS).
+    assert_eq!(remote.admit("phone", Some(&ticket.ticket), TICKET_TTL_MS), Ok(()));
     remote.approve(&request, Scope::View, 5, ok).unwrap();
     let Collected::Approved { token, device, .. } = remote.collect(&request, 6) else { panic!() };
     // The first peer sign-in binds the key; then only that key can use the token over a peer link.
@@ -291,6 +292,7 @@ fn only_a_ticket_or_a_paired_key_is_let_in() {
     // Revoked: the key is no longer let in.
     remote.revoke(&device, ok).unwrap();
     assert_eq!(remote.admit("phone", None, 10), Err("DENIED"));
+    assert_eq!(remote.admit("phone", Some(&ticket.ticket), 2 + REQUEST_TTL_MS), Err("DENIED"));
 }
 
 #[test]
