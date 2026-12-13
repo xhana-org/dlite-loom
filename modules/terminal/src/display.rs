@@ -121,7 +121,7 @@ pub(super) fn click_column(term: &Term<super::Replies>, y: u16, offset: usize, t
 
 mod archive;
 pub use archive::{ChatStore, ChatView};
-pub(super) use archive::{Archive, LogTurn, Logged};
+pub(super) use archive::Archive;
 mod chat;
 pub(super) use chat::Submission;
 mod layout;

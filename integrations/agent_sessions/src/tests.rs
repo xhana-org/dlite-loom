@@ -100,39 +100,15 @@ fn claude_turns_join_each_call_to_its_result() {
         r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"1\t사과\n2\t배"}]}}"#,
         r#"{"type":"assistant","message":{"content":[{"type":"text","text":"사과예요."},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}}]}}"#,
         r#"{"type":"user","message":{"content":[{"type":"text","text":"둘째"}]}}"#,
-        r#"{"type":"assistant","message":{"stop_reason":null,"content":[{"type":"thinking","thinking":"hm"}]}}"#,
-        r#"{"type":"assistant","message":{"stop_reason":"tool_use","content":[{"type":"text","text":"| a | b |\n|---|---|\n| 1 | 2 |"}]}}"#,
     ]);
     let turns = turns::read(Agent::Claude, &path).unwrap();
     assert_eq!(turns.iter().map(|t| t.prompt.as_str()).collect::<Vec<_>>(), ["첫 질문", "둘째"]);
-    let items = &turns[0].items;
-    assert_eq!(items.len(), 3);
-    let AgentItem::Call(read) = &items[0] else { panic!() };
-    assert_eq!((read.name.as_str(), read.detail.as_str()), ("Read", "file_path: /w/note.txt\nlimit: 3"));
-    assert_eq!(read.output.as_deref(), Some("1\t사과\n2\t배"));
-    assert_eq!(items[1], AgentItem::Text("사과예요.".into()));
-    let AgentItem::Call(bash) = &items[2] else { panic!() };
-    assert_eq!((bash.name.as_str(), bash.output.as_deref()), ("Bash", None));
-    // A later prompt ends a turn; the last one is still being answered.
-    assert!(turns[0].done && !turns[1].done);
-    // The answer is the model's own markdown, never the terminal's drawing of it.
-    assert_eq!(turns[1].items, [AgentItem::Text("| a | b |\n|---|---|\n| 1 | 2 |".into())]);
-}
-
-#[test]
-fn claude_turns_end_where_the_log_says() {
-    let root = Scratch::new("claude-done");
-    let ended = root.write("-w/a.jsonl", &[
-        r#"{"type":"user","message":{"role":"user","content":"표 그려줘"}}"#,
-        r#"{"type":"assistant","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"끝"}]}}"#,
-    ]);
-    assert!(turns::read(Agent::Claude, &ended).unwrap()[0].done);
-    let timed = root.write("-w/b.jsonl", &[
-        r#"{"type":"user","message":{"role":"user","content":"표 그려줘"}}"#,
-        r#"{"type":"assistant","message":{"stop_reason":null,"content":[{"type":"text","text":"끝"}]}}"#,
-        r#"{"type":"system","subtype":"turn_duration","durationMs":1200}"#,
-    ]);
-    assert!(turns::read(Agent::Claude, &timed).unwrap()[0].done);
+    let calls = &turns[0].calls;
+    assert_eq!(calls.len(), 2);
+    assert_eq!((calls[0].name.as_str(), calls[0].detail.as_str()), ("Read", "file_path: /w/note.txt\nlimit: 3"));
+    assert_eq!(calls[0].output.as_deref(), Some("1\t사과\n2\t배"));
+    assert_eq!((calls[1].name.as_str(), calls[1].output.as_deref()), ("Bash", None));
+    assert!(turns[1].calls.is_empty());
 }
 
 #[test]
@@ -148,40 +124,14 @@ fn codex_turns_read_calls_of_any_kind_and_their_outputs() {
         serde_json::json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":output}}).to_string(),
         r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch","call_id":"c2"}}"#.to_owned(),
         r#"{"type":"response_item","payload":{"type":"web_search_call","action":{"query":"rust"}}}"#.to_owned(),
-        r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"다 됐어요."}]}}"#.to_owned(),
     ];
     let path = root.write("2026/12/12/rollout-a.jsonl", &lines.iter().map(String::as_str).collect::<Vec<_>>());
     let turns = turns::read(Agent::Codex, &path).unwrap();
     assert_eq!(turns.len(), 1);
-    assert!(!turns[0].done);
-    let calls: Vec<_> = turns[0].items.iter().filter_map(|i| match i { AgentItem::Call(c) => Some(c), _ => None }).collect();
+    let calls = &turns[0].calls;
     assert_eq!(calls.iter().map(|c| (c.name.as_str(), c.detail.as_str())).collect::<Vec<_>>(),
         [("shell", r#"command: ["ls"]"#), ("apply_patch", "*** Begin Patch"), ("web_search", "query: rust")]);
     let shown = calls[0].output.as_deref().unwrap();
     assert_eq!(shown.lines().count(), 41);
     assert!(shown.ends_with('…'));
-    assert_eq!(turns[0].items.last(), Some(&AgentItem::Text("다 됐어요.".into())));
-    let mut done = lines.to_vec();
-    done.push(r#"{"type":"event_msg","payload":{"type":"task_complete"}}"#.to_owned());
-    let path = root.write("2026/12/12/rollout-b.jsonl", &done.iter().map(String::as_str).collect::<Vec<_>>());
-    assert!(turns::read(Agent::Codex, &path).unwrap()[0].done);
-}
-
-#[test]
-fn a_log_read_again_parses_only_what_was_appended() {
-    let root = Scratch::new("claude-append");
-    let path = root.write("-w/s.jsonl", &[r#"{"type":"user","message":{"role":"user","content":"하나"}}"#]);
-    let mut reader = turns::Reader::new(Agent::Claude);
-    assert_eq!(reader.read(&path).unwrap().len(), 1);
-    // A line still being written (no newline yet) waits for the next read.
-    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
-    write!(file, r#"{{"type":"assistant","message":{{"stop_reason":"end_turn","content":[{{"type":"text","text":"답"}}]}}}}"#).unwrap();
-    let turns = reader.read(&path).unwrap();
-    assert!(turns[0].items.is_empty() && !turns[0].done);
-    writeln!(file).unwrap();
-    writeln!(file, r#"{{"type":"user","message":{{"role":"user","content":"둘"}}}}"#).unwrap();
-    let turns = reader.read(&path).unwrap();
-    assert_eq!(turns.iter().map(|t| t.prompt.as_str()).collect::<Vec<_>>(), ["하나", "둘"]);
-    assert_eq!(turns[0].items, [AgentItem::Text("답".into())]);
-    assert!(turns[0].done);
 }
