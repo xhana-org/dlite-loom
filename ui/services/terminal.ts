@@ -56,7 +56,7 @@ export const readActivity = (tab:string, turn:number) => call<Call[]|null>("term
 export const rest = (tab:string) => call<boolean>("terminal_rest",{tab});
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */
 export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake",wake);
-export const send = (tab:string, input:Input, once?:string) => call<void>("terminal_input",{tab,input},once);
+export const send = (tab:string, input:Input) => call<void>("terminal_input",{tab,input});
 /** Ends a closed tab's shell. */
 export const close = (tab:string) => call<void>("terminal_close",{tab});
 export type SourcePreview = { path:string; line:number; column:number|null; text:string };

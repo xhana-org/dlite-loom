@@ -170,7 +170,7 @@ ui/screens/workspace/graph
 
 # Zero-App Phase 3(원격 실행)·4(푸시) 일부 (2026-12-13 구현)
 
-범위: 승인한 권한(입력·관리) 그대로 동작, 명령 식별자(`once`)로 재전송 중복 실행 방지, 설정 창 "알림" 섹션(이 기기 구독, 시험 "알림 전송"). 구조와 규칙은 `docs/architecture.md` §7.
+범위: 승인한 권한(입력·관리) 그대로 동작, 한 세션의 동시 입력은 데스크톱 우선(기기는 다른 곳이 5초 안에 입력했으면 거절), 설정 창 "알림" 섹션(이 기기 구독, 시험 "알림 전송"). 구조와 규칙은 `docs/architecture.md` §7.
 
 **크레이트**: `integrations/web_push`(RFC 8291·8292, SSRF 차단 전송), `modules/push`(VAPID 키·구독·시험 전송). 계약 `PushTransport`는 core/contract.
 

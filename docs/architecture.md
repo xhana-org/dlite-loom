@@ -185,7 +185,7 @@
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
 | `cargo test -p loom_policy` | 설정 읽기·저장·구독 테스트 |
-| `cargo test -p loom_remote -p web_host -p tailscale -p nostr_signal -p rtc_host -p web_push -p loom_push -p loom_host -p loom_contract` | 페어링·토큰·티켓·권한·Host/Origin·핸드셰이크·재전송 중복 방지·명령 권한 표·Nostr 검증·DataChannel·Web Push 암호화(RFC 8291 예제)·VAPID·SSRF 차단·구독 테스트 |
+| `cargo test -p loom_remote -p web_host -p tailscale -p nostr_signal -p rtc_host -p web_push -p loom_push -p loom_host -p loom_contract` | 페어링·토큰·티켓·권한·Host/Origin·핸드셰이크·명령 권한 표·Nostr 검증·DataChannel·Web Push 암호화(RFC 8291 예제)·VAPID·SSRF 차단·구독 테스트 |
 | `LOOM_DATA=<빈 폴더> cargo run -p loom_host --features dev --example serve` | 창 없이 호스트만 실행(먼저 `pnpm build`). `LOOM_FAKE_REMOTE=<호스트 이름>`이면 Tailscale 대신 그 이름을 원격 주소로 씀. `LOOM_EASY_SITE`는 Easy Connect 사이트, `LOOM_STUN`은 쉼표로 구분한 STUN 목록(빈 값이면 없음) |
 
 ## 5. 사용자 설정
@@ -249,14 +249,14 @@
 
 **주체.**
 - `local`: 근거는 실행마다 메모리에서 만든 시크릿 하나다(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크에 없음). 루프백 Host(`127.0.0.1:PORT`·`localhost:PORT`, 개발 빌드는 Vite `localhost:1420`도)와 프록시 헤더(`Forwarded`·`X-Forwarded-*`·`Tailscale-User-*`) 없음은 시크릿을 받아 주는 자리를 좁힐 뿐이고, 시크릿 없이는 어떤 Host·헤더로도 local이 되지 않는다(`app/host`의 `is_local`).
-- `device`: 기기 토큰으로. Private Connect가 켜져 있고 Host가 노출된 이름일 때, 또는 Easy Connect가 켜져 있고 그 토큰에 묶인 키의 Peer 연결일 때. 권한은 view ⊂ input ⊂ manage이고 승인할 때 고른 권한으로 동작한다. 데스크톱의 기기 목록에서 권한을 바꾸면(`remote_set_scope`) 그 기기의 열린 연결은 4008로 닫혀 곧바로 새 권한으로 다시 로그인하고, 철회는 4001로 닫혀 다시 들어오지 못한다. 화면의 `can`은 로그인한 주체를 따라 바로 바뀐다.
+- `device`: 기기 토큰으로. Private Connect가 켜져 있고 Host가 노출된 이름일 때, 또는 Easy Connect가 켜져 있고 그 토큰에 묶인 키의 Peer 연결일 때. 권한은 view ⊂ input ⊂ manage이고 승인할 때 고른 권한으로 동작한다. 한 세션에 여러 곳이 입력하면 데스크톱이 우선한다: 기기의 terminal_input은 다른 곳(데스크톱이나 다른 기기)이 그 세션에 5초 안에 입력했으면 `held`로 거절되고, 데스크톱의 입력은 늘 들어간다(`loom_terminal::Writer`·`HOLD`, 크기 조절은 제외). 데스크톱의 기기 목록에서 권한을 바꾸면(`remote_set_scope`) 그 기기의 열린 연결은 4008로 닫혀 곧바로 새 권한으로 다시 로그인하고, 철회는 4001로 닫혀 다시 들어오지 못한다. 화면의 `can`은 로그인한 주체를 따라 바로 바뀐다.
 - `anonymous`: 나머지. 공개 명령(pair_claim·pair_collect)만.
 
 **권한.** 명령마다 필요한 권한은 `app/host/src/lib.rs`의 `access` 한 곳이 정하고, 표에 없는 명령은 UNKNOWN, 네이티브 명령은 표에 없다. view = 읽기(화면·기록·설정·사용량·git 조회)와 자기 기기의 알림 구독·시험 전송, input = 터미널 시작·입력·닫기·답·링크, 채팅 선택 저장, manage = 설정·배치·레이아웃·이력 저장, 사용량 다시 조회, git 폴더·기준·브랜치 변경, local = 원격 켬/끔(Private·Easy)·Easy 사이트·QR 링크·코드·승인·거절·기기 목록·권한 변경·철회. 화면이 감추는 것과 무관하게 서버가 검사한다.
 
 **보안.** Host 허용 목록(DNS 리바인딩 차단, 다른 Host는 421), WebSocket 업그레이드의 Origin 일치(원격은 `https://<이름>`), 쿠키 없음(CSRF 대상 없음), 모든 응답에 CSP·nosniff·DENY·no-referrer. Peer 연결은 HTTP를 거치지 않으므로 Host·Origin 대신 서명된 Nostr 키와 SDP 안의 DTLS 지문이 상대를 정한다. 연결 64개, 메시지 16 MiB, 연결당 동시 명령 32개, 보낼 대기열 256개(넘치면 4008로 끊고 클라이언트가 재연결해 다시 읽음).
 
-**프로토콜 (v1).** 클라이언트 `hello{protocol, credential}` → 서버 `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(4009). 그 뒤 `call{id, name, args, once?}` → `reply{id, ok|err}`, 서버 `event{name, data}`. `once`가 있는 명령은 같은 주체가 같은 키로 다시 보내면(연결이 끊겨 답을 못 받은 재전송) 다시 실행하지 않고 첫 답을 돌려주며, 아직 실행 중이면 PENDING이다(어느 연결이든, 10분·256개, 실패한 명령은 잊어 다시 실행). 채팅 전송은 같은 내용을 다시 보내는 동안 같은 키를 쓰고 성공하면 버린다. 끊긴 동안의 입력은 자동으로 다시 보내지 않는다(OFFLINE, 사용자가 다시 전송). 닫힘: 4001 해제됨, 4008 느림, 4009 호환 안 됨, 1001 종료. `asset`은 내장 `index.html`의 해시로, 클라이언트는 처음 본 값과 다르면 입력 초안을 남기고 한 번 새로고침한다. 이벤트 봉투는 이름·권한·데이터만 가진 일반형이라 새 발행자(예: Watchdog)가 같은 길로 보낼 수 있다.
+**프로토콜 (v1).** 클라이언트 `hello{protocol, credential}` → 서버 `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(4009). 그 뒤 `call{id, name, args}` → `reply{id, ok|err}`, 서버 `event{name, data}`. 끊긴 동안의 입력은 자동으로 다시 보내지 않는다(OFFLINE, 사용자가 다시 전송). 닫힘: 4001 해제됨, 4008 느림, 4009 호환 안 됨, 1001 종료. `asset`은 내장 `index.html`의 해시로, 클라이언트는 처음 본 값과 다르면 입력 초안을 남기고 한 번 새로고침한다. 이벤트 봉투는 이름·권한·데이터만 가진 일반형이라 새 발행자(예: Watchdog)가 같은 길로 보낼 수 있다.
 
 **Easy Connect 협상.** Nostr kind 25050(임시 이벤트, `p` 태그=받는 키), 내용은 NIP-44 v2. 데스크톱은 서명·받는 키·±120초 신선도·이벤트 id 중복(4096개)을 검사한다. 서명이 맞아도 등록 기기의 키나 살아 있는 티켓이 아니면 응답하지 않는다(DENIED, 거절 답은 분당 10개까지). 분당 30개 한도는 수락된 오퍼만 센다. 오퍼 `{v:1, type:"offer", session, sdp, ticket?}` → 답 `{v, type:"answer", session, sdp}` 또는 `{v, type:"error", session, code}`(OUTDATED·DENIED·BUSY·REMOTE_OFF 등). DTLS 지문은 서명된 SDP 안에 있어 상대 신원과 묶인다(양쪽 WebRTC 구현이 지문을 검증). 후보는 SDP에 담아 보내고(기기 2.5초, 데스크톱 5초까지 수집), 그 뒤 찾은 후보는 답이 오간 다음 한 번 묶어 `{v, type:"candidates", session, candidates}`로 보낸다(10초까지, 32개). 기기는 연속 6번 실패하면 자동 재시도를 멈추고 앱 복귀·네트워크 복귀·"다시 연결"에서 다시 시도한다. DataChannel `loom`은 메시지를 16383바이트 조각+이어짐 표시 1바이트로 나누고(최대 16 MiB), 서버가 닫을 때 `{"t":"closed", code}`를 먼저 보낸다. 피어 16개, 키당 연결 하나(새 오퍼가 이전 것을 대체), 열림 대기 30초.
 

@@ -7,7 +7,7 @@ import Keyboard from "@lucide/solid/icons/keyboard";
 import Copy from "@lucide/solid/icons/copy";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { watchDropZone, type Point } from "../../../services/external";
-import { beforeReload, can, onceKey, watchStatus } from "../../../services/host";
+import { beforeReload, can, watchStatus } from "../../../services/host";
 import { SourceDialog } from "./SourcePreview";
 import { answered, type Choice } from "../../../services/agents";
 import { rememberEntry, agents, ensureAgents, CustomChoice, CUSTOM, REMOVE, forgetEntry, type Part } from "./CustomChoice";
@@ -188,8 +188,7 @@ const errors:Record<string,string>={
   multiline:"현재 셸에서는 여러 줄을 안전하게 보낼 수 없습니다. 한 줄씩 전송하세요.",
   unsafe:"제어 문자를 제거하고 입력을 64 KiB 이내로 줄여 주세요.",
   busy:"입력 대기열이 가득 찼습니다. 잠시 후 다시 시도하세요.",
-  OFFLINE:"데스크톱과 연결이 끊겨 보내지 못했을 수 있습니다. 다시 연결되면 한 번 더 전송하세요. 이미 전달됐다면 두 번 실행되지 않습니다.",
-  PENDING:"앞서 보낸 메시지를 아직 처리하는 중입니다. 잠시 후 다시 전송하세요.",
+  held:"다른 곳(데스크톱 또는 다른 기기)에서 입력 중입니다. 잠시 후 다시 보내세요.",
   DENIED:"이 기기에는 입력 권한이 없습니다.",
   closed:"셸이 종료되었습니다.",
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
@@ -558,11 +557,11 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     }
   }
   let queue=Promise.resolve();
-  function write(input:Input,once?:string){
+  function write(input:Input){
     if(!live())return Promise.resolve(false);
     if(pending>=64){setError(()=>errors.busy!);return Promise.resolve(false)}
     pending++;
-    const result=queue.then(()=>send(props.tab,input,once)).then(()=>{
+    const result=queue.then(()=>send(props.tab,input)).then(()=>{
       wake(true);
       if(chat()&&typeof input==="object"&&("Key" in input||"StartupKey" in input||"Submit" in input||"LaunchChat" in input||"ChatClick" in input))navigate();
       return true;
@@ -574,9 +573,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     queue=result.then(()=>{});
     return result;
   }
-  /** The key of the last message that did not go through: sending the same message again reuses it, so a
-   *  retry after a dropped connection runs it at most once (services/host call `once`). */
-  let resend:{input:string,key:string}|null=null;
   async function submit(retry?:string){
     if(writing||composing||!live()||frame()?.first_pending)return;
     const value=retry??composer.value;
@@ -592,10 +588,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         choice:{provider:picked.provider,model:picked.model,effort:picked.effort},
         prompt:as===STANDALONE||value.startsWith(`role: ${as}\n\n`)?value:`role: ${as}\n\n${value}`,
       }} : {Submit:value};
-      const text=JSON.stringify(input);
-      if(resend?.input!==text)resend={input:text,key:onceKey()};
-      if(await write(input,resend.key)){
-        resend=null;
+      if(await write(input)){
         if(first&&picked){
           lastRole=as;
           if(typeof input==="object"&&"LaunchChat" in input){
