@@ -1,10 +1,11 @@
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { native, watchDropZone, type Point } from "../../../services/external";
 import { SourceDialog } from "./SourcePreview";
+import { Markdown } from "./Markdown";
 import { AgentPicker } from "./AgentPicker";
 import { openNewChat } from "./newChat";
 import type { ChatModel } from "../interactions/dialogs";
-import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
+import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Entry, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { openMenu } from "../interactions/contextMenu";
 import { buildTerminalMenu } from "../interactions/menus";
@@ -58,6 +59,41 @@ const activityLabels = {
   choice:"선택 대기", idle:"입력 대기", ended:"셸 종료", surface:"터미널 화면", prompt:"입력 대기",
   editing:"프롬프트", progress:"진행 표시", group:"출력", output:"출력",
 };
+
+/** An entry frozen from the logs alone: what was sent, a piece of the agent's answer (its own markdown) or one
+ * tool call it made. Nothing here came from the terminal, so the window's width never shaped it. */
+function Logged(props:{entry:Entry}){
+  const [copied,setCopied]=createSignal(false);
+  async function copyText(text:string){
+    try{
+      await navigator.clipboard.writeText(text);
+      setCopied(()=>true);
+      setTimeout(()=>setCopied(()=>false),1200);
+    }catch{}
+  }
+  const call=()=>props.entry.call;
+  return <Show when={!call()} fallback={
+    <article data-kind="call">
+      <details>
+        <summary><span class={css.callName}>{call()!.name}</span> <span class={css.callSummary}>{call()!.detail.split("\n")[0]}</span></summary>
+        <div class={css.calls}>
+          <pre class={css.callText}>{call()!.detail}</pre>
+          <Show when={call()!.output}>{output=><pre class={css.callText} data-output>{output()}</pre>}</Show>
+        </div>
+      </details>
+    </article>}>
+    <Show when={props.entry.text!=null} fallback={
+      <article data-kind="input">
+        <div class={css.label}>{labels.input}</div>
+        <div class={css.content}>{props.entry.input?.text??""}</div>
+      </article>}>
+      <article data-kind="answer">
+        <button class={css.copy} title="이 출력 복사" onClick={()=>void copyText(props.entry.text!)}>{copied()?"복사됨":"복사"}</button>
+        <Markdown text={props.entry.text!}/>
+      </article>
+    </Show>
+  </Show>;
+}
 
 /** `line` is the session line of the block's first row: the same before and after its turn freezes. `calls` are
  * what its turn did, shown under it once asked for. */
@@ -813,9 +849,11 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         <For each={archived()} keyed={turn=>turn.id}>{turn=>
           <For each={turn().entries} keyed={false}>{entry=>
             <div data-frozen style={{display:"contents"}}>
-              <Message block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
-                entry:entry().kind,turn:entry().turn,owner:turn().seq,kind:entry().shape}} rows={entry().rows}
-                line={entry().line} calls={shownCalls().get(entry().line)} reveal={reveal}/>
+              <Show when={entry().line!=null} fallback={<Logged entry={entry()}/>}>
+                <Message block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
+                  entry:entry().kind,turn:entry().turn,owner:turn().seq,kind:entry().shape as Block["kind"]}} rows={entry().rows}
+                  line={entry().line!} calls={shownCalls().get(entry().line!)} reveal={reveal}/>
+              </Show>
             </div>}
           </For>}
         </For>

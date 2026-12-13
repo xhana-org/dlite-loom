@@ -59,6 +59,11 @@ impl Agent {
         }
     }
 
+    /// Whether the agent writes a session log `AgentSessions` can read (its answers and calls).
+    pub const fn keeps_log(self) -> bool {
+        matches!(self, Agent::Claude | Agent::Codex)
+    }
+
     pub fn from_key(key: &str) -> Option<Agent> {
         Agent::ALL.into_iter().find(|agent| agent.key() == key)
     }
@@ -134,24 +139,36 @@ pub struct AgentCall<S> {
     pub output: Option<S>,
 }
 
-/// A prompt in an agent's log, as the agent recorded it, and the tool calls it made before the
-/// next prompt.
-pub struct AgentTurn<S, Calls> {
+/// One thing an agent did for a prompt, in the order its log recorded it: a piece of its answer
+/// (markdown, as the model wrote it) or a tool call.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum AgentItem<S> {
+    Text(S),
+    Call(AgentCall<S>),
+}
+
+/// A prompt in an agent's log, as the agent recorded it, and what the agent did for it before
+/// the next prompt. `done` once the log says the answer is finished (the agent ended its turn,
+/// or a later prompt follows).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct AgentTurn<S, Items> {
     pub prompt: S,
-    pub calls: Calls,
+    pub items: Items,
+    pub done: bool,
 }
 
 /// Reads what an agent CLI writes about its own session.
 pub trait AgentSessions {
     type Text: AsRef<str>;
     type Directory: ?Sized;
-    type Calls: IntoIterator<Item = AgentCall<Self::Text>>;
-    type Turns: IntoIterator<Item = AgentTurn<Self::Text, Self::Calls>>;
+    type Items: IntoIterator<Item = AgentItem<Self::Text>>;
+    type Turns: IntoIterator<Item = AgentTurn<Self::Text, Self::Items>>;
     /// The newest model and effort in the log of the `agent` session started in `directory`
     /// (any directory when `None`) at or after `since_ms` (Unix milliseconds), or `None` when
     /// no such log is found.
     fn running(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<AgentRun<Self::Text>>;
-    /// Every prompt in the same session's log, oldest first, with the tool calls each led to;
+    /// Every prompt in the same session's log, oldest first, with what each led to (answer text
+    /// and tool calls, in order);
     /// `None` when no such log is found or the agent keeps none.
     fn turns(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<Self::Turns>;
 }
@@ -365,10 +382,17 @@ pub struct ChatInput<Text> {
     pub text: Text,
 }
 
-/// One entry of a turn. `rows` are the terminal rows it was drawn on; a fold shows its first
-/// `heading` rows as the summary and the rest as its details. `line` is the session line of its
-/// first row. What a fold or note stands for (the files read, the commands run) is not on the
-/// screen; the turn's tool calls are read from the agent's own log on request (`AgentCall`).
+/// One entry of a turn. An entry comes from one of two sources and never mixes them:
+///
+/// - The agent's own log (Claude Code, Codex): an answer's `text` as the model wrote it
+///   (markdown, for the reader to render) or one tool `call`; `rows` is empty and `line` None.
+///   The screen is never read for these, so a resize or a redraw cannot change them.
+/// - The terminal screen (agents without a log, output before an agent, a shell): `rows` are
+///   the rows it was drawn on and `line` the session line of the first; a fold shows its first
+///   `heading` rows as the summary and the rest as its details. What a screen fold or note
+///   stands for is read from the agent's log on request (`AgentCall`).
+///
+/// A user entry's words always come from what was sent (`input`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChatEntry<Rows, Shape, Text> {
@@ -377,15 +401,19 @@ pub struct ChatEntry<Rows, Shape, Text> {
     pub shape: Shape,
     /// For a user entry: the submission's number, in send order for the session.
     pub turn: Option<u64>,
-    pub line: u64,
+    pub line: Option<u64>,
     pub rows: Rows,
     pub heading: u32,
     /// For a user entry: what was sent and where from.
     pub input: Option<ChatInput<Text>>,
+    /// From the agent's log: a piece of its answer, markdown.
+    pub text: Option<Text>,
+    /// From the agent's log: one tool call (a fold).
+    pub call: Option<AgentCall<Text>>,
 }
 
 /// A frozen turn: a submission and everything the agent wrote for it, classified once and never
-/// changed. `id` counts freezes and is never reused. `seq` is the submission's number (None for
+/// changed: the history is append-only, and only a new agent launch clears it. `id` counts freezes and is never reused. `seq` is the submission's number (None for
 /// output from before the first submission).
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -405,7 +433,7 @@ pub struct ChatCursor {
 }
 
 /// Frozen history since a cursor. When `epoch` differs from the reader's, the history was
-/// rewritten (an agent redrew turns, a new agent started): the reader drops all its turns first.
+/// cleared (a new agent started; frozen turns are never rewritten): the reader drops all its turns first.
 /// Then it drops those older than `first` (the cap let them go) and appends `turns`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
