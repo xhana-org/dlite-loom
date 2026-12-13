@@ -9,7 +9,7 @@ const STEPS = [
   "홈 화면에 생긴 DliteLoom 아이콘으로 다시 엽니다.",
 ] as const;
 
-function apple(): boolean {
+export function apple(): boolean {
   const agent = navigator.userAgent;
   return /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 }

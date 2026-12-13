@@ -1,9 +1,13 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import {
+  INSTALL_DIALOG_SPECS,
   QUOTA_DIALOG_SPECS,
   REMOTE_DIALOG_SPECS,
   SETTINGS_DIALOG_SPECS,
   type DialogSpecs,
+  type InstallDialogContext,
+  type InstallDialogItemId,
+  type InstallDialogSectionId,
   type QuotaDialogContext,
   type QuotaDialogItemId,
   type QuotaDialogSectionId,
@@ -16,7 +20,7 @@ import {
 } from "./items.ts";
 
 export { parseCount } from "./items.ts";
-export type { QuotaDialogContext, RemoteDialogContext, SettingsDialogContext } from "./items.ts";
+export type { InstallDialogContext, QuotaDialogContext, RemoteDialogContext, SettingsDialogContext } from "./items.ts";
 export { exposeProblem, SCOPES } from "./items.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
@@ -60,6 +64,12 @@ const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> 
   header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "requests", "devices"], footer: [],
 };
 
+/** 앱 설치 안내(브라우저 탭에서 연 등록 기기, 앱이 없을 때 한 번). iOS는 따라 할 순서를, 그 밖은 브라우저 설치 창 버튼을. */
+const INSTALL_DIALOG: DialogBlueprint<InstallDialogItemId, InstallDialogSectionId> = {
+  title: "홈 화면에 추가", size: "narrow", nav: false,
+  header: ["close"], banner: [], sections: ["why"], footer: ["later", "install"],
+};
+
 /** 모든 다이얼로그가 지나는 유일한 조립 경로. null인 칸·섹션과, 빈 글이 없는 빈 섹션은 빠진다. */
 export function assemble<Item extends string, Section extends string, Ctx>(
   blueprint: DialogBlueprint<Item, Section>,
@@ -89,4 +99,8 @@ export function buildQuotaDialog(ctx: QuotaDialogContext): DialogView {
 
 export function buildRemoteDialog(ctx: RemoteDialogContext): DialogView {
   return assemble(REMOTE_DIALOG, REMOTE_DIALOG_SPECS, ctx);
+}
+
+export function buildInstallDialog(ctx: InstallDialogContext): DialogView {
+  return assemble(INSTALL_DIALOG, INSTALL_DIALOG_SPECS, ctx);
 }

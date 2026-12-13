@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
 import { catalogModels, chatRoles, modelKey, chatSelection, STANDALONE } from "../../terminal/newChat.ts";
 import { GROUPS } from "../../settings/catalog.ts";
 
@@ -182,4 +182,17 @@ test("a paired device's scope is changed from its row", () => {
   assert.equal(scope.value, "view");
   scope.pick("input");
   assert.deepEqual(changed, [["d1", "input"]]);
+});
+
+test("the install offer asks the browser, or lists the steps where it cannot", () => {
+  const ran = [];
+  const ctx = (way) => ({ way, install: () => ran.push("install"), close: () => ran.push("close") });
+  const prompt = buildInstallDialog(ctx({ kind: "prompt" }));
+  assert.deepEqual(prompt.footer.map((i) => i.id), ["later", "install"]);
+  prompt.footer[1].run();
+  prompt.footer[0].run();
+  assert.deepEqual(ran, ["install", "close"]);
+  const steps = buildInstallDialog(ctx({ kind: "steps", steps: ["a", "b"] }));
+  assert.deepEqual(steps.footer.map((i) => i.label), ["확인"]);
+  assert.deepEqual(steps.sections[0].items.slice(1).map((i) => i.text), ["1. a", "2. b"]);
 });

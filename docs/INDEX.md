@@ -22,6 +22,7 @@
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
     /screens/pairing : 등록 안 된 기기의 홈 화면 추가 안내와 페어링 코드 입력, Easy Connect 링크 복사·붙여 넣기
     /screens/workspace : 그래프·속성·문서와 화면 상태 (파일별 역할은 architecture.md)
+        /install/offerInstall.ts : 브라우저 탭에서 연 등록 기기에 앱이 없을 때만 홈 화면 추가 다이얼로그(Chromium 설치 이벤트가 있을 때, iOS는 한 번), 띄운 뒤 30일 조용히
     /services/bundle.ts : 내보내기 진단(호스트) 및 일괄 쓰기(IPC)
     /services/window.ts : 창 최소화·최대화·닫기(트레이로)
     /services/native.ts : 데스크톱 창 여부, 로컬 세션, 종료 확인 IPC
