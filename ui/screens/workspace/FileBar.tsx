@@ -1,4 +1,8 @@
-import { FolderOpen, Save, SaveAll as FileSaveAs, Upload, Plus } from "@lucide/solid";
+import FolderOpen from "@lucide/solid/icons/folder-open";
+import Save from "@lucide/solid/icons/save";
+import FileSaveAs from "@lucide/solid/icons/save-all";
+import Upload from "@lucide/solid/icons/upload";
+import Plus from "@lucide/solid/icons/plus";
 import { subscribe } from "../../services/window";
 import { native, quitApp, quitCancelled, watchQuit } from "../../services/native";
 import { layoutSession } from "./state/layout";

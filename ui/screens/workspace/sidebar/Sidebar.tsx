@@ -6,7 +6,11 @@ import { buildSidebarMenu, buildTabMenu, buildWorkspaceMenu, type SidebarMenuHan
 import * as ops from "../state/workspaces";
 import * as css from "./Sidebar.css";
 
-import { ChevronRight as Chevron, Plus, SquareTerminal, Bot, X as Cross } from "@lucide/solid";
+import Chevron from "@lucide/solid/icons/chevron-right";
+import Plus from "@lucide/solid/icons/plus";
+import SquareTerminal from "@lucide/solid/icons/square-terminal";
+import Bot from "@lucide/solid/icons/bot";
+import Cross from "@lucide/solid/icons/x";
 
 const newId = ops.newId;
 
