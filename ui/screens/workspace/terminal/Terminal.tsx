@@ -4,6 +4,7 @@ import { SourceDialog } from "./SourcePreview";
 import { Markdown } from "./Markdown";
 import { AgentPicker } from "./AgentPicker";
 import { openNewChat } from "./newChat";
+import { chatKey } from "./chatKeys";
 import type { ChatModel } from "../interactions/dialogs";
 import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type ChatView, type Entry, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
@@ -591,7 +592,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       if(chat()){
         if(key.key==="Enter"&&!key.shift){
           composer.value=composer.value.replace(/\r?\n$/,"");
-          void submit();
+          if(state()==="choice")pressKey("Enter");else void submit();
         }
       }else void write({Key:key}).then(ok=>{if(ok&&key.key==="Enter")markSubmission()});
     },30);
@@ -601,14 +602,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(composing||e.isComposing||e.keyCode===229){hold(e);return}
     if(held&&ending[e.code]===held.key){held=null;clearTimeout(heldTimer)}
     if(chat()){
-      if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void submit()}
       // The agent's details key, as in its own terminal (the webview would open a file dialog).
-      else if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.code==="KeyO"){e.preventDefault();void write("Expand")}
-      else if(!composer.value&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&
-        (e.key.startsWith("Arrow")||e.key==="Escape")){
-        e.preventDefault();
-        pressKey(e.key);
-      }
+      const to=e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.code==="KeyO"?"expand":chatKey(e,state()==="choice");
+      if(to!=="draft")e.preventDefault();
+      if(to==="expand")void write("Expand");
+      else if(to==="send")void submit();
+      else if(to==="agent")pressKey(e.key);
       return;
     }
     if(e.metaKey||e.ctrlKey&&e.code==="KeyV")return;
@@ -926,7 +925,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       </Show>
       <div hidden={!chat()} class={css.compose}>
         <textarea ref={composer} rows={2} disabled={!live()} aria-label="셸에 보낼 내용"
-          placeholder={state()==="choice"?"선택지 입력 또는 ↑ ↓ 이동 · Enter 확인":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
+          placeholder={state()==="choice"?"↑ ↓ 이동 · Enter 확인 · 답을 써서 전송 ↑ 해도 됩니다":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
         <button disabled={!live()} onClick={submit}>전송 ↑</button>
       </div>
