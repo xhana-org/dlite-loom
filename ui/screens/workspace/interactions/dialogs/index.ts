@@ -20,7 +20,7 @@ import {
 } from "./items.ts";
 
 export { parseCount } from "./items.ts";
-export type { InstallDialogContext, QuotaDialogContext, RemoteDialogContext, SettingsDialogContext } from "./items.ts";
+export type { AppInstallContext, InstallDialogContext, QuotaDialogContext, RemoteDialogContext, SettingsDialogContext } from "./items.ts";
 export { exposeProblem, SCOPES } from "./items.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
@@ -44,10 +44,10 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 
 // ── 다이얼로그 목록 ────────────────────────────────────────────────────────────
 
-/** 설정 창(타이틀바 톱니). 섹션은 settings/catalog의 분류마다 하나와 알림(이 기기 구독·시험 전송). 조건부: problem(settings.json을 못 쓸 때만). */
+/** 설정 창(타이틀바 톱니). 섹션은 settings/catalog의 분류마다 하나와 모바일(홈 화면 앱 설치, 데스크톱 창 제외)·알림(이 기기 구독·시험 전송). 조건부: problem(settings.json을 못 쓸 때만). */
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", size: "wide", nav: true,
-  header: ["close"], banner: ["problem"], sections: ["groups", "notify"], footer: [],
+  header: ["close"], banner: ["problem"], sections: ["groups", "mobile", "notify"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */

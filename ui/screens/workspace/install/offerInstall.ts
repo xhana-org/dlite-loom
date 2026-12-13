@@ -2,6 +2,7 @@ import { currentStatus } from "../../../services/host";
 import { native } from "../../../services/native";
 import { installed, installWay, watchInstall } from "../../../shell/platform/install";
 import { apple } from "../../../shell/platform/iosShareSheet";
+import { createSignal } from "solid-js";
 import { closeDialog, openDialog, openedDialog } from "../interactions/dialog";
 import { buildInstallDialog, type InstallDialogContext } from "../interactions/dialogs";
 
@@ -16,6 +17,7 @@ const ID = "install";
 const KEY = "loom.installOffer";
 const QUIET_MS = 30 * 24 * 60 * 60 * 1000;
 let offered = false;
+const [later, setLater] = createSignal(false);
 
 function quiet(): boolean {
   try {
@@ -44,9 +46,12 @@ function tryOffer() {
   offered = true;
   remember();
   const close = () => closeDialog(ID);
+  setLater(() => false);
   openDialog(ID, () => buildInstallDialog({
     way,
+    later: later(),
     install: () => { close(); void way.install?.(); },
+    postpone: () => setLater(() => true),
     close,
   }));
 }

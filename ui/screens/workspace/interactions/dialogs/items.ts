@@ -44,10 +44,31 @@ export interface SettingsDialogContext {
   failure: string;
   save: (key: SettingKey, value: number | boolean) => void;
   notify: NotifyContext;
+  /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
+  app: AppInstallContext | null;
   close: () => void;
 }
+
+/** 모바일 섹션의 앱 설치 칸 문맥. installed = 홈 화면 앱으로 열림, prompt = 브라우저 설치 창, steps = 따라 할 순서. */
+export interface AppInstallContext {
+  way: "installed" | "prompt" | "steps";
+  steps: readonly string[];
+  install: () => void;
+}
+
+function appItems(app: AppInstallContext): DialogItem[] {
+  if (app.way === "installed")
+    return [{ kind: "note", id: "app", label: "앱", text: "홈 화면 앱으로 열려 있어요." }];
+  if (app.way === "prompt")
+    return [{ kind: "button", id: "app", label: "홈 화면에 추가", primary: true, run: app.install,
+      title: "이 기기에 DliteLoom 앱을 설치해요." }];
+  return [
+    { kind: "note", id: "app", label: "홈 화면에 추가", text: "아래 순서로 이 기기에 앱을 설치할 수 있어요. 이미 설치했다면 홈 화면의 DliteLoom 아이콘으로 여세요." },
+    ...app.steps.map((step, i): DialogItem => ({ kind: "note", id: `app-step-${i}`, text: `${i + 1}. ${step}` })),
+  ];
+}
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "groups" | "notify";
+export type SettingsDialogSectionId = "groups" | "mobile" | "notify";
 
 /** 알림 칸 문맥. */
 export interface NotifyContext {
@@ -118,6 +139,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<SettingsDialogItemId, SettingsDi
   },
   sections: {
     groups: (ctx) => GROUPS.map((group) => ({ id: group.id, title: group.title, items: group.rows.map((row) => settingItem(row, ctx)) })),
+    mobile: (ctx) => (ctx.app ? { id: "mobile", title: "모바일", items: appItems(ctx.app) } : null),
     notify: (ctx) => ({ id: "notify", title: "알림", items: notifyItems(ctx.notify) }),
   },
   status: (ctx) => ctx.failure || undefined,
@@ -338,27 +360,36 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSe
 /** 브라우저 탭에서 연 등록 기기에 홈 화면 앱이 없을 때. prompt = 브라우저가 설치 창을 띄울 수 있음, steps = 직접 따라 할 순서(iOS). */
 export interface InstallDialogContext {
   way: { kind: "prompt" } | { kind: "steps"; steps: readonly string[] };
+  /** "나중에"를 누른 뒤: 설정에서 언제든 설치할 수 있다고 알리고 닫기만 남는다. */
+  later: boolean;
   install: () => void;
+  /** 나중에(그 뒤 안내를 보인다). */
+  postpone: () => void;
   close: () => void;
 }
+const LATER_HINT = "설정 → 모바일에서 언제든지 앱으로 설치할 수 있어요.";
 export type InstallDialogItemId = "close" | "later" | "install";
 export type InstallDialogSectionId = "why";
 
 export const INSTALL_DIALOG_SPECS: DialogSpecs<InstallDialogItemId, InstallDialogSectionId, InstallDialogContext> = {
   items: {
     close: (ctx) => closeButton(ctx.close),
-    later: (ctx) => (ctx.way.kind === "prompt" ? { kind: "button", id: "later", label: "나중에", run: ctx.close } : null),
-    install: (ctx) => (ctx.way.kind === "prompt"
+    later: (ctx) => (ctx.way.kind === "prompt" && !ctx.later ? { kind: "button", id: "later", label: "나중에", run: ctx.postpone } : null),
+    install: (ctx) => (ctx.way.kind === "prompt" && !ctx.later
       ? { kind: "button", id: "install", label: "홈 화면에 추가", primary: true, run: ctx.install }
       : { kind: "button", id: "install", label: "확인", primary: true, run: ctx.close }),
   },
   sections: {
-    why: (ctx) => ({
+    why: (ctx) => ctx.later ? {
+      id: "why", title: "나중에 설치할 수 있어요",
+      items: [{ kind: "note", id: "later", text: LATER_HINT }],
+    } : ({
       id: "why", title: "이 기기에 앱이 설치돼 있지 않아요",
       items: [
         { kind: "note", id: "why", text: "홈 화면에 추가하면 앱처럼 바로 열고, 알림도 받을 수 있어요. 등록은 그대로 이어져요." },
         ...(ctx.way.kind === "steps"
-          ? ctx.way.steps.map((step, i): DialogItem => ({ kind: "note", id: `step-${i}`, text: `${i + 1}. ${step}` }))
+          ? [...ctx.way.steps.map((step, i): DialogItem => ({ kind: "note", id: `step-${i}`, text: `${i + 1}. ${step}` })),
+              { kind: "note", id: "later", tone: "muted", text: LATER_HINT } as DialogItem]
           : []),
       ],
     }),

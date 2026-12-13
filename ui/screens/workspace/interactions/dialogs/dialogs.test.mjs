@@ -47,7 +47,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, notify: notify(), ...over,
+  failure: "", save() {}, close() {}, notify: notify(), app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -186,13 +186,28 @@ test("a paired device's scope is changed from its row", () => {
 
 test("the install offer asks the browser, or lists the steps where it cannot", () => {
   const ran = [];
-  const ctx = (way) => ({ way, install: () => ran.push("install"), close: () => ran.push("close") });
+  const ctx = (way, later = false) => ({ way, later, install: () => ran.push("install"), postpone: () => ran.push("later"), close: () => ran.push("close") });
   const prompt = buildInstallDialog(ctx({ kind: "prompt" }));
   assert.deepEqual(prompt.footer.map((i) => i.id), ["later", "install"]);
   prompt.footer[1].run();
   prompt.footer[0].run();
-  assert.deepEqual(ran, ["install", "close"]);
+  assert.deepEqual(ran, ["install", "later"]);
+  // After "later": where to install from any time, and only a way out.
+  const after = buildInstallDialog(ctx({ kind: "prompt" }, true));
+  assert.match(after.sections[0].items[0].text, /설정 → 모바일/);
+  assert.deepEqual(after.footer.map((i) => i.label), ["확인"]);
   const steps = buildInstallDialog(ctx({ kind: "steps", steps: ["a", "b"] }));
   assert.deepEqual(steps.footer.map((i) => i.label), ["확인"]);
-  assert.deepEqual(steps.sections[0].items.slice(1).map((i) => i.text), ["1. a", "2. b"]);
+  assert.deepEqual(steps.sections[0].items.slice(1, 3).map((i) => i.text), ["1. a", "2. b"]);
+  assert.match(steps.sections[0].items.at(-1).text, /설정 → 모바일/);
+});
+
+test("the settings window's mobile section installs the app, or says it is installed", () => {
+  const ran = [];
+  const section = (app) => buildSettingsDialog(settings({ app })).sections.find((s) => s.id === "mobile");
+  assert.equal(section(null), undefined);
+  assert.equal(section({ way: "installed", steps: [], install() {} }).items[0].text, "홈 화면 앱으로 열려 있어요.");
+  section({ way: "prompt", steps: [], install: () => ran.push("install") }).items[0].run();
+  assert.deepEqual(ran, ["install"]);
+  assert.deepEqual(section({ way: "steps", steps: ["a"], install() {} }).items.map((i) => i.id), ["app", "app-step-0"]);
 });
