@@ -42,18 +42,40 @@ pub fn consent_link(text: &str) -> Option<String> {
     Some(link.trim_end_matches(['.', ',', ')']).to_owned())
 }
 
+/// Where the installer puts the CLI, for when PATH does not have it yet (an app started before
+/// Tailscale was installed keeps its old PATH).
+fn installed_cli() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
+        let path = std::path::Path::new(&base).join("Tailscale").join("tailscale.exe");
+        return path.is_file().then_some(path);
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
 /// Runs the CLI with a time limit. A call that stops to ask for consent is ended as soon as its
 /// link shows: it would otherwise wait until someone allows it in a browser.
 fn run_cli(args: &[&str]) -> std::io::Result<Output> {
-    let mut cmd = Command::new("tailscale");
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let mut child = cmd.spawn()?;
+    let start = |program: &std::ffi::OsStr| {
+        let mut cmd = Command::new(program);
+        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        cmd.spawn()
+    };
+    let mut child = match start("tailscale".as_ref()) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match installed_cli() {
+            Some(path) => start(path.as_os_str())?,
+            None => return Err(e),
+        },
+        other => other?,
+    };
     let collect = |pipe: Option<Box<dyn Read + Send>>| {
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let sink = buffer.clone();

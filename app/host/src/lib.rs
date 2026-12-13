@@ -3,8 +3,9 @@
 //! (`app/`, Tauri) starts it and keeps only start-up, the window and native features.
 
 mod commands;
+mod easy;
 
-use loom_contract::{Access, Principal, Scope};
+use loom_contract::{Access, Principal, Reach, Scope};
 use loom_storage_io::{AppData, Record};
 use serde_json::{Value, json};
 use std::{
@@ -17,6 +18,20 @@ pub use web_host::PROTOCOL_VERSION;
 
 /// The port the desktop and the remote proxy use; the next ones are tried when it is taken.
 pub const DEFAULT_PORT: u16 = 47831;
+/// Where the official web app is published (`wrangler.jsonc`, deployed by Cloudflare Workers
+/// Builds), the same address for every release.
+pub const OFFICIAL_SITE: &str = "https://app.dliteloom.com/";
+/// The web app Easy Connect's links open: the official site, or another one named at build time
+/// (`LOOM_EASY_SITE`). The user can name their own in the remote access dialog.
+pub const EASY_SITE: Option<&str> = match option_env!("LOOM_EASY_SITE") {
+    Some(site) => Some(site),
+    None => Some(OFFICIAL_SITE),
+};
+
+/// Public STUN servers for Easy Connect.
+pub fn default_stun() -> Vec<String> {
+    rtc_host::DEFAULT_STUN.iter().map(|s| (*s).to_owned()).collect()
+}
 const PORT_TRIES: u16 = 9;
 
 type Terminal = loom_terminal::Console<local_shell::LocalShell>;
@@ -58,6 +73,11 @@ pub struct Config {
     pub extra_local: Vec<String>,
     pub app_version: String,
     pub exposure: Exposure,
+    /// Where the web app for Easy Connect is hosted, unless the user set another (a release
+    /// build names the site it publishes; a user may host their own).
+    pub easy_site: Option<String>,
+    /// STUN servers for Easy Connect ([`rtc_host::DEFAULT_STUN`] normally).
+    pub stun: Vec<String>,
 }
 
 pub(crate) struct Core {
@@ -70,6 +90,10 @@ pub(crate) struct Core {
     remote: Remote,
     host: OnceLock<Host<Hub>>,
     versions: Versions,
+    easy: easy::Slot,
+    easy_site: Option<String>,
+    stun: Vec<String>,
+    runtime: tokio::runtime::Handle,
 }
 
 impl Core {
@@ -91,8 +115,8 @@ impl Core {
         move |saved| self.data().access(Record::Remote, |path| loom_file::write_app_json(path, saved))
     }
 
-    /// Ends sockets of devices `drop` picks (revoked, or all when remote access turns off).
-    pub(crate) fn disconnect(&self, drop: impl Fn(&String) -> bool) {
+    /// Ends the connections `drop` picks (a revoked device, or a way in that was turned off).
+    pub(crate) fn disconnect(&self, drop: impl Fn(&Reach<String>, &Principal<String>) -> bool) {
         if let Some(host) = self.host.get() {
             host.disconnect(drop);
         }
@@ -123,7 +147,8 @@ pub fn access(name: &str) -> Option<Access> {
         "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
-        | "remote_deny" | "remote_devices" | "remote_revoke" => Access::Local,
+        | "remote_deny" | "remote_devices" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
+        | "remote_easy_link" | "remote_easy_site" => Access::Local,
         _ => return None,
     })
 }
@@ -131,11 +156,15 @@ pub fn access(name: &str) -> Option<Access> {
 impl Service for Hub {
     type Id = String;
 
-    fn authenticate(&self, credential: &str, local: bool) -> Principal<String> {
-        if is_local(credential, &self.0.secret, local) {
+    fn authenticate(&self, credential: &str, reach: Reach<&str>) -> Principal<String> {
+        if is_local(credential, &self.0.secret, reach == Reach::Local) {
             return Principal::Local;
         }
-        match self.0.remote.authenticate(credential, now_ms(), self.0.save_remote()) {
+        let peer = match reach {
+            Reach::Peer(key) => Some(key),
+            Reach::Local | Reach::Remote => None,
+        };
+        match self.0.remote.authenticate(credential, peer, now_ms(), self.0.save_remote()) {
             Some((id, scope)) => Principal::Device { id, scope },
             None => Principal::Anonymous,
         }
@@ -230,6 +259,7 @@ impl Running {
     /// Ends every shell, then stops the server and closes every socket.
     pub fn shutdown(&self) {
         self.core.terminal.close_all();
+        easy::stop(&self.core);
         if let Some(host) = self.core.host.get() {
             host.shutdown();
         }
@@ -269,6 +299,10 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         remote: Remote::new(config.exposure, saved),
         host: OnceLock::new(),
         versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
+        easy: Default::default(),
+        easy_site: config.easy_site,
+        stun: config.stun,
+        runtime: tokio::runtime::Handle::current(),
     });
     wire_settings(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
@@ -278,6 +312,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let restore = core.clone();
     tokio::task::spawn_blocking(move || {
         restore.remote.restore(restore.port());
+        easy::sync(&restore);
         restore.publish("remote-changed", Access::Local, Value::Null);
     });
     Ok((Running { core }, server))

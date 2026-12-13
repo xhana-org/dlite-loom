@@ -2,7 +2,8 @@
 //! `LOOM_DATA` (required): a scratch data folder. `LOOM_FAKE_REMOTE`: a host name to treat as
 //! the remote address instead of Tailscale. `LOOM_EXTRA_LOCAL`: comma-separated loopback names to
 //! accept besides the host's own (`localhost:1420` for the Vite dev server, as the desktop app does in
-//! development). Prints the URL and the local secret.
+//! development). `LOOM_EASY_SITE`: the web app Easy Connect links open. `LOOM_STUN`:
+//! comma-separated STUN servers (empty for none). Prints the URL and the local secret.
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -12,7 +13,9 @@ async fn main() -> std::io::Result<()> {
         Err(_) => loom_host::Exposure::Tailscale(Default::default()),
     };
     let port = std::env::var("LOOM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::DEFAULT_PORT);
-    let config = loom_host::Config { data, port, extra_local: std::env::var("LOOM_EXTRA_LOCAL").map(|v| v.split(',').map(str::to_owned).collect()).unwrap_or_default(), app_version: env!("CARGO_PKG_VERSION").into(), exposure };
+    let config = loom_host::Config { data, port, extra_local: std::env::var("LOOM_EXTRA_LOCAL").map(|v| v.split(',').map(str::to_owned).collect()).unwrap_or_default(), app_version: env!("CARGO_PKG_VERSION").into(), exposure,
+        easy_site: std::env::var("LOOM_EASY_SITE").ok().or(loom_host::EASY_SITE.map(Into::into)),
+        stun: std::env::var("LOOM_STUN").map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect()).unwrap_or_else(|_| loom_host::default_stun()) };
     let (running, server) = loom_host::start(config).await?;
     println!("url {}", running.url());
     println!("secret {}", running.secret());

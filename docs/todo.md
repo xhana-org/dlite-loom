@@ -153,3 +153,17 @@ ui/screens/workspace/graph
 **크레이트(승인)**: `integrations/web_host`(Axum), `integrations/tailscale`, `modules/remote_access`, `app/host`(Tauri 무관 컴포지션: 명령 표·서버 조립). 새 core 계층 없음.
 
 **완료 조건(이 환경)**: cargo test(인증·권한·코드 만료/재사용/시도 제한·철회·Host/Origin·핸드셰이크), typecheck·pnpm test, 개발 러너 + Chromium 모바일 에뮬레이션 확인. 실제 iOS/Android·Tauri 빌드(webkit2gtk 없음)는 사용자 확인 단계.
+
+# Easy Connect (2026-12-13 구현)
+
+범위: 최소 구현·유지보수 비용 우선. 기존 Solid.js 빌드를 그대로 정적 호스팅(Cloudflare Workers Builds → Static Assets), Bootstrap·버전별 사이트·TURN·자체 백엔드 없음. Nostr는 암호화된 협상에만. 직접 연결 실패 시 Private Connect(Tailscale) 안내. 구조와 규칙은 `docs/architecture.md` §7.
+
+- WebRTC 라이브러리: webrtc-rs(ICE·STUN 후보 수집과 tokio 통합이 내장돼 작성할 코드가 적음). str0m은 UDP 루프·후보 수집을 직접 써야 해 제외.
+
+**남은 확인(사용자 환경)**
+- Tauri 빌드(Windows): 새 의존성(webrtc, nostr)으로 `pnpm tauri build`.
+- 실제 기기: iOS Safari·Android Chrome에서 QR 열기 → 승인 → 재접속, 홈 화면 추가 후 주소 조각(`#h=…`) 유지, 백그라운드 복귀·Wi-Fi↔LTE 전환 뒤 재연결.
+- 공개 Relay(damus·nos.lol·primal)와 STUN(google·cloudflare)이 실제로 kind 25050을 전달·응답하는지.
+- Cloudflare: `dliteloom.com` 존 등록, Workers & Pages → Import a repository로 이 저장소 연결(빌드 명령 `pnpm build`, 배포 명령 `npx wrangler deploy`, 빌드 변수 `NODE_VERSION=22`·`PNPM_VERSION=10`). 프로덕션 브랜치에 푸시될 때 배포되고, 첫 배포가 `app.dliteloom.com` 사용자 도메인을 만든다.
+- iOS: Safari에서 "연결 링크 복사" → 홈 화면 앱에서 붙여 넣기 흐름, Android: 설치 앱이 저장소를 공유해 바로 페어링되는지.
+- 늦은 후보 묶음이 실제 이동통신망(LTE·5G)에서 연결을 살리는지.

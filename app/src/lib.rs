@@ -172,6 +172,8 @@ pub fn run() {
                 extra_local: if cfg!(debug_assertions) { vec!["localhost:1420".into()] } else { vec![] },
                 app_version: app.package_info().version.to_string(),
                 exposure: loom_host::Exposure::Tailscale(Default::default()),
+                easy_site: loom_host::EASY_SITE.map(Into::into),
+                stun: loom_host::default_stun(),
             };
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;
             tauri::async_runtime::spawn(server);

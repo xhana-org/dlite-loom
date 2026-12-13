@@ -21,6 +21,9 @@ export default defineConfig({
     watch: { ignored: ["**/app/**", "**/target/**", "**/sample-docs/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
+  // Relative URLs: the same build is served by the host at its root and by any static host
+  // (Easy Connect's web app) under any path.
+  base: "./",
   build: {
     target: "es2022",
     minify: process.env.TAURI_ENV_DEBUG ? false : "oxc",

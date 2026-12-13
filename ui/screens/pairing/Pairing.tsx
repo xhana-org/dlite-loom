@@ -1,10 +1,12 @@
 import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
-import { call, signIn, type Scope } from "../../services/host";
+import { call, easyShareLink, easyTicket, signIn, viaEasy, type Scope } from "../../services/host";
+import { LinkPaste } from "./EasyLink";
 import { installWay, watchInstall, type InstallWay } from "../../shell/platform/install";
 import * as css from "./Pairing.css";
 
-// Registering this device: the desktop shows a 6-digit code, the device sends it with its name,
-// and waits until someone at the desktop approves. The host decides everything; this screen only
+// Registering this device: the desktop shows a 6-digit code (or, over Easy Connect, the QR link
+// carries a one-time ticket in its place), the device sends it with its name, and waits until
+// someone at the desktop approves. The host decides everything; this screen only
 // carries the code and the token back.
 
 type Collected =
@@ -17,7 +19,9 @@ const WAITING_KEY = "loom.pairing";
 const POLL_MS = 2000;
 
 const FAILURES: Record<string, string> = {
-  CODE_INVALID: "코드가 맞지 않거나 만료됐어요. 데스크톱에서 새 코드를 받아 주세요.",
+  CODE_INVALID: easyTicket
+    ? "이 QR 링크는 이미 쓰였거나 만료됐어요. 데스크톱에서 새 QR을 받아 다시 열어 주세요."
+    : "코드가 맞지 않거나 만료됐어요. 데스크톱에서 새 코드를 받아 주세요.",
   BUSY: "잠시 시도가 너무 많았어요. 1분 뒤 다시 해 주세요.",
   REMOTE_OFF: "데스크톱에서 원격 접근이 꺼져 있어요.",
   OFFLINE: "데스크톱에 연결되지 않았어요. 다시 연결되면 시도해 주세요.",
@@ -78,13 +82,18 @@ export function Pairing(props: { revoked: boolean }) {
     event.preventDefault();
     setProblem(() => "");
     try {
-      const { request } = await call<{ request: string }>("pair_claim", { code: code(), name: name().trim() });
+      const { request } = await call<{ request: string }>("pair_claim", { code: easyTicket ?? code(), name: name().trim() });
       setCode(() => "");
       wait(request);
     } catch (reason) { setProblem(() => failure(reason)); }
   }
 
   const pairing = () => way().kind === "installed" || way().kind === "none" || here();
+  const [copied, setCopied] = createSignal(false);
+  async function copyLink() {
+    try { await navigator.clipboard.writeText(easyShareLink!); setCopied(() => true); }
+    catch { setProblem(() => "링크를 복사하지 못했어요."); }
+  }
 
   return (
     <div class={css.page}>
@@ -105,21 +114,31 @@ export function Pairing(props: { revoked: boolean }) {
                 <ol><For each={(manual() as Extract<InstallWay, { kind: "manual" }>).steps}>{(step) => <li>{step}</li>}</For></ol>
               )}</Match>
             </Switch>
+            <Show when={easyShareLink}>
+              <p>홈 화면 앱을 처음 열었을 때 연결 링크를 물으면, 여기서 복사한 링크를 붙여 넣으세요(5분 안에).</p>
+              <button onClick={() => void copyLink()}>{copied() ? "복사했어요" : "연결 링크 복사"}</button>
+            </Show>
             <button onClick={() => setHere(() => true)}>이 브라우저에서 등록</button>
           </div>
         </Show>
-        <Show when={pairing()}>
+        <Show when={pairing() && viaEasy && !easyTicket && !waiting()}>
+          <p>데스크톱 원격 접근 창에서 새 QR을 받아 휴대폰으로 열거나, 그 페이지에서 복사한 연결 링크를 붙여 넣으세요.</p>
+          <LinkPaste/>
+        </Show>
+        <Show when={pairing() && (!viaEasy || easyTicket || waiting())}>
           <Show when={waiting()} fallback={
             <form class={css.form} onSubmit={(event) => void submit(event)}>
-              <p>데스크톱의 원격 접근 창에서 6자리 코드를 받아 입력하세요.</p>
-              <label>등록 코드
-                <input class={css.code} inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength={6}
-                  required value={code()} onInput={(event) => setCode(() => event.currentTarget.value.replace(/\D/g, "").slice(0, 6))}/>
-              </label>
+              <Show when={!easyTicket} fallback={<p>이 기기의 이름을 정하고 등록을 요청하세요. 데스크톱에서 승인하면 연결돼요.</p>}>
+                <p>데스크톱의 원격 접근 창에서 6자리 코드를 받아 입력하세요.</p>
+                <label>등록 코드
+                  <input class={css.code} inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength={6}
+                    required value={code()} onInput={(event) => setCode(() => event.currentTarget.value.replace(/\D/g, "").slice(0, 6))}/>
+                </label>
+              </Show>
               <label>기기 이름
                 <input maxlength={40} required value={name()} onInput={(event) => setName(() => event.currentTarget.value)}/>
               </label>
-              <button class={css.primary} type="submit" disabled={code().length !== 6 || !name().trim()}>등록 요청</button>
+              <button class={css.primary} type="submit" disabled={(!easyTicket && code().length !== 6) || !name().trim()}>등록 요청</button>
             </form>
           }>
             <p>데스크톱에서 승인을 기다리는 중이에요…</p>

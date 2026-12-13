@@ -1,8 +1,9 @@
 //! The command table: each command's arguments (named as the screen sends them) and the module
 //! call it routes to. Access was checked by the web host before a command gets here.
 
-use crate::{Core, now_ms};
-use loom_contract::{Access, Principal, Scope};
+use crate::{Core, easy, now_ms};
+use loom_contract::{Access, Principal, Reach, Scope};
+use std::sync::Arc;
 use loom_storage_io::Record;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -217,19 +218,48 @@ fn agent_catalog(core: &Core) -> Result<loom_terminal::Catalog, &'static str> {
     Ok(custom.catalog())
 }
 
-/// Remote access as the desktop shows it, with the address and its QR once reachable.
+/// Remote access as the desktop shows it: Private Connect's address and its QR once reachable,
+/// and Easy Connect's state (the site its links open, relays connected).
 fn remote_status(core: &Core) -> Answer {
     let status = core.remote.status();
     let url = status.host.as_ref().map(|host| format!("https://{host}/"));
     let qr = url.as_deref().and_then(|url| loom_remote::address_qr(url).ok());
-    ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port() }))
+    let easy = core.remote.easy_status();
+    let easy = json!({
+        "enabled": easy.enabled,
+        "site": easy_site(core),
+        "custom_site": easy.site,
+        "relays": easy::relays(core),
+    });
+    ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port(), "easy": easy }))
+}
+
+/// The site Easy Connect's links open: the user's own, or the one this build names.
+fn easy_site(core: &Core) -> Option<String> {
+    core.remote.easy_status().site.or_else(|| core.easy_site.clone())
+}
+
+/// A new one-time link (and its QR) that lets a device in and pairs it.
+fn easy_link(core: &Core) -> Answer {
+    let site = easy_site(core).ok_or_else(|| json!("NO_SITE"))?;
+    let public = easy::public(core).ok_or_else(|| json!("REMOTE_OFF"))?;
+    let relays = core.remote.easy().map(|setup| setup.relays).unwrap_or_default();
+    let ticket = core.remote.ticket(now_ms()).map_err(|e| json!(e))?;
+    let url = loom_remote::easy_link(&site, &public, &ticket.ticket, &relays);
+    let qr = loom_remote::address_qr(&url).map_err(|e| json!(e))?;
+    ok(json!({ "url": url, "qr": qr, "expires_ms": ticket.expires_ms }))
 }
 
 fn remote_changed(core: &Core) {
     core.publish("remote-changed", Access::Local, Value::Null);
 }
 
-pub(crate) fn run(core: &Core, _caller: &Principal<String>, name: &str, a: Value) -> Answer {
+#[derive(Deserialize)]
+struct Site {
+    site: Option<String>,
+}
+
+pub(crate) fn run(core: &Arc<Core>, _caller: &Principal<String>, name: &str, a: Value) -> Answer {
     match name {
         "templates" => ok(skill_bake::templates()),
         "seed_documents" => {
@@ -431,7 +461,7 @@ pub(crate) fn run(core: &Core, _caller: &Principal<String>, name: &str, a: Value
         }
         "remote_disable" => {
             core.remote.disable(core.port(), core.save_remote());
-            core.disconnect(|_| true);
+            core.disconnect(|reach, _| *reach == Reach::Remote);
             remote_changed(core);
             remote_status(core)
         }
@@ -452,9 +482,30 @@ pub(crate) fn run(core: &Core, _caller: &Principal<String>, name: &str, a: Value
         "remote_revoke" => {
             let device = args::<Revoke>(a)?.device;
             core.remote.revoke(&device, core.save_remote()).map_err(|e| json!(e))?;
-            core.disconnect(|id| *id == device);
+            core.disconnect(|_, principal| matches!(principal, Principal::Device { id, .. } if *id == device));
             remote_changed(core);
             ok(())
+        }
+        "remote_easy_enable" => {
+            core.remote.easy_enable(core.save_remote()).map_err(|e| json!(e))?;
+            easy::sync(core);
+            remote_changed(core);
+            remote_status(core)
+        }
+        "remote_easy_disable" => {
+            let saved = core.remote.easy_disable(core.save_remote());
+            easy::stop(core);
+            core.disconnect(|reach, _| matches!(reach, Reach::Peer(_)));
+            remote_changed(core);
+            saved.map_err(|e| json!(e))?;
+            remote_status(core)
+        }
+        "remote_easy_link" => easy_link(core),
+        "remote_easy_site" => {
+            let a: Site = args(a)?;
+            core.remote.set_site(a.site.as_deref(), core.save_remote()).map_err(|e| json!(e))?;
+            remote_changed(core);
+            remote_status(core)
         }
         _ => Err(json!("UNKNOWN")),
     }

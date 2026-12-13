@@ -232,6 +232,28 @@ pub trait RemoteExposure {
     fn withdraw(&self, port: u16) -> Result<(), ExposeError<Self::Text>>;
 }
 
+/// How a client reached the host.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reach<K> {
+    /// Straight to a loopback name, no proxy in between.
+    Local,
+    /// Through a proxy: the private network's HTTPS address, or a loopback name behind a proxy.
+    Remote,
+    /// A direct peer link (Easy Connect); `K` is the device key that signed its offer.
+    Peer(K),
+}
+
+/// One client's message link: text messages both ways, ended with a close code the client
+/// acts on. A WebSocket and a WebRTC data channel are both links.
+pub trait Link: Send + 'static {
+    type Text: AsRef<str> + Send;
+    /// The next message; `None` once the client is gone.
+    fn recv(&mut self) -> impl core::future::Future<Output = Option<Self::Text>> + Send;
+    /// False once the client is gone.
+    fn send(&mut self, text: &str) -> impl core::future::Future<Output = bool> + Send;
+    fn close(&mut self, code: u16, reason: &'static str) -> impl core::future::Future<Output = ()> + Send;
+}
+
 #[cfg(test)]
 mod tests {
     use super::Agent;

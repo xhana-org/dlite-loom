@@ -3,7 +3,11 @@ import { call, listen, type Scope } from "./host";
 // Remote access, from the desktop window only (the host refuses these to devices).
 
 export type RemoteStatus = { enabled:boolean; host:string|null; problem:string|null; detail:string|null };
-export type RemoteView = { status:RemoteStatus; url:string|null; qr:string|null; port:number };
+/** Easy Connect: on or off, the site its links open (the user's own, else the build's) and relays connected. */
+export type EasyView = { enabled:boolean; site:string|null; custom_site:string|null; relays:number };
+export type RemoteView = { status:RemoteStatus; url:string|null; qr:string|null; port:number; easy:EasyView };
+/** A one-time Easy Connect link and its QR; it pairs one device and lets devices in until it expires. */
+export type EasyLink = { url:string; qr:string; expires_ms:number };
 export type RemoteCode = { code:string; expires_ms:number };
 export type RemoteRequest = { id:string; name:string; created_ms:number };
 export type RemoteDevice = { id:string; name:string; scope:Scope; created_ms:number; last_seen_ms:number };
@@ -11,6 +15,10 @@ export type RemoteDevice = { id:string; name:string; scope:Scope; created_ms:num
 export const remoteStatus = () => call<RemoteView>("remote_status");
 export const enableRemote = () => call<RemoteView>("remote_enable");
 export const disableRemote = () => call<RemoteView>("remote_disable");
+export const enableEasy = () => call<RemoteView>("remote_easy_enable");
+export const disableEasy = () => call<RemoteView>("remote_easy_disable");
+export const newEasyLink = () => call<EasyLink>("remote_easy_link");
+export const setEasySite = (site:string|null) => call<RemoteView>("remote_easy_site",{site});
 export const newPairingCode = () => call<RemoteCode>("remote_code");
 export const pairingRequests = () => call<RemoteRequest[]>("remote_requests");
 export const approveDevice = (request:string, scope:Scope) => call<RemoteDevice>("remote_approve",{request,scope});

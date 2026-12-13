@@ -1,5 +1,5 @@
 import type { QuotaReport } from "../../../../services/quota";
-import type { RemoteCode, RemoteDevice, RemoteRequest, RemoteView } from "../../../../services/remote";
+import type { EasyLink, RemoteCode, RemoteDevice, RemoteRequest, RemoteView } from "../../../../services/remote";
 import type { Scope } from "../../../../services/host";
 import type { SettingKey, SettingRule, SettingValues } from "../../../../services/settings";
 import { ERRORS, level, percent, resetTime, windowName } from "../../quota/format.ts";
@@ -137,6 +137,12 @@ export interface RemoteDialogContext {
   chosen: Record<string, Scope>;
   /** 켜고 끄는 중. */
   busy: boolean;
+  /** Easy Connect의 일회용 QR 링크(받은 뒤). */
+  easyLink: EasyLink | null;
+  toggleEasy: (on: boolean) => void;
+  newEasyLink: () => void;
+  /** Easy Connect 웹 앱 주소(빈 글이면 이 빌드의 기본 주소로). */
+  saveSite: (site: string) => void;
   failure: string;
   now: number;
   toggle: (on: boolean) => void;
@@ -150,7 +156,7 @@ export interface RemoteDialogContext {
   close: () => void;
 }
 export type RemoteDialogItemId = "close" | "problem" | "copy-link";
-export type RemoteDialogSectionId = "access" | "address" | "code" | "requests" | "devices";
+export type RemoteDialogSectionId = "easy" | "access" | "address" | "code" | "requests" | "devices";
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] = [
   { value: "view", label: "조회", hint: "화면과 진행 상황을 보기만 해요." },
@@ -197,11 +203,45 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSe
     },
   },
   sections: {
+    easy: (ctx) => {
+      const easy = ctx.view?.easy;
+      const link = ctx.easyLink && ctx.easyLink.expires_ms > ctx.now ? ctx.easyLink : null;
+      return {
+        id: "easy", title: "Easy Connect",
+        actions: easy?.enabled
+          ? [{ kind: "button", id: "new-link", label: link ? "새 QR" : "QR 만들기", disabled: !easy.site, run: ctx.newEasyLink }]
+          : [],
+        items: [
+          { kind: "choice", id: "easy", label: "QR로 바로 연결",
+            hint: "휴대폰에 설치할 것 없이 QR로 연결해요. 연결을 맺는 신호만 공개 Nostr 중계를 암호화해 거치고, 작업 내용은 휴대폰과 이 컴퓨터가 직접 주고받아요.",
+            options: [{ value: "off", label: "끔" }, { value: "on", label: "켬" }],
+            value: easy?.enabled ? "on" : "off", pick: (value) => ctx.toggleEasy(value === "on") },
+          ...(easy?.enabled ? [
+            { kind: "text" as const, id: "site", label: "웹 앱 주소", value: easy.custom_site ?? "",
+              placeholder: easy.site ?? "https://…",
+              save: ctx.saveSite,
+              hint: easy.custom_site ? "직접 올린 DliteLoom 웹 앱 주소예요. 비우면 기본 주소로 돌아가요."
+                : easy.site ? `QR이 여는 DliteLoom 웹 앱이에요. 직접 올렸다면 그 주소를 적으세요.`
+                : "이 빌드에는 기본 웹 앱 주소가 없어요. DliteLoom 웹 앱을 올린 https 주소를 적어 주세요." },
+            { kind: "note" as const, id: "relays", tone: easy.relays ? "muted" as const : "warn" as const,
+              text: easy.relays ? `중계 ${easy.relays}곳에 연결됨` : "중계에 연결하는 중이에요. 오래 걸리면 인터넷 연결을 확인해 주세요." },
+            ...(link ? [
+              { kind: "picture" as const, id: "easy-qr", src: `data:image/svg+xml;utf8,${encodeURIComponent(link.qr)}`, alt: "Easy Connect QR" },
+              { kind: "note" as const, id: "easy-expiry",
+                text: `${Math.max(1, Math.ceil((link.expires_ms - ctx.now) / 60000))}분 안에 휴대폰 카메라로 찍어 여세요. 등록 요청이 아래에 뜨면 승인하세요. 홈 화면에 추가하면 다음부터 바로 연결돼요.` },
+              { kind: "button" as const, id: "copy-easy", label: "링크 복사", run: () => ctx.copy(link.url) },
+            ] : []),
+            { kind: "note" as const, id: "easy-fallback",
+              text: "회사·공용 네트워크처럼 직접 연결이 막힌 곳에서는 연결되지 않아요. 그럴 땐 아래 Private Connect(Tailscale)를 쓰세요." },
+          ] : []),
+        ],
+      };
+    },
     access: (ctx) => ({
-      id: "access", title: "원격 접근",
+      id: "access", title: "Private Connect (Tailscale)",
       items: [
         { kind: "choice", id: "enabled", label: "휴대폰에서 접속 허용",
-          hint: "Tailscale로 같은 tailnet의 기기에서만 열려요. 공개 인터넷(Funnel)에는 열지 않아요.",
+          hint: "Tailscale로 같은 tailnet의 기기에서만 열려요. 공개 인터넷(Funnel)에는 열지 않아요. 어떤 네트워크에서도 연결돼요.",
           options: [{ value: "off", label: "끔" }, { value: "on", label: "켬" }],
           value: ctx.view?.status.enabled ? "on" : "off", pick: (value) => ctx.toggle(value === "on") },
         ...(ctx.busy ? [{ kind: "note" as const, id: "busy", text: "Tailscale을 설정하는 중… (최대 20초)" }] : []),
@@ -232,7 +272,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSe
       items: [{ kind: "select", id: "scope", label: "권한", options: SCOPES,
         value: ctx.chosen[r.id] ?? "view", pick: (value) => ctx.choose(r.id, value as Scope) }],
     })),
-    devices: (ctx) => (ctx.view?.status.enabled || ctx.devices.length
+    devices: (ctx) => (ctx.view?.status.enabled || ctx.view?.easy.enabled || ctx.devices.length
       ? ctx.devices.length
         ? ctx.devices.map((d) => ({
             id: `device:${d.id}`, title: d.name || "이름 없는 기기",
