@@ -1,0 +1,173 @@
+//! Easy Connect's signaling over public Nostr relays: end-to-end encrypted messages between this
+//! computer's key and a device's key, used only to exchange the WebRTC offer and answer.
+//!
+//! - Messages are ephemeral events of [`KIND`] addressed with a `p` tag; the content is NIP-44
+//!   (v2) encrypted to the recipient, so a relay sees who talks to whom, never what.
+//! - An incoming event counts only if its signature verifies (the sender's identity and the
+//!   message's integrity), it is addressed to this key, it is no older or newer than
+//!   [`FRESH_SECS`], and its id was not seen before (a replay, or the same event from another
+//!   relay).
+//! - Every relay is tried; one that drops is retried with a growing pause.
+
+use futures_util::{SinkExt, StreamExt};
+use nostr::prelude::{Event, EventBuilder, EventId, FinalizeEvent, Keys, Kind, PublicKey, Tag, Timestamp, nip44};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}},
+    time::Duration,
+};
+use tokio::sync::{broadcast, mpsc, watch};
+use tokio_tungstenite::tungstenite::Message as Frame;
+
+/// An ephemeral kind: relays pass it on and keep nothing.
+pub const KIND: u16 = 25050;
+/// How far an event's time may be from this computer's clock.
+pub const FRESH_SECS: u64 = 120;
+/// Messages waiting to be read; more are dropped (a device retries).
+pub const INBOX: usize = 64;
+const MAX_CONTENT: usize = 128 * 1024;
+const SEEN_KEPT: usize = 4096;
+const CONNECT_WAIT: Duration = Duration::from_secs(10);
+const RETRY_MAX: Duration = Duration::from_secs(60);
+
+/// The public key (hex) of a secret key (hex), or `None` if it is not one.
+pub fn public_key(secret: &str) -> Option<String> {
+    Keys::parse(secret).ok().map(|keys| keys.public_key().to_hex())
+}
+
+/// A decrypted message and who signed it (hex public key).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub from: String,
+    pub text: String,
+}
+
+/// Running signaling. Dropping it disconnects from every relay.
+pub struct Signal {
+    keys: Keys,
+    out: broadcast::Sender<String>,
+    connected: Arc<AtomicUsize>,
+    _stop: watch::Sender<bool>,
+}
+
+struct Shared {
+    keys: Keys,
+    inbox: mpsc::Sender<Message>,
+    seen: Mutex<HashMap<EventId, u64>>,
+    connected: Arc<AtomicUsize>,
+}
+
+fn now() -> u64 {
+    Timestamp::now().as_secs()
+}
+
+impl Signal {
+    /// Connects to `relays` and listens for messages to the key `secret`. Must run inside a
+    /// Tokio runtime. `None` when `secret` is not a key.
+    pub fn start(secret: &str, relays: &[String]) -> Option<(Signal, mpsc::Receiver<Message>)> {
+        let keys = Keys::parse(secret).ok()?;
+        let (out, _) = broadcast::channel(16);
+        let (inbox, messages) = mpsc::channel(INBOX);
+        let (stop, stopped) = watch::channel(false);
+        let connected = Arc::new(AtomicUsize::new(0));
+        let shared = Arc::new(Shared { keys: keys.clone(), inbox, seen: Mutex::new(HashMap::new()), connected: connected.clone() });
+        for relay in relays {
+            tokio::spawn(run_relay(relay.clone(), shared.clone(), out.subscribe(), stopped.clone()));
+        }
+        Some((Signal { keys, out, connected, _stop: stop }, messages))
+    }
+
+    /// Sends `text` to the key `to` (hex) through every connected relay. False when `to` is not
+    /// a key or no relay is connected.
+    pub fn send(&self, to: &str, text: &str) -> bool {
+        let Ok(to) = PublicKey::from_hex(to) else { return false };
+        let Ok(content) = nip44::encrypt(self.keys.secret_key(), &to, text, nip44::Version::V2) else { return false };
+        let Ok(event) = EventBuilder::new(Kind::Custom(KIND), content).tag(Tag::public_key(to)).finalize(&self.keys) else {
+            return false;
+        };
+        let Ok(event) = serde_json::from_str::<Value>(&event.as_json()) else { return false };
+        self.out.send(json!(["EVENT", event]).to_string()).is_ok()
+    }
+
+    /// Relays connected now.
+    pub fn connected(&self) -> usize {
+        self.connected.load(Ordering::Relaxed)
+    }
+}
+
+impl Shared {
+    /// The message in `event`, if it is one for this key that has not been seen.
+    fn open(&self, event: &Value) -> Option<Message> {
+        let event = Event::from_json(event.to_string()).ok()?;
+        let me = self.keys.public_key();
+        let at = event.created_at.as_secs();
+        let fresh = at.abs_diff(now()) <= FRESH_SECS;
+        let mine = event.tags.public_keys().any(|key| key == me);
+        if event.kind != Kind::Custom(KIND) || !fresh || !mine || event.content.len() > MAX_CONTENT {
+            return None;
+        }
+        event.verify().ok()?;
+        {
+            let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+            let oldest = now().saturating_sub(2 * FRESH_SECS);
+            seen.retain(|_, &mut seen_at| seen_at >= oldest);
+            if seen.len() >= SEEN_KEPT || seen.insert(event.id, at).is_some() {
+                return None;
+            }
+        }
+        let text = nip44::decrypt(self.keys.secret_key(), &event.pubkey, &event.content).ok()?;
+        Some(Message { from: event.pubkey.to_hex(), text })
+    }
+}
+
+async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receiver<String>, mut stop: watch::Receiver<bool>) {
+    let mut pause = Duration::from_secs(1);
+    loop {
+        if *stop.borrow() {
+            return;
+        }
+        if let Ok(Ok((mut socket, _))) = tokio::time::timeout(CONNECT_WAIT, tokio_tungstenite::connect_async(url.as_str())).await {
+            let filter = json!({"kinds":[KIND],"#p":[shared.keys.public_key().to_hex()],"since":now().saturating_sub(FRESH_SECS)});
+            if socket.send(Frame::text(json!(["REQ", "loom", filter]).to_string())).await.is_ok() {
+                shared.connected.fetch_add(1, Ordering::Relaxed);
+                pause = Duration::from_secs(1);
+                loop {
+                    tokio::select! {
+                        _ = stop.changed() => {
+                            let _ = socket.close(None).await;
+                            shared.connected.fetch_sub(1, Ordering::Relaxed);
+                            return;
+                        }
+                        frame = out.recv() => match frame {
+                            Ok(text) => if socket.send(Frame::text(text)).await.is_err() { break },
+                            Err(broadcast::error::RecvError::Lagged(_)) => {}
+                            Err(broadcast::error::RecvError::Closed) => break,
+                        },
+                        incoming = socket.next() => match incoming {
+                            Some(Ok(Frame::Text(text))) => {
+                                let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+                                if parts.first().and_then(Value::as_str) == Some("EVENT") {
+                                    if let Some(message) = parts.get(2).and_then(|event| shared.open(event)) {
+                                        let _ = shared.inbox.try_send(message);
+                                    }
+                                }
+                            }
+                            Some(Ok(Frame::Close(_))) | Some(Err(_)) | None => break,
+                            Some(Ok(_)) => {}
+                        },
+                    }
+                }
+                shared.connected.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        tokio::select! {
+            _ = stop.changed() => return,
+            _ = tokio::time::sleep(pause) => {}
+        }
+        pause = (pause * 2).min(RETRY_MAX);
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -4,10 +4,12 @@
 
 /app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, capabilities, icons)
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
-/core/contract : FileProbe와 BundleFile 선언, git Repository 계약, 호스트 권한(Scope·Principal·Access)과 RemoteExposure 계약
-/modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR
-/integrations/web_host : 루프백 HTTP/WebSocket 호스트(Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일)
+/core/contract : FileProbe와 BundleFile 선언, git Repository 계약, 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약
+/modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
+/integrations/web_host : 루프백 HTTP/WebSocket 호스트(Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일), WebSocket·DataChannel 공통 세션
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
+/integrations/nostr_signal : Nostr 릴레이로 서명·NIP-44 암호화된 협상 메시지 주고받기와 검증(신선도·중복·서명·수신자)
+/integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
 /modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=터미널 세션) 정리와 기본값
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
@@ -21,7 +23,9 @@
     /services/bundle.ts : 내보내기 진단(호스트) 및 일괄 쓰기(IPC)
     /services/window.ts : 창 최소화·최대화·닫기(트레이로)
     /services/native.ts : 데스크톱 창 여부, 로컬 세션, 종료 확인 IPC
-    /services/host.ts : 호스트 WebSocket 연결 하나(명령·이벤트·연결 상태·재연결·버전 새로고침)
+    /services/host.ts : 호스트 연결 하나(WebSocket 또는 Easy Connect, 명령·이벤트·연결 상태·재연결·버전 새로고침)
+    /services/easyTarget.ts : Easy Connect 대상(주소 조각의 데스크톱 키·릴레이·티켓, 기기 키 보관)
+    /services/easy.ts : Easy Connect 협상(Nostr)과 WebRTC DataChannel 연결 (지연 로딩)
     /services/remote.ts : 원격 접근·페어링·기기 관리 명령
     /services/external.ts : 네이티브 드롭 이벤트와 외부 파일 조회 IPC
     /services/files.ts : 프로젝트 열기와 저장 IPC
@@ -31,6 +35,7 @@
     /shared/components/Firewall.tsx : 위젯별 오류 표시
     /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
+/.github/workflows/web-app.yml : 릴리즈 발행 때 웹 앱 빌드를 GitHub Pages로 배포 (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커·아이콘 (빌드 시 dist로 복사)
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들

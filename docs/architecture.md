@@ -5,9 +5,9 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다. `Settings`(소유자 policy)는 사용자 설정의 타입 값이다. 채팅 기록 프로토콜(소유자 terminal)은 `ChatEntryKind`(user·agent·fold·note·status), `ChatOrigin`(terminal·chat·engine), `ChatInput`·`ChatEntry`·`ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`로, 화면·전송 방식과 무관하게 이어받기 갱신을 주고받는 형식이다(§6). `Scope`(view ⊂ input ⊂ manage)·`Principal`(anonymous·device·local)·`Access`(public·device(scope)·local)는 호스트 명령의 권한 판정 형식이고(소유자 remote_access), `Principal::allows`가 유일한 판정이다. `RemoteExposure`(소유자 remote_access)는 루프백 포트를 원격 기기가 닿는 HTTPS 주소로 노출·철회하는 계약이며 실패를 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed)로 돌려준다. AgentSessions(소유자 terminal)는 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 그 CLI가 쓰는 로그에서 찾아 마지막으로 기록된 모델·effort와 그 줄의 시각, 그리고 로그의 프롬프트마다 이어진 도구 호출(`AgentCall`: 이름, 입력, 결과)을 돌려주는 계약이다.
+- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다. `Settings`(소유자 policy)는 사용자 설정의 타입 값이다. 채팅 기록 프로토콜(소유자 terminal)은 `ChatEntryKind`(user·agent·fold·note·status), `ChatOrigin`(terminal·chat·engine), `ChatInput`·`ChatEntry`·`ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`로, 화면·전송 방식과 무관하게 이어받기 갱신을 주고받는 형식이다(§6). `Scope`(view ⊂ input ⊂ manage)·`Principal`(anonymous·device·local)·`Access`(public·device(scope)·local)는 호스트 명령의 권한 판정 형식이고(소유자 remote_access), `Principal::allows`가 유일한 판정이다. `RemoteExposure`(소유자 remote_access)는 루프백 포트를 원격 기기가 닿는 HTTPS 주소로 노출·철회하는 계약이며 실패를 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed)로 돌려준다. `Reach<K>`(Local·Remote·Peer(키))는 연결이 들어온 길이고(소유자 remote_access), `Link`는 텍스트 메시지를 주고받고 닫는 연결 하나의 계약이다(소유자 web_host): WebSocket과 WebRTC DataChannel이 같은 세션·핸드셰이크·권한 검사를 쓴다. AgentSessions(소유자 terminal)는 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 그 CLI가 쓰는 로그에서 찾아 마지막으로 기록된 모델·effort와 그 줄의 시각, 그리고 로그의 프롬프트마다 이어진 도구 호출(`AgentCall`: 이름, 입력, 결과)을 돌려주는 계약이다.
 - **core/policy (loom_policy):** 사용자 설정의 키 목록(`KEYS`: 점 표기 키, 종류, 기본값, 한도), `settings.json` 형식(버전, 중첩 객체), 앱 하나의 살아 있는 저장소 `loom_policy::store()`를 소유한다. 읽기는 관대하다: 없는 키·타입이 틀린 키는 기본값, 범위 밖 숫자는 가까운 한도로, 모르는 키(새 버전이 쓴 것 포함)는 파일에 그대로 둔다. 파일이 JSON이 아니면 기본값을 쓰고 화면에 알리며, 저장하면 새로 쓴다. 변경은 파일 쓰기가 성공한 뒤에만 현재 값이 되고 구독자에게 알린다.
-- **모듈:** `modules/remote_access`(loom_remote)는 원격 접근 켬/끔과 등록 기기(`remote.json`: 토큰은 SHA-256만), 페어링 코드(6자리·5분·5회·한 번만, 분당 10회 요청), 승인 대기 요청(5분·4개), 기기 토큰 인증(미사용 30일 만료, 기기 32개, 상수 시간 비교), 주소 QR(SVG)을 소유한다. 저장은 파일 쓰기가 성공한 뒤에만 적용한다. 원격이 꺼져 있으면 어떤 기기 토큰도 통하지 않는다.
+- **모듈:** `modules/remote_access`(loom_remote)는 원격 접근 켬/끔과 등록 기기(`remote.json`: 토큰은 SHA-256만), 페어링 코드(6자리·5분·5회·한 번만, 분당 10회 요청), 승인 대기 요청(5분·4개), 기기 토큰 인증(미사용 30일 만료, 기기 32개, 상수 시간 비교), 주소 QR(SVG)을 소유한다. Easy Connect는 켬/끔과 데스크톱 Nostr 키(`easy_key`), 사이트 주소(`easy_site`, https 또는 localhost만), 릴레이 목록, 연결 티켓(128비트·5분·페어링 코드로는 한 번만), 협상 요청 수락(`admit`: 분당 30개, 등록 기기의 키이거나 살아 있는 티켓, 오퍼 SDP에 sha-256 지문 필수)을 가진다. 기기 토큰은 처음 Peer로 인증할 때 그 키에 묶이고 이후 Peer 연결에서는 그 키로만 통한다. 저장은 파일 쓰기가 성공한 뒤에만 적용한다. 두 방식이 모두 꺼져 있으면 어떤 기기 토큰도 통하지 않는다(Tailscale 연결은 Private Connect가, Peer 연결은 Easy Connect가 켜져 있어야 함).
 - **모듈:** `modules/git`(loom_git)은 작업 폴더의 git을 층 스택(위에서부터 작업 트리 → 스테이징 → 기준에 없는 HEAD 커밋 최신순 50개, 맨 아래 기준)으로 조립하고, 사용자가 고른 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 소유한다. 기준은 사용자가 고른 값, 없으면 현재 브랜치의 upstream, 그것도 없으면 커밋 층 없음.
 - **모듈:** `modules/workspace`(loom_workspace)는 사이드바 배치(`workspaces.json`)를 소유한다. 워크스페이스 = 작업 폴더 하나(없으면 홈)와 그 아래 탭 목록, 탭 = 터미널 세션 하나(탭 id가 세션 키). 워크스페이스 32개·워크스페이스당 탭 16개, 탭 id는 모든 워크스페이스에서 유일. 재시작 후에는 배치만 복원하고 셸은 탭을 처음 열 때 새로 시작한다.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. 진입점(Entry) 문서의 지시 맨 앞에는 `routing::ENTRY_RULE`(스킬 문서가 정한 형식을 따르지 않은 입력은 라우팅·위임 없이 그 세션이 직접 답함)이 구조적으로 들어간다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
@@ -29,6 +29,7 @@
 | 6-6 | app → loom_file::dropped_documents | import_documents, 터미널 밖(편집 화면·타이틀바)에 놓은 Markdown/YAML 읽기(32개·2 MiB) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
 | 6-1 | modules/remote_access → RemoteExposure (소유자 remote_access) ← integrations/tailscale::Tailscale | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 자리를 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 이미 우리 것이면 그대로, 다른 대상이면 Taken, Funnel이면 Public으로 손대지 않음. 철회는 443이 우리 것일 때만 `serve --https=443 off`. Windows는 콘솔 창 없이 실행 |
+| 6-6 | app/host → integrations/nostr_signal + loom_remote::Offer/Remote::admit + integrations/rtc_host + web_host::Host::serve | Easy Connect 배선(`app/host/src/easy.rs`): 서명·암호화가 검증된 메시지 → 오퍼 해석 → 수락 → WebRTC 답 → 서명된 답 전송 → DataChannel을 `Host::serve(link, 보낸 키)`에. 거절은 코드만 돌려보냄. 켬/끔·복원·종료 때 다시 맞춤 |
 | 6-6 | app/host → web_host::Host + loom_remote::Remote | 호스트 명령 표면 전체: `loom_host::access`(명령 → 필요한 권한)와 `commands::run`(명령 → 모듈 호출). web_host가 권한을 먼저 검사(DENIED·UNKNOWN·BUSY)한 뒤 부름. 이벤트(`settings-changed` 조회 권한, `terminal-wake` 조회 권한, `remote-changed` 로컬 전용)는 권한이 닿는 연결에만 보냄 |
 | 6-6 | app/host → loom_remote::Remote | pair_claim·pair_collect(공개), remote_status·remote_enable·remote_disable·remote_code·remote_requests·remote_approve·remote_deny·remote_devices·remote_revoke(로컬 전용). 끄기는 모든 기기 연결을, 철회는 그 기기 연결을 즉시 끊음(4001). 시작할 때 저장된 켬 상태를 복원 |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
@@ -90,9 +91,11 @@
 | services/window.ts | 창 최소화·최대화·닫기(트레이로) 요청 |
 | services/native.ts | 데스크톱 창 여부(`native`), 로컬 세션 시크릿 받기, 종료 요청 구독·종료·취소 IPC |
 | services/host.ts | 호스트 연결 하나: hello(프로토콜·자격) → welcome(버전·주체), 명령·이벤트, 연결 상태(connecting·open·pairing·offline·revoked·outdated), 0.5~5초 재연결과 앞으로 돌아오면 즉시 재연결, 버전이 바뀌면 입력 초안을 남기고 한 번 새로고침, 기기 토큰 보관(localStorage), 권한 확인 `can` |
-| services/remote.ts | 원격 접근 상태·켜기·끄기, 페어링 코드·요청·승인·거절, 기기 목록·철회, `remote-changed` 구독 |
+| services/easyTarget.ts | Easy Connect 대상: 주소 조각(`#h=…&t=…&r=…`)의 데스크톱 키·릴레이·티켓을 읽고 기기 Nostr 키와 함께 보관 |
+| services/easy.ts | Easy Connect 연결(필요할 때만 불러오는 청크): Nostr로 서명·암호화된 오퍼/답 교환, RTCPeerConnection·DataChannel, 조각 나누기와 닫힘 메시지 |
+| services/remote.ts | 원격 접근 상태·켜기·끄기, Easy Connect 켬/끔·QR 링크·사이트 주소, 페어링 코드·요청·승인·거절, 기기 목록·철회, `remote-changed` 구독 |
 | TitleBar.tsx | 화면 전환(세션·스킬 베이크·Git), 문서 가져오기, 원격 접근 열기(로컬 주체만), 설정 열기, 네이티브 창 조작 |
-| remote/openRemote.ts | 원격 접근 다이얼로그: 켬/끔, 주소와 QR, 코드 받기, 요청별 권한 고르기·승인·거절, 기기 철회. `remote-changed`마다 다시 읽음 |
+| remote/openRemote.ts | 원격 접근 다이얼로그: Easy Connect(켬/끔, 사이트 주소, 릴레이 연결 수, 티켓 QR·링크 복사)와 Private Connect(켬/끔, 주소와 QR), 코드 받기, 요청별 권한 고르기·승인·거절, 기기 철회. `remote-changed`마다 다시 읽음 |
 | Divider.tsx | 그래프·문서 너비와 속성 패널 높이 조절, 접기 버튼 및 드래그 시작 비율로 복원 |
 | inspector/Scripts.tsx | 스크립트 등록·명세 편집과 로컬 실행 |
 | state/blocks.ts | 경로 중복 회피, 입력 칩 분리 (템플릿 블록 구간은 bake 결과 `blocks`) |
@@ -178,8 +181,8 @@
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
 | `cargo test -p loom_policy` | 설정 읽기·저장·구독 테스트 |
-| `cargo test -p loom_remote -p web_host -p tailscale -p loom_host -p loom_contract` | 페어링·토큰·권한·Host/Origin·핸드셰이크·명령 권한 표 테스트 |
-| `LOOM_DATA=<빈 폴더> cargo run -p loom_host --features dev --example serve` | 창 없이 호스트만 실행(먼저 `pnpm build`). `LOOM_FAKE_REMOTE=<호스트 이름>`이면 Tailscale 대신 그 이름을 원격 주소로 씀 |
+| `cargo test -p loom_remote -p web_host -p tailscale -p nostr_signal -p rtc_host -p loom_host -p loom_contract` | 페어링·토큰·티켓·권한·Host/Origin·핸드셰이크·명령 권한 표·Nostr 검증·DataChannel 테스트 |
+| `LOOM_DATA=<빈 폴더> cargo run -p loom_host --features dev --example serve` | 창 없이 호스트만 실행(먼저 `pnpm build`). `LOOM_FAKE_REMOTE=<호스트 이름>`이면 Tailscale 대신 그 이름을 원격 주소로 씀. `LOOM_EASY_SITE`는 Easy Connect 사이트, `LOOM_STUN`은 쉼표로 구분한 STUN 목록(빈 값이면 없음) |
 
 ## 5. 사용자 설정
 
@@ -234,19 +237,25 @@
 
 ## 7. 원격 접근
 
-근거: `docs/ZeroAppArchitecture.md` Phase 1·2. 크레이트: `integrations/web_host`(Axum HTTP/WS), `integrations/tailscale`, `modules/remote_access`, `app/host`.
+근거: `docs/ZeroAppArchitecture.md` Phase 1·2. 크레이트: `integrations/web_host`(Axum HTTP/WS, 연결 세션), `integrations/tailscale`, `integrations/nostr_signal`(Nostr 신호), `integrations/rtc_host`(webrtc-rs DataChannel), `modules/remote_access`, `app/host`.
+
+**두 방식.** Private Connect = Tailscale serve가 루프백 포트를 tailnet HTTPS 주소로 노출하고 브라우저가 WebSocket으로 붙는다. Easy Connect = 같은 Solid.js 빌드를 정적 호스팅한 사이트를 휴대폰이 열고, Nostr 릴레이로 암호화된 오퍼/답만 주고받은 뒤 WebRTC DataChannel로 데스크톱에 직접 붙는다. TURN·중계 서버는 없고 직접 연결이 안 되면 Private Connect를 안내한다(NO_ROUTE). 두 길 모두 같은 `hello`/`welcome`·명령·이벤트·권한을 쓴다.
 
 **서버.** `127.0.0.1`에만 묶는다(기본 47831, 차면 +9까지). 원격 토글은 서버가 아니라 바깥 노출(`RemoteExposure`)만 켜고 끈다. 공개 인터넷 노출(Funnel)은 하지 않고, 사용자가 이미 쓰는 serve 설정은 덮지 않는다(자동 설정이 안 되면 다이얼로그가 수동 방법을 안내).
 
 **주체.**
 - `local`: 근거는 실행마다 메모리에서 만든 시크릿 하나다(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크에 없음). 루프백 Host(`127.0.0.1:PORT`·`localhost:PORT`, 개발 빌드는 Vite `localhost:1420`도)와 프록시 헤더(`Forwarded`·`X-Forwarded-*`·`Tailscale-User-*`) 없음은 시크릿을 받아 주는 자리를 좁힐 뿐이고, 시크릿 없이는 어떤 Host·헤더로도 local이 되지 않는다(`app/host`의 `is_local`).
-- `device`: 원격이 켜져 있고 Host가 노출된 이름일 때, 기기 토큰으로. 권한은 view ⊂ input ⊂ manage이고 승인한 권한은 그대로 저장되지만, 원격 실행(Zero-App 3단계) 전에는 `loom_remote::SCOPE_CEILING`(view)이 실제 권한의 상한이다. 원격에서 입력·관리 명령은 모두 DENIED다.
+- `device`: 기기 토큰으로. Private Connect가 켜져 있고 Host가 노출된 이름일 때, 또는 Easy Connect가 켜져 있고 그 토큰에 묶인 키의 Peer 연결일 때. 권한은 view ⊂ input ⊂ manage이고 승인한 권한은 그대로 저장되지만, 원격 실행(Zero-App 3단계) 전에는 `loom_remote::SCOPE_CEILING`(view)이 실제 권한의 상한이다. 원격에서 입력·관리 명령은 모두 DENIED다.
 - `anonymous`: 나머지. 공개 명령(pair_claim·pair_collect)만.
 
-**권한.** 명령마다 필요한 권한은 `app/host/src/lib.rs`의 `access` 한 곳이 정하고, 표에 없는 명령은 UNKNOWN, 네이티브 명령은 표에 없다. view = 읽기(화면·기록·설정·사용량·git 조회), input = 터미널 시작·입력·닫기·답·링크, 채팅 선택 저장, manage = 설정·배치·레이아웃·이력 저장, 사용량 다시 조회, git 폴더·기준·브랜치 변경, local = 원격 켬/끔·코드·승인·거절·기기 목록·철회. 화면이 감추는 것과 무관하게 서버가 검사한다.
+**권한.** 명령마다 필요한 권한은 `app/host/src/lib.rs`의 `access` 한 곳이 정하고, 표에 없는 명령은 UNKNOWN, 네이티브 명령은 표에 없다. view = 읽기(화면·기록·설정·사용량·git 조회), input = 터미널 시작·입력·닫기·답·링크, 채팅 선택 저장, manage = 설정·배치·레이아웃·이력 저장, 사용량 다시 조회, git 폴더·기준·브랜치 변경, local = 원격 켬/끔(Private·Easy)·Easy 사이트·QR 링크·코드·승인·거절·기기 목록·철회. 화면이 감추는 것과 무관하게 서버가 검사한다.
 
-**보안.** Host 허용 목록(DNS 리바인딩 차단, 다른 Host는 421), WebSocket 업그레이드의 Origin 일치(원격은 `https://<이름>`), 쿠키 없음(CSRF 대상 없음), 모든 응답에 CSP·nosniff·DENY·no-referrer. 연결 64개, 메시지 16 MiB, 연결당 동시 명령 32개, 보낼 대기열 256개(넘치면 4008로 끊고 클라이언트가 재연결해 다시 읽음).
+**보안.** Host 허용 목록(DNS 리바인딩 차단, 다른 Host는 421), WebSocket 업그레이드의 Origin 일치(원격은 `https://<이름>`), 쿠키 없음(CSRF 대상 없음), 모든 응답에 CSP·nosniff·DENY·no-referrer. Peer 연결은 HTTP를 거치지 않으므로 Host·Origin 대신 서명된 Nostr 키와 SDP 안의 DTLS 지문이 상대를 정한다. 연결 64개, 메시지 16 MiB, 연결당 동시 명령 32개, 보낼 대기열 256개(넘치면 4008로 끊고 클라이언트가 재연결해 다시 읽음).
 
 **프로토콜 (v1).** 클라이언트 `hello{protocol, credential}` → 서버 `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(4009). 그 뒤 `call{id, name, args}` → `reply{id, ok|err}`, 서버 `event{name, data}`. 닫힘: 4001 해제됨, 4008 느림, 4009 호환 안 됨, 1001 종료. `asset`은 내장 `index.html`의 해시로, 클라이언트는 처음 본 값과 다르면 입력 초안을 남기고 한 번 새로고침한다. 이벤트 봉투는 이름·권한·데이터만 가진 일반형이라 새 발행자(예: Watchdog)가 같은 길로 보낼 수 있다.
 
-**페어링.** 데스크톱이 주소 QR(자격 정보 없음)을 보이고 → 휴대폰이 열어 홈 화면에 추가 → 홈 화면 앱에서 데스크톱이 띄운 6자리 코드와 기기 이름을 보냄 → 데스크톱이 권한을 골라 승인 → 휴대폰이 토큰을 한 번 받아 보관. 원격을 끄면 코드·요청이 사라지고 모든 기기 연결이 끊긴다.
+**Easy Connect 협상.** Nostr kind 25050(임시 이벤트, `p` 태그=받는 키), 내용은 NIP-44 v2. 데스크톱은 서명·받는 키·±120초 신선도·이벤트 id 중복(4096개)을 검사한다. 오퍼 `{v:1, type:"offer", session, sdp, ticket?}` → 답 `{v, type:"answer", session, sdp}` 또는 `{v, type:"error", session, code}`(OUTDATED·DENIED·BUSY·REMOTE_OFF 등). DTLS 지문은 서명된 SDP 안에 있어 상대 신원과 묶인다. DataChannel `loom`은 메시지를 16383바이트 조각+이어짐 표시 1바이트로 나누고(최대 16 MiB), 서버가 닫을 때 `{"t":"closed", code}`를 먼저 보낸다. 피어 16개, 키당 연결 하나(새 오퍼가 이전 것을 대체), 열림 대기 30초.
+
+**Easy Connect 사이트.** `pnpm build` 결과(`dist/`, 상대 경로)가 그대로 사이트다. `.github/workflows/web-app.yml`이 릴리즈 발행 때 GitHub Pages로 배포한다. 데스크톱 빌드는 `LOOM_EASY_SITE` 환경 변수를 기본 사이트로 넣고, 사용자는 다이얼로그에서 직접 호스팅한 주소로 바꿀 수 있다(`remote.json`의 `easy_site`). 릴레이는 `remote.json`의 `relays`(기본 damus·nos.lol·primal). 웹 앱은 프로토콜 버전만 맞으면 되고 다르면 업데이트를 안내한다.
+
+**페어링.** Easy Connect: 데스크톱 다이얼로그의 QR(사이트 + 데스크톱 키 + 티켓 + 릴레이)을 휴대폰이 열면 티켓으로 협상하고, 그 티켓이 페어링 코드를 대신해 승인 요청이 된다. 승인 뒤에는 기기 키로 다시 붙는다. Private Connect: 데스크톱이 주소 QR(자격 정보 없음)을 보이고 → 휴대폰이 열어 홈 화면에 추가 → 홈 화면 앱에서 데스크톱이 띄운 6자리 코드와 기기 이름을 보냄 → 데스크톱이 권한을 골라 승인 → 휴대폰이 토큰을 한 번 받아 보관. Private Connect를 끄면 Tailscale 연결이, Easy Connect를 끄면 Peer 연결과 티켓이 끊기거나 사라지고, 둘 다 꺼지면 코드·요청도 사라진다.

@@ -1,7 +1,7 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
 import { createMemo, createSignal, For, onSettled, Show, untrack, type Accessor } from "solid-js";
-import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField } from "../interactions/dialog";
+import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import * as css from "./Dialog.css";
 
@@ -95,6 +95,7 @@ function Item(props:{item:Accessor<DialogItem>}) {
     case "choice": return <Choice item={as<ChoiceField>()}/>;
     case "select": return <Select item={as<SelectField>()}/>;
     case "count": return <Count item={as<CountField>()}/>;
+    case "text": return <Text item={as<TextField>()}/>;
     case "note": return <Note item={as<NoteField>()}/>;
     case "meter": return <Meter item={as<MeterField>()}/>;
     case "picture": return <Picture item={as<PictureField>()}/>;
@@ -171,6 +172,23 @@ function Count(props:{item:Accessor<CountField>}) {
         </div>
         <span class={wrong()?css.danger:css.muted}>{number(props.item().min)}~{number(props.item().max)} 사이 정수</span>
       </div>
+    </Labeled>
+  );
+}
+
+function Text(props:{item:Accessor<TextField>}) {
+  function commit(input:HTMLInputElement) {
+    if(input.value.trim()!==props.item().value)props.item().save(input.value.trim());
+  }
+  return (
+    <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
+      <input class={css.textInput} aria-labelledby={`field-${props.item().id}`} value={props.item().value}
+        placeholder={props.item().placeholder} spellcheck={false} autocomplete="off"
+        onBlur={e=>commit(e.currentTarget)}
+        onKeyDown={e=>{
+          if(e.key==="Enter" && !e.isComposing)commit(e.currentTarget);
+          if(e.key==="Escape"){ e.stopPropagation(); e.currentTarget.value = props.item().value; }
+        }}/>
     </Labeled>
   );
 }

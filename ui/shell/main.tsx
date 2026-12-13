@@ -17,7 +17,7 @@ else window.addEventListener("contextmenu", (e) => {
 });
 // The home-screen app keeps its shell for when the desktop is out of reach (public/sw.js).
 if (!native && import.meta.env.PROD && "serviceWorker" in navigator)
-  void navigator.serviceWorker.register("/sw.js").catch(() => {});
+  void navigator.serviceWorker.register("sw.js").catch(() => {});
 render(() => <App />, root, undefined, {
   onError: (error) => {
     console.error(error);

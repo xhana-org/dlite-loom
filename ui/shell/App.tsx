@@ -1,6 +1,6 @@
 import { createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { themeClass } from "../shared/tokens/theme.css";
-import { currentStatus, startHost, watchStatus } from "../services/host";
+import { currentStatus, startHost, watchStatus, type Status } from "../services/host";
 import { Pairing } from "../screens/pairing/Pairing";
 import * as css from "./App.css";
 
@@ -20,6 +20,21 @@ watchStatus((next) => {
 });
 startHost();
 
+/** Why Easy Connect is not getting through, in words; null for an ordinary drop. */
+function problemText(problem: Status["problem"]): string | null {
+  switch (problem) {
+    case "NO_ROUTE": return "휴대폰과 데스크톱이 직접 연결되지 않아요(회사·공용 네트워크 등). 같은 Wi‑Fi에서 다시 열거나, 데스크톱 원격 접근 창의 Private Connect(Tailscale)를 써 주세요.";
+    case "NO_RELAY": return "연결을 주선하는 중계(Nostr relay)에 닿지 않아요. 인터넷 연결을 확인해 주세요.";
+    case "NO_ANSWER": return "데스크톱이 응답하지 않아요. 데스크톱 앱과 Easy Connect가 켜져 있는지 확인해 주세요.";
+    case "REMOTE_OFF": return "데스크톱에서 Easy Connect가 꺼져 있어요.";
+    case "DENIED": return "이 링크로는 연결할 수 없어요. 데스크톱 원격 접근 창에서 새 QR을 받아 다시 열어 주세요.";
+    case "BUSY": return "데스크톱에 연결 시도가 몰렸어요. 잠시 뒤 다시 연결해요.";
+    case "NO_TARGET": return "데스크톱 원격 접근 창의 Easy Connect QR을 휴대폰 카메라로 찍어 열어 주세요.";
+    case null: return null;
+    default: return "데스크톱에 연결하지 못했어요. 다시 시도하는 중…";
+  }
+}
+
 export function App() {
   const link = () => status().link;
   return (
@@ -37,7 +52,7 @@ export function App() {
           <p class={css.notice}>데스크톱 앱과 버전이 달라요. 데스크톱 앱을 업데이트한 뒤 다시 열어 주세요.</p>
         </Match>
         <Match when={link() === "offline"}>
-          <p class={css.notice}>데스크톱에 연결할 수 없어요. 다시 연결하는 중…</p>
+          <p class={css.notice}>{problemText(status().problem) ?? "데스크톱에 연결할 수 없어요. 다시 연결하는 중…"}</p>
         </Match>
         <Match when={true}>
           <p class={css.notice}>연결하는 중…</p>
@@ -45,7 +60,7 @@ export function App() {
       </Switch>
       <Show when={entered() && (link() === "offline" || link() === "outdated")}>
         <div class={css.banner} role="status">
-          {link() === "outdated" ? "데스크톱 앱과 버전이 달라요. 업데이트 후 다시 열어 주세요." : "연결이 끊겼어요. 다시 연결하는 중…"}
+          {link() === "outdated" ? "데스크톱 앱과 버전이 달라요. 업데이트 후 다시 열어 주세요." : problemText(status().problem) ?? "연결이 끊겼어요. 다시 연결하는 중…"}
         </div>
       </Show>
     </main>

@@ -6,6 +6,13 @@
 //! request id it got ([`Remote::collect`]); the desktop approves with a scope
 //! ([`Remote::approve`]) and the phone collects its token once. Only a hash of the token is kept.
 //!
+//! Two ways in share the devices and pairing: Private Connect (the private network's HTTPS
+//! address, [`Remote::enable`]) and Easy Connect (a direct WebRTC link negotiated over public
+//! Nostr relays, [`Remote::easy_enable`]). Easy Connect's QR link carries a one-time ticket
+//! ([`Remote::ticket`]) that lets a new device in and stands in for the code; a paired device
+//! is let in by the key that signs its offers ([`Remote::admit`]), and its token works over a
+//! peer link only with that key.
+//!
 //! Every change that is saved is written first and takes effect only once the write succeeds.
 //! Times are Unix milliseconds passed in by the caller.
 
@@ -29,6 +36,15 @@ pub const MAX_DEVICES: usize = 32;
 /// changing settings remotely belong to remote execution (Zero-App phase 3); until that ships,
 /// every device signs in as view. The approved scope is kept, so raising this is the only change.
 pub const SCOPE_CEILING: Scope = Scope::View;
+/// An Easy Connect ticket lets devices in for this long, and pairs one of them.
+pub const TICKET_TTL_MS: u64 = 5 * 60 * 1000;
+/// Easy Connect offers, from anyone, taken per minute.
+pub const OFFERS_PER_MINUTE: usize = 30;
+/// The Easy Connect envelope version both sides speak; a device on another one is told to update.
+pub const EASY_VERSION: u64 = 1;
+/// Relays used when `remote.json` names none.
+pub const DEFAULT_RELAYS: [&str; 3] = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
+const SDP_BYTES: usize = 64 * 1024;
 
 /// `scope`, lowered to [`SCOPE_CEILING`].
 pub fn effective(scope: Scope) -> Scope {
@@ -44,7 +60,16 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
+    /// Private Connect is on.
     pub enabled: bool,
+    /// Easy Connect is on.
+    pub easy: bool,
+    /// This computer's signing key for Easy Connect (secret, hex), made when it is first turned on.
+    pub easy_key: Option<String>,
+    /// Where the web app is hosted; the QR link opens it.
+    pub easy_site: Option<String>,
+    /// Relays Easy Connect negotiates over; empty means [`DEFAULT_RELAYS`].
+    pub relays: Vec<String>,
     pub devices: Vec<Device>,
 }
 
@@ -57,6 +82,10 @@ pub struct Device {
     pub token_hash: String,
     pub created_ms: u64,
     pub last_seen_ms: u64,
+    /// The key the device signs Easy Connect offers with, bound when it first signs in over a
+    /// peer link.
+    #[serde(default)]
+    pub key: Option<String>,
 }
 
 /// A device as the desktop lists it (no token hash).
@@ -112,6 +141,99 @@ struct Pending {
     answer: Option<std::result::Result<(String, String, Scope), ()>>,
 }
 
+/// Easy Connect as the desktop shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EasyStatus {
+    pub enabled: bool,
+    pub site: Option<String>,
+}
+
+/// What the app needs to run Easy Connect's signaling.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EasySetup {
+    pub key: String,
+    pub relays: Vec<String>,
+}
+
+/// The ticket the QR link carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Ticket {
+    pub ticket: String,
+    pub expires_ms: u64,
+}
+
+struct LiveTicket {
+    value: String,
+    expires_ms: u64,
+    claimed: bool,
+}
+
+/// An Easy Connect offer, as the device sends it (decrypted).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Offer {
+    pub session: String,
+    pub sdp: String,
+    pub ticket: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Envelope {
+    v: u64,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+impl Offer {
+    /// Reads an offer. `OUTDATED` for another envelope version (the device is told to update);
+    /// `BAD` for anything else that is not a usable offer, including an SDP with no DTLS
+    /// fingerprint, which the signed envelope is there to vouch for.
+    pub fn parse(text: &str) -> Result<Offer> {
+        let envelope: Envelope = serde_json::from_str(text).map_err(|_| "BAD")?;
+        if envelope.v != EASY_VERSION {
+            return Err("OUTDATED");
+        }
+        let offer: Offer = serde_json::from_str(text).map_err(|_| "BAD")?;
+        let fingerprint = offer.sdp.lines().any(|line| line.starts_with("a=fingerprint:sha-256 "));
+        let session_ok = !offer.session.is_empty() && offer.session.len() <= 64;
+        if envelope.kind != "offer" || !session_ok || offer.sdp.len() > SDP_BYTES || !fingerprint {
+            return Err("BAD");
+        }
+        Ok(offer)
+    }
+
+    pub fn answer(&self, sdp: &str) -> String {
+        serde_json::json!({"v":EASY_VERSION,"type":"answer","session":self.session,"sdp":sdp}).to_string()
+    }
+}
+
+/// Tells a device why it was not let in (`session` may be unknown when the offer did not parse).
+pub fn refusal(session: Option<&str>, code: &str) -> String {
+    serde_json::json!({"v":EASY_VERSION,"type":"error","session":session,"code":code}).to_string()
+}
+
+/// The link the QR code carries: the web app at `site`, with this computer's public key, the
+/// relays and the ticket after `#`, so they never reach the site's server.
+pub fn easy_link(site: &str, host_key: &str, ticket: &str, relays: &[String]) -> String {
+    let relays: Vec<String> = relays.iter().map(|r| percent(r)).collect();
+    format!("{}#h={host_key}&t={ticket}&r={}", site.split('#').next().unwrap_or(site), relays.join(","))
+}
+
+fn percent(text: &str) -> String {
+    text.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect()
+}
+
+/// A web app address the QR link may point at: `https`, or `http` on this computer for trying a
+/// local build.
+fn site_ok(site: &str) -> bool {
+    let rest = site.strip_prefix("https://").or_else(|| {
+        site.strip_prefix("http://").filter(|r| r.starts_with("localhost") || r.starts_with("127.0.0.1"))
+    });
+    rest.is_some_and(|r| !r.is_empty() && !r.contains(char::is_whitespace))
+}
+
 struct LiveCode {
     digits: String,
     expires_ms: u64,
@@ -124,6 +246,8 @@ struct State {
     code: Option<LiveCode>,
     claims: Vec<u64>,
     requests: Vec<Pending>,
+    ticket: Option<LiveTicket>,
+    offers: Vec<u64>,
     host: Option<String>,
     problem: Option<(&'static str, Option<String>)>,
 }
@@ -266,8 +390,10 @@ impl<E: RemoteExposure> Remote<E> {
             let saved = Self::commit(&mut state, next, save);
             state.saved.enabled = false;
             state.host = None;
-            state.code = None;
-            state.requests.clear();
+            if !Self::on(&state) {
+                state.code = None;
+                state.requests.clear();
+            }
             saved
         };
         let withdrawn = self.exposure.withdraw(port);
@@ -295,7 +421,7 @@ impl<E: RemoteExposure> Remote<E> {
     /// A new code, replacing any earlier one. Only while remote access is on.
     pub fn new_code(&self, now: u64) -> Result<Code> {
         let mut state = self.lock();
-        if !state.saved.enabled {
+        if !Self::on(&state) {
             return Err("REMOTE_OFF");
         }
         let digits = six_digits()?;
@@ -313,6 +439,10 @@ impl<E: RemoteExposure> Remote<E> {
         if state.code.as_ref().is_some_and(|c| now >= c.expires_ms || c.tries == 0) {
             state.code = None;
         }
+        if state.ticket.as_ref().is_some_and(|t| now >= t.expires_ms) {
+            state.ticket = None;
+        }
+        state.offers.retain(|&at| now < at + 60_000);
         state.claims.retain(|&at| now < at + 60_000);
         state.requests.retain(|p| now < p.request.created_ms + REQUEST_TTL_MS);
     }
@@ -323,13 +453,23 @@ impl<E: RemoteExposure> Remote<E> {
     pub fn claim(&self, code: &str, name: &str, now: u64) -> Result<String> {
         let mut state = self.lock();
         Self::prune(&mut state, now);
-        if !state.saved.enabled {
+        if !Self::on(&state) {
             return Err("REMOTE_OFF");
         }
         if state.claims.len() >= CLAIMS_PER_MINUTE {
             return Err("BUSY");
         }
         state.claims.push(now);
+        let ticket = state.ticket.as_ref().is_some_and(|t| !t.claimed && same(&t.value, code.trim()));
+        if ticket {
+            if state.requests.len() >= MAX_REQUESTS {
+                return Err("BUSY");
+            }
+            if let Some(t) = state.ticket.as_mut() {
+                t.claimed = true;
+            }
+            return Self::request(&mut state, name, now);
+        }
         let Some(live) = state.code.as_mut() else { return Err("CODE_INVALID") };
         if !same(&live.digits, code.trim()) {
             live.tries -= 1;
@@ -342,6 +482,10 @@ impl<E: RemoteExposure> Remote<E> {
             return Err("BUSY");
         }
         state.code = None;
+        Self::request(&mut state, name, now)
+    }
+
+    fn request(state: &mut State, name: &str, now: u64) -> Result<String> {
         let id = secret::<16>()?;
         state.requests.push(Pending {
             request: Request { id: id.clone(), name: clean_name(name), created_ms: now },
@@ -361,7 +505,7 @@ impl<E: RemoteExposure> Remote<E> {
     pub fn approve(&self, request: &str, scope: Scope, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Result<DeviceView> {
         let mut state = self.lock();
         Self::prune(&mut state, now);
-        if !state.saved.enabled {
+        if !Self::on(&state) {
             return Err("REMOTE_OFF");
         }
         let index = state.requests.iter().position(|p| p.request.id == request && p.answer.is_none()).ok_or("UNKNOWN")?;
@@ -378,6 +522,7 @@ impl<E: RemoteExposure> Remote<E> {
             token_hash: hash(&token),
             created_ms: now,
             last_seen_ms: now,
+            key: None,
         };
         let view = Self::view(&device);
         next.devices.push(device);
@@ -415,30 +560,135 @@ impl<E: RemoteExposure> Remote<E> {
         saved.devices.len() != before
     }
 
-    /// The device holding `token`, while remote access is on. A device past its idle expiry is
-    /// dropped; `last_seen` moves forward.
-    pub fn authenticate(&self, token: &str, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
+    /// The device holding `token`, while the way it came in is on: `peer` is the key of an Easy
+    /// Connect link, `None` for Private Connect. Over a peer link the token works only with the
+    /// device's key, which is bound the first time. A device past its idle expiry is dropped;
+    /// `last_seen` moves forward.
+    pub fn authenticate(&self, token: &str, peer: Option<&str>, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
         let mut state = self.lock();
-        if !state.saved.enabled {
+        let on = if peer.is_some() { state.saved.easy } else { state.saved.enabled };
+        if !on {
             return None;
         }
         let hashed = hash(token);
         let mut next = state.saved.clone();
         let dropped = Self::forget_idle(&mut next, now);
         let found = next.devices.iter_mut().find(|d| same(&d.token_hash, &hashed));
+        let mut binding = false;
         let (answer, seen) = match found {
-            Some(device) => {
-                let stale = now >= device.last_seen_ms + SEEN_SAVE_MS;
-                device.last_seen_ms = device.last_seen_ms.max(now);
-                (Some((device.id.clone(), effective(device.scope))), stale)
-            }
+            Some(device) => match (peer, device.key.as_deref()) {
+                (Some(key), Some(bound)) if bound != key => (None, false),
+                _ => {
+                    if let (Some(key), None) = (peer, &device.key) {
+                        device.key = Some(key.to_owned());
+                        binding = true;
+                    }
+                    let stale = now >= device.last_seen_ms + SEEN_SAVE_MS;
+                    device.last_seen_ms = device.last_seen_ms.max(now);
+                    (Some((device.id.clone(), effective(device.scope))), stale || binding)
+                }
+            },
             None => (None, false),
         };
         if dropped || seen {
-            // A failed write keeps the old record; the device still gets in on a valid token.
-            let _ = Self::commit(&mut state, next, save);
+            // A failed write keeps the old record; the device still gets in on a valid token,
+            // but not on a key binding that was not saved.
+            if Self::commit(&mut state, next, save).is_err() && binding {
+                return None;
+            }
         }
         answer
+    }
+
+    fn on(state: &State) -> bool {
+        state.saved.enabled || state.saved.easy
+    }
+
+    pub fn easy_status(&self) -> EasyStatus {
+        let state = self.lock();
+        EasyStatus { enabled: state.saved.easy, site: state.saved.easy_site.clone() }
+    }
+
+    /// Key and relays for the signaling, while Easy Connect is on.
+    pub fn easy(&self) -> Option<EasySetup> {
+        let state = self.lock();
+        let saved = &state.saved;
+        let relays = if saved.relays.is_empty() { DEFAULT_RELAYS.iter().map(|r| (*r).to_owned()).collect() } else { saved.relays.clone() };
+        saved.easy.then(|| saved.easy_key.clone().map(|key| EasySetup { key, relays })).flatten()
+    }
+
+    /// Turns Easy Connect on, making this computer's key the first time.
+    pub fn easy_enable(&self, save: impl FnOnce(&Saved) -> Result<()>) -> Result<EasySetup> {
+        let _one = self.changing();
+        {
+            let mut state = self.lock();
+            let key = match state.saved.easy_key.clone() {
+                Some(key) => key,
+                None => secret::<32>()?,
+            };
+            let next = Saved { easy: true, easy_key: Some(key), ..state.saved.clone() };
+            Self::commit(&mut state, next, save)?;
+        }
+        self.easy().ok_or("FAILED")
+    }
+
+    /// Turns Easy Connect off; the caller also stops the signaling and drops its links. Off for
+    /// this run even when saving fails.
+    pub fn easy_disable(&self, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
+        let _one = self.changing();
+        let mut state = self.lock();
+        let next = Saved { easy: false, ..state.saved.clone() };
+        let saved = Self::commit(&mut state, next, save);
+        state.saved.easy = false;
+        state.ticket = None;
+        if !Self::on(&state) {
+            state.code = None;
+            state.requests.clear();
+        }
+        saved
+    }
+
+    /// Sets where the web app is hosted (`None` to forget it).
+    pub fn set_site(&self, site: Option<&str>, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
+        let site = site.map(str::trim).filter(|s| !s.is_empty());
+        if site.is_some_and(|s| !site_ok(s)) {
+            return Err("SITE");
+        }
+        let mut state = self.lock();
+        let next = Saved { easy_site: site.map(|s| s.split('#').next().unwrap_or(s).to_owned()), ..state.saved.clone() };
+        Self::commit(&mut state, next, save)
+    }
+
+    /// A new ticket for the QR link, replacing any earlier one. Only while Easy Connect is on.
+    pub fn ticket(&self, now: u64) -> Result<Ticket> {
+        let mut state = self.lock();
+        if !state.saved.easy {
+            return Err("REMOTE_OFF");
+        }
+        let value = secret::<16>()?;
+        let expires_ms = now + TICKET_TTL_MS;
+        state.ticket = Some(LiveTicket { value: value.clone(), expires_ms, claimed: false });
+        Ok(Ticket { ticket: value, expires_ms })
+    }
+
+    /// Whether an Easy Connect offer signed by `from` may be answered: from a paired device's
+    /// key, or carrying the live ticket (which keeps letting its device back in until it
+    /// expires, so a phone that drops while waiting for approval can return). `DENIED` tells
+    /// the device to scan a new QR code.
+    pub fn admit(&self, from: &str, ticket: Option<&str>, now: u64) -> Result<()> {
+        let mut state = self.lock();
+        Self::prune(&mut state, now);
+        if !state.saved.easy {
+            return Err("REMOTE_OFF");
+        }
+        if state.offers.len() >= OFFERS_PER_MINUTE {
+            return Err("BUSY");
+        }
+        state.offers.push(now);
+        let paired = state.saved.devices.iter()
+            .any(|d| d.key.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
+        let ticketed = matches!((ticket, &state.ticket), (Some(given), Some(live)) if same(&live.value, given));
+        if paired || ticketed { Ok(()) } else { Err("DENIED") }
     }
 
     fn view(device: &Device) -> DeviceView {

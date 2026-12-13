@@ -65,3 +65,6 @@ globalStyle(`${fill}.${level.warn}`, {background:c.gold});
 globalStyle(`${fill}.${level.full}`, {background:c.danger});
 export const meterAside = style({gridColumn:"1 / -1", color:c.textMuted, fontSize:"0.75em", marginTop:-2});
 export const picture = style({display:"block", width:"min(220px,60vw)", aspectRatio:"1", margin:`${p.sm} auto`, borderRadius:r.sm});
+
+/** 한 줄 글 칸(주소 등). */
+export const textInput = style({width:"16em", minWidth:0});

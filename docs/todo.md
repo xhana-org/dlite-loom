@@ -154,62 +154,14 @@ ui/screens/workspace/graph
 
 **완료 조건(이 환경)**: cargo test(인증·권한·코드 만료/재사용/시도 제한·철회·Host/Origin·핸드셰이크), typecheck·pnpm test, 개발 러너 + Chromium 모바일 에뮬레이션 확인. 실제 iOS/Android·Tauri 빌드(webkit2gtk 없음)는 사용자 확인 단계.
 
-# Easy Connect (WebRTC P2P) 계획안 (2026-12-14 초안, 확정 전)
+# Easy Connect (2026-12-13 구현)
 
-목표: Tailscale 없이 QR 한 번으로 휴대폰 ↔ PC 직접 연결. XHANA가 운영하는 것은 정적 웹페이지뿐. Tailscale 경로(Private Connect)는 고급 사용자용으로 그대로 둔다.
+범위: 최소 구현·유지보수 비용 우선. 기존 Solid.js 빌드를 그대로 정적 호스팅(릴리즈 때 GitHub Pages), Bootstrap·버전별 사이트·TURN·자체 백엔드 없음. Nostr는 암호화된 협상에만. 직접 연결 실패 시 Private Connect(Tailscale) 안내. 구조와 규칙은 `docs/architecture.md` §7.
 
-## 판단
+- WebRTC 라이브러리: webrtc-rs(ICE·STUN 후보 수집과 tokio 통합이 내장돼 작성할 코드가 적음). str0m은 UDP 루프·후보 수집을 직접 써야 해 제외.
 
-방향에 동의한다. 다만 아래 다섯 가지는 처음부터 설계에 넣어야 하고, 연결 성공률은 실측 전에는 알 수 없으므로 **프로토타입 측정 → 결정 → 본 구현** 순서로 간다.
-
-1. **정적 호스팅이 신뢰 경계 안으로 들어온다(가장 큰 변화).** 지금은 UI 코드가 사용자 PC에서 오므로 PC만 믿으면 된다. Easy Connect에서는 `loom.xhana.org`가 내려주는 JS가 기기 키를 쥐고 PC 세션 전체에 접근한다. 호스팅 계정이나 배포 경로가 뚫리면 모든 사용자의 원격 세션이 뚫린다. "Zero-Relay"여도 "Zero-Trust-in-XHANA"는 아니다. 대책: 배포 권한 최소화(2FA·배포 전용 토큰·서명된 CI 배포), 재현 가능한 빌드와 해시 공개, 엄격한 CSP, 호스팅 페이지를 연결·화면만 하는 최소 코드로 유지. 이 위험을 받아들일지는 사용자 결정 사항.
-2. **버전이 따로 움직인다.** 지금은 UI와 호스트가 한 바이너리라 불일치는 업데이트 직후뿐이다. 호스팅 PWA는 데스크톱 앱과 독립적으로 배포되므로, 오래된 데스크톱 앱이 많이 남는다. 프로토콜 버전별 경로(`/p1/`, `/p2/`)를 두고 지원 기간 동안 옛 버전을 계속 배포한다. 기존 `asset_version` 새로고침 규칙은 호스팅 모드에서 "호스트의 프로토콜 버전에 맞는 경로로 이동"으로 바뀐다.
-3. **신원 검증은 WebRTC 암호화와 별개다.** SDP 안의 DTLS 지문을 인증된 봉투로 주고받아야 Relay의 중간자 공격을 막는다. QR에 호스트 공개키를 넣고, 이후 모든 협상 메시지는 양쪽 키로 서명·암호화한다(아래 보안 설계).
-4. **Signaling은 첫 페어링만이 아니라 재접속마다 필요하다.** iOS는 백그라운드 PWA의 연결을 끊고, Wi-Fi ↔ LTE 전환은 ICE Restart를 요구한다. PC는 Easy Connect가 켜져 있는 동안 Relay 구독을 유지한다.
-5. **실패하는 네트워크가 반드시 있다.** 이동통신망의 대칭형 NAT·CGNAT끼리는 STUN만으로 연결되지 않는다. TURN 없이 가면 실패 시 "Private Connect(Tailscale)를 쓰세요"로 안내하는 것이 정직한 기본값이다. 사용자 소유 TURN 설정은 선택 기능으로 나중에 검토한다.
-
-## 구조 (FSA 기준 제안)
-
-```
-ui/services/host.ts ── Link(WebSocket | DataChannel) 주입 ── 같은 hello/call/reply/event 프로토콜
-app/host ── 두 전송을 모두 시작, 같은 명령 표·권한 표
-modules/host_session (신규 후보) ── 전송 무관 세션: 핸드셰이크·권한 검사·대기열·이벤트 필터
-core/contract ── PeerLink(프레임 송수신), Signaling(봉투 발행·구독) 계약, 봉투·신원 타입
-integrations/web_host ── HTTP/WS 전송 + 정적 파일 + Host/Origin (세션 로직은 host_session으로 이동)
-integrations/rtc_host (신규) ── WebRTC DataChannel 전송 (webrtc-rs 또는 str0m)
-integrations/nostr_signal (신규) ── Relay 연결·NIP-44 암호화·임시 이벤트(kind 2xxxx), Relay 목록 교체 가능
-modules/remote_access ── 호스트 신원 키, 기기 공개키 등록·철회, QR 페이로드 생성, 기존 승인·권한 상한 유지
-```
-
-- 지금 `web_host`에 있는 세션 로직을 두 전송이 함께 쓰려면 전송 무관 부분을 떼어내야 한다. integrations끼리는 서로 의존할 수 없으므로(5-1) 모듈 + 계약으로 옮기는 안이 맞다. 새 크레이트 3개(`host_session`, `rtc_host`, `nostr_signal`)는 확인 필요(10-5).
-- 권한 표, Phase 3 상한(view), 버전 핸드셰이크, 기기 철회 시 즉시 끊기는 그대로 재사용한다.
-
-## 보안 설계 (초안)
-
-- **QR:** `https://loom.xhana.org/p1/#h=<호스트 공개키>&s=<128비트 일회용 비밀>&r=<Relay 목록>`. 비밀은 URL 조각(#)에만 넣어 호스팅 서버 로그에 남지 않게 한다. QR은 5분 만료, 한 번만 쓸 수 있다.
-- **기기 신원:** 브라우저에서 기기 키쌍을 만든다(추출 불가 키 저장이 가능하면 그렇게). 페어링 요청은 일회용 비밀로 증명하고 기기 공개키와 이름을 담아 호스트 키로 암호화한다. 승인은 지금처럼 데스크톱에서 권한을 골라서 한다. 호스트는 토큰 대신 기기 공개키를 저장한다(유출되어도 쓸 bearer 토큰이 없음).
-- **협상:** offer/answer와 ICE 후보는 보낸 쪽 키로 서명하고 받는 쪽 키로 암호화한다. 받는 쪽은 서명자가 등록된 기기(또는 QR의 호스트)인지, 타임스탬프와 nonce가 새 것인지 검사한다. SDP의 DTLS 지문은 이 봉투로만 믿는다.
-- **채널 위:** DataChannel이 열리면 기존 `hello`로 한 번 더 인증한다(기기 서명 챌린지). 권한 검사는 지금처럼 서버에서 한다.
-- **Relay가 보는 것:** 공개키 쌍과 시각(메타데이터)뿐이고 내용은 암호화된다. 메타데이터까지 숨기는 gift wrap(NIP-59)은 비용 대비 필요성을 측정 후 판단한다.
-- **키 알고리즘:** Nostr 호환을 위해 secp256k1(서명 BIP-340, 암호화 NIP-44)을 쓰면 Relay 호환이 쉽다. 브라우저 WebCrypto는 secp256k1을 지원하지 않으므로 감사된 JS 구현(@noble/curves)이 필요하다. Nostr를 쓰지 않는 Signaling으로 바꿀 가능성까지 보면 앱 신원은 Ed25519/X25519로 따로 두고 Nostr 키는 전송용으로만 쓰는 안도 있다. 프로토타입에서 정한다.
-
-## 단계
-
-| 단계 | 내용 | 완료 조건 |
-|---|---|---|
-| **E0. 측정 프로토타입** | 본 코드와 분리(별도 브랜치). Rust 최소 호스트(DataChannel 에코 + 핑) + 정적 테스트 페이지. Signaling은 ① 복사·붙여넣기 ② Nostr 공개 Relay 2~3곳. 연결 경로(host/srflx/relay 후보), 연결 시간, 왕복 지연, 처리량, 백그라운드 복귀·Wi-Fi↔LTE 전환 후 재연결 시간을 화면과 로그로 남김 | 사용자 실측 표: 같은 Wi-Fi / 집 PC ↔ LTE·5G(통신 3사) / 다른 공유기 / 회사망. iOS Safari·Android Chrome. Relay별 수용 여부(임시 이벤트·요청 제한) |
-| **결정 게이트** | 측정 결과로 진행 여부 판단 | 예: 대상 조합 직접 연결 90% 이상, 재연결 3초 이내면 진행. 미달이면 Easy Connect는 실험 기능으로 두고 Private Connect 유지 |
-| E1. 세션 분리 | `web_host`의 세션 로직을 전송 무관 모듈로 이동(동작 변화 없음, 기존 테스트 유지) | 기존 Rust·UI 테스트와 Chromium 확인 통과 |
-| E2. 신원·페어링 | 호스트 키, 기기 공개키 등록, QR 페이로드, 서명·암호화 봉투. Signaling 계약과 Nostr 구현 | 위조·재전송·만료·철회 테스트 |
-| E3. P2P 전송 | `rtc_host` + UI의 DataChannel Link, 백프레셔(bufferedAmount ↔ 기존 대기열), ICE Restart | 로컬 Chromium ↔ 호스트 종단 테스트 |
-| E4. 정적 호스팅 | 호스팅 빌드 모드(네이티브 기능 제외), 버전별 경로 배포, 서명된 CI 배포, CSP | 버전 불일치 시나리오 테스트 |
-| E5. UI | 원격 접근 창에서 연결 방식 선택(Easy / Private), 실패 시 안내 | 실제 기기 확인(사용자) |
-
-## 결정이 필요한 사항
-
-1. 정적 호스팅이 신뢰 경계에 들어오는 것(판단 1)을 받아들이는가. 호스팅처(Cloudflare Pages / GitHub Pages)와 도메인(`loom.xhana.org`).
-2. 앞서 "별도 빌드 파이프라인을 유지하지 않는다"고 정했다. 정적 웹 배포 파이프라인 하나가 새로 생기는 것은 괜찮은가(네이티브 앱은 여전히 없음).
-3. E0 프로토타입을 별도 브랜치에 둘 것인가(본 트리 FSA 밖의 일회성 코드).
-4. Rust WebRTC 라이브러리: `webrtc-rs`(후보 수집·TURN 클라이언트 내장, 의존성 큼) vs `str0m`(Sans-I/O, 가볍고 테스트 쉬움, UDP 루프와 STUN 후보 수집 일부를 직접 작성). E0에서 둘 다 짧게 붙여 보고 정한다.
-5. TURN: 없음(실패 시 Private Connect 안내)으로 시작하는가, 사용자 소유 TURN 설정을 지원하는가.
-6. `docs/ZeroAppArchitecture.md`에 Easy Connect를 추가하는 개정(현재 5단계 "추가 HTTPS 연결 방식"에 해당).
+**남은 확인(사용자 환경)**
+- Tauri 빌드(Windows): 새 의존성(webrtc, nostr)으로 `pnpm tauri build`.
+- 실제 기기: iOS Safari·Android Chrome에서 QR 열기 → 승인 → 재접속, 홈 화면 추가 후 주소 조각(`#h=…`) 유지, 백그라운드 복귀·Wi-Fi↔LTE 전환 뒤 재연결.
+- 공개 Relay(damus·nos.lol·primal)와 STUN(google·cloudflare)이 실제로 kind 25050을 전달·응답하는지.
+- GitHub Pages 켜기(Settings → Pages → Source: GitHub Actions)와 데스크톱 릴리즈 빌드의 `LOOM_EASY_SITE` 설정.

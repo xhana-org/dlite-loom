@@ -55,6 +55,17 @@ export interface CountField {
   save: (value: number) => void;
 }
 
+/** 글 한 줄을 받는 칸. 떠날 때나 Enter에 save, Escape는 되돌린다. */
+export interface TextField {
+  kind: "text";
+  id: string;
+  label: string;
+  hint?: string;
+  value: string;
+  placeholder?: string;
+  save: (value: string) => void;
+}
+
 /** 글 한 줄. label이 있으면 다른 칸처럼 이름 옆에 선다(값 대신 안내). */
 export interface NoteField {
   kind: "note";
@@ -84,7 +95,7 @@ export interface PictureField {
   alt: string;
 }
 
-export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | NoteField | MeterField | PictureField;
+export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | TextField | NoteField | MeterField | PictureField;
 
 export interface DialogSection {
   id: string;

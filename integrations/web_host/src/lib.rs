@@ -1,5 +1,6 @@
-//! The loopback HTTP/WebSocket server every client uses: the desktop window and paired devices
-//! (through the private HTTPS proxy that remote access sets up).
+//! The host every client talks to: the loopback HTTP/WebSocket server (the desktop window, and
+//! devices through the private HTTPS proxy of Private Connect), and the same session over any
+//! other [`Link`] handed in with [`Host::serve`] (Easy Connect's peer links).
 //!
 //! - Binds 127.0.0.1 only. A request is served only for an allowed `Host` (the loopback names,
 //!   plus the remote host while remote access is on), which stops DNS rebinding.
@@ -7,12 +8,13 @@
 //!   no cookies, so no cross-site request can act as a signed-in client.
 //! - `Local` is granted only to a request that came straight to a loopback name with no proxy
 //!   headers *and* holds the local secret; coming in over loopback alone grants nothing.
+//! - A peer link was admitted before it got here; it signs in with `hello` like a socket.
 //! - Every command and event names what it needs ([`Access`]); the host checks it here,
 //!   whatever the screen shows.
 //! - Each socket has a bounded send queue; a client that cannot keep up is disconnected and
 //!   reconnects to read the current state again.
 //!
-//! Wire protocol (JSON text frames), owner: this crate.
+//! Wire protocol (JSON text messages, the same on every link), owner: this crate.
 //! client → `{"t":"hello","protocol":N,"credential":string|null}` first, then
 //! `{"t":"call","id":n,"name":s,"args":{…}}`.
 //! host → `{"t":"welcome","versions":{…},"principal":{…}}` or `{"t":"incompatible","versions":{…}}`,
@@ -26,7 +28,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use loom_contract::{Access, Principal};
+use loom_contract::{Access, Link, Principal, Reach};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -71,8 +73,8 @@ pub struct Asset {
 /// What the host serves; implemented by the composition root.
 pub trait Service: Send + Sync + 'static {
     type Id: Clone + PartialEq + Serialize + Send + Sync + 'static;
-    /// Who holds `credential`. `local` is true only for a request straight to a loopback name.
-    fn authenticate(&self, credential: &str, local: bool) -> Principal<Self::Id>;
+    /// Who holds `credential`, given how the client reached the host.
+    fn authenticate(&self, credential: &str, reach: Reach<&str>) -> Principal<Self::Id>;
     /// What command `name` needs; `None` for a command the host does not serve.
     fn access(&self, name: &str) -> Option<Access>;
     /// Runs a command whose access was already checked. Errors are data the client shows.
@@ -92,6 +94,7 @@ pub struct Event {
 
 struct Conn<Id> {
     id: u64,
+    reach: Reach<String>,
     principal: Principal<Id>,
     tx: mpsc::Sender<String>,
     kill: Arc<Kill>,
@@ -190,17 +193,22 @@ impl<S: Service> Host<S> {
         }
     }
 
-    /// Closes the sockets of devices `drop` picks (a revoked device; every device when remote
-    /// access turns off).
-    pub fn disconnect(&self, drop: impl Fn(&S::Id) -> bool) {
+    /// Closes the connections `drop` picks (a revoked device; every connection of a way in that
+    /// was turned off), telling the client it was revoked.
+    pub fn disconnect(&self, drop: impl Fn(&Reach<String>, &Principal<S::Id>) -> bool) {
         let conns = lock(&self.inner.conns);
-        for conn in conns.iter() {
-            if let Principal::Device { id, .. } = &conn.principal {
-                if drop(id) {
-                    conn.kill.fire(CLOSE_REVOKED);
-                }
-            }
+        for conn in conns.iter().filter(|c| drop(&c.reach, &c.principal)) {
+            conn.kill.fire(CLOSE_REVOKED);
         }
+    }
+
+    /// Runs one client's session over `link`, a peer link that was admitted for the device
+    /// holding `key`. Ends when the client leaves or the host stops.
+    pub async fn serve<L: Link>(&self, mut link: L, key: String) {
+        if lock(&self.inner.conns).len() >= MAX_CONNECTIONS {
+            return link.close(1013, "busy").await;
+        }
+        connection(self.inner.clone(), link, Reach::Peer(key)).await
     }
 }
 
@@ -215,36 +223,25 @@ fn send<Id>(conn: &Conn<Id>, text: String) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Reach {
-    /// Straight to a loopback name, no proxy in between.
-    Local,
-    /// A loopback name, but through a proxy.
-    Proxied,
-    Remote,
-}
-
 const PROXY_HEADERS: [&str; 5] = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "tailscale-user-login"];
 
 impl<S: Service> Inner<S> {
     /// Which allowed name the request is for, or None to refuse it.
-    fn reach(&self, headers: &HeaderMap) -> Option<(Reach, String)> {
+    fn reach(&self, headers: &HeaderMap) -> Option<(Reach<String>, String)> {
         let host = headers.get(header::HOST)?.to_str().ok()?.to_ascii_lowercase();
         if self.local_hosts.iter().any(|h| *h == host) {
             let proxied = PROXY_HEADERS.iter().any(|name| headers.contains_key(*name));
-            return Some((if proxied { Reach::Proxied } else { Reach::Local }, host));
+            return Some((if proxied { Reach::Remote } else { Reach::Local }, host));
         }
         let remote = self.service.remote_host()?.to_ascii_lowercase();
         (host == remote || host == format!("{remote}:443")).then(|| (Reach::Remote, remote))
     }
 
-    fn origin_ok(reach: Reach, host: &str, headers: &HeaderMap) -> bool {
+    /// A page on a loopback name is `http`, a page on the private address `https`.
+    fn origin_ok(&self, host: &str, headers: &HeaderMap) -> bool {
         let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) else { return false };
-        let expected = match reach {
-            Reach::Remote => format!("https://{host}"),
-            Reach::Local | Reach::Proxied => format!("http://{host}"),
-        };
-        origin.eq_ignore_ascii_case(&expected)
+        let scheme = if self.local_hosts.iter().any(|h| h == host) { "http" } else { "https" };
+        origin.eq_ignore_ascii_case(&format!("{scheme}://{host}"))
     }
 }
 
@@ -297,13 +294,13 @@ async fn static_file<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: He
 
 async fn socket<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
     let Some((reach, host)) = inner.reach(&headers) else { return refuse() };
-    if !Inner::<S>::origin_ok(reach, &host, &headers) {
+    if !inner.origin_ok(&host, &headers) {
         return (StatusCode::FORBIDDEN, "").into_response();
     }
     if lock(&inner.conns).len() >= MAX_CONNECTIONS {
         return (StatusCode::SERVICE_UNAVAILABLE, "").into_response();
     }
-    upgrade.max_message_size(MAX_MESSAGE).on_upgrade(move |ws| connection(inner, ws, reach == Reach::Local))
+    upgrade.max_message_size(MAX_MESSAGE).on_upgrade(move |ws| connection(inner, Socket(ws), reach))
 }
 
 fn principal_json<Id: Serialize>(principal: &Principal<Id>) -> Value {
@@ -314,52 +311,71 @@ fn principal_json<Id: Serialize>(principal: &Principal<Id>) -> Value {
     }
 }
 
-async fn hello(ws: &mut WebSocket) -> Option<Value> {
-    let message = tokio::time::timeout(HELLO_WAIT, ws.recv()).await.ok()??.ok()?;
-    let Message::Text(text) = message else { return None };
-    let value: Value = serde_json::from_str(text.as_str()).ok()?;
+/// A WebSocket as a [`Link`].
+struct Socket(WebSocket);
+
+impl Link for Socket {
+    type Text = String;
+    async fn recv(&mut self) -> Option<String> {
+        loop {
+            match self.0.recv().await? {
+                Ok(Message::Text(text)) => return Some(text.as_str().to_owned()),
+                Ok(Message::Close(_)) | Err(_) => return None,
+                Ok(_) => {}
+            }
+        }
+    }
+    async fn send(&mut self, text: &str) -> bool {
+        self.0.send(Message::Text(text.into())).await.is_ok()
+    }
+    async fn close(&mut self, code: u16, reason: &'static str) {
+        let _ = self.0.send(Message::Close(Some(axum::extract::ws::CloseFrame { code, reason: reason.into() }))).await;
+    }
+}
+
+async fn hello<L: Link>(link: &mut L) -> Option<Value> {
+    let text = tokio::time::timeout(HELLO_WAIT, link.recv()).await.ok()??;
+    let value: Value = serde_json::from_str(text.as_ref()).ok()?;
     (value.get("t")? == "hello").then_some(value)
 }
 
-async fn close(ws: &mut WebSocket, code: u16, reason: &'static str) {
-    let _ = ws.send(Message::Close(Some(axum::extract::ws::CloseFrame { code, reason: reason.into() }))).await;
-}
-
-async fn connection<S: Service>(inner: Arc<Inner<S>>, mut ws: WebSocket, local: bool) {
-    let Some(hello) = hello(&mut ws).await else { return close(&mut ws, 1008, "hello").await };
+async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reach: Reach<String>) {
+    let Some(hello) = hello(&mut link).await else { return link.close(1008, "hello").await };
     let versions = inner.service.versions();
     if hello.get("protocol").and_then(Value::as_u64) != Some(u64::from(versions.protocol)) {
         let text = json!({"t":"incompatible","versions":versions}).to_string();
-        let _ = ws.send(Message::Text(text.into())).await;
-        return close(&mut ws, CLOSE_INCOMPATIBLE, "protocol").await;
+        let _ = link.send(&text).await;
+        return link.close(CLOSE_INCOMPATIBLE, "protocol").await;
     }
     let credential = hello.get("credential").and_then(Value::as_str);
-    let principal = credential.map_or(Principal::Anonymous, |c| inner.service.authenticate(c, local));
+    let key = match &reach {
+        Reach::Local => Reach::Local,
+        Reach::Remote => Reach::Remote,
+        Reach::Peer(key) => Reach::Peer(key.as_str()),
+    };
+    let principal = credential.map_or(Principal::Anonymous, |c| inner.service.authenticate(c, key));
     let rejected = credential.is_some() && principal == Principal::Anonymous;
     let welcome = json!({"t":"welcome","versions":versions,"principal":principal_json(&principal),"rejected":rejected});
-    if ws.send(Message::Text(welcome.to_string().into())).await.is_err() {
+    if !link.send(&welcome.to_string()).await {
         return;
     }
 
     let (tx, mut rx) = mpsc::channel::<String>(SEND_QUEUE);
     let kill = Arc::new(Kill::default());
     let id = inner.next.fetch_add(1, Ordering::Relaxed);
-    lock(&inner.conns).push(Conn { id, principal: principal.clone(), tx: tx.clone(), kill: kill.clone() });
+    let conn = || Conn { id, reach: reach.clone(), principal: principal.clone(), tx: tx.clone(), kill: kill.clone() };
+    lock(&inner.conns).push(conn());
     let in_flight = Arc::new(tokio::sync::Semaphore::new(CALLS_IN_FLIGHT));
     let mut shutdown = inner.shutdown.clone();
     let end = loop {
         tokio::select! {
             outgoing = rx.recv() => match outgoing {
-                Some(text) => if ws.send(Message::Text(text.into())).await.is_err() { break None },
+                Some(text) => if !link.send(&text).await { break None },
                 None => break None,
             },
-            incoming = ws.recv() => match incoming {
-                Some(Ok(Message::Text(text))) => {
-                    let conn = Conn { id, principal: principal.clone(), tx: tx.clone(), kill: kill.clone() };
-                    handle(&inner, conn, text.as_str(), &in_flight);
-                }
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break None,
-                Some(Ok(_)) => {}
+            incoming = link.recv() => match incoming {
+                Some(text) => handle(&inner, conn(), text.as_ref(), &in_flight),
+                None => break None,
             },
             _ = kill.notify.notified() => break Some(match kill.code.load(Ordering::Relaxed) {
                 CLOSE_REVOKED => (CLOSE_REVOKED, "revoked"),
@@ -370,7 +386,7 @@ async fn connection<S: Service>(inner: Arc<Inner<S>>, mut ws: WebSocket, local: 
     };
     lock(&inner.conns).retain(|c| c.id != id);
     if let Some((code, reason)) = end {
-        close(&mut ws, code, reason).await;
+        link.close(code, reason).await;
     }
 }
 

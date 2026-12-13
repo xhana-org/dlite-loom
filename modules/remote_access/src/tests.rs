@@ -133,8 +133,8 @@ fn the_token_is_given_once_and_only_its_hash_is_saved() {
     assert_eq!(saved.devices.len(), 1);
     assert!(!saved.devices[0].token_hash.contains(&token));
     assert_ne!(saved.devices[0].token_hash, token);
-    assert_eq!(remote.authenticate(&token, 2, ok), Some((view.id, Scope::View)));
-    assert_eq!(remote.authenticate("guess", 2, ok), None);
+    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((view.id, Scope::View)));
+    assert_eq!(remote.authenticate("guess", None, 2, ok), None);
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn devices_act_as_view_until_remote_execution_whatever_they_were_approved_for() 
     let remote = on();
     for (scope, now) in [(Scope::View, 0), (Scope::Input, 70_000), (Scope::Manage, 140_000)] {
         let (id, token) = pair(&remote, scope, now);
-        assert_eq!(remote.authenticate(&token, now, ok), Some((id.clone(), Scope::View)));
+        assert_eq!(remote.authenticate(&token, None, now, ok), Some((id.clone(), Scope::View)));
         // The approval itself is kept for when the ceiling rises.
         assert_eq!(remote.devices(now).iter().find(|d| d.id == id).unwrap().scope, scope);
     }
@@ -168,7 +168,7 @@ fn revoking_stops_the_token() {
     let remote = on();
     let (device, token) = pair(&remote, Scope::Manage, 0);
     remote.revoke(&device, ok).unwrap();
-    assert_eq!(remote.authenticate(&token, 1, ok), None);
+    assert_eq!(remote.authenticate(&token, None, 1, ok), None);
     assert!(remote.devices(1).is_empty());
 }
 
@@ -179,11 +179,11 @@ fn turning_remote_off_stops_every_token_and_pending_pairing() {
     let code = remote.new_code(0).unwrap();
     remote.disable(8080, ok);
     assert_eq!(remote.exposure.withdrawn.get(), 1);
-    assert_eq!(remote.authenticate(&token, 1, ok), None);
+    assert_eq!(remote.authenticate(&token, None, 1, ok), None);
     assert_eq!(remote.claim(&code.code, "x", 1), Err("REMOTE_OFF"));
     // Devices stay paired for when it is turned on again.
     remote.enable(8080, ok);
-    assert!(remote.authenticate(&token, 2, ok).is_some());
+    assert!(remote.authenticate(&token, None, 2, ok).is_some());
 }
 
 #[test]
@@ -191,9 +191,9 @@ fn idle_devices_expire_and_use_keeps_them() {
     let remote = on();
     let (_, token) = pair(&remote, Scope::View, 0);
     let later = IDLE_EXPIRY_MS - 1;
-    assert!(remote.authenticate(&token, later, ok).is_some());
-    assert!(remote.authenticate(&token, later + IDLE_EXPIRY_MS - 1, ok).is_some());
-    assert_eq!(remote.authenticate(&token, later + 2 * IDLE_EXPIRY_MS, ok), None);
+    assert!(remote.authenticate(&token, None, later, ok).is_some());
+    assert!(remote.authenticate(&token, None, later + IDLE_EXPIRY_MS - 1, ok).is_some());
+    assert_eq!(remote.authenticate(&token, None, later + 2 * IDLE_EXPIRY_MS, ok), None);
 }
 
 #[test]
@@ -224,11 +224,119 @@ fn a_slow_exposure_does_not_stop_status_or_sign_in() {
     std::thread::sleep(std::time::Duration::from_millis(50));
     // Meanwhile everything else answers at once.
     assert!(!remote.status().enabled);
-    assert_eq!(remote.authenticate("any", 0, ok), None);
+    assert_eq!(remote.authenticate("any", None, 0, ok), None);
     assert!(remote.devices(0).is_empty());
     release.send(()).unwrap();
     let status = turning_on.join().unwrap();
     assert!(!status.enabled);
     assert_eq!(status.problem, Some("CONSENT"));
     assert_eq!(status.detail.as_deref(), Some("https://login.tailscale.com/f/serve?node=n"));
+}
+
+fn easy() -> Remote<FakeExposure> {
+    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    remote.easy_enable(ok).unwrap();
+    remote
+}
+
+const SDP: &str = "v=0\r\na=fingerprint:sha-256 AB:CD\r\n";
+
+#[test]
+fn easy_connect_keeps_its_key_and_is_separate_from_private_connect() {
+    let remote = easy();
+    let setup = remote.easy().unwrap();
+    assert_eq!(setup.key.len(), 64);
+    assert_eq!(setup.relays.len(), DEFAULT_RELAYS.len());
+    remote.easy_disable(ok).unwrap();
+    assert_eq!(remote.easy(), None);
+    assert_eq!(remote.easy_enable(ok).unwrap().key, setup.key);
+    // Private Connect stays off; pairing works through Easy Connect alone.
+    assert!(!remote.status().enabled);
+    assert!(remote.new_code(0).is_ok());
+}
+
+#[test]
+fn pending_pairing_lasts_while_either_method_is_on() {
+    let remote = easy();
+    remote.enable(8080, ok);
+    let code = remote.new_code(0).unwrap();
+    remote.claim(&code.code, "phone", 1).unwrap();
+    remote.disable(8080, ok);
+    assert_eq!(remote.requests(2).len(), 1);
+    remote.easy_disable(ok).unwrap();
+    assert!(remote.requests(2).is_empty());
+}
+
+#[test]
+fn only_a_ticket_or_a_paired_key_is_let_in() {
+    let remote = easy();
+    assert_eq!(remote.admit("stranger", None, 0), Err("DENIED"));
+    assert_eq!(remote.admit("stranger", Some("guess"), 0), Err("DENIED"));
+    let ticket = remote.ticket(0).unwrap();
+    assert_eq!(remote.admit("phone", Some(&ticket.ticket), 1), Ok(()));
+    // The ticket pairs one device, by standing in for the code.
+    let request = remote.claim(&ticket.ticket, "Android", 2).unwrap();
+    assert_eq!(remote.claim(&ticket.ticket, "Other", 3), Err("CODE_INVALID"));
+    // Until it expires it still lets its device back in (a dropped link while waiting).
+    assert_eq!(remote.admit("phone", Some(&ticket.ticket), 4), Ok(()));
+    assert_eq!(remote.admit("phone", Some(&ticket.ticket), TICKET_TTL_MS), Err("DENIED"));
+    remote.approve(&request, Scope::View, 5, ok).unwrap();
+    let Collected::Approved { token, device, .. } = remote.collect(&request, 6) else { panic!() };
+    // The first peer sign-in binds the key; then only that key can use the token over a peer link.
+    assert_eq!(remote.authenticate(&token, Some("phone"), 7, ok), Some((device.clone(), Scope::View)));
+    assert_eq!(remote.authenticate(&token, Some("thief"), 8, ok), None);
+    assert_eq!(remote.admit("phone", None, TICKET_TTL_MS + 1), Ok(()));
+    // Private Connect is off, so the token is nothing over the private address.
+    assert_eq!(remote.authenticate(&token, None, 9, ok), None);
+    // Revoked: the key is no longer let in.
+    remote.revoke(&device, ok).unwrap();
+    assert_eq!(remote.admit("phone", None, 10), Err("DENIED"));
+}
+
+#[test]
+fn a_key_binding_that_cannot_be_saved_signs_nobody_in() {
+    let remote = easy();
+    let ticket = remote.ticket(0).unwrap();
+    let request = remote.claim(&ticket.ticket, "Android", 1).unwrap();
+    remote.approve(&request, Scope::View, 1, ok).unwrap();
+    let Collected::Approved { token, .. } = remote.collect(&request, 1) else { panic!() };
+    assert_eq!(remote.authenticate(&token, Some("phone"), 2, |_| Err("WRITE")), None);
+    assert!(remote.authenticate(&token, Some("phone"), 3, ok).is_some());
+}
+
+#[test]
+fn offers_are_rate_limited_and_need_easy_connect_on() {
+    let remote = easy();
+    for _ in 0..OFFERS_PER_MINUTE {
+        let _ = remote.admit("x", None, 0);
+    }
+    assert_eq!(remote.admit("x", None, 1), Err("BUSY"));
+    assert_eq!(remote.admit("x", None, 60_001), Err("DENIED"));
+    remote.easy_disable(ok).unwrap();
+    assert_eq!(remote.admit("x", None, 60_002), Err("REMOTE_OFF"));
+    assert_eq!(remote.ticket(0), Err("REMOTE_OFF"));
+}
+
+#[test]
+fn offers_are_read_strictly() {
+    let good = format!(r#"{{"v":1,"type":"offer","session":"s1","sdp":{}}}"#, serde_json::json!(SDP));
+    let offer = Offer::parse(&good).unwrap();
+    assert_eq!(offer.ticket, None);
+    assert!(offer.answer("x").contains(r#""session":"s1""#));
+    assert_eq!(Offer::parse(&good.replace(r#""v":1"#, r#""v":2"#)), Err("OUTDATED"));
+    assert_eq!(Offer::parse(&good.replace("fingerprint", "nothing")), Err("BAD"));
+    assert_eq!(Offer::parse(&good.replace("offer", "answer")), Err("BAD"));
+    assert_eq!(Offer::parse("not json"), Err("BAD"));
+}
+
+#[test]
+fn the_link_keeps_its_secrets_after_the_hash() {
+    let link = easy_link("https://me.github.io/loom/#old", "ab", "cd", &["wss://r.example/x".into()]);
+    assert_eq!(link, "https://me.github.io/loom/#h=ab&t=cd&r=wss%3A%2F%2Fr.example%2Fx");
+    let remote = easy();
+    assert_eq!(remote.set_site(Some("ftp://x"), ok), Err("SITE"));
+    assert_eq!(remote.set_site(Some("http://evil.example"), ok), Err("SITE"));
+    assert!(remote.set_site(Some("http://localhost:4173/"), ok).is_ok());
+    assert!(remote.set_site(Some(" https://me.github.io/loom/ "), ok).is_ok());
+    assert_eq!(remote.easy_status().site.as_deref(), Some("https://me.github.io/loom/"));
 }

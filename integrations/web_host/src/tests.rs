@@ -12,9 +12,10 @@ struct Fake {
 
 impl Service for Fake {
     type Id = u32;
-    fn authenticate(&self, credential: &str, local: bool) -> Principal<u32> {
+    fn authenticate(&self, credential: &str, reach: Reach<&str>) -> Principal<u32> {
         match credential {
-            "local-secret" if local => Principal::Local,
+            "local-secret" if reach == Reach::Local => Principal::Local,
+            "peer-token" if reach == Reach::Peer("device-key") => Principal::Device { id: 3, scope: Scope::View },
             "view-token" => Principal::Device { id: 1, scope: Scope::View },
             "input-token" => Principal::Device { id: 2, scope: Scope::Input },
             _ => Principal::Anonymous,
@@ -198,7 +199,7 @@ async fn events_follow_access_and_revoking_closes_the_socket() {
     assert_eq!(next(&mut local).await["name"], "secret");
     assert_eq!(next(&mut local).await["name"], "shared");
     assert_eq!(next(&mut view).await["name"], "shared");
-    host.disconnect(|id| *id == 1);
+    host.disconnect(|_, p| matches!(p, Principal::Device { id: 1, .. }));
     assert_eq!(next(&mut view).await["code"], CLOSE_REVOKED);
     // The desktop stays.
     assert!(call(&mut local, 9, "look").await.get("ok").is_some());
@@ -231,4 +232,58 @@ async fn shutdown_closes_sockets() {
     let (mut ws, _) = signed_in(host.port(), Some("local-secret"), &[]).await;
     host.shutdown();
     assert_eq!(next(&mut ws).await["code"], 1001);
+}
+
+/// A link made of two channels, standing in for a peer link.
+struct Pipe {
+    from: mpsc::Receiver<String>,
+    to: mpsc::Sender<String>,
+}
+
+impl Link for Pipe {
+    type Text = String;
+    async fn recv(&mut self) -> Option<String> {
+        self.from.recv().await
+    }
+    async fn send(&mut self, text: &str) -> bool {
+        self.to.send(text.to_owned()).await.is_ok()
+    }
+    async fn close(&mut self, code: u16, _: &'static str) {
+        let _ = self.to.send(json!({"t":"closed","code":code}).to_string()).await;
+    }
+}
+
+async fn peer(host: &Host<Fake>, key: &str) -> (mpsc::Sender<String>, mpsc::Receiver<String>) {
+    let (tx, from) = mpsc::channel(8);
+    let (to, rx) = mpsc::channel(8);
+    let host = host.clone();
+    let key = key.to_owned();
+    tokio::spawn(async move { host.serve(Pipe { from, to }, key).await });
+    (tx, rx)
+}
+
+async fn heard(rx: &mut mpsc::Receiver<String>) -> Value {
+    serde_json::from_str(&tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_peer_link_runs_the_same_session_with_its_key() {
+    let host = start().await;
+    let (tx, mut rx) = peer(&host, "device-key").await;
+    tx.send(json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":"peer-token"}).to_string()).await.unwrap();
+    assert_eq!(heard(&mut rx).await["principal"]["device"], 3);
+    tx.send(json!({"t":"call","id":1,"name":"look","args":{}}).to_string()).await.unwrap();
+    assert!(heard(&mut rx).await.get("ok").is_some());
+    tx.send(json!({"t":"call","id":2,"name":"admin","args":{}}).to_string()).await.unwrap();
+    assert_eq!(heard(&mut rx).await["err"], "DENIED");
+    // The desktop's secret is nothing over a peer link, and a token is bound to its key.
+    let (tx2, mut rx2) = peer(&host, "other-key").await;
+    tx2.send(json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":"peer-token"}).to_string()).await.unwrap();
+    assert_eq!(heard(&mut rx2).await["rejected"], true);
+    let (tx3, mut rx3) = peer(&host, "device-key").await;
+    tx3.send(json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":"local-secret"}).to_string()).await.unwrap();
+    assert_eq!(heard(&mut rx3).await["principal"]["kind"], "anonymous");
+    // Turning a way in off closes its links only.
+    host.disconnect(|reach, _| matches!(reach, Reach::Peer(_)));
+    assert_eq!(heard(&mut rx).await["code"], CLOSE_REVOKED);
 }
