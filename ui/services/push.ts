@@ -39,9 +39,12 @@ const same = (a:ArrayBuffer|null|undefined, b:Uint8Array) =>
 
 /** Turns notifications on for this device. Call it from a tap: browsers ask for permission only then. */
 export async function subscribePush(): Promise<void> {
+  if (pushSupport() === "unsupported") throw "UNSUPPORTED";
+  // Asked first, before anything else is awaited, while the tap still counts as the user's.
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") throw permission === "denied" ? "DENIED" : "DISMISSED";
   const registration = await worker();
   if (!registration) throw "UNSUPPORTED";
-  if (await Notification.requestPermission() !== "granted") throw "DENIED";
   const key = bytes((await pushState(null)).key);
   let subscription = await registration.pushManager.getSubscription();
   // Made for another computer's key (the same web app, another desktop): replace it.

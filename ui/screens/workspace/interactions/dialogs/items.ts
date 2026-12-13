@@ -77,7 +77,7 @@ function notifyItems(n: NotifyContext): DialogItem[] {
     items.push({
       kind: "note", id: "notify-here", label: "이 기기에서 받기", tone: "muted",
       text: n.support === "denied"
-        ? "이 브라우저에서 알림이 차단돼 있어요. 브라우저(또는 기기) 설정에서 이 사이트의 알림을 허용해 주세요."
+        ? "알림이 차단돼 있어요. 홈 화면의 앱 아이콘을 길게 눌러 앱 정보 → 알림에서 허용한 뒤 다시 열어 주세요(브라우저에서 열었다면 브라우저의 사이트 설정에서)."
         : "이 브라우저에서는 알림을 받을 수 없어요. iPhone·iPad는 홈 화면에 추가한 앱으로 열어 주세요.",
     });
   items.push({
