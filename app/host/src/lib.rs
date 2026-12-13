@@ -38,6 +38,7 @@ type Terminal = loom_terminal::Console<local_shell::LocalShell>;
 type Quota = loom_quota::Meter<agent_quota::AgentQuota>;
 type Git = loom_git::Workbench<git_cli::GitCli>;
 type Remote = loom_remote::Remote<Exposure>;
+type Push = loom_push::Push<web_push::WebPush>;
 
 /// How remote access reaches the user's devices. The official way is Tailscale Serve;
 /// `Fixed` exists only in development builds of the runner, for testing without a tailnet.
@@ -88,6 +89,7 @@ pub(crate) struct Core {
     logs: agent_sessions::AgentLogs,
     git: Git,
     remote: Remote,
+    push: Push,
     host: OnceLock<Host<Hub>>,
     versions: Versions,
     easy: easy::Slot,
@@ -109,6 +111,10 @@ impl Core {
 
     pub(crate) fn port(&self) -> u16 {
         self.host.get().map_or(0, Host::port)
+    }
+
+    pub(crate) fn save_push(&self) -> impl Fn(&loom_push::Saved) -> loom_push::Result<()> + '_ {
+        move |saved| self.data().access(Record::Push, |path| loom_file::write_app_json(path, saved))
     }
 
     pub(crate) fn save_remote(&self) -> impl Fn(&loom_remote::Saved) -> loom_remote::Result<()> + '_ {
@@ -141,6 +147,8 @@ pub fn access(name: &str) -> Option<Access> {
         | "load_layout" | "usage_history" | "terminal_frame" | "terminal_chat" | "terminal_activity"
         | "terminal_rest" | "workspace_layout" | "agent_catalog" | "quota_snapshot" | "settings"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
+        // Notifications to the caller's own device (the desktop's test goes to every device).
+        "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
         // Input drives a shell, which can already read what the shell can.
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link"
         | "save_agent_choice" => Access::Device(Input),
@@ -289,6 +297,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let secret = loom_remote::secret::<32>().map_err(|_| std::io::Error::other("random"))?;
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
+    let pushes: loom_push::Saved = data.access(Record::Push, loom_file::read_app_json).unwrap_or_default();
     let core = Arc::new(Core {
         dir: config.data,
         secret,
@@ -297,6 +306,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         logs: agent_sessions::AgentLogs::default(),
         git: Git::default(),
         remote: Remote::new(config.exposure, saved),
+        // The push services see the web app's address as the contact, never a person's.
+        push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes),
         host: OnceLock::new(),
         versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
         easy: Default::default(),

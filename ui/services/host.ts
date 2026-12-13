@@ -272,16 +272,22 @@ export function startHost() {
  * Runs a host command. Without a signed-in connection it fails at once with "OFFLINE": nothing
  * asked while away is sent later on its own. The shell opens the connection (startHost) and
  * shows the screens that call only once the host has let the page in.
+ *
+ * `once` (from onceKey) makes a retry safe: the host runs a command once per key and answers a
+ * repeat with the first reply, or "PENDING" while the first is still running.
  */
-export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+export async function call<T>(name: string, args: Record<string, unknown> = {}, once?: string): Promise<T> {
   const ws = socket;
   if (!ws || !signedIn) throw "OFFLINE";
   const id = ++sequence;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value:unknown)=>void, reject });
-    ws.send(JSON.stringify({ t:"call", id, name, args }));
+    ws.send(JSON.stringify(once ? { t:"call", id, name, args, once } : { t:"call", id, name, args }));
   });
 }
+
+/** A new key for call's `once`. */
+export const onceKey = (): string => crypto.randomUUID();
 
 /** Hears a host event; resolves to the unsubscribe. */
 export function listen<T>(name: string, heard:(data:T)=>void): Promise<() => void> {

@@ -43,10 +43,50 @@ export interface SettingsDialogContext {
   /** 마지막 저장 실패 글(없으면 ""). */
   failure: string;
   save: (key: SettingKey, value: number | boolean) => void;
+  notify: NotifyContext;
   close: () => void;
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "groups";
+export type SettingsDialogSectionId = "groups" | "notify";
+
+/** 알림 칸 문맥. */
+export interface NotifyContext {
+  /** 데스크톱 창이면 시험 알림이 연결된 모든 기기로 간다. */
+  desktop: boolean;
+  /** 이 화면에서 받을 수 있는지. */
+  support: "ok" | "unsupported" | "denied";
+  /** 이 기기가 받고 있는지(모르면 null). */
+  subscribed: boolean | null;
+  busy: boolean;
+  /** 마지막 동작의 결과 글(없으면 ""). */
+  result: string;
+  toggle: (on: boolean) => void;
+  test: () => void;
+}
+
+function notifyItems(n: NotifyContext): DialogItem[] {
+  const items: DialogItem[] = [];
+  if (n.support === "ok")
+    items.push({
+      kind: "choice", id: "notify-here", label: "이 기기에서 받기",
+      hint: "데스크톱이 보내는 알림을 이 기기에서 받아요. 잠금 화면에는 내용 없이 알림만 보여요.",
+      options: [{ value: "off", label: "끔" }, { value: "on", label: "켬" }],
+      value: n.subscribed ? "on" : "off", pick: (value) => n.toggle(value === "on"),
+    });
+  else if (!n.desktop)
+    items.push({
+      kind: "note", id: "notify-here", label: "이 기기에서 받기", tone: "muted",
+      text: n.support === "denied"
+        ? "이 브라우저에서 알림이 차단돼 있어요. 브라우저(또는 기기) 설정에서 이 사이트의 알림을 허용해 주세요."
+        : "이 브라우저에서는 알림을 받을 수 없어요. iPhone·iPad는 홈 화면에 추가한 앱으로 열어 주세요.",
+    });
+  items.push({
+    kind: "button", id: "notify-test", label: n.busy ? "보내는 중…" : "알림 전송", disabled: n.busy, run: n.test,
+    title: n.desktop ? "알림을 켠 모든 기기로 시험 알림을 보내요." : "이 기기로 시험 알림을 보내요.",
+  });
+  if (n.result) items.push({ kind: "note", id: "notify-result", text: n.result });
+  return items;
+}
 
 const PROBLEMS = {
   FORMAT: "settings.json 형식이 깨져 있어 기본값을 보여줘요. 하나라도 바꾸면 새 파일로 저장해요.",
@@ -78,6 +118,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<SettingsDialogItemId, SettingsDi
   },
   sections: {
     groups: (ctx) => GROUPS.map((group) => ({ id: group.id, title: group.title, items: group.rows.map((row) => settingItem(row, ctx)) })),
+    notify: (ctx) => ({ id: "notify", title: "알림", items: notifyItems(ctx.notify) }),
   },
   status: (ctx) => ctx.failure || undefined,
 };
@@ -160,8 +201,8 @@ export type RemoteDialogSectionId = "easy" | "access" | "address" | "code" | "re
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] = [
   { value: "view", label: "조회", hint: "화면과 진행 상황을 보기만 해요." },
-  { value: "input", label: "입력", hint: "조회에 더해 터미널에 입력하고 세션을 열고 닫아요. 원격 실행이 열리기 전까지는 조회만 돼요." },
-  { value: "manage", label: "관리", hint: "입력에 더해 설정·레이아웃·Git 작업을 바꿔요. 원격 실행이 열리기 전까지는 조회만 돼요." },
+  { value: "input", label: "입력", hint: "조회에 더해 터미널에 입력하고 세션을 열고 닫아요." },
+  { value: "manage", label: "관리", hint: "입력에 더해 설정·레이아웃·Git 작업을 바꿔요." },
 ];
 const scopeName = (scope: Scope) => SCOPES.find((s) => s.value === scope)?.label ?? scope;
 

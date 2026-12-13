@@ -167,3 +167,19 @@ ui/screens/workspace/graph
 - Cloudflare: `dliteloom.com` 존 등록, Workers & Pages → Import a repository로 이 저장소 연결(빌드 명령 `pnpm build`, 배포 명령 `npx wrangler deploy`, 빌드 변수 `NODE_VERSION=22`·`PNPM_VERSION=10`). 프로덕션 브랜치에 푸시될 때 배포되고, 첫 배포가 `app.dliteloom.com` 사용자 도메인을 만든다.
 - iOS: Safari에서 "연결 링크 복사" → 홈 화면 앱에서 붙여 넣기 흐름, Android: 설치 앱이 저장소를 공유해 바로 페어링되는지.
 - 늦은 후보 묶음이 실제 이동통신망(LTE·5G)에서 연결을 살리는지.
+
+# Zero-App Phase 3(원격 실행)·4(푸시) 일부 (2026-12-13 구현)
+
+범위: 승인한 권한(입력·관리) 그대로 동작, 명령 식별자(`once`)로 재전송 중복 실행 방지, 설정 창 "알림" 섹션(이 기기 구독, 시험 "알림 전송"). 구조와 규칙은 `docs/architecture.md` §7.
+
+**크레이트**: `integrations/web_push`(RFC 8291·8292, SSRF 차단 전송), `modules/push`(VAPID 키·구독·시험 전송). 계약 `PushTransport`는 core/contract.
+
+**남은 일**
+- [ ] Watchdog 규칙 및 기계적 검증(Phase 3) — 나중에.
+- [ ] 알림 정책과 실제 알림(작업 끝남·입력 대기 등 어떤 일에 보낼지), 알림에서 해당 세션으로 이동(Phase 4).
+
+**남은 확인(사용자 환경)**
+- Android Chrome: 설정 → 알림 → "이 기기에서 받기" → "알림 전송"이 잠금 화면에 뜨는지, 누르면 앱이 열리는지. iOS 16.4+: 홈 화면 앱에서 같은 흐름.
+- 데스크톱 창의 "알림 전송"이 알림을 켠 모든 기기에 가는지, 기기 철회 뒤에는 가지 않는지.
+- 입력 권한으로 승인한 기기에서 채팅·터미널 입력, 관리 권한 기기에서 설정 저장. 이전에 입력·관리로 승인해 둔 기기는 이제 그 권한으로 동작한다.
+- Windows Tauri 빌드: 새 의존성(reqwest rustls·aws-lc-rs).

@@ -13,10 +13,14 @@
 //!   whatever the screen shows.
 //! - Each socket has a bounded send queue; a client that cannot keep up is disconnected and
 //!   reconnects to read the current state again.
+//! - A call may carry a `once` key. The same caller sending the same key again (a retry after a
+//!   dropped connection) gets the first call's reply instead of running it twice, on any
+//!   connection, for [`ONCE_TTL`]; while the first is still running it gets `PENDING`. A call
+//!   that failed is forgotten, so it can be tried again.
 //!
 //! Wire protocol (JSON text messages, the same on every link), owner: this crate.
 //! client → `{"t":"hello","protocol":N,"credential":string|null}` first, then
-//! `{"t":"call","id":n,"name":s,"args":{…}}`.
+//! `{"t":"call","id":n,"name":s,"args":{…},"once":s?}`.
 //! host → `{"t":"welcome","versions":{…},"principal":{…}}` or `{"t":"incompatible","versions":{…}}`,
 //! `{"t":"reply","id":n,"ok":…}` / `{"t":"reply","id":n,"err":…}`, `{"t":"event","name":s,"data":…}`.
 
@@ -35,8 +39,9 @@ use std::{
     borrow::Cow,
     future::Future,
     net::{Ipv4Addr, SocketAddr},
+    collections::VecDeque,
     sync::{Arc, Mutex, atomic::{AtomicU16, AtomicU64, Ordering}},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Notify, mpsc, watch};
 
@@ -49,6 +54,10 @@ pub const CALLS_IN_FLIGHT: usize = 32;
 pub const MAX_CONNECTIONS: usize = 64;
 pub const MAX_MESSAGE: usize = 16 << 20;
 const HELLO_WAIT: Duration = Duration::from_secs(10);
+/// How long a `once` key is remembered, and how many are (the oldest is dropped first).
+pub const ONCE_TTL: Duration = Duration::from_secs(10 * 60);
+pub const ONCE_KEYS: usize = 256;
+const ONCE_CHARS: usize = 64;
 
 /// Close codes the client acts on.
 pub const CLOSE_REVOKED: u16 = 4001;
@@ -114,10 +123,50 @@ impl Kill {
     }
 }
 
+/// A call made with a `once` key: who made it, and its reply once it succeeded.
+struct Once<Id> {
+    principal: Principal<Id>,
+    key: String,
+    at: Instant,
+    reply: Option<Value>,
+}
+
+/// What to do with a call that carries a `once` key.
+enum Seen {
+    New,
+    Running,
+    Done(Value),
+}
+
+/// The calls made with a `once` key, oldest first.
+struct Onces<Id>(VecDeque<Once<Id>>);
+
+impl<Id: PartialEq + Clone> Onces<Id> {
+    fn see(&mut self, principal: &Principal<Id>, key: &str, now: Instant) -> Seen {
+        self.0.retain(|o| now.duration_since(o.at) < ONCE_TTL);
+        if let Some(o) = self.0.iter().find(|o| o.key == key && &o.principal == principal) {
+            return o.reply.clone().map_or(Seen::Running, Seen::Done);
+        }
+        if self.0.len() >= ONCE_KEYS {
+            self.0.pop_front();
+        }
+        self.0.push_back(Once { principal: principal.clone(), key: key.to_owned(), at: now, reply: None });
+        Seen::New
+    }
+    fn finish(&mut self, principal: &Principal<Id>, key: &str, result: &Result<Value, Value>) {
+        let Some(at) = self.0.iter().position(|o| o.key == key && &o.principal == principal) else { return };
+        match result {
+            Ok(ok) => self.0[at].reply = Some(ok.clone()),
+            Err(_) => { self.0.remove(at); }
+        }
+    }
+}
+
 struct Inner<S: Service> {
     service: S,
     local_hosts: Vec<String>,
     conns: Mutex<Vec<Conn<S::Id>>>,
+    onces: Mutex<Onces<S::Id>>,
     next: AtomicU64,
     shutdown: watch::Receiver<bool>,
 }
@@ -157,7 +206,7 @@ impl<S: Service> Host<S> {
         let (stop, shutdown) = watch::channel(false);
         let mut local_hosts = vec![format!("127.0.0.1:{port}"), format!("localhost:{port}")];
         local_hosts.extend(extra_local.iter().map(|h| h.to_ascii_lowercase()));
-        let inner = Arc::new(Inner { service, local_hosts, conns: Mutex::new(Vec::new()), next: AtomicU64::new(1), shutdown });
+        let inner = Arc::new(Inner { service, local_hosts, conns: Mutex::new(Vec::new()), onces: Mutex::new(Onces(VecDeque::new())), next: AtomicU64::new(1), shutdown });
         let app = Router::new()
             .route("/ws", get(socket::<S>))
             .route("/api/version", get(version::<S>))
@@ -406,11 +455,22 @@ fn handle<S: Service>(inner: &Arc<Inner<S>>, conn: Conn<S::Id>, text: &str, in_f
     if !conn.principal.allows(access) {
         return send(&conn, reply(Err(json!("DENIED"))));
     }
+    let once = message.get("once").and_then(Value::as_str).filter(|k| !k.is_empty() && k.len() <= ONCE_CHARS).map(str::to_owned);
     let Ok(permit) = in_flight.clone().try_acquire_owned() else { return send(&conn, reply(Err(json!("BUSY")))) };
+    if let Some(key) = &once {
+        match lock(&inner.onces).see(&conn.principal, key, Instant::now()) {
+            Seen::New => {}
+            Seen::Running => return send(&conn, reply(Err(json!("PENDING")))),
+            Seen::Done(ok) => return send(&conn, reply(Ok(ok))),
+        }
+    }
     let inner = inner.clone();
     tokio::spawn(async move {
         let result = inner.service.call(&conn.principal, &name, args).await;
         drop(permit);
+        if let Some(key) = &once {
+            lock(&inner.onces).finish(&conn.principal, key, &result);
+        }
         send(&conn, reply(result));
     });
 }

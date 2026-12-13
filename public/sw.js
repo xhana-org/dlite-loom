@@ -1,6 +1,8 @@
 // DliteLoom service worker: lets the home-screen app open its shell when the desktop is out of
 // reach. Pages: network first, the last shell when offline. Hashed bundles: cache first (their
 // names change with their content). The host's API and socket are never cached.
+// It also shows the desktop's notifications (Web Push): a push carries only a code, worded here,
+// and tapping the notification opens the app.
 const CACHE = "loom-shell";
 const KEEP = 64;
 /** Where the app lives: the host's root, or a static host's path for Easy Connect's web app. */
@@ -44,4 +46,28 @@ self.addEventListener("fetch", (event) => {
   if (path === "ws" || path.startsWith("api/")) return;
   if (request.mode === "navigate") event.respondWith(page(request));
   else if (path.startsWith("assets/")) event.respondWith(bundle(request));
+});
+
+/** What each notification code says. A lock screen shows these, so they say nothing private. */
+const NOTES = {
+  test: "알림이 이 기기에 잘 도착해요.",
+};
+
+self.addEventListener("push", (event) => {
+  let kind = null;
+  try { kind = event.data?.json()?.kind ?? null; } catch { kind = null; }
+  const body = NOTES[kind] ?? "데스크톱에서 알림이 왔어요.";
+  event.waitUntil(self.registration.showNotification("DliteLoom", {
+    body, tag: `loom-${kind ?? "note"}`, icon: `${BASE}icons/192.png`, badge: `${BASE}icons/192.png`,
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const app = open.find((client) => new URL(client.url).pathname.startsWith(BASE));
+    if (app) return app.focus();
+    return self.clients.openWindow(BASE);
+  })());
 });

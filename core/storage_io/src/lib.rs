@@ -11,6 +11,7 @@ pub enum Record {
     Workspaces,
     Settings,
     Remote,
+    Push,
 }
 
 pub struct AppData(pub PathBuf);
@@ -28,6 +29,7 @@ impl AppData {
             Record::Workspaces => "workspaces.json",
             Record::Settings => "settings.json",
             Record::Remote => "remote.json",
+            Record::Push => "push.json",
         };
         operation(&self.0.join(name))
     }

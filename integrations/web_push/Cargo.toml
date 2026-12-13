@@ -1,0 +1,16 @@
+[package]
+name = "web_push"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+aws-lc-rs = "1"
+base64 = "0.22"
+serde_json.workspace = true
+# Pushes go straight to the push service at an address checked first: no proxy, no redirects.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
+tokio = { version = "1", features = ["net"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["net", "macros", "rt"] }

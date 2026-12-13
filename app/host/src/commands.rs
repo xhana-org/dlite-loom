@@ -259,8 +259,59 @@ struct Site {
     site: Option<String>,
 }
 
-pub(crate) fn run(core: &Arc<Core>, _caller: &Principal<String>, name: &str, a: Value) -> Answer {
+/// Whose notifications a caller manages: its device, or the desktop.
+fn push_owner(caller: &Principal<String>) -> &str {
+    match caller {
+        Principal::Device { id, .. } => id,
+        Principal::Local | Principal::Anonymous => DESKTOP,
+    }
+}
+const DESKTOP: &str = "desktop";
+
+#[derive(Deserialize)]
+struct PushState {
+    endpoint: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PushSubscribe {
+    endpoint: String,
+    p256dh: String,
+    auth: String,
+}
+
+#[derive(Deserialize)]
+struct PushEndpoint {
+    endpoint: String,
+}
+
+pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: Value) -> Answer {
     match name {
+        "push_state" => {
+            let a: PushState = args(a)?;
+            let key = core.push.public_key(core.save_push()).map_err(|e| json!(e))?;
+            let subscribed = a.endpoint.is_some_and(|e| core.push.subscribed(push_owner(caller), &e));
+            ok(json!({ "key": key, "subscribed": subscribed }))
+        }
+        "push_subscribe" => {
+            let a: PushSubscribe = args(a)?;
+            let target = loom_contract::PushTarget { endpoint: a.endpoint.as_str(), p256dh: &a.p256dh, auth: &a.auth };
+            done(core.push.subscribe(push_owner(caller), target, now_ms(), core.save_push()))
+        }
+        "push_unsubscribe" => {
+            let a: PushEndpoint = args(a)?;
+            done(core.push.unsubscribe(push_owner(caller), &a.endpoint, core.save_push()))
+        }
+        "push_test" => {
+            // Devices that expired since they subscribed get nothing more.
+            let devices: Vec<String> = core.remote.devices(now_ms()).into_iter().map(|d| d.id).collect();
+            core.push.retain_owners(|o| o == DESKTOP || devices.iter().any(|d| d == o), core.save_push()).map_err(|e| json!(e))?;
+            let to = match caller {
+                Principal::Local => None,
+                _ => Some(push_owner(caller)),
+            };
+            done(core.runtime.block_on(core.push.test(to, now_ms(), core.save_push())))
+        }
         "templates" => ok(skill_bake::templates()),
         "seed_documents" => {
             let a: Seed = args(a)?;
@@ -483,6 +534,8 @@ pub(crate) fn run(core: &Arc<Core>, _caller: &Principal<String>, name: &str, a: 
             let device = args::<Revoke>(a)?.device;
             core.remote.revoke(&device, core.save_remote()).map_err(|e| json!(e))?;
             core.disconnect(|_, principal| matches!(principal, Principal::Device { id, .. } if *id == device));
+            // Not saved now is dropped at the next send, which keeps only devices still paired.
+            let _ = core.push.retain_owners(|owner| owner != device, core.save_push());
             remote_changed(core);
             ok(())
         }
@@ -537,6 +590,7 @@ mod tests {
         assert_eq!(crate::access("remote_enable"), Some(Access::Local));
         assert_eq!(crate::access("remote_revoke"), Some(Access::Local));
         assert_eq!(crate::access("pair_claim"), Some(Access::Public));
+        assert_eq!(crate::access("push_test"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
         for native in ["open_project", "save_project", "export_bundle", "run_script", "pick_script", "import_script",
             "import_documents", "inspect_files", "workspace_pick_folder", "git_pick_folder", "pick_report_directory", "save_window"] {
