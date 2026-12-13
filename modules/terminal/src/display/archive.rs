@@ -24,7 +24,7 @@
 //!   screen, so the agent can no longer draw over it, or as it is when a later logged turn
 //!   freezes, since turns freeze in order.
 //!
-//! An agent that redraws its conversation (after the terminal size setting changes, or a Windows console)
+//! An agent that redraws its conversation (Claude Code or a Windows console after a resize)
 //! shows a submission's echo again. Each live submission keeps only its newest copy, and the
 //! screen's copies of frozen submissions are ignored. Entries are classified when they freeze
 //! (user, agent, fold, note, status; see `ChatEntryKind`) and kept until the frozen rows pass
