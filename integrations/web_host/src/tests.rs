@@ -160,6 +160,13 @@ async fn local_needs_the_secret_and_no_proxy() {
     assert_eq!(call(&mut ws, 1, "admin").await["err"], "DENIED");
     let (_, welcome) = signed_in(port, Some("local-secret"), &[("tailscale-user-login", "a@b")]).await;
     assert_eq!(welcome["principal"]["kind"], "anonymous");
+
+    // Straight to loopback without the secret, or with a wrong one, gets nothing local.
+    for credential in [None, Some(""), Some("guess")] {
+        let (mut ws, welcome) = signed_in(port, credential, &[]).await;
+        assert_eq!(welcome["principal"]["kind"], "anonymous");
+        assert_eq!(call(&mut ws, 1, "admin").await["err"], "DENIED");
+    }
 }
 
 #[tokio::test]

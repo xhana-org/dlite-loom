@@ -132,7 +132,7 @@ impl Service for Hub {
     type Id = String;
 
     fn authenticate(&self, credential: &str, local: bool) -> Principal<String> {
-        if local && loom_remote::same(credential, &self.0.secret) {
+        if is_local(credential, &self.0.secret, local) {
             return Principal::Local;
         }
         match self.0.remote.authenticate(credential, now_ms(), self.0.save_remote()) {
@@ -166,6 +166,13 @@ impl Service for Hub {
     fn versions(&self) -> Versions {
         self.0.versions.clone()
     }
+}
+
+/// The desktop's authority rests on the in-memory secret, handed to its window over IPC only.
+/// `straight_to_loopback` (a loopback Host with no proxy headers) narrows where the secret is
+/// accepted; it never grants anything without the secret.
+fn is_local(credential: &str, secret: &str, straight_to_loopback: bool) -> bool {
+    straight_to_loopback && !secret.is_empty() && loom_remote::same(credential, secret)
 }
 
 #[derive(rust_embed::Embed)]
@@ -274,4 +281,22 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         restore.publish("remote-changed", Access::Local, Value::Null);
     });
     Ok((Running { core }, server))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_local;
+
+    #[test]
+    fn only_the_secret_makes_the_desktop() {
+        let secret = "a".repeat(64);
+        assert!(is_local(&secret, &secret, true));
+        // Loopback alone, or a wrong or empty secret, is nothing.
+        assert!(!is_local("", &secret, true));
+        assert!(!is_local(&"b".repeat(64), &secret, true));
+        assert!(!is_local(&secret[..63], &secret, true));
+        // The right secret through a proxy or the remote name is not the desktop either.
+        assert!(!is_local(&secret, &secret, false));
+        assert!(!is_local("", "", true));
+    }
 }
