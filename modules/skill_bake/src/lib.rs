@@ -315,6 +315,7 @@ pub fn bake(project: &Project, id: &str) -> Output {
         }
     }
     let mut stack = vec![];
+    routing::entry_rule(node, &mut stack);
     let report = report::inject(project, node, &mut stack);
     let mut thinking = None;
     let mut script = None;

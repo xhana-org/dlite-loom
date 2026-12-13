@@ -12,23 +12,11 @@ export function effortsOf(catalog:Catalog|undefined, choice:Choice):string[]|nul
   return model?model.efforts:choice.model?provider.efforts??[]:[];
 }
 
-/** The choice with any model or effort the catalog no longer offers left to the CLI. */
-export function normalize(catalog:Catalog, choice:Choice|null):Choice|null{
-  const provider=choice&&providerOf(catalog,choice.provider);
-  if(!choice||!provider)return null;
-  const model=provider.models.some(m=>m.id===choice.model)?choice.model:"";
-  const effort=model&&effortsOf(catalog,{...choice,model})?.includes(choice.effort)?choice.effort:"";
-  return {provider:provider.key,model,effort};
-}
-
 /**
- * What a pick does to the agent this window started: nothing changes, the CLI switches with its
- * own commands (right away, or once it is idle), the change waits for the next launch, or another
- * agent is running.
+ * What a pick does to the running agent: nothing changes, the CLI switches with its own commands
+ * (right away, or once it is idle), or the CLI has no command for it.
  */
-export function plan(running:Choice|null, choice:Choice, provider:Provider|undefined):"same"|"switch"|"next"|"other"|null{
-  if(!running)return null;
-  if(running.provider!==choice.provider)return "other";
+export function plan(running:Choice, choice:Choice, provider:Provider|undefined):"same"|"switch"|"next"{
   if(running.model===choice.model&&running.effort===choice.effort)return "same";
   const model=running.model===choice.model||choice.model!==""&&!!provider?.switch_model;
   const effort=running.effort===choice.effort||choice.effort!==""&&!!provider?.switch_effort;

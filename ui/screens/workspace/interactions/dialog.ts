@@ -1,0 +1,128 @@
+import { createSignal } from "solid-js";
+
+// 다이얼로그 기계장치 — 화면에 다이얼로그 하나만 띄우는 창구와, 껍데기(dialog/Dialog.tsx)가
+// 그리는 항목 모양. 어느 다이얼로그에 무엇이 서는지는 dialogs/index.ts, 항목 정의는 dialogs/items.ts.
+
+/** 버튼. 머리줄·섹션 머리·아래 줄 어디에나 선다. */
+export interface DialogButton {
+  kind: "button";
+  id: string;
+  label: string;
+  run: () => void;
+  disabled?: boolean;
+  /** 둘 중 하나 고르기처럼 눌린 상태를 보이는 버튼. */
+  pressed?: boolean;
+  /** 아래 줄의 주 동작(만들기 등). */
+  primary?: boolean;
+  title?: string;
+}
+
+/** 몇 개 중 하나 — 붙은 버튼 묶음으로 그린다. 켬/끔도 이것이다. */
+export interface ChoiceField {
+  kind: "choice";
+  id: string;
+  label: string;
+  hint?: string;
+  options: readonly { value: string; label: string }[];
+  value: string;
+  pick: (value: string) => void;
+}
+
+/** 긴 목록에서 하나 — 드롭다운으로 그린다. 고른 항목의 설명은 hint 자리에 뜬다. */
+export interface SelectField {
+  kind: "select";
+  id: string;
+  label: string;
+  hint?: string;
+  options: readonly { value: string; label: string; hint?: string }[];
+  value: string;
+  pick: (value: string) => void;
+  disabled?: boolean;
+}
+
+/** 범위가 있는 정수. 범위 밖이나 정수가 아닌 입력은 껍데기가 되돌리고 범위를 붉게 보인다. */
+export interface CountField {
+  kind: "count";
+  id: string;
+  label: string;
+  hint?: string;
+  unit?: string;
+  min: number;
+  max: number;
+  /** '기본값' 버튼이 넣는 값. */
+  fallback: number;
+  value: number;
+  save: (value: number) => void;
+}
+
+/** 글 한 줄. label이 있으면 다른 칸처럼 이름 옆에 선다(값 대신 안내). */
+export interface NoteField {
+  kind: "note";
+  id: string;
+  text: string;
+  tone?: "muted" | "warn" | "danger";
+  label?: string;
+  hint?: string;
+}
+
+/** 0~100 막대. */
+export interface MeterField {
+  kind: "meter";
+  id: string;
+  label: string;
+  percent: number;
+  level: "ok" | "warn" | "full";
+  /** 막대 아래 작은 글(초기화 시각 등). */
+  aside?: string;
+}
+
+export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | NoteField | MeterField;
+
+export interface DialogSection {
+  id: string;
+  title: string;
+  /** 제목 옆 흐린 글(조회 시각 등). */
+  aside?: string;
+  actions?: DialogButton[];
+  items: DialogItem[];
+  /** 항목이 없을 때 보일 글. 없으면 빈 섹션은 조립에서 빠진다. */
+  empty?: string;
+}
+
+export interface DialogView {
+  title: string;
+  /** wide = 왼쪽 목차가 서는 넓은 창, narrow = 한 줄 목록. */
+  size: "wide" | "narrow";
+  /** 섹션 목차(wide만). */
+  nav: boolean;
+  /** 제목 옆 붉은 상태 글(저장 실패 등). */
+  status?: string;
+  header: DialogItem[];
+  /** 섹션 위 알림 줄(읽기 실패 등). */
+  banner: DialogItem[];
+  sections: DialogSection[];
+  /** 섹션이 하나도 없을 때 보일 글. */
+  empty?: string;
+  footer: DialogItem[];
+}
+
+export interface OpenDialog {
+  id: string;
+  /** 반응형으로 다시 읽힌다 — 값이 바뀌면 껍데기가 같은 자리 칸을 고쳐 그린다. */
+  view: () => DialogView;
+}
+
+const [opened, setOpened] = createSignal<OpenDialog | null>(null);
+
+/** 지금 떠 있는 다이얼로그. 그리는 쪽은 dialog/Dialog.tsx 하나뿐이다. */
+export const openedDialog = opened;
+
+/** 다이얼로그를 띄운다. 이미 떠 있으면 바꿔 띄운다(한 번에 하나). */
+export function openDialog(id: string, view: () => DialogView) {
+  setOpened(() => ({ id, view }));
+}
+
+/** 닫는다. id를 주면 그 다이얼로그가 떠 있을 때만 닫는다. */
+export function closeDialog(id?: string) {
+  setOpened((current) => (id === undefined || current?.id === id ? null : current));
+}
