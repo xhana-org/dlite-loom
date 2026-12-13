@@ -750,6 +750,16 @@ impl<E: RemoteExposure> Remote<E> {
             .map(Self::view).collect()
     }
 
+    /// Changes what a device may do, from its next sign-in (the caller also makes its
+    /// connections sign in again).
+    pub fn set_scope(&self, id: &str, scope: Scope, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
+        let mut state = self.lock();
+        let mut next = state.saved.clone();
+        let device = next.devices.iter_mut().find(|d| d.id == id).ok_or("UNKNOWN")?;
+        device.scope = scope;
+        Self::commit(&mut state, next, save)
+    }
+
     /// Removes a device; its token stops working at once (the caller also drops its connections).
     pub fn revoke(&self, id: &str, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
         let mut state = self.lock();

@@ -238,6 +238,11 @@ async fn events_follow_access_and_revoking_closes_the_socket() {
     assert_eq!(next(&mut local).await["name"], "secret");
     assert_eq!(next(&mut local).await["name"], "shared");
     assert_eq!(next(&mut view).await["name"], "shared");
+    // A changed scope: only that device signs in again, and is told so with the resync code.
+    let (mut input, _) = signed_in(port, Some("input-token"), &[]).await;
+    host.resync(|_, p| matches!(p, Principal::Device { id: 2, .. }));
+    assert_eq!(next(&mut input).await["code"], CLOSE_SLOW);
+    assert!(call(&mut view, 8, "look").await.get("ok").is_some());
     host.disconnect(|_, p| matches!(p, Principal::Device { id: 1, .. }));
     assert_eq!(next(&mut view).await["code"], CLOSE_REVOKED);
     // The desktop stays.

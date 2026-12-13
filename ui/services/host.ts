@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { localSession, native } from "./native";
 import { adoptLink, dropTicket, easyTarget, shareLink, type EasyProblem, type Wire } from "./easyTarget";
 
@@ -66,8 +67,12 @@ let started = false;
 /** The UI build the host served when this page loaded; a later one means the host was updated. */
 let firstAsset: string|null = null;
 
+/** The signed-in principal as a signal, so what `can` allows follows a changed scope on screen. */
+const [principal, setPrincipal] = createSignal<Principal>({ kind:"anonymous" });
+
 function set(next: Partial<Status>) {
   status = { ...status, ...next };
+  if (next.principal) setPrincipal(() => status.principal);
   for (const watch of watchers) watch(status);
 }
 
@@ -80,7 +85,7 @@ export function watchStatus(watch:(status:Status)=>void) {
 }
 
 export function can(scope: Scope) {
-  const p = status.principal;
+  const p = principal();
   return p.kind === "local" || (p.kind === "device" && RANK[p.scope] >= RANK[scope]);
 }
 

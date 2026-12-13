@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildQuotaDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { assemble, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
 import { catalogModels, chatRoles, modelKey, chatSelection, STANDALONE } from "../../terminal/newChat.ts";
 import { GROUPS } from "../../settings/catalog.ts";
 
@@ -166,4 +166,20 @@ test("preparation limits effort to the chosen model and falls back for missing r
   assert.deepEqual(review.efforts.map(m=>m.effort), ["high","medium"]);
   assert.equal(chatSelection(roles,models,"deleted","").role, STANDALONE);
   assert.equal(chatSelection(roles,[],STANDALONE,"").picked, undefined);
+});
+
+test("a paired device's scope is changed from its row", () => {
+  const changed = [];
+  const view = buildRemoteDialog({
+    view: null, code: null, requests: [], chosen: {}, busy: false, easyLink: null, failure: "", now: 0,
+    devices: [{ id: "d1", name: "Pixel", scope: "view", created_ms: 0, last_seen_ms: 0 }],
+    toggle() {}, toggleEasy() {}, newEasyLink() {}, saveSite() {}, copy() {}, newCode() {}, choose() {}, approve() {}, deny() {},
+    setScope: (device, scope) => changed.push([device, scope]), revoke() {}, close() {},
+  });
+  const row = view.sections.find((s) => s.id === "device:d1");
+  assert.equal(row.aside, "조회");
+  const scope = row.items.find((i) => i.id === "scope");
+  assert.equal(scope.value, "view");
+  scope.pick("input");
+  assert.deepEqual(changed, [["d1", "input"]]);
 });

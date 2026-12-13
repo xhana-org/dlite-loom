@@ -122,6 +122,13 @@ impl Core {
     }
 
     /// Ends the connections `drop` picks (a revoked device, or a way in that was turned off).
+    /// Makes a device's connections sign in again, with what it may do now.
+    pub(crate) fn resync(&self, device: &str) {
+        if let Some(host) = self.host.get() {
+            host.resync(|_, principal| matches!(principal, Principal::Device { id, .. } if id == device));
+        }
+    }
+
     pub(crate) fn disconnect(&self, drop: impl Fn(&Reach<String>, &Principal<String>) -> bool) {
         if let Some(host) = self.host.get() {
             host.disconnect(drop);
@@ -155,7 +162,7 @@ pub fn access(name: &str) -> Option<Access> {
         "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
-        | "remote_deny" | "remote_devices" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
+        | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
         | "remote_easy_link" | "remote_easy_site" => Access::Local,
         _ => return None,
     })

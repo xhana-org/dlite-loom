@@ -32,7 +32,7 @@
 | 6-1 | modules/remote_access → RemoteExposure (소유자 remote_access) ← integrations/tailscale::Tailscale | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 자리를 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 이미 우리 것이면 그대로, 다른 대상이면 Taken, Funnel이면 Public으로 손대지 않음. 철회는 443이 우리 것일 때만 `serve --https=443 off`. Windows는 콘솔 창 없이 실행 |
 | 6-6 | app/host → integrations/nostr_signal + loom_remote::Offer/Remote::admit + integrations/rtc_host + web_host::Host::serve | Easy Connect 배선(`app/host/src/easy.rs`): 서명·암호화가 검증된 메시지 → 오퍼 해석 → 수락 → WebRTC 답 → 서명된 답 전송 → DataChannel을 `Host::serve(link, 보낸 키)`에. 거절은 코드만 돌려보냄. 켬/끔·복원·종료 때 다시 맞춤 |
 | 6-6 | app/host → web_host::Host + loom_remote::Remote | 호스트 명령 표면 전체: `loom_host::access`(명령 → 필요한 권한)와 `commands::run`(명령 → 모듈 호출). web_host가 권한을 먼저 검사(DENIED·UNKNOWN·BUSY)한 뒤 부름. 이벤트(`settings-changed` 조회 권한, `terminal-wake` 조회 권한, `remote-changed` 로컬 전용)는 권한이 닿는 연결에만 보냄 |
-| 6-6 | app/host → loom_remote::Remote | pair_claim·pair_collect(공개), remote_status·remote_enable·remote_disable·remote_code·remote_requests·remote_approve·remote_deny·remote_devices·remote_revoke(로컬 전용). 끄기는 모든 기기 연결을, 철회는 그 기기 연결을 즉시 끊음(4001). 시작할 때 저장된 켬 상태를 복원 |
+| 6-6 | app/host → loom_remote::Remote | pair_claim·pair_collect(공개), remote_status·remote_enable·remote_disable·remote_code·remote_requests·remote_approve·remote_deny·remote_devices·remote_set_scope·remote_revoke(로컬 전용). 끄기는 모든 기기 연결을, 철회는 그 기기 연결을 즉시 끊음(4001). 권한 변경은 그 기기 연결을 다시 로그인시킴(4008). 시작할 때 저장된 켬 상태를 복원 |
 | 6-1 | modules/push → PushTransport (소유자 push) ← integrations/web_push::WebPush | RFC 8291(aes128gcm, 레코드 하나) 암호화와 RFC 8292 VAPID(ES256, 12시간, `sub`는 웹 앱 주소 `loom_host::OFFICIAL_SITE`), aws-lc-rs. 보내는 곳은 https·기본 포트·사용자 정보 없음·IP 아닌 이름이 FCM·Apple·Mozilla·Windows 푸시 서비스일 때만, 이름이 가리키는 주소가 모두 공인 IP일 때만, 그 주소로 직접 접속(TLS는 이름으로 검증), 프록시·리다이렉트 없음, 접속 5초·전체 15초, 응답 본문은 읽지 않음 |
 | 6-6 | app/host → loom_push::Push + loom_remote::Remote | push_state·push_subscribe·push_unsubscribe·push_test(조회 권한, 호출한 기기의 구독만). 철회한 기기의 구독은 바로 지우고, 시험 전송 전에 만료된 기기의 구독도 지움 |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
@@ -249,10 +249,10 @@
 
 **주체.**
 - `local`: 근거는 실행마다 메모리에서 만든 시크릿 하나다(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크에 없음). 루프백 Host(`127.0.0.1:PORT`·`localhost:PORT`, 개발 빌드는 Vite `localhost:1420`도)와 프록시 헤더(`Forwarded`·`X-Forwarded-*`·`Tailscale-User-*`) 없음은 시크릿을 받아 주는 자리를 좁힐 뿐이고, 시크릿 없이는 어떤 Host·헤더로도 local이 되지 않는다(`app/host`의 `is_local`).
-- `device`: 기기 토큰으로. Private Connect가 켜져 있고 Host가 노출된 이름일 때, 또는 Easy Connect가 켜져 있고 그 토큰에 묶인 키의 Peer 연결일 때. 권한은 view ⊂ input ⊂ manage이고 승인할 때 고른 권한으로 동작한다.
+- `device`: 기기 토큰으로. Private Connect가 켜져 있고 Host가 노출된 이름일 때, 또는 Easy Connect가 켜져 있고 그 토큰에 묶인 키의 Peer 연결일 때. 권한은 view ⊂ input ⊂ manage이고 승인할 때 고른 권한으로 동작한다. 데스크톱의 기기 목록에서 권한을 바꾸면(`remote_set_scope`) 그 기기의 열린 연결은 4008로 닫혀 곧바로 새 권한으로 다시 로그인하고, 철회는 4001로 닫혀 다시 들어오지 못한다. 화면의 `can`은 로그인한 주체를 따라 바로 바뀐다.
 - `anonymous`: 나머지. 공개 명령(pair_claim·pair_collect)만.
 
-**권한.** 명령마다 필요한 권한은 `app/host/src/lib.rs`의 `access` 한 곳이 정하고, 표에 없는 명령은 UNKNOWN, 네이티브 명령은 표에 없다. view = 읽기(화면·기록·설정·사용량·git 조회)와 자기 기기의 알림 구독·시험 전송, input = 터미널 시작·입력·닫기·답·링크, 채팅 선택 저장, manage = 설정·배치·레이아웃·이력 저장, 사용량 다시 조회, git 폴더·기준·브랜치 변경, local = 원격 켬/끔(Private·Easy)·Easy 사이트·QR 링크·코드·승인·거절·기기 목록·철회. 화면이 감추는 것과 무관하게 서버가 검사한다.
+**권한.** 명령마다 필요한 권한은 `app/host/src/lib.rs`의 `access` 한 곳이 정하고, 표에 없는 명령은 UNKNOWN, 네이티브 명령은 표에 없다. view = 읽기(화면·기록·설정·사용량·git 조회)와 자기 기기의 알림 구독·시험 전송, input = 터미널 시작·입력·닫기·답·링크, 채팅 선택 저장, manage = 설정·배치·레이아웃·이력 저장, 사용량 다시 조회, git 폴더·기준·브랜치 변경, local = 원격 켬/끔(Private·Easy)·Easy 사이트·QR 링크·코드·승인·거절·기기 목록·권한 변경·철회. 화면이 감추는 것과 무관하게 서버가 검사한다.
 
 **보안.** Host 허용 목록(DNS 리바인딩 차단, 다른 Host는 421), WebSocket 업그레이드의 Origin 일치(원격은 `https://<이름>`), 쿠키 없음(CSRF 대상 없음), 모든 응답에 CSP·nosniff·DENY·no-referrer. Peer 연결은 HTTP를 거치지 않으므로 Host·Origin 대신 서명된 Nostr 키와 SDP 안의 DTLS 지문이 상대를 정한다. 연결 64개, 메시지 16 MiB, 연결당 동시 명령 32개, 보낼 대기열 256개(넘치면 4008로 끊고 클라이언트가 재연결해 다시 읽음).
 

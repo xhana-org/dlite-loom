@@ -138,6 +138,19 @@ fn the_token_is_given_once_and_only_its_hash_is_saved() {
 }
 
 #[test]
+fn the_desktop_changes_what_a_device_may_do() {
+    let remote = on();
+    let (id, token) = pair(&remote, Scope::View, 0);
+    assert_eq!(remote.set_scope(&id, Scope::Manage, |_| Err("DISK")), Err("DISK"));
+    assert_eq!(remote.authenticate(&token, None, 1, ok), Some((id.clone(), Scope::View)));
+    remote.set_scope(&id, Scope::Input, ok).unwrap();
+    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((id.clone(), Scope::Input)));
+    remote.set_scope(&id, Scope::View, ok).unwrap();
+    assert_eq!(remote.authenticate(&token, None, 3, ok), Some((id.clone(), Scope::View)));
+    assert_eq!(remote.set_scope("nobody", Scope::Manage, ok), Err("UNKNOWN"));
+}
+
+#[test]
 fn devices_act_with_the_scope_they_were_approved_for() {
     let remote = on();
     for (scope, now) in [(Scope::View, 0), (Scope::Input, 70_000), (Scope::Manage, 140_000)] {

@@ -193,6 +193,8 @@ export interface RemoteDialogContext {
   choose: (request: string, scope: Scope) => void;
   approve: (request: string) => void;
   deny: (request: string) => void;
+  /** 등록된 기기의 권한을 바꾼다(연결돼 있으면 바로 다시 로그인). */
+  setScope: (device: string, scope: Scope) => void;
   revoke: (device: string) => void;
   close: () => void;
 }
@@ -317,9 +319,13 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSe
       ? ctx.devices.length
         ? ctx.devices.map((d) => ({
             id: `device:${d.id}`, title: d.name || "이름 없는 기기",
-            aside: d.scope === "view" ? scopeName(d.scope) : `${scopeName(d.scope)} 승인 · 지금은 조회`,
+            aside: scopeName(d.scope),
             actions: [{ kind: "button", id: "revoke", label: "등록 해제", run: () => ctx.revoke(d.id) }],
-            items: [{ kind: "note", id: "seen", text: `마지막 접속 ${ago(d.last_seen_ms, ctx.now)} · 30일 동안 쓰지 않으면 해제돼요.` }],
+            items: [
+              { kind: "select", id: "scope", label: "권한", options: SCOPES, value: d.scope,
+                pick: (value) => ctx.setScope(d.id, value as Scope) },
+              { kind: "note", id: "seen", text: `마지막 접속 ${ago(d.last_seen_ms, ctx.now)} · 30일 동안 쓰지 않으면 해제돼요.` },
+            ],
           }))
         : { id: "devices", title: "등록된 기기", items: [], empty: "아직 등록된 기기가 없어요." }
       : null),

@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import type { Scope } from "../../../services/host";
 import {
   approveDevice, denyDevice, disableEasy, disableRemote, enableEasy, enableRemote, newEasyLink, newPairingCode,
-  pairingRequests, remoteDevices, remoteStatus, revokeDevice, setEasySite, watchRemote,
+  pairingRequests, remoteDevices, remoteStatus, revokeDevice, setDeviceScope, setEasySite, watchRemote,
   type EasyLink, type RemoteCode, type RemoteDevice, type RemoteRequest, type RemoteView,
 } from "../../../services/remote";
 import { closeDialog, openDialog, openedDialog } from "../interactions/dialog";
@@ -82,6 +82,7 @@ export function openRemote() {
     choose:(request,scope)=>setChosen(current=>({...current,[request]:scope})),
     approve:request=>void approveDevice(request,chosen()[request] ?? "view").then(()=>setCode(()=>null),fail),
     deny:request=>void denyDevice(request).catch(fail),
+    setScope:(device,scope)=>void setDeviceScope(device,scope).catch(fail),
     revoke:device=>void revokeDevice(device).catch(fail),
     close:()=>closeDialog(ID),
   }));

@@ -201,6 +201,12 @@ struct Approve {
 }
 
 #[derive(Deserialize)]
+struct SetScope {
+    device: String,
+    scope: Scope,
+}
+
+#[derive(Deserialize)]
 struct Revoke {
     device: String,
 }
@@ -530,6 +536,13 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             ok(())
         }
         "remote_devices" => ok(core.remote.devices(now_ms())),
+        "remote_set_scope" => {
+            let a: SetScope = args(a)?;
+            core.remote.set_scope(&a.device, a.scope, core.save_remote()).map_err(|e| json!(e))?;
+            core.resync(&a.device);
+            remote_changed(core);
+            ok(())
+        }
         "remote_revoke" => {
             let device = args::<Revoke>(a)?.device;
             core.remote.revoke(&device, core.save_remote()).map_err(|e| json!(e))?;
@@ -589,6 +602,7 @@ mod tests {
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));
         assert_eq!(crate::access("remote_enable"), Some(Access::Local));
         assert_eq!(crate::access("remote_revoke"), Some(Access::Local));
+        assert_eq!(crate::access("remote_set_scope"), Some(Access::Local));
         assert_eq!(crate::access("pair_claim"), Some(Access::Public));
         assert_eq!(crate::access("push_test"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.

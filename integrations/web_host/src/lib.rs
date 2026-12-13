@@ -251,6 +251,15 @@ impl<S: Service> Host<S> {
         }
     }
 
+    /// Ends the connections `drop` picks with the code that makes a client sign in again at
+    /// once (after what a device may do changed).
+    pub fn resync(&self, drop: impl Fn(&Reach<String>, &Principal<S::Id>) -> bool) {
+        let conns = lock(&self.inner.conns);
+        for conn in conns.iter().filter(|c| drop(&c.reach, &c.principal)) {
+            conn.kill.fire(CLOSE_SLOW);
+        }
+    }
+
     /// Runs one client's session over `link`, a peer link that was admitted for the device
     /// holding `key`. Ends when the client leaves or the host stops.
     pub async fn serve<L: Link>(&self, mut link: L, key: String) {
