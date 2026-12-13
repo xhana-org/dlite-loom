@@ -201,3 +201,34 @@ fn the_qr_holds_an_svg() {
     let svg = address_qr("https://pc.example.ts.net/").unwrap();
     assert!(svg.starts_with("<?xml") || svg.starts_with("<svg"));
 }
+
+/// Exposure that waits until the test lets it go, like a CLI waiting on the user.
+struct Held(std::sync::Mutex<std::sync::mpsc::Receiver<()>>);
+
+impl RemoteExposure for Held {
+    type Text = String;
+    fn expose(&self, _port: u16) -> std::result::Result<String, ExposeError<String>> {
+        let _ = self.0.lock().unwrap().recv();
+        Err(ExposeError::Consent("https://login.tailscale.com/f/serve?node=n".into()))
+    }
+    fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_slow_exposure_does_not_stop_status_or_sign_in() {
+    let (release, wait) = std::sync::mpsc::channel();
+    let remote = std::sync::Arc::new(Remote::new(Held(std::sync::Mutex::new(wait)), Saved::default()));
+    let turning_on = { let remote = remote.clone(); std::thread::spawn(move || remote.enable(8080, ok)) };
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    // Meanwhile everything else answers at once.
+    assert!(!remote.status().enabled);
+    assert_eq!(remote.authenticate("any", 0, ok), None);
+    assert!(remote.devices(0).is_empty());
+    release.send(()).unwrap();
+    let status = turning_on.join().unwrap();
+    assert!(!status.enabled);
+    assert_eq!(status.problem, Some("CONSENT"));
+    assert_eq!(status.detail.as_deref(), Some("https://login.tailscale.com/f/serve?node=n"));
+}

@@ -87,3 +87,51 @@ fn missing_cli() {
     let ts = Tailscale::with_runner(|_| Err(std::io::Error::from(std::io::ErrorKind::NotFound)));
     assert_eq!(ts.expose(1), Err(ExposeError::Missing));
 }
+
+const ASKS: &str = "Serve is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/serve?node=nAbC123\n";
+
+fn asks_consent(args: &[&str]) -> std::io::Result<Output> {
+    match args.join(" ").as_str() {
+        "status --json" => ok(&status().to_string()),
+        "serve status --json" => ok("{}"),
+        _ => ok(ASKS),
+    }
+}
+
+#[test]
+fn a_serve_that_asks_for_consent_returns_the_link() {
+    assert_eq!(consent_link(ASKS).as_deref(), Some("https://login.tailscale.com/f/serve?node=nAbC123"));
+    assert_eq!(consent_link("nothing here"), None);
+    let tailscale = Tailscale::with_runner(asks_consent);
+    assert_eq!(tailscale.expose(8080), Err(ExposeError::Consent("https://login.tailscale.com/f/serve?node=nAbC123".into())));
+}
+
+#[test]
+fn status_reads_are_not_taken_for_consent() {
+    // A signed-out status carries a login link; that is Stopped, not a consent request.
+    fn signed_out(_: &[&str]) -> std::io::Result<Output> {
+        ok(r#"{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/xyz"}"#)
+    }
+    assert_eq!(Tailscale::with_runner(signed_out).expose(8080), Err(ExposeError::Stopped));
+}
+
+/// The real runner against a stand-in `tailscale` that prints a consent link and then hangs.
+#[cfg(unix)]
+#[test]
+fn the_cli_runner_stops_a_call_that_waits_for_consent() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("tailscale-fake-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("tailscale");
+    std::fs::write(&script, format!("#!/bin/sh\nprintf '{}'\nsleep 60\n", ASKS.replace('\n', "\\n"))).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
+    // SAFETY: no other test in this crate reads PATH or runs the real CLI.
+    unsafe { std::env::set_var("PATH", path) };
+    let started = Instant::now();
+    let output = run_cli(&["serve", "--bg", "--https=443", "http://127.0.0.1:8080"]).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5), "stopped as soon as the link showed");
+    assert!(!output.status.success());
+    assert!(consent_link(&String::from_utf8_lossy(&output.stdout)).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}

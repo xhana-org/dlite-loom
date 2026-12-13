@@ -1,6 +1,10 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
-import { SquareTerminal, MessagesSquare, ArrowUp, Keyboard, Copy } from "@lucide/solid";
+import SquareTerminal from "@lucide/solid/icons/square-terminal";
+import MessagesSquare from "@lucide/solid/icons/messages-square";
+import ArrowUp from "@lucide/solid/icons/arrow-up";
+import Keyboard from "@lucide/solid/icons/keyboard";
+import Copy from "@lucide/solid/icons/copy";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { watchDropZone, type Point } from "../../../services/external";
 import { beforeReload, can, watchStatus } from "../../../services/host";

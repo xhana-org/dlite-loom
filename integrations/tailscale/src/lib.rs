@@ -7,7 +7,10 @@
 
 use loom_contract::{ExposeError, RemoteExposure};
 use serde_json::Value;
-use std::process::{Command, Output};
+use std::io::Read;
+use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 type Error = ExposeError<String>;
 
@@ -24,16 +27,70 @@ impl Default for Tailscale {
     }
 }
 
+/// How long one CLI call may take before it is stopped.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// Setting serve up can stop and wait for the tailnet's admin to allow it; status reads never do.
+fn may_ask_consent(args: &[&str]) -> bool {
+    args.first() == Some(&"serve") && !args.contains(&"status")
+}
+
+/// The page the CLI asks the user to open to allow serving, if its output has one.
+pub fn consent_link(text: &str) -> Option<String> {
+    let start = text.find("https://login.tailscale.com/")?;
+    let link: String = text[start..].chars().take_while(|c| !c.is_whitespace()).collect();
+    Some(link.trim_end_matches(['.', ',', ')']).to_owned())
+}
+
+/// Runs the CLI with a time limit. A call that stops to ask for consent is ended as soon as its
+/// link shows: it would otherwise wait until someone allows it in a browser.
 fn run_cli(args: &[&str]) -> std::io::Result<Output> {
     let mut cmd = Command::new("tailscale");
-    cmd.args(args);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    cmd.output()
+    let mut child = cmd.spawn()?;
+    let collect = |pipe: Option<Box<dyn Read + Send>>| {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let sink = buffer.clone();
+        let reader = std::thread::spawn(move || {
+            let Some(mut pipe) = pipe else { return };
+            let mut chunk = [0u8; 4096];
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                sink.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(&chunk[..n]);
+            }
+        });
+        (buffer, reader)
+    };
+    let (out, out_reader) = collect(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let (err, err_reader) = collect(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let text = |b: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&b.lock().unwrap_or_else(|p| p.into_inner())).into_owned();
+    let deadline = Instant::now() + LIMIT;
+    let watch = may_ask_consent(args);
+    let take = |b: &Arc<Mutex<Vec<u8>>>| std::mem::take(&mut *b.lock().unwrap_or_else(|p| p.into_inner()));
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            let _ = (out_reader.join(), err_reader.join());
+            break status;
+        }
+        if watch && consent_link(&(text(&out) + &text(&err))).is_some() {
+            // What it printed is enough; a process it started may still hold the pipes open,
+            // so the readers are left to finish on their own.
+            let _ = child.kill();
+            break child.wait()?;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("tailscale did not answer within {} s", LIMIT.as_secs())));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    Ok(Output { status, stdout: take(&out), stderr: take(&err) })
 }
 
 impl Tailscale {
@@ -46,6 +103,12 @@ impl Tailscale {
             std::io::ErrorKind::NotFound => ExposeError::Missing,
             _ => ExposeError::Failed(e.to_string()),
         })?;
+        if may_ask_consent(args) {
+            let said = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
+            if let Some(link) = consent_link(&said) {
+                return Err(ExposeError::Consent(link));
+            }
+        }
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {

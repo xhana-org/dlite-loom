@@ -6,7 +6,16 @@ import * as css from "./Workspace.css";
 
 export type Screen = "session"|"bake"|"git";
 
-import { Layers, MessagesSquare, Workflow, GitBranch, FilePlus, Settings, Smartphone, Minus, Square, X } from "@lucide/solid";
+import Layers from "@lucide/solid/icons/layers";
+import MessagesSquare from "@lucide/solid/icons/messages-square";
+import Workflow from "@lucide/solid/icons/workflow";
+import GitBranch from "@lucide/solid/icons/git-branch";
+import FilePlus from "@lucide/solid/icons/file-plus";
+import Settings from "@lucide/solid/icons/settings";
+import Smartphone from "@lucide/solid/icons/smartphone";
+import Minus from "@lucide/solid/icons/minus";
+import Square from "@lucide/solid/icons/square";
+import X from "@lucide/solid/icons/x";
 
 export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; importFiles:(files:File[])=>void; openSettings:()=>void; openRemote:()=>void}) {
   let picker!: HTMLInputElement;

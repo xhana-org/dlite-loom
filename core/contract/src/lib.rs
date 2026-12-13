@@ -215,6 +215,8 @@ pub enum ExposeError<S> {
     Taken,
     /// The address is open to the public internet; remote access refuses to run there.
     Public,
+    /// The private network has to allow this first; the text is the page where the user allows it.
+    Consent(S),
     /// Anything else, with the tool's own message.
     Failed(S),
 }
