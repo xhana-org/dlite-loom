@@ -796,7 +796,7 @@ where
             s.queue.clear();
         } else if !s.reports.busy() {
             let now = Instant::now();
-            let editor = frame.editor_text();
+            let editor = frame.editor_draft();
             let ready = launch::Ready {
                 editor_empty: editor.as_deref() == Some(""),
                 quiet: now.saturating_duration_since(e.output_at) >= launch::QUIET,
