@@ -133,8 +133,20 @@ fn the_token_is_given_once_and_only_its_hash_is_saved() {
     assert_eq!(saved.devices.len(), 1);
     assert!(!saved.devices[0].token_hash.contains(&token));
     assert_ne!(saved.devices[0].token_hash, token);
-    assert_eq!(remote.authenticate(&token, 2, ok), Some((view.id, Scope::Input)));
+    assert_eq!(remote.authenticate(&token, 2, ok), Some((view.id, Scope::View)));
     assert_eq!(remote.authenticate("guess", 2, ok), None);
+}
+
+#[test]
+fn devices_act_as_view_until_remote_execution_whatever_they_were_approved_for() {
+    assert_eq!(SCOPE_CEILING, Scope::View);
+    let remote = on();
+    for (scope, now) in [(Scope::View, 0), (Scope::Input, 70_000), (Scope::Manage, 140_000)] {
+        let (id, token) = pair(&remote, scope, now);
+        assert_eq!(remote.authenticate(&token, now, ok), Some((id.clone(), Scope::View)));
+        // The approval itself is kept for when the ceiling rises.
+        assert_eq!(remote.devices(now).iter().find(|d| d.id == id).unwrap().scope, scope);
+    }
 }
 
 #[test]

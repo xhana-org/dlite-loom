@@ -71,7 +71,8 @@ export function Pairing(props: { revoked: boolean }) {
         setProblem(() => failure(answer.state));
     }
   }
-  if (resumed) wait(resumed);
+  // Picks a pending request back up after a reload; the signals already hold it.
+  if (resumed) timer = window.setTimeout(() => void poll(resumed), POLL_MS);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();

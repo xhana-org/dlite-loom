@@ -40,12 +40,11 @@ export function installWay(): InstallWay {
   return touch() ? { kind: "manual", steps: MENU_STEPS } : { kind: "none" };
 }
 
-/** Calls `heard` with the current way now and whenever it may have changed. */
+/** Calls `heard` with the new way whenever it may have changed (read `installWay` for now). */
 export function watchInstall(heard: (way: InstallWay) => void): () => void {
   const tell = () => heard(installWay());
   const media = matchMedia("(display-mode: standalone)");
   media.addEventListener("change", tell);
   const stops = STRATEGIES.map((strategy) => strategy.watch(tell));
-  tell();
   return () => { media.removeEventListener("change", tell); for (const stop of stops) stop(); };
 }

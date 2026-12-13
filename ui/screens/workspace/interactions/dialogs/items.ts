@@ -152,8 +152,8 @@ export type RemoteDialogSectionId = "access" | "address" | "code" | "requests" |
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] = [
   { value: "view", label: "조회", hint: "화면과 진행 상황을 보기만 해요." },
-  { value: "input", label: "입력", hint: "조회에 더해 터미널에 입력하고 세션을 열고 닫아요." },
-  { value: "manage", label: "관리", hint: "입력에 더해 설정·레이아웃·Git 작업을 바꿔요." },
+  { value: "input", label: "입력", hint: "조회에 더해 터미널에 입력하고 세션을 열고 닫아요. 원격 실행이 열리기 전까지는 조회만 돼요." },
+  { value: "manage", label: "관리", hint: "입력에 더해 설정·레이아웃·Git 작업을 바꿔요. 원격 실행이 열리기 전까지는 조회만 돼요." },
 ];
 const scopeName = (scope: Scope) => SCOPES.find((s) => s.value === scope)?.label ?? scope;
 
@@ -226,7 +226,8 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSe
     devices: (ctx) => (ctx.view?.status.enabled || ctx.devices.length
       ? ctx.devices.length
         ? ctx.devices.map((d) => ({
-            id: `device:${d.id}`, title: d.name || "이름 없는 기기", aside: scopeName(d.scope),
+            id: `device:${d.id}`, title: d.name || "이름 없는 기기",
+            aside: d.scope === "view" ? scopeName(d.scope) : `${scopeName(d.scope)} 승인 · 지금은 조회`,
             actions: [{ kind: "button", id: "revoke", label: "등록 해제", run: () => ctx.revoke(d.id) }],
             items: [{ kind: "note", id: "seen", text: `마지막 접속 ${ago(d.last_seen_ms, ctx.now)} · 30일 동안 쓰지 않으면 해제돼요.` }],
           }))

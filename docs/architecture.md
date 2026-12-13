@@ -239,8 +239,8 @@
 **서버.** `127.0.0.1`에만 묶는다(기본 47831, 차면 +9까지). 원격 토글은 서버가 아니라 바깥 노출(`RemoteExposure`)만 켜고 끈다. 공개 인터넷 노출(Funnel)은 하지 않고, 사용자가 이미 쓰는 serve 설정은 덮지 않는다(자동 설정이 안 되면 다이얼로그가 수동 방법을 안내).
 
 **주체.**
-- `local`: 루프백 Host(`127.0.0.1:PORT`·`localhost:PORT`, 개발 빌드는 Vite `localhost:1420`도) + 프록시 헤더(`Forwarded`·`X-Forwarded-*`·`Tailscale-User-*`) 없음 + 실행마다 메모리에서 만든 시크릿(IPC `local_session`으로만 전달, 디스크에 없음). 데스크톱 창만 된다.
-- `device`: 원격이 켜져 있고 Host가 노출된 이름일 때, 기기 토큰으로. 권한은 view ⊂ input ⊂ manage.
+- `local`: 근거는 실행마다 메모리에서 만든 시크릿 하나다(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크에 없음). 루프백 Host(`127.0.0.1:PORT`·`localhost:PORT`, 개발 빌드는 Vite `localhost:1420`도)와 프록시 헤더(`Forwarded`·`X-Forwarded-*`·`Tailscale-User-*`) 없음은 시크릿을 받아 주는 자리를 좁힐 뿐이고, 시크릿 없이는 어떤 Host·헤더로도 local이 되지 않는다(`app/host`의 `is_local`).
+- `device`: 원격이 켜져 있고 Host가 노출된 이름일 때, 기기 토큰으로. 권한은 view ⊂ input ⊂ manage이고 승인한 권한은 그대로 저장되지만, 원격 실행(Zero-App 3단계) 전에는 `loom_remote::SCOPE_CEILING`(view)이 실제 권한의 상한이다. 원격에서 입력·관리 명령은 모두 DENIED다.
 - `anonymous`: 나머지. 공개 명령(pair_claim·pair_collect)만.
 
 **권한.** 명령마다 필요한 권한은 `app/host/src/lib.rs`의 `access` 한 곳이 정하고, 표에 없는 명령은 UNKNOWN, 네이티브 명령은 표에 없다. view = 읽기(화면·기록·설정·사용량·git 조회), input = 터미널 시작·입력·닫기·답·링크, 채팅 선택 저장, manage = 설정·배치·레이아웃·이력 저장, 사용량 다시 조회, git 폴더·기준·브랜치 변경, local = 원격 켬/끔·코드·승인·거절·기기 목록·철회. 화면이 감추는 것과 무관하게 서버가 검사한다.

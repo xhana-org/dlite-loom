@@ -25,6 +25,15 @@ pub const MAX_REQUESTS: usize = 4;
 /// A device not seen for this long is dropped and has to pair again.
 pub const IDLE_EXPIRY_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 pub const MAX_DEVICES: usize = 32;
+/// The most a device may do, whatever scope it was approved with. Typing into sessions and
+/// changing settings remotely belong to remote execution (Zero-App phase 3); until that ships,
+/// every device signs in as view. The approved scope is kept, so raising this is the only change.
+pub const SCOPE_CEILING: Scope = Scope::View;
+
+/// `scope`, lowered to [`SCOPE_CEILING`].
+pub fn effective(scope: Scope) -> Scope {
+    if scope > SCOPE_CEILING { SCOPE_CEILING } else { scope }
+}
 /// `last_seen` is saved at most this often; it only has to be good enough for the expiry.
 const SEEN_SAVE_MS: u64 = 60 * 60 * 1000;
 const NAME_CHARS: usize = 40;
@@ -404,7 +413,7 @@ impl<E: RemoteExposure> Remote<E> {
             Some(device) => {
                 let stale = now >= device.last_seen_ms + SEEN_SAVE_MS;
                 device.last_seen_ms = device.last_seen_ms.max(now);
-                (Some((device.id.clone(), device.scope)), stale)
+                (Some((device.id.clone(), effective(device.scope))), stale)
             }
             None => (None, false),
         };
