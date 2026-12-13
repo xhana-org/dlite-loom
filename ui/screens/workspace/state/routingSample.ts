@@ -10,7 +10,6 @@ import { catalogChoices, defaultCatalog } from "./models.ts";
 import type { FileData } from "../../../services/files";
 import type { Project } from "../../../services/bake";
 import { seedDocuments } from "../../../services/bake";
-import { native } from "../../../services/external";
 import pipeline from "../../../assets/paseo/pipeline.json?raw";
 
 const dataset: FileData & {id:string} = JSON.parse(pipeline);
@@ -35,10 +34,10 @@ export function routingSample(): FileData {
   return {project,positions,serial};
 }
 
-/** Bodies for the bundled documents with the generated sections, by node ID; empty outside the desktop app. */
+/** Bodies for the bundled documents with the generated sections, by node ID. */
 export async function seededBodies(project: Project): Promise<Record<string,string>> {
   const nodes = project.nodes.filter(n => Object.hasOwn(sources,n.id) && n.body === sources[n.id]);
-  if (!native || !nodes.length) return {};
+  if (!nodes.length) return {};
   const bodies = await seedDocuments(nodes.map(n => [n.body!, n.path]), true);
   return Object.fromEntries(nodes.map((n,i) => [n.id, bodies[i]!]));
 }

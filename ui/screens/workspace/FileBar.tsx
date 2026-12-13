@@ -1,5 +1,6 @@
 import { FolderOpen, Save, SaveAll as FileSaveAs, Upload, Plus } from "@lucide/solid";
-import { watchClose, closeWindow } from "../../services/window";
+import { subscribe } from "../../services/window";
+import { native, quitApp, quitCancelled, watchQuit } from "../../services/native";
 import { layoutSession } from "./state/layout";
 import { action, createEffect, onSettled, createMemo, createSignal, Show } from "solid-js";
 import { openProject, saveProject, type Target } from "../../services/files";
@@ -69,21 +70,23 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
   });
   async function exitWindow() {
     await layouts.flush();
-    await closeWindow();
+    await quitApp();
   }
   let locked = false;
   let prompt: HTMLDialogElement | undefined;
   function failed() {
     setError(() => "IPC");
   }
-  onSettled(() => watchClose(() => {
+  // Closing the window only hides it to the tray; quitting (tray or app menu) asks here first.
+  const stay = () => void quitCancelled().catch(() => {});
+  onSettled(() => subscribe(() => watchQuit(() => {
     if (locked || prompt?.open) return;
     if (dirty()) prompt?.showModal();
     else void exitWindow().catch(failed);
-  }, failed));
+  }), failed));
 
   async function run(op: Operation, approved = false, exit = false) {
-    if (locked) return;
+    if (locked || (!native && op !== "routing")) return;
     setError(() => undefined);
     if (op !== "save" && op !== "saveAs" && dirty() && !approved) {
       setConfirm(() => op);
@@ -122,7 +125,7 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
           op === "save" ? (target()?.token ?? null) : null,
           data,
         );
-        if (!result) return;
+        if (!result) { if (exit) stay(); return; }
         layouts.saved(result.path,data.positions,layoutRevision === w.state.layoutRevision ? undefined : w.positions());
         setTarget(() => result);
         setSaved(() => revision);
@@ -130,6 +133,7 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
         if (exit && revision === w.state.revision) await exitWindow();
       }
     } catch (reason) {
+      if (exit) stay();
       setError(() => (typeof reason === "string" ? reason : "IPC"));
     } finally {
       if (op === "open" || op === "routing") w.opening(false);
@@ -148,10 +152,10 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
   });
   return (
     <div class={[bar, css.toolbar]}>
-      <dialog ref={prompt} class={css.prompt} aria-label="종료 확인">
+      <dialog ref={prompt} class={css.prompt} aria-label="종료 확인" onCancel={stay}>
         <p>변경 사항을 저장하고 종료할까요?</p>
         <div class={bar}>
-          <button onClick={() => prompt?.close()}>취소</button>
+          <button onClick={() => { prompt?.close(); stay(); }}>취소</button>
           <button onClick={() => {
             prompt?.close();
             void exitWindow().catch(failed);
@@ -198,6 +202,8 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
         <button disabled={busy()} onClick={() => void run("routing")}>
           <Plus/> 새 파이프라인
         </button>
+        {/* Project files and export are the desktop's own file dialogs. */}
+        <Show when={native}>
         <button disabled={busy()} data-tip="Ctrl+O" onClick={() => void run("open")}>
           <FolderOpen/> 열기
         </button>
@@ -214,6 +220,7 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
         >
           <Upload/> 내보내기
         </button>
+        </Show>
       </Show>
       <Show when={error()}>
         <span role="alert" class={css.error}>

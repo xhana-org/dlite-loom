@@ -10,17 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "title": "DliteLoom",
-        "decorations": false,
-        "width": 1664,
-        "height": 1040,
-        "minWidth": 360,
-        "minHeight": 480,
-        "dragDropEnabled": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }

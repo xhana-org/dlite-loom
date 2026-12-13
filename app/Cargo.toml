@@ -5,24 +5,15 @@ version.workspace = true
 
 [lib]
 name = "dliteloom_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+loom_host = { path = "host" }
 loom_storage_io = { path = "../core/storage_io" }
 loom_file = { path = "../integrations/loom_file" }
 skill_bake = { path = "../modules/skill_bake" }
-tauri = { version = "2.13", features = [] }
-serde.workspace = true
-serde_json.workspace = true
-loom_terminal = { path = "../modules/terminal" }
 local_shell = { path = "../integrations/local_shell" }
-loom_quota = { path = "../modules/quota" }
-agent_quota = { path = "../integrations/agent_quota" }
-agent_sessions = { path = "../integrations/agent_sessions" }
-loom_git = { path = "../modules/git" }
-git_cli = { path = "../integrations/git_cli" }
-loom_workspace = { path = "../modules/workspace" }
-loom_policy = { path = "../core/policy" }
+tauri = { version = "2.13", features = ["tray-icon"] }
+serde.workspace = true

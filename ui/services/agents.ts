@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "./host";
 
 /** Provider, model and effort picked in chat. Empty model or effort leaves it to the CLI's own setting. */
 export type Choice = { provider:string; model:string; effort:string };
@@ -9,7 +9,7 @@ export type Catalog = { providers:Provider[]; choice:Choice|null };
 /** A provider (no model) or a model for a provider, typed in by the user. */
 export type Entry = { provider:string; model?:string|null; effort?:string };
 
-export const loadCatalog = () => invoke<Catalog>("agent_catalog");
-export const saveEntry = (entry:Entry, remove=false) => invoke<Catalog>("save_agent_entry",{entry,remove});
-export const saveChoice = (choice:Choice|null) => invoke<void>("save_agent_choice",{choice});
-export const answered = (tab:string, choice:Choice, prompt:string) => invoke<boolean>("terminal_answered",{tab,choice,prompt});
+export const loadCatalog = () => call<Catalog>("agent_catalog");
+export const saveEntry = (entry:Entry, remove=false) => call<Catalog>("save_agent_entry",{entry,remove});
+export const saveChoice = (choice:Choice|null) => call<void>("save_agent_choice",{choice});
+export const answered = (tab:string, choice:Choice, prompt:string) => call<boolean>("terminal_answered",{tab,choice,prompt});

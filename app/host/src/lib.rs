@@ -1,0 +1,277 @@
+//! Composition root, the part every client shares: the command table served over HTTP/WS,
+//! what each command needs ([`access`]), the events, and the web UI files. The desktop shell
+//! (`app/`, Tauri) starts it and keeps only start-up, the window and native features.
+
+mod commands;
+
+use loom_contract::{Access, Principal, Scope};
+use loom_storage_io::{AppData, Record};
+use serde_json::{Value, json};
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
+use web_host::{Asset, Event, Host, Service, Versions};
+
+pub use web_host::PROTOCOL_VERSION;
+
+/// The port the desktop and the remote proxy use; the next ones are tried when it is taken.
+pub const DEFAULT_PORT: u16 = 47831;
+const PORT_TRIES: u16 = 9;
+
+type Terminal = loom_terminal::Console<local_shell::LocalShell>;
+type Quota = loom_quota::Meter<agent_quota::AgentQuota>;
+type Git = loom_git::Workbench<git_cli::GitCli>;
+type Remote = loom_remote::Remote<Exposure>;
+
+/// How remote access reaches the user's devices. The official way is Tailscale Serve;
+/// `Fixed` exists only in development builds of the runner, for testing without a tailnet.
+pub enum Exposure {
+    Tailscale(tailscale::Tailscale),
+    #[cfg(feature = "dev")]
+    Fixed(String),
+}
+
+impl loom_contract::RemoteExposure for Exposure {
+    type Text = String;
+    fn expose(&self, port: u16) -> Result<String, loom_contract::ExposeError<String>> {
+        match self {
+            Exposure::Tailscale(t) => t.expose(port),
+            #[cfg(feature = "dev")]
+            Exposure::Fixed(host) => Ok(host.clone()),
+        }
+    }
+    fn withdraw(&self, port: u16) -> Result<(), loom_contract::ExposeError<String>> {
+        match self {
+            Exposure::Tailscale(t) => t.withdraw(port),
+            #[cfg(feature = "dev")]
+            Exposure::Fixed(_) => Ok(()),
+        }
+    }
+}
+
+pub struct Config {
+    /// The app's data folder.
+    pub data: PathBuf,
+    pub port: u16,
+    /// Loopback names the desktop may also use (the dev server, `localhost:1420`).
+    pub extra_local: Vec<String>,
+    pub app_version: String,
+    pub exposure: Exposure,
+}
+
+pub(crate) struct Core {
+    dir: PathBuf,
+    secret: String,
+    terminal: Terminal,
+    quota: Quota,
+    logs: agent_sessions::AgentLogs,
+    git: Git,
+    remote: Remote,
+    host: OnceLock<Host<Hub>>,
+    versions: Versions,
+}
+
+impl Core {
+    pub(crate) fn data(&self) -> AppData {
+        AppData(self.dir.clone())
+    }
+
+    pub(crate) fn publish(&self, name: &'static str, access: Access, data: Value) {
+        if let Some(host) = self.host.get() {
+            host.publish(Event { name, access, data });
+        }
+    }
+
+    pub(crate) fn port(&self) -> u16 {
+        self.host.get().map_or(0, Host::port)
+    }
+
+    pub(crate) fn save_remote(&self) -> impl Fn(&loom_remote::Saved) -> loom_remote::Result<()> + '_ {
+        move |saved| self.data().access(Record::Remote, |path| loom_file::write_app_json(path, saved))
+    }
+
+    /// Ends sockets of devices `drop` picks (revoked, or all when remote access turns off).
+    pub(crate) fn disconnect(&self, drop: impl Fn(&String) -> bool) {
+        if let Some(host) = self.host.get() {
+            host.disconnect(drop);
+        }
+    }
+}
+
+/// The service the web host runs.
+pub struct Hub(Arc<Core>);
+
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// What each command needs. Every level includes the ones below it; `Local` is the desktop app
+/// only. Native features (file dialogs, drops, scripts, project files) are not here at all:
+/// they stay on the desktop's own IPC.
+pub fn access(name: &str) -> Option<Access> {
+    use Scope::*;
+    Some(match name {
+        "pair_claim" | "pair_collect" => Access::Public,
+        "templates" | "seed_documents" | "graph_rules" | "bake" | "plan_export" | "default_report_directory"
+        | "load_layout" | "usage_history" | "terminal_frame" | "terminal_chat" | "terminal_activity"
+        | "terminal_rest" | "workspace_layout" | "agent_catalog" | "quota_snapshot" | "settings"
+        | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
+        // Input drives a shell, which can already read what the shell can.
+        "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link"
+        | "save_agent_choice" => Access::Device(Input),
+        "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_usage_history"
+        | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),
+        "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
+        | "remote_deny" | "remote_devices" | "remote_revoke" => Access::Local,
+        _ => return None,
+    })
+}
+
+impl Service for Hub {
+    type Id = String;
+
+    fn authenticate(&self, credential: &str, local: bool) -> Principal<String> {
+        if local && loom_remote::same(credential, &self.0.secret) {
+            return Principal::Local;
+        }
+        match self.0.remote.authenticate(credential, now_ms(), self.0.save_remote()) {
+            Some((id, scope)) => Principal::Device { id, scope },
+            None => Principal::Anonymous,
+        }
+    }
+
+    fn access(&self, name: &str) -> Option<Access> {
+        access(name)
+    }
+
+    async fn call(&self, caller: &Principal<String>, name: &str, args: Value) -> Result<Value, Value> {
+        let core = self.0.clone();
+        let caller = caller.clone();
+        let name = name.to_owned();
+        tokio::task::spawn_blocking(move || commands::run(&core, &caller, &name, args))
+            .await
+            .unwrap_or_else(|_| Err(json!("FAILED")))
+    }
+
+    fn remote_host(&self) -> Option<String> {
+        self.0.remote.host()
+    }
+
+    fn asset(&self, path: &str) -> Option<Asset> {
+        let file = Ui::get(path)?;
+        Some(Asset { bytes: file.data, mime: mime(path), immutable: path.starts_with("assets/") })
+    }
+
+    fn versions(&self) -> Versions {
+        self.0.versions.clone()
+    }
+}
+
+#[derive(rust_embed::Embed)]
+#[folder = "../../dist"]
+#[allow_missing = true]
+struct Ui;
+
+fn mime(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "webmanifest" => "application/manifest+json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "ico" => "image/x-icon",
+        "wasm" => "application/wasm",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The UI build's identity: a hash of its entry page, which names every hashed bundle.
+fn asset_version() -> String {
+    use sha2::Digest;
+    match Ui::get("index.html") {
+        Some(file) => sha2::Sha256::digest(&file.data).iter().take(8).map(|b| format!("{b:02x}")).collect(),
+        None => "dev".into(),
+    }
+}
+
+/// A started host. Dropping it changes nothing; call [`Running::shutdown`] to quit.
+pub struct Running {
+    core: Arc<Core>,
+}
+
+impl Running {
+    pub fn port(&self) -> u16 {
+        self.core.port()
+    }
+
+    /// The desktop's own sign-in, handed to its window over IPC only. Made anew each run and
+    /// never written anywhere.
+    pub fn secret(&self) -> &str {
+        &self.core.secret
+    }
+
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/", self.port())
+    }
+
+    /// Ends every shell, then stops the server and closes every socket.
+    pub fn shutdown(&self) {
+        self.core.terminal.close_all();
+        if let Some(host) = self.core.host.get() {
+            host.shutdown();
+        }
+    }
+}
+
+/// Loads settings.json (taking the usage view from quota-view.json, where it used to live,
+/// if settings.json has none) and tells every client about each change.
+fn wire_settings(core: &Arc<Core>) {
+    let store = loom_policy::store();
+    let data = core.data();
+    let file = data.access(Record::Settings, loom_file::read_app_json::<Value>);
+    let older = data.access(Record::QuotaView, loom_file::read_app_json::<Option<bool>>).ok().flatten();
+    store.load(file, older.map(|used| (loom_policy::USAGE_SHOW_USED, used.into())));
+    let weak = Arc::downgrade(core);
+    store.subscribe(move |_| {
+        if let Some(core) = weak.upgrade() {
+            core.publish("settings-changed", Access::Device(Scope::View), json!(loom_policy::store().view()));
+        }
+    });
+}
+
+/// Binds the loopback port and builds everything. Returns the handle and the server task,
+/// which the caller runs on its async runtime.
+pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future::Future<Output = ()> + Send + 'static)> {
+    local_shell::set_env(loom_terminal::shell_env());
+    let secret = loom_remote::secret::<32>().map_err(|_| std::io::Error::other("random"))?;
+    let data = AppData(config.data.clone());
+    let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
+    let core = Arc::new(Core {
+        dir: config.data,
+        secret,
+        terminal: Terminal::default(),
+        quota: Quota::default(),
+        logs: agent_sessions::AgentLogs::default(),
+        git: Git::default(),
+        remote: Remote::new(config.exposure, saved),
+        host: OnceLock::new(),
+        versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
+    });
+    wire_settings(&core);
+    let listener = web_host::bind(config.port, PORT_TRIES).await?;
+    let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
+    let _ = core.host.set(host);
+    // Remote access left on: expose again (the CLI can be slow, so off the start path).
+    let restore = core.clone();
+    tokio::task::spawn_blocking(move || {
+        restore.remote.restore(restore.port());
+        restore.publish("remote-changed", Access::Local, Value::Null);
+    });
+    Ok((Running { core }, server))
+}

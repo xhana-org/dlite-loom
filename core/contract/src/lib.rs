@@ -158,9 +158,96 @@ pub trait AgentSessions {
     fn turns(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<Self::Turns>;
 }
 
+// Remote access: who may call the host and how a loopback server is reached from the user's
+// own devices. Owner: the remote_access module (devices and their scopes, the exposure state).
+
+/// How far a paired device may reach. Each level includes the ones before it:
+/// `View` reads, `Input` also drives sessions, `Manage` also changes app settings and layout.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum Scope {
+    View,
+    Input,
+    Manage,
+}
+
+/// Who a request comes from. `Local` is the desktop app on this computer, proven by a secret it
+/// got over its own IPC; it is never granted for coming in over loopback alone.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Principal<Id> {
+    /// Not signed in: may only pair.
+    Anonymous,
+    Device { id: Id, scope: Scope },
+    Local,
+}
+
+/// What a command or event needs from its caller.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    /// Anyone, signed in or not (pairing, versions).
+    Public,
+    /// A paired device with at least this scope, or the desktop app.
+    Device(Scope),
+    /// The desktop app only: remote access, devices, security settings.
+    Local,
+}
+
+impl<Id> Principal<Id> {
+    pub fn allows(&self, access: Access) -> bool {
+        match (self, access) {
+            (_, Access::Public) | (Principal::Local, _) => true,
+            (Principal::Device { scope, .. }, Access::Device(need)) => *scope >= need,
+            _ => false,
+        }
+    }
+}
+
+/// Why a loopback port could not be made reachable from the user's devices.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ExposeError<S> {
+    /// The tool that does it is not installed.
+    Missing,
+    /// It is installed but not signed in or not running.
+    Stopped,
+    /// The private network has no HTTPS certificates for this computer.
+    NoHttps,
+    /// The HTTPS address already serves something else; the user's setup is left as it is.
+    Taken,
+    /// The address is open to the public internet; remote access refuses to run there.
+    Public,
+    /// Anything else, with the tool's own message.
+    Failed(S),
+}
+
+/// Makes a loopback port reachable over HTTPS from the user's own private network only (never
+/// the public internet), without touching what the user set up for other addresses.
+pub trait RemoteExposure {
+    type Text: AsRef<str>;
+    /// Exposes `port` and returns the host name it is reachable at (`pc.example.ts.net`).
+    /// Calling it again for the same port keeps what is there.
+    fn expose(&self, port: u16) -> Result<Self::Text, ExposeError<Self::Text>>;
+    /// Removes only what `expose` set up for `port`.
+    fn withdraw(&self, port: u16) -> Result<(), ExposeError<Self::Text>>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::Agent;
+
+    #[test]
+    fn scopes_include_the_ones_below_and_local_reaches_everything() {
+        use super::{Access, Principal, Scope};
+        let input: Principal<u8> = Principal::Device { id: 1, scope: Scope::Input };
+        assert!(input.allows(Access::Device(Scope::View)));
+        assert!(input.allows(Access::Device(Scope::Input)));
+        assert!(!input.allows(Access::Device(Scope::Manage)));
+        assert!(!input.allows(Access::Local));
+        let manage: Principal<u8> = Principal::Device { id: 1, scope: Scope::Manage };
+        assert!(!manage.allows(Access::Local));
+        assert!(Principal::<u8>::Local.allows(Access::Local));
+        assert!(Principal::<u8>::Anonymous.allows(Access::Public));
+        assert!(!Principal::<u8>::Anonymous.allows(Access::Device(Scope::View)));
+    }
 
     #[test]
     fn every_agent_round_trips_its_key_and_launchers() {

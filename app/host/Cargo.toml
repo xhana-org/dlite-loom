@@ -1,0 +1,35 @@
+[package]
+name = "loom_host"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+loom_storage_io = { path = "../../core/storage_io" }
+loom_policy = { path = "../../core/policy" }
+loom_file = { path = "../../integrations/loom_file" }
+skill_bake = { path = "../../modules/skill_bake" }
+loom_terminal = { path = "../../modules/terminal" }
+local_shell = { path = "../../integrations/local_shell" }
+loom_quota = { path = "../../modules/quota" }
+agent_quota = { path = "../../integrations/agent_quota" }
+agent_sessions = { path = "../../integrations/agent_sessions" }
+loom_git = { path = "../../modules/git" }
+git_cli = { path = "../../integrations/git_cli" }
+loom_workspace = { path = "../../modules/workspace" }
+loom_remote = { path = "../../modules/remote_access" }
+web_host = { path = "../../integrations/web_host" }
+tailscale = { path = "../../integrations/tailscale" }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
+rust-embed = "8"
+sha2 = "0.10"
+
+[features]
+# Development runner only: serves without Tauri and can fake the remote address.
+dev = []
+
+[[example]]
+name = "serve"
+required-features = ["dev"]

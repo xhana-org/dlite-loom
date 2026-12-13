@@ -1,0 +1,191 @@
+use super::*;
+use std::cell::{Cell, RefCell};
+
+#[derive(Default)]
+struct FakeExposure {
+    refuse: Option<ExposeError<String>>,
+    withdrawn: Cell<u32>,
+}
+
+impl RemoteExposure for FakeExposure {
+    type Text = String;
+    fn expose(&self, _port: u16) -> std::result::Result<String, ExposeError<String>> {
+        match &self.refuse {
+            Some(error) => Err(error.clone()),
+            None => Ok("PC.Example.ts.net.".into()),
+        }
+    }
+    fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
+        self.withdrawn.set(self.withdrawn.get() + 1);
+        Ok(())
+    }
+}
+
+// The exposure is not Sync because of the Cell; Remote only needs it behind the lock here.
+fn on() -> Remote<FakeExposure> {
+    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    remote.enable(8080, |_| Ok(()));
+    remote
+}
+
+fn ok(_: &Saved) -> Result<()> {
+    Ok(())
+}
+
+fn pair(remote: &Remote<FakeExposure>, scope: Scope, now: u64) -> (String, String) {
+    let code = remote.new_code(now).unwrap();
+    let request = remote.claim(&code.code, "iPhone", now).unwrap();
+    remote.approve(&request, scope, now, ok).unwrap();
+    match remote.collect(&request, now) {
+        Collected::Approved { device, token, .. } => (device, token),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn enabling_exposes_and_saves_only_on_success() {
+    let saved = RefCell::new(None);
+    let remote = Remote::new(FakeExposure { refuse: Some(ExposeError::Public), ..Default::default() }, Saved::default());
+    let status = remote.enable(1, |s| { *saved.borrow_mut() = Some(s.clone()); Ok(()) });
+    assert!(!status.enabled);
+    assert_eq!(status.problem, Some("PUBLIC"));
+    assert!(saved.borrow().is_none());
+
+    let remote = on();
+    let status = remote.status();
+    assert!(status.enabled);
+    assert_eq!(status.host.as_deref(), Some("pc.example.ts.net"));
+    assert_eq!(remote.host().as_deref(), Some("pc.example.ts.net"));
+}
+
+#[test]
+fn a_failed_write_does_not_turn_remote_on() {
+    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    let status = remote.enable(1, |_| Err("WRITE"));
+    assert!(!status.enabled);
+    assert_eq!(status.problem, Some("WRITE"));
+    assert_eq!(remote.host(), None);
+}
+
+#[test]
+fn codes_need_remote_on() {
+    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    assert_eq!(remote.new_code(0), Err("REMOTE_OFF"));
+    assert_eq!(remote.claim("000000", "x", 0), Err("REMOTE_OFF"));
+}
+
+#[test]
+fn a_code_has_six_digits_and_is_used_once() {
+    let remote = on();
+    let code = remote.new_code(0).unwrap();
+    assert_eq!(code.code.len(), 6);
+    assert!(code.code.bytes().all(|b| b.is_ascii_digit()));
+    assert_eq!(code.expires_ms, CODE_TTL_MS);
+    assert!(remote.claim(&code.code, "phone", 1).is_ok());
+    assert_eq!(remote.claim(&code.code, "phone", 2), Err("CODE_INVALID"));
+}
+
+#[test]
+fn a_code_expires() {
+    let remote = on();
+    let code = remote.new_code(0).unwrap();
+    assert_eq!(remote.claim(&code.code, "phone", CODE_TTL_MS), Err("CODE_INVALID"));
+}
+
+#[test]
+fn wrong_tries_burn_the_code() {
+    let remote = on();
+    let code = remote.new_code(0).unwrap();
+    let wrong = if code.code == "000000" { "000001" } else { "000000" };
+    for _ in 0..CODE_TRIES {
+        assert_eq!(remote.claim(wrong, "x", 1), Err("CODE_INVALID"));
+    }
+    assert_eq!(remote.claim(&code.code, "x", 1), Err("CODE_INVALID"));
+}
+
+#[test]
+fn claims_are_limited_per_minute() {
+    let remote = on();
+    for _ in 0..CLAIMS_PER_MINUTE {
+        let _ = remote.claim("nope", "x", 10);
+    }
+    let code = remote.new_code(10).unwrap();
+    assert_eq!(remote.claim(&code.code, "x", 20), Err("BUSY"));
+    assert!(remote.claim(&code.code, "x", 60_011).is_ok());
+}
+
+#[test]
+fn the_token_is_given_once_and_only_its_hash_is_saved() {
+    let remote = on();
+    let saved = RefCell::new(Saved::default());
+    let code = remote.new_code(0).unwrap();
+    let request = remote.claim(&code.code, "Pixel\n\u{7}  Chrome", 0).unwrap();
+    assert_eq!(remote.collect(&request, 0), Collected::Waiting);
+    assert_eq!(remote.requests(0).len(), 1);
+    let view = remote.approve(&request, Scope::Input, 0, |s| { *saved.borrow_mut() = s.clone(); Ok(()) }).unwrap();
+    assert_eq!(view.name, "Pixel  Chrome");
+    let token = match remote.collect(&request, 1) {
+        Collected::Approved { token, scope, .. } => { assert_eq!(scope, Scope::Input); token }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(remote.collect(&request, 1), Collected::Gone);
+    let saved = saved.borrow();
+    assert_eq!(saved.devices.len(), 1);
+    assert!(!saved.devices[0].token_hash.contains(&token));
+    assert_ne!(saved.devices[0].token_hash, token);
+    assert_eq!(remote.authenticate(&token, 2, ok), Some((view.id, Scope::Input)));
+    assert_eq!(remote.authenticate("guess", 2, ok), None);
+}
+
+#[test]
+fn denied_and_stale_requests() {
+    let remote = on();
+    let code = remote.new_code(0).unwrap();
+    let request = remote.claim(&code.code, "x", 0).unwrap();
+    remote.deny(&request).unwrap();
+    assert_eq!(remote.collect(&request, 1), Collected::Denied);
+    assert_eq!(remote.approve(&request, Scope::View, 1, ok).unwrap_err(), "UNKNOWN");
+
+    let code = remote.new_code(0).unwrap();
+    let request = remote.claim(&code.code, "x", 0).unwrap();
+    assert_eq!(remote.collect(&request, REQUEST_TTL_MS), Collected::Gone);
+}
+
+#[test]
+fn revoking_stops_the_token() {
+    let remote = on();
+    let (device, token) = pair(&remote, Scope::Manage, 0);
+    remote.revoke(&device, ok).unwrap();
+    assert_eq!(remote.authenticate(&token, 1, ok), None);
+    assert!(remote.devices(1).is_empty());
+}
+
+#[test]
+fn turning_remote_off_stops_every_token_and_pending_pairing() {
+    let remote = on();
+    let (_, token) = pair(&remote, Scope::View, 0);
+    let code = remote.new_code(0).unwrap();
+    remote.disable(8080, ok);
+    assert_eq!(remote.exposure.withdrawn.get(), 1);
+    assert_eq!(remote.authenticate(&token, 1, ok), None);
+    assert_eq!(remote.claim(&code.code, "x", 1), Err("REMOTE_OFF"));
+    // Devices stay paired for when it is turned on again.
+    remote.enable(8080, ok);
+    assert!(remote.authenticate(&token, 2, ok).is_some());
+}
+
+#[test]
+fn idle_devices_expire_and_use_keeps_them() {
+    let remote = on();
+    let (_, token) = pair(&remote, Scope::View, 0);
+    let later = IDLE_EXPIRY_MS - 1;
+    assert!(remote.authenticate(&token, later, ok).is_some());
+    assert!(remote.authenticate(&token, later + IDLE_EXPIRY_MS - 1, ok).is_some());
+    assert_eq!(remote.authenticate(&token, later + 2 * IDLE_EXPIRY_MS, ok), None);
+}
+
+#[test]
+fn the_qr_holds_an_svg() {
+    let svg = address_qr("https://pc.example.ts.net/").unwrap();
+    assert!(svg.starts_with("<?xml") || svg.starts_with("<svg"));
+}

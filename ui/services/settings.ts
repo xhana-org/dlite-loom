@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { call, listen } from "./host";
 
 /** The backend (core/policy) owns the keys, their defaults and limits; this mirrors their names and types. */
 export type SettingValues = {
@@ -22,8 +21,8 @@ export type SettingsView = {
   problem:"FORMAT"|"READ"|null;
 };
 
-export const loadSettings = () => invoke<SettingsView>("settings");
+export const loadSettings = () => call<SettingsView>("settings");
 /** Saves changed keys and returns everything as the backend kept it (counts pulled within limits). */
-export const saveSettings = (changes:Partial<SettingValues>) => invoke<SettingsView>("save_settings",{changes});
+export const saveSettings = (changes:Partial<SettingValues>) => call<SettingsView>("save_settings",{changes});
 export const onSettingsChanged = (heard:(view:SettingsView)=>void) =>
-  listen<SettingsView>("settings-changed",event=>heard(event.payload));
+  listen<SettingsView>("settings-changed",heard);

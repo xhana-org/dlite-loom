@@ -64,3 +64,4 @@ export const fill = style({height:"100%", background:c.mint});
 globalStyle(`${fill}.${level.warn}`, {background:c.gold});
 globalStyle(`${fill}.${level.full}`, {background:c.danger});
 export const meterAside = style({gridColumn:"1 / -1", color:c.textMuted, fontSize:"0.75em", marginTop:-2});
+export const picture = style({display:"block", width:"min(220px,60vw)", aspectRatio:"1", margin:`${p.sm} auto`, borderRadius:r.sm});

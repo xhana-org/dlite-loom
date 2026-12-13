@@ -1,5 +1,4 @@
 import { loadLayout, saveLayout, type FileData } from "../../../services/files";
-import { native } from "../../../services/external";
 import { presetId } from "./routingSample";
 
 type Positions = FileData["positions"];
@@ -12,7 +11,6 @@ export function layoutSession(initial:Positions, failed:()=>void) {
   let epoch = 0;
 
   function persist(positions:Positions | null) {
-    if (!native) return;
     epoch++;
     const dataset = key;
     const data = positions ? {baseline,positions} : null;
@@ -24,7 +22,7 @@ export function layoutSession(initial:Positions, failed:()=>void) {
     const dataset = identity(path);
     const ticket = ++epoch;
     await pending;
-    const saved = native ? await loadLayout(dataset).catch(() => { failed(); return null; }) : null;
+    const saved = await loadLayout(dataset).catch(() => { failed(); return null; });
     if (ticket !== epoch) return false;
     key = dataset;
     baseline = original;

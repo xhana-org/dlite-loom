@@ -1,4 +1,6 @@
 import type { QuotaReport } from "../../../../services/quota";
+import type { RemoteCode, RemoteDevice, RemoteRequest, RemoteView } from "../../../../services/remote";
+import type { Scope } from "../../../../services/host";
 import type { SettingKey, SettingRule, SettingValues } from "../../../../services/settings";
 import { ERRORS, level, percent, resetTime, windowName } from "../../quota/format.ts";
 import { GROUPS, type Row } from "../../settings/catalog.ts";
@@ -38,7 +40,6 @@ export interface SettingsDialogContext {
   /** 키별 한도와 기본값. 앱 밖(브라우저 미리보기)이나 읽기 전에는 비어 있다. */
   rules: SettingRule[];
   problem: "FORMAT" | "READ" | null;
-  native: boolean;
   /** 마지막 저장 실패 글(없으면 ""). */
   failure: string;
   save: (key: SettingKey, value: number | boolean) => void;
@@ -55,7 +56,7 @@ const PROBLEMS = {
 function settingItem(row: Row, ctx: SettingsDialogContext): DialogItem {
   const rule = ctx.rules.find((r) => r.key === row.key);
   if (!rule)
-    return { kind: "note", id: row.key, label: row.label, hint: row.hint, text: ctx.native ? "불러오는 중…" : "앱에서 열면 바꿀 수 있어요" };
+    return { kind: "note", id: row.key, label: row.label, hint: row.hint, text: "불러오는 중…" };
   if (rule.kind === "count")
     return {
       kind: "count", id: row.key, label: row.label, hint: row.hint, unit: row.unit,
@@ -122,4 +123,115 @@ export const QUOTA_DIALOG_SPECS: DialogSpecs<QuotaDialogItemId, QuotaDialogSecti
   sections: {
     agents: (ctx) => ctx.reports.map((r) => agentSection(r, ctx)),
   },
+};
+
+// ── 원격 접근 ─────────────────────────────────────────────────────────────────
+
+/** 원격 접근 창(타이틀바, 데스크톱에서만). 값은 모두 호스트(modules/remote_access) 것이다. */
+export interface RemoteDialogContext {
+  view: RemoteView | null;
+  code: RemoteCode | null;
+  requests: RemoteRequest[];
+  devices: RemoteDevice[];
+  /** 요청마다 고른 권한(고르기 전엔 view). */
+  chosen: Record<string, Scope>;
+  /** 켜고 끄는 중. */
+  busy: boolean;
+  failure: string;
+  now: number;
+  toggle: (on: boolean) => void;
+  newCode: () => void;
+  choose: (request: string, scope: Scope) => void;
+  approve: (request: string) => void;
+  deny: (request: string) => void;
+  revoke: (device: string) => void;
+  close: () => void;
+}
+export type RemoteDialogItemId = "close" | "problem";
+export type RemoteDialogSectionId = "access" | "address" | "code" | "requests" | "devices";
+
+export const SCOPES: readonly { value: Scope; label: string; hint: string }[] = [
+  { value: "view", label: "조회", hint: "화면과 진행 상황을 보기만 해요." },
+  { value: "input", label: "입력", hint: "조회에 더해 터미널에 입력하고 세션을 열고 닫아요." },
+  { value: "manage", label: "관리", hint: "입력에 더해 설정·레이아웃·Git 작업을 바꿔요." },
+];
+const scopeName = (scope: Scope) => SCOPES.find((s) => s.value === scope)?.label ?? scope;
+
+const SERVE = (port: number) => `tailscale serve --bg --https=443 http://127.0.0.1:${port}`;
+/** 자동 설정이 안 될 때의 수동 안내. 사용자 설정은 건드리지 않았다는 점을 함께 알린다. */
+export function exposeProblem(problem: string, port: number, detail?: string | null): string {
+  switch (problem) {
+    case "MISSING": return "Tailscale을 찾지 못했어요. Tailscale을 설치하고 로그인한 뒤 다시 켜 주세요.";
+    case "STOPPED": return "Tailscale이 꺼져 있거나 로그인되지 않았어요. Tailscale을 켜고 로그인한 뒤 다시 켜 주세요.";
+    case "NO_HTTPS": return "tailnet에서 HTTPS 인증서가 꺼져 있어요. Tailscale 관리 콘솔의 DNS 설정에서 MagicDNS와 HTTPS Certificates를 켠 뒤 다시 켜 주세요.";
+    case "TAKEN": return `이 컴퓨터의 Tailscale Serve 443 포트를 다른 설정이 쓰고 있어 그대로 두었어요. 정리한 뒤 다시 켜거나 직접 실행하세요: ${SERVE(port)}`;
+    case "PUBLIC": return "443 포트가 Funnel(공개 인터넷)로 열려 있어 그대로 두었어요. 공개 노출은 지원하지 않아요. Funnel을 끈 뒤 다시 켜 주세요.";
+    default: return `Tailscale 설정에 실패했어요${detail ? `(${detail})` : ""}. 직접 실행해 보세요: ${SERVE(port)}`;
+  }
+}
+
+const ago = (ms: number, now: number) => {
+  const minutes = Math.max(0, Math.round((now - ms) / 60000));
+  if (minutes < 60) return minutes < 1 ? "방금" : `${minutes}분 전`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours}시간 전` : `${Math.round(hours / 24)}일 전`;
+};
+
+export const REMOTE_DIALOG_SPECS: DialogSpecs<RemoteDialogItemId, RemoteDialogSectionId, RemoteDialogContext> = {
+  items: {
+    close: (ctx) => closeButton(ctx.close),
+    problem: (ctx) => {
+      const status = ctx.view?.status;
+      return status?.enabled && status.problem
+        ? { kind: "note", id: "problem", tone: "warn", text: exposeProblem(status.problem, ctx.view!.port, status.detail) }
+        : null;
+    },
+  },
+  sections: {
+    access: (ctx) => ({
+      id: "access", title: "원격 접근",
+      items: [
+        { kind: "choice", id: "enabled", label: "휴대폰에서 접속 허용",
+          hint: "Tailscale로 같은 tailnet의 기기에서만 열려요. 공개 인터넷(Funnel)에는 열지 않아요.",
+          options: [{ value: "off", label: "끔" }, { value: "on", label: "켬" }],
+          value: ctx.view?.status.enabled ? "on" : "off", pick: (value) => ctx.toggle(value === "on") },
+        ...(ctx.busy ? [{ kind: "note" as const, id: "busy", text: "설정하는 중…" }] : []),
+      ],
+    }),
+    address: (ctx) => (ctx.view?.url
+      ? { id: "address", title: "접속 주소", items: [
+          { kind: "note", id: "url", label: "주소", text: ctx.view.url, hint: "휴대폰 카메라로 QR을 찍어 열고, 홈 화면에 추가하세요." },
+          ...(ctx.view.qr ? [{ kind: "picture" as const, id: "qr", src: `data:image/svg+xml;utf8,${encodeURIComponent(ctx.view.qr)}`, alt: `접속 주소 QR: ${ctx.view.url}` }] : []),
+        ] }
+      : null),
+    code: (ctx) => (ctx.view?.status.enabled
+      ? { id: "code", title: "기기 등록",
+          actions: [{ kind: "button", id: "new-code", label: ctx.code ? "새 코드" : "코드 받기", run: ctx.newCode }],
+          items: ctx.code && ctx.code.expires_ms > ctx.now
+            ? [{ kind: "note", id: "code", label: ctx.code.code,
+                text: `${Math.max(1, Math.ceil((ctx.code.expires_ms - ctx.now) / 60000))}분 안에 입력`,
+                hint: "홈 화면 앱에서 이 코드를 입력하면 아래에 요청이 떠요. 한 번만 쓸 수 있어요." }]
+            : [],
+          empty: "코드를 받아 휴대폰의 홈 화면 앱에 입력하세요." }
+      : null),
+    requests: (ctx) => ctx.requests.map((r) => ({
+      id: `request:${r.id}`, title: r.name || "이름 없는 기기", aside: `${ago(r.created_ms, ctx.now)} 요청`,
+      actions: [
+        { kind: "button", id: "deny", label: "거절", run: () => ctx.deny(r.id) },
+        { kind: "button", id: "approve", label: "승인", primary: true, run: () => ctx.approve(r.id) },
+      ],
+      items: [{ kind: "select", id: "scope", label: "권한", options: SCOPES,
+        value: ctx.chosen[r.id] ?? "view", pick: (value) => ctx.choose(r.id, value as Scope) }],
+    })),
+    devices: (ctx) => (ctx.view?.status.enabled || ctx.devices.length
+      ? ctx.devices.length
+        ? ctx.devices.map((d) => ({
+            id: `device:${d.id}`, title: d.name || "이름 없는 기기", aside: scopeName(d.scope),
+            actions: [{ kind: "button", id: "revoke", label: "등록 해제", run: () => ctx.revoke(d.id) }],
+            items: [{ kind: "note", id: "seen", text: `마지막 접속 ${ago(d.last_seen_ms, ctx.now)} · 30일 동안 쓰지 않으면 해제돼요.` }],
+          }))
+        : { id: "devices", title: "등록된 기기", items: [], empty: "아직 등록된 기기가 없어요." }
+      : null),
+  },
+  status: (ctx) => ctx.failure || undefined,
 };

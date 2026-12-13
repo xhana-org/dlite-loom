@@ -1,5 +1,4 @@
 import { createSignal } from "solid-js";
-import { native } from "../../../services/external";
 import { closeDialog, openDialog } from "../interactions/dialog";
 import { buildSettingsDialog } from "../interactions/dialogs";
 import { changeSetting, settingsView } from "../state/settings";
@@ -13,7 +12,6 @@ export function openSettings() {
     values:settingsView().values,
     rules:settingsView().keys,
     problem:settingsView().problem,
-    native,
     failure:failure(),
     save:(key,value)=>{
       setFailure(()=>"");

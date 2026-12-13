@@ -8,7 +8,7 @@ import { Inspector } from "./inspector/Inspector";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { ExportDialog } from "./exportDialog/ExportDialog";
 import type { FileData } from "../../services/files";
-import { importDocuments, native, watchDropZone } from "../../services/external";
+import { importDocuments, watchDropZone } from "../../services/external";
 import { loadLayout, saveLayout, type Layout } from "../../services/workspaces";
 import { close as closeSession } from "../../services/terminal";
 import * as tabs from "./state/workspaces";
@@ -23,6 +23,7 @@ import { Terminal } from "./terminal/Terminal";
 import { ContextMenu } from "./contextMenu/ContextMenu";
 import { Dialog } from "./dialog/Dialog";
 import { openSettings } from "./settings/openSettings";
+import { openRemote } from "./remote/openRemote";
 import { setting, startSettings } from "./state/settings";
 
 function Board(props:{edit:(id:string)=>void}) {
@@ -38,7 +39,7 @@ function Board(props:{edit:(id:string)=>void}) {
   </div>;
 }
 
-/** Shown outside the desktop app, where nothing is saved (the backend owns the real starter). */
+/** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
   workspaces:[{ id:"w1", name:"작업 1", folder:null, collapsed:false, tabs:[{ id:"t1", name:"터미널 1" }], active:"t1" }],
   active:"w1",
@@ -90,7 +91,6 @@ export function Workspace() {
     if (next === latest) return;
     const removed = tabs.removedTabs(latest, next);
     show(next, removed);
-    if (!native) return;
     for (const id of removed) void closeSession(id).catch(() => {});
     if (!persist) return;
     saving = saving.then(() => saveLayout(next)).then(() => {}, () => {
@@ -110,7 +110,6 @@ export function Workspace() {
   /** A tab's starting folder, read when its shell starts. */
   const folderOf = (tab: string) => { const l = layout(); return (l && tabs.ownerOf(l, tab)?.folder) ?? null; };
   onSettled(() => {
-    if (!native) { show(PREVIEW_LAYOUT, []); return; }
     loadLayout().then(saved => { persist = true; show(saved, []); }, () => {
       setNotice(() => "workspaces.json을 읽지 못해 이번 실행의 워크스페이스는 저장하지 않습니다.");
       show(PREVIEW_LAYOUT, []);
@@ -172,7 +171,7 @@ export function Workspace() {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
-    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles} openSettings={openSettings}/>
+    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles} openSettings={openSettings} openRemote={openRemote}/>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>

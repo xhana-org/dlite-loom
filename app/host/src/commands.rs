@@ -1,0 +1,495 @@
+//! The command table: each command's arguments (named as the screen sends them) and the module
+//! call it routes to. Access was checked by the web host before a command gets here.
+
+use crate::{Core, now_ms};
+use loom_contract::{Access, Principal, Scope};
+use loom_storage_io::Record;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+type Answer = Result<Value, Value>;
+
+fn args<T: DeserializeOwned>(value: Value) -> Result<T, Value> {
+    serde_json::from_value(value).map_err(|_| json!("ARGS"))
+}
+
+fn ok<T: Serialize>(value: T) -> Answer {
+    serde_json::to_value(value).map_err(|_| json!("FORMAT"))
+}
+
+fn done<T: Serialize, E: Serialize>(result: Result<T, E>) -> Answer {
+    match result {
+        Ok(value) => ok(value),
+        Err(error) => Err(serde_json::to_value(error).unwrap_or_else(|_| json!("FAILED"))),
+    }
+}
+
+/// Model key ("provider/model/effort") → recently written "when to use" notes.
+type UsageHistory = std::collections::BTreeMap<String, Vec<String>>;
+
+#[derive(Deserialize)]
+struct Tab {
+    tab: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Start {
+    tab: String,
+    cols: u16,
+    rows: u16,
+    settle_ms: Option<u64>,
+    directory: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+struct TabInput {
+    tab: String,
+    input: loom_terminal::Input,
+}
+
+#[derive(Deserialize)]
+struct TabTarget {
+    tab: String,
+    target: String,
+}
+
+#[derive(Deserialize)]
+struct Answered {
+    tab: String,
+    choice: loom_terminal::Choice,
+    prompt: String,
+}
+
+#[derive(Deserialize)]
+struct FrameArgs {
+    tab: String,
+    chat: bool,
+}
+
+#[derive(Deserialize)]
+struct ChatArgs {
+    tab: String,
+    cursor: loom_terminal::ChatCursor,
+}
+
+#[derive(Deserialize)]
+struct Activity {
+    tab: String,
+    turn: u64,
+}
+
+#[derive(Deserialize)]
+struct Seed {
+    documents: Vec<(String, String)>,
+    preset: bool,
+}
+
+#[derive(Deserialize)]
+struct Bake {
+    project: skill_bake::Project,
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct Data {
+    data: skill_bake::Document,
+}
+
+#[derive(Deserialize)]
+struct LayoutKey {
+    key: String,
+}
+
+#[derive(Deserialize)]
+struct SaveLayout {
+    key: String,
+    layout: Option<skill_bake::Layout>,
+}
+
+#[derive(Deserialize)]
+struct History {
+    history: UsageHistory,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    entry: loom_terminal::CustomEntry,
+    remove: bool,
+}
+
+#[derive(Deserialize)]
+struct ChoiceArgs {
+    choice: Option<loom_terminal::Choice>,
+}
+
+#[derive(Deserialize)]
+struct Workspaces {
+    layout: loom_workspace::Layout,
+}
+
+#[derive(Deserialize)]
+struct Agent {
+    agent: String,
+}
+
+#[derive(Deserialize)]
+struct Changes {
+    changes: serde_json::Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct Folder {
+    folder: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+struct OpenFolder {
+    folder: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct Base {
+    root: PathBuf,
+    base: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Files {
+    root: PathBuf,
+    layer: loom_git::LayerKey,
+}
+
+#[derive(Deserialize)]
+struct PatchArgs {
+    root: PathBuf,
+    layer: loom_git::LayerKey,
+    file: loom_git::FileRef,
+}
+
+#[derive(Deserialize)]
+struct Switch {
+    root: PathBuf,
+    branch: String,
+}
+
+#[derive(Deserialize)]
+struct Create {
+    root: PathBuf,
+    branch: String,
+    start: String,
+}
+
+#[derive(Deserialize)]
+struct Claim {
+    code: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RequestArgs {
+    request: String,
+}
+
+#[derive(Deserialize)]
+struct Approve {
+    request: String,
+    scope: Scope,
+}
+
+#[derive(Deserialize)]
+struct Revoke {
+    device: String,
+}
+
+fn git_view(core: &Core) -> Result<loom_git::View, loom_git::Problem> {
+    Ok(core.data().access(Record::GitView, loom_file::read_app_json)?)
+}
+
+fn save_git_view(core: &Core, update: impl FnOnce(&mut loom_git::View)) -> Result<(), loom_git::Problem> {
+    Ok(core.data().access(Record::GitView, |path| loom_file::update_app_json(path, update))?)
+}
+
+fn agent_catalog(core: &Core) -> Result<loom_terminal::Catalog, &'static str> {
+    let custom: loom_terminal::CustomAgents = core.data().access(Record::AgentChoices, loom_file::read_app_json)?;
+    Ok(custom.catalog())
+}
+
+/// Remote access as the desktop shows it, with the address and its QR once reachable.
+fn remote_status(core: &Core) -> Answer {
+    let status = core.remote.status();
+    let url = status.host.as_ref().map(|host| format!("https://{host}/"));
+    let qr = url.as_deref().and_then(|url| loom_remote::address_qr(url).ok());
+    ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port() }))
+}
+
+fn remote_changed(core: &Core) {
+    core.publish("remote-changed", Access::Local, Value::Null);
+}
+
+pub(crate) fn run(core: &Core, _caller: &Principal<String>, name: &str, a: Value) -> Answer {
+    match name {
+        "templates" => ok(skill_bake::templates()),
+        "seed_documents" => {
+            let a: Seed = args(a)?;
+            ok(a.documents.iter().map(|(text, path)| skill_bake::seed_document(text, path, a.preset)).collect::<Vec<_>>())
+        }
+        "graph_rules" => ok(skill_bake::graph_rules()),
+        "bake" => {
+            let a: Bake = args(a)?;
+            ok(skill_bake::bake(&a.project, &a.id))
+        }
+        "plan_export" => ok(skill_bake::plan_export(&args::<Data>(a)?.data)),
+        "default_report_directory" => ok(loom_storage_io::default_report_directory()),
+        "load_layout" => {
+            let key = args::<LayoutKey>(a)?.key;
+            done(core.data().access(Record::Layouts, |path| {
+                loom_file::read_app_json::<skill_bake::Layouts>(path).map(|mut records| records.remove(&key))
+            }))
+        }
+        "save_layout" => {
+            let a: SaveLayout = args(a)?;
+            done(core.data().access(Record::Layouts, |path| {
+                loom_file::update_app_json(path, |records: &mut skill_bake::Layouts| match a.layout {
+                    Some(layout) => { records.insert(a.key, layout); }
+                    None => { records.remove(&a.key); }
+                })
+            }))
+        }
+        "usage_history" => done(core.data().access(Record::ModelUsage, loom_file::read_app_json::<UsageHistory>)),
+        "save_usage_history" => {
+            let history = args::<History>(a)?.history;
+            done(core.data().access(Record::ModelUsage, |path| loom_file::write_app_json(path, &history)))
+        }
+
+        "terminal_start" => {
+            let a: Start = args(a)?;
+            let loaded = loom_terminal::load_patterns(|| {
+                core.data().access(Record::TerminalPatterns, |path| loom_file::read_seeded_json(path, loom_terminal::DEFAULT_PATTERNS))
+            });
+            core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref()).map_err(|e| json!(e))?;
+            if let Some(ms) = a.settle_ms {
+                core.terminal.set_submit_settle(&a.tab, std::time::Duration::from_millis(ms.min(5_000)));
+            }
+            ok(loaded)
+        }
+        "terminal_input" => {
+            let a: TabInput = args(a)?;
+            done(core.terminal.input_with_catalog(&a.tab, a.input, || core.data().access(Record::AgentChoices, loom_file::read_app_json)))
+        }
+        "terminal_link" => {
+            let a: TabTarget = args(a)?;
+            done(core.terminal.open_link(&a.tab, &a.target, loom_file::terminal_link))
+        }
+        "terminal_close" => {
+            core.terminal.close(&args::<Tab>(a)?.tab);
+            ok(())
+        }
+        "terminal_answered" => {
+            let a: Answered = args(a)?;
+            ok(core.terminal.answered(&a.tab, &a.choice, &a.prompt, &core.logs))
+        }
+        "terminal_frame" => {
+            let a: FrameArgs = args(a)?;
+            core.terminal.follow(&a.tab, &core.logs);
+            ok(core.terminal.frame(&a.tab, a.chat))
+        }
+        "terminal_chat" => {
+            let a: ChatArgs = args(a)?;
+            core.terminal.follow(&a.tab, &core.logs);
+            ok(core.terminal.chat(&a.tab, a.cursor))
+        }
+        "terminal_activity" => {
+            let a: Activity = args(a)?;
+            ok(core.terminal.activity(&a.tab, a.turn, &core.logs))
+        }
+        // A hidden tab with nothing waiting stops reading; `terminal-wake` (data: tab) fires
+        // once at its shell's next output.
+        "terminal_rest" => {
+            let tab = args::<Tab>(a)?.tab;
+            let host = core.host.get().cloned();
+            let id = tab.clone();
+            ok(core.terminal.rest(&tab, move || {
+                if let Some(host) = host {
+                    host.publish(web_host::Event { name: "terminal-wake", access: Access::Device(Scope::View), data: json!(id) });
+                }
+            }))
+        }
+
+        "agent_catalog" => done(agent_catalog(core)),
+        "save_agent_entry" => {
+            let a: Entry = args(a)?;
+            let mut result = Ok(());
+            core.data().access(Record::AgentChoices, |path| {
+                loom_file::update_app_json(path, |custom: &mut loom_terminal::CustomAgents| {
+                    if a.remove { custom.remove(&a.entry) } else { result = custom.add(&a.entry) }
+                })
+            }).map_err(|e| json!(e))?;
+            result.map_err(|e| json!(e))?;
+            done(agent_catalog(core))
+        }
+        "save_agent_choice" => {
+            let choice = args::<ChoiceArgs>(a)?.choice;
+            let mut result = Ok(());
+            core.data().access(Record::AgentChoices, |path| {
+                loom_file::update_app_json(path, |custom: &mut loom_terminal::CustomAgents| result = custom.choose(choice))
+            }).map_err(|e| json!(e))?;
+            done(result)
+        }
+
+        "workspace_layout" => {
+            let layout: Result<loom_workspace::Layout, _> = core.data().access(Record::Workspaces, loom_file::read_app_json);
+            done(layout.map(loom_workspace::Layout::normalized))
+        }
+        "save_workspace_layout" => {
+            let layout = args::<Workspaces>(a)?.layout.normalized();
+            core.data().access(Record::Workspaces, |path| loom_file::write_app_json(path, &layout)).map_err(|e| json!(e))?;
+            ok(layout)
+        }
+
+        "quota_snapshot" => ok(core.quota.snapshot()),
+        "quota_refresh" => ok(core.quota.refresh(&args::<Agent>(a)?.agent)),
+
+        "settings" => ok(loom_policy::store().view()),
+        // Subscribers and `settings-changed` hear about it only once the file is written.
+        "save_settings" => {
+            let changes = args::<Changes>(a)?.changes;
+            let data = core.data();
+            done(loom_policy::store().edit(changes, |document| {
+                data.access(Record::Settings, |path| loom_file::write_app_json(path, document))
+            }))
+        }
+
+        // The stack of the repository holding `folder` (the shown workspace's folder), else of
+        // the saved working folder; None when neither is there.
+        "git_overview" => {
+            let folder = args::<Folder>(a)?.folder;
+            done((|| {
+                let view = git_view(core)?;
+                let root = match folder {
+                    Some(folder) => Some(core.git.root(&folder)?),
+                    None => view.repo.clone(),
+                };
+                root.map(|root| core.git.overview(&root, &view)).transpose()
+            })())
+        }
+        "git_open" => {
+            let folder = args::<OpenFolder>(a)?.folder;
+            done((|| {
+                let root = core.git.root(&folder)?;
+                save_git_view(core, |view| view.repo = Some(root.clone()))?;
+                core.git.overview(&root, &git_view(core)?)
+            })())
+        }
+        "git_set_base" => {
+            let a: Base = args(a)?;
+            done((|| {
+                save_git_view(core, |view| view.set_base(&a.root, a.base))?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+        "git_files" => {
+            let a: Files = args(a)?;
+            done(core.git.files(&a.root, &a.layer))
+        }
+        "git_patch" => {
+            let a: PatchArgs = args(a)?;
+            done(core.git.patch(&a.root, &a.layer, &a.file))
+        }
+        "git_switch" => {
+            let a: Switch = args(a)?;
+            done((|| {
+                core.git.switch(&a.root, &a.branch)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+        "git_create_branch" => {
+            let a: Create = args(a)?;
+            done((|| {
+                core.git.create(&a.root, &a.branch, &a.start)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+
+        // Pairing, from a device not signed in yet.
+        "pair_claim" => {
+            let a: Claim = args(a)?;
+            let request = core.remote.claim(&a.code, &a.name, now_ms()).map_err(|e| json!(e))?;
+            remote_changed(core);
+            ok(json!({ "request": request }))
+        }
+        "pair_collect" => ok(core.remote.collect(&args::<RequestArgs>(a)?.request, now_ms())),
+
+        // Remote access, from the desktop only.
+        "remote_status" => remote_status(core),
+        "remote_enable" => {
+            core.remote.enable(core.port(), core.save_remote());
+            remote_changed(core);
+            remote_status(core)
+        }
+        "remote_disable" => {
+            core.remote.disable(core.port(), core.save_remote());
+            core.disconnect(|_| true);
+            remote_changed(core);
+            remote_status(core)
+        }
+        "remote_code" => done(core.remote.new_code(now_ms())),
+        "remote_requests" => ok(core.remote.requests(now_ms())),
+        "remote_approve" => {
+            let a: Approve = args(a)?;
+            let device = core.remote.approve(&a.request, a.scope, now_ms(), core.save_remote()).map_err(|e| json!(e))?;
+            remote_changed(core);
+            ok(device)
+        }
+        "remote_deny" => {
+            core.remote.deny(&args::<RequestArgs>(a)?.request).map_err(|e| json!(e))?;
+            remote_changed(core);
+            ok(())
+        }
+        "remote_devices" => ok(core.remote.devices(now_ms())),
+        "remote_revoke" => {
+            let device = args::<Revoke>(a)?.device;
+            core.remote.revoke(&device, core.save_remote()).map_err(|e| json!(e))?;
+            core.disconnect(|id| *id == device);
+            remote_changed(core);
+            ok(())
+        }
+        _ => Err(json!("UNKNOWN")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_routed_command_has_access_and_every_access_is_routed() {
+        // Names `access` lists must be handled by `run` (an unknown one answers UNKNOWN).
+        let source = include_str!("commands.rs");
+        let table = include_str!("lib.rs");
+        let start = table.find("Some(match name {").unwrap();
+        let end = table[start..].find("_ => return None").unwrap() + start;
+        let listed: Vec<&str> = table[start..end].split('"').skip(1).step_by(2).collect();
+        assert!(listed.len() > 40);
+        for name in &listed {
+            assert!(source.contains(&format!("\"{name}\" =>")), "{name} is not routed");
+            assert!(crate::access(name).is_some());
+        }
+    }
+
+    #[test]
+    fn levels() {
+        use loom_contract::{Access, Scope};
+        assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Input)));
+        assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));
+        assert_eq!(crate::access("remote_enable"), Some(Access::Local));
+        assert_eq!(crate::access("remote_revoke"), Some(Access::Local));
+        assert_eq!(crate::access("pair_claim"), Some(Access::Public));
+        // Native features never go over the network.
+        for native in ["open_project", "save_project", "export_bundle", "run_script", "pick_script", "import_script",
+            "import_documents", "inspect_files", "workspace_pick_folder", "git_pick_folder", "pick_report_directory", "save_window"] {
+            assert_eq!(crate::access(native), None, "{native}");
+        }
+    }
+}

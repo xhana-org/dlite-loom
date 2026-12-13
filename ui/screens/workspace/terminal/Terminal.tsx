@@ -2,7 +2,8 @@ import { Dropdown } from "../../../shared/components/Dropdown";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
 import { SquareTerminal, MessagesSquare, ArrowUp, Keyboard, Copy } from "@lucide/solid";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { native, watchDropZone, type Point } from "../../../services/external";
+import { watchDropZone, type Point } from "../../../services/external";
+import { beforeReload, can, watchStatus } from "../../../services/host";
 import { SourceDialog } from "./SourcePreview";
 import { answered, type Choice } from "../../../services/agents";
 import { rememberEntry, agents, ensureAgents, CustomChoice, CUSTOM, REMOVE, forgetEntry, type Part } from "./CustomChoice";
@@ -302,7 +303,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const preparing=()=>!frame()?.ended&&!frame()?.agent&&(!seenPrompt()||!!frame()?.shell_prompt);
   const centered=()=>preparing()&&!firstMessage()&&!unsent().length&&!archived().length&&!conversation().some(b=>b.turn!=null);
   const [starting,setStarting]=createSignal(false);
-  const [status,setStatus]=createSignal(native?"연결 중":"데스크톱 앱에서 열어 주세요");
+  const [status,setStatus]=createSignal("연결 중");
   const [error,setError]=createSignal("");
   const [elapsed,setElapsed]=createSignal<number|null>(null);
   const [receiving,setReceiving]=createSignal(false);
@@ -810,7 +811,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       setSeenPrompt(()=>false);
       setArchived(()=>[]);
       setShownCalls(()=>new Map());
-      const loaded=await start(props.tab,size,props.directory);
+      // A view-only device reads the running session; starting one is input.
+      const loaded=can("input")?await start(props.tab,size,props.directory):true;
       if(!loaded)setError(()=>"terminal-patterns.json을 읽거나 적용할 수 없어 기본 규칙을 사용합니다.");
       if(disposed)return;
       setLive(()=>true);
@@ -821,7 +823,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     }catch{fail()}
   }
   onSettled(()=>{
-    if(!native)return;
     void ensureAgents().catch(()=>setError(()=>"사용자 모델 목록을 읽지 못했습니다."));
     // Handle links before a native details/summary toggles or the terminal takes focus.
     for(const pane of [feed,surface]){
@@ -841,6 +842,19 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     },1000);
     feed.addEventListener("click",toggleDetails);
     document.addEventListener("keydown",agentKey);
+    // What is being typed survives a reload for a new host version.
+    const draftKey=`loom.draft.${props.tab}`;
+    const kept=sessionStorage.getItem(draftKey);
+    if(kept!==null){ composer.value=kept; sessionStorage.removeItem(draftKey); }
+    const stopKeep=beforeReload(()=>{ if(composer.value)sessionStorage.setItem(draftKey,composer.value); });
+    // Back online (a phone returning to the front): read the session again. Reading never
+    // replays anything typed while away.
+    let link="";
+    const stopLink=watchStatus(next=>{
+      const was=link;
+      link=next.link;
+      if(next.link==="open"&&was&&was!=="open"&&!disposed&&!live()&&!polling)void connect();
+    });
     void connect();
     const stopWake=onWake(tab=>{
       if(tab!==props.tab)return;
@@ -858,6 +872,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     },()=>setError(()=>"파일 끌어놓기를 연결하지 못했습니다."));
     return ()=>{
       disposed=true;
+      stopKeep();
+      stopLink();
       void stopWake.then(stop=>stop(),()=>{});
       stopDrop?.();
       for(const pane of [feed,surface]){
@@ -903,7 +919,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     <header class={css.header}>
       <strong>❯_　로컬 셸</strong>
       <span role="status" data-live={live()?"yes":"no"}>{status()}</span>
-      <Show when={native&&!live()&&status()!=="연결 중"}>
+      <Show when={!live()&&status()!=="연결 중"}>
         <button onClick={connect}>다시 연결</button>
       </Show>
       <div class={css.tabs}>
@@ -1007,7 +1023,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           </div>
         </Show>
       </Show>
-      <Show when={native&&frame()?.agent}>{running=>
+      <Show when={frame()?.agent}>{running=>
         <div hidden={!chat()}>
           <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()||!!frame()?.first_pending}
             onTrial={tryChoice} onSwitch={next=>void write({Switch:next})}
@@ -1025,7 +1041,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
       </Show>
       <div class={css.compose}>
-        <textarea ref={composer} rows={preparing()?4:2} disabled={native&&!live()||!!frame()?.first_pending} aria-label={preparing()?"첫 메시지":"셸에 보낼 내용"}
+        <textarea ref={composer} rows={preparing()?4:2} disabled={!live()||!can("input")||!!frame()?.first_pending} aria-label={preparing()?"첫 메시지":"셸에 보낼 내용"}
           placeholder={preparing()?"작업할 내용이나 질문을 입력하세요":state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
         <Show when={preparing()}>
@@ -1072,7 +1088,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       </div>
       <Show when={preparing()}>
         <span class={css.guidance}>{!selection().picked?"프로젝트에 사용할 모델이 없습니다.":
-          starting()?"에이전트 시작 중…":native&&!frame()?.shell_prompt?"셸이 준비되면 전송할 수 있습니다.":selection().fallback?"역할에 지정된 모델이 없어 전체 목록을 표시합니다.":"Enter로 전송 · Shift+Enter로 줄바꿈"}</span>
+          starting()?"에이전트 시작 중…":!frame()?.shell_prompt?"셸이 준비되면 전송할 수 있습니다.":selection().fallback?"역할에 지정된 모델이 없어 전체 목록을 표시합니다.":"Enter로 전송 · Shift+Enter로 줄바꿈"}</span>
       </Show>
       </footer>
       </div>

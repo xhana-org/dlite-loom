@@ -1,5 +1,4 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
-import { native } from "../../../services/external";
 import { quotaSnapshot, refreshQuota, type QuotaReport } from "../../../services/quota";
 import { changeSetting, setting } from "../state/settings";
 import { ERRORS, level, percent, span, visible } from "./format";
@@ -16,7 +15,6 @@ export function StatusBar() {
   const [busy,setBusy] = createSignal<string|null>(null);
   const load = () => quotaSnapshot().then(next=>setReports(()=>next)).catch(console.error);
   onSettled(()=>{
-    if(!native)return;
     void load();
     const clock = window.setInterval(()=>void load(),POLL_MS);
     return ()=>clearInterval(clock);

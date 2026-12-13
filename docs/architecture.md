@@ -5,8 +5,9 @@
 ## 1. FSA 인스턴스 (pin: FSA v2)
 
 - **세그먼트 사전 (3-2):** 백엔드는 Rust 단일 언어 → 세그먼트 계층 프로젝트 전역 생략(3-5). `ui/`는 TypeScript 별도 트리(3-1 면제).
-- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다. `Settings`(소유자 policy)는 사용자 설정의 타입 값이다. 채팅 기록 프로토콜(소유자 terminal)은 `ChatEntryKind`(user·agent·fold·note·status), `ChatOrigin`(terminal·chat·engine), `ChatInput`·`ChatEntry`·`ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`로, 화면·전송 방식과 무관하게 이어받기 갱신을 주고받는 형식이다(§6). AgentSessions(소유자 terminal)는 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 그 CLI가 쓰는 로그에서 찾아 마지막으로 기록된 모델·effort와 그 줄의 시각, 그리고 로그의 프롬프트마다 이어진 도구 호출(`AgentCall`: 이름, 입력, 결과)을 돌려주는 계약이다.
+- **core 계층 (4-3):** storage_io의 AppData는 앱 데이터 루트를 받아 Record별 경로를 제공한다. `core/contract`의 FileProbe(소유자 loom_file)는 파일 여부 조회 계약, BundleFile(소유자 skill_bake)은 출력 상대 경로와 완성된 바이트의 계약이다. QuotaSource(소유자 quota)는 에이전트별 잔여 사용량 창(기간 키 five_hour·seven_day 등, 적용 모델 범위, 사용률, 초기화 Unix 초)을 읽는 계약이고, 읽기에 비용이 있어 요청 때만 읽을 에이전트를 소스가 `on_request`로 밝힌다. `Agent`는 에이전트 목록의 유일한 출처로 키, 제품 이름, 셸 실행 이름(launchers)과 실행 명령에서 에이전트를 찾는 순수 함수를 가진다. 에이전트 추가는 이 열거형과 QuotaSource 구현의 읽기 방법만 고치면 된다. Repository(소유자 git)는 로컬 저장소의 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 파일별 hunk를 읽고 브랜치를 전환·생성하는 계약이다. `Settings`(소유자 policy)는 사용자 설정의 타입 값이다. 채팅 기록 프로토콜(소유자 terminal)은 `ChatEntryKind`(user·agent·fold·note·status), `ChatOrigin`(terminal·chat·engine), `ChatInput`·`ChatEntry`·`ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`로, 화면·전송 방식과 무관하게 이어받기 갱신을 주고받는 형식이다(§6). `Scope`(view ⊂ input ⊂ manage)·`Principal`(anonymous·device·local)·`Access`(public·device(scope)·local)는 호스트 명령의 권한 판정 형식이고(소유자 remote_access), `Principal::allows`가 유일한 판정이다. `RemoteExposure`(소유자 remote_access)는 루프백 포트를 원격 기기가 닿는 HTTPS 주소로 노출·철회하는 계약이며 실패를 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed)로 돌려준다. AgentSessions(소유자 terminal)는 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 그 CLI가 쓰는 로그에서 찾아 마지막으로 기록된 모델·effort와 그 줄의 시각, 그리고 로그의 프롬프트마다 이어진 도구 호출(`AgentCall`: 이름, 입력, 결과)을 돌려주는 계약이다.
 - **core/policy (loom_policy):** 사용자 설정의 키 목록(`KEYS`: 점 표기 키, 종류, 기본값, 한도), `settings.json` 형식(버전, 중첩 객체), 앱 하나의 살아 있는 저장소 `loom_policy::store()`를 소유한다. 읽기는 관대하다: 없는 키·타입이 틀린 키는 기본값, 범위 밖 숫자는 가까운 한도로, 모르는 키(새 버전이 쓴 것 포함)는 파일에 그대로 둔다. 파일이 JSON이 아니면 기본값을 쓰고 화면에 알리며, 저장하면 새로 쓴다. 변경은 파일 쓰기가 성공한 뒤에만 현재 값이 되고 구독자에게 알린다.
+- **모듈:** `modules/remote_access`(loom_remote)는 원격 접근 켬/끔과 등록 기기(`remote.json`: 토큰은 SHA-256만), 페어링 코드(6자리·5분·5회·한 번만, 분당 10회 요청), 승인 대기 요청(5분·4개), 기기 토큰 인증(미사용 30일 만료, 기기 32개, 상수 시간 비교), 주소 QR(SVG)을 소유한다. 저장은 파일 쓰기가 성공한 뒤에만 적용한다. 원격이 꺼져 있으면 어떤 기기 토큰도 통하지 않는다.
 - **모듈:** `modules/git`(loom_git)은 작업 폴더의 git을 층 스택(위에서부터 작업 트리 → 스테이징 → 기준에 없는 HEAD 커밋 최신순 50개, 맨 아래 기준)으로 조립하고, 사용자가 고른 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 소유한다. 기준은 사용자가 고른 값, 없으면 현재 브랜치의 upstream, 그것도 없으면 커밋 층 없음.
 - **모듈:** `modules/workspace`(loom_workspace)는 사이드바 배치(`workspaces.json`)를 소유한다. 워크스페이스 = 작업 폴더 하나(없으면 홈)와 그 아래 탭 목록, 탭 = 터미널 세션 하나(탭 id가 세션 키). 워크스페이스 32개·워크스페이스당 탭 16개, 탭 id는 모든 워크스페이스에서 유일. 재시작 후에는 배치만 복원하고 셸은 탭을 처음 열 때 새로 시작한다.
 - **모듈:** `modules/skill_bake`가 내장 YAML·Markdown 템플릿과 문서 시드(생성 섹션 덧붙이기·프리셋 꼬리 교체), 원본 블록 구간, 그래프 규칙(`graph-rules.json`: 하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), 프로젝트 입력과 문서별 출력·진단 형식 및 순수 변환을 소유한다. 진입점(Entry) 문서의 지시 맨 앞에는 `routing::ENTRY_RULE`(스킬 문서가 정한 형식을 따르지 않은 입력은 라우팅·위임 없이 그 세션이 직접 답함)이 구조적으로 들어간다. UI는 같은 규칙 데이터를 받아 기계적으로 적용하고, `graph-cases.json`으로 양쪽 답이 같은지 검사한다.
@@ -27,6 +28,9 @@
 | 6-6 | app → local_shell::quote_paths | terminal_drop_text, 터미널에 놓은 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요할 때 큰따옴표, `$`·백틱이 있으면 작은따옴표 / 그 외 POSIX·fish 작은따옴표), 공백 구분·끝 공백, 제어 문자·비 UTF-8 경로 제외. 채팅은 입력칸 커서에, 터미널은 한 번의 Paste로 넣음 |
 | 6-6 | app → loom_file::dropped_documents | import_documents, 터미널 밖(편집 화면·타이틀바)에 놓은 Markdown/YAML 읽기(32개·2 MiB) |
 | 6-6 | app → loom_terminal::Console::input | QueueReport로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), SendReports로 클릭 시점까지의 보고를 일괄 전송. PTY 쓰기 완료 시 해당 묶음을 제거하며 terminal_frame.reports에 대기 수·진행·복원 상태를 제공한다. |
+| 6-1 | modules/remote_access → RemoteExposure (소유자 remote_access) ← integrations/tailscale::Tailscale | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 자리를 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 이미 우리 것이면 그대로, 다른 대상이면 Taken, Funnel이면 Public으로 손대지 않음. 철회는 443이 우리 것일 때만 `serve --https=443 off`. Windows는 콘솔 창 없이 실행 |
+| 6-6 | app/host → web_host::Host + loom_remote::Remote | 호스트 명령 표면 전체: `loom_host::access`(명령 → 필요한 권한)와 `commands::run`(명령 → 모듈 호출). web_host가 권한을 먼저 검사(DENIED·UNKNOWN·BUSY)한 뒤 부름. 이벤트(`settings-changed` 조회 권한, `terminal-wake` 조회 권한, `remote-changed` 로컬 전용)는 권한이 닿는 연결에만 보냄 |
+| 6-6 | app/host → loom_remote::Remote | pair_claim·pair_collect(공개), remote_status·remote_enable·remote_disable·remote_code·remote_requests·remote_approve·remote_deny·remote_devices·remote_revoke(로컬 전용). 끄기는 모든 기기 연결을, 철회는 그 기기 연결을 즉시 끊음(4001). 시작할 때 저장된 켬 상태를 복원 |
 | 6-1 | skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles | app이 inspect_files에 주입, 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID |
 | 6-1 | modules/quota → QuotaSource (소유자 quota) ← integrations/agent_quota::AgentQuota | Claude Code(`.credentials.json` 토큰 → OAuth usage), Codex(최근 세션 로그의 마지막 rate_limits — 파일 끝에서 거꾸로 읽다 찾으면 멈춤, 창이 모두 지났으면 `auth.json` 토큰 → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기만 하고 갱신하지 않음 |
 | 6-1 | modules/terminal → AgentSessions (소유자 terminal) ← integrations/agent_sessions::AgentLogs | app이 terminal_frame에서 Console::follow에 주입(세션당 2초마다). Codex는 `sessions/YYYY/MM/DD/rollout-*.jsonl` 중 첫 줄 `session_meta`의 cwd·timestamp가 맞는 가장 이른 세션의 마지막 `turn_context`(model·effort), Claude Code는 `projects/*/*.jsonl` 중 첫 줄들의 cwd·timestamp가 맞는 세션의 마지막 assistant 줄 `message.model`(서브에이전트·`<synthetic>` 제외, effort 기록 없음). Antigravity는 읽을 로그가 없어 모름. 찾은 파일은 기억해 이후엔 끝에서 거꾸로만 읽음. 턴별 도구 호출(요청 때만, 파일 끝 64 MiB): Claude Code는 텍스트 user 줄이 프롬프트, assistant 줄의 `tool_use`가 호출, user 줄의 `tool_result`가 id로 결과. Codex는 `user_message` 이벤트가 프롬프트, `…_call` 응답 항목이 호출, `…_call_output`이 `call_id`로 결과. 입력은 `키: 값` 줄로, 결과는 40줄·4000자까지 |
@@ -40,9 +44,9 @@
 | 6-6 | app → skill_bake::seed_document | seed_documents, 가져온 문서·프리셋 원문 + 경로 → 생성 섹션이 붙은 본문 |
 | 6-6 | app → skill_bake::graph_rules | graph_rules, 쌓기·연결 판정 규칙 데이터 (저장 검증·보고 판정과 같은 데이터) |
 | 6-6 | app → skill_bake::bake | 프로젝트 스냅샷 + 문서 ID → 본문과 진단 (역할 스택의 스킬은 참조 문서, 문서·모델의 docked 스크립트는 해당 노드의 선택 항목을 베이크 시 읽고 모델의 스크립트는 연결된 역할의 문서에만 반영, 모델 노드에서 체크한 모델은 그 역할에 일을 보내는 문서의 모델 규칙 블록 `models`, when이 비면 모델 정의의 추론 강도·모델 설명) |
-| 6-6 | app → storage_io::AppData → loom_file::read_app_json·write_app_json | usage_history·save_usage_history, 앱 데이터 폴더(데스크톱 app_data_dir, 모바일 app_local_data_dir)의 `model-usage.json` — 모델 키별 최근 when 문구 |
+| 6-6 | app → storage_io::AppData → loom_file::read_app_json·write_app_json | usage_history·save_usage_history, 앱 데이터 폴더의 `model-usage.json` — 모델 키별 최근 when 문구 |
 | 6-6 | app → storage_io::AppData + loom_file + skill_bake::Layouts | load_layout·save_layout, layouts.json에 데이터셋별 원본 좌표와 작업 좌표 저장 |
-| 6-6 | app → storage_io::AppData + loom_file | 창 시작과 save_window에서 window.json의 논리 너비·높이 복원 및 원자적 저장 |
+| 6-6 | app → storage_io::AppData + loom_file | 창을 만들 때와 창을 닫아 트레이로 숨길 때 window.json의 논리 너비·높이 복원 및 원자적 저장 |
 | 6-6 | app → loom_file::pick_report_directory + storage_io::default_report_directory | 프로젝트 공용 reportDirectory 선택, 미지정 시 TEMP/xhana.dliteloom/ |
 | 6-3 | skill_bake → storage_io::default_report_directory | 보고서 작성 역할·수신 역할·보고 스킬의 보고 경로, inline이면 파일 지시 생략 |
 | 6-6 | app → loom_file::pick_script·import_script | 로컬 스크립트 경로 선택, 배포용 UTF-8 본문 가져오기 |
@@ -50,43 +54,52 @@
 | 6-6 | app → skill_bake::plan_export | plan_export, 문서(모델·스크립트 노드 제외), 본문이 있는 공용 스크립트와 편집용 pipeline.loom의 출력 경로·진단 |
 | 6-6 | app → skill_bake::export_bundle + loom_file::encode_project·write_bundle | export_bundle, 같은 스냅샷 재검사 후 BundleFile 목록의 UTF-8 바이트를 새 하위 폴더에 일괄 쓰기 |
 
-- **호출 경계 (5-4):** Tauri IPC — `invoke` 커맨드 + `listen` 이벤트. 커맨드 표면은 `app/`이 소유.
-- **컴포지션 루트:** `app/` (Tauri 실행 크레이트, Cargo 워크스페이스 멤버). 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록.
+- **호출 경계 (5-4):** HTTP/WebSocket — 데스크톱 창과 원격 기기가 같은 `/ws`로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 기능(open_project·save_project·export_bundle·import_script·pick_report_directory·pick_script·run_script·import_documents·inspect_files·terminal_drop_text·workspace_pick_folder·git_pick_folder)에만 쓴다. 한 기능에 전송은 하나다.
+- **컴포지션 루트:** `app/host`(loom_host, Tauri 없음)가 코어·모듈·HTTP 호스트를 조립하고 명령 표면을 소유한다. `app/`(Tauri 실행 크레이트)는 loom_host를 시작하고 창·트레이·네이티브 명령만 잇는다. 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록.
+- **생명주기:** 앱 하나가 트레이에 상주한다. 창 닫기 = 크기 저장 후 숨김, 트레이 '열기'·클릭 = 다시 보임(코어·서버는 그대로). 명시적 종료(트레이 '종료'·앱 메뉴) = 창이 저장 안 한 변경을 확인한 뒤 셸 세션 종료 → 서버 종료(연결에 1001) → 앱 종료.
 
 ## 2. SUI 인스턴스 (pin: SUI v2)
 
 - **스택 핀:** solid-js 2.0.5 · @solidjs/web 2.0.5 · @solidjs/vite-plugin 3.0.1 · vite 8.4.2 · TypeScript 7.0.2 · @vanilla-extract/css 1.21.3 · @vanilla-extract/recipes 0.5.7 · @vanilla-extract/vite-plugin 5.2.6 · shiki 4.6.1 · Tauri 2.13 (api/cli/crate)
-- **백엔드 호출 경계:** `@tauri-apps/api` 를 `ui/services/` 에서만 import.
-- **대상 플랫폼:** 데스크톱 단일 창 (플랫폼 매트릭스는 `3`).
+- **백엔드 호출 경계:** 호스트 명령·이벤트는 `ui/services/host.ts`(`call`·`listen`·연결 상태) 하나로만, `@tauri-apps/api`는 `ui/services/`에서만 import. 네이티브 전용 기능은 `native`(데스크톱 창)일 때만 화면에 선다.
+- **대상 플랫폼:** 데스크톱 창 + 모바일 원격(같은 화면의 반응형 레이아웃, 홈 화면 웹 앱). 플랫폼 매트릭스는 `3`.
+- **브라우저 차이:** 공통 구현과 기능 감지가 기본이다. 공통으로 풀리지 않는 차이만 `ui/shell/platform/`에 브라우저별 파일로 두고 `install.ts`의 전략 목록에 주입한다(지금은 Chromium `beforeinstallprompt`, iOS 공유 시트 안내 둘).
 - **진단 런북:** `docs/sui/when_ui_freeze.md`, 장비 `ui/shell/devDiagnostics.ts` (`OBSERVE.diagnostics`, `DEV`).
 - **i18n:** 백엔드는 코드+페이로드만 발신. 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예(SUI:visual 2 유예 규칙).
 - **키 라우팅 창구 (SUI:runtime 2.3):** `screens/workspace/interactions/shortcuts.ts` — 단일 `keydown`, `KeyboardEvent.code` 물리 키, `Mod`=Ctrl/Meta. 적용처: FileBar(열기·저장, 바깥 층), Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소). Graph의 키 목록은 메뉴 단축키 안내와 같은 표(`interactions/menus/items.ts`의 GRAPH_KEYS)를 읽는다.
-- **화면:** `screens/workspace`에서 메모리 편집 → `services/bake.ts`의 단건 IPC 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
+- **화면:** `screens/workspace`에서 메모리 편집 → `services/bake.ts`의 단건 호스트 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
 - **화면 구성:** 영역별 `.css.ts`를 사용하며 Routing은 Inspector 스타일을 공유한다.
 
 | 파일 | 역할 |
 |---|---|
 | terminal/Terminal.tsx | 탭 하나의 로컬 세션(처음 열 때 시작, 숨겨져도 화면·입력 초안 유지, 숨은 탭은 에이전트 실행·사이드바 점이 있을 때만 1초마다 프레임 조회하고 아니면 보이거나 `terminal-wake`가 올 때까지 멈춤), 공유 프레임 표시와 입력(채팅 모드는 굳은 턴을 커서로 받아 쌓고 그 아래 살아 있는 꼬리를 그림, 굳은 항목 클릭은 에이전트에 보내지 않음. 접기·노트를 누르면 그 턴의 도구 호출을 아래에 펼치고, 없을 때만 에이전트에 펼치기를 요청. 입력창에 포커스가 없으면 방향키·Enter·Esc는 에이전트로(다른 입력칸·다이얼로그·메뉴 제외)), 파일 끌어놓기 안내와 경로 입력 |
-| services/terminal.ts | 탭별 셸 시작·화면 조회·채팅 기록 조회(readChat, 커서 이어받기)·턴 도구 호출 조회(readActivity)·쉬기(rest·onWake)·입력·종료, 드롭 경로 인용 IPC |
+| services/terminal.ts | 탭별 셸 시작·화면 조회·채팅 기록 조회(readChat, 커서 이어받기)·턴 도구 호출 조회(readActivity)·쉬기(rest·onWake)·입력·종료(호스트), 드롭 경로 인용(IPC) |
 | sidebar/Sidebar.tsx | 좌측 워크스페이스 목록과 그 아래 탭 칩(접기·펼치기, 추가·닫기·이름 바꾸기, 가운데 클릭 닫기, 우클릭 메뉴, 탭 활동 점: 작업 중·선택 대기·안 보는 사이 끝남). 세션·Git 화면에서만 보임 |
 | state/workspaces.ts | 사이드바 편집 순수 함수(추가·선택·닫기·이름·폴더, 닫힌 탭 목록), 새 id, 탭 활동 점 규칙 |
-| services/workspaces.ts | 배치 읽기·저장, 작업 폴더 선택 IPC |
-| services/agents.ts | 채팅 드롭다운 목록·직접 입력 추가/빼기·마지막 선택 저장 IPC |
+| services/workspaces.ts | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
+| services/agents.ts | 채팅 드롭다운 목록·직접 입력 추가/빼기·마지막 선택 저장(호스트) |
 | terminal/AgentPicker.tsx | 실행 중인 에이전트일 때 채팅 입력칸 위: 프로바이더 이름, 모델 → effort 선택(모델 목록 맨 위 직접 입력, 실행 중 세션과 다른 선택의 적용 시점 안내) |
 | terminal/chatHistory.ts | 채팅 기록 조회 결과를 굳은 턴 목록에 붙이고 다음 조회 커서를 돌려줌(커서는 방금 만든 목록에서, 신호를 다시 읽지 않음) |
 | terminal/newChat.ts | 에이전트 없는 채팅의 ＋ 새 채팅: 새 채팅 다이얼로그를 그래프에 열린 프로젝트의 역할·모델로 열고, 만들면 Launch(역할 전달은 CLI 쪽 몫, 단독 키의 역할 노드는 목록에서 빠짐). 마지막 역할·모델은 다음 새 채팅에 남음 |
 | terminal/agentChoice.ts | 선택 정규화, 모델별 effort, 실행 중 선택과의 비교(전환·다음 실행·다른 에이전트) |
 | shared/components/Firewall.tsx | 영역별 오류 격리와 재시도 |
-| services/bundle.ts | 내보내기 목록과 폴더 생성 IPC |
+| services/bundle.ts | 내보내기 목록(호스트)과 폴더 생성(IPC) |
 | exportDialog/ExportDialog.tsx | 사전 진단, 편집 대상 이동, 내보내기 결과 |
 | services/external.ts | 네이티브 드롭 단일 창구(watchDropZone: 진입·이동·이탈·놓기, CSS 픽셀 좌표), 문서 가져오기·파일 조회 IPC |
-| services/files.ts | 네이티브 파일 선택과 저장 대상 토큰 IPC |
-| services/window.ts | 네이티브 종료 요청 구독과 해제, 창 종료 |
-| TitleBar.tsx | 화면 전환(세션·스킬 베이크·Git), 문서 가져오기, 설정 열기, 네이티브 창 조작 |
+| services/files.ts | 네이티브 파일 선택과 저장 대상 토큰(IPC), 레이아웃·기본 보고 폴더(호스트) |
+| services/window.ts | 창 최소화·최대화·닫기(트레이로) 요청 |
+| services/native.ts | 데스크톱 창 여부(`native`), 로컬 세션 시크릿 받기, 종료 요청 구독·종료·취소 IPC |
+| services/host.ts | 호스트 연결 하나: hello(프로토콜·자격) → welcome(버전·주체), 명령·이벤트, 연결 상태(connecting·open·pairing·offline·revoked·outdated), 0.5~5초 재연결과 앞으로 돌아오면 즉시 재연결, 버전이 바뀌면 입력 초안을 남기고 한 번 새로고침, 기기 토큰 보관(localStorage), 권한 확인 `can` |
+| services/remote.ts | 원격 접근 상태·켜기·끄기, 페어링 코드·요청·승인·거절, 기기 목록·철회, `remote-changed` 구독 |
+| TitleBar.tsx | 화면 전환(세션·스킬 베이크·Git), 문서 가져오기, 원격 접근 열기(로컬 주체만), 설정 열기, 네이티브 창 조작 |
+| remote/openRemote.ts | 원격 접근 다이얼로그: 켬/끔, 주소와 QR, 코드 받기, 요청별 권한 고르기·승인·거절, 기기 철회. `remote-changed`마다 다시 읽음 |
 | Divider.tsx | 그래프·문서 너비와 속성 패널 높이 조절, 접기 버튼 및 드래그 시작 비율로 복원 |
 | inspector/Scripts.tsx | 스크립트 등록·명세 편집과 로컬 실행 |
 | state/blocks.ts | 경로 중복 회피, 입력 칩 분리 (템플릿 블록 구간은 bake 결과 `blocks`) |
-| FileBar.tsx | 열기·저장·다른 이름으로 저장, 편집 버전 비교와 교체·종료 확인 |
+| FileBar.tsx | 열기·저장·다른 이름으로 저장(데스크톱 창만), 편집 버전 비교와 교체·종료 확인 |
+| ../pairing/Pairing.tsx | 등록 안 된 기기: 홈 화면 추가 안내(설치 전), 6자리 코드·기기 이름 보내기, 2초마다 승인 확인, 승인되면 토큰 보관과 저장소 유지 요청 |
+| ../../shell/App.tsx | 연결 상태별 화면: 등록 전·해제됨은 Pairing, 들어온 뒤에만 Workspace를 불러옴(끊겨도 화면 유지 + 알림 띠), 버전 불일치 안내 |
+| ../../shell/platform/install.ts | 홈 화면 추가 방법 판정(설치됨·브라우저가 묻기·수동 단계·없음)과 브라우저별 전략 주입 |
 | Workspace.tsx | 사이드바 배치 상태(저장·닫힌 탭의 셸 종료, 읽기 실패 시 저장 안 함), 탭별 터미널 마운트, 좌측 그래프와 상시 속성 패널(데스크톱 높이 조절·내부 스크롤, 모바일 내용 높이) 및 우측 문서 패널 조립 |
 | interactions/shortcuts.ts | 물리 키 기반 단축키 창구와 스코프 층 |
 | interactions/contextMenu.ts | 우클릭 메뉴 창구(화면에 하나만 열기·닫기)와 터치 길게 누르기 |
@@ -113,16 +126,16 @@
 | document/Code.tsx | 강조 및 입력 스크롤 동기화 |
 | document/Catalog.tsx | 탭 계층 모델 정의 편집 |
 | state/models.ts | 모델 정의 파싱·직렬화, 선택 키, when 이력 병합 |
-| services/usage.ts | when 이력 읽기·쓰기 IPC |
-| services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회 IPC |
+| services/usage.ts | when 이력 읽기·쓰기(호스트) |
+| services/quota.ts | 에이전트 잔여 사용량 조회·다시 조회(호스트) |
 | quota/StatusBar.tsx | 하단바, 에이전트별 summary 창(5h·주간)의 남음/사용됨 %, 1분마다 백엔드 최신값 요청, 로그인 없는 에이전트 숨김, 누르면 사용량 다이얼로그(모든 창의 막대·초기화 시각, 남음·사용됨 토글 `usage.showUsed`, 에이전트별 다시 조회)를 연다 |
-| services/settings.ts | 설정 읽기·저장(바뀐 키만)·`settings-changed` 구독 IPC, 키 이름과 값 타입 |
+| services/settings.ts | 설정 읽기·저장(바뀐 키만)·`settings-changed` 구독(호스트), 키 이름과 값 타입 |
 | state/settings.ts | 앱 전체가 함께 보는 설정 값(`setting(key)`), 바꾸면 바로 보이고 백엔드가 받아들인 값으로 맞춤, 실패 시 저장된 값으로 되돌림 |
 | settings/openSettings.ts | 타이틀바 톱니로 설정 다이얼로그를 연다: 설정 값·한도·문제·저장 실패를 문맥에 담음 |
 | settings/catalog.ts | 설정 창의 구역과 항목(이름·설명·단위·선택지) 목록. 한도와 기본값은 백엔드 `KEYS`에서 받음 |
 | git/Git.tsx | Git 화면: 보이는 워크스페이스의 폴더(고른 폴더는 워크스페이스 폴더가 됨), 작업 브랜치 표시·전환, 새 브랜치(이름·시작점) 만들고 전환, 기준 선택(자동=upstream), 화면이 보일 때 5초마다 새로 고침 |
 | git/Stack.tsx | 층 스택: 층 번호와 카드(작업 트리·스테이징·커밋), 펼치면 파일 목록(커밋 파일은 펼칠 때 조회), 파일을 누르면 hunk(작업 트리·스테이징은 새로 고침마다 다시 읽음) |
-| services/git.ts | git 스택·파일·hunk 조회, 폴더·기준 설정, 브랜치 전환·생성 IPC |
+| services/git.ts | git 스택·파일·hunk 조회, 폴더·기준 설정, 브랜치 전환·생성(호스트), 폴더 고르기(IPC) |
 | state/session.ts | 단일·다중 선택, 위치, 묶음 이동과 문서 전환 |
 | state/graph.ts | 예제, 노드·연결·기능 스택 편집, 역할 스택(쌓기·복사), graph_rules 데이터의 기계적 적용 |
 | state/workspaceStore.ts | 화면 구독 및 변경 API |
@@ -136,6 +149,17 @@
 | Linux x64 | 예정 | WebKitGTK 4.1 | `.deb`, `.AppImage`, `.rpm` |
 | macOS (arm64/x64) | 예정 | WKWebView | `.app`, `.dmg` |
 
+**모바일 원격 (웹 앱):** 데스크톱 앱이 켜져 있고 원격 접근이 켜졌을 때 같은 tailnet의 휴대폰 브라우저로 연다(별도 모바일 앱·빌드 없음).
+
+| 브라우저 | 지원 | 홈 화면 추가 |
+|---|---|---|
+| **iOS Safari 16.4+** | 1차 | 공유 시트 수동 안내 (`platform/iosShareSheet.ts`) |
+| **Android Chrome** | 1차 | `beforeinstallprompt` 버튼 (`platform/beforeInstallPrompt.ts`) |
+| Firefox·그 밖 | 웹 표준 범위 | 브라우저 메뉴 안내(공통) |
+
+- 웹 앱 파일: `public/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·끊기면 마지막 셸, 해시 번들은 캐시 우선, `/api`·`/ws`는 캐시 안 함), `public/icons/`. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.
+- 빌드된 `dist/`는 `app/host`에 내장되어(rust-embed) 호스트가 직접 서빙한다. `assets/`는 1년 immutable, 나머지는 no-cache.
+
 - **빌드 기준:** 개발·CI·릴리즈 검증은 Windows에서 한다. Tauri는 크로스 컴파일을 지원하지 않으므로 Linux/macOS 번들은 각 OS(또는 해당 OS 러너)에서 빌드한다.
 - **이식성 규칙 (Windows에서 작성하되 깨지지 않게):**
   - 경로는 Rust `std::path::Path`/`PathBuf`로만 조립한다. `\`·`/` 하드코딩, 드라이브 문자 가정 금지. UI로 넘기는 경로는 표시용 문자열일 뿐 UI에서 파싱하지 않는다.
@@ -148,12 +172,14 @@
 
 | 명령 | 용도 |
 |---|---|
-| `pnpm tauri dev` | 데스크톱 앱 개발 실행 (Vite 1420 포트) |
+| `pnpm tauri dev` | 데스크톱 앱 개발 실행 (Vite 1420 포트, `/ws`·`/api`는 Vite가 `127.0.0.1:${LOOM_HOST_PORT:-47831}` 호스트로 넘김) |
 | `pnpm tauri build` | 배포 번들 빌드 |
 | `pnpm typecheck` | TS 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
 | `cargo test -p loom_policy` | 설정 읽기·저장·구독 테스트 |
+| `cargo test -p loom_remote -p web_host -p tailscale -p loom_host -p loom_contract` | 페어링·토큰·권한·Host/Origin·핸드셰이크·명령 권한 표 테스트 |
+| `LOOM_DATA=<빈 폴더> cargo run -p loom_host --features dev --example serve` | 창 없이 호스트만 실행(먼저 `pnpm build`). `LOOM_FAKE_REMOTE=<호스트 이름>`이면 Tailscale 대신 그 이름을 원격 주소로 씀 |
 
 ## 5. 사용자 설정
 
@@ -170,7 +196,7 @@
 | `terminal.columns` | 정수 | 120 | 60~320 | 모든 터미널(PTY)의 폭. 창 크기와 상관없음 |
 | `terminal.rows` | 정수 | 40 | 12~120 | 모든 터미널(PTY)의 높이 |
 
-**터미널 크기는 창과 따로다.** 창 크기가 바뀌어도 PTY에는 리사이즈를 보내지 않는다. 리사이즈를 받으면 인라인 에이전트(Claude Code)는 보이는 화면을 새 폭으로 다시 그리고, 스크롤백의 옛 폭 사본과 섞인다. 크기는 `terminal.*` 설정 하나로 정하고, 설정을 바꿀 때만 열린 터미널에 한 번 적용한다. 터미널 보기는 넘치면 가로·세로로 스크롤하고, 입력 중이면 커서가 보이게 가로 스크롤을 따라간다. 채팅은 기록에서 그리므로 폭과 상관없다. 나중에 붙을 모바일 같은 다른 크기 클라이언트도 PTY 크기를 바꾸지 않고 기록을 읽는다.
+**터미널 크기는 창과 따로다.** 창 크기가 바뀌어도 PTY에는 리사이즈를 보내지 않는다. 리사이즈를 받으면 인라인 에이전트(Claude Code)는 보이는 화면을 새 폭으로 다시 그리고, 스크롤백의 옛 폭 사본과 섞인다. 크기는 `terminal.*` 설정 하나로 정하고, 설정을 바꿀 때만 열린 터미널에 한 번 적용한다. 터미널 보기는 넘치면 가로·세로로 스크롤하고, 입력 중이면 커서가 보이게 가로 스크롤을 따라간다. 채팅은 기록에서 그리므로 폭과 상관없다. 원격 기기 같은 다른 크기 클라이언트도 PTY 크기를 바꾸지 않고 기록을 읽는다.
 
 - **백엔드에서 읽기:** `loom_policy::store().current().chat.history_lines` (u32, 이미 한도 안). 바뀔 때 알고 싶으면 `loom_policy::store().subscribe(move |s| …)`: 등록할 때 한 번, 이후 저장·로드마다 불린다. 리스너 안에서 다시 subscribe하지 않는다.
 - **화면에서 읽기:** `state/settings.ts`의 `setting("chat.historyLines")`, 바꾸기는 `changeSetting(key, value)`.
@@ -178,7 +204,7 @@
 
 ## 6. 채팅 기록 보관소
 
-`modules/terminal/src/display/archive.rs`. 터미널 화면에서 지나간 대화를 턴 단위로 분류해 굳히고, 여러 리더(데스크톱 화면, 나중의 모바일 WebSocket)가 같은 기록을 이어받게 한다. 형식은 `core/contract`(소유자 terminal), 소스는 그대로 터미널 화면 하나다.
+`modules/terminal/src/display/archive.rs`. 터미널 화면에서 지나간 대화를 턴 단위로 분류해 굳히고, 여러 리더(데스크톱 창, 원격 기기)가 같은 기록을 이어받게 한다. 형식은 `core/contract`(소유자 terminal), 소스는 그대로 터미널 화면 하나다.
 
 **턴과 항목.** 턴 = 전송 기록의 제출 하나(에코 줄)와 그 아래 다음 에코 전까지의 블록. 턴이 굳을 때 블록마다 항목 하나가 되며 종류는 데이터에 박힌다.
 
@@ -204,4 +230,23 @@
 - 리더는 같은 짧은 읽기 잠금으로 `Arc`만 복제하고, 답은 잠금 밖에서 만든다. 리더는 셸이나 캡처를 기다리지 않고, 캡처는 리더를 기다리지 않는다.
 - 그래서 리더는 한 턴을 굳은 상태(기록에 있고 꼬리에 없음) 아니면 살아 있는 상태(꼬리에 있음)로만 본다. 반쯤 굳은 턴은 보이지 않는다.
 
-**이어받기.** 리더는 `ChatCursor { epoch, turn, tail }`(마지막으로 받은 epoch, 굳은 턴 id, 꼬리 seq)을 들고 `ChatStore::read(cursor)`를 부른다. 답 `ChatUpdate`에는 그 id 뒤의 굳은 턴, 지금 보관 중인 가장 오래된 id `first`, 꼬리 seq가 오고, 꼬리 프레임은 seq나 epoch가 다를 때만 온다. epoch가 다르면 리더는 가진 턴을 버리고 받은 기록으로 바꾼다. `first`보다 오래된 턴은 용량 한도로 버려진 것이다. 이 형식은 IPC든 WebSocket이든 같다.
+**이어받기.** 리더는 `ChatCursor { epoch, turn, tail }`(마지막으로 받은 epoch, 굳은 턴 id, 꼬리 seq)을 들고 `ChatStore::read(cursor)`를 부른다. 답 `ChatUpdate`에는 그 id 뒤의 굳은 턴, 지금 보관 중인 가장 오래된 id `first`, 꼬리 seq가 오고, 꼬리 프레임은 seq나 epoch가 다를 때만 온다. epoch가 다르면 리더는 가진 턴을 버리고 받은 기록으로 바꾼다. `first`보다 오래된 턴은 용량 한도로 버려진 것이다. 이 형식은 리더가 누구든 같은 호스트 명령으로 오간다.
+
+## 7. 원격 접근
+
+근거: `docs/ZeroAppArchitecture.md` Phase 1·2. 크레이트: `integrations/web_host`(Axum HTTP/WS), `integrations/tailscale`, `modules/remote_access`, `app/host`.
+
+**서버.** `127.0.0.1`에만 묶는다(기본 47831, 차면 +9까지). 원격 토글은 서버가 아니라 바깥 노출(`RemoteExposure`)만 켜고 끈다. 공개 인터넷 노출(Funnel)은 하지 않고, 사용자가 이미 쓰는 serve 설정은 덮지 않는다(자동 설정이 안 되면 다이얼로그가 수동 방법을 안내).
+
+**주체.**
+- `local`: 루프백 Host(`127.0.0.1:PORT`·`localhost:PORT`, 개발 빌드는 Vite `localhost:1420`도) + 프록시 헤더(`Forwarded`·`X-Forwarded-*`·`Tailscale-User-*`) 없음 + 실행마다 메모리에서 만든 시크릿(IPC `local_session`으로만 전달, 디스크에 없음). 데스크톱 창만 된다.
+- `device`: 원격이 켜져 있고 Host가 노출된 이름일 때, 기기 토큰으로. 권한은 view ⊂ input ⊂ manage.
+- `anonymous`: 나머지. 공개 명령(pair_claim·pair_collect)만.
+
+**권한.** 명령마다 필요한 권한은 `app/host/src/lib.rs`의 `access` 한 곳이 정하고, 표에 없는 명령은 UNKNOWN, 네이티브 명령은 표에 없다. view = 읽기(화면·기록·설정·사용량·git 조회), input = 터미널 시작·입력·닫기·답·링크, 채팅 선택 저장, manage = 설정·배치·레이아웃·이력 저장, 사용량 다시 조회, git 폴더·기준·브랜치 변경, local = 원격 켬/끔·코드·승인·거절·기기 목록·철회. 화면이 감추는 것과 무관하게 서버가 검사한다.
+
+**보안.** Host 허용 목록(DNS 리바인딩 차단, 다른 Host는 421), WebSocket 업그레이드의 Origin 일치(원격은 `https://<이름>`), 쿠키 없음(CSRF 대상 없음), 모든 응답에 CSP·nosniff·DENY·no-referrer. 연결 64개, 메시지 16 MiB, 연결당 동시 명령 32개, 보낼 대기열 256개(넘치면 4008로 끊고 클라이언트가 재연결해 다시 읽음).
+
+**프로토콜 (v1).** 클라이언트 `hello{protocol, credential}` → 서버 `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(4009). 그 뒤 `call{id, name, args}` → `reply{id, ok|err}`, 서버 `event{name, data}`. 닫힘: 4001 해제됨, 4008 느림, 4009 호환 안 됨, 1001 종료. `asset`은 내장 `index.html`의 해시로, 클라이언트는 처음 본 값과 다르면 입력 초안을 남기고 한 번 새로고침한다. 이벤트 봉투는 이름·권한·데이터만 가진 일반형이라 새 발행자(예: Watchdog)가 같은 길로 보낼 수 있다.
+
+**페어링.** 데스크톱이 주소 QR(자격 정보 없음)을 보이고 → 휴대폰이 열어 홈 화면에 추가 → 홈 화면 앱에서 데스크톱이 띄운 6자리 코드와 기기 이름을 보냄 → 데스크톱이 권한을 골라 승인 → 휴대폰이 토큰을 한 번 받아 보관. 원격을 끄면 코드·요청이 사라지고 모든 기기 연결이 끊긴다.

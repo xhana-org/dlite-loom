@@ -10,6 +10,7 @@ pub enum Record {
     GitView,
     Workspaces,
     Settings,
+    Remote,
 }
 
 pub struct AppData(pub PathBuf);
@@ -26,6 +27,7 @@ impl AppData {
             Record::GitView => "git-view.json",
             Record::Workspaces => "workspaces.json",
             Record::Settings => "settings.json",
+            Record::Remote => "remote.json",
         };
         operation(&self.0.join(name))
     }

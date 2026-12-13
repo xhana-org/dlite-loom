@@ -76,7 +76,15 @@ export interface MeterField {
   aside?: string;
 }
 
-export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | NoteField | MeterField;
+/** 그림 한 장(주소 QR 등). src는 data: 주소다. */
+export interface PictureField {
+  kind: "picture";
+  id: string;
+  src: string;
+  alt: string;
+}
+
+export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | NoteField | MeterField | PictureField;
 
 export interface DialogSection {
   id: string;

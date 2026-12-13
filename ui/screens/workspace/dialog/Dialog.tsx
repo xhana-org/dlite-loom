@@ -1,7 +1,7 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
 import { createMemo, createSignal, For, onSettled, Show, untrack, type Accessor } from "solid-js";
-import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type SelectField } from "../interactions/dialog";
+import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import * as css from "./Dialog.css";
 
@@ -97,6 +97,7 @@ function Item(props:{item:Accessor<DialogItem>}) {
     case "count": return <Count item={as<CountField>()}/>;
     case "note": return <Note item={as<NoteField>()}/>;
     case "meter": return <Meter item={as<MeterField>()}/>;
+    case "picture": return <Picture item={as<PictureField>()}/>;
   }
 }
 
@@ -195,4 +196,8 @@ function Meter(props:{item:Accessor<MeterField>}) {
       <Show when={props.item().aside}>{aside=><span class={css.meterAside}>{aside()}</span>}</Show>
     </div>
   );
+}
+
+function Picture(props:{item:Accessor<PictureField>}) {
+  return <img class={css.picture} src={props.item().src} alt={props.item().alt}/>;
 }
