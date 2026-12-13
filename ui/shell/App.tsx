@@ -1,4 +1,4 @@
-import { createSignal, lazy, Loading, Match, onCleanup, Show, Switch } from "solid-js";
+import { createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { themeClass } from "../shared/tokens/theme.css";
 import { currentStatus, startHost, watchStatus } from "../services/host";
 import { Pairing } from "../screens/pairing/Pairing";
@@ -8,16 +8,19 @@ import * as css from "./App.css";
 // start, which a device that is not paired yet may not do.
 const Workspace = lazy(() => import("../screens/workspace/Workspace"), { export: "Workspace" });
 
+// The connection state lives outside any component: the host reports it from its own callbacks,
+// and a component may not write signals while it is being created.
+const [status, setStatus] = createSignal(currentStatus());
+/** Signed in at least once since the last pairing; the workspace then stays up across drops. */
+const [entered, setEntered] = createSignal(false);
+watchStatus((next) => {
+  setStatus(() => next);
+  if (next.link === "open") setEntered(() => true);
+  if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
+});
+startHost();
+
 export function App() {
-  const [status, setStatus] = createSignal(currentStatus());
-  /** Signed in at least once since the last pairing; the workspace then stays up across drops. */
-  const [entered, setEntered] = createSignal(false);
-  onCleanup(watchStatus((next) => {
-    setStatus(() => next);
-    if (next.link === "open") setEntered(() => true);
-    if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
-  }));
-  startHost();
   const link = () => status().link;
   return (
     <main class={[themeClass, css.root]}>
