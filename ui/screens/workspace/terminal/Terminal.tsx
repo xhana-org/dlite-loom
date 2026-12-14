@@ -1,3 +1,4 @@
+import { motion } from "../../../shared/tokens/motion";
 import { shouldReduceMotion } from "../state/settings";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
@@ -11,7 +12,7 @@ import { watchDropZone, type Point } from "../../../services/external";
 import { beforeReload, can, watchStatus } from "../../../services/host";
 import { SourceDialog } from "./SourcePreview";
 import { answered, type Choice } from "../../../services/agents";
-import { rememberEntry, agents, ensureAgents, CustomChoice, CUSTOM, REMOVE, forgetEntry, type Part } from "./CustomChoice";
+import { rememberEntry, agents, ensureAgents, CustomChoice, ChoiceOptions, forgetEntry, type Part } from "./CustomChoice";
 import { providerOf } from "./agentChoice";
 import { AgentPicker } from "./AgentPicker";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
@@ -304,15 +305,12 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const [editingChoice,setEditingChoice]=createSignal<Part|null>(null);
   const selectedProvider=()=>providerOf(agents(),selection().picked?.provider??"");
   const selectedEntry=()=>selectedProvider()?.models.find(m=>m.id===selection().picked?.model);
-  function editChoice(part:Part, control:HTMLSelectElement){
-    if(control.value!==CUSTOM&&control.value!==REMOVE)return false;
-    const remove=control.value===REMOVE;
+  let modelDialog!:HTMLDialogElement;
+  function removeChoice(part:Part){
     const picked=selection().picked;
-    control.value=picked?(part==="model"?familyKey(picked):modelKey(picked)):"";
-    if(remove&&picked){
+    if(picked){
       void forgetEntry(picked,part).catch(()=>setError(()=>"목록에서 빼지 못했습니다."));
-    } else setEditingChoice(()=>part);
-    return true;
+    }
   }
   const [seenPrompt,setSeenPrompt]=createSignal(false);
   const preparing=()=>!frame()?.ended&&!frame()?.agent&&(!seenPrompt()||!!frame()?.shell_prompt);
@@ -420,7 +418,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(!opening)details.dataset.closing="true";
     const animation=details.animate(
       [{height:start+"px"},{height:target+"px"}],
-      {duration:220,easing:"cubic-bezier(.22,.8,.25,1)",fill:"both"},
+      {...motion.expand,fill:"both"},
     );
     folds.set(details,animation);
     animation.onfinish=()=>{
@@ -624,6 +622,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
    * fields, dialogs and menus keep theirs, and Enter still presses a focused button or link. */
   function agentKey(e:KeyboardEvent){
     if(!props.active||!chat()||preparing()||e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!/^(Arrow|Enter$|Escape$)/.test(e.key))return;
+    if(composer.closest("[inert]"))return;
     const at=document.activeElement;
     if(at===composer||at instanceof HTMLElement&&(at.isContentEditable||at.closest("input,textarea,select,dialog,[role=dialog],[role=menu]")||
       e.key==="Enter"&&at.closest("button,a,summary,[data-link]")))return;
@@ -1029,6 +1028,9 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           <Show when={elapsed()!==null&&live()}>
             <span>전송 후 {Math.floor(elapsed()!/60)}분 {elapsed()!%60}초</span>
           </Show>
+          <Show when={frame()?.agent}>
+            <button aria-haspopup="dialog" onClick={()=>modelDialog.showModal()}>모델</button>
+          </Show>
           <button aria-expanded={showKeys()?"true":"false"} onClick={()=>setShowKeys(v=>!v)}><Keyboard/> 터미널 키</button>
           <button disabled={!live()} data-tip="Ctrl+C 전송" onClick={interrupt}>중단 요청</button>
         </div>
@@ -1039,13 +1041,38 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           </div>
         </Show>
       </Show>
-      <Show when={frame()?.agent}>{running=>
-        <div hidden={!chat()}>
+      <dialog ref={modelDialog} class={css.modelDialog} aria-label="모델 설정" onClose={()=>setEditingChoice(()=>null)}>
+        <header><strong>모델 설정</strong><button onClick={()=>modelDialog.close()}>닫기</button></header>
+        <Show when={preparing()}>
+          <ChoiceOptions part="model" disabled={starting()||!!editingChoice()}
+            options={selection().families.map(m=>({value:familyKey(m),label:m.provider+" · "+m.model}))}
+            selected={selection().picked&&familyKey(selection().picked!)}
+            custom={!!agents()?.providers.length} removable={selectedEntry()?.custom}
+            edit={part=>setEditingChoice(()=>part)} remove={removeChoice}
+            pick={family=>{
+              const next=selection().models.find(m=>familyKey(m)===family);
+              if(next)setModel(()=>modelKey(next));
+            }}/>
+          <ChoiceOptions part="effort" disabled={starting()||!!editingChoice()||!selection().picked||(!selectedProvider()?.effort&&selection().efforts.length<2)}
+            options={selection().efforts.map(m=>({value:modelKey(m),label:m.effort||"기본 강도"}))}
+            selected={selection().picked&&modelKey(selection().picked!)}
+            custom={!!selectedProvider()?.effort} removable={selectedEntry()?.custom_efforts?.includes(selection().picked?.effort??"")}
+            edit={part=>setEditingChoice(()=>part)} remove={removeChoice} pick={key=>setModel(()=>key)}/>
+        </Show>
+        <Show when={preparing()&&editingChoice()} keyed>{part=>
+          <CustomChoice part={part} current={selection().picked??{provider:"",model:"",effort:""}}
+            cancel={()=>setEditingChoice(()=>null)} added={next=>{
+              tryChoice(next);
+              setEditingChoice(()=>null);
+            }}/> }
+        </Show>
+        <Show when={frame()?.agent}>{running=>
           <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()||!!frame()?.first_pending}
             onTrial={tryChoice} onSwitch={next=>void write({Switch:next})}
             onError={message=>setError(()=>message)}/>
-        </div>}
-      </Show>
+          }
+        </Show>
+      </dialog>
       <Show when={chat()&&agentInfo().length}>
         <div class={css.agentInfo} aria-label="에이전트 정보">
           <For each={agentInfo().flatMap(b=>chatFrame()!.rows.slice(b.start,b.end))} keyed={false}>{row=>
@@ -1069,38 +1096,11 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
               <option value={STANDALONE} selected={selection().role===STANDALONE}>단독</option>
               <For each={roles()} keyed={r=>r.key}>{r=><option value={r().key} selected={selection().role===r().key}>{r().name}</option>}</For>
             </Dropdown>
-            <Dropdown data-dropdown="quiet" aria-label="모델" disabled={starting()||!!editingChoice()||(!selection().picked&&!agents())}
-              onChange={e=>{
-                if(editChoice("model",e.currentTarget))return;
-                const family=e.currentTarget.value;
-                const next=selection().models.find(m=>familyKey(m)===family);
-                if(next)setModel(()=>modelKey(next));
-              }}>
-              <Show when={!selection().picked}><option value="" disabled selected>모델 선택</option></Show>
-              <For each={selection().families} keyed={familyKey}>{m=><option value={familyKey(m())}
-                selected={selection().picked?.provider===m().provider&&selection().picked?.model===m().model}>
-                {m().provider} · {m().model}</option>}</For>
-              <Show when={agents()?.providers.length}><option value={CUSTOM}>전체 모델명 직접 입력…</option></Show>
-              <Show when={selectedEntry()?.custom}><option value={REMOVE}>사용자 모델 목록에서 빼기</option></Show>
-            </Dropdown>
-            <Dropdown data-dropdown="quiet" aria-label="Effort" disabled={starting()||!!editingChoice()||!selection().picked||(!selectedProvider()?.effort&&selection().efforts.length<2)}
-              onChange={e=>{if(editChoice("effort",e.currentTarget))return;const key=e.currentTarget.value;setModel(()=>key)}}>
-              <For each={selection().efforts} keyed={modelKey}>{m=><option value={modelKey(m())}
-                selected={selection().picked===m()}>{m().effort||"기본 강도"}</option>}</For>
-              <Show when={selectedProvider()?.effort}><option value={CUSTOM}>Effort 직접 입력…</option></Show>
-              <Show when={selectedEntry()?.custom_efforts?.includes(selection().picked?.effort??"")}><option value={REMOVE}>이 Effort 빼기</option></Show>
-            </Dropdown>
+            <button disabled={starting()} aria-haspopup="dialog" onClick={()=>modelDialog.showModal()}>모델</button>
           </div>
         </Show>
         <button aria-label="전송" disabled={!live()||!!frame()?.first_pending||starting()||preparing()&&(!!editingChoice()||!frame()?.shell_prompt||!selection().picked)}
           onClick={()=>void submit()}><Show when={!preparing()}>전송 </Show><ArrowUp/></button>
-        <Show when={preparing()&&editingChoice()} keyed>{part=>
-          <CustomChoice part={part} current={selection().picked??{provider:"",model:"",effort:""}}
-            cancel={()=>setEditingChoice(()=>null)} added={next=>{
-              tryChoice(next);
-              setEditingChoice(()=>null);
-            }}/> }
-        </Show>
       </div>
       <Show when={preparing()}>
         <span class={css.guidance}>{!selection().picked?"프로젝트에 사용할 모델이 없습니다.":

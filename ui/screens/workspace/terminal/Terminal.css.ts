@@ -1,3 +1,4 @@
+import { motion } from "../../../shared/tokens/motion";
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 
@@ -332,6 +333,28 @@ export const footer = style({
   color: color.textMuted,
   fontSize: font.size.sm,
 });
+export const modelDialog = style({
+  background: color.surface, color: color.text, border, borderRadius: radius.panel,
+  padding: space.inset, width: "min(32rem,92vw)", maxHeight: "85dvh", overflow: "auto",
+  selectors: {
+    "&[open]": { display: "grid", gap: space.md, gridTemplateColumns: "minmax(0,1fr)" },
+    "&::backdrop": { background: `rgb(from ${color.bg} r g b / .76)` },
+  },
+});
+globalStyle(modelDialog+" header", { display:"flex", justifyContent:"space-between", alignItems:"center" });
+globalStyle(modelDialog+" fieldset", {
+  display:"flex", flexWrap:"wrap", gap:space.sm, minWidth:0, width:"100%",
+  maxHeight:"34dvh", overflowY:"auto", padding:0, margin:0, border:0,
+});
+globalStyle(modelDialog+" legend", { fontWeight:600, marginBottom:space.sm });
+globalStyle(footer+" "+modelDialog+" button", {
+  background:color.bg, color:color.text, border, borderRadius:control.radius,
+  padding:space.sm, minHeight:40, maxWidth:"100%", whiteSpace:"normal", overflowWrap:"anywhere",
+});
+globalStyle(footer+" "+modelDialog+" button[aria-pressed=true]", {
+  borderColor:color.accentCalm, color:color.accentCalm,
+  background:`color-mix(in srgb, ${color.accentCalm} 12%, transparent)`,
+});
 export const compose = style({});
 globalStyle(footer + " ." + compose + ":not([hidden])", {
   display: "flex",
@@ -422,12 +445,11 @@ globalStyle(dots + " i", {
   height: 6,
   borderRadius: "50%",
   background: color.textMuted,
-  animation: `${blink} 1.2s infinite ease-in-out`,
+  animation: `${blink} ${motion.pulse} infinite`,
 });
 globalStyle(dots + " i:nth-child(2)", { animationDelay: ".15s" });
 globalStyle(dots + " i:nth-child(3)", { animationDelay: ".3s" });
 globalStyle(feed + " article[data-kind=pending]", { padding: "9px 16px" });
-// Provider → model → effort row above the chat composer.
 // What the agent draws below its editor, pinned above the composer as it is.
 export const agentInfo = style({
   width: "min(100%,880px)",

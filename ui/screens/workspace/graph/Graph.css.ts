@@ -1,3 +1,4 @@
+import { motion } from "../../../shared/tokens/motion";
 export { bar, grow, muted } from "../workspaceParts.css";
 import { style, globalStyle } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
@@ -64,7 +65,7 @@ export const handles = style({
   cursor: "grab",
   opacity: 0,
   pointerEvents: "none",
-  transition: "opacity 120ms",
+  transition: "opacity " + motion.feedback,
   selectors: { "&[data-active=true]": { opacity: 1, pointerEvents: "auto" } },
 });
 export const handleHit = style({ fill: "transparent", stroke: "none" });

@@ -1,16 +1,18 @@
-import { Dropdown } from "../../../shared/components/Dropdown";
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import type { Choice } from "../../../services/agents";
 import { describe, effortsOf, plan, providerOf, sameChoice, waiting, withModel } from "./agentChoice";
 import type { AgentKnown, AgentWait } from "../../../services/terminal";
 import * as css from "./AgentPicker.css";
 
-import { agents as catalog, ensureAgents, CustomChoice, CUSTOM, REMOVE, forgetEntry, type Part } from "./CustomChoice";
+import { agents as catalog, ensureAgents, CustomChoice, ChoiceOptions, forgetEntry, type Part } from "./CustomChoice";
+
+function options(values:readonly string[],current:string,fallback:string){
+  return [...new Set(["",...values,current])].map(value=>({value,label:value||fallback}));
+}
 
 /**
  * Model → effort for the agent running in this terminal. A pick goes to the agent through its
- * own commands; the picker never starts an agent, and its provider is the running one. The model
- * list opens with a custom entry, so a model released after this build is typed in once and kept.
+ * own commands; the picker never starts an agent, and its provider is the running one.
  */
 export function AgentPicker(props:{ running:Choice; known:AgentKnown|null; wait:AgentWait|null; disabled:boolean;
   onTrial:(choice:Choice)=>void; onSwitch:(choice:Choice)=>void; onError:(message:string)=>void }){
@@ -52,40 +54,15 @@ export function AgentPicker(props:{ running:Choice; known:AgentKnown|null; wait:
 
   return <div class={css.picker} role="group" aria-label="실행 중인 에이전트의 모델">
     <span class={css.pickerNote}>{provider()?.name??props.running.provider}</span>
-    <Dropdown aria-label="모델" disabled={props.disabled||!!typing()} onChange={e=>{
-      const value=e.currentTarget.value;
-      if(value===CUSTOM){setTyping(()=>"model");e.currentTarget.value=choice().model;return}
-      pick(withModel(catalog(),choice(),value));
-    }}>
-      <option value={CUSTOM}>전체 모델명 직접 입력…</option>
-      <option value="" selected={!choice().model}>{unknown("model")?"모델 알 수 없음":"CLI 기본 모델"}</option>
-      <For each={provider()?.models??[]}>{m=>
-        <option value={m.id} selected={choice().model===m.id}>{m.id}</option>}
-      </For>
-      <Show when={choice().model&&!model()}>
-        <option value={choice().model} selected>{choice().model}</option>
-      </Show>
-    </Dropdown>
+    <ChoiceOptions part="model" selected={choice().model} disabled={props.disabled||!!typing()}
+      options={options(provider()?.models.map(m=>m.id)??[],choice().model,unknown("model")?"모델 알 수 없음":"CLI 기본 모델")}
+      custom removable={model()?.custom} edit={part=>setTyping(()=>part)} remove={forget}
+      pick={value=>pick(withModel(catalog(),choice(),value))}/>
     <Show when={efforts()!==null}>
-      <Dropdown aria-label="effort" disabled={props.disabled||!!typing()||!choice().model}
-        onChange={e=>{
-          const effort=e.currentTarget.value;
-          if(effort===CUSTOM||effort===REMOVE){
-            e.currentTarget.value=choice().effort;
-            if(effort===CUSTOM)setTyping(()=>"effort");
-            else void forget("effort");
-          }else pick({...choice(),effort});
-        }}>
-        <option value={CUSTOM}>Effort 직접 입력…</option>
-        <Show when={model()?.custom_efforts?.includes(choice().effort)}><option value={REMOVE}>이 Effort 빼기</option></Show>
-        <option value="" selected={!choice().effort}>{unknown("effort")?"effort 알 수 없음":"기본 effort"}</option>
-        <For each={efforts()??[]}>{level=>
-          <option value={level} selected={choice().effort===level}>{level}</option>}
-        </For>
-        <Show when={choice().effort&&!efforts()?.includes(choice().effort)}>
-          <option value={choice().effort} selected>{choice().effort}</option>
-        </Show>
-      </Dropdown>
+      <ChoiceOptions part="effort" selected={choice().effort} disabled={props.disabled||!!typing()||!choice().model}
+        options={options(efforts()??[],choice().effort,unknown("effort")?"effort 알 수 없음":"기본 effort")}
+        custom removable={model()?.custom_efforts?.includes(choice().effort)} edit={part=>setTyping(()=>part)} remove={forget}
+        pick={effort=>pick({...choice(),effort})}/>
     </Show>
     <Show when={typing()} keyed>{part=>
       <CustomChoice part={part} current={choice()} fixedProvider cancel={()=>setTyping(()=>null)}
@@ -95,9 +72,6 @@ export function AgentPicker(props:{ running:Choice; known:AgentKnown|null; wait:
           props.onTrial(candidate);
           pick(candidate);
         }}/> }
-    </Show>
-    <Show when={!typing()&&model()?.custom}>
-      <button data-quiet onClick={()=>void forget("model")}>목록에서 빼기</button>
     </Show>
     <span class={css.pickerNote}>{note()}</span>
   </div>;

@@ -100,7 +100,7 @@ export function Sidebar(props:{
     const canAdd = props.layout.workspaces.length < ops.MAX_WORKSPACES;
     if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers, noPicker:!native })))e.preventDefault();
   }
-  return <aside class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
+  return <aside id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
     <header class={css.title}>
       <span>워크스페이스</span>
       <button class={css.icon} data-tip="폴더로 새 워크스페이스" aria-label="새 워크스페이스"

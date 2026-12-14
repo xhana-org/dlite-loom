@@ -1,3 +1,4 @@
+import { motion } from "../../../shared/tokens/motion";
 export { bar, grow } from "../workspaceParts.css";
 export { paper } from "./paper.css";
 import { responsive } from "../../../shared/tokens/responsive";
@@ -19,13 +20,13 @@ export const toggle = style({
     content:'""',position:"absolute",zIndex:-1,insetBlock:space.xs,left:space.xs,
     width:"calc(50% - "+space.xs+")",borderRadius:radius.sm,background:neutral.raised,
     boxShadow:"inset 0 0 0 1px "+neutral.border,
-    transition:"transform 200ms cubic-bezier(.2,.8,.2,1)",
+    transition:"transform " + motion.slide,
   },
   selectors:{"&[data-preview=true]::before":{transform:"translateX(100%)"}},
 });
 globalStyle(toggle+" button[aria-pressed]",{
   background:"transparent",border:0,color:neutral.muted,padding:space.sm+" "+space.md,
-  fontWeight:600,transition:"color 140ms ease",
+  fontWeight:600,transition:"color " + motion.feedback,
 });
 globalStyle(toggle+"[data-preview] button[aria-pressed=true]",{color:neutral.text,background:"transparent"});
 globalStyle(toggle+" button[aria-pressed]:hover",{color:neutral.text});

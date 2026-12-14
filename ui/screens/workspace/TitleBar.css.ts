@@ -11,6 +11,7 @@ export const nav = style({
   padding: `${space.sm} ${space.lg}`,
   gap: space.xs,
   flexWrap: "wrap",
+  "@media": { [responsive.compact]: { paddingInline: space.xs, gap: 0 } },
   borderBottom: border,
   background: color.surface,
 });
@@ -58,4 +59,11 @@ globalStyle(`${layout} ${nav} button[aria-label]`, {
 globalStyle(`${layout} ${nav} button[data-close]:enabled:hover`, {
   background: color.danger,
   color: color.bg,
+});
+export const menu = style({});
+globalStyle(`${layout} ${nav} button.${menu}`, {
+  "@media": { [responsive.mediumUp]: { display: "none" } },
+});
+globalStyle(`${layout} ${nav} button:not([aria-label])`, {
+  "@media": { [responsive.compact]: { paddingInline: space.tight } },
 });

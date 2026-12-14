@@ -5,7 +5,7 @@ const { color, space, control, font, radius } = vars;
 
 
 export const page = style({
-  minHeight: "100%",
+  height: "100%",
   display: "flex",
   justifyContent: "center",
   alignItems: "flex-start",

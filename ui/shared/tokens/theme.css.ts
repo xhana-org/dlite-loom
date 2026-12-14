@@ -1,3 +1,4 @@
+import { motion } from "./motion";
 import { startupBackground } from "./startup";
 import { createTheme, globalStyle } from "@vanilla-extract/css";
 import { vars } from "./contract.css";
@@ -40,10 +41,10 @@ export const themeClass = createTheme(vars, {
     dropdownHeight: "min(55dvh, 22em)", dropdownWidth: "min(92vw, 32rem)",
     line: "#514c45", hover: "#423e38", active: "#263e36", focus: "#91ebcf",
     ink: "#142d27", shadow: "0 8px 28px #14120f52",
-    slide: "380ms", ease: "cubic-bezier(.22,1.12,.32,1)", composer: "44rem",
+    slide: motion.toggle, ease: motion.spring, composer: "44rem",
     sidebar: "16.75rem", terminalRow: "2.5rem",
     icon: "1rem", smallIcon: "0.8125rem", compact: "1.625rem", target: "2rem", touchTarget: "2.75rem", check: "1.0625rem",
-    stroke: "1px", ring: "2px", radius: "0.8rem", tipWidth: "22rem", duration: "130ms",
+    stroke: "1px", ring: "2px", radius: "0.8rem", tipWidth: "22rem", duration: motion.feedback,
   },
   font: {
     family: {

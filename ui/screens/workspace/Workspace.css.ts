@@ -14,7 +14,11 @@ const { color, space, control, font, radius, contrast } = vars;
 export { layout };
 export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
 /** Sidebar beside the screens. */
-export const panes = style({ display: "flex", flex: 1, minHeight: 0 });
+export const panes = style({ display: "flex", flex: 1, minHeight: 0, position:"relative" });
+export const shade = style({
+  position:"absolute", inset:0, zIndex:30, background:"rgb(0 0 0 / .45)",
+  "@media": { [responsive.mediumUp]: { display:"none" } },
+});
 export const noTab = style({
   height: "100%",
   display: "flex",

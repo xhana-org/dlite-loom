@@ -1,3 +1,4 @@
+import { responsive } from "../../shared/tokens/responsive";
 import { TitleBar, type Screen } from "./TitleBar";
 import { Git } from "./git/Git";
 import { StatusBar } from "./quota/StatusBar";
@@ -51,6 +52,18 @@ import { Tooltip } from "./Tooltip";
 export function Workspace() {
   const [snapshot, setSnapshot] = createSignal<FileData | null>(null);
   const [screen, setScreen] = createSignal<Screen>("session");
+  const compact = window.matchMedia(responsive.compact);
+  const [mobile,setMobile] = createSignal(compact.matches);
+  const [drawer,setDrawer] = createSignal(false);
+  const dismiss = () => setDrawer(() => false);
+  onSettled(() => {
+    const resize = () => {
+      setMobile(() => compact.matches);
+      dismiss();
+    };
+    compact.addEventListener("change", resize);
+    return () => compact.removeEventListener("change", resize);
+  });
   // Sidebar layout. `latest` is the same value outside signals, so edits chain without reading back (SUI 1.1).
   const [layout, setLayout] = createSignal<Layout | null>(null);
   let latest: Layout | null = null;
@@ -104,6 +117,7 @@ export function Workspace() {
     return id;
   }
   function openTab(tab: string) {
+    dismiss();
     change(l => tabs.selectTab(l, tab));
     if (dots[tab] === "done") dot(tab, undefined);
     setScreen(() => "session");
@@ -166,14 +180,20 @@ export function Workspace() {
       paper?.focus({preventScroll:true});
     });
   }
-  return <div class={css.layout}
+  return <div class={css.layout} onKeyDown={e=>{
+    if(drawer() && e.key==="Escape" && !e.defaultPrevented && !(e.target as Element).closest("dialog,input,[role=menu]")){
+      e.preventDefault();
+      dismiss();
+    }
+  }}
     data-large={setting("appearance.largeText")?"yes":undefined}
     data-contrast={setting("appearance.highContrast")?"yes":undefined}
     data-reduce={setting("appearance.reduceMotion")?"yes":undefined} onDragOver={e => e.preventDefault()} onDrop={e => {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
-    <TitleBar screen={screen()} select={value => setScreen(() => value)} openSettings={openSettings} openRemote={openRemote}/>
+    <TitleBar screen={screen()} drawer={drawer()} toggleDrawer={()=>setDrawer(open=>!open)}
+      select={value => { dismiss(); setScreen(() => value); }} openSettings={openSettings} openRemote={openRemote}/>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>
@@ -181,11 +201,12 @@ export function Workspace() {
     <Show when={snapshot()} keyed>{data =>
       <Firewall label="내보내기"><ExportDialog data={data} close={() => setSnapshot(() => null)}/></Firewall>}
     </Show>
-    <div class={css.panes}>
-    <Show when={layout() && !editing() ? layout() : null}>{current =>
+    <div class={css.panes} data-drawer={drawer()?"open":undefined}>
+    <Show when={drawer()}><div class={css.shade} onClick={dismiss}/></Show>
+    <Show when={layout() && (!editing() || mobile()) ? layout() : null}>{current =>
       <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab} activity={activity()} setError={text => setNotice(() => text)}/></Firewall>}
     </Show>
-    <div inert={w.state.opening} class={css.scroll}>
+    <div inert={w.state.opening || drawer()} class={css.scroll}>
       <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
         <For each={opened()}>{tab =>
           <div hidden={tab !== shownTab()} class={css.tabPane}>

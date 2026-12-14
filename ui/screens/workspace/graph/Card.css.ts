@@ -1,3 +1,4 @@
+import { motion } from "../../../shared/tokens/motion";
 import { style, globalStyle } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 import { vars } from "../../../shared/tokens/theme.css";
@@ -46,7 +47,7 @@ globalStyle(`${halo} circle`, {
   stroke: color.textMuted,
   strokeWidth: 0.85,
   opacity: 0,
-  transition: "opacity 120ms, stroke 120ms, fill 120ms",
+  transition: `opacity ${motion.feedback}, stroke ${motion.feedback}, fill ${motion.feedback}`,
 });
 globalStyle(`${base}[data-connecting=false]:hover ${halo} circle`, {
   opacity: 1,

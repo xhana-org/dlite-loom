@@ -12,13 +12,16 @@ import Workflow from "@lucide/solid/icons/workflow";
 import GitBranch from "@lucide/solid/icons/git-branch";
 import Settings from "@lucide/solid/icons/settings";
 import Smartphone from "@lucide/solid/icons/smartphone";
+import Menu from "@lucide/solid/icons/menu";
 import Minus from "@lucide/solid/icons/minus";
 import Square from "@lucide/solid/icons/square";
 import X from "@lucide/solid/icons/x";
 
-export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; openSettings:()=>void; openRemote:()=>void}) {
+export function TitleBar(props:{drawer:boolean; toggleDrawer:()=>void; screen:Screen; select:(screen:Screen)=>void; openSettings:()=>void; openRemote:()=>void}) {
   return (
     <nav data-tauri-drag-region class={css.nav}>
+      <button class={css.menu} aria-label="워크스페이스" aria-expanded={props.drawer?"true":"false"}
+        aria-controls="workspace-list" onClick={props.toggleDrawer}><Menu/></button>
       <strong data-tauri-drag-region><img src={logo} alt="" draggable={false}/>DliteLoom</strong>
       <button aria-pressed={props.screen === "session" ? "true" : "false"} onClick={() => props.select("session")}><MessagesSquare/>세션</button>
       <button aria-pressed={props.screen === "bake" ? "true" : "false"} onClick={() => props.select("bake")}><Workflow/>스킬 베이크</button>

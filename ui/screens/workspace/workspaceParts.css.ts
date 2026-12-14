@@ -1,3 +1,4 @@
+import { motion } from "../../shared/tokens/motion";
 import { style } from "@vanilla-extract/css";
 import { vars } from "../../shared/tokens/theme.css";
 
@@ -7,7 +8,7 @@ export const layout = style({
   display: "flex",
   flexDirection: "column",
 });
-export const slide = "240ms cubic-bezier(.22,.8,.22,1)";
+export const slide = motion.slide;
 export const bar = style({
   display: "flex",
   alignItems: "center",

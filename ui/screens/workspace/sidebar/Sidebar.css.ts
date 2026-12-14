@@ -1,3 +1,4 @@
+import { motion } from "../../../shared/tokens/motion";
 import { responsive } from "../../../shared/tokens/responsive";
 import {
   globalStyle,
@@ -14,7 +15,7 @@ const tint = (color: string, amount: number) =>
   `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 const hover = tint(color.text, 6),
   picked = tint(color.text, 9);
-const ease = "120ms ease";
+const ease = motion.feedback;
 
 export const sidebar = style({
   display: "flex",
@@ -28,7 +29,14 @@ export const sidebar = style({
   fontSize: font.size.sm,
   userSelect: "none",
   "@media": {
-    [responsive.compact]: { display: "none" },
+    [responsive.compact]: {
+      position:"absolute", insetBlock:0, left:0, zIndex:31, width:"min(86vw,22rem)",
+      visibility:"hidden", transform:"translateX(-100%)", pointerEvents:"none",
+      transition:`transform ${motion.slide}, visibility ${motion.slide}`,
+      selectors: {
+        "[data-drawer=open] &": { visibility:"visible", transform:"translateX(0)", pointerEvents:"auto" },
+      },
+    },
     [responsive.medium]: { width: "13rem", flexBasis: "13rem" },
   },
 });
@@ -290,7 +298,7 @@ rule(dot, {
 });
 rule(`${dot}[data-state=busy]`, {
   background: color.accentCalm,
-  animation: `${pulse} 1.4s ease-in-out infinite`,
+  animation: `${pulse} ${motion.pulse} infinite`,
 });
 rule(`${dot}[data-state=choice]`, { background: color.gold });
 rule(`${dot}[data-state=done]`, { background: color.accentCalm });
@@ -315,3 +323,7 @@ rule(rename, {
   boxShadow: `0 0 0 3px ${tint(color.accentCalm, 22)}`,
 });
 rule(`${chip} ${rename}`, { height: control.target, borderRadius: radius.pill });
+for (const action of [`${tail} > ${icon}`, close]) rule(action, {
+  "@media": { [responsive.compact]: { opacity:1 } },
+});
+rule(count, { "@media": { [responsive.compact]: { display:"none" } } });

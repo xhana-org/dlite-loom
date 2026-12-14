@@ -1,3 +1,4 @@
+import { motion } from "../../shared/tokens/motion";
 import { responsive } from "../../shared/tokens/responsive";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { neutral, vars } from "../../shared/tokens/theme.css";
@@ -30,7 +31,7 @@ globalStyle(divider + "::before", {
   left: "50%",
   width: 1,
   background: neutral.border,
-  transition: "background 140ms ease",
+  transition: "background " + motion.feedback,
 });
 globalStyle(divider + ":hover::before", { background: neutral.muted });
 globalStyle(layout + " button." + divider + "[data-edge]:not([data-edge=''])", {
@@ -39,7 +40,7 @@ globalStyle(layout + " button." + divider + "[data-edge]:not([data-edge=''])", {
   display: "flex",
   background: neutral.border,
   cursor: "pointer",
-  transition: "background 140ms ease",
+  transition: "background " + motion.feedback,
   "@media": { [responsive.compact]: { display: "none" } },
 });
 globalStyle(
@@ -75,7 +76,7 @@ globalStyle(layout + " " + horizontalBar + "[data-edge]", {
   cursor: "row-resize",
   background: "transparent",
   transition:
-    "flex-basis " + slide + ", margin " + slide + ", background 150ms ease",
+    "flex-basis " + slide + ", margin " + slide + ", background " + motion.feedback,
 });
 globalStyle(horizontalBar + ":hover::before", { background: neutral.muted });
 globalStyle(layout + " " + horizontalBar + "[data-edge=bottom]", {

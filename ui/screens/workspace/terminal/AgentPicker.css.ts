@@ -32,9 +32,6 @@ globalStyle(footer + " " + picker + " button[data-quiet]", {
 });
 export const pickerNote = style({
   color: color.textMuted,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  minWidth: 0,
-  flex: "1 1 160px",
+  overflowWrap: "anywhere",
+  flexBasis: "100%",
 });
