@@ -28,11 +28,14 @@ import { buildTerminalMenu } from "../interactions/menus";
 
 let lastRole = STANDALONE, lastModel = "";
 const graphemes=new Intl.Segmenter(undefined,{granularity:"grapheme"});
-// The backend gives wide characters runs of their own. On a fixed grid each one gets exactly two
-// cells, since fallback fonts draw Hangul and other wide glyphs at their own widths.
-function wideCells(run:Run){
+// On a fixed grid every character outside ASCII gets a box of its own cells: fallback fonts draw
+// Hangul, box drawing and symbols at their own widths, which would pull the grid apart. The
+// backend gives wide characters runs of their own, so a run is all two-cell or all one-cell.
+function gridCells(run:Run){
+  if(!/[^\x20-\x7e]/.test(run.text))return null;
   const cells=Array.from(graphemes.segment(run.text),s=>s.segment);
-  return cells.length&&cells.length*2===run.width?cells:null;
+  if(cells.length*2===run.width)return {cells,cls:css.wide};
+  return cells.length===run.width?{cells,cls:css.narrow}:null;
 }
 
 // `trim` drops the leading blanks too: a status row's indent only places it on the terminal grid.
@@ -48,8 +51,9 @@ function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
     if(props.trim&&runs[0])runs=[{...runs[0],text:runs[0].text.trimStart()},...runs.slice(1)];
     return runs;
   });
-  return <For each={visibleRuns()}  keyed={false}>{(run,i) =>
-    <span data-run={i} title={run().link ?? undefined} data-link={run().link??undefined}
+  return <For each={visibleRuns()}  keyed={false}>{(run,i) =>{
+    const cells=createMemo(()=>props.fixed?gridCells(run()):null);
+    return <span data-run={i} title={run().link ?? undefined} data-link={run().link??undefined}
       role={run().link?"link":undefined} tabindex={run().link?0:undefined} style={{
       display:props.fixed?"inline-block":"inline",
       width:props.fixed?run().width+"ch":undefined,
@@ -58,10 +62,10 @@ function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
       "font-style":run().style&2?"italic":"normal",
       "text-decoration":run().link||run().style&4?"underline":run().style&16?"line-through":"none",
       opacity:run().style&8?"0.65":"1",
-    }}>{props.fixed&&wideCells(run())
-      ?<For each={wideCells(run())!} keyed={false}>{cell=><span class={css.wide}>{cell()}</span>}</For>
+    }}>{cells()
+      ?<For each={cells()!.cells} keyed={false}>{cell=><span class={cells()!.cls}>{cell()}</span>}</For>
       :!props.fixed&&i===visibleRuns().length-1&&(!props.row.wrap||run().text.endsWith("  "))
-        ?run().text.trimEnd():run().text}</span>}
+        ?run().text.trimEnd():run().text}</span>;}}
   </For>;
 }
 
