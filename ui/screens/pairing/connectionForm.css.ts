@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { neutral, vars } from "../../shared/tokens/theme.css";
+import { vars } from "../../shared/tokens/theme.css";
 
-const { color, space, control, font, radius } = vars;
+const { color, font, radius, space, size, stroke, container } = vars;
 
 
 export const page = style({
@@ -9,64 +9,64 @@ export const page = style({
   display: "flex",
   justifyContent: "center",
   alignItems: "flex-start",
-  padding: `max(${space.lg}, env(safe-area-inset-top)) ${space.lg} max(${space.lg}, env(safe-area-inset-bottom))`,
+  padding: `max(${space[5]}, env(safe-area-inset-top)) ${space[5]} max(${space[5]}, env(safe-area-inset-bottom))`,
   overflowY: "auto",
 });
 export const card = style({
-  width: "min(420px, 100%)",
+  width: `min(100%, ${container.md})`,
   marginTop: "8vh",
   display: "flex",
   flexDirection: "column",
-  gap: space.md,
-  padding: space.lg,
+  gap: space[3],
+  padding: space[5],
   background: color.surface,
-  border: `1px solid ${neutral.border}`,
-  borderRadius: radius.panel,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius["3xl"],
 });
-globalStyle(`${card} h1`, { margin: 0, fontSize: font.size.lg });
+globalStyle(`${card} h1`, { margin: 0, fontSize: font.size.base });
 globalStyle(`${card} h2`, {
   margin: 0,
-  fontSize: font.size.md,
-  fontWeight: 600,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
 });
 globalStyle(`${card} p, ${card} ol`, {
   margin: 0,
   color: color.textMuted,
-  fontSize: font.size.sm,
+  fontSize: font.size.xs,
   lineHeight: 1.5,
 });
 globalStyle(`${card} ol`, { paddingLeft: "1.2em" });
 globalStyle(`${card} button, ${card} input`, {
-  minHeight: control.touchTarget,
-  fontSize: font.size.lg,
+  minHeight: size[12],
+  fontSize: font.size.base,
   fontFamily: "inherit",
   color: color.text,
   background: color.bg,
-  border: `1px solid ${neutral.border}`,
-  borderRadius: radius.md,
-  padding: `0 ${space.md}`,
+  border: `${stroke[1]} solid ${color.border}`,
+  borderRadius: radius.lg,
+  padding: `0 ${space[3]}`,
 });
 globalStyle(`${card} button:disabled`, { opacity: 0.5 });
 globalStyle(`${card} input:focus-visible, ${card} button:focus-visible`, {
-  outline: `2px solid ${control.focus}`,
-  outlineOffset: 1,
+  outline: `${stroke[2]} solid ${color.focus}`,
+  outlineOffset: stroke[1],
 });
 export const form = style({
   display: "flex",
   flexDirection: "column",
-  gap: space.sm,
+  gap: space[2],
 });
 globalStyle(`${form} label`, {
   display: "flex",
   flexDirection: "column",
-  gap: space.xs,
-  fontSize: font.size.sm,
+  gap: space[1],
+  fontSize: font.size.xs,
 });
 export const primary = style({});
 globalStyle(`${card} button.${primary}`, {
-  background: color.accentCalm,
-  color: control.ink,
-  borderColor: color.accentCalm,
-  fontWeight: 600,
+  background: color.accent,
+  color: color.ink,
+  borderColor: color.accent,
+  fontWeight: font.weight.semibold,
 });
 export const danger = style({ color: color.danger });

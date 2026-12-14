@@ -6,7 +6,7 @@ import { createDivider, Divider } from "./Divider";
 import { Graph } from "./graph/Graph";
 import { Scripts } from "./inspector/Scripts";
 import { Inspector } from "./inspector/Inspector";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { ExportDialog } from "./exportDialog/ExportDialog";
 import type { FileData } from "../../services/files";
 import { importDocuments, watchDropZone } from "../../services/external";
@@ -180,13 +180,16 @@ export function Workspace() {
       paper?.focus({preventScroll:true});
     });
   }
+  // The text-size step sits on the root with the theme, so dialogs and portals outside this tree follow it too.
+  createEffect(() => setting("appearance.textSize"), level => {
+    document.documentElement.dataset.textSize = String(level);
+  });
   return <div class={css.layout} onKeyDown={e=>{
     if(drawer() && e.key==="Escape" && !e.defaultPrevented && !(e.target as Element).closest("dialog,input,[role=menu]")){
       e.preventDefault();
       dismiss();
     }
   }}
-    data-large={setting("appearance.largeText")?"yes":undefined}
     data-contrast={setting("appearance.highContrast")?"yes":undefined}
     data-reduce={setting("appearance.reduceMotion")?"yes":undefined} onDragOver={e => e.preventDefault()} onDrop={e => {
     e.preventDefault();

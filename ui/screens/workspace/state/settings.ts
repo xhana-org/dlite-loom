@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { loadSettings, onSettingsChanged, saveSettings, type SettingKey, type SettingValues, type SettingsView } from "../../../services/settings";
 
 /** Values until the host answers. No limits: those come only from the host. */
-const PREVIEW:SettingsView = { values:{"appearance.largeText":false,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":5000,"usage.showUsed":false,"terminal.columns":120,"terminal.rows":40}, keys:[], problem:null };
+const PREVIEW:SettingsView = { values:{"appearance.textSize":1,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":5000,"usage.showUsed":false,"terminal.columns":120,"terminal.rows":40,"terminal.fontSize":14,"terminal.lineHeight":160}, keys:[], problem:null };
 const [view,setView] = createSignal<SettingsView>(PREVIEW);
 let started = false;
 

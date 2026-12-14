@@ -1,4 +1,4 @@
-import { motion } from "../../../shared/tokens/motion";
+import { animation } from "../../../shared/tokens/theme.css";
 import { shouldReduceMotion } from "../state/settings";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import type { SourcePreview } from "../../../services/terminal";
@@ -29,7 +29,7 @@ export function SourceDialog(props:{source:SourcePreview; close:()=>void}){
     center();
     if(!shouldReduceMotion()){
       dialog.animate([{opacity:0,transform:"translateY(-10px)"},{opacity:1,transform:"translateY(0)"}],
-        {...motion.enter});
+        {...animation.enter});
     }
     return ()=>dialog.close();
   });

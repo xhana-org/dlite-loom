@@ -1,15 +1,15 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius } = vars;
+const { color, font, radius, stroke, container, space } = vars;
 export const dialog = style({
   background: color.surface,
   color: color.text,
-  border: "1px solid " + color.border,
-  borderRadius: radius.md,
+  border: stroke[1] + " solid " + color.border,
+  borderRadius: radius.lg,
   padding: 0,
-  width: "min(1000px,94vw)",
-  height: "min(760px,86vh)",
+  width: container["5xl"],
+  height: "min(768px, 86dvh)",
   overflow: "hidden",
   selectors: {
     "&[open]": { display: "flex", flexDirection: "column" },
@@ -19,9 +19,9 @@ export const dialog = style({
 globalStyle(dialog + " :is(header,footer)", {
   display: "flex",
   alignItems: "center",
-  padding: 12,
-  gap: 12,
-  fontSize: 13,
+  padding: space[3],
+  gap: space[3],
+  fontSize: font.size.xs,
 });
 globalStyle(dialog + " header span", {
   overflow: "hidden",
@@ -34,24 +34,24 @@ globalStyle(dialog + " header span", {
 });
 globalStyle(dialog + " footer span:last-child", {
   marginLeft: "auto",
-  color: color.accentCalm,
+  color: color.accent,
 });
 export const code = style({
   flex: 1,
   overflow: "auto",
   background: color.bg,
   fontFamily: font.family.mono,
-  fontSize: 14,
-  lineHeight: "23px",
+  fontSize: font.size.sm,
+  lineHeight: 1.65,
   whiteSpace: "pre",
   tabSize: 4,
   userSelect: "text",
-  paddingBlock: 10,
+  paddingBlock: space[2.5],
 });
 globalStyle(code + " div", {
   minWidth: "100%",
   width: "max-content",
-  paddingRight: 18,
+  paddingRight: space[5],
 });
 globalStyle(code + " div::before", {
   content: "attr(data-line)",
@@ -60,7 +60,7 @@ globalStyle(code + " div::before", {
   textAlign: "right",
   color: color.textMuted,
   userSelect: "none",
-  marginRight: 18,
+  marginRight: space[5],
 });
 globalStyle(code + " [data-current=yes]", { background: color.selected });
-globalStyle(code + " mark", { background: color.accentCalm, color: color.bg });
+globalStyle(code + " mark", { background: color.accent, color: color.bg });

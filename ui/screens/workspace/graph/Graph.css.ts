@@ -1,11 +1,10 @@
-import { motion } from "../../../shared/tokens/motion";
 export { bar, grow, muted } from "../workspaceParts.css";
 import { style, globalStyle } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, space, font } = vars;
+const { color, font, space, motion } = vars;
 export const brand = style({
-  fontSize: font.size.lg,
+  fontSize: font.size.base,
   letterSpacing: "-0.04em",
 });
 export const canvas = style({
@@ -23,18 +22,18 @@ export const svg = style({
   touchAction: "none",
   userSelect: "none",
 });
-export const status = style({ padding: `${space.sm} ${space.md}` });
+export const status = style({ padding: `${space[2]} ${space[3]}` });
 export const wire = style({
   cursor: "pointer",
   fill: "none",
   color: color.textMuted,
   selectors: {
-    "&[data-active=true], &:hover": { color: color.accentCalm },
+    "&[data-active=true], &:hover": { color: color.accent },
   },
 });
 export const draft = style({
   pointerEvents: "none",
-  stroke: color.accentCalm,
+  stroke: color.accent,
   strokeWidth: 1,
   strokeDasharray: "5 4",
 });
@@ -47,25 +46,25 @@ export const ports = style({
   strokeWidth: 1.5,
 });
 globalStyle(ports + " circle[data-snap=true]", {
-  fill: color.accentCalm,
-  stroke: color.accentCalm,
+  fill: color.accent,
+  stroke: color.accent,
   strokeWidth: 1,
 });
 
 export const area = style({
   pointerEvents: "none",
-  fill: `rgb(from ${color.accentCalm} r g b / 0.08)`,
-  stroke: color.accentCalm,
+  fill: `rgb(from ${color.accent} r g b / 0.08)`,
+  stroke: color.accent,
   strokeWidth: 1,
   strokeDasharray: "4 3",
 });
 // Hidden and click-through until their arrow is hovered or selected.
 export const handles = style({
-  color: color.accentCalm,
+  color: color.accent,
   cursor: "grab",
   opacity: 0,
   pointerEvents: "none",
-  transition: "opacity " + motion.feedback,
+  transition: `opacity ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: { "&[data-active=true]": { opacity: 1, pointerEvents: "auto" } },
 });
 export const handleHit = style({ fill: "transparent", stroke: "none" });

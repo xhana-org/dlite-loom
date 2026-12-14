@@ -3,57 +3,57 @@ import { vars } from "../../shared/tokens/theme.css";
 import { responsive } from "../../shared/tokens/responsive";
 import { layout } from "./workspaceParts.css";
 
-const { color, space, control, font, radius } = vars;
-const border = "1px solid " + color.border;
+const { color, font, radius, space, size, stroke } = vars;
+const border = stroke[1] + " solid " + color.border;
 export const nav = style({
   display: "flex",
   alignItems: "center",
-  padding: `${space.sm} ${space.lg}`,
-  gap: space.xs,
+  padding: `${space[2]} ${space[5]}`,
+  gap: space[1],
   flexWrap: "wrap",
-  "@media": { [responsive.compact]: { paddingInline: space.xs, gap: 0 } },
+  "@media": { [responsive.compact]: { paddingInline: space[1], gap: 0 } },
   borderBottom: border,
   background: color.surface,
 });
 globalStyle(nav + " strong", {
   display: "inline-flex",
   alignItems: "center",
-  gap: space.sm,
-  fontSize: font.size.lg,
+  gap: space[2],
+  fontSize: font.size.base,
   letterSpacing: "-0.035em",
-  marginRight: space.lg,
+  marginRight: space[5],
   "@media": { [responsive.compact]: { display: "none" } },
   color: color.text,
 });
 globalStyle(nav + " strong img", {
-  width: control.target,
-  height: control.target,
+  width: size[8],
+  height: size[8],
   pointerEvents: "none",
 });
 globalStyle(`${layout} ${nav} button`, {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: space.tight,
-  borderRadius: radius.pill,
-  paddingInline: space.md,
-  minHeight: control.target,
+  gap: space[1.5],
+  borderRadius: radius.full,
+  paddingInline: space[3],
+  minHeight: size[8],
   background: "transparent",
   borderColor: "transparent",
   color: color.textMuted,
 });
 globalStyle(`${layout} ${nav} button:hover:enabled`, {
-  background: control.hover,
+  background: color.hover,
   color: color.text,
 });
 globalStyle(`${layout} ${nav} button[aria-pressed=true]`, {
   background: color.surface,
   color: color.text,
-  fontWeight: 650,
+  fontWeight: font.weight.semibold,
 });
 export const lastTab = style({ marginInlineEnd: "auto" });
 globalStyle(`${layout} ${nav} button[aria-label]`, {
-  width: control.target,
+  width: size[8],
   padding: 0,
 });
 globalStyle(`${layout} ${nav} button[data-close]:enabled:hover`, {
@@ -65,5 +65,5 @@ globalStyle(`${layout} ${nav} button.${menu}`, {
   "@media": { [responsive.mediumUp]: { display: "none" } },
 });
 globalStyle(`${layout} ${nav} button:not([aria-label])`, {
-  "@media": { [responsive.compact]: { paddingInline: space.tight } },
+  "@media": { [responsive.compact]: { paddingInline: space[1.5] } },
 });

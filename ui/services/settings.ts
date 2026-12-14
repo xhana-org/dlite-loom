@@ -2,13 +2,15 @@ import { call, listen } from "./host";
 
 /** The backend (core/policy) owns the keys, their defaults and limits; this mirrors their names and types. */
 export type SettingValues = {
-  "appearance.largeText": boolean;
+  "appearance.textSize": number;
   "appearance.highContrast": boolean;
   "appearance.reduceMotion": boolean;
   "chat.historyLines": number;
   "usage.showUsed": boolean;
   "terminal.columns": number;
   "terminal.rows": number;
+  "terminal.fontSize": number;
+  "terminal.lineHeight": number;
 };
 export type SettingKey = keyof SettingValues;
 export type CountRule = { key:SettingKey; kind:"count"; min:number; max:number; default:number };

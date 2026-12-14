@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, space, font } = vars;
+const { color, font, space } = vars;
 export const frame = style({ position: "relative", flex: 1, minHeight: 0 });
 export const code = style({});
 const syntax = {
@@ -29,9 +29,9 @@ globalStyle(`${frame} :is(pre,textarea)`, {
   width: "100%",
   height: "100%",
   margin: 0,
-  padding: space.lg,
+  padding: space[5],
   fontFamily: font.family.mono,
-  fontSize: font.size.md,
+  fontSize: font.size.sm,
   lineHeight: 1.65,
   whiteSpace: "pre",
   tabSize: 4,

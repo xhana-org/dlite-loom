@@ -1,31 +1,31 @@
 import { style, globalStyle } from "@vanilla-extract/css";
 import { neutral, vars } from "../../../shared/tokens/theme.css";
 
-const { color, space, control, font, radius } = vars;
+const { color, font, radius, space, size, stroke } = vars;
 export const section = style({
   display: "grid",
   gridTemplateColumns: "minmax(0,1fr)",
-  gap: space.md,
-  padding: space.md,
-  borderBottom: `1px solid ${color.border}`,
+  gap: space[3],
+  padding: space[3],
+  borderBottom: `${stroke[1]} solid ${color.border}`,
 });
-export const row = style({ display: "flex", flexWrap:"wrap", minWidth:0, alignItems: "center", gap: space.tight });
+export const row = style({ display: "flex", flexWrap:"wrap", minWidth:0, alignItems: "center", gap: space[1.5] });
 export const item = style({
   display: "grid",
-  gap: space.xs,
+  gap: space[1],
   gridTemplateColumns: "minmax(0,1fr)",
-  fontSize: font.size.sm,background:neutral.raised,padding:space.sm,borderRadius:radius.md,
+  fontSize: font.size.xs,background:color.raised,padding:space[2],borderRadius:radius.lg,
 });
 globalStyle(`${section} label`, {
   display: "grid",
-  gap: space.xs,
+  gap: space[1],
   color: neutral.muted,
-  fontSize: font.size.sm,
+  fontSize: font.size.xs,
 });
 globalStyle(`${section} button`, {
   flex:"0 0 auto", maxWidth:"100%", whiteSpace:"normal", wordBreak:"keep-all",
-  overflowWrap:"anywhere", lineHeight:1.45, minHeight:control.target,
+  overflowWrap:"anywhere", lineHeight:1.45, minHeight:size[8],
 });
-globalStyle(`${section} ${row} button`, {padding:`${space.xs} ${space.md}`, borderRadius:control.radius});
-globalStyle(`${section} ${row} button[aria-label]`, {minWidth:control.target,paddingInline:space.tight});
+globalStyle(`${section} ${row} button`, {padding:`${space[1]} ${space[3]}`, borderRadius:radius.xl});
+globalStyle(`${section} ${row} button[aria-label]`, {minWidth:size[8],paddingInline:space[1.5]});
 globalStyle(`${row} > :is(input,select,textarea)`, {maxWidth:"100%"});

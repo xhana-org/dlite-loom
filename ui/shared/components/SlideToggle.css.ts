@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../tokens/theme.css";
 
-const { color, space, control, radius } = vars;
+const { color, radius, motion, space, font } = vars;
 export const track = style({
   display: "inline-grid",
   gridAutoFlow: "column",
@@ -9,8 +9,8 @@ export const track = style({
   position: "relative",
   isolation: "isolate",
   background: color.bg,
-  borderRadius: radius.pill,
-  border: `${space.xs} solid ${color.bg}`,
+  borderRadius: radius.full,
+  border: `${space[1]} solid ${color.bg}`,
 });
 export const thumb = style({
   position: "absolute",
@@ -19,25 +19,25 @@ export const thumb = style({
   insetBlock: 0,
   left: 0,
   borderRadius: "inherit",
-  background: color.accentCalm,
-  transition: `transform ${control.slide} ${control.ease}`,
+  background: color.accent,
+  transition: `transform ${motion.duration.slow} ${motion.ease.out}`,
   pointerEvents: "none",
 });
 globalStyle(`${track}${track} > button[aria-pressed]`, {
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: space.tight,
+  gap: space[1.5],
   position: "relative",
   color: color.textMuted,
   background: "transparent",
   border: 0,
-  padding: `${space.tight} ${space.md}`,
-  borderRadius: radius.pill,
-  fontWeight: 600,
-  transition: `color ${control.duration}`,
+  padding: `${space[1.5]} ${space[3]}`,
+  borderRadius: radius.full,
+  fontWeight: font.weight.semibold,
+  transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
 });
 globalStyle(`${track}${track} > button[aria-pressed=false]:hover`, {
   color: color.text,
 });
-globalStyle(`${track}${track} > button[aria-pressed=true]`, { color: control.ink });
+globalStyle(`${track}${track} > button[aria-pressed=true]`, { color: color.ink });

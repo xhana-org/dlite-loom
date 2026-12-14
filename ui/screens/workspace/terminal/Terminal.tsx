@@ -1,7 +1,7 @@
-import { motion } from "../../../shared/tokens/motion";
+import { animation as timing } from "../../../shared/tokens/theme.css";
 import { inputQueue } from "./inputQueue";
 import { needsGrid, proseContinuations } from "./prose";
-import { shouldReduceMotion } from "../state/settings";
+import { setting, shouldReduceMotion } from "../state/settings";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
@@ -337,7 +337,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     focus();
   }
   const [live,setLive]=createSignal(false);
-  let surface!:HTMLDivElement, feed!:HTMLDivElement, measure!:HTMLSpanElement;
+  let output!:HTMLDivElement, surface!:HTMLDivElement, feed!:HTMLDivElement, measure!:HTMLSpanElement;
   let keyboard!:HTMLTextAreaElement, composer!:HTMLTextAreaElement;
   let timer=0, disposed=false, writing=false, pending=0, composing=false;
   const [preedit,setPreedit]=createSignal("");
@@ -398,7 +398,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(!opening)details.dataset.closing="true";
     const animation=details.animate(
       [{height:start+"px"},{height:target+"px"}],
-      {...motion.expand,fill:"both"},
+      {...timing.expand,fill:"both"},
     );
     folds.set(details,animation);
     animation.onfinish=()=>{
@@ -494,7 +494,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(first==null||e.shiftKey||e.button!==0)return;
     const rect=surface.getBoundingClientRect();
     const x=1+Math.floor((e.clientX-rect.left+surface.scrollLeft)/measure.getBoundingClientRect().width);
-    const y=1+Math.floor((e.clientY-rect.top+surface.scrollTop)/22)-first;
+    const y=1+Math.floor((e.clientY-rect.top+surface.scrollTop)/lineHeight())-first;
     if(x>0&&x<=size.cols&&y>0&&y<=size.rows)void write({Click:{x,y}});
   }
   // A full-screen program (alternate screen) has no scrollback here; it scrolls itself.
@@ -503,7 +503,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     e.preventDefault();
     const rect=surface.getBoundingClientRect();
     const x=Math.min(size.cols,Math.max(1,1+Math.floor((e.clientX-rect.left+surface.scrollLeft)/measure.getBoundingClientRect().width)));
-    const y=Math.min(size.rows,Math.max(1,1+Math.floor((e.clientY-rect.top+surface.scrollTop)/22)));
+    const y=Math.min(size.rows,Math.max(1,1+Math.floor((e.clientY-rect.top+surface.scrollTop)/lineHeight())));
     const up=e.deltaY<0;
     const steps=Math.min(5,Math.max(1,Math.round(Math.abs(e.deltaY)/40)));
     // A shell that can't take wheel input refuses it; that is not an error to show.
@@ -673,6 +673,15 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     const values=await loadSettings().then(view=>view.values,()=>null);
     return values?sizeOf(values):size;
   }
+  /** The terminal view draws at terminal.fontSize px on lines of terminal.lineHeight % of it, apart from the app's text size. */
+  const fontSize=()=>setting("terminal.fontSize");
+  const lineRatio=()=>setting("terminal.lineHeight")/100;
+  const lineHeight=()=>Math.round(fontSize()*lineRatio());
+  createEffect(() => [fontSize(), lineHeight(), lineRatio()] as const, ([font, line, ratio]) => {
+    output.style.setProperty(css.terminalFontVar, font + "px");
+    output.style.setProperty(css.terminalLineVar, line + "px");
+    output.style.setProperty(css.terminalRatioVar, String(ratio));
+  });
   const sizeOf=(values:SettingValues)=>({cols:values["terminal.columns"],rows:values["terminal.rows"]});
   function fail(){
     if(reported){reported=null;props.onActivity?.(null)}
@@ -940,7 +949,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     <Show when={source()} keyed>{file=>
       <SourceDialog source={file} close={()=>{setSource(()=>null);requestAnimationFrame(focus)}}/>}
     </Show>
-    <div class={css.output} data-mode={chat()?"chat":"terminal"}>
+    <div class={css.output} ref={output} data-mode={chat()?"chat":"terminal"}>
       <Show when={dropping()}>
         <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
       </Show>

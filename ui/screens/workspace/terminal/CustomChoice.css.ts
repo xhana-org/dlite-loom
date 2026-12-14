@@ -2,17 +2,17 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 import { footer } from "./Terminal.css";
 
-const { color, space, font } = vars;
-const border = "1px solid " + color.border;
+const { color, font, space, stroke } = vars;
+const border = stroke[1] + " solid " + color.border;
 export const customChoice = style({
   gridColumn: "1 / -1",
   flexBasis: "100%",
   minWidth: 0,
   display: "flex",
   alignItems: "center",
-  gap: space.sm,
+  gap: space[2],
   flexWrap: "wrap",
-  paddingBlock: space.xs,
+  paddingBlock: space[1],
   borderTop: border,
 });
 globalStyle(`${customChoice} span`, {
@@ -27,7 +27,7 @@ globalStyle(`${footer} ${customChoice} input`, {
   flex: "1 1 16em",
   minWidth: 0,
   maxWidth: "100%",
-  fontSize: font.size.md,
+  fontSize: font.size.sm,
 });
 globalStyle(`${footer} ${customChoice} button[data-quiet]`, {
   background: "transparent",

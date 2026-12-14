@@ -20,6 +20,11 @@ pub const USAGE_SHOW_USED: &str = "usage.showUsed";
 pub const TERMINAL_COLUMNS: &str = "terminal.columns";
 /// Rows every terminal runs at, whatever the window's height (default 40).
 pub const TERMINAL_ROWS: &str = "terminal.rows";
+/// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
+pub const TERMINAL_FONT_SIZE: &str = "terminal.fontSize";
+/// The terminal view's line height in % of its font size (default 160). Box drawing and tables
+/// join up only when it matches the font's own glyph height, which differs by device.
+pub const TERMINAL_LINE_HEIGHT: &str = "terminal.lineHeight";
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -37,18 +42,21 @@ pub struct Key {
     pub kind: Kind,
 }
 
-pub const LARGE_TEXT: &str = "appearance.largeText";
+/// Step on the text-size ladder: 0 small, 1 default, 2 large, 3 largest (the screen names them).
+pub const TEXT_SIZE: &str = "appearance.textSize";
 pub const HIGH_CONTRAST: &str = "appearance.highContrast";
 pub const REDUCE_MOTION: &str = "appearance.reduceMotion";
 
 pub const KEYS: &[Key] = &[
-    Key { key: LARGE_TEXT, kind: Kind::Toggle { default: false } },
+    Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
     Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
     Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 5_000 } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
     Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 120 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 40 } },
+    Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
+    Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
 ];
 
 fn find(key: &str) -> Option<&'static Key> {
@@ -125,13 +133,18 @@ fn toggle(values: &Map<String, Value>, key: &str) -> bool {
 fn typed(values: &Map<String, Value>) -> Settings {
     Settings {
         appearance: AppearanceSettings {
-            large_text: toggle(values, LARGE_TEXT),
+            text_size: count(values, TEXT_SIZE),
             high_contrast: toggle(values, HIGH_CONTRAST),
             reduce_motion: toggle(values, REDUCE_MOTION),
         },
         chat: ChatSettings { history_lines: count(values, CHAT_HISTORY_LINES) },
         usage: UsageSettings { show_used: toggle(values, USAGE_SHOW_USED) },
-        terminal: TerminalSettings { columns: count(values, TERMINAL_COLUMNS), rows: count(values, TERMINAL_ROWS) },
+        terminal: TerminalSettings {
+            columns: count(values, TERMINAL_COLUMNS),
+            rows: count(values, TERMINAL_ROWS),
+            font_size: count(values, TERMINAL_FONT_SIZE),
+            line_height: count(values, TERMINAL_LINE_HEIGHT),
+        },
     }
 }
 
@@ -276,7 +289,7 @@ mod tests {
     fn defaults_when_missing_or_mistyped() {
         assert_eq!(defaults().chat.history_lines, 5_000);
         assert!(!defaults().usage.show_used);
-        assert_eq!(defaults().terminal, TerminalSettings { columns: 120, rows: 40 });
+        assert_eq!(defaults().terminal, TerminalSettings { columns: 120, rows: 40, font_size: 14, line_height: 160 });
         let settings = read(&json!({"chat": {"historyLines": "lots"}, "usage": {"showUsed": 1}}));
         assert_eq!(settings, defaults());
         assert_eq!(read(&json!([1, 2])), defaults());
@@ -284,11 +297,14 @@ mod tests {
     }
 
     #[test]
-    fn appearance_toggles_are_independent() {
-        let settings = read(&json!({"appearance":{"largeText":true,"highContrast":true}}));
-        assert!(settings.appearance.large_text && settings.appearance.high_contrast);
-        assert!(!settings.appearance.reduce_motion);
+    fn appearance_settings_are_independent() {
+        let settings = read(&json!({"appearance":{"textSize":2,"highContrast":true}}));
+        assert_eq!(settings.appearance.text_size, 2);
+        assert!(settings.appearance.high_contrast && !settings.appearance.reduce_motion);
+        assert_eq!(defaults().appearance.text_size, 1);
+        assert_eq!(read(&json!({"appearance":{"textSize":9}})).appearance.text_size, 3);
     }
+
 
     #[test]
     fn counts_stay_within_limits() {

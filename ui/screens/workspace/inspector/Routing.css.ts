@@ -1,9 +1,9 @@
 export { grow, muted } from "../workspaceParts.css";
 import { style } from "@vanilla-extract/css";
-import { neutral, vars } from "../../../shared/tokens/theme.css";
+import { vars } from "../../../shared/tokens/theme.css";
 
-const { space, radius } = vars;
+const { radius, space, color } = vars;
 export { section, row, item } from "./sections.css";
 export const edgeFields = style({
-  display:"grid",gap:space.sm,padding:space.sm,borderRadius:radius.md,background:neutral.raised,
+  display:"grid",gap:space[2],padding:space[2],borderRadius:radius.lg,background:color.raised,
 });

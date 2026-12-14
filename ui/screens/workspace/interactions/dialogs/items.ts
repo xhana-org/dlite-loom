@@ -195,6 +195,16 @@ function settingItem(row: Row, ctx: SettingsDialogContext): DialogItem {
       hint: row.hint,
       text: "불러오는 중…",
     };
+  if (rule.kind === "count" && row.steps)
+    return {
+      kind: "choice",
+      id: row.key,
+      label: row.label,
+      hint: row.hint,
+      options: row.steps.map((label, i) => ({ value: String(rule.min + i), label })),
+      value: String(ctx.values[row.key]),
+      pick: (value) => ctx.save(row.key, Number(value)),
+    };
   if (rule.kind === "count")
     return {
       kind: "count",

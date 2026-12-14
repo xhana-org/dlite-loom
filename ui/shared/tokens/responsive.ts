@@ -1,5 +1,6 @@
-const medium = 768;
-const expanded = 1024;
+/** Viewport widths in px (Tailwind md / lg / 2xl). The only breakpoints: media queries and fluid tokens both read these. */
+export const breakpoint = { medium: 768, expanded: 1024, wide: 1536 } as const;
+const { medium, expanded } = breakpoint;
 
 export const responsive = {
   compact: `(width < ${medium}px)`,
@@ -8,5 +9,7 @@ export const responsive = {
   mediumUp: `(width >= ${medium}px)`,
   touch: "(pointer: coarse)",
   hover: "(hover: hover)",
+  /** Mouse or trackpad: hover-capable and precise. */
+  finePointer: "(hover: hover) and (pointer: fine)",
   reducedMotion: "(prefers-reduced-motion: reduce)",
 } as const;

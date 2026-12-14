@@ -2,14 +2,14 @@ import { responsive } from "../../../shared/tokens/responsive";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, space, font } = vars;
+const { color, font, space, stroke, size } = vars;
 
 export const bar = style({
-  display:"flex",alignItems:"center",padding:`2px 4%`,borderTop:"1px solid "+color.border,
-  background:color.surface,fontSize:font.size.sm,minHeight:26,
+  display:"flex",alignItems:"center",padding:`${space[0.5]} 4%`,borderTop:stroke[1] + " solid "+color.border,
+  background:color.surface,fontSize:font.size.xs,minHeight:size[6.5],
 });
-export const summary = style({display:"flex",alignItems:"center",gap:space.md,marginLeft:"auto",fontVariantNumeric:"tabular-nums"});
-globalStyle(`button.${summary}`,{background:"transparent",border:"none",color:color.textMuted,padding:`2px ${space.xs}`});
-globalStyle(summary+" b",{fontWeight:600,color:color.text});
+export const summary = style({display:"flex",alignItems:"center",gap:space[3],marginLeft:"auto",fontVariantNumeric:"tabular-nums"});
+globalStyle(`button.${summary}`,{background:"transparent",border:"none",color:color.textMuted,padding:`${space[0.5]} ${space[1]}`});
+globalStyle(summary+" b",{fontWeight:font.weight.semibold,color:color.text});
 export const period = style({ "@media": { [responsive.compact]: { display: "none" } } });
 export const level = { ok:style({}), warn:style({color:color.gold}), full:style({color:color.danger}) };

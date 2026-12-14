@@ -1,31 +1,31 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../tokens/theme.css";
 
-const {color,space,control,radius,font} = vars;
+const { color, radius, font, space, size, container } = vars;
 export const field = style({width:"100%"});
 export const trigger = style({
   display:"flex", alignItems:"center", justifyContent:"space-between",
-  gap:space.sm, width:"100%", minWidth:0, textAlign:"left", overflowWrap:"anywhere",
+  gap:space[2], width:"100%", minWidth:0, textAlign:"left", overflowWrap:"anywhere",
 });
 globalStyle(trigger+" svg",{flexShrink:0});
 export const sheet = style({
-  position:"fixed", inset:"auto 0 0", margin:"0 auto", width:"min(100%,32rem)",
+  position:"fixed", inset:"auto 0 0", margin:"0 auto", width:`min(100%, ${container.lg})`,
   maxWidth:"100%", maxHeight:"92dvh", boxSizing:"border-box", overflowY:"auto",
   background:color.surface, color:color.text, border:0,
-  borderRadius:`${radius.panel} ${radius.panel} 0 0`,
-  padding:`${space.sm} ${space.inset} max(${space.inset}, env(safe-area-inset-bottom))`,
+  borderRadius:`${radius["3xl"]} ${radius["3xl"]} 0 0`,
+  padding:`${space[2]} ${space[2.5]} max(${space[2.5]}, env(safe-area-inset-bottom))`,
   selectors:{"&::backdrop":{background:"rgb(0 0 0 / .42)"}},
 });
 export const actions = style({display:"flex",alignItems:"center",justifyContent:"space-between"});
 globalStyle(`${sheet} ${actions} button[type=button]`,{
-  background:"transparent",border:0,minHeight:control.touchTarget,color:color.textMuted,
+  background:"transparent",border:0,minHeight:size[12],color:color.textMuted,
 });
-globalStyle(`${sheet} ${actions} button[type=button]:last-child`,{color:color.accentCalm,fontWeight:650});
-const height = control.touchTarget;
+globalStyle(`${sheet} ${actions} button[type=button]:last-child`,{color:color.accent,fontWeight:font.weight.semibold});
+const height = size[12];
 export const track = style({
   position:"relative",
   "::before":{content:'""',position:"absolute",insetInline:0,top:"50%",transform:"translateY(-50%)",
-    height,background:control.hover,borderRadius:control.radius,pointerEvents:"none"},
+    height,background:color.hover,borderRadius:radius.xl,pointerEvents:"none"},
 });
 export const wheel = style({
   position:"relative",height:`calc(5 * ${height})`,boxSizing:"border-box",
@@ -35,10 +35,10 @@ export const wheel = style({
 });
 export const row = style({
   height,lineHeight:height,scrollSnapAlign:"center",textAlign:"center",cursor:"pointer",
-  paddingInline:space.sm,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",
-  fontSize:font.size.md,color:color.textMuted,userSelect:"none",
-  selectors:{'&[aria-selected=true]':{color:color.text,fontWeight:650}},
+  paddingInline:space[2],whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",
+  fontSize:font.size.sm,color:color.textMuted,userSelect:"none",
+  selectors:{'&[aria-selected=true]':{color:color.text,fontWeight:font.weight.semibold}},
 });
 export const preview = style({
-  textAlign:"center",overflowWrap:"anywhere",color:color.textMuted,fontSize:font.size.sm,
+  textAlign:"center",overflowWrap:"anywhere",color:color.textMuted,fontSize:font.size.xs,
 });

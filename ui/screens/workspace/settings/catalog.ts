@@ -9,6 +9,8 @@ export type Row = {
   unit?: string;
   /** Toggle rows: the two choices, false first. */
   choices?: [string, string];
+  /** Count rows shown as named steps instead of a number: one name per value, from the rule's min. */
+  steps?: string[];
 };
 export type Group = { id: string; title: string; rows: Row[] };
 
@@ -19,10 +21,10 @@ export const GROUPS: Group[] = [
     title: "화면 및 접근성",
     rows: [
       {
-        key: "appearance.largeText",
+        key: "appearance.textSize",
         label: "글자 크기",
-        choices: ["기본", "크게"],
-        hint: "버튼과 입력란, 안내 문구를 크게 표시해요.",
+        steps: ["작게", "보통", "크게", "매우 크게"],
+        hint: "버튼과 입력란, 안내 문구의 글자와 아이콘 크기를 정해요.",
       },
       {
         key: "appearance.highContrast",
@@ -77,6 +79,18 @@ export const GROUPS: Group[] = [
         label: "터미널 높이",
         unit: "줄",
         hint: "백그라운드 터미널 사이즈 고정 높이",
+      },
+      {
+        key: "terminal.fontSize",
+        label: "터미널 글자 크기",
+        unit: "px",
+        hint: "터미널 화면의 글자 크기예요. 앱 전체 글자 크기와 따로 정해요.",
+      },
+      {
+        key: "terminal.lineHeight",
+        label: "터미널 줄 높이",
+        unit: "%",
+        hint: "글자 크기에 대한 줄 높이 비율이에요. 표나 상자 선이 끊겨 보이면 줄이고, 겹쳐 보이면 늘려 주세요.",
       },
     ],
   },

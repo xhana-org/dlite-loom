@@ -462,20 +462,25 @@ pub struct Settings {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AppearanceSettings {
-    pub large_text: bool,
+    /// `appearance.textSize`: the step on the screen's text-size ladder, 0 (small) to 3 (largest); 1 is the default.
+    pub text_size: u32,
     pub high_contrast: bool,
     pub reduce_motion: bool,
 }
 
-/// The size every session's terminal (PTY) runs at, whatever the window's size. A window resize
-/// never reaches an agent, so it never redraws its screen for one; the terminal view scrolls
-/// instead, and the chat is drawn from the history, not the terminal's width.
+/// Every session's terminal. `columns` and `rows` are the size its PTY runs at, whatever the window's
+/// size: a window resize never reaches an agent, so it never redraws its screen for one; the terminal
+/// view scrolls instead, and the chat is drawn from the history, not the terminal's width.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TerminalSettings {
     /// `terminal.columns`.
     pub columns: u32,
     /// `terminal.rows`.
     pub rows: u32,
+    /// `terminal.fontSize`: px of the terminal view's text, apart from the app's text-size step.
+    pub font_size: u32,
+    /// `terminal.lineHeight`: the terminal view's line height in % of `font_size`.
+    pub line_height: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

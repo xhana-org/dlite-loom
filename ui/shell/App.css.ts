@@ -1,27 +1,29 @@
 import { style } from "@vanilla-extract/css";
 import { vars } from "../shared/tokens/theme.css";
 
+const { stroke, zIndex, color, font, space, radius, size } = vars;
+
 export const root = style({
   height: "100%",
-  background: vars.color.bg,
-  color: vars.color.text,
-  fontFamily: vars.font.family.ui,
-  fontSize: vars.font.size.md,
+  background: color.bg,
+  color: color.text,
+  fontFamily: font.family.ui,
+  fontSize: font.size.sm,
 });
 
 export const notice = style({
-  margin: 0, padding: vars.space.lg, textAlign: "center", color: vars.color.textMuted,
+  margin: 0, padding: space[5], textAlign: "center", color: color.textMuted,
 });
 
 /** Over the workspace while the link is down; it keeps the screen as it was. */
 export const banner = style({
-  position: "fixed", left: "50%", bottom: `max(${vars.space.lg}, env(safe-area-inset-bottom))`, transform: "translateX(-50%)",
-  padding: `${vars.space.sm} ${vars.space.md}`, borderRadius: vars.radius.pill, zIndex: 1000,
-  background: vars.color.raised, color: vars.color.text, border: `1px solid ${vars.color.border}`,
-  fontSize: vars.font.size.sm,
+  position: "fixed", left: "50%", bottom: `max(${space[5]}, env(safe-area-inset-bottom))`, transform: "translateX(-50%)",
+  padding: `${space[2]} ${space[3]}`, borderRadius: radius.full, zIndex: zIndex.banner,
+  background: color.raised, color: color.text, border: `${stroke[1]} solid ${color.border}`,
+  fontSize: font.size.xs,
 });
 
 export const retry = style({
-  minHeight: vars.control.touchTarget, padding: `0 ${vars.space.md}`, fontFamily: "inherit", fontSize: vars.font.size.md,
-  color: vars.color.text, background: vars.color.raised, border: `1px solid ${vars.color.border}`, borderRadius: vars.radius.md,
+  minHeight: size[12], padding: `0 ${space[3]}`, fontFamily: "inherit", fontSize: font.size.sm,
+  color: color.text, background: color.raised, border: `${stroke[1]} solid ${color.border}`, borderRadius: radius.lg,
 });

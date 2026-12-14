@@ -1,9 +1,9 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, space, font, radius } = vars;
+const { color, font, radius, space, stroke } = vars;
 
-const border = "1px solid " + color.border;
+const border = stroke[1] + " solid " + color.border;
 export const screen = style({
   display: "flex",
   flexDirection: "column",
@@ -14,12 +14,12 @@ export const screen = style({
 export const settings = style({
   display: "grid",
   gridTemplateColumns: "auto minmax(0,1fr)",
-  gap: `${space.sm} ${space.md}`,
+  gap: `${space[2]} ${space[3]}`,
   alignItems: "center",
-  padding: `${space.md} 4%`,
+  padding: `${space[3]} 4%`,
   borderBottom: border,
   background: color.surface,
-  fontSize: font.size.sm,
+  fontSize: font.size.xs,
 });
 globalStyle(settings + " > label", {
   color: color.textMuted,
@@ -27,7 +27,7 @@ globalStyle(settings + " > label", {
 });
 export const row = style({
   display: "flex",
-  gap: space.sm,
+  gap: space[2],
   alignItems: "center",
   flexWrap: "wrap",
   minWidth: 0,
@@ -45,16 +45,16 @@ export const track = style({
   fontVariantNumeric: "tabular-nums",
 });
 export const notice = style({
-  margin: `${space.sm} 4% 0`,
-  padding: `${space.sm} ${space.md}`,
-  border: `1px solid ${color.danger}`,
+  margin: `${space[2]} 4% 0`,
+  padding: `${space[2]} ${space[3]}`,
+  border: `${stroke[1]} solid ${color.danger}`,
   borderRadius: radius.sm,
   color: color.danger,
   whiteSpace: "pre-wrap",
   fontFamily: font.family.mono,
-  fontSize: font.size.sm,
+  fontSize: font.size.xs,
   display: "flex",
-  gap: space.sm,
+  gap: space[2],
 });
-export const empty = style({ color: color.textMuted, padding: space.md });
+export const empty = style({ color: color.textMuted, padding: space[3] });
 export const problem = style({ flex: 1 });

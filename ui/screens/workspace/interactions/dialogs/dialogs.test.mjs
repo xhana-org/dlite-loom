@@ -76,18 +76,25 @@ test("the notification section subscribes this device and sends a test", () => {
 });
 
 test("appearance choices save each display preference separately", () => {
-  const keys = ["appearance.largeText", "appearance.highContrast", "appearance.reduceMotion"];
+  const toggles = ["appearance.highContrast", "appearance.reduceMotion"];
   const saved = [];
   const view = buildSettingsDialog(settings({
-    rules: keys.map(key => ({key, kind:"toggle", default:false})),
-    values: Object.fromEntries(keys.map(key => [key, true])),
+    rules: [{ key: "appearance.textSize", kind: "count", min: 0, max: 3, default: 1 },
+      ...toggles.map(key => ({key, kind:"toggle", default:false}))],
+    values: { "appearance.textSize": 2, ...Object.fromEntries(toggles.map(key => [key, true])) },
     save: (key, value) => saved.push([key, value]),
   }));
-  for (const field of view.sections.find(section => section.id === "appearance").items) {
+  const [size, ...rest] = view.sections.find(section => section.id === "appearance").items;
+  // The text size is a count shown as its named steps; picking one saves the number.
+  assert.equal(size.kind, "choice");
+  assert.deepEqual(size.options.map(o => o.value), ["0", "1", "2", "3"]);
+  assert.equal(size.value, "2");
+  size.pick("3");
+  for (const field of rest) {
     assert.equal(field.value, "on");
     field.pick("off");
   }
-  assert.deepEqual(saved, keys.map(key => [key, false]));
+  assert.deepEqual(saved, [["appearance.textSize", 3], ...toggles.map(key => [key, false])]);
 });
 
 test("settings fields follow the backend's rules and wait for them", () => {

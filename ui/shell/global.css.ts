@@ -19,5 +19,5 @@ globalStyle("body", {
   background: vars.color.bg,
   color: vars.color.text,
   fontFamily: vars.font.family.ui,
-  fontSize: vars.font.size.md,
+  fontSize: vars.font.size.sm,
 });

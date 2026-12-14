@@ -1,14 +1,13 @@
-import { motion } from "../../shared/tokens/motion";
 import { responsive } from "../../shared/tokens/responsive";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { neutral, vars } from "../../shared/tokens/theme.css";
 import { layout, slide } from "./workspaceParts.css";
 
-const { color } = vars;
+const { color, motion, zIndex, size, stroke } = vars;
 export const divider = style({
   touchAction: "none",
   userSelect: "none",
-  zIndex: 2,
+  zIndex: zIndex.above,
   position: "relative",
   "@media": { [responsive.compact]: { display: "none" } },
 });
@@ -19,8 +18,8 @@ globalStyle(layout + " button." + divider, {
   background: "transparent",
   border: "none",
   borderRadius: 0,
-  width: 14,
-  marginLeft: -7,
+  width: size[3.5],
+  marginLeft: `calc(${size[3.5]} / -2)`,
   alignItems: "center",
   justifyContent: "center",
 });
@@ -29,18 +28,18 @@ globalStyle(divider + "::before", {
   position: "absolute",
   insetBlock: 0,
   left: "50%",
-  width: 1,
-  background: neutral.border,
-  transition: "background " + motion.feedback,
+  width: stroke[1],
+  background: color.border,
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
 });
 globalStyle(divider + ":hover::before", { background: neutral.muted });
 globalStyle(layout + " button." + divider + "[data-edge]:not([data-edge=''])", {
   width: "100%",
   marginLeft: 0,
   display: "flex",
-  background: neutral.border,
+  background: color.border,
   cursor: "pointer",
-  transition: "background " + motion.feedback,
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
   "@media": { [responsive.compact]: { display: "none" } },
 });
 globalStyle(
@@ -52,20 +51,20 @@ globalStyle(divider + "[data-edge]:not([data-edge=''])::before", {
 });
 export const horizontalBar = style({
   position: "relative",
-  zIndex: 2,
+  zIndex: zIndex.above,
   userSelect: "none",
   touchAction: "none",
-  flex: "0 0 14px",
-  marginBlock: -7,
+  flex: `0 0 ${size[3.5]}`,
+  marginBlock: `calc(${size[3.5]} / -2)`,
   display: "grid",
   placeItems: "center",
   "::before": {
     content: '""',
     position: "absolute",
     insetInline: 0,
-    height: 1,
+    height: stroke[1],
     top: "50%",
-    background: neutral.border,
+    background: color.border,
   },
 });
 globalStyle(layout + " " + horizontalBar + "[data-edge]", {
@@ -76,13 +75,13 @@ globalStyle(layout + " " + horizontalBar + "[data-edge]", {
   cursor: "row-resize",
   background: "transparent",
   transition:
-    "flex-basis " + slide + ", margin " + slide + ", background " + motion.feedback,
+    "flex-basis " + slide + ", margin " + slide + `, background ${motion.duration.fast} ${motion.ease.standard}`,
 });
 globalStyle(horizontalBar + ":hover::before", { background: neutral.muted });
 globalStyle(layout + " " + horizontalBar + "[data-edge=bottom]", {
-  flexBasis: 32,
+  flexBasis: size[8],
   marginBlock: 0,
-  background: neutral.border,
+  background: color.border,
   color: neutral.text,
   cursor: "pointer",
 });

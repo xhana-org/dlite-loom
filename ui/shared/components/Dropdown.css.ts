@@ -2,37 +2,39 @@ import { responsive } from "../tokens/responsive";
 import { globalStyle, type GlobalStyleRule } from "@vanilla-extract/css";
 import { vars } from "../tokens/theme.css";
 
-const { color, space, control, font, radius } = vars;
+const { color, font, radius, stroke, motion, shadow, space, size, container } = vars;
 
 const field = "select[data-dropdown]";
 const quiet = field + ":is([data-dropdown=quiet],[data-dropdown=inline])";
 const touch = responsive.touch;
-const desktop = `${responsive.hover} and (pointer: fine)`;
+const desktop = responsive.finePointer;
 const customizable =
   "(appearance: base-select) and selector(select::picker(select))";
 
 globalStyle(field, {
   minWidth: 0,
   maxWidth: "100%",
-  minHeight: control.target,
-  padding: `${space.tight} ${space.inset}`,
+  minHeight: size[8],
+  padding: `${space[1.5]} ${space[2.5]}`,
   fontFamily: font.family.ui,
-  fontSize: font.size.sm,
-  fontWeight: 500,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
   lineHeight: 1.4,
   color: color.text,
   background: color.raised,
   cursor: "pointer",
-  border: `${control.stroke} solid ${control.line}`,
-  borderRadius: control.radius,
+  border: `${stroke[1]} solid ${color.line}`,
+  borderRadius: radius.xl,
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   touchAction: "manipulation",
-  transition: `color ${control.duration}, background-color ${control.duration}`,
+  transitionProperty: "color, background-color",
+  transitionDuration: motion.duration.fast,
+  transitionTimingFunction: motion.ease.standard,
   "@media": {
     [touch]: {
-      minHeight: control.touchTarget,
-      fontSize: `max(1rem, ${font.size.sm})`,
+      minHeight: size[12],
+      fontSize: `max(16px, ${font.size.xs})`,
     },
   },
 });
@@ -41,17 +43,17 @@ globalStyle(quiet, {
   border: "none",
   background: "transparent",
   color: color.text,
-  paddingInline: space.sm,
-  borderRadius: radius.pill,
+  paddingInline: space[2],
+  borderRadius: radius.full,
 });
 globalStyle(field + "[data-dropdown=inline]", {
-  paddingInline: space.xs,
+  paddingInline: space[1],
   fontSize: "inherit",
-  fontWeight: 600,
-  "@media": { [desktop]: { minHeight: control.compact, paddingBlock: space.hair } },
+  fontWeight: font.weight.semibold,
+  "@media": { [desktop]: { minHeight: size[7], paddingBlock: space[0.5] } },
 });
 globalStyle(field + ":enabled:hover", {
-  "@media": { [desktop]: { backgroundColor: control.hover } },
+  "@media": { [desktop]: { backgroundColor: color.hover } },
 });
 globalStyle(field + ":disabled", {
   color: color.textMuted,
@@ -59,8 +61,8 @@ globalStyle(field + ":disabled", {
   opacity: 1,
 });
 globalStyle(field + ":focus-visible", {
-  outline: `${control.ring} solid ${color.textMuted}`,
-  outlineOffset: space.hair,
+  outline: `${stroke[2]} solid ${color.textMuted}`,
+  outlineOffset: space[0.5],
 });
 globalStyle(field + " option", { color: color.text, backgroundColor: color.raised });
 globalStyle(field + " option:disabled", { color: color.textMuted });
@@ -71,54 +73,54 @@ const enhanced = (selector: string, styles: GlobalStyleRule) =>
   globalStyle(selector, {
     "@supports": { [customizable]: { "@media": { [desktop]: styles } } },
   });
-enhanced(field, { appearance, alignItems: "center", gap: space.tight });
+enhanced(field, { appearance, alignItems: "center", gap: space[1.5] });
 enhanced(field + "::picker(select)", {
   appearance,
-  marginBlock: space.xs,
-  padding: space.xs,
+  marginBlock: space[1],
+  padding: space[1],
   overflowY: "auto",
-  maxHeight: control.dropdownHeight,
-  maxWidth: control.dropdownWidth,
+  maxHeight: "min(55dvh, 22em)",
+  maxWidth: container.lg,
   color: color.text,
   background: color.raised,
-  border: `${control.stroke} solid ${control.line}`,
-  borderRadius: control.radius,
-  boxShadow: control.shadow,
+  border: `${stroke[1]} solid ${color.line}`,
+  borderRadius: radius.xl,
+  boxShadow: shadow.float,
   scrollbarWidth: "thin",
   overscrollBehavior: "contain",
 });
 enhanced(field + "::picker-icon", {
   content: '""',
-  width: space.tight,
-  height: space.tight,
+  width: space[1.5],
+  height: space[1.5],
   flexShrink: 0,
-  marginInline: space.xs,
-  marginBottom: space.hair,
-  borderRight: `${control.stroke} solid currentColor`,
-  borderBottom: `${control.stroke} solid currentColor`,
+  marginInline: space[1],
+  marginBottom: space[0.5],
+  borderRight: `${stroke[1]} solid currentColor`,
+  borderBottom: `${stroke[1]} solid currentColor`,
   transform: "rotate(45deg)",
   color: color.textMuted,
-  transition: `transform ${control.duration}`,
+  transition: `transform ${motion.duration.fast} ${motion.ease.standard}`,
 });
 enhanced(field + ":open::picker-icon", { transform: "rotate(225deg)" });
 enhanced(field + " option", {
-  minHeight: control.target,
-  padding: `${space.tight} ${space.inset}`,
-  gap: space.sm,
-  borderRadius: radius.md,
+  minHeight: size[8],
+  padding: `${space[1.5]} ${space[2.5]}`,
+  gap: space[2],
+  borderRadius: radius.lg,
   whiteSpace: "normal",
   overflowWrap: "anywhere",
   backgroundColor: "transparent",
 });
 enhanced(field + " option:checked", {
-  color: control.focus,
-  backgroundColor: control.active,
+  color: color.focus,
+  backgroundColor: color.active,
 });
 enhanced(field + " option:enabled:is(:hover,:focus-visible)", {
-  backgroundColor: control.hover,
+  backgroundColor: color.hover,
 });
 enhanced(field + " option::checkmark", {
   order: 1,
   marginInlineStart: "auto",
-  color: color.accentCalm,
+  color: color.accent,
 });

@@ -1,8 +1,8 @@
 export { grow, muted } from "../workspaceParts.css";
 import { style } from "@vanilla-extract/css";
-import { neutral, vars } from "../../../shared/tokens/theme.css";
+import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, space, font } = vars;
+const { color, font, space, stroke } = vars;
 export { section, row, item } from "./sections.css";
 export const script = style({
   minHeight: "7em",
@@ -10,6 +10,6 @@ export const script = style({
   selectors: { "textarea&": { fontFamily: font.family.mono } },
 });
 export const action = style({
-  display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:space.sm,padding:space.sm,
-  borderLeft:"2px solid "+neutral.border, background:color.bg,
+  display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:space[2],padding:space[2],
+  borderLeft:stroke[2] + " solid "+color.border, background:color.bg,
 });

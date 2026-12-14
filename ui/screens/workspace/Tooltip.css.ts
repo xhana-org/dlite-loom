@@ -1,20 +1,20 @@
 import { style } from "@vanilla-extract/css";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, space, control, font } = vars;
-const line = `${control.stroke} solid ${control.line}`;
+const { color, font, stroke, shadow, radius, space, container } = vars;
+const line = `${stroke[1]} solid ${color.line}`;
 export const tooltip = style({
   position: "fixed",
   inset: "auto",
   margin: 0,
   pointerEvents: "none",
-  maxWidth: `min(90vw, ${control.tipWidth})`,
+  maxWidth: container.sm,
   background: color.bg,
   color: color.text,
   border: line,
-  boxShadow: control.shadow,
-  borderRadius: control.radius,
-  padding: `${space.tight} ${space.inset}`,
-  fontSize: font.size.sm,
+  boxShadow: shadow.float,
+  borderRadius: radius.xl,
+  padding: `${space[1.5]} ${space[2.5]}`,
+  fontSize: font.size.xs,
   overflowWrap: "anywhere",
 });
