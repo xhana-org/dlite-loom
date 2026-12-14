@@ -344,17 +344,14 @@ export const modelDialog = style({
 globalStyle(modelDialog+" header", { display:"flex", justifyContent:"space-between", alignItems:"center" });
 globalStyle(modelDialog+" fieldset", {
   display:"flex", flexWrap:"wrap", gap:space.sm, minWidth:0, width:"100%",
-  maxHeight:"34dvh", overflowY:"auto", padding:0, margin:0, border:0,
+  padding:0, margin:0, border:0,
 });
 globalStyle(modelDialog+" legend", { fontWeight:600, marginBottom:space.sm });
 globalStyle(footer+" "+modelDialog+" button", {
   background:color.bg, color:color.text, border, borderRadius:control.radius,
   padding:space.sm, minHeight:40, maxWidth:"100%", whiteSpace:"normal", overflowWrap:"anywhere",
 });
-globalStyle(footer+" "+modelDialog+" button[aria-pressed=true]", {
-  borderColor:color.accentCalm, color:color.accentCalm,
-  background:`color-mix(in srgb, ${color.accentCalm} 12%, transparent)`,
-});
+
 export const compose = style({});
 globalStyle(footer + " ." + compose + ":not([hidden])", {
   display: "flex",

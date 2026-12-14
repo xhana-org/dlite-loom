@@ -177,7 +177,7 @@
 | **Android Chrome**   | 1차          | `beforeinstallprompt` 버튼 (`platform/beforeInstallPrompt.ts`) |
 | Firefox·그 밖        | 웹 표준 범위 | 브라우저 메뉴 안내(공통)                                       |
 
-- 웹 앱 파일: `public/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·끊기면 마지막 셸, 해시 번들은 캐시 우선, `/api`·`/ws`는 캐시 안 함), `public/icons/`. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.
+- 웹 앱 파일: `ui/shell/manifest.json` → `dist/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·끊기면 마지막 셸, 해시 번들은 캐시 우선, `/api`·`/ws`는 캐시 안 함), `public/icons/`. `pnpm icons`는 `app/icons/logo.png`에서 데스크톱과 PWA 아이콘을 생성한다. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.
 - 빌드된 `dist/`는 `app/host`에 내장되어(rust-embed) 호스트가 직접 서빙한다. `assets/`는 1년 immutable, 나머지는 no-cache.
 
 - **빌드 기준:** 개발·CI·릴리즈 검증은 Windows에서 한다. Tauri는 크로스 컴파일을 지원하지 않으므로 Linux/macOS 번들은 각 OS(또는 해당 OS 러너)에서 빌드한다.

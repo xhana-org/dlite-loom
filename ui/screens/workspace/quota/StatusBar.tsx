@@ -44,7 +44,7 @@ export function StatusBar() {
             <Show when={!r.error} fallback={r.error?ERRORS[r.error]:""}>
               <Show when={r.windows.length} fallback="조회 전">
                 <For each={r.windows.filter(w=>w.summary)}>{(w,i)=>(
-                  <>{i()?" · ":""}{span(w)} <span class={css.level[level(w)]}>{percent(w,used())}%</span></>
+                  <>{i()?" · ":""}<span class={w.label === "five_hour" || w.label === "seven_day" ? css.period : undefined}>{span(w)}{" "}</span><span class={css.level[level(w)]}>{percent(w,used())}%</span></>
                 )}</For>
               </Show>
             </Show>

@@ -4,9 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "icons": "tauri icon app/icons/logo.png -o target/loom-icons && node ui/shell/generateIcons.mjs --desktop",
+    "dev": "node ui/shell/generateIcons.mjs && vite",
     "test": "node --conditions=browser --test ui/componentStyles.test.mjs ui/screens/workspace/state/graph.test.mjs ui/screens/workspace/exportDialog/target.test.mjs ui/screens/workspace/interactions/menus/menus.test.mjs ui/screens/workspace/terminal/agentChoice.test.mjs ui/screens/workspace/terminal/chatHistory.test.mjs ui/screens/workspace/state/workspaces.test.mjs ui/screens/workspace/interactions/dialogs/dialogs.test.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "node ui/shell/generateIcons.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri"
@@ -25,6 +26,7 @@
     "@solidjs/vite-plugin": "^3.0.1",
     "@tauri-apps/cli": "^2.13.0",
     "@vanilla-extract/vite-plugin": "^5.2.6",
+    "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   }

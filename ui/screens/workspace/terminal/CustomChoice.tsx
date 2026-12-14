@@ -1,5 +1,6 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { loadCatalog, saveEntry, type Catalog, type Choice } from "../../../services/agents";
+import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { providerOf } from "./agentChoice";
 import * as css from "./CustomChoice.css";
 
@@ -45,7 +46,8 @@ export function CustomChoice(props:{
   return <div class={css.customChoice} role="group" aria-label={title+" 직접 입력"}>
     <Show when={addingModel&&!props.fixedProvider} fallback={<span>{addingModel?providerOf(agents(),provider())?.name:props.current.model}</span>}>
       <fieldset><legend>모델 공급자</legend>
-        <For each={agents()?.providers??[]}>{p=><button aria-pressed={p.key===provider()?"true":"false"} onClick={()=>setProvider(()=>p.key)}>{p.name}</button>}</For>
+        <CompactDropdown label="모델 공급자" value={provider()} pick={key=>setProvider(()=>key)}
+          options={(agents()?.providers??[]).map(p=>({value:p.key,label:p.name}))}/>
       </fieldset>
     </Show>
     <input ref={el=>{field=el;requestAnimationFrame(()=>el.focus())}} aria-label={title}
@@ -69,9 +71,8 @@ export function ChoiceOptions(props:{
   const model=props.part==="model";
   return <fieldset disabled={props.disabled}>
     <legend>{model?"모델":"Effort"}</legend>
-    <For each={props.options} keyed={item=>item.value}>{item=>
-      <button aria-pressed={props.selected===item().value?"true":"false"} onClick={()=>props.pick(item().value)}>{item().label}</button>}
-    </For>
+    <CompactDropdown label={model?"모델":"Effort"} options={props.options} value={props.selected}
+      disabled={props.disabled} pick={props.pick}/>
     <Show when={props.custom}><button onClick={()=>props.edit(props.part)}>{model?"전체 모델명":"Effort"} 직접 입력…</button></Show>
     <Show when={props.removable}><button onClick={()=>props.remove(props.part)}>{model?"사용자 모델 목록에서 빼기":"이 Effort 빼기"}</button></Show>
   </fieldset>;

@@ -58,7 +58,7 @@ self.addEventListener("push", (event) => {
   try { kind = event.data?.json()?.kind ?? null; } catch { kind = null; }
   const body = NOTES[kind] ?? "데스크톱에서 알림이 왔어요.";
   event.waitUntil(self.registration.showNotification("DliteLoom", {
-    body, tag: `loom-${kind ?? "note"}`, icon: `${BASE}icons/192.png`, badge: `${BASE}icons/192.png`,
+    body, tag: `loom-${kind ?? "note"}`, icon: `${BASE}icons/loom-192.png`, badge: `${BASE}icons/loom-badge.png`,
   }));
 });
 
