@@ -84,7 +84,7 @@ ui/screens/workspace/graph
 ### B2 (P1) 인라인 모드 강제 (#23)
 
 - **어디:** `modules/terminal/assets/agent-launch.json` `env`/`args`, `integrations/local_shell` `set_env`
-- **무엇:** Claude Code는 바이너리 안 문구에서 찾은 비공식 환경변수 `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`, Codex는 피커로 띄울 때만 `--no-alt-screen`(손으로 `codex` 치면 전체 화면). 대화가 512행 스크롤백에만 남아서 긴 대화는 결국 잘린다.
+- **무엇:** Claude Code는 `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`로 인라인 모드를 강제한다. Codex는 자체 화면 설정을 따른다. 전체 화면 모드에서는 일반 스크롤백에 남지 않는 대화의 보존을 확인해야 한다.
 - **제대로:** 에이전트 출력의 영구 기록(턴 단위 transcript)을 백엔드가 소유하고 채팅은 그걸 그린다. 그리드는 화면 표시용으로만.
 
 ### B3 (P1) 입력창 판정: 마커 글자 + 커서 위치 + 아래쪽 규칙선 대체 (#15, #23)

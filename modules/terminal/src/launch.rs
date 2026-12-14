@@ -102,8 +102,7 @@ fn bundled() -> &'static [(Agent, AgentData)] {
     })
 }
 
-/// Variables the local shell starts with. Agents that would take over the whole screen run
-/// inline instead, so their past output stays in the terminal's scrollback for the chat view.
+/// Environment variables declared by the bundled agents for the local shell.
 pub fn shell_env() -> Vec<(String, String)> {
     bundled()
         .iter()
@@ -615,7 +614,7 @@ mod tests {
         );
         assert_eq!(
             choice("codex", "gpt-6.2-sol", "xhigh").command().unwrap(),
-            "codex --no-alt-screen --model gpt-6.2-sol -c model_reasoning_effort=xhigh"
+            "codex --model gpt-6.2-sol -c model_reasoning_effort=xhigh"
         );
         assert_eq!(
             choice("antigravity", "gemini-pro-orchestrator", "").command().unwrap(),
@@ -630,9 +629,9 @@ mod tests {
     }
 
     #[test]
-    fn agents_run_inline_so_the_chat_keeps_their_history() {
+    fn claude_runs_inline_and_codex_uses_its_own_screen_settings() {
         assert!(shell_env().contains(&("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN".into(), "1".into())));
-        assert_eq!(choice("codex", "", "").command().unwrap(), "codex --no-alt-screen");
+        assert_eq!(choice("codex", "", "").command().unwrap(), "codex");
     }
 
     #[test]

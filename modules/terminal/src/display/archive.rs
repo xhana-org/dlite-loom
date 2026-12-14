@@ -84,6 +84,43 @@ pub(crate) struct Archive {
 }
 
 impl Archive {
+    /// A completed write exists even when the agent hides, clips or repaints its echo.
+    /// Use a zero-row input so row numbers still address the original terminal grid.
+    pub(crate) fn place_inputs(&self, frame: &mut Frame, log: &[Submission], first: u64) {
+        let frozen = self.turns.iter().rev().find_map(|turn| turn.seq);
+        let mut floor = 0;
+        for sent in log.iter().filter(|s| s.turn >= first
+            && s.origin != loom_contract::ChatOrigin::Engine
+            && frozen.is_none_or(|last| s.turn > last))
+        {
+            if let Some(echo) = frame.blocks.iter().rfind(|b| b.turn == Some(sent.turn)) {
+                floor = echo.end;
+                continue;
+            }
+            let ceiling = frame.blocks.iter().find(|b| b.turn.is_some_and(|t| t > sent.turn))
+                .map_or(frame.rows.len(), |b| b.start);
+            let mut at = sent.line.saturating_sub(frame.first).min(ceiling).max(floor);
+            let mut i = frame.blocks.partition_point(|b| b.end <= at);
+            if let Some(block) = frame.blocks.get_mut(i).filter(|b| b.start < at) {
+                if matches!(block.kind, "flow" | "gap") {
+                    let mut rest = block.clone();
+                    rest.start = at;
+                    block.end = at;
+                    block.heading_end = at;
+                    i += 1;
+                    frame.blocks.insert(i, rest);
+                } else {
+                    at = block.start;
+                }
+            }
+            frame.blocks.insert(i, Block {
+                start: at, end: at, heading_end: at, kind: "input", percent: None,
+                turn: Some(sent.turn), owner: None, submission: Some(sent.text.clone()),
+            });
+            floor = at;
+        }
+    }
+
     /// Drops every frozen turn: the conversation started over (a new agent launch).
     pub(crate) fn clear(&mut self) {
         if !self.turns.is_empty() {
@@ -185,7 +222,7 @@ impl Archive {
         }
         let mut frozen = 0;
         for (_, seq, members) in segments.iter().take(segments.len().saturating_sub(1)) {
-            if members.iter().any(|&i| blocks[i].end > frame.history) {
+            if members.iter().any(|&i| blocks[i].start >= frame.history || blocks[i].end > frame.history) {
                 break;
             }
             let entries: Vec<Entry> = members.iter().filter_map(|&i| entry(frame, &blocks[i], log)).collect();
@@ -204,7 +241,7 @@ impl Archive {
 }
 
 fn rows(turn: &Turn) -> usize {
-    turn.entries.iter().map(|e| e.rows.len()).sum()
+    turn.entries.iter().map(|e| e.rows.len().max(1)).sum()
 }
 
 /// A block as a history entry, classified by `Block::entry`; spacing has none.
@@ -260,6 +297,22 @@ mod tests {
         let store = ChatStore::default();
         archive.publish(frame, &sent(texts), 5000, &store);
         store.read(cursor)
+    }
+
+    #[test]
+    fn logged_input_survives_missing_and_late_echoes_without_duplication() {
+        let archive = Archive::default();
+        let mut log = sent(&["launch", "질문\n원문", "다음"]);
+        log[0].origin = ChatOrigin::Engine;
+        log[2].line = 1;
+        for rows in [vec!["answer", "more"], vec!["› 질문 원문", "answer", "› 다음", "more"]] {
+            let mut frame = with_turns(&rows, &["launch", "질문\n원문", "다음"]);
+            archive.place_inputs(&mut frame, &log, 0);
+            let messages: Vec<_> = frame.blocks.iter().filter_map(|b| b.submission.as_deref()).collect();
+            assert_eq!(messages, ["질문\n원문", "다음"]);
+            assert_eq!(frame.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(),
+                ["input", "flow", "input", "flow"]);
+        }
     }
 
     #[test]

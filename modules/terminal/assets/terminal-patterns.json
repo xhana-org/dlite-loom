@@ -1,5 +1,18 @@
 {
   "version": 1,
+  "folds": {
+    "shortcut": "(?i)\\(ctrl\\+\\S+\\s+[^()]+\\)\\s*$",
+    "branch": "^\\s*(?:└|⎿)(?:\\s|$)",
+    "agents": {
+      "codex": [
+        {
+          "heading": "^\\s*(?:[•●]\\s+)?Ran\\s+",
+          "body": "^\\s*│(?:\\s|$)",
+          "end": "^\\s*└(?:\\s|$)"
+        }
+      ]
+    }
+  },
   "notices": [
     "(?i)\\b(?:yes\\s*(?:/|or|\\|)\\s*no|y\\s*/\\s*n|do you trust|trust (?:this|the|files))\\b",
     "(?i)\\b(?:do you (?:want|wish) to (?:allow|proceed|continue|run)|would you like to (?:allow|proceed|run)|permission (?:required|requested)|requires approval|approve this|allow once)\\b",

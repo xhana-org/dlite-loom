@@ -10,7 +10,7 @@ export type Block = { start:number; end:number; heading_end:number; percent:numb
   /** For an input block: the submission it echoes, numbered in send order for the session. */
   turn:number|null;
   /** The submission whose turn the block is in (the echo above it), for asking what that turn did. */
-  owner:number|null;
+  owner:number|null; submission:string|null;
   kind:"input"|"prompt"|"progress"|"note"|"gap"|"flow"|"stack"|"fixed"|"surface"|"status"|"choice" };
 export type Activity = {
   line:number|null;
@@ -20,7 +20,7 @@ export type Activity = {
 export type Frame = {
   /** Session line number of rows[0]; keeps counting as the scrollback drops old rows. */
   first:number;
-  text_output:boolean; agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; first_pending:boolean; startup_menu:number|null; shell_prompt:boolean; unsent:Unsent|null; settling:boolean; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
+  agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; first_pending:boolean; startup_menu:number|null; shell_prompt:boolean; unsent:Unsent|null; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
 type Size = { cols:number; rows:number };
 /** Where something sent to the agent came from: Enter in the terminal, the chat composer, or the app itself. */
 export type Origin = "terminal"|"chat"|"engine";
@@ -43,11 +43,11 @@ export type Unsent = { seq:number; texts:string[] };
 export type Input = "CancelFirst" | { StartupKey:{revision:number;key:string} } | "SendReports" | "DismissBackup" | "Expand" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Switch:Choice } | { Launch:Choice } | { LaunchChat:{choice:Choice;prompt:string} } |
   { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
-/** Chat holds back an agent's first output this long after a submit and shows pending dots. 0 turns it off. */
-export const SUBMIT_SETTLE_MS = 500;
 /** Every session call names its tab: each sidebar tab has its own shell. */
-export const start = (tab:string, size:Size, directory:string|null) => call<boolean>("terminal_start",{tab,...size,settleMs:SUBMIT_SETTLE_MS,directory});
-export const readFrame = (tab:string, chat:boolean) => call<Frame|null>("terminal_frame",{tab,chat});
+export const start = (tab:string, size:Size, directory:string|null) => call<boolean>("terminal_start",{tab,...size,directory});
+type TerminalUpdate = { revision:number; prefix:number; frame:Frame };
+export const readFrame = (tab:string, revision:number) =>
+  call<TerminalUpdate|null>("terminal_frame",{tab,chat:false,revision});
 /** The chat: a reader keeps the turns it got and sends back its cursor. */
 export const readChat = (tab:string, cursor:ChatCursor) => call<ChatView|null>("terminal_chat",{tab,cursor});
 /** What submission `turn` led the running agent to do, from its own log; null when it keeps none or the submission is not in it. */

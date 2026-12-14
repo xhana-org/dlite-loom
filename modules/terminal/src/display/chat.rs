@@ -1,7 +1,4 @@
-use super::{
-    Frame, Row,
-    layout::{Line, pinned},
-};
+use super::{Row, layout::Line};
 use crate::patterns::patterns;
 use loom_contract::{ChatEntryKind, ChatOrigin};
 use serde::Serialize;
@@ -17,6 +14,7 @@ pub(super) struct Block {
     pub turn: Option<u64>,
     /// In the chat's live tail: the submission whose echo is above it (its turn).
     pub owner: Option<u64>,
+    pub submission: Option<std::sync::Arc<str>>,
 }
 
 impl Block {
@@ -26,7 +24,8 @@ impl Block {
             "input" if self.turn.is_some() => ChatEntryKind::User,
             "stack" => ChatEntryKind::Fold,
             "note" => ChatEntryKind::Note,
-            "status" | "progress" => ChatEntryKind::Status,
+            "status" => return None,
+            "progress" => ChatEntryKind::Status,
             "gap" | "prompt" | "candidate" | "input" => return None,
             _ => ChatEntryKind::Agent,
         })
@@ -36,7 +35,7 @@ impl Block {
 impl Serialize for Block {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut out = s.serialize_struct("Block", 8)?;
+        let mut out = s.serialize_struct("Block", 9)?;
         out.serialize_field("start", &self.start)?;
         out.serialize_field("end", &self.end)?;
         out.serialize_field("kind", self.kind)?;
@@ -45,6 +44,7 @@ impl Serialize for Block {
         out.serialize_field("heading_end", &self.heading_end)?;
         out.serialize_field("turn", &self.turn)?;
         out.serialize_field("owner", &self.owner)?;
+        out.serialize_field("submission", &self.submission)?;
         out.end()
     }
 }
@@ -141,12 +141,7 @@ fn continues(current: &str, next: &str) -> bool {
         && !matches!(classify(next).0, "gap" | "candidate" | "prompt" | "progress")
 }
 
-fn footer(
-    rows: &[Row],
-    lines: &[Line],
-    cursor: usize,
-    previous: Option<&Frame>,
-) -> std::ops::Range<usize> {
+fn footer(lines: &[Line], cursor: usize) -> std::ops::Range<usize> {
     if !lines
         .get(cursor)
         .is_some_and(|l| prompt(l.text.trim()).is_some())
@@ -167,7 +162,7 @@ fn footer(
         {
             break;
         }
-        if !(line.rule || right || pinned(rows, i, cursor, previous)) {
+        if !(line.rule || right) {
             break;
         }
         start = i;
@@ -175,15 +170,14 @@ fn footer(
     start..cursor
 }
 
-// Only a completed PTY write may supply an input identity: an echo on the screen is matched to
-// a submission by its non-blank characters. The text is kept as it was written, for the chat
-// history to show what was sent and where from.
+// The write log owns the message. The digest only helps locate an optional terminal echo.
 #[derive(Clone)]
 pub(crate) struct Submission {
     count: usize,
     digest: u64,
     /// Send order within the session; not part of the identity.
     pub(crate) turn: u64,
+    pub(crate) line: usize,
     pub(crate) origin: ChatOrigin,
     pub(crate) text: std::sync::Arc<str>,
 }
@@ -202,6 +196,7 @@ impl Submission {
             count,
             digest: std::hash::Hasher::finish(&hash),
             turn: 0,
+            line: 0,
             origin,
             text: text.into(),
         })
@@ -234,7 +229,9 @@ fn echoes(lines: &[Line], log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) 
         if log.is_empty() {
             break;
         }
-        let Some(first) = prompt(lines[start].text.trim()).filter(|s| !s.is_empty()) else {
+        let text = lines[start].text.trim();
+        let first = prompt(text).or_else(|| patterns().input_tail(text).map(str::trim));
+        let Some(first) = first.filter(|s| !s.is_empty()) else {
             continue;
         };
         let mut hash = std::hash::DefaultHasher::new();
@@ -276,43 +273,22 @@ fn echoes(lines: &[Line], log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) 
     (ends, turns)
 }
 
-// Output is grouped by layout, not by the characters an agent happens to use:
-// - a row starting at column 0 after a blank row opens a new item; indented rows, and rows
-//   directly below without a blank, stay in it, so one reply with nested lists and wrapped
-//   lines is one block;
-// - indented rows that are muted (dim or tinted) right below an item's first line are its
-//   details (a tool call), shown as a fold;
-// - an item whose every row is muted is a note (elapsed time, interruptions): no bubble;
-// - everything below the live editor is the TUI's own footer.
+/// Project the current buffer and submission log without a previous screen.
 pub(super) fn project(
     rows: &[Row],
     surface: bool,
     cursor: usize,
     ended: bool,
-    // The last capture and how many rows the scrollback moved up since it.
-    previous: Option<(&Frame, usize)>,
     submitted: &[Submission],
+    agent: Option<loom_contract::Agent>,
 ) -> (Vec<Block>, Activity) {
-    let moved = previous.map_or(0, |(_, moved)| moved);
-    let previous = previous.map(|(frame, _)| frame);
+    let marks = patterns();
+    let rules = agent.and_then(|a| marks.folds.get(a.key())).map_or(&[][..], Vec::as_slice);
     let mut blocks: Vec<Block> = Vec::new();
     let mut conversation = false;
     let mut editor = None;
     let lines: Vec<_> = rows.iter().map(Line::read).collect();
-    // A hidden cursor during a repaint is not evidence that the editor disappeared.
-    let mut cursor = if cursor == usize::MAX && !ended {
-        previous
-            .and_then(|f| f.blocks.iter().rfind(|b| b.kind == "prompt"))
-            .and_then(|b| b.start.checked_sub(moved))
-            .filter(|&start| {
-                lines
-                    .get(start)
-                    .is_some_and(|l| patterns().is_composer(l.text.trim_start()))
-            })
-            .unwrap_or(cursor)
-    } else {
-        cursor
-    };
+    let mut cursor = cursor;
     let (input, turns) = echoes(&lines, submitted);
     let mut edges = super::startup::borders(&lines, cursor, &input);
     // A TUI can show the terminal cursor away from its composer (placed for an input method,
@@ -326,10 +302,9 @@ pub(super) fn project(
         edges = Some((top, bottom));
         cursor = (top + 1..bottom).find(|&j| lines[j].width > 0).unwrap_or(top + 1);
     }
-    let status = footer(rows, &lines, cursor, previous);
+    let status = footer(&lines, cursor);
     let edge = |i: usize| edges.is_some_and(|(top, bottom)| i == top || i == bottom);
     let blank = |i: usize| lines[i].width == 0;
-    let mut item: Option<usize> = None;
     let push = |blocks: &mut Vec<Block>, start: usize, end: usize, kind, percent| {
         if let Some(last) = blocks
             .last_mut()
@@ -345,27 +320,28 @@ pub(super) fn project(
                 percent,
                 turn: None,
                 owner: None,
+                submission: None,
             });
         }
     };
     let mut i = 0;
     while i < rows.len() {
         if edge(i) {
-            item = None;
             i += 1;
             continue;
         }
         if input[i] > i {
             push(&mut blocks, i, input[i], "input", None);
-            blocks.last_mut().unwrap().turn = turns[i];
+            let block = blocks.last_mut().unwrap();
+            block.turn = turns[i];
+            block.submission = turns[i].and_then(|id| submitted.iter().rev()
+                .find(|s| s.turn == id).map(|s| s.text.clone()));
             conversation = true;
-            item = None;
             i = input[i];
             continue;
         }
         if status.contains(&i) || editor.is_some() && !blank(i) {
             push(&mut blocks, i, i + 1, "status", None);
-            item = None;
             i += 1;
             continue;
         }
@@ -388,15 +364,15 @@ pub(super) fn project(
         let logical: String = lines[i..end].iter().map(|l| l.text.as_str()).collect();
         let (kind, percent) = classify(&logical);
         // A TUI can leave the composer and its hints below a changing status line.
-        if ((i..end).contains(&cursor) || edges.is_some_and(|(a, b)| a < i && i < b))
+        let framed = edges.is_some_and(|(a, b)| a < i && i < b);
+        if (framed && patterns().input_tail(logical.trim_start()).is_some()
+            || (i..end).contains(&cursor) && patterns().is_composer(logical.trim_start())
+                && matches!(kind, "candidate" | "prompt"))
             && !super::startup::choice(&lines, i)
-            && patterns().is_composer(logical.trim_start())
-            && matches!(kind, "candidate" | "prompt")
         {
             editor = Some(blocks.len());
             conversation = true;
             push(&mut blocks, i, end, "prompt", None);
-            item = None;
             i = end;
             continue;
         }
@@ -404,104 +380,77 @@ pub(super) fn project(
         if kind == "prompt" {
             conversation = true;
             push(&mut blocks, i, end, "prompt", None);
-            item = None;
             i = end;
             continue;
         }
         if kind == "progress" {
             push(&mut blocks, i, end, "progress", percent);
-            item = None;
             i = end;
             continue;
         }
-        let gap = blocks.last().is_some_and(|b| b.kind == "gap");
-        let joins = item.is_some_and(|index| {
-            let current = &blocks[index];
-            let note = rows[current.start..current.end].iter().all(|r| r.muted || r.runs.is_empty());
-            // A muted row at the margin (elapsed time) never extends a reply above it.
-            let margin_note = lines[i].indent == 0 && rows[i].muted && !note;
-            !margin_note && (lines[i].indent > 0 || !gap && (note == rows[i].muted))
-        });
-        if let Some(index) = item.filter(|_| joins) {
-            while blocks.len() > index + 1 {
-                blocks.pop();
+        // A delimited group is foldable only once its closing row is present.
+        if let Some(rule) = rules.iter().find(|rule| rule.heading.is_match(&logical)) {
+            let mut j = end;
+            while j < rows.len() && input[j] == 0 && !edge(j) && !status.contains(&j)
+                && lines[j].indent == lines[end].indent
+            {
+                if rule.end.is_match(&lines[j].text) {
+                    push(&mut blocks, i, j + 1, "stack", None);
+                    blocks.last_mut().unwrap().heading_end = end;
+                    i = j + 1;
+                    break;
+                }
+                if !rule.body.is_match(&lines[j].text) {
+                    break;
+                }
+                j += 1;
             }
-            blocks[index].end = end;
+            if i > end {
+                continue;
+            }
+        }
+        let shortcut = marks.shortcut.is_match(&logical);
+        let detail = end < rows.len() && lines[end].indent > lines[i].indent
+            && input[end] == 0 && !edge(end) && !status.contains(&end)
+            && end != cursor && !(rows[i].aligned && rows[end].aligned);
+        let branch = detail && marks.branch.is_match(&lines[end].text);
+        if detail && (shortcut || branch) {
+            let mut last = end + 1;
+            for j in last..rows.len() {
+                if input[j] > j || edge(j) || status.contains(&j) || j == cursor {
+                    break;
+                }
+                if blank(j) {
+                    continue;
+                }
+                if lines[j].indent <= lines[i].indent {
+                    break;
+                }
+                last = j + 1;
+            }
+            push(&mut blocks, i, last, "stack", None);
+            blocks.last_mut().unwrap().heading_end = end;
+            i = last;
+            continue;
+        }
+        if shortcut {
+            push(&mut blocks, i, end, "note", None);
         } else {
-            push(&mut blocks, i, end, "flow", None);
-            item = Some(blocks.len() - 1);
+            // Keep paragraph spacing inside the same content range.
+            let gap = usize::from(blocks.last().is_some_and(|b| b.kind == "gap"));
+            let count = blocks.len() - gap;
+            if blocks[..count].last().is_some_and(|b| b.kind == "flow" &&
+                b.end == blocks.get(count).map_or(i, |g| g.start)) {
+                blocks.truncate(count);
+                let plain = blocks.last_mut().unwrap();
+                plain.end = end;
+                plain.heading_end = end;
+            } else {
+                push(&mut blocks, i, end, "flow", None);
+            }
         }
         i = end;
     }
-    // Shape each item: a fold for tool calls, no bubble for notes.
-    let mut shaped = Vec::with_capacity(blocks.len());
-    for mut block in blocks {
-        if block.kind != "flow" {
-            shaped.push(block);
-            continue;
-        }
-        let shown = |r: &Row| !r.runs.iter().all(|run| run.text.trim().is_empty());
-        // Every row muted: a status note wrapped by the agent itself, nothing to unfold.
-        if rows[block.start..block.end].iter().all(|r| r.muted || !shown(r)) {
-            block.kind = "note";
-            shaped.push(block);
-            continue;
-        }
-        let mut heading = block.start + 1;
-        // A blank row after a wrap is padding a TUI wrote to the edge, not more of the heading.
-        while heading < block.end && rows[heading - 1].wrap && !rows[heading].muted && shown(&rows[heading]) {
-            heading += 1;
-        }
-        // A tool call: its first line or the indented row right below it is muted. Everything
-        // indented under it is its output, muted or not (an expanded file read, a diff), and
-        // stays in the fold instead of becoming a bubble.
-        // Or it grew indented rows right after the user clicked it: the agent expanded it.
-        let grew = previous.is_some_and(|p| {
-            p.expanded
-                .iter()
-                .any(|&(line, len)| line == p.first + moved + block.start && block.end - block.start > len)
-        });
-        // A first line that lines up with the grid under it is the top of a table, not a
-        // call: a table's header is drawn in color, so it reads as muted like a call would.
-        let table = rows[block.start].aligned && rows[heading].aligned;
-        let tool = heading < block.end
-            && lines[heading].indent > 0
-            && shown(&rows[heading])
-            && !table
-            && (rows[block.start].muted || rows[heading].muted || grew);
-        if tool {
-            // Text back at the margin is no longer indented under the call.
-            let rest = block.end;
-            let end = (heading..rest)
-                .find(|&j| shown(&rows[j]) && lines[j].indent == 0)
-                .unwrap_or(rest);
-            block.kind = "stack";
-            block.heading_end = heading;
-            block.end = end;
-            shaped.push(block);
-            if end < rest {
-                let note = rows[end..rest].iter().all(|r| r.muted || !shown(r));
-                shaped.push(Block {
-                    start: end,
-                    end: rest,
-                    heading_end: rest,
-                    kind: if note { "note" } else { "flow" },
-                    percent: None,
-                    turn: None,
-                    owner: None,
-                });
-            }
-            continue;
-        }
-        if rows[block.start..block.end].iter().all(|r| r.muted || !shown(r)) {
-            block.kind = "note";
-        }
-        block.heading_end = block.end;
-        shaped.push(block);
-    }
-    let mut blocks = shaped;
-    // Shaping can insert blocks, so find the editor again.
-    editor = editor.and_then(|_| blocks.iter().rposition(|b| b.kind == "prompt"));
     if surface && !conversation {
         blocks = vec![Block {
             start: 0,
@@ -511,6 +460,7 @@ pub(super) fn project(
             percent: None,
             turn: None,
             owner: None,
+            submission: None,
         }];
         editor = None;
     }
@@ -554,24 +504,42 @@ pub(super) fn project(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use super::super::Frame;
+    fn project(rows: &[Row], surface: bool, cursor: usize, ended: bool, log: &[Submission]) -> (Vec<Block>, Activity) {
+        super::project(rows, surface, cursor, ended, log, None)
+    }
+
+    #[test]
+    fn delimited_details_stop_at_the_corner_and_leave_tables_and_partial_output_visible() {
+        use loom_contract::Agent;
+        let frame = screen(&["• Ran test", "  │ first", "  │ second", "  └ result", "    next paragraph", "› "]);
+        let render = |rows: &[Row], agent| super::project(rows, false, usize::MAX, false, &[], Some(agent)).0;
+        let blocks = render(&frame.rows, Agent::Codex);
+        assert_eq!((blocks[0].kind, blocks[0].heading_end, blocks[0].end), ("stack", 1, 4));
+        assert_eq!((blocks[1].kind, blocks[1].start), ("flow", 4));
+        assert_eq!(render(&frame.rows, Agent::Claude)[0].kind, "flow");
+        assert_eq!(render(&frame.rows[..3], Agent::Codex)[0].kind, "flow");
+        let table = screen(&["• Ran test", "  │ a │ b │", "  └───┴───┘"]);
+        assert_eq!(render(&table.rows, Agent::Codex)[0].kind, "flow");
+    }
     /// A frame whose log numbers `sent` as turns 0, 1, ...
     pub(in crate::display) fn with_turns(text: &[&str], sent: &[&str]) -> Frame {
-        let mut frame = with_log(text, None, &[]);
+        let mut frame = with_log(text, &[]);
         let mut log = log(sent);
         for (i, s) in log.iter_mut().enumerate() {
             s.turn = i as u64;
         }
         let cursor = frame.rows.len() - 1;
-        (frame.blocks, frame.activity) = project(&frame.rows, false, cursor, false, None, &log);
+        (frame.blocks, frame.activity) = project(&frame.rows, false, cursor, false, &log);
         frame
     }
-    fn screen(text: &[&str], previous: Option<&Frame>) -> Frame {
-        with_log(text, previous, &[])
+    fn screen(text: &[&str]) -> Frame {
+        with_log(text, &[])
     }
     pub(in crate::display) fn log(text: &[&str]) -> Vec<Submission> {
         text.iter().filter_map(|s| Submission::new(s, ChatOrigin::Chat)).collect()
     }
-    fn with_log(text: &[&str], previous: Option<&Frame>, sent: &[&str]) -> Frame {
+    fn with_log(text: &[&str], sent: &[&str]) -> Frame {
         let rows: Vec<_> = text
             .iter()
             .map(|s| Row {
@@ -589,10 +557,8 @@ pub(super) mod tests {
             })
             .collect();
         let cursor = rows.len() - 1;
-        let (blocks, activity) = project(&rows, false, cursor, false, previous.map(|p| (p, 0)), &log(sent));
+        let (blocks, activity) = project(&rows, false, cursor, false, &log(sent));
         Frame {
-            text_output: false,
-            settling: false,
             history: 0,
             first: 0,
             mouse_start: None,
@@ -609,7 +575,6 @@ pub(super) mod tests {
             activity,
             cursor: Some((cursor, 0)),
             ended: false,
-            expanded: Vec::new(),
         }
     }
 
@@ -637,8 +602,15 @@ pub(super) mod tests {
             row("", false, false),
             row("› ", false, false),
         ];
-        let (blocks, _) = project(&rows, false, 4, false, None, &[]);
+        let (blocks, _) = project(&rows, false, 4, false, &[]);
         assert_eq!(blocks[0].kind, "flow");
+    }
+
+    #[test]
+    fn aligned_heading_at_end_of_frame_stays_in_reply() {
+        let frame = screen(&["key    value"]);
+        assert!(frame.rows[0].aligned);
+        assert_eq!(frame.blocks[0].kind, "flow");
     }
 
     #[test]
@@ -669,7 +641,7 @@ pub(super) mod tests {
             row("", false),
             row("› ", false),
         ];
-        let (blocks, _) = project(&rows, false, 8, false, None, &[]);
+        let (blocks, _) = project(&rows, false, 8, false, &[]);
         assert_eq!(
             (blocks[0].kind, blocks[0].start, blocks[0].end),
             ("flow", 0, 7)
@@ -682,7 +654,7 @@ pub(super) mod tests {
             row("", false),
             row("› ", false),
         ];
-        let (blocks, _) = project(&rows, false, 4, false, None, &[]);
+        let (blocks, _) = project(&rows, false, 4, false, &[]);
         assert_eq!(blocks[0].kind, "stack");
     }
 
@@ -696,8 +668,8 @@ pub(super) mod tests {
             "Enter to select",
         ];
         for sent in [vec![], vec!["1"], vec!["tool"]] {
-            let frame = with_log(&menu, None, &sent);
-            assert_eq!((frame.blocks[0].kind, frame.blocks[0].end), ("flow", 3));
+            let frame = with_log(&menu, &sent);
+            assert_eq!((frame.blocks[0].kind, frame.blocks[0].end), ("flow", 5));
             assert!(frame.blocks.iter().all(|b| b.kind != "input"));
         }
         // Sent once and shown twice: the agent redrew it, so both copies are turn 0. Sent twice:
@@ -708,14 +680,14 @@ pub(super) mod tests {
             for (i, s) in log.iter_mut().enumerate() {
                 s.turn = i as u64;
             }
-            let lines: Vec<_> = with_log(&rows, None, &[]).rows.iter().map(Line::read).collect();
+            let lines: Vec<_> = with_log(&rows, &[]).rows.iter().map(Line::read).collect();
             echoes(&lines, &log).1.into_iter().flatten().collect::<Vec<_>>()
         };
         assert_eq!(turns(&["hello", "next"]), [0, 0, 1]);
         assert_eq!(turns(&["hello", "hello", "next"]), [0, 1, 2]);
         // A redraw of the last two turns after a resize repeats them in order.
         let rows = ["› a", "• 1", "› b", "• 2", "› a", "• 1", "› b", "• 2", "› "];
-        let lines: Vec<_> = with_log(&rows, None, &[]).rows.iter().map(Line::read).collect();
+        let lines: Vec<_> = with_log(&rows, &[]).rows.iter().map(Line::read).collect();
         let mut sent = log(&["a", "b"]);
         sent[1].turn = 1;
         assert_eq!(echoes(&lines, &sent).1.into_iter().flatten().collect::<Vec<_>>(), [0, 1, 0, 1]);
@@ -727,10 +699,9 @@ pub(super) mod tests {
         use std::time::Instant;
         let mut gate = Startup::default();
         let now = Instant::now();
-        let a = screen(&["✢ Thinking… (9s · ↓ 936 tokens)", "banner", "❯ "], None);
+        let a = screen(&["✢ Thinking… (9s · ↓ 936 tokens)", "banner", "❯ "]);
         let mut b = screen(
             &["· Thinking… (10s · ↓ 1.1k tokens)", "banner", "❯ "],
-            Some(&a),
         );
         gate.input(
             &Input::Key {
@@ -746,17 +717,17 @@ pub(super) mod tests {
         assert!(!gate.observe(Some(&a), &b, now));
         assert!(gate.input(&Input::Submit("hello".into()), Some(&a), None, now));
         gate.begin_at(0);
-        let blank = screen(&["", "", ""], Some(&a));
+        let blank = screen(&["", "", ""]);
         gate.observe(Some(&a), &blank, now);
         gate.observe(Some(&blank), &b, now);
         gate.present(&mut b);
         assert!(b.blocks.iter().all(|b| b.start >= 2));
-        let mut redraw = with_log(&["❯ hello", "answer", "❯ "], Some(&a), &["hello"]);
+        let mut redraw = with_log(&["❯ hello", "answer", "❯ "], &["hello"]);
         gate.observe(Some(&a), &redraw, now);
         gate.present(&mut redraw);
         assert_eq!(redraw.blocks[0].start, 0);
         assert_eq!(redraw.blocks[0].kind, "input");
-        let (blocks, _) = project(&a.rows, false, usize::MAX, false, Some((&a, 0)), &[]);
+        let (blocks, _) = project(&a.rows, false, usize::MAX, false, &[]);
         assert!(blocks.iter().any(|b| b.kind == "prompt" && b.start == 2));
     }
 
@@ -766,7 +737,7 @@ pub(super) mod tests {
         use std::time::Instant;
         let now = Instant::now();
         let mut gate = Startup::default();
-        let intro = screen(&["Claude Code", "welcome", "❯ "], None);
+        let intro = screen(&["Claude Code", "welcome", "❯ "]);
         let mut out = intro.clone();
         gate.observe(None, &intro, now);
         gate.present(&mut out);
@@ -777,7 +748,7 @@ pub(super) mod tests {
             vec!["Trust this folder?", "› 1. Yes", "2. No", "3. Later"],
             vec!["Run tool? [Y/n]"],
         ] {
-            let menu = screen(&lines, None);
+            let menu = screen(&lines);
             assert!(gate.observe(Some(&intro), &menu, now));
             let mut out = menu.clone();
             gate.present(&mut out);
@@ -788,7 +759,7 @@ pub(super) mod tests {
             assert!(out.blocks.is_empty());
             let mut repaint = lines.clone();
             repaint.push("☀ 1123");
-            let mut updated = screen(&repaint, Some(&menu));
+            let mut updated = screen(&repaint);
             assert!(!gate.observe(Some(&menu), &updated, now));
             gate.present(&mut updated);
             assert!(updated.blocks.is_empty());
@@ -802,14 +773,13 @@ pub(super) mod tests {
         };
         gate.input(&key("ArrowDown"), Some(&intro), None, now);
         assert!(!gate.observe(Some(&intro), &intro, now));
-        let changed = screen(&["first", "❯ second"], None);
+        let changed = screen(&["first", "❯ second"]);
         assert!(gate.observe(Some(&intro), &changed, now));
         assert!(gate.input(&key("Enter"), Some(&changed), None, now));
         gate.observe(Some(&changed), &intro, now);
         assert!(gate.input(&Input::Submit("hi".into()), Some(&intro), None, now));
         let mut answer = with_log(
             &["Claude Code", "welcome", "❯ hi", "● answer", "❯ "],
-            None,
             &["hi"],
         );
         gate.present(&mut answer);
@@ -846,8 +816,8 @@ pub(super) mod tests {
             rule,
             "  GPT-6-Luna low · ~ · Context 0% used",
         ];
-        let mut frame = screen(&lines, None);
-        (frame.blocks, frame.activity) = project(&frame.rows, false, 11, false, None, &[]);
+        let mut frame = screen(&lines);
+        (frame.blocks, frame.activity) = project(&frame.rows, false, 11, false, &[]);
         frame.cursor = Some((11, 2));
         assert!(frame.blocks.iter().any(|b| b.kind == "prompt" && b.start == 11));
         let mut gate = Startup::default();
@@ -859,7 +829,7 @@ pub(super) mod tests {
         assert!(gate.input(&Input::Submit("안녕".into()), Some(&frame), None, now));
         assert!(gate.started);
         // The same notice with no composer below it (Codex's update menu) is still a choice.
-        let menu = screen(&["✨Update available! 0.177.1 -> 0.177.3", "› 1. Update now", "  2. Skip"], None);
+        let menu = screen(&["✨Update available! 0.177.1 -> 0.177.3", "› 1. Update now", "  2. Skip"]);
         let mut gate = Startup::default();
         gate.observe(None, &menu, now);
         let mut out = menu.clone();
@@ -875,9 +845,8 @@ pub(super) mod tests {
         let rule = "────────────────────────────────────────────────────";
         let frame = screen(
             &["● 답변입니다.", "", rule, "❯ 터미널에서 치던 중", rule, "  ? for shortcuts"],
-            None,
         );
-        let (blocks, activity) = project(&frame.rows, false, usize::MAX, false, None, &[]);
+        let (blocks, activity) = project(&frame.rows, false, usize::MAX, false, &[]);
         assert_eq!(
             blocks.iter().map(|b| (b.kind, b.start, b.end)).collect::<Vec<_>>(),
             [("flow", 0, 1), ("gap", 1, 2), ("prompt", 3, 4), ("status", 5, 6)]
@@ -886,9 +855,8 @@ pub(super) mod tests {
         // An earlier echoed input between rules higher up is not the composer.
         let frame = screen(
             &[rule, "❯ 예전 입력", rule, "● 답변", "", "", "", "", "", "❯ 아래 다른 줄"],
-            None,
         );
-        let (blocks, _) = project(&frame.rows, false, usize::MAX, false, None, &[]);
+        let (blocks, _) = project(&frame.rows, false, usize::MAX, false, &[]);
         assert!(blocks.iter().all(|b| !(b.kind == "prompt" && b.start == 1)));
     }
 
@@ -905,9 +873,8 @@ pub(super) mod tests {
                 rule,
                 "  shortcuts",
             ],
-            None,
         );
-        let (blocks, _) = project(&frame.rows, false, 4, false, None, &[]);
+        let (blocks, _) = project(&frame.rows, false, 4, false, &[]);
         assert!(blocks.iter().any(|b| b.start <= 1 && b.end > 1));
         assert!(
             blocks
@@ -915,16 +882,17 @@ pub(super) mod tests {
                 .all(|b| !(b.start <= 3 && b.end > 3) && !(b.start <= 5 && b.end > 5))
         );
         assert!(blocks.iter().any(|b| b.start == 4 && b.kind == "prompt"));
-        let single = screen(&["answer", rule, "› "], None);
+        let single = screen(&["answer", rule, "› "]);
         assert!(single.blocks.iter().any(|b| b.start <= 1 && b.end > 1));
     }
 
     #[test]
     fn submit_ends_before_immediate_output_even_with_wrap_flags() {
-        let mut frame = screen(&["› read 정", "  답", "result", "› "], None);
+        let mut frame = screen(&["› read 정", "  답", "result", "› "]);
         frame.rows[1].wrap = true;
-        let (blocks, _) = project(&frame.rows, false, 3, false, None, &log(&["read 정답"]));
+        let (blocks, _) = project(&frame.rows, false, 3, false, &log(&["read 정답"]));
         assert_eq!((blocks[0].kind, blocks[0].end), ("input", 2));
+        assert_eq!(blocks[0].submission.as_deref(), Some("read 정답"));
         assert_eq!((blocks[1].kind, blocks[1].start), ("flow", 2));
         assert!(
             echoes(
@@ -939,22 +907,20 @@ pub(super) mod tests {
 
     #[test]
     fn tool_output_stays_in_its_fold_even_when_not_muted() {
-        // Detail below a plain heading: the muted first detail marks the tool call, and the
+        // A branch below a plain heading marks the tool call, and the
         // default-colored lines after it are still its output.
         let mut frame = screen(
-            &["● run", "    tool detail", "  first", "  second", "❯ "],
-            None,
+            &["● run", "    └ tool detail", "  first", "  second", "❯ "],
         );
         frame.rows[1].wrap = true;
         frame.rows[1].muted = true;
-        let (blocks, _) = project(&frame.rows, false, 4, false, None, &[]);
+        let (blocks, _) = project(&frame.rows, false, 4, false, &[]);
         assert_eq!(
             (blocks[0].kind, blocks[0].start, blocks[0].heading_end, blocks[0].end),
             ("stack", 0, 1, 4)
         );
         assert_eq!(blocks[1].kind, "prompt");
-        // A collapsed group ("Read 1 file") is a dim line; expanded, its file lines are
-        // default-colored and may contain blank rows. One plain fold, never a bubble.
+        // An expanded disclosure can contain indented lines and blank rows.
         let mut frame = screen(
             &[
                 "● 답변입니다.",
@@ -964,10 +930,9 @@ pub(super) mod tests {
                 "● 다음 답변",
                 "❯ ",
             ],
-            None,
         );
         frame.rows[2].muted = true;
-        let (blocks, _) = project(&frame.rows, false, 5, false, None, &[]);
+        let (blocks, _) = project(&frame.rows, false, 5, false, &[]);
         assert_eq!(
             blocks.iter().map(|b| (b.kind, b.start, b.end)).collect::<Vec<_>>(),
             [
@@ -991,10 +956,9 @@ pub(super) mod tests {
                 "● 다음 답변",
                 "❯ ",
             ],
-            None,
         );
         frame.rows[0].muted = true;
-        let (blocks, _) = project(&frame.rows, false, 8, false, None, &[]);
+        let (blocks, _) = project(&frame.rows, false, 8, false, &[]);
         assert_eq!(
             blocks.iter().map(|b| (b.kind, b.start, b.heading_end, b.end)).collect::<Vec<_>>(),
             [
@@ -1020,7 +984,6 @@ pub(super) mod tests {
                 "====================",
                 "› ",
             ],
-            None,
         );
         let ranges: Vec<_> = frame
             .blocks
@@ -1032,13 +995,12 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn stationary_footer_is_separate_only_with_scroll_evidence() {
-        let first = screen(&["old", "middle", "footer", "❯ "], None);
-        let second = screen(&["middle", "new", "footer", "❯ "], Some(&first));
+    fn stationary_text_survives_reentry_without_scroll_evidence() {
+        let first = screen(&["old", "middle", "footer", "❯ "]);
+        let second = screen(&["middle", "new", "footer", "❯ "]);
         assert_eq!(first.blocks[0].end, 3);
-        assert_eq!(second.blocks[0].end, 2);
-        assert_eq!(second.blocks[1].kind, "status");
-        let third = screen(&["middle", "new", "footer", "❯ edit"], Some(&second));
+        assert_eq!(second.blocks[0].end, 3);
+        let third = screen(&["middle", "new", "footer", "❯ edit"]);
         assert_eq!(third.blocks, second.blocks);
     }
 
@@ -1054,7 +1016,6 @@ pub(super) mod tests {
                 "    log",
                 "❯ ",
             ],
-            None,
             &["next"],
         );
         assert_eq!(
@@ -1064,12 +1025,12 @@ pub(super) mod tests {
         // The table stays inside the reply on the monospace grid.
         assert_eq!((frame.blocks[0].start, frame.blocks[0].end), (0, 3));
         assert!(frame.rows[2].aligned && !frame.rows[0].aligned);
-        // Muted output under a tool call folds.
+        // Muting a row cannot turn arbitrary text into a disclosure.
         frame.rows[5].muted = true;
-        let (blocks, _) = project(&frame.rows, false, 6, false, None, &log(&["next"]));
+        let (blocks, _) = project(&frame.rows, false, 6, false, &log(&["next"]));
         assert_eq!(
             blocks.iter().map(|b| (b.kind, b.heading_end)).collect::<Vec<_>>(),
-            [("flow", 3), ("input", 4), ("stack", 5), ("prompt", 7)]
+            [("flow", 3), ("input", 4), ("flow", 6), ("prompt", 7)]
         );
     }
     #[test]
@@ -1125,13 +1086,27 @@ pub(super) mod tests {
         assert_eq!(
             frame.blocks.iter().map(|b| b.kind).collect::<Vec<_>>(),
             [
-                "gap", "input", "flow", "note", "input", "flow", "input", "progress"
+                "gap", "input", "flow", "input", "flow", "input", "progress"
             ]
         );
         assert_eq!(frame.activity.state, "progress");
         assert!(continues("› long text", "continued text"));
         assert!(!continues("› padded      ", "• reply"));
         assert!(!continues("answer", "› next"));
+    }
+
+    #[test]
+    fn angle_mark_echo_and_bordered_editor_are_distinct_from_quotes_and_choices() {
+        let rule = "─".repeat(60);
+        let frame = with_turns(&["> 과일을", "  알려줘", "  사과 바나나", "> 인용문",
+            &rule, "> ", &rule, "? for shortcuts"], &["과일을 알려줘"]);
+        assert_eq!(frame.blocks[0].submission.as_deref(), Some("과일을 알려줘"));
+        assert_eq!((frame.blocks[1].kind, frame.blocks[1].start, frame.blocks[1].end), ("flow", 2, 4));
+        assert_eq!(frame.blocks[2].kind, "prompt");
+        assert_eq!(frame.blocks[3].kind, "status");
+        assert_eq!(frame.activity.state, "prompt");
+        let menu = screen(&[&rule, "> 1. Yes", "  2. No", &rule]);
+        assert!(menu.blocks.iter().all(|b| b.kind != "prompt"));
     }
 
     #[test]
@@ -1178,19 +1153,17 @@ pub(super) mod tests {
         ];
         let sent = log(&["신중하게 고민해봐"]);
         for overflow_flag in [true, false] {
-            let mut frame = with_log(&text, None, &[]);
+            let mut frame = with_log(&text, &[]);
             frame.rows[4].wrap = overflow_flag;
             frame.rows[14].muted = true;
-            let (blocks, activity) = project(&frame.rows, false, 16, false, None, &sent);
+            let (blocks, activity) = project(&frame.rows, false, 16, false, &sent);
             let ranges: Vec<_> = blocks.iter().map(|b| (b.kind, b.start, b.end)).collect();
             assert_eq!(
                 ranges,
                 [
                     ("input", 0, 1),
                     ("gap", 1, 2),
-                    ("flow", 2, 13),
-                    ("gap", 13, 14),
-                    ("note", 14, 15),
+                    ("flow", 2, 15),
                     ("gap", 15, 16),
                     ("prompt", 16, 17),
                 ]
@@ -1216,12 +1189,11 @@ pub(super) mod tests {
                 "❯ ",
                 "  ? for shortcuts",
             ],
-            None,
         );
         for i in [4, 7, 9] {
             frame.rows[i].muted = true;
         }
-        let (blocks, _) = project(&frame.rows, false, 10, false, None, &[]);
+        let (blocks, _) = project(&frame.rows, false, 10, false, &[]);
         let ranges: Vec<_> = blocks
             .iter()
             .map(|b| (b.kind, b.start, b.end, b.heading_end))
@@ -1235,7 +1207,7 @@ pub(super) mod tests {
                 ("gap", 5, 6, 6),
                 ("stack", 6, 8, 7),
                 ("gap", 8, 9, 9),
-                ("note", 9, 10, 10),
+                ("flow", 9, 10, 10),
                 ("prompt", 10, 11, 11),
                 ("status", 11, 12, 12),
             ]
@@ -1268,7 +1240,6 @@ pub(super) mod tests {
             false,
             9,
             false,
-            None,
             &log(&["긴 입력 이어지는 입력"]),
         );
         assert_eq!(blocks[0].kind, "input");

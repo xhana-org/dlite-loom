@@ -3,6 +3,7 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, space, control, font, radius } = vars;
+const terminalLineHeight = "22px";
 const border = "1px solid " + color.border;
 export const session = style({
   position: "relative",
@@ -84,7 +85,7 @@ export const surface = style([
   {
     fontFamily: font.family.mono,
     fontSize: 14,
-    lineHeight: "22px",
+    lineHeight: terminalLineHeight,
     fontVariantLigatures: "none",
     cursor: "text",
     ...slide,
@@ -100,8 +101,8 @@ export const surface = style([
 export const row = style({
   display: "block",
   whiteSpace: "pre",
-  height: 22,
-  lineHeight: "22px",
+  height: terminalLineHeight,
+  lineHeight: terminalLineHeight,
 });
 export const measure = style({ position: "absolute", visibility: "hidden" });
 export const run = style({
@@ -242,6 +243,13 @@ globalStyle(calls + " details > summary", {
   cursor: "pointer",
   color: color.textMuted,
   fontSize: 12,
+});
+export const continuation = style({ whiteSpace: "normal" });
+export const wrappedDetail = style({
+  fontFamily: font.family.mono,
+  fontSize: 14,
+  whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
 });
 export const content = style({
   whiteSpace: "pre-wrap",
@@ -412,6 +420,8 @@ export const grid = style({
 });
 export const aligned = style({
   display: "block",
+  height: terminalLineHeight,
+  lineHeight: terminalLineHeight,
   whiteSpace: "pre",
   width: "max-content",
 });
@@ -447,16 +457,6 @@ globalStyle(dots + " i", {
 globalStyle(dots + " i:nth-child(2)", { animationDelay: ".15s" });
 globalStyle(dots + " i:nth-child(3)", { animationDelay: ".3s" });
 globalStyle(feed + " article[data-kind=pending]", { padding: "9px 16px" });
-// What the agent draws below its editor, pinned above the composer as it is.
-export const agentInfo = style({
-  width: "min(100%,880px)",
-  margin: "auto",
-  fontFamily: font.family.mono,
-  fontSize: 12,
-  lineHeight: 1.6,
-  whiteSpace: "pre-wrap",
-  overflowWrap: "anywhere",
-});
 
 const ready = `${chatPage}[data-preparing]`;
 globalStyle(`${chatPage}[data-centered]`, { overflowY: "auto" });

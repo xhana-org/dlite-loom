@@ -19,7 +19,6 @@
     },
     {
       "key": "codex",
-      "args": ["--no-alt-screen"],
       "model": ["--model", "{}"],
       "effort": ["-c", "model_reasoning_effort={}"],
       "switch_model": "/model {}",

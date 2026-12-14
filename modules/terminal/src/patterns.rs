@@ -1,4 +1,5 @@
-use regex::{RegexSet, RegexSetBuilder};
+use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
+use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
@@ -7,6 +8,8 @@ pub const DEFAULT_PATTERNS: &str = include_str!("../assets/terminal-patterns.jso
 #[derive(Deserialize, Serialize)]
 pub struct PatternData {
     version: u32,
+    #[serde(default = "bundled_folds")]
+    folds: FoldData,
     notices: Vec<String>,
     options: Vec<String>,
     navigation: Vec<String>,
@@ -18,6 +21,25 @@ pub struct PatternData {
     selection: Vec<String>,
     #[serde(default = "bundled_radio")]
     radio: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct FoldData {
+    shortcut: String,
+    branch: String,
+    agents: BTreeMap<String, Vec<FoldRule<String>>>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct FoldRule<T> {
+    pub heading: T,
+    pub body: T,
+    pub end: T,
+}
+
+fn bundled_folds() -> FoldData {
+    let file: serde_json::Value = serde_json::from_str(DEFAULT_PATTERNS).unwrap();
+    serde_json::from_value(file["folds"].clone()).unwrap()
 }
 
 // One source for the defaults: the bundled file.
@@ -36,6 +58,9 @@ fn bundled_radio() -> Vec<String> {
 }
 
 pub(crate) struct Patterns {
+    pub shortcut: Regex,
+    pub branch: Regex,
+    pub folds: BTreeMap<String, Vec<FoldRule<Regex>>>,
     pub notices: RegexSet,
     pub options: RegexSet,
     pub navigation: RegexSet,
@@ -55,6 +80,12 @@ impl Patterns {
     }
     pub fn is_composer(&self, text: &str) -> bool {
         self.composer_tail(text).is_some()
+    }
+    /// A selection glyph can also mark an input inside a bordered editor or a logged echo.
+    pub fn input_tail<'a>(&self, text: &'a str) -> Option<&'a str> {
+        self.composer_tail(text).or_else(|| self.selection.iter().find_map(|mark| {
+            text.strip_prefix(mark.as_str()).filter(|tail| tail.is_empty() || tail.starts_with(char::is_whitespace))
+        }))
     }
     /// Whether `text` starts with a mark a menu uses for its highlighted option.
     pub fn is_selected(&self, text: &str) -> bool {
@@ -100,7 +131,29 @@ impl PatternData {
             };
             (items.len() <= 16 && items.iter().all(valid)).then_some(items)
         }
+        fn pattern(source: &str) -> Option<Regex> {
+            if source.len() > 4096 { return None; }
+            let re = RegexBuilder::new(source).size_limit(256 * 1024).build().ok()?;
+            (!re.is_match("")).then_some(re)
+        }
+        let mut folds = BTreeMap::new();
+        for (key, rules) in self.folds.agents {
+            loom_contract::Agent::from_key(&key)?;
+            if rules.len() > 16 { return None; }
+            let mut compiled = Vec::new();
+            for rule in rules {
+                compiled.push(FoldRule {
+                    heading: pattern(&rule.heading)?,
+                    body: pattern(&rule.body)?,
+                    end: pattern(&rule.end)?,
+                });
+            }
+            folds.insert(key, compiled);
+        }
         Some(Patterns {
+            shortcut: pattern(&self.folds.shortcut)?,
+            branch: pattern(&self.folds.branch)?,
+            folds,
             notices: set(self.notices)?,
             options: set(self.options)?,
             navigation: set(self.navigation)?,
@@ -149,6 +202,7 @@ fn pattern_edits_are_validated_as_a_unit() {
 fn saved_patterns_ignore_unused_fields_and_keep_custom_rules() {
     let mut file: serde_json::Value = serde_json::from_str(DEFAULT_PATTERNS).unwrap();
     let fields = file.as_object_mut().unwrap();
+    fields.remove("folds");
     fields.insert("progress".into(), serde_json::json!(["["]));
     fields.insert("effects".into(), serde_json::json!("["));
     fields.insert("answers".into(), serde_json::json!(["^custom$"]));
@@ -157,6 +211,7 @@ fn saved_patterns_ignore_unused_fields_and_keep_custom_rules() {
         .compile()
         .unwrap();
     assert!(rules.answers.is_match("custom"));
+    assert!(rules.folds["codex"][0].heading.is_match("• Ran command"));
 }
 
 #[test]

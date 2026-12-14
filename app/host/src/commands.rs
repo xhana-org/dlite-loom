@@ -40,7 +40,6 @@ struct Start {
     tab: String,
     cols: u16,
     rows: u16,
-    settle_ms: Option<u64>,
     directory: Option<PathBuf>,
 }
 
@@ -67,6 +66,7 @@ struct Answered {
 struct FrameArgs {
     tab: String,
     chat: bool,
+    revision: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -357,9 +357,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 core.data().access(Record::TerminalPatterns, |path| loom_file::read_seeded_json(path, loom_terminal::DEFAULT_PATTERNS))
             });
             core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref()).map_err(|e| json!(e))?;
-            if let Some(ms) = a.settle_ms {
-                core.terminal.set_submit_settle(&a.tab, std::time::Duration::from_millis(ms.min(5_000)));
-            }
             ok(loaded)
         }
         "terminal_input" => {
@@ -385,7 +382,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "terminal_frame" => {
             let a: FrameArgs = args(a)?;
             core.terminal.follow(&a.tab, &core.logs);
-            ok(core.terminal.frame(&a.tab, a.chat))
+            match a.revision {
+                Some(revision) => ok(core.terminal.terminal_update(&a.tab, revision)),
+                None => ok(core.terminal.frame(&a.tab, a.chat)),
+            }
         }
         "terminal_chat" => {
             let a: ChatArgs = args(a)?;

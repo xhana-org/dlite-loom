@@ -160,6 +160,45 @@ struct WriteLog {
     entries: Vec<display::Submission>,
     changed: bool,
 }
+
+/// Text sent to an initially empty agent editor. Navigation and editing keys
+/// hand ownership of the draft back to the TUI until the next submission.
+#[derive(Default)]
+enum TerminalDraft {
+    #[default]
+    Ready,
+    Appending(String),
+    Editing,
+}
+
+impl TerminalDraft {
+    fn sent(&mut self, input: &Input, previous: Option<&Frame>) {
+        match input {
+            Input::Text(text) | Input::Paste(text) => {
+                if matches!(self, Self::Ready) {
+                    *self = if previous.and_then(Frame::editor_draft).as_deref() == Some("") {
+                        Self::Appending(String::new())
+                    } else {
+                        Self::Editing
+                    };
+                }
+                if let Self::Appending(draft) = self {
+                    if draft.len() + text.len() <= 65536 {
+                        draft.push_str(text);
+                    } else {
+                        *self = Self::Editing;
+                    }
+                }
+            }
+            Input::Submit(_) => *self = Self::Ready,
+            Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" => *self = Self::Ready,
+            Input::Click { .. } if matches!(self, Self::Ready) => {}
+            Input::Wheel { .. } => {}
+            _ => *self = Self::Editing,
+        }
+    }
+}
+
 struct Session<P> {
     directory: display::Directory,
     cadence: display::ChatCadence,
@@ -169,13 +208,14 @@ struct Session<P> {
     first_pending: bool,
     opening_row: Option<(usize, Instant)>,
     manual_input: bool,
+    terminal_draft: TerminalDraft,
     hold: Hold,
     reports: reports::Reports,
     shell: P,
     engine: Arc<Mutex<Engine>>,
     size: Arc<Mutex<Size>>,
     tx: SyncSender<WriteRequest>,
-    previous: Option<Frame>,
+    previous: Option<Arc<Frame>>,
     submitted: Arc<Mutex<WriteLog>>,
     /// Submissions numbered so far; the next one gets this number.
     turns: u64,
@@ -356,6 +396,7 @@ where
             first_pending: false,
             opening_row: None,
             manual_input: false,
+            terminal_draft: TerminalDraft::Ready,
             hold: Hold::default(),
             reports: Default::default(),
             shell,
@@ -388,12 +429,6 @@ where
     pub fn close_all(&self) {
         let removed: Vec<_> = self.0.lock().unwrap().drain().collect();
         drop(removed);
-    }
-    /// How long chat holds back new output after a submit (default 500 ms, zero disables).
-    pub fn set_submit_settle(&self, tab: &str, settle: std::time::Duration) {
-        if let Ok(s) = self.session(tab) {
-            s.lock().unwrap().cadence.set_settle(settle);
-        }
     }
     pub fn open_link<T>(&self, tab: &str, target:&str, open:impl FnOnce(&str)->Result<T>)->Result<T>{
         let shown = self.session(tab).is_ok_and(|s| s.lock().unwrap().cadence.shows_link(target));
@@ -544,9 +579,6 @@ where
         let input = match input {
             Input::ChatClick { y, offset, text } => {
                 let x = display::click_column(&e.term, y, offset, &text).ok_or("mouse")?;
-                if let Some(frame) = s.previous.as_mut() {
-                    frame.clicked(y);
-                }
                 Input::Click { x, y }
             }
             other => other,
@@ -566,13 +598,13 @@ where
             e.dirty = true;
             return Ok(());
         }
-        // Enter typed in the terminal view submits whatever the composer holds.
-        // Read the live screen: the last polled frame may miss the final keystrokes.
+        // An agent may repaint the last keystrokes after Enter has reached its PTY.
         let typed = match &input {
             Input::Key { key, ctrl: false, alt: false, shift: false } if key == "Enter" && !s.startup.asking() => {
-                Frame::capture_in(&e.term, e.ended, s.previous.as_ref(), &[], &mut Default::default())
-                    .typed()
-                    .filter(|text| !text.trim().is_empty())
+                match &s.terminal_draft {
+                    TerminalDraft::Appending(text) if !e.shell.at_prompt => Some(text.clone()),
+                    _ => Frame::capture_in(&e.term, e.ended, s.previous.as_deref(), &[], &mut Default::default()).typed(),
+                }
             }
             _ => None,
         };
@@ -585,6 +617,7 @@ where
         };
         if let Some(entry) = submitted.as_mut() {
             entry.turn = s.turns;
+            entry.line = s.previous.as_deref().map_or(0, Frame::submission_line);
             s.turns += 1;
         }
         let turn = submitted.as_ref().map_or(s.turns, |entry| entry.turn);
@@ -609,7 +642,6 @@ where
             startup_input = Some(Input::Submit(text));
         }
         let interactive = matches!(&input, Input::Key { .. } | Input::Submit(_) | Input::Click { .. } | Input::Resize { .. });
-        let submit = matches!(&input, Input::Submit(_));
         // The command line entered at a prompt the shell marked, as the marks bound it.
         let started = match (&input, &shell) {
             (_, Some(view)) if !view.at_prompt => None,
@@ -618,12 +650,19 @@ where
             _ => None,
         };
         let started = started.as_deref();
+        let track = s.running.is_some() && !e.shell.at_prompt && !s.startup.asking();
+        let draft_input = track.then(|| input.clone());
         let mut bytes = input.encode(*e.term.mode())?;
         if !prefix.is_empty() {
             prefix.append(&mut bytes);
             bytes = prefix;
         }
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
+        if let Some(input) = draft_input {
+            s.terminal_draft.sent(&input, s.previous.as_deref());
+        } else {
+            s.terminal_draft = TerminalDraft::Ready;
+        }
         if let Some(choice) = launched {
             // Started from a new chat: model and effort are what its command line named.
             s.running = Agent::from_key(&choice.provider).map(|agent| Running::new(agent, e.shell.directory.clone(), s.turns));
@@ -656,11 +695,13 @@ where
             e.shell.input = None;
         }
         let now = Instant::now();
-        if interactive { s.cadence.interact(now); }
-        if submit { s.cadence.submitted(now); }
-        if let Some(action) = startup_input
-            && s.startup.input(&action, s.previous.as_ref(), shell.as_ref(), now)
-        {
+        if interactive { s.cadence.interact(); }
+        if matches!(startup_input, Some(Input::Submit(_))) && s.running.is_some()
+            && !s.startup.started && !s.startup.asking() && started.is_none() {
+            s.startup.start(s.previous.as_deref());
+            s.view_changed = true;
+        } else if let Some(action) = startup_input
+            && s.startup.input(&action, s.previous.as_deref(), shell.as_ref(), now) {
             s.view_changed = true;
         }
         s.startup.begin_at(turn);
@@ -784,11 +825,28 @@ where
         }
         None
     }
+    pub fn terminal_update(&self, tab: &str, revision: u64) -> Option<display::TerminalUpdate> {
+        let session = self.session(tab).ok()?;
+        let mut s = session.lock().unwrap();
+        let base = (revision != 0 && revision == s.cadence.revision)
+            .then(|| s.previous.clone()).flatten();
+        let frame = Self::capture(&mut s, false).or_else(|| {
+            if base.is_some() { return None; }
+            // A fresh reader still needs the screen even if another reader consumed the update.
+            let mut snapshot = s.previous.as_deref()?.clone();
+            s.startup.present(&mut snapshot);
+            Some(snapshot)
+        })?;
+        let revision = s.cadence.revision;
+        drop(s);
+        Some(frame.terminal_update(revision, base.as_deref()))
+    }
+
     pub fn frame(&self, tab: &str, chat: bool) -> Option<Frame> {
         let session = self.session(tab).ok()?;
         let mut guard = session.lock().unwrap();
         let s = &mut *guard;
-        let out = Self::capture(s, chat)?;
+        let mut out = Self::capture(s, chat)?;
         // The one writer of the chat history: under the session's lock, in capture order.
         if chat {
             if !s.startup.started {
@@ -796,6 +854,9 @@ where
             }
             let cap = loom_policy::store().current().chat.history_lines as usize;
             let log = s.submitted.lock().unwrap().entries.clone();
+            if let Some(first) = s.startup.from_turn {
+                s.archive.place_inputs(&mut out, &log, first);
+            }
             s.archive.publish(&out, &log, cap, &s.chat);
         }
         Some(out)
@@ -823,6 +884,8 @@ where
             return Some(out);
         }
         e.dirty = false;
+        // The writer can commit a submission without the PTY ever echoing a byte.
+        s.view_changed |= log.changed;
         log.changed = false;
         let entries = log.entries.clone();
         drop(log);
@@ -830,14 +893,15 @@ where
             s.directory.path.clone_from(path);
             s.directory.from_shell = true;
         }
-        let touched = display::touched(&mut e.term);
-        let mut frame = Frame::capture_in(
-            &e.term, e.ended, s.previous.as_ref(), &entries, &mut s.directory,
+        let mut frame = Frame::capture_for(
+            &e.term, e.ended, s.previous.as_deref(), &entries, &mut s.directory,
+            s.running.as_ref().map(|run| run.agent).or(s.startup.agent),
         );
         s.reports.advance(&frame, *e.term.mode(), &s.tx);
         frame.reports = s.reports.status();
-        s.view_changed |= s.startup.observe(s.previous.as_ref(), &frame, Instant::now());
+        s.view_changed |= s.startup.observe(s.previous.as_deref(), &frame, Instant::now());
         if e.ended || e.shell.seen && e.shell.at_prompt {
+            s.terminal_draft = TerminalDraft::Ready;
             s.detail = false;
             s.launched = None;
             s.applied = None;
@@ -876,6 +940,7 @@ where
                 let mut entry = display::Submission::new(&line.text, origin);
                 if let Some(entry) = entry.as_mut() {
                     entry.turn = s.turns;
+                    entry.line = frame.submission_line();
                     s.turns += 1;
                 }
                 let turn = entry.as_ref().map_or(s.turns, |entry| entry.turn);
@@ -884,6 +949,7 @@ where
                     .ok()
                     .and_then(|bytes| s.tx.try_send((bytes, entry, None)).ok());
                 if sent.is_some() {
+                    s.terminal_draft = TerminalDraft::Ready;
                     if let Some(then) = line.then {
                         s.known.model |= !then.model.is_empty();
                         s.known.effort |= !then.effort.is_empty();
@@ -892,15 +958,14 @@ where
                             running.told_ms = now_ms();
                         }
                     }
-                    s.cadence.interact(now);
-                    s.cadence.submitted(now);
+                    s.cadence.interact();
                     let shell = display::startup::ShellView { at_prompt: false, command: None };
                     if s.first_pending {
                         // A queued user message is never a launcher or a menu answer, even "y".
                         s.startup.start(Some(&frame));
                         s.view_changed = true;
                     } else {
-                        s.view_changed |= s.startup.input(&Input::Submit(line.text), s.previous.as_ref(), Some(&shell), now);
+                        s.view_changed |= s.startup.input(&Input::Submit(line.text), s.previous.as_deref(), Some(&shell), now);
                     }
                     s.startup.begin_at(turn);
                 } else {
@@ -939,14 +1004,11 @@ where
         drop(e);
         let now = Instant::now();
         s.cadence.changed(
-            s.previous.as_ref(),
+            s.previous.as_deref(),
             &frame,
-            s.startup.output_start(&frame),
             std::mem::take(&mut s.view_changed),
-            touched.as_ref(),
-            now,
         );
-        let latest = s.previous.insert(frame);
+        let latest = s.previous.insert(Arc::new(frame));
         let mut out = s.cadence.take(latest, chat, now)?;
         s.startup.present(&mut out);
         Some(out)
@@ -1094,6 +1156,105 @@ mod tests {
         assert!(console.start("b", 40, 6, None).is_ok());
     }
 
+    #[test]
+    fn committed_chat_input_is_published_without_any_terminal_output() {
+        let console = Console::<QuietShell>::default();
+        console.start("quiet", 60, 8, None).unwrap();
+        console.chat("quiet", ChatCursor::default());
+        for message in ["첫 질문", "다음 질문"] {
+            console.input("quiet", Input::Submit(message.into())).unwrap();
+            let deadline = Instant::now() + std::time::Duration::from_secs(2);
+            loop {
+                let view = console.chat("quiet", ChatCursor::default()).unwrap();
+                let blocks = &serde_json::to_value(view).unwrap()["tail"]["blocks"];
+                if blocks.as_array().is_some_and(|items| items.iter().any(|b| b["submission"] == message)) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "missing {message}: {blocks}");
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
+
+    #[test]
+    fn terminal_enter_before_final_repaint_keeps_the_complete_second_message() {
+        let console = Console::<QuietShell>::default();
+        console.start("t", 60, 12, None).unwrap();
+        let session = console.session("t").unwrap();
+        let feed = |text: &str| session.lock().unwrap().engine.lock().unwrap().feed(text.as_bytes());
+        let wait_for_write = |count| {
+            let deadline = Instant::now() + std::time::Duration::from_secs(2);
+            while session.lock().unwrap().submitted.lock().unwrap().entries.len() < count {
+                assert!(Instant::now() < deadline);
+                thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        let rule = "─".repeat(60);
+        let editor = format!("{rule}\r\n› \x1b[2mAsk Codex to do anything\x1b[0m\r\n{rule}");
+        session.lock().unwrap().running = Some(Running::new(Agent::Codex, None, 0));
+        feed(&format!("\x1b[?1049h{editor}\x1b[2;3H"));
+        console.frame("t", true);
+        console.input("t", Input::Submit("안녕".into())).unwrap();
+        wait_for_write(1);
+        feed(&format!("\x1b[H\x1b[2J› 안녕\r\n• 답변\r\n{editor}\x1b[4;3H"));
+        console.terminal_update("t", 0).unwrap();
+        let text = "안녕하이하이 과일 5개만";
+        console.input("t", Input::Text(text.into())).unwrap();
+        feed(&format!("\x1b[4;1H\x1b[2K› {text}"));
+        console.input("t", Input::Text("!".into())).unwrap();
+        console.input("t", Input::Key { key:"Enter".into(), ctrl:false, alt:false, shift:false }).unwrap();
+        wait_for_write(2);
+        feed(&format!("\x1b[H\x1b[2J› 안녕\r\n• 답변\r\n› {text}!\r\n• 사과\r\n{editor}\x1b[6;3H"));
+        let view = console.chat("t", ChatCursor::default()).unwrap();
+        let json = serde_json::to_value(view).unwrap();
+        let blocks = json["tail"]["blocks"].as_array().unwrap();
+        let inputs: Vec<_> = blocks.iter().filter_map(|b| b["submission"].as_str()).collect();
+        assert_eq!(inputs, ["안녕", "안녕하이하이 과일 5개만!"]);
+        assert!(blocks.iter().any(|b| b["kind"] == "input" && b["start"] == 2 && b["end"] == 3));
+
+        // Pasting and appending before another repaint starts a fresh submission.
+        console.input("t", Input::Paste("세 번째".into())).unwrap();
+        console.input("t", Input::Text("?".into())).unwrap();
+        let key = |name: &str| Input::Key { key:name.into(), ctrl:false, alt:false, shift:false };
+        console.input("t", key("Enter")).unwrap();
+        wait_for_write(3);
+        assert_eq!(&*session.lock().unwrap().submitted.lock().unwrap().entries[2].text, "세 번째?");
+
+        // Editing with cursor keys invalidates the append-only buffer.
+        console.input("t", Input::Text("ac".into())).unwrap();
+        console.input("t", key("ArrowLeft")).unwrap();
+        console.input("t", Input::Text("b".into())).unwrap();
+        feed("\x1b[6;1H\x1b[2K› abc");
+        console.input("t", key("Enter")).unwrap();
+        wait_for_write(4);
+        assert_eq!(&*session.lock().unwrap().submitted.lock().unwrap().entries[3].text, "abc");
+    }
+
+    #[test]
+    fn terminal_updates_reuse_only_a_readers_exact_screen() {
+        let console = Console::<QuietShell>::default();
+        console.start("t", 40, 6, None).unwrap();
+        let session = console.session("t").unwrap();
+        let feed = |bytes: &[u8]| session.lock().unwrap().engine.lock().unwrap().feed(bytes);
+        feed(b"one\r\ntwo\r\n");
+        let first = console.terminal_update("t", 0).unwrap();
+        assert_eq!(first.prefix, 0);
+        assert!(console.terminal_update("t", first.revision).is_none());
+        feed("abc한글".as_bytes());
+        let next = console.terminal_update("t", first.revision).unwrap();
+        assert_eq!(next.prefix, 2);
+        let stale = console.terminal_update("t", first.revision).unwrap();
+        assert_eq!(stale.prefix, 0);
+        assert_eq!(stale.revision, next.revision);
+        let mut rows = serde_json::to_value(&first.frame).unwrap()["rows"].as_array().unwrap().clone();
+        rows.truncate(next.prefix);
+        rows.extend(serde_json::to_value(&next.frame).unwrap()["rows"].as_array().unwrap().iter().cloned());
+        assert_eq!(serde_json::json!(rows), serde_json::to_value(&stale.frame).unwrap()["rows"]);
+        feed(b"!");
+        console.frame("t", true);
+        assert_eq!(console.terminal_update("t", 0).unwrap().prefix, 0);
+    }
+
     // Tests that drive FakeShell share its pipe slot, so they take turns.
     static FAKE_TURN: Mutex<()> = Mutex::new(());
 
@@ -1128,15 +1289,13 @@ mod tests {
         assert!(rx.try_recv().is_err());
         assert!(!console.rest("t1", || {}));
 
-        // A chat frame held back by pacing still has to be read, though no output comes.
-        thread::sleep(Duration::from_millis(300));
+        // Each delivered update lets the reader rest again.
         assert!(console.frame("t1", true).is_some());
         out.write_all(b"d\r\n").unwrap();
         settle();
-        assert!(console.frame("t1", true).is_none());
         assert!(!console.rest("t1", || {}));
-        thread::sleep(Duration::from_millis(300));
         assert!(console.frame("t1", true).is_some());
+        assert!(console.frame("t1", true).is_none());
         assert!(console.rest("t1", wake(&tx, "second")));
 
         // The shell ending wakes it too.

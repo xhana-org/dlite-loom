@@ -128,7 +128,7 @@ mod layout;
 mod links;
 pub(super) use links::Directory;
 mod cadence;
-pub(super) use cadence::{ChatCadence, touched};
+pub(super) use cadence::ChatCadence;
 pub(super) mod startup;
 use chat::{Activity, Block};
 
@@ -162,9 +162,6 @@ pub enum AgentWait {
 
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Frame {
-    text_output:bool,
-    /// Output is held back right after a submit; the chat shows its pending dots.
-    settling: bool,
     #[serde(skip)]
     history: usize,
     /// Session-wide number of `rows[0]`. Once the scrollback is full, every scroll drops its
@@ -187,59 +184,34 @@ pub struct Frame {
     activity: Activity,
     cursor: Option<(usize, usize)>,
     pub(super) ended: bool,
-    /// Items the user clicked in chat: session line number and row count at the click. An
-    /// agent that expands an item in place on a click (Claude Code's "Read 1 file") grows it below.
-    #[serde(skip)]
-    expanded: Vec<(usize, usize)>,
 }
+#[derive(Serialize)]
+pub struct TerminalUpdate {
+    pub revision: u64,
+    pub prefix: usize,
+    pub frame: Frame,
+}
+
 impl Frame {
-    /// Records a chat click on screen row `y` (1-based), forwarded to the agent.
-    pub(super) fn clicked(&mut self, y: u16) {
-        let Some(row) = self.mouse_start.map(|first| first + y as usize - 1) else {
-            return;
-        };
-        if let Some(b) = self.blocks.iter().find(|b| (b.start..b.end).contains(&row)) {
-            let item = (self.first + b.start, b.end - b.start);
-            self.expanded.retain(|&(start, _)| start != item.0);
-            self.expanded.push(item);
-            if self.expanded.len() > 16 {
-                self.expanded.remove(0);
-            }
-        }
+    pub(super) fn submission_line(&self) -> usize {
+        self.first + self.blocks.iter().rfind(|b| b.kind == "prompt")
+            .map(|b| b.start)
+            .or_else(|| self.cursor.map(|c| c.0))
+            .unwrap_or_else(|| self.blocks.last().map_or(0, |b| b.end))
     }
+
+    /// Only the wire representation omits rows already held by this reader.
+    pub(super) fn terminal_update(mut self, revision: u64, base: Option<&Frame>) -> TerminalUpdate {
+        let prefix = base.map_or(0, |old| {
+            old.rows.iter().zip(&self.rows).take_while(|(a, b)| a == b).count()
+        });
+        self.rows.drain(..prefix);
+        TerminalUpdate { revision, prefix, frame: self }
+    }
+
     #[cfg(test)]
     pub(super) fn has_link(&self, target: &str) -> bool {
         self.rows.iter().flat_map(|row| &row.runs).any(|run| run.link.as_deref()==Some(target))
-    }
-    /// What chat shows while a submit settles: the newly echoed input and nothing the agent
-    /// wrote below it, or the last drawn frame if the echo has not arrived yet.
-    pub(super) fn held(&self, drawn: Option<&Self>) -> Self {
-        if self.startup_menu.is_some() { return self.clone(); }
-        let inputs = |f: &Self| f.blocks.iter().filter(|b| b.kind == "input").count();
-        let mut out = match drawn {
-            Some(drawn) if inputs(self) <= inputs(drawn) => drawn.clone(),
-            _ => {
-                let mut out = self.clone();
-                let cut = out
-                    .blocks
-                    .iter()
-                    .rfind(|b| b.kind == "input")
-                    .map_or(0, |b| b.end);
-                out.blocks.retain(|b| b.end <= cut || matches!(b.kind, "prompt" | "status"));
-                out
-            }
-        };
-        out.reports = self.reports.clone();
-        out.agent = self.agent.clone();
-        out.shell_prompt = self.shell_prompt;
-        out.first_pending = self.first_pending;
-        out.startup_menu = None;
-        out.agent_wait = self.agent_wait;
-        out.agent_known = self.agent_known;
-        out.unsent.clone_from(&self.unsent);
-        out.ended = self.ended;
-        out.settling = true;
-        out
     }
     /// What the composer holds when Enter is pressed in the terminal view. Logged like a chat
     /// submit, so its echo shows as the user's input and not as agent output.
@@ -276,7 +248,11 @@ impl Frame {
         let mut climbed = 0;
         let first = loop {
             let (start, _, text) = logical(top);
-            if let Some(tail) = chat::prompt(text.trim()) {
+            let tail = chat::prompt(text.trim()).or_else(|| {
+                self.blocks.iter().find(|b| b.start == start && b.kind == "prompt")?;
+                crate::patterns::patterns().input_tail(text.trim()).map(str::trim)
+            });
+            if let Some(tail) = tail {
                 top = start;
                 break tail.to_owned();
             }
@@ -309,14 +285,18 @@ impl Frame {
         }
         let marks = crate::patterns::patterns();
         let lines: Vec<_> = self.rows[self.history..].iter().map(layout::Line::read).collect();
-        let i = lines.iter().rposition(|line| marks.is_composer(line.text.trim_start()))?;
+        let i = lines.iter().rposition(|line| marks.input_tail(line.text.trim_start()).is_some())?;
         let index = self.history + i;
         let row = &self.rows[index];
         if row.wrap || index > 0 && self.rows[index-1].wrap || startup::choice(&lines, i) {
             return None;
         }
         let text = &lines[i].text;
-        let tail = marks.composer_tail(text.trim_start())?;
+        let tail = marks.input_tail(text.trim_start())?;
+        if !marks.is_composer(text.trim_start())
+            && !self.blocks.iter().any(|b| b.start == index && b.kind == "prompt") {
+            return None;
+        }
         if !tail.is_empty() && !tail.starts_with(char::is_whitespace) { return None; }
         if let Some((line, column)) = self.cursor.filter(|&(line,_)| line == index) {
             let start = text.chars().count() - tail.trim_start().chars().count();
@@ -383,13 +363,13 @@ impl Frame {
         }
         // Capture omits unstyled trailing spaces, including the prompt separator.
         let marks = crate::patterns::patterns();
-        if column == 2 && marks.composer_tail(&text) == Some("") {
+        if column == 2 && marks.input_tail(&text) == Some("") {
             return Some(String::new());
         }
         if width != column {
             return None;
         }
-        let draft = marks.composer_tail(&text)?.strip_prefix(' ')?;
+        let draft = marks.input_tail(&text)?.strip_prefix(' ')?;
         let full = row.runs.iter().map(|r| r.text.as_str()).collect::<String>();
         if !full.strip_prefix(&text)?.trim().is_empty() {
             // Only dim placeholder runs may follow an empty editor.
@@ -423,6 +403,17 @@ impl Frame {
         previous: Option<&Self>,
         submitted: &[Submission],
         directory: &mut Directory,
+    ) -> Self {
+        Self::capture_for(term, ended, previous, submitted, directory, None)
+    }
+
+    pub(super) fn capture_for(
+        term: &Term<super::Replies>,
+        ended: bool,
+        previous: Option<&Self>,
+        submitted: &[Submission],
+        directory: &mut Directory,
+        agent: Option<loom_contract::Agent>,
     ) -> Self {
         let grid = term.grid();
         let history = grid.history_size();
@@ -532,12 +523,10 @@ impl Frame {
             surface,
             cursor.map_or(usize::MAX, |(line, _)| line),
             ended,
-            previous.map(|p| (p, moved)),
             submitted,
+            agent,
         );
         Self {
-            text_output:false,
-            settling: false,
             history,
             first,
             mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
@@ -554,9 +543,6 @@ impl Frame {
             blocks,
             cursor,
             ended,
-            expanded: previous
-                .map(|p| p.expanded.iter().copied().filter(|&(line, _)| line >= first).collect())
-                .unwrap_or_default(),
         }
     }
 }
@@ -705,7 +691,9 @@ mod tests {
         let rule = "─".repeat(48);
         let mut editor = |screen: &str| {
             parser.advance(&mut term, format!("\x1b[2J\x1b[H{screen}").as_bytes());
-            Frame::capture(&term, false).opening_editor(true)
+            let frame = Frame::capture(&term, false);
+            // ED2 can move previous screen rows into scrollback.
+            frame.opening_editor(true).map(|row| row - frame.history)
         };
         assert_eq!(editor("  › Ask a question\x1b[1;5H"), Some(0));
         assert_eq!(editor("  › actual draft"), None);
@@ -756,7 +744,7 @@ mod tests {
     }
 
     #[test]
-    fn an_item_that_grows_after_a_chat_click_becomes_a_fold() {
+    fn a_disclosure_has_the_same_shape_on_reentry() {
         let (tx, _) = sync_channel(8);
         let size = Size(40, 8);
         let mut term = Term::new(
@@ -770,10 +758,8 @@ mod tests {
         let mut parser: Processor = Processor::new();
         // Nothing here is dim or tinted, so color alone can't tell a tool call from a reply.
         parser.advance(&mut term, "\x1b[?1000h● Read 1 file (ctrl+o to expand)\r\n\r\n❯ ".as_bytes());
-        let mut collapsed = Frame::capture(&term, false);
-        assert_eq!((collapsed.blocks[0].kind, collapsed.blocks[0].end), ("flow", 1));
-        let plain = collapsed.clone();
-        collapsed.clicked(1);
+        let collapsed = Frame::capture(&term, false);
+        assert_eq!((collapsed.blocks[0].kind, collapsed.blocks[0].end), ("note", 1));
         parser.advance(
             &mut term,
             "\x1b[H\x1b[K● Read 1 file (ctrl+o to collapse)\r\n\x1b[K  ⎿  src/main.rs\r\n\x1b[K     fn main() {}\r\n\x1b[K\r\n\x1b[K❯ ".as_bytes(),
@@ -782,11 +768,7 @@ mod tests {
         let opened = Frame::capture_after(&term, false, Some(&collapsed), &[]);
         let shape = |f: &Frame| (f.blocks[0].kind, f.blocks[0].heading_end, f.blocks[0].end);
         assert_eq!(shape(&opened), ("stack", 1, 3));
-        // The click carries over to later frames.
-        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&opened), &[])), ("stack", 1, 3));
-        // Without the click, the same rows read as one reply with a nested list.
-        assert_eq!(shape(&expanded), ("flow", 3, 3));
-        assert_eq!(shape(&Frame::capture_after(&term, false, Some(&plain), &[])), ("flow", 3, 3));
+        assert_eq!(shape(&expanded), shape(&opened));
     }
 
     #[test]
@@ -834,10 +816,6 @@ mod tests {
         let kinds = |f: &Frame| f.blocks.iter().map(|b| (b.kind, b.start)).collect::<Vec<_>>();
         let expected = [
             ("flow", 0),
-            ("gap", 3),
-            ("flow", 4),
-            ("gap", 6),
-            ("note", 7),
             ("gap", 8),
             ("prompt", 10),
             ("status", 12),
@@ -846,6 +824,7 @@ mod tests {
         parser.advance(&mut term, b"\x1b[10;5H");
         let frame = Frame::capture(&term, false);
         assert_eq!(kinds(&frame), expected);
+        assert_eq!(frame.blocks[0].end, 8);
         assert_eq!(frame.activity.state, "prompt");
         // Same screen with the cursor on the composer.
         parser.advance(&mut term, b"\x1b[11;12H");
@@ -1032,8 +1011,8 @@ mod tests {
         );
         assert_eq!(rx.try_recv().unwrap().0, b"\x1b[3;5R");
         let frame = Frame::capture(&term, false);
-        assert_eq!(frame.blocks[0].kind, "stack");
-        assert_eq!(frame.blocks[0].end, 2);
+        assert_eq!(frame.blocks[0].kind, "flow");
+        assert_eq!(frame.blocks[0].end, 3);
         let wide: Vec<_> = frame.rows[1].runs.iter().map(|r| (r.text.as_str(), r.width)).collect();
         assert_eq!(wide, [("  ", 2), ("한글", 4)]);
         assert_eq!(frame.rows[2].runs[0].text, "done");

@@ -7,7 +7,7 @@ fn rule(line: &Line) -> bool {
 
 pub(super) fn choice(lines: &[Line], i: usize) -> bool {
     let text = lines[i].text.trim_start();
-    let Some(tail) = patterns().composer_tail(text) else {
+    let Some(tail) = patterns().input_tail(text) else {
         return false;
     };
     let tail = tail.trim_start();
@@ -24,7 +24,7 @@ pub(super) fn borders(lines: &[Line], cursor: usize, echoes: &[usize]) -> Option
     let n = lines.len();
     for i in (1..n.saturating_sub(1)).rev() {
         let text = lines[i].text.trim();
-        if echoes[i] != 0 || !patterns().is_composer(text) || choice(lines, i) {
+        if echoes[i] != 0 || patterns().input_tail(text).is_none() || choice(lines, i) {
             continue;
         }
         // A long draft goes on over indented rows of the TUI's own under the first one.
@@ -45,7 +45,7 @@ pub(super) fn borders(lines: &[Line], cursor: usize, echoes: &[usize]) -> Option
                 && lines[last + 1..].iter().filter(|l| l.width > 0).count() <= 4
                 && !lines[last + 1..]
                     .iter()
-                    .any(|l| patterns().is_composer(l.text.trim_start())))
+                    .any(|l| patterns().input_tail(l.text.trim_start()).is_some()))
         {
             continue;
         }
@@ -319,7 +319,7 @@ impl Startup {
                 frame
                     .blocks
                     .iter()
-                    .find(|b| b.turn.is_some_and(|turn| turn >= from))
+                    .find(|b| b.turn == Some(from))
             })
             .map_or_else(|| self.before.saturating_sub(frame.first), |b| b.start)
     }
@@ -345,6 +345,7 @@ impl Startup {
                     percent: None,
                     turn: None,
                     owner: None,
+                    submission: None,
                 });
                 frame.activity.state = "choice";
             }

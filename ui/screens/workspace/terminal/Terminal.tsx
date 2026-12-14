@@ -1,4 +1,6 @@
 import { motion } from "../../../shared/tokens/motion";
+import { inputQueue } from "./inputQueue";
+import { needsGrid, proseContinuations } from "./prose";
 import { shouldReduceMotion } from "../state/settings";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
@@ -82,16 +84,18 @@ const activityLabels = {
 
 /** `line` is the session line of the block's first row: the same before and after its turn freezes. `calls` are
  * what its turn did, shown under it once asked for. */
-function Message(props:{block:Block; rows:Row[]; line:number; calls?:Call[]; reveal:(details:HTMLDetailsElement)=>void}) {
+function Message(props:{block:Block; rows:Row[]; columns:number; line:number; calls?:Call[]; releaseFold:(details:HTMLDetailsElement)=>void}) {
   function Fold(){
     let details!:HTMLDetailsElement;
-    onSettled(()=>props.reveal(details));
+    onSettled(()=>()=>props.releaseFold(details));
     return <details ref={details}>
       <summary>{lines(props.block.start,props.block.heading_end,false)}</summary>
       <div class={css.children}>{lines(props.block.heading_end,props.block.end,false)}</div>
     </details>;
   }
   const kind=()=>props.block.kind;
+  const continuations=createMemo(()=>kind()==="flow"
+    ?proseContinuations(props.rows,props.block.start,props.block.end,props.columns):new Set<number>());
   const fixed=()=>kind()==="choice"||kind()==="surface"||kind()==="fixed";
   const canFold=()=>kind()==="stack"&&props.block.heading_end<props.block.end;
   // Aligned rows (tables, box drawing) keep the terminal grid inside the prose.
@@ -133,7 +137,7 @@ function Message(props:{block:Block; rows:Row[]; line:number; calls?:Call[]; rev
   function segments(start:number,end:number){
     const out:{start:number;end:number;grid:boolean}[]=[];
     // What the user typed is a message, not a table, even with spaces lined up in it.
-    const aligned=(j:number)=>!!props.rows[j]?.aligned&&kind()!=="input"&&kind()!=="status";
+    const aligned=(j:number)=>kind()!=="input"&&kind()!=="status"&&needsGrid(props.rows[j]!);
     for(let j=start;j<end;j++){
       const last=out[out.length-1], grid=aligned(j);
       if(last&&last.grid&&grid)last.end=j+1;
@@ -145,9 +149,10 @@ function Message(props:{block:Block; rows:Row[]; line:number; calls?:Call[]; rev
     if(mono)return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>gridRow(start+i,row(),css.row)}</For>;
     return <For each={segments(start,end)} keyed={false}>{segment=>
       <Show when={segment().grid} fallback={
-        <span data-source-row={segment().start}>
+        <span data-source-row={segment().start} class={props.rows[segment().start]!.aligned
+          ?css.wrappedDetail:continuations().has(segment().start)?css.continuation:undefined}>
           <Line row={props.rows[segment().start]!} fixed={false} trim={kind()==="status"}/>
-          <Show when={!joined(props.rows[segment().start]!)&&segment().start+1<end}><br/></Show>
+          <Show when={!joined(props.rows[segment().start]!)&&!continuations().has(segment().start+1)&&segment().start+1<end}><br/></Show>
         </span>}>
         <div class={css.grid}>
           <For each={props.rows.slice(segment().start,segment().end)} keyed={false}>{(row,i)=>
@@ -163,7 +168,7 @@ function Message(props:{block:Block; rows:Row[]; line:number; calls?:Call[]; rev
         <button class={css.copy} data-tip="이 출력 복사" onClick={copyText}><Copy/> {copied()?"복사됨":"복사"}</button>
       </Show>
       <Show when={canFold()} fallback={
-        <div class={css.content}>{lines(props.block.start,props.block.end,fixed())}</div>
+        <div class={css.content}>{props.block.submission??lines(props.block.start,props.block.end,fixed())}</div>
       }>
         <Fold/>
       </Show>
@@ -231,7 +236,7 @@ function reportOf(frame:Frame,last:Reported):Reported{
   const state=frame.activity.state;
   if(frame.ended||["idle","prompt","editing"].includes(state))return null;
   if(state==="choice")return "choice";
-  if(state==="progress"||state==="output"&&frame.text_output)return "busy";
+  if(state==="progress"||state==="output")return "busy";
   return last;
 }
 export function Terminal(props:{tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void}){
@@ -240,15 +245,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
   const [chatFrame,setChatFrame]=createSignal<Frame>();
   const frame=()=>chat()?chatFrame():terminalFrame();
-  // Rows the agent draws below its editor (model, context, hints) stay pinned above the composer,
-  // as they are, whatever they say; the conversation is everything above the editor.
-  const editorAt=createMemo(()=>{
-    const blocks=chatFrame()?.blocks??[];
-    for(let i=blocks.length-1;i>=0;i--)if(blocks[i]!.kind==="prompt")return i;
-    return blocks.length;
-  });
-  const conversation=createMemo(()=>(chatFrame()?.blocks??[]).slice(0,editorAt()).filter(b=>b.kind!=="prompt"));
-  const agentInfo=createMemo(()=>(chatFrame()?.blocks??[]).slice(editorAt()+1).filter(b=>b.kind==="status"));
+  const conversation=createMemo(()=>(chatFrame()?.blocks??[]).filter(b=>b.kind!=="prompt"&&b.kind!=="status"));
   // Turns by their submission, other output by its session line: neither moves as the scrollback
   // drops old rows, so a message keeps its element while new lines arrive.
   const key=(b:Block)=>b.turn!=null?"turn "+b.turn:"line "+((chatFrame()?.first??0)+b.start);
@@ -319,8 +316,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const [status,setStatus]=createSignal("연결 중");
   const [error,setError]=createSignal("");
   const [elapsed,setElapsed]=createSignal<number|null>(null);
-  const [receiving,setReceiving]=createSignal(false);
-  let sentAt:number|undefined, quiet=0;
+  let sentAt:number|undefined;
   const activity=()=>frame()?.activity;
   const reports=()=>frame()?.reports;
   async function sendReports(){
@@ -355,12 +351,9 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   const following=[true,true];
   const folds=new Map<HTMLDetailsElement,Animation>();
   let foldRevision=0;
-  function reveal(details:HTMLDetailsElement){
-    animateFold(details,true);
-    return ()=>{
-      folds.get(details)?.cancel();
-      folds.delete(details);
-    };
+  function releaseFold(details:HTMLDetailsElement){
+    folds.get(details)?.cancel();
+    folds.delete(details);
   }
   function toggleDetails(e:MouseEvent){
     const summary=e.target instanceof Element?e.target.closest("summary"):null;
@@ -369,14 +362,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(e.defaultPrevented||!(details instanceof HTMLDetailsElement)||details.closest("[data-calls]"))return;
     e.preventDefault();
     animateFold(details,details.dataset.closing==="true"||!details.open);
-    if(!chat())return;
-    // What the turn did comes from the agent's log; without it, ask the agent to show it, unless the
-    // turn is frozen (no longer on the agent's screen: it opens with what was kept).
-    void showCalls(details.closest("article")).then(shown=>{
-      if(!shown&&!details.closest("[data-frozen]"))expandAgent(e);
-    });
   }
-  /** Shows or hides, under a fold or note, the tool calls its turn made as the agent logged them.
+  /** Shows or hides, under a note, the tool calls its turn made as the agent logged them.
    * False when there are none to show. */
   async function showCalls(article:Element|null){
     const line=Number((article as HTMLElement|null)?.dataset.line);
@@ -390,13 +377,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(!calls?.length)return false;
     setShownCalls(map=>new Map(map).set(line,calls));
     return true;
-  }
-  // A fold only holds what the agent printed. Ask the agent to show the details too: a click
-  // where it takes clicks (it expands that item itself), otherwise its own details key. Either
-  // way the chat then shows what it draws.
-  function expandAgent(e:MouseEvent){
-    if(chatFrame()?.mouse_start!=null)clickChat(e,true);
-    else void write("Expand");
   }
   function animateFold(details:HTMLDetailsElement,opening:boolean){
     const summary=details.querySelector("summary")!;
@@ -434,9 +414,10 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     if(next===chat())return;
     const old=viewport();
     following[Number(chat())]=old.scrollHeight-old.scrollTop-old.clientHeight<32;
-    const latest=frame();
-    if(latest)present(latest,next);
+    terminalRevision=0;
+    if(!next&&chatFrame())setTerminalFrame(()=>chatFrame());
     setChat(()=>next);
+    navigate();
     requestAnimationFrame(()=>{
       if(following[Number(next)])viewport().scrollTop=viewport().scrollHeight;
       focus();
@@ -444,11 +425,11 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
   }
   const [source,setSource]=createSignal<SourcePreview|null>(null);
   let opening=false;
-  function clickChat(e:MouseEvent,summary=false){
+  function clickChat(e:MouseEvent){
     const snapshot=chatFrame();
     if(snapshot?.mouse_start==null||e.shiftKey||e.button!==0||!e.detail)return;
     const span=e.target instanceof Element?e.target.closest<HTMLElement>("[data-run]"):null;
-    if(!span||!!span.closest("summary")!==summary||!feed.contains(span)||span.closest("[data-frozen]"))return;
+    if(!span||span.closest("summary")||!feed.contains(span)||span.closest("[data-frozen]"))return;
     const index=Number(span.closest<HTMLElement>("[data-source-row]")?.dataset.sourceRow);
     const row=snapshot.rows[index];
     const y=index-snapshot.mouse_start+1;
@@ -526,7 +507,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     const up=e.deltaY<0;
     const steps=Math.min(5,Math.max(1,Math.round(Math.abs(e.deltaY)/40)));
     // A shell that can't take wheel input refuses it; that is not an error to show.
-    for(let i=0;i<steps;i++)queue=queue.then(()=>send(props.tab,{Wheel:{x,y,up}})).then(()=>{},()=>{});
+    for(let i=0;i<steps&&pending<64;i++)void write({Wheel:{x,y,up}});
   }
   function outputMenu(e:MouseEvent){
     const t=e.target;
@@ -563,22 +544,21 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       timer=window.setTimeout(poll,8);
     }
   }
-  let queue=Promise.resolve();
+  const enqueue=inputQueue(input=>send(props.tab,input).then(()=>{
+      wake(true);
+      if(!chat()||typeof input==="object"&&("Key" in input||"StartupKey" in input||"Submit" in input||"LaunchChat" in input||"ChatClick" in input))navigate();
+      return true;
+    },e=>{
+      if(typeof input==="object"&&"Wheel" in input)return false;
+      const message=errors[String(e)]??"입력을 전달하지 못했습니다.";
+      if(message)setError(()=>message);
+      return false;
+    }));
   function write(input:Input){
     if(!live())return Promise.resolve(false);
     if(pending>=64){setError(()=>errors.busy!);return Promise.resolve(false)}
     pending++;
-    const result=queue.then(()=>send(props.tab,input)).then(()=>{
-      wake(true);
-      if(chat()&&typeof input==="object"&&("Key" in input||"StartupKey" in input||"Submit" in input||"LaunchChat" in input||"ChatClick" in input))navigate();
-      return true;
-    },e=>{
-      const message=errors[String(e)]??"입력을 전달하지 못했습니다.";
-      if(message)setError(()=>message);
-      return false;
-    }).finally(()=>pending--);
-    queue=result.then(()=>{});
-    return result;
+    return enqueue(input).finally(()=>pending--);
   }
   async function submit(retry?:string){
     if(writing||composing||!live()||frame()?.first_pending)return;
@@ -728,12 +708,16 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     verification=undefined;
     setUnsent(items=>[...items,...back]);
   }
+  let terminalRevision=0;
   async function poll(){
     if(disposed||polling)return;
     polling=true;
     try{
       const shown=!!session.clientHeight;
-      if((shown||performance.now()-hiddenRead>=HIDDEN_READ_MS)&&!window.getSelection()?.toString()){
+      const selected=window.getSelection();
+      const selecting=selected&&!selected.isCollapsed&&viewport().contains(selected.anchorNode)
+        &&!keyboard.contains(selected.anchorNode)&&!composer.contains(selected.anchorNode);
+      if((shown||performance.now()-hiddenRead>=HIDDEN_READ_MS)&&(!selecting||!chat()&&!terminalRevision)){
         if(!shown)hiddenRead=performance.now();
         let next:Frame|null;
         const readingChat=chat();
@@ -742,21 +726,27 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           if(disposed)return;
           if(view)cursor=keep(archived,setArchived,cursor,view);
           next=view?.tail??null;
-        }else next=await readFrame(props.tab,false);
+        }else {
+          const base=terminalFrame();
+          const revision=terminalRevision;
+          const update=await readFrame(props.tab,revision);
+          next=null;
+          if(update&&!chat()&&revision===terminalRevision){
+            next=update.frame;
+            if(update.prefix){
+              next.rows=base!.rows.slice(0,update.prefix).concat(next.rows);
+            }
+            terminalRevision=update.revision;
+          }
+        }
         if(disposed)return;
         if(next){
-          const pane=viewport();
+          const pane=readingChat?feed:surface;
           const revision=foldRevision;
           const follow=(pane!==feed||!folds.size)&&pane.scrollHeight-pane.scrollTop-pane.clientHeight<32;
           if(next.ended||["idle","prompt","choice"].includes(next.activity.state)){
             sentAt=undefined;
             setElapsed(()=>null);
-            clearTimeout(quiet);
-            setReceiving(()=>false);
-          }else if(next.text_output){
-            clearTimeout(quiet);
-            setReceiving(()=>true);
-            quiet=window.setTimeout(()=>setReceiving(()=>false),800);
           }
           if(next.shell_prompt||next.agent)setSeenPrompt(()=>true);
           const ready=frame()?.first_pending&&!next.first_pending&&!next.ended;
@@ -768,7 +758,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           reportsSending=next.reports.sending;
           const report=reportOf(next,reported);
           if(report!==reported){reported=report;props.onActivity?.(report)}
-          if(follow)requestAnimationFrame(()=>{
+          if(follow&&readingChat===chat())requestAnimationFrame(()=>{
             if(pane.clientHeight&&(pane!==feed||revision===foldRevision&&!folds.size)){
               pane.scrollTop=pane.scrollHeight;
             }
@@ -822,6 +812,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     try{
       size=await configuredSize();
       cursor={epoch:0,turn:null,tail:0};
+      terminalRevision=0;
       setSeenPrompt(()=>false);
       setArchived(()=>[]);
       setShownCalls(()=>new Map());
@@ -900,7 +891,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       folds.clear();
       void stopSettings.then(stop=>stop(),()=>{});
       clearTimeout(timer);
-      clearTimeout(quiet);
       clearInterval(clock);
     };
   });
@@ -976,15 +966,15 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         <For each={archived()} keyed={turn=>turn.id}>{turn=>
           <For each={turn().entries} keyed={false}>{entry=>
             <div data-frozen class={css.frozen}>
-              <Message block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
-                entry:entry().kind,turn:entry().turn,owner:turn().seq,kind:entry().shape}} rows={entry().rows}
-                line={entry().line} calls={shownCalls().get(entry().line)} reveal={reveal}/>
+              <Message columns={size.cols} block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
+                entry:entry().kind,submission:entry().input?.text??null,turn:entry().turn,owner:turn().seq,kind:entry().shape}} rows={entry().rows}
+                line={entry().line} calls={shownCalls().get(entry().line)} releaseFold={releaseFold}/>
             </div>}
           </For>}
         </For>
         <For each={conversation()} keyed={key}>{block=>
-          <Message block={block()} rows={chatFrame()!.rows} line={chatFrame()!.first+block().start}
-            calls={shownCalls().get(chatFrame()!.first+block().start)} reveal={reveal}/>}
+          <Message columns={size.cols} block={block()} rows={chatFrame()!.rows} line={chatFrame()!.first+block().start}
+            calls={shownCalls().get(chatFrame()!.first+block().start)} releaseFold={releaseFold}/>}
         </For>
         <Show when={unsent()[0]}>{text=>
           <div>
@@ -1009,7 +999,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
             </div>
           </div>}
         </Show>
-        <Show when={firstMessage()||chatFrame()?.settling}>
+        <Show when={firstMessage()}>
           <article data-kind="pending" role="status" aria-label="응답 기다리는 중">
             <span class={css.dots}><i/><i/><i/></span>
           </article>
@@ -1018,8 +1008,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       <footer class={css.footer}>
       <Show when={!preparing()}>
         <div class={css.activity}>
-          <span role="status" data-active={receiving()?"yes":"no"}>
-            {live()?(receiving()&&state()==="output"?"출력 수신 중":activityLabels[state()]):status()}
+          <span role="status" data-active={state()==="progress"?"yes":"no"}>
+            {live()?activityLabels[state()]:status()}
             {activity()?.percent!=null&&!activityLine()?" · "+activity()!.percent+"%":""}
           </span>
           <Show when={live()&&activityLine()}>
@@ -1073,13 +1063,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           }
         </Show>
       </dialog>
-      <Show when={chat()&&agentInfo().length}>
-        <div class={css.agentInfo} aria-label="에이전트 정보">
-          <For each={agentInfo().flatMap(b=>chatFrame()!.rows.slice(b.start,b.end))} keyed={false}>{row=>
-            <div><Line row={row()} fixed={false} trim/></div>}
-          </For>
-        </div>
-      </Show>
       <Show when={centered()}>
         <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
       </Show>
