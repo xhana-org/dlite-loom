@@ -15,7 +15,6 @@ import {
 import type { FileData } from "../../../services/files";
 import { Firewall } from "../../../shared/components/Firewall";
 import { work } from "../state/workspaceStore";
-import { grow, muted } from "../Workspace.css";
 import * as css from "./ExportDialog.css";
 import { scriptField, scriptHost } from "./target";
 
@@ -115,7 +114,7 @@ export function ExportDialog(props: Props) {
   return (
     <dialog class={css.dialog} aria-labelledby="export-heading" ref={panel}>
       <div class={css.header}>
-        <strong class={grow} id="export-heading">
+        <strong class={css.grow} id="export-heading">
           스킬 폴더 내보내기
         </strong>
         <button disabled={busy()} onClick={() => props.close()}>
@@ -126,7 +125,7 @@ export function ExportDialog(props: Props) {
         when={location()}
         fallback={
           <>
-            <p class={muted}>
+            <p class={css.muted}>
               선택한 위치에 새 하위 폴더를 만듭니다. 외부 스크립트는 참조만
               유지합니다.
             </p>
@@ -185,7 +184,7 @@ function Manifest(props: {
           {(entry) => (
             <div class={css.row}>
               <div class={css.header}>
-                <span class={[muted, css.label]}>
+                <span class={[css.muted, css.label]}>
                   {entry.dataset ? "데이터셋" : entry.script ? "스크립트" : "문서"} ·{" "}
                   {entry.dataset ? "노드 배치·연결·스크립트 정의" : entry.script
                     ? entry.id
@@ -219,7 +218,7 @@ function Manifest(props: {
         </For>
       </div>
       <div class={css.header}>
-        <span class={grow}>파일 {plan()?.entries.length ?? 0}개</span>
+        <span class={css.grow}>파일 {plan()?.entries.length ?? 0}개</span>
         <button
           class={css.write}
           disabled={props.busy || invalid()}

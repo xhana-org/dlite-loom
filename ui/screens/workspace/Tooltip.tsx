@@ -1,5 +1,5 @@
 import { onSettled } from "solid-js";
-import * as css from "./Workspace.css";
+import * as css from "./Tooltip.css";
 
 /** A manual popover also sits above modal dialogs and clipped toolbars. */
 export function Tooltip() {

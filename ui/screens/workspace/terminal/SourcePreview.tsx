@@ -1,3 +1,4 @@
+import { shouldReduceMotion } from "../state/settings";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import type { SourcePreview } from "../../../services/terminal";
 import * as css from "./SourcePreview.css";
@@ -25,7 +26,7 @@ export function SourceDialog(props:{source:SourcePreview; close:()=>void}){
   onSettled(()=>{
     dialog.showModal();
     center();
-    if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    if(!shouldReduceMotion()){
       dialog.animate([{opacity:0,transform:"translateY(-10px)"},{opacity:1,transform:"translateY(0)"}],
         {duration:180,easing:"ease-out"});
     }

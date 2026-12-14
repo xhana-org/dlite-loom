@@ -4,7 +4,7 @@ import { changeSetting, setting } from "../state/settings";
 import { ERRORS, level, percent, span, visible } from "./format";
 import { closeDialog, openDialog } from "../interactions/dialog";
 import { buildQuotaDialog } from "../interactions/dialogs";
-import * as css from "./Quota.css";
+import * as css from "./StatusBar.css";
 
 /** The backend decides when each agent is read again; this only asks for the latest answer. */
 const POLL_MS = 60_000;

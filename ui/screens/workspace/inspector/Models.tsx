@@ -3,8 +3,7 @@ import { saveUsageHistory, usageHistory, type UsageHistory } from "../../../serv
 import { hosts, isOrchestrator } from "../state/graph";
 import { catalogChoices, choiceKey, defaultCatalog, remember } from "../state/models";
 import { work as w } from "../state/workspaceStore";
-import { grow, muted } from "../Workspace.css";
-import * as css from "./Inspector.css";
+import * as css from "./Models.css";
 
 // "When to use" history lives in the app data folder and is shared across projects.
 const [history, setHistory] = createSignal<UsageHistory>({});
@@ -35,7 +34,7 @@ export function Models() {
   return (
     <div class={css.section}>
       <strong>사용할 모델</strong>
-      <span class={muted}>
+      <span class={css.muted}>
         <Show when={host()} fallback="역할 위로 끌어 붙이면 그 역할에 일을 보내는 문서에 들어갑니다.">
           {host()?.name}에 일을 보내는 문서에 체크한 모델만 들어갑니다.
         </Show>
@@ -69,12 +68,12 @@ export function Models() {
       <For each={stale()}>
         {(c) => (
           <div class={css.row}>
-            <span class={[grow, muted]}>{choiceKey(c)} · 모델 정의에 없음</span>
+            <span class={[css.grow, css.muted]}>{choiceKey(c)} · 모델 정의에 없음</span>
             <button aria-label="선택 해제" onClick={() => w.toggleChoice(c)}>×</button>
           </div>
         )}
       </For>
-      <span class={muted}>모델 목록은 문서 화면에서 탭 들여쓰기로 수정합니다.</span>
+      <span class={css.muted}>모델 목록은 문서 화면에서 탭 들여쓰기로 수정합니다.</span>
     </div>
   );
 }

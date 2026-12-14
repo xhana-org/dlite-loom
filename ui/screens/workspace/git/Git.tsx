@@ -135,7 +135,7 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
       </div>
       <Show when={problem()}>
         <div class={css.notice} role="alert">
-          <span style={{flex:1}}>{problemText(problem())}</span>
+          <span class={css.problem}>{problemText(problem())}</span>
           <button onClick={()=>setProblem(()=>null)}>×</button>
         </div>
       </Show>

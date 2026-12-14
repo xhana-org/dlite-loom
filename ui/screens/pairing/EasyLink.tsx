@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { openEasyLink } from "../../services/host";
-import * as css from "./Pairing.css";
+import * as css from "./EasyLink.css";
 
 // Taking an Easy Connect link by hand: the home-screen app on iOS does not share the browser's
 // storage and opens without the QR link, so the link copied in the browser is pasted here.

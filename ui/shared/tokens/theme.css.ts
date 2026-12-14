@@ -1,22 +1,33 @@
-import { createTheme } from "@vanilla-extract/css";
+import { startupBackground } from "./startup";
+import { createTheme, globalStyle } from "@vanilla-extract/css";
 import { vars } from "./contract.css";
 
 export { vars };
 
-export const charcoal = {
-  [vars.color.bg]:"#211f1d", [vars.color.surface]:"#2b2926",
-  [vars.color.text]:"#eeeae3", [vars.color.textMuted]:"#b5afa6",
-  [vars.color.accent]:vars.color.mint, [vars.color.border]:"#181715",
-  [vars.color.raised]:"#34312d", [vars.color.selected]:"#403b35",
+export const panelColors = {
+  [vars.color.bg]: vars.panel.bg,
+  [vars.color.surface]: vars.panel.surface,
+  [vars.color.text]: vars.panel.text,
+  [vars.color.textMuted]: vars.panel.textMuted,
+  [vars.color.border]: vars.panel.border,
+  [vars.color.raised]: vars.panel.raised,
+  [vars.color.selected]: vars.panel.selected,
 };
 
 export const themeClass = createTheme(vars, {
+  scheme: "dark",
+  panel: {
+    bg:"#211f1d", surface:"#2b2926", text:"#eeeae3", textMuted:"#b5afa6",
+    border:"#181715", raised:"#34312d", selected:"#403b35",
+  },
+  contrast: { text:"#ffffff", muted:"#e8e6e0", line:"#b9b6af", focus:"#a1ffe0" },
   color: {
-    bg: "#292826",
+    bg: startupBackground,
     surface: "#383634",
     text: "#e6e8ee",
     textMuted: "#9aa1b1",
-    accent: "#C8C7C6",
+    accent: "#BEF224",
+    accentCalm: "#CEF55B",
     border: "#1F1D1C",
     raised: "#32302F",
     selected: "#353534",
@@ -49,6 +60,8 @@ export const themeClass = createTheme(vars, {
   radius: { pill: "999rem", panel: "1.375rem", sm: "4px", md: "8px" },
 });
 
+globalStyle(":root", { colorScheme: vars.scheme });
+
 const gray = (color: string) => "hsl(from " + color + " h 0% l)";
 export const neutral = {
   surface: gray(vars.color.surface),
@@ -59,7 +72,6 @@ export const neutral = {
 };
 export const accessible = {
   type: { sm:"1rem", md:"1.125rem", lg:"1.25rem" },
-  contrast: { text:"#ffffff", muted:"#e8e6e0", line:"#b9b6af", focus:"#a1ffe0" },
 };
 
 /** Default background sent in terminal runs, used to distinguish explicit ANSI fills. */

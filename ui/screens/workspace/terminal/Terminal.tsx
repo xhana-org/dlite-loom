@@ -1,3 +1,4 @@
+import { shouldReduceMotion } from "../state/settings";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
@@ -53,16 +54,20 @@ function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
   });
   return <For each={visibleRuns()}  keyed={false}>{(run,i) =>{
     const cells=createMemo(()=>props.fixed?gridCells(run()):null);
+    let runElement!: HTMLSpanElement;
+    createEffect(() => [run(), props.fixed] as const, ([value, fixed]) => {
+      runElement.style.setProperty("--run-fg", value.fg);
+      runElement.style.setProperty("--run-bg", fixed && value.bg !== terminalDefaultBackground ? value.bg : "transparent");
+      runElement.style.setProperty("--run-width", value.width + "ch");
+    });
     return <span data-run={i} title={run().link ?? undefined} data-link={run().link??undefined}
-      role={run().link?"link":undefined} tabindex={run().link?0:undefined} style={{
-      display:props.fixed?"inline-block":"inline",
-      width:props.fixed?run().width+"ch":undefined,
-      color:run().fg, "background-color":!props.fixed||run().bg===terminalDefaultBackground?"transparent":run().bg,
-      "font-weight":run().style&1?"bold":"normal",
-      "font-style":run().style&2?"italic":"normal",
-      "text-decoration":run().link||run().style&4?"underline":run().style&16?"line-through":"none",
-      opacity:run().style&8?"0.65":"1",
-    }}>{cells()
+      role={run().link?"link":undefined} tabindex={run().link?0:undefined} class={css.run}
+      data-fixed={props.fixed ? "yes" : undefined}
+      data-bold={run().style & 1 ? "yes" : undefined}
+      data-italic={run().style & 2 ? "yes" : undefined}
+      data-dim={run().style & 8 ? "yes" : undefined}
+      data-decoration={run().link || run().style & 4 ? "underline" : run().style & 16 ? "strike" : undefined}
+      ref={runElement}>{cells()
       ?<For each={cells()!.cells} keyed={false}>{cell=><span class={cells()!.cls}>{cell()}</span>}</For>
       :!props.fixed&&i===visibleRuns().length-1&&(!props.row.wrap||run().text.endsWith("  "))
         ?run().text.trimEnd():run().text}</span>;}}
@@ -402,7 +407,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     folds.get(details)?.cancel();
     folds.delete(details);
     delete details.dataset.closing;
-    if(!start||window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    if(!start||shouldReduceMotion()){
       details.open=opening;
       return;
     }
@@ -900,6 +905,10 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       clearInterval(clock);
     };
   });
+  createEffect(() => terminalFrame()?.cursor, cursor => {
+    surface.style.setProperty("--cursor-row", String(cursor?.[0] ?? 0));
+    surface.style.setProperty("--cursor-column", String(cursor?.[1] ?? 0));
+  });
   return <section ref={session} class={css.session} aria-label="로컬 셸" data-dropping={dropping()?"yes":undefined}>
     <dialog ref={menu} class={css.startupDialog} aria-label="CLI 시작 확인"
       onCancel={e=>{e.preventDefault();switchMode(false)}}
@@ -952,14 +961,11 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         <For each={terminalFrame()?.rows??[]} keyed={false}>{row=>
           <div class={css.row}><Line row={row()} fixed/></div>}
         </For>
-        <span class={css.cursor} hidden={!terminalFrame()?.cursor}
-          style={{top:(terminalFrame()?.cursor?.[0]??0)*22+"px",left:(terminalFrame()?.cursor?.[1]??0)+"ch"}}/>
+        <span class={css.cursor} hidden={!terminalFrame()?.cursor}/>
         {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}
-        <span class={css.preedit} hidden={!preedit()||!terminalFrame()?.cursor}
-          style={{top:(terminalFrame()?.cursor?.[0]??0)*22+"px",left:(terminalFrame()?.cursor?.[1]??0)+"ch"}}>{preedit()}</span>
+        <span class={css.preedit} hidden={!preedit()||!terminalFrame()?.cursor}>{preedit()}</span>
         {/* Kept at the cursor so the IME candidate window opens there. */}
         <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 키 입력" spellcheck={false}
-          style={{top:(terminalFrame()?.cursor?.[0]??0)*22+"px",left:(terminalFrame()?.cursor?.[1]??0)+"ch"}}
           onKeyDown={keydown} onInput={e=>{if(!e.isComposing)type()}}
           onCompositionStart={()=>{composing=true}} onCompositionUpdate={e=>setPreedit(()=>e.data)}
           onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
@@ -970,7 +976,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       <div class={css.feed} ref={feed} hidden={centered()} onContextMenu={outputMenu}>
         <For each={archived()} keyed={turn=>turn.id}>{turn=>
           <For each={turn().entries} keyed={false}>{entry=>
-            <div data-frozen style={{display:"contents"}}>
+            <div data-frozen class={css.frozen}>
               <Message block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
                 entry:entry().kind,turn:entry().turn,owner:turn().seq,kind:entry().shape}} rows={entry().rows}
                 line={entry().line} calls={shownCalls().get(entry().line)} reveal={reveal}/>

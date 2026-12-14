@@ -1,18 +1,43 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { vars as v } from "../tokens/theme.css";
-const {color:c,space:p,control:u} = v;
+import { vars } from "../tokens/theme.css";
+
+const { color, space, control, radius } = vars;
 export const track = style({
-  display:"inline-grid",gridAutoFlow:"column",gridAutoColumns:"1fr",position:"relative",
-  isolation:"isolate",background:c.bg,borderRadius:v.radius.pill,border:`${p.xs} solid ${c.bg}`,
+  display: "inline-grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: "1fr",
+  position: "relative",
+  isolation: "isolate",
+  background: color.bg,
+  borderRadius: radius.pill,
+  border: `${space.xs} solid ${color.bg}`,
 });
 export const thumb = style({
-  position:"absolute",insetBlock:0,left:0,borderRadius:"inherit",background:c.mint,
-  transition:`transform ${u.slide} ${u.ease}`,pointerEvents:"none",
+  position: "absolute",
+  width: "calc(100% / var(--option-count, 1))",
+  transform: "translateX(calc(var(--active-index, 0) * 100%))",
+  insetBlock: 0,
+  left: 0,
+  borderRadius: "inherit",
+  background: color.accentCalm,
+  transition: `transform ${control.slide} ${control.ease}`,
+  pointerEvents: "none",
 });
-globalStyle(`${track}${track} > button[aria-pressed]`,{
-  display:"inline-flex",alignItems:"center",justifyContent:"center",gap:p.tight,position:"relative",
-  color:c.textMuted,background:"transparent",border:0,padding:`${p.tight} ${p.md}`,
-  borderRadius:v.radius.pill,fontWeight:600,transition:`color ${u.duration}`,
+globalStyle(`${track}${track} > button[aria-pressed]`, {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: space.tight,
+  position: "relative",
+  color: color.textMuted,
+  background: "transparent",
+  border: 0,
+  padding: `${space.tight} ${space.md}`,
+  borderRadius: radius.pill,
+  fontWeight: 600,
+  transition: `color ${control.duration}`,
 });
-globalStyle(`${track}${track} > button[aria-pressed=false]:hover`,{color:c.text});
-globalStyle(`${track}${track} > button[aria-pressed=true]`,{color:u.ink});
+globalStyle(`${track}${track} > button[aria-pressed=false]:hover`, {
+  color: color.text,
+});
+globalStyle(`${track}${track} > button[aria-pressed=true]`, { color: control.ink });

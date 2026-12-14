@@ -1,8 +1,7 @@
 import { createSignal, createEffect, For, Show } from "solid-js";
 import { inspectFiles, importScript, pickScript, runScript, native } from "../../../services/external";
 import { work as w } from "../state/workspaceStore";
-import { grow, muted } from "../Workspace.css";
-import * as css from "./Inspector.css";
+import * as css from "./Scripts.css";
 
 const p = w.state.project;
 function PathStatus(props: { path: string }) {
@@ -23,7 +22,7 @@ function PathStatus(props: { path: string }) {
   });
   return (
     <>
-      <span class={[grow, muted]} role="status">{status()}</span>
+      <span class={[css.grow, css.muted]} role="status">{status()}</span>
       <button onClick={() => refresh((n) => n + 1)}>재확인</button>
     </>
   );
@@ -79,15 +78,15 @@ export function Scripts() {
   return (
       <div class={css.section}>
         <div class={css.row}>
-          <strong class={grow}>스크립트 · 참조</strong>
+          <strong class={css.grow}>스크립트 · 참조</strong>
           <Show when={native}><button onClick={() => void load()}>로컬 불러오기</button></Show>
           <button onClick={() => w.register()}>＋ 사용자 스크립트</button>
         </div>
         <Show when={w.node?.kind === "Script"}>
-          <span class={muted}>파일이나 기능을 선택한 뒤 대상 노드 위로 스크립트를 끌어 놓으세요.</span>
+          <span class={css.muted}>파일이나 기능을 선택한 뒤 대상 노드 위로 스크립트를 끌어 놓으세요.</span>
         </Show>
         <Show when={w.node?.kind === "Model"}>
-          <span class={muted}>선택한 스크립트는 이 모델이 연결된 역할 문서에만 들어갑니다.</span>
+          <span class={css.muted}>선택한 스크립트는 이 모델이 연결된 역할 문서에만 들어갑니다.</span>
         </Show>
         <span role="status">{message()}</span>
         <For each={p.scripts} keyed={(s) => s.id}>
@@ -95,9 +94,9 @@ export function Scripts() {
             <div class={css.item} id={"script-" + s().id} tabindex={-1}>
               <div class={css.row}>
                 <ScriptChoice script={s().id}/>
-                <span class={muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
-                <Show when={s().body !== undefined} fallback={<span class={grow} data-tip={s().path}>{s().path}</span>}>
-                  <input class={grow} data-field="path" aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
+                <span class={css.muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
+                <Show when={s().body !== undefined} fallback={<span class={css.grow} data-tip={s().path}>{s().path}</span>}>
+                  <input class={css.grow} data-field="path" aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
                 </Show>
                 <button
                   aria-label="공용 등록 삭제"
@@ -151,7 +150,7 @@ export function Scripts() {
             </div>
           )}
         </For>
-        <span class={muted}>
+        <span class={css.muted}>
           등록을 삭제하면 모든 노드의 해당 항목도 삭제됩니다.
         </span>
       </div>

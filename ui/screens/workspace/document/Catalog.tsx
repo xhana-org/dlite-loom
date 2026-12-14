@@ -1,7 +1,6 @@
 import { formatCatalog, parseCatalog, defaultCatalog } from "../state/models";
 import { work as w } from "../state/workspaceStore";
-import * as css from "../Workspace.css";
-import * as local from "./Document.css";
+import * as css from "./Catalog.css";
 
 /** Model definitions as tab-indented text; stored as parsed JSON, never typed as JSON. */
 export function Catalog() {
@@ -29,7 +28,7 @@ export function Catalog() {
       <strong class={css.grow}>모델 정의</strong>
       <span class={css.muted}>공급자 → 탭 → 모델 → 탭 탭 → 추론 강도 · 용도마다 새 줄에 ? 문구 입력</span>
     </div>
-    <textarea ref={area} class={[css.paper, local.catalog]} aria-label="모델 정의" spellcheck={false}
+    <textarea ref={area} class={[css.paper, css.catalog]} aria-label="모델 정의" spellcheck={false}
       value={initial} onInput={commit}
       onKeyDown={(e) => {
         if (e.key !== "Tab" || e.isComposing) return;

@@ -3,8 +3,7 @@ import { ReportSettings } from "./ReportSettings";
 import { PropertyField } from "./PropertyField";
 import { For, Show, createMemo } from "solid-js";
 import { work as w } from "../state/workspaceStore";
-import { grow, muted } from "../Workspace.css";
-import * as css from "./Inspector.css";
+import * as css from "./Routing.css";
 
 export function Routing() {
   const skills = createMemo(
@@ -36,7 +35,7 @@ export function Routing() {
         </button>
       </div>
       <Show when={!w.edge?.reference && !w.edge?.communicate}>
-        <span class={muted}>
+        <span class={css.muted}>
           두 설정이 모두 꺼져 있어 결과에 포함되지 않습니다.
         </span>
       </Show>
@@ -65,7 +64,7 @@ export function Routing() {
           </div>}
         </Show>
         <div class={css.row}>
-          <strong class={grow}>메시지</strong>
+          <strong class={css.grow}>메시지</strong>
           <button onClick={() => w.addMessage("request")}>＋ 요청</button>
           <button onClick={() => w.addMessage("response")}>＋ 응답</button>
         </div>
@@ -74,7 +73,7 @@ export function Routing() {
             <div class={css.item}>
               <div class={css.row}>
                 <Dropdown
-                  class={grow}
+                  class={css.grow}
                   aria-label="메시지 방향"
                   onChange={(e) =>
                     w.message(m().id, {
@@ -106,7 +105,7 @@ export function Routing() {
                 </button>
               </div>
               <div class={css.row}>
-                <Dropdown class={grow} aria-label="메시지 종류" onChange={e => {
+                <Dropdown class={css.grow} aria-label="메시지 종류" onChange={e => {
                   const [kind, tag] = e.currentTarget.value.split("|");
                   w.message(m().id, {kind,tag});
                 }}>

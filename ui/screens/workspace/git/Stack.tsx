@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { gitFiles, gitPatch, type GitFile, type GitLayer, type GitOverview, type GitPatch, type GitProblem, type LayerKey } from "../../../services/git";
 import { asProblem, CHANGE, layerId, problemText, when } from "./format";
-import * as css from "./Git.css";
+import * as css from "./Stack.css";
 
 type Loaded<T> = T | GitProblem | "loading";
 const isProblem = (v:unknown): v is GitProblem => !!v && typeof v === "object" && "code" in v;

@@ -3,8 +3,7 @@ import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { bake, templates, type Result, type SourceBlock } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import { formatLabel, parts, property } from "../state/blocks";
-import * as css from "../Workspace.css";
-import * as local from "./Document.css";
+import * as css from "./Document.css";
 import { mountPrompt, type Prompt } from "./Prompt";
 import { attachGrip } from "./reorder";
 import { Catalog } from "./Catalog";
@@ -153,7 +152,7 @@ function Editor() {
             const label = kind === "ReportDirectory" ? "보고서 경로" : property(kind)?.label;
             if (label) {
               const heading = document.createElement("strong");
-              heading.className = local.language;
+              heading.className = css.language;
               heading.textContent = label;
               item.append(heading);
             }
@@ -252,7 +251,7 @@ function Editor() {
       <strong class={css.grow}>{w.node?.path}</strong>
       <Show when={error()}><span role="alert">{error()}</span></Show>
       <Show when={!preview()}><button onClick={addParagraph}>＋ 본문 블록</button></Show>
-      <div role="group" aria-label="문서 보기" class={local.toggle} data-preview={preview() ? "true" : "false"}>
+      <div role="group" aria-label="문서 보기" class={css.toggle} data-preview={preview() ? "true" : "false"}>
         <button aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({type:"edit"})}>블록뷰</button>
         <button aria-pressed={preview() ? "true" : "false"}
           onClick={() => { commit(); w.send({type:"preview"}); void refresh(); }}>미리보기</button>
@@ -277,7 +276,7 @@ function Editor() {
       }}>
       <Show when={w.node?.kind !== "Entry"}>
         <div class={[css.block,css.metadata]} role="group" aria-label="문서 제목과 설명" data-label="문서 정보">
-          <div class={local.title} aria-label="문서 제목" role="textbox" tabindex={0}
+          <div class={css.title} aria-label="문서 제목" role="textbox" tabindex={0}
             onClick={beginWriting} onFocusIn={focusWriting}
             onBeforeInput={e => { if (e.inputType === "insertParagraph") e.preventDefault(); }}
             onBlur={e => {
@@ -285,7 +284,7 @@ function Editor() {
               field.contentEditable = "false";
               w.rename(field.innerText.trim());
             }}>{w.node?.name}</div>
-          <div class={local.description} aria-label="문서 설명" role="textbox" tabindex={0}
+          <div class={css.description} aria-label="문서 설명" role="textbox" tabindex={0}
             onClick={beginWriting} onFocusIn={focusWriting}
             onBlur={e => {
               const field = e.currentTarget;

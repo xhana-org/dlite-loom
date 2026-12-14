@@ -2,34 +2,27 @@ import { minimize, maximize, requestClose } from "../../services/window";
 import { native } from "../../services/external";
 import { currentStatus } from "../../services/host";
 import { Show } from "solid-js";
-import * as css from "./Workspace.css";
+import * as css from "./TitleBar.css";
 
 export type Screen = "session"|"bake"|"git";
 
-import Layers from "@lucide/solid/icons/layers";
+import logo from "../../shared/dlite-loom.png";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
 import Workflow from "@lucide/solid/icons/workflow";
 import GitBranch from "@lucide/solid/icons/git-branch";
-import FilePlus from "@lucide/solid/icons/file-plus";
 import Settings from "@lucide/solid/icons/settings";
 import Smartphone from "@lucide/solid/icons/smartphone";
 import Minus from "@lucide/solid/icons/minus";
 import Square from "@lucide/solid/icons/square";
 import X from "@lucide/solid/icons/x";
 
-export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; importFiles:(files:File[])=>void; openSettings:()=>void; openRemote:()=>void}) {
-  let picker!: HTMLInputElement;
+export function TitleBar(props:{screen:Screen; select:(screen:Screen)=>void; openSettings:()=>void; openRemote:()=>void}) {
   return (
     <nav data-tauri-drag-region class={css.nav}>
-      <strong data-tauri-drag-region><Layers/>DliteLoom</strong>
+      <strong data-tauri-drag-region><img src={logo} alt="" draggable={false}/>DliteLoom</strong>
       <button aria-pressed={props.screen === "session" ? "true" : "false"} onClick={() => props.select("session")}><MessagesSquare/>세션</button>
       <button aria-pressed={props.screen === "bake" ? "true" : "false"} onClick={() => props.select("bake")}><Workflow/>스킬 베이크</button>
-      <button aria-pressed={props.screen === "git" ? "true" : "false"} onClick={() => props.select("git")}><GitBranch/>Git</button>
-      <input hidden ref={picker} type="file" multiple accept=".md,.yaml,.yml" onChange={e => {
-        props.importFiles(Array.from(e.currentTarget.files ?? []));
-        e.currentTarget.value = "";
-      }}/>
-      <button onClick={() => picker.click()}><FilePlus/>문서 가져오기</button>
+      <button class={css.lastTab} aria-pressed={props.screen === "git" ? "true" : "false"} onClick={() => props.select("git")}><GitBranch/>Git</button>
       <Show when={currentStatus().principal.kind === "local"}>
         <button aria-label="원격 접근" data-tip="원격 접근" onClick={() => props.openRemote()}><Smartphone/></button>
       </Show>

@@ -13,14 +13,13 @@ const EDGE = 4;
 
 function Panel(props: { open: OpenMenu }) {
   let root!: HTMLDivElement;
-  const [at, setAt] = createSignal({ x: props.open.x, y: props.open.y });
   onSettled(() => {
     // 화면 밖으로 나가면 안쪽으로 밀어 넣는다(오른쪽·아래 가장자리 우클릭).
     const r = root.getBoundingClientRect();
-    setAt(() => ({
-      x: Math.max(EDGE, Math.min(props.open.x, window.innerWidth - r.width - EDGE)),
-      y: Math.max(EDGE, Math.min(props.open.y, window.innerHeight - r.height - EDGE)),
-    }));
+    const x = Math.max(EDGE, Math.min(props.open.x, window.innerWidth - r.width - EDGE));
+    const y = Math.max(EDGE, Math.min(props.open.y, window.innerHeight - r.height - EDGE));
+    root.style.setProperty("--menu-x", x + "px");
+    root.style.setProperty("--menu-y", y + "px");
     root.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
     // 바깥을 누르면 닫는다. contextmenu는 듣지 않는다 — Windows는 오른쪽 버튼을 뗀 뒤
     // contextmenu가 따라오는데, 메뉴는 그 떼는 순간에 열리므로 듣으면 열자마자 닫힌다.
@@ -44,7 +43,7 @@ function Panel(props: { open: OpenMenu }) {
       window.removeEventListener("resize", closeMenu);
     };
   });
-  return <div ref={root} class={css.menu} role="menu" style={{ left: at().x + "px", top: at().y + "px" }}
+  return <div ref={root} class={css.menu} role="menu"
     onContextMenu={(e) => e.preventDefault()}>
     <Items entries={props.open.entries} />
   </div>;

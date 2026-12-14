@@ -1,3 +1,4 @@
+import { responsive } from "../../../shared/tokens/responsive";
 import { createSignal } from "solid-js";
 import { loadSettings, onSettingsChanged, saveSettings, type SettingKey, type SettingValues, type SettingsView } from "../../../services/settings";
 
@@ -16,6 +17,9 @@ export function startSettings() {
 
 export const settingsView = view;
 export const setting = <K extends SettingKey>(key:K):SettingValues[K] => view().values[key];
+
+export const shouldReduceMotion = () =>
+  setting("appearance.reduceMotion") || window.matchMedia(responsive.reducedMotion).matches;
 
 /** Shows the new value at once, then takes what the backend kept; on failure goes back to the saved values. */
 export async function changeSetting<K extends SettingKey>(key:K, value:SettingValues[K]) {

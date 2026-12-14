@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js";
-import * as css from "./Workspace.css";
+import * as css from "./Divider.css";
 
 type Edge = "left" | "right" | "bottom" | "";
 type Gesture = { pointer:number; origin:number; size:number; start:number; edge:Edge; restored:boolean };

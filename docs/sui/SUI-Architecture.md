@@ -98,7 +98,7 @@ screens/<screen>/
 
 ### 5.1 재사용 우선 (최우선 규칙)
 
-컴포넌트·함수·스타일·상태 모듈을 새로 만들기 전에 반드시 기존 것을 검색한다. 검색 순서:
+[프로젝트 인스턴스 §2](../architecture.md#2-sui-인스턴스-pin-sui-v2)의 반응형 분기와 공용 프리미티브 목록을 먼저 확인한다. 컴포넌트·함수·스타일·상태 모듈을 새로 만들기 전에 반드시 기존 것을 검색한다. 검색 순서:
 1. `ui/shared/components/` — 원자 컴포넌트 (`Firewall` 포함)
 2. 같은 화면의 `ui/screens/<screen>/` — 위젯·`state/`·`interactions/`·직파일
 3. `ui/services/` — 기존 invoke 래퍼

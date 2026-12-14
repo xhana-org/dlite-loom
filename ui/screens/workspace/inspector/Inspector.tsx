@@ -6,7 +6,6 @@ import { properties, property, type PropertyKind } from "../state/blocks";
 import { Scripts } from "./Scripts";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
-import { bar, grow, muted } from "../Workspace.css";
 import { Routing } from "./Routing";
 import { Models } from "./Models";
 import * as css from "./Inspector.css";
@@ -36,7 +35,7 @@ function Stack() {
           <div class={css.item}>
             <div class={css.row}>
               <Show when={property(item().kind)} fallback={
-                <span class={grow}>{item().kind === "Script" && p.scripts.find(s => s.id === item().value)?.reference
+                <span class={css.grow}>{item().kind === "Script" && p.scripts.find(s => s.id === item().value)?.reference
                   ? "Reference" : item().kind}</span>
               }>
                 <PropertyField owner={w.node?.id ?? ""} kind={item().kind as PropertyKind}/>
@@ -116,10 +115,10 @@ export function Inspector(props:{collapse:()=>void}) {
   const single = () => !w.edge && count() === 1 && w.node?.id === w.state.session.selected[0];
   return (
     <>
-      <div class={[bar, css.heading]}>
+      <div class={[css.bar, css.heading]}>
         <strong>{w.edge ? "방향 연결" : "노드 속성"}</strong>
-        <Show when={single() && w.node} fallback={<span class={grow} />}>
-          <span class={muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
+        <Show when={single() && w.node} fallback={<span class={css.grow} />}>
+          <span class={css.muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
           <div class={css.nodeHeading}>
           <input class={css.title} aria-label="노드 이름" data-tip="클릭해서 이름 수정 · 비우면 문서 첫 줄"
             value={w.node?.name ?? ""}
@@ -140,7 +139,7 @@ export function Inspector(props:{collapse:()=>void}) {
             </span>
           </Show>
           </div>
-          <span class={grow}/>
+          <span class={css.grow}/>
         </Show>
         <button
           class={css.danger}
@@ -153,7 +152,7 @@ export function Inspector(props:{collapse:()=>void}) {
       </div>
       <Show
         when={w.edge || single()}
-        fallback={<div class={[css.section,muted]}>{count() > 1
+        fallback={<div class={[css.section,css.muted]}>{count() > 1
           ? count()+"개 노드 선택됨 · 속성을 편집하려면 하나만 선택하세요."
           : "노드나 연결선을 선택하면 속성이 표시됩니다."}</div>}
       >

@@ -1,3 +1,4 @@
+import { responsive } from "../../shared/tokens/responsive";
 import { chromiumPrompt } from "./beforeInstallPrompt";
 import { iosShareSheet } from "./iosShareSheet";
 
@@ -29,7 +30,7 @@ export function installed(): boolean {
     || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-const touch = () => matchMedia("(pointer: coarse)").matches;
+const touch = () => matchMedia(responsive.touch).matches;
 
 export function installWay(): InstallWay {
   if (installed()) return { kind: "installed" };

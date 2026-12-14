@@ -10,7 +10,6 @@ import { action, createEffect, onSettled, createMemo, createSignal, Show } from 
 import { openProject, saveProject, type Target } from "../../services/files";
 import { seededSample } from "./state/routingSample";
 import { work as w } from "./state/workspaceStore";
-import { bar, grow, muted } from "./Workspace.css";
 import { register } from "./interactions/shortcuts";
 import * as css from "./FileBar.css";
 
@@ -155,10 +154,10 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
     });
   });
   return (
-    <div class={[bar, css.toolbar]}>
+    <div class={[css.bar, css.toolbar]}>
       <dialog ref={prompt} class={css.prompt} aria-label="종료 확인" onCancel={stay}>
         <p>변경 사항을 저장하고 종료할까요?</p>
-        <div class={bar}>
+        <div class={css.bar}>
           <button onClick={() => { prompt?.close(); stay(); }}>취소</button>
           <button onClick={() => {
             prompt?.close();
@@ -174,7 +173,7 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
         when={!confirm()}
         fallback={
           <>
-            <strong class={grow}>
+            <strong class={css.grow}>
               저장하지 않은 변경 사항을 버리고 전환할까요?
             </strong>
             <button onClick={() => setConfirm(() => null)}>취소</button>
@@ -189,10 +188,10 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
           </>
         }
       >
-        <span class={grow} data-tip={target()?.path ?? ""}>
+        <span class={css.grow} data-tip={target()?.path ?? ""}>
           {target()?.path ?? "새 프로젝트"}
         </span>
-        <span class={dirty() ? css.changed : muted} role="status">
+        <span class={dirty() ? css.changed : css.muted} role="status">
           {busy()
             ? "처리 중…"
             : dirty()

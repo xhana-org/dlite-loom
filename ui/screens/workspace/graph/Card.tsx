@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { cardItems, kindLabel } from "../state/graph";
 import { work as w } from "../state/workspaceStore";
 import { ports, width } from "./ports";
-import * as css from "./Graph.css";
+import * as css from "./Card.css";
 
 export const dockHeight = 34;
 export const dockIndent = 10;

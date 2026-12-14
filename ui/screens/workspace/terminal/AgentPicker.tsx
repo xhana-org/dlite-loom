@@ -3,7 +3,7 @@ import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import type { Choice } from "../../../services/agents";
 import { describe, effortsOf, plan, providerOf, sameChoice, waiting, withModel } from "./agentChoice";
 import type { AgentKnown, AgentWait } from "../../../services/terminal";
-import * as css from "./Terminal.css";
+import * as css from "./AgentPicker.css";
 
 import { agents as catalog, ensureAgents, CustomChoice, CUSTOM, REMOVE, forgetEntry, type Part } from "./CustomChoice";
 

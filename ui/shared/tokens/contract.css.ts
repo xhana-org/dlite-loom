@@ -1,12 +1,16 @@
 import { createThemeContract } from "@vanilla-extract/css";
 
 export const vars = createThemeContract({
+  scheme: null,
+  panel: { bg: null, surface: null, text: null, textMuted: null, border: null, raised: null, selected: null },
+  contrast: { text: null, muted: null, line: null, focus: null },
   color: {
     bg: null,
     surface: null,
     text: null,
     textMuted: null,
     accent: null,
+    accentCalm: null,
     border: null,
     raised: null,
     selected: null,

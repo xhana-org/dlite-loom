@@ -1,6 +1,7 @@
+import { shouldReduceMotion } from "../state/settings";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
-import { createMemo, createSignal, For, onSettled, Show, untrack, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor } from "solid-js";
 import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import * as css from "./Dialog.css";
@@ -32,7 +33,7 @@ function Panel(props:{open:OpenDialog}) {
   });
   function jump(id:string) {
     setShown(()=>id);
-    list?.querySelector(`[data-section="${CSS.escape(id)}"]`)?.scrollIntoView({block:"start",behavior:"smooth"});
+    list?.querySelector(`[data-section="${CSS.escape(id)}"]`)?.scrollIntoView({block:"start",behavior:shouldReduceMotion()?"instant":"smooth"});
   }
   const navigable = () => view().nav && view().size==="wide";
   return (
@@ -159,7 +160,7 @@ function Count(props:{item:Accessor<CountField>}) {
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
       <div class={css.stack}>
-        <div class={css.control}>
+        <div class={css.numericInputRow}>
           <input aria-labelledby={`field-${props.item().id}`} inputmode="numeric" value={String(props.item().value)}
             onBlur={e=>commit(e.currentTarget)}
             onKeyDown={e=>{
@@ -205,11 +206,15 @@ function Note(props:{item:Accessor<NoteField>}) {
 }
 
 function Meter(props:{item:Accessor<MeterField>}) {
+  let fill!: HTMLDivElement;
+  createEffect(() => props.item().percent, percent => {
+    fill.style.setProperty("--meter-percent", String(percent));
+  });
   const level = () => css.level[props.item().level];
   return (
     <div class={css.meter}>
       <span>{props.item().label}</span>
-      <div class={css.track}><div class={`${css.fill} ${level()}`} style={{width:`${props.item().percent}%`}}/></div>
+      <div class={css.track}><div class={`${css.fill} ${level()}`} ref={fill}/></div>
       <span class={level()}>{props.item().percent}%</span>
       <Show when={props.item().aside}>{aside=><span class={css.meterAside}>{aside()}</span>}</Show>
     </div>

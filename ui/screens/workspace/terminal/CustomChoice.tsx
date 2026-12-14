@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { loadCatalog, saveEntry, type Catalog, type Choice } from "../../../services/agents";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { providerOf } from "./agentChoice";
-import * as css from "./Terminal.css";
+import * as css from "./CustomChoice.css";
 
 export const CUSTOM = "*custom";
 export const REMOVE = "*remove";

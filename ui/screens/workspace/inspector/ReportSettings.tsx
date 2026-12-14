@@ -4,7 +4,7 @@ import { native } from "../../../services/external";
 import { work as w } from "../state/workspaceStore";
 import { PropertyField } from "./PropertyField";
 import { properties } from "../state/blocks";
-import * as css from "./Inspector.css";
+import * as css from "./ReportSettings.css";
 
 export function ReportSettings(props:{owner:string;hint?:string}) {
   const project = w.state.project;

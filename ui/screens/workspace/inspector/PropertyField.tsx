@@ -2,7 +2,7 @@ import { Dropdown } from "../../../shared/components/Dropdown";
 import { createSignal, For, Show } from "solid-js";
 import { formatLabel, properties, type PropertyKind } from "../state/blocks";
 import { work as w } from "../state/workspaceStore";
-import * as css from "./Inspector.css";
+import * as css from "./PropertyField.css";
 
 export function PropertyField(props:{
   owner:string;

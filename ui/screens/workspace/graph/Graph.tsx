@@ -9,7 +9,6 @@ import { GRAPH_KEYS, buildGraphCanvasMenu, buildGraphEdgeMenu, buildGraphNodeMen
 import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
 import type { Edge } from "../../../services/bake";
-import { bar, grow, muted } from "../Workspace.css";
 import * as css from "./Graph.css";
 
 const session = w.state.session,
@@ -412,11 +411,11 @@ export function Graph(props: { edit: (id: string) => void }) {
   let viewport: HTMLDivElement | undefined;
   return (
     <>
-      <div class={bar}>
+      <div class={css.bar}>
         <button onClick={fit} title="전체 노드를 중앙에 맞추기">⊙ 리셋</button>
         <button aria-label="축소" onClick={() => zoom(1.25)}>−</button>
         <button aria-label="확대" onClick={() => zoom(0.8)}>＋</button>
-        <span class={grow} />
+        <span class={css.grow} />
         <For each={addable}>
           {(kind) => (
             <button onClick={() => menuHandlers.add(kind)}>
@@ -523,10 +522,10 @@ export function Graph(props: { edit: (id: string) => void }) {
           </>}</Show>
         </svg>
       </div>
-      <div class={[css.status, muted]}>
+      <div class={[css.status, css.muted]}>
         <span role="status">{notice()}</span>
         <Show when={pending().length > 0}>
-          <div class={bar}>
+          <div class={css.bar}>
             <span>{pending().length}개 등록</span>
             <select aria-label="파일을 연결할 노드" onChange={(e) => {
               const id = e.currentTarget.value;
@@ -548,7 +547,7 @@ export function Graph(props: { edit: (id: string) => void }) {
           fallback={
             <>
               노드 {project.nodes.length}　연결 {project.edges.length}
-              　·　스킬·모델은 역할 위로 끌어 쌓기, Ctrl+드래그로 복사 · Ctrl+드래그로 다중 선택 · 빈 공간 드래그로 화면 이동 · 휠·핀치로 확대 · 오른쪽 드래그 또는 노드 가장자리에서 끌어 연결 · 화살표 끝을 끌어 다시 연결, 빈 곳에 놓아 해제 · 더블클릭으로 편집
+              　· Ctrl+드래그로 복사 · Ctrl+드래그 다중 선택  · 노드 가장자리를 끌어 연결
             </>
           }
         >

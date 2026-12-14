@@ -173,7 +173,7 @@ export function Workspace() {
     e.preventDefault();
     if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
-    <TitleBar screen={screen()} select={value => setScreen(() => value)} importFiles={importFiles} openSettings={openSettings} openRemote={openRemote}/>
+    <TitleBar screen={screen()} select={value => setScreen(() => value)} openSettings={openSettings} openRemote={openRemote}/>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())}/></Firewall>
     </div>
@@ -188,7 +188,7 @@ export function Workspace() {
     <div inert={w.state.opening} class={css.scroll}>
       <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
         <For each={opened()}>{tab =>
-          <div hidden={tab !== shownTab()} style={{ height: "100%" }}>
+          <div hidden={tab !== shownTab()} class={css.tabPane}>
             <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
               onActivity={state => report(tab, state)}/></Firewall>
           </div>}

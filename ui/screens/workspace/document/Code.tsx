@@ -1,14 +1,13 @@
 import { createMemo, For, Loading, Show } from "solid-js";
-import { createHighlighterCore } from "shiki/core";
+import { createCssVariablesTheme, createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import yaml from "shiki/langs/yaml.mjs";
 import markdown from "shiki/langs/markdown.mjs";
-import dark from "shiki/themes/github-dark.mjs";
-import * as css from "./Document.css";
+import * as css from "./Code.css";
 
 const ready = createHighlighterCore({
   langs: [markdown, yaml],
-  themes: [dark],
+  themes: [createCssVariablesTheme()],
   engine: createJavaScriptRegexEngine(),
 });
 
@@ -24,7 +23,7 @@ export function Code(props: {
     () =>
       engine().codeToTokens(props.text, {
         lang: props.yaml ? "yaml" : "markdown",
-        theme: "github-dark",
+        theme: "css-variables",
       }).tokens,
     { name: "Code.tokens" },
   );
@@ -43,7 +42,7 @@ export function Code(props: {
 
                 <For each={line}>
                   {(token) => (
-                    <span data-color={token.color}>{token.content}</span>
+                    <span data-syntax={token.color}>{token.content}</span>
                   )}
                 </For>
               </>
