@@ -8,7 +8,6 @@ const REMOTE: &str = "pc.tail1.ts.net";
 
 struct Fake {
     remote: Mutex<Option<String>>,
-    runs: std::sync::atomic::AtomicU32,
 }
 
 impl Service for Fake {
@@ -26,21 +25,13 @@ impl Service for Fake {
         Some(match name {
             "ping" => Access::Public,
             "look" => Access::Device(Scope::View),
-            "type" | "count" | "slow" | "fail" => Access::Device(Scope::Input),
+            "type" => Access::Device(Scope::Input),
             "admin" => Access::Local,
             _ => return None,
         })
     }
     async fn call(&self, _caller: &Principal<u32>, name: &str, args: Value) -> Result<Value, Value> {
-        if name == "slow" {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-        }
-        let run = self.runs.fetch_add(1, Ordering::Relaxed) + 1;
-        match name {
-            "count" | "slow" => Ok(json!(run)),
-            "fail" => Err(json!(run)),
-            _ => Ok(json!({"name":name,"args":args})),
-        }
+        Ok(json!({"name":name,"args":args}))
     }
     fn remote_host(&self) -> Option<String> {
         lock(&self.remote).clone()
@@ -55,7 +46,7 @@ impl Service for Fake {
 
 async fn start() -> Host<Fake> {
     let listener = bind(0, 0).await.unwrap();
-    let (host, server) = Host::start(listener, Fake { remote: Mutex::new(None), runs: Default::default() }, &[]).unwrap();
+    let (host, server) = Host::start(listener, Fake { remote: Mutex::new(None) }, &[]).unwrap();
     tokio::spawn(server);
     host
 }
@@ -195,36 +186,6 @@ async fn every_call_is_checked() {
     let (mut input, _) = signed_in(port, Some("input-token"), &[]).await;
     assert!(call(&mut input, 1, "type").await.get("ok").is_some());
     assert_eq!(call(&mut input, 2, "admin").await["err"], "DENIED");
-}
-
-async fn call_once(ws: &mut Ws, id: u32, name: &str, once: &str) -> Value {
-    say(ws, json!({"t":"call","id":id,"name":name,"args":{},"once":once})).await;
-    next(ws).await
-}
-
-#[tokio::test]
-async fn a_call_sent_again_with_its_once_key_runs_once() {
-    let host = start().await;
-    let port = host.port();
-    let (mut first, _) = signed_in(port, Some("input-token"), &[]).await;
-    assert_eq!(call_once(&mut first, 1, "count", "a").await["ok"], 1);
-    // A retry on a new connection gets the first reply; the command does not run again.
-    drop(first);
-    let (mut again, _) = signed_in(port, Some("input-token"), &[]).await;
-    let retried = call_once(&mut again, 7, "count", "a").await;
-    assert_eq!((retried["id"].clone(), retried["ok"].clone()), (json!(7), json!(1)));
-    // Another key, or another caller with the same key, is a call of its own.
-    assert_eq!(call_once(&mut again, 2, "count", "b").await["ok"], 2);
-    let (mut other, _) = signed_in(port, Some("view-token"), &[]).await;
-    assert_eq!(call_once(&mut other, 1, "look", "a").await["ok"]["name"], "look");
-    // A key sent while its call is still running is told so.
-    say(&mut again, json!({"t":"call","id":3,"name":"slow","args":{},"once":"c"})).await;
-    assert_eq!(call_once(&mut again, 4, "slow", "c").await["err"], "PENDING");
-    assert_eq!(next(&mut again).await["ok"], 4);
-    assert_eq!(call_once(&mut again, 5, "slow", "c").await["ok"], 4);
-    // A call that failed is forgotten and runs again.
-    assert_eq!(call_once(&mut again, 6, "fail", "d").await["err"], 5);
-    assert_eq!(call_once(&mut again, 8, "fail", "d").await["err"], 6);
 }
 
 #[tokio::test]

@@ -125,6 +125,36 @@ impl Engine {
         }
     }
 }
+/// Who types into a session.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Writer {
+    Desktop,
+    /// A paired device, by its id.
+    Device(String),
+}
+
+/// A device's input waits this long after someone else typed into the same session; the
+/// desktop's never waits.
+pub const HOLD: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The last writer of a session and when it typed.
+#[derive(Default)]
+struct Hold(Option<(Writer, Instant)>);
+
+impl Hold {
+    /// Whether `by` may type now; if so it becomes the writer.
+    fn take(&mut self, by: &Writer, now: Instant) -> bool {
+        if let (Writer::Device(_), Some((writer, at))) = (by, &self.0)
+            && writer != by
+            && now.duration_since(*at) < HOLD
+        {
+            return false;
+        }
+        self.0 = Some((by.clone(), now));
+        true
+    }
+}
+
 #[derive(Default)]
 struct WriteLog {
     entries: Vec<display::Submission>,
@@ -139,6 +169,7 @@ struct Session<P> {
     first_pending: bool,
     opening_row: Option<(usize, Instant)>,
     manual_input: bool,
+    hold: Hold,
     reports: reports::Reports,
     shell: P,
     engine: Arc<Mutex<Engine>>,
@@ -325,6 +356,7 @@ where
             first_pending: false,
             opening_row: None,
             manual_input: false,
+            hold: Hold::default(),
             reports: Default::default(),
             shell,
             engine,
@@ -371,9 +403,11 @@ where
         open(target)
     }
     pub fn input(&self, tab: &str, input: Input) -> Result<()> {
-        self.input_with_catalog(tab, input, || Err("choice"))
+        self.input_with_catalog(tab, &Writer::Desktop, input, || Err("choice"))
     }
-    pub fn input_with_catalog(&self, tab: &str, input: Input, load: impl FnOnce() -> Result<CustomAgents>) -> Result<()> {
+    /// Input from `by`. A device's is refused (`held`) while someone else typed within [`HOLD`];
+    /// the desktop's always goes through.
+    pub fn input_with_catalog(&self, tab: &str, by: &Writer, input: Input, load: impl FnOnce() -> Result<CustomAgents>) -> Result<()> {
         // Only an effort outside the bundled list needs the saved catalog. Read before locking the PTY.
         let custom = match &input {
             Input::Launch(choice)
@@ -386,6 +420,10 @@ where
         let mut e = s.engine.lock().unwrap();
         if e.ended {
             return Err("closed");
+        }
+        // A resize follows the size setting, not anyone's typing.
+        if !matches!(input, Input::Resize { .. }) && !s.hold.take(by, Instant::now()) {
+            return Err("held");
         }
         if s.first_pending && !s.startup.asking() && matches!(&input, Input::Text(_) | Input::Paste(_) | Input::Key { .. }) {
             s.manual_input = true;
@@ -1569,5 +1607,26 @@ mod tests {
         console.input("x1", Input::Submit("more".into())).unwrap();
         settle();
         assert_eq!(sent(), b"more\r");
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+
+    #[test]
+    fn the_desktop_types_first_and_a_device_waits_its_turn() {
+        let (mut hold, t) = (Hold::default(), Instant::now());
+        let phone = Writer::Device("phone".into());
+        let tablet = Writer::Device("tablet".into());
+        assert!(hold.take(&phone, t));
+        assert!(hold.take(&phone, t + HOLD / 2));
+        // Another device waits while the phone is typing; the desktop never does.
+        assert!(!hold.take(&tablet, t + HOLD / 2));
+        assert!(hold.take(&Writer::Desktop, t + HOLD / 2));
+        assert!(!hold.take(&phone, t + HOLD));
+        // Once the desktop has been quiet for HOLD, a device may type again.
+        assert!(hold.take(&phone, t + HOLD / 2 + HOLD));
+        assert!(!hold.take(&tablet, t + HOLD / 2 + HOLD));
     }
 }

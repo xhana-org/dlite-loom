@@ -8,7 +8,7 @@
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
 /modules/push : 알림의 VAPID 키·기기별 구독(push.json), 시험 알림 전송과 사라진 구독 정리
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)
-/integrations/web_host : 루프백 HTTP/WebSocket 호스트(Host·Origin 검사, 핸드셰이크, 권한 검사, 재전송 중복 방지, 이벤트 발행, 정적 파일), WebSocket·DataChannel 공통 세션
+/integrations/web_host : 루프백 HTTP/WebSocket 호스트(Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일), WebSocket·DataChannel 공통 세션
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
 /integrations/nostr_signal : Nostr 릴레이로 서명·NIP-44 암호화된 협상 메시지 주고받기와 검증(신선도·중복·서명·수신자)
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)

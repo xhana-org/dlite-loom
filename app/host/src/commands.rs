@@ -364,7 +364,11 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "terminal_input" => {
             let a: TabInput = args(a)?;
-            done(core.terminal.input_with_catalog(&a.tab, a.input, || core.data().access(Record::AgentChoices, loom_file::read_app_json)))
+            let by = match caller {
+                Principal::Device { id, .. } => loom_terminal::Writer::Device(id.clone()),
+                Principal::Local | Principal::Anonymous => loom_terminal::Writer::Desktop,
+            };
+            done(core.terminal.input_with_catalog(&a.tab, &by, a.input, || core.data().access(Record::AgentChoices, loom_file::read_app_json)))
         }
         "terminal_link" => {
             let a: TabTarget = args(a)?;
