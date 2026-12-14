@@ -239,7 +239,7 @@ function reportOf(frame:Frame,last:Reported):Reported{
   if(state==="progress"||state==="output")return "busy";
   return last;
 }
-export function Terminal(props:{tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void}){
+export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void; tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void}){
   const [showKeys,setShowKeys]=createSignal(false);
   const [chat,setChat]=createSignal(true);
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
@@ -409,6 +409,36 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       folds.delete(details);
       animation.cancel();
     };
+  }
+  createEffect(()=>props.active && props.compact ? status() : null, value=>{
+    if(value!==null)props.onStatus(value);
+  });
+  const [showModes,setShowModes]=createSignal(false);
+  let hideModes:number|undefined;
+  let swipeOrigin:Touch|undefined;
+  onSettled(()=>()=>window.clearTimeout(hideModes));
+  function beginSwipe(e:TouchEvent){
+    swipeOrigin=undefined;
+    if(!props.compact || e.touches.length!==1 || !window.getSelection()?.isCollapsed)return;
+    for(const node of e.composedPath()){
+      if(node===output)break;
+      if(node instanceof HTMLElement && (node.matches("input,textarea,button,[contenteditable=true]") ||
+        (node.scrollWidth>node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))))return;
+    }
+    swipeOrigin=e.touches[0];
+  }
+  function endSwipe(e:TouchEvent){
+    const origin=swipeOrigin;
+    swipeOrigin=undefined;
+    if(!origin || !props.compact || e.touches.length || !window.getSelection()?.isCollapsed)return;
+    const touch=e.changedTouches[0];
+    if(!touch || touch.identifier!==origin.identifier)return;
+    const dx=touch.clientX-origin.clientX;
+    if(Math.abs(dx)<48 || Math.abs(dx)<Math.abs(touch.clientY-origin.clientY)*1.5)return;
+    setShowModes(()=>true);
+    window.clearTimeout(hideModes);
+    hideModes=window.setTimeout(()=>setShowModes(()=>false),1000);
+    switchMode(dx>0);
   }
   function switchMode(next:boolean){
     if(next===chat())return;
@@ -934,12 +964,14 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
       </div>
     </dialog>
     <header class={css.header}>
-      <strong>❯_　로컬 셸</strong>
-      <span role="status" data-live={live()?"yes":"no"}>{status()}</span>
+      <Show when={!props.compact}>
+        <strong>❯_　로컬 셸</strong>
+        <span role="status" data-live={live()?"yes":"no"}>{status()}</span>
+      </Show>
       <Show when={!live()&&status()!=="연결 중"}>
         <button onClick={connect}>다시 연결</button>
       </Show>
-      <div class={css.tabs}>
+      <div class={css.tabs} data-visible={showModes()?"yes":"no"}>
         <SlideToggle label="보기 방식" value={chat()?"chat":"terminal"}
           options={[{value:"chat",label:"채팅",icon:<MessagesSquare/>},{value:"terminal",label:"터미널",icon:<SquareTerminal/>}]}
           pick={value=>switchMode(value==="chat")}/>
@@ -949,7 +981,8 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
     <Show when={source()} keyed>{file=>
       <SourceDialog source={file} close={()=>{setSource(()=>null);requestAnimationFrame(focus)}}/>}
     </Show>
-    <div class={css.output} ref={output} data-mode={chat()?"chat":"terminal"}>
+    <div class={css.output} ref={output} data-mode={chat()?"chat":"terminal"}
+      onTouchStart={beginSwipe} onTouchEnd={endSwipe} onTouchCancel={()=>{swipeOrigin=undefined}}>
       <Show when={dropping()}>
         <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
       </Show>
@@ -969,7 +1002,6 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
           onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
       </div>
-      <div class={css.terminalHint} aria-hidden={chat()?"true":"false"}>키보드 직접 입력　·　Ctrl+C 중단　·　Ctrl+V 붙여넣기</div>
       <div class={css.chatPage} inert={!chat()} aria-hidden={chat()?"false":"true"} data-preparing={preparing()?"yes":undefined} data-centered={centered()?"yes":undefined}>
       <div class={css.feed} ref={feed} hidden={centered()} onContextMenu={outputMenu}>
         <For each={archived()} keyed={turn=>turn.id}>{turn=>
@@ -1076,7 +1108,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
         <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
       </Show>
       <div class={css.compose}>
-        <textarea ref={composer} rows={preparing()?4:2} disabled={!live()||!can("input")||!!frame()?.first_pending} aria-label={preparing()?"첫 메시지":"셸에 보낼 내용"}
+        <textarea ref={composer} rows={1} disabled={!live()||!can("input")||!!frame()?.first_pending} aria-label={preparing()?"첫 메시지":"셸에 보낼 내용"}
           placeholder={preparing()?"작업할 내용이나 질문을 입력하세요":state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
         <Show when={preparing()}>
@@ -1092,7 +1124,7 @@ export function Terminal(props:{tab:string; directory:string|null; active:boolea
           </div>
         </Show>
         <button aria-label="전송" disabled={!live()||!!frame()?.first_pending||starting()||preparing()&&(!!editingChoice()||!frame()?.shell_prompt||!selection().picked)}
-          onClick={()=>void submit()}><Show when={!preparing()}>전송 </Show><ArrowUp/></button>
+          onClick={()=>void submit()}><ArrowUp/></button>
       </div>
       <Show when={preparing()}>
         <span class={css.guidance}>{!selection().picked?"프로젝트에 사용할 모델이 없습니다.":

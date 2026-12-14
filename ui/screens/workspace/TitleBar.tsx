@@ -17,7 +17,7 @@ import Minus from "@lucide/solid/icons/minus";
 import Square from "@lucide/solid/icons/square";
 import X from "@lucide/solid/icons/x";
 
-export function TitleBar(props:{drawer:boolean; toggleDrawer:()=>void; screen:Screen; select:(screen:Screen)=>void; openSettings:()=>void; openRemote:()=>void}) {
+export function TitleBar(props:{status:string; drawer:boolean; toggleDrawer:()=>void; screen:Screen; select:(screen:Screen)=>void; openSettings:()=>void; openRemote:()=>void}) {
   return (
     <nav data-tauri-drag-region class={css.nav}>
       <button class={css.menu} aria-label="워크스페이스" aria-expanded={props.drawer?"true":"false"}
@@ -28,6 +28,9 @@ export function TitleBar(props:{drawer:boolean; toggleDrawer:()=>void; screen:Sc
       <button class={css.lastTab} aria-pressed={props.screen === "git" ? "true" : "false"} onClick={() => props.select("git")}><GitBranch/>Git</button>
       <Show when={currentStatus().principal.kind === "local"}>
         <button aria-label="원격 접근" data-tip="원격 접근" onClick={() => props.openRemote()}><Smartphone/></button>
+      </Show>
+      <Show when={props.status}>
+        <span class={css.connection} role="status" data-live={props.status==="연결됨"?"yes":"no"}>{props.status}</span>
       </Show>
       <button aria-label="설정" data-tip="설정" onClick={() => props.openSettings()}><Settings/></button>
       <Show when={native}>

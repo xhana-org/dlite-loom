@@ -11,7 +11,7 @@ export const nav = style({
   padding: `${space[2]} ${space[5]}`,
   gap: space[1],
   flexWrap: "wrap",
-  "@media": { [responsive.compact]: { paddingInline: space[1], gap: 0 } },
+  "@media": { [responsive.compact]: { padding: `${space[3]} ${space[2.5]}`, gap: space[1] } },
   borderBottom: border,
   background: color.surface,
 });
@@ -51,19 +51,32 @@ globalStyle(`${layout} ${nav} button[aria-pressed=true]`, {
   color: color.text,
   fontWeight: font.weight.semibold,
 });
+export const connection = style({
+  fontSize: font.size.xs, whiteSpace: "nowrap", color: color.textMuted,
+  selectors: { "&[data-live=yes]": { color: color.accent } },
+});
 export const lastTab = style({ marginInlineEnd: "auto" });
 globalStyle(`${layout} ${nav} button[aria-label]`, {
   width: size[8],
   padding: 0,
+  "@media": { [responsive.compact]: {
+    width: size[10], height: size[10], flexShrink: 0, borderRadius: "50%",
+  } },
 });
 globalStyle(`${layout} ${nav} button[data-close]:enabled:hover`, {
   background: color.danger,
   color: color.bg,
 });
-export const menu = style({});
+export const menu = style({
+  "@media": { [responsive.compact]: { marginInlineEnd: `calc(${space[1.5]} - ${space[1]})` } },
+});
 globalStyle(`${layout} ${nav} button.${menu}`, {
   "@media": { [responsive.mediumUp]: { display: "none" } },
 });
-globalStyle(`${layout} ${nav} button:not([aria-label])`, {
-  "@media": { [responsive.compact]: { paddingInline: space[1.5] } },
+globalStyle(`${layout} ${nav} button[aria-pressed]`, {
+  "@media": { [responsive.compact]: {
+    fontSize: font.size.sm,
+    padding: `${space[1]} ${space[2.5]}`,
+    gap: space[1],
+  } },
 });

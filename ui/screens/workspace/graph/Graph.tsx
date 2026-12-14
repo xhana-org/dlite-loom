@@ -413,8 +413,6 @@ export function Graph(props: { edit: (id: string) => void }) {
     <>
       <div class={css.bar}>
         <button onClick={fit} title="전체 노드를 중앙에 맞추기">⊙ 리셋</button>
-        <button aria-label="축소" onClick={() => zoom(1.25)}>−</button>
-        <button aria-label="확대" onClick={() => zoom(0.8)}>＋</button>
         <span class={css.grow} />
         <For each={addable}>
           {(kind) => (

@@ -1,4 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, shadow, space, size, motion, zIndex, container } = vars;
@@ -24,12 +25,28 @@ export const header = style({
   flexWrap: "wrap",
   paddingBlock: space[3.5],
   borderBottom: border,
+  "@media": { [responsive.compact]: {
+    position: "absolute", insetInline: 0, top: 0, zIndex: zIndex.above,
+    border: 0, pointerEvents: "none", padding: 0,
+  } },
   color: color.textMuted,
   fontSize: font.size.xs,
 });
 globalStyle(header + " strong", { color: color.text, fontSize: font.size.sm });
 globalStyle(header + " [data-live=yes]", { color: color.accent });
-export const tabs = style({ marginLeft: "auto" });
+globalStyle(header + " > button", { pointerEvents: "auto" });
+export const tabs = style({
+  marginLeft: "auto",
+  "@media": { [responsive.compact]: {
+    position: "absolute", top: space[2], left: "50%", transform: "translateX(-50%)",
+    width: "max-content", opacity: 0, visibility: "hidden",
+    transition: "opacity 1s ease, visibility 0s 1s",
+    selectors: { "&[data-visible=yes]": {
+      visibility: "visible", opacity: 1, pointerEvents: "auto",
+      transition: `opacity ${motion.duration.fast} ease`,
+    } },
+  } },
+});
 export const output = style({
   position: "relative",
   flex: 1,
@@ -51,18 +68,6 @@ export const chatPage = style({
       pointerEvents: "none",
     },
   },
-});
-export const terminalHint = style({
-  ...slide,
-  position: "absolute",
-  insetInline: 0,
-  bottom: 0,
-  minHeight: size[8],
-  color: color.textMuted,
-  fontSize: font.size.xs,
-  paddingBlock: space[1.5],
-  borderTop: border,
-  selectors: { "&[aria-hidden=true]": { transform: "translateX(102%)" } },
 });
 // Shown while files are dragged over the terminal; never takes the pointer.
 export const dropHint = style({
@@ -94,7 +99,6 @@ export const surface = style([
     fontVariantLigatures: "none",
     cursor: "text",
     ...slide,
-    bottom: space[8],
     selectors: {
       "&[aria-hidden=true]": {
         transform: "translateX(102%)",
@@ -372,18 +376,32 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
 });
-globalStyle(footer + " textarea", {
+const sendSize = size[12];
+globalStyle(`${session} ${footer} ${compose} textarea`, {
   flex: 1,
+  minWidth: 0,
+  minHeight: sendSize,
+  maxHeight: `calc(${sendSize} + 5lh)`,
+  fieldSizing: "content",
+  outline: "none",
   resize: "none",
   fontSize: font.size.sm,
   lineHeight: 1.6,
   background: color.surface,
   borderRadius: radius["3xl"],
-  padding: space[3],
+  paddingInline: space[3],
+  paddingBlock: `calc((${sendSize} - 1lh) / 2 - ${stroke[1]})`,
 });
-globalStyle(footer + " " + compose + " button", {
-  alignSelf: "center",
-  minHeight: size[8],
+globalStyle(`${compose} textarea:placeholder-shown`, {
+  height: sendSize, overflow: "hidden", whiteSpace: "nowrap",
+});
+globalStyle(`${footer} ${compose} > button`, {
+  display: "grid",
+  placeItems: "center",
+  alignSelf: "end",
+  width: sendSize,
+  height: sendSize,
+  padding: 0,
   background: color.accent,
   color: color.ink,
 });
@@ -501,28 +519,23 @@ globalStyle(`${ready} ${footer} ${compose}:not([hidden])`, {
   border: `${stroke[1]} solid ${color.line}`,
   boxShadow: shadow.float,
 });
-globalStyle(`${ready} ${compose}:has(textarea:focus):not([hidden])`, {
-  borderColor: color.accent,
-});
-globalStyle(`${ready} ${compose} textarea`, {
-  gridColumn: "1 / -1",
+globalStyle(`${ready} ${footer} ${compose} textarea`, {
+  gridArea: "1 / 1",
+  minHeight: `calc(${sendSize} + 1lh)`,
   width: "100%",
-  padding: space[2],
+  paddingInline: space[2],
+  paddingBlock: `calc((${sendSize} - 1lh) / 2)`,
   background: "transparent",
   border: 0,
   fontSize: font.size.base,
   color: color.text,
   outline: "none",
 });
-globalStyle(`${ready} ${compose} button[aria-label]`, {
-  display: "grid",
-  placeItems: "center",
-  width: size[10],
-  height: size[10],
-  padding: 0,
-  alignSelf: "end",
+globalStyle(`${ready} ${compose} > button`, {
+  gridArea: "1 / 2",
 });
 export const choices = style({
+  gridColumn: "1 / -1",
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",

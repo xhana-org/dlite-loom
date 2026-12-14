@@ -2,6 +2,10 @@ import { globalStyle } from "@vanilla-extract/css";
 import { vars } from "../shared/tokens/theme.css";
 
 globalStyle("*, *::before, *::after", { boxSizing: "border-box" });
+globalStyle("html", { WebkitTapHighlightColor: "transparent" });
+globalStyle('button:focus:not(:focus-visible), [role="button"]:focus:not(:focus-visible)', {
+  outline: "none",
+});
 
 globalStyle("html, body, #root", {
   margin: 0,
