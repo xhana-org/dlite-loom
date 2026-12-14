@@ -421,7 +421,8 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     swipeOrigin=undefined;
     if(!props.compact || e.touches.length!==1 || !window.getSelection()?.isCollapsed)return;
     for(const node of e.composedPath()){
-      if(node===output)break;
+      // Fixed-width TUI rows can overflow the terminal even when it fits the screen.
+      if(node===surface || node===output)break;
       if(node instanceof HTMLElement && (node.matches("input,textarea,button,[contenteditable=true]") ||
         (node.scrollWidth>node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))))return;
     }

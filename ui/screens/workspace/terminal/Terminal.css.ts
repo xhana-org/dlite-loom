@@ -98,6 +98,7 @@ export const surface = style([
     lineHeight: terminalLine,
     fontVariantLigatures: "none",
     cursor: "text",
+    "@media": { [responsive.compact]: { touchAction: "pan-y pinch-zoom" } },
     ...slide,
     selectors: {
       "&[aria-hidden=true]": {
