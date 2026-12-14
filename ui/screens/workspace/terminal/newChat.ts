@@ -9,11 +9,14 @@ export interface ChatRole { key: string; name: string; models: ChatModel[] }
 /** 단독 세션. 이 키의 역할 노드는 목록에서 빠진다. */
 export const STANDALONE = "standalone";
 
-/** 그래프의 역할 노드들과, 각 역할 아래 모델 노드에서 켠 모델. 같은 키는 처음 것만. */
-export function chatRoles(project: Pick<Project, "nodes">): ChatRole[] {
+/** Entry 노드와 엣지로 바로 이어진 역할 노드들과, 각 역할 아래 모델 노드에서 켠 모델. 같은 키는 처음 것만. */
+export function chatRoles(project: Pick<Project, "nodes" | "edges">): ChatRole[] {
+  const entries = new Set(project.nodes.filter((n) => n.kind === "Entry").map((n) => n.id));
+  const linked = new Set(project.edges.flatMap((e) =>
+    entries.has(e.from) ? [e.to] : entries.has(e.to) ? [e.from] : []));
   const roles: ChatRole[] = [];
   for (const node of project.nodes) {
-    if (node.kind !== "Role") continue;
+    if (node.kind !== "Role" || !linked.has(node.id)) continue;
     const key = node.key?.trim() || node.name.trim();
     if (!key || key === STANDALONE || roles.some((role) => role.key === key)) continue;
     const models = (node.docked ?? [])
@@ -45,8 +48,11 @@ export function chatSelection(roles:ChatRole[], catalog:ChatModel[], roleKey:str
   const keys = new Set(models.map(modelKey));
   for(const provider of agents?.providers??[]){
     for(const model of provider.models){
-      if(!model.custom)continue;
-      for(const effort of ["", ...model.efforts]){
+      // A listed model gains only the efforts typed in for it; a typed-in model brings all of its own.
+      const family=familyKey({provider:provider.key,model:model.id,effort:""});
+      if(!model.custom&&!models.some(m=>familyKey(m)===family))continue;
+      // A typed-in model runs without an effort only when its CLI takes none.
+      for(const effort of model.custom?(model.efforts.length?model.efforts:[""]):model.custom_efforts){
         const extra={provider:provider.key,model:model.id,effort};
         if(keys.has(modelKey(extra)))continue;
         keys.add(modelKey(extra));
@@ -62,8 +68,28 @@ export function chatSelection(roles:ChatRole[], catalog:ChatModel[], roleKey:str
       if(!keys.has(modelKey(extra)))models.push(extra);
     }
   }
-  const picked = models.find(m=>modelKey(m)===selected) ?? models[0];
+  const picked = models.find(m=>modelKey(m)===selected)
+    ?? (agents?.recent??[]).map(r=>models.find(m=>modelKey(m)===modelKey(r))).find(Boolean)
+    ?? models[0];
   const families = [...new Map(models.map(m=>[familyKey(m),m])).values()];
   const efforts = picked ? models.filter(m=>familyKey(m)===familyKey(picked)) : [];
   return {role:role?.key ?? STANDALONE,models,picked,families,efforts,fallback:!!role&&!role.models.length};
+}
+
+/** Providers, and the models under each, the most recently started first; the rest keep their order. */
+export function recentFirst(models:ChatModel[], recent:readonly Pick<ChatModel,"provider"|"model">[]){
+  const rank=(found:(r:Pick<ChatModel,"provider"|"model">)=>boolean)=>{
+    const at=recent.findIndex(found);
+    return at<0?recent.length:at;
+  };
+  const order=<T,>(items:T[],score:(item:T)=>number)=>items
+    .map((item,i)=>({item,score:score(item),i}))
+    .sort((a,b)=>a.score-b.score||a.i-b.i)
+    .map(x=>x.item);
+  const providers=[...new Set(models.map(m=>m.provider))];
+  return order(providers,p=>rank(r=>r.provider===p)).map(provider=>({
+    provider,
+    families:order([...new Map(models.filter(m=>m.provider===provider).map(m=>[familyKey(m),m])).values()],
+      m=>rank(r=>r.provider===provider&&r.model===m.model)),
+  }));
 }

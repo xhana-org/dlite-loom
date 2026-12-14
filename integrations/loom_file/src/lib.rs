@@ -90,6 +90,20 @@ pub fn write_app_json<T: Serialize>(path: &Path, data: &T) -> Result<()> {
     replace(path, &bytes, path.exists()).map_err(|_| "WRITE")
 }
 
+/// A UTF-8 text file in the user's folders; a missing file is `None`.
+pub fn read_text(path: &Path) -> Result<Option<String>> {
+    match fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| "FORMAT"),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("READ"),
+    }
+}
+
+/// Replaces a text file in an existing folder atomically.
+pub fn write_text(path: &Path, text: &str) -> Result<()> {
+    replace(path, text.as_bytes(), path.exists()).map_err(|_| "WRITE")
+}
+
 fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
     tmp.write_all(bytes)?;

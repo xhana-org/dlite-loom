@@ -123,6 +123,16 @@ export function Workspace() {
     if (dots[tab] === "done") dot(tab, undefined);
     setScreen(() => "session");
   }
+  /** A project folder picked in a terminal's start screen: a new workspace on it, its first tab shown. */
+  function openProject(path: string, name: string) {
+    if (latest && latest.workspaces.length >= tabs.MAX_WORKSPACES) {
+      setNotice(() => `워크스페이스가 ${tabs.MAX_WORKSPACES}개를 넘어 새로 열 수 없습니다. 사용하지 않는 워크스페이스를 정리한 뒤 다시 시작하세요.`);
+      return;
+    }
+    const tab = tabs.newId();
+    change(l => tabs.addWorkspace(l, tabs.newId(), tab, { path, name }));
+    openTab(tab);
+  }
   /** A tab's starting folder, read when its shell starts. */
   const folderOf = (tab: string) => { const l = layout(); return (l && tabs.ownerOf(l, tab)?.folder) ?? null; };
   onSettled(() => {
@@ -217,7 +227,7 @@ export function Workspace() {
           <div hidden={tab !== shownTab()} class={css.tabPane}>
             <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
               compact={mobile()} onStatus={status=>setConnection(()=>({tab,status}))}
-              onActivity={state => report(tab, state)}/></Firewall>
+              onActivity={state => report(tab, state)} openProject={openProject}/></Firewall>
           </div>}
         </For>
         <Show when={layout() && !shownTab()}>

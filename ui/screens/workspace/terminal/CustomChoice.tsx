@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js";
-import { loadCatalog, saveEntry, type Catalog, type Choice } from "../../../services/agents";
+import { loadCatalog, saveChoice, saveEntry, type Catalog, type Choice } from "../../../services/agents";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { providerOf } from "./agentChoice";
 import * as css from "./CustomChoice.css";
@@ -25,6 +25,21 @@ export async function rememberEntry({provider,model,effort}:Choice){
   setAgents(()=>next);
 }
 
+/** A provider typed in by the user: one shell command word. */
+export async function addProvider(provider:string){
+  const next=await saveEntry({provider});
+  setAgents(()=>next);
+}
+
+/** A choice an agent was just started with goes to the head of the recent list. */
+export async function noteRecent(choice:Choice){
+  await saveChoice(choice);
+  setAgents(await loadCatalog().then(data=>()=>data));
+}
+
+/** What the command line takes as one word: letters, digits and . _ - : /, not starting with -. */
+export const plainWord=(text:string)=>/^(?!-)[A-Za-z0-9._:/-]{1,128}$/.test(text);
+
 export function CustomChoice(props:{
   part:Part; current:Choice; fixedProvider?:boolean;
   cancel:()=>void; added:(choice:Choice)=>void;
@@ -36,7 +51,7 @@ export function CustomChoice(props:{
   let field!:HTMLInputElement;
   function save(){
     const text=field.value.trim();
-    if(!/^(?!-)[A-Za-z0-9._:/-]{1,128}$/.test(text)){
+    if(!plainWord(text)){
       setProblem(()=>"공백 없이 영문, 숫자, . _ - : / 로 128자 이내로 입력하세요. 첫 글자에는 -를 쓸 수 없습니다.");
       field.focus();
       return;

@@ -158,7 +158,7 @@ pub fn access(name: &str) -> Option<Access> {
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
         // Input drives a shell, which can already read what the shell can.
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link"
-        | "save_agent_choice" => Access::Device(Input),
+        | "save_agent_choice" | "agent_entry_point" => Access::Device(Input),
         "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"

@@ -122,7 +122,7 @@ struct Entry {
 
 #[derive(Deserialize)]
 struct ChoiceArgs {
-    choice: Option<loom_terminal::Choice>,
+    choice: loom_terminal::Choice,
 }
 
 #[derive(Deserialize)]
@@ -495,6 +495,14 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 core.git.switch(&a.root, &a.branch)?;
                 core.git.overview(&a.root, &git_view(core)?)
             })())
+        }
+        // Points the worktree's agent base documents at the installed entry before an agent starts.
+        "agent_entry_point" => {
+            let folder = args::<OpenFolder>(a)?.folder;
+            let root = core.git.root(&folder).unwrap_or(folder);
+            let home = std::env::home_dir().ok_or(json!("READ"))?;
+            done(skill_bake::point_agent_docs(&root, &skill_bake::installed_entry(&home),
+                loom_file::read_text, loom_file::write_text))
         }
         "git_create_branch" => {
             let a: Create = args(a)?;

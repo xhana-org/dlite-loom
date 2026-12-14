@@ -189,11 +189,11 @@ globalStyle(`${layout} input[type=checkbox]${scope}`, {
   verticalAlign: "middle",
 });
 globalStyle(button, {
-  border: line,
+  border: 0,
   borderRadius: radius.full,
   fontWeight: font.weight.medium,
   padding: `${space[1.5]} ${space[2.5]}`,
-  transitionProperty: "background-color, border-color, color",
+  transitionProperty: "background-color, color",
   transitionDuration: motion.duration.fast,
   transitionTimingFunction: motion.ease.standard,
 });
@@ -204,25 +204,10 @@ globalStyle(button + " > svg.lucide", {
   pointerEvents: "none",
   flexShrink: 0,
 });
-globalStyle(button + ":where(:enabled:hover)", {
-  backgroundColor: color.hover,
-  borderColor: color.textMuted,
-});
-globalStyle(button + ":where(:enabled:active)", { borderColor: color.focus });
+globalStyle(button + ":where(:enabled:hover)", { backgroundColor: color.hover });
 globalStyle(button + "[aria-pressed=true]", {
   color: color.focus,
   background: color.active,
-  borderColor: color.selected,
-});
-globalStyle(
-  `${layout} :is(button,input,textarea,summary,a)${scope}:focus-visible`,
-  {
-    outline: `${stroke[2]} solid ${color.focus}`,
-    outlineOffset: space[0.5],
-  },
-);
-globalStyle(button + "[aria-pressed=true]:focus-visible", {
-  outlineOffset: space[0.5],
 });
 globalStyle(`${layout} button[aria-label] > svg.lucide${scope}`, {
   width: icon.sm,

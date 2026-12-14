@@ -31,7 +31,7 @@ export const vars = createThemeContract({
    * Edges    border: between regions and around panels, cards, dialogs, menus · line: around controls (input, button, select)
    *          and small floating hints (tooltip, snackbar, dropdown list)
    * Text     text · textMuted · ink: text on an accent or focus fill
-   * Signals  accent: the one emphasis color (primary fill, live state, selection outline) · focus: focus ring, current-item text
+   * Signals  accent: the one emphasis color (primary fill, live state, selection outline) · focus: current-item text
    *          danger: errors, destructive actions
    * Hues     gold, violet, mint: categories in data only (syntax, git status, graph node kinds); never a UI state.
    *          gold doubles as the warning signal.

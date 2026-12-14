@@ -567,7 +567,6 @@ pub(super) mod tests {
             agent_wait: None,
             unsent: None,
             agent_known: Default::default(),
-            first_pending: false,
             startup_menu: None,
             shell_prompt: false,
             rows,

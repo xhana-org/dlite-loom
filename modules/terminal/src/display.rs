@@ -173,9 +173,8 @@ pub struct Frame {
     /// Why a model or effort switch picked in chat has not reached the agent yet.
     pub(super) agent_wait: Option<AgentWait>,
     pub(super) agent_known: AgentKnown,
-    /// The shell's own marked prompt is showing: a new chat can type its agent there.
-    pub(super) first_pending: bool,
     pub(super) startup_menu: Option<u32>,
+    /// The shell's own marked prompt is showing: a new session can type its agent there.
     pub(super) shell_prompt: bool,
     pub(super) unsent: Option<Unsent>,
     mouse_start: Option<usize>,
@@ -276,42 +275,6 @@ impl Frame {
     }
     pub(super) fn screen_changed(&self, before: &Self) -> bool {
         self.cursor != before.cursor || self.rows != before.rows
-    }
-    /// A freshly launched TUI can draw a hint in place of the draft, and hide or
-    /// relocate its cursor. Do not use this relaxed check after manual input.
-    pub(super) fn opening_editor(&self, paste_mode: bool) -> Option<usize> {
-        if self.ended || matches!(self.activity.state, "progress" | "choice") {
-            return None;
-        }
-        let marks = crate::patterns::patterns();
-        let lines: Vec<_> = self.rows[self.history..].iter().map(layout::Line::read).collect();
-        let i = lines.iter().rposition(|line| marks.input_tail(line.text.trim_start()).is_some())?;
-        let index = self.history + i;
-        let row = &self.rows[index];
-        if row.wrap || index > 0 && self.rows[index-1].wrap || startup::choice(&lines, i) {
-            return None;
-        }
-        let text = &lines[i].text;
-        let tail = marks.input_tail(text.trim_start())?;
-        if !marks.is_composer(text.trim_start())
-            && !self.blocks.iter().any(|b| b.start == index && b.kind == "prompt") {
-            return None;
-        }
-        if !tail.is_empty() && !tail.starts_with(char::is_whitespace) { return None; }
-        if let Some((line, column)) = self.cursor.filter(|&(line,_)| line == index) {
-            let start = text.chars().count() - tail.trim_start().chars().count();
-            return (column == start || tail.trim().is_empty() && column == start + 1).then_some(line);
-        }
-        let framed = startup::borders(&lines, usize::MAX, &vec![0; lines.len()])
-            .is_some_and(|(a,b)| a < i && b == i+1);
-        if !framed && !(paste_mode && self.cursor.is_none()
-            && lines[i+1..].iter().filter(|line| line.width != 0).count() <= 2) {
-            return None;
-        }
-        let hint = row.runs.iter().skip(1).all(|run|
-            run.text.trim().is_empty() || run.style & 8 != 0 || run.fg != row.runs[0].fg);
-        (tail.trim().is_empty() || row.muted || hint && row.runs[0].text.trim().chars().count() == 1)
-            .then_some(index)
     }
 
     /// What the agent's editor holds while it waits for input, for anything that types into it
@@ -535,7 +498,6 @@ impl Frame {
             agent_wait: None,
             unsent: None,
             agent_known: Default::default(),
-            first_pending: false,
             startup_menu: None,
             shell_prompt: false,
             activity,
@@ -678,29 +640,6 @@ mod tests {
         assert_eq!(idle.activity.state, "prompt");
         assert_eq!(idle.activity.percent, None);
         assert_eq!(Frame::capture(&term, true).activity.state, "ended");
-    }
-
-    #[test]
-    fn startup_editor_accepts_a_drawn_caret_but_not_a_menu_or_draft() {
-        let (tx, _) = sync_channel(8);
-        let size = Size(60, 12);
-        let mut term = Term::new(Config::default(), &size, Replies {
-            tx, size: Arc::new(Mutex::new(size)),
-        });
-        let mut parser: Processor = Processor::new();
-        let rule = "─".repeat(48);
-        let mut editor = |screen: &str| {
-            parser.advance(&mut term, format!("\x1b[2J\x1b[H{screen}").as_bytes());
-            let frame = Frame::capture(&term, false);
-            // ED2 can move previous screen rows into scrollback.
-            frame.opening_editor(true).map(|row| row - frame.history)
-        };
-        assert_eq!(editor("  › Ask a question\x1b[1;5H"), Some(0));
-        assert_eq!(editor("  › actual draft"), None);
-        assert_eq!(editor(&format!("\x1b[?25l{rule}\r\n❯\u{a0}\x1b[90mTry a task\x1b[0m\r\n{rule}\r\n  shortcuts")), Some(1));
-        assert_eq!(editor(&format!("{rule}\r\n❯ typed draft\r\n{rule}")), None);
-        assert_eq!(editor("Trust this folder?\r\n❯ 1. Yes\r\n  2. No"), None);
-        assert_eq!(editor("PS C:\\> "), None);
     }
 
     #[test]

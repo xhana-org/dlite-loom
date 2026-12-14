@@ -1,0 +1,210 @@
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { responsive } from "../../../shared/tokens/responsive";
+import { vars } from "../../../shared/tokens/theme.css";
+
+const { color, font, radius, space, stroke, shadow, size, motion, container } = vars;
+/** The centre of the pane the picker opens over, set when it opens (ModelPicker.tsx). */
+export const centerX = "--picker-center-x";
+export const centerY = "--picker-center-y";
+
+const rise = keyframes({ from: { transform: "translateY(100%)" }, to: { transform: "none" } });
+const appear = keyframes({ from: { opacity: 0, scale: ".98" }, to: { opacity: 1, scale: "1" } });
+
+export const sheet = style({
+  position: "fixed",
+  inset: "auto",
+  left: `var(${centerX}, 50vw)`,
+  top: `var(${centerY}, 50dvh)`,
+  translate: "-50% -50%",
+  margin: 0,
+  width: `min(calc(100vw - ${space[6]}), calc(${container["2xl"]} * .7))`,
+  maxHeight: "min(80dvh, 640px)",
+  padding: space[3],
+  background: color.surface,
+  color: color.text,
+  border: 0,
+  borderRadius: radius["3xl"],
+  boxShadow: shadow.float,
+  overflow: "hidden",
+  selectors: {
+    "&[open]": {
+      display: "grid",
+      gridTemplateRows: "auto minmax(0,1fr)",
+      gap: space[2],
+      animation: `${appear} ${motion.duration.fast} ${motion.ease.out}`,
+    },
+    "&::backdrop": { background: `rgb(from ${color.bg} r g b / .6)` },
+  },
+  "@media": {
+    [responsive.compact]: {
+      left: 0,
+      right: 0,
+      top: "auto",
+      bottom: 0,
+      translate: "none",
+      width: "100%",
+      maxWidth: "100%",
+      maxHeight: "82dvh",
+      borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
+      paddingBottom: `max(${space[3]}, env(safe-area-inset-bottom))`,
+      selectors: { "&[open]": { animation: `${rise} ${motion.duration.base} ${motion.ease.out}` } },
+    },
+    [responsive.reducedMotion]: { selectors: { "&[open]": { animation: "none" } } },
+  },
+});
+export const bar = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  paddingInlineStart: space[1.5],
+  fontSize: font.size.sm,
+});
+export const list = style({
+  listStyle: "none",
+  margin: 0,
+  padding: 0,
+  display: "grid",
+  alignContent: "start",
+  gap: stroke[2],
+  minHeight: 0,
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+});
+export const item = style({ display: "flex", alignItems: "center", gap: space[1] });
+export const row = style({
+  flex: 1,
+  minWidth: 0,
+  width: "100%",
+  minHeight: size[10],
+  display: "flex",
+  alignItems: "center",
+  gap: space[1.5],
+  padding: `${space[1.5]} ${space[2]}`,
+  background: "transparent",
+  color: color.text,
+  border: 0,
+  borderRadius: 0,
+  textAlign: "start",
+  font: "inherit",
+  fontSize: font.size.sm,
+  cursor: "pointer",
+  transition: `color ${motion.duration.fast} ${motion.ease.standard}, opacity ${motion.duration.fast} ${motion.ease.standard}`,
+  selectors: {
+    "&:enabled:hover, &:focus-visible": { opacity: 0.75, outline: "none" },
+    "&:disabled": { opacity: 0.5, cursor: "default" },
+  },
+});
+export const chevron = style({
+  flex: "none",
+  width: size[4.5],
+  height: size[4.5],
+  color: color.textMuted,
+});
+export const name = style({ flex: 1, minWidth: 0, overflowWrap: "anywhere" });
+export const note = style({
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.normal,
+  margin: 0,
+  padding: space[2],
+});
+export const crumbs = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[1],
+  minWidth: 0,
+});
+export const crumbArrow = style({ flex: "none", width: size[4.5], height: size[4.5], color: color.textMuted });
+export const crumb = style({
+  minWidth: 0,
+  padding: 0,
+  background: "transparent",
+  border: 0,
+  font: "inherit",
+  color: color.textMuted,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  selectors: {
+    "&:enabled:hover": { color: color.text },
+    "&:disabled": { color: color.text, cursor: "default", fontWeight: font.weight.semibold },
+  },
+});
+globalStyle(`${sheet} ${crumb}`, { background: "transparent", padding: 0, borderRadius: 0 });
+export const icon = style({
+  flex: "none",
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
+  padding: 0,
+  background: "transparent",
+  color: color.textMuted,
+  border: 0,
+  borderRadius: 0,
+  cursor: "pointer",
+  selectors: {
+    "&:enabled:hover, &:focus-visible": { color: color.text, outline: "none" },
+  },
+});
+globalStyle(`${icon} svg`, { width: size[4.5], height: size[4.5] });
+export const add = style({ display: "grid", gap: space[1] });
+globalStyle(`${add} input`, {
+  width: "100%",
+  minHeight: size[10],
+  padding: `${space[1.5]} ${space[2]}`,
+  background: "transparent",
+  color: color.text,
+  border: 0,
+  borderRadius: 0,
+  font: "inherit",
+  fontSize: font.size.sm,
+  outline: "none",
+});
+globalStyle(`${add} input::placeholder`, { color: color.textMuted });
+globalStyle(`${add} input:hover, ${add} input:focus`, { background: color.raised });
+globalStyle(`${add} [role=alert]`, {
+  color: color.danger,
+  fontSize: font.size.xs,
+  paddingInline: space[2],
+});
+// Under the dialog so the workspace's button primitive (rounded, its own padding) gives way: rows stay flat.
+globalStyle(`${sheet} ${row}, ${sheet} ${icon}`, { background: "transparent" });
+globalStyle(`${sheet} ${row}`, {
+  borderRadius: 0,
+  padding: `${space[1.5]} ${space[2]}`,
+  fontWeight: font.weight.normal,
+});
+// What is chosen reads bold; nothing else is emphasised (recent use only orders the lists).
+globalStyle(`${sheet} ${row}:is([aria-current=true],[data-focused])`, { fontWeight: font.weight.semibold });
+globalStyle(`${sheet} ${icon}`, { borderRadius: 0, padding: 0 });
+
+const slide = `${motion.duration.fast} ${motion.ease.out}`;
+const enter = keyframes({ from: { opacity: 0, translate: "24px 0" }, to: { opacity: 1, translate: "none" } });
+/** Two panes show at a time; the track of three slides by one pane. */
+export const viewport = style({ overflow: "hidden", minHeight: 0, display: "grid" });
+export const track = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0,1fr))",
+  width: "150%",
+  minHeight: 0,
+  transition: `translate ${slide}`,
+  selectors: { "&[data-stage='1']": { translate: "-33.3333% 0" } },
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+export const pane = style({
+  display: "grid",
+  minWidth: 0,
+  minHeight: 0,
+  paddingInline: space[1],
+});
+// The divider sits only between the two panes in view, so none shows at the viewport's edge.
+globalStyle(`${track}[data-stage='0'] > ${pane}:nth-child(2), ${track}[data-stage='1'] > ${pane}:nth-child(3)`, {
+  borderInlineStart: `${stroke[1]} solid ${color.line}`,
+});
+// A provider's models come in from the right as it is picked.
+globalStyle(`${pane} [data-enter]`, {
+  animation: `${enter} ${slide}`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});

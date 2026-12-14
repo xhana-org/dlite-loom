@@ -6,7 +6,7 @@ import { describe, effortsOf, plan, sameChoice, waiting, withModel } from "./age
 const claude = { key:"claude", name:"Claude", custom:false, effort:true, efforts:["low","high","max"], switch_model:true, switch_effort:true,
   models:[{ id:"opus", efforts:["low","high"], custom:false }, { id:"claude-next", efforts:["low","high"], custom:true }] };
 const agy = { key:"antigravity", name:"Antigravity", custom:false, effort:true, switch_model:false, switch_effort:true, models:[{ id:"g", efforts:["low"], custom:true }] };
-const catalog = { providers:[claude, agy], choice:null };
+const catalog = { providers:[claude, agy], recent:[] };
 const pick = (provider, model = "", effort = "") => ({ provider, model, effort });
 
 test("a newly entered model preserves the running effort only when supported", () => {
@@ -56,7 +56,10 @@ test("a saved full model and effort are available before launch, including with 
   const data = { providers:[{ ...claude, models:[{ id:picked.model, custom:true, efforts:["low","ultra"] }] }] };
   const empty = chatSelection([], [], "standalone", modelKey(picked), data);
   assert.deepEqual(empty.picked,picked);
-  assert.deepEqual(empty.efforts.map(m=>m.effort), ["","low","ultra"]);
+  assert.deepEqual(empty.efforts.map(m=>m.effort), ["low","ultra"]);
+  const bare = { providers:[{ ...claude, key:"mine", custom:true, effort:false, models:[{ id:"m", custom:true, efforts:[] }] }] };
+  assert.deepEqual(chatSelection([], [], "standalone", "", bare).models.map(modelKey), ["mine\tm\t"]);
+  assert.deepEqual(chatSelection([], [], "standalone", "", { providers:[{ ...bare.providers[0], models:[] }] }).models, []);
   const project = chatSelection([], [picked], "standalone", "", data);
   assert.equal(project.families.length,1);
   assert.equal(project.efforts.filter(m=>m.effort==="ultra").length,1);
@@ -69,4 +72,18 @@ test("a trial stays local until the shared catalog includes the successful model
   assert.deepEqual(draft.picked,trial);
   assert.deepEqual(draft.efforts.map(m=>m.effort),["","low","high","max","new"]);
   assert.equal(chatSelection([],[],"standalone","",catalog).families.some(m=>m.model===trial.model),false);
+});
+
+test("recently started providers and models come first, the rest keep their order", async () => {
+  const { recentFirst } = await import("./newChat.ts");
+  const models = [pick("claude","opus","high"), pick("claude","sonnet",""), pick("codex","gpt",""), pick("antigravity","g","")];
+  const tree = recentFirst(models, [pick("codex","gpt"), pick("claude","sonnet")]);
+  assert.deepEqual(tree.map(p=>p.provider), ["codex","claude","antigravity"]);
+  assert.deepEqual(tree[1].families.map(m=>m.model), ["sonnet","opus"]);
+});
+
+test("a new session starts on the most recent choice still on the list", () => {
+  const models = [{provider:"claude",model:"opus",effort:"high"},{provider:"codex",model:"gpt",effort:""}];
+  const picked = chatSelection([], models, "standalone", "", { providers:[], recent:[pick("gone","x"), pick("codex","gpt")] }).picked;
+  assert.equal(modelKey(picked), modelKey(models[1]));
 });

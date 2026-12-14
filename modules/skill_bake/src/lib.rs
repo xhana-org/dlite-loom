@@ -1,3 +1,5 @@
+mod agent_docs;
+pub use agent_docs::{installed_entry, point_agent_docs};
 mod bundle;
 pub use bundle::{ExportPlan, export_bundle, plan_export};
 mod external;

@@ -147,13 +147,16 @@ const project = {
     { id: "4", kind: "Role", name: "Again", key: "orchestrator", stack: [] },
     { id: "5", kind: "Skill", name: "s", stack: [] },
     { id: "6", kind: "Role", name: "Solo", key: "standalone", stack: [] },
+    { id: "7", kind: "Entry", name: "Entry", stack: [] },
+    { id: "8", kind: "Role", name: "Unlinked", key: "unlinked", stack: [] },
   ],
+  edges: [["7", "1"], ["3", "7"], ["7", "4"], ["7", "6"], ["1", "8"]].map(([from, to], i) => ({ id: String(i), from, to })),
 };
 const catalog = [{ name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [{ name: "high" }, { name: "medium", when: "wide" }] },
   { name: "plain", efforts: [] }] }];
 
 
-test("new chat roles come from role nodes, models from the role's model node", () => {
+test("new chat roles come from role nodes linked to the entry, models from the role's model node", () => {
   const roles = chatRoles(project);
   assert.deepEqual(roles.map((r) => [r.key, r.name]), [["orchestrator", "Orchestrator"], ["reviewer", "reviewer"]]);
   assert.deepEqual(roles[0].models, [{ provider: "claude", model: "claude-opus-5-5", effort: "high", when: "main" }]);

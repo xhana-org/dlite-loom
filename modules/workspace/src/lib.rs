@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-pub const MAX_WORKSPACES: usize = 32;
+pub const MAX_WORKSPACES: usize = 64;
 pub const MAX_TABS: usize = 16;
 const MAX_NAME: usize = 48;
 const MAX_ID: usize = 64;
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn a_workspace_may_have_no_tabs_and_limits_hold() {
         let many = Layout {
-            workspaces: (0..40)
+            workspaces: (0..MAX_WORKSPACES + 8)
                 .map(|i| Workspace {
                     id: format!("w{i}"),
                     tabs: (0..20).map(|t| tab(&format!("w{i}t{t}"))).collect(),

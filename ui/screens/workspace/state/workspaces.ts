@@ -4,7 +4,7 @@ import type { Layout, Tab, WorkspaceEntry } from "../../../services/workspaces";
 // (modules/workspace Layout::normalized)가 같은 한도와 id 규칙으로 다시 정리한다.
 
 /** modules/workspace의 MAX_WORKSPACES·MAX_TABS와 같은 값 — 넘는 추가는 버튼에서 막는다. */
-export const MAX_WORKSPACES = 32;
+export const MAX_WORKSPACES = 64;
 export const MAX_TABS = 16;
 
 /** A plain, short id (modules/workspace accepts letters, digits, '-' and '_' up to 64). */

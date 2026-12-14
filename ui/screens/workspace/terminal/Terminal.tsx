@@ -2,7 +2,6 @@ import { animation as timing } from "../../../shared/tokens/theme.css";
 import { inputQueue } from "./inputQueue";
 import { needsGrid, proseContinuations } from "./prose";
 import { setting, shouldReduceMotion } from "../state/settings";
-import { Dropdown } from "../../../shared/components/Dropdown";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
@@ -13,10 +12,11 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { watchDropZone, type Point } from "../../../services/external";
 import { beforeReload, can, watchStatus } from "../../../services/host";
 import { SourceDialog } from "./SourcePreview";
-import { answered, type Choice } from "../../../services/agents";
-import { rememberEntry, agents, ensureAgents, CustomChoice, ChoiceOptions, forgetEntry, type Part } from "./CustomChoice";
-import { providerOf } from "./agentChoice";
+import { answered, pointAgentEntry, type Choice } from "../../../services/agents";
+import { rememberEntry, agents, ensureAgents, forgetEntry, noteRecent } from "./CustomChoice";
 import { AgentPicker } from "./AgentPicker";
+import { ModelPicker } from "./ModelPicker";
+import { StartPanel } from "./StartPanel";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
 import { Snackbar } from "../../../shared/components/Snackbar";
 import { catalogModels, chatRoles, chatSelection, familyKey, modelKey, STANDALONE } from "./newChat";
@@ -208,9 +208,8 @@ const errors:Record<string,string>={
   closed:"셸이 종료되었습니다.",
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
   choice:"고른 모델이나 effort를 이 CLI에 쓸 수 없습니다. 선택을 확인하세요.",
-  prompt:"첫 메시지를 입력해 주세요.",
   draft:"터미널에 입력 중인 명령이 있습니다. 터미널에서 먼저 확인해 주세요.",
-  launch:"셸 프롬프트가 보일 때 새 채팅을 시작할 수 있습니다.",
+  launch:"셸 프롬프트가 보일 때 에이전트를 시작할 수 있습니다.",
   stale_menu:"CLI 화면이 변경되었습니다. 선택지를 다시 확인하세요.",
   resize:"터미널 크기를 조정하지 못했습니다.",
   // An agent with no details key keeps its fold as it is; nothing to report.
@@ -239,7 +238,9 @@ function reportOf(frame:Frame,last:Reported):Reported{
   if(state==="progress"||state==="output")return "busy";
   return last;
 }
-export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void; tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void}){
+export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void; tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void;
+  /** Another project folder picked on the start screen opens as a new workspace. */
+  openProject?:(path:string,name:string)=>void}){
   const [showKeys,setShowKeys]=createSignal(false);
   const [chat,setChat]=createSignal(true);
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
@@ -264,12 +265,14 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   const catalog=createMemo(()=>catalogModels(work.state.project.catalog ?? defaultCatalog));
   const [trial,setTrial]=createSignal<Choice>();
   const selection=createMemo(()=>chatSelection(roles(),catalog(),role(),model(),agents(),trial()));
+  /** The role a started agent still waits to hear: it goes in front of the first message sent to it. */
+  const [pendingRole,setPendingRole]=createSignal<string|null>(null);
+  const [gitRoot,setGitRoot]=createSignal<string|null>(null);
   function tryChoice(next:Choice){
     setTrial(()=>next);
     setModel(()=>modelKey(next));
   }
   let checking=false;
-  const [firstMessage,setFirstMessage]=createSignal<{prompt:string;original:string}>();
   const [unsent,setUnsent]=createSignal<string[]>([]);
   let verification:{choice:Choice;prompt:string;next:number;attempts:number}|undefined;
   function watchReply(choice:Choice,prompt:string){
@@ -280,7 +283,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   }
   async function verifyReply(){
     const task=verification;
-    if(!task||checking||performance.now()<task.next||frame()?.first_pending||frame()?.agent_wait)return;
+    if(!task||checking||performance.now()<task.next||frame()?.agent_wait)return;
     if(task.attempts>=32||frame()?.ended){verification=undefined;return}
     task.attempts++;
     checking=true;
@@ -299,19 +302,10 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       task.next=performance.now()+Math.min(15000,task.attempts*1500);
     }
   }
-  const [editingChoice,setEditingChoice]=createSignal<Part|null>(null);
-  const selectedProvider=()=>providerOf(agents(),selection().picked?.provider??"");
-  const selectedEntry=()=>selectedProvider()?.models.find(m=>m.id===selection().picked?.model);
-  let modelDialog!:HTMLDialogElement;
-  function removeChoice(part:Part){
-    const picked=selection().picked;
-    if(picked){
-      void forgetEntry(picked,part).catch(()=>setError(()=>"목록에서 빼지 못했습니다."));
-    }
-  }
+  let modelDialog!:HTMLDialogElement, openModels=()=>{};
   const [seenPrompt,setSeenPrompt]=createSignal(false);
   const preparing=()=>!frame()?.ended&&!frame()?.agent&&(!seenPrompt()||!!frame()?.shell_prompt);
-  const centered=()=>preparing()&&!firstMessage()&&!unsent().length&&!archived().length&&!conversation().some(b=>b.turn!=null);
+  const centered=()=>preparing()&&!unsent().length&&!archived().length&&!conversation().some(b=>b.turn!=null);
   const [starting,setStarting]=createSignal(false);
   const [status,setStatus]=createSignal("연결 중");
   const [error,setError]=createSignal("");
@@ -577,7 +571,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   }
   const enqueue=inputQueue(input=>send(props.tab,input).then(()=>{
       wake(true);
-      if(!chat()||typeof input==="object"&&("Key" in input||"StartupKey" in input||"Submit" in input||"LaunchChat" in input||"ChatClick" in input))navigate();
+      if(!chat()||typeof input==="object"&&("Key" in input||"StartupKey" in input||"Submit" in input||"Launch" in input||"ChatClick" in input))navigate();
       return true;
     },e=>{
       if(typeof input==="object"&&"Wheel" in input)return false;
@@ -591,41 +585,57 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     pending++;
     return enqueue(input).finally(()=>pending--);
   }
-  async function submit(retry?:string){
-    if(writing||composing||!live()||frame()?.first_pending)return;
-    const value=retry??composer.value;
-    const first=preparing();
+  /** Takes the role the started agent still waits for, as the head of its first message. */
+  function takeRole(){
+    const as=pendingRole();
+    if(!as||!frame()?.agent||state()==="choice"||frame()?.startup_menu!=null)return "";
+    setPendingRole(()=>null);
+    return `role: ${as}\n\n`;
+  }
+  /** Starts the picked agent at the shell's prompt, its worktree's CLAUDE.md and AGENTS.md first
+   * pointed at the installed entry. */
+  async function launch(){
     const {picked,role:as}=selection();
-    if(first&&(editingChoice()||!frame()?.shell_prompt||!picked||!value.trim()))return;
+    if(writing||!live()||!picked||!frame()?.shell_prompt)return;
+    writing=true;
+    setStarting(()=>true);
+    try{
+      const folder=props.directory??gitRoot();
+      if(folder){
+        try{await pointAgentEntry(folder)}
+        catch{setError(()=>"CLAUDE.md · AGENTS.md에 엔트리 경로를 쓰지 못했습니다.");return}
+      }
+      if(await write({Launch:{provider:picked.provider,model:picked.model,effort:picked.effort}})){
+        lastRole=as;
+        setPendingRole(()=>as===STANDALONE?null:as);
+        void noteRecent(picked).catch(()=>{});
+        if(!trial()||familyKey(trial()!)!==familyKey(picked))lastModel=modelKey(picked);
+        setError(()=>"");
+      }
+    }finally{
+      writing=false;
+      setStarting(()=>false);
+      if(props.active)focus();
+    }
+  }
+  async function submit(retry?:string){
+    if(writing||composing||!live()||preparing())return;
+    const value=retry??composer.value;
     const answering=state()==="choice";
-    if(retry!==undefined&&!first&&(answering||!frame()?.agent))return;
+    if(retry!==undefined&&(answering||!frame()?.agent))return;
     writing=true;
     try {
-      if(first)setStarting(()=>true);
-      const input:Input=first&&picked ? {LaunchChat:{
-        choice:{provider:picked.provider,model:picked.model,effort:picked.effort},
-        prompt:as===STANDALONE||value.startsWith(`role: ${as}\n\n`)?value:`role: ${as}\n\n${value}`,
-      }} : {Submit:value};
-      if(await write(input)){
-        if(first&&picked){
-          lastRole=as;
-          if(typeof input==="object"&&"LaunchChat" in input){
-            const prompt=input.LaunchChat.prompt;
-            setFirstMessage(()=>({prompt,original:value}));
-            watchReply(picked,input.LaunchChat.prompt);
-          }
-          if(!trial()||familyKey(trial()!)!==familyKey(picked))lastModel=modelKey(picked);
-          setError(()=>"");
-        }
-        if(!first&&!answering&&frame()?.agent)watchReply(frame()!.agent!,value);
+      const as=pendingRole();
+      const head=answering||value.startsWith("role: ")?"":takeRole();
+      if(await write({Submit:head+value})){
+        if(!answering&&frame()?.agent)watchReply(frame()!.agent!,head+value);
         if(retry!==undefined)setUnsent(items=>items.slice(1));
         else if(composer.value===value)composer.value="";
         if(!answering)markSubmission();
         feed.scrollTop=feed.scrollHeight;
-      }
+      }else if(head)setPendingRole(()=>as);
     } finally {
       writing=false;
-      setStarting(()=>false);
       if(props.active)focus();
     }
   }
@@ -695,7 +705,10 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     // An Enter held from the composition is replayed as a key, not as a typed newline.
     const text=held?.key==="Enter"?keyboard.value.replace(/\r?\n$/,""):keyboard.value;
     keyboard.value="";
-    if(text)void write({Text:text});
+    if(!text)return;
+    const head=takeRole();
+    if(head)void write({Paste:head});
+    void write({Text:text});
   }
   /** The terminal's size: the `terminal.columns` and `terminal.rows` settings, never the window's. A window
    * resize would make an inline agent repaint its screen at the new width over its scrollback; at a fixed
@@ -743,10 +756,8 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     if(seq===unsentSeq)return;
     unsentSeq=seq;
     if(first||!next.unsent)return;
-    const firstSend=firstMessage();
-    const back=next.unsent.texts.map((text,i)=>i===0&&text===firstSend?.prompt?firstSend.original:text);
     verification=undefined;
-    setUnsent(items=>[...items,...back]);
+    setUnsent(items=>[...items,...next.unsent!.texts]);
   }
   let terminalRevision=0;
   async function poll(){
@@ -789,11 +800,13 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
             setElapsed(()=>null);
           }
           if(next.shell_prompt||next.agent)setSeenPrompt(()=>true);
-          const ready=frame()?.first_pending&&!next.first_pending&&!next.ended;
+          // A started agent takes the composer.
+          const ready=!frame()?.agent&&!!next.agent&&!next.ended;
           present(next,readingChat);
           if(ready&&props.active&&chat()&&document.activeElement===document.body)requestAnimationFrame(focus);
           restoreUnsent(next);
-          if(!next.first_pending&&(next.agent||next.shell_prompt||next.ended))setFirstMessage(()=>undefined);
+          // The agent left before it heard its role: the next start picks one again.
+          if(agentRunning&&!next.agent)setPendingRole(()=>null);
           agentRunning=!!next.agent;
           reportsSending=next.reports.sending;
           const report=reportOf(next,reported);
@@ -964,6 +977,9 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
         <button ref={confirmChoice} onClick={()=>menuKey("Enter")}>선택 확정 (Enter)</button>
       </div>
     </dialog>
+    <ModelPicker models={selection().models} picked={selection().picked} disabled={starting()}
+      anchor={()=>session} bind={open=>{openModels=open}} pick={key=>setModel(()=>key)}
+      remove={(choice,part)=>void forgetEntry(choice,part).catch(()=>setError(()=>"목록에서 빼지 못했습니다."))}/>
     <header class={css.header}>
       <Show when={!props.compact}>
         <strong>❯_　로컬 셸</strong>
@@ -1001,7 +1017,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           onKeyDown={keydown} onInput={e=>{if(!e.isComposing)type()}}
           onCompositionStart={()=>{composing=true}} onCompositionUpdate={e=>setPreedit(()=>e.data)}
           onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
-          onPaste={e=>{e.preventDefault();void write({Paste:e.clipboardData?.getData("text/plain")??""})}}/>
+          onPaste={e=>{e.preventDefault();void write({Paste:takeRole()+(e.clipboardData?.getData("text/plain")??"")})}}/>
       </div>
       <div class={css.chatPage} inert={!chat()} aria-hidden={chat()?"false":"true"} data-preparing={preparing()?"yes":undefined} data-centered={centered()?"yes":undefined}>
       <div class={css.feed} ref={feed} hidden={centered()} onContextMenu={outputMenu}>
@@ -1022,7 +1038,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           <div>
             <article data-kind="input" class={css.outgoing}>{text()}</article>
             <div class={css.delivery}>
-              <button disabled={!live()||starting()||!!frame()?.first_pending||state()==="choice"}
+              <button disabled={!live()||starting()||state()==="choice"}
                 onClick={()=>void submit(text())}>다시 보내기</button>
               <button onClick={()=>{
                 composer.value+=(composer.value?"\n\n":"")+text();
@@ -1032,19 +1048,6 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
               <button onClick={()=>setUnsent(items=>items.slice(1))}>닫기</button>
             </div>
           </div>}
-        </Show>
-        <Show when={firstMessage()}>{message=>
-          <div>
-            <article data-kind="input" class={css.outgoing}>{message().original}</article>
-            <div class={css.delivery}>
-              <button onClick={()=>void write("CancelFirst")}>전송 취소</button>
-            </div>
-          </div>}
-        </Show>
-        <Show when={firstMessage()}>
-          <article data-kind="pending" role="status" aria-label="응답 기다리는 중">
-            <span class={css.dots}><i/><i/><i/></span>
-          </article>
         </Show>
       </div>
       <footer class={css.footer}>
@@ -1073,33 +1076,10 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           </div>
         </Show>
       </Show>
-      <dialog ref={modelDialog} class={css.modelDialog} aria-label="모델 설정" onClose={()=>setEditingChoice(()=>null)}>
+      <dialog ref={modelDialog} class={css.modelDialog} aria-label="모델 설정">
         <header><strong>모델 설정</strong><button onClick={()=>modelDialog.close()}>닫기</button></header>
-        <Show when={preparing()}>
-          <ChoiceOptions part="model" disabled={starting()||!!editingChoice()}
-            options={selection().families.map(m=>({value:familyKey(m),label:m.provider+" · "+m.model}))}
-            selected={selection().picked&&familyKey(selection().picked!)}
-            custom={!!agents()?.providers.length} removable={selectedEntry()?.custom}
-            edit={part=>setEditingChoice(()=>part)} remove={removeChoice}
-            pick={family=>{
-              const next=selection().models.find(m=>familyKey(m)===family);
-              if(next)setModel(()=>modelKey(next));
-            }}/>
-          <ChoiceOptions part="effort" disabled={starting()||!!editingChoice()||!selection().picked||(!selectedProvider()?.effort&&selection().efforts.length<2)}
-            options={selection().efforts.map(m=>({value:modelKey(m),label:m.effort||"기본 강도"}))}
-            selected={selection().picked&&modelKey(selection().picked!)}
-            custom={!!selectedProvider()?.effort} removable={selectedEntry()?.custom_efforts?.includes(selection().picked?.effort??"")}
-            edit={part=>setEditingChoice(()=>part)} remove={removeChoice} pick={key=>setModel(()=>key)}/>
-        </Show>
-        <Show when={preparing()&&editingChoice()} keyed>{part=>
-          <CustomChoice part={part} current={selection().picked??{provider:"",model:"",effort:""}}
-            cancel={()=>setEditingChoice(()=>null)} added={next=>{
-              tryChoice(next);
-              setEditingChoice(()=>null);
-            }}/> }
-        </Show>
         <Show when={frame()?.agent}>{running=>
-          <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()||!!frame()?.first_pending}
+          <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()}
             onTrial={tryChoice} onSwitch={next=>void write({Switch:next})}
             onError={message=>setError(()=>message)}/>
           }
@@ -1108,29 +1088,22 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       <Show when={centered()}>
         <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
       </Show>
-      <div class={css.compose}>
-        <textarea ref={composer} rows={1} disabled={!live()||!can("input")||!!frame()?.first_pending} aria-label={preparing()?"첫 메시지":"셸에 보낼 내용"}
-          placeholder={preparing()?"작업할 내용이나 질문을 입력하세요":state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
+      <Show when={preparing()}>
+        <StartPanel folder={props.directory} active={props.active&&chat()} ready={live()&&can("input")&&!!frame()?.shell_prompt&&!!selection().picked}
+          disabled={starting()} roles={roles()} role={selection().role}
+          pickRole={key=>{setRole(()=>key);setModel(()=>"")}}
+          model={selection().picked?[selection().picked!.provider,selection().picked!.model,selection().picked!.effort].filter(Boolean).join(" · "):""}
+          openModels={()=>openModels()} start={()=>void launch()}
+          onRoot={root=>setGitRoot(()=>root)} onError={message=>setError(()=>message)} openProject={props.openProject}/>
+      </Show>
+      <div class={css.compose} hidden={preparing()}>
+        <textarea ref={composer} rows={1} disabled={!live()||!can("input")} aria-label="셸에 보낼 내용"
+          placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":
+            pendingRole()?`첫 메시지 앞에 role: ${pendingRole()} 이(가) 붙습니다　·　Shift+Enter 줄바꿈`:"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
-        <Show when={preparing()}>
-          <div class={css.choices}>
-            <Dropdown data-dropdown="quiet" aria-label="역할" disabled={starting()||!!editingChoice()} onChange={e=>{
-              const key=e.currentTarget.value;
-              setRole(()=>key); setModel(()=>"");
-            }}>
-              <option value={STANDALONE} selected={selection().role===STANDALONE}>단독</option>
-              <For each={roles()} keyed={r=>r.key}>{r=><option value={r().key} selected={selection().role===r().key}>{r().name}</option>}</For>
-            </Dropdown>
-            <button disabled={starting()} aria-haspopup="dialog" onClick={()=>modelDialog.showModal()}>모델</button>
-          </div>
-        </Show>
-        <button aria-label="전송" disabled={!live()||!!frame()?.first_pending||starting()||preparing()&&(!!editingChoice()||!frame()?.shell_prompt||!selection().picked)}
+        <button aria-label="전송" disabled={!live()||starting()}
           onClick={()=>void submit()}><ArrowUp/></button>
       </div>
-      <Show when={preparing()}>
-        <span class={css.guidance}>{!selection().picked?"프로젝트에 사용할 모델이 없습니다.":
-          starting()?"에이전트 시작 중…":!frame()?.shell_prompt?"셸이 준비되면 전송할 수 있습니다.":selection().fallback?"역할에 지정된 모델이 없어 전체 목록을 표시합니다.":"Enter로 전송 · Shift+Enter로 줄바꿈"}</span>
-      </Show>
       </footer>
       </div>
     </div>

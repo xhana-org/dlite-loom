@@ -543,11 +543,6 @@ export const choices = style({
   gap: space[1.5],
   minWidth: 0,
 });
-export const guidance = style({
-  textAlign: "center",
-  fontSize: font.size.xs,
-  color: color.textMuted,
-});
 export const startupDialog = style({
   background: color.surface,
   color: color.text,

@@ -26,7 +26,7 @@ export function Catalog() {
   return <>
     <div class={css.bar}>
       <strong class={css.grow}>모델 정의</strong>
-      <span class={css.muted}>공급자 → 탭 → 모델 → 탭 탭 → 추론 강도 · 용도마다 새 줄에 ? 문구 입력</span>
+      <span class={css.muted}>? : 모델 호출할 용도 정의(복수 입력 가능)</span>
     </div>
     <textarea ref={area} class={[css.paper, css.catalog]} aria-label="모델 정의" spellcheck={false}
       value={initial} onInput={commit}

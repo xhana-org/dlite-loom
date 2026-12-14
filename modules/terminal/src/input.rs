@@ -8,12 +8,9 @@ pub enum Input {
     Submit(String),
     /// A model or effort picked in chat for the running agent, applied once it is idle.
     Switch(crate::Choice),
-    /// Start an agent with this choice at the shell's prompt (a new chat), typed as its command.
+    /// Start an agent with this choice at the shell's prompt (a new session), typed as its command.
     Launch(crate::Choice),
-    /// Start the selected CLI and hold the first message for its editor.
-    LaunchChat { choice: crate::Choice, prompt: String },
     StartupKey { revision: u32, key: String },
-    CancelFirst,
     QueueReport(String),
     SendReports,
     DismissBackup,
@@ -189,7 +186,7 @@ impl Input {
                     }
                 }
             }
-            Self::StartupKey { .. } | Self::CancelFirst | Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_) | Self::Launch(_) | Self::LaunchChat { .. }
+            Self::StartupKey { .. } | Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_) | Self::Launch(_)
             | Self::QueueReport(_)
             | Self::SendReports
             | Self::DismissBackup => unreachable!(),

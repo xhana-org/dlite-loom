@@ -20,7 +20,7 @@ export type Activity = {
 export type Frame = {
   /** Session line number of rows[0]; keeps counting as the scrollback drops old rows. */
   first:number;
-  agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; first_pending:boolean; startup_menu:number|null; shell_prompt:boolean; unsent:Unsent|null; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
+  agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; startup_menu:number|null; shell_prompt:boolean; unsent:Unsent|null; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
 type Size = { cols:number; rows:number };
 /** Where something sent to the agent came from: Enter in the terminal, the chat composer, or the app itself. */
 export type Origin = "terminal"|"chat"|"engine";
@@ -40,7 +40,7 @@ export type AgentWait = "applying"|"busy"|"draft";
 export type AgentKnown = { model:boolean; effort:boolean };
 /** Prompts sent in chat that never reached the agent; `seq` grows with every new batch. */
 export type Unsent = { seq:number; texts:string[] };
-export type Input = "CancelFirst" | { StartupKey:{revision:number;key:string} } | "SendReports" | "DismissBackup" | "Expand" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Switch:Choice } | { Launch:Choice } | { LaunchChat:{choice:Choice;prompt:string} } |
+export type Input = { StartupKey:{revision:number;key:string} } | "SendReports" | "DismissBackup" | "Expand" | { QueueReport:string } | { Text:string } | { Paste:string } | { Submit:string } | { Switch:Choice } | { Launch:Choice } |
   { ChatClick:{y:number;offset:number;text:string} } | { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Every session call names its tab: each sidebar tab has its own shell. */

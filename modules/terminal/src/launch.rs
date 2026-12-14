@@ -13,6 +13,7 @@ const BUNDLED: &str = include_str!("../assets/agent-launch.json");
 const MAX_PROVIDERS: usize = 32;
 const MAX_MODELS: usize = 64;
 const MAX_EFFORTS: usize = 32;
+const MAX_RECENT: usize = 16;
 /// A custom provider takes its model the way most agent CLIs do; its effort is unknown.
 const CUSTOM_MODEL_ARGS: [&str; 2] = ["--model", "{}"];
 
@@ -162,10 +163,6 @@ impl Choice {
     }
 
     pub(crate) fn command_with(&self, custom: Option<&CustomAgents>) -> super::Result<String> {
-        self.launch_command(custom, false)
-    }
-
-    pub(crate) fn launch_command(&self, custom: Option<&CustomAgents>, trial: bool) -> super::Result<String> {
         let mut words: Vec<String> = Vec::new();
         if !self.model.is_empty() && !plain(&self.model) {
             return Err("choice");
@@ -180,7 +177,7 @@ impl Choice {
                 }
                 if !self.effort.is_empty() {
                     if self.model.is_empty() || data.effort.is_empty() || !plain(&self.effort)
-                        || !(trial || data.efforts_of(&self.model).contains(&self.effort)
+                        || !(data.efforts_of(&self.model).contains(&self.effort)
                             || custom.is_some_and(|saved| saved.levels(&self.provider, &self.model).contains(&self.effort)))
                     {
                         return Err("choice");
@@ -249,8 +246,9 @@ pub struct CustomAgents {
     models: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     efforts: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    /// Choices agents were started with, most recent first.
     #[serde(default)]
-    choice: Option<Choice>,
+    recent: Vec<Choice>,
 }
 
 /// A provider (`model: None`) or a model for a provider, as typed in chat.
@@ -349,19 +347,22 @@ impl CustomAgents {
                 }
             }
         }
-        if self.choice.as_ref().is_some_and(|c| !self.has_provider(&c.provider)) {
-            self.choice = None;
-        }
+        let saved = std::mem::take(&mut self.recent);
+        self.recent = saved.into_iter().filter(|c| self.usable(c)).collect();
     }
 
-    /// Remembers the last choice, or forgets it with `None`.
-    pub fn choose(&mut self, choice: Option<Choice>) -> super::Result<()> {
-        if let Some(c) = &choice
-            && (!self.has_provider(&c.provider) || c.command_with(Some(self)).is_err())
-        {
+    fn usable(&self, choice: &Choice) -> bool {
+        self.has_provider(&choice.provider) && choice.command_with(Some(self)).is_ok()
+    }
+
+    /// Puts a choice an agent was started with at the head of the recent list.
+    pub fn choose(&mut self, choice: Choice) -> super::Result<()> {
+        if !self.usable(&choice) {
             return Err("choice");
         }
-        self.choice = choice;
+        self.recent.retain(|c| *c != choice);
+        self.recent.insert(0, choice);
+        self.recent.truncate(MAX_RECENT);
         Ok(())
     }
 
@@ -430,18 +431,16 @@ impl CustomAgents {
                 }
             }
         }
-        let choice = self
-            .choice
-            .clone()
-            .filter(|c| self.has_provider(&c.provider) && c.command_with(Some(self)).is_ok());
-        Catalog { providers, choice }
+        let recent = self.recent.iter().filter(|c| self.usable(c)).cloned().collect();
+        Catalog { providers, recent }
     }
 }
 
 #[derive(Serialize)]
 pub struct Catalog {
     providers: Vec<Provider>,
-    choice: Option<Choice>,
+    /// Choices agents were started with, most recent first.
+    recent: Vec<Choice>,
 }
 
 #[derive(Serialize)]
@@ -551,9 +550,6 @@ impl Queue {
     }
     pub fn has_prompt(&self) -> bool {
         self.items.iter().any(|line| line.then.is_none())
-    }
-    pub fn needs_paste(&self) -> bool {
-        self.items.front().is_some_and(|line| line.text.contains(['\r', '\n']))
     }
     pub fn switching(&self) -> bool {
         self.items.iter().any(|line| line.then.is_some())
@@ -701,8 +697,10 @@ mod tests {
         assert!(custom.add(&CustomEntry { effort: None, provider: "codex.cmd".into(), model: None }).is_err());
         assert!(custom.add(&CustomEntry { effort: None, provider: "nope".into(), model: Some("m".into()) }).is_err());
         assert!(custom.add(&CustomEntry { effort: None, provider: "rm -rf".into(), model: None }).is_err());
-        custom.choose(Some(choice("gemini", "pro-3", ""))).unwrap();
-        assert!(custom.choose(Some(choice("claude", "opus", "turbo"))).is_err());
+        custom.choose(choice("claude", "opus", "")).unwrap();
+        custom.choose(choice("gemini", "pro-3", "")).unwrap();
+        custom.choose(choice("claude", "opus", "")).unwrap();
+        assert!(custom.choose(choice("claude", "opus", "turbo")).is_err());
 
         let saved = serde_json::to_string(&custom).unwrap();
         let custom: CustomAgents = serde_json::from_str(&saved).unwrap();
@@ -715,13 +713,14 @@ mod tests {
         assert_eq!(claude[4]["efforts"].as_array().unwrap().len(), 5);
         assert_eq!(providers[3]["key"], "gemini");
         assert_eq!(providers[3]["effort"], false);
-        assert_eq!(catalog["choice"]["provider"], "gemini");
+        let recent: Vec<_> = catalog["recent"].as_array().unwrap().iter().map(|c| c["provider"].as_str().unwrap()).collect();
+        assert_eq!(recent, ["claude", "gemini"]);
 
         let mut custom = custom;
         custom.remove(&CustomEntry { effort: None, provider: "gemini".into(), model: None });
         let catalog = serde_json::to_value(custom.catalog()).unwrap();
         assert_eq!(catalog["providers"].as_array().unwrap().len(), Agent::ALL.len());
-        assert!(catalog["choice"].is_null());
+        assert_eq!(catalog["recent"].as_array().unwrap().len(), 1);
     }
 
     #[test]

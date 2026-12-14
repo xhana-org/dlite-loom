@@ -47,10 +47,6 @@ globalStyle(`${card} button, ${card} input`, {
   padding: `0 ${space[3]}`,
 });
 globalStyle(`${card} button:disabled`, { opacity: 0.5 });
-globalStyle(`${card} input:focus-visible, ${card} button:focus-visible`, {
-  outline: `${stroke[2]} solid ${color.focus}`,
-  outlineOffset: stroke[1],
-});
 export const form = style({
   display: "flex",
   flexDirection: "column",
