@@ -811,20 +811,23 @@ where
 
     pub fn frame(&self, tab: &str, chat: bool) -> Option<Frame> {
         let session = self.session(tab).ok()?;
-        let mut guard = session.lock().unwrap();
-        let s = &mut *guard;
-        let mut out = Self::capture(s, chat)?;
-        // The one writer of the chat history: under the session's lock, in capture order.
-        if chat {
-            if !s.startup.started {
-                s.archive.clear();
-            }
+        Self::capture(&mut session.lock().unwrap(), chat)
+    }
+
+    // A terminal-only reader can see the last copy of a reply before a full repaint.
+    // Record it under the same session lock as a chat read.
+    fn capture(s: &mut Session<P>, chat: bool) -> Option<Frame> {
+        let mut out = Self::capture_screen(s, chat)?;
+        if !s.startup.started {
+            s.archive.clear();
+        }
+        if chat || s.startup.started {
             let cap = loom_policy::store().current().chat.history_lines as usize;
             let log = s.submitted.lock().unwrap().entries.clone();
             if let Some(first) = s.startup.from_turn {
                 s.archive.place_inputs(&mut out, &log, first);
             }
-            s.archive.publish(&out, &log, cap, &s.chat);
+            s.archive.publish(&out, &log, cap, &s.chat, s.detail);
         }
         Some(out)
     }
@@ -839,7 +842,7 @@ where
     pub fn chat_reader(&self, tab: &str) -> Option<Arc<ChatStore>> {
         Some(self.session(tab).ok()?.lock().unwrap().chat.clone())
     }
-    fn capture(s: &mut Session<P>, chat: bool) -> Option<Frame> {
+    fn capture_screen(s: &mut Session<P>, chat: bool) -> Option<Frame> {
         let mut e = s.engine.lock().unwrap();
         e.flush_sync();
         let mut log = s.submitted.lock().unwrap();
@@ -1121,6 +1124,43 @@ mod tests {
     }
 
     #[test]
+    fn full_screen_turns_survive_replacement_without_a_scrollback_or_chat_reader() {
+        let console = Console::<QuietShell>::default();
+        console.start("t", 60, 12, None).unwrap();
+        let session = console.session("t").unwrap();
+        let draw = |body: &str| {
+            let screen = format!("\x1b[H\x1b[J{body}\x1b[11;1H❯ \x1b[11;3H");
+            session.lock().unwrap().engine.lock().unwrap().feed(screen.as_bytes());
+            console.terminal_update("t", 0).unwrap();
+        };
+        draw("\x1b[?1049hbanner");
+        for (i, question) in ["first", "table", "third", "last"].iter().enumerate() {
+            console.input("t", Input::Submit(question.to_string())).unwrap();
+            let deadline = Instant::now() + std::time::Duration::from_secs(2);
+            while session.lock().unwrap().submitted.lock().unwrap().entries.len() <= i {
+                assert!(Instant::now() < deadline);
+                thread::sleep(std::time::Duration::from_millis(1));
+            }
+            draw(&format!("❯ {question}\r\nreply {i}"));
+        }
+        // The current reply outgrows even its own echo.
+        draw("reply 3 continued");
+        let view = console.chat("t", ChatCursor::default()).unwrap();
+        let json = serde_json::to_value(view).unwrap();
+        let turns = json["history"]["turns"].as_array().unwrap();
+        assert_eq!(turns.len(), 3);
+        for (i, turn) in turns.iter().enumerate() {
+            assert_eq!(turn["seq"], i);
+            assert_eq!(turn["entries"][1]["rows"][0]["runs"][0]["text"], format!("reply {i}"));
+        }
+        let blocks = &json["tail"]["blocks"];
+        assert_eq!(blocks[0]["submission"], "last");
+        assert_eq!(blocks[1]["kind"], "flow");
+        assert_eq!(blocks[1]["start"], 0);
+        assert_eq!(blocks[1]["owner"], 3);
+    }
+
+    #[test]
     fn terminal_enter_before_final_repaint_keeps_the_complete_second_message() {
         let console = Console::<QuietShell>::default();
         console.start("t", 60, 12, None).unwrap();
@@ -1153,7 +1193,8 @@ mod tests {
         let json = serde_json::to_value(view).unwrap();
         let blocks = json["tail"]["blocks"].as_array().unwrap();
         let inputs: Vec<_> = blocks.iter().filter_map(|b| b["submission"].as_str()).collect();
-        assert_eq!(inputs, ["안녕", "안녕하이하이 과일 5개만!"]);
+        assert_eq!(json["history"]["turns"][0]["entries"][0]["input"]["text"], "안녕");
+        assert_eq!(inputs, ["안녕하이하이 과일 5개만!"]);
         assert!(blocks.iter().any(|b| b["kind"] == "input" && b["start"] == 2 && b["end"] == 3));
 
         // Pasting and appending before another repaint starts a fresh submission.

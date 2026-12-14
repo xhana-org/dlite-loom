@@ -1,9 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRoot, createSignal } from "solid-js";
-import { keep } from "./chatHistory.ts";
+import { entryKey, keep, liveEntries } from "./chatHistory.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { needsGrid, proseContinuations } from "./prose.ts";
+
+test("a note follows its entry across reflow and freezing, even when another turn reuses the row",()=>{
+  const note=(owner,start)=>liveEntries([
+    {owner,start:0,kind:"input",entry:"user"},
+    {owner,start:1,kind:"gap",entry:null},
+    {owner,start,kind:"note",entry:"note"},
+    {owner,start:start+1,kind:"prompt",entry:null},
+  ]).at(-1).id;
+  assert.equal(note(3,5),note(3,20));
+  assert.equal(note(3,5),entryKey(3,1));
+  assert.notEqual(note(3,5),note(4,5));
+});
 
 test("tree output wraps across styled runs while table columns stay aligned",()=>{
   const row=(...parts)=>({aligned:true,runs:parts.map(text=>({text}))});

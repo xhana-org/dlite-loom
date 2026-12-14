@@ -134,11 +134,9 @@ pub(crate) struct Startup {
     menu: Option<(usize, usize, Option<u64>)>,
     dismissed: Option<u64>,
     arrow: Option<Instant>,
-    /// Session line number (`Frame::first` + row) where the chat starts, until the first
-    /// turn's echo shows where it really is.
-    before: usize,
-    /// The first submission of the conversation. Its echo is where the chat starts, wherever
-    /// a redraw or a resize moves it.
+    /// Hide the launch screen only until a submission is visible.
+    before: Option<usize>,
+    /// Lower bound on submission ids belonging to this conversation.
     pub(crate) from_turn: Option<u64>,
     /// The agent the user started by typing its command, when this window did not start it.
     pub(crate) agent: Option<Agent>,
@@ -214,7 +212,7 @@ impl Startup {
     pub fn start(&mut self, screen: Option<&Frame>) {
         self.started = true;
         if let Some(frame) = screen {
-            self.before = frame.first
+            self.before = Some(frame.first
                 + frame
                 .blocks
                 .iter()
@@ -226,12 +224,15 @@ impl Startup {
                             .map_or_else(|| last_content(frame).saturating_sub(1), |c| c.0)
                     },
                     |b| b.start,
-                );
+                ));
         }
     }
 
     pub fn observe(&mut self, previous: Option<&Frame>, frame: &Frame, now: Instant) -> bool {
         if self.started {
+            if self.before.is_some() && self.first_echo(frame).is_some() {
+                self.before = None;
+            }
             return false;
         }
         if frame.ended {
@@ -308,20 +309,9 @@ impl Startup {
         }
     }
 
-    /// The first chat row of a frame: the echo of the conversation's first submission, or the
-    /// row the chat started at until that echo shows.
-    pub fn output_start(&self, frame: &Frame) -> usize {
-        if !self.started {
-            return usize::MAX;
-        }
-        self.from_turn
-            .and_then(|from| {
-                frame
-                    .blocks
-                    .iter()
-                    .find(|b| b.turn == Some(from))
-            })
-            .map_or_else(|| self.before.saturating_sub(frame.first), |b| b.start)
+    fn first_echo(&self, frame: &Frame) -> Option<usize> {
+        let first = self.from_turn?;
+        frame.blocks.iter().find(|b| b.turn.is_some_and(|id| id >= first)).map(|b| b.start)
     }
 
     pub fn present(&self, frame: &mut Frame) {
@@ -351,7 +341,9 @@ impl Startup {
             }
             return;
         }
-        let before = self.output_start(frame);
+        let before = self.first_echo(frame)
+            .or_else(|| self.before.map(|line| line.saturating_sub(frame.first)))
+            .unwrap_or(0);
         frame.blocks.retain_mut(|block| {
             if block.end <= before {
                 return false;

@@ -578,8 +578,8 @@ pub struct ChatCursor {
     pub tail: u64,
 }
 
-/// Frozen history since a cursor. When `epoch` differs from the reader's, the history was
-/// rewritten (an agent redrew turns, a new agent started): the reader drops all its turns first.
+/// Frozen history since a cursor. When a new conversation changes `epoch`, the reader
+/// drops all its turns first.
 /// Then it drops those older than `first` (the cap let them go) and appends `turns`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

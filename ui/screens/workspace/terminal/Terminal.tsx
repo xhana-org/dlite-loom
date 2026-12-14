@@ -22,7 +22,7 @@ import { Snackbar } from "../../../shared/components/Snackbar";
 import { catalogModels, chatRoles, chatSelection, familyKey, modelKey, STANDALONE } from "./newChat";
 import { defaultCatalog } from "../state/models";
 import { work } from "../state/workspaceStore";
-import { keep } from "./chatHistory";
+import { entryKey, keep, liveEntries } from "./chatHistory";
 
 import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
@@ -82,9 +82,8 @@ const activityLabels = {
   editing:"프롬프트", progress:"진행 표시", group:"출력", output:"출력",
 };
 
-/** `line` is the session line of the block's first row: the same before and after its turn freezes. `calls` are
- * what its turn did, shown under it once asked for. */
-function Message(props:{block:Block; rows:Row[]; columns:number; line:number; calls?:Call[]; releaseFold:(details:HTMLDetailsElement)=>void}) {
+/** An entry keeps its id when it moves into history. Calls belong to its submission. */
+function Message(props:{block:Block; rows:Row[]; columns:number; id:string; calls?:Call[]; releaseFold:(details:HTMLDetailsElement)=>void}) {
   function Fold(){
     let details!:HTMLDetailsElement;
     onSettled(()=>()=>props.releaseFold(details));
@@ -162,7 +161,7 @@ function Message(props:{block:Block; rows:Row[]; columns:number; line:number; ca
       </Show>}
     </For>;
   }
-  return <article data-kind={kind()} data-line={props.line} data-owner={props.block.owner??undefined}>
+  return <article data-kind={kind()} data-entry={props.id} data-owner={props.block.owner??undefined}>
     <Show when={kind()!=="gap"}>
       <Show when={copyable()}>
         <button class={css.copy} data-tip="이 출력 복사" onClick={copyText}><Copy/> {copied()?"복사됨":"복사"}</button>
@@ -175,7 +174,7 @@ function Message(props:{block:Block; rows:Row[]; columns:number; line:number; ca
       <Show when={props.block.percent!==null}>
         <progress max={100} value={props.block.percent??0} aria-label="출력에 표시된 진행률"/>
       </Show>
-      <Show when={props.calls}>{calls=>
+      <Show when={kind()==="note"&&props.calls}>{calls=>
         <ol class={css.calls} data-calls aria-label="이 턴에서 읽고 실행한 것">
           <For each={calls()} keyed={false}>{call=>
             <li class={css.call}>
@@ -246,14 +245,10 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
   const [chatFrame,setChatFrame]=createSignal<Frame>();
   const frame=()=>chat()?chatFrame():terminalFrame();
-  const conversation=createMemo(()=>(chatFrame()?.blocks??[]).filter(b=>b.kind!=="prompt"&&b.kind!=="status"));
-  // Turns by their submission, other output by its session line: neither moves as the scrollback
-  // drops old rows, so a message keeps its element while new lines arrive.
-  const key=(b:Block)=>b.turn!=null?"turn "+b.turn:"line "+((chatFrame()?.first??0)+b.start);
+  const conversation=createMemo(()=>liveEntries(chatFrame()?.blocks??[]));
   // Turns frozen out of the terminal, as the backend classified them; the frame holds the rest.
   const [archived,setArchived]=createSignal<Turn[]>([]);
-  /** Tool calls shown under a fold or note, by the block's session line. */
-  const [shownCalls,setShownCalls]=createSignal<Map<number,Call[]>>(new Map());
+  const [shownCalls,setShownCalls]=createSignal<Map<string,Call[]>>(new Map());
   let cursor:ChatCursor={epoch:0,turn:null,tail:0};
   function present(next:Frame,asChat:boolean){
     if(asChat)setChatFrame(()=>next);
@@ -360,16 +355,16 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   /** Shows or hides, under a note, the tool calls its turn made as the agent logged them.
    * False when there are none to show. */
   async function showCalls(article:Element|null){
-    const line=Number((article as HTMLElement|null)?.dataset.line);
+    const id=(article as HTMLElement|null)?.dataset.entry;
     const owner=(article as HTMLElement|null)?.dataset.owner;
-    if(!article||owner===undefined||Number.isNaN(line))return false;
-    if(shownCalls().has(line)){
-      setShownCalls(map=>{const next=new Map(map);next.delete(line);return next});
+    if(!article||owner===undefined||!id)return false;
+    if(shownCalls().has(id)){
+      setShownCalls(map=>{const next=new Map(map);next.delete(id);return next});
       return true;
     }
     const calls=await readActivity(props.tab,Number(owner)).catch(()=>null);
     if(!calls?.length)return false;
-    setShownCalls(map=>new Map(map).set(line,calls));
+    setShownCalls(map=>new Map(map).set(id,calls));
     return true;
   }
   function animateFold(details:HTMLDetailsElement,opening:boolean){
@@ -1022,17 +1017,17 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       <div class={css.chatPage} inert={!chat()} aria-hidden={chat()?"false":"true"} data-preparing={preparing()?"yes":undefined} data-centered={centered()?"yes":undefined}>
       <div class={css.feed} ref={feed} hidden={centered()} onContextMenu={outputMenu}>
         <For each={archived()} keyed={turn=>turn.id}>{turn=>
-          <For each={turn().entries} keyed={false}>{entry=>
+          <For each={turn().entries} keyed={false}>{(entry,i)=>
             <div data-frozen class={css.frozen}>
               <Message columns={size.cols} block={{start:0,end:entry().rows.length,heading_end:entry().heading,percent:null,
                 entry:entry().kind,submission:entry().input?.text??null,turn:entry().turn,owner:turn().seq,kind:entry().shape}} rows={entry().rows}
-                line={entry().line} calls={shownCalls().get(entry().line)} releaseFold={releaseFold}/>
+                id={entryKey(turn().seq,i)} calls={shownCalls().get(entryKey(turn().seq,i))} releaseFold={releaseFold}/>
             </div>}
           </For>}
         </For>
-        <For each={conversation()} keyed={key}>{block=>
-          <Message columns={size.cols} block={block()} rows={chatFrame()!.rows} line={chatFrame()!.first+block().start}
-            calls={shownCalls().get(chatFrame()!.first+block().start)} releaseFold={releaseFold}/>}
+        <For each={conversation()} keyed={b=>b.id}>{block=>
+          <Message columns={size.cols} block={block()} rows={chatFrame()!.rows} id={block().id}
+            calls={shownCalls().get(block().id)} releaseFold={releaseFold}/>}
         </For>
         <Show when={unsent()[0]}>{text=>
           <div>
