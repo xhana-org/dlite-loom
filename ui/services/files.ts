@@ -14,10 +14,9 @@ export const saveProject = (token: string | null, data: FileData) =>
   invoke<Target | null>("save_project", { token, data });
 
 export type Layout = Pick<FileData, "positions"> & {baseline: FileData["positions"]};
-export const loadLayout = (key:string) => call<Layout | null>("load_layout",{key});
-export const saveLayout = (key:string, layout:Layout | null) => call<void>("save_layout",{key,layout});
-export const loadPreset = (key:string) => call<FileData | null>("load_preset",{key});
-export const savePreset = (key:string, preset:FileData | null) => call<void>("save_preset",{key,preset});
+export const loadLayout = (key:string) => call<[number,Layout | null]>("load_layout",{key});
+export const saveLayout = (key:string, layout:Layout | null, revision:number) => call<number>("save_layout",{key,layout,revision});
+export const loadPreset = (key:string) => call<[number,FileData | null]>("load_preset",{key});
+export const savePreset = (key:string, preset:FileData | null, revision:number) => call<number>("save_preset",{key,preset,revision});
 
 export const defaultReportDirectory = () => call<string>("default_report_directory");
-export const pickReportDirectory = () => invoke<string | null>("pick_report_directory");

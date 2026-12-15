@@ -17,7 +17,7 @@ impl Service for Fake {
             "local-secret" if reach == Reach::Local => Principal::Local,
             "peer-token" if reach == Reach::Peer("device-key") => Principal::Device { id: 3, scope: Scope::View },
             "view-token" => Principal::Device { id: 1, scope: Scope::View },
-            "input-token" => Principal::Device { id: 2, scope: Scope::Input },
+            "manage-token" => Principal::Device { id: 2, scope: Scope::Manage },
             _ => Principal::Anonymous,
         }
     }
@@ -25,7 +25,7 @@ impl Service for Fake {
         Some(match name {
             "ping" => Access::Public,
             "look" => Access::Device(Scope::View),
-            "type" => Access::Device(Scope::Input),
+            "type" => Access::Device(Scope::Manage),
             "admin" => Access::Local,
             _ => return None,
         })
@@ -121,7 +121,7 @@ async fn only_allowed_hosts_are_served() {
     assert!(get(port, "/.env", REMOTE).await.starts_with("HTTP/1.1 404"));
     assert!(get(port, "/missing.js", REMOTE).await.starts_with("HTTP/1.1 404"));
     let version = get(port, "/api/version", REMOTE).await;
-    assert!(version.contains("\"protocol\":1"), "{version}");
+    assert!(version.contains("\"protocol\":2"), "{version}");
 }
 
 #[tokio::test]
@@ -183,7 +183,7 @@ async fn every_call_is_checked() {
     assert_eq!(call(&mut view, 1, "look").await["id"], 1);
     assert_eq!(call(&mut view, 2, "type").await["err"], "DENIED");
     assert_eq!(call(&mut view, 3, "admin").await["err"], "DENIED");
-    let (mut input, _) = signed_in(port, Some("input-token"), &[]).await;
+    let (mut input, _) = signed_in(port, Some("manage-token"), &[]).await;
     assert!(call(&mut input, 1, "type").await.get("ok").is_some());
     assert_eq!(call(&mut input, 2, "admin").await["err"], "DENIED");
 }
@@ -200,7 +200,7 @@ async fn events_follow_access_and_revoking_closes_the_socket() {
     assert_eq!(next(&mut local).await["name"], "shared");
     assert_eq!(next(&mut view).await["name"], "shared");
     // A changed scope: only that device signs in again, and is told so with the resync code.
-    let (mut input, _) = signed_in(port, Some("input-token"), &[]).await;
+    let (mut input, _) = signed_in(port, Some("manage-token"), &[]).await;
     host.resync(|_, p| matches!(p, Principal::Device { id: 2, .. }));
     assert_eq!(next(&mut input).await["code"], CLOSE_SLOW);
     assert!(call(&mut view, 8, "look").await.get("ok").is_some());

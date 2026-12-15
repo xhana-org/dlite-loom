@@ -84,6 +84,9 @@ pub struct Config {
 pub(crate) struct Core {
     dir: PathBuf,
     secret: String,
+    workspaces: loom_storage_io::Revision,
+    layouts: loom_storage_io::Revision,
+    presets: loom_storage_io::Revision,
     terminal: Terminal,
     quota: Quota,
     logs: agent_sessions::AgentLogs,
@@ -156,10 +159,9 @@ pub fn access(name: &str) -> Option<Access> {
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
-        // Input drives a shell, which can already read what the shell can.
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link"
-        | "save_agent_choice" | "agent_entry_point" => Access::Device(Input),
-        "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_preset" | "save_usage_history"
+        | "save_agent_choice" | "agent_entry_point" | "host_folders"
+        | "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
@@ -308,6 +310,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let core = Arc::new(Core {
         dir: config.data,
         secret,
+        workspaces: Default::default(),
+        layouts: Default::default(),
+        presets: Default::default(),
         terminal: Terminal::default(),
         quota: Quota::default(),
         logs: agent_sessions::AgentLogs::default(),

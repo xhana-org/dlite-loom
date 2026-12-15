@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { closeDialog, openDialog } from "../interactions/dialog";
 import { buildSettingsDialog } from "../interactions/dialogs";
 import { changeSetting, settingsView } from "../state/settings";
-import { currentStatus } from "../../../services/host";
+import { can, currentStatus } from "../../../services/host";
 import { native } from "../../../services/native";
 import {
   installWay,
@@ -140,6 +140,7 @@ export function openSettings() {
       failure: failure(),
       save: (key, value) => {
         setFailure(() => "");
+        if (!can("manage")) { setFailure(() => "설정 변경에는 완전 권한이 필요합니다."); return; }
         changeSetting(key, value as never).catch(() =>
           setFailure(() => "저장하지 못했어요. 잠시 뒤 다시 해 주세요."),
         );

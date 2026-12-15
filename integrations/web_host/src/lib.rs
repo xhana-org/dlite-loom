@@ -41,7 +41,7 @@ use std::{
 use tokio::sync::{Notify, mpsc, watch};
 
 /// Bumped when a message changes shape; a client on another protocol is told to reload.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Frames a socket may have waiting to be sent.
 pub const SEND_QUEUE: usize = 256;
 /// Calls a socket may have running at once.

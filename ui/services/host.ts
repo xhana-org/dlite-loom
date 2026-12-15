@@ -9,9 +9,9 @@ import { adoptLink, dropTicket, easyTarget, shareLink, type EasyProblem, type Wi
 // host would refuse.
 
 /** Must match web_host::PROTOCOL_VERSION. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
-export type Scope = "view"|"input"|"manage";
+export type Scope = "view"|"manage";
 export type Principal = { kind:"local" } | { kind:"device"; device:string; scope:Scope } | { kind:"anonymous" };
 export type Versions = { app:string; protocol:number; asset:string };
 /**
@@ -52,7 +52,7 @@ function spendTicket() {
 }
 const TOKEN_KEY = easy ? `loom.device.${easy.host}` : "loom.device";
 const RELOAD_KEY = "loom.reloadedFor";
-const RANK: Record<Scope,number> = { view:0, input:1, manage:2 };
+const RANK: Record<Scope,number> = { view:0, manage:1 };
 
 let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, versions:null, problem:null };
 const watchers = new Set<(status:Status)=>void>();
@@ -295,4 +295,11 @@ export function listen<T>(name: string, heard:(data:T)=>void): Promise<() => voi
   const handler = heard as (data:unknown)=>void;
   set.add(handler);
   return Promise.resolve(() => { set.delete(handler); });
+}
+
+/** Events invalidate a snapshot. Every authenticated connection starts with a fresh read. */
+export function watchRecord(event:string, refresh:(revision?:number)=>void) {
+  const off = listen<number>(event, refresh);
+  const stop = watchStatus(s => { if (s.link === "open") refresh(); });
+  return () => { stop(); void off.then(dispose=>dispose()); };
 }

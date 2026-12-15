@@ -161,13 +161,11 @@ pub trait AgentSessions {
 // Remote access: who may call the host and how a loopback server is reached from the user's
 // own devices. Owner: the remote_access module (devices and their scopes, the exposure state).
 
-/// How far a paired device may reach. Each level includes the ones before it:
-/// `View` reads, `Input` also drives sessions, `Manage` also changes app settings and layout.
+/// View reads. Manage also drives sessions and edits shared data.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum Scope {
     View,
-    Input,
     Manage,
 }
 
@@ -297,11 +295,9 @@ mod tests {
     #[test]
     fn scopes_include_the_ones_below_and_local_reaches_everything() {
         use super::{Access, Principal, Scope};
-        let input: Principal<u8> = Principal::Device { id: 1, scope: Scope::Input };
-        assert!(input.allows(Access::Device(Scope::View)));
-        assert!(input.allows(Access::Device(Scope::Input)));
-        assert!(!input.allows(Access::Device(Scope::Manage)));
-        assert!(!input.allows(Access::Local));
+        let view: Principal<u8> = Principal::Device { id: 1, scope: Scope::View };
+        assert!(view.allows(Access::Device(Scope::View)));
+        assert!(!view.allows(Access::Device(Scope::Manage)));
         let manage: Principal<u8> = Principal::Device { id: 1, scope: Scope::Manage };
         assert!(!manage.allows(Access::Local));
         assert!(Principal::<u8>::Local.allows(Access::Local));

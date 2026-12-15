@@ -187,11 +187,12 @@ test("a paired device's scope is changed from its row", () => {
     setScope: (device, scope) => changed.push([device, scope]), revoke() {}, close() {},
   });
   const row = view.sections.find((s) => s.id === "device:d1");
-  assert.equal(row.aside, "조회");
+  assert.equal(row.aside, "조회 전용");
   const scope = row.items.find((i) => i.id === "scope");
   assert.equal(scope.value, "view");
-  scope.pick("input");
-  assert.deepEqual(changed, [["d1", "input"]]);
+  assert.deepEqual(scope.options.map(o => o.value), ["view","manage"]);
+  scope.pick("manage");
+  assert.deepEqual(changed, [["d1", "manage"]]);
 });
 
 test("the install offer asks the browser, or lists the steps where it cannot", () => {

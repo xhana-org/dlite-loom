@@ -108,11 +108,6 @@ async fn import_script() -> Result<Option<(String, String, String)>, &'static st
 }
 
 #[tauri::command]
-async fn pick_report_directory() -> Result<Option<std::path::PathBuf>, &'static str> {
-    tauri::async_runtime::spawn_blocking(loom_file::pick_report_directory).await.map_err(|_| "PICK")
-}
-
-#[tauri::command]
 async fn pick_script() -> Result<Option<std::path::PathBuf>, &'static str> {
     tauri::async_runtime::spawn_blocking(loom_file::pick_script).await.map_err(|_| "PICK")
 }
@@ -145,11 +140,6 @@ fn terminal_drop_text(paths: Vec<std::path::PathBuf>) -> Result<String, &'static
 #[tauri::command]
 async fn workspace_pick_folder() -> Result<Option<(std::path::PathBuf, String)>, &'static str> {
     tauri::async_runtime::spawn_blocking(loom_file::pick_workspace_folder).await.map_err(|_| "PICK")
-}
-
-#[tauri::command]
-async fn git_pick_folder() -> Result<Option<std::path::PathBuf>, &'static str> {
-    tauri::async_runtime::spawn_blocking(loom_file::pick_repository_folder).await.map_err(|_| "PICK")
 }
 
 /// Where the window may go: the host's own pages (or the dev server in development).
@@ -243,14 +233,12 @@ pub fn run() {
             save_project,
             export_bundle,
             import_script,
-            pick_report_directory,
             pick_script,
             run_script,
             import_documents,
             inspect_files,
             terminal_drop_text,
-            workspace_pick_folder,
-            git_pick_folder
+            workspace_pick_folder
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

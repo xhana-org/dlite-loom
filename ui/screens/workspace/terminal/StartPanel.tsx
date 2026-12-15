@@ -4,8 +4,8 @@ import Play from "@lucide/solid/icons/play";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { gitOverview, switchBranch, type GitOverview } from "../../../services/git";
-import { native } from "../../../services/native";
-import { pickWorkspaceFolder } from "../../../services/workspaces";
+import { can } from "../../../services/host";
+import { pickWorkspaceFolder } from "../FolderPicker";
 import { asProblem, problemText } from "../git/format";
 import { STANDALONE, type ChatRole } from "./newChat";
 import * as css from "./StartPanel.css";
@@ -52,14 +52,14 @@ export function StartPanel(props:{
   }
   return <div class={css.panel}>
     <div class={css.row}>
-      <Show when={native&&props.openProject} fallback={
+      <Show when={can("manage")&&props.openProject} fallback={
         <span class={css.project} data-tip={root()??undefined}><FolderOpen aria-hidden="true"/>{rootName()}</span>}>
         <button class={css.project} data-tip={(root()??"홈 폴더")+" · 다른 폴더는 새 워크스페이스로 열기"}
           disabled={props.disabled} onClick={()=>void changeProject()}><FolderOpen aria-hidden="true"/>{rootName()}</button>
       </Show>
       <GitBranch aria-hidden="true"/>
       <Show when={overview()} fallback={<span class={css.muted}>Git 저장소 아님</span>}>
-        <Dropdown data-dropdown="quiet" aria-label="작업 브랜치" disabled={props.disabled||switching()}
+        <Dropdown data-dropdown="quiet" aria-label="작업 브랜치" disabled={!can("manage")||props.disabled||switching()}
           onChange={e=>void switchTo(e.currentTarget.value)}>
           <Show when={!head()?.branch}>
             <option value="" selected>detached {head()?.oid?.slice(0,7)??""}</option>

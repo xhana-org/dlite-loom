@@ -1,6 +1,7 @@
-import { native } from "../../../services/native";
+import { can } from "../../../services/host";
 import { createSignal, For, Show } from "solid-js";
-import { pickWorkspaceFolder, type Layout, type WorkspaceEntry } from "../../../services/workspaces";
+import { pickWorkspaceFolder } from "../FolderPicker";
+import type { Layout, WorkspaceEntry } from "../../../services/workspaces";
 import { openMenu } from "../interactions/contextMenu";
 import { buildSidebarMenu, buildTabMenu, buildWorkspaceMenu, type SidebarMenuHandlers } from "../interactions/menus";
 import * as ops from "../state/workspaces";
@@ -72,7 +73,7 @@ export function Sidebar(props:{
   /** A name that renames on double-click; a plain click bubbles to its row. */
   function Name(p:{id:string; name:string; class:string; title?:string; current?:boolean}) {
     return <Show when={editing() === p.id} fallback={
-      <button class={p.class} aria-current={p.current ? "true" : undefined} data-tip={p.title} onDblClick={() => setEditing(p.id)}>{p.name}</button>
+      <button class={p.class} aria-current={p.current ? "true" : undefined} data-tip={p.title} onDblClick={() => can("manage") && setEditing(p.id)}>{p.name}</button>
     }>
       <input class={css.rename} value={p.name} aria-label="이름" maxlength={48}
         ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
@@ -86,25 +87,28 @@ export function Sidebar(props:{
   }
   function workspaceMenu(e:MouseEvent, w:WorkspaceEntry) {
     e.stopPropagation();
+    if (!can("manage")) return;
     const entries = buildWorkspaceMenu({
       id:w.id, hasFolder:!!w.folder, collapsed:w.collapsed, canAddTab:w.tabs.length < ops.MAX_TABS,
-      onlyOne:props.layout.workspaces.length === 1, tabs:w.tabs.length, handlers, noPicker:!native,
+      onlyOne:props.layout.workspaces.length === 1, tabs:w.tabs.length, handlers,
     });
     if(openMenu(e.clientX, e.clientY, entries))e.preventDefault();
   }
   function tabMenu(e:MouseEvent, w:WorkspaceEntry, tab:string) {
+    if (!can("manage")) return;
     e.stopPropagation();
     if(openMenu(e.clientX, e.clientY, buildTabMenu({ id:tab, hasOthers:w.tabs.length > 1, handlers })))e.preventDefault();
   }
   function emptyMenu(e:MouseEvent) {
+    if (!can("manage")) return;
     const canAdd = props.layout.workspaces.length < ops.MAX_WORKSPACES;
-    if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers, noPicker:!native })))e.preventDefault();
+    if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers })))e.preventDefault();
   }
   return <aside id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
     <header class={css.title}>
       <span>워크스페이스</span>
       <button class={css.icon} data-tip="폴더로 새 워크스페이스" aria-label="새 워크스페이스"
-        disabled={props.layout.workspaces.length >= ops.MAX_WORKSPACES}
+        disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><Plus/></button>
     </header>
     <ul class={css.list}>
@@ -120,7 +124,7 @@ export function Sidebar(props:{
                 <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
                 {w().tabs.length || ""}
               </span>
-              <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={w().tabs.length >= ops.MAX_TABS}
+              <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
                 onClick={e => { e.stopPropagation(); handlers.addTab(w().id); }}><Plus/></button>
             </span>
           </div>
@@ -137,7 +141,7 @@ export function Sidebar(props:{
                   onContextMenu={e => tabMenu(e, w(), t().id)}
                   onClick={() => { if(editing() !== t().id)props.openTab(t().id); }}
                   onMouseDown={e => { if(e.button === 1)e.preventDefault(); }}
-                  onMouseUp={e => { if(e.button === 1){ e.preventDefault(); handlers.closeTab(t().id); } }}>
+                  onMouseUp={e => { if(can("manage") && e.button === 1){ e.preventDefault(); handlers.closeTab(t().id); } }}>
                   <Show when={children().length} fallback={
                     <span class={css.glyph}><Show when={t().parent} fallback={<SquareTerminal/>}><Bot/></Show></span>
                   }>
@@ -150,7 +154,7 @@ export function Sidebar(props:{
                   <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
                   <Show when={!t().parent}>
                     <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 터미널 추가"
-                      disabled={w().tabs.length >= ops.MAX_TABS}
+                      disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
                       onClick={e => {
                         e.stopPropagation();
                         const id = newId();
@@ -158,7 +162,7 @@ export function Sidebar(props:{
                         props.openTab(id);
                       }}><Plus/></button>
                   </Show>
-                  <button class={css.close} aria-label={t().name + " 닫기"} data-tip={children().length ? "터미널만 닫기 · 워커 유지" : "터미널 닫기(셸 종료)"}
+                  <button disabled={!can("manage")} class={css.close} aria-label={t().name + " 닫기"} data-tip={children().length ? "터미널만 닫기 · 워커 유지" : "터미널 닫기(셸 종료)"}
                     onClick={e => { e.stopPropagation(); handlers.closeTab(t().id); }}><Cross/></button>
                 </li>;
               }}</For>

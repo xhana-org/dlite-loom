@@ -11,6 +11,12 @@ use std::path::PathBuf;
 
 type Answer = Result<Value, Value>;
 
+fn changed(core: &Core, event: &'static str, revision: Result<u64, &'static str>) -> Answer {
+    let revision = revision.map_err(|e| json!(e))?;
+    core.publish(event, Access::Device(Scope::View), json!(revision));
+    ok(revision)
+}
+
 fn args<T: DeserializeOwned>(value: Value) -> Result<T, Value> {
     serde_json::from_value(value).map_err(|_| json!("ARGS"))
 }
@@ -83,6 +89,7 @@ struct Activity {
 
 #[derive(Deserialize)]
 struct SavePreset {
+    revision: u64,
     key: String,
     preset: Option<skill_bake::Document>,
 }
@@ -105,6 +112,7 @@ struct LayoutKey {
 
 #[derive(Deserialize)]
 struct SaveLayout {
+    revision: u64,
     key: String,
     layout: Option<skill_bake::Layout>,
 }
@@ -127,6 +135,7 @@ struct ChoiceArgs {
 
 #[derive(Deserialize)]
 struct Workspaces {
+    revision: u64,
     layout: loom_workspace::Layout,
 }
 
@@ -326,38 +335,40 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "plan_export" => ok(skill_bake::plan_export(&args::<Data>(a)?.data)),
         "default_report_directory" => ok(loom_storage_io::default_report_directory()),
+        "host_folders" => done(loom_file::folders(args(a)?)),
         "load_layout" => {
             let key = args::<LayoutKey>(a)?.key;
-            done(core.data().access(Record::Layouts, |path| {
+            done(core.layouts.read(|| core.data().access(Record::Layouts, |path| {
                 loom_file::read_app_json::<skill_bake::Layouts>(path).map(|mut records| records.remove(&key))
-            }))
+            })))
         }
         "save_layout" => {
             let a: SaveLayout = args(a)?;
-            done(core.data().access(Record::Layouts, |path| {
-                loom_file::update_app_json(path, |records: &mut skill_bake::Layouts| match a.layout {
-                    Some(layout) => { records.insert(a.key, layout); }
-                    None => { records.remove(&a.key); }
+            changed(core, "layouts-changed", core.layouts.commit(a.revision, || {
+                core.data().access(Record::Layouts, |path| {
+                    loom_file::update_app_json(path, |records: &mut skill_bake::Layouts| match a.layout {
+                        Some(layout) => { records.insert(a.key, layout); }
+                        None => { records.remove(&a.key); }
+                    })
                 })
             }))
         }
         "load_preset" => {
-            let key = args::<LayoutKey>(a)?.key;
-            let source = core.data().preset_source(&key);
-            done(loom_file::read_app_json::<Option<skill_bake::Document>>(&source))
+            let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
+            done(core.presets.read(|| loom_file::read_app_json::<Option<skill_bake::Document>>(&source)))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;
             let source = core.data().preset_source(&a.key);
             let published = core.data().preset_published(&a.key);
-            done(match a.preset {
-                Some(preset) => (|| {
+            changed(core, "presets-changed", core.presets.commit(a.revision, || match a.preset {
+                Some(preset) => {
                     let files = skill_bake::publish_entries(&preset)?;
-                    loom_file::write_app_json(&source, &preset)?;
-                    loom_file::write_published(&published, files)
-                })(),
+                    loom_file::write_published(&published, files)?;
+                    loom_file::write_app_json(&source, &preset)
+                }
                 None => loom_file::remove_preset_files(&source, &published),
-            })
+            }))
         }
         "usage_history" => done(core.data().access(Record::ModelUsage, loom_file::read_app_json::<UsageHistory>)),
         "save_usage_history" => {
@@ -444,14 +455,15 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             done(result)
         }
 
-        "workspace_layout" => {
-            let layout: Result<loom_workspace::Layout, _> = core.data().access(Record::Workspaces, loom_file::read_app_json);
-            done(layout.map(loom_workspace::Layout::normalized))
-        }
+        "workspace_layout" => done(core.workspaces.read(|| {
+            core.data().access(Record::Workspaces, loom_file::read_app_json).map(loom_workspace::Layout::normalized)
+        })),
         "save_workspace_layout" => {
-            let layout = args::<Workspaces>(a)?.layout.normalized();
-            core.data().access(Record::Workspaces, |path| loom_file::write_app_json(path, &layout)).map_err(|e| json!(e))?;
-            ok(layout)
+            let a = args::<Workspaces>(a)?;
+            let layout = a.layout.normalized();
+            changed(core, "workspaces-changed", core.workspaces.commit(a.revision, || {
+                core.data().access(Record::Workspaces, |path| loom_file::write_app_json(path, &layout))
+            }))
         }
 
         "quota_snapshot" => ok(core.quota.snapshot()),
@@ -622,8 +634,11 @@ mod tests {
     #[test]
     fn levels() {
         use loom_contract::{Access, Scope};
+        for name in ["host_folders", "save_workspace_layout", "save_layout", "save_preset"] {
+            assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
+        }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
-        assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Input)));
+        assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));
         assert_eq!(crate::access("remote_enable"), Some(Access::Local));
         assert_eq!(crate::access("remote_revoke"), Some(Access::Local));
@@ -632,7 +647,7 @@ mod tests {
         assert_eq!(crate::access("push_test"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
         for native in ["open_project", "save_project", "export_bundle", "run_script", "pick_script", "import_script",
-            "import_documents", "inspect_files", "workspace_pick_folder", "git_pick_folder", "pick_report_directory", "save_window"] {
+            "import_documents", "inspect_files", "workspace_pick_folder", "save_window"] {
             assert_eq!(crate::access(native), None, "{native}");
         }
     }

@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { call } from "./host";
 
 /** GIT_MISSING · GIT_REFUSED (detail = git's own message) · GIT_FAILED · GIT_NAME, or a storage code. */
@@ -25,7 +24,6 @@ export type GitLine = { kind:"context"|"added"|"removed"|"no-newline"; text:stri
 export type GitHunk = { old_start:number; old_lines:number; new_start:number; new_lines:number; section:string; lines:GitLine[] };
 export type GitPatch = { hunks:GitHunk[]; truncated:boolean };
 
-export const pickGitFolder = () => invoke<string|null>("git_pick_folder");
 /** The repository holding `folder` (the shown workspace's folder), else the saved working folder. */
 export const gitOverview = (folder:string|null) => call<GitOverview|null>("git_overview",{folder});
 export const openGitFolder = (folder:string) => call<GitOverview>("git_open",{folder});

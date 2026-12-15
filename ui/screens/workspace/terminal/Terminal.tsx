@@ -789,7 +789,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   let confirmChoice!:HTMLButtonElement;
   function menuKey(key:string){
     const revision=frame()?.startup_menu;
-    if(revision!=null&&live()&&can("input"))void write({StartupKey:{revision,key}});
+    if(revision!=null&&live()&&can("manage"))void write({StartupKey:{revision,key}});
   }
   createEffect(()=>!!question(),open=>{
     if(!open)return;
@@ -920,7 +920,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       setArchived(()=>[]);
       setShownCalls(()=>new Map());
       // A view-only device reads the running session; starting one is input.
-      const loaded=can("input")?await start(props.tab,size,props.directory):true;
+      const loaded=can("manage")?await start(props.tab,size,props.directory):true;
       if(!loaded)setError(()=>"terminal-patterns.json을 읽거나 적용할 수 없어 기본 규칙을 사용합니다.");
       if(disposed)return;
       setLive(()=>true);
@@ -1008,7 +1008,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       onKeyDown={e=>{
         if((["ArrowUp","ArrowDown"].includes(e.key)||frame()?.binary_choice&&["y","n"].includes(e.key))&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.isComposing){
           e.preventDefault();menuKey(e.key);
-          if(live()&&can("input")&&e.key.startsWith("Arrow"))confirmChoice?.focus();
+          if(live()&&can("manage")&&e.key.startsWith("Arrow"))confirmChoice?.focus();
         }
       }}>
       <strong>터미널 선택 요청</strong>
@@ -1019,7 +1019,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       </div>
       <div class={css.choices}>
         <button onClick={()=>switchMode(false)}>터미널에서 보기</button>
-        <Show when={live()&&can("input")}>
+        <Show when={live()&&can("manage")}>
           <Show when={frame()?.binary_choice}>
             <button onClick={()=>menuKey("n")}>N</button>
             <button onClick={()=>menuKey("y")}>Y</button>
@@ -1146,7 +1146,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
         <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
       </Show>
       <Show when={preparing()}>
-        <StartPanel folder={props.directory} active={props.active&&chat()} ready={live()&&can("input")&&!!frame()?.shell_prompt&&!!selection().picked}
+        <StartPanel folder={props.directory} active={props.active&&chat()} ready={live()&&can("manage")&&!!frame()?.shell_prompt&&!!selection().picked}
           disabled={starting()} roles={roles()} role={selection().role}
           pickRole={key=>{setRole(()=>key);setModel(()=>"")}}
           model={selection().picked?[selection().picked!.provider,selection().picked!.model,selection().picked!.effort].filter(Boolean).join(" · "):""}
@@ -1154,7 +1154,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           onRoot={root=>setGitRoot(()=>root)} onError={message=>setError(()=>message)} openProject={props.openProject}/>
       </Show>
       <div class={css.compose} hidden={preparing()}>
-        <textarea ref={composer} rows={1} disabled={!live()||!can("input")} aria-label="셸에 보낼 내용"
+        <textarea ref={composer} rows={1} disabled={!live()||!can("manage")} aria-label="셸에 보낼 내용"
           placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":
             pendingRole()?`첫 메시지 앞에 role: ${pendingRole()} 이(가) 붙습니다　·　Shift+Enter 줄바꿈`:"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>

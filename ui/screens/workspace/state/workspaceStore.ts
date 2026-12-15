@@ -33,6 +33,9 @@ import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
 import { loadPreset, savePreset, type FileData } from "../../../services/files";
 const initial = routingSample();
+let presetRevision:number|undefined;
+let publishing = false;
+let presetRead = 0;
 function pickChoice(c: Pick<ModelChoice, "provider" | "model" | "effort">): ModelChoice {
   return { provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) };
 }
@@ -49,10 +52,6 @@ const [state, update] = createStore({
 });
 {
   void graphRules().then((rules) => work.useRules(rules), () => {});
-  void loadPreset(presetId).then((saved) => {
-    if (!saved || state.generation || state.revision) return;
-    work.load(saved);
-  }, () => {});
 }
 function set(fn: (s: ReturnType<typeof sample>) => void) {
   update((s) => {
@@ -294,11 +293,31 @@ export const work = {
     });
     return null;
   },
+  async loadUserPreset(accept:()=>boolean, version?:number) {
+    if (publishing || (version !== undefined && version === presetRevision)) return false;
+    const ticket = ++presetRead;
+    const [revision,saved] = await loadPreset(presetId);
+    if (ticket !== presetRead || publishing || revision === presetRevision) return false;
+    const initialRead = presetRevision === undefined;
+    if (!accept()) throw "STALE";
+    presetRevision = revision;
+    if (initialRead && !saved) return false;
+    work.load(saved ?? routingSample());
+    return true;
+  },
   async saveUserPreset() {
-    await savePreset(presetId, work.capture());
+    if (presetRevision === undefined || publishing) throw "BUSY";
+    publishing = true;
+    presetRead++;
+    try { presetRevision = await savePreset(presetId, work.capture(),presetRevision); }
+    finally { publishing = false; }
   },
   async resetUserPreset() {
-    await savePreset(presetId, null);
+    if (presetRevision === undefined || publishing) throw "BUSY";
+    publishing = true;
+    presetRead++;
+    try { presetRevision = await savePreset(presetId, null,presetRevision); }
+    finally { publishing = false; }
     work.load(routingSample());
   },
   patch(p: Patch) {

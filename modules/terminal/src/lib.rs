@@ -133,8 +133,7 @@ pub enum Writer {
     Device(String),
 }
 
-/// A device's input waits this long after someone else typed into the same session; the
-/// desktop's never waits.
+/// A session stays with its active writer until idle.
 pub const HOLD: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The last writer of a session and when it typed.
@@ -144,7 +143,7 @@ struct Hold(Option<(Writer, Instant)>);
 impl Hold {
     /// Whether `by` may type now; if so it becomes the writer.
     fn take(&mut self, by: &Writer, now: Instant) -> bool {
-        if let (Writer::Device(_), Some((writer, at))) = (by, &self.0)
+        if let Some((writer, at)) = &self.0
             && writer != by
             && now.duration_since(*at) < HOLD
         {
@@ -434,8 +433,7 @@ where
     pub fn input(&self, tab: &str, input: Input) -> Result<()> {
         self.input_with_catalog(tab, &Writer::Desktop, input, || Err("choice"))
     }
-    /// Input from `by`. A device's is refused (`held`) while someone else typed within [`HOLD`];
-    /// the desktop's always goes through.
+    /// Other writers receive held while the session is active.
     pub fn input_with_catalog(&self, tab: &str, by: &Writer, input: Input, load: impl FnOnce() -> Result<CustomAgents>) -> Result<()> {
         // Only an effort outside the bundled list needs the saved catalog. Read before locking the PTY.
         let custom = match &input {
@@ -1865,18 +1863,19 @@ mod hold_tests {
     use super::*;
 
     #[test]
-    fn the_desktop_types_first_and_a_device_waits_its_turn() {
+    fn the_active_writer_keeps_the_session_until_idle() {
         let (mut hold, t) = (Hold::default(), Instant::now());
         let phone = Writer::Device("phone".into());
         let tablet = Writer::Device("tablet".into());
         assert!(hold.take(&phone, t));
         assert!(hold.take(&phone, t + HOLD / 2));
-        // Another device waits while the phone is typing; the desktop never does.
+        // Other writers wait while the phone is typing.
         assert!(!hold.take(&tablet, t + HOLD / 2));
-        assert!(hold.take(&Writer::Desktop, t + HOLD / 2));
-        assert!(!hold.take(&phone, t + HOLD));
+        assert!(!hold.take(&Writer::Desktop, t + HOLD / 2));
+        assert!(hold.take(&Writer::Desktop, t + HOLD + HOLD / 2));
+        assert!(!hold.take(&phone, t + HOLD * 2));
         // Once the desktop has been quiet for HOLD, a device may type again.
-        assert!(hold.take(&phone, t + HOLD / 2 + HOLD));
-        assert!(!hold.take(&tablet, t + HOLD / 2 + HOLD));
+        assert!(hold.take(&phone, t + HOLD * 3));
+        assert!(!hold.take(&tablet, t + HOLD * 3));
     }
 }

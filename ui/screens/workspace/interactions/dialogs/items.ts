@@ -402,16 +402,11 @@ export type RemoteDialogSectionId =
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
   [
-    { value: "view", label: "조회", hint: "화면과 진행 상황을 조회만 할 수 있습니다." },
-    {
-      value: "input",
-      label: "입력",
-      hint: "터미널 읽기, 쓰기가 가능합니다.",
-    },
+    { value: "view", label: "조회 전용", hint: "화면과 진행 상황을 조회만 할 수 있습니다." },
     {
       value: "manage",
-      label: "관리",
-      hint: "신규기기 연결을 제외한 모든 기능을 사용할 수 있습니다.",
+      label: "완전 권한",
+      hint: "PC 폴더 탐색, 터미널 입력, 저장 및 설정 변경을 허용합니다. 기기 관리는 PC에서만 가능합니다.",
     },
   ];
 const scopeName = (scope: Scope) =>

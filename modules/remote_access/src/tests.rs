@@ -122,10 +122,10 @@ fn the_token_is_given_once_and_only_its_hash_is_saved() {
     let request = remote.claim(&code.code, "Pixel\n\u{7}  Chrome", 0).unwrap();
     assert_eq!(remote.collect(&request, 0), Collected::Waiting);
     assert_eq!(remote.requests(0).len(), 1);
-    let device = remote.approve(&request, Scope::Input, 0, |s| { *saved.borrow_mut() = s.clone(); Ok(()) }).unwrap();
+    let device = remote.approve(&request, Scope::Manage, 0, |s| { *saved.borrow_mut() = s.clone(); Ok(()) }).unwrap();
     assert_eq!(device.name, "Pixel  Chrome");
     let token = match remote.collect(&request, 1) {
-        Collected::Approved { token, scope, .. } => { assert_eq!(scope, Scope::Input); token }
+        Collected::Approved { token, scope, .. } => { assert_eq!(scope, Scope::Manage); token }
         other => panic!("{other:?}"),
     };
     assert_eq!(remote.collect(&request, 1), Collected::Gone);
@@ -133,7 +133,7 @@ fn the_token_is_given_once_and_only_its_hash_is_saved() {
     assert_eq!(saved.devices.len(), 1);
     assert!(!saved.devices[0].token_hash.contains(&token));
     assert_ne!(saved.devices[0].token_hash, token);
-    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((device.id, Scope::Input)));
+    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((device.id, Scope::Manage)));
     assert_eq!(remote.authenticate("guess", None, 2, ok), None);
 }
 
@@ -143,8 +143,8 @@ fn the_desktop_changes_what_a_device_may_do() {
     let (id, token) = pair(&remote, Scope::View, 0);
     assert_eq!(remote.set_scope(&id, Scope::Manage, |_| Err("DISK")), Err("DISK"));
     assert_eq!(remote.authenticate(&token, None, 1, ok), Some((id.clone(), Scope::View)));
-    remote.set_scope(&id, Scope::Input, ok).unwrap();
-    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((id.clone(), Scope::Input)));
+    remote.set_scope(&id, Scope::Manage, ok).unwrap();
+    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((id.clone(), Scope::Manage)));
     remote.set_scope(&id, Scope::View, ok).unwrap();
     assert_eq!(remote.authenticate(&token, None, 3, ok), Some((id.clone(), Scope::View)));
     assert_eq!(remote.set_scope("nobody", Scope::Manage, ok), Err("UNKNOWN"));
@@ -153,7 +153,7 @@ fn the_desktop_changes_what_a_device_may_do() {
 #[test]
 fn devices_act_with_the_scope_they_were_approved_for() {
     let remote = on();
-    for (scope, now) in [(Scope::View, 0), (Scope::Input, 70_000), (Scope::Manage, 140_000)] {
+    for (scope, now) in [(Scope::View, 0), (Scope::Manage, 70_000)] {
         let (id, token) = pair(&remote, scope, now);
         assert_eq!(remote.authenticate(&token, None, now, ok), Some((id.clone(), scope)));
         assert_eq!(remote.devices(now).iter().find(|d| d.id == id).unwrap().scope, scope);
@@ -368,4 +368,13 @@ fn the_link_keeps_its_secrets_after_the_hash() {
     assert!(remote.set_site(Some("http://localhost:4173/"), ok).is_ok());
     assert!(remote.set_site(Some(" https://me.github.io/loom/ "), ok).is_ok());
     assert_eq!(remote.easy_status().site.as_deref(), Some("https://me.github.io/loom/"));
+}
+
+#[test]
+fn only_view_and_manage_are_valid_device_scopes() {
+    for scope in [Scope::View, Scope::Manage] {
+        let encoded = serde_json::to_value(scope).unwrap();
+        assert_eq!(serde_json::from_value::<Scope>(encoded).unwrap(), scope);
+    }
+    assert!(serde_json::from_str::<Scope>(r#""input""#).is_err());
 }

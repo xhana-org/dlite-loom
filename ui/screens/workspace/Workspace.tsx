@@ -1,3 +1,5 @@
+import { can, watchRecord } from "../../services/host";
+import { FolderPicker } from "./FolderPicker";
 import { responsive } from "../../shared/tokens/responsive";
 import { TitleBar, type Screen } from "./TitleBar";
 import { Git } from "./git/Git";
@@ -86,9 +88,11 @@ export function Workspace() {
     const shown = screen() === "session" && tab === (latest && tabs.current(latest)?.tab?.id);
     dot(tab, tabs.nextActivity(dots[tab], state, shown));
   }
-  let saving = Promise.resolve();
-  // Saved only after a successful read, so an unreadable workspaces.json is never overwritten.
-  let persist = false;
+  let revision:number|undefined;
+  let committed:Layout|null = null;
+  let writing = false, reading = false, invalid = false;
+  let queued:Layout|null = null;
+  let disposed = false;
   function show(next: Layout, removed: string[]) {
     latest = next;
     setLayout(() => next);
@@ -100,17 +104,64 @@ export function Workspace() {
       return tab && !kept.includes(tab) ? [...kept, tab] : kept;
     });
   }
+  function reportFailure(error:unknown) {
+    const text = error === "STALE" ? "다른 기기가 먼저 변경해 최신 워크스페이스를 다시 불러옵니다."
+      : error === "DENIED" ? "워크스페이스를 변경하려면 완전 권한이 필요합니다."
+      : error === "OFFLINE" ? "PC 연결이 끊어졌습니다. 연결되면 다시 불러옵니다."
+      : error === "BUSY" ? "PC가 사용 중입니다. 잠시 후 다시 시도하세요."
+      : "PC의 워크스페이스를 읽거나 저장할 수 없습니다.";
+    setNotice(() => text);
+  }
+  async function refresh(version?:number) {
+    if (disposed || (version !== undefined && version === revision)) return;
+    if (writing || reading) { invalid = true; return; }
+    reading = true;
+    try {
+      const [next, data] = await loadLayout();
+      if (disposed || writing || (revision !== undefined && next <= revision)) return;
+      committed = data;
+      revision = next;
+      show(data, latest ? tabs.removedTabs(latest, data) : []);
+    } catch (error) {
+      reportFailure(error);
+      if (!latest) show(PREVIEW_LAYOUT, []);
+    } finally {
+      reading = false;
+      if (invalid && !writing) { invalid = false; void refresh(); }
+    }
+  }
+  // At most one in-flight write and one replacement snapshot.
+  async function flush() {
+    if (writing) return;
+    writing = true;
+    try {
+      while (queued && revision !== undefined && !disposed) {
+        const next:Layout = queued;
+        queued = null;
+        revision = await saveLayout(next,revision);
+        if (committed) for (const id of tabs.removedTabs(committed,next)) {
+          void closeSession(id).catch(reportFailure);
+        }
+        committed = next;
+      }
+    } catch (error) {
+      queued = null;
+      if (committed && latest) show(committed,tabs.removedTabs(latest,committed));
+      reportFailure(error);
+      invalid = true;
+    } finally {
+      writing = false;
+      if (invalid) { invalid = false; void refresh(); }
+    }
+  }
   function change(op: (layout: Layout) => Layout) {
     if (!latest) return;
     const next = op(latest);
     if (next === latest) return;
-    const removed = tabs.removedTabs(latest, next);
-    show(next, removed);
-    for (const id of removed) void closeSession(id).catch(() => {});
-    if (!persist) return;
-    saving = saving.then(() => saveLayout(next)).then(() => {}, () => {
-      setNotice(() => "워크스페이스 배치를 저장하지 못했습니다.");
-    });
+    show(next, tabs.removedTabs(latest,next));
+    if (!can("manage") || revision === undefined) return;
+    queued = next;
+    void flush();
   }
   function newTab(workspace: string) {
     const id = tabs.newId();
@@ -136,10 +187,8 @@ export function Workspace() {
   /** A tab's starting folder, read when its shell starts. */
   const folderOf = (tab: string) => { const l = layout(); return (l && tabs.ownerOf(l, tab)?.folder) ?? null; };
   onSettled(() => {
-    loadLayout().then(saved => { persist = true; show(saved, []); }, () => {
-      setNotice(() => "workspaces.json을 읽지 못해 이번 실행의 워크스페이스는 저장하지 않습니다.");
-      show(PREVIEW_LAYOUT, []);
-    });
+    const stop = watchRecord("workspaces-changed", refresh);
+    return () => { disposed = true; stop(); };
   });
   const editing = () => screen() === "bake";
   onSettled(() => startSettings());
@@ -204,7 +253,7 @@ export function Workspace() {
     data-contrast={setting("appearance.highContrast")?"yes":undefined}
     data-reduce={setting("appearance.reduceMotion")?"yes":undefined} onDragOver={e => e.preventDefault()} onDrop={e => {
     e.preventDefault();
-    if (e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
+    if (can("manage") && e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
   }}>
     <TitleBar status={mobile() && screen()==="session" && connection().tab===shownTab() ? connection().status : ""}
       screen={screen()} drawer={drawer()} toggleDrawer={()=>setDrawer(open=>!open)}
@@ -233,7 +282,7 @@ export function Workspace() {
         <Show when={layout() && !shownTab()}>
           <div class={css.noTab}>
             <p>{picked()?.workspace.name}에 열린 탭이 없어요.</p>
-            <button onClick={() => { const w = picked()?.workspace; if (w) openTab(newTab(w.id)); }}>＋ 새 탭</button>
+            <button disabled={!can("manage")} onClick={() => { const w = picked()?.workspace; if (w) openTab(newTab(w.id)); }}>＋ 새 탭</button>
           </div>
         </Show>
       </div>
@@ -243,7 +292,7 @@ export function Workspace() {
       </div>
       <Show when={editing()}>
         <Show when={w.state.generation+1} keyed>{(_generation) =>
-          <div ref={studio} class={css.studio}>
+          <div ref={studio} class={css.studio} inert={!can("manage")}>
             <Board edit={editDocument}/>
             <Divider/>
             <section class={css.editor}><Firewall label="문서"><Show when={w.node?.kind === "Script"} fallback={<Document/>}><div class={css.scroll}><Scripts/></div></Show></Firewall></section>
@@ -254,6 +303,7 @@ export function Workspace() {
     </div>
     <Firewall label="사용량"><StatusBar/></Firewall>
     <Firewall label="다이얼로그"><Dialog/></Firewall>
+    <FolderPicker/>
     <Tooltip/>
     <ContextMenu/>
   </div>;

@@ -199,8 +199,6 @@ export type SidebarMenuItemId = "add-workspace-folder" | "add-workspace-blank";
 export interface SidebarMenuContext {
   /** 워크스페이스를 더 만들 수 있는지(한도 MAX_WORKSPACES). */
   canAdd: boolean;
-  /** No folder dialog here (a paired device): folder items are left out. */
-  noPicker?: boolean;
   handlers: SidebarMenuHandlers;
 }
 
@@ -208,8 +206,8 @@ export const SIDEBAR_ITEM_SPECS: Record<
   SidebarMenuItemId,
   (ctx: SidebarMenuContext) => ContextMenuEntry | null
 > = {
-  "add-workspace-folder": ({ canAdd, noPicker, handlers }) =>
-    !canAdd || noPicker ? null : { id: "add-workspace-folder", label: "폴더로 새 워크스페이스…", run: () => handlers.addWorkspace(true) },
+  "add-workspace-folder": ({ canAdd, handlers }) =>
+    !canAdd ? null : { id: "add-workspace-folder", label: "폴더로 새 워크스페이스…", run: () => handlers.addWorkspace(true) },
   "add-workspace-blank": ({ canAdd, handlers }) =>
     !canAdd ? null : { id: "add-workspace-blank", label: "빈 워크스페이스(홈 폴더)", run: () => handlers.addWorkspace(false) },
 };
@@ -220,8 +218,6 @@ export type WorkspaceMenuItemId =
 export interface WorkspaceMenuContext {
   id: string;
   hasFolder: boolean;
-  /** No folder dialog here (a paired device): folder items are left out. */
-  noPicker?: boolean;
   collapsed: boolean;
   /** 탭을 더 열 수 있는지(한도 MAX_TABS). */
   canAddTab: boolean;
@@ -241,7 +237,7 @@ export const WORKSPACE_ITEM_SPECS: Record<
   "rename-workspace": ({ id, handlers }) => ({
     id: "rename-workspace", label: "이름 바꾸기", keys: "더블클릭", run: () => handlers.rename(id),
   }),
-  "choose-folder": ({ id, hasFolder, noPicker, handlers }) => noPicker ? null : ({
+  "choose-folder": ({ id, hasFolder, handlers }) => ({
     id: "choose-folder", label: hasFolder ? "폴더 바꾸기…" : "폴더 지정…", run: () => handlers.chooseFolder(id),
   }),
   "clear-folder": ({ id, hasFolder, handlers }) =>

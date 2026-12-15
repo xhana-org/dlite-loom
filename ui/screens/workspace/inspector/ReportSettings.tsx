@@ -1,6 +1,7 @@
 import { createSignal, onSettled, Show } from "solid-js";
-import { defaultReportDirectory, pickReportDirectory } from "../../../services/files";
-import { native } from "../../../services/external";
+import { defaultReportDirectory } from "../../../services/files";
+import { pickWorkspaceFolder } from "../FolderPicker";
+import { can } from "../../../services/host";
 import { work as w } from "../state/workspaceStore";
 import { PropertyField } from "./PropertyField";
 import { properties } from "../state/blocks";
@@ -21,7 +22,7 @@ export function ReportSettings(props:{owner:string;hint?:string}) {
     setError(false);
     setBusy(true);
     try {
-      const directory = await pickReportDirectory();
+      const directory = (await pickWorkspaceFolder())?.[0];
       if (directory && generation === w.state.generation) w.reportDirectory(directory);
     } catch { setError(true); }
     finally { setBusy(false); }
@@ -34,7 +35,7 @@ export function ReportSettings(props:{owner:string;hint?:string}) {
         <div class={css.propertyValue}>
           <span class={css.directory}>{project.reportDirectory ?? standard()}</span>
           <div class={css.row}>
-            <button disabled={!native || busy()} onClick={() => void pick()}>폴더 선택</button>
+            <button disabled={!can("manage") || busy()} onClick={() => void pick()}>폴더 선택</button>
             <button disabled={busy() || !project.reportDirectory} onClick={() => w.reportDirectory()}>리셋</button>
           </div>
           <Show when={error()}><span role="alert">보고서 경로를 불러오지 못했습니다.</span></Show>
