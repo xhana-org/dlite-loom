@@ -1,5 +1,5 @@
 {
-  "id": "paseo",
+  "id": "default",
   "serial": 20,
   "positions": {
     "entry": {
@@ -40,7 +40,7 @@
       {
         "id": "entry",
         "kind": "Entry",
-        "name": "Paseo",
+        "name": "기본 파이프라인",
         "path": "SKILLs.yaml",
         "yaml": true,
         "model": "",
@@ -49,10 +49,10 @@
       {
         "id": "lead",
         "kind": "Role",
-        "name": "Orchestrator",
+        "name": "오케스트레이터",
         "key": "orchestrator",
-        "description": "Assign work and answer questions.",
-        "path": "RoleOrchestrator.md",
+        "description": "작업을 위임하고 질문에 답변합니다.",
+        "path": "role/RoleOrchestrator.md",
         "model": "",
         "stack": [
           {
@@ -69,10 +69,10 @@
       {
         "id": "worker",
         "kind": "Role",
-        "name": "Worker",
+        "name": "워커",
         "key": "worker",
-        "description": "Complete assignments and report results.",
-        "path": "RoleWorker.md",
+        "description": "위임받은 작업을 완료하고 결과를 보고합니다.",
+        "path": "role/RoleWorker.md",
         "model": "",
         "stack": [
           {
@@ -100,43 +100,43 @@
       {
         "id": "delegate",
         "kind": "Skill",
-        "name": "Delegate",
-        "description": "State the task, scope and expected result.",
-        "path": "paseo/delegate.md",
+        "name": "작업 위임",
+        "description": "작업 목적, 범위, 기대 결과를 명시합니다.",
+        "path": "skills/delegate.md",
         "model": "",
         "stack": []
       },
       {
         "id": "manage",
         "kind": "Skill",
-        "name": "Manage",
-        "description": "Receive messages, answer questions and manage workers.",
-        "path": "paseo/orchestrator-manage.yaml",
+        "name": "작업 관리",
+        "description": "메시지를 수신하고 질문에 답하며 워커를 관리합니다.",
+        "path": "skills/orchestrator-manage.yaml",
         "model": "",
         "stack": []
       },
       {
         "id": "ask",
         "kind": "Skill",
-        "name": "Ask",
-        "description": "Ask a question when information is missing.",
-        "path": "paseo/worker-ask.yaml",
+        "name": "질문하기",
+        "description": "정보가 부족할 때 질문합니다.",
+        "path": "skills/worker-ask.yaml",
         "model": "",
         "stack": []
       },
       {
         "id": "report",
         "kind": "Skill",
-        "name": "Report",
-        "description": "Summarize changes and remaining issues.",
-        "path": "paseo/worker-report.yaml",
+        "name": "결과 보고",
+        "description": "변경 사항과 남은 이슈를 요약합니다.",
+        "path": "skills/worker-report.yaml",
         "model": "",
         "stack": []
       },
       {
         "id": "models",
         "kind": "Model",
-        "name": "Models",
+        "name": "모델",
         "path": "",
         "model": "",
         "stack": []

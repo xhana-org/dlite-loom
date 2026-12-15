@@ -1,22 +1,22 @@
-import entry from "../../../assets/paseo/SKILLs.yaml?raw";
-import lead from "../../../assets/paseo/RoleOrchestrator.md?raw";
-import worker from "../../../assets/paseo/RoleWorker.md?raw";
-import delegate from "../../../assets/paseo/paseo/delegate.md?raw";
-import manage from "../../../assets/paseo/paseo/orchestrator-manage.yaml?raw";
-import ask from "../../../assets/paseo/paseo/worker-ask.yaml?raw";
-import report from "../../../assets/paseo/paseo/worker-report.yaml?raw";
+import entry from "../../../assets/node/SKILLs.yaml?raw";
+import lead from "../../../assets/node/role/RoleOrchestrator.md?raw";
+import worker from "../../../assets/node/role/RoleWorker.md?raw";
+import delegate from "../../../assets/node/skills/delegate.md?raw";
+import manage from "../../../assets/node/skills/orchestrator-manage.yaml?raw";
+import ask from "../../../assets/node/skills/worker-ask.yaml?raw";
+import report from "../../../assets/node/skills/worker-report.yaml?raw";
 import { firstLine } from "./graph.ts";
 import { catalogChoices, defaultCatalog } from "./models.ts";
 import type { FileData } from "../../../services/files";
 import type { Project } from "../../../services/bake";
 import { seedDocuments } from "../../../services/bake";
-import pipeline from "../../../assets/paseo/pipeline.json?raw";
+import pipeline from "../../../assets/node/pipeline.json?raw";
 
 const dataset: FileData & {id:string} = JSON.parse(pipeline);
 export const presetId = dataset.id;
 const sources: Record<string,string> = { entry, lead, worker, delegate, manage, ask, report };
 
-/** The bundled Paseo pipeline; its documents hold their original text until `seededSample` adds the generated sections. */
+/** The bundled default pipeline; its documents hold their original text until `seededSample` adds the generated sections. */
 export function routingSample(): FileData {
   const {project,positions,serial} = structuredClone(dataset);
   project.catalog ??= structuredClone(defaultCatalog);

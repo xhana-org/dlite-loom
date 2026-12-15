@@ -75,7 +75,6 @@ test("move cancellation and stack ownership", () => {
 import { createMemo, createRoot, deep, flush } from "solid-js";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { parts } from "./blocks.ts";
 
 // Node runs these tests directly, without Vite's raw text loader.
 const hooks = registerHooks({
@@ -95,22 +94,16 @@ hooks.deregister();
 work.useRules(rules);
 const routing = structuredClone(work.capture());
 
-test("Paseo graph and inline parameters preserve document structure", () => {
+test("Bundled graph preserves document structure", () => {
   const { nodes, edges } = work.capture().project;
   assert.deepEqual(nodes.filter(n => n.kind === "Role").map(n => n.key), ["orchestrator","worker"]);
   assert.equal(nodes.length,8);
   assert.equal(edges.length,3);
   assert.deepEqual(nodes.find(n => n.id === "lead").docked, ["delegate","manage"]);
-  assert.equal(nodes.find(n => n.id === "delegate").name, "Delegating work");
-  const model = parts("claude/claude-opus-5-5/high",[]);
-  assert.deepEqual(model.filter(c=>c.options).map(c=>c.value),[]);
+  assert.equal(nodes.find(n => n.id === "delegate").name, "작업 위임");
   const lead = nodes.find(n => n.id === "lead");
-  assert.ok(!lead.body.includes("Agent allocation principles"));
+  assert.ok(!lead.body.includes("{{#if models}}"));
   assert.equal(nodes.find(n => n.id === "models").choices.length, 7);
-  const line = "한글 · Think in English, reply in Korean. <agent> [ASK]";
-  const chips = parts(line,[]);
-  assert.equal(chips.map(c=>c.value).join(""),line);
-  assert.deepEqual(chips.filter(c=>c.options).map(c=>c.value),["English","Korean","[ASK]"]);
 });
 
 test("imported text stays intact and duplicate paths are disambiguated", async () => {
@@ -199,7 +192,7 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   flush();
   const copy = nodes().at(-1);
   assert.equal(nodes().length, count + 1);
-  assert.equal(copy.path, "paseo/delegate-2.md");
+  assert.equal(copy.path, "skills/delegate-2.md");
   assert.ok(docked("worker").includes(copy.id) && docked("lead").includes("delegate"));
   assert.ok(work.dock("delegate", "lead", "worker", false, { x: 0, y: 0 }));
   flush();

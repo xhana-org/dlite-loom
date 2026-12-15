@@ -65,23 +65,11 @@ export const promptDisplay = style({
   ":hover":{background:color.raised},
 });
 
-export const chip = style({ display: "inline", boxDecorationBreak: "clone" });
 export const binding = style({
   color: neutral.text,
   background: color.raised,
   borderRadius: radius.sm,
   boxDecorationBreak: "clone",
-});
-globalStyle(layout + " " + chip, {
-  color: color.text,
-  borderRadius: radius["3xl"],
-  background: color.bg,
-  border: stroke[1] + " solid " + color.border,
-  padding: `${space[0.5]} ${space[2]}`,
-  fontSize: font.size.xs,
-  maxWidth: "100%",
-  width: "auto",
-  fieldSizing: "content",
 });
 
 export const block = style({

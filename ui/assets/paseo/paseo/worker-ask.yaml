@@ -1,7 +1,0 @@
-Worker: asking the orchestrator
-
-command: & "<cli>" tell <Parent tab> "[ASK] <question>"
-
-rules:
-  - End your turn after asking.
-  - The answer arrives at your prompt as a message starting with [ANSWER]; continue the work with it.

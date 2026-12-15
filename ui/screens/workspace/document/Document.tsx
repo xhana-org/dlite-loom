@@ -1,8 +1,7 @@
-import { editDropdown } from "../../../shared/components/Dropdown";
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { bake, templates, type Result, type SourceBlock } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
-import { formatLabel, parts, property } from "../state/blocks";
+import { formatLabel, property } from "../state/blocks";
 import * as css from "./Document.css";
 import { mountPrompt, type Prompt } from "./Prompt";
 import { attachGrip } from "./reorder";
@@ -106,8 +105,6 @@ function Editor() {
   }
   function paint(source: string, result?: Result) {
     const fragment = document.createDocumentFragment();
-    const destinations = new Map(w.state.project.nodes.filter(n => n.path).map(n => [n.path,n.id] as const));
-    const paths = [...destinations.keys()];
     let paragraph: HTMLSpanElement | undefined;
     function appendInline(child: string | Node) {
       if (!paragraph) {
@@ -179,33 +176,10 @@ function Editor() {
         } else appendInline(span);
         continue;
       }
-      for (const part of parts(block.source, paths)) {
-        if (!part.label && !part.options) {
-          for (const piece of part.value.split(/((?:\r?\n){2,})/)) {
-            if (!piece) continue;
-            appendInline(piece);
-            if (/^(?:\r?\n){2,}$/.test(piece)) paragraph = undefined;
-          }
-          continue;
-        }
-        const chip = document.createElement("span");
-        chip.contentEditable = "false";
-        chip.dataset.source = part.value;
-        chip.className = css.chip;
-        chip.textContent = part.label ?? part.value;
-        const path = destinations.get(part.value);
-        if (path) chip.ondblclick = () => openDocument(path);
-        else if (part.options) {
-          const options = part.options;
-          chip.onclick = () => {
-            if (!window.getSelection()?.isCollapsed || chip.firstElementChild) return;
-            editDropdown(chip, part.value, options, chip.dataset.source ?? "", value => {
-              chip.dataset.source = value;
-              commit();
-            }, () => { chip.textContent = chip.dataset.source ?? ""; });
-          };
-        }
-        appendInline(chip);
+      for (const piece of block.source.split(/((?:\r?\n){2,})/)) {
+        if (!piece) continue;
+        appendInline(piece);
+        if (/^(?:\r?\n){2,}$/.test(piece)) paragraph = undefined;
       }
     }
     for (const child of Array.from(fragment.children)) {

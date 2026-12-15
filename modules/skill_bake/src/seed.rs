@@ -8,10 +8,8 @@ const MODELS: &str = "{{#if models}}\n## Model rules\n{{#each models}}- {{role}}
 const INSTRUCTIONS: &str = "{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
 const YAML_SECTIONS: &str = "{{#if references}}\ndocuments:{{yaml.documents}}{{/if}}{{#if links}}\ncommunication:{{yaml.communication}}{{/if}}{{#if stack}}\ninstructions:{{yaml.instructions}}{{/if}}";
 const PRESET_ENTRY_ROLES: &str = "\nroles:{{yaml.roles}}\n{{#if links}}communication:{{yaml.communication}}\n{{/if}}{{#if stack}}instructions:{{yaml.instructions}}\n{{/if}}";
-/// The bundled Paseo entry, whose role list the generated one replaces.
+/// The bundled entry, whose role list and sections are appended.
 const PRESET_ENTRY: &str = "SKILLs.yaml";
-/// Heading the bundled Paseo documents end with; the generated reference list replaces it.
-const PRESET_REFERENCES: &str = "\n## Available skills";
 
 fn markdown_sections(body: &str) -> String {
     // A document that already places its model rules keeps them where they are.
@@ -32,23 +30,17 @@ fn is_yaml(path: &str) -> bool {
 }
 
 /// Body of a document made from an existing file: its text followed by the generated sections.
-/// `preset` marks the bundled Paseo files, whose own generated tails are replaced.
+/// `preset` marks the bundled preset files.
 pub fn seed_document(text: &str, path: &str, preset: bool) -> String {
     if preset && path == PRESET_ENTRY {
-        return match cut(text, "\nroles:") {
-            Some(head) => format!("{head}{PRESET_ENTRY_ROLES}"),
-            None => text.to_owned(),
-        };
+        let head = cut(text, "\nroles:").unwrap_or_else(|| text.trim_end_matches(['\r', '\n']));
+        return format!("{head}{PRESET_ENTRY_ROLES}");
     }
     if is_yaml(path) {
         return format!("{text}{YAML_SECTIONS}");
     }
-    let body = match preset.then(|| cut(text, PRESET_REFERENCES)).flatten() {
-        Some(head) => format!("{head}\n"),
-        None => text.to_owned(),
-    };
-    let sections = markdown_sections(&body);
-    body + &sections
+    let sections = markdown_sections(text);
+    format!("{text}{sections}")
 }
 
 /// Default body of a new node, by kind.

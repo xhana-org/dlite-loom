@@ -210,21 +210,20 @@ fn every_document_gets_the_same_generated_sections() {
 }
 
 #[test]
-fn bundled_paseo_documents_replace_their_own_tails() {
-    let worker = include_str!("../../../ui/assets/paseo/RoleWorker.md");
-    let body = seed_document(worker, "RoleWorker.md", true);
-    assert!(!body.contains("- paseo/worker-ask.yaml"));
+fn bundled_node_documents_receive_generated_sections() {
+    let worker = include_str!("../../../ui/assets/node/role/RoleWorker.md");
+    let body = seed_document(worker, "role/RoleWorker.md", true);
+    assert!(!body.contains("- skills/worker-ask.yaml"));
     assert_eq!(body.matches("## Available skills").count(), 1);
-    let lead = include_str!("../../../ui/assets/paseo/RoleOrchestrator.md");
-    let body = seed_document(lead, "RoleOrchestrator.md", true);
+    let lead = include_str!("../../../ui/assets/node/role/RoleOrchestrator.md");
+    let body = seed_document(lead, "role/RoleOrchestrator.md", true);
     let keys: Vec<_> = template::source_blocks(&body).into_iter().filter_map(|b| b.key).collect();
     assert_eq!(keys.iter().filter(|k| *k == "models").count(), 1);
-    let entry = include_str!("../../../ui/assets/paseo/SKILLs.yaml");
+    let entry = include_str!("../../../ui/assets/node/SKILLs.yaml");
     let body = seed_document(entry, "SKILLs.yaml", true);
     assert!(body.contains("\nroles:{{yaml.roles}}\n") && !body.contains("orchestrator:\n"));
-    assert_eq!(seed_document("no roles", "SKILLs.yaml", true), "no roles");
     // The same files imported by hand keep every line.
-    assert!(seed_document(worker, "RoleWorker.md", false).starts_with(worker));
+    assert!(seed_document(worker, "role/RoleWorker.md", false).starts_with(worker));
 }
 
 #[test]
