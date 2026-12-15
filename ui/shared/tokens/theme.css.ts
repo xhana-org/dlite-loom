@@ -87,7 +87,7 @@ export const themeClass = createTheme(vars, {
     gold: "#ebbe79",
     violet: "#bd9df9",
     line: "#514c45",
-    hover: "#423938",
+    hover: "#3F423C",
     active: "#4D4645",
     focus: "#91ebcf",
     ink: "#2B2727",

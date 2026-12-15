@@ -12,7 +12,6 @@ export const nav = style({
   gap: space[1],
   flexWrap: "wrap",
   "@media": { [responsive.compact]: { padding: `${space[3]} ${space[2.5]}`, gap: space[1] } },
-  borderBottom: border,
   background: color.surface,
 });
 globalStyle(nav + " strong", {

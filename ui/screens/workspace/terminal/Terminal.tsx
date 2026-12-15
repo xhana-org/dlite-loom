@@ -1,5 +1,6 @@
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { inputQueue } from "./inputQueue";
+import { followDrawerDrag, type DrawerPull } from "../interactions/drawerPull";
 import { fitScale, needsGrid, proseContinuations, tableCells, terminalCell } from "./prose";
 import type { JSX } from "@solidjs/web";
 import { setting, shouldReduceMotion } from "../state/settings";
@@ -8,6 +9,9 @@ import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
 import ArrowUp from "@lucide/solid/icons/arrow-up";
 import Plus from "@lucide/solid/icons/plus";
+import Camera from "@lucide/solid/icons/camera";
+import Images from "@lucide/solid/icons/images";
+import FileText from "@lucide/solid/icons/file-text";
 import Keyboard from "@lucide/solid/icons/keyboard";
 import Copy from "@lucide/solid/icons/copy";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
@@ -241,6 +245,12 @@ function Message(props:{block:Block; rows:Row[]; columns:number; id:string; call
   </article>;
 }
 
+/** The attach menu's rows: each opens the device's own picker, set for what it shows. */
+const PICKS=[
+  { label:"카메라", icon:Camera, accept:"image/*", capture:true },
+  { label:"사진 보관함", icon:Images, accept:"image/*", capture:false },
+  { label:"파일", icon:FileText, accept:"", capture:false },
+];
 /** A photo larger than the agent needs is sent as a JPEG of at most 2048 px a side; anything else as is. */
 async function shrink(file:File):Promise<Blob>{
   if(!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type))return file;
@@ -313,7 +323,9 @@ function reportOf(frame:Frame,last:Reported):Reported{
 }
 export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void; tab:string; directory:string|null; active:boolean; onActivity?:(state:Reported)=>void;
   /** Another project folder picked on the start screen opens as a new workspace. */
-  openProject?:(path:string,name:string)=>void}){
+  openProject?:(path:string,name:string)=>void;
+  /** A rightward drag on the chat page pulls the workspace drawer out under the finger. */
+  pullDrawer?:DrawerPull}){
   const [showKeys,setShowKeys]=createSignal(false);
   const [chat,setChat]=createSignal(true);
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
@@ -482,9 +494,12 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   const [showModes,setShowModes]=createSignal(false);
   let hideModes:number|undefined;
   let swipeOrigin:Touch|undefined;
+  let drawerDrag:ReturnType<typeof followDrawerDrag>|undefined;
   onSettled(()=>()=>window.clearTimeout(hideModes));
   function beginSwipe(e:TouchEvent){
     swipeOrigin=undefined;
+    drawerDrag?.end(e);
+    drawerDrag=undefined;
     if(!props.compact || !chat()&&originalSize() || e.touches.length!==1 || !window.getSelection()?.isCollapsed)return;
     for(const node of e.composedPath()){
       // Fixed-width TUI rows can overflow the terminal even when it fits the screen.
@@ -493,10 +508,16 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
         (node.scrollWidth>node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))))return;
     }
     swipeOrigin=e.touches[0];
+    if(chat() && props.pullDrawer)drawerDrag=followDrawerDrag(e,1,props.pullDrawer);
+  }
+  function cancelSwipe(e:TouchEvent){
+    drawerDrag?.end(e);
+    swipeOrigin=undefined;
   }
   function endSwipe(e:TouchEvent){
     const origin=swipeOrigin;
     swipeOrigin=undefined;
+    if(drawerDrag?.end(e))return;
     if(!origin || !props.compact || e.touches.length || !window.getSelection()?.isCollapsed)return;
     const touch=e.changedTouches[0];
     if(!touch || touch.identifier!==origin.identifier)return;
@@ -928,7 +949,20 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   }
   // Picked files (a phone has no paths to drop): the host saves each into the project and
   // answers with its path, which then goes where a dropped path would.
-  let picker!:HTMLInputElement;
+  let picker!:HTMLInputElement, attachMenu!:HTMLDivElement;
+  /** Opens the attach menu just above the + button (a popover: not clipped by the footer). */
+  function placeMenu(button:HTMLElement){
+    const rect=button.getBoundingClientRect();
+    attachMenu.style.left=rect.left+"px";
+    attachMenu.style.bottom=innerHeight-rect.top+8+"px";
+  }
+  function pick(accept:string, capture:boolean){
+    attachMenu.hidePopover();
+    picker.accept=accept;
+    if(capture)picker.setAttribute("capture","environment");
+    else picker.removeAttribute("capture");
+    picker.click();
+  }
   async function attachFiles(files:File[]){
     setError(()=>"");
     for(const file of files){
@@ -1095,7 +1129,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       <SourceDialog source={file} close={()=>{setSource(()=>null);requestAnimationFrame(focus)}}/>}
     </Show>
     <div class={css.output} ref={output} data-mode={chat()?"chat":"terminal"}
-      onTouchStart={beginSwipe} onTouchEnd={endSwipe} onTouchCancel={()=>{swipeOrigin=undefined}}>
+      onTouchStart={beginSwipe} onTouchMove={e=>drawerDrag?.move(e)} onTouchEnd={endSwipe} onTouchCancel={cancelSwipe}>
       <Show when={dropping()}>
         <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
       </Show>
@@ -1197,7 +1231,14 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       </Show>
       <div class={css.compose} hidden={preparing()}>
         <button class={css.attach} aria-label="파일 첨부" disabled={!live()||!can("manage")||!props.directory}
-          onClick={()=>picker.click()}><Plus/></button>
+          popovertarget={`attach-${props.tab}`} onClick={e=>placeMenu(e.currentTarget)}><Plus/></button>
+        <div ref={attachMenu} id={`attach-${props.tab}`} class={css.attachMenu} popover="auto" role="menu" aria-label="첨부">
+          <For each={PICKS}>{item=>{ const Icon=item.icon; return (
+            <button role="menuitem" onClick={()=>pick(item.accept,item.capture)}>
+              <span class={css.attachIcon}><Icon aria-hidden="true"/></span>{item.label}
+            </button>
+          ); }}</For>
+        </div>
         <input ref={picker} type="file" multiple hidden onChange={e=>{
           const files=[...e.currentTarget.files??[]];
           e.currentTarget.value="";

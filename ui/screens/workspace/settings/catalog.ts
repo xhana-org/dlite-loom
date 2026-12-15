@@ -1,4 +1,5 @@
 import type { SettingKey } from "../../../services/settings";
+import type { DialogIcon } from "../interactions/dialog";
 
 /** One row on the settings screen (interactions/dialogs builds its field). Limits and defaults are the backend's (core/policy KEYS). */
 export type Row = {
@@ -12,13 +13,14 @@ export type Row = {
   /** Count rows shown as named steps instead of a number: one name per value, from the rule's min. */
   steps?: string[];
 };
-export type Group = { id: string; title: string; rows: Row[] };
+export type Group = { id: string; title: string; icon: DialogIcon; rows: Row[] };
 
 /** The screen's sections in order. A new setting gets its row here once core/policy has its key. */
 export const GROUPS: Group[] = [
   {
     id: "appearance",
     title: "화면 및 접근성",
+    icon: "text-size",
     rows: [
       {
         key: "appearance.textSize",
@@ -43,6 +45,7 @@ export const GROUPS: Group[] = [
   {
     id: "chat",
     title: "채팅",
+    icon: "chat",
     rows: [
       {
         key: "chat.historyLines",
@@ -55,6 +58,7 @@ export const GROUPS: Group[] = [
   {
     id: "usage",
     title: "사용량",
+    icon: "usage",
     rows: [
       {
         key: "usage.showUsed",
@@ -67,6 +71,7 @@ export const GROUPS: Group[] = [
   {
     id: "terminal",
     title: "터미널",
+    icon: "terminal",
     rows: [
       {
         key: "terminal.columns",

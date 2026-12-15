@@ -27,11 +27,13 @@ export const sidebar = style({
   userSelect: "none",
   "@media": {
     [responsive.compact]: {
-      position:"absolute", insetBlock:0, left:0, zIndex:zIndex.drawer, width:`min(86vw, ${container.sm})`,
+      position:"absolute", insetBlock:0, left:0, zIndex:zIndex.drawer, width:`min(86vw, ${container.sm})`, touchAction:"pan-y pinch-zoom",
       visibility:"hidden", transform:"translateX(-100%)", pointerEvents:"none",
       transition:`transform ${motion.duration.base} ${motion.ease.out}, visibility ${motion.duration.base} ${motion.ease.out}`,
       selectors: {
         "[data-drawer=open] &": { visibility:"visible", transform:"translateX(0)", pointerEvents:"auto" },
+        // The finger holds the drawer: it tracks without easing, and letting go eases from wherever it is.
+        "[data-pull] &": { visibility:"visible", transform:"translateX(calc((var(--pull) - 1) * 100%))", transition:"none" },
       },
     },
     [responsive.medium]: { width: layout.sidebarMedium, flexBasis: layout.sidebarMedium },

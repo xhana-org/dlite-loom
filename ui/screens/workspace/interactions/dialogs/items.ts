@@ -45,6 +45,7 @@ const closeButton = (close: () => void): DialogButton => ({
   kind: "button",
   id: "close",
   label: "닫기",
+  icon: "close",
   run: close,
 });
 
@@ -255,15 +256,17 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       GROUPS.map((group) => ({
         id: group.id,
         title: group.title,
+        icon: group.icon,
         items: group.rows.map((row) => settingItem(row, ctx)),
       })),
     mobile: (ctx) =>
       ctx.app
-        ? { id: "mobile", title: "모바일", items: appItems(ctx.app) }
+        ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }
         : null,
     notify: (ctx) => ({
       id: "notify",
       title: "알림",
+      icon: "notify",
       items: notifyItems(ctx.notify),
     }),
   },

@@ -12,7 +12,9 @@ export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
 /** Sidebar beside the screens. */
 export const panes = style({ display: "flex", flex: 1, minHeight: 0, position:"relative" });
 export const shade = style({
-  position:"absolute", inset:0, zIndex:zIndex.scrim, background:"rgb(0 0 0 / .45)",
+  position:"absolute", inset:0, zIndex:zIndex.scrim, background:"rgb(0 0 0 / .45)", touchAction:"none",
+  transition:`opacity ${motion.duration.base} ${motion.ease.out}`,
+  selectors: { "[data-pull] > &": { opacity:"var(--pull)", transition:"none" } },
   "@media": { [responsive.mediumUp]: { display:"none" } },
 });
 export const noTab = style({

@@ -18,6 +18,7 @@ export const settings = style({
   alignItems: "center",
   padding: `${space[3]} 4%`,
   borderBottom: border,
+  borderTop: border,
   background: color.surface,
   fontSize: font.size.xs,
 });

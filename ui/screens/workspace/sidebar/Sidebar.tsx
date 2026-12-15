@@ -116,7 +116,7 @@ export function Sidebar(props:{
     <ul class={css.list}>
       <For each={props.layout.workspaces} keyed={w => w.id}>{w =>
         <li class={css.workspace} data-active={w().id === props.layout.active ? "" : undefined}>
-          <div class={css.head}
+          <div class={css.head} data-gesture=""
             onPointerDown={e => beginGesture(e,"workspace",w().id)}
             onPointerCancel={() => { start = undefined; }}
             onContextMenu={e => contextMenu(e,"workspace",w().id)}
@@ -141,7 +141,7 @@ export function Sidebar(props:{
                 const children = () => row().children;
                 const shown = () => w().id === props.layout.active && w().active === t().id;
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
-                return <li ref={staggerRow} class={css.chip} data-worker={t().parent ? "" : undefined}
+                return <li ref={staggerRow} class={css.chip} data-gesture="" data-worker={t().parent ? "" : undefined}
                   data-shown={shown() ? "" : undefined}
                   data-branch={foldedActive() && w().id === props.layout.active ? "" : undefined}
                   onPointerDown={e => beginGesture(e,"tab",t().id)}

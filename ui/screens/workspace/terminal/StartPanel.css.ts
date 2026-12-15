@@ -1,4 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, space, stroke, shadow, size } = vars;
@@ -62,7 +63,8 @@ globalStyle(`${panel} ${project}`, {
   gap: space[1.5],
   minWidth: 0,
   maxWidth: "40%",
-  padding: `${space[1]} ${space[2]}`,
+  minHeight: size[8],
+  padding: `${space[1]} ${space[3]}`,
   background: "transparent",
   color: color.text,
   border: 0,
@@ -79,3 +81,19 @@ globalStyle(`${panel} ${project} > svg.lucide, ${panel} ${row} > svg.lucide`, {
   width: size[4.5],
   height: size[4.5],
 });
+// The panel's selects read like its buttons: the same type size and, row by row, the same height.
+// This also undoes the touch field's taller box and 16px text, which the panel does not want.
+const select = `${panel} ${row} select[data-dropdown]`;
+globalStyle(select, {
+  fontSize: font.size.sm,
+  minHeight: size[8],
+  paddingBlock: space[1],
+  paddingInline: space[3],
+  "@media": { [responsive.touch]: { fontSize: font.size.sm, minHeight: size[8] } },
+});
+globalStyle(`${panel} ${row} + ${row} select[data-dropdown]`, {
+  minHeight: size[10],
+  "@media": { [responsive.touch]: { minHeight: size[10] } },
+});
+// A tap that opens the system picker leaves no ring on the field.
+globalStyle(`${select}:focus`, { "@media": { [responsive.touch]: { outline: "none" } } });

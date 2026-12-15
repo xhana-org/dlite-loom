@@ -51,6 +51,14 @@ export const stack = style({
   paddingInline: gutter,
   whiteSpace: "normal",
   lineHeight: 1.6,
+  "@media": {
+    /** Compact: keep only the handle's width on the left, none on the right, and reach into the paper's own padding. */
+    [responsive.compact]: {
+      paddingLeft: `calc(${space[6]} + ${space[1]})`,
+      paddingRight: 0,
+      marginInline: `calc(-1 * ${space[3]})`,
+    },
+  },
 });
 
 /**

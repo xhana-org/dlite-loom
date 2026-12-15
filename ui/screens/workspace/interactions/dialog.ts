@@ -14,6 +14,8 @@ export interface DialogButton {
   pressed?: boolean;
   /** 아래 줄의 주 동작(만들기 등). */
   primary?: boolean;
+  /** 있으면 글 대신 그림만 그린 둥근 버튼 — label은 읽어 주는 이름이 된다. */
+  icon?: DialogIcon;
   title?: string;
 }
 
@@ -97,9 +99,13 @@ export interface PictureField {
 
 export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | TextField | NoteField | MeterField | PictureField;
 
+/** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
+export type DialogIcon = "settings" | "close" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify";
+
 export interface DialogSection {
   id: string;
   title: string;
+  icon?: DialogIcon;
   /** 제목 옆 흐린 글(조회 시각 등). */
   aside?: string;
   actions?: DialogButton[];
@@ -110,6 +116,8 @@ export interface DialogSection {
 
 export interface DialogView {
   title: string;
+  /** 제목 왼쪽 그림. */
+  icon?: DialogIcon;
   /** wide = 왼쪽 목차가 서는 넓은 창, narrow = 한 줄 목록. */
   size: "wide" | "narrow";
   /** 섹션 목차(wide만). */

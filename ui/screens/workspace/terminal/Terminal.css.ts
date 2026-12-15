@@ -25,7 +25,6 @@ export const header = style({
   gap: space[3],
   flexWrap: "wrap",
   paddingBlock: space[3.5],
-  borderBottom: border,
   "@media": { [responsive.compact]: {
     position: "absolute", insetInline: 0, top: 0, zIndex: zIndex.above,
     border: 0, pointerEvents: "none", padding: 0,
@@ -60,6 +59,8 @@ export const chatPage = style({
   ...slide,
   position: "absolute",
   inset: 0,
+  // Horizontal drags stay with the page so the drawer can follow the finger.
+  "@media": { [responsive.compact]: { touchAction: "pan-y pinch-zoom" } },
   display: "flex",
   flexDirection: "column",
   minHeight: 0,
@@ -367,6 +368,8 @@ export const footer = style({
   paddingBlock: space[2.5],
   gap: space[2],
   display: "grid",
+  // A column never wider than the footer: an unbroken path in the composer must not widen it.
+  gridTemplateColumns: "minmax(0, 1fr)",
   alignItems: "center",
   borderTop: border,
   color: color.textMuted,
@@ -413,6 +416,7 @@ globalStyle(`${session} ${footer} ${compose} textarea`, {
   minHeight: inner,
   maxHeight: `calc(${inner} + 5lh)`,
   fieldSizing: "content",
+  overflowWrap: "anywhere",
   outline: "none",
   resize: "none",
   fontSize: font.size.sm,
@@ -444,6 +448,48 @@ globalStyle(`${footer} ${compose} > button.${attach}:enabled:hover`, {
   background: color.line,
   color: color.text,
 });
+// The attach menu reads like the settings list: tinted icon chips in one rounded card.
+const tint = (base: string, amount: number) => `color-mix(in srgb, ${base} ${amount}%, transparent)`;
+export const attachMenu = style({
+  position: "fixed",
+  inset: "auto",
+  margin: 0,
+  padding: space[1.5],
+  flexDirection: "column",
+  gap: space[0.5],
+  background: color.surface,
+  color: color.text,
+  border: `${stroke[1]} solid ${color.line}`,
+  borderRadius: radius.xl,
+  boxShadow: shadow.float,
+  selectors: { "&:popover-open": { display: "flex" } },
+});
+globalStyle(`${attachMenu} > button`, {
+  display: "flex",
+  alignItems: "center",
+  gap: space[3],
+  minHeight: size[12],
+  padding: `0 ${space[3]} 0 ${space[1.5]}`,
+  background: "transparent",
+  border: "none",
+  borderRadius: radius.lg,
+  color: color.text,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
+  textAlign: "left",
+});
+globalStyle(`${attachMenu} > button:hover`, { background: tint(color.text, 5) });
+export const attachIcon = style({
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
+  flex: "0 0 auto",
+  borderRadius: radius.lg,
+  background: tint(color.text, 6),
+  color: color.accent,
+});
+globalStyle(`${attachIcon} > svg`, { width: vars.icon.md, height: vars.icon.md });
 globalStyle(footer + " button:enabled:hover", {
   background: color.focus,
   color: color.ink,

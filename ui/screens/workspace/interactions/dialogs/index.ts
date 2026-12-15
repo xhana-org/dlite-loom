@@ -32,6 +32,7 @@ export { exposeProblem, SCOPES } from "./items.ts";
 /** 다이얼로그 설계도 — 각 자리에 서는 칸·섹션 id를 뜨는 순서대로. */
 export interface DialogBlueprint<Item extends string, Section extends string> {
   title: string;
+  icon?: DialogView["icon"];
   size: DialogView["size"];
   nav: boolean;
   header: readonly Item[];
@@ -46,7 +47,7 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 
 /** 설정 창(타이틀바 톱니). 섹션은 settings/catalog의 분류마다 하나와 모바일(홈 화면 앱 설치, 데스크톱 창 제외)·알림(이 기기 구독·시험 전송). 조건부: problem(settings.json을 못 쓸 때만). */
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
-  title: "설정", size: "wide", nav: true,
+  title: "설정", icon: "settings", size: "wide", nav: true,
   header: ["close"], banner: ["problem"], sections: ["groups", "mobile", "notify"], footer: [],
 };
 
@@ -82,7 +83,7 @@ export function assemble<Item extends string, Section extends string, Ctx>(
     .flatMap((id) => specs.sections[id](ctx) ?? [])
     .filter((section) => section.items.length > 0 || section.empty !== undefined);
   return {
-    title: blueprint.title, size: blueprint.size, nav: blueprint.nav, empty: blueprint.empty,
+    title: blueprint.title, icon: blueprint.icon, size: blueprint.size, nav: blueprint.nav, empty: blueprint.empty,
     status: specs.status?.(ctx),
     header: items(blueprint.header), banner: items(blueprint.banner), sections, footer: items(blueprint.footer),
   };

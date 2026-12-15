@@ -23,6 +23,7 @@ import { Document } from "./document/Document";
 import * as css from "./Workspace.css";
 
 import { Terminal } from "./terminal/Terminal";
+import { followDrawerDrag, type DrawerPull } from "./interactions/drawerPull";
 import { ContextMenu } from "./contextMenu/ContextMenu";
 import { Dialog } from "./dialog/Dialog";
 import { openSettings } from "./settings/openSettings";
@@ -58,6 +59,33 @@ export function Workspace() {
   const [mobile,setMobile] = createSignal(compact.matches);
   const [drawer,setDrawer] = createSignal(false);
   const dismiss = () => setDrawer(() => false);
+  // A finger holds the drawer, out of the chat page or back from the open drawer; `--pull` on the panes is how far, 0–1 of its width.
+  const [pulling, setPulling] = createSignal(false);
+  let panes!: HTMLDivElement;
+  let drawerWidth = 0, pullStart = 0, pulled = 0;
+  const pullDrawer: DrawerPull = {
+    move(offset) {
+      if (!pulling()) {
+        drawerWidth = document.getElementById("workspace-list")?.offsetWidth || window.innerWidth;
+        pullStart = drawer() ? 1 : 0;
+        setPulling(() => true);
+      }
+      pulled = Math.min(1, Math.max(0, pullStart + offset / drawerWidth));
+      panes.style.setProperty("--pull", String(pulled));
+    },
+    release(speed) {
+      if (!pulling()) return;
+      setPulling(() => false);
+      setDrawer(() => speed > 0.3 || (speed > -0.3 && pulled > 0.5));
+    },
+  };
+  // The closing drag starts on the shade or on blank drawer space; controls and rows with their own gestures keep the touch.
+  let closeDrag: ReturnType<typeof followDrawerDrag> | undefined;
+  function beginCloseDrag(e: TouchEvent) {
+    closeDrag?.end(e);
+    const blank = !(e.target as Element).closest("button,input,textarea,[data-gesture]");
+    closeDrag = drawer() && mobile() && blank && e.touches.length === 1 ? followDrawerDrag(e, -1, pullDrawer) : undefined;
+  }
   onSettled(() => {
     const resize = () => {
       setMobile(() => compact.matches);
@@ -265,8 +293,9 @@ export function Workspace() {
     <Show when={snapshot()} keyed>{data =>
       <Firewall label="내보내기"><ExportDialog data={data} close={() => setSnapshot(() => null)}/></Firewall>}
     </Show>
-    <div class={css.panes} data-drawer={drawer()?"open":undefined}>
-    <Show when={drawer()}><div class={css.shade} onClick={dismiss}/></Show>
+    <div ref={panes} class={css.panes} data-drawer={drawer()?"open":undefined} data-pull={pulling()?"":undefined}
+      onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
+    <Show when={drawer() || pulling()}><div class={css.shade} onClick={dismiss}/></Show>
     <Show when={layout() && (!editing() || mobile()) ? layout() : null}>{current =>
       <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
         dismissDrawer={mobile() ? dismiss : undefined} activity={activity()} setError={text => setNotice(() => text)}/></Firewall>}
@@ -276,7 +305,7 @@ export function Workspace() {
         <For each={opened()}>{tab =>
           <div hidden={tab !== shownTab()} class={css.tabPane}>
             <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-              compact={mobile()} onStatus={status=>setConnection(()=>({tab,status}))}
+              compact={mobile()} pullDrawer={pullDrawer} onStatus={status=>setConnection(()=>({tab,status}))}
               onActivity={state => report(tab, state)} openProject={openProject}/></Firewall>
           </div>}
         </For>
