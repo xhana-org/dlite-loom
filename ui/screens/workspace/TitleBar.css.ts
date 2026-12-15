@@ -10,7 +10,7 @@ export const nav = style({
   padding: `${space[2]} ${space[5]}`,
   gap: space[1],
   flexWrap: "wrap",
-  "@media": { [responsive.compact]: { padding: `${space[3]} ${space[2.5]}`, gap: space[1] } },
+  "@media": { [responsive.compact]: { padding: `${space[2]} ${space[2.5]}`, gap: space[1] } },
   background: color.surface,
 });
 globalStyle(nav + " strong", {

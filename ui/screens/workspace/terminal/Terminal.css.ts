@@ -331,8 +331,37 @@ export const activity = style({
   fontVariantNumeric: "tabular-nums",
   flexWrap: "wrap",
 });
-globalStyle(activity + " [role=status]", { color: color.text });
-globalStyle(activity + " [role=status]::before", {
+/** Holds the status overlay just above the composer, taking no height of its own. */
+export const statusDock = style({
+  position: "relative",
+  height: 0,
+  width: `min(100%, ${container["4xl"]})`,
+  marginInline: "auto",
+  zIndex: zIndex.raised,
+});
+/** The session's state, floating at the feed's bottom-right corner. */
+export const status = style({
+  position: "absolute",
+  right: 0,
+  bottom: 0,
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  maxWidth: "100%",
+  padding: `${space[1]} ${space[3]}`,
+  borderRadius: radius.full,
+  background: `rgb(from ${color.bg} r g b / .82)`,
+  border: `${stroke[1]} solid ${color.line}`,
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  pointerEvents: "none",
+});
+globalStyle(`${status} > *`, { flexShrink: 0 });
+globalStyle(`${status} > [data-tip]`, { flex: "0 1 auto", maxWidth: "32ch", pointerEvents: "auto" });
+globalStyle(`:is(.${activity},.${status}) [role=status]`, { color: color.text });
+globalStyle(`:is(.${activity},.${status}) [role=status]::before`, {
   content: '""',
   display: "inline-block",
   width: size[2],
@@ -341,7 +370,7 @@ globalStyle(activity + " [role=status]::before", {
   background: color.textMuted,
   marginRight: space[2],
 });
-globalStyle(activity + " [data-active=yes]::before", {
+globalStyle(`:is(.${activity},.${status}) [data-active=yes]::before`, {
   background: color.accent,
   boxShadow: `0 0 0 ${space[1]} color-mix(in srgb, ${color.accent} 12%, transparent)`,
 });
@@ -371,57 +400,83 @@ export const footer = style({
   // A column never wider than the footer: an unbroken path in the composer must not widen it.
   gridTemplateColumns: "minmax(0, 1fr)",
   alignItems: "center",
-  borderTop: border,
   color: color.textMuted,
   fontSize: font.size.xs,
-});
-export const modelDialog = style({
-  background: color.surface, color: color.text, border, borderRadius: radius["3xl"],
-  padding: space[2.5], width: container.lg, maxHeight: "85dvh", overflow: "auto",
-  selectors: {
-    "&[open]": { display: "grid", gap: space[3], gridTemplateColumns: "minmax(0,1fr)" },
-    "&::backdrop": { background: `rgb(from ${color.bg} r g b / .76)` },
-  },
-});
-globalStyle(modelDialog+" header", { display:"flex", justifyContent:"space-between", alignItems:"center" });
-globalStyle(modelDialog+" fieldset", {
-  display:"flex", flexWrap:"wrap", gap:space[2], minWidth:0, width:"100%",
-  padding:0, margin:0, border:0,
-});
-globalStyle(modelDialog+" legend", { fontWeight:font.weight.semibold, marginBottom:space[2] });
-globalStyle(footer+" "+modelDialog+" button", {
-  background:color.bg, color:color.text, border, borderRadius:radius.xl,
-  padding:space[2], minHeight:size[10], maxWidth:"100%", whiteSpace:"normal", overflowWrap:"anywhere",
 });
 
 export const compose = style({});
 /** The attach button, at the composer's left edge. */
 export const attach = style({});
 const sendSize = size[12];
-/** The composer is one pill; its buttons sit inside it, inset by its padding. */
+/** The composer is one card: previews (when any) and the text above, a row of buttons below. */
 const inner = size[10];
 globalStyle(footer + " ." + compose + ":not([hidden])", {
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "end",
-  gap: space[1],
+  display: "grid",
+  gridTemplateColumns: "auto minmax(0, 1fr) auto",
+  alignItems: "center",
+  gap: `${space[1]} ${space[1]}`,
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
-  padding: `calc((${sendSize} - ${inner}) / 2)`,
+  padding: `${space[2]} ${space[2]} calc((${sendSize} - ${inner}) / 2)`,
   background: color.surface,
+  border: `${stroke[1]} solid ${color.line}`,
   borderRadius: radius["3xl"],
 });
-/** Small previews of attached files, a row of their own above the text. */
-export const previews = style({
-  flex: "1 0 100%",
+/** The buttons between + and send: the model on the left, terminal keys and stop on the right. */
+export const tools = style({
   display: "flex",
-  gap: space[2],
+  alignItems: "center",
+  gap: space[0.5],
+  minWidth: 0,
+});
+globalStyle(`${footer} ${tools} button`, {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  flexShrink: 0,
+  minWidth: inner,
+  height: inner,
+  justifyContent: "center",
+  padding: `0 ${space[2]}`,
+  background: "transparent",
+  color: color.textMuted,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.medium,
+  borderRadius: radius.full,
+});
+globalStyle(`${footer} ${tools} button:first-child`, {
+  paddingInline: space[3],
+  flexShrink: 1,
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  justifyContent: "start",
+});
+globalStyle(`${footer} ${tools} button[aria-label="중단 요청"]`, { marginLeft: "auto" });
+globalStyle(`${footer} ${tools} button strong`, { color: color.text, fontWeight: font.weight.semibold });
+globalStyle(`${footer} ${tools} button[aria-expanded=true]`, { color: color.accent });
+globalStyle(`${footer} ${tools} button:enabled:hover`, {
+  "@media": {
+    "(hover: hover)": { background: color.line, color: color.text },
+    "(hover: none)": { background: "transparent" },
+  },
+});
+globalStyle(`${footer} ${tools} button > svg`, { width: vars.icon.md, height: vars.icon.md });
+/** Small previews of attached files, a row of their own above the text; they scroll sideways. */
+export const previews = style({
+  gridColumn: "1 / -1",
+  minWidth: 0,
+  display: "flex",
+  gap: space[1],
   overflowX: "auto",
+  overflowY: "hidden",
+  scrollbarWidth: "none",
   margin: 0,
-  padding: `${space[1]} ${space[1]} 0`,
+  padding: 0,
   listStyle: "none",
 });
-const thumb = size[12];
+const thumb = size[10];
 globalStyle(`${previews} > li`, {
   position: "relative",
   flex: "0 0 auto",
@@ -443,21 +498,20 @@ export const previewFile = style({
 });
 globalStyle(`${footer} ${previews} button`, {
   position: "absolute",
-  top: `calc(-1 * ${space[1]})`,
-  right: `calc(-1 * ${space[1]})`,
+  top: space[0.5],
+  right: space[0.5],
   display: "grid",
   placeItems: "center",
-  width: size[5.5],
-  height: size[5.5],
+  width: size[4.5],
+  height: size[4.5],
   padding: 0,
-  background: color.text,
-  color: color.surface,
-  border: `${stroke[1]} solid ${color.surface}`,
+  background: `rgb(from ${color.bg} r g b / .72)`,
+  color: color.text,
 });
-globalStyle(`${footer} ${previews} button:enabled:hover`, { background: color.text, color: color.surface });
+globalStyle(`${footer} ${previews} button:enabled:hover`, { background: color.bg, color: color.text });
 globalStyle(`${previews} button > svg`, { width: "70%", height: "70%" });
 globalStyle(`${session} ${footer} ${compose} textarea`, {
-  flex: 1,
+  gridColumn: "1 / -1",
   minWidth: 0,
   minHeight: inner,
   maxHeight: `calc(${inner} + 5lh)`,
@@ -469,7 +523,7 @@ globalStyle(`${session} ${footer} ${compose} textarea`, {
   lineHeight: 1.6,
   background: "transparent",
   border: 0,
-  paddingInline: space[1],
+  paddingInline: space[2],
   paddingBlock: `calc((${inner} - 1lh) / 2)`,
 });
 globalStyle(`${compose} textarea:placeholder-shown`, {

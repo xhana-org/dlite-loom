@@ -1,7 +1,7 @@
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import X from "@lucide/solid/icons/x";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { addProvider, agents, plainWord, rememberEntry, type Part } from "./CustomChoice";
+import { addProvider, agents, plainWord, rememberEntry, type Part } from "./agentCatalog";
 import { providerOf } from "./agentChoice";
 import { familyKey, modelKey, recentFirst, type ChatModel } from "./newChat";
 import * as css from "./ModelPicker.css";
@@ -42,9 +42,10 @@ function AddLine(props:{label:string; disabled:boolean; step:string; blank?:bool
 
 /** The model for a new session, as three panes that slide two at a time: providers and models
  * first; a model slides them over to models and efforts. Providers and models are the most
- * recently started first. Opens centred on `anchor`, and from the bottom on a phone. */
+ * recently started first. Opens centred on `anchor`, and from the bottom on a phone.
+ * With `provider` (a running agent, which cannot change CLI) it opens on models and efforts only. */
 export function ModelPicker(props:{
-  models:ChatModel[]; picked?:ChatModel; disabled:boolean; anchor:()=>HTMLElement;
+  models:ChatModel[]; picked?:ChatModel; disabled:boolean; anchor:()=>HTMLElement; provider?:string;
   bind:(open:()=>void)=>void; pick:(key:string)=>void; remove:(choice:ChatModel, part:Part)=>void;
 }){
   let dialog!:HTMLDialogElement;
@@ -53,7 +54,9 @@ export function ModelPicker(props:{
     const listed=recentFirst(props.models.filter(m=>m.model),agents()?.recent??[]);
     const empty=(agents()?.providers??[]).filter(p=>p.custom&&!listed.some(b=>b.provider===p.key))
       .map(p=>({provider:p.key,families:[] as ChatModel[]}));
-    return [...listed,...empty];
+    const all=[...listed,...empty];
+    if(!props.provider)return all;
+    return [all.find(b=>b.provider===props.provider)??{provider:props.provider,families:[] as ChatModel[]}];
   });
   /** 0: providers | models · 1: models | efforts. */
   const [stage,setStage]=createSignal<0|1>(0);
@@ -110,9 +113,9 @@ export function ModelPicker(props:{
     dialog.style.setProperty(css.centerY,rect.top+rect.height/2+"px");
   }
   function show(){
-    setProvider(()=>props.picked?.provider??tree()[0]?.provider);
+    setProvider(()=>props.provider??props.picked?.provider??tree()[0]?.provider);
     setFamily(()=>props.picked&&familyKey(props.picked));
-    setStage(()=>0);
+    setStage(()=>props.provider?1:0);
     place();
     dialog.showModal();
   }
@@ -122,12 +125,12 @@ export function ModelPicker(props:{
     window.addEventListener("resize",resized);
     return ()=>window.removeEventListener("resize",resized);
   });
-  return <dialog ref={dialog} class={css.sheet} aria-label="새 세션 모델"
+  return <dialog ref={dialog} class={css.sheet} aria-label={props.provider?"실행 중인 모델":"새 세션 모델"}
     onClick={e=>{if(e.target===dialog)dialog.close()}}>
     <header class={css.bar}>
       <nav class={css.crumbs} aria-label="선택 경로">
         <Show when={provider()} fallback={<strong>모델 선택</strong>}>{key=>
-          <button class={css.crumb} disabled={stage()===0} onClick={()=>setStage(()=>0)}>{name(key())}</button>}
+          <button class={css.crumb} disabled={stage()===0||!!props.provider} onClick={()=>setStage(()=>0)}>{name(key())}</button>}
         </Show>
         <Show when={focused()}>{model=>
           <>
@@ -144,7 +147,7 @@ export function ModelPicker(props:{
     </header>
     <div class={css.viewport}>
       <div class={css.track} data-stage={stage()}>
-        <section class={css.pane} aria-label="프로바이더" inert={stage()!==0}>
+        <section class={css.pane} aria-label="프로바이더" inert={stage()!==0||!!props.provider}>
           <ul class={css.list}>
             <For each={tree()} keyed={branch=>branch.provider}>{branch=>
               <li class={css.item}>
@@ -192,7 +195,7 @@ export function ModelPicker(props:{
           </Show>
         </section>
         <section class={css.pane} aria-label="Effort" inert={stage()!==1}>
-          <Show when={stage()===1&&focused()} keyed>{model=>
+          <Show when={stage()===1&&focused()} keyed fallback={<p class={css.note}>모델을 고르세요.</p>}>{model=>
             <ul class={css.list}>
               <For each={efforts()} keyed={modelKey}>{m=>
                 <li class={css.item}>

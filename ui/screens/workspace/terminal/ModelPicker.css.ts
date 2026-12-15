@@ -18,6 +18,9 @@ export const sheet = style({
   translate: "-50% -50%",
   margin: 0,
   width: `min(calc(100vw - ${space[6]}), calc(${container["2xl"]} * .7))`,
+  // A set height, not the rows': the panes and the line between them reach the bottom however
+  // few models there are, and a long list scrolls inside.
+  minHeight: "min(60dvh, 480px)",
   maxHeight: "min(80dvh, 640px)",
   padding: space[3],
   background: color.surface,
@@ -44,6 +47,7 @@ export const sheet = style({
       translate: "none",
       width: "100%",
       maxWidth: "100%",
+      minHeight: "60dvh",
       maxHeight: "82dvh",
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
       paddingBottom: `max(${space[3]}, env(safe-area-inset-bottom))`,

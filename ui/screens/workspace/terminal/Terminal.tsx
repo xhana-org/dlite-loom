@@ -1,3 +1,4 @@
+import { responsive } from "../../../shared/tokens/responsive";
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { inputQueue } from "./inputQueue";
 import { followDrawerDrag, type DrawerPull } from "../interactions/drawerPull";
@@ -12,15 +13,17 @@ import Plus from "@lucide/solid/icons/plus";
 import Camera from "@lucide/solid/icons/camera";
 import Images from "@lucide/solid/icons/images";
 import FileText from "@lucide/solid/icons/file-text";
+import X from "@lucide/solid/icons/x";
 import Keyboard from "@lucide/solid/icons/keyboard";
+import OctagonX from "@lucide/solid/icons/octagon-x";
 import Copy from "@lucide/solid/icons/copy";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { watchDropZone, type Point } from "../../../services/external";
 import { beforeReload, can, watchStatus } from "../../../services/host";
 import { SourceDialog } from "./SourcePreview";
 import { answered, pointAgentEntry, type Choice } from "../../../services/agents";
-import { rememberEntry, agents, ensureAgents, forgetEntry, noteRecent } from "./CustomChoice";
-import { AgentPicker } from "./AgentPicker";
+import { rememberEntry, agents, ensureAgents, forgetEntry, noteRecent } from "./agentCatalog";
+import { plan, providerOf, waiting } from "./agentChoice";
 import { ModelPicker } from "./ModelPicker";
 import { StartPanel } from "./StartPanel";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
@@ -83,6 +86,8 @@ function Line(props:{row:Row; fixed:boolean; trim?:boolean}) {
   </For>;
 }
 
+/** On a touch keyboard Enter is a new line; the send button sends. */
+const touchTyping = typeof matchMedia==="function" && matchMedia(responsive.touch).matches;
 const activityLabels = {
   choice:"선택 대기", idle:"입력 대기", ended:"셸 종료", surface:"터미널 화면", prompt:"입력 대기",
   editing:"프롬프트", progress:"진행 표시", group:"출력", output:"출력",
@@ -350,6 +355,25 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   /** The role a started agent still waits to hear: it goes in front of the first message sent to it. */
   const [pendingRole,setPendingRole]=createSignal<string|null>(null);
   const [gitRoot,setGitRoot]=createSignal<string|null>(null);
+  /** Models the running agent's CLI offers (any role's list would hide some). */
+  const runningModels=createMemo(()=>chatSelection([],catalog(),"","",agents()).models);
+  /** A model or effort picked for the running agent goes to it through its own commands. */
+  function switchRunning(key:string){
+    const running=frame()?.agent;
+    if(!running)return;
+    const [provider="",model="",effort=""]=key.split("\t");
+    const next={provider,model,effort};
+    const cli=providerOf(agents(),running.provider);
+    const how=plan(running,next,cli);
+    if(how!=="switch"){
+      if(how==="next")setError(()=>"이 CLI는 실행 중에 바꿀 수 없어요. 새 세션에서 골라 주세요.");
+      return;
+    }
+    // A typed-in model or effort is checked against what the agent then says it runs.
+    const saved=cli?.models.find(m=>m.id===next.model);
+    if(saved?.custom||saved?.custom_efforts.includes(next.effort))tryChoice(next);
+    void write({Switch:next});
+  }
   function tryChoice(next:Choice){
     setTrial(()=>next);
     setModel(()=>modelKey(next));
@@ -384,7 +408,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       task.next=performance.now()+Math.min(15000,task.attempts*1500);
     }
   }
-  let modelDialog!:HTMLDialogElement, openModels=()=>{};
+  let openModels=()=>{}, openRunning=()=>{};
   const [seenPrompt,setSeenPrompt]=createSignal(false);
   const preparing=()=>!frame()?.ended&&!frame()?.agent&&(!seenPrompt()||!!frame()?.shell_prompt);
   const centered=()=>preparing()&&!unsent().length&&!archived().length&&!conversation().some(b=>b.turn!=null);
@@ -722,7 +746,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       if(await write({Submit:head+value})){
         if(!answering&&frame()?.agent)watchReply(frame()!.agent!,head+value);
         if(retry!==undefined)setUnsent(items=>items.slice(1));
-        else if(composer.value===value)composer.value="";
+        else if(composer.value===value){composer.value="";pruneAttached()}
         if(!answering)markSubmission();
         feed.scrollTop=feed.scrollHeight;
       }else if(head)setPendingRole(()=>as);
@@ -765,7 +789,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       held=null;
       if(!key||!live())return;
       if(chat()){
-        if(key.key==="Enter"&&!key.shift){
+        if(key.key==="Enter"&&!key.shift&&!touchTyping){
           composer.value=composer.value.replace(/\r?\n$/,"");
           void submit();
         }
@@ -777,7 +801,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     if(composing||e.isComposing||e.keyCode===229){hold(e);return}
     if(held&&ending[e.code]===held.key){held=null;clearTimeout(heldTimer)}
     if(chat()){
-      if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void submit()}
+      if(e.key==="Enter"&&!e.shiftKey&&!touchTyping){e.preventDefault();void submit()}
       // The agent's details key, as in its own terminal (the webview would open a file dialog).
       else if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.code==="KeyO"){e.preventDefault();void write("Expand")}
       return;
@@ -970,17 +994,38 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       try{
         const sent=await shrink(file);
         if(sent.size>10<<20)throw "SIZE";
-        place(await attach(props.directory,sent===file?file.name:file.name.replace(/\.[^.]*$/,"")+".jpg",await base64(sent)));
+        const text=await attach(props.directory,sent===file?file.name:file.name.replace(/\.[^.]*$/,"")+".jpg",await base64(sent));
+        if(!place(text))continue;
+        // The preview is the device's own copy of what it sent; the host's path is never read back.
+        setAttached(list=>[...list,{text:text.trim(),name:file.name,url:sent.type.startsWith("image/")?URL.createObjectURL(sent):null}]);
       }catch(e){setError(()=>errors[String(e)]??errors.attach!);return}
     }
   }
+  /** Attachments whose path is still in the composer, shown small above it. */
+  const [attached,setAttached]=createSignal<{text:string;name:string;url:string|null}[]>([]);
+  /** Drops the previews whose path left the composer (sent, deleted or edited away). */
+  function pruneAttached(){
+    setAttached(list=>list.filter(item=>{
+      const kept=composer.value.includes(item.text);
+      if(!kept&&item.url)URL.revokeObjectURL(item.url);
+      return kept;
+    }));
+  }
+  function unattach(text:string){
+    composer.value=composer.value.replace(text+" ","").replace(text,"");
+    pruneAttached();
+    composer.focus();
+  }
+  /** Puts text where typing would go; true when that is the chat composer. */
   function place(text:string){
-    if(!live())return;
-    if(chat()){
+    if(!live())return false;
+    const inComposer=chat();
+    if(inComposer){
       const at=composer.selectionStart, end=composer.selectionEnd, before=composer.value[at-1];
       composer.setRangeText((before&&!/\s/.test(before)?" ":"")+text,at,end,"end");
     }else void write({Paste:text});
     focus();
+    return inComposer;
   }
   async function connect(){
     setError(()=>"");
@@ -1027,6 +1072,24 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     },1000);
     feed.addEventListener("click",toggleDetails);
     document.addEventListener("keydown",agentKey);
+    // A pane showing its last line keeps showing it when it gets shorter: a phone's keyboard
+    // opening under the composer would otherwise hide the end until scrolled to.
+    const atEnd=(pane:HTMLElement)=>pane.scrollHeight-pane.scrollTop-pane.clientHeight<32;
+    const pinned=new Map<HTMLElement,boolean>();
+    const noteEnd=(e:Event)=>{const pane=e.currentTarget as HTMLElement;pinned.set(pane,atEnd(pane))};
+    const heights=new Map<HTMLElement,number>();
+    const shrink=new ResizeObserver(entries=>{
+      for(const {target} of entries){
+        const pane=target as HTMLElement, was=heights.get(pane)??0;
+        heights.set(pane,pane.clientHeight);
+        if(pane.clientHeight<was&&pinned.get(pane))pane.scrollTop=pane.scrollHeight;
+      }
+    });
+    for(const pane of [feed,surface]){
+      pinned.set(pane,true);
+      pane.addEventListener("scroll",noteEnd,{passive:true});
+      shrink.observe(pane);
+    }
     // What is being typed survives a reload for a new host version.
     const draftKey=`loom.draft.${props.tab}`;
     const kept=sessionStorage.getItem(draftKey);
@@ -1067,6 +1130,8 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       }
       feed.removeEventListener("click",toggleDetails);
       document.removeEventListener("keydown",agentKey);
+      shrink.disconnect();
+      for(const pane of [feed,surface])pane.removeEventListener("scroll",noteEnd);
       for(const animation of folds.values())animation.cancel();
       folds.clear();
       void stopSettings.then(stop=>stop(),()=>{});
@@ -1109,6 +1174,9 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     </dialog>
     <ModelPicker models={selection().models} picked={selection().picked} disabled={starting()}
       anchor={()=>session} bind={open=>{openModels=open}} pick={key=>setModel(()=>key)}
+      remove={(choice,part)=>void forgetEntry(choice,part).catch(()=>setError(()=>"목록에서 빼지 못했습니다."))}/>
+    <ModelPicker models={runningModels()} picked={frame()?.agent??undefined} provider={frame()?.agent?.provider} disabled={!live()}
+      anchor={()=>session} bind={open=>{openRunning=open}} pick={switchRunning}
       remove={(choice,part)=>void forgetEntry(choice,part).catch(()=>setError(()=>"목록에서 빼지 못했습니다."))}/>
     <header class={css.header}>
       <Show when={!props.compact}>
@@ -1183,25 +1251,25 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           </div>}
         </Show>
       </div>
+      {/* The session's state floats over the feed's bottom-right corner instead of taking a row. */}
+      <Show when={!preparing()}>
+        <div class={css.statusDock}>
+          <div class={css.status}>
+            <span role="status" data-active={state()==="progress"?"yes":"no"}>
+              {live()?activityLabels[state()]:status()}
+              {activity()?.percent!=null&&!activityLine()?" · "+activity()!.percent+"%":""}
+            </span>
+            <Show when={live()&&activityLine()}>
+              <span class={css.current} data-tip={activityLine()}>{activityLine()}</span>
+            </Show>
+            <Show when={elapsed()!==null&&live()}>
+              <span>전송 후 {Math.floor(elapsed()!/60)}분 {elapsed()!%60}초</span>
+            </Show>
+          </div>
+        </div>
+      </Show>
       <footer class={css.footer}>
       <Show when={!preparing()}>
-        <div class={css.activity}>
-          <span role="status" data-active={state()==="progress"?"yes":"no"}>
-            {live()?activityLabels[state()]:status()}
-            {activity()?.percent!=null&&!activityLine()?" · "+activity()!.percent+"%":""}
-          </span>
-          <Show when={live()&&activityLine()}>
-            <span class={css.current} data-tip={activityLine()}>{activityLine()}</span>
-          </Show>
-          <Show when={elapsed()!==null&&live()}>
-            <span>전송 후 {Math.floor(elapsed()!/60)}분 {elapsed()!%60}초</span>
-          </Show>
-          <Show when={frame()?.agent}>
-            <button aria-haspopup="dialog" onClick={()=>modelDialog.showModal()}>모델</button>
-          </Show>
-          <button aria-expanded={showKeys()?"true":"false"} onClick={()=>setShowKeys(v=>!v)}><Keyboard/> 터미널 키</button>
-          <button disabled={!live()} data-tip="Ctrl+C 전송" onClick={interrupt}>중단 요청</button>
-        </div>
         <Show when={showKeys()}>
           <div class={css.keys} role="group" aria-label="터미널에 키 하나만 전송">
             {terminalKeys.map(([label,key])=>
@@ -1209,15 +1277,6 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           </div>
         </Show>
       </Show>
-      <dialog ref={modelDialog} class={css.modelDialog} aria-label="모델 설정">
-        <header><strong>모델 설정</strong><button onClick={()=>modelDialog.close()}>닫기</button></header>
-        <Show when={frame()?.agent}>{running=>
-          <AgentPicker running={running()} known={frame()?.agent_known??null} wait={frame()?.agent_wait??null} disabled={!live()}
-            onTrial={tryChoice} onSwitch={next=>void write({Switch:next})}
-            onError={message=>setError(()=>message)}/>
-          }
-        </Show>
-      </dialog>
       <Show when={centered()}>
         <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
       </Show>
@@ -1230,8 +1289,44 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           onRoot={root=>setGitRoot(()=>root)} onError={message=>setError(()=>message)} openProject={props.openProject}/>
       </Show>
       <div class={css.compose} hidden={preparing()}>
+        <Show when={attached().length}>
+          <ul class={css.previews} aria-label="첨부한 파일">
+            <For each={attached()}>{item=>(
+              <li title={item.name}>
+                <Show when={item.url} fallback={<span class={css.previewFile}><FileText aria-hidden="true"/></span>}>
+                  {url=><img src={url()} alt={item.name}/>}
+                </Show>
+                <button aria-label={`${item.name} 첨부 빼기`} onClick={()=>unattach(item.text)}><X/></button>
+              </li>
+            )}</For>
+          </ul>
+        </Show>
+        <textarea ref={composer} rows={1} onInput={pruneAttached} disabled={!live()||!can("manage")} aria-label="셸에 보낼 내용"
+          placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":
+            pendingRole()?`첫 메시지 앞에 role: ${pendingRole()} 이(가) 붙습니다${touchTyping?"":"　·　Shift+Enter 줄바꿈"}`:touchTyping?"셸에 보낼 내용 입력":"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
+          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}
+          onPaste={e=>{
+            // A pasted picture (a screenshot, a copied image) is attached like a picked one; text pastes as text.
+            const data=e.clipboardData;
+            const files=[...data?.files??[]];
+            if(!files.length||data!.getData("text/plain")||!props.directory)return;
+            e.preventDefault();
+            void attachFiles(files);
+          }}/>
         <button class={css.attach} aria-label="파일 첨부" disabled={!live()||!can("manage")||!props.directory}
           popovertarget={`attach-${props.tab}`} onClick={e=>placeMenu(e.currentTarget)}><Plus/></button>
+        <div class={css.tools}>
+          <Show when={frame()?.agent}>{agent=>
+            <button aria-haspopup="dialog" aria-label="모델 설정" disabled={!live()} onClick={()=>openRunning()}>
+              <strong>{agent().model||(frame()?.agent_known?.model===false?"모델 알 수 없음":"기본 모델")}</strong>{agent().effort?" "+agent().effort:""}
+              {frame()?.agent_wait?" · "+waiting(frame()!.agent_wait):""}
+            </button>}
+          </Show>
+          <button disabled={!live()} aria-label="중단 요청" data-tip="Ctrl+C 전송" onClick={interrupt}><OctagonX/></button>
+          <button aria-expanded={showKeys()?"true":"false"} aria-label="터미널 키" data-tip="터미널 키" onClick={()=>setShowKeys(v=>!v)}><Keyboard/></button>
+        </div>
+        <button aria-label="전송" disabled={!live()||starting()}
+          onClick={()=>void submit()}><ArrowUp/></button>
         <div ref={attachMenu} id={`attach-${props.tab}`} class={css.attachMenu} popover="auto" role="menu" aria-label="첨부">
           <For each={PICKS}>{item=>{ const Icon=item.icon; return (
             <button role="menuitem" onClick={()=>pick(item.accept,item.capture)}>
@@ -1244,20 +1339,6 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           e.currentTarget.value="";
           void attachFiles(files);
         }}/>
-        <textarea ref={composer} rows={1} disabled={!live()||!can("manage")} aria-label="셸에 보낼 내용"
-          placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":
-            pendingRole()?`첫 메시지 앞에 role: ${pendingRole()} 이(가) 붙습니다　·　Shift+Enter 줄바꿈`:"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
-          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}
-          onPaste={e=>{
-            // A pasted picture (a screenshot, a copied image) is attached like a picked one; text pastes as text.
-            const data=e.clipboardData;
-            const files=[...data?.files??[]];
-            if(!files.length||data!.getData("text/plain")||!props.directory)return;
-            e.preventDefault();
-            void attachFiles(files);
-          }}/>
-        <button aria-label="전송" disabled={!live()||starting()}
-          onClick={()=>void submit()}><ArrowUp/></button>
       </div>
       </footer>
       </div>

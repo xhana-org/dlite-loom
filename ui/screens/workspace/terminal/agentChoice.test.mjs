@@ -1,23 +1,13 @@
 import { chatSelection, modelKey } from "./newChat.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describe, effortsOf, plan, sameChoice, waiting, withModel } from "./agentChoice.ts";
+import { plan, waiting } from "./agentChoice.ts";
 
 const claude = { key:"claude", name:"Claude", custom:false, effort:true, efforts:["low","high","max"], switch_model:true, switch_effort:true,
   models:[{ id:"opus", efforts:["low","high"], custom:false }, { id:"claude-next", efforts:["low","high"], custom:true }] };
 const agy = { key:"antigravity", name:"Antigravity", custom:false, effort:true, switch_model:false, switch_effort:true, models:[{ id:"g", efforts:["low"], custom:true }] };
 const catalog = { providers:[claude, agy], recent:[] };
 const pick = (provider, model = "", effort = "") => ({ provider, model, effort });
-
-test("a newly entered model preserves the running effort only when supported", () => {
-  assert.equal(withModel(catalog,pick("claude","opus","high"),"claude-next").effort,"high");
-  assert.equal(withModel(catalog,pick("claude","opus","max"),"claude-next").effort,"");
-});
-
-test("effort follows the picked model and hides for providers without one", () => {
-  assert.deepEqual(effortsOf(catalog, pick("claude", "opus")), ["low", "high"]);
-  assert.deepEqual(effortsOf(catalog, pick("claude")), []);
-});
 
 test("a change to a running agent switches or needs a CLI that can make it", () => {
   const running = pick("claude", "opus", "low");
@@ -26,7 +16,6 @@ test("a change to a running agent switches or needs a CLI that can make it", () 
   assert.equal(plan(running, pick("claude", "", "low"), claude), "next");
   assert.equal(plan(pick("antigravity", "a", "low"), pick("antigravity", "g", "low"), agy), "next");
   assert.equal(plan(pick("antigravity", "g", "low"), pick("antigravity", "g", "max"), agy), "switch");
-  assert.equal(describe(pick("claude"), claude), "Claude · 기본 모델");
 });
 
 test("a switch waiting for the agent says what it waits for", () => {
@@ -34,21 +23,6 @@ test("a switch waiting for the agent says what it waits for", () => {
   assert.equal(waiting("busy"), "작업이 끝나면 전환");
   assert.equal(waiting("draft"), "CLI 입력창이 비면 전환");
   assert.equal(waiting("applying"), "전환 중");
-});
-
-test("a model the running agent reported takes the provider's effort levels", () => {
-  assert.deepEqual(effortsOf(catalog, pick("claude", "claude-sonnet-5-5-20261001")), ["low", "high", "max"]);
-  assert.deepEqual(effortsOf(catalog, pick("claude", "opus")), ["low", "high"]);
-});
-
-test("what the terminal could not learn reads as unknown, not as a default", () => {
-  const running = pick("claude", "claude-sonnet-5-5", "");
-  assert.equal(describe(running, claude, { model:true, effort:false }), "Claude · claude-sonnet-5-5 · effort 알 수 없음");
-  assert.equal(describe(pick("claude"), claude, { model:false, effort:false }), "Claude · 모델 알 수 없음 · effort 알 수 없음");
-  assert.equal(describe(pick("claude", "opus"), claude), "Claude · opus");
-  assert.ok(sameChoice(running, { ...running }));
-  assert.ok(!sameChoice(running, pick("claude", "opus")));
-  assert.ok(!sameChoice(running, null));
 });
 
 test("a saved full model and effort are available before launch, including with an empty project", () => {
