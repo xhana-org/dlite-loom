@@ -84,6 +84,26 @@ pub(crate) struct Archive {
 }
 
 impl Archive {
+    /// An erased echo can expose freshly painted chrome above the same reply.
+    /// Keep the input boundary only while the reply still occupies its session line.
+    fn retained_separator(
+        &self, frame: &Frame, turn: u64, candidate: usize, ceiling: usize,
+    ) -> Option<std::ops::Range<usize>> {
+        let prior = self.reply.as_deref()?;
+        let input = prior.blocks.iter().find(|b| b.turn == Some(turn))?;
+        let boundary = (prior.first + input.end).saturating_sub(frame.first);
+        let reply = prior.blocks.iter().find(|b| b.owner == Some(turn) && is_reply(b))?;
+        let at = (prior.first + reply.start).checked_sub(frame.first)?;
+        if candidate > at || at >= ceiling || boundary > at { return None; }
+        let text = |row: &Row| row.runs.iter().map(|r| r.text.as_str()).collect::<String>();
+        let old = text(&prior.rows[reply.start]);
+        let old = old.trim_end();
+        if old.is_empty() || !text(&frame.rows[at]).starts_with(old) { return None; }
+        // A single flow can span the warning, blank separator and answer.
+        let start = (boundary..=at).find(|&i| super::chat::content(&frame.rows[i]) != 0)?;
+        Some(boundary..start)
+    }
+
     /// A completed write exists even when the agent hides, clips or repaints its echo.
     /// Use a zero-row input so row numbers still address the original terminal grid.
     /// Without an echo it goes where its output begins: the first row painted after the
@@ -114,6 +134,9 @@ impl Archive {
                 .unwrap_or(ceiling)
                 .min(ceiling)
                 .max(floor);
+            let separator = self.retained_separator(frame, sent.turn, at, ceiling)
+                .filter(|range| range.start >= floor && range.end >= at);
+            if let Some(range) = &separator { at = range.start; }
             let mut i = frame.blocks.partition_point(|b| b.end <= at);
             if let Some(block) = frame.blocks.get_mut(i).filter(|b| b.start < at) {
                 if matches!(block.kind, "flow" | "gap") {
@@ -126,6 +149,16 @@ impl Archive {
                 } else {
                     at = block.start;
                 }
+            }
+            if let Some(range) = separator.filter(|r| !r.is_empty() && r.start == at)
+                && let Some(flow) = frame.blocks.get_mut(i)
+                && flow.kind == "flow" && flow.start == at && range.end < flow.end
+            {
+                flow.start = range.end;
+                frame.blocks.insert(i, Block {
+                    start: at, end: range.end, heading_end: range.end, kind: "gap", percent: None,
+                    turn: None, owner: None, submission: None,
+                });
             }
             frame.blocks.insert(i, Block {
                 start: at, end: at, heading_end: at, kind: "input", percent: None,
@@ -241,9 +274,13 @@ impl Archive {
     }
 }
 
+fn is_reply(block: &Block) -> bool {
+    matches!(block.entry(), Some(loom_contract::ChatEntryKind::Agent
+        | loom_contract::ChatEntryKind::Fold | loom_contract::ChatEntryKind::Note))
+}
+
 fn has_reply(blocks: &[Block]) -> bool {
-    blocks.iter().any(|b| matches!(b.entry(), Some(loom_contract::ChatEntryKind::Agent
-        | loom_contract::ChatEntryKind::Fold | loom_contract::ChatEntryKind::Note)))
+    blocks.iter().any(is_reply)
 }
 
 fn rows(turn: &Turn) -> usize {
@@ -339,6 +376,39 @@ mod tests {
         let finished = store.read(ChatCursor { tail: late.seq, ..Default::default() });
         assert!(finished.interaction.is_none());
         assert!(tail(&finished).contains(&"answer".to_string()));
+    }
+
+    #[test]
+    fn repaint_above_a_streaming_reply_stays_out_of_the_turn_without_an_echo() {
+        for echo in ["› ask", ""] {
+            let store = ChatStore::default();
+            let mut archive = Archive::default();
+            let mut log = sent(&["ask"]);
+            log[0].before = Arc::new(with_turns(&["banner", "", "", "", "› "], &[]).before_send());
+            for i in 0..20 {
+                let answer = format!("answer{}", ".".repeat(i));
+                let mut frame = if i % 2 == 0 {
+                    with_turns(&["banner", "", "", echo, "", &answer, "› "], &["ask"])
+                } else {
+                    with_turns(&["banner", "quota warning", "", "", "", &answer, "› "], &["ask"])
+                };
+                archive.place_inputs(&mut frame, &log, 0);
+                archive.publish(&frame, &log, 5000, &store, false);
+                let view = store.read(ChatCursor::default());
+                assert_eq!(tail(&view)[1..], [answer, "›".to_owned()]);
+                assert_eq!(view.tail.unwrap().blocks[1].kind == "gap", !echo.is_empty());
+            }
+            // The buffer drops its oldest row, then the whole screen is replaced.
+            let mut frame = with_turns(&["quota warning", "", "", "", "answer...................", "› "], &["ask"]);
+            frame.first = 1;
+            archive.place_inputs(&mut frame, &log, 0);
+            archive.publish(&frame, &log, 5000, &store, false);
+            assert_eq!(tail(&store.read(ChatCursor::default())), ["", "answer...................", "›"]);
+            let mut frame = with_turns(&["replacement", "› "], &["ask"]);
+            archive.place_inputs(&mut frame, &log, 0);
+            archive.publish(&frame, &log, 5000, &store, false);
+            assert_eq!(tail(&store.read(ChatCursor::default())), ["", "replacement", "›"]);
+        }
     }
 
     #[test]

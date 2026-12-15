@@ -403,6 +403,20 @@ pub(super) fn project(
         edges = Some((top, bottom));
         cursor = (top + 1..bottom).find(|&j| lines[j].width > 0).unwrap_or(top + 1);
     }
+    // A repaint can park the cursor on the spinner above an unchanged editor.
+    // Require the whole suffix to match so new output below a prompt stays visible.
+    if !ended && edges.is_none() && cursor < rows.len()
+        && !lines.get(cursor).is_some_and(|l| marks.is_composer(l.text.trim_start()))
+        && let Some((prior, first)) = previous
+        && let Some(prompt) = prior.blocks.iter().rev().find(|b| !matches!(b.kind, "gap" | "status"))
+        && prompt.kind == "prompt"
+        && let Some(at) = (prior.first + prompt.start).checked_sub(first)
+        && at > cursor && at < rows.len() && input[at] == 0
+        && marks.is_composer(lines[at].text.trim_start())
+        && prior.rows[prompt.start..] == rows[at..]
+    {
+        cursor = at;
+    }
     let status = footer(&lines, cursor);
     let edge = |i: usize| edges.is_some_and(|(top, bottom)| i == top || i == bottom);
     let blank = |i: usize| lines[i].width == 0;
@@ -647,6 +661,18 @@ pub(super) mod tests {
         assert_eq!(done.blocks[0].end, 3);
         assert_eq!(project(&done, &done), done.blocks);
     }
+    #[test]
+    fn a_cursor_on_progress_keeps_only_an_unchanged_editor_suffix_hidden() {
+        let mut frame = screen(&["• reply", "⠋ Working", "› Ask something", "  80% left"]);
+        (frame.blocks, _) = project(&frame.rows, false, 2, false, &[]);
+        let repaint = |last| {
+            let next = screen(&["• reply", "⠹ Working", "› Ask something", last]);
+            super::project(&next.rows, false, 1, false, &[], None, Some((&frame, 0))).0
+        };
+        assert_eq!(repaint("  80% left"), frame.blocks);
+        assert_eq!(repaint("new output").last().unwrap().kind, "flow");
+    }
+
     /// A frame whose log numbers `sent` as turns 0, 1, ...
     pub(in crate::display) fn with_turns(text: &[&str], sent: &[&str]) -> Frame {
         let mut frame = with_log(text, &[]);
