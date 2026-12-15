@@ -343,18 +343,21 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "load_preset" => {
             let key = args::<LayoutKey>(a)?.key;
-            done(core.data().access(Record::Presets, |path| {
-                loom_file::read_app_json::<skill_bake::Presets>(path).map(|mut records| records.remove(&key))
-            }))
+            let source = core.data().preset_source(&key);
+            done(loom_file::read_app_json::<Option<skill_bake::Document>>(&source))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;
-            done(core.data().access(Record::Presets, |path| {
-                loom_file::update_app_json(path, |records: &mut skill_bake::Presets| match a.preset {
-                    Some(preset) => { records.insert(a.key, preset); }
-                    None => { records.remove(&a.key); }
-                })
-            }))
+            let source = core.data().preset_source(&a.key);
+            let published = core.data().preset_published(&a.key);
+            done(match a.preset {
+                Some(preset) => (|| {
+                    let files = skill_bake::publish_entries(&preset)?;
+                    loom_file::write_app_json(&source, &preset)?;
+                    loom_file::write_published(&published, files)
+                })(),
+                None => loom_file::remove_preset_files(&source, &published),
+            })
         }
         "usage_history" => done(core.data().access(Record::ModelUsage, loom_file::read_app_json::<UsageHistory>)),
         "save_usage_history" => {
@@ -507,13 +510,12 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 core.git.overview(&a.root, &git_view(core)?)
             })())
         }
-        // Points the worktree's agent base documents at the installed entry before an agent starts.
+        // Points the worktree's agent base documents at the published entry before an agent starts.
         "agent_entry_point" => {
             let folder = args::<OpenFolder>(a)?.folder;
             let root = core.git.root(&folder).unwrap_or(folder);
-            let home = std::env::home_dir().ok_or(json!("READ"))?;
-            done(skill_bake::point_agent_docs(&root, &skill_bake::installed_entry(&home),
-                loom_file::read_text, loom_file::write_text))
+            let entry = core.data().published_entry("default");
+            done(skill_bake::point_agent_docs(&root, &entry, loom_file::read_text, loom_file::write_text))
         }
         "git_create_branch" => {
             let a: Create = args(a)?;

@@ -1,4 +1,4 @@
-use super::{Document, bake, template::Issue};
+use super::{Document, bake, host_skill_path, is_skill, template::Issue};
 use icu_normalizer::ComposingNormalizerBorrowed;
 use serde::Serialize;
 use std::{
@@ -112,12 +112,39 @@ fn check_paths(entries: &mut [Entry]) {
 pub fn plan_export(data: &Document) -> ExportPlan {
     let p = &data.project;
     let mut entries = Vec::new();
-    // Model nodes carry routing choices, not a document of their own.
-    for n in p.nodes.iter().filter(|n| n.kind != "Model" && n.kind != "Script") {
+    let mut emitted_skills = std::collections::HashSet::new();
+    // Model and Script nodes do not have documents of their own; docked skills are isolated per host.
+    for n in p.nodes.iter().filter(|n| n.kind != "Model" && n.kind != "Script" && !is_skill(&n.kind)) {
         let result = bake(p, &n.id);
         entries.push(Entry {
             id: n.id.clone(),
             path: n.path.clone(),
+            script: false,
+            dataset: false,
+            issues: result.issues,
+            text: result.text,
+        });
+        for child_id in &n.docked {
+            let Some(skill) = p.nodes.iter().find(|s| &s.id == child_id && is_skill(&s.kind)) else {
+                continue;
+            };
+            emitted_skills.insert(skill.id.as_str());
+            let skill_res = bake(p, &skill.id);
+            entries.push(Entry {
+                id: skill.id.clone(),
+                path: host_skill_path(n, skill),
+                script: false,
+                dataset: false,
+                issues: skill_res.issues,
+                text: skill_res.text,
+            });
+        }
+    }
+    for skill in p.nodes.iter().filter(|n| is_skill(&n.kind) && !emitted_skills.contains(n.id.as_str())) {
+        let result = bake(p, &skill.id);
+        entries.push(Entry {
+            id: skill.id.clone(),
+            path: skill.path.clone(),
             script: false,
             dataset: false,
             issues: result.issues,
@@ -161,6 +188,27 @@ pub fn plan_export(data: &Document) -> ExportPlan {
         data.validate().err()
     };
     ExportPlan { entries, error }
+}
+
+pub fn publish_entries(
+    data: &Document,
+) -> Result<Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>, &'static str> {
+    let plan = plan_export(data);
+    if let Some(code) = plan.error {
+        return Err(code);
+    }
+    if plan.entries.iter().any(|e| !e.issues.is_empty()) {
+        return Err("INVALID");
+    }
+    Ok(plan
+        .entries
+        .into_iter()
+        .filter(|entry| !entry.dataset)
+        .map(|entry| loom_contract::BundleFile {
+            relative: entry.path,
+            bytes: entry.text.into_bytes(),
+        })
+        .collect())
 }
 
 pub fn export_bundle(

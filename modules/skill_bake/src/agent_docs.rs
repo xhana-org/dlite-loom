@@ -1,16 +1,10 @@
 //! The line in an agent's base documents (`CLAUDE.md`, `AGENTS.md`) that points it at the
 //! installed entry document, so an agent started in a worktree reads the skill set first.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The base documents agent CLIs read at the root of a worktree.
 pub const AGENT_DOCS: [&str; 2] = ["CLAUDE.md", "AGENTS.md"];
-/// The installed entry document, relative to the user's home folder.
-pub const ENTRY_INSTALL: [&str; 4] = [".xhana-labs", "d-light-paseo", "skills", "SKILLs.yaml"];
 const MARKER: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
-
-pub fn installed_entry(home: &Path) -> PathBuf {
-    ENTRY_INSTALL.iter().fold(home.to_path_buf(), |path, part| path.join(part))
-}
 
 /// `text` with its entry line pointing at `entry`: the first marked line is replaced, else the
 /// line goes on top. `None` when the text already points there. A missing document is `None` text.

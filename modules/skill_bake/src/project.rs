@@ -143,4 +143,3 @@ pub struct Layout {
 }
 
 pub type Layouts = BTreeMap<String, Layout>;
-pub type Presets = BTreeMap<String, Document>;

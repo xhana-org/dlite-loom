@@ -12,7 +12,7 @@ impl loom_contract::FileProbe<Path> for NativeFiles {
     }
 }
 
-pub use bundle::write_bundle;
+pub use bundle::{remove_preset_files, write_bundle, write_published};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{

@@ -1,7 +1,7 @@
 mod agent_docs;
-pub use agent_docs::{installed_entry, point_agent_docs};
+pub use agent_docs::point_agent_docs;
 mod bundle;
-pub use bundle::{ExportPlan, export_bundle, plan_export};
+pub use bundle::{ExportPlan, export_bundle, plan_export, publish_entries};
 mod external;
 pub use external::{External, inspect_files, run_local};
 mod graph;
@@ -11,7 +11,7 @@ mod report;
 mod routing;
 mod seed;
 mod template;
-pub use project::{Document, Layout, Layouts, Presets, VERSION};
+pub use project::{Document, Layout, Layouts, VERSION};
 pub use seed::{Templates, default_blocks, templates};
 pub use template::{Output, SlotItem};
 use serde::{Deserialize, Serialize};
@@ -213,6 +213,22 @@ struct Node {
     docked: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     choices: Vec<Choice>,
+}
+
+pub(crate) fn host_skill_path(host: &Node, skill: &Node) -> PathBuf {
+    let raw = if host.kind == "Role" { routing::role_key(host) } else { "entry" };
+    let slug: String = raw
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let folder = if slug.is_empty() { "role".to_owned() } else { slug };
+    let file = skill
+        .path
+        .file_name()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| skill.path.clone());
+    PathBuf::from(format!("{folder}-skills")).join(file)
 }
 
 fn is_skill(kind: &str) -> bool {
@@ -480,7 +496,7 @@ pub fn bake(project: &Project, id: &str) -> Output {
     for (i, peer) in node.docked.iter().enumerate() {
         match project.nodes.iter().find(|n| &n.id == peer) {
             Some(target) if is_skill(&target.kind) => {
-                let path = target.path.display().to_string();
+                let path = host_skill_path(node, target).display().to_string().replace('\\', "/");
                 let text = if yaml {
                     format!(
                         "  - name: {}\n    description: {}\n    path: {}",

@@ -44,9 +44,16 @@ pub fn messages(p: &Project, e: &Edge, outgoing: bool, languages: (&str, &str), 
                 if target.is_none() {
                     out.issue("SKILL", id, index + 1, 1)
                 }
-                target.map(
-                    |n| json!({"id":n.id,"name":n.name,"path":n.path,"description":n.description}),
-                )
+                target.map(|n| {
+                    let host_id = if request { &e.from } else { &e.to };
+                    let path = p
+                        .nodes
+                        .iter()
+                        .find(|h| &h.id == host_id && h.docked.iter().any(|d| d == &n.id))
+                        .map(|h| super::host_skill_path(h, n).display().to_string().replace('\\', "/"))
+                        .unwrap_or_else(|| n.path.display().to_string().replace('\\', "/"));
+                    json!({"id":n.id,"name":n.name,"path":path,"description":n.description})
+                })
             });
             json!({"direction":m.direction,"kind":m.kind,"tag":m.tag,"skill":skill,
             "sending":sending,"receiving":!sending,"action":if sending {"Send"}else{"Receive"},

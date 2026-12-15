@@ -92,6 +92,39 @@ fn saved_graphs_follow_the_same_rules() {
 }
 
 #[test]
+fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
+    let doc: Document = serde_json::from_value(json!({
+        "project": {
+            "nodes": [
+                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
+                {"id": "r1", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "role/RoleOrchestrator.md", "model": "", "stack": [], "docked": ["s1"]},
+                {"id": "r2", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "model": "", "stack": [], "docked": ["s2"]},
+                {"id": "s1", "kind": "Skill", "name": "위임", "path": "skills/delegate.md", "model": "", "stack": []},
+                {"id": "s2", "kind": "Skill", "name": "보고", "path": "skills/report.yaml", "model": "", "stack": []}
+            ],
+            "edges": [
+                {"id": "1", "from": "e", "to": "r1", "request": "English", "response": "Korean", "reference": true, "communicate": false, "messages": []},
+                {"id": "2", "from": "e", "to": "r2", "request": "English", "response": "Korean", "reference": true, "communicate": false, "messages": []}
+            ],
+            "scripts": []
+        },
+        "positions": {
+            "e": {"x": 0, "y": 0}, "r1": {"x": 0, "y": 0}, "r2": {"x": 0, "y": 0},
+            "s1": {"x": 0, "y": 0}, "s2": {"x": 0, "y": 0}
+        },
+        "serial": 10
+    })).unwrap();
+
+    let files = publish_entries(&doc).unwrap();
+    let paths: Vec<String> = files.iter().map(|f| f.relative.display().to_string().replace('\\', "/")).collect();
+    assert!(paths.contains(&"orchestrator-skills/delegate.md".to_owned()));
+    assert!(paths.contains(&"worker-skills/report.yaml".to_owned()));
+    assert!(!paths.iter().any(|p| p.ends_with(".loom") || p.ends_with(".json")));
+    let r1 = String::from_utf8(files.iter().find(|f| f.relative.ends_with("RoleOrchestrator.md")).unwrap().bytes.clone()).unwrap();
+    assert!(r1.contains("orchestrator-skills/delegate.md"));
+}
+
+#[test]
 fn default_templates_produce_valid_blocks() {
     let map = templates();
     assert!(map["Entry"].iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })));

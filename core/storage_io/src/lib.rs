@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 pub enum Record {
     ModelUsage,
     Layouts,
-    Presets,
     Window,
     TerminalPatterns,
     QuotaView,
@@ -22,7 +21,6 @@ impl AppData {
         let name = match record {
             Record::TerminalPatterns => "terminal-patterns.json",
             Record::Layouts => "layouts.json",
-            Record::Presets => "presets.json",
             Record::ModelUsage => "model-usage.json",
             Record::Window => "window.json",
             Record::QuotaView => "quota-view.json",
@@ -34,6 +32,27 @@ impl AppData {
             Record::Push => "push.json",
         };
         operation(&self.0.join(name))
+    }
+
+    fn safe_name(key: &str) -> String {
+        let cleaned: String = key
+            .trim()
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+            .collect();
+        if cleaned.is_empty() { "default".to_owned() } else { cleaned }
+    }
+
+    pub fn preset_source(&self, key: &str) -> PathBuf {
+        self.0.join("sources").join("presets").join(format!("{}.json", Self::safe_name(key)))
+    }
+
+    pub fn preset_published(&self, key: &str) -> PathBuf {
+        self.0.join("published").join(Self::safe_name(key))
+    }
+
+    pub fn published_entry(&self, key: &str) -> PathBuf {
+        self.preset_published(key).join("SKILLs.yaml")
     }
 }
 

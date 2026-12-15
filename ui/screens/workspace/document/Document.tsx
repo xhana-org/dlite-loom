@@ -183,28 +183,28 @@ function Editor() {
               return d?.kind === "auto" ? d : undefined;
             };
             return (
-              <div class={css.card} role="group" aria-label={slotLabels[block.slot]}>
-                <div class={css.cardHead}>
-                  <span class={css.badge}>{slotLabels[block.slot]} · 자동 주입 됨</span>
-                  <div class={css.actions}>
-                    <button type="button" aria-label="위로 이동" disabled={index() === 0}
-                      onClick={() => w.moveBlock(index(), index() - 1)}>↑</button>
-                    <button type="button" aria-label="아래로 이동" disabled={index() === total() - 1}
-                      onClick={() => w.moveBlock(index(), index() + 1)}>↓</button>
-                    <button type="button" onClick={() => {
-                      const d = def();
-                      if (d) w.updateBlock(block.id, { heading: d.heading, description: d.description });
-                    }}>리셋</button>
+              <Show when={items().length > 0}>
+                <div class={css.card} role="group" aria-label={slotLabels[block.slot]}>
+                  <div class={css.cardHead}>
+                    <span class={css.badge}>{slotLabels[block.slot]} · 자동 주입 됨</span>
+                    <div class={css.actions}>
+                      <button type="button" aria-label="위로 이동" disabled={index() === 0}
+                        onClick={() => w.moveBlock(index(), index() - 1)}>↑</button>
+                      <button type="button" aria-label="아래로 이동" disabled={index() === total() - 1}
+                        onClick={() => w.moveBlock(index(), index() + 1)}>↓</button>
+                      <button type="button" onClick={() => {
+                        const d = def();
+                        if (d) w.updateBlock(block.id, { heading: d.heading, description: d.description });
+                      }}>리셋</button>
+                    </div>
                   </div>
-                </div>
-                <input class={css.headingInput} aria-label="자동 블록 제목" placeholder="블록 제목"
-                  value={block.heading}
-                  onInput={(e) => w.updateBlock(block.id, { heading: e.currentTarget.value })} />
-                <textarea class={css.textarea} aria-label="자동 블록 설명" placeholder="자동 주입 항목 앞에 들어갈 안내 설명 (선택)"
-                  rows={1} spellcheck={false}
-                  value={block.description}
-                  onInput={(e) => w.updateBlock(block.id, { description: e.currentTarget.value })} />
-                <Show when={items().length > 0} fallback={<span class={css.emptyHint}>연결된 항목 없음 (내보내기 시 자동 생략)</span>}>
+                  <input class={css.headingInput} aria-label="자동 블록 제목" placeholder="블록 제목"
+                    value={block.heading}
+                    onInput={(e) => w.updateBlock(block.id, { heading: e.currentTarget.value })} />
+                  <textarea class={css.textarea} aria-label="자동 블록 설명" placeholder="자동 주입 항목 앞에 들어갈 안내 설명 (선택)"
+                    rows={1} spellcheck={false}
+                    value={block.description}
+                    onInput={(e) => w.updateBlock(block.id, { description: e.currentTarget.value })} />
                   <For each={items()}>
                     {(item) => {
                       const label = item.kind === "ReportDirectory" ? "보고서 경로" : property(item.kind ?? null)?.label;
@@ -223,8 +223,8 @@ function Editor() {
                       );
                     }}
                   </For>
-                </Show>
-              </div>
+                </div>
+              </Show>
             );
           }}
         </For>

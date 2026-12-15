@@ -124,11 +124,6 @@ export const language = style({
   marginBottom: space[0.5],
 });
 
-export const emptyHint = style({
-  color: neutral.muted,
-  fontSize: font.size.xs,
-});
-
 export const importBox = style([card, {
   marginBottom: space[3],
   borderColor: color.accent,
