@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addTab, addWorkspace, closeOtherTabs, closeTab, closeWorkspace, current, MAX_TABS,
-  visibleTabs, toggleWorkers, nextActivity, removedTabs, rename, selectTab, setFolder, strongest, toggleCollapsed,
+  addTab, addWorkspace, closeTab, closeWorkspace, current, MAX_TABS,
+  visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed,
 } from "./workspaces.ts";
 
 const starter = {
@@ -38,7 +38,7 @@ test("closing the shown tab shows its neighbour, and closed tabs are listed for 
   const closed = closeTab(layout, "t2");
   assert.equal(current(closed).tab.id, "t3");
   assert.equal(current(closeTab(closeTab(closed, "t3"), "t1")).tab, null);
-  assert.deepEqual(removedTabs(layout, closeOtherTabs(layout, "t3")), ["t1", "t2"]);
+  assert.deepEqual(removedTabs(layout, closed), ["t2"]);
 });
 
 test("the last workspace stays; closing the shown one shows a neighbour", () => {
@@ -49,12 +49,10 @@ test("the last workspace stays; closing the shown one shows a neighbour", () => 
   assert.deepEqual(removedTabs(two, left), ["t2"]);
 });
 
-test("rename trims and ignores empty names; folder changes stay on the workspace", () => {
-  let layout = rename(starter, "t1", "  빌드   로그 ");
-  layout = rename(layout, "w1", "   ");
-  assert.equal(layout.workspaces[0].tabs[0].name, "빌드 로그");
-  assert.equal(layout.workspaces[0].name, "작업 1");
-  assert.equal(setFolder(layout, "w1", "/srv").workspaces[0].folder, "/srv");
+test("folder changes preserve the workspace name and tabs", () => {
+  const layout = setFolder(starter, "w1", "/srv");
+  assert.equal(layout.workspaces[0].name, starter.workspaces[0].name);
+  assert.equal(layout.workspaces[0].folder, "/srv");
   assert.deepEqual(tabIds(layout, "w1"), ["t1"]);
 });
 
@@ -83,5 +81,4 @@ test("workers group under their terminal and survive closing the parent", () => 
   const kept = closeTab(folded,"t1");
   assert.deepEqual(removedTabs(tree,kept),["t1"]);
   assert.deepEqual(shown(kept),["a","b","t2"]);
-  assert.deepEqual(shown(closeOtherTabs(tree,"a")),["a"]);
 });

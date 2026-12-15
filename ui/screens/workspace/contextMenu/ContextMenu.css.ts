@@ -50,3 +50,9 @@ globalStyle(`${menu} button.${item}:is(:hover,:focus-visible,[aria-expanded=true
   outline: "none",
 });
 globalStyle(`${menu} button.${item}:disabled`, { opacity: 0.4 });
+
+globalStyle(`${menu} button.${item} > svg.lucide`, {
+  width: vars.icon.md,
+  height: vars.icon.md,
+  marginRight: space[2],
+});

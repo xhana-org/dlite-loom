@@ -60,7 +60,7 @@ export const vars = createThemeContract({
   stroke: { 1: null, 2: null, 4: null },
   shadow: { float: null },
   motion: {
-    duration: { fast: null, base: null, slow: null, loop: null },
+    duration: { fast: null, enter: null, base: null, slow: null, loop: null },
     ease: { standard: null, out: null, inOut: null },
   },
   /** Widths of the app's own regions, shared by more than one file. */

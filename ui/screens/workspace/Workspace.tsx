@@ -168,8 +168,8 @@ export function Workspace() {
     change(l => tabs.addTab(l, workspace, id));
     return id;
   }
-  function openTab(tab: string) {
-    dismiss();
+  function openTab(tab: string, keepDrawer = false) {
+    if (!keepDrawer) dismiss();
     change(l => tabs.selectTab(l, tab));
     if (dots[tab] === "done") dot(tab, undefined);
     setScreen(() => "session");
@@ -268,7 +268,8 @@ export function Workspace() {
     <div class={css.panes} data-drawer={drawer()?"open":undefined}>
     <Show when={drawer()}><div class={css.shade} onClick={dismiss}/></Show>
     <Show when={layout() && (!editing() || mobile()) ? layout() : null}>{current =>
-      <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab} activity={activity()} setError={text => setNotice(() => text)}/></Firewall>}
+      <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
+        dismissDrawer={mobile() ? dismiss : undefined} activity={activity()} setError={text => setNotice(() => text)}/></Firewall>}
     </Show>
     <div inert={w.state.opening || drawer()} class={css.scroll}>
       <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>

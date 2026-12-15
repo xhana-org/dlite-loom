@@ -1,17 +1,18 @@
 import { can } from "../../../services/host";
 import { createSignal, For, Show } from "solid-js";
 import { pickWorkspaceFolder } from "../FolderPicker";
-import type { Layout, WorkspaceEntry } from "../../../services/workspaces";
-import { openMenu } from "../interactions/contextMenu";
+import type { Layout } from "../../../services/workspaces";
+import { holdPress, openMenu } from "../interactions/contextMenu";
 import { buildSidebarMenu, buildTabMenu, buildWorkspaceMenu, type SidebarMenuHandlers } from "../interactions/menus";
 import * as ops from "../state/workspaces";
 import * as css from "./Sidebar.css";
 
+import Box from "@lucide/solid/icons/box";
+import FolderPlus from "@lucide/solid/icons/folder-plus";
 import Chevron from "@lucide/solid/icons/chevron-right";
 import Plus from "@lucide/solid/icons/plus";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Bot from "@lucide/solid/icons/bot";
-import Cross from "@lucide/solid/icons/x";
 
 const newId = ops.newId;
 
@@ -27,16 +28,12 @@ export function Sidebar(props:{
   layout:Layout;
   change:(op:(layout:Layout)=>Layout)=>void;
   /** Shows a tab's terminal (switches to the session screen). */
-  openTab:(tab:string)=>void;
+  openTab:(tab:string, keepDrawer?:boolean)=>void;
+  dismissDrawer?:()=>void;
   /** Activity dots by tab id. */
   activity:Record<string, ops.TabActivity>;
   setError:(text:string)=>void;
 }) {
-  // Inline rename target: a workspace or tab id.
-  const [editing,setEditingShown] = createSignal<string|null>(null);
-  // The same target outside signals: Enter and the blur that follows must not both commit (SUI 1.1).
-  let renaming:string|null = null;
-  const setEditing = (id:string|null) => { renaming = id; setEditingShown(() => id); };
   async function pick() {
     try { return await pickWorkspaceFolder(); }
     catch { props.setError("폴더를 고르지 못했습니다."); return null; }
@@ -49,55 +46,60 @@ export function Sidebar(props:{
       props.change(l => ops.addWorkspace(l, newId(), tab, folder && { path:folder[0], name:folder[1] }));
       props.openTab(tab);
     },
-    addTab(workspace) {
-      const tab = newId();
-      props.change(l => ops.addTab(l, workspace, tab));
-      props.openTab(tab);
-    },
-    rename:id => setEditing(id),
-    async chooseFolder(workspace) {
-      const folder = await pick();
-      if(folder)props.change(l => ops.setFolder(l, workspace, folder[0]));
-    },
-    clearFolder:workspace => props.change(l => ops.setFolder(l, workspace, null)),
-    toggle:workspace => props.change(l => ops.toggleCollapsed(l, workspace)),
     closeWorkspace:workspace => props.change(l => ops.closeWorkspace(l, workspace)),
     closeTab:tab => props.change(l => ops.closeTab(l, tab)),
-    closeOtherTabs:tab => props.change(l => ops.closeOtherTabs(l, tab)),
   };
-  function commit(id:string, value:string) {
-    if(renaming !== id)return;
-    setEditing(null);
-    props.change(l => ops.rename(l, id, value));
+  function addTab(workspace:string, parent?:string) {
+    const tab = newId();
+    props.change(l => ops.addTab(l, workspace, tab, parent));
+    props.openTab(tab, parent !== undefined);
   }
-  /** A name that renames on double-click; a plain click bubbles to its row. */
-  function Name(p:{id:string; name:string; class:string; title?:string; current?:boolean}) {
-    return <Show when={editing() === p.id} fallback={
-      <button class={p.class} aria-current={p.current ? "true" : undefined} data-tip={p.title} onDblClick={() => can("manage") && setEditing(p.id)}>{p.name}</button>
-    }>
-      <input class={css.rename} value={p.name} aria-label="이름" maxlength={48}
-        ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
-        onKeyDown={e => {
-          e.stopPropagation();
-          if(e.key === "Enter" && !e.isComposing)commit(p.id, e.currentTarget.value);
-          if(e.key === "Escape")setEditing(null);
-        }}
-        onBlur={e => commit(p.id, e.currentTarget.value)}/>
-    </Show>;
+  const [revealed, setRevealed] = createSignal<string|null>(null);
+  // Only newly mounted rows share a stagger, including workers deep in the list.
+  let revealIndex = 0;
+  function staggerRow(el:HTMLLIElement) {
+    if(revealIndex === 0)queueMicrotask(() => { revealIndex = 0; });
+    el.style.setProperty("--sidebar-row-order", String(revealIndex++));
   }
-  function workspaceMenu(e:MouseEvent, w:WorkspaceEntry) {
-    e.stopPropagation();
+  let start:PointerEvent|undefined;
+  let handled = false;
+  type RowKind = "workspace" | "tab";
+  function rowMenu(x:number, y:number, kind:RowKind, id:string) {
     if (!can("manage")) return;
-    const entries = buildWorkspaceMenu({
-      id:w.id, hasFolder:!!w.folder, collapsed:w.collapsed, canAddTab:w.tabs.length < ops.MAX_TABS,
-      onlyOne:props.layout.workspaces.length === 1, tabs:w.tabs.length, handlers,
+    setRevealed(() => null);
+    openMenu(x, y, kind === "workspace"
+      ? buildWorkspaceMenu({ id, onlyOne:props.layout.workspaces.length === 1, handlers })
+      : buildTabMenu({ id, handlers }));
+  }
+  function contextMenu(e:MouseEvent, kind:RowKind, id:string) {
+    e.stopPropagation();
+    e.preventDefault();
+    if(handled && e instanceof PointerEvent && e.pointerType === "touch")return;
+    start = undefined;
+    handled = true;
+    rowMenu(e.clientX,e.clientY,kind,id);
+  }
+  function beginGesture(e:PointerEvent, kind:RowKind, id:string) {
+    handled = false;
+    start = undefined;
+    if(e.pointerType !== "touch" || !e.isPrimary || !can("manage"))return;
+    if((e.target as Element).closest("button[aria-label]"))return;
+    start = e;
+    holdPress(e, (x,y) => {
+      if(start !== e)return;
+      start = undefined;
+      handled = true;
+      rowMenu(x,y,kind,id);
     });
-    if(openMenu(e.clientX, e.clientY, entries))e.preventDefault();
   }
-  function tabMenu(e:MouseEvent, w:WorkspaceEntry, tab:string) {
-    if (!can("manage")) return;
-    e.stopPropagation();
-    if(openMenu(e.clientX, e.clientY, buildTabMenu({ id:tab, hasOthers:w.tabs.length > 1, handlers })))e.preventDefault();
+  function endGesture(e:PointerEvent, tab:string) {
+    if(!start || start.pointerId !== e.pointerId)return;
+    const dx = e.clientX - start.clientX;
+    const dy = e.clientY - start.clientY;
+    start = undefined;
+    if(Math.abs(dx) < (e.currentTarget as HTMLElement).clientHeight || Math.abs(dx) <= Math.abs(dy))return;
+    handled = true;
+    setRevealed(() => dx < 0 ? tab : null);
   }
   function emptyMenu(e:MouseEvent) {
     if (!can("manage")) return;
@@ -106,27 +108,31 @@ export function Sidebar(props:{
   }
   return <aside id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
     <header class={css.title}>
-      <span>워크스페이스</span>
+      <h2>Workspace</h2>
       <button class={css.icon} data-tip="폴더로 새 워크스페이스" aria-label="새 워크스페이스"
         disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
-        onClick={() => void handlers.addWorkspace(true)}><Plus/></button>
+        onClick={() => void handlers.addWorkspace(true)}><FolderPlus/></button>
     </header>
     <ul class={css.list}>
       <For each={props.layout.workspaces} keyed={w => w.id}>{w =>
         <li class={css.workspace} data-active={w().id === props.layout.active ? "" : undefined}>
-          <div class={css.head} onContextMenu={e => workspaceMenu(e, w())}
-            onClick={() => { if(editing() !== w().id)props.change(l => ops.selectWorkspace(l, w().id)); }}>
-            <button class={css.fold} aria-expanded={w().collapsed ? "false" : "true"} aria-label={w().collapsed ? "탭 펼치기" : "탭 접기"}
-              onClick={e => { e.stopPropagation(); handlers.toggle(w().id); }}><Chevron/></button>
-            <Name id={w().id} name={w().name} class={css.name} title={w().folder ?? "홈 폴더"}/>
-            <span class={css.tail}>
-              <span class={css.count}>
-                <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
-                {w().tabs.length || ""}
-              </span>
-              <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
-                onClick={e => { e.stopPropagation(); handlers.addTab(w().id); }}><Plus/></button>
-            </span>
+          <div class={css.head}
+            onPointerDown={e => beginGesture(e,"workspace",w().id)}
+            onPointerCancel={() => { start = undefined; }}
+            onContextMenu={e => contextMenu(e,"workspace",w().id)}
+            onClick={e => {
+              if(handled && e.detail)return;
+              const workspace = w();
+              props.change(l => ops.toggleCollapsed(workspace.collapsed ? ops.selectWorkspace(l, workspace.id) : l, workspace.id));
+            }}>
+            <span class={css.fold} aria-hidden="true" data-expanded={!w().collapsed ? "" : undefined}><Chevron/></span>
+            <Box class={css.workspaceIcon} aria-hidden="true"/>
+            <button class={css.name} aria-expanded={w().collapsed ? "false" : "true"}
+              title={w().folder ?? "홈 폴더"}>{w().name}</button>
+            <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
+            <span class={css.count} aria-label={`터미널 ${w().tabs.length}개`}>{w().tabs.length}</span>
+            <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
+              onClick={e => { e.stopPropagation(); addTab(w().id); }}><Plus/></button>
           </div>
           <Show when={!w().collapsed && w().tabs.length}>
             <ul class={css.chips} aria-label={w().name + " 터미널"}>
@@ -135,35 +141,47 @@ export function Sidebar(props:{
                 const children = () => row().children;
                 const shown = () => w().id === props.layout.active && w().active === t().id;
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
-                return <li class={css.chip} data-worker={t().parent ? "" : undefined}
+                return <li ref={staggerRow} class={css.chip} data-worker={t().parent ? "" : undefined}
                   data-shown={shown() ? "" : undefined}
                   data-branch={foldedActive() && w().id === props.layout.active ? "" : undefined}
-                  onContextMenu={e => tabMenu(e, w(), t().id)}
-                  onClick={() => { if(editing() !== t().id)props.openTab(t().id); }}
-                  onMouseDown={e => { if(e.button === 1)e.preventDefault(); }}
-                  onMouseUp={e => { if(can("manage") && e.button === 1){ e.preventDefault(); handlers.closeTab(t().id); } }}>
-                  <Show when={children().length} fallback={
-                    <span class={css.glyph}><Show when={t().parent} fallback={<SquareTerminal/>}><Bot/></Show></span>
-                  }>
+                  onPointerDown={e => beginGesture(e,"tab",t().id)}
+                  onPointerUp={e => endGesture(e,t().id)}
+                  onPointerCancel={() => { start = undefined; }}
+                  onContextMenu={e => contextMenu(e,"tab",t().id)}
+                  onClick={e => {
+                    const tab = t();
+                    if(handled && e.detail)return;
+                    setRevealed(() => null);
+                    props.openTab(tab.id, children().length > 0);
+                  }}>
+                  <Show when={children().length}>
                     <button class={css.fold} aria-expanded={t().folded ? "false" : "true"}
                       aria-label={t().name + (t().folded ? " 워커 펼치기" : " 워커 접기")}
-                      data-tip={`워커 ${children().length}개 ${t().folded ? "펼치기" : "접기"}`}
-                      onClick={e => { e.stopPropagation(); props.change(l => ops.toggleWorkers(l,t().id)); }}><Chevron/></button>
+                      onClick={e => {
+                        e.stopPropagation();
+                        setRevealed(() => null);
+                        props.change(l => ops.toggleWorkers(l, t().id));
+                      }}><Chevron/></button>
                   </Show>
-                  <Name id={t().id} name={t().name} class={css.chipName} title={t().name} current={shown()}/>
+                  <span class={css.glyph} aria-hidden="true"><Show when={t().parent} fallback={<SquareTerminal/>}><Bot/></Show></span>
+                  <button class={css.chipName} aria-current={shown() ? "true" : undefined}>{t().name}</button>
                   <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
-                  <Show when={!t().parent}>
+                  <Show when={!t().parent} fallback={<span class={css.workerLed} aria-hidden="true"/>}>
+                    <Show when={shown() && props.dismissDrawer}>
+                      <button class={css.icon} aria-label="사이드바 닫기"
+                        onClick={e => { e.stopPropagation(); props.dismissDrawer?.(); }}><Chevron/></button>
+                    </Show>
                     <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 터미널 추가"
                       disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
                       onClick={e => {
                         e.stopPropagation();
-                        const id = newId();
-                        props.change(l => ops.addTab(l,w().id,id,t().id));
-                        props.openTab(id);
+                        addTab(w().id,t().id);
                       }}><Plus/></button>
                   </Show>
-                  <button disabled={!can("manage")} class={css.close} aria-label={t().name + " 닫기"} data-tip={children().length ? "터미널만 닫기 · 워커 유지" : "터미널 닫기(셸 종료)"}
-                    onClick={e => { e.stopPropagation(); handlers.closeTab(t().id); }}><Cross/></button>
+                  <Show when={can("manage") && revealed() === t().id}>
+                    <button class={css.close} aria-label={t().name + " 삭제 (셸 종료)"}
+                      onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.closeTab(t().id); }}>삭제</button>
+                  </Show>
                 </li>;
               }}</For>
             </ul>

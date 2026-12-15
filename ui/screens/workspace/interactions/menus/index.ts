@@ -58,13 +58,9 @@ const TERMINAL_MENU: Blueprint<TerminalMenuItemId> = ["copy-text", "select-all-t
 /** 사이드바 빈 곳(워크스페이스 목록 아래·제목줄). 조건부: 둘 다 한도에 닿으면 빠짐. */
 const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add-workspace-blank"];
 
-/** 사이드바의 워크스페이스 머리줄. 조건부: new-tab(탭 한도), clear-folder(폴더가 있을 때만),
- * close-workspace(마지막 하나면 빠짐). */
-// prettier-ignore
-const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["new-tab", "|", "rename-workspace", "choose-folder", "clear-folder", "toggle-chips", "|", "close-workspace"];
+const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["close-workspace"];
 
-/** 워크스페이스 아래 탭 칩. 조건부: close-other-tabs(다른 탭이 있을 때만). */
-const TAB_MENU: Blueprint<TabMenuItemId> = ["rename-tab", "|", "close-tab", "close-other-tabs"];
+const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "copy-id"];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(

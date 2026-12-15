@@ -91,12 +91,6 @@ export function closeTab(layout:Layout, tab:string): Layout {
   });
 }
 
-export function closeOtherTabs(layout:Layout, tab:string): Layout {
-  const owner = ownerOf(layout, tab);
-  if(!owner)return layout;
-  return edit(layout, owner.id, w => ({ ...w, tabs:w.tabs.filter(t => t.id === tab).map(({id,name}) => ({id,name})), active:tab }));
-}
-
 /** 마지막 워크스페이스는 닫지 않는다 — 사이드바가 비지 않게. */
 export function closeWorkspace(layout:Layout, workspace:string): Layout {
   const at = layout.workspaces.findIndex(w => w.id === workspace);
@@ -104,17 +98,6 @@ export function closeWorkspace(layout:Layout, workspace:string): Layout {
   const workspaces = layout.workspaces.filter(w => w.id !== workspace);
   const active = layout.active === workspace ? (workspaces[at] ?? workspaces[at-1])!.id : layout.active;
   return { workspaces, active };
-}
-
-/** 워크스페이스나 탭 이름. 빈 이름은 무시한다. */
-export function rename(layout:Layout, id:string, name:string): Layout {
-  const clean = name.replace(/\s+/g, " ").trim();
-  if(!clean)return layout;
-  return {
-    ...layout,
-    workspaces:layout.workspaces.map(w => w.id === id ? { ...w, name:clean }
-      : w.tabs.some(t => t.id === id) ? { ...w, tabs:w.tabs.map(t => t.id === id ? { ...t, name:clean } : t) } : w),
-  };
 }
 
 export function toggleCollapsed(layout:Layout, workspace:string): Layout {

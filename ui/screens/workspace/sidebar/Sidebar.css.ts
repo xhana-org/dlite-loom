@@ -9,11 +9,9 @@ import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
 
-// Selection is a filled tint (plus a bar on the active workspace), never an outline.
 const tint = (color: string, amount: number) =>
   `color-mix(in srgb, ${color} ${amount}%, transparent)`;
-const hover = tint(color.text, 6),
-  picked = tint(color.text, 9);
+const hover = tint(color.text, 5);
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 
 export const sidebar = style({
@@ -61,14 +59,22 @@ export const title = style({});
 rule(title, {
   display: "flex",
   alignItems: "center",
-  justifyContent: "space-between",
-  height: size[10],
+  gap: space[3],
   flex: "0 0 auto",
-  padding: `0 ${space[2]} 0 ${space[3.5]}`,
-  color: color.textMuted,
-  fontSize: font.size.xs,
+  marginInline: space[4],
+  padding: `${space[2]} 0 ${space[2]} ${space[1]}`,
+});
+rule(`${title}::after`, {
+  content: '""',
+  flex: 1,
+  height: stroke[1],
+  background: tint(color.text, 14),
+});
+rule(`${title} h2`, {
+  margin: `0 0 0 ${space[2]}`,
+  color: color.text,
+  fontSize: font.size.sm,
   fontWeight: font.weight.semibold,
-  letterSpacing: "0.08em",
 });
 export const list = style({});
 rule(list, {
@@ -80,146 +86,149 @@ rule(list, {
   minHeight: 0,
 });
 export const workspace = style({});
-rule(workspace, { paddingBlock: space[0.5] });
+rule(workspace, {
+  margin: `${space[1]} ${space[2]} 0`,
+  padding: space[1],
+  borderRadius: radius.xl,
+});
 
 export const head = style({});
 rule(head, {
   position: "relative",
   display: "flex",
   alignItems: "center",
-  gap: space[0.5],
-  height: size[8],
-  margin: `0 ${space[1.5]}`,
+  gap: space[1],
+  minHeight: size[10],
   padding: `0 ${space[1]} 0 ${space[0.5]}`,
-  borderRadius: radius.xl,
+  borderRadius: radius.lg,
   color: color.textMuted,
   cursor: "pointer",
   transition: `background ${ease}`,
 });
 rule(`${head}:hover`, { background: hover, color: color.text });
 rule(`${workspace}[data-active] > ${head}`, {
-  background: picked,
   color: color.text,
 });
-rule(`${head}::before`, {
-  content: '""',
-  position: "absolute",
-  left: 0,
-  top: "50%",
-  width: size[1],
-  height: size[3.5],
-  marginTop: `calc(${size[3.5]} / -2)`,
-  borderRadius: radius.xs,
-  background: color.accent,
-  opacity: 0,
-  transition: `opacity ${ease}`,
-});
-rule(`${workspace}[data-active] > ${head}::before`, { opacity: 1 });
 rule(`${head}:has(button:focus-visible)`, {
   boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}`,
 });
 
 export const fold = style({});
 rule(fold, {
-  ...bare,
+  pointerEvents: "none",
   display: "grid",
   placeItems: "center",
-  width: size[7],
-  height: size[7],
+  width: size[10],
+  height: size[10],
   flex: "0 0 auto",
   color: color.textMuted,
 });
-rule(`${fold}:hover`, { color: color.text });
-rule(`${fold} svg`, { transition: `transform ${ease}` });
-rule(`${fold}[aria-expanded=true] svg`, { transform: "rotate(90deg)" });
+rule(`${fold} svg`, {
+  transition: `transform ${motion.duration.enter} ${motion.ease.out}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+rule(`${fold}:is([data-expanded],[aria-expanded=true]) svg`, { transform: "rotate(90deg)" });
 
 export const name = style({});
 rule(name, {
   ...bare,
   flex: 1,
-  height: "100%",
+  alignSelf: "stretch",
   textAlign: "left",
   paddingInline: space[0.5],
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   fontWeight: font.weight.semibold,
-  letterSpacing: "-0.005em",
+  fontSize: font.size.sm,
 });
 
-/** Right slot of a workspace row: the tab count, swapped for ＋ while the row is hovered or focused. */
-export const tail = style({});
-rule(tail, {
-  position: "relative",
-  display: "grid",
-  placeItems: "center",
-  width: size[7],
-  height: size[7],
-  flex: "0 0 auto",
+export const workspaceIcon = style({
+  width: vars.icon.lg,
+  height: vars.icon.lg,
+  flexShrink: 0,
+  color: color.accent,
 });
+rule(`${head} ${fold}`, { width: size[6.5] });
 export const count = style({});
 rule(count, {
-  display: "flex",
-  alignItems: "center",
-  gap: space[1],
-  color: color.textMuted,
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+  minWidth: size[4.5],
+  height: size[4.5],
+  paddingInline: space[1],
+  lineHeight: 1,
+  borderRadius: radius.full,
+  background: tint(color.text, 9),
+  color: color.text,
   fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
   fontVariantNumeric: "tabular-nums",
-  transition: `opacity ${ease}`,
 });
 export const icon = style({});
 rule(icon, {
   ...bare,
   display: "grid",
   placeItems: "center",
-  width: size[7],
-  height: size[7],
+  width: size[8],
+  height: size[8],
+  flexShrink: 0,
   color: color.textMuted,
   transition: `background ${ease}, color ${ease}`,
 });
+rule(`${title} ${icon}`, {
+  order: 1,
+  background: tint(color.text, 6),
+  borderRadius: radius.lg,
+  color: color.accent,
+});
 rule(`${icon}:hover:enabled`, { background: hover, color: color.text });
+rule(`${title} ${icon}:hover:enabled`, { background: color.selected });
 rule(`${icon}:disabled`, { opacity: 0.35, cursor: "default" });
 rule(`${icon}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
-rule(`${tail} > ${icon}`, { position: "absolute", inset: 0, opacity: 0 });
-rule(`${head}:is(:hover,:focus-within) ${tail} > ${icon}`, { opacity: 1 });
-rule(`${head}:is(:hover,:focus-within) ${tail} > ${icon}:disabled`, {
-  opacity: 0.35,
-});
-rule(`${head}:is(:hover,:focus-within) ${count}`, { opacity: 0 });
 
 export const chips = style({});
+rule(`${workspace}[data-active]:has(> ${chips})`, { background: hover });
 rule(chips, {
   display: "flex",
   flexDirection: "column",
   listStyle: "none",
-  gap: space[0.5],
+  gap: space[1],
   margin: 0,
-  padding: `${space[1]} ${space[2]} ${space[3]} ${space[5]}`,
+  padding: `${space[1]} 0 0 ${space[3]}`,
+});
+const revealRow = keyframes({
+  from: { opacity: 0, transform: `translateY(calc(-1 * ${space[1]}))` },
+  to: { opacity: 1, transform: "translateY(0)" },
 });
 export const chip = style({});
 rule(chip, {
+  animation: `${revealRow} ${motion.duration.enter} ${motion.ease.out} backwards`,
+  animationDelay: `calc(${motion.duration.enter} / 6 * min(var(--sidebar-row-order, 0), 5))`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+  touchAction: "pan-y pinch-zoom",
   position: "relative",
   display: "flex",
   alignItems: "center",
-  gap: space[0.5],
-  minHeight: size[10],
-  padding: `0 ${space[1.5]}`,
-  borderRadius: radius.xl,
+  gap: space[1],
+  minHeight: `calc(${size[8]} + 2 * ${space[1]})`,
+  padding: space[1],
+  borderRadius: radius.lg,
   color: color.textMuted,
   cursor: "pointer",
   transition: `background ${ease}, color ${ease}`,
 });
 rule(`${chip}[data-worker]`, {
-  marginLeft: space[8],
-  minHeight: size[8],
+  marginLeft: `calc(${size[8]} + ${space[1]})`,
 });
 rule(`${chip}[data-worker]::before`, {
   content: '""',
   position: "absolute",
-  left: `calc(-1 * ${vars.icon.md})`,
-  top: `calc(-1 * ${space[0.5]})`,
-  height: "50%",
-  width: space[3],
+  left: `calc(${size[8]} / -2)`,
+  top: `calc(-1 * ${space[1]})`,
+  height: `calc(50% + ${space[1]})`,
+  width: `calc(${size[8]} / 2)`,
   borderLeft: `${stroke[1]} solid ${color.line}`,
   borderBottom: `${stroke[1]} solid ${color.line}`,
   borderBottomLeftRadius: radius.lg,
@@ -227,59 +236,93 @@ rule(`${chip}[data-worker]::before`, {
 rule(`${chip}[data-worker]:has(+ [data-worker])::after`, {
   content: '""',
   position: "absolute",
-  left: `calc(-1 * ${vars.icon.md})`,
+  left: `calc(${size[8]} / -2)`,
   insetBlock: 0,
   width: stroke[1],
   background: color.line,
 });
 rule(`${chip}:hover`, { background: hover, color: color.text });
 rule(`${chip}[data-branch]`, {
-  color: color.focus,
-  background: tint(color.accent, 7),
+  color: color.text,
+  background: hover,
 });
 rule(`${chip}[data-shown]`, {
-  color: color.focus,
-  background: color.active,
+  color: color.text,
+  background: color.selected,
 });
 rule(`${chip}:has(button:focus-visible)`, {
   boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}`,
 });
 export const glyph = style({});
-rule(glyph, {
+rule(`${chip} ${fold}`, { ...bare, pointerEvents: "auto", color: color.textMuted });
+rule(`${chip} ${fold}:hover`, { background: hover, color: color.text });
+rule(`${chip} ${fold}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
+rule(`${chip} ${glyph}`, {
   display: "grid",
   placeItems: "center",
-  width: size[7],
+  width: size[6.5],
   flexShrink: 0,
 });
-rule(`${glyph} svg`, { width: vars.icon.md, height: vars.icon.md });
+rule(`${chip}:not([data-worker]) > ${glyph}`, {
+  width: vars.icon.md,
+  marginLeft: `calc((${size[8]} - ${vars.icon.md}) / 2)`,
+  marginRight: space[0.5],
+});
+rule(`${chip} ${fold} + ${glyph}`, { marginLeft: `calc(-1 * ${space[0.5]})` });
+globalStyle(`${sidebar}[data-appearance] :is(${glyph}, ${fold}, button[aria-label]) > svg.lucide`, {
+  width: vars.icon.lg,
+  height: vars.icon.lg,
+});
 export const chipName = style({});
 rule(chipName, {
   ...bare,
   flex: 1,
   textAlign: "left",
-  fontSize: font.size.sm,
+  fontSize: font.size.xs,
   fontWeight: font.weight.medium,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-  paddingBlock: space[1.5],
+  alignSelf: "stretch",
 });
-rule(`${chip}[data-worker] ${chipName}`, { fontSize: font.size.xs });
+rule(`${chip}[data-shown] ${chipName}`, { fontWeight: font.weight.semibold });
 export const close = style({});
 rule(close, {
   ...bare,
-  display: "grid",
-  placeItems: "center",
-  width: size[7],
-  height: size[7],
   flexShrink: 0,
-  color: color.textMuted,
-  opacity: 0,
-  transition: `opacity ${ease}, background ${ease}`,
+  height: size[8],
+  paddingInline: space[3],
+  borderRadius: radius.lg,
+  color: color.danger,
+  background: tint(color.danger, 15),
 });
-rule(`${chip}:is(:hover,:focus-within) ${close}`, { opacity: 1 });
-rule(`${close}:hover`, { background: tint(color.danger, 18), color: color.danger });
-rule(`${chip} ${icon}`, { flexShrink: 0 });
+rule(`${chip} ${fold}`, {
+  width: size[8],
+  height: size[8],
+  flexShrink: 0,
+});
+rule(`${chip} ${fold}`, { position: "relative" });
+rule(`${chip} ${fold}::before`, {
+  content: '""',
+  position: "absolute",
+  inset: `calc(-1 * ${space[1]})`,
+});
+globalStyle(`${sidebar}[data-appearance] :is(${head}, ${chip}) :is(${glyph}, button[aria-label]) > svg.lucide`, {
+  width: vars.icon.md,
+  height: vars.icon.md,
+});
+
+export const workerLed = style({
+  flexShrink: 0,
+  width: size[2],
+  height: size[2],
+  marginInlineStart: space[2],
+  marginInlineEnd: `calc((${size[8]} - ${size[2]}) / 2)`,
+  borderRadius: radius.full,
+  color: `color-mix(in srgb, ${color.mint} 70%, ${color.accent})`,
+  background: "currentColor",
+  boxShadow: `0 0 0 ${stroke[4]} ${tint("currentColor", 18)}`,
+});
 
 /** Activity dot: an agent working, asking, or done while the tab was out of sight. */
 const pulse = keyframes({
@@ -304,25 +347,3 @@ rule(`${dot}[data-state=done]`, { background: color.accent });
 globalStyle(`${sidebar} ${dot}`, {
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
 });
-
-export const rename = style({});
-rule(rename, {
-  flex: 1,
-  minWidth: 0,
-  width: "100%",
-  height: size[5.5],
-  font: "inherit",
-  fontWeight: "inherit",
-  color: color.text,
-  background: color.bg,
-  border: stroke[1] + " solid " + color.accent,
-  borderRadius: radius.xl,
-  padding: `0 ${space[1.5]}`,
-  outline: "none",
-  boxShadow: `0 0 0 3px ${tint(color.accent, 22)}`,
-});
-rule(`${chip} ${rename}`, { height: size[8], borderRadius: radius.full });
-for (const action of [`${tail} > ${icon}`, close]) rule(action, {
-  "@media": { [responsive.compact]: { opacity:1 } },
-});
-rule(count, { "@media": { [responsive.compact]: { display:"none" } } });

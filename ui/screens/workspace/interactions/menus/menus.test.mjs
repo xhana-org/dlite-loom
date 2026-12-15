@@ -55,20 +55,25 @@ test("terminal copy appears only with selected text", () => {
 });
 
 test("workspace and tab chip menus follow their target and limits", () => {
-  const ws = { id: "w1", hasFolder: false, collapsed: false, canAddTab: true, onlyOne: true, tabs: 2, handlers };
-  assert.deepEqual(ids(buildWorkspaceMenu(ws)), ["new-tab", "|rename-workspace", "choose-folder", "toggle-chips"]);
-  const full = buildWorkspaceMenu({ ...ws, hasFolder: true, collapsed: true, canAddTab: false, onlyOne: false });
-  assert.deepEqual(ids(full), ["rename-workspace", "choose-folder", "clear-folder", "toggle-chips", "|close-workspace"]);
-  assert.equal(full[3].label, "탭 펼치기");
+  const ws = buildWorkspaceMenu({ id: "w1", onlyOne: false, handlers });
+  assert.deepEqual(ids(ws), ["close-workspace"]);
+  assert.equal(ws[0].icon, "close");
+  assert.equal(ws[0].label, "워크스페이스 닫기");
   calls.length = 0;
-  full.forEach((e) => e.run());
-  assert.deepEqual(calls, [["rename", "w1"], ["chooseFolder", "w1"], ["clearFolder", "w1"], ["toggle", "w1"], ["closeWorkspace", "w1"]]);
+  ws[0].run();
+  assert.deepEqual(calls, [["closeWorkspace", "w1"]]);
+  const last = buildWorkspaceMenu({ id: "w1", onlyOne: true, handlers });
+  assert.equal(last[0].disabled, true);
+  assert.equal(last[0].run, undefined);
 
-  assert.deepEqual(ids(buildTabMenu({ id: "t1", hasOthers: false, handlers })), ["rename-tab", "|close-tab"]);
-  const tab = buildTabMenu({ id: "t1", hasOthers: true, handlers });
+  const tab = buildTabMenu({ id: "t1", handlers });
+  assert.deepEqual(ids(tab), ["close-tab", "copy-id"]);
+  assert.deepEqual(tab.map(e => [e.icon, e.label, e.keys]), [["close", "닫기", undefined], ["copy", "ID 복사", undefined]]);
+  assert.equal(tab[1].disabled, true);
+  assert.equal(tab[1].run, undefined);
   calls.length = 0;
-  tab.forEach((e) => e.run());
-  assert.deepEqual(calls, [["rename", "t1"], ["closeTab", "t1"], ["closeOtherTabs", "t1"]]);
+  tab[0].run();
+  assert.deepEqual(calls, [["closeTab", "t1"]]);
 
   assert.deepEqual(ids(buildSidebarMenu({ canAdd: true, handlers })), ["add-workspace-folder", "add-workspace-blank"]);
   assert.deepEqual(buildSidebarMenu({ canAdd: false, handlers }), []);

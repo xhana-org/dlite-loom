@@ -96,10 +96,10 @@ export const themeClass = createTheme(vars, {
   stroke: { 1: "1px", 2: "2px", 4: "4px" },
   shadow: { float: "0 8px 28px #14120f52" },
   motion: {
-    duration: { fast: `${ms.fast}ms`, base: `${ms.base}ms`, slow: `${ms.slow}ms`, loop: "1.2s" },
+    duration: { fast: `${ms.fast}ms`, enter: `${ms.enter}ms`, base: `${ms.base}ms`, slow: `${ms.slow}ms`, loop: "1.2s" },
     ease: { standard: "cubic-bezier(.25,.1,.25,1)", out: easeOut, inOut: "cubic-bezier(.42,0,.58,1)" },
   },
-  layout: { sidebar: "268px", sidebarMedium: "208px", composer: "704px", dialogNav: "168px", menu: "180px" },
+  layout: { sidebar: "268px", sidebarMedium: "244px", composer: "704px", dialogNav: "168px", menu: "180px" },
   container: {
     sm: fit(384), md: fit(448), lg: fit(512), "2xl": fit(672), "3xl": fit(768), "4xl": fit(896), "5xl": fit(1024),
   },

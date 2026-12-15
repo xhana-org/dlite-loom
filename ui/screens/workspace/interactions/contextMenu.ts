@@ -6,6 +6,7 @@ import { createSignal } from "solid-js";
 export interface ContextMenuEntry {
   id: string;
   label: string;
+  icon?: "close" | "copy";
   /** 오른쪽에 흐리게 붙는 단축키 안내. 표시일 뿐이고 키 연결은 shortcuts.ts 층이 한다. */
   keys?: string;
   disabled?: boolean;
