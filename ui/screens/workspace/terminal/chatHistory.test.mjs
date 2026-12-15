@@ -29,12 +29,15 @@ test("a 7 by 7 table reflows without changing the source used for copy or links"
   assert.equal(tableCells([...rows,row("uneven  row")]),null);
   assert.equal(tableCells([row("│ a │ b │"),row("└───┴───┘")]),null);
   assert.equal(tableCells([row("x  ".repeat(15)),row("y  ".repeat(15))]),null);
+  assert.equal(tableCells([row("foo  =  1"),row("bar  =  2"),row("baz  =  3")]),null);
+  assert.equal(tableCells([row("A  B"),row("----"),row("1  2")]),null);
+  assert.deepEqual(tableCells([row("A  B"),row("--  --"),row("1  2")]),[["A","B"],["1","2"]]);
   rows[0].runs[0].link="file.txt";
   assert.equal(tableCells(rows),null);
 });
 
 test("lists and indented code preserve line breaks even near the right margin",()=>{
-  for(const text of ["  1. first task","  - second task","    let foo = bar;"]){
+  for(const text of ["  1. first task","  (1) first task","  - second task","    let foo = bar;"]){
     const row={aligned:false,wrap:false,runs:[{text,width:119}]};
     assert.equal(proseContinuations([row,row,row],0,3,120).size,0);
   }

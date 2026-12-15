@@ -18,6 +18,7 @@ export type Activity = {
   percent:number|null;
 };
 export type Frame = {
+  binary_choice:boolean;
   /** Session line number of rows[0]; keeps counting as the scrollback drops old rows. */
   first:number;
   agent:Choice|null; agent_wait:AgentWait|null; agent_known:AgentKnown; startup_menu:number|null; shell_prompt:boolean; unsent:Unsent|null; mouse_start:number|null; reports:{count:number; sending:boolean; backup:string|null; interrupted:boolean}; activity:Activity; rows:Row[]; blocks:Block[]; cursor:[number,number]|null; ended:boolean };
@@ -33,7 +34,7 @@ export type Call = { name:string; detail:string; output:string|null };
 export type Turn = { id:number; seq:number|null; entries:Entry[] };
 export type ChatCursor = { epoch:number; turn:number|null; tail:number };
 /** Frozen turns the reader lacks and the live tail (a frame of the blocks not frozen) if it changed. */
-export type ChatView = { history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Frame|null };
+export type ChatView = { history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Frame|null; interaction?:Frame };
 /** Why a model or effort picked in chat has not reached the running agent yet. */
 export type AgentWait = "applying"|"busy"|"draft";
 /** Which parts of the running agent's model and effort are known; the rest show as unknown. */

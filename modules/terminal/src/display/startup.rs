@@ -91,30 +91,127 @@ fn hash(s: &str) -> u64 {
     h.finish()
 }
 
-fn navigation_changed(previous: &Frame, frame: &Frame) -> bool {
-    if previous
-        .cursor
-        .zip(frame.cursor)
-        .is_some_and(|(a, b)| a.0 != b.0)
-    {
-        return true;
+/// One record per active screen row, reclassified only when its text changes.
+#[derive(Clone, Copy, Default)]
+struct Signal {
+    label: u64,
+    option: bool,
+    selected: bool,
+    radio: Option<char>,
+    binary: bool,
+    notice: bool,
+    navigation: bool,
+}
+
+impl Signal {
+    fn read(row: &Row) -> Self {
+        let joined;
+        let line = match row.runs.as_slice() {
+            [] => return Self::default(),
+            [run] => run.text.as_str(),
+            _ => { joined = text(row); &joined }
+        };
+        let line = line.trim_matches([' ', '│', '┃']);
+        if line.is_empty() { return Self::default(); }
+        let marks = patterns();
+        let radio = line.chars().next().filter(|c| matches!(c, '◆'|'◇'|'◉'|'○'|'◯'|'●')
+            || marks.radio.iter().any(|m| line.starts_with(m)));
+        let label = marks.strip_marks(if let Some(c) = radio { &line[c.len_utf8()..] } else { line });
+        let suffix = line.trim_end_matches([' ', ':', '?']);
+        let binary = suffix.rsplit_once('/').is_some_and(|(left, right)| {
+            let left = left.trim_end();
+            let Some(before) = left.strip_suffix(['y','Y']) else { return false };
+            let Some(after) = right.trim_start().strip_prefix(['n','N']) else { return false };
+            matches!((before.chars().last(), after.trim()), (Some('['), "]") | (Some('('), ")"))
+                || after.is_empty() && (before.is_empty() || before.trim_end().ends_with('?'))
+        });
+        Self {
+            label: hash(label),
+            option: marks.options.is_match(label),
+            selected: marks.is_selected(line),
+            radio, binary,
+            notice: marks.notices.is_match(line),
+            navigation: marks.navigation.is_match(line),
+        }
     }
-    let mut restyled = 0;
-    for (a, b) in previous.rows.iter().zip(&frame.rows) {
-        if a == b {
-            continue;
+
+    fn pair(self, next: Self) -> bool {
+        self.option && next.option || self.radio.is_some() && next.radio.is_some()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Control {
+    start: usize,
+    end: usize,
+    key: u64,
+    binary: bool,
+}
+
+impl Control {
+    fn detect(lines: &[Signal], start: usize, moved: Option<usize>, launching: bool) -> Option<Self> {
+        let edge = lines.last()?;
+        let end = start + lines.len();
+        if edge.binary {
+            return Some(Self { start: end-1, end, key: edge.label, binary: true });
         }
-        let before = text(a);
-        let after = text(b);
-        let selected = |s: &str| patterns().is_selected(s.trim_start());
-        if selected(&before) != selected(&after) {
-            return true;
-        }
-        if before == after && !before.trim().is_empty() {
-            restyled += 1;
+        // A key hint can follow a list across a blank line. Alone it's just prose.
+        let last = if edge.navigation {
+            lines[..lines.len()-1].iter().rposition(|s| s.label != 0)?
+        } else {
+            lines.len()-1
+        };
+        let mut first = last;
+        while first > 0 && lines[first-1].pair(lines[first]) { first -= 1; }
+        let options = &lines[first..=last];
+        let heading = lines[..first].iter().rposition(|s| s.label != 0).unwrap_or(first);
+        let marked = options.len() >= 2 && (
+            options.iter().filter(|s| s.selected).count() == 1
+            || options.iter().any(|s| s.radio != options[0].radio && s.radio.is_some())
+            || edge.navigation && options[0].option
+            || launching && heading < first && lines[heading].notice && options[0].option
+        );
+        let (from, to) = if marked { (heading, last) } else {
+            let i = moved?;
+            (i.saturating_sub(1), i+1)
+        };
+        // Selection styles and glyphs change on navigation. The question and
+        // labels identify a particular request even when the title is reused.
+        let mut key = DefaultHasher::new();
+        for line in &lines[from..=to] { line.label.hash(&mut key); }
+        Some(Self { start: start+from, end, key: key.finish(), binary: false })
+    }
+}
+
+fn marker_moved(i: usize, lines: &[Signal], prior: &[Row], launching: bool) -> Option<usize> {
+    if lines.len() < 2 { return None; }
+    for j in [i.wrapping_sub(1), i+1] {
+        let Some(row) = prior.get(j) else { continue };
+        let old = Signal::read(row);
+        if !old.selected { continue; }
+        // A launch menu can replace the initial prompt. During a conversation
+        // both labels must survive the move.
+        if launching || lines.get(j).is_some_and(|s| !s.selected && s.label == old.label)
+            && prior.get(i).is_some_and(|r| Signal::read(r).label == lines[i].label) {
+            return Some(i.min(j).min(lines.len()-2));
         }
     }
-    restyled >= 2
+    None
+}
+
+/// A direction key followed by a transfer of emphasis between unchanged labels
+/// is observable even when the provider draws no printable selection marks.
+fn emphasis(row: &Row) -> Option<(&str, &str, u16)> {
+    row.runs.iter().find(|r| !r.text.trim().is_empty())
+        .map(|r| (r.fg.as_str(), r.bg.as_str(), r.style))
+}
+
+fn changed_selection(before: [&Row; 2], after: [&Row; 2]) -> bool {
+    let style = before.map(emphasis);
+    style[0] != style[1] && after.map(emphasis) == [style[1], style[0]]
+        && before.into_iter().zip(after).all(|(a,b)| {
+            a.runs.iter().flat_map(|r| r.text.chars()).eq(b.runs.iter().flat_map(|r| r.text.chars()))
+        })
 }
 
 fn launcher(command: &str) -> bool {
@@ -131,8 +228,10 @@ pub(crate) struct ShellView {
 #[derive(Default)]
 pub(crate) struct Startup {
     pub(crate) started: bool,
-    menu: Option<(usize, usize, Option<u64>)>,
-    dismissed: Option<u64>,
+    menu: Option<Control>,
+    base: usize,
+    signals: Vec<Signal>,
+    dismissed: Option<Control>,
     arrow: Option<Instant>,
     /// Hide the launch screen only until a submission is visible.
     before: Option<usize>,
@@ -179,8 +278,8 @@ impl Startup {
             _ => return false,
         }
         self.arrow = None;
-        if let Some((_, _, key)) = self.menu.take() {
-            self.dismissed = key;
+        if let Some(control) = self.menu.take() {
+            self.dismissed = Some(control);
             return true;
         }
         if self.started {
@@ -233,79 +332,75 @@ impl Startup {
             self.before = None;
         }
         let old = self.menu;
-        let end = last_content(frame);
-        if frame.ended || end == 0 {
-            self.dismissed = None;
-            return self.menu.take().is_some();
-        }
-        let moved = self
-            .arrow
-            .is_some_and(|at| now.duration_since(at) < Duration::from_millis(800))
-            && previous.is_some_and(|p| navigation_changed(p, frame));
-        if moved {
-            self.arrow = None
-        }
-        // Only the active screen after the last input can ask for a response.
-        let after_input = frame.blocks.iter().rev().find(|b| b.turn.is_some()).map_or(0, |b| b.end);
-        let start = end.saturating_sub(32).max(frame.history).max(after_input).min(end);
-        let lines: Vec<_> = frame.rows[start..end].iter().map(text).collect();
-        let notice = lines
-            .iter()
-            .rposition(|l| patterns().notices.is_match(l) || patterns().navigation.is_match(l));
-        let mut options = lines
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| {
-                patterns()
-                    .options
-                    .is_match(patterns().strip_marks(l))
-            })
-            .map(|(i, _)| i);
-        let first = options.next();
-        let list = first.filter(|_| options.next().is_some());
-        let anchor = match (notice, list) {
-            (Some(i), Some(j)) => Some(i.min(j)),
-            (i, j) => i.or(j),
+        let navigating = self.arrow.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(800));
+        // Only visible rows after the last input or editor can present a new control.
+        let start = frame.blocks.iter().rev().take_while(|b| b.end > frame.history)
+            .find(|b| b.turn.is_some() || b.kind == "prompt" &&
+                (self.started || !(navigating || old.is_some()) ||
+                    patterns().strip_marks(&text(&frame.rows[b.start])).trim().is_empty()))
+            .map_or(frame.history, |b| b.end);
+        let end = if frame.ended || frame.shell_prompt { start } else {
+            frame.rows[start..].iter().rposition(|r| r.runs.iter().any(|s| !s.text.trim().is_empty()))
+                .map_or(start, |i| start + i + 1)
         };
-        // A live composer below the notice means the agent is waiting for a prompt, not a
-        // pick: an informational box above it (an update notice at launch) asks nothing.
-        let composer = frame.blocks.iter().rfind(|b| b.kind == "prompt").map(|b| b.start);
-        let anchor = anchor.filter(|&i| composer.is_none_or(|row| row < start + i));
-        // A numbered list or a mention of approvals in prose is not a live control.
-        let anchor = anchor.filter(|&i| !self.started || lines[i..].iter().any(|line| {
-            let text = line.trim_start();
-            let selector = patterns().is_selected(text) || patterns().radio.iter().any(|m| text.starts_with(m));
-            patterns().navigation.is_match(text)
-                || list.is_some() && selector && patterns().options.is_match(patterns().strip_marks(text))
-                || patterns().notices.is_match(text) && text.contains('/')
-                    && (text.contains('?') || text.ends_with([')', ']']))
-        }));
-        self.menu = if let Some(i) = anchor {
-            // Only the question/choice identifies a menu. Surrounding rows are live.
-            let from = i.saturating_sub(3);
-            let question = if self.started && list == Some(i) {
-                lines[..i].iter().rev().find(|s| !s.trim().is_empty()).unwrap_or(&lines[i])
-            } else {
-                &lines[i]
-            };
-            let key = hash(patterns().strip_marks(question.trim()).trim());
-            (moved || self.dismissed != Some(key)).then_some((
-                start + from,
-                end,
-                Some(key),
-            ))
-        } else {
-            self.dismissed = None;
-            if self.started {
-                None
-            } else if moved {
-                Some((start.max(end.saturating_sub(10)), end, None))
-            } else {
-                old.filter(|&(from, _, key)| key.is_none() && from < end)
-                    .map(|(from, _, key)| (from, end, key))
+        let base = frame.first + start;
+        // Keep the overlap when a line scrolls into history. Storage never
+        // exceeds the PTY height and comparison uses the already held frame.
+        let shift = base.checked_sub(self.base).unwrap_or(self.signals.len()).min(self.signals.len());
+        let cached = self.signals.len() - shift;
+        if shift > 0 { self.signals.rotate_left(shift); }
+        self.base = base;
+        self.signals.resize(end - start, Signal::default());
+        let rows = &frame.rows[start..end];
+        let prior = previous.and_then(|p| base.checked_sub(p.first).and_then(|i| p.rows.get(i..))).unwrap_or_default();
+        let mut moved = None;
+        let mut last_change = None;
+        let mut new_selector = None;
+        for (i, row) in rows.iter().enumerate() {
+            if i < cached && prior.get(i).is_some_and(|r| r.runs == row.runs) { continue; }
+            last_change = Some(start+i);
+            let next = Signal::read(row);
+            if navigating {
+                if i > 0 && i < prior.len() &&
+                    changed_selection([&prior[i-1], &prior[i]], [&rows[i-1], row]) {
+                    moved = Some(i-1);
+                }
+                if next.selected && (i >= cached || !self.signals[i].selected) {
+                    new_selector = Some(i);
+                }
             }
+            self.signals[i] = next;
+        }
+        let changed = cached != rows.len() || last_change.is_some();
+        if changed || !navigating { self.arrow = None; }
+        let lines = &self.signals;
+        if let Some(i) = new_selector {
+            moved = marker_moved(i, lines, prior, !self.started).or(moved);
+        }
+        let mut found = if !changed && shift == 0 && previous.is_some() {
+            old.or(self.dismissed).filter(|c| c.end == end)
+        } else {
+            Control::detect(lines, start, moved, !self.started)
         };
-        old != self.menu || moved
+        // Removing an editor can expose an earlier example. It isn't a newly
+        // painted control if its cells predate the editor's disappearance.
+        if old.is_none() && self.dismissed.is_none() && moved.is_none()
+            && let Some(c) = found && let Some(p) = previous
+            && let Some(from) = (frame.first+c.start).checked_sub(p.first)
+            && p.rows.get(from..from+c.end-c.start) == Some(&frame.rows[c.start..c.end]) {
+            found = None;
+        }
+        if found.map(|c| c.key) != self.dismissed.map(|c| c.key) { self.dismissed = None; }
+        self.menu = found.filter(|_| self.dismissed.is_none());
+        old != self.menu || self.menu.is_some_and(|c| last_change.is_some_and(|i| i >= c.start))
+    }
+
+    pub fn binary(&self) -> bool {
+        self.menu.is_some_and(|c| c.binary)
+    }
+
+    pub fn awaiting_redraw(&self) -> bool {
+        self.dismissed.is_some()
     }
 
     /// An active interaction waits for the user's answer, including during a turn.
@@ -330,40 +425,30 @@ impl Startup {
         if frame.ended {
             return;
         }
-        if !self.started || self.asking() {
+        if self.started {
+            let before = self.first_echo(frame)
+                .or_else(|| self.before.map(|line| line.saturating_sub(frame.first)))
+                .unwrap_or(0);
+            let limit = self.menu.map_or(frame.rows.len(), |c| c.start);
+            frame.blocks.retain_mut(|block| {
+                if block.end <= before || block.start >= limit || before >= limit { return false; }
+                block.start = block.start.max(before);
+                block.end = block.end.min(limit);
+                block.heading_end = block.heading_end.clamp(block.start + 1, block.end);
+                true
+            });
+        } else {
             frame.blocks.clear();
-            frame.activity = Activity {
-                line: None,
-                state: "idle",
-                percent: None,
-            };
-            if let Some((start, end, _)) = self.menu.filter(|&(_, end, _)| end <= frame.rows.len())
-            {
-                frame.blocks.push(Block {
-                    kind: "choice",
-                    start,
-                    end,
-                    heading_end: end,
-                    percent: None,
-                    turn: None,
-                    owner: None,
-                    submission: None,
-                });
-                frame.activity.state = "choice";
-            }
-            return;
+            frame.activity = Activity { line: None, state: "idle", percent: None };
         }
-        let before = self.first_echo(frame)
-            .or_else(|| self.before.map(|line| line.saturating_sub(frame.first)))
-            .unwrap_or(0);
-        frame.blocks.retain_mut(|block| {
-            if block.end <= before {
-                return false;
-            }
-            block.start = block.start.max(before);
-            block.heading_end = block.heading_end.max(block.start + 1);
-            true
-        });
+        if let Some(Control { start, end, binary, .. }) = self.menu {
+            frame.blocks.push(Block {
+                kind: "choice", start, end, heading_end: end, percent: None,
+                turn: None, owner: None, submission: None,
+            });
+            frame.binary_choice = binary;
+            frame.activity = Activity { line: None, state: "choice", percent: None };
+        }
     }
 }
 
@@ -382,6 +467,13 @@ mod tests {
         gate.begin_at(0);
         for (rows, asking) in [
             (vec!["❯ request", "Approval required", "1. option", "2. option"], false),
+            (vec!["❯ request", "터미널에서 항목을 선택하려면", "방향키를 사용합니다."], false),
+            (vec!["❯ request", "Use the arrow keys to navigate"], false),
+            (vec!["❯ request", "Do you want to run /tests?"], false),
+            (vec!["❯ request", "Type [y/n] to decide"], false),
+            (vec!["❯ request", "操作を続けますか (Y/n):"], true),
+            (vec!["❯ request", "Mode", "◆ Always", "◇ Once", "◇ Never"], true),
+            (vec!["❯ request", "● first paragraph", "● more text"], false),
             (vec!["❯ request", "Which file?", "→ 1. first", "  2. second"], true),
             (vec!["❯ request", "Which file?", "→ 1. first", "  2. second", "❯ "], false),
             (vec!["› request", "Allow write? [y/n]"], true),
@@ -395,6 +487,58 @@ mod tests {
             assert_eq!(frame.activity.state == "choice", asking);
             assert_eq!(frame.blocks.iter().any(|b| b.kind == "choice"), asking);
         }
+    }
+
+    #[test]
+    fn only_a_key_and_a_matching_highlight_transfer_identify_an_unmarked_list() {
+        use crate::display::chat::tests::with_turns;
+        let now = Instant::now();
+        let key = Input::Key { key:"ArrowDown".into(), ctrl:false, alt:false, shift:false };
+        let mut before = with_turns(&["Choose", "Alpha", "Beta"], &[]);
+        let mut after = before.clone();
+        before.rows[1].runs[0].style = 1;
+        after.rows[2].runs[0].style = 1;
+        let mut gate = Startup::default();
+        gate.start(None);
+        gate.observe(None, &before, now);
+        assert!(!gate.observe(Some(&before), &after, now));
+        gate.input(&key, Some(&after), None, now);
+        assert!(!gate.observe(Some(&after), &after, now));
+        assert!(gate.observe(Some(&after), &before, now));
+        assert!(gate.asking());
+        assert!(!gate.observe(Some(&before), &before, now));
+        let redraw = with_turns(&["Choose", "Gamma", "Delta"], &[]);
+        gate.input(&key, Some(&before), None, now);
+        gate.observe(Some(&before), &redraw, now);
+        assert!(!gate.asking());
+    }
+
+    #[test]
+    fn old_examples_do_not_become_controls_when_the_editor_is_erased() {
+        use crate::display::chat::tests::with_turns;
+        let now = Instant::now();
+        let mut gate = Startup::default();
+        gate.start(None);
+        let editor = with_turns(&["Example", "→ 1. Alpha", "  2. Beta", "❯ "], &[]);
+        let erased = with_turns(&["Example", "→ 1. Alpha", "  2. Beta", ""], &[]);
+        gate.observe(None, &editor, now);
+        assert!(!gate.observe(Some(&editor), &erased, now));
+        assert!(!gate.asking());
+    }
+
+    #[test]
+    fn detection_is_bounded_by_the_active_screen_not_a_fixed_line_count() {
+        use crate::display::chat::tests::with_turns;
+        let mut rows = vec!["history"; 500];
+        rows.extend(["Select", "◆ first"]);
+        rows.extend(["◇ option"; 64]);
+        let mut frame = with_turns(&rows, &[]);
+        frame.history = 500;
+        let mut gate = Startup::default();
+        gate.start(None);
+        gate.observe(None, &frame, Instant::now());
+        assert_eq!(gate.signals.len(), 66);
+        assert_eq!(gate.menu.unwrap().start, 500);
     }
 
     #[test]

@@ -597,4 +597,7 @@ pub struct ChatUpdate<Turns, Tail> {
     pub history: ChatHistory<Turns>,
     pub seq: u64,
     pub tail: Option<Tail>,
+    /// The active control alone can change while the conversation stays in place.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub interaction: Option<Tail>,
 }

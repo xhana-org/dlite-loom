@@ -293,11 +293,9 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   const [chat,setChat]=createSignal(true);
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
   const [chatFrame,setChatFrame]=createSignal<Frame>();
+  const [contentFrame,setContentFrame]=createSignal<Frame>();
   const frame=()=>chat()?chatFrame():terminalFrame();
-  const conversation=createMemo(()=>{
-    const current=chatFrame();
-    return current?.startup_menu!=null?[]:liveEntries(current?.blocks??[]);
-  });
+  const conversation=createMemo(()=>liveEntries(contentFrame()?.blocks??[]));
   // Turns frozen out of the terminal, as the backend classified them; the frame holds the rest.
   const [archived,setArchived]=createSignal<Turn[]>([]);
   const [shownCalls,setShownCalls]=createSignal<Map<string,Call[]>>(new Map());
@@ -489,7 +487,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     const old=viewport();
     following[Number(chat())]=old.scrollHeight-old.scrollTop-old.clientHeight<32;
     terminalRevision=0;
-    if(!next&&chatFrame())setTerminalFrame(()=>chatFrame());
+    if(!next&&chatFrame()?.startup_menu==null)setTerminalFrame(()=>chatFrame());
     setChat(()=>next);
     navigate();
     requestAnimationFrame(()=>{
@@ -823,8 +821,11 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
         if(readingChat){
           const view=await readChat(props.tab,cursor);
           if(disposed)return;
-          if(view)cursor=keep(archived,setArchived,cursor,view);
-          next=view?.tail??null;
+          if(view){
+            if(view.tail||cursor.epoch!==view.history.epoch)setContentFrame(()=>view.tail??undefined);
+            cursor=keep(archived,setArchived,cursor,view);
+          }
+          next=view?.interaction??view?.tail??null;
         }else {
           const base=terminalFrame();
           const revision=terminalRevision;
@@ -1005,7 +1006,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     <dialog ref={menu} class={css.startupDialog} aria-label="터미널 선택 요청"
       onCancel={e=>{e.preventDefault();switchMode(false)}}
       onKeyDown={e=>{
-        if(["ArrowUp","ArrowDown","y","n"].includes(e.key)&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.isComposing){
+        if((["ArrowUp","ArrowDown"].includes(e.key)||frame()?.binary_choice&&["y","n"].includes(e.key))&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.isComposing){
           e.preventDefault();menuKey(e.key);
           if(live()&&can("input")&&e.key.startsWith("Arrow"))confirmChoice?.focus();
         }
@@ -1019,7 +1020,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       <div class={css.choices}>
         <button onClick={()=>switchMode(false)}>터미널에서 보기</button>
         <Show when={live()&&can("input")}>
-          <Show when={menuRows().some(row=>/\by\s*\/\s*n\b/i.test(row.runs.map(r=>r.text).join("")))}>
+          <Show when={frame()?.binary_choice}>
             <button onClick={()=>menuKey("n")}>N</button>
             <button onClick={()=>menuKey("y")}>Y</button>
           </Show>
@@ -1087,7 +1088,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           </For>}
         </For>
         <For each={conversation()} keyed={b=>b.id}>{block=>
-          <Message columns={size.cols} block={block()} rows={chatFrame()!.rows} id={block().id}
+          <Message columns={size.cols} block={block()} rows={contentFrame()!.rows} id={block().id}
             calls={shownCalls().get(block().id)} releaseFold={releaseFold}/>}
         </For>
         <Show when={unsent()[0]}>{text=>

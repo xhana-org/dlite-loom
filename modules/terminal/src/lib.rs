@@ -458,7 +458,8 @@ where
             Input::StartupKey { revision, key } => {
                 if !s.startup.asking() || e.dirty || e.shell.at_prompt || revision != s.menu_revision
                     || s.previous.as_ref().and_then(|f| f.startup_menu) != Some(revision)
-                    || !matches!(key.as_str(), "Enter" | "ArrowUp" | "ArrowDown" | "Escape" | "y" | "n")
+                    || !matches!(key.as_str(), "Enter" | "ArrowUp" | "ArrowDown" | "Escape")
+                        && !(s.startup.binary() && matches!(key.as_str(), "y" | "n"))
                 {
                     return Err("stale_menu");
                 }
@@ -825,13 +826,16 @@ where
         if !s.startup.started {
             s.archive.clear();
         }
-        if chat || s.startup.started {
+        if (chat || s.startup.started) && !s.startup.awaiting_redraw() {
+            if s.startup.asking() && s.archive.publish_control(&out, &s.chat) {
+                return Some(out);
+            }
             let cap = loom_policy::store().current().chat.history_lines as usize;
             let log = s.submitted.lock().unwrap().entries.clone();
-            if let Some(first) = s.startup.from_turn && !s.startup.asking() {
+            if let Some(first) = s.startup.from_turn {
                 s.archive.place_inputs(&mut out, &log, first);
             }
-            s.archive.publish(&out, &log, cap, &s.chat, s.detail || s.startup.asking());
+            s.archive.publish(&out, &log, cap, &s.chat, s.detail);
         }
         Some(out)
     }
@@ -873,7 +877,9 @@ where
         );
         s.reports.advance(&frame, *e.term.mode(), &s.tx);
         frame.reports = s.reports.status();
-        s.view_changed |= s.startup.observe(s.previous.as_deref(), &frame, Instant::now());
+        frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
+        let control_changed = s.startup.observe(s.previous.as_deref(), &frame, Instant::now());
+        s.view_changed |= control_changed;
         if e.ended || e.shell.seen && e.shell.at_prompt {
             s.terminal_draft = TerminalDraft::Ready;
             s.detail = false;
@@ -945,9 +951,8 @@ where
         frame.unsent = s.unsent.clone();
         frame.agent = s.launched.clone();
         frame.agent_known = s.known;
-        frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
         if !frame.shell_prompt && s.startup.asking() {
-            if s.previous.as_ref().is_none_or(|p| p.startup_menu.is_none() || frame.screen_changed(p)) {
+            if control_changed || s.previous.as_ref().is_none_or(|p| p.startup_menu.is_none()) {
                 s.menu_revision = s.menu_revision.wrapping_add(1);
             }
             frame.startup_menu = Some(s.menu_revision);
@@ -1350,14 +1355,25 @@ mod tests {
         };
         draw("❯ ");
         console.input("test", Input::Submit("question".into())).unwrap();
+        draw("❯ question\r\nPartial answer");
+        let reader = console.chat_reader("test").unwrap();
+        let initial = reader.read(ChatCursor::default());
         let first = draw("Choose\r\n→ 1. First\r\n  2. Second").startup_menu.unwrap();
+        let update = reader.read(ChatCursor { tail: initial.seq, ..Default::default() });
+        assert!(update.tail.is_none());
+        assert_eq!(update.interaction.unwrap().startup_menu, Some(first));
+        let late = reader.read(ChatCursor::default());
+        assert!(Arc::ptr_eq(&initial.tail.unwrap(), &late.tail.unwrap()));
         let key = |revision, name:&str| Input::StartupKey { revision, key:name.into() };
+        assert_eq!(console.input("test", key(first, "y")), Err("stale_menu"));
         console.input("test", key(first, "ArrowDown")).unwrap();
         assert_eq!(console.input("test", key(first, "Enter")), Err("stale_menu"));
         let second = draw("Choose\r\n  1. First\r\n→ 2. Second").startup_menu.unwrap();
         assert_ne!(first, second);
         console.input("test", key(second, "Enter")).unwrap();
         assert_eq!(console.input("test", key(second, "Enter")), Err("stale_menu"));
+        console.frame("test", true);
+        assert_eq!(reader.read(ChatCursor::default()).seq, late.seq + 1);
         assert!(draw("❯ question\r\nAnswer\r\n❯ ").startup_menu.is_none());
         let view = console.chat("test", ChatCursor::default()).unwrap();
         assert!(view.history.turns.is_empty());

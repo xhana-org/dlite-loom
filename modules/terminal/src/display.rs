@@ -174,6 +174,7 @@ pub struct Frame {
     pub(super) agent_wait: Option<AgentWait>,
     pub(super) agent_known: AgentKnown,
     pub(super) startup_menu: Option<u32>,
+    binary_choice: bool,
     /// The shell's own marked prompt is showing: a new session can type its agent there.
     pub(super) shell_prompt: bool,
     pub(super) unsent: Option<Unsent>,
@@ -192,6 +193,24 @@ pub struct TerminalUpdate {
 }
 
 impl Frame {
+    fn section(&self, range: std::ops::Range<usize>, blocks: Vec<Block>) -> Self {
+        Self {
+            history: 0, first: self.first + range.start, rows: self.rows[range].to_vec(), blocks,
+            mouse_start: None, cursor: None, reports: self.reports.clone(),
+            agent: self.agent.clone(), agent_wait: self.agent_wait, agent_known: self.agent_known,
+            startup_menu: self.startup_menu, binary_choice: self.binary_choice, shell_prompt: self.shell_prompt,
+            unsent: self.unsent.clone(), activity: self.activity.clone(), ended: self.ended,
+        }
+    }
+
+    fn control(&self, block: &Block) -> Self {
+        let mut local = block.clone();
+        local.end -= local.start;
+        local.heading_end -= local.start;
+        local.start = 0;
+        self.section(block.start..block.end, vec![local])
+    }
+
     pub(super) fn submission_line(&self) -> usize {
         self.first + self.blocks.iter().rfind(|b| b.kind == "prompt")
             .map(|b| b.start)
@@ -489,6 +508,7 @@ impl Frame {
             ended,
             submitted,
             agent,
+            previous.map(|p| (p, first)),
         );
         Self {
             history,
@@ -500,6 +520,7 @@ impl Frame {
             unsent: None,
             agent_known: Default::default(),
             startup_menu: None,
+            binary_choice: false,
             shell_prompt: false,
             activity,
             rows,

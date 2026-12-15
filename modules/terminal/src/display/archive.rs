@@ -34,7 +34,9 @@ struct Published {
     turns: Arc<VecDeque<Arc<Turn>>>,
     /// Counts tails published; a reader already holding this one gets no tail.
     seq: u64,
+    content_seq: u64,
     tail: Option<Arc<Frame>>,
+    interaction: Option<Arc<Frame>>,
 }
 
 /// The readers' side of a session's chat: its latest snapshot.
@@ -62,7 +64,8 @@ impl ChatStore {
                 turns: p.turns.range(start..).cloned().collect(),
             },
             seq: p.seq,
-            tail: (!same || cursor.tail != p.seq).then(|| p.tail.clone()).flatten(),
+            tail: (!same || cursor.tail < p.content_seq || cursor.tail > p.seq).then(|| p.tail.clone()).flatten(),
+            interaction: (!same || cursor.tail != p.seq).then(|| p.interaction.clone()).flatten(),
         }
     }
 }
@@ -85,6 +88,8 @@ impl Archive {
     /// Use a zero-row input so row numbers still address the original terminal grid.
     pub(crate) fn place_inputs(&self, frame: &mut Frame, log: &[Submission], first: u64) {
         let frozen = self.turns.back().and_then(|turn| turn.seq);
+        let limit = frame.blocks.last().filter(|b| b.kind == "choice")
+            .map_or(frame.rows.len(), |b| b.start);
         let mut no_echo = frame.blocks.iter().all(|b| b.turn.is_none());
         let mut floor = 0;
         for sent in log.iter().filter(|s| s.turn >= first
@@ -96,7 +101,7 @@ impl Archive {
                 continue;
             }
             let ceiling = frame.blocks.iter().find(|b| b.turn.is_some_and(|t| t > sent.turn))
-                .map_or(frame.rows.len(), |b| b.start);
+                .map_or(limit, |b| b.start);
             // A full-screen reply can push even its own input out of the grid.
             let mut at = if no_echo {
                 no_echo = false;
@@ -127,22 +132,51 @@ impl Archive {
 
     /// Drops every frozen turn: the conversation started over (a new agent launch).
     pub(crate) fn clear(&mut self) {
-        self.reply = None;
-        if !self.turns.is_empty() {
+        if self.reply.take().is_some() || !self.turns.is_empty() {
             self.turns = Default::default();
             self.lines = 0;
             self.epoch += 1;
         }
     }
 
+    /// Changes to a full-screen control leave the last conversation snapshot in
+    /// place. Readers joining during navigation receive both in a single read.
+    pub(crate) fn publish_control(&mut self, frame: &Frame, store: &ChatStore) -> bool {
+        let Some(control) = frame.blocks.last().filter(|b| b.kind == "choice") else { return false };
+        let old = store.snapshot();
+        if old.epoch != self.epoch || old.tail.is_none() || old.interaction.is_none()
+            && has_reply(&frame.blocks[..frame.blocks.len()-1]) {
+            return false;
+        }
+        self.seq += 1;
+        store.publish(Published {
+            epoch: self.epoch, first: old.first, turns: old.turns.clone(),
+            seq: self.seq, content_seq: old.content_seq, tail: old.tail.clone(),
+            interaction: Some(Arc::new(frame.control(control))),
+        });
+        true
+    }
+
     pub(crate) fn publish(&mut self, frame: &Frame, log: &[Submission], cap: usize, store: &ChatStore, detail: bool) {
-        let mut tail = frame.clone();
+        let interaction = frame.blocks.last().filter(|b| b.kind == "choice" && frame.startup_menu.is_some());
+        let members = &frame.blocks[..frame.blocks.len()-usize::from(interaction.is_some())];
+        let mut tail = if let Some(control) = interaction {
+            // A reply and its first question can arrive in the very same paint.
+            let mut prefix = frame.section(0..control.start, members.to_vec());
+            prefix.startup_menu = None;
+            prefix.binary_choice = false;
+            prefix.activity.state = "idle";
+            prefix
+        } else {
+            frame.clone()
+        };
+        let overlay = interaction.map(|b| Arc::new(frame.control(b)));
         let last = self.turns.back().and_then(|t| t.seq);
         // Each input owns the following blocks up to the next input. Keep the newest
         // rendering of each open submission, even when a repaint repeats several turns.
         let mut ranges = BTreeMap::new();
-        let mut end = frame.blocks.len();
-        for (i, block) in frame.blocks.iter().enumerate().rev() {
+        let mut end = members.len();
+        for (i, block) in members.iter().enumerate().rev() {
             if let Some(seq) = block.turn {
                 if last.is_none_or(|n| seq > n) {
                     ranges.entry(seq).or_insert(i..end);
@@ -150,17 +184,17 @@ impl Archive {
                 end = i;
             }
         }
-        if end < frame.blocks.len() {
+        if end < members.len() {
             tail.blocks.clear();
         }
         // A queued write can appear before the terminal finishes the previous answer.
         // Close it only when the next input or its output actually reaches the screen.
         let confirmed = ranges.iter().rev().find_map(|(&seq, range)| {
-            let blocks = &frame.blocks[range.clone()];
+            let blocks = &members[range.clone()];
             (blocks[0].start < blocks[0].end || has_reply(blocks)).then_some(seq)
         });
         for (seq, range) in ranges {
-            let blocks = &frame.blocks[range];
+            let blocks = &members[range];
             if detail || confirmed.is_none_or(|id| seq >= id) {
                 tail.blocks.extend(blocks.iter().cloned().map(|mut b| {
                     b.owner = Some(seq);
@@ -195,7 +229,9 @@ impl Archive {
             first: self.turns.front().map_or(self.next_id, |t| t.id),
             turns: self.turns.clone(),
             seq: self.seq,
+            content_seq: self.seq,
             tail: Some(tail),
+            interaction: overlay,
         });
     }
 }
@@ -262,6 +298,42 @@ mod tests {
         let store = ChatStore::default();
         archive.publish(frame, &sent(texts), 5000, &store, false);
         store.read(cursor)
+    }
+
+    #[test]
+    fn menu_navigation_shares_the_live_reply_and_only_sends_changed_content() {
+        use crate::display::startup::Startup;
+        let store = ChatStore::default();
+        let mut archive = Archive::default();
+        let mut gate = Startup::default();
+        gate.start(None);
+        gate.begin_at(0);
+        let mut paint = |rows: &[&str], revision| {
+            let mut frame = with_turns(rows, &["ask"]);
+            gate.observe(None, &frame, std::time::Instant::now());
+            gate.present(&mut frame);
+            frame.startup_menu = revision;
+            if !archive.publish_control(&frame, &store) {
+                archive.publish(&frame, &sent(&["ask"]), 5000, &store, false);
+            }
+        };
+        paint(&["❯ ask", "first part", "Mode?", "◆ A", "◇ B"], Some(1));
+        let first = store.read(ChatCursor::default());
+        assert_eq!(tail(&first), ["❯ ask", "first part"]);
+        let menu = first.interaction.unwrap();
+        assert_eq!(menu.rows.len(), 3);
+        assert_eq!(menu.blocks[0].start, 0);
+        paint(&["Mode?", "◇ A", "◆ B"], Some(2));
+        let delta = store.read(ChatCursor { tail: first.seq, ..Default::default() });
+        assert!(delta.tail.is_none());
+        assert_eq!(delta.interaction.unwrap().startup_menu, Some(2));
+        let late = store.read(ChatCursor::default());
+        assert!(Arc::ptr_eq(first.tail.as_ref().unwrap(), late.tail.as_ref().unwrap()));
+        assert!(late.interaction.is_some());
+        paint(&["❯ ask","answer","❯ "], None);
+        let finished = store.read(ChatCursor { tail: late.seq, ..Default::default() });
+        assert!(finished.interaction.is_none());
+        assert!(tail(&finished).contains(&"answer".to_string()));
     }
 
     #[test]

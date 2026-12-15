@@ -10,23 +10,28 @@ export function terminalCell(x:number,y:number,cell:Pick<DOMRect,"left"|"top"|"w
   return {x:1+Math.floor((x-cell.left)/cell.width),y:1+Math.floor((y-cell.top)/cell.height)};
 }
 
-/** Only rectangular, whitespace-separated tables can lose their padding. Keep links,
- * ambiguous rows, box drawings and irregular columns on the original grid. */
+/** A repeated column divider supplies the table's schema. Spaces alone are
+ * also present in source code and aligned terminal logs. */
 export function tableCells(rows:Row[]){
+  if(rows.length<3)return null;
   const cells:string[][]=[];
-  let count=0;
+  let count=0, divided=false;
   for(const row of rows){
-    if(row.runs.some(run=>run.link))return null;
+    if(row.wrap||row.runs.some(run=>run.link))return null;
     const text=row.runs.map(run=>run.text).join("").trim();
-    if(/^[─━=\- ]+$/.test(text))continue;
-    if(!text||/[\u2500-\u259f|]/u.test(text))return null;
     const fields=text.split(/ {2,}/);
     // Very wide tables use the same fitted overview and original view as drawings.
     if(fields.length<2||fields.length>8||count&&fields.length!==count)return null;
     count=fields.length;
+    if(fields.every(field=>/^[─━=\-]{2,}$/.test(field))){
+      if(!cells.length)return null;
+      divided=true;
+      continue;
+    }
+    if(/[\u2500-\u259f|]/u.test(text))return null;
     cells.push(fields);
   }
-  return cells.length>=2?cells:null;
+  return divided&&cells.length>=2?cells:null;
 }
 
 /** A tree's left rail takes up an inset. Only geometry beyond it needs a grid. */
@@ -57,7 +62,7 @@ export function proseContinuations(rows:Row[], start:number, end:number, columns
     const text=raw.trimEnd();
     const inset=text.length-text.trimStart().length;
     const eligible=!row.aligned&&inset>0&&inset<=3&&text.trimStart().includes(" ")
-      && !/^\s*(?:[-*+•●]|\d+[.)])\s/.test(text);
+      && !/^\s*(?:[-*+•●]|\(?\d+[.)])\s/.test(text);
     if(eligible&&inset===previous&&streak){
       if(streak===2)joins.add(i-1);
       if(streak>=2)joins.add(i);

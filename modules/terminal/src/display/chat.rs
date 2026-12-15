@@ -273,7 +273,20 @@ fn echoes(lines: &[Line], log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) 
     (ends, turns)
 }
 
-/// Project the current buffer and submission log without a previous screen.
+// A structured result can finish on a later paint. Only compare the heading
+// and closing row at their session coordinates, even after scrolling.
+fn completed_group(previous: &super::Frame, first: usize, rows: &[Row], at: usize, end: usize) -> bool {
+    let Some(index) = (first + at).checked_sub(previous.first) else { return false };
+    if previous.rows.get(index).is_none_or(|r| r.runs != rows[at].runs) { return false; }
+    if previous.rows.get(index + end - at).is_none_or(|r| r.runs != rows[end].runs) {
+        return true;
+    }
+    let slot = previous.blocks.partition_point(|b| b.start < index);
+    previous.blocks.get(slot).is_some_and(|b| b.start == index && b.kind == "stack"
+        && b.end == index + end - at + 1)
+}
+
+/// Project the current buffer and submission log.
 pub(super) fn project(
     rows: &[Row],
     surface: bool,
@@ -281,6 +294,7 @@ pub(super) fn project(
     ended: bool,
     submitted: &[Submission],
     agent: Option<loom_contract::Agent>,
+    previous: Option<(&super::Frame, usize)>,
 ) -> (Vec<Block>, Activity) {
     let marks = patterns();
     let rules = agent.and_then(|a| marks.folds.get(a.key())).map_or(&[][..], Vec::as_slice);
@@ -389,18 +403,28 @@ pub(super) fn project(
             continue;
         }
         // A delimited group is foldable only once its closing row is present.
-        if let Some(rule) = rules.iter().find(|rule| rule.heading.is_match(&logical)) {
+        let rule = rules.iter().find(|rule| rule.heading.is_match(&logical));
+        let growing = previous.is_some() && end < rows.len() && lines[end].indent > lines[i].indent
+            && lines[end].text.trim_start().starts_with("│ ")
+            && logical.trim_start().split_once(' ').is_some_and(|(mark, _)|
+                mark.chars().count() == 1 && !mark.starts_with(char::is_alphanumeric));
+        if rule.is_some() || growing {
             let mut j = end;
             while j < rows.len() && input[j] == 0 && !edge(j) && !status.contains(&j)
                 && lines[j].indent == lines[end].indent
             {
-                if rule.end.is_match(&lines[j].text) {
+                let text = lines[j].text.trim_start();
+                let closed = rule.is_some_and(|r| r.end.is_match(&lines[j].text))
+                    || growing && j > end && text.starts_with("└ ")
+                        && previous.is_some_and(|(p, first)| completed_group(p, first, rows, i, j));
+                if closed {
                     push(&mut blocks, i, j + 1, "stack", None);
                     blocks.last_mut().unwrap().heading_end = end;
                     i = j + 1;
                     break;
                 }
-                if !rule.body.is_match(&lines[j].text) {
+                if !(growing && text.starts_with("│ ") && !text["│ ".len()..].contains('│')
+                    || rule.is_some_and(|r| r.body.is_match(&lines[j].text))) {
                     break;
                 }
                 j += 1;
@@ -506,14 +530,14 @@ pub(super) mod tests {
     use super::*;
     use super::super::Frame;
     fn project(rows: &[Row], surface: bool, cursor: usize, ended: bool, log: &[Submission]) -> (Vec<Block>, Activity) {
-        super::project(rows, surface, cursor, ended, log, None)
+        super::project(rows, surface, cursor, ended, log, None, None)
     }
 
     #[test]
     fn delimited_details_stop_at_the_corner_and_leave_tables_and_partial_output_visible() {
         use loom_contract::Agent;
         let frame = screen(&["• Ran test", "  │ first", "  │ second", "  └ result", "    next paragraph", "› "]);
-        let render = |rows: &[Row], agent| super::project(rows, false, usize::MAX, false, &[], Some(agent)).0;
+        let render = |rows: &[Row], agent| super::project(rows, false, usize::MAX, false, &[], Some(agent), None).0;
         let blocks = render(&frame.rows, Agent::Codex);
         assert_eq!((blocks[0].kind, blocks[0].heading_end, blocks[0].end), ("stack", 1, 4));
         assert_eq!((blocks[1].kind, blocks[1].start), ("flow", 4));
@@ -521,6 +545,20 @@ pub(super) mod tests {
         assert_eq!(render(&frame.rows[..3], Agent::Codex)[0].kind, "flow");
         let table = screen(&["• Ran test", "  │ a │ b │", "  └───┴───┘"]);
         assert_eq!(render(&table.rows, Agent::Codex)[0].kind, "flow");
+    }
+    #[test]
+    fn a_growing_result_folds_only_after_the_closing_row_and_survives_a_repaint() {
+        let partial = screen(&["● 調査", "  │ first", ""]);
+        let mut done = screen(&["● 調査", "  │ first", "  └ done", "next"]);
+        let project = |current: &Frame, before: &Frame| super::project(
+            &current.rows, false, usize::MAX, false, &[], None, Some((before, 0))
+        ).0;
+        assert_eq!(project(&partial, &partial)[0].kind, "flow");
+        assert_eq!(project(&done, &done)[0].kind, "flow");
+        done.blocks = project(&done, &partial);
+        assert_eq!(done.blocks[0].kind, "stack");
+        assert_eq!(done.blocks[0].end, 3);
+        assert_eq!(project(&done, &done), done.blocks);
     }
     /// A frame whose log numbers `sent` as turns 0, 1, ...
     pub(in crate::display) fn with_turns(text: &[&str], sent: &[&str]) -> Frame {
@@ -568,6 +606,7 @@ pub(super) mod tests {
             unsent: None,
             agent_known: Default::default(),
             startup_menu: None,
+            binary_choice: false,
             shell_prompt: false,
             rows,
             blocks,
