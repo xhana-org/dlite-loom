@@ -1,8 +1,34 @@
 export { bar, grow, muted } from "../workspaceParts.css";
 import { style, globalStyle } from "@vanilla-extract/css";
 import { vars } from "../../../shared/tokens/theme.css";
+import { bar } from "../workspaceParts.css";
 
-const { color, font, space, motion } = vars;
+const { color, font, space, motion, icon, radius } = vars;
+
+// 툴바 버튼: 배경·테두리 없는 글자 버튼 — 올리면 글자만 밝아진다.
+export const tool = style({});
+globalStyle(`${bar} > button.${tool}`, {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1],
+  background: "transparent",
+  border: "none",
+  borderRadius: radius.sm,
+  padding: `${space[1]} ${space[1.5]}`,
+  color: color.textMuted,
+  fontWeight: font.weight.medium,
+  transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
+});
+globalStyle(`${bar} > button.${tool}:hover:enabled, ${bar} > button.${tool}[aria-pressed=true]`, {
+  background: "transparent",
+  color: color.text,
+});
+globalStyle(`${bar} > button.${tool} > svg`, {
+  width: icon.sm,
+  height: icon.sm,
+  flexShrink: 0,
+  pointerEvents: "none",
+});
 export const brand = style({
   fontSize: font.size.base,
   letterSpacing: "-0.04em",

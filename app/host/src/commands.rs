@@ -336,6 +336,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
+        "seed_words" => ok(skill_bake::locale()),
         "bake" => {
             let a: Bake = args(a)?;
             ok(skill_bake::bake(&a.project, &a.id))
@@ -362,7 +363,13 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "load_preset" => {
             let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
-            done(core.presets.read(|| loom_file::read_app_json::<Option<skill_bake::Document>>(&source)))
+            done(core.presets.read(|| {
+                let preset = loom_file::read_app_json::<Option<skill_bake::Document>>(&source)?;
+                if let Some(doc) = &preset {
+                    doc.validate()?;
+                }
+                Ok(preset)
+            }))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;
@@ -370,6 +377,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let published = core.data().preset_published(&a.key);
             changed(core, "presets-changed", core.presets.commit(a.revision, || match a.preset {
                 Some(preset) => {
+                    preset.validate()?;
                     let files = skill_bake::publish_entries(&preset)?;
                     loom_file::write_published(&published, files)?;
                     loom_file::write_app_json(&source, &preset)

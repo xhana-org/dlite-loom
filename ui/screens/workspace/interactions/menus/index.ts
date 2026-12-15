@@ -41,7 +41,7 @@ export type Blueprint<Id extends string> = readonly (Id | "|")[];
 
 /** 그래프 노드 카드(스택에 쌓인 카드 포함). 오른쪽 버튼을 누른 채 끌면 연결이고, 움직이지
  * 않고 떼면 이 메뉴다(Graph end) — 그래서 메뉴는 버튼을 뗄 때 뜬다. 터치는 길게 누르기. */
-const GRAPH_NODE_MENU: Blueprint<GraphNodeMenuItemId> = ["edit", "connect-from", "|", "delete"];
+const GRAPH_NODE_MENU: Blueprint<GraphNodeMenuItemId> = ["edit", "|", "delete"];
 
 /** 그래프 연결선(화살표). 끝 손잡이 끌기(재연결·해제)는 메뉴와 겹치지 않는다. */
 const GRAPH_EDGE_MENU: Blueprint<GraphEdgeMenuItemId> = ["delete-edge"];

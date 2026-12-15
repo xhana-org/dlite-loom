@@ -30,8 +30,6 @@ const keys = (name: keyof typeof GRAPH_KEYS) => chordLabel(GRAPH_KEYS[name][0]);
 export interface GraphMenuHandlers {
   /** 노드 문서 열기 — 더블클릭과 같은 길. */
   edit: (id: string) => void;
-  /** 그 노드를 선택하고 연결 고르기를 시작한다(툴바 '↗ 연결'과 같은 상태). */
-  connectFrom: (id: string) => void;
   /** 지금 선택(노드 또는 연결선)을 지운다 — 메뉴를 연 자리가 열기 전에 선택을 맞춰 둔다. */
   remove: () => void;
   add: (kind: Kind) => void;
@@ -41,11 +39,13 @@ export interface GraphMenuHandlers {
   zoomOut: () => void;
 }
 
-export type GraphNodeMenuItemId = "edit" | "connect-from" | "delete";
+export type GraphNodeMenuItemId = "edit" | "delete";
 
 export interface GraphNodeMenuContext {
   /** 우클릭된 노드. 오른쪽 누르기가 이미 이 노드 하나로 선택을 바꿔 둔 상태다(Graph begin). */
   id: string;
+  /** 지울 수 없는 노드(진입점)는 삭제 항목을 싣지 않는다. */
+  fixed?: boolean;
   handlers: GraphMenuHandlers;
 }
 
@@ -59,12 +59,7 @@ export const GRAPH_NODE_ITEM_SPECS: Record<
     keys: "더블클릭",
     run: () => handlers.edit(id),
   }),
-  "connect-from": ({ id, handlers }) => ({
-    id: "connect-from",
-    label: "여기서 연결",
-    run: () => handlers.connectFrom(id),
-  }),
-  delete: ({ handlers }) => ({
+  delete: ({ fixed, handlers }) => fixed ? null : ({
     id: "delete",
     label: "삭제",
     keys: keys("remove"),

@@ -1,7 +1,7 @@
 import type { DocumentNode, GraphRules, Kind, Project } from "../../../services/bake";
 import { transition, type Point, type Session } from "./session.ts";
 import { uniquePath } from "./blocks.ts";
-import { defaultBlocksFor } from "./routingSample.ts";
+import { defaultBlocksFor } from "./blockTemplates.ts";
 
 export function sample(rules?: GraphRules): {
   project: Project;
@@ -187,6 +187,9 @@ export function choose(s: State, id: string) {
   transition(s.session, { type: "edge", id: key, source: existing?.from ?? g.source });
 }
 
+/** The entry node is the pipeline's one starting point, so it is never deleted. */
+export const deletable = (n: DocumentNode) => n.kind !== "Entry";
+
 export function removeSelected(s: State) {
   const p = s.project;
   const edge = s.session.edge;
@@ -194,7 +197,7 @@ export function removeSelected(s: State) {
     p.edges = p.edges.filter((e) => e.id !== edge);
     return transition(s.session, { type: "select", id: s.session.document });
   }
-  const ids = new Set(s.session.selected);
+  const ids = new Set(s.session.selected.filter((id) => p.nodes.some((n) => n.id === id && deletable(n))));
   if (!ids.size) return;
   p.nodes = p.nodes.filter((n) => !ids.has(n.id));
   p.edges = p.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));

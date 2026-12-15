@@ -4,6 +4,7 @@ import {
   sample,
   choose,
   removeSelected,
+  deletable,
   removeScript,
   reorder,
   addNode,
@@ -15,6 +16,7 @@ import { readFileSync as read } from "node:fs";
 
 // skill_bake owns these rules; the desktop app hands the same file to the UI.
 const rules = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-rules.json", import.meta.url), "utf8"));
+const blockTemplates = JSON.parse(read(new URL("../../../../modules/skill_bake/block-templates.json", import.meta.url), "utf8"));
 
 test("connect, cancel, remove endpoint, preserve overrides and mode", () => {
   const s = sample(rules);
@@ -64,8 +66,14 @@ test("move cancellation and stack ownership", () => {
       .length,
     0,
   );
-  while (s.project.nodes.length) removeSelected(s);
-  assert.equal(s.session.document, "");
+  choose(s, "e");
+  removeSelected(s);
+  assert.ok(s.project.nodes.some((n) => n.id === "e"), "the entry node is never deleted");
+  while (s.project.nodes.some(deletable)) {
+    choose(s, s.project.nodes.find(deletable).id);
+    removeSelected(s);
+  }
+  assert.deepEqual(s.project.nodes.map((n) => n.kind), ["Entry"]);
   for (const kind of ["Agent", "Shared", "Entry", "Role"]) {
     addNode(s, kind);
     assert.equal(s.project.nodes.at(-1).kind, kind);
@@ -92,6 +100,18 @@ const hooks = registerHooks({
 const { work } = await import("./workspaceStore.ts");
 hooks.deregister();
 work.useRules(rules);
+const { useTemplates, defaultBlocksFor } = await import("./blockTemplates.ts");
+useTemplates(blockTemplates);
+flush();
+
+test("default blocks follow skill_bake's templates: entry and any YAML document share a layout", () => {
+  assert.deepEqual(defaultBlocksFor("Entry"), defaultBlocksFor("Skill", true));
+  assert.ok(defaultBlocksFor("Role").some((b) => b.kind === "auto" && b.slot === "models"));
+  assert.deepEqual(defaultBlocksFor("Model"), []);
+  const first = defaultBlocksFor("Role");
+  first[0].heading = "changed";
+  assert.notEqual(defaultBlocksFor("Role")[0].heading, "changed", "each call returns a fresh copy");
+});
 const routing = structuredClone(work.capture());
 
 test("Bundled graph preserves document structure", () => {
@@ -137,7 +157,7 @@ test("live preview tracks nested changes and keeps the original document", () =>
     const before = input();
     work.selectEdge(before.edges[1]);
     flush();
-    work.patch({ blocks: [{ id: "b1", kind: "text", heading: "규칙", body: "Custom" }] });
+    work.patch({ blocks: [{ id: "b1", kind: "text", heading: "rules", body: "Custom" }] });
     work.send({ type: "preview" });
     flush();
     work.connection({ response: "French" });
@@ -202,10 +222,15 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   const err = work.applyNodeJson(JSON.stringify({
     name: "AI Skill",
     description: "AI 설명",
-    blocks: [{ id: "t1", kind: "text", heading: "규칙", body: "본문" }],
+    blocks: [{ id: "t1", kind: "text", heading: "rules", body: "본문" }],
   }));
   flush();
   assert.equal(err, null);
+  const broken = (block) => work.applyNodeJson(JSON.stringify({ name: "x", blocks: [block] }));
+  assert.match(broken({ id: "t", kind: "text", heading: "규칙", body: "" }), /시스템 키/, "words in an app-made heading are rejected, not converted");
+  assert.match(broken({ id: "a", kind: "auto", slot: "references", heading: "documents" }), /시스템 키/);
+  flush();
+  assert.equal(work.node.name, "AI Skill", "a rejected answer changes nothing");
   assert.equal(work.node.name, "AI Skill");
   assert.equal(work.node.description, "AI 설명");
   assert.ok(work.node.blocks.some(b => b.kind === "text" && b.body === "본문"));
@@ -298,11 +323,11 @@ test("area selection moves, cancels and removes nodes as one group", () => {
   transition(s.session, { type: "toggle", id: "a" });
   assert.deepEqual(s.session.selected, ["e", "r", "a"]);
   removeSelected(s);
-  assert.deepEqual(s.project.nodes.map((n) => n.id), ["s"]);
+  assert.deepEqual(s.project.nodes.map((n) => n.id), ["e", "s"], "the entry node survives a group delete");
   assert.equal(s.project.edges.length, 0);
   transition(s.session, { type: "clear" });
   removeSelected(s);
-  assert.equal(s.project.nodes.length, 1);
+  assert.equal(s.project.nodes.length, 2);
 });
 
 import { parseCatalog, formatCatalog, catalogChoices, remember, defaultCatalog } from "./models.ts";

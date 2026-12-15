@@ -1,4 +1,5 @@
-import { defaultBlocksFor, presetId, routingSample } from "./routingSample";
+import { presetId, routingSample } from "./routingSample";
+import { defaultBlocksFor, isHeadingKey, useTemplates } from "./blockTemplates";
 import { uniquePath, properties, type PropertyKind } from "./blocks";
 import { createStore, snapshot } from "solid-js";
 import {
@@ -28,7 +29,7 @@ import type {
 } from "../../../services/bake";
 
 import type { External } from "../../../services/external";
-import { graphRules, type GraphRules } from "../../../services/bake";
+import { graphRules, templates, type GraphRules } from "../../../services/bake";
 import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
 import { loadPreset, savePreset, type FileData } from "../../../services/files";
@@ -52,6 +53,7 @@ const [state, update] = createStore({
 });
 {
   void graphRules().then((rules) => work.useRules(rules), () => {});
+  void templates().then(useTemplates, () => {});
 }
 function set(fn: (s: ReturnType<typeof sample>) => void) {
   update((s) => {
@@ -130,15 +132,14 @@ export const work = {
   pick(id: string, point?: Point, additive = false) {
     update((s) => {
       const previous = s.serial;
-      const linking = s.session.gesture.type === "connect";
-      if (!linking && additive) return transition(s.session, { type: "toggle", id });
-      if (!linking && s.session.selected.length > 1 && s.session.selected.includes(id))
+      if (additive) return transition(s.session, { type: "toggle", id });
+      if (s.session.selected.length > 1 && s.session.selected.includes(id))
         s.session.document = id;
       else {
         const stacked = choose(s,id);
         if (stacked || previous !== s.serial) s.revision++;
       }
-      if (point && !linking)
+      if (point)
         transition(s.session, { type: "start", id, point });
     });
   },
@@ -208,17 +209,18 @@ export const work = {
       let idx = blocks.length + 1;
       while (blocks.some((b) => b.id === "b" + idx)) idx++;
       const insertAt = blocks.findIndex((b) => b.kind === "auto");
-      const block: Block = { id: "b" + idx, kind: "text", heading: "", body: "" };
+      const block: Block = { id: "b" + idx, kind: "text", heading: "", body: "", note: "", custom: true };
       if (insertAt < 0) blocks.push(block);
       else blocks.splice(insertAt, 0, block);
     });
   },
-  updateBlock(blockId: string, patch: Partial<{ heading: string; body: string; description: string }>) {
+  updateBlock(blockId: string, patch: Partial<{ heading: string; body: string; note: string; description: string }>) {
     edit((n) => {
       const block = ensureBlocks(n).find((b) => b.id === blockId);
       if (!block) return;
       if (patch.heading !== undefined) block.heading = patch.heading;
       if (block.kind === "text" && patch.body !== undefined) block.body = patch.body;
+      if (block.kind === "text" && patch.note !== undefined) block.note = patch.note;
       if (block.kind === "auto" && patch.description !== undefined) block.description = patch.description;
     });
   },
@@ -257,19 +259,24 @@ export const work = {
       let id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `b${i + 1}`;
       while (seen.has(id)) id += "_";
       seen.add(id);
+      const heading = typeof item.heading === "string" ? item.heading : "";
+      if (!(item.kind === "text" && item.custom === true) && !isHeadingKey(heading))
+        return `${i + 1}번째 블록의 heading "${heading}"은 시스템 키가 아닙니다. 직접 쓴 제목은 custom: true 블록에만 쓸 수 있습니다.`;
       if (item.kind === "text") {
         nextBlocks.push({
           id,
           kind: "text",
-          heading: typeof item.heading === "string" ? item.heading : "",
+          heading,
           body: typeof item.body === "string" ? item.body : "",
+          ...(typeof item.note === "string" && item.note ? { note: item.note } : {}),
+          ...(item.custom === true ? { custom: true } : {}),
         });
       } else if (item.kind === "auto" && typeof item.slot === "string" && AUTO_SLOTS.has(item.slot as AutoSlot)) {
         nextBlocks.push({
           id,
           kind: "auto",
           slot: item.slot as AutoSlot,
-          heading: typeof item.heading === "string" ? item.heading : "",
+          heading,
           description: typeof item.description === "string" ? item.description : "",
         });
       } else {

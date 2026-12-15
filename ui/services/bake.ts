@@ -2,14 +2,19 @@ import { call } from "./host";
 
 export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script";
 export type AutoSlot = "roles" | "references" | "communication" | "models" | "instructions";
-export type TextBlock = { id: string; kind: "text"; heading: string; body: string };
+/**
+ * `heading` of an app-made block is a key (`rules`, `role`…) shown in the user's language; only a `custom`
+ * block (added by the user) holds its own words there, plus `note`, an editor-only muted line.
+ */
+export type TextBlock = { id: string; kind: "text"; heading: string; body: string; note?: string; custom?: boolean };
+/** `heading` is a key (empty: the slot's own). An empty `description` means the slot's lead-in from the locale. */
 export type AutoBlock = { id: string; kind: "auto"; slot: AutoSlot; heading: string; description: string };
 export type Block = TextBlock | AutoBlock;
 
 export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
 export type Item = {
   id: string;
-  kind: "Thinking" | "ReportLang" | "DelegateLang" | "ReportType" | "Script" | "Rule";
+  kind: "Thinking" | "ReportType" | "Script" | "Rule";
   value: string;
   action?: string;
   origin?: string;
@@ -66,7 +71,6 @@ export type SlotItem = {
   text: string;
   target?: string;
   kind?: string;
-  delivery?: string;
 };
 export type Result = {
   text: string;
@@ -80,8 +84,17 @@ export type GraphRules = {
   edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][] };
   orchestrator: { kind: Kind; sendsTo: Kind; receivesFrom: Kind };
 };
-export const templates = () =>
-  call<Readonly<Record<Kind | "YamlEntry", Block[]>>>("templates");
+/** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */
+export type BlockTemplates = {
+  layouts: Record<string, Block[]>;
+  /** Every heading key an app-made block may carry; empty is allowed too. */
+  headings: string[];
+  kinds: Partial<Record<Kind | "YamlEntry", string>>;
+};
+export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
+/** skill_bake's words in the user's language (locales/<lang>.json): heading key → text, auto slot → lead-in. */
+export type SeedWords = { headings: Record<string, string>; slotDescriptions: Partial<Record<AutoSlot, string>> };
+export const seedWords = () => call<SeedWords>("seed_words");
 export const bake = (project: Project, id: string) =>
   call<Result>("bake", { project, id });

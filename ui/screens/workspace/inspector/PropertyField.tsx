@@ -1,21 +1,23 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { createSignal, For, Show } from "solid-js";
-import { formatLabel, properties, type PropertyKind } from "../state/blocks";
+import { formatLabel, properties, type FieldDefinition, type PropertyKind } from "../state/blocks";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./PropertyField.css";
 
+/** A node feature (`owner` + `kind`), or any other value given as `field` + `value` + `onChange`. */
 export function PropertyField(props:{
-  owner:string;
-  kind:PropertyKind;
+  owner?:string;
+  kind?:PropertyKind;
+  field?:FieldDefinition;
+  value?:string;
   hint?:string;
-  fallback?:string;
   onChange?:(value:string)=>void;
 }) {
-  const definition = () => properties[props.kind];
+  const definition = (): FieldDefinition => props.field ?? properties[props.kind!];
   const value = () => {
+    if (props.field) return props.value ?? "";
     const node = w.state.project.nodes.find(n => n.id === props.owner);
-    return node?.stack.find(i => i.kind === props.kind)?.value || props.fallback ||
-      (props.kind === "ReportType" ? properties.ReportType.defaultValue : "");
+    return node?.stack.find(i => i.kind === props.kind)?.value || definition().defaultValue || "";
   };
   const [manual, setManual] = createSignal(false);
   const custom = () => manual() || (!!value() && !definition().options.some(option => option === value()));
@@ -25,7 +27,7 @@ export function PropertyField(props:{
   function save(next:string) {
     if (!next.trim() || next === value()) return;
     if (props.onChange) props.onChange(next);
-    else w.setProperty(props.owner,props.kind,next);
+    else if (props.owner && props.kind) w.setProperty(props.owner,props.kind,next);
   }
   function choose(next:string) {
     setManual(next === "");

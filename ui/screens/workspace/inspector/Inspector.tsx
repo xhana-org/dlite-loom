@@ -97,7 +97,7 @@ function Stack() {
       <div class={css.row}>
         <Show when={w.node?.kind !== "Script" && w.node?.kind !== "Model"}>
         <For each={Object.keys(properties).filter(kind => kind !== "ReportType") as Exclude<PropertyKind,"ReportType">[]}>{kind =>
-          <Show when={kind === "Thinking" || (w.node?.kind === "Role" && (kind === "DelegateLang" || !isOrchestrator(w.state.rules,p,w.node.id)))}>
+          <Show when={kind === "Thinking"}>
             <button disabled={w.node?.stack.some(i => i.kind === kind)} onClick={() => w.append(kind)}>+ {properties[kind].label}</button>
           </Show>}
         </For>
@@ -150,12 +150,7 @@ export function Inspector(props:{collapse:()=>void}) {
         </button>
         <button class={css.collapse} aria-label="속성 패널 접기" onClick={props.collapse}>−</button>
       </div>
-      <Show
-        when={w.edge || single()}
-        fallback={<div class={[css.section,css.muted]}>{count() > 1
-          ? count()+"개 노드 선택됨 · 속성을 편집하려면 하나만 선택하세요."
-          : "노드나 연결선을 선택하면 속성이 표시됩니다."}</div>}
-      >
+      <Show when={w.edge || single()}>
         <Show
           when={w.edge}
           fallback={

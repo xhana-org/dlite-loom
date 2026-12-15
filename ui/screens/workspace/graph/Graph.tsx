@@ -1,5 +1,5 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { cardItems, canDock, kindLabel, stackable } from "../state/graph";
+import { cardItems, canDock, deletable, stackable } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
@@ -9,6 +9,9 @@ import { GRAPH_KEYS, buildGraphCanvasMenu, buildGraphEdgeMenu, buildGraphNodeMen
 import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
 import type { Edge } from "../../../services/bake";
+import { AddNodeDialog } from "./AddNodeDialog";
+import Crosshair from "@lucide/solid/icons/crosshair";
+import Plus from "@lucide/solid/icons/plus";
 import * as css from "./Graph.css";
 
 const session = w.state.session,
@@ -27,22 +30,20 @@ function rolePair(from: string, to: string) {
 function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
-/** 툴바 '＋ 종류' 버튼과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. */
+/** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. */
 const addable = ["Role", "Skill", "SharedSkill", "Model", "Script"] as const;
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 
 export function Graph(props: { edit: (id: string) => void }) {
-  const linking = createMemo(() => session.gesture.type === "connect", {
-    name: "Graph.linking",
-  });
   let svg!: SVGSVGElement;
   const [camera, setCamera] = createSignal({x:0,y:0,width:710,height:380});
   const [draft, setDraft] = createSignal<{source:string;target?:string;port?:number;from?:number;paths:string[]} | null>(null);
   const [area, setArea] = createSignal<{x:number;y:number;width:number;height:number} | null>(null);
   const [carry, setCarry] = createSignal<Placement | null>(null);
   const [hovered, setHovered] = createSignal<string | null>(null);
+  const [adding, setAdding] = createSignal(false);
   let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; button?:number; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
   const cards = createMemo(() => {
@@ -146,10 +147,6 @@ export function Graph(props: { edit: (id: string) => void }) {
       }
     }
     if (drag || pinch) return;
-    if (id && linking() && e.button === 0) {
-      w.pick(id);
-      return;
-    }
     // 터치 길게 누르기 = 우클릭. 손가락을 떼거나 움직이면 holdPress가 알아서 취소한다.
     holdPress(e, (x, y) => {
       abort();
@@ -181,7 +178,6 @@ export function Graph(props: { edit: (id: string) => void }) {
       w.pick(id, undefined, true);
       return;
     } else if (id) w.pick(id, start);
-    else if (linking()) w.send({ type: "cancel" });
     if (e.button === 1) e.preventDefault();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     // A press on the connection ring starts from the port nearest to it.
@@ -313,10 +309,6 @@ export function Graph(props: { edit: (id: string) => void }) {
   }
   const menuHandlers: GraphMenuHandlers = {
     edit: (id) => props.edit(id),
-    connectFrom: (id) => {
-      w.send({ type: "select", id });
-      w.send({ type: "connect" });
-    },
     remove: () => w.remove(),
     add: (kind) => {
       w.add(kind);
@@ -329,7 +321,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   };
   function showMenu(x: number, y: number, id?: string) {
     openMenu(x, y, id
-      ? buildGraphNodeMenu({ id, handlers: menuHandlers })
+      ? buildGraphNodeMenu({ id, fixed: w.state.project.nodes.some((n) => n.id === id && !deletable(n)), handlers: menuHandlers })
       : buildGraphCanvasMenu({ kinds: addable, handlers: menuHandlers }));
   }
   function edgeMenu(x: number, y: number, edge: Edge) {
@@ -349,10 +341,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     // 키 목록은 메뉴 단축키 안내와 같은 표(GRAPH_KEYS)를 읽고, 동작은 메뉴와 같은 핸들러다.
     return register({
       ...bind(GRAPH_KEYS.remove, menuHandlers.remove),
-      ...bind(GRAPH_KEYS.cancel, () => {
-        if (linking()) w.send({ type: "cancel" });
-        else w.send({ type: "clear" });
-      }),
+      ...bind(GRAPH_KEYS.cancel, () => w.send({ type: "clear" })),
       ...bind(GRAPH_KEYS.selectAll, menuHandlers.selectAll),
       ...bind(GRAPH_KEYS.zoomIn, menuHandlers.zoomIn),
       ...bind(GRAPH_KEYS.zoomOut, menuHandlers.zoomOut),
@@ -412,23 +401,13 @@ export function Graph(props: { edit: (id: string) => void }) {
   return (
     <>
       <div class={css.bar}>
-        <button onClick={fit} title="전체 노드를 중앙에 맞추기">⊙ 리셋</button>
+        <button class={css.tool} onClick={fit} title="전체 노드를 중앙에 맞추기"><Crosshair />리셋</button>
         <span class={css.grow} />
-        <For each={addable}>
-          {(kind) => (
-            <button onClick={() => menuHandlers.add(kind)}>
-              ＋ {kindLabel(kind)}
-            </button>
-          )}
-        </For>
-        <button
-          aria-pressed={linking() ? "true" : "false"}
-          disabled={!session.document}
-          onClick={() => w.send({ type: linking() ? "cancel" : "connect" })}
-        >
-          {linking() ? "연결 취소" : "↗ 연결"}
-        </button>
+        <button class={css.tool} aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus />노드 추가</button>
       </div>
+      <Show when={adding()}>
+        <AddNodeDialog kinds={addable} add={menuHandlers.add} close={() => setAdding(false)} />
+      </Show>
       <div class={css.canvas} ref={viewport} tabindex={-1}
         onFocusIn={() => setFocused(true)}
         onFocusOut={e => { if (!viewport?.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
@@ -540,17 +519,8 @@ export function Graph(props: { edit: (id: string) => void }) {
             <button onClick={() => { setPending(() => []); setNotice(() => ""); }}>등록만 유지</button>
           </div>
         </Show>
-        <Show
-          when={linking()}
-          fallback={
-            <>
-              노드 {project.nodes.length}　연결 {project.edges.length}
-              　· Ctrl+드래그로 복사 · Ctrl+드래그 다중 선택  · 노드 가장자리를 끌어 연결
-            </>
-          }
-        >
-          {w.node?.name} → 연결할 노드를 선택하세요.
-        </Show>
+        노드 {project.nodes.length}　연결 {project.edges.length}
+        　· Ctrl+드래그로 복사 · Ctrl+드래그 다중 선택  · 노드 가장자리를 끌어 연결
       </div>
     </>
   );

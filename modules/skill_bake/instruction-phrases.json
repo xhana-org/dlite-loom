@@ -1,0 +1,18 @@
+{
+  "entryRule": "If an input does not follow a form the skill documents specify, answer it directly in this session; do not route or delegate it.",
+  "reference": "Reference: `{path}`",
+  "script": "Script: `{path}`",
+  "scriptAction": "{name}: `{call}` {notes}",
+  "messageLang": "Write messages in {lang}.",
+  "messageLangTo": "Write to {peer} in {lang}.",
+  "thinking": "Think in {lang}.",
+  "reportFile": "Write reports as {format} in `{directory}`.",
+  "reportInline": "Report inline in the message, without a file.",
+  "reportFormats": {
+    "md": "a Markdown file",
+    "markdown": "a Markdown file",
+    "yaml": "a YAML file",
+    "txt": "a plain text file",
+    "json": "a JSON file"
+  }
+}

@@ -1,4 +1,5 @@
 use super::{Feature, Node, Project, Direction};
+use super::seed::{fill, phrases};
 use serde_json::{Value, json};
 
 // Every role but the orchestrator reports its results.
@@ -6,18 +7,17 @@ fn requires_report(project: &Project, node: &Node) -> bool {
     node.kind == "Role" && !super::graph_rules().is_orchestrator(project, &node.id)
 }
 
-fn report_instruction(kind: &str) -> Value {
-    let label = match kind {
-        "md" | "markdown" => "Markdown file",
-        "inline" => "Include in the command (no file)",
-        "yaml" => "YAML file",
-        "txt" => "Plain text file",
-        "json" => "JSON file",
-        other => other,
+/// How and where reports are written, as one instruction.
+fn report_instruction(kind: &str, directory: &std::path::Path) -> Value {
+    let words = phrases();
+    let text = if kind == "inline" {
+        words.report_inline.clone()
+    } else {
+        let format = words.report_formats.get(kind).map_or(kind, String::as_str);
+        fill(&words.report_file, &[("format", format), ("directory", &directory.display().to_string())])
     };
-    json!({"kind":"ReportType","value":kind,"text":format!("Report format: {label}.")})
+    json!({"kind":"ReportType","value":kind,"text":text})
 }
-
 
 fn method(node: &Node) -> &str {
     node.stack.iter().find_map(|item| match &item.feature {
@@ -26,37 +26,22 @@ fn method(node: &Node) -> &str {
     }).unwrap_or("md")
 }
 
+/// The report instruction for a role that reports, and for a report skill: the writer's delivery settings.
+/// Whoever receives a report is not told its form.
 pub(super) fn inject(project: &Project, node: &Node, stack: &mut Vec<Value>) {
-    let directory = project.report_directory.clone()
-        .unwrap_or_else(loom_storage_io::default_report_directory);
-    let mut file_method = None;
-    if requires_report(project, node) {
-        let kind = method(node);
-        stack.push(report_instruction(kind));
-        if kind != "inline" { file_method = Some(kind); }
-    }
-
-    // A report skill and the role receiving the response use the writer's delivery settings.
-    for edge in project.edges.iter().filter(|e| e.communicate) {
-        let recipient = node.kind == "Role" && edge.from == node.id;
-        let report_skill = edge.messages.iter().any(|m| {
-            m.direction == Direction::Response && m.skill.as_ref() == Some(&node.id)
-                && (m.kind.eq_ignore_ascii_case("report") || m.tag.starts_with("[DONE"))
-        });
-        if !recipient && !report_skill { continue; }
-        let Some(worker) = project.nodes.iter().find(|n| n.id == edge.to && n.kind == "Role") else { continue };
-        let kind = method(worker);
-        if kind != "inline" { file_method.get_or_insert(kind); }
-        if recipient {
-            let mut rule = report_instruction(kind);
-            rule["id"] = json!(worker.id);
-            rule["text"] = json!(format!("{} · {}", worker.name, rule["text"].as_str().unwrap_or_default()));
-            stack.push(rule);
-        }
-    }
-
-    if file_method.is_some() {
-        stack.push(json!({"kind":"ReportDirectory","value":directory,
-            "text":format!("Report directory: `{}`.", directory.display())}));
+    let writer = if requires_report(project, node) {
+        Some(node)
+    } else {
+        project.edges.iter().filter(|e| e.communicate).find_map(|edge| {
+            let report_skill = edge.messages.iter().any(|m| {
+                m.direction == Direction::Response && m.skill.as_ref() == Some(&node.id)
+                    && (m.kind.eq_ignore_ascii_case("report") || m.tag.starts_with("[DONE"))
+            });
+            report_skill.then(|| project.nodes.iter().find(|n| n.id == edge.to && n.kind == "Role")).flatten()
+        })
+    };
+    if let Some(writer) = writer {
+        let directory = project.report_directory.clone().unwrap_or_else(loom_storage_io::default_report_directory);
+        stack.push(report_instruction(method(writer), &directory));
     }
 }

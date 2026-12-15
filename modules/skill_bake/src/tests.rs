@@ -10,7 +10,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
                 "blocks": [
                     {"id": "b1", "kind": "text", "heading": "rules", "body": "- 단독 세션이면 하위 스킬을 읽지 않는다."},
                     {"id": "b2", "kind": "auto", "slot": "roles", "heading": "roles", "description": ""},
-                    {"id": "b3", "kind": "auto", "slot": "references", "heading": "documents", "description": ""},
+                    {"id": "b3", "kind": "auto", "slot": "references", "heading": "references", "description": ""},
                     {"id": "b4", "kind": "auto", "slot": "instructions", "heading": "instructions", "description": ""}
                 ],
                 "docked": ["s"]
@@ -35,10 +35,15 @@ fn bakes_markdown_and_yaml_from_blocks() {
 
     let entry = bake(&project, "e");
     assert!(entry.issues.is_empty());
-    assert!(entry.text.contains("rules:\n  - 단독 세션이면 하위 스킬을 읽지 않는다."));
-    assert!(entry.text.contains("roles:\n  \"orchestrator\":"));
-    assert!(entry.text.contains("documents:\n  - name: \"작업 위임\""));
-    assert!(entry.text.contains("instructions:"));
+    // Headings are keys; the document shows the locale's words for them.
+    let word = |key: &str| locale().headings[key].clone();
+    assert!(entry.text.contains(&format!("{}:\n  - 단독 세션이면 하위 스킬을 읽지 않는다.", word("rules"))));
+    assert!(entry.text.contains(&format!("{}:\n  \"orchestrator\":", word("roles"))));
+    assert!(entry.text.contains(&format!("{}:\n  - name: \"작업 위임\"", word("references"))));
+    assert!(entry.text.contains(&format!("{}:", word("instructions"))));
+    assert!(entry.text.contains(&seed::phrases().entry_rule), "the entry rule comes from instruction-phrases.json");
+    let roles_lead = &locale().slot_descriptions["roles"];
+    assert!(entry.text.contains(&format!("# {roles_lead}\n{}:", word("roles"))), "an empty description falls back to the slot's");
     assert_eq!(entry.slots["roles"].len(), 1);
     assert_eq!(entry.slots["references"].len(), 1);
 
@@ -126,8 +131,92 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
 
 #[test]
 fn default_templates_produce_valid_blocks() {
-    let map = templates();
-    assert!(map["Entry"].iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })));
-    assert!(map["Role"].iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Models, .. })));
-    assert!(map["Skill"].iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Instructions, .. })));
+    assert!(default_blocks("Entry", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })));
+    assert!(default_blocks("Skill", true).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })), "any YAML document takes the entry layout");
+    assert!(default_blocks("Role", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Models, .. })));
+    assert!(default_blocks("Skill", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Instructions, .. })));
+    let raw: serde_json::Value = serde_json::from_str(include_str!("../block-templates.json")).unwrap();
+    let words = &seed::locale().headings;
+    for key in raw["layouts"].as_object().unwrap().values().flat_map(|l| l.as_array().unwrap()).map(|b| b["heading"].as_str().unwrap()) {
+        assert!(seed::is_heading_key(key), "layout heading {key:?} is not a declared key");
+    }
+    for key in &templates().headings {
+        assert!(words.contains_key(key), "heading key {key:?} has no words in the locale");
+    }
+    for slot in [AutoSlot::Roles, AutoSlot::References, AutoSlot::Communication, AutoSlot::Models, AutoSlot::Instructions] {
+        assert!(words.contains_key(slot.as_str()), "slot {slot:?} has no heading in the locale");
+        assert!(seed::locale().slot_descriptions.contains_key(slot.as_str()), "slot {slot:?} has no lead-in in the locale");
+    }
+    let Block::Text { heading, .. } = &default_blocks("Role", false)[0] else { panic!() };
+    assert_eq!(heading, "role", "templates carry heading keys, not words");
+}
+
+#[test]
+fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
+    let doc = |heading: &str, custom: bool| -> Document {
+        serde_json::from_value(json!({
+            "project": {
+                "nodes": [{"id": "n", "kind": "Role", "name": "n", "path": "n.md", "model": "", "stack": [],
+                    "blocks": [{"id": "b1", "kind": "text", "heading": heading, "body": "", "custom": custom}]}],
+                "edges": [], "scripts": []
+            },
+            "positions": {"n": {"x": 0, "y": 0}},
+            "serial": 0
+        })).unwrap()
+    };
+    assert!(doc("rules", false).validate().is_ok());
+    assert!(doc("", false).validate().is_ok());
+    assert_eq!(doc("Release notes", false).validate().err(), Some("FORMAT"), "words in an app-made heading break the schema");
+    assert!(doc("Release notes", true).validate().is_ok());
+}
+
+#[test]
+fn communication_lists_sent_messages_and_instructions_carry_languages() {
+    let project: Project = serde_json::from_value(json!({
+        "nodes": [
+            {"id": "lead", "kind": "Role", "name": "Lead", "path": "lead.md", "model": "", "stack": []},
+            {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "model": "", "stack": [
+                {"id": "t", "kind": "Thinking", "value": "English"},
+                {"id": "r", "kind": "ReportType", "value": "md"}
+            ]}
+        ],
+        "edges": [{
+            "id": "1", "from": "lead", "to": "worker", "request": "Korean", "response": "Japanese",
+            "reference": false, "communicate": true,
+            "messages": [
+                {"id": "m1", "direction": "request", "kind": "Delegation", "tag": "[TASK]"},
+                {"id": "m2", "direction": "response", "kind": "Report", "tag": "[DONE]"}
+            ]
+        }],
+        "scripts": [],
+        "reportDirectory": "reports"
+    })).unwrap();
+    let texts = |out: &Output, slot: &str| out.slots[slot].iter().map(|i| i.text.clone()).collect::<Vec<_>>().join("\n");
+
+    let worker = bake(&project, "worker");
+    let talk = texts(&worker, "communication");
+    assert!(talk.contains("- Lead") && talk.contains("Report [DONE]"), "{talk}");
+    assert!(!talk.contains("[TASK]"), "a received message is not listed: {talk}");
+    assert!(!talk.contains("Japanese") && !talk.contains("Korean"), "languages are not part of communication: {talk}");
+    let rules = texts(&worker, "instructions");
+    assert!(rules.contains("- Write messages in Japanese."), "the responder writes in the connection's response language: {rules}");
+    assert!(rules.contains("- Think in English."), "{rules}");
+    assert!(rules.contains("- Write reports as a Markdown file in `reports`."), "{rules}");
+    assert!(!rules.contains("Korean"), "{rules}");
+
+    let lead = bake(&project, "lead");
+    let talk = texts(&lead, "communication");
+    assert!(talk.contains("Delegation [TASK]") && !talk.contains("[DONE]"), "{talk}");
+    let rules = texts(&lead, "instructions");
+    assert!(rules.contains("- Write messages in Korean."), "the requester writes in the connection's request language: {rules}");
+    assert!(!rules.contains("reports"), "the receiver is not told the report's form: {rules}");
+
+    // Peers that need different languages get one line each.
+    let mut project = project;
+    project.nodes.push(serde_json::from_value(json!({"id": "other", "kind": "Role", "name": "Other", "path": "o.md", "model": "", "stack": []})).unwrap());
+    project.edges.push(serde_json::from_value(json!({
+        "id": "2", "from": "lead", "to": "other", "request": "French", "response": "French", "communicate": true, "messages": []
+    })).unwrap());
+    let rules = texts(&bake(&project, "lead"), "instructions");
+    assert!(rules.contains("- Write to Worker in Korean.") && rules.contains("- Write to Other in French."), "{rules}");
 }

@@ -1,6 +1,7 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { ReportSettings } from "./ReportSettings";
 import { PropertyField } from "./PropertyField";
+import { connectionLanguages } from "../state/blocks";
 import { For, Show, createMemo } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./Routing.css";
@@ -42,20 +43,12 @@ export function Routing() {
       <Show when={w.edge?.communicate}>
         <Show when={w.edge?.id} keyed>{(_edgeId) =>
           <div class={css.edgeFields}>
-            <PropertyField owner={w.edge?.from ?? ""} kind="DelegateLang"
-              hint={w.node?.name+" → "+target()?.name} fallback={w.edge?.request}
-              onChange={value => {
-                if (rolePair() || w.node?.stack.some(i => i.kind === "DelegateLang"))
-                  w.setProperty(w.edge!.from,"DelegateLang",value);
-                else w.connection({request:value});
-              }}/>
-            <PropertyField owner={w.edge?.to ?? ""} kind="ReportLang"
-              hint={target()?.name+" → "+w.node?.name} fallback={w.edge?.response}
-              onChange={value => {
-                if (rolePair() || target()?.stack.some(i => i.kind === "ReportLang"))
-                  w.setProperty(w.edge!.to,"ReportLang",value);
-                else w.connection({response:value});
-              }}/>
+            <PropertyField field={connectionLanguages.request} value={w.edge?.request}
+              hint={w.node?.name+" → "+target()?.name}
+              onChange={value => w.connection({request:value})}/>
+            <PropertyField field={connectionLanguages.response} value={w.edge?.response}
+              hint={target()?.name+" → "+w.node?.name}
+              onChange={value => w.connection({response:value})}/>
             <Show when={rolePair()}>
               <PropertyField owner={w.edge?.from ?? ""} kind="Thinking" hint={w.node?.name}/>
               <PropertyField owner={w.edge?.to ?? ""} kind="Thinking" hint={target()?.name}/>

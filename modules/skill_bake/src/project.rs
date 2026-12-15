@@ -1,4 +1,5 @@
-use super::{Feature, Project};
+use super::{Block, Feature, Project};
+use super::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -64,6 +65,12 @@ impl Document {
                 let bid = b.id();
                 if bid.is_empty() || bid.len() > 128 || !block_ids.insert(bid) {
                     return Err("ID");
+                }
+                // An app-made block's heading is a key; only a user's own block holds words.
+                match b {
+                    Block::Text { custom: true, .. } => {}
+                    Block::Text { heading, .. } | Block::Auto { heading, .. } if !is_heading_key(heading) => return Err("FORMAT"),
+                    _ => {}
                 }
             }
             for item in &n.stack {

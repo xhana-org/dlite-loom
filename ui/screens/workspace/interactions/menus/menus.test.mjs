@@ -35,11 +35,12 @@ const handlers = new Proxy({}, { get: (_, name) => (...args) => calls.push([name
 
 test("graph menus call the screen handlers with their target", () => {
   const node = buildGraphNodeMenu({ id: "role-1", handlers });
-  assert.deepEqual(ids(node), ["edit", "connect-from", "|delete"]);
+  assert.deepEqual(ids(node), ["edit", "|delete"]);
   calls.length = 0;
   node.forEach((e) => e.run());
-  assert.deepEqual(calls, [["edit", "role-1"], ["connectFrom", "role-1"], ["remove"]]);
-  assert.equal(node[2].keys, chordLabel(GRAPH_KEYS.remove[0]));
+  assert.deepEqual(calls, [["edit", "role-1"], ["remove"]]);
+  assert.equal(node[1].keys, chordLabel(GRAPH_KEYS.remove[0]));
+  assert.deepEqual(ids(buildGraphNodeMenu({ id: "entry", fixed: true, handlers })), ["edit"]);
 
   const canvas = buildGraphCanvasMenu({ kinds: ["Role", "Model"], handlers });
   assert.deepEqual(ids(canvas), ["add", "|select-all", "|fit", "zoom-in", "zoom-out"]);

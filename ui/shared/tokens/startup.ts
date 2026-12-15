@@ -1,1 +1,1 @@
-export const startupBackground = "#292826";
+export const startupBackground = "#1F1D1D";

@@ -54,13 +54,7 @@
         "description": "작업을 위임하고 질문에 답변합니다.",
         "path": "role/RoleOrchestrator.md",
         "model": "",
-        "stack": [
-          {
-            "id": "12",
-            "kind": "DelegateLang",
-            "value": "Korean"
-          }
-        ],
+        "stack": [],
         "docked": [
           "delegate",
           "manage"
@@ -79,11 +73,6 @@
             "id": "13",
             "kind": "Thinking",
             "value": "English"
-          },
-          {
-            "id": "14",
-            "kind": "ReportLang",
-            "value": "Korean"
           },
           {
             "id": "15",

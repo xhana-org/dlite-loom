@@ -7,6 +7,7 @@ import askJson from "../../../assets/node/skills/worker-ask.json" with { type: "
 import reportJson from "../../../assets/node/skills/worker-report.json" with { type: "json" };
 import pipeline from "../../../assets/node/pipeline.json" with { type: "json" };
 import { catalogChoices, defaultCatalog } from "./models.ts";
+import { defaultBlocksFor } from "./blockTemplates.ts";
 import type { FileData } from "../../../services/files";
 import type { Block, Kind } from "../../../services/bake";
 
@@ -23,34 +24,6 @@ const assets: Record<string, NodeAsset> = {
   ask: askJson as NodeAsset,
   report: reportJson as NodeAsset,
 };
-
-export function defaultBlocksFor(kind: Kind, yaml = false): Block[] {
-  if (yaml || kind === "Entry") {
-    return [
-      { id: "b1", kind: "text", heading: "rules", body: "" },
-      { id: "b2", kind: "auto", slot: "roles", heading: "roles", description: "" },
-      { id: "b3", kind: "auto", slot: "references", heading: "documents", description: "" },
-      { id: "b4", kind: "auto", slot: "communication", heading: "communication", description: "" },
-      { id: "b5", kind: "auto", slot: "instructions", heading: "instructions", description: "" },
-    ];
-  }
-  if (kind === "Role") {
-    return [
-      { id: "b1", kind: "text", heading: "역할", body: "" },
-      { id: "b2", kind: "text", heading: "규칙", body: "" },
-      { id: "b3", kind: "auto", slot: "references", heading: "사용 가능한 스킬", description: "" },
-      { id: "b4", kind: "auto", slot: "communication", heading: "통신", description: "" },
-      { id: "b5", kind: "auto", slot: "models", heading: "모델 규칙", description: "" },
-      { id: "b6", kind: "auto", slot: "instructions", heading: "지시 사항", description: "" },
-    ];
-  }
-  return [
-    { id: "b1", kind: "text", heading: "", body: "" },
-    { id: "b2", kind: "auto", slot: "references", heading: "참조 문서", description: "" },
-    { id: "b3", kind: "auto", slot: "communication", heading: "통신", description: "" },
-    { id: "b4", kind: "auto", slot: "instructions", heading: "지시 사항", description: "" },
-  ];
-}
 
 export function bundledBlockDefault(nodeId: string, blockId: string, kind: Kind, yaml = false): Block | undefined {
   const fromAsset = assets[nodeId]?.blocks.find((b) => b.id === blockId);

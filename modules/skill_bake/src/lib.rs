@@ -12,7 +12,8 @@ mod routing;
 mod seed;
 mod template;
 pub use project::{Document, Layout, Layouts, VERSION};
-pub use seed::{Templates, default_blocks, templates};
+pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, templates};
+use seed::{heading_text, slot_description, slot_heading};
 pub use template::{Output, SlotItem};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -39,16 +40,6 @@ impl AutoSlot {
             Self::Instructions => "instructions",
         }
     }
-
-    fn yaml_key(self) -> &'static str {
-        match self {
-            Self::Roles => "roles",
-            Self::References => "documents",
-            Self::Communication => "communication",
-            Self::Models => "models",
-            Self::Instructions => "instructions",
-        }
-    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -60,12 +51,19 @@ pub enum Block {
         heading: String,
         #[serde(default)]
         body: String,
+        /// Editor-only muted note beside the heading; never baked into the document.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        note: String,
+        /// Added by the user, so its heading (words, not a key) and note are theirs to edit.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        custom: bool,
     },
     Auto {
         id: String,
         slot: AutoSlot,
         #[serde(default)]
         heading: String,
+        /// Lead-in written before the injected items; empty means the slot's description from `slot-descriptions.json`.
         #[serde(default)]
         description: String,
     },
@@ -250,8 +248,6 @@ struct Item {
 #[serde(tag = "kind", content = "value")]
 enum Feature {
     Thinking(String),
-    ReportLang(String),
-    DelegateLang(String),
     ReportType(String),
     Rule(String),
     Script(String),
@@ -402,7 +398,6 @@ pub fn bake(project: &Project, id: &str) -> Output {
                         text,
                         target: Some(target.id.clone()),
                         kind: Some(target.kind.clone()),
-                        delivery: None,
                     });
                 }
             } else {
@@ -422,20 +417,13 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     text,
                     target: Some(target.id.clone()),
                     kind: Some(target.kind.clone()),
-                    delivery: None,
                 });
             }
         }
         if !e.communicate {
             continue;
         }
-        let languages = if outgoing {
-            routing::languages(node, target, e)
-        } else {
-            routing::languages(target, node, e)
-        };
-        let messages = routing::messages(project, e, outgoing, languages, &mut out);
-        let (send, receive) = if outgoing { languages } else { (languages.1, languages.0) };
+        let messages = routing::sent_messages(project, e, outgoing, &mut out);
         if outgoing && node.kind != "Entry" {
             for m in role_models(project, target) {
                 let role = m["role"].as_str().unwrap_or_default();
@@ -450,37 +438,32 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     text,
                     target: m["id"].as_str().map(str::to_owned),
                     kind: None,
-                    delivery: None,
                 });
             }
         }
         let desc = if outgoing && !e.reference { target.description.trim() } else { "" };
         let path = target.path.display().to_string();
+        // Who this node talks to and what it sends; languages are instructions, not part of a connection's entry.
         let text = if yaml {
             format!(
-                "  - name: {}\n    path: {}\n    description: {}\n    send: {}\n    receive: {}\n    messages: {}",
+                "  - name: {}\n    path: {}\n    description: {}\n    messages: {}",
                 yaml_scalar(&target.name),
                 yaml_scalar(&path),
                 yaml_scalar(desc),
-                yaml_scalar(send),
-                yaml_scalar(receive),
                 Value::Array(messages)
             )
         } else {
             let mut head = if desc.is_empty() {
-                format!("- {} · Send in {send}, receive in {receive}.", target.name)
+                format!("- {}", target.name)
             } else {
-                format!("- {} · {desc} · Send in {send}, receive in {receive}.", target.name)
+                format!("- {} · {desc}", target.name)
             };
             for m in &messages {
-                let action = m["action"].as_str().unwrap_or_default();
                 let kind = m["kind"].as_str().unwrap_or_default();
                 let tag = m["tag"].as_str().unwrap_or_default();
-                let lang = m["language"].as_str().unwrap_or_default();
-                let skill_path = m["skill"]["path"].as_str().unwrap_or_default();
-                head.push_str(&format!("\n  - {action} {kind} {tag} · {lang}"));
-                if !skill_path.is_empty() {
-                    head.push_str(&format!(" · {skill_path}"));
+                head.push_str(&format!("\n  - {kind} {tag}"));
+                if let Some(skill) = m["skill"].as_str() {
+                    head.push_str(&format!(" · {skill}"));
                 }
             }
             head
@@ -489,7 +472,6 @@ pub fn bake(project: &Project, id: &str) -> Output {
             text,
             target: Some(target.id.clone()),
             kind: Some(target.kind.clone()),
-            delivery: None,
         });
     }
 
@@ -513,7 +495,6 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     text,
                     target: Some(target.id.clone()),
                     kind: Some(target.kind.clone()),
-                    delivery: None,
                 });
             }
             Some(_) => {}
@@ -523,12 +504,11 @@ pub fn bake(project: &Project, id: &str) -> Output {
 
     let mut stack = vec![];
     routing::entry_rule(node, &mut stack);
+    routing::message_languages(project, node, &mut stack);
     report::inject(project, node, &mut stack);
     for (i, (item, owner)) in document_items(project, node).enumerate() {
         stack.push(match &item.feature {
-            Feature::Thinking(lang) => json!({"kind":"Thinking","value":lang,"text":format!("Think in {lang}.")}),
-            Feature::DelegateLang(lang) => json!({"kind":"DelegateLang","value":lang,"text":format!("Delegate in {lang}.")}),
-            Feature::ReportLang(lang) => json!({"kind":"ReportLang","value":lang,"text":format!("Report in {lang}.")}),
+            Feature::Thinking(lang) => json!({"kind":"Thinking","value":lang,"text":seed::fill(&seed::phrases().thinking, &[("lang", lang)])}),
             Feature::ReportType(_) => continue,
             Feature::Rule(text) => json!({"kind":"Rule","value":text,"text":text}),
             Feature::Script(key) => {
@@ -557,9 +537,11 @@ pub fn bake(project: &Project, id: &str) -> Output {
                         .filter(|s| !s.is_empty())
                         .collect::<Vec<_>>()
                         .join(" ");
-                    format!("{}: `{call}` {}", action.name, action.notes).trim_end().to_owned()
+                    let words = &seed::phrases().script_action;
+                    seed::fill(words, &[("name", &action.name), ("call", &call), ("notes", &action.notes)]).trim_end().to_owned()
                 } else {
-                    format!("{kind}: `{}`", entry.path.display())
+                    let words = if entry.reference { &seed::phrases().reference } else { &seed::phrases().script };
+                    seed::fill(words, &[("path", &entry.path.display().to_string())])
                 };
                 json!({"id":owner,"kind":kind,"value":entry.path,"path":entry.path,"text":text})
             }
@@ -577,16 +559,10 @@ pub fn bake(project: &Project, id: &str) -> Output {
             format!("- {raw}")
         };
         let kind = row["kind"].as_str().map(str::to_owned);
-        let delivery = if kind.as_deref() == Some("ReportType") {
-            row["value"].as_str().map(str::to_owned)
-        } else {
-            None
-        };
         inst_items.push(SlotItem {
             text,
             target: row["id"].as_str().map(str::to_owned),
             kind,
-            delivery,
         });
     }
 
@@ -604,12 +580,13 @@ pub fn bake(project: &Project, id: &str) -> Output {
         }
         for block in blocks {
             match block {
-                Block::Text { heading, body, .. } => {
+                Block::Text { heading, body, custom, .. } => {
                     let body = body.trim();
                     if body.is_empty() {
                         continue;
                     }
-                    let key = heading.trim().trim_end_matches(':');
+                    let heading = if *custom { heading.trim() } else { heading_text(heading) };
+                    let key = heading.trim_end_matches(':');
                     if key.is_empty() {
                         sections.push(body.to_owned());
                     } else {
@@ -620,10 +597,10 @@ pub fn bake(project: &Project, id: &str) -> Output {
                     let Some(items) = slots.get(slot.as_str()).filter(|v| !v.is_empty()) else {
                         continue;
                     };
-                    let key = heading.trim().trim_end_matches(':');
-                    let key = if key.is_empty() { slot.yaml_key() } else { key };
+                    let key = heading_text(heading).trim_end_matches(':');
+                    let key = if key.is_empty() { slot_heading(*slot) } else { key };
                     let mut chunk = String::new();
-                    let desc = description.trim();
+                    let desc = slot_description(*slot, description);
                     if !desc.is_empty() {
                         chunk.push_str(&indent_lines(desc, "# "));
                         chunk.push('\n');
@@ -641,8 +618,8 @@ pub fn bake(project: &Project, id: &str) -> Output {
         }
         for block in blocks {
             match block {
-                Block::Text { heading, body, .. } => {
-                    let heading = heading.trim();
+                Block::Text { heading, body, custom, .. } => {
+                    let heading = if *custom { heading.trim() } else { heading_text(heading) };
                     let body = body.trim();
                     if heading.is_empty() && body.is_empty() {
                         continue;
@@ -663,13 +640,13 @@ pub fn bake(project: &Project, id: &str) -> Output {
                         continue;
                     };
                     let mut chunk = String::new();
-                    let heading = heading.trim();
+                    let heading = heading_text(heading);
                     if !heading.is_empty() {
                         chunk.push_str("## ");
                         chunk.push_str(heading);
                         chunk.push_str("\n\n");
                     }
-                    let desc = description.trim();
+                    let desc = slot_description(*slot, description);
                     if !desc.is_empty() {
                         chunk.push_str(desc);
                         chunk.push_str("\n\n");

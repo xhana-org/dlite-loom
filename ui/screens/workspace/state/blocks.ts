@@ -15,11 +15,24 @@ const fileLabels: Record<string,string> = {
   yaml:"YAML file", txt:"Plain text file", json:"JSON file",
 };
 export const formatLabel = (value:string) => Object.hasOwn(fileLabels,value) ? fileLabels[value]! : value;
+/** A value picked from options or typed in. */
+export type FieldDefinition = { label: string; options: readonly string[]; defaultValue?: string };
+/** Features a node carries in its stack. */
 export const properties = {
   Thinking: {label:"Thinking Lang", options:languages},
-  DelegateLang: {label:"Delegate Lang", options:languages},
-  ReportLang: {label:"Report Lang", options:languages},
   ReportType: {label:"보고데이터 전달 방식", defaultValue:"md", options:["md","inline","yaml","txt","json"]},
-};
+} satisfies Record<string, FieldDefinition>;
 export type PropertyKind = keyof typeof properties;
-export const property = (key:string | null) => key && Object.hasOwn(properties,key) ? properties[key as keyof typeof properties] : undefined;
+export const property = (key:string | null) => key && Object.hasOwn(properties,key) ? properties[key as PropertyKind] : undefined;
+/** A connection's languages: what its `from` side writes in (`request`) and what its `to` side writes in (`response`). */
+export const connectionLanguages = {
+  request: {label:"Request Lang", options:languages},
+  response: {label:"Response Lang", options:languages},
+} satisfies Record<string, FieldDefinition>;
+/** Labels for the instruction kinds skill_bake writes. */
+const instructionLabels: Record<string, string> = {
+  Thinking: properties.Thinking.label,
+  ReportType: properties.ReportType.label,
+  MessageLang: "Message Lang",
+};
+export const instructionLabel = (kind?: string) => kind ? instructionLabels[kind] : undefined;
