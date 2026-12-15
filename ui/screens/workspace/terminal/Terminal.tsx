@@ -7,6 +7,7 @@ import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
 import ArrowUp from "@lucide/solid/icons/arrow-up";
+import Plus from "@lucide/solid/icons/plus";
 import Keyboard from "@lucide/solid/icons/keyboard";
 import Copy from "@lucide/solid/icons/copy";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
@@ -25,7 +26,7 @@ import { defaultCatalog } from "../state/models";
 import { work } from "../state/workspaceStore";
 import { entryKey, keep, liveEntries } from "./chatHistory";
 
-import { dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
+import { attach, dropText, onWake, openTarget, type SourcePreview, readActivity, readChat, readFrame, rest, send, start, type Block, type Call, type ChatCursor, type Frame, type Turn, type Input, type Row, type Run } from "../../../services/terminal";
 import * as css from "./Terminal.css";
 import { loadSettings, onSettingsChanged, type SettingValues } from "../../../services/settings";
 import { openMenu } from "../interactions/contextMenu";
@@ -240,6 +241,27 @@ function Message(props:{block:Block; rows:Row[]; columns:number; id:string; call
   </article>;
 }
 
+/** A photo larger than the agent needs is sent as a JPEG of at most 2048 px a side; anything else as is. */
+async function shrink(file:File):Promise<Blob>{
+  if(!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type))return file;
+  let image:ImageBitmap;
+  try{image=await createImageBitmap(file)}catch{return file}
+  const scale=Math.min(1,2048/Math.max(image.width,image.height));
+  if(scale===1&&file.size<=1.5*(1<<20)){image.close();return file}
+  const canvas=new OffscreenCanvas(Math.round(image.width*scale),Math.round(image.height*scale));
+  canvas.getContext("2d")!.drawImage(image,0,0,canvas.width,canvas.height);
+  image.close();
+  const out=await canvas.convertToBlob({type:"image/jpeg",quality:.85});
+  return out.size<file.size?out:file;
+}
+function base64(blob:Blob):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).slice(String(reader.result).indexOf(",")+1));
+    reader.onerror=()=>reject("attach");
+    reader.readAsDataURL(blob);
+  });
+}
 const errors:Record<string,string>={
   path:"파일을 찾거나 읽을 수 없습니다. 경로와 작업 폴더를 확인하세요.",
   binary:"UTF-8 텍스트 파일만 미리 볼 수 있습니다.",
@@ -255,6 +277,9 @@ const errors:Record<string,string>={
   DENIED:"이 기기에는 입력 권한이 없습니다.",
   closed:"셸이 종료되었습니다.",
   drop:"제어 문자가 있거나 UTF-8이 아닌 경로는 셸에 입력할 수 없습니다.",
+  SIZE:"10 MiB 이하의 파일만 첨부할 수 있습니다.",
+  FOLDER:"작업 폴더가 열린 탭에서만 파일을 첨부할 수 있습니다.",
+  attach:"파일을 첨부하지 못했습니다.",
   choice:"고른 모델이나 effort를 이 CLI에 쓸 수 없습니다. 선택을 확인하세요.",
   draft:"터미널에 입력 중인 명령이 있습니다. 터미널에서 먼저 확인해 주세요.",
   launch:"셸 프롬프트가 보일 때 에이전트를 시작할 수 있습니다.",
@@ -899,6 +924,23 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     setError(()=>"");
     let text:string;
     try{text=await dropText(paths)}catch(e){setError(()=>errors[String(e)]??errors.drop!);return}
+    place(text);
+  }
+  // Picked files (a phone has no paths to drop): the host saves each into the project and
+  // answers with its path, which then goes where a dropped path would.
+  let picker!:HTMLInputElement;
+  async function attachFiles(files:File[]){
+    setError(()=>"");
+    for(const file of files){
+      if(!props.directory){setError(()=>errors.FOLDER!);return}
+      try{
+        const sent=await shrink(file);
+        if(sent.size>10<<20)throw "SIZE";
+        place(await attach(props.directory,sent===file?file.name:file.name.replace(/\.[^.]*$/,"")+".jpg",await base64(sent)));
+      }catch(e){setError(()=>errors[String(e)]??errors.attach!);return}
+    }
+  }
+  function place(text:string){
     if(!live())return;
     if(chat()){
       const at=composer.selectionStart, end=composer.selectionEnd, before=composer.value[at-1];
@@ -1154,6 +1196,13 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
           onRoot={root=>setGitRoot(()=>root)} onError={message=>setError(()=>message)} openProject={props.openProject}/>
       </Show>
       <div class={css.compose} hidden={preparing()}>
+        <button class={css.attach} aria-label="파일 첨부" disabled={!live()||!can("manage")||!props.directory}
+          onClick={()=>picker.click()}><Plus/></button>
+        <input ref={picker} type="file" multiple hidden onChange={e=>{
+          const files=[...e.currentTarget.files??[]];
+          e.currentTarget.value="";
+          void attachFiles(files);
+        }}/>
         <textarea ref={composer} rows={1} disabled={!live()||!can("manage")} aria-label="셸에 보낼 내용"
           placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":
             pendingRole()?`첫 메시지 앞에 role: ${pendingRole()} 이(가) 붙습니다　·　Shift+Enter 줄바꿈`:"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}

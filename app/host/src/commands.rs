@@ -50,6 +50,13 @@ struct Start {
 }
 
 #[derive(Deserialize)]
+struct Attach {
+    directory: PathBuf,
+    name: String,
+    data: String,
+}
+
+#[derive(Deserialize)]
 struct TabInput {
     tab: String,
     input: loom_terminal::Input,
@@ -391,6 +398,12 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 Principal::Local | Principal::Anonymous => loom_terminal::Writer::Desktop,
             };
             done(core.terminal.input_with_catalog(&a.tab, &by, a.input, || core.data().access(Record::AgentChoices, loom_file::read_app_json)))
+        }
+        // A file from the device's picker, saved into the project and typed back as its quoted path.
+        "terminal_attach" => {
+            let a: Attach = args(a)?;
+            let path = loom_file::save_attachment(&a.directory, &a.name, &a.data).map_err(|e| json!(e))?;
+            done(local_shell::quote_paths(&[path]))
         }
         "terminal_link" => {
             let a: TabTarget = args(a)?;

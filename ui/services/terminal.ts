@@ -64,3 +64,5 @@ export type SourcePreview = { path:string; line:number; column:number|null; text
 export const openTarget = (tab:string, target:string) => call<SourcePreview|null>("terminal_link",{tab,target});
 /** Dropped paths quoted for the local shell, space separated, ending in a space. */
 export const dropText = (paths:string[]) => invoke<string>("terminal_drop_text",{paths});
+/** Saves a picked file (base64) into the project's `.loom/attachments`; its path quoted like `dropText`. */
+export const attach = (directory:string, name:string, data:string) => call<string>("terminal_attach",{directory,name,data});

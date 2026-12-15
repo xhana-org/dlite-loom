@@ -159,7 +159,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
-        "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link"
+        "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link" | "terminal_attach"
         | "save_agent_choice" | "agent_entry_point" | "host_folders"
         | "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),

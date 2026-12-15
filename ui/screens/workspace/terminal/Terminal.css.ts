@@ -392,40 +392,57 @@ globalStyle(footer+" "+modelDialog+" button", {
 });
 
 export const compose = style({});
+/** The attach button, at the composer's left edge. */
+export const attach = style({});
+const sendSize = size[12];
+/** The composer is one pill; its buttons sit inside it, inset by its padding. */
+const inner = size[10];
 globalStyle(footer + " ." + compose + ":not([hidden])", {
   display: "flex",
-  gap: space[2.5],
+  alignItems: "end",
+  gap: space[1],
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
+  padding: `calc((${sendSize} - ${inner}) / 2)`,
+  background: color.surface,
+  borderRadius: radius["3xl"],
 });
-const sendSize = size[12];
 globalStyle(`${session} ${footer} ${compose} textarea`, {
   flex: 1,
   minWidth: 0,
-  minHeight: sendSize,
-  maxHeight: `calc(${sendSize} + 5lh)`,
+  minHeight: inner,
+  maxHeight: `calc(${inner} + 5lh)`,
   fieldSizing: "content",
   outline: "none",
   resize: "none",
   fontSize: font.size.sm,
   lineHeight: 1.6,
-  background: color.surface,
-  borderRadius: radius["3xl"],
-  paddingInline: space[3],
-  paddingBlock: `calc((${sendSize} - 1lh) / 2 - ${stroke[1]})`,
+  background: "transparent",
+  border: 0,
+  paddingInline: space[1],
+  paddingBlock: `calc((${inner} - 1lh) / 2)`,
 });
 globalStyle(`${compose} textarea:placeholder-shown`, {
-  height: sendSize, overflow: "hidden", whiteSpace: "nowrap",
+  height: inner, overflow: "hidden", whiteSpace: "nowrap",
 });
 globalStyle(`${footer} ${compose} > button`, {
   display: "grid",
   placeItems: "center",
   alignSelf: "end",
-  width: sendSize,
-  height: sendSize,
+  flexShrink: 0,
+  width: inner,
+  height: inner,
   padding: 0,
   background: color.accent,
   color: color.ink,
+});
+globalStyle(`${footer} ${compose} > button.${attach}`, {
+  background: "transparent",
+  color: color.text,
+});
+globalStyle(`${footer} ${compose} > button.${attach}:enabled:hover`, {
+  background: color.line,
+  color: color.text,
 });
 globalStyle(footer + " button:enabled:hover", {
   background: color.focus,
@@ -541,33 +558,32 @@ export const question = style({
   textAlign: "center",
   textWrap: "balance",
 });
+// Ready to start: the composer is a card, the text above and its buttons in a row below.
 globalStyle(`${ready} ${footer} ${compose}:not([hidden])`, {
   width: "100%",
   margin: 0,
   padding: space[3],
   display: "grid",
-  gridTemplateColumns: "minmax(0,1fr) auto",
+  gridTemplateColumns: "auto minmax(0,1fr) auto",
   alignItems: "end",
   gap: space[2],
-  background: color.surface,
-  borderRadius: radius["3xl"],
   border: `${stroke[1]} solid ${color.line}`,
   boxShadow: shadow.float,
 });
 globalStyle(`${ready} ${footer} ${compose} textarea`, {
-  gridArea: "1 / 1",
-  minHeight: `calc(${sendSize} + 1lh)`,
+  gridArea: "1 / 1 / 2 / -1",
+  minHeight: "2lh",
   width: "100%",
   paddingInline: space[2],
-  paddingBlock: `calc((${sendSize} - 1lh) / 2)`,
-  background: "transparent",
-  border: 0,
+  paddingBlock: space[1],
   fontSize: font.size.base,
   color: color.text,
-  outline: "none",
 });
-globalStyle(`${ready} ${compose} > button`, {
-  gridArea: "1 / 2",
+globalStyle(`${ready} ${compose} > button.${attach}`, {
+  gridArea: "2 / 1",
+});
+globalStyle(`${ready} ${compose} > button:not(.${attach})`, {
+  gridArea: "2 / 3",
 });
 export const choices = style({
   gridColumn: "1 / -1",
