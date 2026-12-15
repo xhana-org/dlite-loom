@@ -179,6 +179,10 @@ impl Startup {
             _ => return false,
         }
         self.arrow = None;
+        if let Some((_, _, key)) = self.menu.take() {
+            self.dismissed = key;
+            return true;
+        }
         if self.started {
             let at_prompt = match shell {
                 Some(view) => view.at_prompt,
@@ -191,10 +195,6 @@ impl Startup {
                 return true;
             }
             return false;
-        }
-        if let Some((_, _, key)) = self.menu.take() {
-            self.dismissed = key;
-            return true;
         }
         if self.dismissed.is_some() && patterns().answers.is_match(&command) {
             return false;
@@ -229,16 +229,15 @@ impl Startup {
     }
 
     pub fn observe(&mut self, previous: Option<&Frame>, frame: &Frame, now: Instant) -> bool {
-        if self.started {
-            if self.before.is_some() && self.first_echo(frame).is_some() {
-                self.before = None;
-            }
-            return false;
-        }
-        if frame.ended {
-            return false;
+        if self.started && self.before.is_some() && self.first_echo(frame).is_some() {
+            self.before = None;
         }
         let old = self.menu;
+        let end = last_content(frame);
+        if frame.ended || end == 0 {
+            self.dismissed = None;
+            return self.menu.take().is_some();
+        }
         let moved = self
             .arrow
             .is_some_and(|at| now.duration_since(at) < Duration::from_millis(800))
@@ -246,11 +245,9 @@ impl Startup {
         if moved {
             self.arrow = None
         }
-        let end = last_content(frame);
-        if end == 0 {
-            return false;
-        }
-        let start = end.saturating_sub(32);
+        // Only the active screen after the last input can ask for a response.
+        let after_input = frame.blocks.iter().rev().find(|b| b.turn.is_some()).map_or(0, |b| b.end);
+        let start = end.saturating_sub(32).max(frame.history).max(after_input).min(end);
         let lines: Vec<_> = frame.rows[start..end].iter().map(text).collect();
         let notice = lines
             .iter()
@@ -274,19 +271,34 @@ impl Startup {
         // pick: an informational box above it (an update notice at launch) asks nothing.
         let composer = frame.blocks.iter().rfind(|b| b.kind == "prompt").map(|b| b.start);
         let anchor = anchor.filter(|&i| composer.is_none_or(|row| row < start + i));
+        // A numbered list or a mention of approvals in prose is not a live control.
+        let anchor = anchor.filter(|&i| !self.started || lines[i..].iter().any(|line| {
+            let text = line.trim_start();
+            let selector = patterns().is_selected(text) || patterns().radio.iter().any(|m| text.starts_with(m));
+            patterns().navigation.is_match(text)
+                || list.is_some() && selector && patterns().options.is_match(patterns().strip_marks(text))
+                || patterns().notices.is_match(text) && text.contains('/')
+                    && (text.contains('?') || text.ends_with([')', ']']))
+        }));
         self.menu = if let Some(i) = anchor {
             // Only the question/choice identifies a menu. Surrounding rows are live.
-            let key = hash(
-                patterns().strip_marks(lines[i].trim()).trim(),
-            );
+            let from = i.saturating_sub(3);
+            let question = if self.started && list == Some(i) {
+                lines[..i].iter().rev().find(|s| !s.trim().is_empty()).unwrap_or(&lines[i])
+            } else {
+                &lines[i]
+            };
+            let key = hash(patterns().strip_marks(question.trim()).trim());
             (moved || self.dismissed != Some(key)).then_some((
-                start + i.saturating_sub(3),
+                start + from,
                 end,
                 Some(key),
             ))
         } else {
             self.dismissed = None;
-            if moved {
+            if self.started {
+                None
+            } else if moved {
                 Some((start.max(end.saturating_sub(10)), end, None))
             } else {
                 old.filter(|&(from, _, key)| key.is_none() && from < end)
@@ -296,9 +308,9 @@ impl Startup {
         old != self.menu || moved
     }
 
-    /// A menu before the conversation (trust the folder, update) waits for the user's answer.
+    /// An active interaction waits for the user's answer, including during a turn.
     pub fn asking(&self) -> bool {
-        !self.started && self.menu.is_some()
+        self.menu.is_some()
     }
 
     /// Numbers the conversation's first submission once the chat has started; `turn` is the
@@ -318,7 +330,7 @@ impl Startup {
         if frame.ended {
             return;
         }
-        if !self.started {
+        if !self.started || self.asking() {
             frame.blocks.clear();
             frame.activity = Activity {
                 line: None,
@@ -360,6 +372,30 @@ mod tests {
     use super::Startup;
     use crate::Input;
     use std::time::Instant;
+
+    #[test]
+    fn active_controls_are_distinct_from_prose_and_disappear_at_the_editor() {
+        use crate::display::chat::tests::with_turns;
+        let now = Instant::now();
+        let mut gate = Startup::default();
+        gate.start(None);
+        gate.begin_at(0);
+        for (rows, asking) in [
+            (vec!["❯ request", "Approval required", "1. option", "2. option"], false),
+            (vec!["❯ request", "Which file?", "→ 1. first", "  2. second"], true),
+            (vec!["❯ request", "Which file?", "→ 1. first", "  2. second", "❯ "], false),
+            (vec!["› request", "Allow write? [y/n]"], true),
+            (vec!["› request", "What is your project name?", "› "], false),
+            (vec!["› request", "업데이트 가능", "❯ 1. 지금", "  2. 다음"], true),
+        ] {
+            let mut frame = with_turns(&rows, &["request"]);
+            gate.observe(None, &frame, now);
+            gate.present(&mut frame);
+            assert_eq!(gate.asking(), asking, "{rows:?}");
+            assert_eq!(frame.activity.state == "choice", asking);
+            assert_eq!(frame.blocks.iter().any(|b| b.kind == "choice"), asking);
+        }
+    }
 
     #[test]
     fn every_agent_launcher_keeps_the_startup_screen() {

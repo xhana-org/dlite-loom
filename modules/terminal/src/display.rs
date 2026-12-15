@@ -478,6 +478,7 @@ impl Frame {
             let aligned = layout::aligned(&runs.iter().map(|r| r.text.as_str()).collect::<String>());
             rows.push(Row { runs, wrap, aligned, muted: visible && !plain });
         }
+        layout::mark_columns(&mut rows);
         links::annotate(&mut rows, directory);
         let moved = previous.map_or(0, |p| scrolled(&p.rows, p.history, &rows, history));
         let first = previous.map_or(0, |p| p.first + moved);
@@ -522,7 +523,11 @@ fn scrolled(old: &[Row], old_history: usize, next: &[Row], history: usize) -> us
     (0..=history)
         .find(|&k| {
             let window = SHIFT_WINDOW.min(history - k);
-            window > 0 && (0..window).all(|j| old[j + k] == next[j])
+            // Column alignment depends on neighbouring rows, including a row just evicted.
+            window > 0 && (0..window).all(|j| {
+                let (a, b) = (&old[j + k], &next[j]);
+                a.wrap == b.wrap && a.runs == b.runs
+            })
         })
         // Nothing left in common: the whole scrollback was replaced at once.
         .unwrap_or(history)
@@ -927,7 +932,7 @@ mod tests {
         let muted: Vec<_> = frame.rows[..5].iter().map(|r| r.muted).collect();
         assert_eq!(muted, [true, true, false, false, false]);
         let aligned: Vec<_> = frame.rows[..5].iter().map(|r| r.aligned).collect();
-        assert_eq!(aligned, [false, true, false, true, true]);
+        assert_eq!(aligned, [false, false, false, false, true]);
         assert!(!frame.rows[5].muted);
     }
 

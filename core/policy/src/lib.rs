@@ -16,9 +16,9 @@ pub const VERSION: u64 = 1;
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";
-/// Columns every terminal runs at, whatever the window's width (default 120).
+/// Columns every terminal runs at, whatever the window's width.
 pub const TERMINAL_COLUMNS: &str = "terminal.columns";
-/// Rows every terminal runs at, whatever the window's height (default 40).
+/// Rows every terminal runs at, whatever the window's height.
 pub const TERMINAL_ROWS: &str = "terminal.rows";
 /// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
 pub const TERMINAL_FONT_SIZE: &str = "terminal.fontSize";
@@ -53,8 +53,8 @@ pub const KEYS: &[Key] = &[
     Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
     Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 5_000 } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
-    Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 120 } },
-    Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 40 } },
+    Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 90 } },
+    Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
 ];
@@ -289,7 +289,8 @@ mod tests {
     fn defaults_when_missing_or_mistyped() {
         assert_eq!(defaults().chat.history_lines, 5_000);
         assert!(!defaults().usage.show_used);
-        assert_eq!(defaults().terminal, TerminalSettings { columns: 120, rows: 40, font_size: 14, line_height: 160 });
+        assert_eq!(defaults().terminal, TerminalSettings { columns: 90, rows: 70, font_size: 14, line_height: 160 });
+        assert_eq!(read(&json!({"terminal":{"columns":120}})).terminal.columns, 120);
         let settings = read(&json!({"chat": {"historyLines": "lots"}, "usage": {"showUsed": 1}}));
         assert_eq!(settings, defaults());
         assert_eq!(read(&json!([1, 2])), defaults());

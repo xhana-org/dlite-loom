@@ -1,6 +1,7 @@
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { inputQueue } from "./inputQueue";
-import { needsGrid, proseContinuations } from "./prose";
+import { fitScale, needsGrid, proseContinuations, tableCells, terminalCell } from "./prose";
+import type { JSX } from "@solidjs/web";
 import { setting, shouldReduceMotion } from "../state/settings";
 import { terminalDefaultBackground } from "../../../shared/tokens/theme.css";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
@@ -82,6 +83,42 @@ const activityLabels = {
   editing:"프롬프트", progress:"진행 표시", group:"출력", output:"출력",
 };
 
+/** The sheet stays in natural cells. Only the outer box participates in scrolling. */
+function FitSheet(props:{children:JSX.Element; fit:boolean; terminal?:boolean; original?:()=>string}){
+  let box!:HTMLDivElement,sheet!:HTMLDivElement,dialog!:HTMLDialogElement;
+  const [small,setSmall]=createSignal(false);
+  function measure(){
+    if(!box.clientWidth||!sheet.offsetWidth)return;
+    const scale=props.fit?fitScale(box.clientWidth,sheet.offsetWidth+1):1;
+    sheet.style.transform=scale<1?`scale(${scale})`:"";
+    box.style.height=scale<1?`${Math.ceil(sheet.offsetHeight*scale)}px`:"";
+    setSmall(()=>scale<0.95);
+  }
+  onSettled(()=>{
+    const observer=new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(sheet);
+    return ()=>observer.disconnect();
+  });
+  createEffect(()=>props.fit,()=>{measure()});
+  function enlarge(){
+    dialog.querySelector("pre")!.textContent=props.original!();
+    dialog.showModal();
+  }
+  return <>
+    <div ref={box} class={css.fitBox} data-fit={props.fit?"yes":undefined}>
+      <div ref={sheet} class={css.sheet} data-terminal={props.terminal?"yes":undefined}>{props.children}</div>
+    </div>
+    <Show when={props.original&&small()}>
+      <button class={css.viewButton} onClick={enlarge}>크게 보기</button>
+      <dialog ref={dialog} class={css.fullGrid} aria-label="원본 출력">
+        <button class={css.viewButton} onClick={()=>dialog.close()}>닫기</button>
+        <pre/>
+      </dialog>
+    </Show>
+  </>;
+}
+
 /** An entry keeps its id when it moves into history. Calls belong to its submission. */
 function Message(props:{block:Block; rows:Row[]; columns:number; id:string; calls?:Call[]; releaseFold:(details:HTMLDetailsElement)=>void}) {
   function Fold(){
@@ -118,8 +155,7 @@ function Message(props:{block:Block; rows:Row[]; columns:number; id:string; call
   function gridRow(index:number,row:Row,cls:string){
     return <span data-source-row={index} class={cls}><Line row={row} fixed/></span>;
   }
-  // The blank cells a TUI leaves after its text fill the row to the terminal's width; in a
-  // table they would only widen the grid past the pane and add a scrollbar.
+  // Ignore default padding when fitting a drawing to the pane.
   function trimmed(row:Row):Row{
     const runs=row.runs.slice();
     while(runs.length){
@@ -131,8 +167,25 @@ function Message(props:{block:Block; rows:Row[]; columns:number; id:string; call
     }
     return {...row,runs};
   }
-  // Consecutive aligned rows (a table, a box) share one grid, so a wide one scrolls as a
-  // whole with a single scrollbar under it.
+  function Grid(range:{start:number;end:number;raw?:boolean}){
+    const rows=createMemo(()=>props.rows.slice(range.start,range.end));
+    const table=createMemo(()=>range.raw?null:tableCells(rows()));
+    const original=()=>rows().map(row=>row.runs.map(r=>r.text).join("").trimEnd()).join("\n");
+    return <div class={css.grid}>
+      <Show when={table()} fallback={
+        <FitSheet fit original={original}>
+          <For each={rows()} keyed={false}>{(row,i)=>gridRow(range.start+i,trimmed(row()),css.aligned)}</For>
+        </FitSheet>
+      }>{cells=>
+        <table class={css.compactTable}><tbody>
+          <For each={cells()} keyed={false}>{fields=>
+            <tr><For each={fields()} keyed={false}>{field=><td>{field()}</td>}</For></tr>}
+          </For>
+        </tbody></table>}
+      </Show>
+    </div>;
+  }
+  // Keep a diagram together so all its rows use the same scale.
   function segments(start:number,end:number){
     const out:{start:number;end:number;grid:boolean}[]=[];
     // What the user typed is a message, not a table, even with spaces lined up in it.
@@ -145,7 +198,7 @@ function Message(props:{block:Block; rows:Row[]; columns:number; id:string; call
     return out;
   }
   function lines(start:number,end:number,mono:boolean){
-    if(mono)return <For each={props.rows.slice(start,end)} keyed={false}>{(row,i)=>gridRow(start+i,row(),css.row)}</For>;
+    if(mono)return <Grid start={start} end={end} raw/>;
     return <For each={segments(start,end)} keyed={false}>{segment=>
       <Show when={segment().grid} fallback={
         <span data-source-row={segment().start} class={props.rows[segment().start]!.aligned
@@ -153,11 +206,7 @@ function Message(props:{block:Block; rows:Row[]; columns:number; id:string; call
           <Line row={props.rows[segment().start]!} fixed={false} trim={kind()==="status"}/>
           <Show when={!joined(props.rows[segment().start]!)&&!continuations().has(segment().start+1)&&segment().start+1<end}><br/></Show>
         </span>}>
-        <div class={css.grid}>
-          <For each={props.rows.slice(segment().start,segment().end)} keyed={false}>{(row,i)=>
-            gridRow(segment().start+i,trimmed(row()),css.aligned)}
-          </For>
-        </div>
+        <Grid start={segment().start} end={segment().end}/>
       </Show>}
     </For>;
   }
@@ -245,7 +294,10 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   const [terminalFrame,setTerminalFrame]=createSignal<Frame>();
   const [chatFrame,setChatFrame]=createSignal<Frame>();
   const frame=()=>chat()?chatFrame():terminalFrame();
-  const conversation=createMemo(()=>liveEntries(chatFrame()?.blocks??[]));
+  const conversation=createMemo(()=>{
+    const current=chatFrame();
+    return current?.startup_menu!=null?[]:liveEntries(current?.blocks??[]);
+  });
   // Turns frozen out of the terminal, as the backend classified them; the frame holds the rest.
   const [archived,setArchived]=createSignal<Turn[]>([]);
   const [shownCalls,setShownCalls]=createSignal<Map<string,Call[]>>(new Map());
@@ -330,10 +382,12 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   let keyboard!:HTMLTextAreaElement, composer!:HTMLTextAreaElement;
   let timer=0, disposed=false, writing=false, pending=0, composing=false;
   const [preedit,setPreedit]=createSignal("");
-  let size={cols:120,rows:40};
+  let size={cols:setting("terminal.columns"),rows:setting("terminal.rows")};
   const viewport=()=>chat()?feed:surface;
   const focus=()=> (chat()?composer:keyboard).focus({preventScroll:true});
-  // Shown again: take the keyboard (the resize observer sends the new size).
+  const [originalSize,setOriginalSize]=createSignal(false);
+  const fitTerminal=()=>props.compact&&!originalSize();
+  // Shown again: take the keyboard.
   createEffect(()=>props.active,active=>{
     if(active&&live())requestAnimationFrame(focus);
   });
@@ -408,7 +462,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   onSettled(()=>()=>window.clearTimeout(hideModes));
   function beginSwipe(e:TouchEvent){
     swipeOrigin=undefined;
-    if(!props.compact || e.touches.length!==1 || !window.getSelection()?.isCollapsed)return;
+    if(!props.compact || !chat()&&originalSize() || e.touches.length!==1 || !window.getSelection()?.isCollapsed)return;
     for(const node of e.composedPath()){
       // Fixed-width TUI rows can overflow the terminal even when it fits the screen.
       if(node===surface || node===output)break;
@@ -512,18 +566,17 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     focus();
     const first=terminalFrame()?.mouse_start;
     if(first==null||e.shiftKey||e.button!==0)return;
-    const rect=surface.getBoundingClientRect();
-    const x=1+Math.floor((e.clientX-rect.left+surface.scrollLeft)/measure.getBoundingClientRect().width);
-    const y=1+Math.floor((e.clientY-rect.top+surface.scrollTop)/lineHeight())-first;
+    const cell=terminalCell(e.clientX,e.clientY,measure.getBoundingClientRect());
+    const x=cell.x,y=cell.y-first;
     if(x>0&&x<=size.cols&&y>0&&y<=size.rows)void write({Click:{x,y}});
   }
   // A full-screen program (alternate screen) has no scrollback here; it scrolls itself.
   function wheelSurface(e:WheelEvent){
     if(chat()||!live()||surface.scrollHeight>surface.clientHeight+1||!e.deltaY)return;
     e.preventDefault();
-    const rect=surface.getBoundingClientRect();
-    const x=Math.min(size.cols,Math.max(1,1+Math.floor((e.clientX-rect.left+surface.scrollLeft)/measure.getBoundingClientRect().width)));
-    const y=Math.min(size.rows,Math.max(1,1+Math.floor((e.clientY-rect.top+surface.scrollTop)/lineHeight())));
+    const cell=terminalCell(e.clientX,e.clientY,measure.getBoundingClientRect());
+    const x=Math.min(size.cols,Math.max(1,cell.x));
+    const y=Math.min(size.rows,Math.max(1,cell.y));
     const up=e.deltaY<0;
     const steps=Math.min(5,Math.max(1,Math.round(Math.abs(e.deltaY)/40)));
     // A shell that can't take wheel input refuses it; that is not an error to show.
@@ -738,7 +791,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
   let confirmChoice!:HTMLButtonElement;
   function menuKey(key:string){
     const revision=frame()?.startup_menu;
-    if(revision!=null)void write({StartupKey:{revision,key}});
+    if(revision!=null&&live()&&can("input"))void write({StartupKey:{revision,key}});
   }
   createEffect(()=>!!question(),open=>{
     if(!open)return;
@@ -812,7 +865,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
             }
           });
           // A terminal wider than the pane scrolls sideways to keep the cursor in view while typing.
-          if(pane===surface&&next.cursor)requestAnimationFrame(()=>{
+          if(pane===surface&&next.cursor&&!fitTerminal())requestAnimationFrame(()=>{
             const cell=measure.getBoundingClientRect().width, at=next.cursor![1]*cell;
             if(at<surface.scrollLeft||at+cell*2>surface.scrollLeft+surface.clientWidth){
               surface.scrollLeft=Math.max(0,at-surface.clientWidth/2);
@@ -859,6 +912,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     setStatus(()=>"연결 중");
     try{
       size=await configuredSize();
+      output.style.setProperty("--terminal-width",size.cols+"ch");
       cursor={epoch:0,turn:null,tail:0};
       terminalRevision=0;
       setSeenPrompt(()=>false);
@@ -887,6 +941,7 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       const next=sizeOf(view.values);
       if(disposed||!live()||next.cols===size.cols&&next.rows===size.rows)return;
       size=next;
+      output.style.setProperty("--terminal-width",size.cols+"ch");
       void write({Resize:next});
     });
     const clock=window.setInterval(()=>{
@@ -947,15 +1002,15 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
     surface.style.setProperty("--cursor-column", String(cursor?.[1] ?? 0));
   });
   return <section ref={session} class={css.session} aria-label="로컬 셸" data-dropping={dropping()?"yes":undefined}>
-    <dialog ref={menu} class={css.startupDialog} aria-label="CLI 시작 확인"
+    <dialog ref={menu} class={css.startupDialog} aria-label="터미널 선택 요청"
       onCancel={e=>{e.preventDefault();switchMode(false)}}
       onKeyDown={e=>{
         if(["ArrowUp","ArrowDown","y","n"].includes(e.key)&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.isComposing){
           e.preventDefault();menuKey(e.key);
-          if(e.key.startsWith("Arrow"))confirmChoice.focus();
+          if(live()&&can("input")&&e.key.startsWith("Arrow"))confirmChoice?.focus();
         }
       }}>
-      <strong>CLI 시작 확인</strong>
+      <strong>터미널 선택 요청</strong>
       <div class={css.menuText} aria-live="polite">
         <For each={menuRows()} keyed={false}>{row=>
           <div><Line row={row()} fixed={false}/></div>}
@@ -963,13 +1018,16 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       </div>
       <div class={css.choices}>
         <button onClick={()=>switchMode(false)}>터미널에서 보기</button>
-        <Show when={menuRows().some(row=>/\by\s*\/\s*n\b/i.test(row.runs.map(r=>r.text).join("")))}>
-          <button onClick={()=>menuKey("n")}>N</button>
-          <button onClick={()=>menuKey("y")}>Y</button>
+        <Show when={live()&&can("input")}>
+          <Show when={menuRows().some(row=>/\by\s*\/\s*n\b/i.test(row.runs.map(r=>r.text).join("")))}>
+            <button onClick={()=>menuKey("n")}>N</button>
+            <button onClick={()=>menuKey("y")}>Y</button>
+          </Show>
+          <button onClick={()=>menuKey("Escape")}>Esc</button>
+          <button aria-label="이전 선택지" onClick={()=>menuKey("ArrowUp")}>↑</button>
+          <button aria-label="다음 선택지" onClick={()=>menuKey("ArrowDown")}>↓</button>
+          <button ref={confirmChoice} onClick={()=>menuKey("Enter")}>선택 확정 (Enter)</button>
         </Show>
-        <button aria-label="이전 선택지" onClick={()=>menuKey("ArrowUp")}>↑</button>
-        <button aria-label="다음 선택지" onClick={()=>menuKey("ArrowDown")}>↓</button>
-        <button ref={confirmChoice} onClick={()=>menuKey("Enter")}>선택 확정 (Enter)</button>
       </div>
     </dialog>
     <ModelPicker models={selection().models} picked={selection().picked} disabled={starting()}
@@ -999,20 +1057,23 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
         <div class={css.dropHint} aria-hidden="true">놓으면 경로를 {chat()?"입력칸에":"터미널에"} 넣습니다</div>
       </Show>
       <div class={css.surface} ref={surface} inert={chat()} onContextMenu={outputMenu} aria-hidden={chat()?"true":"false"}
+        data-original={originalSize()?"yes":undefined}
         onClick={clickSurface} onWheel={wheelSurface}>
-        <span class={css.measure} ref={measure}>M</span>
-        <For each={terminalFrame()?.rows??[]} keyed={false}>{row=>
-          <div class={css.row}><Line row={row()} fixed/></div>}
-        </For>
-        <span class={css.cursor} hidden={!terminalFrame()?.cursor}/>
-        {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}
-        <span class={css.preedit} hidden={!preedit()||!terminalFrame()?.cursor}>{preedit()}</span>
-        {/* Kept at the cursor so the IME candidate window opens there. */}
-        <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 키 입력" spellcheck={false}
-          onKeyDown={keydown} onInput={e=>{if(!e.isComposing)type()}}
-          onCompositionStart={()=>{composing=true}} onCompositionUpdate={e=>setPreedit(()=>e.data)}
-          onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
-          onPaste={e=>{e.preventDefault();void write({Paste:takeRole()+(e.clipboardData?.getData("text/plain")??"")})}}/>
+        <FitSheet fit={fitTerminal()} terminal>
+          <span class={css.measure} ref={measure}>M</span>
+          <For each={terminalFrame()?.rows??[]} keyed={false}>{row=>
+            <div class={css.row}><Line row={row()} fixed/></div>}
+          </For>
+          <span class={css.cursor} hidden={!terminalFrame()?.cursor}/>
+          {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}
+          <span class={css.preedit} hidden={!preedit()||!terminalFrame()?.cursor}>{preedit()}</span>
+          {/* Kept at the cursor so the IME candidate window opens there. */}
+          <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 키 입력" spellcheck={false}
+            onKeyDown={keydown} onInput={e=>{if(!e.isComposing)type()}}
+            onCompositionStart={()=>{composing=true}} onCompositionUpdate={e=>setPreedit(()=>e.data)}
+            onCompositionEnd={endComposition} onBlur={()=>setPreedit(()=>"")}
+            onPaste={e=>{e.preventDefault();void write({Paste:takeRole()+(e.clipboardData?.getData("text/plain")??"")})}}/>
+        </FitSheet>
       </div>
       <div class={css.chatPage} inert={!chat()} aria-hidden={chat()?"false":"true"} data-preparing={preparing()?"yes":undefined} data-centered={centered()?"yes":undefined}>
       <div class={css.feed} ref={feed} hidden={centered()} onContextMenu={outputMenu}>
@@ -1102,7 +1163,20 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
       </footer>
       </div>
     </div>
-      <Show when={reports()?.count||reports()?.sending||reports()?.interrupted}>
+    <Show when={props.compact&&!chat()}>
+      <div class={css.viewTools}>
+        <button class={css.viewButton} onClick={()=>switchMode(true)}>채팅</button>
+        <button class={css.viewButton} onClick={()=>{
+          const follow=surface.scrollHeight-surface.clientHeight-surface.scrollTop<32;
+          setOriginalSize(v=>!v);
+          requestAnimationFrame(()=>{
+            if(fitTerminal())surface.scrollLeft=0;
+            if(follow)surface.scrollTop=surface.scrollHeight;
+          });
+        }}>{originalSize()?"폭 맞춤":"원본 크기"}</button>
+      </div>
+    </Show>
+    <Show when={reports()?.count||reports()?.sending||reports()?.interrupted}>
         <div class={css.activity}>
           <span role="status">{reports()?.sending?"보고 전송·입력 복원 중":chat()?"워커 보고":"사용자 직접 제어 · 워커 보고"} {reports()?.count}건 대기</span>
           <button disabled={!live()||reports()?.sending||!!reports()?.backup||!reports()?.count} onClick={sendReports}>완료보고 전송</button>

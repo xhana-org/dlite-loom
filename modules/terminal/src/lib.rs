@@ -456,7 +456,7 @@ where
         }
         let input = match input {
             Input::StartupKey { revision, key } => {
-                if !s.startup.asking() || e.dirty || e.shell.at_prompt
+                if !s.startup.asking() || e.dirty || e.shell.at_prompt || revision != s.menu_revision
                     || s.previous.as_ref().and_then(|f| f.startup_menu) != Some(revision)
                     || !matches!(key.as_str(), "Enter" | "ArrowUp" | "ArrowDown" | "Escape" | "y" | "n")
                 {
@@ -631,6 +631,10 @@ where
             bytes = prefix;
         }
         s.tx.try_send((bytes, submitted, None)).map_err(|_| "busy")?;
+        if s.startup.asking() {
+            s.menu_revision = s.menu_revision.wrapping_add(1);
+            s.view_changed = true;
+        }
         if let Some(input) = draft_input {
             s.terminal_draft.sent(&input, s.previous.as_deref());
         } else {
@@ -824,10 +828,10 @@ where
         if chat || s.startup.started {
             let cap = loom_policy::store().current().chat.history_lines as usize;
             let log = s.submitted.lock().unwrap().entries.clone();
-            if let Some(first) = s.startup.from_turn {
+            if let Some(first) = s.startup.from_turn && !s.startup.asking() {
                 s.archive.place_inputs(&mut out, &log, first);
             }
-            s.archive.publish(&out, &log, cap, &s.chat, s.detail);
+            s.archive.publish(&out, &log, cap, &s.chat, s.detail || s.startup.asking());
         }
         Some(out)
     }
@@ -942,7 +946,7 @@ where
         frame.agent = s.launched.clone();
         frame.agent_known = s.known;
         frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
-        if s.launched.is_some() && s.startup.asking() {
+        if !frame.shell_prompt && s.startup.asking() {
             if s.previous.as_ref().is_none_or(|p| p.startup_menu.is_none() || frame.screen_changed(p)) {
                 s.menu_revision = s.menu_revision.wrapping_add(1);
             }
@@ -1333,6 +1337,32 @@ mod tests {
         settle();
         assert_eq!(typed(&written), "\r");
         assert_eq!(console.input("t1", answer(revision)), Err("stale_menu"));
+    }
+
+    #[test]
+    fn in_turn_menu_uses_the_visible_revision_and_never_commits_a_choice_as_a_reply() {
+        let console = Console::<QuietShell>::default();
+        console.start("test", 60, 10, None).unwrap();
+        let session = console.session("test").unwrap();
+        let draw = |body: &str| {
+            session.lock().unwrap().engine.lock().unwrap().feed(format!("\x1b[H\x1b[J{body}").as_bytes());
+            console.terminal_update("test", 0).unwrap().frame
+        };
+        draw("❯ ");
+        console.input("test", Input::Submit("question".into())).unwrap();
+        let first = draw("Choose\r\n→ 1. First\r\n  2. Second").startup_menu.unwrap();
+        let key = |revision, name:&str| Input::StartupKey { revision, key:name.into() };
+        console.input("test", key(first, "ArrowDown")).unwrap();
+        assert_eq!(console.input("test", key(first, "Enter")), Err("stale_menu"));
+        let second = draw("Choose\r\n  1. First\r\n→ 2. Second").startup_menu.unwrap();
+        assert_ne!(first, second);
+        console.input("test", key(second, "Enter")).unwrap();
+        assert_eq!(console.input("test", key(second, "Enter")), Err("stale_menu"));
+        assert!(draw("❯ question\r\nAnswer\r\n❯ ").startup_menu.is_none());
+        let view = console.chat("test", ChatCursor::default()).unwrap();
+        assert!(view.history.turns.is_empty());
+        let json = serde_json::to_value(view).unwrap();
+        assert!(!json["tail"]["blocks"].as_array().unwrap().iter().any(|b| b["kind"]=="choice"));
     }
 
     #[test]

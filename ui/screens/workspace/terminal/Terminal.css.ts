@@ -13,6 +13,7 @@ const terminalLine = `var(${terminalLineVar}, 22px)`;
 const border = stroke[1] + " solid " + color.border;
 export const session = style({
   position: "relative",
+  minWidth: 0,
   height: "100%",
   display: "flex",
   flexDirection: "column",
@@ -98,7 +99,9 @@ export const surface = style([
     lineHeight: terminalLine,
     fontVariantLigatures: "none",
     cursor: "text",
-    "@media": { [responsive.compact]: { touchAction: "pan-y pinch-zoom" } },
+    "@media": { [responsive.compact]: { touchAction: "pan-y pinch-zoom",
+      selectors: { "&[data-original]": { touchAction: "auto" } },
+    } },
     ...slide,
     selectors: {
       "&[aria-hidden=true]": {
@@ -114,7 +117,24 @@ export const row = style({
   height: terminalLine,
   lineHeight: terminalLine,
 });
-export const measure = style({ position: "absolute", visibility: "hidden" });
+export const measure = style({
+  position:"absolute", top:0, left:0, visibility:"hidden", width:"1ch", height:terminalLine,
+});
+export const fitBox = style({
+  display:"block", minWidth:0, maxWidth:"100%",
+  selectors:{ "&[data-fit]":{ overflow:"clip" } },
+});
+export const sheet = style({
+  display:"block", position:"relative", width:"max-content", transformOrigin:"top left",
+  selectors:{ "&[data-terminal]":{ minWidth:"var(--terminal-width)" } },
+});
+export const viewTools = style({
+  display:"flex", alignItems:"center", justifyContent:"flex-end", gap:space[2], paddingBlock:space[1],
+});
+export const viewButton = style({
+  background:color.surface, border, borderRadius:radius.full, color:color.text,
+  fontSize:font.size.xs, padding:`${space[2]} ${space[3]}`, cursor:"pointer",
+});
 export const run = style({
   color: "var(--run-fg)",
   backgroundColor: "var(--run-bg)",
@@ -173,6 +193,8 @@ export const feed = style([
     flex: 1,
     minHeight: 0,
     overflowAnchor: "none",
+    minWidth: 0,
+    overflowX: "clip",
     padding: `${space[2]} max(${space[1]}, (100% - ${container["4xl"]}) / 2) ${space[8]}`,
     lineHeight: 1.75,
   },
@@ -264,7 +286,7 @@ export const wrappedDetail = style({
 export const content = style({
   whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
-  overflowX: "auto",
+  minWidth: 0,
 });
 export const children = style({
   marginTop: space[1.5],
@@ -285,7 +307,6 @@ globalStyle(
     fontVariantLigatures: "none",
   },
 );
-globalStyle(feed + " [data-kind=fixed] ." + content, { overflowX: "hidden" });
 globalStyle(feed + " details", { overflow: "clip" });
 globalStyle(feed + " summary", {
   cursor: "pointer",
@@ -436,11 +457,24 @@ globalStyle(output + " [data-link]:hover", {
 });
 export const grid = style({
   display: "block",
-  overflowX: "auto",
-  overflowY: "hidden",
+  minWidth: 0,
   fontFamily: font.family.mono,
   fontSize: font.size.sm,
   fontVariantLigatures: "none",
+});
+export const compactTable = style({
+  width:"100%", borderCollapse:"collapse", tableLayout:"fixed", whiteSpace:"normal",
+  overflowWrap:"anywhere", fontVariantNumeric:"tabular-nums", fontSize:font.size.sm,
+});
+globalStyle(compactTable+" td",{padding:space[1], textAlign:"center", borderBottom:border});
+export const fullGrid = style({
+  background:color.bg, color:color.text, border, borderRadius:radius.xl,
+  width:"96dvw", maxWidth:"96dvw", maxHeight:"92dvh", padding:space[3],
+  selectors:{"&::backdrop":{background:"rgb(from "+color.bg+" r g b / .76)"}},
+});
+globalStyle(fullGrid+" pre",{
+  whiteSpace:"pre", fontFamily:font.family.mono, fontSize:font.size.base,
+  maxHeight:"75dvh", overflow:"auto", userSelect:"text", lineHeight:1.5,
 });
 const alignedLine = `calc(${font.size.sm} * var(${terminalRatioVar}, 1.6))`;
 export const aligned = style({
@@ -550,10 +584,11 @@ export const startupDialog = style({
   borderRadius: radius["3xl"],
   padding: space[2.5],
   width: container["2xl"],
+  maxWidth: "94dvw",
   maxHeight: "86dvh",
   overflow: "auto",
   selectors: {
-    "&[open]": { display: "grid", gap: space[3] },
+    "&[open]": { display: "grid", gap: space[3], gridTemplateColumns:"minmax(0,1fr)" },
     "&::backdrop": { background: `rgb(from ${color.bg} r g b / .76)` },
   },
 });
