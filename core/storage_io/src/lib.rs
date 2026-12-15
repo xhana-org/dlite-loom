@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 pub enum Record {
     ModelUsage,
     Layouts,
+    Presets,
     Window,
     TerminalPatterns,
     QuotaView,
@@ -21,6 +22,7 @@ impl AppData {
         let name = match record {
             Record::TerminalPatterns => "terminal-patterns.json",
             Record::Layouts => "layouts.json",
+            Record::Presets => "presets.json",
             Record::ModelUsage => "model-usage.json",
             Record::Window => "window.json",
             Record::QuotaView => "quota-view.json",

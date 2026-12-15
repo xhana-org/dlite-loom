@@ -1,6 +1,7 @@
 import type { DocumentNode, GraphRules, Kind, Project } from "../../../services/bake";
 import { transition, type Point, type Session } from "./session.ts";
 import { uniquePath } from "./blocks.ts";
+import { defaultBlocksFor } from "./routingSample.ts";
 
 export function sample(rules?: GraphRules): {
   project: Project;
@@ -134,6 +135,7 @@ export function addNode(s: State, kind: Kind) {
     yaml: kind === "Entry",
     path: kind === "Script" || kind === "Model" ? "" : id + (kind === "Entry" ? ".yaml" : ".md"),
     model: kind === "Agent" ? "gpt-6.2-sol" : "",
+    blocks: kind === "Script" || kind === "Model" ? undefined : defaultBlocksFor(kind, kind === "Entry"),
     stack: [],
   });
   s.session.positions[id] = { x, y };
@@ -263,15 +265,6 @@ export function canConnect(rules: GraphRules | undefined, p: Project, from: stri
   const pair = paired(rules, a, b);
   return !p.edges.some((e) => e.id !== except &&
     ((e.from === from && e.to === to) || (pair && e.from === to && e.to === from)));
-}
-
-// First meaningful line of a document, used as the default node name.
-export function firstLine(text?: string) {
-  for (const raw of (text ?? "").split(/\r?\n/)) {
-    const line = raw.replace(/^[\s#>*-]+/, "").trim();
-    if (line) return line.includes("{{") ? undefined : line.slice(0, 80);
-  }
-  return undefined;
 }
 
 /** A script or shared skill can be referenced by multiple hosts. */

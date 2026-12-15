@@ -2,7 +2,7 @@ use super::{Feature, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 #[derive(Deserialize, Serialize)]
 pub struct Document {
@@ -58,6 +58,13 @@ impl Document {
             let point = self.positions.get(&n.id).ok_or("REFERENCE")?;
             if !point.x.is_finite() || !point.y.is_finite() {
                 return Err("FORMAT");
+            }
+            let mut block_ids = HashSet::new();
+            for b in &n.blocks {
+                let bid = b.id();
+                if bid.is_empty() || bid.len() > 128 || !block_ids.insert(bid) {
+                    return Err("ID");
+                }
             }
             for item in &n.stack {
                 if !unique(&item.id) {
@@ -136,3 +143,4 @@ pub struct Layout {
 }
 
 pub type Layouts = BTreeMap<String, Layout>;
+pub type Presets = BTreeMap<String, Document>;

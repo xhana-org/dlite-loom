@@ -218,6 +218,16 @@ impl Frame {
             .unwrap_or_else(|| self.blocks.last().map_or(0, |b| b.end))
     }
 
+    /// This screen as the one a submission is written over.
+    pub(super) fn before_send(&self) -> chat::Before {
+        let top = self.history.min(self.rows.len());
+        chat::Before::new(
+            self.submission_line(),
+            self.first + top,
+            self.rows[top..].iter().map(chat::content).collect(),
+        )
+    }
+
     /// Only the wire representation omits rows already held by this reader.
     pub(super) fn terminal_update(mut self, revision: u64, base: Option<&Frame>) -> TerminalUpdate {
         let prefix = base.map_or(0, |old| {

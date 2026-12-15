@@ -1,6 +1,5 @@
 use super::{Feature, Node, Project, Direction};
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 // Every role but the orchestrator reports its results.
 fn requires_report(project: &Project, node: &Node) -> bool {
@@ -27,12 +26,7 @@ fn method(node: &Node) -> &str {
     }).unwrap_or("md")
 }
 
-pub(super) struct Report {
-    pub directory: PathBuf,
-    pub extension: String,
-}
-
-pub(super) fn inject(project: &Project, node: &Node, stack: &mut Vec<Value>) -> Report {
+pub(super) fn inject(project: &Project, node: &Node, stack: &mut Vec<Value>) {
     let directory = project.report_directory.clone()
         .unwrap_or_else(loom_storage_io::default_report_directory);
     let mut file_method = None;
@@ -65,11 +59,4 @@ pub(super) fn inject(project: &Project, node: &Node, stack: &mut Vec<Value>) -> 
         stack.push(json!({"kind":"ReportDirectory","value":directory,
             "text":format!("Report directory: `{}`.", directory.display())}));
     }
-    let extension = match file_method {
-        None => "",
-        Some("markdown") => "md",
-        Some(value) if value.len() <= 16 && value.bytes().all(|b| b.is_ascii_alphanumeric()) => value,
-        _ => "txt",
-    };
-    Report { directory, extension: extension.to_owned() }
 }

@@ -25,6 +25,7 @@
     {"kind": "Model", "host": "worker", "moving": "m", "expect": true},
     {"kind": "Model", "host": "a", "expect": false},
     {"kind": "Skill", "host": "lead", "expect": true},
+    {"kind": "Skill", "host": "e", "expect": true},
     {"kind": "Skill", "host": "a", "expect": false},
     {"kind": "SharedSkill", "host": "worker", "expect": true},
     {"kind": "Script", "host": "worker", "expect": true},

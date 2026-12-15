@@ -1,0 +1,26 @@
+{
+  "name": "작업 관리",
+  "description": "메시지를 수신하고 질문에 답하며 워커를 관리합니다.",
+  "blocks": [
+    {
+      "id": "b1",
+      "kind": "text",
+      "heading": "rules",
+      "body": "- 정리는 사용자가 요청할 때만 수행한다.\n- 이미 정리된 워커에서 온 메시지는 무시한다.\n- 워크트리는 해당 워커를 정리하고 브랜치를 병합한 뒤에만 정리한다."
+    },
+    {
+      "id": "b2",
+      "kind": "auto",
+      "slot": "references",
+      "heading": "documents",
+      "description": ""
+    },
+    {
+      "id": "b3",
+      "kind": "auto",
+      "slot": "instructions",
+      "heading": "instructions",
+      "description": ""
+    }
+  ]
+}

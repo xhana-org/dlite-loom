@@ -1,62 +1,57 @@
-use super::routing;
+use super::{AutoSlot, Block};
 
-pub type Templates = std::collections::BTreeMap<&'static str, String>;
+pub type Templates = std::collections::BTreeMap<&'static str, Vec<Block>>;
 
-const REFERENCES: &str = "{{#if references}}\n## Available skills\n{{#each references}}- {{name}} ({{path}}){{#if description}}: {{description}}{{/if}}\n{{/each}}{{/if}}";
-const COMMUNICATION: &str = "{{#if links}}\n## Communication\n{{#each links}}- {{name}}{{#if description}} · {{description}}{{/if}} · Send in {{send}}, receive in {{receive}}.\n{{#each messages}}  - {{action}} {{kind}} {{tag}} · {{language}}{{#if skill}} · {{skill.path}}{{/if}}\n{{/each}}{{/each}}{{/if}}";
-const MODELS: &str = "{{#if models}}\n## Model rules\n{{#each models}}- {{role}} · `{{name}}`{{#if when}}: {{when}}{{/if}}\n{{/each}}{{/if}}";
-const INSTRUCTIONS: &str = "{{#if stack}}\n## Instructions\n{{#each stack}}- {{text}}\n{{/each}}{{/if}}";
-const YAML_SECTIONS: &str = "{{#if references}}\ndocuments:{{yaml.documents}}{{/if}}{{#if links}}\ncommunication:{{yaml.communication}}{{/if}}{{#if stack}}\ninstructions:{{yaml.instructions}}{{/if}}";
-const PRESET_ENTRY_ROLES: &str = "\nroles:{{yaml.roles}}\n{{#if links}}communication:{{yaml.communication}}\n{{/if}}{{#if stack}}instructions:{{yaml.instructions}}\n{{/if}}";
-/// The bundled entry, whose role list and sections are appended.
-const PRESET_ENTRY: &str = "SKILLs.yaml";
-
-fn markdown_sections(body: &str) -> String {
-    // A document that already places its model rules keeps them where they are.
-    let models = if body.contains("{{#if models}}") { "" } else { MODELS };
-    [REFERENCES, COMMUNICATION, models, INSTRUCTIONS].concat()
-}
-
-/// Cuts `text` at the first `marker`, together with a carriage return right before it.
-fn cut<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
-    let at = text.find(marker)?;
-    Some(text[..at].strip_suffix('\r').unwrap_or(&text[..at]))
-}
-
-fn is_yaml(path: &str) -> bool {
-    std::path::Path::new(path)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml"))
-}
-
-/// Body of a document made from an existing file: its text followed by the generated sections.
-/// `preset` marks the bundled preset files.
-pub fn seed_document(text: &str, path: &str, preset: bool) -> String {
-    if preset && path == PRESET_ENTRY {
-        let head = cut(text, "\nroles:").unwrap_or_else(|| text.trim_end_matches(['\r', '\n']));
-        return format!("{head}{PRESET_ENTRY_ROLES}");
+fn text(id: &str, heading: &str, body: &str) -> Block {
+    Block::Text {
+        id: id.into(),
+        heading: heading.into(),
+        body: body.into(),
     }
-    if is_yaml(path) {
-        return format!("{text}{YAML_SECTIONS}");
-    }
-    let sections = markdown_sections(text);
-    format!("{text}{sections}")
 }
 
-/// Default body of a new node, by kind.
+fn auto(id: &str, slot: AutoSlot, heading: &str, description: &str) -> Block {
+    Block::Auto {
+        id: id.into(),
+        slot,
+        heading: heading.into(),
+        description: description.into(),
+    }
+}
+
+pub fn default_blocks(kind: &str, yaml: bool) -> Vec<Block> {
+    if yaml || kind == "Entry" {
+        return vec![
+            text("b1", "rules", ""),
+            auto("b2", AutoSlot::Roles, "roles", ""),
+            auto("b3", AutoSlot::References, "documents", ""),
+            auto("b4", AutoSlot::Communication, "communication", ""),
+            auto("b5", AutoSlot::Instructions, "instructions", ""),
+        ];
+    }
+    match kind {
+        "Role" => vec![
+            text("b1", "역할", ""),
+            text("b2", "규칙", ""),
+            auto("b3", AutoSlot::References, "사용 가능한 스킬", ""),
+            auto("b4", AutoSlot::Communication, "통신", ""),
+            auto("b5", AutoSlot::Models, "모델 규칙", ""),
+            auto("b6", AutoSlot::Instructions, "지시 사항", ""),
+        ],
+        _ => vec![
+            text("b1", "", ""),
+            auto("b2", AutoSlot::References, "참조 문서", ""),
+            auto("b3", AutoSlot::Communication, "통신", ""),
+            auto("b4", AutoSlot::Instructions, "지시 사항", ""),
+        ],
+    }
+}
+
 pub fn templates() -> Templates {
-    let mut templates: Templates = [
-        ("Entry", "# {{name}}\n\nRoute each task to the appropriate role.\n"),
-        ("Role", "# {{name}}\n\n{{#if description}}{{description}}{{/if}}\n"),
-        ("Agent", "# {{name}}\n\nModel: `{{model}}`\n"),
-        ("Shared", "# {{name}}\n\n{{#if description}}{{description}}{{/if}}\n"),
-    ]
-    .into_iter()
-    .map(|(kind, body)| (kind, format!("{body}{}", markdown_sections(body))))
-    .collect();
-    for kind in ["Skill", "SharedSkill"] {
-        templates.insert(kind, templates["Shared"].clone());
+    let mut map = Templates::new();
+    for kind in ["Entry", "Role", "Agent", "Shared", "Skill", "SharedSkill"] {
+        map.insert(kind, default_blocks(kind, kind == "Entry"));
     }
-    templates.insert("YamlEntry", routing::ENTRY.into());
-    templates
+    map.insert("YamlEntry", default_blocks("Entry", true));
+    map
 }

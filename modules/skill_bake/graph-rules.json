@@ -1,9 +1,9 @@
 {
   "ports": 12,
   "children": {
-    "Shared": { "hosts": ["Role"] },
-    "Skill": { "hosts": ["Role"] },
-    "SharedSkill": { "hosts": ["Role"], "shared": true },
+    "Shared": { "hosts": ["Entry", "Role"] },
+    "Skill": { "hosts": ["Entry", "Role"] },
+    "SharedSkill": { "hosts": ["Entry", "Role"], "shared": true },
     "Model": { "hosts": ["Role"], "perHost": 1, "orchestrator": false },
     "Script": { "hosts": ["Entry", "Role", "Agent", "Shared", "Skill", "SharedSkill", "Model"], "shared": true }
   },

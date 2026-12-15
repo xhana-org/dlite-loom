@@ -8,7 +8,7 @@ import { native, quitApp, quitCancelled, watchQuit } from "../../services/native
 import { layoutSession } from "./state/layout";
 import { action, createEffect, onSettled, createMemo, createSignal, Show } from "solid-js";
 import { openProject, saveProject, type Target } from "../../services/files";
-import { seededSample } from "./state/routingSample";
+import { routingSample } from "./state/routingSample";
 import { work as w } from "./state/workspaceStore";
 import { register } from "./interactions/shortcuts";
 import * as css from "./FileBar.css";
@@ -102,7 +102,7 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
     try {
       if (op === "routing") {
         w.opening(true);
-        const data = await seededSample();
+        const data = routingSample();
         if (!await layouts.restore(data)) return;
         w.load(data);
         setSavedLayout(() => w.state.layoutRevision);
@@ -204,6 +204,12 @@ export function FileBar(props: { active: boolean; onExport: () => void }) {
         </span>
         <button disabled={busy()} onClick={() => void run("routing")}>
           <Plus/> 새 파이프라인
+        </button>
+        <button disabled={busy()} onClick={() => {
+          setBusy(() => true);
+          void w.saveUserPreset().then(() => setSaved(() => w.state.revision), failed).finally(() => setBusy(() => false));
+        }}>
+          프리셋 저장
         </button>
         {/* Project files and export are the desktop's own file dialogs. */}
         <Show when={native}>

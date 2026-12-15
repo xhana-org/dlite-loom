@@ -591,7 +591,7 @@ where
         };
         if let Some(entry) = submitted.as_mut() {
             entry.turn = s.turns;
-            entry.line = s.previous.as_deref().map_or(0, Frame::submission_line);
+            entry.before = s.previous.as_deref().map(|f| Arc::new(f.before_send())).unwrap_or_default();
             s.turns += 1;
         }
         let turn = submitted.as_ref().map_or(s.turns, |entry| entry.turn);
@@ -905,7 +905,7 @@ where
                 let mut entry = display::Submission::new(&line.text, origin);
                 if let Some(entry) = entry.as_mut() {
                     entry.turn = s.turns;
-                    entry.line = frame.submission_line();
+                    entry.before = Arc::new(frame.before_send());
                     s.turns += 1;
                 }
                 let turn = entry.as_ref().map_or(s.turns, |entry| entry.turn);
@@ -1167,6 +1167,104 @@ mod tests {
         assert_eq!(blocks[1]["kind"], "flow");
         assert_eq!(blocks[1]["start"], 0);
         assert_eq!(blocks[1]["owner"], 3);
+    }
+
+    /// The chat tail as (kind, submission, text) per block, read from the wire form.
+    fn tail_blocks(console: &Console<QuietShell>) -> Vec<(String, Option<String>, String)> {
+        let view = serde_json::to_value(console.chat("t", ChatCursor::default()).unwrap()).unwrap();
+        let tail = &view["tail"];
+        let rows = tail["rows"].as_array().unwrap();
+        tail["blocks"].as_array().unwrap().iter().map(|b| {
+            let (start, end) = (b["start"].as_u64().unwrap() as usize, b["end"].as_u64().unwrap() as usize);
+            let text = rows[start..end].iter()
+                .flat_map(|r| r["runs"].as_array().unwrap())
+                .map(|run| run["text"].as_str().unwrap())
+                .collect::<String>();
+            (b["kind"].as_str().unwrap().to_owned(), b["submission"].as_str().map(str::to_owned), text)
+        }).collect()
+    }
+
+    // An agent may render the echo of what was sent its own way (markdown taken as emphasis, a
+    // cut, a placeholder) and repaint the screen after sending. Where the reply is, and that it
+    // shows at all, follows from the write, not from finding the echo.
+    #[test]
+    fn a_reply_survives_an_echo_rendered_differently_wherever_the_composer_stood() {
+        let question = "안녕, 5*5표, 7*7표 9*9표 하나씩 만들어서 출력해주라";
+        let echoes = [
+            question.to_owned(),
+            "안녕, 5\x1b[3;35m5표, 7\x1b[0m7표 9*9표 하나씩 만들어서 출력해주라".to_owned(),
+            "[Pasted text #1]".to_owned(),
+        ];
+        let banner = ">_ OpenAI Codex (v0.177.4)\r\n   E:\\Projects\\test_bin\r\n\r\n⚠ Heads up, you have less than 25% of your weekly limit left.\r\n";
+        let mut reply = String::from("• 각 칸에 1부터 차례대로 넣었어요.\r\n");
+        for n in [5, 7, 9] {
+            reply += &format!("\r\n  {n}×{n} 표\r\n\r\n");
+            for r in 0..n {
+                reply += &(1..=n).map(|c| format!("{:>3}", r * n + c)).collect::<String>();
+                reply += "\r\n";
+            }
+        }
+        for composer in [9, 43, 44, 65] {
+            for echo in &echoes {
+                let console = Console::<QuietShell>::default();
+                console.start("t", 90, 70, None).unwrap();
+                let session = console.session("t").unwrap();
+                let feed = |text: &str| session.lock().unwrap().engine.lock().unwrap().feed(text.as_bytes());
+                session.lock().unwrap().running = Some(Running::new(Agent::Codex, None, 0));
+                feed(&format!("\x1b[H\x1b[J{banner}\x1b[{composer};1H› \x1b[2mAsk Codex to do anything\x1b[0m\x1b[{composer};3H"));
+                console.frame("t", true);
+                console.input("t", Input::Submit(question.into())).unwrap();
+                let deadline = Instant::now() + std::time::Duration::from_secs(2);
+                while session.lock().unwrap().submitted.lock().unwrap().entries.is_empty() {
+                    assert!(Instant::now() < deadline);
+                    thread::sleep(std::time::Duration::from_millis(1));
+                }
+                feed(&format!("\x1b[H\x1b[J{banner}\r\n\x1b[48;5;238m› {echo}\x1b[0m\r\n\r\n{reply}\x1b[68;1H› \x1b[2mAsk Codex to do anything\x1b[0m\x1b[68;3H"));
+                let blocks = tail_blocks(&console);
+                let case = format!("composer at {composer}, echo {echo:?}: {blocks:#?}");
+                let user = blocks.iter().position(|b| b.0 == "input").expect(&case);
+                assert_eq!(blocks[user].1.as_deref(), Some(question), "{case}");
+                let agent: String = blocks[user + 1..].iter().filter(|b| b.0 != "prompt").map(|b| b.2.as_str()).collect();
+                assert!(agent.contains("각 칸에") && agent.trim_end().ends_with("81"), "{case}");
+                // A rendered echo is still the user's, not part of the reply.
+                if !echo.starts_with('[') {
+                    assert!(!agent.contains("하나씩"), "{case}");
+                }
+                assert!(blocks.iter().all(|b| !b.2.contains("OpenAI Codex")), "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_later_turn_without_its_echo_owns_the_reply_painted_after_it() {
+        let console = Console::<QuietShell>::default();
+        console.start("t", 60, 20, None).unwrap();
+        let session = console.session("t").unwrap();
+        let feed = |text: &str| session.lock().unwrap().engine.lock().unwrap().feed(text.as_bytes());
+        let send = |text: &str, count: usize| {
+            console.input("t", Input::Submit(text.into())).unwrap();
+            let deadline = Instant::now() + std::time::Duration::from_secs(2);
+            while session.lock().unwrap().submitted.lock().unwrap().entries.len() < count {
+                assert!(Instant::now() < deadline);
+                thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        session.lock().unwrap().running = Some(Running::new(Agent::Codex, None, 0));
+        feed("\x1b[H\x1b[Jbanner\x1b[18;1H› \x1b[18;3H");
+        console.frame("t", true);
+        send("first", 1);
+        feed("\x1b[H\x1b[Jbanner\r\n\r\n› first\r\n\r\n• one\x1b[18;1H› \x1b[18;3H");
+        console.frame("t", true);
+        send("**second**", 2);
+        // A repaint shows no echo of the second question, only its reply.
+        feed("\x1b[H\x1b[Jbanner\r\n\r\n› first\r\n\r\n• one\r\n\r\n• two\x1b[18;1H› \x1b[18;3H");
+        let view = serde_json::to_value(console.chat("t", ChatCursor::default()).unwrap()).unwrap();
+        let blocks = tail_blocks(&console);
+        let turns = view["history"]["turns"].as_array().unwrap();
+        assert_eq!(turns.len(), 1, "{blocks:#?}");
+        assert_eq!(turns[0]["entries"][1]["rows"][0]["runs"][0]["text"], "• one");
+        let second = blocks.iter().position(|b| b.1.as_deref() == Some("**second**")).expect("second input");
+        assert!(blocks[second + 1..].iter().any(|b| b.2 == "• two"), "{blocks:#?}");
     }
 
     #[test]

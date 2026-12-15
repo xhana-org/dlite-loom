@@ -82,9 +82,9 @@ struct Activity {
 }
 
 #[derive(Deserialize)]
-struct Seed {
-    documents: Vec<(String, String)>,
-    preset: bool,
+struct SavePreset {
+    key: String,
+    preset: Option<skill_bake::Document>,
 }
 
 #[derive(Deserialize)]
@@ -319,10 +319,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             done(core.runtime.block_on(core.push.test(to, now_ms(), core.save_push())))
         }
         "templates" => ok(skill_bake::templates()),
-        "seed_documents" => {
-            let a: Seed = args(a)?;
-            ok(a.documents.iter().map(|(text, path)| skill_bake::seed_document(text, path, a.preset)).collect::<Vec<_>>())
-        }
         "graph_rules" => ok(skill_bake::graph_rules()),
         "bake" => {
             let a: Bake = args(a)?;
@@ -341,6 +337,21 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             done(core.data().access(Record::Layouts, |path| {
                 loom_file::update_app_json(path, |records: &mut skill_bake::Layouts| match a.layout {
                     Some(layout) => { records.insert(a.key, layout); }
+                    None => { records.remove(&a.key); }
+                })
+            }))
+        }
+        "load_preset" => {
+            let key = args::<LayoutKey>(a)?.key;
+            done(core.data().access(Record::Presets, |path| {
+                loom_file::read_app_json::<skill_bake::Presets>(path).map(|mut records| records.remove(&key))
+            }))
+        }
+        "save_preset" => {
+            let a: SavePreset = args(a)?;
+            done(core.data().access(Record::Presets, |path| {
+                loom_file::update_app_json(path, |records: &mut skill_bake::Presets| match a.preset {
+                    Some(preset) => { records.insert(a.key, preset); }
                     None => { records.remove(&a.key); }
                 })
             }))

@@ -1,4 +1,4 @@
-import { routingSample, seededBodies } from "./routingSample";
+import { defaultBlocksFor, presetId, routingSample } from "./routingSample";
 import { uniquePath, properties, type PropertyKind } from "./blocks";
 import { createStore, snapshot } from "solid-js";
 import {
@@ -11,14 +11,14 @@ import {
   rewire,
   setFormat,
   type Format,
-  firstLine,
-  stackable,
   removeScript,
   removeSelected,
   reorder,
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
 import type {
+  AutoSlot,
+  Block,
   DocumentNode,
   Edge,
   Item,
@@ -28,10 +28,10 @@ import type {
 } from "../../../services/bake";
 
 import type { External } from "../../../services/external";
-import { graphRules, seedDocuments, type GraphRules } from "../../../services/bake";
+import { graphRules, type GraphRules } from "../../../services/bake";
 import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
-import type { FileData } from "../../../services/files";
+import { loadPreset, savePreset, type FileData } from "../../../services/files";
 const initial = routingSample();
 function pickChoice(c: Pick<ModelChoice, "provider" | "model" | "effort">): ModelChoice {
   return { provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) };
@@ -49,13 +49,10 @@ const [state, update] = createStore({
 });
 {
   void graphRules().then((rules) => work.useRules(rules), () => {});
-  // The bundled documents open with their own text and receive the generated sections here.
-  const raw = new Map(initial.project.nodes.map((n) => [n.id, n.body]));
-  void seededBodies(initial.project).then((bodies) => update((s) => {
-    if (s.generation) return;
-    for (const n of s.project.nodes)
-      if (Object.hasOwn(bodies, n.id) && n.body === raw.get(n.id)) n.body = bodies[n.id];
-  }), () => {});
+  void loadPreset(presetId).then((saved) => {
+    if (!saved || state.generation || state.revision) return;
+    work.load(saved);
+  }, () => {});
 }
 function set(fn: (s: ReturnType<typeof sample>) => void) {
   update((s) => {
@@ -66,9 +63,14 @@ function set(fn: (s: ReturnType<typeof sample>) => void) {
 type Patch = Partial<
   Pick<
     DocumentNode,
-    "name" | "path" | "model" | "body" | "key" | "description" | "yaml"
+    "name" | "path" | "model" | "blocks" | "key" | "description" | "yaml"
   >
 >;
+const AUTO_SLOTS = new Set<AutoSlot>(["roles", "references", "communication", "models", "instructions"]);
+function ensureBlocks(n: DocumentNode): Block[] {
+  if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind, !!n.yaml);
+  return n.blocks;
+}
 function edit(fn: (n: DocumentNode) => void) {
   set((s) => {
     const n = s.project.nodes.find((n) => n.id === s.session.document);
@@ -186,47 +188,132 @@ export const work = {
   },
   async importDocuments(files: [string, string][]) {
     if (!files.length || state.opening) return;
-    const generation = state.generation;
-    // Without the host's answer the text stays as it is.
-    const bodies = await seedDocuments(files.map(([name, text]) => [text, name]), false).catch(() => []);
-    if (generation !== state.generation || state.opening) return;
     set((s) => {
-      for (const [i, [name, text]] of files.entries()) {
+      for (const [name, text] of files) {
         const path = uniquePath(name, s.project.nodes.map(n => n.path));
         addNode(s, "Skill");
         const n = s.project.nodes.at(-1)!;
-        Object.assign(n, { name: firstLine(text) ?? path, path, body: bodies[i] ?? text });
+        const blocks = defaultBlocksFor("Skill", false);
+        const first = blocks.find((b) => b.kind === "text");
+        if (first && first.kind === "text") first.body = text;
+        Object.assign(n, { name: path.replace(/\.[^.]+$/, ""), path, blocks });
       }
     });
   },
   useRules(rules: GraphRules) {
     update((s) => { s.rules = rules; });
   },
-  savePrompt(key:string, original:string, body:string, reset:boolean) {
-    edit(node => {
-      const defaults = {...node.promptDefaults};
-      if (reset) delete defaults[key];
-      else defaults[key] ??= original;
-      if (Object.keys(defaults).length) node.promptDefaults = defaults;
-      else delete node.promptDefaults;
-      node.body = body;
+  addBlock() {
+    edit((n) => {
+      const blocks = ensureBlocks(n);
+      let idx = blocks.length + 1;
+      while (blocks.some((b) => b.id === "b" + idx)) idx++;
+      const insertAt = blocks.findIndex((b) => b.kind === "auto");
+      const block: Block = { id: "b" + idx, kind: "text", heading: "", body: "" };
+      if (insertAt < 0) blocks.push(block);
+      else blocks.splice(insertAt, 0, block);
     });
+  },
+  updateBlock(blockId: string, patch: Partial<{ heading: string; body: string; description: string }>) {
+    edit((n) => {
+      const block = ensureBlocks(n).find((b) => b.id === blockId);
+      if (!block) return;
+      if (patch.heading !== undefined) block.heading = patch.heading;
+      if (block.kind === "text" && patch.body !== undefined) block.body = patch.body;
+      if (block.kind === "auto" && patch.description !== undefined) block.description = patch.description;
+    });
+  },
+  removeBlock(blockId: string) {
+    edit((n) => {
+      const blocks = ensureBlocks(n);
+      const target = blocks.find((b) => b.id === blockId);
+      if (!target || target.kind !== "text") return;
+      n.blocks = blocks.filter((b) => b.id !== blockId);
+    });
+  },
+  moveBlock(fromIndex: number, toIndex: number) {
+    edit((n) => {
+      const blocks = ensureBlocks(n);
+      if (fromIndex < 0 || toIndex < 0 || fromIndex >= blocks.length || toIndex >= blocks.length || fromIndex === toIndex) return;
+      const [moved] = blocks.splice(fromIndex, 1);
+      blocks.splice(toIndex, 0, moved!);
+    });
+  },
+  applyNodeJson(raw: string): string | null {
+    let parsed: unknown;
+    try {
+      const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+      parsed = JSON.parse(cleaned);
+    } catch {
+      return "유효한 JSON 형식이 아닙니다.";
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "JSON 객체여야 합니다.";
+    const obj = parsed as Record<string, unknown>;
+    if (!Array.isArray(obj.blocks)) return "blocks 배열이 필요합니다.";
+    const seen = new Set<string>();
+    const nextBlocks: Block[] = [];
+    for (let i = 0; i < obj.blocks.length; i++) {
+      const item = obj.blocks[i] as Record<string, unknown> | null;
+      if (!item || typeof item !== "object") return `${i + 1}번째 블록 형식이 올바르지 않습니다.`;
+      let id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `b${i + 1}`;
+      while (seen.has(id)) id += "_";
+      seen.add(id);
+      if (item.kind === "text") {
+        nextBlocks.push({
+          id,
+          kind: "text",
+          heading: typeof item.heading === "string" ? item.heading : "",
+          body: typeof item.body === "string" ? item.body : "",
+        });
+      } else if (item.kind === "auto" && typeof item.slot === "string" && AUTO_SLOTS.has(item.slot as AutoSlot)) {
+        nextBlocks.push({
+          id,
+          kind: "auto",
+          slot: item.slot as AutoSlot,
+          heading: typeof item.heading === "string" ? item.heading : "",
+          description: typeof item.description === "string" ? item.description : "",
+        });
+      } else {
+        return `${i + 1}번째 블록의 kind 또는 slot이 올바르지 않습니다.`;
+      }
+    }
+    edit((n) => {
+      if (typeof obj.name === "string" && obj.name.trim()) n.name = obj.name.trim();
+      if (typeof obj.description === "string") n.description = obj.description;
+      // Preserve any required auto slots missing from AI response
+      const defaults = defaultBlocksFor(n.kind, !!n.yaml);
+      for (const def of defaults) {
+        if (def.kind === "auto" && !nextBlocks.some((b) => b.kind === "auto" && b.slot === def.slot)) {
+          let id = def.id;
+          while (seen.has(id)) id += "_";
+          seen.add(id);
+          nextBlocks.push({ ...def, id });
+        }
+      }
+      n.blocks = nextBlocks;
+    });
+    return null;
+  },
+  async saveUserPreset() {
+    await savePreset(presetId, work.capture());
+  },
+  async resetUserPreset() {
+    await savePreset(presetId, null);
+    work.load(routingSample());
   },
   patch(p: Patch) {
     edit((n) => {
       Object.assign(n, p);
-      if (p.body !== undefined && stackable(state.rules, n.kind) && !n.named)
-        n.name = firstLine(p.body) ?? n.name;
     });
   },
   format(format: Format) {
     edit((n) => { if (n.kind !== "Model" && n.kind !== "Script") setFormat(n, format); });
   },
-  /** An empty name returns the node to following its document's first line. */
   rename(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
     edit((n) => {
-      n.named = !!name.trim();
-      n.name = n.named ? name : firstLine(n.body) || n.name;
+      n.name = trimmed;
     });
   },
   catalog(catalog: Provider[]) {

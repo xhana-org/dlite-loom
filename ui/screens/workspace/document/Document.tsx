@@ -1,297 +1,240 @@
-import { createEffect, createSignal, onSettled, Show } from "solid-js";
-import { bake, templates, type Result, type SourceBlock } from "../../../services/bake";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { bake, type AutoSlot, type Block, type Result } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
+import { bundledBlockDefault, defaultBlocksFor } from "../state/routingSample";
 import { formatLabel, property } from "../state/blocks";
+import { buildAskAiPrompt } from "./askAi";
 import * as css from "./Document.css";
-import { mountPrompt, type Prompt } from "./Prompt";
-import { attachGrip } from "./reorder";
 import { Catalog } from "./Catalog";
 
-const names: Record<string,string> = {
-  reportDirectory:"보고서 경로", reportExtension:"보고서 확장자", reportFile:"파일 보고",
-  name:"이름", model:"모델", description:"설명", references:"참조 문서", links:"통신", stack:"기능 스택", models:"모델 규칙",
-  "yaml.roles":"역할 목록", "yaml.name":"이름", "yaml.documents":"참조 문서",
-  "yaml.communication":"통신", "yaml.instructions":"기능 스택",
+const slotLabels: Record<AutoSlot, string> = {
+  roles: "역할 목록",
+  references: "참조 문서",
+  communication: "통신",
+  models: "모델 규칙",
+  instructions: "기능 스택",
 };
-
-function serialize(root: Node): string {
-  if (root instanceof HTMLElement && root.dataset.source !== undefined) return root.dataset.source;
-  if (root.nodeType === Node.TEXT_NODE) return root.textContent ?? "";
-  if (root instanceof HTMLBRElement) return "\n";
-  return Array.from(root.childNodes, (child,i) =>
-    (i && child instanceof HTMLDivElement ? "\n" : "") + serialize(child)).join("");
-}
-
-// The source as the backend cut it; without a bake the whole source is plain text.
-function sourceBlocks(source: string, result?: Result) {
-  const blocks: SourceBlock[] = result?.blocks.length ? result.blocks : [{start:0, end:source.length}];
-  return blocks.map(({start, end, key, prompt: p}) => ({
-    key,
-    source: source.slice(start, end),
-    prompt: p && ({before:source.slice(start,p.start), text:source.slice(p.start,p.end),
-      after:source.slice(p.end,end), yaml:p.yaml} satisfies Prompt),
-  }));
-}
-
-function focusWriting(e:FocusEvent & {currentTarget:HTMLDivElement}) {
-  const field = e.currentTarget;
-  if (e.target === field && field.matches(":focus-visible"))
-    field.contentEditable = field.classList.contains(css.body) ? "true" : "plaintext-only";
-}
-
-function beginWriting(e:MouseEvent & {currentTarget:HTMLDivElement}) {
-  const selection = window.getSelection();
-  if (!selection?.isCollapsed || (e.target as Element).closest("[data-source]")) return;
-  const field = e.currentTarget;
-  if (field.isContentEditable) return;
-  const caret = selection.anchorNode, offset = selection.anchorOffset;
-  field.contentEditable = field.classList.contains(css.body) ? "true" : "plaintext-only";
-  field.focus({preventScroll:true});
-  if (caret && field.contains(caret)) selection.collapse(caret,offset);
-}
 
 function Editor() {
   const id = w.state.session.document;
   const preview = () => w.state.session.mode === "preview";
-  const [output,setOutput] = createSignal("");
+  const [result, setResult] = createSignal<Result | undefined>();
   const [error, setError] = createSignal("");
-  let paper!: HTMLDivElement;
-  let ready = false, revision = 0, composing = false;
-  let rendered = "";
-  let paintedRevision = -1;
-  function commit() {
-    if (preview() || !ready || w.node?.id !== id || composing || paper.dataset.dragging) return;
-    const text = serialize(paper);
-    if (text === rendered) return;
-    rendered = text;
-    paintedRevision = -1;
-    w.patch({body:text});
+  const [copied, setCopied] = createSignal(false);
+  const [importOpen, setImportOpen] = createSignal(false);
+  const [importText, setImportText] = createSignal("");
+  const [importError, setImportError] = createSignal("");
+  let fileInput: HTMLInputElement | undefined;
+  let revision = 0;
+
+  const blocks = createMemo<Block[]>(() => {
+    const n = w.node;
+    if (!n) return [];
+    return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind, !!n.yaml);
+  });
+
+  function openDocument(target: string) {
+    if (!w.state.project.nodes.some((n) => n.id === target)) return;
+    w.send({ type: "select", id: target });
+    w.send({ type: "edit" });
   }
-  function openDocument(target:string) {
-    if (!w.state.project.nodes.some(n => n.id === target)) return;
-    commit();
-    window.getSelection()?.removeAllRanges();
-    w.send({type:"select",id:target});
-    w.send({type:"edit"});
-  }
-  function addParagraph() {
-    if (!ready || preview()) return;
-    const line = document.createElement("span");
-    line.className = css.paragraph;
-    line.append(document.createTextNode("\n\n"));
-    const anchor = paper.querySelector(":scope > [data-label]");
-    if (anchor ? anchor.previousSibling : paper.lastChild) {
-      paper.insertBefore(document.createTextNode("\n\n"),anchor);
-    }
-    paper.insertBefore(line,anchor);
-    attachGrip(line,reordered);
-    paper.contentEditable = "true";
-    paper.focus();
-    window.getSelection()?.collapse(line.lastChild,0);
-    commit();
-  }
-  function reordered() {
-    const chunks = Array.from(paper.childNodes, serialize);
-    let text = "";
-    for (const chunk of chunks) {
-      if (text && chunk && !text.endsWith("\n") && !/^\r?\n/.test(chunk)) text += "\n\n";
-      text += chunk;
-    }
-    if (text === rendered) return;
-    paper.contentEditable = "false";
-    rendered = text;
-    paintedRevision = -1;
-    w.patch({body:text});
-  }
-  function paint(source: string, result?: Result) {
-    const fragment = document.createDocumentFragment();
-    let paragraph: HTMLSpanElement | undefined;
-    function appendInline(child: string | Node) {
-      if (!paragraph) {
-        paragraph = document.createElement("span");
-        paragraph.className = css.paragraph;
-        fragment.append(paragraph);
-      }
-      paragraph.append(child);
-    }
-    let binding = 0;
-    const occurrences = new Map<string,number>();
-    for (const block of sourceBlocks(source, result)) {
-      if (block.key !== undefined) {
-        const span = document.createElement("span");
-        span.contentEditable = "false";
-        span.dataset.source = block.source;
-        span.className = css.binding;
-        span.title = names[block.key] ?? "연결된 값";
-        const index = binding++;
-        const value = result?.bindings[index];
-        const prompt = block.prompt;
-        if (prompt) {
-          span.className = css.block;
-          span.dataset.label = span.title + " - 자동 주입 됨";
-          const ordinal = occurrences.get(block.key) ?? 0;
-          occurrences.set(block.key,ordinal+1);
-          const key = block.key+"-"+ordinal;
-          const original = w.node?.promptDefaults?.[key] ?? prompt.text;
-          mountPrompt(span,prompt,original,(next,reset) => {
-            if (id !== w.node?.id || span.dataset.source === next) return;
-            span.dataset.source = next;
-            rendered = serialize(paper);
-            paintedRevision = -1;
-            w.savePrompt(key,original,rendered,reset);
-          });
-        }
-        const rows = result?.rows[index] ?? [];
-        if (rows.length && result) {
-          for (const {start,end,target,kind,delivery} of rows) {
-            const item = document.createElement("span");
-            item.className = css.blockItem;
-            const label = kind === "ReportDirectory" ? "보고서 경로" : property(kind)?.label;
-            if (label) {
-              const heading = document.createElement("strong");
-              heading.className = css.language;
-              heading.textContent = label;
-              item.append(heading);
-            }
-            const text = result.text.slice(start,end).trim();
-            const owner = delivery && target ? w.state.project.nodes.find(n => n.id === target)?.name : undefined;
-            item.append(delivery ? [owner,formatLabel(delivery)].filter(Boolean).join(" · ") : text);
-            if (target) {
-              item.dataset.target = target;
-              item.ondblclick = e => { e.stopPropagation(); openDocument(target); };
-            }
-            span.append(item);
-          }
-          if (rows.length === 1 && rows[0]?.target) {
-            const target = rows[0].target;
-            span.ondblclick = () => openDocument(target);
-          }
-        } else if (prompt) {
-          if (value && !value.includes(prompt.text)) span.append(value);
-        } else span.textContent = value ?? span.title;
-        span.hidden = value === "";
-        if (span.dataset.label !== undefined) {
-          paragraph = undefined;
-          fragment.append(span);
-        } else appendInline(span);
-        continue;
-      }
-      for (const piece of block.source.split(/((?:\r?\n){2,})/)) {
-        if (!piece) continue;
-        appendInline(piece);
-        if (/^(?:\r?\n){2,}$/.test(piece)) paragraph = undefined;
-      }
-    }
-    for (const child of Array.from(fragment.children)) {
-      if (child instanceof HTMLElement && !child.hidden && (child.dataset.label || child.textContent?.trim()))
-        attachGrip(child,reordered);
-    }
-    paper.replaceChildren(fragment);
-    rendered = source;
-    ready = true;
-  }
+
   async function refresh() {
     const ticket = ++revision;
-    const snapshotRevision = w.state.revision;
     const project = w.capture().project;
-    const node = project.nodes.find(n => n.id === id);
-    if (!node) return;
+    if (!project.nodes.some((n) => n.id === id)) return;
     try {
-      const source = node.body ?? (await templates())[node.yaml ? "YamlEntry" : node.kind];
-      const result = await bake(project,id);
-      if (ticket !== revision || w.node?.id !== id || !paper.isConnected) return;
-      setOutput(() => result?.text ?? "");
-      const selection = window.getSelection();
-      if (ready && (paper.dataset.dragging || paper.contains(document.activeElement) || composing ||
-          (selection && !selection.isCollapsed && selection.containsNode(paper,true)))) return;
-      if (!ready || snapshotRevision !== paintedRevision || source !== rendered || paintedRevision < 0) {
-        paint(source,result);
-        paintedRevision = snapshotRevision;
-      }
-      setError(() => result?.issues.length ? "연결 또는 문서 값을 확인하세요" : "");
+      const next = await bake(project, id);
+      if (ticket !== revision || w.node?.id !== id) return;
+      setResult(() => next);
+      setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));
     } catch {
       if (ticket === revision) setError(() => "문서를 불러올 수 없습니다.");
     }
   }
-  // The body is tracked too: the bundled preset receives its generated sections after it opens.
-  createEffect(() => [w.state.revision, preview(), w.node?.body], () => {
-    if (ready && paper.contains(document.activeElement)) return;
-    const timer = setTimeout(() => void refresh(), 60);
+
+  createEffect(() => [w.state.revision, preview()], () => {
+    const timer = setTimeout(() => void refresh(), 50);
     return () => clearTimeout(timer);
   });
-  onSettled(() => { void refresh(); return () => { revision++; }; });
+  onSettled(() => {
+    void refresh();
+    return () => { revision++; };
+  });
+
+  async function copyForAi() {
+    const node = w.node;
+    if (!node) return;
+    try {
+      await navigator.clipboard.writeText(buildAskAiPrompt(node));
+      setCopied(() => true);
+      setTimeout(() => setCopied(() => false), 1500);
+    } catch {
+      setError(() => "클립보드에 복사하지 못했습니다.");
+    }
+  }
+
+  function applyImport() {
+    const issue = w.applyNodeJson(importText());
+    if (issue) {
+      setImportError(() => issue);
+      return;
+    }
+    setImportError(() => "");
+    setImportText(() => "");
+    setImportOpen(() => false);
+  }
+
+  async function loadJsonFile(file?: File) {
+    if (!file) return;
+    setImportText(() => "");
+    const text = await file.text();
+    setImportText(() => text);
+    setImportError(() => "");
+  }
+
   return <>
     <div class={css.bar}>
       <strong class={css.grow}>{w.node?.path}</strong>
-      <Show when={error()}><span role="alert">{error()}</span></Show>
-      <Show when={!preview()}><button onClick={addParagraph}>＋ 본문 블록</button></Show>
+      <Show when={error()}><span role="alert" class={css.errorText}>{error()}</span></Show>
+      <Show when={!preview()}>
+        <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
+        <button type="button" onClick={() => void copyForAi()}>
+          {copied() ? "복사됨" : "AI에게 묻기"}
+        </button>
+        <button type="button" onClick={() => { setImportOpen((v) => !v); setImportError(() => ""); }}>
+          JSON 적용
+        </button>
+      </Show>
       <div role="group" aria-label="문서 보기" class={css.toggle} data-preview={preview() ? "true" : "false"}>
-        <button aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({type:"edit"})}>블록뷰</button>
+        <button aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({ type: "edit" })}>블록뷰</button>
         <button aria-pressed={preview() ? "true" : "false"}
-          onClick={() => { commit(); w.send({type:"preview"}); void refresh(); }}>미리보기</button>
+          onClick={() => { w.send({ type: "preview" }); void refresh(); }}>미리보기</button>
       </div>
     </div>
-    <Show when={preview()}><div class={css.paper} aria-label="미리보기">{output()}</div></Show>
-    <div hidden={preview()} class={css.paper}
-      onPointerDown={e => {
-        const active = document.activeElement;
-        if (active instanceof HTMLElement && active.isContentEditable && e.currentTarget.contains(active)
-            && !composing && e.button === 0 && !e.shiftKey) active.blur();
-      }}
-      onCopy={e => {
-        const selection = window.getSelection();
-        if (!e.clipboardData || !selection || selection.isCollapsed || !selection.rangeCount) return;
-        const range = selection.getRangeAt(0);
-        if (!e.currentTarget.contains(range.commonAncestorContainer)) return;
-        const text = selection.toString();
-        if (!text) return;
-        e.preventDefault();
-        e.clipboardData.setData("text/plain",text);
-      }}>
-      <Show when={w.node?.kind !== "Entry"}>
-        <div class={[css.block,css.metadata]} role="group" aria-label="문서 제목과 설명" data-label="문서 정보">
-          <div class={css.title} aria-label="문서 제목" role="textbox" tabindex={0}
-            onClick={beginWriting} onFocusIn={focusWriting}
-            onBeforeInput={e => { if (e.inputType === "insertParagraph") e.preventDefault(); }}
-            onBlur={e => {
-              const field = e.currentTarget;
-              field.contentEditable = "false";
-              w.rename(field.innerText.trim());
-            }}>{w.node?.name}</div>
-          <div class={css.description} aria-label="문서 설명" role="textbox" tabindex={0}
-            onClick={beginWriting} onFocusIn={focusWriting}
-            onBlur={e => {
-              const field = e.currentTarget;
-              field.contentEditable = "false";
-              w.patch({description:field.innerText});
-            }}>{w.node?.description ?? ""}</div>
+
+    <Show when={preview()}>
+      <div class={css.paper} aria-label="미리보기">{result()?.text ?? ""}</div>
+    </Show>
+
+    <div hidden={preview()} class={css.paper}>
+      <Show when={importOpen()}>
+        <div class={css.importBox} role="region" aria-label="AI JSON 적용">
+          <div class={css.cardHead}>
+            <span class={css.badge}>AI 응답 JSON 붙여넣기 또는 파일 열기</span>
+            <div class={css.actions}>
+              <input ref={fileInput} type="file" accept=".json,application/json" hidden
+                onChange={(e) => void loadJsonFile(e.currentTarget.files?.[0])} />
+              <button type="button" onClick={() => fileInput?.click()}>파일 선택</button>
+              <button type="button" onClick={applyImport}>적용</button>
+              <button type="button" onClick={() => setImportOpen(() => false)}>취소</button>
+            </div>
+          </div>
+          <textarea class={css.textarea} rows={6} spellcheck={false}
+            placeholder='{"name": "...", "description": "...", "blocks": [...]}'
+            value={importText()}
+            onInput={(e) => setImportText(() => e.currentTarget.value)} />
+          <Show when={importError()}>
+            <span role="alert" class={css.errorText}>{importError()}</span>
+          </Show>
         </div>
       </Show>
-      <div ref={paper} class={css.body} role="textbox" aria-label="문서 편집" aria-multiline="true"
-      tabindex={0} spellcheck={false} onClick={beginWriting} onFocusIn={focusWriting}
-      onCompositionStart={() => { composing = true; }}
-      onCompositionEnd={() => { composing = false; commit(); }}
-      onInput={e => { if (e.target === paper) commit(); }}
-      onFocusOut={e => { if (e.target === paper) { commit(); paper.contentEditable = "false"; } if (!paper.contains(e.relatedTarget as Node | null)) void refresh(); }}
-      onPaste={e => {
-        if (e.target !== paper) return;
-        e.preventDefault();
-        document.execCommand("insertText",false,e.clipboardData?.getData("text/plain") ?? "");
-      }}
-      onBeforeInput={e => {
-        if (e.target !== paper) return;
-        if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") {
-          e.preventDefault();
-          document.execCommand("insertText",false,"\n");
-        }
-      }}
-      />
+
+      <div class={css.stack}>
+        <div class={css.card} role="group" aria-label="문서 정보">
+          <span class={css.badge}>문서 정보 · 상위 문서에 주입되는 제목과 설명</span>
+          <input class={css.titleInput} aria-label="문서 제목" placeholder="문서 제목"
+            value={w.node?.name ?? ""}
+            onInput={(e) => w.rename(e.currentTarget.value)} />
+          <input class={css.field} aria-label="문서 설명" placeholder="상위 문서에 표시될 한 줄 설명"
+            value={w.node?.description ?? ""}
+            onInput={(e) => w.patch({ description: e.currentTarget.value })} />
+        </div>
+
+        <For each={blocks()}>
+          {(block, index) => {
+            const total = () => blocks().length;
+            if (block.kind === "text") {
+              return (
+                <div class={css.card} role="group" aria-label={block.heading || "본문 블록"}>
+                  <div class={css.cardHead}>
+                    <input class={css.headingInput} aria-label="블록 제목" placeholder="블록 제목 (선택)"
+                      value={block.heading}
+                      onInput={(e) => w.updateBlock(block.id, { heading: e.currentTarget.value })} />
+                    <div class={css.actions}>
+                      <button type="button" aria-label="위로 이동" disabled={index() === 0}
+                        onClick={() => w.moveBlock(index(), index() - 1)}>↑</button>
+                      <button type="button" aria-label="아래로 이동" disabled={index() === total() - 1}
+                        onClick={() => w.moveBlock(index(), index() + 1)}>↓</button>
+                      <button type="button" onClick={() => w.removeBlock(block.id)}>삭제</button>
+                    </div>
+                  </div>
+                  <textarea class={css.textarea} aria-label="블록 본문" placeholder="내용 입력" spellcheck={false}
+                    value={block.body}
+                    onInput={(e) => w.updateBlock(block.id, { body: e.currentTarget.value })} />
+                </div>
+              );
+            }
+            const items = () => result()?.slots[block.slot] ?? [];
+            const def = () => {
+              const n = w.node;
+              if (!n) return undefined;
+              const d = bundledBlockDefault(n.id, block.id, n.kind, !!n.yaml);
+              return d?.kind === "auto" ? d : undefined;
+            };
+            return (
+              <div class={css.card} role="group" aria-label={slotLabels[block.slot]}>
+                <div class={css.cardHead}>
+                  <span class={css.badge}>{slotLabels[block.slot]} · 자동 주입 됨</span>
+                  <div class={css.actions}>
+                    <button type="button" aria-label="위로 이동" disabled={index() === 0}
+                      onClick={() => w.moveBlock(index(), index() - 1)}>↑</button>
+                    <button type="button" aria-label="아래로 이동" disabled={index() === total() - 1}
+                      onClick={() => w.moveBlock(index(), index() + 1)}>↓</button>
+                    <button type="button" onClick={() => {
+                      const d = def();
+                      if (d) w.updateBlock(block.id, { heading: d.heading, description: d.description });
+                    }}>리셋</button>
+                  </div>
+                </div>
+                <input class={css.headingInput} aria-label="자동 블록 제목" placeholder="블록 제목"
+                  value={block.heading}
+                  onInput={(e) => w.updateBlock(block.id, { heading: e.currentTarget.value })} />
+                <textarea class={css.textarea} aria-label="자동 블록 설명" placeholder="자동 주입 항목 앞에 들어갈 안내 설명 (선택)"
+                  rows={1} spellcheck={false}
+                  value={block.description}
+                  onInput={(e) => w.updateBlock(block.id, { description: e.currentTarget.value })} />
+                <Show when={items().length > 0} fallback={<span class={css.emptyHint}>연결된 항목 없음 (내보내기 시 자동 생략)</span>}>
+                  <For each={items()}>
+                    {(item) => {
+                      const label = item.kind === "ReportDirectory" ? "보고서 경로" : property(item.kind ?? null)?.label;
+                      const owner = item.delivery && item.target
+                        ? w.state.project.nodes.find((n) => n.id === item.target)?.name
+                        : undefined;
+                      const text = item.delivery
+                        ? [owner, formatLabel(item.delivery)].filter(Boolean).join(" · ")
+                        : item.text;
+                      return (
+                        <div class={css.blockItem}
+                          onDblClick={() => { if (item.target) openDocument(item.target); }}>
+                          <Show when={label}><strong class={css.language}>{label}</strong></Show>
+                          {text}
+                        </div>
+                      );
+                    }}
+                  </For>
+                </Show>
+              </div>
+            );
+          }}
+        </For>
+      </div>
     </div>
   </>;
 }
 
 export function Document() {
   return <Show when={w.node?.id} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
-    {(_id) => <Show when={w.node?.kind === "Model"} fallback={<Editor/>}><Catalog/></Show>}
+    {(_id) => <Show when={w.node?.kind === "Model"} fallback={<Editor />}><Catalog /></Show>}
   </Show>;
 }

@@ -77,14 +77,6 @@ fn text(row: &Row) -> String {
     row.runs.iter().map(|r| r.text.as_str()).collect()
 }
 
-fn last_content(frame: &Frame) -> usize {
-    frame
-        .rows
-        .iter()
-        .rposition(|r| r.runs.iter().any(|run| !run.text.trim().is_empty()))
-        .map_or(0, |i| i + 1)
-}
-
 fn hash(s: &str) -> u64 {
     let mut h = DefaultHasher::new();
     s.hash(&mut h);
@@ -233,8 +225,9 @@ pub(crate) struct Startup {
     signals: Vec<Signal>,
     dismissed: Option<Control>,
     arrow: Option<Instant>,
-    /// Hide the launch screen only until a submission is visible.
-    before: Option<usize>,
+    /// The launch screen as the first submission was written over it. Only what it held
+    /// stays hidden; everything painted since belongs to the conversation.
+    before: Option<std::sync::Arc<super::chat::Before>>,
     /// Lower bound on submission ids belonging to this conversation.
     pub(crate) from_turn: Option<u64>,
     /// The agent the user started by typing its command, when this window did not start it.
@@ -310,27 +303,10 @@ impl Startup {
 
     pub fn start(&mut self, screen: Option<&Frame>) {
         self.started = true;
-        if let Some(frame) = screen {
-            self.before = Some(frame.first
-                + frame
-                .blocks
-                .iter()
-                .rfind(|b| b.kind == "prompt")
-                .map_or_else(
-                    || {
-                        frame
-                            .cursor
-                            .map_or_else(|| last_content(frame).saturating_sub(1), |c| c.0)
-                    },
-                    |b| b.start,
-                ));
-        }
+        self.before = screen.map(|frame| std::sync::Arc::new(frame.before_send()));
     }
 
     pub fn observe(&mut self, previous: Option<&Frame>, frame: &Frame, now: Instant) -> bool {
-        if self.started && self.before.is_some() && self.first_echo(frame).is_some() {
-            self.before = None;
-        }
         let old = self.menu;
         let navigating = self.arrow.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(800));
         // Only visible rows after the last input or editor can present a new control.
@@ -421,13 +397,27 @@ impl Startup {
         frame.blocks.iter().find(|b| b.turn.is_some_and(|id| id >= first)).map(|b| b.start)
     }
 
+    /// The first row painted since the conversation's first submission, from the write
+    /// alone: an agent that renders, clips or repaints its echo still shows its reply.
+    fn first_fresh(&self, frame: &Frame) -> Option<usize> {
+        let fresh = self.before.as_deref()?.fresh(frame.first, &frame.rows);
+        Some(frame.blocks.iter()
+            .filter(|b| !matches!(b.kind, "gap" | "status"))
+            .flat_map(|b| b.start..b.end)
+            .find(|&i| fresh(i))
+            .unwrap_or(frame.rows.len()))
+    }
+
     pub fn present(&self, frame: &mut Frame) {
         if frame.ended {
             return;
         }
         if self.started {
-            let before = self.first_echo(frame)
-                .or_else(|| self.before.map(|line| line.saturating_sub(frame.first)))
+            // Nothing above the conversation's first echo answers it; below that, the
+            // echo decides nothing.
+            let before = self.first_echo(frame).into_iter()
+                .chain(self.first_fresh(frame))
+                .min()
                 .unwrap_or(0);
             let limit = self.menu.map_or(frame.rows.len(), |c| c.start);
             frame.blocks.retain_mut(|block| {

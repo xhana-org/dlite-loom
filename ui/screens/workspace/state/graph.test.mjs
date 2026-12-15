@@ -19,7 +19,7 @@ const rules = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-rule
 test("connect, cancel, remove endpoint, preserve overrides and mode", () => {
   const s = sample(rules);
   const role = s.project.nodes[1];
-  role.body = "custom {{name}}";
+  role.blocks = [{ id: "b1", kind: "text", heading: "", body: "custom" }];
   transition(s.session, { type: "connect" });
   transition(s.session, { type: "cancel" });
   choose(s, "e");
@@ -102,17 +102,16 @@ test("Bundled graph preserves document structure", () => {
   assert.deepEqual(nodes.find(n => n.id === "lead").docked, ["delegate","manage"]);
   assert.equal(nodes.find(n => n.id === "delegate").name, "작업 위임");
   const lead = nodes.find(n => n.id === "lead");
-  assert.ok(!lead.body.includes("{{#if models}}"));
+  assert.ok(Array.isArray(lead.blocks) && lead.blocks.some(b => b.kind === "auto" && b.slot === "models"));
   assert.equal(nodes.find(n => n.id === "models").choices.length, 7);
 });
 
-test("imported text stays intact and duplicate paths are disambiguated", async () => {
-  const text = "## Role\r\n\r\n- <agent> · Korean\r\n";
-  // Outside the desktop app there is no bake, so the generated sections are not added.
+test("imported text wraps in a text block and duplicate paths are disambiguated", async () => {
+  const text = "Custom guide text";
   await work.importDocuments([["guide.md",text],["guide.md",text]]);
   flush();
   assert.equal(work.node.path,"guide-2.md");
-  assert.equal(work.node.body,text);
+  assert.equal(work.node.blocks.find(b => b.kind === "text")?.body, text);
 });
 
 test("dock and connect answers match the shared skill_bake cases", async () => {
@@ -138,7 +137,7 @@ test("live preview tracks nested changes and keeps the original document", () =>
     const before = input();
     work.selectEdge(before.edges[1]);
     flush();
-    work.patch({ body: "Custom {{name}}" });
+    work.patch({ blocks: [{ id: "b1", kind: "text", heading: "규칙", body: "Custom" }] });
     work.send({ type: "preview" });
     flush();
     work.connection({ response: "French" });
@@ -162,7 +161,7 @@ test("live preview tracks nested changes and keeps the original document", () =>
     work.pick("r");
     work.send({ type: "edit" });
     flush();
-    assert.equal(work.node.body, "Custom {{name}}");
+    assert.equal(work.node.blocks[0].body, "Custom");
     dispose();
   });
 });
@@ -197,16 +196,20 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   assert.ok(work.dock("delegate", "lead", "worker", false, { x: 0, y: 0 }));
   flush();
   assert.ok(!docked("lead").includes("delegate"));
-  work.patch({ body: "# Renamed by heading\n" });
-  flush();
-  assert.equal(work.node.name, "Renamed by heading");
   work.rename("Custom");
-  work.patch({ body: "# Other\n" });
   flush();
   assert.equal(work.node.name, "Custom");
-  work.rename("");
+  const err = work.applyNodeJson(JSON.stringify({
+    name: "AI Skill",
+    description: "AI 설명",
+    blocks: [{ id: "t1", kind: "text", heading: "규칙", body: "본문" }],
+  }));
   flush();
-  assert.equal(work.node.name, "Other");
+  assert.equal(err, null);
+  assert.equal(work.node.name, "AI Skill");
+  assert.equal(work.node.description, "AI 설명");
+  assert.ok(work.node.blocks.some(b => b.kind === "text" && b.body === "본문"));
+  assert.ok(work.node.blocks.some(b => b.kind === "auto" && b.slot === "instructions"));
 });
 
 test("independent script features can be attached and removed without losing siblings", () => {

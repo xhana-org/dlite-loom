@@ -170,6 +170,61 @@ fn footer(lines: &[Line], cursor: usize) -> std::ops::Range<usize> {
     start..cursor
 }
 
+/// A row's text as one value, 0 when the row is blank.
+pub(super) fn content(row: &Row) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let text: String = row.runs.iter().map(|r| r.text.as_str()).collect();
+    let text = text.trim();
+    if text.is_empty() {
+        return 0;
+    }
+    let mut h = std::hash::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish().max(1)
+}
+
+/// The screen as it stood when a submission was written. Whatever the submission causes is
+/// painted afterwards, in space the screen did not occupy then: blank rows, the composer and
+/// what lies below it. A row there whose text the screen did not hold is the submission's
+/// output, however the agent renders or repaints it; nothing here depends on its echo.
+#[derive(Default, Debug)]
+pub(crate) struct Before {
+    /// Session line of the composer.
+    composer: usize,
+    /// Session line of `rows[0]`, the first visible row.
+    top: usize,
+    /// `content` of each visible row.
+    rows: Vec<u64>,
+}
+
+impl Before {
+    pub(super) fn new(composer: usize, top: usize, rows: Vec<u64>) -> Self {
+        Self { composer, top, rows }
+    }
+
+    /// Which of `rows`, whose first is session line `first`, were painted after the submission.
+    /// A row the screen held above the composer, even redrawn in place, is earlier output, as
+    /// long as the screen still shows any of what it held there: a screen replaced outright
+    /// keeps no positions, only texts to compare.
+    pub(super) fn fresh<'a>(&'a self, first: usize, rows: &'a [Row]) -> impl Fn(usize) -> bool + 'a {
+        let held = self.composer.saturating_sub(self.top).min(self.rows.len());
+        let anchored = self.rows[..held].iter().enumerate().any(|(i, &text)| {
+            text != 0
+                && (self.top + i).checked_sub(first).and_then(|at| rows.get(at)).is_some_and(|r| content(r) == text)
+        });
+        move |i| {
+            let line = first + i;
+            let free = !anchored
+                || line >= self.composer
+                || line.checked_sub(self.top).and_then(|j| self.rows.get(j)) == Some(&0);
+            free && {
+                let text = content(&rows[i]);
+                text != 0 && !self.rows.contains(&text)
+            }
+        }
+    }
+}
+
 // The write log owns the message. The digest only helps locate an optional terminal echo.
 #[derive(Clone)]
 pub(crate) struct Submission {
@@ -177,7 +232,8 @@ pub(crate) struct Submission {
     digest: u64,
     /// Send order within the session; not part of the identity.
     pub(crate) turn: u64,
-    pub(crate) line: usize,
+    /// The screen when it was written: where its output can begin.
+    pub(crate) before: std::sync::Arc<Before>,
     pub(crate) origin: ChatOrigin,
     pub(crate) text: std::sync::Arc<str>,
 }
@@ -196,7 +252,7 @@ impl Submission {
             count,
             digest: std::hash::Hasher::finish(&hash),
             turn: 0,
-            line: 0,
+            before: Default::default(),
             origin,
             text: text.into(),
         })
@@ -261,6 +317,14 @@ fn echoes(lines: &[Line], log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) 
                 matched = Some((order, index, start + offset + 1));
             }
         }
+        // An echo the agent rendered rather than repeated: the newest unmatched submission whose
+        // words it shows. It only keeps the echo out of the reply; the reply's place comes from
+        // the write log (`Before`), whether or not any echo is found.
+        if matched.is_none() && !super::startup::choice(lines, start) {
+            matched = log[..bound].iter().enumerate().rev().find_map(|(index, s)| {
+                rendered(&s.text, first, &lines[start + 1..limit]).map(|rows| (true, index, start + rows))
+            });
+        }
         if let Some((order, index, end)) = matched {
             ends[start..end].fill(end);
             turns[start] = Some(log[index].turn);
@@ -271,6 +335,29 @@ fn echoes(lines: &[Line], log: &[Submission]) -> (Vec<usize>, Vec<Option<u64>>) 
         limit = start;
     }
     (ends, turns)
+}
+
+/// Rows, from an input row whose text after the mark is `first`, that show `sent` as the agent
+/// rendered it. Rendering can turn marks into styling, break lines, or cut the end, but never
+/// adds words: the letters and digits shown, read on across rows, start the submission's own,
+/// and cover at least half of them. Punctuation and symbols may differ either way.
+fn rendered(sent: &str, first: &str, rest: &[Line]) -> Option<usize> {
+    let words = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).collect::<Vec<_>>();
+    let sent = words(sent);
+    let mut shown = 0;
+    let mut rows = 0;
+    for (n, part) in std::iter::once(first).chain(rest.iter().map(|l| l.text.trim())).enumerate() {
+        if part.is_empty() || n > 0 && (prompt(part).is_some() || patterns().input_tail(part).is_some()) {
+            break;
+        }
+        let part = words(part);
+        if part.is_empty() || !sent[shown..].starts_with(&part) {
+            break;
+        }
+        shown += part.len();
+        rows = n + 1;
+    }
+    (shown > 0 && shown * 2 >= sent.len()).then_some(rows)
 }
 
 // A structured result can finish on a later paint. Only compare the heading

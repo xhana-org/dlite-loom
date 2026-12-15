@@ -1,6 +1,11 @@
 import { call } from "./host";
 
 export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script";
+export type AutoSlot = "roles" | "references" | "communication" | "models" | "instructions";
+export type TextBlock = { id: string; kind: "text"; heading: string; body: string };
+export type AutoBlock = { id: string; kind: "auto"; slot: AutoSlot; heading: string; description: string };
+export type Block = TextBlock | AutoBlock;
+
 export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
 export type Item = {
   id: string;
@@ -18,15 +23,12 @@ export type DocumentNode = {
   yaml?: boolean;
   key?: string;
   description?: string;
+  blocks?: Block[];
   stack: Item[];
-  body?: string;
-  promptDefaults?: Record<string,string>;
   /** Child node IDs in display order. */
   docked?: string[];
   /** Model only: catalog entries this role may use, each with when to use it. */
   choices?: ModelChoice[];
-  /** True once the user renamed the node; otherwise the name follows the first document line. */
-  named?: boolean;
 };
 /** `off` keeps a written note for a model that is not currently checked. */
 export type ModelChoice = { provider: string; model: string; effort?: string; when?: string; off?: boolean };
@@ -60,20 +62,15 @@ export type Project = {
   /** Model definitions shared by every model node, edited as tab-indented text. */
   catalog?: Provider[];
 };
-/** A span of the template source in UTF-16 units; `key` marks a top-level tag or block. */
-export type SourceBlock = {
-  start: number;
-  end: number;
-  key?: string;
-  /** The editable heading in front of a generated collection; a YAML heading stays one `key:` line. */
-  prompt?: { start: number; end: number; yaml: boolean };
+export type SlotItem = {
+  text: string;
+  target?: string;
+  kind?: string;
+  delivery?: string;
 };
 export type Result = {
   text: string;
-  rows: {start:number; end:number; target:string|null; kind:string|null; delivery?:string}[][];
-  /** The n-th keyed block renders as bindings[n]. */
-  bindings: string[];
-  blocks: SourceBlock[];
+  slots: Record<string, SlotItem[]>;
   issues: { code: string; key: string; line: number; column: number }[];
 };
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
@@ -84,10 +81,7 @@ export type GraphRules = {
   orchestrator: { kind: Kind; sendsTo: Kind; receivesFrom: Kind };
 };
 export const templates = () =>
-  call<Readonly<Record<Kind | "YamlEntry", string>>>("templates");
-/** Document bodies for existing files: each text followed by the generated sections. */
-export const seedDocuments = (documents: [text: string, path: string][], preset: boolean) =>
-  call<string[]>("seed_documents", { documents, preset });
+  call<Readonly<Record<Kind | "YamlEntry", Block[]>>>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
 export const bake = (project: Project, id: string) =>
   call<Result>("bake", { project, id });

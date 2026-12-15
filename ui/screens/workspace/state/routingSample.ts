@@ -1,50 +1,81 @@
-import entry from "../../../assets/node/SKILLs.yaml?raw";
-import lead from "../../../assets/node/role/RoleOrchestrator.md?raw";
-import worker from "../../../assets/node/role/RoleWorker.md?raw";
-import delegate from "../../../assets/node/skills/delegate.md?raw";
-import manage from "../../../assets/node/skills/orchestrator-manage.yaml?raw";
-import ask from "../../../assets/node/skills/worker-ask.yaml?raw";
-import report from "../../../assets/node/skills/worker-report.yaml?raw";
-import { firstLine } from "./graph.ts";
+import entryJson from "../../../assets/node/entry.json" with { type: "json" };
+import leadJson from "../../../assets/node/role/orchestrator.json" with { type: "json" };
+import workerJson from "../../../assets/node/role/worker.json" with { type: "json" };
+import delegateJson from "../../../assets/node/skills/delegate.json" with { type: "json" };
+import manageJson from "../../../assets/node/skills/orchestrator-manage.json" with { type: "json" };
+import askJson from "../../../assets/node/skills/worker-ask.json" with { type: "json" };
+import reportJson from "../../../assets/node/skills/worker-report.json" with { type: "json" };
+import pipeline from "../../../assets/node/pipeline.json" with { type: "json" };
 import { catalogChoices, defaultCatalog } from "./models.ts";
 import type { FileData } from "../../../services/files";
-import type { Project } from "../../../services/bake";
-import { seedDocuments } from "../../../services/bake";
-import pipeline from "../../../assets/node/pipeline.json?raw";
+import type { Block, Kind } from "../../../services/bake";
 
-const dataset: FileData & {id:string} = JSON.parse(pipeline);
+type NodeAsset = { name: string; description: string; blocks: Block[] };
+
+const dataset = pipeline as FileData & { id: string };
 export const presetId = dataset.id;
-const sources: Record<string,string> = { entry, lead, worker, delegate, manage, ask, report };
+const assets: Record<string, NodeAsset> = {
+  entry: entryJson as NodeAsset,
+  lead: leadJson as NodeAsset,
+  worker: workerJson as NodeAsset,
+  delegate: delegateJson as NodeAsset,
+  manage: manageJson as NodeAsset,
+  ask: askJson as NodeAsset,
+  report: reportJson as NodeAsset,
+};
 
-/** The bundled default pipeline; its documents hold their original text until `seededSample` adds the generated sections. */
+export function defaultBlocksFor(kind: Kind, yaml = false): Block[] {
+  if (yaml || kind === "Entry") {
+    return [
+      { id: "b1", kind: "text", heading: "rules", body: "" },
+      { id: "b2", kind: "auto", slot: "roles", heading: "roles", description: "" },
+      { id: "b3", kind: "auto", slot: "references", heading: "documents", description: "" },
+      { id: "b4", kind: "auto", slot: "communication", heading: "communication", description: "" },
+      { id: "b5", kind: "auto", slot: "instructions", heading: "instructions", description: "" },
+    ];
+  }
+  if (kind === "Role") {
+    return [
+      { id: "b1", kind: "text", heading: "역할", body: "" },
+      { id: "b2", kind: "text", heading: "규칙", body: "" },
+      { id: "b3", kind: "auto", slot: "references", heading: "사용 가능한 스킬", description: "" },
+      { id: "b4", kind: "auto", slot: "communication", heading: "통신", description: "" },
+      { id: "b5", kind: "auto", slot: "models", heading: "모델 규칙", description: "" },
+      { id: "b6", kind: "auto", slot: "instructions", heading: "지시 사항", description: "" },
+    ];
+  }
+  return [
+    { id: "b1", kind: "text", heading: "", body: "" },
+    { id: "b2", kind: "auto", slot: "references", heading: "참조 문서", description: "" },
+    { id: "b3", kind: "auto", slot: "communication", heading: "통신", description: "" },
+    { id: "b4", kind: "auto", slot: "instructions", heading: "지시 사항", description: "" },
+  ];
+}
+
+export function bundledBlockDefault(nodeId: string, blockId: string, kind: Kind, yaml = false): Block | undefined {
+  const fromAsset = assets[nodeId]?.blocks.find((b) => b.id === blockId);
+  if (fromAsset) return structuredClone(fromAsset);
+  return defaultBlocksFor(kind, yaml).find((b) => b.id === blockId);
+}
+
+/** The bundled default pipeline loaded from pure JSON assets. */
 export function routingSample(): FileData {
-  const {project,positions,serial} = structuredClone(dataset);
+  const { project, positions, serial } = structuredClone(dataset);
   project.catalog ??= structuredClone(defaultCatalog);
   for (const node of project.nodes) {
     if (node.kind === "Model") {
-      node.choices ??= catalogChoices(project.catalog).map(({provider,model,effort}) =>
-        ({provider,model,...(effort ? {effort} : {})}));
+      node.choices ??= catalogChoices(project.catalog).map(({ provider, model, effort }) => ({
+        provider,
+        model,
+        ...(effort ? { effort } : {}),
+      }));
       continue;
     }
-    const source = sources[node.id];
-    if (source === undefined) continue;
-    node.body = source;
-    if (node.kind === "Skill") node.name = firstLine(source) ?? node.name;
+    const asset = assets[node.id];
+    if (!asset) continue;
+    node.name = asset.name;
+    node.description = asset.description;
+    node.blocks = structuredClone(asset.blocks);
   }
-  return {project,positions,serial};
-}
-
-/** Bodies for the bundled documents with the generated sections, by node ID. */
-export async function seededBodies(project: Project): Promise<Record<string,string>> {
-  const nodes = project.nodes.filter(n => Object.hasOwn(sources,n.id) && n.body === sources[n.id]);
-  if (!nodes.length) return {};
-  const bodies = await seedDocuments(nodes.map(n => [n.body!, n.path]), true);
-  return Object.fromEntries(nodes.map((n,i) => [n.id, bodies[i]!]));
-}
-
-export async function seededSample(): Promise<FileData> {
-  const data = routingSample();
-  const bodies = await seededBodies(data.project);
-  for (const node of data.project.nodes) node.body = bodies[node.id] ?? node.body;
-  return data;
+  return { project, positions, serial };
 }

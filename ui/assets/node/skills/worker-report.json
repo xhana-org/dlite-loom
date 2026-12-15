@@ -1,0 +1,32 @@
+{
+  "name": "결과 보고",
+  "description": "변경 사항과 남은 이슈를 요약합니다.",
+  "blocks": [
+    {
+      "id": "b1",
+      "kind": "text",
+      "heading": "report",
+      "body": "- 수행한 작업 상세 내용\n- 변경 사항\n- 검증 방법 및 결과\n- 남은 이슈"
+    },
+    {
+      "id": "b2",
+      "kind": "text",
+      "heading": "rules",
+      "body": "- 코드 변경이나 상세 검증 보고 없이 전체 결과가 짧은 1~3문장으로 끝나면 보고서 파일을 생략하고 간단 답변을 사용한다.\n- 그 외에는 상세 보고를 수행하기 전에 보고서 파일을 먼저 작성한다.\n- 보고하기 전에 자신이 수정한 변경 사항만 Git에 커밋한다.\n- 작업당 보고는 한 번만 한다.\n- 보고 후에는 보고 내용을 요약하지 말고 \"작업 완료\"만 답한다."
+    },
+    {
+      "id": "b3",
+      "kind": "auto",
+      "slot": "references",
+      "heading": "documents",
+      "description": ""
+    },
+    {
+      "id": "b4",
+      "kind": "auto",
+      "slot": "instructions",
+      "heading": "instructions",
+      "description": ""
+    }
+  ]
+}

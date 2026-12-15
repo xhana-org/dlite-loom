@@ -86,11 +86,12 @@ pub(crate) struct Archive {
 impl Archive {
     /// A completed write exists even when the agent hides, clips or repaints its echo.
     /// Use a zero-row input so row numbers still address the original terminal grid.
+    /// Without an echo it goes where its output begins: the first row painted after the
+    /// write; until there is one, above the live composer.
     pub(crate) fn place_inputs(&self, frame: &mut Frame, log: &[Submission], first: u64) {
         let frozen = self.turns.back().and_then(|turn| turn.seq);
         let limit = frame.blocks.last().filter(|b| b.kind == "choice")
             .map_or(frame.rows.len(), |b| b.start);
-        let mut no_echo = frame.blocks.iter().all(|b| b.turn.is_none());
         let mut floor = 0;
         for sent in log.iter().filter(|s| s.turn >= first
             && s.origin != loom_contract::ChatOrigin::Engine
@@ -102,13 +103,17 @@ impl Archive {
             }
             let ceiling = frame.blocks.iter().find(|b| b.turn.is_some_and(|t| t > sent.turn))
                 .map_or(limit, |b| b.start);
-            // A full-screen reply can push even its own input out of the grid.
-            let mut at = if no_echo {
-                no_echo = false;
-                frame.blocks.first().map_or(0, |b| b.start)
-            } else {
-                sent.line.saturating_sub(frame.first).min(ceiling).max(floor)
-            };
+            let open = |b: &&Block| b.end > floor && b.start < ceiling;
+            let fresh = sent.before.fresh(frame.first, &frame.rows);
+            let output = frame.blocks.iter().filter(open)
+                .filter(|b| !matches!(b.kind, "gap" | "status"))
+                .flat_map(|b| b.start.max(floor)..b.end.min(ceiling))
+                .find(|&i| fresh(i));
+            let mut at = output
+                .or_else(|| frame.blocks.iter().filter(open).find(|b| b.kind == "prompt").map(|b| b.start))
+                .unwrap_or(ceiling)
+                .min(ceiling)
+                .max(floor);
             let mut i = frame.blocks.partition_point(|b| b.end <= at);
             if let Some(block) = frame.blocks.get_mut(i).filter(|b| b.start < at) {
                 if matches!(block.kind, "flow" | "gap") {
@@ -341,7 +346,7 @@ mod tests {
         let archive = Archive::default();
         let mut log = sent(&["launch", "질문\n원문", "다음"]);
         log[0].origin = ChatOrigin::Engine;
-        log[2].line = 1;
+        log[2].before = Arc::new(with_turns(&["answer", "› "], &[]).before_send());
         for rows in [vec!["answer", "more"], vec!["› 질문 원문", "answer", "› 다음", "more"]] {
             let mut frame = with_turns(&rows, &["launch", "질문\n원문", "다음"]);
             archive.place_inputs(&mut frame, &log, 0);
@@ -452,7 +457,7 @@ mod tests {
         let store = ChatStore::default();
         let mut archive = Archive::default();
         let mut log = sent(&["a", "b"]);
-        log[1].line = 2;
+        log[1].before = Arc::new(with_turns(&["❯ a", "partial", "❯ "], &["a"]).before_send());
         for answer in ["partial", "complete"] {
             let mut frame = with_turns(&["❯ a", answer, "❯ "], &["a", "b"]);
             archive.place_inputs(&mut frame, &log, 0);
