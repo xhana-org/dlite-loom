@@ -1,0 +1,145 @@
+import { globalStyle, style } from "@vanilla-extract/css";
+import { divider, horizontalBar } from "../screens/skillBake/Divider.css";
+import { graph } from "../screens/skillBake/SkillBake.css";
+import { layout } from "../screens/skillBake/workspaceParts.css";
+import { responsive } from "../shared/tokens/responsive";
+import { panelColors, vars } from "../shared/tokens/theme.css";
+import { nav } from "./titleBar/TitleBar.css";
+
+const { color, font, radius, contrast, stroke, motion, icon, space, zIndex } = vars;
+
+export { layout };
+export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
+/** Sidebar beside the screens. */
+export const panes = style({ display: "flex", flex: 1, minHeight: 0, position: "relative" });
+export const shade = style({
+  position: "absolute",
+  inset: 0,
+  zIndex: zIndex.scrim,
+  background: "rgb(0 0 0 / .45)",
+  touchAction: "none",
+  transition: `opacity ${motion.duration.base} ${motion.ease.out}`,
+  selectors: { "[data-pull] > &": { opacity: "var(--pull)", transition: "none" } },
+  "@media": { [responsive.mediumUp]: { display: "none" } },
+});
+export const noTab = style({
+  height: "100%",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: space[2],
+  color: color.textMuted,
+});
+export const sessionPane = style({
+  vars: panelColors,
+  background: color.bg,
+  color: color.text,
+  height: "100%",
+});
+export const tabPane = style({ height: "100%" });
+
+globalStyle(
+  `${layout} :is(button,input,select,textarea):where(:not([data-dropdown]))`,
+  {
+    font: "inherit",
+    color: color.text,
+    background: color.bg,
+    border: `${stroke[1]} solid ${color.border}`,
+    padding: space[2],
+    borderRadius: radius.sm,
+    minWidth: 0,
+  },
+);
+globalStyle(`${layout} button`, {
+  background: color.raised,
+  cursor: "pointer",
+  fontSize: font.size.xs,
+  whiteSpace: "nowrap",
+});
+globalStyle(`${layout} button:hover:enabled`, { borderColor: color.accent });
+globalStyle(`${layout} button:disabled`, { cursor: "default", opacity: 0.4 });
+globalStyle(`${layout} button[aria-pressed=true]`, {
+  background: color.selected,
+  borderColor: color.accent,
+  color: color.accent,
+});
+globalStyle(`${layout} :focus-visible:where(:not([data-dropdown]))`, {
+  outline: `${stroke[2]} solid ${color.accent}`,
+  outlineOffset: `calc(-1 * ${stroke[2]})`,
+});
+globalStyle(`${layout} *`, {
+  scrollbarColor: `${color.border} transparent`,
+  scrollbarWidth: "thin",
+});
+
+globalStyle(
+  `${nav}, [data-appearance], ${layout} dialog, ${layout} [role=tooltip], ${layout} > footer`,
+  { vars: panelColors },
+);
+globalStyle(nav, { color: color.text });
+
+const scope = `:where(:not(${graph}, ${graph} *, [role=menu], [role=menu] *, ${divider}, ${horizontalBar}))`;
+const button = `${layout} button${scope}`;
+const line = `${stroke[1]} solid ${color.line}`;
+globalStyle(`${layout} :is(input,textarea)${scope}`, {
+  border: line,
+  borderRadius: radius.xl,
+  accentColor: color.accent,
+});
+globalStyle(`${layout} input[type=checkbox]${scope}`, {
+  margin: 0,
+  padding: 0,
+  width: icon.lg,
+  height: icon.lg,
+  flexShrink: 0,
+  cursor: "pointer",
+  verticalAlign: "middle",
+});
+globalStyle(button, {
+  border: 0,
+  borderRadius: radius.full,
+  fontWeight: font.weight.medium,
+  padding: `${space[1.5]} ${space[2.5]}`,
+  transitionProperty: "background-color, color",
+  transitionDuration: motion.duration.fast,
+  transitionTimingFunction: motion.ease.standard,
+});
+globalStyle(button + " > svg.lucide", {
+  width: icon.md,
+  height: icon.md,
+  verticalAlign: "middle",
+  pointerEvents: "none",
+  flexShrink: 0,
+});
+globalStyle(button + ":where(:enabled:hover)", { backgroundColor: color.hover });
+globalStyle(button + "[aria-pressed=true]", {
+  color: color.focus,
+  background: color.active,
+});
+globalStyle(`${layout} button[aria-label] > svg.lucide${scope}`, {
+  width: icon.sm,
+  height: icon.sm,
+});
+
+const controls =
+  ":is([data-appearance],button,input,textarea,select,label,small,dialog,nav,header,footer,[role=status],[role=tooltip])";
+globalStyle(`${layout}[data-contrast] ${controls}${scope}`, {
+  vars: {
+    [color.text]: contrast.text,
+    [color.textMuted]: contrast.muted,
+    [color.line]: contrast.line,
+    [color.focus]: contrast.focus,
+  },
+});
+
+const still = {
+  transition: "none !important",
+  animation: "none !important",
+} as const;
+for (const suffix of ["", "::before", "::after"]) {
+  globalStyle(`${layout}[data-reduce] *${suffix}`, still);
+  globalStyle(`${layout} *${suffix}`, {
+    "@media": { [responsive.reducedMotion]: still },
+  });
+}

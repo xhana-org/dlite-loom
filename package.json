@@ -6,7 +6,7 @@
   "scripts": {
     "icons": "tauri icon app/icons/logo.png -o target/loom-icons && node ui/shell/generateIcons.mjs --desktop",
     "dev": "node ui/shell/generateIcons.mjs && vite",
-    "test": "node --conditions=browser --test ui/componentStyles.test.mjs ui/screens/workspace/state/graph.test.mjs ui/screens/workspace/exportDialog/target.test.mjs ui/screens/workspace/interactions/menus/menus.test.mjs ui/screens/workspace/terminal/agentChoice.test.mjs ui/screens/workspace/terminal/chatHistory.test.mjs ui/screens/workspace/state/workspaces.test.mjs ui/screens/workspace/interactions/dialogs/dialogs.test.mjs",
+    "test": "node --conditions=browser --test ui/componentStyles.test.mjs ui/screens/skillBake/state/graph.test.mjs ui/screens/skillBake/exportDialog/target.test.mjs ui/shared/interactions/menus/menus.test.mjs ui/screens/terminal/session/agentChoice.test.mjs ui/screens/terminal/session/chatHistory.test.mjs ui/shell/sidebar/workspaces.test.mjs ui/shared/interactions/dialogs/dialogs.test.mjs",
     "build": "node ui/shell/generateIcons.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

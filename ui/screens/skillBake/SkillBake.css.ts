@@ -1,0 +1,121 @@
+import { globalStyle, style } from "@vanilla-extract/css";
+import { responsive } from "../../shared/tokens/responsive";
+import { panelColors, vars } from "../../shared/tokens/theme.css";
+import { horizontalBar } from "./Divider.css";
+import { layout, slide } from "./workspaceParts.css";
+
+const { color, size } = vars;
+
+export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
+
+export const studio = style({
+  display: "grid",
+  height: "100%",
+  gridTemplateColumns: "var(--board, 50%) 0 minmax(0,1fr)",
+  background: color.border,
+  "@media": {
+    [responsive.compact]: {
+      height: "auto",
+      gridTemplateColumns: "minmax(0,1fr)",
+      gridTemplateRows: "auto 60vh",
+    },
+  },
+});
+
+const panel = style({
+  display: "flex",
+  flexDirection: "column",
+  minHeight: 0,
+  minWidth: 0,
+  background: color.bg,
+});
+
+export const board = style({
+  position: "relative",
+  overflow: "hidden",
+  display: "flex",
+  flexDirection: "column",
+  minHeight: 0,
+  minWidth: 0,
+});
+
+export const graph = style([
+  panel,
+  { flex: 1, "@media": { [responsive.compact]: { flex: "0 0 70vh" } } },
+]);
+
+export const editor = style([panel, { overflow: "hidden" }]);
+
+globalStyle(studio + "[data-collapsed=left]", {
+  "@media": {
+    [responsive.mediumUp]: { gridTemplateColumns: `0 ${size[8]} minmax(0,1fr)` },
+  },
+});
+globalStyle(studio + "[data-collapsed=right]", {
+  "@media": {
+    [responsive.mediumUp]: { gridTemplateColumns: `minmax(0,1fr) ${size[8]} 0` },
+  },
+});
+globalStyle(
+  studio +
+    "[data-collapsed=left] " +
+    board +
+    ", " +
+    studio +
+    "[data-collapsed=right] " +
+    editor,
+  {
+    "@media": { [responsive.mediumUp]: { visibility: "hidden" } },
+  },
+);
+
+export const side = style({
+  display: "grid",
+  gridTemplateRows: "minmax(0,1fr)",
+  minHeight: 0,
+  minWidth: 0,
+  overflow: "hidden",
+  flex: "0 0 calc(100% - var(--graph, 55%))",
+  background: color.surface,
+  transition: "flex-basis " + slide,
+  "@media": {
+    [responsive.compact]: {
+      flex: "0 0 auto",
+      gridTemplateRows: "1fr",
+      transition: "grid-template-rows " + slide,
+    },
+  },
+});
+
+export const sideScroll = style({
+  minHeight: 0,
+  minWidth: 0,
+  overflow: "auto",
+  scrollbarGutter: "stable",
+  overscrollBehavior: "contain",
+  "@media": {
+    [responsive.compact]: {
+      overflow: "hidden",
+      scrollbarGutter: "auto",
+      overscrollBehavior: "auto",
+    },
+  },
+});
+
+globalStyle(board + "[data-collapsed=bottom] " + side, {
+  flexBasis: 0,
+  "@media": {
+    [responsive.compact]: { flexBasis: "auto", gridTemplateRows: "0fr" },
+  },
+});
+
+for (const pane of [side, horizontalBar]) {
+  globalStyle(layout + " " + board + "[data-resizing=true] > " + pane, {
+    transition: "none",
+  });
+  globalStyle(layout + " " + board + " > " + pane, {
+    "@media": { [responsive.reducedMotion]: { transition: "none" } },
+  });
+}
+
+globalStyle(`${side}, ${editor}`, { vars: panelColors, color: color.text });

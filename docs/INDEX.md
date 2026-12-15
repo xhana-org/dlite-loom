@@ -17,38 +17,43 @@
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
 /modules/skill_bake : 문서 굽기(lib.rs 진입 → src/slots.rs 슬롯 항목 수집 → src/render.rs Markdown·YAML 작성), src/model.rs 그래프 데이터, src/communication.rs 연결별 언어·포맷·보내는 메시지, src/instructions.rs 지시 사항, src/phrases.rs 지시 문구, src/seed.rs 블록 시드·로케일, src/output.rs 결과·이슈, src/project_file.rs 프로젝트 파일 데이터 및 참조 검사, src/graph.rs 그래프 규칙, src/bundle.rs 내보내기 목록·경로 충돌 검사, src/external.rs 드롭 분류와 경로 재사용, src/agent_docs.rs 에이전트 기본 문서 진입 줄, src/tests.rs 변환 검증
-/ui : Solid.js 프론트엔드 (SUI)
-    /shell : 진입점(main.tsx, 서비스 워커 등록)·전역 스타일·연결 상태별 루트 조립(App.tsx)
+/ui : Solid.js 프론트엔드 (UI Constitution v1)
+    /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
+        /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
+        /sidebar : 좌측 워크스페이스·탭 사이드바 섹션(Sidebar.tsx) 및 배치 순수 함수(workspaces.ts)
+        /footer : 하단 메인 푸터 섹션(StatusBar.tsx — 에이전트 사용량 상태바, format.ts)
+        /install : 브라우저 홈 화면 추가 제안(offerInstall.ts)
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
-    /screens/pairing : 등록 안 된 기기의 홈 화면 추가 안내와 페어링 코드 입력, Easy Connect 링크 복사·붙여 넣기
-    /screens/workspace : 그래프·속성·문서와 화면 상태 (파일별 역할은 architecture.md)
-        /install/offerInstall.ts : 브라우저 탭에서 연 등록 기기에 앱이 없을 때만 홈 화면 추가 다이얼로그(Chromium 설치 이벤트가 있을 때, iOS는 한 번), 띄운 뒤 30일 조용히, "나중에"면 설정 → 모바일 안내
-    /services/bundle.ts : 내보내기 진단(호스트) 및 일괄 쓰기(IPC)
-    /services/window.ts : 창 최소화·최대화·닫기(트레이로)
-    /services/native.ts : 데스크톱 창 여부, 로컬 세션, 종료 확인 IPC
-    /services/host.ts : 호스트 연결 하나(WebSocket 또는 Easy Connect, 명령·이벤트·연결 상태·재연결·버전 새로고침)
-    /services/easyTarget.ts : Easy Connect 대상(주소 조각의 데스크톱 키·릴레이·티켓, 기기 키 보관)
-    /services/easy.ts : Easy Connect 협상(Nostr)과 WebRTC DataChannel 연결 (지연 로딩)
-    /services/remote.ts : 원격 접근·페어링·기기 관리 명령
-    /services/push.ts : 이 기기의 알림 구독·해지(브라우저 Push API)와 시험 알림 명령
-    /services/external.ts : 네이티브 드롭 이벤트와 외부 파일 조회 IPC
-    /services/files.ts : 프로젝트 열기와 저장 IPC
-    /services/bake.ts : templates·bake 호스트 명령 및 입출력 타입
-    /services/usage.ts : 모델별 when 이력 호스트 명령
-    /services/git.ts : git 스택·브랜치 호스트 명령, 폴더 고르기 IPC
-    /shared/components/Firewall.tsx : 위젯별 오류 표시
-    /shared/tokens : vanilla-extract 디자인 토큰 (contract + theme)
+    /screens/devicePairing : 미등록 기기 페어링 코드 입력(Pairing.tsx) 및 Easy Connect 링크 붙여넣기(EasyLink.tsx)
+    /screens/terminal : 터미널·채팅 세션 화면(Terminal.tsx 조립 셸, labels.ts, StartupMenuDialog.tsx, ReportsBanner.tsx, SourcePreview.tsx)
+        /chat : 채팅 화면(ChatView.tsx, Message.tsx, Composer.tsx, StartPanel.tsx, ModelPicker.tsx, attachments.ts)
+        /surface : 원시 터미널 화면(TerminalSurface.tsx) 및 IME 조합 키 보정(imeInput.ts)
+        /grid : 공용 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
+        /session : 세션 상태·통신·구독(useTerminalSession.ts, terminalContext.ts, useAgentSession.ts, inputQueue.ts, chatHistory.ts, agentCatalog.ts, agentChoice.ts, newChat.ts)
+    /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, FileBar.tsx, Divider.tsx, workspaceParts.css.ts)
+        /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, ports.ts)
+        /inspector : 선택 노드 속성·모델·통신·스크립트 편집(Inspector.tsx, Models.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx, Scripts.tsx)
+        /document : 문서·코드·카탈로그 편집(Document.tsx, Code.tsx, Catalog.tsx, askAi.ts)
+        /exportDialog : 내보내기 사전 진단 및 일괄 쓰기(ExportDialog.tsx, target.ts)
+        /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, models.ts, routingSample.ts)
+    /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx)
+    /screens/settings : 설정 다이얼로그 진입(openSettings.ts) 및 항목 카탈로그(catalog.ts)
+    /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인·기기 관리 다이얼로그(openRemote.ts)
+    /shared : 2개 이상 화면·섹션이 공유하는 자산
+        /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, Tooltip)
+        /state : 앱 전역 설정 스토어(settings.ts)
+        /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, dialogs/, menus/)
+        /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, responsive.ts, startup.ts)
+        /gitFormat.ts : Git 상태·오류 문구 포매터(git 화면·terminal 시작 패널 공용)
+    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, git.ts, quota.ts, settings.ts, bake.ts, bundle.ts, external.ts, files.ts, usage.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들
-    /architecture.md : FSA·SUI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
-    /sui : Solid.js 관련 스펙 및 준수사항
-        /SUI-Architecture.md : 프론트엔드 계층 최상위 문서
-        /runtime.md : 반응성, 안정성 및 상태 관리 규칙
-        /visual.md : 스타일링 관리
-        /when_ui_freeze.md : ui freeze시 대처 방법
+    /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
+    /ui : 프론트엔드 메타 헌법서
+        /UI-Architecture.md : FSA 대칭 UI 아키텍처·Solid 2.0 제약·스타일링·프리즈 진단 단일 문서
     /INDEX.md : 본 문서
     /project.md : 전체 프로젝트 지시사항
 /sample-docs

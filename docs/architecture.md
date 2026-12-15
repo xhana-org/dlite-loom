@@ -131,25 +131,25 @@
 
 ---
 
-## 2. 프론트엔드 아키텍처 (SUI v2)
+## 2. 프론트엔드 아키텍처 (UI Constitution v1)
 
 ### 스택 및 공통 규칙
 
 * **스택 핀:** `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `shiki 4.6.1` · `Tauri 2.13`(api/cli/crate).
 * **백엔드 호출 경계:** 호스트 명령·이벤트는 `ui/services/host.ts`(`call`·`listen`·연결 상태) 단일 창구만 사용하며 `@tauri-apps/api`는 `ui/services/` 내부에서만 import한다. 네이티브 전용 기능은 데스크톱 창(`native`)에서만 노출한다.
 * **대상 플랫폼 & 브라우저 분기:** 데스크톱 창과 모바일 원격 PWA가 동일한 반응형 화면을 쓴다(§3). 공통 구현과 기능 감지를 기본으로 하고, 불가피한 브라우저 차이만 `ui/shell/platform/`에 파일로 분리해 `install.ts` 전략 목록에 주입한다(현재 Chromium `beforeinstallprompt`, iOS 공유 시트 안내 2종).
-* **진단 · i18n:** UI 프리즈 진단 런북은 `docs/sui/when_ui_freeze.md`, 도구는 `ui/shell/devDiagnostics.ts`(`OBSERVE.diagnostics`, `DEV`). 백엔드는 코드+페이로드만 발신하며 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예한다(SUI:visual 2).
-* **단축키 라우팅 (SUI:runtime 2.3):** `screens/workspace/interactions/shortcuts.ts`에서 단일 `keydown`, 물리 키(`KeyboardEvent.code`), `Mod`(Ctrl/Meta)로 처리한다. 적용 범위는 FileBar(열기·저장, 외부 층)와 Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소)이며, Graph 키 목록은 메뉴 안내 표(`interactions/menus/items.ts`의 `GRAPH_KEYS`)와 단일 데이터를 공유한다.
+* **진단 · i18n:** UI 프리즈 진단 절차는 `docs/ui/UI-Architecture.md` (UI 4-4, 4-5), 도구는 `ui/shell/devDiagnostics.ts`(`OBSERVE.diagnostics`, `DEV`). 백엔드는 코드+페이로드만 발신하며 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예한다(UI 5-3).
+* **단축키 라우팅 (UI 3-3):** `ui/shared/interactions/shortcuts.ts`에서 단일 `keydown`, 물리 키(`KeyboardEvent.code`), `Mod`(Ctrl/Meta)로 처리한다. 적용 범위는 FileBar(열기·저장, 외부 층)와 Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소)이며, Graph 키 목록은 메뉴 안내 표(`shared/interactions/menus/items.ts`의 `GRAPH_KEYS`)와 단일 데이터를 공유한다.
 * **화면 상태 & 스타일:**
-* `screens/workspace` 메모리 편집 → `services/bake.ts` 단건 호스트 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
+* `screens/skillBake` 메모리 편집 → `services/bake.ts` 단건 호스트 조회 → Shiki JS 강조. 문서 모드(edit/preview)와 그래프 조작(idle/move/connect)은 독립 상태다.
 * **테마 & 강조색:** 루트 `themeClass`가 기본색과 브라우저 `scheme`을 결정한다. 패널은 `panelColors`, 고대비는 `vars.contrast`, 코드 강조는 Shiki CSS 변수를 따른다. HTML·PWA 매니페스트 초기 배경색은 빌드 시 `ui/shared/tokens/startup.ts`에서 주입한다. 주요 강조(선택·포커스)는 `vars.color.accent`, 가벼운 강조(호버 등)는 `vars.color.accentCalm`(`theme.css.ts`)을 쓴다.
 * **반응형 (`ui/shared/tokens/responsive.ts`):** 소수점 너비 공백을 막기 위해 범위 비교(`width < 768px` 등)를 사용한다.
 * `compact` (`< 768px`, 모바일 단일 패널) / `medium` (`768px ~ < 1024px`, 태블릿 축소 사이드바) / `expanded` (`>= 1024px`, 데스크톱 멀티패널) / `mediumUp` (`>= 768px`).
 * `touch`(거친 주 포인터)와 `hover`(호버 지원)는 화면 너비와 독립적으로 사용한다.
 
 
-* **애니메이션 감소:** 앱 설정 `appearance.reduceMotion`(기본 끔) 또는 OS `responsive.reducedMotion` 중 하나라도 켜지면 적용한다. CSS 전환·애니메이션은 `Workspace.css.ts`에서 일괄 해제하며, JS 애니메이션·부드러운 스크롤은 시작 전 `state/settings.ts`의 `shouldReduceMotion()`을 확인한다.
-* **공용 프리미티브 & CSS 배치:** 새 컴포넌트 작성 전 기존 구현(`ui/shared/components/`의 `SlideToggle`, `Dropdown`, `Snackbar`, `Firewall` / `ui/screens/workspace/`의 `ContextMenu`, `Dialog`)을 우선 재사용한다. 스타일은 컴포넌트와 같은 폴더의 `<이름>.css.ts`에 두고, 워크스페이스 공통 배치는 `workspaceParts.css.ts`, 인스펙터 공통 행은 `inspector/sections.css.ts`에 둔다.
+* **애니메이션 감소:** 앱 설정 `appearance.reduceMotion`(기본 끔) 또는 OS `responsive.reducedMotion` 중 하나라도 켜지면 적용한다. CSS 전환·애니메이션은 `shell/MainShell.css.ts`에서 일괄 해제하며, JS 애니메이션·부드러운 스크롤은 시작 전 `shared/state/settings.ts`의 `shouldReduceMotion()`을 확인한다.
+* **공용 프리미티브 & CSS 배치:** 새 컴포넌트 작성 전 기존 구현(`ui/shared/components/`의 `SlideToggle`, `Dropdown`, `Snackbar`, `Firewall`, `ContextMenu`, `Dialog`, `FolderPicker`, `Tooltip`)을 우선 재사용한다. 스타일은 컴포넌트와 같은 폴더의 `<이름>.css.ts`에 두고, 스킬 베이크 공통 배치는 `screens/skillBake/workspaceParts.css.ts`, 인스펙터 공통 행은 `screens/skillBake/inspector/sections.css.ts`에 둔다.
 
 
 
@@ -159,7 +159,7 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `shell/App.tsx` | 연결 상태별 화면 라우팅(미등록·해제는 Pairing, 로그인 후 Workspace 로드 및 끊김 시 화면 유지 + 알림 띠, 버전 불일치 안내) |
+| `shell/App.tsx` | 연결 상태별 화면 라우팅(미등록·해제는 `devicePairing`, 로그인 후 `MainShell` 로드 및 끊김 시 화면 유지 + 알림 띠, 버전 불일치 안내) |
 | `shell/platform/install.ts` | 홈 화면 추가 방식 판정(설치됨·프롬프트·수동 안내·없음) 및 브라우저별 전략 주입 |
 | `services/host.ts` | 단일 호스트 연결(`hello`→`welcome`, 명령·이벤트, 상태 `connecting`·`open`·`pairing`·`offline`·`revoked`·`outdated`, 0.5~5초 재연결·포그라운드 복귀 즉시 재연결, 버전 변경 시 초안 유지 후 1회 새로고침, `localStorage` 토큰 보관, 권한 검사 `can`) |
 | `services/native.ts` | 데스크톱 창 판별(`native`), 로컬 세션 시크릿 수신, 종료 요청 구독·확정·취소 IPC |
@@ -167,62 +167,55 @@
 | `services/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…`)·붙여넣기 링크 파싱, 데스크톱 키·릴레이·티켓·기기 Nostr 키 보관 및 URL 정리, 홈 화면 앱용 링크 생성 |
 | `services/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel, 메시지 분할 및 종료 패킷 처리 |
 | `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 철회, `remote-changed` 구독 |
-| `pairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명 전송, 2초 간격 승인 폴링, 승인 시 토큰 저장 및 영속 저장소 요청) |
-| `pairing/EasyLink.tsx` | Easy Connect 링크 수동 붙여넣기(대상 없음·거절·티켓 없는 홈 화면 앱 대응) |
-| `remote/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, 기기 철회, `remote-changed` 재조회) |
+| `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명 전송, 2초 간격 승인 폴링, 승인 시 토큰 저장 및 영속 저장소 요청) |
+| `screens/devicePairing/EasyLink.tsx` | Easy Connect 링크 수동 붙여넣기(대상 없음·거절·티켓 없는 홈 화면 앱 대응) |
+| `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, 기기 철회, `remote-changed` 재조회) |
 
-#### 워크스페이스 · 레이아웃 · 공용 인터랙션
+#### 메인 프레임 · 섹션 · 공용 인터랙션
 
 | 파일 | 역할 |
 | --- | --- |
-| `Workspace.tsx` | 사이드바 배치 관리(저장·닫힌 탭 셸 종료·로드 실패 시 저장 차단), 탭별 터미널 마운트, 그래프·속성 패널(데스크톱 높이 조절·내부 스크롤, 모바일 콘텐츠 높이)·문서 패널 조립 |
-| `TitleBar.tsx` | 화면 전환(세션·스킬 베이크·Git), 문서 가져오기, 원격 접근(로컬 전용), 설정, 네이티브 창 조작 |
-| `FileBar.tsx` | 열기·저장·다른 이름으로 저장(데스크톱 전용), 편집 버전 비교·교체·종료 확인 |
-| `Divider.tsx` | 그래프·문서 너비 및 속성 패널 높이 조절, 접기·드래그 시작 비율 복원 |
-| `sidebar/Sidebar.tsx` | 워크스페이스 목록 및 탭 칩(접기/펼치기, 추가/닫기, 우클릭·길게 누르기 메뉴, 스와이프 삭제, 활동 점: 작업 중·선택 대기·미확인 완료). 세션·Git 화면에서만 표시 |
-| `state/workspaces.ts` | 사이드바 편집 순수 함수(추가·선택·닫기·이름·폴더·닫힌 탭 목록), ID 생성, 탭 활동 점 규칙 |
+| `shell/MainShell.tsx` | 로그인 후 앱 프레임 조립(사이드바 배치 관리·닫힌 탭 셸 종료, 탭별 터미널 마운트, 화면 전환, 문서 드롭 가져오기, 전역 오버레이 배치) |
+| `shell/titleBar/TitleBar.tsx` | 상단 타이틀바 섹션(세션·스킬 베이크·Git 전환, 원격 접근, 설정, 네이티브 창 조작) |
+| `shell/sidebar/Sidebar.tsx` · `workspaces.ts` | 좌측 워크스페이스·탭 사이드바 섹션(접기/펼치기, 추가/닫기, 메뉴, 스와이프 삭제, 활동 점) 및 배치 편집 순수 함수 |
+| `shell/footer/StatusBar.tsx` · `format.ts` | 하단 메인 푸터 섹션(에이전트별 5h·주간 사용량 요약 및 상세 다이얼로그) |
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
-| `interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
-| `interactions/contextMenu.ts` · `contextMenu/ContextMenu.tsx` | 단일 우클릭 메뉴 창구·터치 길게 누르기, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
-| `interactions/menus/index.ts` · `items.ts` | 전체 우클릭 메뉴 블루프린트(그래프·터미널·사이드바·워크스페이스·탭 칩, `|` 구분선)와 단일 조립기 `assemble`, 항목 사전(`null` 생략) 및 `GRAPH_KEYS` |
-| `interactions/dialog.ts` · `dialog/Dialog.tsx` | 단일 모달 다이얼로그 창구·타입, Esc 닫기·넓은 창 좌측 목차·섹션 헤더·동일 ID 칸 제자리 갱신(입력 포커스 유지) |
-| `interactions/dialogs/index.ts` · `items.ts` | 전체 다이얼로그(설정·사용량·새 채팅) 설계도 및 `assemble`, 순수 문맥 기반 칸·섹션 정의, 숫자 검증 `parseCount` |
+| `shared/interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
+| `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구·터치 길게 누르기, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
+| `shared/interactions/menus/index.ts` · `items.ts` | 전체 우클릭 메뉴 블루프린트(그래프·터미널·사이드바·워크스페이스·탭 칩, `|` 구분선)와 단일 조립기 `assemble`, 항목 사전(`null` 생략) 및 `GRAPH_KEYS` |
+| `shared/interactions/dialog.ts` · `shared/components/Dialog.tsx` | 단일 모달 다이얼로그 창구·타입, Esc 닫기·넓은 창 좌측 목차·섹션 헤더·동일 ID 칸 제자리 갱신(입력 포커스 유지) |
+| `shared/interactions/dialogs/index.ts` · `items.ts` | 전체 다이얼로그(설정·사용량·새 채팅) 설계도 및 `assemble`, 순수 문맥 기반 칸·섹션 정의, 숫자 검증 `parseCount` |
 
-#### 터미널 · 채팅 · 에이전트
-
-| 파일 | 역할 |
-| --- | --- |
-| `terminal/Terminal.tsx` | 탭 로컬 세션(첫 열람 시 시작, 숨겨도 화면·초안 유지; 숨은 탭은 에이전트 실행·활동 점이 있을 때만 1초 폴링, 아니면 표시/`terminal-wake`까지 휴면), 공유 프레임·채팅 표시(확정 턴 커서 누적 + 꼬리, 확정 항목 클릭 미전송, 접기·노트 클릭 시 턴 도구 호출 펼침·없을 때만 에이전트 펼침 요청, 입력창 비포커스 시 방향키·Enter·Esc 전달), 파일 드롭 안내·경로 입력 |
-| `services/terminal.ts` | 셸 시작·프레임·채팅 기록(`readChat`)·도구 호출(`readActivity`)·휴면(`rest`·`onWake`)·입력·종료(호스트), 드롭 경로 인용(IPC) |
-| `services/agents.ts` | 모델 카탈로그·직접 입력 편집·최근 선택 저장·엔트리 패치(호스트) |
-| `terminal/AgentPicker.tsx` | 실행 중 에이전트 입력칸 상단 바(프로바이더 표시, 모델→effort 선택 및 직접 입력, 변경 적용 시점 안내) |
-| `terminal/chatHistory.ts` | 조회 결과를 확정 턴 목록에 병합하고 신호 재조회 없이 다음 커서 계산 |
-| `terminal/newChat.ts` | 에이전트 미실행 탭의 `＋ 새 채팅` 다이얼로그(열린 그래프 프로젝트의 역할·모델 로드, 단독 키 역할 제외, 생성 시 Launch, 마지막 역할·모델 기억) |
-| `terminal/agentChoice.ts` | 선택 정규화, 모델별 effort 매핑, 실행 중 선택 비교(전환·다음 실행·다른 에이전트) |
-
-#### 그래프 · 인스펙터 · 문서 · 내보내기
+#### 터미널 · 채팅 · 에이전트 (`screens/terminal/`)
 
 | 파일 | 역할 |
 | --- | --- |
+| `Terminal.tsx` · `StartupMenuDialog.tsx` · `ReportsBanner.tsx` · `SourcePreview.tsx` | 터미널 최상위 조립 셸(`TerminalContext` 제공, 헤더·모드 전환·스와이프·드롭존) 및 공통 오버레이 |
+| `session/useTerminalSession.ts` · `terminalContext.ts` · `useAgentSession.ts` | 탭 로컬 세션 수명주기·폴링·휴면(`rest`/`wake`)·입력 큐·에이전트 실행/전환/응답 검증 상태 및 구독 Context |
+| `session/chatHistory.ts` · `newChat.ts` · `agentChoice.ts` · `agentCatalog.ts` · `inputQueue.ts` | 확정 턴 커서 병합, 새 채팅 역할·모델 선택, 실행 중 모델 전환 판정, 카탈로그 캐시, 입력 직렬화 큐 |
+| `chat/ChatView.tsx` · `Message.tsx` · `Composer.tsx` · `StartPanel.tsx` · `ModelPicker.tsx` · `attachments.ts` | 채팅 피드(폴드·도구 호출·스크롤 핀), 메시지 블록, 컴포저·첨부·모델 피커·시작 패널 |
+| `surface/TerminalSurface.tsx` · `imeInput.ts` | 원시 터미널 고정폭 화면, 커서·preedit, 클릭·휠 전달, IME 조합 종료 키 보정 |
+| `grid/Line.tsx` · `FitSheet.tsx` · `prose.ts` | 공용 `Row`/`Run` 렌더러, 폭 맞춤 스케일링·원본 보기, 테이블·프로즈·셀 좌표 계산 |
+| `services/terminal.ts` · `services/agents.ts` | 셸 시작·프레임·채팅 기록·도구 호출·휴면·입력·종료·드롭 인용, 모델 카탈로그·최근 선택·엔트리 패치 |
+
+#### 스킬 베이크 (`screens/skillBake/`)
+
+| 파일 | 역할 |
+| --- | --- |
+| `SkillBake.tsx` · `FileBar.tsx` · `Divider.tsx` | 스킬 베이크 편집 화면 조립(그래프·속성·문서 분할), 파일 열기/저장/종료 확인, 패널 크기 조절 |
 | `graph/Graph.tsx` · `Card.tsx` · `ports.ts` | 휠·핀치 확대, 다중 선택·이동, 스킬·모델·스크립트 쌓기/복사/공유 및 하위 스택 배치, 포트·곡선 연결·역할 간 평행 양방향 화살표·재연결, 네이티브 드롭 대상 선택 |
-| `inspector/Inspector.tsx` | 상단 이름·확장자(`.md`·`.yaml`·`.txt`) 선택, 역할 통신 설정·속성·스택, 공용 스크립트·외부 문서 경로 수정 및 재확인 |
-| `inspector/Models.tsx` | 모델 체크, 전체 모델 `when` 상시 입력(미체크 흐림 표시) 및 이력 추천 |
-| `inspector/MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` | 역할의 통신 언어·통신 포맷·공용 통신 파일 경로 편집, 노드 속성 입력, 연결선은 설정 없이 양끝 노드의 통신 언어·포맷을 노드 값 그대로 표시·편집(문서 참조 연결은 안내만) |
-| `inspector/Scripts.tsx` | 스크립트 등록·명세 편집 및 로컬 실행 |
-| `document/Document.tsx` · `Code.tsx` · `Prompt.ts` · `reorder.ts` · `Catalog.tsx` | 제목·설명·단락 편집, 생성 항목→원본 노드 이동, 블록뷰/미리보기·연속 복사, 코드 강조·스크롤 동기화, 자동 주입 문구 편집·리셋(`promptDefaults`), 포인터 순서 변경·가장자리 스크롤, 탭 계층 모델 카탈로그 편집 |
-| `state/session.ts` · `graph.ts` · `workspaceStore.ts` · `graph.test.mjs` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, 화면 구독·변경 스토어, 편집·참조·전환 테스트 |
-| `state/blocks.ts` · `models.ts` · `routingSample.ts` · `layout.ts` | 경로 중복 회피·칩 분리, 모델 파싱·직렬화·이력 병합, `ui/assets/paseo/pipeline.json` 샘플 생성(`seed_documents`), 프리셋/프로젝트별 좌표 복원·저장 |
-| `services/external.ts` · `files.ts` · `bundle.ts` · `usage.ts` | 네이티브 드롭 단일 창구(`watchDropZone`, CSS 픽셀)·문서 가져오기·파일 조회(IPC), 파일 선택·저장 토큰(IPC)·레이아웃·기본 통신 파일 폴더(호스트), 내보내기 계획(호스트)·폴더 생성(IPC), `when` 이력 입출력(호스트) |
-| `exportDialog/ExportDialog.tsx` | 내보내기 사전 진단, 편집 대상 이동, 내보내기 결과 표시 |
+| `inspector/Inspector.tsx` · `Models.tsx` · `MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` · `Scripts.tsx` | 노드 이름·확장자, 역할 통신 언어·포맷·경로, 모델 `when`, 속성, 스크립트 등록·로컬 실행 |
+| `document/Document.tsx` · `Code.tsx` · `Catalog.tsx` · `askAi.ts` | 제목·설명·단락 편집, 블록뷰/미리보기, 코드 강조, 탭 계층 모델 카탈로그 편집 |
+| `state/workspaceStore.ts` · `graph.ts` · `session.ts` · `blocks.ts` · `models.ts` · `routingSample.ts` · `layout.ts` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, 모델 파싱·직렬화, 프리셋·좌표 복원 |
+| `exportDialog/ExportDialog.tsx` · `target.ts` | 내보내기 사전 진단, 편집 대상 이동, 내보내기 결과 표시 |
 
-#### Git · 쿼터 · 설정
+#### Git · 설정
 
 | 파일 | 역할 |
 | --- | --- |
-| `git/Git.tsx` · `Stack.tsx` · `services/git.ts` | 워크스페이스 폴더 연동(변경 시 워크스페이스 폴더 갱신), 브랜치 표시·전환·생성, 기준 선택(자동=upstream), 표시 중 5초 폴링, 층 스택 카드·파일 목록(커밋은 펼침 시 로드)·hunk(작업 트리·스테이징은 갱신마다 재조회), 폴더 고르기(IPC) |
-| `quota/StatusBar.tsx` · `services/quota.ts` | 하단바 에이전트별 `summary`(5h·주간 남음/사용됨 %, 1분 주기 갱신, 미로그인 숨김), 클릭 시 전체 창 막대·초기화 시각·`usage.showUsed` 토글·개별 재조회 다이얼로그 오픈 |
-| `settings/openSettings.ts` · `catalog.ts` · `state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의(한도·기본값은 백엔드 `KEYS` 참조), 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
+| `screens/git/Git.tsx` · `Stack.tsx` · `shared/gitFormat.ts` · `services/git.ts` | 워크스페이스 폴더 연동, 브랜치 표시·전환·생성, 기준 선택(자동=upstream), 5초 폴링, 층 스택 카드·파일 목록·hunk, 폴더 고르기(IPC) |
+| `screens/settings/openSettings.ts` · `catalog.ts` · `shared/state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의, 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
 
 ---
 

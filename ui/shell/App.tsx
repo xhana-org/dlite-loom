@@ -1,13 +1,13 @@
 import { createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { themeClass } from "../shared/tokens/theme.css";
 import { currentStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
-import { Pairing } from "../screens/pairing/Pairing";
-import { NeedLink } from "../screens/pairing/EasyLink";
+import { Pairing } from "../screens/devicePairing/Pairing";
+import { NeedLink } from "../screens/devicePairing/EasyLink";
 import * as css from "./App.css";
 
-// The workspace loads only once the host has let this page in: its screens call the host as they
+// The main shell loads only once the host has let this page in: its screens call the host as they
 // start, which a device that is not paired yet may not do.
-const Workspace = lazy(() => import("../screens/workspace/Workspace"), { export: "Workspace" });
+const MainShell = lazy(() => import("./MainShell"), { export: "MainShell" });
 
 // The connection state lives outside any component: the host reports it from its own callbacks,
 // and a component may not write signals while it is being created.
@@ -45,7 +45,7 @@ export function App() {
       <Switch>
         <Match when={entered()}>
           <Loading fallback={<p class={css.notice}>불러오는 중…</p>}>
-            <Workspace/>
+            <MainShell/>
           </Loading>
         </Match>
         <Match when={link() === "pairing" || link() === "revoked"}>
