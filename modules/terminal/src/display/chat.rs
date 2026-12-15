@@ -405,13 +405,13 @@ pub(super) fn project(
     }
     // A repaint can park the cursor on the spinner above an unchanged editor.
     // Require the whole suffix to match so new output below a prompt stays visible.
-    if !ended && edges.is_none() && cursor < rows.len()
+    if !ended && edges.is_none()
         && !lines.get(cursor).is_some_and(|l| marks.is_composer(l.text.trim_start()))
         && let Some((prior, first)) = previous
         && let Some(prompt) = prior.blocks.iter().rev().find(|b| !matches!(b.kind, "gap" | "status"))
         && prompt.kind == "prompt"
         && let Some(at) = (prior.first + prompt.start).checked_sub(first)
-        && at > cursor && at < rows.len() && input[at] == 0
+        && (cursor == usize::MAX || at > cursor) && at < rows.len() && input[at] == 0
         && marks.is_composer(lines[at].text.trim_start())
         && prior.rows[prompt.start..] == rows[at..]
     {

@@ -1182,6 +1182,45 @@ mod tests {
         }).collect()
     }
 
+    #[test]
+    fn split_repaints_keep_the_reply_and_exclude_the_header() {
+        for screen in ["", "\x1b[?1049h"] {
+            let console = Console::<QuietShell>::default();
+            console.start("t", 90, 20, None).unwrap();
+            let session = console.session("t").unwrap();
+            let draw = |text: &str| {
+                {
+                    let mut s = session.lock().unwrap();
+                    s.engine.lock().unwrap().feed(text.as_bytes());
+                    s.cadence.interact();
+                }
+                tail_blocks(&console).into_iter()
+                    .filter(|b| !matches!(b.0.as_str(), "input" | "prompt" | "status" | "gap"))
+                    .map(|b| b.2).collect::<Vec<_>>()
+            };
+            let editor = "\x1b[16;1H› Ask something\x1b[17;1H  80% left\x1b[16;3H";
+            draw(&format!("{screen}banner{editor}"));
+            console.input("t", Input::Submit("hello".into())).unwrap();
+            let deadline = Instant::now() + std::time::Duration::from_secs(2);
+            while session.lock().unwrap().submitted.lock().unwrap().entries.is_empty() {
+                assert!(Instant::now() < deadline);
+                thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let header = "\x1b[H\x1b[Jbanner\r\n\r\nquota warning";
+            let full = format!("\x1b[?25h{header}\x1b[7;1H› hello\x1b[9;1H• reply\x1b[12;1H⠹ Working{editor}");
+            for part in [
+                "\x1b[H\x1b[J", header, "\x1b[7;1H\x1b[2K\x1b[?25l", "\x1b[?25l",
+                "\x1b[9;1H\x1b[J", "\x1b[7;1H\x1b[2K\x1b[9;1H\x1b[L\x1b[17;3H",
+                "\x1b[7;1H\x1b[2K\x1b[9;1H\x1b[2K\x1b[16;3H",
+            ] {
+                let expected = draw(&full);
+                assert_eq!(expected, ["• reply", "⠹ Working"]);
+                assert_eq!(draw(part), expected, "{screen:?} {part:?}");
+            }
+            assert_eq!(draw(&format!("{header}\x1b[5;1Hnew answer{editor}")), ["new answer"]);
+        }
+    }
+
     // An agent may render the echo of what was sent its own way (markdown taken as emphasis, a
     // cut, a placeholder) and repaint the screen after sending. Where the reply is, and that it
     // shows at all, follows from the write, not from finding the echo.

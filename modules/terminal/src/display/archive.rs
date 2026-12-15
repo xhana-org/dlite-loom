@@ -84,14 +84,29 @@ pub(crate) struct Archive {
 }
 
 impl Archive {
-    /// An erased echo can expose freshly painted chrome above the same reply.
-    /// Keep the input boundary only while the reply still occupies its session line.
+    /// An erased echo can expose rows that were already above this turn. Those
+    /// rows remain outside the reply even if the body moves or is being repainted.
     fn retained_separator(
         &self, frame: &Frame, turn: u64, candidate: usize, ceiling: usize,
     ) -> Option<std::ops::Range<usize>> {
         let prior = self.reply.as_deref()?;
         let input = prior.blocks.iter().find(|b| b.turn == Some(turn))?;
         let boundary = (prior.first + input.end).saturating_sub(frame.first);
+        let previous_row = |i: usize| (frame.first + i).checked_sub(prior.first);
+        if candidate < boundary && candidate < ceiling
+            && let Some(old) = previous_row(candidate).filter(|&i| i < input.start)
+            && super::chat::content(&prior.rows[old]) == super::chat::content(&frame.rows[candidate])
+        {
+            // Stop at the first new line, including a reply that moved up into
+            // the old input's space. A cleared screen has no such line yet.
+            let start = (candidate..ceiling).find(|&i| {
+                let current = super::chat::content(&frame.rows[i]);
+                current != 0 && previous_row(i).is_none_or(|j| {
+                    j >= input.start || current != super::chat::content(&prior.rows[j])
+                })
+            }).unwrap_or(ceiling);
+            return Some(if start == ceiling { start..start } else { boundary.min(start)..start });
+        }
         let reply = prior.blocks.iter().find(|b| b.owner == Some(turn) && is_reply(b))?;
         let at = (prior.first + reply.start).checked_sub(frame.first)?;
         if candidate > at || at >= ceiling || boundary > at { return None; }
@@ -139,7 +154,7 @@ impl Archive {
             if let Some(range) = &separator { at = range.start; }
             let mut i = frame.blocks.partition_point(|b| b.end <= at);
             if let Some(block) = frame.blocks.get_mut(i).filter(|b| b.start < at) {
-                if matches!(block.kind, "flow" | "gap") {
+                if matches!(block.kind, "flow" | "gap") || block.kind == "surface" && separator.is_some() {
                     let mut rest = block.clone();
                     rest.start = at;
                     block.end = at;
@@ -198,6 +213,23 @@ impl Archive {
     pub(crate) fn publish(&mut self, frame: &Frame, log: &[Submission], cap: usize, store: &ChatStore, detail: bool) {
         let interaction = frame.blocks.last().filter(|b| b.kind == "choice" && frame.startup_menu.is_some());
         let members = &frame.blocks[..frame.blocks.len()-usize::from(interaction.is_some())];
+        // An erase between two writes is not a replacement answer. Keep the
+        // published turn only for a bare input or its unchanged progress line.
+        if !detail && interaction.is_none() && !frame.ended && !frame.shell_prompt
+            && let Some(prior) = &self.reply
+            && let Some(turn) = prior.blocks.first().and_then(|b| b.turn)
+            && prior.blocks.iter().all(|b| b.owner == Some(turn))
+            && let Some(index) = members.iter().position(|b| b.turn.is_some())
+            && members[index].turn == Some(turn)
+            && members[index+1..].iter().all(|b| b.turn.is_none() && !is_reply(b))
+            && !matches!(frame.activity.state, "prompt" | "editing")
+            && frame.activity.line.is_none_or(|i| prior.activity.line.is_some_and(|j| frame.rows[i].runs == prior.rows[j].runs))
+            && frame.reports == prior.reports && frame.unsent == prior.unsent
+            && frame.agent == prior.agent && frame.agent_wait == prior.agent_wait
+            && store.snapshot().tail.as_ref().is_some_and(|tail| Arc::ptr_eq(tail, prior))
+        {
+            return;
+        }
         let mut tail = if let Some(control) = interaction {
             // A reply and its first question can arrive in the very same paint.
             let mut prefix = frame.section(0..control.start, members.to_vec());
