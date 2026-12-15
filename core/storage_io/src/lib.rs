@@ -56,7 +56,8 @@ impl AppData {
     }
 }
 
-pub fn default_report_directory() -> PathBuf {
+/// Where file-delivered messages between agents are written when the project names no folder.
+pub fn default_message_directory() -> PathBuf {
     std::env::var_os("TEMP").map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(std::env::temp_dir)

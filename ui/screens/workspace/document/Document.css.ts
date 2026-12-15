@@ -178,7 +178,7 @@ export const hint = style({
 const fill = {
   minWidth: 0,
   color: neutral.text,
-  background: color.raised,
+  background: color.surface,
   border: 0,
   outline: "none",
   borderRadius: radius.md,

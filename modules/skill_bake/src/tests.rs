@@ -28,7 +28,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
             }
         ],
         "edges": [
-            {"id": "1", "from": "e", "to": "r", "request": "English", "response": "Korean", "reference": true, "communicate": false, "messages": []}
+            {"id": "1", "from": "e", "to": "r"}
         ],
         "scripts": []
     })).unwrap();
@@ -41,7 +41,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
     assert!(entry.text.contains(&format!("{}:\n  \"orchestrator\":", word("roles"))));
     assert!(entry.text.contains(&format!("{}:\n  - name: \"작업 위임\"", word("references"))));
     assert!(entry.text.contains(&format!("{}:", word("instructions"))));
-    assert!(entry.text.contains(&seed::phrases().entry_rule), "the entry rule comes from instruction-phrases.json");
+    assert!(entry.text.contains(&phrases::phrases().entry_rule), "the entry rule comes from instruction-phrases.json");
     let roles_lead = &locale().slot_descriptions["roles"];
     assert!(entry.text.contains(&format!("# {roles_lead}\n{}:", word("roles"))), "an empty description falls back to the slot's");
     assert_eq!(entry.slots["roles"].len(), 1);
@@ -88,8 +88,7 @@ fn saved_graphs_follow_the_same_rules() {
     data["project"]["nodes"][2]["docked"] = json!(["m", "m2"]);
     assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
     let mut data = shared_case_document();
-    data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead",
-        "request":"English","response":"English","messages":[]}));
+    data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead"}));
     assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
     let mut data = shared_case_document();
     data["project"]["edges"][2]["targetPort"] = json!(12);
@@ -108,8 +107,8 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
                 {"id": "s2", "kind": "Skill", "name": "보고", "path": "skills/report.yaml", "model": "", "stack": []}
             ],
             "edges": [
-                {"id": "1", "from": "e", "to": "r1", "request": "English", "response": "Korean", "reference": true, "communicate": false, "messages": []},
-                {"id": "2", "from": "e", "to": "r2", "request": "English", "response": "Korean", "reference": true, "communicate": false, "messages": []}
+                {"id": "1", "from": "e", "to": "r1"},
+                {"id": "2", "from": "e", "to": "r2"}
             ],
             "scripts": []
         },
@@ -171,52 +170,39 @@ fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
 }
 
 #[test]
-fn communication_lists_sent_messages_and_instructions_carry_languages() {
+fn communication_carries_the_senders_own_language_and_format() {
     let project: Project = serde_json::from_value(json!({
         "nodes": [
-            {"id": "lead", "kind": "Role", "name": "Lead", "path": "lead.md", "model": "", "stack": []},
+            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "path": "lead.md", "model": "", "stack": [
+                {"id": "l", "kind": "MessageLang", "value": "Korean"}
+            ]},
             {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "model": "", "stack": [
                 {"id": "t", "kind": "Thinking", "value": "English"},
-                {"id": "r", "kind": "ReportType", "value": "md"}
-            ]}
+                {"id": "w", "kind": "MessageLang", "value": "Japanese"},
+                {"id": "r", "kind": "MessageFormat", "value": "md"}
+            ]},
+            {"id": "other", "kind": "Role", "name": "Other", "path": "o.md", "model": "", "stack": []}
         ],
-        "edges": [{
-            "id": "1", "from": "lead", "to": "worker", "request": "Korean", "response": "Japanese",
-            "reference": false, "communicate": true,
-            "messages": [
-                {"id": "m1", "direction": "request", "kind": "Delegation", "tag": "[TASK]"},
-                {"id": "m2", "direction": "response", "kind": "Report", "tag": "[DONE]"}
-            ]
-        }],
+        "edges": [
+            {"id": "1", "from": "lead", "to": "worker"},
+            {"id": "2", "from": "lead", "to": "other"}
+        ],
         "scripts": [],
-        "reportDirectory": "reports"
+        "messageDirectory": "messages"
     })).unwrap();
     let texts = |out: &Output, slot: &str| out.slots[slot].iter().map(|i| i.text.clone()).collect::<Vec<_>>().join("\n");
 
     let worker = bake(&project, "worker");
     let talk = texts(&worker, "communication");
-    assert!(talk.contains("- Lead") && talk.contains("Report [DONE]"), "{talk}");
-    assert!(!talk.contains("[TASK]"), "a received message is not listed: {talk}");
-    assert!(!talk.contains("Japanese") && !talk.contains("Korean"), "languages are not part of communication: {talk}");
+    assert!(talk.contains("- Lead (lead)\n  - lang: Japanese\n  - format: a Markdown file in `messages`"), "{talk}");
+    assert!(!talk.contains("Korean"), "a peer's language is not the writer's: {talk}");
     let rules = texts(&worker, "instructions");
-    assert!(rules.contains("- Write messages in Japanese."), "the responder writes in the connection's response language: {rules}");
     assert!(rules.contains("- Think in English."), "{rules}");
-    assert!(rules.contains("- Write reports as a Markdown file in `reports`."), "{rules}");
-    assert!(!rules.contains("Korean"), "{rules}");
+    assert!(!rules.contains("Japanese") && !rules.contains("messages"), "languages and formats live in communication only: {rules}");
 
-    let lead = bake(&project, "lead");
-    let talk = texts(&lead, "communication");
-    assert!(talk.contains("Delegation [TASK]") && !talk.contains("[DONE]"), "{talk}");
-    let rules = texts(&lead, "instructions");
-    assert!(rules.contains("- Write messages in Korean."), "the requester writes in the connection's request language: {rules}");
-    assert!(!rules.contains("reports"), "the receiver is not told the report's form: {rules}");
-
-    // Peers that need different languages get one line each.
-    let mut project = project;
-    project.nodes.push(serde_json::from_value(json!({"id": "other", "kind": "Role", "name": "Other", "path": "o.md", "model": "", "stack": []})).unwrap());
-    project.edges.push(serde_json::from_value(json!({
-        "id": "2", "from": "lead", "to": "other", "request": "French", "response": "French", "communicate": true, "messages": []
-    })).unwrap());
-    let rules = texts(&bake(&project, "lead"), "instructions");
-    assert!(rules.contains("- Write to Worker in Korean.") && rules.contains("- Write to Other in French."), "{rules}");
+    // One language for every peer; a node without one writes no language line.
+    let talk = texts(&bake(&project, "lead"), "communication");
+    assert!(talk.contains("- Worker\n  - lang: Korean") && talk.contains("- Other\n  - lang: Korean"), "{talk}");
+    let talk = texts(&bake(&project, "other"), "communication");
+    assert!(talk.contains("- Lead (lead)\n  - format:") && !talk.contains("lang:"), "{talk}");
 }

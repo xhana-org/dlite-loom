@@ -1,6 +1,6 @@
 //! Block seeds. Headings of app-made blocks are stored as keys, never as words: `block-templates.json` holds the
 //! language-free layouts and the heading keys, and `locales/<lang>.json` the words each key and auto slot shows.
-use super::{AutoSlot, Block};
+use crate::model::{AutoSlot, Block};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -71,31 +71,4 @@ pub(crate) fn slot_heading(slot: AutoSlot) -> &'static str {
 /// Whether an app-made block's heading follows the schema: empty or one of the heading keys.
 pub(crate) fn is_heading_key(heading: &str) -> bool {
     heading.is_empty() || templates().headings.iter().any(|k| k == heading)
-}
-
-/// The sentences skill_bake writes into instructions, with `{name}` slots. The content is `instruction-phrases.json`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Phrases {
-    /// The entry's rule for input outside the pipeline, ahead of its other instructions.
-    pub(crate) entry_rule: String,
-    pub(crate) reference: String,
-    pub(crate) script: String,
-    pub(crate) script_action: String,
-    pub(crate) message_lang: String,
-    pub(crate) message_lang_to: String,
-    pub(crate) thinking: String,
-    pub(crate) report_file: String,
-    pub(crate) report_inline: String,
-    pub(crate) report_formats: BTreeMap<String, String>,
-}
-
-pub(crate) fn phrases() -> &'static Phrases {
-    static DATA: OnceLock<Phrases> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("../instruction-phrases.json")).expect("instruction-phrases.json"))
-}
-
-/// Fills a phrase's `{name}` slots.
-pub(crate) fn fill(phrase: &str, values: &[(&str, &str)]) -> String {
-    values.iter().fold(phrase.to_owned(), |text, (name, value)| text.replace(&format!("{{{name}}}"), value))
 }

@@ -1,6 +1,6 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { createSignal, For, Show } from "solid-js";
-import { formatLabel, properties, type FieldDefinition, type PropertyKind } from "../state/blocks";
+import { properties, type FieldDefinition, type PropertyKind } from "../state/blocks";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./PropertyField.css";
 
@@ -44,7 +44,7 @@ export function PropertyField(props:{
         <option value="" selected={custom()}>직접입력</option>
         <Show when={!value() && !manual()}><option disabled selected value="unset">선택 안 함</option></Show>
         <For each={definition().options}>{option =>
-          <option value={option} selected={!custom() && value() === option}>{props.kind === "ReportType" ? formatLabel(option) : option}</option>}
+          <option value={option} selected={!custom() && value() === option}>{definition().display?.(option) ?? option}</option>}
         </For>
       </Dropdown>
       <Show when={custom()}>

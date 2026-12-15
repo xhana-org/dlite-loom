@@ -69,13 +69,13 @@ export const animation = {
 export const themeClass = createTheme(vars, {
   scheme: "dark",
   panel: {
-    bg:"#211f1d", surface:"#2b2926", text:"#eeeae3", textMuted:"#b5afa6",
+    bg:"#1A1818", surface:"#272423", text:"#eeeae3", textMuted:"#b5afa6",
     border:"#181715", raised:"#34312d", selected:"#403b35",
   },
   contrast: { text:"#ffffff", muted:"#e8e6e0", line:"#b9b6af", focus:"#a1ffe0" },
   color: {
     bg: startupBackground,
-    surface: "#383534",
+    surface: "#2B2928",
     text: "#e6e8ee",
     textMuted: "#9aa1b1",
     accent: "#B5D14F",

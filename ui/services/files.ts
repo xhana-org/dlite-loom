@@ -19,4 +19,4 @@ export const saveLayout = (key:string, layout:Layout | null, revision:number) =>
 export const loadPreset = (key:string) => call<[number,FileData | null]>("load_preset",{key});
 export const savePreset = (key:string, preset:FileData | null, revision:number) => call<number>("save_preset",{key,preset,revision});
 
-export const defaultReportDirectory = () => call<string>("default_report_directory");
+export const defaultMessageDirectory = () => call<string>("default_message_directory");

@@ -16,7 +16,7 @@
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
-/modules/skill_bake : src/external.rs의 드롭 분류와 경로 재사용, src/bundle.rs의 내보내기 목록·경로 충돌 검사, src/project.rs의 프로젝트 파일 데이터 및 참조 검사, src/routing.rs의 방향별 메시지와 YAML 역할 목록, src/lib.rs의 문서별 변수 구성과 src/template.rs의 템플릿 해석, src/tests.rs의 변환 검증
+/modules/skill_bake : 문서 굽기(lib.rs 진입 → src/slots.rs 슬롯 항목 수집 → src/render.rs Markdown·YAML 작성), src/model.rs 그래프 데이터, src/communication.rs 연결별 언어·포맷·보내는 메시지, src/instructions.rs 지시 사항, src/phrases.rs 지시 문구, src/seed.rs 블록 시드·로케일, src/output.rs 결과·이슈, src/project_file.rs 프로젝트 파일 데이터 및 참조 검사, src/graph.rs 그래프 규칙, src/bundle.rs 내보내기 목록·경로 충돌 검사, src/external.rs 드롭 분류와 경로 재사용, src/agent_docs.rs 에이전트 기본 문서 진입 줄, src/tests.rs 변환 검증
 /ui : Solid.js 프론트엔드 (SUI)
     /shell : 진입점(main.tsx, 서비스 워커 등록)·전역 스타일·연결 상태별 루트 조립(App.tsx)
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)

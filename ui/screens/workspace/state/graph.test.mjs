@@ -160,11 +160,10 @@ test("live preview tracks nested changes and keeps the original document", () =>
     work.patch({ blocks: [{ id: "b1", kind: "text", heading: "rules", body: "Custom" }] });
     work.send({ type: "preview" });
     flush();
-    work.connection({ response: "French" });
+    work.setProperty(before.edges[1].to, "MessageLang", "French");
     flush();
-    assert.equal(input().edges[1].response, "French");
-    assert.equal(input().edges[1].request, "English");
-    assert.equal(before.edges[1].response, "English");
+    assert.equal(input().nodes.find(n => n.id === before.edges[1].to).stack.at(-1).value, "French");
+    assert.ok(!before.nodes.find(n => n.id === before.edges[1].to).stack.some(i => i.kind === "MessageLang"));
     work.move(1, -1);
     flush();
     assert.equal(input().nodes[1].stack[0].kind, "Rule");

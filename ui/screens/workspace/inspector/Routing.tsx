@@ -1,138 +1,44 @@
-import { Dropdown } from "../../../shared/components/Dropdown";
-import { ReportSettings } from "./ReportSettings";
 import { PropertyField } from "./PropertyField";
-import { connectionLanguages } from "../state/blocks";
-import { For, Show, createMemo } from "solid-js";
+import { Show, createMemo } from "solid-js";
 import { work as w } from "../state/workspaceStore";
+import { references } from "../state/graph";
 import * as css from "./Routing.css";
 
 export function Routing() {
-  const skills = createMemo(
-    () => w.state.project.nodes.filter((n) => ["Shared","Skill","SharedSkill"].includes(n.kind)),
-    { name: "Routing.skills" },
-  );
   const target = createMemo(
     () => w.state.project.nodes.find((n) => n.id === w.edge?.to),
     { name: "Routing.target" },
   );
-  const rolePair = () => w.node?.kind === "Role" && target()?.kind === "Role";
+  const reference = () => !!w.edge && references(w.state.rules, w.state.project, w.edge);
+  const source = createMemo(
+    () => w.state.project.nodes.find((n) => n.id === w.edge?.from),
+    { name: "Routing.source" },
+  );
+  /** One end of the connection: what that node writes in to every agent it talks to. Editing it edits the node. */
+  const Sender = (props: { from?: { id: string; kind: string; name: string }; to?: string }) => (
+    <div class={css.direction}>
+      <span class={css.muted}>{props.from?.name} → {props.to}</span>
+      <Show when={props.from?.kind === "Role"}>
+        <PropertyField owner={props.from?.id ?? ""} kind="MessageLang"/>
+        <PropertyField owner={props.from?.id ?? ""} kind="MessageFormat"/>
+      </Show>
+    </div>
+  );
   return (
     <div class={css.section}>
       <strong>
-        {w.node?.name} → {target()?.name}
+        {source()?.name} → {target()?.name}
       </strong>
-      <div class={css.row}>
-        <button
-          aria-pressed={w.edge?.reference ? "true" : "false"}
-          onClick={() => w.connection({ reference: !w.edge?.reference })}
-        >
-          문서 참조
-        </button>
-        <button
-          aria-pressed={w.edge?.communicate ? "true" : "false"}
-          onClick={() => w.connection({ communicate: !w.edge?.communicate })}
-        >
-          양방향 통신
-        </button>
-      </div>
-      <Show when={!w.edge?.reference && !w.edge?.communicate}>
-        <span class={css.muted}>
-          두 설정이 모두 꺼져 있어 결과에 포함되지 않습니다.
-        </span>
-      </Show>
-      <Show when={w.edge?.communicate}>
+      <Show when={reference()} fallback={
         <Show when={w.edge?.id} keyed>{(_edgeId) =>
           <div class={css.edgeFields}>
-            <PropertyField field={connectionLanguages.request} value={w.edge?.request}
-              hint={w.node?.name+" → "+target()?.name}
-              onChange={value => w.connection({request:value})}/>
-            <PropertyField field={connectionLanguages.response} value={w.edge?.response}
-              hint={target()?.name+" → "+w.node?.name}
-              onChange={value => w.connection({response:value})}/>
-            <Show when={rolePair()}>
-              <PropertyField owner={w.edge?.from ?? ""} kind="Thinking" hint={w.node?.name}/>
-              <PropertyField owner={w.edge?.to ?? ""} kind="Thinking" hint={target()?.name}/>
-              <ReportSettings owner={w.edge?.to ?? ""} hint={target()?.name}/>
-            </Show>
+            <Sender from={source()} to={target()?.name}/>
+            <Sender from={target()} to={source()?.name}/>
           </div>}
         </Show>
-        <div class={css.row}>
-          <strong class={css.grow}>메시지</strong>
-          <button onClick={() => w.addMessage("request")}>＋ 요청</button>
-          <button onClick={() => w.addMessage("response")}>＋ 응답</button>
-        </div>
-        <For each={w.edge?.messages ?? []} keyed={(m) => m.id}>
-          {(m) => (
-            <div class={css.item}>
-              <div class={css.row}>
-                <Dropdown
-                  class={css.grow}
-                  aria-label="메시지 방향"
-                  onChange={(e) =>
-                    w.message(m().id, {
-                      direction:
-                        e.currentTarget.value === "request"
-                          ? "request"
-                          : "response",
-                    })
-                  }
-                >
-                  <option
-                    selected={m().direction === "request"}
-                    value="request"
-                  >
-                    요청 · {w.node?.name} → {target()?.name}
-                  </option>
-                  <option
-                    selected={m().direction === "response"}
-                    value="response"
-                  >
-                    응답 · {target()?.name} → {w.node?.name}
-                  </option>
-                </Dropdown>
-                <button
-                  aria-label="메시지 삭제"
-                  onClick={() => w.message(m().id)}
-                >
-                  ×
-                </button>
-              </div>
-              <div class={css.row}>
-                <Dropdown class={css.grow} aria-label="메시지 종류" onChange={e => {
-                  const [kind, tag] = e.currentTarget.value.split("|");
-                  w.message(m().id, {kind,tag});
-                }}>
-                  <For each={["Delegation|[TASK]","Answer|[ANSWER]","Question|[ASK]","Report|[DONE]","Short report|[DONE:INLINE]"]}>
-                    {pair => <option selected={pair === m().kind+"|"+m().tag} value={pair}>{pair.replace("|"," · ")}</option>}
-                  </For>
-                </Dropdown>
-              </div>
-              <Dropdown
-                aria-label="관련 스킬"
-                onChange={(e) =>
-                  w.message(m().id, {
-                    skill: e.currentTarget.value || undefined,
-                  })
-                }
-              >
-                <option value="" selected={!m().skill}>
-                  관련 스킬 없음
-                </option>
-                <For each={skills()}>
-                  {(n) => (
-                    <option value={n.id} selected={m().skill === n.id}>
-                      {n.name} · {n.path}
-                    </option>
-                  )}
-                </For>
-              </Dropdown>
-            </div>
-          )}
-        </For>
+      }>
+        <span class={css.muted}>문서 참조 · 이름, 경로, 설명을 전달합니다.</span>
       </Show>
-      <button onClick={() => w.pick(w.state.session.document)}>
-        출발 노드 속성
-      </button>
     </div>
   );
 }

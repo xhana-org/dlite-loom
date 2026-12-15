@@ -8,31 +8,35 @@ export function uniquePath(name: string, used: string[]) {
   return path;
 }
 
-export const languages = ["English", "Korean", "Japanese", "Chinese", "Spanish", "French", "German"];
+/** Values are written into documents as they are; the labels are what the editor shows for them. */
+const languageLabels: Record<string,string> = {
+  English:"영어", Korean:"한국어", Japanese:"일본어", Chinese:"중국어", Spanish:"스페인어", French:"프랑스어", German:"독일어",
+};
+export const languages = Object.keys(languageLabels);
+const languageLabel = (value:string) => Object.hasOwn(languageLabels,value) ? languageLabels[value]! : value;
 
 const fileLabels: Record<string,string> = {
-  md:"Markdown file", markdown:"Markdown file", inline:"명령에 포함(무파일)",
-  yaml:"YAML file", txt:"Plain text file", json:"JSON file",
+  md:"Markdown 파일", markdown:"Markdown 파일", inline:"명령에 포함(무파일)",
+  yaml:"YAML 파일", txt:"텍스트 파일", json:"JSON 파일",
 };
 export const formatLabel = (value:string) => Object.hasOwn(fileLabels,value) ? fileLabels[value]! : value;
-/** A value picked from options or typed in. */
-export type FieldDefinition = { label: string; options: readonly string[]; defaultValue?: string };
+/** A value picked from options or typed in; `display` is the label an option shows, the value itself when absent. */
+export type FieldDefinition = { label: string; options: readonly string[]; defaultValue?: string; display?: (value:string) => string };
 /** Features a node carries in its stack. */
 export const properties = {
-  Thinking: {label:"Thinking Lang", options:languages},
-  ReportType: {label:"보고데이터 전달 방식", defaultValue:"md", options:["md","inline","yaml","txt","json"]},
+  Thinking: {label:"사고 언어", options:languages, display:languageLabel},
+  MessageLang: {label:"에이전트간 통신 언어", options:languages, display:languageLabel},
+  MessageFormat: {label:"통신 포맷", defaultValue:"md", options:["md","inline","yaml","txt","json"], display:formatLabel},
 } satisfies Record<string, FieldDefinition>;
 export type PropertyKind = keyof typeof properties;
 export const property = (key:string | null) => key && Object.hasOwn(properties,key) ? properties[key as PropertyKind] : undefined;
-/** A connection's languages: what its `from` side writes in (`request`) and what its `to` side writes in (`response`). */
-export const connectionLanguages = {
-  request: {label:"Request Lang", options:languages},
-  response: {label:"Response Lang", options:languages},
-} satisfies Record<string, FieldDefinition>;
+/** What a node writes in to every agent it talks to: shown under the node and on each of its connections. */
+export const communicationKinds = ["MessageLang", "MessageFormat"] as const;
+export type CommunicationKind = (typeof communicationKinds)[number];
+export const isCommunication = (kind: string): kind is CommunicationKind =>
+  (communicationKinds as readonly string[]).includes(kind);
 /** Labels for the instruction kinds skill_bake writes. */
 const instructionLabels: Record<string, string> = {
   Thinking: properties.Thinking.label,
-  ReportType: properties.ReportType.label,
-  MessageLang: "Message Lang",
 };
 export const instructionLabel = (kind?: string) => kind ? instructionLabels[kind] : undefined;

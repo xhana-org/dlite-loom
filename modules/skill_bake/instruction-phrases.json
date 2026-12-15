@@ -3,12 +3,10 @@
   "reference": "Reference: `{path}`",
   "script": "Script: `{path}`",
   "scriptAction": "{name}: `{call}` {notes}",
-  "messageLang": "Write messages in {lang}.",
-  "messageLangTo": "Write to {peer} in {lang}.",
   "thinking": "Think in {lang}.",
-  "reportFile": "Write reports as {format} in `{directory}`.",
-  "reportInline": "Report inline in the message, without a file.",
-  "reportFormats": {
+  "formatFile": "{format} in `{directory}`",
+  "formatInline": "inline in the message, without a file",
+  "formats": {
     "md": "a Markdown file",
     "markdown": "a Markdown file",
     "yaml": "a YAML file",

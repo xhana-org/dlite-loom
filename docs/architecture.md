@@ -66,8 +66,8 @@
 * **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)당 탭은 터미널 세션 1개에 대응하며 탭 ID가 세션 키다. 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
-* **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·오케스트레이터 판정), `block-templates.json`(노드별 언어 무관 기본 블록과 제목 키 목록, YAML 문서는 모두 `YamlEntry`), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 블록 `description`이 비면 안내 문구 삽입).
-* **통신과 지시 사항의 경계:** 통신 슬롯은 상대와 내가 보내는 메시지(태그·형식 스킬 문서)만 담고, 언어와 받는 메시지는 담지 않는다. 지시 사항은 내가 일하는 방식을 짧은 문장으로 담는다: 연결선 언어에서 온 메시지 언어(방향에 의미를 붙이지 않음. 모든 연결이 같으면 한 줄, 다르면 상대별), 생각 언어, 보고 형식과 경로(한 줄). 진입점 규칙·공용 파일 참조 문장을 포함한 지시 사항 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다. 보고를 받는 쪽에는 보고 형식을 알리지 않는다.
+* **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·연결 성격·오케스트레이터 판정. 연결 성격은 양끝 노드 종류로 결정: 진입점에서 나가거나 스킬로 들어가는 연결은 문서 참조(이름·경로·설명), 그 밖은 통신), `block-templates.json`(노드별 언어 무관 기본 블록과 제목 키 목록, YAML 문서는 모두 `YamlEntry`), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 블록 `description`이 비면 안내 문구 삽입).
+* **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·경로·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
 * **현지화 정책:** 앱 생성 블록 제목은 키로만 저장해 UI·생성 문서에서 사용자 언어로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장, JSON 적용). Rust 소스에는 사용자 문구를 두지 않는다.
 * **엔트리·일관성:** `CLAUDE.md`·`AGENTS.md`의 엔트리 진입 줄과 설치 경로를 관리한다. Entry 문서 지시 최상단에는 진입점 규칙(`instruction-phrases.json`의 `entryRule`: 스킬 형식을 따르지 않은 입력은 라우팅·위임 없이 현재 세션이 직접 응답)을 구조적으로 삽입한다. UI는 동일한 `graph-rules.json`을 기계적으로 적용하며 `graph-cases.json`으로 양단 일치 여부를 검증한다.
 
@@ -121,11 +121,11 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles` | 앱 주입. 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID 판별 |
-| 6-6 | `app → loom_file::Files + skill_bake::Document::validate` | `open_project`·`save_project`: `.loom` v1~v3 로드, v3 저장(그래프·메시지·위치·ID 카운터·선택적 스크립트 본문·공용 파일 `reference`(기본 false)·연결 `sourcePort`/`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 `choices`/`catalog`·Script `stack`/`notes`·`DelegateLang`/`ReportLang`/`ReportType`) |
+| 6-6 | `app → loom_file::Files + skill_bake::Document::validate` | `open_project`·`save_project`: `.loom` v1~v3 로드, v3 저장(그래프·위치·ID 카운터·선택적 스크립트 본문·공용 파일 `reference`(기본 false)·연결 `sourcePort`/`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 `choices`/`catalog`·Script `stack`/`notes`·`Thinking`/`MessageLang`/`MessageFormat`) |
 | 6-6 | `app → skill_bake` (`templates`·`seed_document`·`graph_rules`·`bake`) | 노드 기본 본문, 가져온 문서·프리셋 시드(`seed_documents`), 쌓기·연결 규칙(`graph_rules`), 단건 베이크(`bake`: 역할 스택 스킬은 참조 문서, 문서·모델의 docked 스크립트는 선택 항목 반영, 모델 스크립트는 연결된 역할 문서에만 반영, 체크된 모델은 호출 측 문서의 `models` 블록에 반영하며 `when` 공백 시 모델 정의의 추론 강도·설명 사용) |
 | 6-6 | `app → loom_file::dropped_documents` | `import_documents`: 터미널 외 영역(편집 화면·타이틀바) 드롭 Markdown/YAML 읽기(최대 32개·2 MiB) |
 | 6-6 | `app → AppData + loom_file` (부가 JSON) | `usage_history`·`save_usage_history`(`model-usage.json`: 모델 키별 최근 `when` 문구), `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |
-| 6-6 / 6-3 | `app / skill_bake → loom_file + storage_io::default_report_directory` | 프로젝트 공용 `reportDirectory` 선택(미지정 시 `TEMP/xhana.dliteloom/`). 보고 작성·수신 역할 및 보고 스킬에 경로 주입(`inline`이면 파일 지시 생략) |
+| 6-6 / 6-3 | `app / skill_bake → loom_file + storage_io::default_message_directory` | 프로젝트 공용 `messageDirectory` 선택(미지정 시 `TEMP/xhana.dliteloom/`). 통신 항목의 파일 포맷에 경로 주입(`inline`이면 경로 생략) |
 | 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`·`import_script`(로컬 스크립트 선택·UTF-8 본문 가져오기), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
 | 6-6 | `app → skill_bake` (`plan_export`·`export_bundle`·`point_agent_docs`) `+ loom_file` | `plan_export`(모델·스크립트 노드 제외 문서 + 본문 있는 공용 스크립트 + `pipeline.loom` 경로·진단), `export_bundle`(동일 스냅샷 재검증 후 새 하위 폴더에 일괄 쓰기), `agent_entry_point`(작업 폴더 git 루트 또는 해당 폴더의 `CLAUDE.md`·`AGENTS.md` 진입 줄을 `~/.xhana-labs/d-light-paseo/skills/SKILLs.yaml`로 교체·삽입, 없으면 생성) |
 
@@ -206,14 +206,14 @@
 | 파일 | 역할 |
 | --- | --- |
 | `graph/Graph.tsx` · `Card.tsx` · `ports.ts` | 휠·핀치 확대, 다중 선택·이동, 스킬·모델·스크립트 쌓기/복사/공유 및 하위 스택 배치, 포트·곡선 연결·역할 간 평행 양방향 화살표·재연결, 네이티브 드롭 대상 선택 |
-| `inspector/Inspector.tsx` | 상단 이름·확장자(`.md`·`.yaml`·`.txt`) 선택, 보고 전달 방식·속성·스택, 공용 스크립트·외부 문서 경로 수정 및 재확인 |
+| `inspector/Inspector.tsx` | 상단 이름·확장자(`.md`·`.yaml`·`.txt`) 선택, 역할 통신 설정·속성·스택, 공용 스크립트·외부 문서 경로 수정 및 재확인 |
 | `inspector/Models.tsx` | 모델 체크, 전체 모델 `when` 상시 입력(미체크 흐림 표시) 및 이력 추천 |
-| `inspector/ReportSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` | 보고 방식·공용 보고서 경로 편집, 노드·간선 공용 속성 입력, 직접 참조·통신·연결선 언어(`request`: `from` 쪽이 쓰는 언어, `response`: `to` 쪽이 쓰는 언어. 언어의 유일한 원천)/메시지/스킬 ID 및 역할 스택(`ReportType`·`Thinking`) 직접 반영 |
+| `inspector/MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` | 역할의 통신 언어·통신 포맷·공용 통신 파일 경로 편집, 노드 속성 입력, 연결선은 설정 없이 양끝 노드의 통신 언어·포맷을 노드 값 그대로 표시·편집(문서 참조 연결은 안내만) |
 | `inspector/Scripts.tsx` | 스크립트 등록·명세 편집 및 로컬 실행 |
 | `document/Document.tsx` · `Code.tsx` · `Prompt.ts` · `reorder.ts` · `Catalog.tsx` | 제목·설명·단락 편집, 생성 항목→원본 노드 이동, 블록뷰/미리보기·연속 복사, 코드 강조·스크롤 동기화, 자동 주입 문구 편집·리셋(`promptDefaults`), 포인터 순서 변경·가장자리 스크롤, 탭 계층 모델 카탈로그 편집 |
 | `state/session.ts` · `graph.ts` · `workspaceStore.ts` · `graph.test.mjs` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, 화면 구독·변경 스토어, 편집·참조·전환 테스트 |
 | `state/blocks.ts` · `models.ts` · `routingSample.ts` · `layout.ts` | 경로 중복 회피·칩 분리, 모델 파싱·직렬화·이력 병합, `ui/assets/paseo/pipeline.json` 샘플 생성(`seed_documents`), 프리셋/프로젝트별 좌표 복원·저장 |
-| `services/external.ts` · `files.ts` · `bundle.ts` · `usage.ts` | 네이티브 드롭 단일 창구(`watchDropZone`, CSS 픽셀)·문서 가져오기·파일 조회(IPC), 파일 선택·저장 토큰(IPC)·레이아웃·기본 보고 폴더(호스트), 내보내기 계획(호스트)·폴더 생성(IPC), `when` 이력 입출력(호스트) |
+| `services/external.ts` · `files.ts` · `bundle.ts` · `usage.ts` | 네이티브 드롭 단일 창구(`watchDropZone`, CSS 픽셀)·문서 가져오기·파일 조회(IPC), 파일 선택·저장 토큰(IPC)·레이아웃·기본 통신 파일 폴더(호스트), 내보내기 계획(호스트)·폴더 생성(IPC), `when` 이력 입출력(호스트) |
 | `exportDialog/ExportDialog.tsx` | 내보내기 사전 진단, 편집 대상 이동, 내보내기 결과 표시 |
 
 #### Git · 쿼터 · 설정

@@ -342,7 +342,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             ok(skill_bake::bake(&a.project, &a.id))
         }
         "plan_export" => ok(skill_bake::plan_export(&args::<Data>(a)?.data)),
-        "default_report_directory" => ok(loom_storage_io::default_report_directory()),
+        "default_message_directory" => ok(loom_storage_io::default_message_directory()),
         "host_folders" => done(loom_file::folders(args(a)?)),
         "load_layout" => {
             let key = args::<LayoutKey>(a)?.key;

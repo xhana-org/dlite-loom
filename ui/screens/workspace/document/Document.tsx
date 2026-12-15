@@ -258,7 +258,6 @@ function Editor() {
                   <Shell block={block} index={index()} label={headingText(block.heading) || "본문"} icon={<AlignLeft />} tools={remove}
                     head={<>
                       <span class={css.heading}>{headingText(block.heading) || "본문"}</span>
-                      <span class={css.hint}>직접 작성하는 내용</span>
                     </>}>
                     <textarea class={css.textarea} aria-label="블록 본문" placeholder="내용을 입력하세요" spellcheck={false}
                       value={block.body}

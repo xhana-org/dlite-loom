@@ -1,5 +1,5 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { cardItems, canDock, deletable, stackable } from "../state/graph";
+import { cardItems, canDock, deletable, references, stackable } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
@@ -28,12 +28,12 @@ function rolePair(from: string, to: string) {
   return node(from)?.kind === "Role" && node(to)?.kind === "Role";
 }
 function ends(edge: Edge) {
-  return anchors(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
+  return anchors(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 /** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. */
 const addable = ["Role", "Skill", "SharedSkill", "Model", "Script"] as const;
 function paths(edge: Edge) {
-  return routes(box(edge.from), box(edge.to), edge.communicate && rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
+  return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 
 export function Graph(props: { edit: (id: string) => void }) {
@@ -203,7 +203,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       return { source: fixed, paths: [end === "to" ? looseCurve(box(fixed), p) : "M " + p.x + " " + p.y + " L " + anchor.x + " " + anchor.y] };
     }
     const [from, to] = end === "to" ? [fixed, target] : [target, fixed];
-    const duplex = edge.communicate && rolePair(from, to);
+    const duplex = rolePair(from, to);
     const [targetPort, sourcePort] = end === "to" ? [port, edge.sourcePort] : [edge.targetPort, port];
     return { source: fixed, target, port, paths: routes(box(from), box(to), duplex, targetPort, sourcePort) };
   }
@@ -447,9 +447,9 @@ export function Graph(props: { edit: (id: string) => void }) {
               >
                 <For each={paths(edge())} keyed={false}>
                   {line => <>
-                    <path d={line()} stroke="transparent" stroke-width={edge().communicate && rolePair(edge().from,edge().to) ? 36 : 18}/>
+                    <path d={line()} stroke="transparent" stroke-width={rolePair(edge().from,edge().to) ? 36 : 18}/>
                     <path d={line()} stroke="currentColor" stroke-width="1.1"
-                      stroke-dasharray={edge().communicate ? "none" : edge().reference ? "6 4" : "2 6"}
+                      stroke-dasharray={references(w.state.rules, project, edge()) ? "6 4" : "none"}
                       marker-end="url(#tip)"/>
                   </>}
                 </For>

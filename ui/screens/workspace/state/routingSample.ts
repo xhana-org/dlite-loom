@@ -31,7 +31,7 @@ export function bundledBlockDefault(nodeId: string, blockId: string, kind: Kind,
   return defaultBlocksFor(kind, yaml).find((b) => b.id === blockId);
 }
 
-/** The bundled default pipeline loaded from pure JSON assets. */
+/** The bundled default pipeline: the graph from pipeline.json, each node's document (name, description, blocks) from its own asset. */
 export function routingSample(): FileData {
   const { project, positions, serial } = structuredClone(dataset);
   project.catalog ??= structuredClone(defaultCatalog);

@@ -1,13 +1,12 @@
 import { presetId, routingSample } from "./routingSample";
 import { defaultBlocksFor, isHeadingKey, useTemplates } from "./blockTemplates";
-import { uniquePath, properties, type PropertyKind } from "./blocks";
+import { isCommunication, uniquePath, properties, type CommunicationKind, type PropertyKind } from "./blocks";
 import { createStore, snapshot } from "solid-js";
 import {
   sample,
   addNode,
   choose,
   dock,
-  dockReferences,
   detach,
   rewire,
   setFormat,
@@ -24,7 +23,6 @@ import type {
   Edge,
   Item,
   Kind,
-  Message,
   ScriptAction,
 } from "../../../services/bake";
 
@@ -99,9 +97,8 @@ export const work = {
   },
   load(data: FileData, selected = data.project.nodes[0]?.id ?? "") {
     update((s) => {
-      delete s.project.reportDirectory;
+      delete s.project.messageDirectory;
       Object.assign(s.project, data.project);
-      dockReferences(s.rules, s.project);
       s.serial = data.serial;
       s.session.positions = data.positions;
       transition(s.session, { type: "select", id: selected });
@@ -376,37 +373,6 @@ export const work = {
     });
     return done;
   },
-  addMessage(direction: Message["direction"]) {
-    set((s) => {
-      const e = s.project.edges.find((edge) => edge.id === s.session.edge);
-      if (e)
-        e.messages.push({
-          id: String(++s.serial),
-          direction,
-          kind: direction === "request" ? "Delegation" : "Report",
-          tag: direction === "request" ? "[TASK]" : "[DONE]",
-        });
-    });
-  },
-  message(id: string, patch?: Partial<Omit<Message, "id">>) {
-    set((s) => {
-      const e = s.project.edges.find((edge) => edge.id === s.session.edge);
-      if (!e) return;
-      const m = e.messages.find((m) => m.id === id);
-      if (!patch) e.messages = e.messages.filter((m) => m.id !== id);
-      else if (m) Object.assign(m, patch);
-    });
-  },
-  connection(
-    patch: Partial<
-      Pick<Edge, "request" | "response" | "reference" | "communicate">
-    >,
-  ) {
-    set((s) => {
-      const e = s.project.edges.find((e) => e.id === s.session.edge);
-      if (e) Object.assign(e, patch);
-    });
-  },
   registerFiles(files: External[]) {
     const ids: string[] = [];
     update((s) => {
@@ -487,7 +453,7 @@ export const work = {
   chooseAction(itemId: string, action: string) {
     edit(n => {
       const item = n.stack.find(i => i.id === itemId);
-      if (item) { item.action = action || undefined; delete item.origin; }
+      if (item) item.action = action || undefined;
     });
   },
   embedScript(id:string, source:string, name:string, body:string) {
@@ -512,10 +478,10 @@ export const work = {
       if (item) item.path = path;
     });
   },
-  reportDirectory(path?:string) {
+  messageDirectory(path?:string) {
     set(s => {
-      if (path) s.project.reportDirectory = path;
-      else delete s.project.reportDirectory;
+      if (path) s.project.messageDirectory = path;
+      else delete s.project.messageDirectory;
     });
   },
   setProperty(nodeId:string, kind:PropertyKind, value:string) {
@@ -528,7 +494,7 @@ export const work = {
       else node.stack.push({id:String(++s.serial),kind,value});
     });
   },
-  append(kind: Exclude<Item["kind"],"ReportType">) {
+  append(kind: Exclude<Item["kind"],CommunicationKind>) {
     set((s) => {
       const n = s.project.nodes.find((n) => n.id === s.session.document);
       if (!n || (kind !== "Script" && kind !== "Rule" && n.stack.some(i => i.kind === kind))) return;
@@ -541,9 +507,9 @@ export const work = {
   change(id: string, value?: string) {
     edit((n) => {
       const item = n.stack.find((i) => i.id === id);
-      if (item?.kind === "ReportType" && !value?.trim()) return;
+      if (item && isCommunication(item.kind) && !value?.trim()) return;
       if (value === undefined) n.stack = n.stack.filter((i) => i.id !== id);
-      else if (item) { item.value = value; delete item.action; delete item.origin; }
+      else if (item) { item.value = value; delete item.action; }
     });
   },
   move(index: number, delta: number) {

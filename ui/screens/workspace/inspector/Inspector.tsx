@@ -1,8 +1,8 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
-import { acceptsScript, formatExtension, formatOf, formats, type Format, isOrchestrator, kindLabel } from "../state/graph";
-import { ReportSettings } from "./ReportSettings";
+import { acceptsScript, formatExtension, formatOf, formats, type Format, kindLabel } from "../state/graph";
+import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
-import { properties, property, type PropertyKind } from "../state/blocks";
+import { isCommunication, properties, property, type CommunicationKind, type PropertyKind } from "../state/blocks";
 import { Scripts } from "./Scripts";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
@@ -13,12 +13,13 @@ import * as css from "./Inspector.css";
 const p = w.state.project;
 
 
-function workerSelected() {
-  return w.node?.kind === "Role" && !isOrchestrator(w.state.rules,p,w.node.id);
+/** A role sets how it sends; a connection shows the same setting per direction. */
+function roleSelected() {
+  return w.node?.kind === "Role";
 }
 
 function Stack() {
-  const items = () => (w.node?.stack ?? []).filter(i => i.kind !== "ReportType");
+  const items = () => (w.node?.stack ?? []).filter(i => !isCommunication(i.kind));
   function move(index:number, delta:number) {
     const stack = w.node?.stack;
     const current = items()[index], adjacent = items()[index+delta];
@@ -96,7 +97,7 @@ function Stack() {
       </For>
       <div class={css.row}>
         <Show when={w.node?.kind !== "Script" && w.node?.kind !== "Model"}>
-        <For each={Object.keys(properties).filter(kind => kind !== "ReportType") as Exclude<PropertyKind,"ReportType">[]}>{kind =>
+        <For each={Object.keys(properties).filter(kind => !isCommunication(kind)) as Exclude<PropertyKind,CommunicationKind>[]}>{kind =>
           <Show when={kind === "Thinking"}>
             <button disabled={w.node?.stack.some(i => i.kind === kind)} onClick={() => w.append(kind)}>+ {properties[kind].label}</button>
           </Show>}
@@ -155,10 +156,10 @@ export function Inspector(props:{collapse:()=>void}) {
           when={w.edge}
           fallback={
             <>
-              <Show when={workerSelected() || w.node?.kind === "Agent"}>
+              <Show when={roleSelected() || w.node?.kind === "Agent"}>
               <div class={css.section}>
-                <Show when={workerSelected()}>
-                  <ReportSettings owner={w.node?.id ?? ""}/>
+                <Show when={roleSelected()}>
+                  <MessageSettings owner={w.node?.id ?? ""}/>
                 </Show>
                 <Show when={w.node?.kind === "Agent"}>
                   <label>모델

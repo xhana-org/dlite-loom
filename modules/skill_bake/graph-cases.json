@@ -12,9 +12,9 @@
       {"id": "x", "kind": "Script", "name": "Script", "path": "", "model": "", "stack": []}
     ],
     "edges": [
-      {"id": "1", "from": "e", "to": "lead", "request": "English", "response": "English", "reference": true, "communicate": false, "messages": []},
-      {"id": "2", "from": "lead", "to": "worker", "request": "English", "response": "English", "reference": false, "communicate": true, "messages": []},
-      {"id": "3", "from": "worker", "to": "a", "request": "English", "response": "English", "reference": false, "communicate": true, "messages": []}
+      {"id": "1", "from": "e", "to": "lead"},
+      {"id": "2", "from": "lead", "to": "worker"},
+      {"id": "3", "from": "worker", "to": "a"}
     ],
     "scripts": []
   },

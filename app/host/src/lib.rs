@@ -153,7 +153,7 @@ pub fn access(name: &str) -> Option<Access> {
     use Scope::*;
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "seed_words" | "bake" | "plan_export" | "default_report_directory"
+        "templates" | "graph_rules" | "seed_words" | "bake" | "plan_export" | "default_message_directory"
         | "load_layout" | "load_preset" | "usage_history" | "terminal_frame" | "terminal_chat" | "terminal_activity"
         | "terminal_rest" | "workspace_layout" | "agent_catalog" | "quota_snapshot" | "settings"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),

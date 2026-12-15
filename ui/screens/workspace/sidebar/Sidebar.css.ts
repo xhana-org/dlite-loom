@@ -22,7 +22,7 @@ export const sidebar = style({
   width: layout.sidebar,
   flex: `0 0 ${layout.sidebar}`,
   borderRight: stroke[1] + " solid " + color.border,
-  background: `color-mix(in srgb, ${color.surface} 45%, ${color.bg})`,
+  background: `color-mix(in srgb, ${color.surface} 35%, ${color.bg})`,
   fontSize: font.size.xs,
   userSelect: "none",
   "@media": {
@@ -63,7 +63,7 @@ rule(title, {
   alignItems: "center",
   gap: space[3],
   flex: "0 0 auto",
-  marginInline: space[4],
+  marginInline: space[3],
   padding: `${space[2]} 0 ${space[2]} ${space[1]}`,
 });
 rule(`${title}::after`, {
@@ -196,9 +196,9 @@ rule(chips, {
   display: "flex",
   flexDirection: "column",
   listStyle: "none",
-  gap: space[1],
+  gap: space[0.5],
   margin: 0,
-  padding: `${space[1]} 0 0 ${space[3]}`,
+  padding: `${space[1]} 0 0 ${space[2]}`,
 });
 const revealRow = keyframes({
   from: { opacity: 0, transform: `translateY(calc(-1 * ${space[1]}))` },
@@ -213,8 +213,8 @@ rule(chip, {
   position: "relative",
   display: "flex",
   alignItems: "center",
-  gap: space[1],
-  minHeight: `calc(${size[8]} + 2 * ${space[1]})`,
+  gap: space[0.5],
+  minHeight: `calc(${size[7]} + 2 * ${space[1]})`,
   padding: space[1],
   borderRadius: radius.lg,
   color: color.textMuted,

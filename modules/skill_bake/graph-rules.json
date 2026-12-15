@@ -10,7 +10,8 @@
   "edges": {
     "noTarget": ["Entry"],
     "noEndpoint": ["Script"],
-    "pairs": [["Role", "Role"]]
+    "pairs": [["Role", "Role"]],
+    "reference": { "from": ["Entry"], "to": ["Shared", "Skill", "SharedSkill"] }
   },
   "orchestrator": { "kind": "Role", "sendsTo": "Role", "receivesFrom": "Role" }
 }

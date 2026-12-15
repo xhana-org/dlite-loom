@@ -14,10 +14,9 @@ export type Block = TextBlock | AutoBlock;
 export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
 export type Item = {
   id: string;
-  kind: "Thinking" | "ReportType" | "Script" | "Rule";
+  kind: "Thinking" | "MessageLang" | "MessageFormat" | "Script" | "Rule";
   value: string;
   action?: string;
-  origin?: string;
 };
 export type DocumentNode = {
   id: string;
@@ -40,27 +39,15 @@ export type ModelChoice = { provider: string; model: string; effort?: string; wh
 export type Effort = { name: string; when?: string };
 export type CatalogModel = { name: string; efforts: Effort[]; when?: string };
 export type Provider = { name: string; models: CatalogModel[] };
-export type Message = {
-  id: string;
-  direction: "request" | "response";
-  kind: string;
-  tag: string;
-  skill?: string;
-};
 export type Edge = {
   targetPort?: number;
   sourcePort?: number;
   id: string;
   from: string;
   to: string;
-  request: string;
-  response: string;
-  reference: boolean;
-  communicate: boolean;
-  messages: Message[];
 };
 export type Project = {
-  reportDirectory?: string;
+  messageDirectory?: string;
   nodes: DocumentNode[];
   edges: Edge[];
   scripts: { id: string; path: string; reference?: boolean; body?: string; actions?: ScriptAction[] }[];
@@ -81,7 +68,8 @@ export type Result = {
 export type GraphRules = {
   ports: number;
   children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number; orchestrator?: boolean }>>;
-  edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][] };
+  /** `reference`: edges that list their target as a document to read; every other edge communicates. */
+  edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][]; reference: { from: Kind[]; to: Kind[] } };
   orchestrator: { kind: Kind; sendsTo: Kind; receivesFrom: Kind };
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */

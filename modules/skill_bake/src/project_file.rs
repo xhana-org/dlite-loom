@@ -1,5 +1,5 @@
-use super::{Block, Feature, Project};
-use super::seed::is_heading_key;
+use crate::model::{Block, Feature, Project};
+use crate::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -90,7 +90,7 @@ impl Document {
                 }
             }
         }
-        let rules = super::graph_rules();
+        let rules = crate::graph_rules();
         let kind = |id: &String| p.nodes.iter().find(|n| &n.id == id).map(|n| n.kind.as_str());
         let mut owned = HashSet::new();
         for n in &p.nodes {
@@ -115,16 +115,6 @@ impl Document {
         for edge in &p.edges {
             if !unique(&edge.id) {
                 return Err("ID");
-            }
-            for message in &edge.messages {
-                if !unique(&message.id) {
-                    return Err("ID");
-                }
-                if let Some(id) = &message.skill
-                    && !p.nodes.iter().any(|n| &n.id == id && matches!(n.kind.as_str(), "Shared" | "Skill" | "SharedSkill"))
-                {
-                    return Err("REFERENCE");
-                }
             }
             let (Some(from), Some(to)) = (kind(&edge.from), kind(&edge.to)) else {
                 return Err("REFERENCE");

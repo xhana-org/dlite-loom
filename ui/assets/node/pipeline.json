@@ -1,6 +1,6 @@
 {
   "id": "default",
-  "serial": 20,
+  "serial": 22,
   "positions": {
     "entry": {
       "x": 160,
@@ -40,7 +40,6 @@
       {
         "id": "entry",
         "kind": "Entry",
-        "name": "기본 파이프라인",
         "path": "SKILLs.yaml",
         "yaml": true,
         "model": "",
@@ -49,12 +48,16 @@
       {
         "id": "lead",
         "kind": "Role",
-        "name": "오케스트레이터",
         "key": "orchestrator",
-        "description": "작업을 위임하고 질문에 답변합니다.",
         "path": "role/RoleOrchestrator.md",
         "model": "",
-        "stack": [],
+        "stack": [
+          {
+            "id": "21",
+            "kind": "MessageLang",
+            "value": "Korean"
+          }
+        ],
         "docked": [
           "delegate",
           "manage"
@@ -63,12 +66,15 @@
       {
         "id": "worker",
         "kind": "Role",
-        "name": "워커",
         "key": "worker",
-        "description": "위임받은 작업을 완료하고 결과를 보고합니다.",
         "path": "role/RoleWorker.md",
         "model": "",
         "stack": [
+          {
+            "id": "22",
+            "kind": "MessageLang",
+            "value": "Korean"
+          },
           {
             "id": "13",
             "kind": "Thinking",
@@ -76,7 +82,7 @@
           },
           {
             "id": "15",
-            "kind": "ReportType",
+            "kind": "MessageFormat",
             "value": "md"
           }
         ],
@@ -89,8 +95,6 @@
       {
         "id": "delegate",
         "kind": "Skill",
-        "name": "작업 위임",
-        "description": "작업 목적, 범위, 기대 결과를 명시합니다.",
         "path": "skills/delegate.md",
         "model": "",
         "stack": []
@@ -98,8 +102,6 @@
       {
         "id": "manage",
         "kind": "Skill",
-        "name": "작업 관리",
-        "description": "메시지를 수신하고 질문에 답하며 워커를 관리합니다.",
         "path": "skills/orchestrator-manage.yaml",
         "model": "",
         "stack": []
@@ -107,8 +109,6 @@
       {
         "id": "ask",
         "kind": "Skill",
-        "name": "질문하기",
-        "description": "정보가 부족할 때 질문합니다.",
         "path": "skills/worker-ask.yaml",
         "model": "",
         "stack": []
@@ -116,8 +116,6 @@
       {
         "id": "report",
         "kind": "Skill",
-        "name": "결과 보고",
-        "description": "변경 사항과 남은 이슈를 요약합니다.",
         "path": "skills/worker-report.yaml",
         "model": "",
         "stack": []
@@ -137,70 +135,19 @@
         "from": "entry",
         "to": "lead",
         "sourcePort": 6,
-        "targetPort": 1,
-        "reference": true,
-        "communicate": false,
-        "request": "English",
-        "response": "Korean",
-        "messages": []
+        "targetPort": 1
       },
       {
         "id": "2",
         "from": "entry",
         "to": "worker",
         "sourcePort": 8,
-        "targetPort": 1,
-        "reference": true,
-        "communicate": false,
-        "request": "English",
-        "response": "Korean",
-        "messages": []
+        "targetPort": 1
       },
       {
         "id": "6",
         "from": "lead",
-        "to": "worker",
-        "reference": false,
-        "communicate": true,
-        "request": "Korean",
-        "response": "Korean",
-        "messages": [
-          {
-            "id": "7",
-            "direction": "request",
-            "kind": "Delegation",
-            "tag": "[TASK]",
-            "skill": "delegate"
-          },
-          {
-            "id": "8",
-            "direction": "request",
-            "kind": "Answer",
-            "tag": "[ANSWER]",
-            "skill": "manage"
-          },
-          {
-            "id": "9",
-            "direction": "response",
-            "kind": "Question",
-            "tag": "[ASK]",
-            "skill": "ask"
-          },
-          {
-            "id": "10",
-            "direction": "response",
-            "kind": "Report",
-            "tag": "[DONE]",
-            "skill": "report"
-          },
-          {
-            "id": "11",
-            "direction": "response",
-            "kind": "Short report",
-            "tag": "[DONE:INLINE]",
-            "skill": "report"
-          }
-        ]
+        "to": "worker"
       }
     ],
     "scripts": []

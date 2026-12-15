@@ -1,4 +1,6 @@
-use super::{Document, bake, host_skill_path, is_skill, template::Issue};
+use crate::model::is_skill;
+use crate::output::Issue;
+use crate::{Document, bake};
 use icu_normalizer::ComposingNormalizerBorrowed;
 use serde::Serialize;
 use std::{
@@ -132,7 +134,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
             let skill_res = bake(p, &skill.id);
             entries.push(Entry {
                 id: skill.id.clone(),
-                path: host_skill_path(n, skill),
+                path: n.skill_path(skill),
                 script: false,
                 dataset: false,
                 issues: skill_res.issues,

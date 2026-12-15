@@ -1,4 +1,4 @@
-import type { DocumentNode, GraphRules, Kind, Project } from "../../../services/bake";
+import type { DocumentNode, Edge, GraphRules, Kind, Project } from "../../../services/bake";
 import { transition, type Point, type Session } from "./session.ts";
 import { uniquePath } from "./blocks.ts";
 import { defaultBlocksFor } from "./blockTemplates.ts";
@@ -69,33 +69,18 @@ export function sample(rules?: GraphRules): {
       edges: [
         {
           id: "4",
-          reference: true,
-          communicate: true,
-          messages: [],
           from: "e",
           to: "r",
-          request: "English",
-          response: "Korean",
         },
         {
           id: "5",
-          reference: false,
-          communicate: true,
-          messages: [],
           from: "r",
           to: "a",
-          request: "English",
-          response: "English",
         },
         {
           id: "6",
-          reference: true,
-          communicate: true,
-          messages: [],
           from: "r",
           to: "s",
-          request: "Korean",
-          response: "English",
         },
       ],
       scripts: [{ id: "check", path: "check-sources" }],
@@ -168,21 +153,11 @@ export function choose(s: State, id: string) {
   );
   if (!existing && !canConnect(s.rules, s.project, g.source, id)) return transition(s.session, {type:"cancel"});
   const key = existing?.id ?? String(++s.serial);
-  const reference = s.project.nodes.some(
-    (n) =>
-      (n.id === g.source && n.kind === "Entry") ||
-      (n.id === id && ["Shared","Skill","SharedSkill"].includes(n.kind)),
-  );
   if (!existing)
     s.project.edges.push({
-      reference,
-      communicate: !reference,
-      messages: [],
       id: key,
       from: g.source,
       to: id,
-      request: "English",
-      response: "English",
     });
   transition(s.session, { type: "edge", id: key, source: existing?.from ?? g.source });
 }
@@ -201,12 +176,8 @@ export function removeSelected(s: State) {
   if (!ids.size) return;
   p.nodes = p.nodes.filter((n) => !ids.has(n.id));
   p.edges = p.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
-  for (const e of p.edges)
-    for (const m of e.messages) if (m.skill && ids.has(m.skill)) delete m.skill;
   for (const n of p.nodes)
     if (n.docked?.some((d) => ids.has(d))) n.docked = n.docked.filter((d) => !ids.has(d));
-  for (const n of p.nodes)
-    for (const item of n.stack) if (item.origin && ids.has(item.origin)) delete item.origin;
   for (const id of ids) delete s.session.positions[id];
   transition(s.session, { type: "select", id: p.nodes[0]?.id ?? "" });
 }
@@ -238,12 +209,18 @@ export function hosts(p: Project, id: string) {
 
 const kindOf = (p: Project, id: string) => p.nodes.find((n) => n.id === id)?.kind;
 
+/** Whether an edge lists its target as a document to read, by the kinds it joins; every other edge communicates. */
+export function references(rules: GraphRules | undefined, p: Project, e: Pick<Edge, "from" | "to">) {
+  const r = rules?.edges.reference;
+  return !!r && (r.from.includes(kindOf(p, e.from)!) || r.to.includes(kindOf(p, e.to)!));
+}
+
 export function isOrchestrator(rules: GraphRules | undefined, p: Project, id: string) {
   if (!rules) return false;
   const o = rules.orchestrator;
   return kindOf(p, id) === o.kind &&
-    p.edges.some((e) => e.communicate && e.from === id && kindOf(p, e.to) === o.sendsTo) &&
-    !p.edges.some((e) => e.communicate && e.to === id && kindOf(p, e.from) === o.receivesFrom);
+    p.edges.some((e) => !references(rules, p, e) && e.from === id && kindOf(p, e.to) === o.sendsTo) &&
+    !p.edges.some((e) => !references(rules, p, e) && e.to === id && kindOf(p, e.from) === o.receivesFrom);
 }
 
 /** `moving` is the child itself when it is already placed somewhere. */
@@ -314,34 +291,6 @@ export function dock(
   return true;
 }
 
-
-export function dockReferences(rules: GraphRules | undefined, p: Project) {
-  const libraries = new Map(p.nodes.filter(n => n.kind === "Script").map(n => [n.id,n]));
-  for (const host of p.nodes) {
-    if (!acceptsScript(rules, host.kind)) continue;
-    const linked = new Set(host.docked ?? []);
-    host.stack = host.stack.filter(item => {
-      if (!item.origin || item.kind !== "Script") return true;
-      const source = libraries.get(item.origin);
-      if (!source?.stack.some(i => i.kind === "Script" && i.value === item.value && i.action === item.action)) {
-        delete item.origin;
-        return true;
-      }
-      linked.add(source.id);
-      return false;
-    });
-    if (linked.size) host.docked = [...linked];
-  }
-  p.edges = p.edges.filter((e) => {
-    const target = p.nodes.find((n) => n.id === e.to);
-    const host = p.nodes.find((n) => n.id === e.from);
-    if (!e.reference || !target || host?.kind !== "Role" || !canDock(rules, p, target.kind, host.id, target.id))
-      return true;
-    if (target.kind !== "SharedSkill" && hosts(p, target.id).length) return false;
-    if (!host.docked?.includes(target.id)) host.docked = [...(host.docked ?? []), target.id];
-    return false;
-  });
-}
 
 /** Moves one end of an edge to another node. Returns false when the result is not a valid edge. */
 export function rewire(s: State, id: string, end: "from" | "to", target: string, port?: number) {
