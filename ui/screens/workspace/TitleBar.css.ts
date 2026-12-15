@@ -3,8 +3,7 @@ import { vars } from "../../shared/tokens/theme.css";
 import { responsive } from "../../shared/tokens/responsive";
 import { layout } from "./workspaceParts.css";
 
-const { color, font, radius, space, size, stroke } = vars;
-const border = stroke[1] + " solid " + color.border;
+const { color, font, radius, space, size } = vars;
 export const nav = style({
   display: "flex",
   alignItems: "center",

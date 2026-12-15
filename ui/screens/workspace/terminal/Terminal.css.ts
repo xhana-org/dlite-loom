@@ -444,9 +444,12 @@ globalStyle(`${footer} ${compose} > button.${attach}`, {
   background: "transparent",
   color: color.text,
 });
+// Hover only where there is a pointer: a tap would leave it lit on a phone.
 globalStyle(`${footer} ${compose} > button.${attach}:enabled:hover`, {
-  background: color.line,
-  color: color.text,
+  "@media": {
+    "(hover: hover)": { background: color.line, color: color.text },
+    "(hover: none)": { background: "transparent", color: color.text },
+  },
 });
 // The attach menu reads like the settings list: tinted icon chips in one rounded card.
 const tint = (base: string, amount: number) => `color-mix(in srgb, ${base} ${amount}%, transparent)`;
@@ -464,7 +467,7 @@ export const attachMenu = style({
   boxShadow: shadow.float,
   selectors: { "&:popover-open": { display: "flex" } },
 });
-globalStyle(`${attachMenu} > button`, {
+globalStyle(`${footer} ${attachMenu} > button`, {
   display: "flex",
   alignItems: "center",
   gap: space[3],
@@ -478,7 +481,7 @@ globalStyle(`${attachMenu} > button`, {
   fontWeight: font.weight.semibold,
   textAlign: "left",
 });
-globalStyle(`${attachMenu} > button:hover`, { background: tint(color.text, 5) });
+globalStyle(`${footer} ${attachMenu} > button:enabled:hover`, { background: tint(color.text, 5), color: color.text });
 export const attachIcon = style({
   display: "grid",
   placeItems: "center",

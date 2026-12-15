@@ -248,7 +248,7 @@ function Message(props:{block:Block; rows:Row[]; columns:number; id:string; call
 /** The attach menu's rows: each opens the device's own picker, set for what it shows. */
 const PICKS=[
   { label:"카메라", icon:Camera, accept:"image/*", capture:true },
-  { label:"사진 보관함", icon:Images, accept:"image/*", capture:false },
+  { label:"사진", icon:Images, accept:"image/*", capture:false },
   { label:"파일", icon:FileText, accept:"", capture:false },
 ];
 /** A photo larger than the agent needs is sent as a JPEG of at most 2048 px a side; anything else as is. */
