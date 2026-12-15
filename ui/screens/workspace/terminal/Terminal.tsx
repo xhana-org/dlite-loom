@@ -1247,7 +1247,15 @@ export function Terminal(props:{compact:boolean; onStatus:(status:string)=>void;
         <textarea ref={composer} rows={1} disabled={!live()||!can("manage")} aria-label="셸에 보낼 내용"
           placeholder={state()==="choice"?"선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로":
             pendingRole()?`첫 메시지 앞에 role: ${pendingRole()} 이(가) 붙습니다　·　Shift+Enter 줄바꿈`:"셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
-          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}/>
+          onKeyDown={keydown} onCompositionStart={()=>{composing=true}} onCompositionEnd={endComposition}
+          onPaste={e=>{
+            // A pasted picture (a screenshot, a copied image) is attached like a picked one; text pastes as text.
+            const data=e.clipboardData;
+            const files=[...data?.files??[]];
+            if(!files.length||data!.getData("text/plain")||!props.directory)return;
+            e.preventDefault();
+            void attachFiles(files);
+          }}/>
         <button aria-label="전송" disabled={!live()||starting()}
           onClick={()=>void submit()}><ArrowUp/></button>
       </div>

@@ -402,6 +402,7 @@ const sendSize = size[12];
 const inner = size[10];
 globalStyle(footer + " ." + compose + ":not([hidden])", {
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "end",
   gap: space[1],
   width: `min(100%, ${container["4xl"]})`,
@@ -410,6 +411,51 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   background: color.surface,
   borderRadius: radius["3xl"],
 });
+/** Small previews of attached files, a row of their own above the text. */
+export const previews = style({
+  flex: "1 0 100%",
+  display: "flex",
+  gap: space[2],
+  overflowX: "auto",
+  margin: 0,
+  padding: `${space[1]} ${space[1]} 0`,
+  listStyle: "none",
+});
+const thumb = size[12];
+globalStyle(`${previews} > li`, {
+  position: "relative",
+  flex: "0 0 auto",
+  width: thumb,
+  height: thumb,
+});
+globalStyle(`${previews} img, ${previews} > li > span`, {
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+  borderRadius: radius.lg,
+  border: `${stroke[1]} solid ${color.line}`,
+});
+export const previewFile = style({
+  display: "grid",
+  placeItems: "center",
+  color: color.accent,
+  background: `color-mix(in srgb, ${color.text} 6%, transparent)`,
+});
+globalStyle(`${footer} ${previews} button`, {
+  position: "absolute",
+  top: `calc(-1 * ${space[1]})`,
+  right: `calc(-1 * ${space[1]})`,
+  display: "grid",
+  placeItems: "center",
+  width: size[5.5],
+  height: size[5.5],
+  padding: 0,
+  background: color.text,
+  color: color.surface,
+  border: `${stroke[1]} solid ${color.surface}`,
+});
+globalStyle(`${footer} ${previews} button:enabled:hover`, { background: color.text, color: color.surface });
+globalStyle(`${previews} button > svg`, { width: "70%", height: "70%" });
 globalStyle(`${session} ${footer} ${compose} textarea`, {
   flex: 1,
   minWidth: 0,
