@@ -35,6 +35,7 @@ pub fn default_stun() -> Vec<String> {
 const PORT_TRIES: u16 = 9;
 
 type Terminal = loom_terminal::Console<local_shell::LocalShell>;
+type Agents = loom_agent_session::Sessions<acp_runtime::AcpRuntime>;
 type Quota = loom_quota::Meter<agent_quota::AgentQuota>;
 type Git = loom_git::Workbench<git_cli::GitCli>;
 type Remote = loom_remote::Remote<Exposure>;
@@ -88,6 +89,7 @@ pub(crate) struct Core {
     layouts: loom_storage_io::Revision,
     presets: loom_storage_io::Revision,
     terminal: Terminal,
+    agents: Agents,
     quota: Quota,
     logs: agent_sessions::AgentLogs,
     git: Git,
@@ -156,13 +158,16 @@ pub fn access(name: &str) -> Option<Access> {
         "templates" | "graph_rules" | "seed_words" | "bake" | "plan_export" | "default_message_directory"
         | "load_layout" | "load_preset" | "usage_history" | "terminal_frame" | "terminal_chat" | "terminal_activity"
         | "terminal_rest" | "workspace_layout" | "agent_catalog" | "quota_snapshot" | "settings"
+        | "agent_registry" | "agent_chat"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link" | "terminal_attach"
         | "save_agent_choice" | "agent_entry_point" | "host_folders"
         | "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_preset" | "save_usage_history"
-        | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch" => Access::Device(Manage),
+        | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
+        | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_set_config"
+        | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
         | "remote_easy_link" | "remote_easy_site" => Access::Local,
@@ -276,6 +281,7 @@ impl Running {
     /// Ends every shell, then stops the server and closes every socket.
     pub fn shutdown(&self) {
         self.core.terminal.close_all();
+        self.core.agents.close_all();
         easy::stop(&self.core);
         if let Some(host) = self.core.host.get() {
             host.shutdown();
@@ -307,7 +313,17 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
     let pushes: loom_push::Saved = data.access(Record::Push, loom_file::read_app_json).unwrap_or_default();
-    let core = Arc::new(Core {
+    let agents_data = AppData(config.data.clone());
+    let core = Arc::new_cyclic(|weak: &std::sync::Weak<Core>| Core {
+        // Each published change of a tab's agent session wakes its readers.
+        agents: Agents::new(acp_runtime::AcpRuntime::default(), agents_data, {
+            let weak = weak.clone();
+            move |tab| {
+                if let Some(core) = weak.upgrade() {
+                    core.publish("agent-changed", Access::Device(Scope::View), json!(tab));
+                }
+            }
+        }),
         dir: config.data,
         secret,
         workspaces: Default::default(),
@@ -328,6 +344,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         runtime: tokio::runtime::Handle::current(),
     });
     wire_settings(&core);
+    commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);

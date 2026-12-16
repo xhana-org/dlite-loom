@@ -1,31 +1,16 @@
-import type { Accessor, Setter } from "solid-js";
-import type { Block, ChatCursor, ChatView, Turn } from "../../../services/terminal";
+import type { ChatCursor, Reading, Turn } from "../../../services/agents";
 
-/** A turn can move to another row or into history without changing its entries. */
-export const entryKey=(owner:number|null,index:number)=>`${owner}/${index}`;
+/** What a reader holds of an agent session's conversation, and the cursor to read on from. */
+export type Held = { cursor:ChatCursor; turns:Turn[] };
 
-export type LiveEntry = Block & { id: string };
+export const EMPTY:Held = { cursor:{ epoch:0, turn:null, tail:0 }, turns:[] };
 
-export function liveEntries(blocks:Block[]): LiveEntry[] {
-  let owner:number|null=null, index=0;
-  return blocks.filter(b=>b.kind!=="prompt"&&b.kind!=="status").map(b=>{
-    if(owner!==b.owner){owner=b.owner;index=0}
-    // Only classified blocks take a slot in the frozen turn.
-    const id=b.entry==null?`row/${b.start}`:entryKey(owner,index++);
-    return {...b,id};
-  });
-}
-
-/** Adds what one chat read brought to the frozen turns held, and returns the cursor for the next read. */
-export function keep(archived:Accessor<Turn[]>, setArchived:Setter<Turn[]>, cursor:ChatCursor, view:ChatView):ChatCursor{
-  const history=view.history;
-  const held=history.epoch===cursor.epoch?archived():[];
-  if(history.epoch===cursor.epoch&&!history.turns.length&&(!held.length||held[0]!.id>=history.first)){
-    return {...cursor,tail:view.seq};
-  }
-  const kept=held.filter(t=>t.id>=history.first);
-  const next=[...kept,...history.turns];
-  if(kept.length!==archived().length||history.turns.length)setArchived(()=>next);
-  // From the list just built: Solid reads the old value right after a set.
-  return {epoch:history.epoch,turn:next.at(-1)?.id??null,tail:view.seq};
+/** Adds what one read brought to the frozen turns held. A new epoch starts over; turns before
+ * `first` were dropped by the history's cap. Returns the same list when nothing changed. */
+export function keep(held:Held, read:Reading):Held{
+  const history=read.history;
+  const same=history.epoch===held.cursor.epoch;
+  const kept=same?held.turns.filter(t=>t.id>=history.first):[];
+  const turns=kept.length===held.turns.length&&same&&!history.turns.length?held.turns:[...kept,...history.turns];
+  return { cursor:{ epoch:history.epoch, turn:turns.at(-1)?.id??null, tail:read.seq }, turns };
 }

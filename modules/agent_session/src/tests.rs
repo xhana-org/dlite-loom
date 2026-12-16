@@ -214,7 +214,7 @@ async fn until(what: &str, mut check: impl FnMut() -> bool) {
 }
 
 fn turns(s: &Sessions<Fake>) -> Vec<Arc<Turn>> {
-    s.read("tab", ChatCursor::default()).map(|v| v.history.turns).unwrap_or_default()
+    s.read("tab", ChatCursor::default()).map(|v| v.chat.history.turns).unwrap_or_default()
 }
 
 fn state(s: &Sessions<Fake>) -> State {
@@ -236,7 +236,8 @@ fn end_of(turn: &Turn) -> Option<StopReason> {
 async fn a_new_session_applies_its_settings_then_sends_prompts_one_at_a_time() {
     let (script, data) = (script(false), folder("order"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![Setting { id: "model".into(), value: OptionValue::Choice("smart".into()) }]);
+    // By category: the agent's own id for it is found once the session reports its options.
+    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }]);
     // Sent while the agent starts: they wait their turn.
     for text in ["a", "b", "c"] {
         s.prompt("tab", Prompt { text: text.into(), files: vec![] }).unwrap();
@@ -288,16 +289,36 @@ async fn a_reader_gets_only_what_its_cursor_lacks() {
     s.prompt("tab", Prompt { text: "b".into(), files: vec![] }).unwrap();
     idle_with(&s, 2).await;
     // A reader that reconnects with nothing gets everything; one that has turn 0 gets turn 1.
-    let all = s.read("tab", ChatCursor::default()).unwrap();
+    let all = s.read("tab", ChatCursor::default()).unwrap().chat;
     assert_eq!(all.history.turns.len(), 2);
     let cursor = ChatCursor { epoch: all.history.epoch, turn: Some(0), tail: all.seq };
     let delta = s.read("tab", cursor).unwrap();
-    assert_eq!(delta.history.turns.iter().map(|t| t.id).collect::<Vec<_>>(), [1]);
-    assert!(delta.tail.is_none());
+    assert_eq!(delta.chat.history.turns.iter().map(|t| t.id).collect::<Vec<_>>(), [1]);
+    // Nothing changed since: neither the turn in progress nor the status comes again.
+    assert!(delta.chat.tail.is_none() && delta.status.is_none());
+    assert!(all.tail.is_none());
     // A new conversation changes the epoch: readers start over.
     s.start("tab", "claude", Path::new("/work"), vec![]);
     until("empty history", || turns(&s).is_empty()).await;
-    assert_ne!(s.read("tab", cursor).unwrap().history.epoch, all.history.epoch);
+    let fresh = s.read("tab", cursor).unwrap();
+    assert_ne!(fresh.chat.history.epoch, all.history.epoch);
+    assert!(fresh.status.is_some());
+}
+
+#[tokio::test]
+async fn only_what_the_conversation_holds_can_be_opened_from_it() {
+    let (script, data) = (script(false), folder("mentions"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.prompt("tab", Prompt { text: "see https://example.com/a".into(), files: vec![r"C:\work\b.rs".into()] }).unwrap();
+    idle_with(&s, 1).await;
+    assert!(s.mentions("tab", "https://example.com/a"));
+    assert!(s.mentions("tab", r"C:\work\b.rs"));
+    // The tool call's title, as the agent wrote it in JSON.
+    assert!(s.mentions("tab", "Read a.rs"));
+    assert!(!s.mentions("tab", "https://elsewhere.example"));
+    assert!(!s.mentions("tab", ""));
+    assert!(!s.mentions("other", "https://example.com/a"));
 }
 
 #[tokio::test]
@@ -348,11 +369,36 @@ async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
 async fn a_refused_setting_is_shown_and_the_session_goes_on() {
     let (script, data) = (script(false), folder("refused"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![Setting { id: "model".into(), value: OptionValue::Choice("bad".into()) }]);
+    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("bad".into()) }]);
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Refused("Unknown model: bad".into())));
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
     until("smart", || s.status("tab").unwrap().options[0].current == OptionValue::Choice("smart".into())).await;
+}
+
+#[tokio::test]
+async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
+    let (script, data) = (script(false), folder("custom"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    until("idle", || state(&s) == State::Idle).await;
+    let custom = |s: &Sessions<Fake>| s.status("tab").unwrap().options[0].choices.iter()
+        .filter(|c| c.custom).map(|c| c.value.clone()).collect::<Vec<_>>();
+    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("preview-9".into())).await, Ok(()));
+    until("offered", || custom(&s) == ["preview-9"]).await;
+    // A listed value and a refused one are not kept.
+    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
+    assert!(s.set_option("tab", "model", OptionValue::Choice("bad".into())).await.is_err());
+    // A typed-in value set at start is kept the same way.
+    let other = sessions(&script, &data);
+    other.start("tab2", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }]);
+    until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].choices.iter().any(|c| c.custom && c.value == "preview-10"))).await;
+    // Kept for starting the next session too, also after a restart.
+    let later = sessions(&script, &data);
+    let offered: Vec<_> = later.cached_options()["claude"][0].choices.iter().filter(|c| c.custom).map(|c| c.value.clone()).collect();
+    assert_eq!(offered, ["preview-9", "preview-10"]);
+    s.forget_choice("claude", "model", "preview-9");
+    until("forgotten", || custom(&s).is_empty()).await;
 }
 
 /// Runs two prompts in a session, then quits the app.
@@ -415,9 +461,22 @@ async fn a_session_the_agent_lost_starts_anew_and_keeps_its_history() {
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(script.log(), ["connect claude", "load gone", "new"]);
     assert_eq!(s.status("tab").unwrap().resumed, Some(false));
-    assert_eq!(turns(&s).len(), 2);
-    let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data).session_dir("tab").join("meta.json")).unwrap()).unwrap();
+    // The kept turns stay, and a marker says the agent does not remember them.
+    let kept = turns(&s);
+    assert_eq!(kept.len(), 3);
+    assert_eq!((kept[2].seq, kept[2].entries.clone()), (None, vec![AgentEntry::NewSession]));
+    let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data.clone()).session_dir("tab").join("meta.json")).unwrap()).unwrap();
     assert_eq!(meta.session.as_deref(), Some("sess-0"));
+    // The marker is saved where it happened; the next turn comes after it.
+    s.prompt("tab", Prompt { text: "c".into(), files: vec![] }).unwrap();
+    idle_with(&s, 4).await;
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    let kinds: Vec<_> = turns(&s).iter().map(|t| matches!(t.entries[0], AgentEntry::NewSession)).collect();
+    assert_eq!(kinds, [false, false, true, false]);
+    assert_eq!(s.status("tab").unwrap().resumed, Some(true));
 }
 
 #[tokio::test]
@@ -434,6 +493,7 @@ async fn an_unsafe_session_id_is_neither_kept_nor_sent_back() {
     assert!(s.restore("tab"));
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(script.log(), ["connect claude", "new"]);
+    assert!(matches!(turns(&s).last().unwrap().entries[..], [AgentEntry::NewSession]));
 }
 
 fn turn_line(id: u64, text: &str, end: bool) -> String {
@@ -456,15 +516,15 @@ async fn a_crash_leaves_nothing_doubled_torn_or_running() {
     // Turn 1 was in progress.
     std::fs::write(dir.join("pending.json"), turn_line(1, "b", false)).unwrap();
 
-    let s = sessions(&script(false), &data);
+    let s = sessions(&script(true), &data);
     assert!(s.restore("tab"));
     until("idle", || state(&s) == State::Idle).await;
     let kept = turns(&s);
     assert_eq!(kept.iter().map(|t| t.id).collect::<Vec<_>>(), [0, 1]);
     // The cut-off turn is frozen as cut off, never as running.
     assert_eq!(end_of(&kept[1]), None);
-    assert!(s.read("tab", ChatCursor::default()).unwrap().tail.is_none());
-    assert_eq!(s.read("tab", ChatCursor::default()).unwrap().history.epoch, 3);
+    assert!(s.read("tab", ChatCursor::default()).unwrap().chat.tail.is_none());
+    assert_eq!(s.read("tab", ChatCursor::default()).unwrap().chat.history.epoch, 3);
     // The files were repaired.
     assert_eq!(std::fs::read_to_string(dir.join("turns.jsonl")).unwrap().lines().count(), 2);
     assert!(!dir.join("pending.json").exists());
@@ -472,7 +532,7 @@ async fn a_crash_leaves_nothing_doubled_torn_or_running() {
 
     // A pending turn that was already frozen before the crash is not added again.
     std::fs::write(dir.join("pending.json"), turn_line(1, "b", false)).unwrap();
-    let s = sessions(&script(false), &data);
+    let s = sessions(&script(true), &data);
     assert!(s.restore("tab"));
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(turns(&s).len(), 2);

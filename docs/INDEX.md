@@ -14,7 +14,7 @@
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
 /integrations/nostr_signal : Nostr 릴레이로 서명·NIP-44 암호화된 협상 메시지 주고받기와 검증(신선도·중복·서명·수신자)
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
-/modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=터미널 세션) 정리와 기본값
+/modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래) 정리와 기본값
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
@@ -26,11 +26,11 @@
         /footer : 하단 메인 푸터 섹션(StatusBar.tsx — 에이전트 사용량 상태바)
         /install : 브라우저 홈 화면 추가 제안(offerInstall.ts)
     /screens/devicePairing : 미등록 기기 페어링 코드 입력(Pairing.tsx) 및 Easy Connect 링크 붙여넣기(EasyLink.tsx)
-    /screens/session : 채팅·터미널 세션 화면(Session.tsx 조립 셸, labels.ts, imeInput.ts, StartupMenuDialog.tsx, ReportsBanner.tsx, SourcePreview.tsx)
-        /chat : 채팅 화면(ChatView.tsx, Message.tsx, Composer.tsx, StartPanel.tsx, ModelPicker.tsx, attachments.ts)
-        /terminal : 원시 터미널 화면(TerminalSurface.tsx)
-        /grid : 공용 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
-        /state : 세션 상태·통신·구독(useTerminalSession.ts, terminalContext.ts, useAgentSession.ts, inputQueue.ts, chatHistory.ts, agentCatalog.ts, agentChoice.ts, newChat.ts)
+    /screens/session : 에이전트 탭(AgentSession.tsx)·터미널 탭(Session.tsx) 화면, labels.ts, imeInput.ts, SourcePreview.tsx
+        /chat : 에이전트 대화(ChatView.tsx, Message.tsx, PermissionDialog.tsx, Composer.tsx, StartPanel.tsx, ModelPicker.tsx, markdown.ts, diff.ts, attachments.ts)
+        /terminal : 터미널 탭 화면(TerminalSurface.tsx)
+        /grid : 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
+        /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, agentRegistry.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts)
     /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, FileBar.tsx, Divider.tsx, workspaceParts.css.ts)
         /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, ports.ts)
         /inspector : 선택 노드 속성·모델·통신·스크립트 편집(Inspector.tsx, Models.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx, Scripts.tsx)

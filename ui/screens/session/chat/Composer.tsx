@@ -1,58 +1,82 @@
 import ArrowUp from "@lucide/solid/icons/arrow-up";
 import FileText from "@lucide/solid/icons/file-text";
-import Keyboard from "@lucide/solid/icons/keyboard";
 import OctagonX from "@lucide/solid/icons/octagon-x";
 import Plus from "@lucide/solid/icons/plus";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import type { ConfigOption } from "../../../services/agents";
 import { beforeReload, can } from "../../../services/host";
-import { attach } from "../../../services/terminal";
-import { errors, terminalKeys, touchTyping } from "../labels";
-import { forgetEntry } from "../state/agentCatalog";
-import { waiting } from "../state/agentChoice";
-import { useTerminal } from "../state/terminalContext";
+import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
+import { touchTyping } from "../labels";
+import { forget, registry } from "../state/agentRegistry";
+import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
-import { ModelPicker } from "./ModelPicker";
+import { choiceName, ModelPicker, optionOf, type Picked } from "./ModelPicker";
 import { StartPanel } from "./StartPanel";
 import * as css from "./Composer.css";
 
+/** Settings shown as their own dropdowns: all but the model and effort, which the picker holds. */
+const own = (o: ConfigOption) => o.category !== "model" && o.category !== "thought_level";
+const FLAG = [{ value: "true", label: "켜짐" }, { value: "false", label: "꺼짐" }];
+
 export function Composer() {
-  const session = useTerminal();
-  const { agent } = session;
+  const chat = useAgent();
 
   let composer!: HTMLTextAreaElement;
   let picker!: HTMLInputElement;
   let attachMenu!: HTMLDivElement;
-  let openModels = () => {}, openRunning = () => {};
+  let openStart = () => {}, openRunning = () => {};
 
-  const [showKeys, setShowKeys] = createSignal(false);
   const [attached, setAttached] = createSignal<AttachedItem[]>([]);
   const ime = createImeGuard();
-
+  let composing = false;
+  let sending = false;
   const focus = () => composer.focus({ preventScroll: true });
 
-  /** Drops the previews whose path left the composer (sent, deleted or edited away). */
-  function pruneAttached() {
-    setAttached(list => list.filter(item => {
-      const kept = composer.value.includes(item.text);
-      if (!kept && item.url) URL.revokeObjectURL(item.url);
-      return kept;
-    }));
+  const status = () => chat.status();
+  const options = () => status()?.options ?? [];
+  const ready = () => !!status() && status()!.state !== "ended" && can("manage");
+
+  /** What a session's settings hold now, as the picker reads them. */
+  const running = createMemo((): Picked => {
+    const model = optionOf(options(), "model"), effort = optionOf(options(), "thought_level");
+    return { agent: status()?.agent ?? "", model: model ? String(model.current) : "", effort: effort ? String(effort.current) : "" };
+  }, { name: "Composer.running" });
+  const starting = (): Picked => ({
+    agent: chat.agent()?.key ?? "",
+    model: String(chat.picks().model ?? ""),
+    effort: String(chat.picks().thought_level ?? ""),
+  });
+  const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
+  /** "model · effort" as the agent names them. */
+  function label(of: ConfigOption[], picked: Picked) {
+    return [picked.model && choiceName(optionOf(of, "model"), picked.model), picked.effort && choiceName(optionOf(of, "thought_level"), picked.effort)]
+      .filter(Boolean).join(" · ");
+  }
+  const startLabel = () => [chat.agent()?.name, label(chat.startOptions(), starting()) || "기본 모델"].filter(Boolean).join(" · ");
+
+  /** A pick for the running session: the model, then the effort, each as the agent takes it. */
+  async function applyRunning(picked: Picked) {
+    const model = optionOf(options(), "model"), effort = optionOf(options(), "thought_level");
+    if (model && picked.model !== running().model) {
+      const refused = await chat.changeOption(model.id, picked.model);
+      if (refused) return refused;
+    }
+    if (picked.effort && picked.effort !== running().effort) {
+      // The model may have changed which effort option it has: read it again from the session.
+      const now = optionOf(chat.status()?.options ?? [], "thought_level") ?? effort;
+      if (now) return await chat.changeOption(now.id, picked.effort);
+    }
+    return null;
   }
 
-  function insertText(text: string) {
-    const at = composer.selectionStart, end = composer.selectionEnd, before = composer.value[at - 1];
-    composer.setRangeText((before && !/\s/.test(before) ? " " : "") + text, at, end, "end");
+  /** Stops offering a typed-in value: by the option its agent offers for `category`. */
+  function forgetChoice(agent: string, category: string, value: string) {
+    const option = optionOf(agent === status()?.agent ? options() : optionsOf(agent), category);
+    if (option) void forget(agent, option.id, value).catch(() => chat.setError("목록에서 빼지 못했습니다."));
   }
 
-  function unattach(text: string) {
-    composer.value = composer.value.replace(text + " ", "").replace(text, "");
-    pruneAttached();
-    composer.focus();
-  }
-
-  /** Opens the attach menu just above the + button (a popover: not clipped by the footer). */
   function placeMenu(button: HTMLElement) {
     const rect = button.getBoundingClientRect();
     attachMenu.style.left = rect.left + "px";
@@ -67,42 +91,49 @@ export function Composer() {
     picker.click();
   }
 
+  function unattach(path: string) {
+    setAttached(list => list.filter(item => {
+      if (item.text === path && item.url) URL.revokeObjectURL(item.url);
+      return item.text !== path;
+    }));
+    focus();
+  }
+
+  /** Files from the device: saved into the project, then sent with the prompt by path. */
   async function attachFiles(files: File[]) {
-    session.setError("");
-    const directory = session.directory();
+    chat.setError("");
     for (const file of files) {
-      if (!directory) {
-        session.setError(errors.FOLDER!);
+      const sent = await shrink(file);
+      if (sent.size > 10 << 20) {
+        chat.setError("10 MiB 이하의 파일만 첨부할 수 있습니다.");
         return;
       }
-      try {
-        const sent = await shrink(file);
-        if (sent.size > 10 << 20) throw "SIZE";
-        const text = await attach(
-          directory,
-          sent === file ? file.name : file.name.replace(/\.[^.]*$/, "") + ".jpg",
-          await base64(sent),
-        );
-        if (!session.live()) continue;
-        insertText(text);
-        focus();
-        // The preview is the device's own copy of what it sent; the host's path is never read back.
-        setAttached(list => [
-          ...list,
-          { text: text.trim(), name: file.name, url: sent.type.startsWith("image/") ? URL.createObjectURL(sent) : null },
-        ]);
-      } catch (e) {
-        session.setError(errors[String(e)] ?? errors.attach!);
+      const data = await base64(sent).catch(() => null);
+      if (data === null) {
+        chat.setError("파일을 첨부하지 못했습니다.");
         return;
       }
+      const path = await chat.attach(sent === file ? file.name : file.name.replace(/\.[^.]*$/, "") + ".jpg", data);
+      if (!path) return;
+      setAttached(list => [...list, { text: path, name: file.name, url: sent.type.startsWith("image/") ? URL.createObjectURL(sent) : null }]);
+      focus();
     }
   }
 
   async function submit() {
+    if (sending || composing || !ready()) return;
     const value = composer.value;
-    if (await session.submitText(value, false) && composer.value === value) {
-      composer.value = "";
-      pruneAttached();
+    const files = attached().map(item => item.text);
+    sending = true;
+    try {
+      if (await chat.submit(value, files) && composer.value === value) {
+        composer.value = "";
+        for (const item of attached()) if (item.url) URL.revokeObjectURL(item.url);
+        setAttached(() => []);
+      }
+    } finally {
+      sending = false;
+      if (chat.active()) focus();
     }
   }
 
@@ -112,19 +143,17 @@ export function Composer() {
     if (e.key === "Enter" && !e.shiftKey && !touchTyping) {
       e.preventDefault();
       void submit();
-    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyO") {
-      // The agent's details key, as in its own terminal (the webview would open a file dialog).
+    } else if (e.key === "Escape" && chat.running()) {
       e.preventDefault();
-      void session.write("Expand");
+      chat.cancel();
     }
   }
 
   function endComposition() {
-    session.setComposing(false);
+    composing = false;
     ime.end(
       () => {},
       key => {
-        if (!session.live()) return;
         if (key.key === "Enter" && !key.shift && !touchTyping) {
           composer.value = composer.value.replace(/\r?\n$/, "");
           void submit();
@@ -133,33 +162,26 @@ export function Composer() {
     );
   }
 
-  /** In chat, while the composer doesn't have focus, arrows, Enter and Esc go to the agent; other
-   * fields, dialogs and menus keep theirs, and Enter still presses a focused button or link. */
-  function agentKey(e: KeyboardEvent) {
-    if (!session.active() || !session.chat() || session.preparing() || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !/^(Arrow|Enter$|Escape$)/.test(e.key)) return;
-    if (composer.closest("[inert]")) return;
-    const at = document.activeElement;
-    if (at === composer || at instanceof HTMLElement && (at.isContentEditable || at.closest("input,textarea,select,dialog,[role=dialog],[role=menu]") ||
-      e.key === "Enter" && at.closest("button,a,summary,[data-link]"))) return;
-    e.preventDefault();
-    void session.write({ Key: { key: e.key, ctrl: false, alt: false, shift: false } });
-  }
-
-  createEffect(session.focusSeq, seq => {
-    if (seq && session.chat()) focus();
+  createEffect(chat.focusSeq, seq => {
+    if (seq && !chat.preparing()) focus();
   });
 
-  createEffect(session.draftEvent, ev => {
+  createEffect(chat.draftEvent, ev => {
     if (!ev) return;
-    if (ev.mode === "insert") insertText(ev.text);
-    else composer.value += (composer.value ? "\n\n" : "") + ev.text;
+    composer.value += (composer.value ? "\n\n" : "") + ev.text;
+    focus();
+  });
+
+  createEffect(chat.dropped, paths => {
+    if (!paths.length) return;
+    setAttached(list => [...list, ...paths.filter(p => !list.some(i => i.text === p))
+      .map(path => ({ text: path, name: path.split(/[\\/]/).pop() || path, url: null }))]);
     focus();
   });
 
   onSettled(() => {
-    document.addEventListener("keydown", agentKey);
     // What is being typed survives a reload for a new host version.
-    const draftKey = `loom.draft.${session.tab()}`;
+    const draftKey = `loom.draft.${chat.tab()}`;
     const kept = sessionStorage.getItem(draftKey);
     if (kept !== null) {
       composer.value = kept;
@@ -169,51 +191,41 @@ export function Composer() {
       if (composer.value) sessionStorage.setItem(draftKey, composer.value);
     });
     return () => {
-      document.removeEventListener("keydown", agentKey);
       stopKeep();
       ime.dispose();
+      for (const item of attached()) if (item.url) URL.revokeObjectURL(item.url);
     };
   });
 
-  const modelLabel = () => agent.selection().picked
-    ? [agent.selection().picked!.provider, agent.selection().picked!.model, agent.selection().picked!.effort].filter(Boolean).join(" · ")
-    : "";
-
   return <>
-    <ModelPicker models={agent.selection().models} picked={agent.selection().picked} disabled={agent.starting()}
-      anchor={session.anchor} bind={open => { openModels = open; }} pick={key => agent.setModel(() => key)}
-      remove={(choice, part) => void forgetEntry(choice, part).catch(() => session.setError("목록에서 빼지 못했습니다."))} />
-    <ModelPicker models={agent.runningModels()} picked={session.frame()?.agent ?? undefined} provider={session.frame()?.agent?.provider} disabled={!session.live()}
-      anchor={session.anchor} bind={open => { openRunning = open; }} pick={agent.switchRunning}
-      remove={(choice, part) => void forgetEntry(choice, part).catch(() => session.setError("목록에서 빼지 못했습니다."))} />
+    <ModelPicker agents={chat.agents()} options={optionsOf} picked={starting()}
+      disabled={chat.starting()} anchor={chat.anchor} bind={open => { openStart = open; }}
+      pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }}
+      remove={forgetChoice} />
+    <ModelPicker agents={chat.agents()} provider={status()?.agent} options={() => options()} picked={running()}
+      disabled={!ready()} anchor={chat.anchor} bind={open => { openRunning = open; }}
+      pick={applyRunning} remove={forgetChoice} />
     <footer class={css.footer}
-      data-preparing={session.preparing() ? "yes" : undefined}
-      data-centered={session.centered() ? "yes" : undefined}>
-      <Show when={!session.preparing()}>
-        <Show when={showKeys()}>
-          <div class={css.keys} role="group" aria-label="터미널에 키 하나만 전송">
-            {terminalKeys.map(([label, key]) =>
-              <button disabled={!session.live()} data-tip={key + " 키만 전송"} onClick={() => session.pressKey(key)}>{label}</button>)}
-          </div>
-        </Show>
-      </Show>
-      <Show when={session.centered()}>
+      data-preparing={chat.preparing() ? "yes" : undefined}
+      data-centered={chat.centered() ? "yes" : undefined}>
+      <Show when={chat.centered()}>
         <h2 class={css.question}>무엇을 함께 해볼까요?</h2>
       </Show>
-      <Show when={session.preparing()}>
-        <StartPanel folder={session.directory()} active={session.active() && session.chat()}
-          ready={session.live() && can("manage") && !!session.frame()?.shell_prompt && !!agent.selection().picked}
-          disabled={agent.starting()} roles={agent.roles()} role={agent.selection().role}
-          pickRole={key => { agent.setRole(() => key); agent.setModel(() => ""); }}
-          model={modelLabel()}
-          openModels={() => openModels()} start={() => void agent.launch()}
-          onRoot={root => agent.setGitRoot(() => root)} onError={session.setError} openProject={session.openProject} />
+      <Show when={chat.preparing()}>
+        <StartPanel folder={chat.directory()} active={chat.active() && chat.preparing()}
+          ready={can("manage") && !!chat.agent()} disabled={chat.starting()}
+          roles={chat.roles()} role={chat.role()} pickRole={chat.setRole}
+          model={startLabel()} openModels={() => openStart()} start={() => void chat.start()}
+          missing={chat.agent() && !chat.agent()!.installed ? chat.agent()!.install : undefined}
+          install={command => chat.install(command)}
+          cancel={chat.status() ? chat.keepConversation : undefined}
+          onRoot={chat.setGitRoot} onError={chat.setError} openProject={chat.openProject} />
       </Show>
-      <div class={css.compose} hidden={session.preparing()}>
+      <div class={css.compose} hidden={chat.preparing()}>
         <Show when={attached().length}>
           <ul class={css.previews} aria-label="첨부한 파일">
             <For each={attached()}>{item => (
-              <li title={item.name}>
+              <li title={item.text}>
                 <Show when={item.url} fallback={<span class={css.previewFile}><FileText aria-hidden="true" /></span>}>
                   {url => <img src={url()} alt={item.name} />}
                 </Show>
@@ -222,42 +234,49 @@ export function Composer() {
             )}</For>
           </ul>
         </Show>
-        <textarea ref={composer} rows={1} onInput={pruneAttached} disabled={!session.live() || !can("manage")} aria-label="셸에 보낼 내용"
-          placeholder={session.state() === "choice" ? "선택지 입력 · 입력창 밖을 누르면 ↑ ↓ Enter가 메뉴로" :
-            agent.pendingRole() ? `첫 메시지 앞에 role: ${agent.pendingRole()} 이(가) 붙습니다${touchTyping ? "" : "　·　Shift+Enter 줄바꿈"}` : touchTyping ? "셸에 보낼 내용 입력" : "셸에 보낼 내용 입력　·　Shift+Enter 줄바꿈"}
+        <textarea ref={composer} rows={1} disabled={!ready()} aria-label="에이전트에게 보낼 내용"
+          placeholder={chat.pendingRole() ? `첫 메시지 앞에 role: ${chat.pendingRole()} 이(가) 붙습니다${touchTyping ? "" : "　·　Shift+Enter 줄바꿈"}`
+            : touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown}
-          onCompositionStart={() => { ime.start(); session.setComposing(true); }}
+          onCompositionStart={() => { ime.start(); composing = true; }}
           onCompositionEnd={endComposition}
           onPaste={e => {
-            // A pasted picture (a screenshot, a copied image) is attached like a picked one; text pastes as text.
+            // A pasted picture is attached like a picked one; text pastes as text.
             const data = e.clipboardData;
             const files = [...data?.files ?? []];
-            if (!files.length || data!.getData("text/plain") || !session.directory()) return;
+            if (!files.length || data!.getData("text/plain") || !chat.directory()) return;
             e.preventDefault();
             void attachFiles(files);
           }} />
-        <button class={css.attach} aria-label="파일 첨부" disabled={!session.live() || !can("manage") || !session.directory()}
-          popovertarget={`attach-${session.tab()}`} onClick={e => placeMenu(e.currentTarget)}><Plus /></button>
+        <button class={css.attach} aria-label="파일 첨부" disabled={!ready() || !chat.directory()}
+          popovertarget={`attach-${chat.tab()}`} onClick={e => placeMenu(e.currentTarget)}><Plus /></button>
         <div class={css.tools}>
-          <Show when={session.chatFrame()?.agent}>{running =>
-            <button aria-haspopup="dialog" aria-label="모델 설정" disabled={!session.live()} onClick={() => openRunning()}>
-              <strong>{running().model || (session.chatFrame()?.agent_known?.model === false ? "모델 알 수 없음" : "기본 모델")}</strong>{running().effort ? " " + running().effort : ""}
-              {session.chatFrame()?.agent_wait ? " · " + waiting(session.chatFrame()!.agent_wait) : ""}
-            </button>}
+          <Show when={optionOf(options(), "model") || optionOf(options(), "thought_level")}>
+            <button aria-haspopup="dialog" aria-label="모델 설정" disabled={!ready()} onClick={() => openRunning()}>
+              <strong>{label(options(), running()) || "기본 모델"}</strong>
+            </button>
           </Show>
-          <button disabled={!session.live()} aria-label="중단 요청" data-tip="Ctrl+C 전송" onClick={session.interrupt}><OctagonX /></button>
-          <button aria-expanded={showKeys() ? "true" : "false"} aria-label="터미널 키" data-tip="터미널 키" onClick={() => setShowKeys(v => !v)}><Keyboard /></button>
+          <For each={options().filter(own)} keyed={o => o.id}>{option =>
+            <CompactDropdown label={option().name} disabled={!ready()}
+              options={typeof option().current === "boolean" ? FLAG : (option().choices ?? []).map(c => ({ value: c.value, label: c.name }))}
+              value={String(option().current)}
+              pick={value => {
+                const next = typeof option().current === "boolean" ? value === "true" : value;
+                void chat.changeOption(option().id, next).then(refused => { if (refused) chat.setError(refused); });
+              }} />}
+          </For>
+          <Show when={chat.running()}>
+            <button aria-label="중단" data-tip="지금 답을 중단 (Esc)" disabled={!can("manage") || status()?.state === "cancelling"}
+              onClick={chat.cancel}><OctagonX /></button>
+          </Show>
         </div>
-        <button aria-label="전송" disabled={!session.live() || agent.starting()}
-          onClick={() => void submit()}><ArrowUp /></button>
-        <div ref={attachMenu} id={`attach-${session.tab()}`} class={css.attachMenu} popover="auto" role="menu" aria-label="첨부">
+        <button aria-label="전송" disabled={!ready()} onClick={() => void submit()}><ArrowUp /></button>
+        <div ref={attachMenu} id={`attach-${chat.tab()}`} class={css.attachMenu} popover="auto" role="menu" aria-label="첨부">
           <For each={PICKS}>{item => {
             const Icon = item.icon;
-            return (
-              <button role="menuitem" onClick={() => pick(item.accept, item.capture)}>
-                <span class={css.attachIcon}><Icon aria-hidden="true" /></span>{item.label}
-              </button>
-            );
+            return <button role="menuitem" onClick={() => pick(item.accept, item.capture)}>
+              <span class={css.attachIcon}><Icon aria-hidden="true" /></span>{item.label}
+            </button>;
           }}</For>
         </div>
         <input ref={picker} type="file" multiple hidden onChange={e => {

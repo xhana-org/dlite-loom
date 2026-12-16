@@ -1,24 +1,37 @@
-import { createEffect, For, onSettled, Show } from "solid-js";
-import { animation as timing } from "../../../shared/tokens/theme.css";
-import { readActivity } from "../../../services/terminal";
+import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
+import type { AgentProblem } from "../../../services/agents";
+import { can } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildTerminalMenu } from "../../../shared/interactions/menus";
 import { shouldReduceMotion } from "../../../shared/state/settings";
-import { activityLabels } from "../labels";
-import { entryKey } from "../state/chatHistory";
-import { useTerminal } from "../state/terminalContext";
+import { animation as timing } from "../../../shared/tokens/theme.css";
+import { useAgent } from "../state/agentContext";
 import { Composer } from "./Composer";
-import { Message } from "./Message";
+import { cacheHit, Message } from "./Message";
+import { PermissionDialog } from "./PermissionDialog";
 import * as css from "./ChatView.css";
 
+const STATE: Record<string, string> = {
+  starting: "에이전트 시작 중", idle: "입력 대기", running: "응답 중", awaiting_permission: "허가 대기", cancelling: "중단 중", ended: "종료됨",
+};
+
+/** What went wrong with the session, in words; null when nothing did. */
+function problemText(problem: AgentProblem | null | undefined, agent: string): string | null {
+  if (!problem) return null;
+  if (problem === "missing") return `${agent} ACP 어댑터가 이 PC에 설치되어 있지 않습니다.`;
+  if (problem === "ended") return "에이전트가 종료되었습니다.";
+  if ("signed_out" in problem) return `${agent}에 로그인이 필요합니다. ${problem.signed_out}`;
+  if ("refused" in problem) return `에이전트가 요청을 거절했습니다. ${problem.refused}`;
+  return `에이전트 오류: ${problem.failed}`;
+}
+
 export function ChatView() {
-  const session = useTerminal();
+  const chat = useAgent();
   let feed!: HTMLDivElement;
 
   const folds = new Map<HTMLDetailsElement, Animation>();
   let foldRevision = 0;
   let pinned = true;
-
   const atEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
 
   function releaseFold(details: HTMLDetailsElement) {
@@ -38,16 +51,12 @@ export function ChatView() {
       return;
     }
     foldRevision++;
-    // Keep the summary in normal flow and measure the child independently.
     details.style.height = start + "px";
     details.open = true;
     const collapsed = summary.getBoundingClientRect().height;
     const target = opening ? collapsed + body.offsetHeight + parseFloat(getComputedStyle(body).marginTop) : collapsed;
     if (!opening) details.dataset.closing = "true";
-    const animation = details.animate(
-      [{ height: start + "px" }, { height: target + "px" }],
-      { ...timing.expand, fill: "both" },
-    );
+    const animation = details.animate([{ height: start + "px" }, { height: target + "px" }], { ...timing.expand, fill: "both" });
     folds.set(details, animation);
     animation.onfinish = () => {
       if (folds.get(details) !== animation) return;
@@ -62,127 +71,49 @@ export function ChatView() {
   function toggleDetails(e: MouseEvent) {
     const summary = e.target instanceof Element ? e.target.closest("summary") : null;
     const details = summary?.parentElement;
-    // The calls' own result folds open as plain details.
-    if (e.defaultPrevented || !(details instanceof HTMLDetailsElement) || details.closest("[data-calls]")) return;
+    if (e.defaultPrevented || !(details instanceof HTMLDetailsElement) || (e.target as Element).closest("[data-link]")) return;
     e.preventDefault();
     animateFold(details, details.dataset.closing === "true" || !details.open);
   }
 
-  /** Shows or hides, under a note, the tool calls its turn made as the agent logged them.
-   * False when there are none to show. */
-  async function showCalls(article: Element | null) {
-    const id = (article as HTMLElement | null)?.dataset.entry;
-    const owner = (article as HTMLElement | null)?.dataset.owner;
-    if (!article || owner === undefined || !id) return false;
-    if (session.shownCalls().has(id)) {
-      session.setShownCalls(map => {
-        const next = new Map(map);
-        next.delete(id);
-        return next;
-      });
-      return true;
-    }
-    const calls = await readActivity(session.tab(), Number(owner)).catch(() => null);
-    if (!calls?.length) return false;
-    session.setShownCalls(map => new Map(map).set(id, calls));
-    return true;
-  }
-
-  function clickChat(e: MouseEvent) {
-    const snapshot = session.chatFrame();
-    if (snapshot?.mouse_start == null || e.shiftKey || e.button !== 0 || !e.detail) return;
-    const span = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-run]") : null;
-    if (!span || span.closest("summary") || !feed.contains(span) || span.closest("[data-frozen]")) return;
-    const index = Number(span.closest<HTMLElement>("[data-source-row]")?.dataset.sourceRow);
-    const row = snapshot.rows[index];
-    const y = index - snapshot.mouse_start + 1;
-    if (!row || y < 1 || y > session.size().rows) return;
-
-    // Locate the actual glyph, including wrapped proportional text and wide characters.
-    const range = document.createRange();
-    const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
-    let offset = row.runs.slice(0, Number(span.dataset.run)).reduce((n, r) => n + r.text.length, 0);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      let at = 0;
-      for (const glyph of node.textContent ?? "") {
-        range.setStart(node, at);
-        at += glyph.length;
-        range.setEnd(node, at);
-        const rect = range.getBoundingClientRect();
-        if (e.clientX >= rect.left && e.clientX < rect.right && e.clientY >= rect.top && e.clientY < rect.bottom) {
-          void session.write({ ChatClick: { y, offset, text: row.runs.map(r => r.text).join("") } });
-          return;
-        }
-        offset += glyph.length;
-      }
-    }
-  }
-
+  /** Links and paths in the conversation open through the host, never in the app's own window. */
   function activate(e: MouseEvent | KeyboardEvent) {
     const target = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-link]")?.dataset.link : null;
-    if (e instanceof KeyboardEvent && e.key !== "Enter") return;
+    if (!target || e instanceof KeyboardEvent && e.key !== "Enter") return;
     if (e instanceof MouseEvent && window.getSelection()?.toString()) return;
-    if (target) {
-      e.preventDefault();
-      e.stopPropagation();
-      void session.openLink(target);
-      return;
-    }
-    if (!(e instanceof MouseEvent)) return;
-    // A note is the agent's one-line summary of what it did ("Read 1 file"). It opens with the
-    // calls the agent logged; without a log, the agent is asked to show what it covers: by a
-    // click where it takes clicks, otherwise with its details key.
-    const note = e.target instanceof Element ? e.target.closest("article[data-kind=note]") : null;
-    if (e.target instanceof Element && e.target.closest("[data-calls]")) return;
-    if (!note || e.button !== 0 || e.shiftKey) {
-      clickChat(e);
-      return;
-    }
-    void showCalls(note).then(shown => {
-      if (shown || note.closest("[data-frozen]")) return;
-      if (session.chatFrame()?.mouse_start != null) clickChat(e);
-      else void session.write("Expand");
-    });
+    e.preventDefault();
+    e.stopPropagation();
+    void chat.openLink(target);
   }
 
   function outputMenu(e: MouseEvent) {
     const t = e.target;
     if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) return;
     const sel = window.getSelection();
-    const selectedText = sel && !sel.isCollapsed && feed.contains(sel.anchorNode) && feed.contains(sel.focusNode)
-      ? sel.toString() : "";
+    const selectedText = sel && !sel.isCollapsed && feed.contains(sel.anchorNode) && feed.contains(sel.focusNode) ? sel.toString() : "";
     if (openMenu(e.clientX, e.clientY, buildTerminalMenu({ selectedText, body: feed }))) e.preventDefault();
   }
 
-  // Keep the feed pinned to the bottom as new chat frames arrive, unless a fold is animating.
-  createEffect(() => [session.chatFrame(), session.contentFrame()] as const, () => {
-    if (!session.chat() || !pinned || folds.size) return;
+  // Keep the feed at its end as the conversation grows, unless a fold is moving.
+  createEffect(() => [chat.turns(), chat.live(), chat.status()?.queued] as const, () => {
+    if (!pinned || folds.size) return;
     const revision = foldRevision;
     requestAnimationFrame(() => {
-      if (feed.clientHeight && revision === foldRevision && !folds.size) {
-        feed.scrollTop = feed.scrollHeight;
-      }
+      if (feed.clientHeight && revision === foldRevision && !folds.size) feed.scrollTop = feed.scrollHeight;
     });
   });
 
-  createEffect(session.chatScrollSeq, seq => {
+  createEffect(chat.chatScrollSeq, seq => {
     if (seq) feed.scrollTop = feed.scrollHeight;
   });
 
-  createEffect(session.chat, isChat => {
-    if (isChat && pinned) requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
-  });
-
   onSettled(() => {
-    // Handle links before a native details/summary toggles or the terminal takes focus.
     feed.addEventListener("click", activate, true);
     feed.addEventListener("keydown", activate, true);
     feed.addEventListener("click", toggleDetails);
-
     const noteEnd = () => { pinned = atEnd(); };
     let lastHeight = 0;
-    // A pane showing its last line keeps showing it when it gets shorter: a phone's keyboard
-    // opening under the composer would otherwise hide the end until scrolled to.
+    // A phone's keyboard opening under the composer keeps the end in view.
     const shrink = new ResizeObserver(() => {
       const was = lastHeight;
       lastHeight = feed.clientHeight;
@@ -190,7 +121,6 @@ export function ChatView() {
     });
     feed.addEventListener("scroll", noteEnd, { passive: true });
     shrink.observe(feed);
-
     return () => {
       feed.removeEventListener("click", activate, true);
       feed.removeEventListener("keydown", activate, true);
@@ -202,58 +132,94 @@ export function ChatView() {
     };
   });
 
-  const activity = () => session.chatFrame()?.activity;
+  const status = () => chat.status();
+  const agentName = () => chat.agents().find(a => a.key === status()?.agent)?.name ?? status()?.agent ?? "";
+  const install = () => status()?.error === "missing" ? chat.agents().find(a => a.key === status()?.agent)?.install ?? null : null;
+  const problem = createMemo(() => problemText(status()?.error, agentName()), { name: "ChatView.problem" });
+  const metrics = () => status()?.metrics;
+  const elapsed = () => {
+    const sent = metrics()?.sent_ms;
+    return chat.running() && sent ? Math.max(0, Math.floor((chat.now() - sent) / 1000)) : null;
+  };
+  const context = () => {
+    const window = metrics()?.context;
+    return window && window[1] ? Math.round(window[0] / window[1] * 100) : null;
+  };
+  const hit = () => cacheHit(metrics()?.last);
+  const answered = () => {
+    const at = metrics()?.answered_ms;
+    return at ? new Date(at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : null;
+  };
 
-  return <div class={css.chatPage} inert={!session.chat()} aria-hidden={session.chat() ? "false" : "true"}
-    data-preparing={session.preparing() ? "yes" : undefined} data-centered={session.centered() ? "yes" : undefined}>
-    <div class={css.feed} ref={feed} hidden={session.centered()} onContextMenu={outputMenu}>
-      <For each={session.archived()} keyed={turn => turn.id}>{turn =>
-        <For each={turn().entries} keyed={false}>{(entry, i) =>
-          <div data-frozen class={css.frozen}>
-            <Message columns={session.size().cols} block={{
-              start: 0, end: entry().rows.length, heading_end: entry().heading, percent: null,
-              entry: entry().kind, submission: entry().input?.text ?? null, turn: entry().turn, owner: turn().seq, kind: entry().shape,
-            }} rows={entry().rows}
-              id={entryKey(turn().seq, i)} calls={session.shownCalls().get(entryKey(turn().seq, i))} releaseFold={releaseFold} />
-          </div>}
-        </For>}
+  return <div class={css.chatPage} data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
+    <Show when={status() && !chat.preparing()}>
+      <header class={css.bar}>
+        <strong data-tip={status()!.directory}>{status()!.title || agentName()}</strong>
+        <span>{agentName()}</span>
+        <button disabled={!can("manage")} onClick={chat.newConversation}>새 대화</button>
+      </header>
+    </Show>
+    <div class={css.feed} ref={feed} hidden={chat.centered()} onContextMenu={outputMenu}>
+      <For each={chat.turns()} keyed={turn => turn.id}>{turn =>
+        <section class={css.turn} data-frozen>
+          <For each={turn().entries} keyed={false}>{entry => <Message entry={entry()} live={false} releaseFold={releaseFold} />}</For>
+        </section>}
       </For>
-      <For each={session.conversation()} keyed={b => b.id}>{block =>
-        <Message columns={session.size().cols} block={block()} rows={session.contentFrame()!.rows} id={block().id}
-          calls={session.shownCalls().get(block().id)} releaseFold={releaseFold} />}
+      <Show when={chat.live()}>{turn =>
+        <section class={css.turn}>
+          <For each={turn().entries} keyed={false}>{entry => <Message entry={entry()} live releaseFold={releaseFold} />}</For>
+        </section>}
+      </Show>
+      <For each={status()?.queued ?? []} keyed={false}>{text =>
+        <article class={css.outgoing} data-queued="yes"><span class={css.queuedLabel}>대기 중</span>{text()}</article>}
       </For>
-      <Show when={session.unsent()[0]}>{text =>
+      <Show when={chat.unsent()[0]}>{text =>
         <div>
-          <article data-kind="input" class={css.outgoing}>{text()}</article>
+          <article class={css.outgoing}>{text()}</article>
           <div class={css.delivery}>
-            <button disabled={!session.live() || session.agent.starting() || session.state() === "choice"}
-              onClick={() => void session.submitText(text(), true)}>다시 보내기</button>
+            <span>보내지 못한 메시지</span>
+            <button disabled={status()?.state === "ended"} onClick={() => {
+              const value = text();
+              void chat.submit(value, []).then(sent => { if (sent) chat.dismissUnsent(); });
+            }}>다시 보내기</button>
             <button onClick={() => {
-              session.appendDraft(text());
-              session.dismissUnsent();
+              chat.appendDraft(text());
+              chat.dismissUnsent();
             }}>수정</button>
-            <button onClick={session.dismissUnsent}>닫기</button>
+            <button onClick={chat.dismissUnsent}>닫기</button>
           </div>
         </div>}
       </Show>
+      <Show when={status()?.permissions.some(p => p.request === chat.setAside())}>
+        <div class={css.delivery}>
+          <span>도구 실행 허가를 기다리고 있습니다</span>
+          <button onClick={chat.reviewPermission}>허가 요청 다시 보기</button>
+        </div>
+      </Show>
+      <Show when={problem() || status()?.state === "ended"}>
+        <div class={css.notice} role="alert">
+          <span>{problem() ?? "에이전트가 종료되었습니다."}</span>
+          <Show when={install()}>{command =>
+            <button disabled={!can("manage")} data-tip={command()} onClick={() => chat.install(command())}>터미널에서 설치</button>}
+          </Show>
+          <Show when={status()?.state === "ended"}>
+            <button disabled={!can("manage")} onClick={() => void chat.reconnect()}>다시 연결</button>
+          </Show>
+        </div>
+      </Show>
     </div>
-    {/* The session's state floats over the feed's bottom-right corner instead of taking a row. */}
-    <Show when={!session.preparing()}>
+    <Show when={status() && !chat.preparing()}>
       <div class={css.statusDock}>
         <div class={css.status}>
-          <span role="status" data-active={session.state() === "progress" ? "yes" : "no"}>
-            {session.live() ? activityLabels[session.state()] : session.status()}
-            {activity()?.percent != null && !session.activityLine() ? " · " + activity()!.percent + "%" : ""}
-          </span>
-          <Show when={session.live() && session.activityLine()}>
-            <span class={css.current} data-tip={session.activityLine()}>{session.activityLine()}</span>
-          </Show>
-          <Show when={session.elapsed() !== null && session.live()}>
-            <span>전송 후 {Math.floor(session.elapsed()! / 60)}분 {session.elapsed()! % 60}초</span>
-          </Show>
+          <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
+          <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>
+          <Show when={context() !== null}><span data-tip="컨텍스트 창 사용량">컨텍스트 {context()}%</span></Show>
+          <Show when={hit() !== null}><span data-tip="직전 턴 입력 중 캐시에서 읽은 비율">캐시 {Math.round(hit()! * 100)}%</span></Show>
+          <Show when={!chat.running() && answered()}><span>마지막 응답 {answered()}</span></Show>
         </div>
       </div>
     </Show>
+    <PermissionDialog />
     <Composer />
   </div>;
 }

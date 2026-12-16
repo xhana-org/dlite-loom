@@ -3,7 +3,7 @@ import { responsive } from "../../shared/tokens/responsive";
 import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, radius, stroke, space, motion, zIndex } = vars;
+const { color, font, radius, stroke, space, zIndex } = vars;
 
 /** The terminal view's text, set on the output from terminal.fontSize and terminal.lineHeight (Terminal.tsx); never a token. */
 export const terminalFontVar = "--terminal-font-size";
@@ -45,30 +45,6 @@ export const header = style({
 globalStyle(header + " strong", { color: color.text, fontSize: font.size.sm });
 globalStyle(header + " [data-live=yes]", { color: color.accent });
 globalStyle(header + " > button", { pointerEvents: "auto" });
-
-export const tabs = style({
-  marginLeft: "auto",
-  "@media": {
-    [responsive.compact]: {
-      position: "absolute",
-      top: space[2],
-      left: "50%",
-      transform: "translateX(-50%)",
-      width: "max-content",
-      opacity: 0,
-      visibility: "hidden",
-      transition: "opacity 1s ease, visibility 0s 1s",
-      selectors: {
-        "&[data-visible=yes]": {
-          visibility: "visible",
-          opacity: 1,
-          pointerEvents: "auto",
-          transition: `opacity ${motion.duration.fast} ease`,
-        },
-      },
-    },
-  },
-});
 
 export const output = style({
   position: "relative",

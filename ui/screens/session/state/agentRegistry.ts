@@ -1,0 +1,33 @@
+import { createSignal } from "solid-js";
+import { addAgent, forgetChoice, loadRegistry, type Registry } from "../../../services/agents";
+
+// The agents the app starts and each one's last reported settings: one list for every tab.
+
+const [registry, setRegistry] = createSignal<Registry>();
+export { registry };
+
+let loading: Promise<void> | undefined;
+
+/** Reads the list again (after an install, or a session that reported new settings). */
+export function refreshRegistry() {
+  return loading ??= loadRegistry().then(next => { setRegistry(() => next); }).finally(() => { loading = undefined; });
+}
+
+export function ensureRegistry() {
+  return registry() ? Promise.resolve() : refreshRegistry();
+}
+
+/** A provider typed in by the user: an ACP adapter program. */
+export async function addProvider(agent: string) {
+  const next = await addAgent(agent);
+  setRegistry(() => next);
+}
+
+/** What the command line takes as one word: letters, digits and . _ - : /, not starting with -. */
+export const plainWord = (text: string) => /^(?!-)[A-Za-z0-9._:/-]{1,128}$/.test(text);
+
+/** Stops offering a value the user typed in for an agent's option. */
+export async function forget(agent: string, id: string, value: string) {
+  const next = await forgetChoice(agent, id, value);
+  setRegistry(() => next);
+}

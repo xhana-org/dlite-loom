@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
-import { catalogModels, chatRoles, modelKey, chatSelection, STANDALONE } from "../../../screens/session/state/newChat.ts";
+import { chatRoles } from "../../../screens/session/state/newChat.ts";
 import { GROUPS } from "../../settingsCatalog.ts";
 
 const button = (id) => () => ({ kind: "button", id, label: id, run() {} });
@@ -152,8 +152,6 @@ const project = {
   ],
   edges: [["7", "1"], ["3", "7"], ["7", "4"], ["7", "6"], ["1", "8"]].map(([from, to], i) => ({ id: String(i), from, to })),
 };
-const catalog = [{ name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [{ name: "high" }, { name: "medium", when: "wide" }] },
-  { name: "plain", efforts: [] }] }];
 
 
 test("new chat roles come from role nodes linked to the entry, models from the role's model node", () => {
@@ -161,21 +159,6 @@ test("new chat roles come from role nodes linked to the entry, models from the r
   assert.deepEqual(roles.map((r) => [r.key, r.name]), [["orchestrator", "Orchestrator"], ["reviewer", "reviewer"]]);
   assert.deepEqual(roles[0].models, [{ provider: "claude", model: "claude-opus-5-5", effort: "high", when: "main" }]);
   assert.deepEqual(roles[1].models, []);
-  assert.deepEqual(catalogModels(catalog).map(modelKey), ["codex\tgpt-6.2-sol\thigh", "codex\tgpt-6.2-sol\tmedium", "codex\tplain\t"]);
-});
-
-test("preparation limits effort to the chosen model and falls back for missing roles", () => {
-  const roles = chatRoles(project), models = catalogModels(catalog);
-  const main = chatSelection(roles, models, "orchestrator", "");
-  assert.equal(main.picked.model, "claude-opus-5-5");
-  assert.equal(main.picked.when, "main");
-  const review = chatSelection(roles, models, "reviewer", modelKey(models[1]));
-  assert.ok(review.fallback);
-  assert.equal(review.picked.effort, "medium");
-  assert.equal(review.families.length, 2);
-  assert.deepEqual(review.efforts.map(m=>m.effort), ["high","medium"]);
-  assert.equal(chatSelection(roles,models,"deleted","").role, STANDALONE);
-  assert.equal(chatSelection(roles,[],STANDALONE,"").picked, undefined);
 });
 
 test("a paired device's scope is changed from its row", () => {

@@ -1,28 +1,41 @@
-//! Which program speaks ACP for each agent, and finding it on this computer. Nothing is installed
-//! here: an adapter that is not on PATH is `Missing`, and the user installs it.
+//! Which program speaks ACP for each agent, how it is installed, and finding it on this computer.
+//! Nothing is installed here: an adapter not on PATH is `Missing`, and its install command is
+//! for the user to run (the app runs it in a terminal tab when asked).
 
 use loom_contract::Agent;
 use std::path::{Path, PathBuf};
 
-/// An agent key and the command line that starts its ACP adapter.
+/// An agent: its key, its product name, the command line that starts its ACP adapter, and the
+/// command line that installs the adapter (empty when it comes with the agent itself).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Adapter {
     pub key: String,
+    pub name: String,
     pub command: Vec<String>,
+    pub install: Vec<String>,
+}
+
+impl Adapter {
+    /// Whether its program is on this computer now.
+    pub fn installed(&self) -> bool {
+        self.command.first().and_then(|program| find(program)).is_some()
+    }
 }
 
 /// The agents that come with the app: Antigravity speaks ACP itself; Claude Code and Codex
-/// through their official adapters (`npm i -g @agentclientprotocol/claude-agent-acp`,
-/// `@agentclientprotocol/codex-acp`).
+/// through their official adapters from npm.
 pub fn builtin() -> Vec<Adapter> {
-    let adapter = |agent: Agent, command: &[&str]| Adapter {
+    let words = |line: &[&str]| line.iter().map(|s| (*s).to_owned()).collect();
+    let adapter = |agent: Agent, command: &[&str], install: &[&str]| Adapter {
         key: agent.key().to_owned(),
-        command: command.iter().map(|s| (*s).to_owned()).collect(),
+        name: agent.name().to_owned(),
+        command: words(command),
+        install: words(install),
     };
     vec![
-        adapter(Agent::Antigravity, &["agy", "acp"]),
-        adapter(Agent::Claude, &["claude-agent-acp"]),
-        adapter(Agent::Codex, &["codex-acp"]),
+        adapter(Agent::Antigravity, &["agy", "acp"], &[]),
+        adapter(Agent::Claude, &["claude-agent-acp"], &["npm", "install", "-g", "@agentclientprotocol/claude-agent-acp"]),
+        adapter(Agent::Codex, &["codex-acp"], &["npm", "install", "-g", "@agentclientprotocol/codex-acp"]),
     ]
 }
 

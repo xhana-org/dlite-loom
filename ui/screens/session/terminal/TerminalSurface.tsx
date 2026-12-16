@@ -28,7 +28,7 @@ export function TerminalSurface() {
 
   // Keep scrolled to bottom and keep the cursor horizontally in view on frame updates.
   createEffect(session.terminalFrame, next => {
-    if (!next || session.chat()) return;
+    if (!next) return;
     const follow = pinned;
     if (follow) {
       requestAnimationFrame(() => {
@@ -47,11 +47,7 @@ export function TerminalSurface() {
   });
 
   createEffect(session.focusSeq, seq => {
-    if (seq && !session.chat()) focus();
-  });
-
-  createEffect(session.chat, isChat => {
-    if (!isChat && pinned) requestAnimationFrame(() => { surface.scrollTop = surface.scrollHeight; });
+    if (seq) focus();
   });
 
   createEffect(session.originalSize, () => {
@@ -85,7 +81,7 @@ export function TerminalSurface() {
 
   // A full-screen program (alternate screen) has no scrollback here; it scrolls itself.
   function wheelSurface(e: WheelEvent) {
-    if (session.chat() || !session.live() || surface.scrollHeight > surface.clientHeight + 1 || !e.deltaY) return;
+    if (!session.live() || surface.scrollHeight > surface.clientHeight + 1 || !e.deltaY) return;
     e.preventDefault();
     const cell = terminalCell(e.clientX, e.clientY, measure.getBoundingClientRect());
     const { cols, rows } = session.size();
@@ -112,8 +108,6 @@ export function TerminalSurface() {
     const text = ime.heldKey() === "Enter" ? keyboard.value.replace(/\r?\n$/, "") : keyboard.value;
     keyboard.value = "";
     if (!text) return;
-    const head = session.agent.takeRole();
-    if (head) void session.write({ Paste: head });
     void session.write({ Text: text });
   }
 
@@ -126,23 +120,17 @@ export function TerminalSurface() {
       "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) &&
       !((e.ctrlKey || e.altKey) && e.key.length === 1)) return;
     e.preventDefault();
-    void session.write({ Key: { key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey } }).then(ok => {
-      if (ok && e.key === "Enter") session.markSubmission();
-    });
+    void session.write({ Key: { key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey } });
   }
 
   function endComposition() {
-    session.setComposing(false);
     ime.end(
       () => {
         setPreedit(() => "");
         type();
       },
       key => {
-        if (!session.live()) return;
-        void session.write({ Key: key }).then(ok => {
-          if (ok && key.key === "Enter") session.markSubmission();
-        });
+        if (session.live()) void session.write({ Key: key });
       },
     );
   }
@@ -168,8 +156,7 @@ export function TerminalSurface() {
     };
   });
 
-  return <div class={css.surface} ref={surface} data-surface="yes" inert={session.chat()} onContextMenu={outputMenu}
-    aria-hidden={session.chat() ? "true" : "false"}
+  return <div class={css.surface} ref={surface} data-surface="yes" onContextMenu={outputMenu}
     data-original={session.originalSize() ? "yes" : undefined}
     onClick={clickSurface} onWheel={wheelSurface}>
     <FitSheet fit={session.fitTerminal()} terminal>
@@ -181,14 +168,14 @@ export function TerminalSurface() {
       {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}
       <span class={css.preedit} hidden={!preedit() || !session.terminalFrame()?.cursor}>{preedit()}</span>
       {/* Kept at the cursor so the IME candidate window opens there. */}
-      <textarea ref={keyboard} class={css.keyboard} aria-label="?곕??????낅젰" spellcheck={false}
+      <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 입력" spellcheck={false}
         onKeyDown={keydown} onInput={e => { if (!e.isComposing) type(); }}
-        onCompositionStart={() => { ime.start(); session.setComposing(true); }}
+        onCompositionStart={() => ime.start()}
         onCompositionUpdate={e => setPreedit(() => e.data)}
         onCompositionEnd={endComposition} onBlur={() => setPreedit(() => "")}
         onPaste={e => {
           e.preventDefault();
-          void session.write({ Paste: session.agent.takeRole() + (e.clipboardData?.getData("text/plain") ?? "") });
+          void session.write({ Paste: e.clipboardData?.getData("text/plain") ?? "" });
         }} />
     </FitSheet>
   </div>;

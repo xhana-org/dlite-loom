@@ -2939,10 +2939,12 @@ dependencies = [
 name = "loom_host"
 version = "0.1.0"
 dependencies = [
+ "acp_runtime",
  "agent_quota",
  "agent_sessions",
  "git_cli",
  "local_shell",
+ "loom_agent_session",
  "loom_contract",
  "loom_file",
  "loom_git",

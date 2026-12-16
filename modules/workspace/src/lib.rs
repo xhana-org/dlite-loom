@@ -1,6 +1,6 @@
 //! The sidebar's saved layout: workspaces (a working folder each) and the tabs under them.
-//! A tab is one terminal session; its id is the session key, so a tab's shell never mixes
-//! with another's. Only the layout is kept across restarts, never a running shell.
+//! A tab is an agent session or a plain terminal; its id is the session key, so a tab's session
+//! never mixes with another's. Workers group under an agent tab; a terminal stands alone.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -11,8 +11,21 @@ pub const MAX_TABS: usize = 16;
 const MAX_NAME: usize = 48;
 const MAX_ID: usize = 64;
 
+/// What a tab runs.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TabKind {
+    /// A coding agent's session (ACP); the default.
+    #[default]
+    Agent,
+    /// A shell in the workspace's folder, for running commands.
+    Terminal,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Tab {
+    #[serde(default)]
+    pub kind: TabKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     #[serde(default)]
@@ -77,7 +90,7 @@ impl Layout {
                 collapsed: false,
                 tabs: vec![Tab {
                     id: "t1".into(),
-                    name: "터미널 1".into(),
+                    name: "에이전트 1".into(),
                     ..Default::default()
                 }],
                 active: Some("t1".into()),
@@ -103,15 +116,19 @@ impl Layout {
             w.tabs
                 .retain(|t| plain_id(&t.id) && tab_ids.insert(t.id.clone()));
             w.tabs.truncate(MAX_TABS);
-            // Only a top-level terminal in the same workspace can own workers.
-            let roots: HashSet<_> = w.tabs.iter().filter(|t| t.parent.is_none()).map(|t| t.id.clone()).collect();
+            // Only a top-level agent tab in the same workspace owns workers; a terminal has none
+            // and is no worker.
+            let roots: HashSet<_> = w.tabs.iter()
+                .filter(|t| t.parent.is_none() && t.kind == TabKind::Agent)
+                .map(|t| t.id.clone()).collect();
             for t in &mut w.tabs {
-                t.parent = t.parent.take().filter(|id| roots.contains(id));
+                t.parent = t.parent.take().filter(|id| t.kind == TabKind::Agent && roots.contains(id));
             }
             let parents: HashSet<_> = w.tabs.iter().filter_map(|t| t.parent.clone()).collect();
             for (n, t) in w.tabs.iter_mut().enumerate() {
                 t.folded &= parents.contains(&t.id);
-                t.name = tidy_name(&t.name, || format!("터미널 {}", n + 1));
+                let stem = match t.kind { TabKind::Agent => "에이전트", TabKind::Terminal => "터미널" };
+                t.name = tidy_name(&t.name, || format!("{stem} {}", n + 1));
             }
             if !w
                 .active
@@ -201,7 +218,7 @@ mod tests {
             a.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             ["x", "y"]
         );
-        assert_eq!(a.tabs[1].name, "터미널 2");
+        assert_eq!(a.tabs[1].name, "에이전트 2");
         assert_eq!(a.active.as_deref(), Some("x"));
         assert_eq!(
             layout.workspaces[1]
@@ -246,5 +263,22 @@ mod tests {
         .normalized();
         assert!(empty.workspaces[0].tabs.is_empty() && empty.workspaces[0].active.is_none());
         assert_eq!(empty.workspaces[0].name.chars().count(), MAX_NAME);
+    }
+
+    #[test]
+    fn workers_hang_only_under_agent_tabs_and_terminals_stand_alone() {
+        let mut layout = Layout::starter();
+        let tabs = &mut layout.workspaces[0].tabs;
+        tabs.push(Tab { kind: TabKind::Terminal, ..tab("shell") });
+        // A worker under a terminal, and a terminal posing as a worker.
+        tabs.push(Tab { parent: Some("shell".into()), ..tab("lost") });
+        tabs.push(Tab { kind: TabKind::Terminal, parent: Some("t1".into()), ..tab("cmd") });
+        tabs.push(Tab { parent: Some("t1".into()), ..tab("worker") });
+        let normalized = layout.normalized();
+        let parent = |id: &str| normalized.workspaces[0].tabs.iter().find(|t| t.id == id).unwrap().parent.clone();
+        assert_eq!((parent("lost"), parent("cmd"), parent("worker")), (None, None, Some("t1".into())));
+        // A tab saved without a kind is an agent tab.
+        let saved: Tab = serde_json::from_str(r#"{"id":"x","name":"x"}"#).unwrap();
+        assert_eq!(saved.kind, TabKind::Agent);
     }
 }

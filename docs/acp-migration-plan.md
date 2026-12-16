@@ -1,6 +1,6 @@
 # DliteLoom — 공식 ACP Rust SDK 기반 에이전트 통합 마이그레이션 계획서
 
-> **상태:** Phase 2 완료 (Phase 0의 Codex 프롬프트 항목 보류) — Phase 3 착수 대기
+> **상태:** Phase 3 완료 (Codex 프롬프트 실측·화면 수동 확인은 사용자 확인 대기) — Phase 4 착수 대기
 > **참고 문서:** [acp-rust-sdk-reference.md](acp-rust-sdk-reference.md) (공식 ACP Rust SDK API·스키마 로컬 레퍼런스)
 > **목적:** 모든 공식 지원 AI 에이전트를 공식 ACP(Agent Client Protocol) Rust SDK(`agent-client-protocol`) 기반으로 통합하고, 기존 PTY 파이프라인은 일반 터미널·로컬 셸 실행 전용으로 단순화한다.
 > **운영 규칙:** 별도 지시에 따라 한 Phase씩 구현·검증하며, 완료된 체크박스를 갱신하고 현장 발견 사항에 맞춰 이 문서를 최신 상태로 유지한다.
@@ -174,19 +174,28 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 
 > **목적:** 기존 `Link`(WS/WebRTC) 프로토콜과 UI/UX를 유지하면서, 채팅 에이전트 세션을 `modules/agent_session`으로 전환하고 일반 터미널(`modules/terminal`)과 책임을 명확히 분리한다.
 
-- [ ] `app/host`에서 `modules/agent_session` + `integrations/acp_runtime` 조립 및 권한 테이블(`access()`)에 에이전트 세션 명령 등록 (`agent_start`, `agent_resume`, `agent_prompt`, `agent_cancel`, `agent_permission`, `agent_set_config`, `agent_chat`, `agent_close`, `agent_registry` 등)
-- [ ] 세션 단위 관측 메트릭(`SessionMetrics`) 및 권한 요청 이벤트를 기존 `Link` 델타/이벤트 채널로 노출 (데스크톱·원격 PWA 동일 동작)
-- [ ] `ui/screens/session/` 및 `modules/workspace` 탭 모델 정리:
-  - `Tab.kind: agent | terminal` 도입(§1.5-1): 사이드바에서 에이전트 탭·터미널 탭을 각각 생성, 터미널 탭은 프로젝트 루트 셸·하위 워커 없음, 채팅/터미널 토글 제거
-  - 채팅 리더를 폴링에서 `agent-changed` 이벤트 깨우기 + 커서 읽기로 전환
-  - 구조화 항목 렌더러(마크다운 본문·도구 호출·diff·plan) 신설 — 마크다운 의존성 추가 여부는 착수 시 확인
-  - 기존 `ChatView`·`Message`·`Composer`·`StartPanel`·`ModelPicker` UX를 유지하면서 ACP 구조화 턴·도구 호출(실시간 상태·결과 포함)·권한 승인 UI·취소 버튼·관측 표시(Context/Usage/Cache Hit/마지막 응답 시각) 연결
-  - `ModelPicker`는 ACP `configOptions` 동적 목록을 기본 표시하되, 신규/프리뷰 모델명의 **사용자 직접 입력**을 유지(`session/set_config_option` 전송 후 수락 시 저장, 거절 시 오류 안내)
-  - 역할(`role: ...`)·스킬 진입점(`pointAgentEntry`)은 기존처럼 사용자 선택 시에만 명시적으로 적용(숨은 시스템 프롬프트 주입 금지)
-  - `TerminalSurface`는 터미널 탭의 일반 로컬 명령어 입출력 전용으로 유지
-- [ ] 기존 원격 접근(`web_host`/`rtc_host`), 푸시 알림, `workspaces.json` 탭 배치, 워커 보고(`QueueReport`)와의 호환 동작 확인
+- [x] `app/host`에서 `modules/agent_session` + `integrations/acp_runtime` 조립(`Arc::new_cyclic`로 `agent-changed` 깨우기 연결, 종료 시 `close_all`) 및 권한 표 등록 — View: `agent_registry`·`agent_chat` / Manage: `agent_start`·`agent_resume`·`agent_prompt`·`agent_cancel`·`agent_permission`·`agent_set_config`·`agent_forget_choice`·`agent_add`·`agent_attach`·`agent_link`·`agent_close`
+  - `agent_registry`: 에이전트별 설치 여부·설치 명령·사용자 추가 여부 + 에이전트별 마지막 옵션(직접 입력 값 포함)
+  - `agent_add`: 사용자가 입력한 프로바이더 = ACP 어댑터 실행 파일 한 단어, `agent-adapters.json`에 저장하고 런타임에 즉시 반영
+  - `agent_attach`: 첨부를 프로젝트 `.loom/attachments`에 저장하고 따옴표 없는 경로 반환(프롬프트의 파일 블록으로 전송)
+  - `agent_link`: 해당 세션 대화에 실제로 나온 링크·경로만 연다(웹은 브라우저, 파일은 소스 미리보기) — 터미널 링크와 같은 원격 보안 성질
+- [x] 세션 상태(`Status`: 상태·오류·옵션·명령·권한 요청·큐·`unsent`·`Metrics`)를 `agent_chat` 읽기 응답에 실어 보냄 — 바뀐 경우에만(`seq` 기준) 포함, 변경 알림은 `agent-changed(tab)` 이벤트(View 권한, 데스크톱·원격 동일)
+- [x] `ui/screens/session/` 및 `modules/workspace` 탭 모델 정리:
+  - `Tab.kind: agent | terminal`(없으면 agent). 워커는 에이전트 탭 아래에만, 터미널 탭은 부모·자식 없음(백엔드 정규화 + UI 순수 함수 모두). 사이드바에 "새 에이전트"·"새 터미널" 버튼, 탭 종류별 아이콘·삭제 문구. 채팅/터미널 토글 제거
+  - 에이전트 탭(`AgentSession.tsx` + `state/useAgentChat.ts`·`agentContext.ts`·`agentRegistry.ts`)과 터미널 탭(`Session.tsx` + `state/useTerminalSession.ts`, 셸 입출력 전용)으로 분리. 채팅 리더는 폴링 없이 `agent-changed` 이벤트 + 커서 읽기
+  - 구조화 항목 렌더러(`chat/Message.tsx`): 마크다운 본문(`markdown-it`, 원시 HTML 비활성, 링크는 호스트 경유), 생각(접힘), 도구 호출(상태·제목·위치·diff·출력·입력), plan, 이미지, 턴 끝(멈춘 이유·소요 시간·토큰·캐시), 새 세션 구분선
+  - 기존 UX 재사용: `ChatView`(피드·접기 애니메이션·스크롤 고정·상태 표시줄), `Composer`(카드 입력창·첨부 메뉴·미리보기·IME·초안 유지), `StartPanel`(프로젝트·브랜치·역할·모델·시작), `ModelPicker`(3단 시트·단계별 직접 입력), 시작 메뉴 대화상자 디자인 → 권한 요청 대화상자(`PermissionDialog`)
+  - 관측 표시: 상태·경과 시간·컨텍스트 사용률·캐시 적중률·마지막 응답 시각(상태 표시줄), 턴별 토큰은 턴 끝 줄
+  - `ModelPicker`: 프로바이더(에이전트) | 모델 | effort를 ACP `configOptions`(`category` 기준)로 표시하고, 프로바이더·모델명·effort를 직접 입력 가능. 시작 설정은 종류(`model`·`thought_level`)로 넘겨 에이전트를 처음 실행할 때도 새 모델명을 바로 적용, 에이전트가 받아들인 값은 저장해 다음부터 목록에 표시(빼기 가능), 거절은 에이전트 메시지 그대로 표시
+  - 역할(`role: ...`)은 사용자 선택 시 첫 메시지 앞에만, 스킬 진입점(`pointAgentEntry`)은 시작 직전에만 적용. 역할의 모델 노드 모델은 역할 선택 시 에이전트·모델·effort로 미리 선택
+  - 어댑터 미설치: 시작 패널·대화 안내에 "터미널에서 설치" → 같은 워크스페이스에 터미널 탭을 열어 설치 명령을 셸 프롬프트가 뜨면 1회 실행(사용자가 누를 때만, 진행 과정이 보임)
+  - 외부 세션 재개 실패: 모듈이 대화 기록에 `new_session` 표시 턴을 저장 → 피드에 "새 세션으로 시작했습니다 · 에이전트는 위 대화를 기억하지 못합니다" 구분선(재시작 후에도 같은 자리)
+  - `TerminalSurface`는 터미널 탭의 일반 셸 입출력 전용
+- [x] 기존 원격 접근·푸시·`workspaces.json` 호환: 명령·이벤트는 기존 `Link` 프로토콜과 권한 표를 그대로 사용(원격 기기 동일 경로), 푸시 변경 없음, `workspaces.json`은 `kind` 기본값으로 기존 탭을 에이전트 탭으로 읽음. 워커 보고(`QueueReport`)는 생산자가 없고 에이전트 간 관계는 메시지 기반 수평 구조이므로 이관하지 않음(보고 배너는 에이전트 탭에서 제거, 백엔드 잔여는 Phase 4에서 삭제)
 
 **검증 기준:** `pnpm typecheck`, `pnpm test`, `pnpm build`, `cargo test -p loom_host` 통과. 데스크톱 및 원격 클라이언트에서 `agy`, `claude`, `codex` 세션 생성·대화·권한 승인·취소·모델 전환·앱 재시작 후 네이티브 재개 동작 확인.
+
+> **검증 결과 (2026-12-16):** `pnpm typecheck`·`pnpm test`(60건)·`pnpm build` 통과, `cargo test -p loom_host -p loom_agent_session -p acp_runtime -p loom_workspace -p loom_contract -p loom_storage_io` 통과, `cargo check -p DliteLoom`·clippy(변경 크레이트 신규 경고 0). 헤드리스 호스트(`serve`) + WebSocket 클라이언트로 실제 경로 확인: `agy`·`claude` 세션 생성 → 대화 → 사용량·비용·캐시 관측 → 호스트 강제 종료 후 재시작 → `agent_resume`으로 네이티브 재개(이전 대화 기억, `cached_read` 12,555 / 17,584) / `claude` 첫 시작에 목록 밖 모델 ID를 종류로 지정해 적용·저장, 미존재 모델 거절 메시지 전달, 프로바이더 추가. **미확인:** 화면에서의 권한 승인·취소·모델 전환 조작과 원격 PWA 동작(사용자 확인), Codex 대화(사용량 소진).
 
 ---
 

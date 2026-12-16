@@ -1,4 +1,4 @@
-import type { Layout, Tab, WorkspaceEntry } from "../../services/workspaces";
+import type { Layout, Tab, TabKind, WorkspaceEntry } from "../../services/workspaces";
 
 // 사이드바 편집 — 레이아웃을 받아 새 레이아웃을 돌려주는 순수 함수들. 저장할 때 백엔드
 // (modules/workspace Layout::normalized)가 같은 한도와 id 규칙으로 다시 정리한다.
@@ -17,6 +17,14 @@ export function current(layout:Layout): Picked|null {
   const workspace = layout.workspaces.find(w => w.id === layout.active) ?? layout.workspaces[0];
   if(!workspace)return null;
   return { workspace, tab:workspace.tabs.find(t => t.id === workspace.active) ?? null };
+}
+
+/** 탭이 실행하는 것 — kind가 없으면 에이전트. */
+export const kindOf = (tab:Tab|undefined):TabKind => tab?.kind ?? "agent";
+
+/** 레이아웃에서 탭 id로 찾은 탭. */
+export function tabOf(layout:Layout, id:string) {
+  return layout.workspaces.flatMap(w => w.tabs).find(t => t.id === id);
 }
 
 /** 탭 id가 든 워크스페이스. */
@@ -38,21 +46,22 @@ export function addWorkspace(layout:Layout, id:string, tab:string, folder:{path:
   const name = folder?.name || freshName(layout.workspaces.map(w => w.name), "작업");
   const workspace:WorkspaceEntry = {
     id, name, folder:folder?.path ?? null, collapsed:false,
-    tabs:[{ id:tab, name:"터미널 1" }], active:tab,
+    tabs:[{ id:tab, name:"에이전트 1", kind:"agent" }], active:tab,
   };
   return { workspaces:[...layout.workspaces, workspace], active:id };
 }
 
-export function addTab(layout:Layout, workspace:string, id:string, parent?:string): Layout {
+/** 새 탭: 에이전트(기본), 터미널, 또는 에이전트 탭 아래의 워커 에이전트. 터미널에는 워커가 붙지 않는다. */
+export function addTab(layout:Layout, workspace:string, id:string, parent?:string, kind:TabKind = "agent"): Layout {
   const owner = layout.workspaces.find(w => w.id === workspace);
   if(!owner || owner.tabs.length >= MAX_TABS)return layout;
-  if(parent && !owner.tabs.some(t => t.id === parent && !t.parent))return layout;
-  const name = freshName(owner.tabs.map(t => t.name), parent ? "워커" : "터미널");
+  if(parent && (kind !== "agent" || !owner.tabs.some(t => t.id === parent && !t.parent && kindOf(t) === "agent")))return layout;
+  const name = freshName(owner.tabs.map(t => t.name), parent ? "워커" : kind === "terminal" ? "터미널" : "에이전트");
   const tabs = owner.tabs.map(t => t.id === parent ? {...t, folded:false} : t);
   if(parent) {
     const last = tabs.reduce((at,t,i) => t.id === parent || t.parent === parent ? i : at, -1);
-    tabs.splice(last + 1, 0, {id, name, parent});
-  } else tabs.push({id, name});
+    tabs.splice(last + 1, 0, {id, name, kind, parent});
+  } else tabs.push({id, name, kind});
   return { ...edit(layout, workspace, w => ({ ...w, collapsed:false, tabs, active:id })), active:workspace };
 }
 
@@ -84,7 +93,7 @@ export function closeTab(layout:Layout, tab:string): Layout {
   if(!owner)return layout;
   return edit(layout, owner.id, w => {
     const at = w.tabs.findIndex(t => t.id === tab);
-    const tabs = w.tabs.filter(t => t.id !== tab).map(t => t.parent === tab ? {id:t.id,name:t.name} : t);
+    const tabs = w.tabs.filter(t => t.id !== tab).map(t => t.parent === tab ? {id:t.id,name:t.name,kind:t.kind} : t);
     const active = w.active === tab ? (tabs[at] ?? tabs[at-1] ?? null)?.id ?? null : w.active;
     const parent = tabs.find(t => t.id === active)?.parent;
     return { ...w, tabs:tabs.map(t => t.id === parent ? {...t,folded:false} : t), active };
@@ -109,15 +118,15 @@ export function setFolder(layout:Layout, workspace:string, folder:string|null): 
   return edit(layout, workspace, w => ({ ...w, folder }));
 }
 
-/** 이번 실행에서 닫혀 셸을 끝내야 하는 탭 — 이전 레이아웃에만 있는 탭 id. */
+/** 이번 실행에서 닫혀 세션을 끝내야 하는 탭 — 이전 레이아웃에만 있는 탭 id. */
 export function removedTabs(before:Layout, after:Layout): string[] {
   const kept = new Set(after.workspaces.flatMap(w => w.tabs.map(t => t.id)));
   return before.workspaces.flatMap(w => w.tabs.map(t => t.id)).filter(id => !kept.has(id));
 }
 
-/** 탭 표시 점: 에이전트가 일하는 중, 선택을 묻는 중, 안 보는 사이에 끝남. */
+/** 탭 표시 점: 에이전트가 일하는 중, 허가를 묻는 중, 안 보는 사이에 끝남. */
 export type TabActivity = "busy" | "choice" | "done";
-/** 터미널이 알린 상태(busy/choice/null)로 탭의 점을 고른다. 안 보던 탭이 일을 마치면 done으로 남는다. */
+/** 에이전트 세션이 알린 상태(busy/choice/null)로 탭의 점을 고른다. 안 보던 탭이 일을 마치면 done으로 남는다. */
 export function nextActivity(before:TabActivity|undefined, reported:"busy"|"choice"|null, shown:boolean): TabActivity|undefined {
   if(reported)return reported;
   return before && before !== "done" && !shown ? "done" : shown ? undefined : before;

@@ -1,8 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { call } from "./host";
 
-/** A tab is one terminal session; its id is the session key. */
-export type Tab = { id:string; name:string; parent?:string; folded?:boolean };
+/** What a tab runs: an agent session (the default, also when absent) or a plain terminal. */
+export type TabKind = "agent"|"terminal";
+/** A tab is one agent session or one terminal; its id is the session key. Workers (`parent`) hang under an agent tab. */
+export type Tab = { id:string; name:string; kind?:TabKind; parent?:string; folded?:boolean };
 /** A workspace is a working folder (null: home) with its own tabs. */
 export type WorkspaceEntry = { id:string; name:string; folder:string|null; collapsed:boolean; tabs:Tab[]; active:string|null };
 export type Layout = { workspaces:WorkspaceEntry[]; active:string|null };

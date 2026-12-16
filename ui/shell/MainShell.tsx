@@ -5,13 +5,14 @@ import { openSettings } from "../screens/settings/openSettings";
 import { ExportDialog } from "../screens/skillBake/exportDialog/ExportDialog";
 import { FileBar } from "../screens/skillBake/FileBar";
 import { SkillBake } from "../screens/skillBake/SkillBake";
-import { defaultCatalog } from "../screens/skillBake/state/models";
 import { work as w } from "../screens/skillBake/state/workspaceStore";
+import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
 import { importDocuments, watchDropZone } from "../services/external";
 import type { FileData } from "../services/files";
 import { can, watchRecord } from "../services/host";
-import { close as closeSession } from "../services/terminal";
+import { closeAgent } from "../services/agents";
+import { close as closeTerminal } from "../services/terminal";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
 import { ContextMenu } from "../shared/components/ContextMenu";
 import { Dialog } from "../shared/components/Dialog";
@@ -30,7 +31,7 @@ import { TitleBar, type Screen } from "./titleBar/TitleBar";
 
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
-  workspaces: [{ id: "w1", name: "작업 1", folder: null, collapsed: false, tabs: [{ id: "t1", name: "터미널 1" }], active: "t1" }],
+  workspaces: [{ id: "w1", name: "작업 1", folder: null, collapsed: false, tabs: [{ id: "t1", name: "에이전트 1", kind: "agent" }], active: "t1" }],
   active: "w1",
 };
 
@@ -83,7 +84,7 @@ export function MainShell() {
   // Sidebar layout. `latest` is the same value outside signals, so edits chain without reading back (UI 4-2).
   const [layout, setLayout] = createSignal<Layout | null>(null);
   let latest: Layout | null = null;
-  // Tabs whose terminal was shown in this run: restored tabs start their shell when first opened.
+  // Tabs shown in this run: a restored tab starts its shell, or brings its agent session back, when first opened.
   const [opened, setOpened] = createSignal<string[]>([]);
   const picked = createMemo(() => { const l = layout(); return l ? tabs.current(l) : null; }, { name: "MainShell.picked" });
   const [connection, setConnection] = createSignal({ tab: "", status: "" });
@@ -160,7 +161,8 @@ export function MainShell() {
         queued = null;
         revision = await saveLayout(next, revision);
         if (committed) for (const id of tabs.removedTabs(committed, next)) {
-          void closeSession(id).catch(reportFailure);
+          const close = tabs.kindOf(tabs.tabOf(committed, id)) === "terminal" ? closeTerminal : closeAgent;
+          void close(id).catch(reportFailure);
         }
         committed = next;
       }
@@ -209,8 +211,25 @@ export function MainShell() {
     openTab(tab);
   }
 
-  /** A tab's starting folder, read when its shell starts. */
+  /** A tab's folder: where its shell starts or its agent works. */
   const folderOf = (tab: string) => { const l = layout(); return (l && tabs.ownerOf(l, tab)?.folder) ?? null; };
+  const kindOf = (tab: string) => { const l = layout(); return tabs.kindOf(l ? tabs.tabOf(l, tab) : undefined); };
+
+  // Commands a new terminal tab types once its shell is ready (an agent adapter's install).
+  const [commands, setCommands] = createSignal<Record<string, string>>({});
+  /** Runs `command` in a new terminal tab beside `tab`, in the same workspace, and shows it. */
+  function runInTerminal(tab: string, command: string) {
+    const workspace = latest && tabs.ownerOf(latest, tab);
+    if (!workspace) return;
+    if (workspace.tabs.length >= tabs.MAX_TABS) {
+      setNotice(() => `이 워크스페이스의 탭이 ${tabs.MAX_TABS}개라 터미널을 열 수 없습니다. 다른 탭을 닫은 뒤 다시 시도하세요.`);
+      return;
+    }
+    const id = tabs.newId();
+    setCommands(all => ({ ...all, [id]: command }));
+    change(l => tabs.addTab(l, workspace.id, id, undefined, "terminal"));
+    openTab(id);
+  }
 
   onSettled(() => {
     const stop = watchRecord("workspaces-changed", refresh);
@@ -301,16 +320,22 @@ export function MainShell() {
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
           <For each={opened()}>{tab =>
             <div hidden={tab !== shownTab()} class={css.tabPane}>
-              <Firewall label="세션"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-                project={() => w.state.project} defaultCatalog={defaultCatalog}
-                compact={mobile()} pullDrawer={pullDrawer} onStatus={status => setConnection(() => ({ tab, status }))}
-                onActivity={state => report(tab, state)} openProject={openProject} /></Firewall>
+              <Show when={kindOf(tab) === "terminal"} fallback={
+                <Firewall label="에이전트"><AgentSession tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
+                  project={() => w.state.project} compact={mobile()} pullDrawer={pullDrawer}
+                  onActivity={state => report(tab, state)} onInstall={command => runInTerminal(tab, command)}
+                  openProject={openProject} /></Firewall>}>
+                <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
+                  compact={mobile()} onStatus={status => setConnection(() => ({ tab, status }))}
+                  command={commands()[tab] ?? null}
+                  onCommandSent={() => setCommands(all => { const { [tab]: _, ...rest } = all; return rest; })} /></Firewall>
+              </Show>
             </div>}
           </For>
           <Show when={layout() && !shownTab()}>
             <div class={css.noTab}>
               <p>{picked()?.workspace.name}에 열린 탭이 없어요.</p>
-              <button disabled={!can("manage")} onClick={() => { const ws = picked()?.workspace; if (ws) openTab(newTab(ws.id)); }}>＋ 새 탭</button>
+              <button disabled={!can("manage")} onClick={() => { const ws = picked()?.workspace; if (ws) openTab(newTab(ws.id)); }}>＋ 새 에이전트</button>
             </div>
           </Show>
         </div>

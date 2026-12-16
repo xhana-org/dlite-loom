@@ -248,7 +248,7 @@ async fn errors_say_what_the_user_can_do() {
     assert!(matches!(handle.new_session(Path::new("/locked")).await, Err(AgentError::SignedOut(_))));
     // No session yet: nothing to prompt.
     assert!(matches!(handle.prompt(&[PromptBlock::Text("hi")]).await, Err(AgentError::Failed(_))));
-    let runtime = AcpRuntime::new([Adapter { key: "ghost".into(), command: vec!["no-such-adapter-dlite".into()] }]);
+    let runtime = AcpRuntime::new([adapter("ghost", &["no-such-adapter-dlite"])]);
     assert!(matches!(runtime.connect("ghost", Record::default()).await, Err(AgentError::Missing)));
     assert!(matches!(runtime.connect("unknown", Record::default()).await, Err(AgentError::Missing)));
 }
@@ -257,16 +257,23 @@ async fn errors_say_what_the_user_can_do() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_that_exits_fails_the_connect() {
     let command = if cfg!(windows) { ["cmd", "/c", "exit"] } else { ["sh", "-c", "exit"] };
-    let runtime = AcpRuntime::new([Adapter { key: "gone".into(), command: command.map(String::from).to_vec() }]);
+    let runtime = AcpRuntime::new([adapter("gone", &command)]);
     let result = tokio::time::timeout(Duration::from_secs(10), runtime.connect("gone", Record::default())).await;
     assert!(matches!(result, Ok(Err(AgentError::Ended | AgentError::Failed(_)))), "{:?}", result.map(|r| r.err()));
 }
 
+fn adapter(key: &str, command: &[&str]) -> Adapter {
+    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new() }
+}
+
 #[test]
 fn custom_adapters_replace_builtins_by_key() {
-    let runtime = AcpRuntime::new([Adapter { key: "claude".into(), command: vec!["npx".into(), "-y".into(), "x".into()] }]);
-    assert_eq!(runtime.adapters.len(), builtin().len());
-    assert_eq!(runtime.adapters.iter().find(|a| a.key == "claude").unwrap().command[0], "npx");
+    let runtime = AcpRuntime::new([adapter("claude", &["npx", "-y", "x"])]);
+    assert_eq!(runtime.adapters().len(), builtin().len());
+    assert_eq!(runtime.adapters().iter().find(|a| a.key == "claude").unwrap().command[0], "npx");
+    assert!(!adapter("ghost", &["no-such-adapter-dlite"]).installed());
+    // npm-installed adapters say how to install them; Antigravity comes with its own.
+    assert!(builtin().iter().all(|a| a.install.is_empty() == (a.key == "antigravity")));
 }
 
 #[test]

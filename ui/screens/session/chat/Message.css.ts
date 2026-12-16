@@ -1,13 +1,11 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
-import { terminalRatioVar } from "../Session.css";
 
-const { color, font, radius, stroke, space, size } = vars;
+const { color, font, radius, stroke, space } = vars;
 const border = stroke[1] + " solid " + color.border;
 
-// Agent output reads as plain text on the page, like the agents' own terminals; only the
-// user's input keeps a bubble.
+// Agent replies read as plain text on the page; only the user's input keeps a bubble.
 export const message = style({
   position: "relative",
   maxWidth: "100%",
@@ -22,36 +20,11 @@ export const message = style({
       background: color.selected,
       border: `${stroke[1]} solid ${tint(color.accent, 40)}`,
     },
-    "&[data-kind=prompt]": {
-      padding: `${space[1.5]} 0`,
-      color: color.textMuted,
-    },
-    "&[data-kind=gap]": {
-      padding: 0,
-      height: size[1],
-      margin: 0,
-      border: 0,
-    },
-    "&[data-kind=choice]": {
-      padding: `${space[2]} 0`,
-      fontFamily: font.family.mono,
-      fontSize: font.size.sm,
-      lineHeight: 1.7,
-    },
-    "&[data-kind=progress], &[data-kind=note]": {
+    "&[data-kind=thought], &[data-kind=tool]": {
       marginBlock: space[1.5],
-      fontSize: font.size.xs,
-      color: color.textMuted,
+      fontSize: font.size.sm,
     },
-    "&[data-kind=note]": {
-      cursor: "pointer",
-    },
-    "&[data-kind=progress]": {
-      width: "100%",
-    },
-    "&[data-kind=pending]": {
-      padding: `${space[2]} ${space[4]}`,
-    },
+    "&[data-kind=thought]": { color: color.textMuted },
   },
 });
 
@@ -59,16 +32,51 @@ globalStyle(message + " details", { overflow: "clip" });
 globalStyle(message + " summary", {
   cursor: "pointer",
   fontWeight: font.weight.medium,
-  whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
 });
-globalStyle(message + " progress", {
-  display: "block",
-  width: "100%",
-  height: size[1.5],
-  accentColor: color.accent,
-  marginTop: space[2.5],
+
+export const content = style({
+  whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
+  minWidth: 0,
 });
+
+export const children = style({
+  marginTop: space[1.5],
+  paddingLeft: space[3.5],
+  borderLeft: border,
+  minWidth: 0,
+});
+
+/** A reply's Markdown: prose, lists, tables and code as the agent wrote them. */
+export const markdown = style({ overflowWrap: "anywhere", minWidth: 0 });
+globalStyle(`${markdown} > :first-child`, { marginTop: 0 });
+globalStyle(`${markdown} > :last-child`, { marginBottom: 0 });
+globalStyle(`${markdown} :is(h1, h2, h3, h4)`, {
+  fontSize: font.size.base,
+  fontWeight: font.weight.semibold,
+  marginBlock: `${space[4]} ${space[2]}`,
+});
+globalStyle(`${markdown} :is(ul, ol)`, { paddingLeft: space[5] });
+globalStyle(`${markdown} code`, {
+  fontFamily: font.family.mono,
+  fontSize: font.size.sm,
+  padding: `0 ${space[1]}`,
+  borderRadius: radius.xs,
+  background: color.surface,
+});
+globalStyle(`${markdown} pre`, {
+  overflowX: "auto",
+  padding: space[3],
+  borderRadius: radius.md,
+  background: color.surface,
+  border,
+});
+globalStyle(`${markdown} pre code`, { padding: 0, background: "none" });
+globalStyle(`${markdown} table`, { borderCollapse: "collapse", display: "block", overflowX: "auto" });
+globalStyle(`${markdown} :is(th, td)`, { padding: `${space[1]} ${space[2]}`, border });
+globalStyle(`${markdown} blockquote`, { margin: 0, paddingLeft: space[3], borderLeft: border, color: color.textMuted });
+globalStyle(`${markdown} a`, { color: color.accent, cursor: "pointer" });
 
 export const copy = style({
   position: "absolute",
@@ -86,97 +94,79 @@ export const copy = style({
   selectors: { "article:hover > &, &:focus-visible": { opacity: 1 } },
 });
 
-// What a turn read and ran, from the agent's own log, under the note or fold that sums it up.
-export const calls = style({
-  margin: `${space[1]} 0 ${space[0.5]}`,
-  padding: `0 0 0 ${space[3.5]}`,
-  listStyle: "none",
-  borderLeft: border,
+export const code = style({
+  margin: `${space[1]} 0`,
+  padding: space[2],
+  maxHeight: "24em",
+  overflow: "auto",
+  whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
   fontFamily: font.family.mono,
   fontSize: font.size.xs,
   lineHeight: 1.55,
+  borderRadius: radius.md,
+  background: color.surface,
+});
+
+export const tool = style({ display: "inline-flex", alignItems: "baseline", gap: space[2], minWidth: 0 });
+export const toolState = style({
+  flexShrink: 0,
+  fontSize: font.size.xs,
+  color: color.textMuted,
+  selectors: {
+    "&[data-status=in_progress], &[data-status=pending]": { color: color.accent },
+    "&[data-status=failed]": { color: color.danger },
+  },
+});
+export const toolTitle = style({ overflowWrap: "anywhere" });
+export const toolKind = style({ flexShrink: 0, fontSize: font.size.xs, fontWeight: font.weight.normal, color: color.textMuted });
+
+export const diff = style({ margin: `${space[1]} 0` });
+globalStyle(`${diff} figcaption`, { fontFamily: font.family.mono, fontSize: font.size.xs, color: color.textMuted, cursor: "pointer" });
+globalStyle(`${diff} [data-change="-"]`, { color: color.danger });
+globalStyle(`${diff} [data-change="+"]`, { color: color.mint });
+
+export const files = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: space[1.5],
+  margin: `${space[1.5]} 0 0`,
+  padding: 0,
+  listStyle: "none",
+  fontSize: font.size.xs,
+});
+globalStyle(`${files} [data-link]`, {
+  padding: `0 ${space[2]}`,
+  borderRadius: radius.full,
+  border,
+  cursor: "pointer",
   color: color.text,
 });
 
-export const call = style({ marginBlock: space[1.5] });
-export const callName = style({ fontWeight: font.weight.semibold, color: color.accent });
-export const callText = style({
-  margin: 0,
-  whiteSpace: "pre-wrap",
-  overflowWrap: "anywhere",
-});
+export const plan = style({ margin: 0, paddingLeft: space[5], fontSize: font.size.sm });
+globalStyle(`${plan} [data-status=completed]`, { color: color.textMuted, textDecoration: "line-through" });
+globalStyle(`${plan} [data-status=in_progress]`, { color: color.accent, fontWeight: font.weight.medium });
 
-globalStyle(calls + " details > summary", {
-  cursor: "pointer",
-  color: color.textMuted,
-  fontSize: font.size.xs,
-});
+export const image = style({ maxWidth: "100%", borderRadius: radius.md });
 
-export const continuation = style({ whiteSpace: "normal" });
-
-export const wrappedDetail = style({
-  fontFamily: font.family.mono,
-  fontSize: font.size.sm,
-  whiteSpace: "pre-wrap",
-  overflowWrap: "anywhere",
-});
-
-export const content = style({
-  whiteSpace: "pre-wrap",
-  overflowWrap: "anywhere",
-  minWidth: 0,
-});
-
-export const children = style({
-  marginTop: space[1.5],
-  paddingLeft: space[3.5],
-  whiteSpace: "pre-wrap",
-  overflowWrap: "anywhere",
-  fontFamily: font.family.mono,
-  fontSize: font.size.sm,
-  fontVariantLigatures: "none",
-});
-
-globalStyle(
-  message +
-    ":is([data-kind=surface],[data-kind=fixed],[data-kind=status],[data-kind=prompt]) ." +
-    content,
-  {
-    fontFamily: font.family.mono,
-    fontSize: font.size.sm,
-    fontVariantLigatures: "none",
-  },
-);
-
-export const grid = style({
-  display: "block",
-  minWidth: 0,
-  fontFamily: font.family.mono,
-  fontSize: font.size.sm,
-  fontVariantLigatures: "none",
-});
-
-export const compactTable = style({
-  width: "100%",
-  borderCollapse: "collapse",
-  tableLayout: "fixed",
-  whiteSpace: "normal",
-  overflowWrap: "anywhere",
-  fontVariantNumeric: "tabular-nums",
-  fontSize: font.size.sm,
-});
-
-globalStyle(compactTable + " td", {
-  padding: space[1],
+/** Where a new agent session took over: the agent does not remember what is above. */
+export const divider = style({
+  display: "grid",
+  gap: space[0.5],
+  marginBlock: space[5],
+  padding: `${space[2.5]} ${space[3]}`,
+  borderBlock: `${stroke[1]} dashed ${color.accent}`,
   textAlign: "center",
-  borderBottom: border,
+  fontSize: font.size.xs,
+  color: color.textMuted,
 });
+globalStyle(`${divider} strong`, { color: color.text, fontSize: font.size.sm });
 
-const alignedLine = `calc(${font.size.sm} * var(${terminalRatioVar}, 1.6))`;
-export const aligned = style({
-  display: "block",
-  height: alignedLine,
-  lineHeight: alignedLine,
-  whiteSpace: "pre",
-  width: "max-content",
+/** How a turn ended: muted, under its answer. */
+export const end = style({
+  margin: `${space[1]} 0 ${space[4]}`,
+  fontSize: font.size.xs,
+  color: color.textMuted,
+  fontVariantNumeric: "tabular-nums",
+  selectors: { "&[data-stop=cut], &[data-stop=refusal]": { color: color.danger } },
 });

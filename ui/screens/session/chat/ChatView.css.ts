@@ -3,11 +3,9 @@ import { responsive } from "../../../shared/tokens/responsive";
 import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius, stroke, space, size, motion, zIndex, container } = vars;
-const slide = { transition: `transform ${motion.duration.slow} ${motion.ease.out}` };
+const { color, font, radius, stroke, space, size, zIndex, container } = vars;
 
 export const chatPage = style({
-  ...slide,
   position: "absolute",
   inset: 0,
   // Horizontal drags stay with the page so the drawer can follow the finger.
@@ -16,10 +14,6 @@ export const chatPage = style({
   flexDirection: "column",
   minHeight: 0,
   selectors: {
-    "&[aria-hidden=true]": {
-      transform: "translateX(-102%)",
-      pointerEvents: "none",
-    },
     "&[data-centered]": {
       overflowY: "auto",
     },
@@ -87,16 +81,62 @@ globalStyle(`${status} [data-active=yes]::before`, {
   boxShadow: `0 0 0 ${space[1]} ${tint(color.accent, 12)}`,
 });
 
-export const current = style({
-  flex: "1 1 0",
+/** The session's title and agent, with a new conversation at hand. */
+export const bar = style({
+  display: "flex",
+  alignItems: "baseline",
+  gap: space[2],
+  width: `min(100%, ${container["4xl"]})`,
+  margin: "0 auto",
+  paddingBlock: space[2],
+  fontSize: font.size.xs,
+  color: color.textMuted,
   minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  color: color.accent,
+});
+globalStyle(`${bar} strong`, { color: color.text, fontSize: font.size.sm, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
+globalStyle(`${bar} button`, {
+  marginLeft: "auto",
+  background: "transparent",
+  color: color.textMuted,
+  borderRadius: radius.full,
+  paddingInline: space[2],
+  minHeight: size[8],
+});
+globalStyle(`${bar} button:enabled:hover`, { background: color.selected, color: color.text });
+
+/** One turn: a prompt and everything the agent did for it. */
+export const turn = style({ display: "flow-root" });
+
+export const queuedLabel = style({
+  display: "block",
+  fontSize: font.size.xs,
+  color: color.textMuted,
+});
+
+/** Why the session cannot go on, and what to do about it. */
+export const notice = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: space[2],
+  marginBlock: space[3],
+  padding: `${space[2.5]} ${space[3]}`,
+  borderRadius: radius.xl,
+  border: `${stroke[1]} solid ${tint(color.danger, 50)}`,
+  background: tint(color.danger, 8),
+  fontSize: font.size.sm,
+});
+globalStyle(`${notice} > span`, { flex: "1 1 20ch", overflowWrap: "anywhere" });
+globalStyle(`${notice} button`, {
+  padding: `${space[1]} ${space[3]}`,
+  borderRadius: radius.full,
+  border: `${stroke[1]} solid ${color.border}`,
+  background: color.surface,
+  color: color.text,
 });
 
 export const outgoing = style({
+  selectors: { "&[data-queued]": { opacity: 0.7, borderStyle: "dashed" } },
   position: "relative",
   width: "fit-content",
   maxWidth: "94%",
@@ -137,4 +177,3 @@ globalStyle(delivery + " button:first-child:not(:only-child)", {
   color: color.accent,
 });
 
-export const frozen = style({ display: "contents" });

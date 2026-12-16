@@ -1,0 +1,380 @@
+import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import {
+  answerPermission,
+  attachFile,
+  cancelTurn,
+  onAgentChanged,
+  openAgentLink,
+  pointAgentEntry,
+  readAgent,
+  resumeAgent,
+  sendPrompt,
+  setOption,
+  startAgent,
+  type OptionValue,
+  type Status,
+  type Turn,
+} from "../../../services/agents";
+import type { Project } from "../../../services/bake";
+import type { SourcePreview } from "../../../services/terminal";
+import { can, watchStatus } from "../../../services/host";
+import { errors, type Reported } from "../labels";
+import { ensureRegistry, refreshRegistry, registry } from "./agentRegistry";
+import { EMPTY, keep, type Held } from "./chatHistory";
+import { chatRoles, STANDALONE } from "./newChat";
+
+/** What the last start picked, for the next tab's start panel. */
+let lastAgent = "";
+let lastRole = STANDALONE;
+const lastPicks: Record<string, Record<string, OptionValue>> = {};
+
+export interface AgentChatOptions {
+  tab: () => string;
+  /** The workspace's folder (the home folder when null). */
+  directory: () => string | null;
+  active: () => boolean;
+  project: () => Project;
+  anchor: () => HTMLElement;
+  onActivity?: (state: Reported) => void;
+  /** Runs an agent adapter's install command in a terminal tab. */
+  onInstall?: (command: string) => void;
+  openProject?: (path: string, name: string) => void;
+}
+
+export interface DraftEvent {
+  text: string;
+  seq: number;
+}
+
+/** One agent tab's session: its conversation as the host published it, its status, and what the
+ * user does with it. Reads only when the host says the tab's session changed. */
+export function useAgentChat(options: AgentChatOptions) {
+  // What the reader holds; `holding` is the same value outside signals, for the next read (UI 4-2).
+  const [held, setHeld] = createSignal<Held>(EMPTY);
+  let holding = EMPTY;
+  const [live, setLive] = createSignal<Turn | null>(null);
+  const [status, setStatus] = createSignal<Status | null>(null);
+  /** The first read came back: until then neither the start panel nor the feed shows. */
+  const [loaded, setLoaded] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const [unsent, setUnsent] = createSignal<string[]>([]);
+  let unsentSeq: number | undefined;
+  const [now, setNow] = createSignal(Date.now());
+  const [source, setSource] = createSignal<SourcePreview | null>(null);
+  /** Files dropped on the tab, for the composer to attach. */
+  const [dropped, setDropped] = createSignal<string[]>([]);
+  /** A permission request the user put aside to read the conversation first. */
+  const [setAside, setSetAside] = createSignal<number | null>(null);
+  let openingLink = false;
+
+  // The start panel's picks.
+  const [choosing, setChoosing] = createSignal(false);
+  const [starting, setStarting] = createSignal(false);
+  const [agentKey, setAgentKey] = createSignal(lastAgent);
+  const [role, setRole] = createSignal(lastRole);
+  const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
+  const [gitRoot, setGitRoot] = createSignal<string | null>(null);
+  /** The role a started agent still waits to hear: it goes in front of the first message. */
+  const [pendingRole, setPendingRole] = createSignal<string | null>(null);
+
+  const [focusSeq, setFocusSeq] = createSignal(0);
+  const [draftEvent, setDraftEvent] = createSignal<DraftEvent | null>(null);
+  const [chatScrollSeq, setChatScrollSeq] = createSignal(0);
+  const requestFocus = () => setFocusSeq(n => n + 1);
+  let draftCounter = 0;
+
+  const roles = createMemo(() => chatRoles(options.project()), { name: "useAgentChat.roles" });
+  const agents = () => registry()?.agents ?? [];
+  const agent = createMemo(() => agents().find(a => a.key === agentKey()) ?? agents().find(a => a.installed) ?? agents()[0],
+    { name: "useAgentChat.agent" });
+  /** The settings the picked agent offered last, to choose from before it starts. */
+  const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];
+  const state = () => status()?.state;
+  const running = () => state() === "running" || state() === "awaiting_permission" || state() === "cancelling";
+  /** No session yet, or the user asked for a new one: the start panel shows. */
+  const preparing = () => loaded() && (!status() || choosing());
+  const centered = () => preparing() && !held().turns.length;
+
+  let reported: Reported = null;
+  function report(next: Status | null) {
+    const dot: Reported = next?.state === "awaiting_permission" ? "choice"
+      : next && ["starting", "running", "cancelling"].includes(next.state) ? "busy" : null;
+    if (dot !== reported) {
+      reported = dot;
+      options.onActivity?.(dot);
+    }
+  }
+
+  function applyStatus(next: Status) {
+    setStatus(() => next);
+    report(next);
+    if (next.unsent.seq !== unsentSeq) {
+      const first = unsentSeq === undefined;
+      unsentSeq = next.unsent.seq;
+      if (!first && next.unsent.texts.length) setUnsent(items => [...items, ...next.unsent.texts]);
+    }
+  }
+
+  let reading = false, again = false, disposed = false;
+  /** Reads what the tab's session published since the cursor held. */
+  async function read() {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    try {
+      do {
+        again = false;
+        const reading = await readAgent(options.tab(), holding.cursor);
+        if (disposed) return;
+        if (!reading) {
+          setStatus(() => null);
+          setLive(() => null);
+          report(null);
+          break;
+        }
+        const changed = reading.seq !== holding.cursor.tail;
+        const next = keep(holding, reading);
+        if (next.turns !== holding.turns || next.cursor.epoch !== holding.cursor.epoch) setHeld(() => next);
+        holding = next;
+        if (changed) setLive(() => reading.tail);
+        if (reading.status) applyStatus(reading.status);
+      } while (again && !disposed);
+      setLoaded(() => true);
+    } catch {
+      setError(() => "에이전트 세션을 읽지 못했습니다.");
+    } finally {
+      reading = false;
+    }
+  }
+
+  /** Opens the tab's session: a saved one comes back (and its agent resumes); none shows the start panel. */
+  async function connect() {
+    await ensureRegistry().catch(() => setError(() => "에이전트 목록을 읽지 못했습니다."));
+    if (can("manage")) await resumeAgent(options.tab()).catch(() => {});
+    await read();
+  }
+
+  /** Reconnects an agent whose process ended. */
+  async function reconnect() {
+    setError(() => "");
+    await refreshRegistry().catch(() => {});
+    try {
+      await resumeAgent(options.tab());
+    } catch (e) {
+      setError(() => errors[String(e)] ?? "에이전트에 다시 연결하지 못했습니다.");
+    }
+    void read();
+  }
+
+  /** Starts the picked agent in the workspace's folder, its worktree's CLAUDE.md and AGENTS.md
+   * first pointed at the installed entry. */
+  async function start() {
+    const picked = agent();
+    if (!picked || starting() || !can("manage")) return;
+    setStarting(() => true);
+    setError(() => "");
+    try {
+      const folder = options.directory() ?? gitRoot();
+      if (folder) {
+        try {
+          await pointAgentEntry(folder);
+        } catch {
+          setError(() => "CLAUDE.md · AGENTS.md에 엔트리 경로를 쓰지 못했습니다.");
+          return;
+        }
+      }
+      const chosen = picks();
+      const settings = Object.entries(chosen).map(([option, value]) => ({ option, value }));
+      await startAgent(options.tab(), picked.key, options.directory(), settings);
+      lastAgent = picked.key;
+      lastPicks[picked.key] = chosen;
+      lastRole = role();
+      setPendingRole(() => role() === STANDALONE ? null : role());
+      setChoosing(() => false);
+      void read();
+    } catch (e) {
+      setError(() => errors[String(e)] ?? "에이전트를 시작하지 못했습니다.");
+    } finally {
+      setStarting(() => false);
+      if (options.active()) requestFocus();
+    }
+  }
+
+  /** The agent, model and effort for the next start; model and effort by category, empty for the agent's default. */
+  function choose(agent: string, model: string, effort: string) {
+    setAgentKey(() => agent);
+    setPicks(() => ({ ...model ? { model } : {}, ...effort ? { thought_level: effort } : {} }));
+  }
+
+  /** A role picks its first model, as the project's model node set it. */
+  function pickRole(key: string) {
+    setRole(() => key);
+    const first = roles().find(r => r.key === key)?.models[0];
+    if (first && agents().some(a => a.key === first.provider)) choose(first.provider, first.model, first.effort);
+  }
+
+  /** Sends a prompt; one sent while the agent works waits in the session's queue. The role picked
+   * at start goes in front of the first. */
+  async function submit(text: string, files: string[]): Promise<boolean> {
+    if (!text.trim() && !files.length) return false;
+    const as = pendingRole();
+    const head = as && !text.startsWith("role: ") ? `role: ${as}\n\n` : "";
+    try {
+      await sendPrompt(options.tab(), { text: head + text, files });
+      if (head) setPendingRole(() => null);
+      setChatScrollSeq(n => n + 1);
+      return true;
+    } catch (e) {
+      setError(() => errors[String(e)] ?? "메시지를 보내지 못했습니다.");
+      return false;
+    }
+  }
+
+  function cancel() {
+    void cancelTurn(options.tab()).catch(() => setError(() => "중단을 요청하지 못했습니다."));
+  }
+
+  function answer(request: number, choice: string | null) {
+    void answerPermission(options.tab(), request, choice).catch(() => setError(() => "답을 보내지 못했습니다."));
+  }
+
+  /** Changes a running session's setting; the agent's refusal comes back as the message it gave. */
+  async function changeOption(id: string, value: OptionValue): Promise<string | null> {
+    try {
+      await setOption(options.tab(), id, value);
+      return null;
+    } catch (e) {
+      const problem = e as { refused?: string; failed?: string } | string;
+      return typeof problem === "object" ? problem.refused ?? problem.failed ?? "설정을 바꾸지 못했습니다." : errors[problem] ?? "설정을 바꾸지 못했습니다.";
+    }
+  }
+
+  /** Saves a picked file into the project; resolves to its path, or null with the error shown. */
+  async function attach(name: string, data: string): Promise<string | null> {
+    const directory = options.directory();
+    if (!directory) {
+      setError(() => errors.FOLDER!);
+      return null;
+    }
+    try {
+      return await attachFile(directory, name, data);
+    } catch (e) {
+      setError(() => errors[String(e)] ?? errors.attach!);
+      return null;
+    }
+  }
+
+  /** A link or path from the conversation: a web page opens in the browser, a file as a preview. */
+  async function openLink(target: string) {
+    if (openingLink) return;
+    openingLink = true;
+    try {
+      const preview = await openAgentLink(options.tab(), target);
+      if (preview) setSource(() => preview);
+    } catch (e) {
+      setError(() => (errors[String(e)] ?? errors.link!) + "  " + target);
+    } finally {
+      openingLink = false;
+    }
+  }
+
+  function appendDraft(text: string) {
+    setDraftEvent(() => ({ text, seq: ++draftCounter }));
+  }
+
+  // While a turn runs, the elapsed time ticks.
+  createEffect(running, isRunning => {
+    if (!isRunning) return;
+    setNow(() => Date.now());
+    const clock = window.setInterval(() => setNow(() => Date.now()), 1000);
+    return () => window.clearInterval(clock);
+  });
+
+  createEffect(options.active, active => {
+    if (active) requestAnimationFrame(requestFocus);
+  });
+
+  onSettled(() => {
+    setPicks(() => ({ ...lastPicks[lastAgent] }));
+    const stopChanged = onAgentChanged(tab => {
+      if (tab === options.tab()) void read();
+    });
+    // Back from offline: read what was missed.
+    let link = "";
+    const stopLink = watchStatus(next => {
+      const was = link;
+      link = next.link;
+      if (next.link === "open" && was && was !== "open" && !disposed) void read();
+    });
+    void connect();
+    return () => {
+      disposed = true;
+      stopLink();
+      void stopChanged.then(stop => stop(), () => {});
+    };
+  });
+
+  return {
+    tab: options.tab,
+    directory: options.directory,
+    active: options.active,
+    anchor: options.anchor,
+    openProject: options.openProject,
+
+    turns: () => held().turns,
+    live,
+    status,
+    loaded,
+    preparing,
+    centered,
+    running,
+    now,
+    error,
+    setError: (message: string) => setError(() => message),
+    unsent,
+    dismissUnsent: () => setUnsent(items => items.slice(1)),
+
+    agents,
+    agent,
+    startOptions,
+    /** The start's picks by category (`model`, `thought_level`). */
+    picks,
+    choose,
+    roles,
+    role,
+    setRole: pickRole,
+    pendingRole,
+    setGitRoot: (root: string | null) => setGitRoot(() => root),
+    starting,
+    choosing,
+    newConversation: () => setChoosing(() => true),
+    keepConversation: () => setChoosing(() => false),
+
+    focusSeq,
+    requestFocus,
+    draftEvent,
+    appendDraft,
+    chatScrollSeq,
+
+    start,
+    reconnect,
+    install: (command: string) => options.onInstall?.(command),
+    submit,
+    cancel,
+    answer,
+    changeOption,
+    attach,
+    source,
+    closeSource: () => setSource(() => null),
+    dropped,
+    dropFiles: (paths: string[]) => setDropped(() => [...paths]),
+    setAside,
+    putAside: (request: number) => setSetAside(() => request),
+    reviewPermission: () => setSetAside(() => null),
+    openLink,
+  };
+}
+
+export type AgentChat = ReturnType<typeof useAgentChat>;

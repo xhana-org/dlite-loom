@@ -26,6 +26,9 @@ pub enum AgentEntry {
     Tool { id: String, call: Value },
     /// The agent's plan entries, as the protocol writes them; the latest replaces the one before.
     Plan { entries: Value },
+    /// The agent's own session could not be resumed and a new one began here: the agent does not
+    /// remember the turns above. Alone in a turn of its own.
+    NewSession,
     /// How the turn ended. `stop` is None when it was cut off (the agent's process ended, the
     /// app quit or crashed) before the agent finished it.
     End {
@@ -170,6 +173,14 @@ impl History {
         Arc::make_mut(&mut self.turns).push_back(turn.clone());
         self.message = None;
         Some(turn)
+    }
+
+    /// Marks where a new agent session takes over from one that could not be resumed.
+    pub fn mark_new_session(&mut self) -> Arc<Turn> {
+        let id = self.next();
+        let turn = Arc::new(Turn { id, seq: None, entries: vec![AgentEntry::NewSession] });
+        Arc::make_mut(&mut self.turns).push_back(turn.clone());
+        turn
     }
 
     /// Drops the oldest turns past `max_lines`, keeping the newest. True when any went.

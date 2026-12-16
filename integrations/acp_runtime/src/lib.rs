@@ -35,7 +35,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Starts agents from their adapters: the built-in ones, and the user's by key.
 pub struct AcpRuntime {
-    adapters: Vec<Adapter>,
+    adapters: Mutex<Vec<Adapter>>,
 }
 
 impl Default for AcpRuntime {
@@ -47,16 +47,28 @@ impl Default for AcpRuntime {
 impl AcpRuntime {
     /// The built-in adapters, with `custom` ones replacing a built-in of the same key or adding one.
     pub fn new(custom: impl IntoIterator<Item = Adapter>) -> Self {
+        let runtime = Self { adapters: Mutex::new(Vec::new()) };
+        runtime.set_custom(custom);
+        runtime
+    }
+
+    /// Replaces the user's adapters; sessions started from then on use them.
+    pub fn set_custom(&self, custom: impl IntoIterator<Item = Adapter>) {
         let mut adapters = builtin();
         for adapter in custom {
             adapters.retain(|a| a.key != adapter.key);
             adapters.push(adapter);
         }
-        Self { adapters }
+        *lock(&self.adapters) = adapters;
+    }
+
+    /// Every agent it can start, built-in ones first.
+    pub fn adapters(&self) -> Vec<Adapter> {
+        lock(&self.adapters).clone()
     }
 
     fn agent(&self, key: &str) -> Result<AcpAgent, Error> {
-        let command = &self.adapters.iter().find(|a| a.key == key).ok_or(AgentError::Missing)?.command;
+        let command = lock(&self.adapters).iter().find(|a| a.key == key).ok_or(AgentError::Missing)?.command.clone();
         let (program, args) = command.split_first().ok_or(AgentError::Missing)?;
         let program = find(program).ok_or(AgentError::Missing)?;
         Ok(AcpAgent::new(AcpAgentConfig::new(program).args(args)))

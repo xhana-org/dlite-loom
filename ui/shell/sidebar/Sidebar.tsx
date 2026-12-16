@@ -13,21 +13,23 @@ import Chevron from "@lucide/solid/icons/chevron-right";
 import Plus from "@lucide/solid/icons/plus";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Bot from "@lucide/solid/icons/bot";
+import MessagesSquare from "@lucide/solid/icons/messages-square";
+import type { TabKind } from "../../services/workspaces";
 
 const newId = ops.newId;
 
-const ACTIVITY_LABEL:Record<ops.TabActivity,string> = { busy:"작업 중", choice:"선택을 기다림", done:"새 출력" };
+const ACTIVITY_LABEL:Record<ops.TabActivity,string> = { busy:"작업 중", choice:"허가를 기다림", done:"새 응답" };
 function Dot(props:{state:ops.TabActivity|undefined}) {
   return <Show when={props.state}>{state =>
     <span class={css.dot} data-state={state()} role="img" aria-label={ACTIVITY_LABEL[state()]} data-tip={ACTIVITY_LABEL[state()]}/>}
   </Show>;
 }
 
-/** Workspaces (a working folder each) with their terminals and workers. A tab is one shell. */
+/** Workspaces (a working folder each) with their agent tabs (and the workers under them) and terminal tabs. */
 export function Sidebar(props:{
   layout:Layout;
   change:(op:(layout:Layout)=>Layout)=>void;
-  /** Shows a tab's terminal (switches to the session screen). */
+  /** Shows a tab (switches to the session screen). */
   openTab:(tab:string, keepDrawer?:boolean)=>void;
   dismissDrawer?:()=>void;
   /** Activity dots by tab id. */
@@ -49,9 +51,9 @@ export function Sidebar(props:{
     closeWorkspace:workspace => props.change(l => ops.closeWorkspace(l, workspace)),
     closeTab:tab => props.change(l => ops.closeTab(l, tab)),
   };
-  function addTab(workspace:string, parent?:string) {
+  function addTab(workspace:string, parent?:string, kind:TabKind = "agent") {
     const tab = newId();
-    props.change(l => ops.addTab(l, workspace, tab, parent));
+    props.change(l => ops.addTab(l, workspace, tab, parent, kind));
     props.openTab(tab, parent !== undefined);
   }
   const [revealed, setRevealed] = createSignal<string|null>(null);
@@ -130,16 +132,19 @@ export function Sidebar(props:{
             <button class={css.name} aria-expanded={w().collapsed ? "false" : "true"}
               title={w().folder ?? "홈 폴더"}>{w().name}</button>
             <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
-            <span class={css.count} aria-label={`터미널 ${w().tabs.length}개`}>{w().tabs.length}</span>
+            <span class={css.count} aria-label={`탭 ${w().tabs.length}개`}>{w().tabs.length}</span>
             <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
+              onClick={e => { e.stopPropagation(); addTab(w().id, undefined, "terminal"); }}><SquareTerminal/></button>
+            <button class={css.icon} data-tip="새 에이전트" aria-label="새 에이전트" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
               onClick={e => { e.stopPropagation(); addTab(w().id); }}><Plus/></button>
           </div>
           <Show when={!w().collapsed && w().tabs.length}>
-            <ul class={css.chips} aria-label={w().name + " 터미널"}>
+            <ul class={css.chips} aria-label={w().name + " 탭"}>
               <For each={ops.visibleTabs(w().tabs)} keyed={row => row.tab.id}>{row => {
                 const t = () => row().tab;
                 const children = () => row().children;
                 const shown = () => w().id === props.layout.active && w().active === t().id;
+                const terminal = () => ops.kindOf(t()) === "terminal";
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 return <li ref={staggerRow} class={css.chip} data-gesture="" data-worker={t().parent ? "" : undefined}
                   data-shown={shown() ? "" : undefined}
@@ -163,7 +168,9 @@ export function Sidebar(props:{
                         props.change(l => ops.toggleWorkers(l, t().id));
                       }}><Chevron/></button>
                   </Show>
-                  <span class={css.glyph} aria-hidden="true"><Show when={t().parent} fallback={<SquareTerminal/>}><Bot/></Show></span>
+                  <span class={css.glyph} aria-hidden="true">
+                    <Show when={!t().parent} fallback={<Bot/>}><Show when={terminal()} fallback={<MessagesSquare/>}><SquareTerminal/></Show></Show>
+                  </span>
                   <button class={css.chipName} aria-current={shown() ? "true" : undefined}>{t().name}</button>
                   <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
                   <Show when={!t().parent} fallback={<span class={css.workerLed} aria-hidden="true"/>}>
@@ -171,15 +178,17 @@ export function Sidebar(props:{
                       <button class={css.icon} aria-label="사이드바 닫기"
                         onClick={e => { e.stopPropagation(); props.dismissDrawer?.(); }}><Chevron/></button>
                     </Show>
-                    <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 터미널 추가"
-                      disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
-                      onClick={e => {
-                        e.stopPropagation();
-                        addTab(w().id,t().id);
-                      }}><Plus/></button>
+                    <Show when={!terminal()}>
+                      <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 에이전트 추가"
+                        disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
+                        onClick={e => {
+                          e.stopPropagation();
+                          addTab(w().id,t().id);
+                        }}><Plus/></button>
+                    </Show>
                   </Show>
                   <Show when={can("manage") && revealed() === t().id}>
-                    <button class={css.close} aria-label={t().name + " 삭제 (셸 종료)"}
+                    <button class={css.close} aria-label={t().name + (terminal() ? " 삭제 (셸 종료)" : " 삭제 (에이전트 종료·대화 삭제)")}
                       onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.closeTab(t().id); }}>삭제</button>
                   </Show>
                 </li>;

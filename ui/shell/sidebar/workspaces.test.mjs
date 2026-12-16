@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addTab, addWorkspace, closeTab, closeWorkspace, current, MAX_TABS,
-  visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed,
+  visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf,
 } from "./workspaces.ts";
 
 const starter = {
-  workspaces:[{ id:"w1", name:"작업 1", folder:null, collapsed:false, tabs:[{ id:"t1", name:"터미널 1" }], active:"t1" }],
+  workspaces:[{ id:"w1", name:"작업 1", folder:null, collapsed:false, tabs:[{ id:"t1", name:"에이전트 1", kind:"agent" }], active:"t1" }],
   active:"w1",
 };
 const tabIds = (layout, ws) => layout.workspaces.find(w => w.id === ws).tabs.map(t => t.id);
@@ -24,10 +24,12 @@ test("tabs get fresh names, expand the workspace and stop at the limit", () => {
   let layout = toggleCollapsed(starter, "w1");
   layout = addTab(layout, "w1", "t2");
   assert.equal(layout.workspaces[0].collapsed, false);
-  assert.deepEqual(layout.workspaces[0].tabs.map(t => t.name), ["터미널 1", "터미널 2"]);
+  assert.deepEqual(layout.workspaces[0].tabs.map(t => t.name), ["에이전트 1", "에이전트 2"]);
   layout = closeTab(layout, "t1");
   layout = addTab(layout, "w1", "t3");
-  assert.deepEqual(layout.workspaces[0].tabs.map(t => t.name), ["터미널 2", "터미널 1"]);
+  assert.deepEqual(layout.workspaces[0].tabs.map(t => t.name), ["에이전트 2", "에이전트 1"]);
+  layout = addTab(layout, "w1", "s1", undefined, "terminal");
+  assert.deepEqual(layout.workspaces[0].tabs.at(-1), { id:"s1", name:"터미널 1", kind:"terminal" });
   for(let i = 0; i < 20; i++) layout = addTab(layout, "w1", "x" + i);
   assert.equal(layout.workspaces[0].tabs.length, MAX_TABS);
 });
@@ -69,7 +71,17 @@ test("a tab that finishes out of sight keeps a done dot until it is shown", () =
   assert.equal(strongest([undefined]), undefined);
 });
 
-test("workers group under their terminal and survive closing the parent", () => {
+test("workers group under an agent tab, never under a terminal", () => {
+  const withShell = addTab(starter, "w1", "s1", undefined, "terminal");
+  assert.equal(addTab(withShell, "w1", "lost", "s1"), withShell);
+  assert.equal(addTab(withShell, "w1", "shell-worker", "t1", "terminal"), withShell);
+  const worker = addTab(withShell, "w1", "a", "t1");
+  assert.deepEqual(current(worker).workspace.tabs.find(t => t.id === "a"), { id:"a", name:"워커 1", kind:"agent", parent:"t1" });
+  assert.equal(kindOf(tabOf(worker, "s1")), "terminal");
+  assert.equal(kindOf({ id:"x", name:"x" }), "agent");
+});
+
+test("workers group under their agent and survive closing the parent", () => {
   const roots = addTab(starter,"w1","t2");
   const tree = addTab(addTab(roots,"w1","a","t1"),"w1","b","t1");
   const shown = l => visibleTabs(current(l).workspace.tabs).map(r => r.tab.id);

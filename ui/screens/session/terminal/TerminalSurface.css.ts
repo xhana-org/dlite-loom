@@ -3,10 +3,9 @@ import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 import { terminalFontVar, terminalLineVar } from "../Session.css";
 
-const { color, font, stroke, motion, zIndex } = vars;
+const { color, font, stroke, zIndex } = vars;
 const terminalFont = `var(${terminalFontVar}, 14px)`;
 const terminalLine = `var(${terminalLineVar}, 22px)`;
-const slide = { transition: `transform ${motion.duration.slow} ${motion.ease.out}` };
 
 export const surface = style({
   position: "absolute",
@@ -23,13 +22,6 @@ export const surface = style({
     [responsive.compact]: {
       touchAction: "pan-y pinch-zoom",
       selectors: { "&[data-original]": { touchAction: "auto" } },
-    },
-  },
-  ...slide,
-  selectors: {
-    "&[aria-hidden=true]": {
-      transform: "translateX(102%)",
-      pointerEvents: "none",
     },
   },
 });

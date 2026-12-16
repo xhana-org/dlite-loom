@@ -4,14 +4,6 @@ import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, shadow, space, size, container } = vars;
 
-export const keys = style({
-  display: "flex",
-  flexWrap: "wrap",
-  gap: space[1.5],
-  width: `min(100%, ${container["4xl"]})`,
-  margin: "auto",
-});
-
 export const footer = style({
   minHeight: 0,
   overflowY: "auto",
@@ -70,7 +62,7 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   borderRadius: radius["3xl"],
 });
 
-/** The buttons between + and send: the model on the left, terminal keys and stop on the right. */
+/** The buttons between + and send: the model and the session's settings, then stop. */
 export const tools = style({
   display: "flex",
   alignItems: "center",
@@ -276,14 +268,6 @@ globalStyle(footer + " button", {
   fontWeight: font.weight.semibold,
   borderRadius: radius.full,
   paddingInline: space[3],
-});
-
-globalStyle(`${footer} .${keys} button`, {
-  padding: `${space[1]} ${space[2.5]}`,
-  fontWeight: font.weight.medium,
-  color: color.textMuted,
-  background: "transparent",
-  borderRadius: radius.full,
 });
 
 // Ready to start: the composer is a card, the text above and its buttons in a row below.

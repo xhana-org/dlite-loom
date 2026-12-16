@@ -227,6 +227,92 @@ struct Revoke {
     device: String,
 }
 
+#[derive(Deserialize)]
+struct AgentStart {
+    tab: String,
+    agent: String,
+    directory: Option<PathBuf>,
+    #[serde(default)]
+    settings: Vec<loom_agent_session::Setting>,
+}
+
+#[derive(Deserialize)]
+struct AgentPrompt {
+    tab: String,
+    prompt: loom_agent_session::Prompt,
+}
+
+#[derive(Deserialize)]
+struct AgentAnswer {
+    tab: String,
+    request: u64,
+    choice: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AgentSetting {
+    tab: String,
+    id: String,
+    value: loom_agent_session::OptionValue,
+}
+
+#[derive(Deserialize)]
+struct AgentChoice {
+    agent: String,
+    id: String,
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct AgentChat {
+    tab: String,
+    cursor: loom_contract::ChatCursor,
+}
+
+/// An agent the user typed in: its key, and the ACP adapter program that starts it (one word).
+#[derive(Serialize, Deserialize)]
+pub(crate) struct CustomAdapter {
+    key: String,
+    command: Vec<String>,
+}
+
+impl CustomAdapter {
+    fn adapter(&self) -> acp_runtime::Adapter {
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new() }
+    }
+}
+
+/// The user's adapters, as saved; the runtime starts them next to the built-in ones.
+pub(crate) fn load_custom_adapters(core: &Core) {
+    let saved: Vec<CustomAdapter> = core.data().access(Record::AgentAdapters, loom_file::read_app_json).unwrap_or_default();
+    core.agents.runtime().set_custom(saved.iter().map(CustomAdapter::adapter));
+}
+
+/// One word a command line takes as is: letters, digits and `. _ - : /`, not starting with `-`.
+fn plain_word(text: &str) -> bool {
+    (1..=128).contains(&text.len()) && !text.starts_with('-')
+        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-:/".contains(&b))
+}
+
+#[derive(Deserialize)]
+struct AgentKey {
+    agent: String,
+}
+
+/// The agents the app can start, whether each is installed (and how to install it), and the
+/// settings each offered last, for choosing before a session opens.
+fn agent_registry(core: &Core) -> Answer {
+    let builtin: Vec<String> = acp_runtime::builtin().into_iter().map(|a| a.key).collect();
+    let agents: Vec<Value> = core.agents.runtime().adapters().iter().map(|a| json!({
+        "key": a.key,
+        "name": a.name,
+        "installed": a.installed(),
+        "install": (!a.install.is_empty()).then(|| a.install.join(" ")),
+        "custom": !builtin.contains(&a.key),
+    })).collect();
+    ok(json!({ "agents": agents, "options": core.agents.cached_options() }))
+}
+
 fn git_view(core: &Core) -> Result<loom_git::View, loom_git::Problem> {
     Ok(core.data().access(Record::GitView, loom_file::read_app_json)?)
 }
@@ -455,6 +541,75 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             }))
         }
 
+        "agent_registry" => agent_registry(core),
+        // A new conversation in the tab, working in its workspace's folder (the home folder without one).
+        "agent_start" => {
+            let a: AgentStart = args(a)?;
+            let directory = a.directory.filter(|d| d.is_absolute() && d.is_dir())
+                .or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
+            core.agents.start(&a.tab, &a.agent, &directory, a.settings);
+            ok(())
+        }
+        // The tab's session after a restart (or an agent that ended): false when it has none.
+        "agent_resume" => ok(core.agents.restore(&args::<Tab>(a)?.tab)),
+        "agent_prompt" => {
+            let a: AgentPrompt = args(a)?;
+            done(core.agents.prompt(&a.tab, a.prompt))
+        }
+        "agent_cancel" => {
+            core.agents.cancel(&args::<Tab>(a)?.tab);
+            ok(())
+        }
+        "agent_permission" => {
+            let a: AgentAnswer = args(a)?;
+            core.agents.answer(&a.tab, a.request, a.choice.as_deref());
+            ok(())
+        }
+        "agent_set_config" => {
+            let a: AgentSetting = args(a)?;
+            done(core.runtime.block_on(core.agents.set_option(&a.tab, &a.id, a.value)))
+        }
+        // A provider typed in: an ACP adapter program, started by its name.
+        "agent_add" => {
+            let key = args::<AgentKey>(a)?.agent;
+            if !plain_word(&key) {
+                return Err(json!("word"));
+            }
+            core.data().access(Record::AgentAdapters, |path| loom_file::update_app_json(path, |saved: &mut Vec<CustomAdapter>| {
+                saved.retain(|c| c.key != key);
+                saved.push(CustomAdapter { key: key.clone(), command: vec![key.clone()] });
+            })).map_err(|e| json!(e))?;
+            load_custom_adapters(core);
+            agent_registry(core)
+        }
+        "agent_forget_choice" => {
+            let a: AgentChoice = args(a)?;
+            core.agents.forget_choice(&a.agent, &a.id, &a.value);
+            agent_registry(core)
+        }
+        // Turns since the reader's cursor, and the session's status when it changed; null: no session.
+        "agent_chat" => {
+            let a: AgentChat = args(a)?;
+            ok(core.agents.read(&a.tab, a.cursor))
+        }
+        // A link or file path from the tab's conversation: a web page opens in the browser, a file previews.
+        "agent_link" => {
+            let a: TabTarget = args(a)?;
+            if !core.agents.mentions(&a.tab, &a.target) {
+                return Err(json!("link"));
+            }
+            done(loom_file::terminal_link(&a.target))
+        }
+        // A file from the device's picker, saved into the project; its path goes with a prompt.
+        "agent_attach" => {
+            let a: Attach = args(a)?;
+            done(loom_file::save_attachment(&a.directory, &a.name, &a.data).map(|path| path.display().to_string()))
+        }
+        "agent_close" => {
+            core.agents.close(&args::<Tab>(a)?.tab);
+            ok(())
+        }
+
         "agent_catalog" => done(agent_catalog(core)),
         "save_agent_entry" => {
             let a: Entry = args(a)?;
@@ -660,6 +815,11 @@ mod tests {
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
+        // Reading an agent session is viewing; starting, prompting or answering it is managing.
+        assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
+        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_set_config", "agent_close"] {
+            assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
+        }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));
         assert_eq!(crate::access("remote_enable"), Some(Access::Local));
         assert_eq!(crate::access("remote_revoke"), Some(Access::Local));

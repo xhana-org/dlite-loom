@@ -16,7 +16,7 @@ mod tests;
 
 pub use entry::{AgentEntry, Source, Turn};
 pub use store::{
-    ChatView, ChoiceInfo, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
+    ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
     Unsent,
 };
 
@@ -27,7 +27,7 @@ use loom_contract::{
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,10 +55,12 @@ pub struct Prompt {
     pub files: Vec<String>,
 }
 
-/// A setting to apply when a new session opens, before its first prompt.
+/// A setting to apply when a new session opens, before its first prompt. `option` is an option's
+/// id or its category (`model`, `thought_level`, …): by category it applies to whichever option
+/// the new session reports for it, so a setting can be picked before the agent ever ran.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 pub struct Setting {
-    pub id: String,
+    pub option: String,
     pub value: OptionValue,
 }
 
@@ -94,27 +96,78 @@ impl From<&ConfigOption<'_>> for OptionInfo {
                 value: c.value.into(),
                 name: c.name.into(),
                 description: c.description.map(Into::into),
+                custom: false,
             }).collect(),
         }
     }
 }
 
-/// Each agent's settings as its last session reported them, for picking before a session opens.
+/// What is kept about each agent's settings, by agent key: what its last session reported, and the
+/// values the user typed in that the agent took though it does not list them (by option id).
+#[derive(Default, Serialize, Deserialize)]
+struct Remembered {
+    #[serde(default)]
+    options: BTreeMap<String, Vec<OptionInfo>>,
+    #[serde(default)]
+    custom: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+}
+
+/// Each agent's settings, for picking before a session opens and for keeping typed-in values.
 struct Cache {
     path: PathBuf,
-    options: Mutex<BTreeMap<String, Vec<OptionInfo>>>,
+    saved: Mutex<Remembered>,
 }
 
 impl Cache {
-    fn note(&self, agent: &str, options: &[OptionInfo]) {
-        let mut all = lock(&self.options);
-        if all.get(agent).is_some_and(|known| known == options) {
-            return;
-        }
-        all.insert(agent.to_owned(), options.to_vec());
-        if let Ok(bytes) = serde_json::to_vec_pretty(&*all) {
+    fn write(&self, saved: &Remembered) {
+        if let Ok(bytes) = serde_json::to_vec_pretty(saved) {
             let _ = loom_storage_io::replace(&self.path, &bytes);
         }
+    }
+
+    fn note(&self, agent: &str, options: &[OptionInfo]) {
+        let mut saved = lock(&self.saved);
+        if saved.options.get(agent).is_some_and(|known| known == options) {
+            return;
+        }
+        saved.options.insert(agent.to_owned(), options.to_vec());
+        self.write(&saved);
+    }
+
+    /// Keeps a value the agent took for option `id`, unless the agent lists it.
+    fn remember(&self, agent: &str, id: &str, value: &str) {
+        let mut saved = lock(&self.saved);
+        let listed = saved.options.get(agent).and_then(|o| o.iter().find(|o| o.id == id))
+            .is_some_and(|o| o.choices.iter().any(|c| c.value == value));
+        let values = saved.custom.entry(agent.into()).or_default().entry(id.into()).or_default();
+        if listed || values.iter().any(|v| v == value) {
+            return;
+        }
+        values.push(value.into());
+        self.write(&saved);
+    }
+
+    fn forget(&self, agent: &str, id: &str, value: &str) {
+        let mut saved = lock(&self.saved);
+        if let Some(values) = saved.custom.get_mut(agent).and_then(|c| c.get_mut(id)) {
+            values.retain(|v| v != value);
+            self.write(&saved);
+        }
+    }
+
+    /// `options` with the agent's typed-in values added to their option's choices.
+    fn with_custom(&self, agent: &str, options: &[OptionInfo]) -> Vec<OptionInfo> {
+        let saved = lock(&self.saved);
+        let custom = saved.custom.get(agent);
+        options.iter().map(|option| {
+            let mut option = option.clone();
+            for value in custom.and_then(|c| c.get(&option.id)).into_iter().flatten() {
+                if !option.choices.iter().any(|c| &c.value == value) {
+                    option.choices.push(ChoiceInfo { value: value.clone(), name: value.clone(), description: None, custom: true });
+                }
+            }
+            option
+        }).collect()
     }
 }
 
@@ -145,12 +198,12 @@ where
     /// `wake(tab)` runs after each publish. Call inside a Tokio runtime: workers run on it.
     pub fn new(runtime: R, data: AppData, wake: impl Fn(&str) + Send + Sync + 'static) -> Self {
         let path = data.access(Record::AgentOptions, Path::to_path_buf);
-        let options = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         Self {
             runtime: Arc::new(runtime),
             root: data.0,
             tabs: Mutex::default(),
-            cache: Arc::new(Cache { path, options: Mutex::new(options) }),
+            cache: Arc::new(Cache { path, saved: Mutex::new(saved) }),
             wake: Arc::new(wake),
             rt: Handle::current(),
         }
@@ -164,9 +217,29 @@ where
         lock(&self.tabs).get(tab).cloned()
     }
 
-    /// Each agent's settings as last reported, by agent key.
+    /// The runtime that starts the agents.
+    pub fn runtime(&self) -> &R {
+        &self.runtime
+    }
+
+    /// Each agent's settings as last reported, with the values the user typed in, by agent key.
     pub fn cached_options(&self) -> BTreeMap<String, Vec<OptionInfo>> {
-        lock(&self.cache.options).clone()
+        let options = lock(&self.cache.saved).options.clone();
+        options.into_iter().map(|(agent, options)| {
+            let options = self.cache.with_custom(&agent, &options);
+            (agent, options)
+        }).collect()
+    }
+
+    /// Stops offering a value the user typed in for an agent's option.
+    pub fn forget_choice(&self, agent: &str, id: &str, value: &str) {
+        self.cache.forget(agent, id, value);
+        let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
+        for shared in tabs {
+            if shared.lock().meta.agent == agent {
+                shared.changed();
+            }
+        }
     }
 
     fn spawn(&self, shared: &Arc<Shared<R::Handle>>, generation: u64, opening: Opening) {
@@ -197,7 +270,7 @@ where
             let fresh = Inner::new(inner.meta.clone(), std::mem::take(&mut inner.history), inner.saved.take());
             let generation = inner.generation;
             *inner = Inner { generation, seq: inner.seq, unsent: std::mem::take(&mut inner.unsent), ..fresh };
-            inner.options = lock(&self.cache.options).get(agent).cloned().unwrap_or_default();
+            inner.options = lock(&self.cache.saved).options.get(agent).cloned().unwrap_or_default();
             if let Some(saved) = &mut inner.saved {
                 let result = saved.reset().and_then(|()| saved.meta(&inner.meta));
                 inner.saving(result);
@@ -292,14 +365,47 @@ where
         }
     }
 
-    /// Changes a setting of the running session. The agent's refusal comes back as it said it.
+    /// Changes a setting of the running session. The agent's refusal comes back as it said it; a
+    /// typed-in value it takes is offered again from then on.
     pub async fn set_option(&self, tab: &str, id: &str, value: OptionValue) -> Result<(), Problem> {
-        let handle = self.get(tab).and_then(|s| s.lock().handle.clone()).ok_or(AgentError::Ended)?;
-        handle.set_option(id, value.view()).await
+        let shared = self.get(tab).ok_or(AgentError::Ended)?;
+        let (handle, agent) = {
+            let inner = shared.lock();
+            (inner.handle.clone().ok_or(AgentError::Ended)?, inner.meta.agent.clone())
+        };
+        handle.set_option(id, value.view()).await?;
+        if let OptionValue::Choice(choice) = &value {
+            self.cache.remember(&agent, id, choice);
+            shared.changed();
+        }
+        Ok(())
     }
 
-    pub fn read(&self, tab: &str, cursor: ChatCursor) -> Option<ChatView> {
+    pub fn read(&self, tab: &str, cursor: ChatCursor) -> Option<Reading> {
         self.get(tab).map(|s| s.store.read(cursor))
+    }
+
+    /// Whether `target` (a link or a path) is in the tab's conversation: only what the agent or the
+    /// user wrote there may be opened from it.
+    pub fn mentions(&self, tab: &str, target: &str) -> bool {
+        let Some(shared) = self.get(tab) else { return false };
+        if target.is_empty() {
+            return false;
+        }
+        // Inside JSON the target is written escaped (a Windows path's backslashes doubled).
+        let quoted = serde_json::to_string(target).unwrap_or_default();
+        let escaped = &quoted[1..quoted.len() - 1];
+        let inner = shared.lock();
+        let history = &inner.history;
+        history.turns.iter().map(|t| &**t).chain(history.live.as_ref())
+            .flat_map(|t| &t.entries)
+            .any(|entry| match entry {
+                AgentEntry::User { text, files } => text.contains(target) || files.iter().any(|f| f == target),
+                AgentEntry::Message { text } | AgentEntry::Thought { text } => text.contains(target),
+                AgentEntry::Tool { call, .. } => call.to_string().contains(escaped),
+                AgentEntry::Plan { entries } => entries.to_string().contains(escaped),
+                _ => false,
+            })
     }
 
     pub fn status(&self, tab: &str) -> Option<Arc<Status>> {
@@ -560,13 +666,15 @@ impl<H: Send + Sync + 'static> Shared<H> {
     fn publish(&self) {
         let mut inner = self.lock();
         inner.seq += 1;
+        let mut status = inner.status();
+        status.options = self.cache.with_custom(&status.agent, &status.options);
         self.store.publish(Published {
             epoch: inner.history.epoch,
             turns: inner.history.turns.clone(),
             next_id: inner.history.next_id,
             seq: inner.seq,
             live: inner.history.live.clone().map(Arc::new),
-            status: Arc::new(inner.status()),
+            status: Arc::new(status),
         });
     }
 
@@ -713,12 +821,29 @@ where
         Err(error) => return shared.stop(generation, error),
     };
     shared.with(generation, |i| {
+        // The kept conversation is not in the agent's new session: the user sees where it began.
+        if i.resumed == Some(false) && !i.history.turns.is_empty() {
+            let turn = i.history.mark_new_session();
+            if let Some(saved) = &mut i.saved {
+                let result = saved.append(&turn);
+                i.saving(result);
+            }
+        }
         i.meta.session = valid_external_id(&session).then_some(session);
         i.save_meta();
     });
     for setting in settings {
-        if let Err(error) = handle.set_option(&setting.id, setting.value.view()).await {
-            shared.with(generation, |i| i.error = Some(error));
+        let id = shared.with(generation, |i| {
+            i.options.iter().find(|o| o.id == setting.option || o.category.as_deref() == Some(setting.option.as_str())).map(|o| o.id.clone())
+        }).flatten().unwrap_or(setting.option);
+        match handle.set_option(&id, setting.value.view()).await {
+            // A typed-in value the agent takes is offered again from then on.
+            Ok(()) => if let OptionValue::Choice(value) = &setting.value {
+                shared.cache.remember(&agent, &id, value);
+            },
+            Err(error) => {
+                shared.with(generation, |i| i.error = Some(error));
+            }
         }
     }
     shared.with(generation, |i| i.state = State::Idle);

@@ -1,10 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { vars } from "../../shared/tokens/theme.css";
+import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, stroke, space, size, container } = vars;
 const border = stroke[1] + " solid " + color.border;
 
-export const startupDialog = style({
+export const permissionDialog = style({
   background: color.surface,
   color: color.text,
   border,
@@ -20,8 +20,8 @@ export const startupDialog = style({
   },
 });
 
-export const menuText = style({
-  whiteSpace: "pre-wrap",
+/** What the tool will do, as the agent sent it. */
+export const detail = style({
   overflowWrap: "anywhere",
   userSelect: "text",
   minWidth: 0,
@@ -30,9 +30,11 @@ export const menuText = style({
   background: color.bg,
   padding: space[3],
   borderRadius: radius.xl,
-  fontFamily: font.family.mono,
-  fontSize: font.size.xs,
+  fontSize: font.size.sm,
 });
+
+export const title = style({ margin: 0, fontWeight: font.weight.medium });
+globalStyle(`${title} span`, { marginLeft: space[2], fontSize: font.size.xs, fontWeight: font.weight.normal, color: color.textMuted });
 
 export const choices = style({
   gridColumn: "1 / -1",
@@ -43,13 +45,13 @@ export const choices = style({
   minWidth: 0,
 });
 
-globalStyle(startupDialog + " button", {
+globalStyle(permissionDialog + " button", {
   borderRadius: radius.full,
   paddingInline: space[3],
   minHeight: size[8],
 });
 
-globalStyle(startupDialog + " button:last-child", {
+globalStyle(permissionDialog + " button:last-child", {
   background: color.accent,
   color: color.ink,
   marginInlineStart: "auto",

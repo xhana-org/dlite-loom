@@ -68,7 +68,7 @@
 * **대화:** 프롬프트 1개 = 턴 1개(`ChatTurn<AgentEntry>`: user·message·thought·content·tool·plan·end). 도구 호출은 ACP JSON 필드 병합. 읽기는 `ChatCursor` 델타(`read`)와 세션 상태(`status`: 옵션·명령·권한 요청·큐·`unsent`·`Metrics`), 33ms마다 스냅샷 게시 후 `wake(tab)`.
 * **저장:** `sessions/<tab>/`의 `meta.json`(에이전트·CWD·외부 세션 id·epoch)·`turns.jsonl`(확정 턴 추가, 보관 수 2배+8 초과 시 재작성)·`pending.json`(진행 중 턴, 1초 간격). 복원 시 중복·찢어진 줄 제거, 미완료 턴은 `end{stop: null}`로 확정. 로컬 턴이 있으면 `load` 리플레이는 무시, 없으면 리플레이로 채움. 외부 세션 id는 영숫자·`-_.:` 128자 이하만. `close(tab)`은 폴더 삭제, `close_all`은 보존. 보관 한도는 `chat.historyLines`(줄 수). 에이전트별 마지막 옵션은 `agent-options.json`.
 * **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 최신 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 관리한다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
-* **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)당 탭은 터미널 세션 1개에 대응하며 탭 ID가 세션 키다. 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다.
+* **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)의 탭은 `kind`가 `agent`(기본, ACP 에이전트 세션) 또는 `terminal`(셸)이며 탭 ID가 세션 키다. 워커(`parent`)는 최상위 에이전트 탭 아래에만 붙고 터미널 탭은 부모·자식이 없다(정규화로 강제). 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
 * **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·연결 성격·오케스트레이터 판정. 연결 성격은 양끝 노드 종류로 결정: 진입점에서 나가거나 스킬로 들어가는 연결은 문서 참조(이름·경로·설명), 그 밖은 통신), `block-templates.json`(노드별 언어 무관 기본 블록과 제목 키 목록, YAML 문서는 모두 `YamlEntry`), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 블록 `description`이 비면 안내 문구 삽입).
@@ -97,6 +97,16 @@
 | 6-6 | `app → Console::activity + AgentLogs` | `terminal_activity(tab, turn)`: 마지막 에이전트 실행(프롬프트 복귀 후 포함) 이후의 제출과 로그 프롬프트를 공백 제거 문자열로 순서대로 매칭해 도구 호출 반환. 로그 없거나 미기록 제출(슬래시 명령·메뉴 답)은 `null` |
 | 6-6 | `app → Console::input` | `QueueReport`로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), `SendReports`로 클릭 시점까지 일괄 전송. PTY 쓰기 완료 시 해당 묶음 제거, `terminal_frame.reports`에 대기 수·진행·복원 상태 제공 |
 | 6-6 | `app → local_shell::quote_paths` | `terminal_drop_text`: 드롭 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요 시 큰따옴표, `$`·백틱 포함 시 작은따옴표 / POSIX·fish는 작은따옴표). 공백 구분·끝 공백, 제어 문자·비 UTF-8 제외. 채팅은 커서 삽입, 터미널은 단일 Paste |
+
+#### 에이전트 세션 (ACP)
+
+| 채널 | 연결 | 동작 및 제약 |
+| --- | --- | --- |
+| 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 `antigravity`·`claude`·`codex` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
+| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
+| 6-6 | `app → AcpRuntime + AppData + loom_file` | `agent_registry`(에이전트별 설치 여부·설치 명령·사용자 추가 여부 + 마지막 옵션), `agent_add`(프로바이더 한 단어 = 어댑터 실행 파일, 저장 후 즉시 반영) |
+| 6-6 | `app → loom_file::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.loom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
+| 6-6 | `app → Sessions::mentions + loom_file::terminal_link` | `agent_link`: 세션 대화에 나온 링크·경로만 웹 브라우저로 열거나 소스 미리보기(최대 2 MiB) |
 
 #### 원격 접근 · 푸시 알림
 
@@ -140,7 +150,7 @@
 
 ### 스택 및 공통 규칙
 
-* **스택 핀:** `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `shiki 4.6.1` · `Tauri 2.13`(api/cli/crate).
+* **스택 핀:** `markdown-it 15.1.0` · `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `shiki 4.6.1` · `Tauri 2.13`(api/cli/crate).
 * **백엔드 호출 경계:** 호스트 명령·이벤트는 `ui/services/host.ts`(`call`·`listen`·연결 상태) 단일 창구만 사용하며 `@tauri-apps/api`는 `ui/services/` 내부에서만 import한다. 네이티브 전용 기능은 데스크톱 창(`native`)에서만 노출한다.
 * **대상 플랫폼 & 브라우저 분기:** 데스크톱 창과 모바일 원격 PWA가 동일한 반응형 화면을 쓴다(§3). 공통 구현과 기능 감지를 기본으로 하고, 불가피한 브라우저 차이만 `ui/shell/platform/`에 파일로 분리해 `install.ts` 전략 목록에 주입한다(현재 Chromium `beforeinstallprompt`, iOS 공유 시트 안내 2종).
 * **진단 · i18n:** UI 프리즈 진단 절차는 `docs/ui/UI-Architecture.md` (UI 4-4, 4-5), 도구는 `ui/shell/devDiagnostics.ts`(`OBSERVE.diagnostics`, `DEV`). 백엔드는 코드+페이로드만 발신하며 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예한다(UI 5-3).
@@ -196,13 +206,14 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `Session.tsx` · `imeInput.ts` · `StartupMenuDialog.tsx` · `ReportsBanner.tsx` · `SourcePreview.tsx` | 세션 최상위 조립 셸(`TerminalContext` 제공, 헤더·모드 전환·스와이프·드롭존), 공용 IME 조합 종료 키 보정 및 공통 오버레이 |
-| `state/useTerminalSession.ts` · `terminalContext.ts` · `useAgentSession.ts` | 탭 로컬 세션 수명주기·폴링·휴면(`rest`/`wake`)·입력 큐·에이전트 실행/전환/응답 검증 상태 및 구독 Context |
-| `state/chatHistory.ts` · `newChat.ts` · `agentChoice.ts` · `agentCatalog.ts` · `inputQueue.ts` | 확정 턴 커서 병합, 새 채팅 역할·모델 선택, 실행 중 모델 전환 판정, 카탈로그 캐시, 입력 직렬화 큐 |
-| `chat/ChatView.tsx` · `Message.tsx` · `Composer.tsx` · `StartPanel.tsx` · `ModelPicker.tsx` · `attachments.ts` | 채팅 피드(폴드·도구 호출·스크롤 핀), 메시지 블록, 컴포저·첨부·모델 피커·시작 패널 |
-| `terminal/TerminalSurface.tsx` | 원시 터미널 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
-| `grid/Line.tsx` · `FitSheet.tsx` · `prose.ts` | 공용 `Row`/`Run` 렌더러, 폭 맞춤 스케일링·원본 보기, 테이블·프로즈·셀 좌표 계산 |
-| `services/terminal.ts` · `services/agents.ts` | 셸 시작·프레임·채팅 기록·도구 호출·휴면·입력·종료·드롭 인용, 모델 카탈로그·최근 선택·엔트리 패치 |
+| `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기, 소스 미리보기) |
+| `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기, 오류 문구 |
+| `state/useAgentChat.ts` · `agentContext.ts` · `agentRegistry.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`agent-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별), 앱 전역 에이전트 목록·옵션 저장소, 확정 턴 병합 `keep`, 역할·역할 모델 |
+| `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행(어댑터 설치), 입력 직렬화 큐 |
+| `chat/ChatView.tsx` · `Message.tsx` · `PermissionDialog.tsx` · `Composer.tsx` · `StartPanel.tsx` · `ModelPicker.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(턴·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청 대화상자, 입력창·설정 드롭다운·중단, 시작 패널(설치 안내), 3단 모델 시트(직접 입력), 마크다운·diff 순수 함수 |
+| `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
+| `grid/Line.tsx` · `FitSheet.tsx` · `prose.ts` | 터미널 `Row`/`Run` 렌더러, 폭 맞춤 스케일링·원본 보기, 셀 좌표 계산 |
+| `services/terminal.ts` · `services/agents.ts` | 셸 시작·프레임·휴면·입력·종료·링크·드롭 인용, 에이전트 세션 명령·`agent-changed` 구독·엔트리 진입 |
 
 #### 스킬 베이크 (`screens/skillBake/`)
 

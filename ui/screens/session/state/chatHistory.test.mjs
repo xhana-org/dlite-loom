@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRoot, createSignal } from "solid-js";
-import { entryKey, keep, liveEntries } from "./chatHistory.ts";
+import { EMPTY, keep } from "./chatHistory.ts";
+import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { fitScale, needsGrid, proseContinuations, tableCells, terminalCell } from "../grid/prose.ts";
 
@@ -41,18 +41,6 @@ test("lists and indented code preserve line breaks even near the right margin",(
     const row={aligned:false,wrap:false,runs:[{text,width:119}]};
     assert.equal(proseContinuations([row,row,row],0,3,120).size,0);
   }
-});
-
-test("a note follows its entry across reflow and freezing, even when another turn reuses the row",()=>{
-  const note=(owner,start)=>liveEntries([
-    {owner,start:0,kind:"input",entry:"user"},
-    {owner,start:1,kind:"gap",entry:null},
-    {owner,start,kind:"note",entry:"note"},
-    {owner,start:start+1,kind:"prompt",entry:null},
-  ]).at(-1).id;
-  assert.equal(note(3,5),note(3,20));
-  assert.equal(note(3,5),entryKey(3,1));
-  assert.notEqual(note(3,5),note(4,5));
 });
 
 test("tree output wraps across styled runs while table columns stay aligned",()=>{
@@ -96,19 +84,43 @@ test("queued English and Korean commits stay ordered across a key", async () => 
 // The backend's ChatStore::read: the turns after the cursor's, when the epoch is the same.
 function read(store, cursor) {
   const held = cursor.epoch === store.epoch ? cursor.turn : null;
-  return { history:{ epoch:store.epoch, first:0, turns:store.turns.filter(t => held == null || t.id > held) }, seq:store.seq, tail:null };
+  const first = store.turns[0]?.id ?? 0;
+  return { history:{ epoch:store.epoch, first, turns:store.turns.filter(t => held == null || t.id > held) }, seq:store.seq, tail:null, status:null };
 }
-const tick = () => new Promise(resolve => setTimeout(resolve, 1));
 
-test("each frozen turn is kept once, however many reads follow", async () => {
-  const [archived, setArchived] = createRoot(() => createSignal([]));
+test("each frozen turn is kept once, however many reads follow", () => {
   const store = { epoch:1, seq:1, turns:[] };
-  let cursor = { epoch:0, turn:null, tail:0 };
-  const poll = async () => { cursor = keep(archived, setArchived, cursor, read(store, cursor)); await tick(); };
-  await poll();
+  let held = EMPTY;
+  const poll = () => { held = keep(held, read(store, held.cursor)); };
+  poll();
   store.turns.push({ id:0, seq:0, entries:[] }, { id:1, seq:1, entries:[] });
-  await poll(); await poll(); await poll();
+  poll(); poll(); poll();
   store.turns.push({ id:2, seq:2, entries:[] });
-  await poll(); await poll();
-  assert.deepEqual(archived().map(t => t.id), [0, 1, 2]);
+  poll(); poll();
+  assert.deepEqual(held.turns.map(t => t.id), [0, 1, 2]);
+  // Nothing new: the same list, so the feed does not redraw.
+  const before = held.turns;
+  poll();
+  assert.equal(held.turns, before);
+});
+
+test("a new conversation starts over and turns past the cap are dropped", () => {
+  const store = { epoch:1, seq:1, turns:[{ id:0, seq:0, entries:[] }, { id:1, seq:1, entries:[] }] };
+  let held = keep(EMPTY, read(store, EMPTY.cursor));
+  store.turns.shift();
+  store.turns.push({ id:2, seq:2, entries:[] });
+  held = keep(held, read(store, held.cursor));
+  assert.deepEqual(held.turns.map(t => t.id), [1, 2]);
+  store.epoch = 2;
+  store.turns = [{ id:0, seq:0, entries:[] }];
+  held = keep(held, read(store, held.cursor));
+  assert.deepEqual([held.cursor.epoch, held.turns.map(t => t.id)], [2, [0]]);
+});
+
+test("a file change shows only the lines it changed, with a little context", () => {
+  const before = ["a", "b", "c", "d", "e", "f", "g", "h"].join("\n");
+  const after = ["a", "b", "c", "d", "E", "f", "g", "h"].join("\n");
+  assert.deepEqual(lineDiff(before, after, 1).map(l => l.kind + l.text), [" d", "-e", "+E", " f"]);
+  assert.deepEqual(lineDiff(null, "x\ny").map(l => l.kind), ["+", "+"]);
+  assert.deepEqual(lineDiff("same", "same"), [{ kind:" ", text:"same" }]);
 });

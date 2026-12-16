@@ -14,6 +14,14 @@ use std::sync::{Arc, RwLock};
 /// A new `seq` with no tail means no turn is in progress.
 pub type ChatView = ChatUpdate<Vec<Arc<Turn>>, Arc<Turn>>;
 
+/// One read: the conversation the reader lacks, and the session's status when it changed too.
+#[derive(Clone, Debug, Serialize)]
+pub struct Reading {
+    #[serde(flatten)]
+    pub chat: ChatView,
+    pub status: Option<Arc<Status>>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -50,6 +58,9 @@ pub struct ChoiceInfo {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Typed in by the user and accepted by the agent, though the agent does not list it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom: bool,
 }
 
 /// A setting's value: one of its choices, or on/off.
@@ -157,18 +168,22 @@ impl ChatStore {
     }
 
     /// What a reader holding `cursor` lacks.
-    pub fn read(&self, cursor: ChatCursor) -> ChatView {
+    pub fn read(&self, cursor: ChatCursor) -> Reading {
         let p = self.snapshot();
         let first = p.turns.front().map_or(p.next_id, |t| t.id);
         let same = cursor.epoch == p.epoch;
         let start = cursor.turn.filter(|_| same).map_or(0, |id| {
             id.saturating_add(1).saturating_sub(first).min(p.turns.len() as u64) as usize
         });
-        ChatUpdate {
-            history: ChatHistory { epoch: p.epoch, first, turns: p.turns.range(start..).cloned().collect() },
-            seq: p.seq,
-            tail: (!same || cursor.tail != p.seq).then(|| p.live.clone()).flatten(),
-            interaction: None,
+        let changed = !same || cursor.tail != p.seq;
+        Reading {
+            chat: ChatUpdate {
+                history: ChatHistory { epoch: p.epoch, first, turns: p.turns.range(start..).cloned().collect() },
+                seq: p.seq,
+                tail: changed.then(|| p.live.clone()).flatten(),
+                interaction: None,
+            },
+            status: changed.then(|| p.status.clone()),
         }
     }
 }
