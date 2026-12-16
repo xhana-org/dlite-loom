@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { useTerminal } from "./session/terminalContext";
+import { useTerminal } from "./state/terminalContext";
 import * as css from "./ReportsBanner.css";
 
 export function ReportsBanner() {

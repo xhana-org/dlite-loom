@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
-import { terminalRatioVar } from "../Terminal.css";
+import { terminalRatioVar } from "../Session.css";
 
 const { color, font, radius, stroke, space, size } = vars;
 const border = stroke[1] + " solid " + color.border;

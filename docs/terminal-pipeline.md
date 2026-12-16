@@ -27,7 +27,7 @@
 | HTTP/WS 릴레이 | `integrations/web_host` | `axum = "0.8"` (`http1`, `ws`, `json`), `tokio = "1"` | 루프백 `127.0.0.1` 서버 (`/ws`, `/api/version`, 정적 UI), `Host`/`Origin` 검증, `Link` 세션 루프, 이벤트 브로드캐스트 |
 | WebRTC P2P | `integrations/rtc_host` | `webrtc` (`webrtc-rs`), `bytes` | 순서 보장/신뢰성 있는 DataChannel `"loom"`을 `Link`로 사용, 16 KiB-1 바이너리 청킹, STUN 전용 (TURN 없음) |
 | 데스크톱 셸 | `app/` | `tauri = "2"` | `loom_host` 시작, 트레이 상주, `local_session` IPC, `terminal_drop_text` |
-| 프론트엔드 | `ui/` | `solid-js = "^2.0.5"`, `@solidjs/web = "^2.0.5"`, `typescript = "^7.0.2"`, `vite = "^8.4.2"`, `@vanilla-extract/css = "^1.21.3"` | `services/host.ts`, `services/terminal.ts`, `screens/terminal/*` |
+| 프론트엔드 | `ui/` | `solid-js = "^2.0.5"`, `@solidjs/web = "^2.0.5"`, `typescript = "^7.0.2"`, `vite = "^8.4.2"`, `@vanilla-extract/css = "^1.21.3"` | `services/host.ts`, `services/terminal.ts`, `screens/session/*` |
 
 ---
 
@@ -175,13 +175,13 @@ Composer.tsx / TerminalSurface.tsx
 
 ---
 
-## 8. 프론트엔드 폴링, IME 및 DOM 렌더링 (`ui/screens/terminal/`)
+## 8. 프론트엔드 폴링, IME 및 DOM 렌더링 (`ui/screens/session/`)
 
-- **적응형 폴링 (`session/useTerminalSession.ts`):**
+- **적응형 폴링 (`state/useTerminalSession.ts`):**
   - 사용자 입력 후 `400ms` 동안 `16ms` (`fastUntil`), 화면 표시 중 `50ms`, 숨김 상태에서 루프 `300ms` / 읽기 `HIDDEN_READ_MS = 1000ms`.
   - **휴면 / 깨우기 (Rest / Wake):** 숨김 탭이 `!reported && !agentRunning && !reportsSending` 상태면 `terminal_rest` 호출; `true` 반환 시 `terminal-wake` 이벤트 수신 또는 탭 활성화 전까지 폴링 중단.
   - **선택 시 일시 정지:** 사용자가 `<textarea>`/`<input>` 외부에서 비어 있지 않은(non-collapsed) 텍스트 선택을 유지하는 동안 `isSelectingOutput()`이 DOM 프레임 업데이트를 건너뜀.
-- **IME 및 입력 큐 (`surface/imeInput.ts`, `session/inputQueue.ts`):**
+- **IME 및 입력 큐 (`imeInput.ts`, `state/inputQueue.ts`):**
   - `composing || e.isComposing || e.keyCode === 229`인 동안 `keydown` 차단; 종료 키(`Enter`, `Tab`, `Escape`, 방향키)를 `e.code` 기준으로 기록해 두었다가 조합 종료 후 `keydown`이 발생하지 않으면 `30ms` 뒤 재전송.
   - 비동기 `terminal_input` 호출 직렬화; 연속된 일반 `Text` 청크를 최대 `4096`자까지 병합; `pending >= 64` 시 거부.
 - **렌더링:**

@@ -1,9 +1,9 @@
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import X from "@lucide/solid/icons/x";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { addProvider, agents, plainWord, rememberEntry, type Part } from "../session/agentCatalog";
-import { providerOf } from "../session/agentChoice";
-import { familyKey, modelKey, recentFirst, type ChatModel } from "../session/newChat";
+import { addProvider, agents, plainWord, rememberEntry, type Part } from "../state/agentCatalog";
+import { providerOf } from "../state/agentChoice";
+import { familyKey, modelKey, recentFirst, type ChatModel } from "../state/newChat";
 import * as css from "./ModelPicker.css";
 
 const problems:Record<string,string>={

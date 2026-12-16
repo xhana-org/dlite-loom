@@ -4,8 +4,8 @@ import { buildTerminalMenu } from "../../../shared/interactions/menus";
 import { FitSheet } from "../grid/FitSheet";
 import { Line } from "../grid/Line";
 import { terminalCell } from "../grid/prose";
-import { useTerminal } from "../session/terminalContext";
-import { createImeGuard } from "./imeInput";
+import { useTerminal } from "../state/terminalContext";
+import { createImeGuard } from "../imeInput";
 import * as css from "./TerminalSurface.css";
 
 export function TerminalSurface() {

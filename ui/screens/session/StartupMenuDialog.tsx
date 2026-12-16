@@ -1,7 +1,7 @@
 import { createEffect, createMemo, For, Show } from "solid-js";
 import { can } from "../../services/host";
 import { Line } from "./grid/Line";
-import { useTerminal } from "./session/terminalContext";
+import { useTerminal } from "./state/terminalContext";
 import * as css from "./StartupMenuDialog.css";
 
 export function StartupMenuDialog() {

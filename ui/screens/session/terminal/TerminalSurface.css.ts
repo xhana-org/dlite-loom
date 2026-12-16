@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
-import { terminalFontVar, terminalLineVar } from "../Terminal.css";
+import { terminalFontVar, terminalLineVar } from "../Session.css";
 
 const { color, font, stroke, motion, zIndex } = vars;
 const terminalFont = `var(${terminalFontVar}, 14px)`;

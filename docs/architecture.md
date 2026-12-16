@@ -187,15 +187,15 @@
 | `shared/interactions/dialog.ts` · `shared/components/Dialog.tsx` | 단일 모달 다이얼로그 창구·타입, Esc 닫기·넓은 창 좌측 목차·섹션 헤더·동일 ID 칸 제자리 갱신(입력 포커스 유지) |
 | `shared/interactions/dialogs/index.ts` · `items.ts` | 전체 다이얼로그(설정·사용량·새 채팅) 설계도 및 `assemble`, 순수 문맥 기반 칸·섹션 정의, 숫자 검증 `parseCount` |
 
-#### 터미널 · 채팅 · 에이전트 (`screens/terminal/`)
+#### 세션 · 채팅 · 터미널 (`screens/session/`)
 
 | 파일 | 역할 |
 | --- | --- |
-| `Terminal.tsx` · `StartupMenuDialog.tsx` · `ReportsBanner.tsx` · `SourcePreview.tsx` | 터미널 최상위 조립 셸(`TerminalContext` 제공, 헤더·모드 전환·스와이프·드롭존) 및 공통 오버레이 |
-| `session/useTerminalSession.ts` · `terminalContext.ts` · `useAgentSession.ts` | 탭 로컬 세션 수명주기·폴링·휴면(`rest`/`wake`)·입력 큐·에이전트 실행/전환/응답 검증 상태 및 구독 Context |
-| `session/chatHistory.ts` · `newChat.ts` · `agentChoice.ts` · `agentCatalog.ts` · `inputQueue.ts` | 확정 턴 커서 병합, 새 채팅 역할·모델 선택, 실행 중 모델 전환 판정, 카탈로그 캐시, 입력 직렬화 큐 |
+| `Session.tsx` · `imeInput.ts` · `StartupMenuDialog.tsx` · `ReportsBanner.tsx` · `SourcePreview.tsx` | 세션 최상위 조립 셸(`TerminalContext` 제공, 헤더·모드 전환·스와이프·드롭존), 공용 IME 조합 종료 키 보정 및 공통 오버레이 |
+| `state/useTerminalSession.ts` · `terminalContext.ts` · `useAgentSession.ts` | 탭 로컬 세션 수명주기·폴링·휴면(`rest`/`wake`)·입력 큐·에이전트 실행/전환/응답 검증 상태 및 구독 Context |
+| `state/chatHistory.ts` · `newChat.ts` · `agentChoice.ts` · `agentCatalog.ts` · `inputQueue.ts` | 확정 턴 커서 병합, 새 채팅 역할·모델 선택, 실행 중 모델 전환 판정, 카탈로그 캐시, 입력 직렬화 큐 |
 | `chat/ChatView.tsx` · `Message.tsx` · `Composer.tsx` · `StartPanel.tsx` · `ModelPicker.tsx` · `attachments.ts` | 채팅 피드(폴드·도구 호출·스크롤 핀), 메시지 블록, 컴포저·첨부·모델 피커·시작 패널 |
-| `surface/TerminalSurface.tsx` · `imeInput.ts` | 원시 터미널 고정폭 화면, 커서·preedit, 클릭·휠 전달, IME 조합 종료 키 보정 |
+| `terminal/TerminalSurface.tsx` | 원시 터미널 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
 | `grid/Line.tsx` · `FitSheet.tsx` · `prose.ts` | 공용 `Row`/`Run` 렌더러, 폭 맞춤 스케일링·원본 보기, 테이블·프로즈·셀 좌표 계산 |
 | `services/terminal.ts` · `services/agents.ts` | 셸 시작·프레임·채팅 기록·도구 호출·휴면·입력·종료·드롭 인용, 모델 카탈로그·최근 선택·엔트리 패치 |
 

@@ -7,7 +7,7 @@ import { FileBar } from "../screens/skillBake/FileBar";
 import { SkillBake } from "../screens/skillBake/SkillBake";
 import { defaultCatalog } from "../screens/skillBake/state/models";
 import { work as w } from "../screens/skillBake/state/workspaceStore";
-import { Terminal } from "../screens/terminal/Terminal";
+import { Session } from "../screens/session/Session";
 import { importDocuments, watchDropZone } from "../services/external";
 import type { FileData } from "../services/files";
 import { can, watchRecord } from "../services/host";
@@ -301,7 +301,7 @@ export function MainShell() {
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
           <For each={opened()}>{tab =>
             <div hidden={tab !== shownTab()} class={css.tabPane}>
-              <Firewall label="터미널"><Terminal tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
+              <Firewall label="세션"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
                 project={() => w.state.project} defaultCatalog={defaultCatalog}
                 compact={mobile()} pullDrawer={pullDrawer} onStatus={status => setConnection(() => ({ tab, status }))}
                 onActivity={state => report(tab, state)} openProject={openProject} /></Firewall>

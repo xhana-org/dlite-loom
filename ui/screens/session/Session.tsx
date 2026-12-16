@@ -10,19 +10,19 @@ import { setting } from "../../shared/state/settings";
 import { ChatView } from "./chat/ChatView";
 import type { Reported } from "./labels";
 import { ReportsBanner } from "./ReportsBanner";
-import { TerminalContext } from "./session/terminalContext";
-import { useTerminalSession } from "./session/useTerminalSession";
+import { TerminalContext } from "./state/terminalContext";
+import { useTerminalSession } from "./state/useTerminalSession";
 import { SourceDialog } from "./SourcePreview";
 import { StartupMenuDialog } from "./StartupMenuDialog";
-import { TerminalSurface } from "./surface/TerminalSurface";
-import * as css from "./Terminal.css";
+import { TerminalSurface } from "./terminal/TerminalSurface";
+import * as css from "./Session.css";
 
 export type { Reported };
 
 /** One sidebar tab's session. A hidden tab keeps its shell, screen and drafts; it reads its
  * frame slowly while an agent runs or its sidebar dot is lit, so a queued agent start still goes
  * out. Otherwise, once nothing waits to be read, it stops until shown or its shell prints. */
-export function Terminal(props: {
+export function Session(props: {
   compact: boolean;
   onStatus: (status: string) => void;
   tab: string;

@@ -7,7 +7,7 @@ import { gitOverview, switchBranch, type GitOverview } from "../../../services/g
 import { can } from "../../../services/host";
 import { pickWorkspaceFolder } from "../../../shared/components/FolderPicker";
 import { asProblem, problemText } from "../../../shared/gitFormat";
-import { STANDALONE, type ChatRole } from "../session/newChat";
+import { STANDALONE, type ChatRole } from "../state/newChat";
 import * as css from "./StartPanel.css";
 
 /** What a new session starts with: the worktree's branch, the role and the model. The agent
