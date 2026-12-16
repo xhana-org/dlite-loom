@@ -40,6 +40,7 @@ export interface AgentChatOptions {
   project: () => Project;
   anchor: () => HTMLElement;
   onActivity?: (state: Reported) => void;
+  onAnswered?: (at: number | null) => void;
   /** Runs an agent adapter's install command in a terminal tab. */
   onInstall?: (command: string) => void;
   openProject?: (path: string, name: string) => void;
@@ -100,12 +101,18 @@ export function useAgentChat(options: AgentChatOptions) {
   const centered = () => preparing() && !held().turns.length;
 
   let reported: Reported = null;
+  let reportedAnswered: number | null | undefined;
   function report(next: Status | null) {
     const dot: Reported = next?.state === "awaiting_permission" ? "choice"
       : next && ["starting", "running", "cancelling"].includes(next.state) ? "busy" : null;
     if (dot !== reported) {
       reported = dot;
       options.onActivity?.(dot);
+    }
+    const at = next?.metrics.answered_ms ?? null;
+    if (at !== reportedAnswered) {
+      reportedAnswered = at;
+      options.onAnswered?.(at);
     }
   }
 

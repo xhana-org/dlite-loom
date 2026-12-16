@@ -106,6 +106,16 @@ export function MainShell() {
     dot(tab, tabs.nextActivity(dots[tab], state, shown));
   }
 
+  const [answeredAt, setAnsweredAt] = createSignal<Record<string, number>>({});
+  let answeredMap: Record<string, number> = {};
+  function noteAnswered(tab: string, at: number | null) {
+    if ((answeredMap[tab] ?? null) === at) return;
+    const next = { ...answeredMap };
+    if (at != null) next[tab] = at; else delete next[tab];
+    answeredMap = next;
+    setAnsweredAt(() => next);
+  }
+
   let revision: number | undefined;
   let committed: Layout | null = null;
   let writing = false, reading = false, invalid = false;
@@ -116,7 +126,10 @@ export function MainShell() {
     latest = next;
     setLayout(() => next);
     const tab = tabs.current(next)?.tab?.id;
-    for (const id of removed) dot(id, undefined);
+    for (const id of removed) {
+      dot(id, undefined);
+      noteAnswered(id, null);
+    }
     if (tab && dots[tab] === "done") dot(tab, undefined);
     setOpened(list => {
       const kept = list.filter(id => !removed.includes(id));
@@ -324,7 +337,7 @@ export function MainShell() {
       <Show when={drawer() || pulling()}><div class={css.shade} onClick={dismiss} /></Show>
       <Show when={layout() && (!editing() || mobile()) ? layout() : null}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
-          dismissDrawer={mobile() ? dismiss : undefined} activity={activity()} setError={text => setNotice(() => text)} /></Firewall>}
+          dismissDrawer={mobile() ? dismiss : undefined} activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
       </Show>
       <div inert={w.state.opening || drawer()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
@@ -333,7 +346,7 @@ export function MainShell() {
               <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
                   project={() => w.state.project} compact={mobile()} pullDrawer={pullDrawer}
-                  onActivity={state => report(tab, state)} onInstall={command => runInTerminal(tab, command)}
+                  onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
                   compact={mobile()} onStatus={status => setConnection(() => ({ tab, status }))}

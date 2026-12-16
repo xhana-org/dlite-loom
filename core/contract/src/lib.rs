@@ -649,6 +649,15 @@ pub struct ChatSettings {
     /// `chat.historyLines`: lines an agent session's chat history keeps before it drops the
     /// oldest turns.
     pub history_lines: u32,
+    /// `chat.showInputTokens`: show input token count under each agent response.
+    pub show_input_tokens: bool,
+    /// `chat.showOutputTokens`: show output token count under each agent response.
+    pub show_output_tokens: bool,
+    /// `chat.showCacheHit`: show prompt cache hit rate under each agent response.
+    pub show_cache_hit: bool,
+    /// `chat.showTimestamp`: show completion time under every agent response (the last response's
+    /// time is always shown).
+    pub show_timestamp: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

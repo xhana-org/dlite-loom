@@ -4,7 +4,7 @@ import { loadSettings, onSettingsChanged, saveSettings, type SettingKey, type Se
 
 const localTzOffset = () => Math.max(0, Math.min(1560, -new Date().getTimezoneOffset() + 720));
 /** Values until the host answers. No limits: those come only from the host. */
-const PREVIEW:SettingsView = { values:{"appearance.textSize":1,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":5000,"usage.showUsed":false,"terminal.columns":90,"terminal.rows":70,"terminal.fontSize":14,"terminal.lineHeight":160,"notifications.quotaReset":true,"notifications.taskComplete":false,"notifications.quietHours":false,"notifications.quietStart":1320,"notifications.quietEnd":480,"notifications.tzOffset":localTzOffset()}, keys:[], problem:null };
+const PREVIEW:SettingsView = { values:{"appearance.textSize":1,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":5000,"chat.showInputTokens":true,"chat.showOutputTokens":true,"chat.showCacheHit":true,"chat.showTimestamp":false,"usage.showUsed":false,"terminal.columns":90,"terminal.rows":70,"terminal.fontSize":14,"terminal.lineHeight":160,"notifications.quotaReset":true,"notifications.taskComplete":false,"notifications.quietHours":false,"notifications.quietStart":1320,"notifications.quietEnd":480,"notifications.tzOffset":localTzOffset()}, keys:[], problem:null };
 const [view,setView] = createSignal<SettingsView>(PREVIEW);
 let started = false;
 

@@ -333,6 +333,10 @@ export const workerLed = style({
   color: mix(color.mint, 70, color.accent),
   background: "currentColor",
   boxShadow: `0 0 0 ${stroke[4]} ${tint("currentColor", 18)}`,
+  selectors: {
+    "&[data-age=warn]": { color: color.gold },
+    "&[data-age=stale]": { color: color.danger },
+  },
 });
 
 /** Activity dot: an agent working, asking, or done while the tab was out of sight. */

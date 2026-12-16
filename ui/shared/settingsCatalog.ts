@@ -55,6 +55,30 @@ export const GROUPS: Group[] = [
         unit: "줄",
         hint: "세션마다 채팅 기록을 이만큼 보관하고, 넘으면 오래된 줄부터 버려요.",
       },
+      {
+        key: "chat.showInputTokens",
+        label: "입력 토큰 표시",
+        choices: ["끔", "켬"],
+        hint: "각 응답 아래에 입력 토큰 수를 표시해요.",
+      },
+      {
+        key: "chat.showOutputTokens",
+        label: "출력 토큰 표시",
+        choices: ["끔", "켬"],
+        hint: "각 응답 아래에 출력 토큰 수를 표시해요.",
+      },
+      {
+        key: "chat.showCacheHit",
+        label: "캐시 적중률 표시",
+        choices: ["끔", "켬"],
+        hint: "각 응답 아래에 프롬프트 캐시 적중률을 표시해요.",
+      },
+      {
+        key: "chat.showTimestamp",
+        label: "응답 시간 표시",
+        choices: ["끔", "켬"],
+        hint: "각 응답 아래에 응답 시각을 표시해요. 마지막 응답 시각은 항상 표시돼요.",
+      },
     ],
   },
   {

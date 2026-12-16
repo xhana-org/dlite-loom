@@ -1,17 +1,53 @@
+import ArrowDownLeft from "@lucide/solid/icons/arrow-down-left";
+import ArrowUpRight from "@lucide/solid/icons/arrow-up-right";
+import Clock from "@lucide/solid/icons/clock";
 import Copy from "@lucide/solid/icons/copy";
+import Target from "@lucide/solid/icons/target";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentEntry, ToolCall, ToolContent, TurnUsage } from "../../../services/agents";
+import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
+import { setting } from "../../../shared/state/settings";
 import { lineDiff } from "./diff";
 import { renderMarkdown } from "./markdown";
 import * as css from "./Message.css";
 
 const TOOL_STATUS: Record<string, string> = { pending: "대기", in_progress: "실행 중", completed: "완료", failed: "실패" };
 const STOP: Record<string, string> = {
-  end_turn: "완료", cancelled: "중단함", max_tokens: "토큰 한도로 멈춤", max_turn_requests: "요청 한도로 멈춤", refusal: "에이전트가 거절함",
+  end_turn: "done", cancelled: "중단함", max_tokens: "토큰 한도로 멈춤", max_turn_requests: "요청 한도로 멈춤", refusal: "에이전트가 거절함",
 };
+
+const INPUT_TOKEN_TIP: TooltipContent = {
+  title: "입력 토큰",
+  description: "DliteLoom은 자체 카탈로그를 주입하지 않으며,\n에이전트 내장도구에 의한 호출일 수 있습니다.",
+  icon: ArrowUpRight,
+  action: { label: "더보기" },
+};
+const OUTPUT_TOKEN_TIP: TooltipContent = {
+  title: "출력 토큰",
+  icon: ArrowDownLeft,
+};
+const CACHE_HIT_TIP: TooltipContent = {
+  title: "캐시 적중률",
+  icon: Target,
+};
+const ANSWERED_TIP: TooltipContent = {
+  title: "마지막 응답",
+  description: "5분이 지나면 노란색, 1시간이 지나면 빨간색으로 표시됩니다.\n시간이 오래 지날수록 프롬프트 캐시가 만료될 수 있습니다.",
+  icon: Clock,
+};
+const TIMESTAMP_TIP: TooltipContent = {
+  title: "응답 시간",
+  icon: Clock,
+};
+
+export interface AnsweredStamp {
+  label: string;
+  tone?: "warn" | "stale";
+}
 
 const name = (path: string) => path.split(/[\\/]/).pop() || path;
 const seconds = (ms: number) => ms < 60000 ? (ms / 1000).toFixed(1) + "초" : Math.floor(ms / 60000) + "분 " + Math.round(ms % 60000 / 1000) + "초";
+const clockLabel = (ms: number) => new Date(ms).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
 const count = (n: number) => n.toLocaleString("ko-KR");
 
 /** How much of a turn's input came from the agent's prompt cache, when the agent says. */
@@ -26,7 +62,12 @@ function text(value: unknown) {
 }
 
 /** One entry of a turn, drawn from the structured data the agent sent. */
-export function Message(props: { entry: AgentEntry; live: boolean; releaseFold: (details: HTMLDetailsElement) => void }) {
+export function Message(props: {
+  entry: AgentEntry;
+  live: boolean;
+  releaseFold: (details: HTMLDetailsElement) => void;
+  answered?: AnsweredStamp | null;
+}) {
   return <Switch>
     <Match when={props.entry.kind === "user" && props.entry}>{entry =>
       <article class={css.message} data-kind="input">
@@ -74,13 +115,44 @@ export function Message(props: { entry: AgentEntry; live: boolean; releaseFold: 
     </Match>
     <Match when={props.entry.kind === "end" && props.entry}>{entry =>
       <p class={css.end} data-stop={entry().stop ?? "cut"}>
-        {entry().stop ? STOP[entry().stop!] ?? entry().stop : "중단됨"}
-        <Show when={entry().took_ms != null}>{" · " + seconds(entry().took_ms!)}</Show>
+        <span>
+          {entry().stop ? STOP[entry().stop!] ?? entry().stop : "중단됨"}
+          <Show when={entry().took_ms != null}>{" · " + seconds(entry().took_ms!)}</Show>
+        </span>
         <Show when={entry().usage}>{usage =>
           <>
-            {" · 입력 " + count(usage().input) + " · 출력 " + count(usage().output)}
-            <Show when={cacheHit(usage()) !== null}>{" · 캐시 " + Math.round(cacheHit(usage())! * 100) + "%"}</Show>
+            <Show when={setting("chat.showInputTokens")}>
+              <span class={css.metric} ref={tip(INPUT_TOKEN_TIP)} aria-label={`입력 토큰 ${count(usage().input)}`}>
+                <ArrowUpRight aria-hidden="true" />
+                {count(usage().input)}
+              </span>
+            </Show>
+            <Show when={setting("chat.showOutputTokens")}>
+              <span class={css.metric} ref={tip(OUTPUT_TOKEN_TIP)} aria-label={`출력 토큰 ${count(usage().output)}`}>
+                <ArrowDownLeft aria-hidden="true" />
+                {count(usage().output)}
+              </span>
+            </Show>
+            <Show when={setting("chat.showCacheHit") && cacheHit(usage()) !== null}>
+              <span class={css.metric} ref={tip(CACHE_HIT_TIP)} aria-label={`캐시 적중률 ${Math.round(cacheHit(usage())! * 100)}%`}>
+                <Target aria-hidden="true" />
+                {Math.round(cacheHit(usage())! * 100)}%
+              </span>
+            </Show>
           </>}
+        </Show>
+        <Show when={props.answered} fallback={
+          <Show when={setting("chat.showTimestamp") && entry().at_ms != null}>
+            <span class={css.metric} ref={tip(TIMESTAMP_TIP)} aria-label={`응답 시간 ${clockLabel(entry().at_ms!)}`}>
+              <Clock aria-hidden="true" />
+              {clockLabel(entry().at_ms!)}
+            </span>
+          </Show>
+        }>{item =>
+          <span class={css.metric} data-age={item().tone} ref={tip(ANSWERED_TIP)} aria-label={`마지막 응답 ${item().label}`}>
+            <Clock aria-hidden="true" />
+            {item().label}
+          </span>}
         </Show>
       </p>}
     </Match>

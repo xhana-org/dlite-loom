@@ -14,6 +14,14 @@ pub const VERSION: u64 = 1;
 
 /// Lines an agent session's chat history keeps (default 5000).
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
+/// Show input token count under each agent response (default true).
+pub const CHAT_SHOW_INPUT_TOKENS: &str = "chat.showInputTokens";
+/// Show output token count under each agent response (default true).
+pub const CHAT_SHOW_OUTPUT_TOKENS: &str = "chat.showOutputTokens";
+/// Show prompt cache hit rate under each agent response (default true).
+pub const CHAT_SHOW_CACHE_HIT: &str = "chat.showCacheHit";
+/// Show completion timestamp under every agent response (default false; last response always shown).
+pub const CHAT_SHOW_TIMESTAMP: &str = "chat.showTimestamp";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";
 /// Columns every terminal runs at, whatever the window's width.
@@ -58,6 +66,10 @@ pub const KEYS: &[Key] = &[
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
     Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
     Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 5_000 } },
+    Key { key: CHAT_SHOW_INPUT_TOKENS, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_SHOW_OUTPUT_TOKENS, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_SHOW_CACHE_HIT, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_SHOW_TIMESTAMP, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
     Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 90 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
@@ -163,7 +175,13 @@ fn typed(values: &Map<String, Value>) -> Settings {
             high_contrast: toggle(values, HIGH_CONTRAST),
             reduce_motion: toggle(values, REDUCE_MOTION),
         },
-        chat: ChatSettings { history_lines: count(values, CHAT_HISTORY_LINES) },
+        chat: ChatSettings {
+            history_lines: count(values, CHAT_HISTORY_LINES),
+            show_input_tokens: toggle(values, CHAT_SHOW_INPUT_TOKENS),
+            show_output_tokens: toggle(values, CHAT_SHOW_OUTPUT_TOKENS),
+            show_cache_hit: toggle(values, CHAT_SHOW_CACHE_HIT),
+            show_timestamp: toggle(values, CHAT_SHOW_TIMESTAMP),
+        },
         usage: UsageSettings { show_used: toggle(values, USAGE_SHOW_USED) },
         terminal: TerminalSettings {
             columns: count(values, TERMINAL_COLUMNS),

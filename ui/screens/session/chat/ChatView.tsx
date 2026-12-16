@@ -1,5 +1,5 @@
 import Timer from "@lucide/solid/icons/timer";
-import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { AgentProblem } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
@@ -8,9 +8,12 @@ import { setting, shouldReduceMotion } from "../../../shared/state/settings";
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { useAgent } from "../state/agentContext";
 import { Composer } from "./Composer";
-import { cacheHit, Message } from "./Message";
+import { Message, type AnsweredStamp } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
 import * as css from "./ChatView.css";
+
+const WARN_AFTER_MS = 5 * 60_000;
+const STALE_AFTER_MS = 60 * 60_000;
 
 const STATE: Record<string, string> = {
   starting: "에이전트 시작 중", idle: "입력 대기", running: "응답 중", awaiting_permission: "허가 대기", cancelling: "중단 중", ended: "종료됨",
@@ -19,6 +22,19 @@ const STATE: Record<string, string> = {
 function formatResetTime(at: number | null): string {
   if (!at) return "";
   return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(at * 1000));
+}
+
+function formatCompactTokens(n: number): { value: string; unit: string } {
+  if (n >= 1_000_000) return { value: String(Math.round(n / 1_000_000)), unit: "M" };
+  if (n >= 1_000) return { value: String(Math.round(n / 1_000)), unit: "k" };
+  return { value: String(n), unit: "" };
+}
+
+function formatContextRatio(used: number, size: number): string {
+  const u = formatCompactTokens(used);
+  const s = formatCompactTokens(size);
+  const left = u.unit === s.unit ? u.value : u.value + u.unit;
+  return `${left}/${s.value}${s.unit}`;
 }
 
 function windowName(window: string | null): string {
@@ -163,12 +179,32 @@ export function ChatView() {
   };
   const context = () => {
     const window = metrics()?.context;
-    return window && window[1] ? Math.round(window[0] / window[1] * 100) : null;
+    if (!window || !window[1]) return null;
+    const [used, size] = window;
+    return {
+      used,
+      size,
+      ratio: formatContextRatio(used, size),
+      percent: Math.round(used / size * 100),
+    };
   };
-  const hit = () => cacheHit(metrics()?.last);
-  const answered = () => {
+  const [clock, setClock] = createSignal(Date.now());
+  createEffect(() => !chat.running() && metrics()?.answered_ms ? metrics()!.answered_ms! : null, at => {
+    if (!at) return;
+    setClock(() => Date.now());
+    const id = window.setInterval(() => setClock(() => Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  });
+
+  const answered = (): AnsweredStamp | null => {
     const at = metrics()?.answered_ms;
-    return at ? new Date(at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : null;
+    if (!at) return null;
+    const age = clock() - at;
+    const tone: AnsweredStamp["tone"] = age >= STALE_AFTER_MS ? "stale" : age >= WARN_AFTER_MS ? "warn" : undefined;
+    return {
+      label: new Date(at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }),
+      tone,
+    };
   };
 
   return <div class={css.chatPage} data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
@@ -188,15 +224,30 @@ export function ChatView() {
       </header>
     </Show>
     <div class={css.feed} ref={feed} hidden={chat.centered()} onContextMenu={outputMenu}>
-      <For each={chat.turns()} keyed={turn => turn.id}>{turn =>
+      <For each={chat.turns()} keyed={turn => turn.id}>{(turn, index) =>
         <section class={css.turn} data-frozen>
-          <For each={turn().entries} keyed={false}>{entry => <Message entry={entry()} live={false} releaseFold={releaseFold} />}</For>
+          <For each={turn().entries} keyed={false}>{entry =>
+            <Message entry={entry()} live={false} releaseFold={releaseFold}
+              answered={!chat.running() && !chat.live() && index() === chat.turns().length - 1 ? answered() : null} />}
+          </For>
         </section>}
       </For>
       <Show when={chat.live()}>{turn =>
         <section class={css.turn}>
-          <For each={turn().entries} keyed={false}>{entry => <Message entry={entry()} live releaseFold={releaseFold} />}</For>
+          <For each={turn().entries} keyed={false}>{entry =>
+            <Message entry={entry()} live releaseFold={releaseFold}
+              answered={!chat.running() ? answered() : null} />}
+          </For>
         </section>}
+      </Show>
+      <Show when={status()?.state === "running" || status()?.state === "starting"}>
+        <div class={css.waiting} role="status" aria-label="응답을 기다리는 중">
+          <span class={css.prismStage} aria-hidden="true">
+            <span class={css.prismTrack}><span class={css.prism} /></span>
+            <span class={css.prismTrack}><span class={css.prism} /></span>
+            <span class={css.prismTrack}><span class={css.prism} /></span>
+          </span>
+        </div>
       </Show>
       <For each={status()?.queued ?? []} keyed={false}>{text =>
         <article class={css.outgoing} data-queued="yes"><span class={css.queuedLabel}>대기 중</span>{text()}</article>}
@@ -257,9 +308,11 @@ export function ChatView() {
         <div class={css.status}>
           <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
           <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>
-          <Show when={context() !== null}><span data-tip="컨텍스트 창 사용량">컨텍스트 {context()}%</span></Show>
-          <Show when={hit() !== null}><span data-tip="직전 턴 입력 중 캐시에서 읽은 비율">캐시 {Math.round(hit()! * 100)}%</span></Show>
-          <Show when={!chat.running() && answered()}><span>마지막 응답 {answered()}</span></Show>
+          <Show when={context()}>{c =>
+            <span data-tip={`컨텍스트 창 사용량\n${c().used.toLocaleString("ko-KR")} / ${c().size.toLocaleString("ko-KR")}`}>
+              {c().ratio} {c().percent}%
+            </span>}
+          </Show>
         </div>
       </div>
     </Show>

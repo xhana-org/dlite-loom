@@ -754,7 +754,13 @@ impl<H> Inner<H> {
                 (None, None)
             }
         };
-        if let Some(turn) = self.history.freeze(Some(AgentEntry::End { stop, usage, took_ms: Some(took_ms) })) {
+        let answered_ms = now_ms();
+        if let Some(turn) = self.history.freeze(Some(AgentEntry::End {
+            stop,
+            usage,
+            took_ms: Some(took_ms),
+            at_ms: Some(answered_ms),
+        })) {
             let max = loom_policy::store().current().chat.history_lines as usize;
             let evicted = self.history.evict(max);
             if let Some(saved) = &mut self.saved {
@@ -766,7 +772,7 @@ impl<H> Inner<H> {
             }
         }
         self.metrics.last = usage.or(self.metrics.last);
-        self.metrics.answered_ms = Some(now_ms());
+        self.metrics.answered_ms = Some(answered_ms);
         self.metrics.took_ms = Some(took_ms);
         self.permissions.clear();
         self.pending_at = None;

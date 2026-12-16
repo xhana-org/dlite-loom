@@ -515,7 +515,7 @@ async fn an_unsafe_session_id_is_neither_kept_nor_sent_back() {
 fn turn_line(id: u64, text: &str, end: bool) -> String {
     let mut entries = vec![AgentEntry::User { text: text.into(), files: vec![] }];
     if end {
-        entries.push(AgentEntry::End { stop: Some(StopReason::EndTurn), usage: None, took_ms: None });
+        entries.push(AgentEntry::End { stop: Some(StopReason::EndTurn), usage: None, took_ms: None, at_ms: None });
     }
     serde_json::to_string(&Turn { id, seq: Some(id), entries }).unwrap()
 }

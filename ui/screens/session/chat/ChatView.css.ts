@@ -1,7 +1,7 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { responsive } from "../../../shared/tokens/responsive";
-import { tint } from "../../../shared/tokens/color";
-import { vars } from "../../../shared/tokens/theme.css";
+import { mix, tint } from "../../../shared/tokens/color";
+import { neutral, vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, stroke, space, size, zIndex, container } = vars;
 
@@ -114,6 +114,72 @@ globalStyle(`${bar} button.${temp} > svg`, { width: vars.icon.md, height: vars.i
 
 /** One turn: a prompt and everything the agent did for it. */
 export const turn = style({ display: "flow-root" });
+
+/** Monochrome three-body prism orbit shown while waiting for the agent's reply.
+ * Each prism uses a slightly different period (3.1s / 3.7s / 4.3s) so crossings drift organically. */
+const orbitX = keyframes({
+  "0%, 100%": { translate: "0.62em 0" },
+  "50%": { translate: "-0.62em 0" },
+});
+const orbitY = keyframes({
+  "0%, 100%": { translate: "0 0.24em" },
+  "50%": { translate: "0 -0.24em" },
+});
+const prismDepth = keyframes({
+  "0%, 100%": { scale: "0.68", opacity: 0.36 },
+  "50%": { scale: "1.12", opacity: 1 },
+});
+const whip = "cubic-bezier(0.76, 0, 0.24, 1)";
+
+export const waiting = style({
+  display: "flex",
+  alignItems: "center",
+  marginBlock: `${space[2]} ${space[4]}`,
+  height: size[6.5],
+});
+
+export const prismStage = style({
+  position: "relative",
+  width: "2em",
+  height: "1.3em",
+  fontSize: font.size.sm,
+});
+
+export const prismTrack = style({
+  position: "absolute",
+  left: "50%",
+  top: "50%",
+  willChange: "translate",
+  animation: `${orbitX} 3.1s ${whip} infinite`,
+  selectors: {
+    "&:nth-child(2)": { animationDuration: "3.7s", animationDelay: "-1.1s" },
+    "&:nth-child(3)": { animationDuration: "4.3s", animationDelay: "-2.3s" },
+  },
+});
+
+export const prism = style({
+  display: "block",
+  width: "0.62em",
+  height: "0.82em",
+  marginLeft: "-0.31em",
+  marginTop: "-0.41em",
+  clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
+  background: neutral.text,
+  willChange: "translate, scale, opacity",
+  animation: `${orbitY} 1.55s ${whip} -0.38s infinite, ${prismDepth} 1.55s ${whip} 0s infinite`,
+  selectors: {
+    [`${prismTrack}:nth-child(2) > &`]: {
+      background: mix(neutral.text, 55, neutral.muted),
+      animationDuration: "1.85s, 1.85s",
+      animationDelay: "-1.56s, -1.1s",
+    },
+    [`${prismTrack}:nth-child(3) > &`]: {
+      background: neutral.muted,
+      animationDuration: "2.15s, 2.15s",
+      animationDelay: "-2.84s, -2.3s",
+    },
+  },
+});
 
 export const queuedLabel = style({
   display: "block",

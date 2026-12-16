@@ -37,6 +37,8 @@ pub enum AgentEntry {
         usage: Option<TurnUsage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         took_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_ms: Option<u64>,
     },
 }
 

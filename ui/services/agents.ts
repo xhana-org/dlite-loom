@@ -15,7 +15,7 @@ export type AgentEntry =
   /** The agent's own session could not be resumed: a new one began here, without the turns above. */
   | { kind:"new_session" }
   /** `stop: null`: cut off (the agent's process ended, the app quit) before the agent finished. */
-  | { kind:"end"; stop:StopReason|null; usage?:TurnUsage; took_ms?:number };
+  | { kind:"end"; stop:StopReason|null; usage?:TurnUsage; took_ms?:number; at_ms?:number };
 
 export type StopReason = "end_turn"|"max_tokens"|"max_turn_requests"|"refusal"|"cancelled";
 export type TurnUsage = { total:number; input:number; output:number; thought:number|null; cached_read:number|null; cached_write:number|null };

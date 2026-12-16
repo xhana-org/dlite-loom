@@ -2,7 +2,7 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius, stroke, space } = vars;
+const { color, font, icon, motion, radius, stroke, space } = vars;
 const border = stroke[1] + " solid " + color.border;
 
 // Agent replies read as plain text on the page; only the user's input keeps a bubble.
@@ -164,9 +164,30 @@ globalStyle(`${divider} strong`, { color: color.text, fontSize: font.size.sm });
 
 /** How a turn ended: muted, under its answer. */
 export const end = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: space[2.5],
   margin: `${space[1]} 0 ${space[4]}`,
   fontSize: font.size.xs,
   color: color.textMuted,
   fontVariantNumeric: "tabular-nums",
   selectors: { "&[data-stop=cut], &[data-stop=refusal]": { color: color.danger } },
 });
+
+export const metric = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[0.5],
+  cursor: "pointer",
+  transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
+  selectors: {
+    "&[data-age=warn]": { color: color.gold },
+    "&[data-age=stale]": { color: color.danger },
+    "&:hover": { color: color.text, fontWeight: font.weight.semibold },
+    "&[data-age=warn]:hover": { color: color.gold },
+    "&[data-age=stale]:hover": { color: color.danger },
+  },
+});
+globalStyle(`${metric} > svg`, { width: icon.sm, height: icon.sm, flexShrink: 0 });
+globalStyle(`${metric}:hover > svg`, { strokeWidth: 2.4 });

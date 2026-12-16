@@ -67,7 +67,7 @@ impl Saved {
             && let std::collections::btree_map::Entry::Vacant(slot) = turns.entry(turn.id)
         {
             if !matches!(turn.entries.last(), Some(AgentEntry::End { .. })) {
-                turn.entries.push(AgentEntry::End { stop: None, usage: None, took_ms: None });
+                turn.entries.push(AgentEntry::End { stop: None, usage: None, took_ms: None, at_ms: None });
             }
             slot.insert(turn);
             repaired = true;

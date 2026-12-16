@@ -22,6 +22,7 @@ export function AgentSession(props: {
   compact: boolean;
   project: () => Project;
   onActivity?: (state: Reported) => void;
+  onAnswered?: (at: number | null) => void;
   /** Runs an adapter install command in a terminal tab of this workspace. */
   onInstall?: (command: string) => void;
   /** Another project folder picked on the start panel opens as a new workspace. */
@@ -37,6 +38,7 @@ export function AgentSession(props: {
     project: props.project,
     anchor: () => root,
     onActivity: state => props.onActivity?.(state),
+    onAnswered: at => props.onAnswered?.(at),
     onInstall: command => props.onInstall?.(command),
     openProject: props.openProject,
   });

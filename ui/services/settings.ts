@@ -6,6 +6,10 @@ export type SettingValues = {
   "appearance.highContrast": boolean;
   "appearance.reduceMotion": boolean;
   "chat.historyLines": number;
+  "chat.showInputTokens": boolean;
+  "chat.showOutputTokens": boolean;
+  "chat.showCacheHit": boolean;
+  "chat.showTimestamp": boolean;
   "usage.showUsed": boolean;
   "terminal.columns": number;
   "terminal.rows": number;

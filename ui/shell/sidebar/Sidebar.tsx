@@ -1,5 +1,5 @@
 import { can } from "../../services/host";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
 import type { Layout } from "../../services/workspaces";
 import { holdPress, openMenu } from "../../shared/interactions/contextMenu";
@@ -17,6 +17,8 @@ import MessagesSquare from "@lucide/solid/icons/messages-square";
 import type { TabKind } from "../../services/workspaces";
 
 const newId = ops.newId;
+const WARN_AFTER_MS = 5 * 60_000;
+const STALE_AFTER_MS = 60 * 60_000;
 
 const ACTIVITY_LABEL:Record<ops.TabActivity,string> = { busy:"작업 중", choice:"허가를 기다림", done:"새 응답" };
 function Dot(props:{state:ops.TabActivity|undefined}) {
@@ -34,8 +36,25 @@ export function Sidebar(props:{
   dismissDrawer?:()=>void;
   /** Activity dots by tab id. */
   activity:Record<string, ops.TabActivity>;
+  /** Last response timestamps (epoch ms) by tab id. */
+  answeredAt:Record<string, number>;
   setError:(text:string)=>void;
 }) {
+  const [clock, setClock] = createSignal(Date.now());
+  createEffect(() => Object.keys(props.answeredAt).length > 0, hasAny => {
+    if (!hasAny) return;
+    setClock(() => Date.now());
+    const id = window.setInterval(() => setClock(() => Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  });
+  function ledAge(tabId: string): "warn" | "stale" | undefined {
+    const at = props.answeredAt[tabId];
+    if (at == null) return undefined;
+    const age = clock() - at;
+    if (age >= STALE_AFTER_MS) return "stale";
+    if (age >= WARN_AFTER_MS) return "warn";
+    return undefined;
+  }
   async function pick() {
     try { return await pickWorkspaceFolder(); }
     catch { props.setError("폴더를 고르지 못했습니다."); return null; }
@@ -174,7 +193,7 @@ export function Sidebar(props:{
                   </span>
                   <button class={css.chipName} aria-current={shown() ? "true" : undefined}>{t().name}</button>
                   <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
-                  <Show when={!t().parent} fallback={<span class={css.workerLed} aria-hidden="true"/>}>
+                  <Show when={!t().parent} fallback={<span class={css.workerLed} data-age={ledAge(t().id)} aria-hidden="true"/>}>
                     <Show when={shown() && props.dismissDrawer}>
                       <button class={css.icon} aria-label="사이드바 닫기"
                         onClick={e => { e.stopPropagation(); props.dismissDrawer?.(); }}><Chevron/></button>
