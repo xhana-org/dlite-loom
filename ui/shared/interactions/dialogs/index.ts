@@ -42,8 +42,8 @@ const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSecti
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */
 const QUOTA_DIALOG: DialogBlueprint<QuotaDialogItemId, QuotaDialogSectionId> = {
-  title: "에이전트 사용량", size: "narrow", nav: false,
-  header: ["show-left", "show-used", "close"], banner: [], sections: ["agents"], footer: [],
+  title: "사용량", icon: "chart", size: "narrow", nav: false,
+  header: ["display-mode", "refresh-all", "close"], banner: ["notice"], sections: ["agents"], footer: [],
   empty: "로그인된 에이전트가 없습니다.",
 };
 
@@ -74,6 +74,7 @@ export function assemble<Item extends string, Section extends string, Ctx>(
   return {
     title: blueprint.title, icon: blueprint.icon, size: blueprint.size, nav: blueprint.nav, empty: blueprint.empty,
     status: specs.status?.(ctx),
+    reorderSections: specs.reorderSections?.(ctx),
     header: items(blueprint.header), banner: items(blueprint.banner), sections, footer: items(blueprint.footer),
   };
 }

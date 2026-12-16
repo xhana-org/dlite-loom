@@ -5,4 +5,5 @@ edition.workspace = true
 
 [dependencies]
 loom_contract = { path = "../../core/contract" }
+loom_policy = { path = "../../core/policy" }
 serde.workspace = true

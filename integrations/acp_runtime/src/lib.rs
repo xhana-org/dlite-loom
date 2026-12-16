@@ -98,6 +98,10 @@ impl AcpRuntime {
         if let Some(windows) = lock(&self.pushed_quota).get(key).cloned().filter(|w| !w.is_empty()) {
             return Ok(Some(windows));
         }
+        // Skip spawning a short-lived ACP adapter if we already know it doesn't advertise `quota`.
+        if self.quota_unsupported(agent) {
+            return Ok(None);
+        }
         // 3. Otherwise open a short-lived ACP connection and query `quota/status`.
         let Ok(transport) = self.agent(key) else {
             return Ok(None);

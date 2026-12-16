@@ -73,3 +73,59 @@ export function everyActive(intervalMs: number, task: () => void): () => void {
     unsubscribe();
   };
 }
+
+/** Minimum interval (ms) between automatic activity-driven runs to prevent request bursts. */
+export const MIN_POLL_INTERVAL_MS = 30_000;
+
+/**
+ * Runs `task` immediately (unless `initialLastRun` is within the active interval),
+ * then repeats every `activeMs` (at least 1 minute) while the user is active
+ * and every `idleMs` (at least 1 minute) while the user is inactive/hidden.
+ * Rapid input/focus events are throttled so `task` never runs more often than `activeMs`.
+ */
+export function everyWithActivity(
+  activeMs: number,
+  idleMs: number,
+  task: () => void,
+  initialLastRun = 0,
+): () => void {
+  startUserActivity();
+  const safeActive = Math.max(MIN_POLL_INTERVAL_MS, activeMs);
+  const safeIdle = Math.max(MIN_POLL_INTERVAL_MS, idleMs);
+  let lastRun = initialLastRun;
+  let timer: number | undefined;
+  let scheduledForActive = false;
+  const clear = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  const schedule = () => {
+    clear();
+    const active = isUserActive();
+    scheduledForActive = active;
+    const interval = active ? safeActive : safeIdle;
+    const delay = Math.max(1_000, interval - (Date.now() - lastRun));
+    timer = window.setTimeout(() => {
+      const due = isUserActive() ? safeActive : safeIdle;
+      if (Date.now() - lastRun >= due) run();
+      else schedule();
+    }, delay);
+  };
+  const run = () => {
+    lastRun = Date.now();
+    task();
+    schedule();
+  };
+  if (Date.now() - lastRun >= safeActive) run();
+  else schedule();
+  const unsubscribe = onUserActive(now => {
+    if (now - lastRun >= safeActive) run();
+    else if (!scheduledForActive) schedule();
+  });
+  return () => {
+    clear();
+    unsubscribe();
+  };
+}

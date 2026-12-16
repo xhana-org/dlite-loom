@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { chatRoles } from "../../../screens/session/state/newChat.ts";
 import { GROUPS } from "../../settingsCatalog.ts";
 
@@ -121,19 +122,80 @@ test("settings fields follow the backend's rules and wait for them", () => {
 
 test("the quota window has one section per agent and locks refresh while one runs", () => {
   const report = (agent, over) => ({ agent, name: agent, windows: [], error: null, manual: false, fetched_at: null, ...over });
-  const windows = [{ label: "five_hour", scope: null, used_pct: 80, resets_at: null, summary: true }];
-  const ctx = { reports: [report("claude", { windows }), report("agy", { manual: true })], used: false, busy: "claude",
-    choose() {}, refresh() {}, close() {} };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const windows = [
+    { label: "five_hour", scope: null, used_pct: 80, resets_at: nowSec + 3720, summary: true },
+    { label: "seven_day", scope: null, used_pct: 90, resets_at: nowSec + 7200, summary: true },
+    { label: "opus", scope: null, used_pct: 0, resets_at: null, summary: false },
+  ];
+  const chosen = [];
+  const toggled = [];
+  let allRefreshed = 0;
+  const ctx = {
+    reports: [report("claude", { windows }), report("agy", { manual: true })],
+    used: false,
+    busy: "claude",
+    alerts: new Set(["claude::seven_day"]),
+    choose: (used) => chosen.push(used),
+    refresh() {},
+    refreshAll: () => { allRefreshed += 1; },
+    toggleAlert: (key) => toggled.push(key),
+    close() {},
+  };
   const view = buildQuotaDialog(ctx);
-  assert.deepEqual(view.header.map((i) => [i.id, i.pressed]), [["show-left", true], ["show-used", false], ["close", undefined]]);
+  assert.equal(view.icon, "chart");
+  assert.deepEqual(view.header.map((i) => [i.id, i.kind]), [["display-mode", "choice"], ["refresh-all", "button"], ["close", "button"]]);
+  assert.equal(view.header[0].inline, true);
+  assert.equal(view.header[0].value, "left");
+  view.header[0].pick("used");
+  assert.deepEqual(chosen, [true]);
+  assert.equal(view.header[1].icon, "refresh");
+  assert.ok(view.header[1].disabled);
   assert.deepEqual(view.sections.map((s) => s.id), ["claude", "agy"]);
   const [claude, agy] = view.sections;
-  assert.deepEqual(claude.items.map((i) => [i.kind, i.percent, i.level]), [["meter", 20, "warn"]]);
+  assert.equal(claude.provider, "claude");
+  assert.deepEqual(claude.items.map((i) => [i.kind, i.percent, i.level]), [["meter", 20, "warn"], ["meter", 10, "full"], ["meter", 100, "ok"]]);
+  assert.match(claude.items[0].aside, /남음$/);
+  assert.equal(claude.items[0].action.icon, "notify");
+  assert.equal(claude.items[0].action.pressed, false);
+  assert.equal(claude.items[0].action.tone, undefined);
+  assert.equal(claude.items[1].action.icon, "notify");
+  assert.equal(claude.items[1].action.pressed, true);
+  assert.equal(claude.items[1].action.tone, "emphasis");
+  assert.equal(claude.items[2].aside, "사용 가능");
+  assert.equal(claude.items[2].action.icon, "notify");
+  claude.items[0].action.run();
+  assert.deepEqual(toggled, ["claude::five_hour"]);
+  assert.equal(claude.actions[0].icon, "refresh");
   assert.equal(claude.actions[0].label, "조회 중…");
+  assert.equal(claude.actions[0].spinning, true);
   assert.ok(agy.actions[0].disabled);
   assert.equal(agy.items[0].kind, "note");
+  const idle = buildQuotaDialog({ ...ctx, busy: null, notice: "30초 간격" });
+  assert.equal(idle.banner[0].tone, "warn");
+  assert.equal(idle.banner[0].text, "30초 간격");
+  idle.header[1].run();
+  assert.equal(allRefreshed, 1);
   assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).sections.length, 0);
   assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).empty, "로그인된 에이전트가 없습니다.");
+});
+
+test("resetTime formats remaining duration as n일 m시간 o분 남음", () => {
+  const baseMs = 1_700_000_000_000;
+  const w = (deltaSec) => ({ label: "five_hour", scope: null, used_pct: 10, resets_at: Math.floor(baseMs / 1000) + deltaSec, summary: true });
+  assert.equal(resetTime({ label: "five_hour", scope: null, used_pct: 10, resets_at: null, summary: true }, baseMs), null);
+  assert.equal(resetTime(w(2 * 86400 + 3 * 3600 + 15 * 60), baseMs), "2일 3시간 15분 남음");
+  assert.equal(resetTime(w(4 * 3600 + 20 * 60), baseMs), "4시간 20분 남음");
+  assert.equal(resetTime(w(15 * 60), baseMs), "15분 남음");
+  assert.equal(resetTime(w(0), baseMs), "0분 남음");
+});
+
+test("sortReports and moveId keep agent order consistent across dialog and footer", () => {
+  const mk = (agent) => ({ agent, name: agent, windows: [], error: null, manual: false, fetched_at: 1 });
+  const reports = [mk("claude"), mk("codex"), mk("antigravity")];
+  assert.deepEqual(sortReports(reports, ["codex", "antigravity"]).map((r) => r.agent), ["codex", "antigravity", "claude"]);
+  assert.deepEqual(moveId(["claude", "codex", "antigravity"], "antigravity", 0), ["antigravity", "claude", "codex"]);
+  assert.deepEqual(moveId(["claude", "codex", "antigravity"], "claude", 2), ["codex", "antigravity", "claude"]);
 });
 
 const project = {

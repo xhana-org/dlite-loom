@@ -24,6 +24,10 @@ pub const CHAT_SHOW_CACHE_HIT: &str = "chat.showCacheHit";
 pub const CHAT_SHOW_TIMESTAMP: &str = "chat.showTimestamp";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";
+/// Minutes between automatic quota refreshes while the user is active (default 2).
+pub const USAGE_ACTIVE_POLL_MINUTES: &str = "usage.activePollMinutes";
+/// Minutes between automatic quota refreshes while the user is inactive (default 20).
+pub const USAGE_IDLE_POLL_MINUTES: &str = "usage.idlePollMinutes";
 /// Columns every terminal runs at, whatever the window's width.
 pub const TERMINAL_COLUMNS: &str = "terminal.columns";
 /// Rows every terminal runs at, whatever the window's height.
@@ -71,6 +75,8 @@ pub const KEYS: &[Key] = &[
     Key { key: CHAT_SHOW_CACHE_HIT, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_TIMESTAMP, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
+    Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
+    Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
     Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 90 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
@@ -182,7 +188,11 @@ fn typed(values: &Map<String, Value>) -> Settings {
             show_cache_hit: toggle(values, CHAT_SHOW_CACHE_HIT),
             show_timestamp: toggle(values, CHAT_SHOW_TIMESTAMP),
         },
-        usage: UsageSettings { show_used: toggle(values, USAGE_SHOW_USED) },
+        usage: UsageSettings {
+            show_used: toggle(values, USAGE_SHOW_USED),
+            active_poll_minutes: count(values, USAGE_ACTIVE_POLL_MINUTES),
+            idle_poll_minutes: count(values, USAGE_IDLE_POLL_MINUTES),
+        },
         terminal: TerminalSettings {
             columns: count(values, TERMINAL_COLUMNS),
             rows: count(values, TERMINAL_ROWS),

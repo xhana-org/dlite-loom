@@ -24,7 +24,7 @@ export function TitleBar(props:{status:string; drawer:boolean; toggleDrawer:()=>
         aria-controls="workspace-list" onClick={props.toggleDrawer}><Menu/></button>
       <strong data-tauri-drag-region><img src={logo} alt="" draggable={false}/>DliteLoom</strong>
       <button aria-pressed={props.screen === "session" ? "true" : "false"} onClick={() => props.select("session")}><MessagesSquare/>세션</button>
-      <button aria-pressed={props.screen === "bake" ? "true" : "false"} onClick={() => props.select("bake")}><Workflow/>스킬 베이크</button>
+      <button aria-pressed={props.screen === "bake" ? "true" : "false"} onClick={() => props.select("bake")}><Workflow/>스킬</button>
       <button class={css.lastTab} aria-pressed={props.screen === "git" ? "true" : "false"} onClick={() => props.select("git")}><GitBranch/>Git</button>
       <Show when={currentStatus().principal.kind === "local"}>
         <button aria-label="원격 접근" data-tip="원격 접근" onClick={() => props.openRemote()}><Smartphone/></button>

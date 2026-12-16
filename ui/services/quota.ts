@@ -13,3 +13,4 @@ export type QuotaReport = {
 
 export const quotaSnapshot = () => call<QuotaReport[]>("quota_snapshot");
 export const refreshQuota = (agent:string) => call<QuotaReport|null>("quota_refresh",{agent});
+export const refreshAllQuota = () => call<QuotaReport[]>("quota_refresh_all");

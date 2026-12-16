@@ -628,6 +628,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
 
         "quota_snapshot" => ok(core.quota.snapshot()),
         "quota_refresh" => ok(core.quota.refresh(&args::<Agent>(a)?.agent)),
+        "quota_refresh_all" => ok(core.quota.refresh_all()),
 
         "settings" => ok(loom_policy::store().view()),
         // Subscribers and `settings-changed` hear about it only once the file is written.

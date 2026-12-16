@@ -664,6 +664,10 @@ pub struct ChatSettings {
 pub struct UsageSettings {
     /// `usage.showUsed`: agent usage shows how much is used (true) or left (false).
     pub show_used: bool,
+    /// `usage.activePollMinutes`: minutes between automatic quota refreshes while the user is active.
+    pub active_poll_minutes: u32,
+    /// `usage.idlePollMinutes`: minutes between automatic quota refreshes while the user is inactive.
+    pub idle_poll_minutes: u32,
 }
 
 // The chat history protocol: frozen turns any transport can carry, and a reader's cursor. Owner:

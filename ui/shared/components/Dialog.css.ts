@@ -29,6 +29,7 @@ const base = {
   },
 } as const;
 const rise = keyframes({ from: { transform: "translateY(100%)" } });
+const spin = keyframes({ to: { transform: "rotate(360deg)" } });
 const sheetMotion = `${motion.duration.base} ${motion.ease.out}`;
 export const wide = style({
   ...base,
@@ -114,6 +115,9 @@ globalStyle(`${header} > strong`, {
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
 });
+// 제목 옆에 바로 붙는 토글(에이전트 사용량 등)이 있으면 제목은 내용만큼만 차지하고 토글이 오른쪽 버튼들을 끝으로 민다.
+globalStyle(`${header}:has(> [role=group]) > strong`, { flex: "0 1 auto" });
+globalStyle(`${header} > [role=group]`, { marginRight: "auto" });
 // 머리줄 버튼(닫기 등)은 사이드바 머리의 옅은 칩처럼.
 globalStyle(`${root} ${header} > button`, {
   background: soft,
@@ -151,6 +155,22 @@ globalStyle(`${root} button${iconButton}`, {
 globalStyle(`${root}${wide} ${header} > button${iconButton}`, { "@media": { [compact]: { display: "none" } } });
 globalStyle(`${root} button${iconButton}:hover:enabled`, { background: color.selected, color: color.text });
 globalStyle(`${root} button${iconButton}${iconButton} > svg`, { width: icon.lg, height: icon.lg });
+globalStyle(`${root} ${header} > button${iconButton}`, {
+  background: "transparent",
+  padding: 0,
+});
+globalStyle(`${root} ${header} > button${iconButton}:hover:enabled`, {
+  background: soft,
+  color: color.text,
+});
+globalStyle(`${root} ${header} > button${iconButton}${iconButton} > svg`, {
+  width: `calc(${icon.lg} * 1.2)`,
+  height: `calc(${icon.lg} * 1.2)`,
+});
+globalStyle(`${root} button${iconButton}[data-spinning] > svg`, {
+  animation: `${spin} ${motion.duration.loop} linear infinite`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});
 /** 좁은 화면에서 섹션 안 → 목차로 돌아가는 머리줄 버튼. */
 globalStyle(`${root} ${header} > button${back}`, {
   display: "grid",
@@ -264,6 +284,12 @@ export const sectionIcon = style({
   "@media": { [compact]: { width: size[8], height: size[8] } },
 });
 globalStyle(`${sectionIcon} > svg`, { width: icon.md, height: icon.md });
+export const providerIcon = style({
+  width: icon.md,
+  height: icon.md,
+  flex: "0 0 auto",
+  color: color.text,
+});
 
 // ── 섹션 ──────────────────────────────────────────────────────────────────────
 
@@ -275,8 +301,34 @@ export const sections = style({
   "@media": { [compact]: { padding: `${space[2]} ${space[3]} ${space[5]}` } },
 });
 export const section = style({
+  position: "relative",
   paddingBlock: space[2],
-  selectors: { "& + &": { marginTop: space[2] } },
+  borderRadius: radius.xl,
+  transform: "translateY(var(--shift-y, 0px))",
+  selectors: {
+    "& + &": { marginTop: space[2] },
+    "&[data-dragging]": {
+      zIndex: vars.zIndex.above,
+      background: sunken,
+      boxShadow: shadow.float,
+      outline: `${stroke[1]} solid ${color.accent}`,
+      outlineOffset: space[1],
+      transform: "translateY(var(--drag-y, 0px)) scale(1.015)",
+      pointerEvents: "none",
+    },
+  },
+});
+globalStyle(`${sections}[data-reordering] > ${section}:not([data-dragging])`, {
+  transition: `transform ${motion.duration.base} ${motion.ease.out}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+globalStyle(`${sections}[data-reordering], ${sections}[data-reordering] *`, {
+  userSelect: "none",
+  WebkitUserSelect: "none",
+  WebkitTouchCallout: "none",
+});
+globalStyle(`${sections}[data-reordering]`, {
+  touchAction: "none",
 });
 export const sectionHead = style({
   display: "flex",
@@ -284,6 +336,48 @@ export const sectionHead = style({
   gap: space[2],
   minHeight: size[8],
   margin: `0 ${space[1]} ${space[2]}`,
+  selectors: {
+    "&[data-reorderable]": {
+      cursor: "grab",
+      userSelect: "none",
+      WebkitUserSelect: "none",
+      WebkitTouchCallout: "none",
+    },
+  },
+});
+globalStyle(`${section}[data-dragging] ${sectionHead}[data-reorderable]`, {
+  cursor: "grabbing",
+  touchAction: "none",
+});
+globalStyle(`${sectionHead}[data-reorderable] *`, {
+  userSelect: "none",
+  WebkitUserSelect: "none",
+  WebkitTouchCallout: "none",
+});
+export const dragHandle = style({
+  display: "grid",
+  placeItems: "center",
+  flex: "0 0 auto",
+  color: color.textMuted,
+  opacity: 0.65,
+  transition: `opacity ${ease}, color ${ease}`,
+});
+globalStyle(`${dragHandle} > svg`, { width: icon.sm, height: icon.sm });
+globalStyle(`${sectionHead}[data-reorderable]:hover ${dragHandle}, ${section}[data-dragging] ${dragHandle}`, {
+  opacity: 1,
+  color: color.text,
+});
+globalStyle(`${sectionHead}:has(> button${iconButton})`, {
+  marginRight: space[4],
+  "@media": { [compact]: { marginRight: space[3.5] } },
+});
+globalStyle(`${root} ${sectionHead} > button${iconButton}`, {
+  width: size[8],
+  height: size[8],
+});
+globalStyle(`${root} ${sectionHead} > button${iconButton}${iconButton} > svg`, {
+  width: icon.md,
+  height: icon.md,
 });
 // 제목 뒤로 흐르는 가는 선 — 사이드바의 Workspace 머리와 같다.
 globalStyle(`${sectionHead} > h3`, {
@@ -471,27 +565,96 @@ export const level = {
 };
 export const meter = style({
   display: "grid",
-  gridTemplateColumns: "minmax(7em,auto) 1fr 3.5em",
-  gap: space[2],
+  gridTemplateColumns: `var(--meter-label-width, 7em) 1fr ${size[8]}`,
+  gridTemplateRows: "auto auto",
+  columnGap: space[3],
+  rowGap: 0,
   alignItems: "center",
   fontSize: font.size.xs,
   fontVariantNumeric: "tabular-nums",
   paddingBlock: space[2],
 });
+export const meterLabel = style({
+  gridColumn: 1,
+  gridRow: 1,
+  minWidth: 0,
+  lineHeight: 1.15,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
 export const track = style({
+  gridColumn: 2,
+  gridRow: 1,
   height: size[1.5],
   borderRadius: radius.full,
   background: color.bg,
   overflow: "hidden",
 });
-export const fill = style({ width: "calc(var(--meter-percent, 0) * 1%)", height: "100%", background: color.accent });
+export const fill = style({
+  width: "calc(var(--meter-percent, 0) * 1%)",
+  height: "100%",
+  background: color.accent,
+  transition: `width ${ease}`,
+});
 globalStyle(`${fill}.${level.warn}`, { background: color.gold });
 globalStyle(`${fill}.${level.full}`, { background: color.danger });
 export const meterAside = style({
-  gridColumn: "1 / -1",
+  gridColumn: 1,
+  gridRow: 2,
+  minWidth: 0,
   color: color.textMuted,
-  fontSize: "0.75em",
-  marginTop: `calc(-1 * ${space[0.5]})`,
+  fontSize: font.size.xs,
+  lineHeight: 1.15,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+export const meterPercentTrack = style({
+  gridColumn: 2,
+  gridRow: 2,
+  position: "relative",
+  height: "1.15em",
+  lineHeight: 1.15,
+});
+export const meterPercent = style({
+  position: "absolute",
+  top: 0,
+  left: "calc(var(--meter-percent, 0) * 1%)",
+  transform: "translateX(calc(var(--meter-percent, 0) * -1%))",
+  whiteSpace: "nowrap",
+  transition: `left ${ease}, transform ${ease}`,
+});
+export const meterAction = style({
+  gridColumn: 3,
+  gridRow: "1 / span 2",
+  display: "grid",
+  placeItems: "center",
+  alignSelf: "center",
+});
+globalStyle(`${root} ${meterAction} > button${iconButton}`, {
+  width: size[8],
+  height: size[8],
+  background: "transparent",
+  color: color.textMuted,
+});
+globalStyle(`${root} ${meterAction} > button${iconButton}${iconButton} > svg`, {
+  width: icon.md,
+  height: icon.md,
+});
+globalStyle(`${root} ${meterAction} > button${iconButton}:hover:enabled`, {
+  background: soft,
+  color: color.text,
+});
+globalStyle(`${root} ${meterAction} > button${iconButton}[data-tone=emphasis]`, {
+  color: color.text,
+});
+globalStyle(`${root} ${meterAction} > button${iconButton}[aria-pressed=true]`, {
+  color: color.accent,
+});
+globalStyle(`${root} ${meterAction} > button${iconButton}[aria-pressed=true]:hover:enabled`, {
+  background: soft,
+  color: color.accent,
 });
 export const picture = style({
   display: "block",

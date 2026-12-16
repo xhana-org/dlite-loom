@@ -14,6 +14,7 @@ export interface DialogSpecs<Item extends string, Section extends string, Ctx> {
     (ctx: Ctx) => DialogSection | DialogSection[] | null
   >;
   status?: (ctx: Ctx) => string | undefined;
+  reorderSections?: (ctx: Ctx) => ((order: string[]) => void) | undefined;
 }
 
 // ── 공용 칸 ───────────────────────────────────────────────────────────────────

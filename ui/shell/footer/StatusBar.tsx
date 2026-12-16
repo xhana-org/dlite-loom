@@ -1,37 +1,129 @@
-import { createSignal, For, onSettled, Show } from "solid-js";
-import { quotaSnapshot, refreshQuota, type QuotaReport } from "../../services/quota";
+import { createEffect, createSignal, For, Show } from "solid-js";
+import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "../../services/quota";
 import { changeSetting, setting } from "../../shared/state/settings";
-import { everyActive } from "../../shared/state/userActivity";
-import { ERRORS, level, percent, span, visible } from "../../shared/quotaFormat";
+import { everyWithActivity, MIN_POLL_INTERVAL_MS } from "../../shared/state/userActivity";
+import { ERRORS, level, percent, sortReports, span, visible } from "../../shared/quotaFormat";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildQuotaDialog } from "../../shared/interactions/dialogs";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
 import * as css from "./StatusBar.css";
 
-/** Poll every 1 minute while the user is active. */
-const POLL_MS = 60_000;
+const ORDER_KEY = "loom.quotaOrder";
+const MIN_AUTO_POLL_MINUTES = 2;
+const NOTICE_MS = 4_000;
+
+function readOrder(): string[] {
+  try {
+    const raw = localStorage.getItem(ORDER_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 export function StatusBar() {
   const [reports,setReports] = createSignal<QuotaReport[]>([]);
   const used = () => setting("usage.showUsed");
   const [busy,setBusy] = createSignal<string|null>(null);
-  const load = () => quotaSnapshot().then(next=>setReports(()=>next)).catch(console.error);
-  onSettled(() => everyActive(POLL_MS, () => { void load(); }));
+  const [alerts,setAlerts] = createSignal<ReadonlySet<string>>(new Set());
+  const [order,setOrder] = createSignal<string[]>(readOrder());
+  const [notice,setNotice] = createSignal("");
+  let lastLoadAt = 0;
+  let lastAllFetch = 0;
+  const lastAgentFetch = new Map<string, number>();
+  let loading = false;
+  let noticeTimer: number | undefined;
+  function showNotice(message:string) {
+    if (noticeTimer !== undefined) clearTimeout(noticeTimer);
+    setNotice(() => message);
+    noticeTimer = window.setTimeout(() => {
+      setNotice(() => "");
+      noticeTimer = undefined;
+    }, NOTICE_MS);
+  }
+  const load = () => {
+    const now = Date.now();
+    if (loading || (lastLoadAt > 0 && now - lastLoadAt < MIN_POLL_INTERVAL_MS)) return;
+    loading = true;
+    lastLoadAt = now;
+    quotaSnapshot()
+      .then(next => {
+        const doneAt = Date.now();
+        lastAllFetch = doneAt;
+        for (const r of next) if (!r.manual) lastAgentFetch.set(r.agent, doneAt);
+        setReports(() => next);
+      })
+      .catch(console.error)
+      .finally(() => { loading = false; });
+  };
+  createEffect(
+    () => [setting("usage.activePollMinutes"), setting("usage.idlePollMinutes")] as const,
+    ([activeMins, idleMins]) =>
+      everyWithActivity(
+        Math.max(MIN_AUTO_POLL_MINUTES, activeMins) * 60_000,
+        Math.max(MIN_AUTO_POLL_MINUTES, idleMins) * 60_000,
+        load,
+        lastLoadAt,
+      ),
+  );
+  function guardCooldown(lastAt:number, now:number) {
+    const elapsed = now - lastAt;
+    if (elapsed >= MIN_POLL_INTERVAL_MS) return true;
+    const waitSec = Math.ceil((MIN_POLL_INTERVAL_MS - elapsed) / 1000);
+    showNotice(`잠시 후 다시 시도해 주세요. (${waitSec}초 남음)`);
+    return false;
+  }
   async function refresh(agent:string) {
     if(busy())return;
+    const now = Date.now();
+    if (!guardCooldown(lastAgentFetch.get(agent) ?? 0, now)) return;
+    setNotice(() => "");
     setBusy(()=>agent);
+    lastAgentFetch.set(agent, now);
     try{
       const next = await refreshQuota(agent);
       if(next)setReports(list=>list.map(r=>r.agent===agent?next:r));
     }catch(error){console.error(error)}
     setBusy(()=>null);
   }
+  async function refreshAll() {
+    if(busy())return;
+    const now = Date.now();
+    if (!guardCooldown(lastAllFetch, now)) return;
+    setNotice(() => "");
+    setBusy(()=>"*");
+    lastLoadAt = now;
+    lastAllFetch = now;
+    for (const r of reports()) lastAgentFetch.set(r.agent, now);
+    try{
+      const next = await refreshAllQuota();
+      setReports(()=>next);
+    }catch(error){console.error(error)}
+    setBusy(()=>null);
+  }
+  function toggleAlert(key:string) {
+    setAlerts(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+  function reorder(nextOrder:string[]) {
+    setOrder(prev => {
+      const merged = [...nextOrder, ...prev.filter(id => !nextOrder.includes(id))];
+      try { localStorage.setItem(ORDER_KEY, JSON.stringify(merged)); } catch {}
+      return merged;
+    });
+  }
   function choose(next:boolean) {
     changeSetting("usage.showUsed",next).catch(console.error);
   }
-  const shown = () => visible(reports());
+  const shown = () => sortReports(visible(reports()), order());
   const open = () => openDialog("quota",()=>buildQuotaDialog({
-    reports:shown(), used:used(), busy:busy(), choose, refresh, close:()=>closeDialog("quota"),
+    reports:shown(), used:used(), busy:busy(), alerts:alerts(), notice:notice() || undefined, choose, refresh, refreshAll, toggleAlert, reorder, close:()=>closeDialog("quota"),
   }));
   return (
     <footer class={css.bar}>

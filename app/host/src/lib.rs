@@ -56,8 +56,10 @@ impl loom_contract::QuotaSource for QuotaWire {
     fn fetch(&self, agent: loom_contract::Agent) -> Result<Self::Windows, loom_contract::QuotaError> {
         match self.runtime.block_on(self.acp.fetch_quota(agent)) {
             Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
-            Ok(_) => self.fallback.fetch(agent),
-            Err(err) => self.fallback.fetch(agent).or(Err(err)),
+            Ok(None) => self.fallback.fetch(agent),
+            Ok(Some(_)) => Err(loom_contract::QuotaError::Failed),
+            Err(err) if self.acp.quota_unsupported(agent) => self.fallback.fetch(agent).or(Err(err)),
+            Err(err) => Err(err),
         }
     }
 
@@ -189,7 +191,7 @@ pub fn access(name: &str) -> Option<Access> {
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "agent_entry_point" | "host_folders"
         | "save_settings" | "save_workspace_layout" | "save_layout" | "save_preset" | "save_usage_history"
-        | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
+        | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close"
         | "agent_delete" | "agent_set_temporary" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),

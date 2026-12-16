@@ -92,6 +92,18 @@ export const GROUPS: Group[] = [
         choices: ["남음", "사용됨"],
         hint: "사용량 표시 설정",
       },
+      {
+        key: "usage.activePollMinutes",
+        label: "활성 시 조회 주기",
+        unit: "분",
+        hint: "사용자가 활동 중일 때 에이전트 사용량을 자동으로 다시 조회하는 간격이에요.",
+      },
+      {
+        key: "usage.idlePollMinutes",
+        label: "비활성 시 조회 주기",
+        unit: "분",
+        hint: "사용자 활동이 없을 때 에이전트 사용량을 자동으로 다시 조회하는 간격이에요.",
+      },
     ],
   },
   {

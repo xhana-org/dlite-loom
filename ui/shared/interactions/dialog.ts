@@ -16,6 +16,10 @@ export interface DialogButton {
   primary?: boolean;
   /** 있으면 글 대신 그림만 그린 둥근 버튼 — label은 읽어 주는 이름이 된다. */
   icon?: DialogIcon;
+  /** 아이콘 버튼의 강조 색조(예: 한도 15% 미만 알림 아이콘). */
+  tone?: "emphasis";
+  /** 아이콘 버튼이 작업 중일 때 회전 표시. */
+  spinning?: boolean;
   title?: string;
 }
 
@@ -25,6 +29,8 @@ export interface ChoiceField {
   id: string;
   label: string;
   hint?: string;
+  /** true면 이름 줄(Labeled) 없이 슬라이드 토글만 그린다(머리줄 등). */
+  inline?: boolean;
   options: readonly { value: string; label: string }[];
   value: string;
   pick: (value: string) => void;
@@ -99,6 +105,8 @@ export interface MeterField {
   level: "ok" | "warn" | "full";
   /** 막대 아래 작은 글(초기화 시각 등). */
   aside?: string;
+  /** 막대 아래 오른쪽 버튼(초기화 알림 받기 등). */
+  action?: DialogButton;
 }
 
 /** 그림 한 장(주소 QR 등). src는 data: 주소다. */
@@ -112,12 +120,14 @@ export interface PictureField {
 export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
-export type DialogIcon = "settings" | "close" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify";
+export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify";
 
 export interface DialogSection {
   id: string;
   title: string;
   icon?: DialogIcon;
+  /** 프로바이더 로고 그림(에이전트 섹션 등). */
+  provider?: string;
   /** 제목 옆 흐린 글(조회 시각 등). */
   aside?: string;
   actions?: DialogButton[];
@@ -140,6 +150,8 @@ export interface DialogView {
   /** 섹션 위 알림 줄(읽기 실패 등). */
   banner: DialogItem[];
   sections: DialogSection[];
+  /** 섹션 순서를 끌어서 바꿀 수 있을 때 호출된다(에이전트 사용량 등). */
+  reorderSections?: (order: string[]) => void;
   /** 섹션이 하나도 없을 때 보일 글. */
   empty?: string;
   footer: DialogItem[];

@@ -2,6 +2,9 @@ import { shouldReduceMotion } from "../state/settings";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Bell from "@lucide/solid/icons/bell";
+import ChartColumn from "@lucide/solid/icons/chart-column";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import RotateCw from "@lucide/solid/icons/rotate-cw";
 import Settings from "@lucide/solid/icons/settings";
 import X from "@lucide/solid/icons/x";
 import Gauge from "@lucide/solid/icons/gauge";
@@ -11,11 +14,13 @@ import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Type from "@lucide/solid/icons/type";
 import { responsive } from "../tokens/responsive";
 import { Dropdown } from "./Dropdown";
+import { ProviderIcon } from "./ProviderIcon";
 import { SlideToggle } from "./SlideToggle";
 import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
 import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
+import { moveId } from "../quotaFormat";
 import * as css from "./Dialog.css";
 
 // 화면에 하나만 마운트되는 다이얼로그 껍데기 — 무엇을 띄울지는 interactions/dialogs가 정하고,
@@ -26,7 +31,7 @@ export function Dialog() {
 }
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
-  settings: Settings, close: X, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell,
+  settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
@@ -94,6 +99,148 @@ function Panel(props:{open:OpenDialog}) {
     const section = current();
     return section ? [section] : [];
   };
+  const [dragging, setDragging] = createSignal<string | null>(null);
+  let dragCleanup: (() => void) | undefined;
+  onSettled(() => () => dragCleanup?.());
+  function beginReorder(sectionId: string, event: PointerEvent) {
+    const reorder = view().reorderSections;
+    if (!reorder || !list || visible().length < 2) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if ((event.target as Element | null)?.closest("button")) return;
+    dragCleanup?.();
+    const container = list;
+    const pointerId = event.pointerId;
+    const isTouch = event.pointerType === "touch";
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let active = false;
+    let pressTimer: number | undefined;
+    let dragStartY = startY;
+    let startScrollTop = container.scrollTop;
+    let nodes: HTMLElement[] = [];
+    let ids: string[] = [];
+    let rects: DOMRect[] = [];
+    let fromIndex = -1;
+    let targetIndex = -1;
+    let shift = 0;
+
+    const clearStyles = () => {
+      for (const node of nodes) {
+        node.style.removeProperty("--drag-y");
+        node.style.removeProperty("--shift-y");
+      }
+    };
+
+    const activate = (clientY: number) => {
+      if (active) return;
+      nodes = [...container.querySelectorAll<HTMLElement>(":scope > section[data-section]")];
+      ids = nodes.map(n => n.dataset.section ?? "");
+      fromIndex = ids.indexOf(sectionId);
+      if (fromIndex < 0 || nodes.length < 2) { stop(false); return; }
+      rects = nodes.map(n => n.getBoundingClientRect());
+      const gap = Math.max(0, rects[1]!.top - rects[0]!.bottom);
+      shift = rects[fromIndex]!.height + gap;
+      targetIndex = fromIndex;
+      dragStartY = clientY;
+      startScrollTop = container.scrollTop;
+      active = true;
+      container.dataset.reordering = "";
+      window.getSelection()?.removeAllRanges();
+      setDragging(() => sectionId);
+      if (isTouch) navigator.vibrate?.(10);
+    };
+
+    const updateDrag = (clientY: number) => {
+      const dy = (clientY - dragStartY) + (container.scrollTop - startScrollTop);
+      nodes[fromIndex]!.style.setProperty("--drag-y", `${dy}px`);
+      const dragRect = rects[fromIndex]!;
+      const dragCenterY = dragRect.top + dragRect.height / 2 + dy;
+      let nextTarget = 0;
+      for (let i = 0; i < rects.length; i++) {
+        if (i === fromIndex) continue;
+        const mid = rects[i]!.top + rects[i]!.height / 2;
+        if (dragCenterY > mid) nextTarget++;
+      }
+      if (nextTarget !== targetIndex) {
+        targetIndex = nextTarget;
+        for (let i = 0; i < nodes.length; i++) {
+          if (i === fromIndex) continue;
+          let offset = 0;
+          if (fromIndex < targetIndex && i > fromIndex && i <= targetIndex) offset = -shift;
+          else if (targetIndex < fromIndex && i >= targetIndex && i < fromIndex) offset = shift;
+          if (offset === 0) nodes[i]!.style.removeProperty("--shift-y");
+          else nodes[i]!.style.setProperty("--shift-y", `${offset}px`);
+        }
+      }
+    };
+
+    const stop = (commit: boolean) => {
+      if (pressTimer !== undefined) { clearTimeout(pressTimer); pressTimer = undefined; }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("selectstart", onSelect);
+      const shouldMove = commit && active && fromIndex >= 0 && targetIndex >= 0 && targetIndex !== fromIndex;
+      const nextOrder = shouldMove ? moveId(ids, sectionId, targetIndex) : null;
+      delete container.dataset.reordering;
+      clearStyles();
+      setDragging(() => null);
+      dragCleanup = undefined;
+      if (nextOrder) reorder(nextOrder);
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (!active) {
+        const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        if (isTouch) { if (dist > 8) stop(false); return; }
+        if (dist < 4) return;
+        activate(ev.clientY);
+      }
+      ev.preventDefault();
+      updateDrag(ev.clientY);
+    };
+    const onTouchMove = (ev: TouchEvent) => {
+      if (active) ev.preventDefault();
+    };
+    const onSelect = (ev: Event) => {
+      ev.preventDefault();
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      stop(true);
+    };
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      stop(false);
+    };
+    dragCleanup = () => stop(false);
+    if (isTouch) pressTimer = window.setTimeout(() => activate(startY), 250);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("selectstart", onSelect);
+  }
+  const meterLabels = () =>
+    visible()
+      .flatMap(s => s.items.filter((i): i is MeterField => i.kind === "meter").map(i => `${i.label}\u0001${i.aside ?? ""}`))
+      .join("\0");
+  createEffect(meterLabels, () => {
+    const container = list;
+    if (!container) return;
+    const frame = requestAnimationFrame(() => {
+      let max = 0;
+      for (const el of container.querySelectorAll<HTMLElement>("[data-meter-label-text]")) {
+        const w = el.getBoundingClientRect().width;
+        if (w > max) max = w;
+      }
+      if (max > 0) container.style.setProperty("--meter-label-width", `clamp(7em, ${Math.ceil(max)}px, 45%)`);
+      else container.style.removeProperty("--meter-label-width");
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   return (
     <dialog class={view().size==="wide"?css.wide:css.narrow} data-paged={navigable()?"":undefined} aria-labelledby={heading} ref={panel}>
       <div class={css.grabber} aria-hidden="true"/>
@@ -126,7 +273,10 @@ function Panel(props:{open:OpenDialog}) {
             <Items items={view().banner}/>
             <For each={visible()} keyed={section=>section.id}
               fallback={<Show when={view().empty}>{empty=><p class={css.muted}>{empty()}</p>}</Show>}>
-              {section=><Section section={section}/>}
+              {section=>(
+                <Section section={section} reorderable={Boolean(view().reorderSections) && visible().length > 1}
+                  dragging={dragging() === section().id} onReorderStart={beginReorder}/>
+              )}
             </For>
           </div>
         </Show>
@@ -188,11 +338,25 @@ function pullDown(element:HTMLElement, enabled:()=>boolean, dismiss:()=>void) {
   };
 }
 
-function Section(props:{section:Accessor<DialogSection>}) {
+function Section(props:{
+  section:Accessor<DialogSection>;
+  reorderable?:boolean;
+  dragging?:boolean;
+  onReorderStart?:(sectionId:string, event:PointerEvent)=>void;
+}) {
   return (
-    <section class={css.section} data-section={props.section().id} aria-label={props.section().title}>
-      <div class={css.sectionHead}>
-        <SectionIcon icon={props.section().icon}/>
+    <section class={css.section} data-section={props.section().id}
+      data-dragging={props.dragging?"":undefined}
+      aria-label={props.section().title}>
+      <div class={css.sectionHead} data-reorderable={props.reorderable?"":undefined}
+        onPointerDown={e => { if (props.reorderable) props.onReorderStart?.(props.section().id, e); }}
+        onContextMenu={e => { if (props.reorderable) e.preventDefault(); }}>
+        <Show when={props.reorderable}>
+          <span class={css.dragHandle} aria-hidden="true"><GripVertical/></span>
+        </Show>
+        <Show when={props.section().provider} fallback={<SectionIcon icon={props.section().icon}/>}>
+          {provider => <ProviderIcon provider={provider()} name={props.section().title} class={css.providerIcon}/>}
+        </Show>
         <h3>{props.section().title}</h3>
         <Show when={props.section().aside}>{aside=><span class={css.muted}>{aside()}</span>}</Show>
         <Items items={props.section().actions ?? []}/>
@@ -232,6 +396,9 @@ function Button(props:{item:Accessor<DialogButton>}) {
     const Icon = ICONS[icon];
     return (
       <button class={css.iconButton} disabled={props.item().disabled} aria-label={props.item().label}
+        aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
+        data-tone={props.item().tone}
+        data-spinning={props.item().spinning?"":undefined}
         data-tip={props.item().title ?? props.item().label} onClick={()=>props.item().run()}><Icon aria-hidden="true"/></button>
     );
   }
@@ -256,10 +423,14 @@ function Labeled(props:{id:string; label:string; hint?:string; children:any}) {
 }
 
 function Choice(props:{item:Accessor<ChoiceField>}) {
+  const toggle = (
+    <SlideToggle label={props.item().label} options={props.item().options}
+      value={props.item().value} pick={value=>props.item().pick(value)}/>
+  );
+  if (untrack(() => props.item().inline)) return toggle;
   return (
     <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
-      <SlideToggle label={props.item().label} options={props.item().options}
-        value={props.item().value} pick={value=>props.item().pick(value)}/>
+      {toggle}
     </Labeled>
   );
 }
@@ -400,17 +571,18 @@ function Note(props:{item:Accessor<NoteField>}) {
 }
 
 function Meter(props:{item:Accessor<MeterField>}) {
-  let fill!: HTMLDivElement;
+  let root!: HTMLDivElement;
   createEffect(() => props.item().percent, percent => {
-    fill.style.setProperty("--meter-percent", String(percent));
+    root.style.setProperty("--meter-percent", String(percent));
   });
   const level = () => css.level[props.item().level];
   return (
-    <div class={css.meter}>
-      <span>{props.item().label}</span>
-      <div class={css.track}><div class={`${css.fill} ${level()}`} ref={fill}/></div>
-      <span class={level()}>{props.item().percent}%</span>
-      <Show when={props.item().aside}>{aside=><span class={css.meterAside}>{aside()}</span>}</Show>
+    <div class={css.meter} ref={root}>
+      <span class={css.meterLabel}><span data-meter-label-text>{props.item().label}</span></span>
+      <div class={css.track}><div class={`${css.fill} ${level()}`}/></div>
+      <Show when={props.item().action}>{action=><div class={css.meterAction}><Button item={action}/></div>}</Show>
+      <Show when={props.item().aside}>{aside=><span class={css.meterAside}><span data-meter-label-text>{aside()}</span></span>}</Show>
+      <div class={css.meterPercentTrack}><span class={`${css.meterPercent} ${level()}`}>{props.item().percent}%</span></div>
     </div>
   );
 }

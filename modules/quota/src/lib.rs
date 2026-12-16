@@ -5,9 +5,10 @@ use serde::Serialize;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// An agent is read again once its last answer is this old, unless its source reads it only on
-/// request.
-pub const POLL: Duration = Duration::from_secs(60);
+/// Default cache period before a polled agent is read again.
+pub const POLL: Duration = Duration::from_secs(120);
+/// Small tolerance so a UI timer firing a few ms before the configured minute still triggers a read.
+const POLL_JITTER: Duration = Duration::from_secs(5);
 const COUNT: usize = Agent::ALL.len();
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -54,15 +55,27 @@ impl<S: QuotaSource> Meter<S> {
         Self { source, slots: Default::default() }
     }
 
-    /// Every agent's last answer, reading again each polled agent whose answer is older than POLL.
+    /// Every agent's last answer, reading again each polled agent whose answer is older than the
+    /// configured active poll period.
     pub fn snapshot(&self) -> Vec<Report> {
+        let mins = loom_policy::store().current().usage.active_poll_minutes.max(2) as u64;
+        let max_age = Duration::from_secs(mins * 60).saturating_sub(POLL_JITTER);
         Agent::ALL.iter().zip(&self.slots).map(|(&agent, slot)| {
             let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
             let manual = self.source.on_request(agent);
-            if !manual && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
+            if !manual && slot.at.is_none_or(|at| at.elapsed() >= max_age) {
                 self.read(agent, &mut slot);
             }
             report(agent, manual, &slot, now())
+        }).collect()
+    }
+
+    /// Reads every agent now.
+    pub fn refresh_all(&self) -> Vec<Report> {
+        Agent::ALL.iter().zip(&self.slots).map(|(&agent, slot)| {
+            let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+            self.read(agent, &mut slot);
+            report(agent, self.source.on_request(agent), &slot, now())
         }).collect()
     }
 
@@ -205,5 +218,14 @@ mod tests {
         assert_eq!(report.windows[0].scope.as_deref(), Some("Gemini"));
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
         assert!(meter.refresh("gemini").is_none());
+    }
+
+    #[test]
+    fn refresh_all_reads_every_agent() {
+        let meter = Meter::<Fake>::default();
+        let reports = meter.refresh_all();
+        assert_eq!(reports.len(), Agent::ALL.len());
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), Agent::ALL.len());
+        assert_eq!(reports[2].windows.len(), 4);
     }
 }

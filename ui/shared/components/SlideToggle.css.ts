@@ -6,6 +6,7 @@ export const track = style({
   display: "inline-grid",
   gridAutoFlow: "column",
   gridAutoColumns: "1fr",
+  flex: "0 0 auto",
   position: "relative",
   isolation: "isolate",
   background: color.bg,
@@ -35,6 +36,7 @@ globalStyle(`${track}${track} > button[aria-pressed]`, {
   padding: `${space[1.5]} ${space[3]}`,
   borderRadius: radius.full,
   fontWeight: font.weight.semibold,
+  whiteSpace: "nowrap",
   transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
 });
 globalStyle(`${track}${track} > button[aria-pressed=false]:hover`, {

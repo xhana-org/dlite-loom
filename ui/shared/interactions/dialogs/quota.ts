@@ -9,26 +9,36 @@ export interface QuotaDialogContext {
   /** 보일 에이전트만(quota/format visible). */
   reports: QuotaReport[];
   used: boolean;
-  /** 다시 조회 중인 에이전트. 하나가 도는 동안 다른 조회 버튼은 잠긴다. */
+  /** 다시 조회 중인 에이전트("*"는 전체). 하나가 도는 동안 다른 조회 버튼은 잠긴다. */
   busy: string | null;
+  /** 초기화 알림이 켜진 창 키 집합(`${agent}:${scope}:${label}`). */
+  alerts?: ReadonlySet<string>;
+  /** 디바운스 안내 등 상단 경고 배너 글. */
+  notice?: string;
   choose: (used: boolean) => void;
   refresh: (agent: string) => void;
+  refreshAll: () => void;
+  toggleAlert?: (key: string) => void;
+  reorder?: (order: string[]) => void;
   close: () => void;
 }
-export type QuotaDialogItemId = "show-left" | "show-used" | "close";
+export type QuotaDialogItemId = "refresh-all" | "display-mode" | "close" | "notice";
 export type QuotaDialogSectionId = "agents";
 
 function agentSection(r: QuotaReport, ctx: QuotaDialogContext): DialogSection {
   const refresh: DialogButton = {
     kind: "button",
     id: "refresh",
+    icon: "refresh",
     label: ctx.busy === r.agent ? "조회 중…" : "다시 조회",
     disabled: ctx.busy !== null,
+    spinning: ctx.busy === r.agent,
     run: () => ctx.refresh(r.agent),
   };
   const head = {
     id: r.agent,
     title: r.name,
+    provider: r.agent,
     actions: [refresh],
     aside: r.fetched_at
       ? `${new Date(r.fetched_at * 1000).toLocaleTimeString()} 조회`
@@ -54,14 +64,30 @@ function agentSection(r: QuotaReport, ctx: QuotaDialogContext): DialogSection {
     };
   return {
     ...head,
-    items: r.windows.map((w) => ({
-      kind: "meter",
-      id: `${w.scope ?? ""}:${w.label}`,
-      label: windowName(w),
-      percent: percent(w, ctx.used),
-      level: level(w),
-      aside: resetTime(w)?.concat(" 초기화"),
-    })),
+    items: r.windows.map((w) => {
+      const remaining = Math.round(100 - w.used_pct);
+      const aside = resetTime(w) ?? (remaining >= 100 ? "사용 가능" : undefined);
+      const alertKey = `${r.agent}:${w.scope ?? ""}:${w.label}`;
+      const alertOn = ctx.alerts?.has(alertKey) ?? false;
+      const lowQuota = 100 - w.used_pct < 15;
+      return {
+        kind: "meter",
+        id: `${w.scope ?? ""}:${w.label}`,
+        label: windowName(w),
+        percent: percent(w, ctx.used),
+        level: level(w),
+        aside,
+        action: {
+          kind: "button",
+          id: `notify:${w.scope ?? ""}:${w.label}`,
+          icon: "notify",
+          label: alertOn ? "초기화 알림 끄기" : "초기화 알림 받기",
+          pressed: alertOn,
+          tone: lowQuota ? "emphasis" : undefined,
+          run: () => ctx.toggleAlert?.(alertKey),
+        },
+      };
+    }),
   };
 }
 
@@ -71,23 +97,35 @@ export const QUOTA_DIALOG_SPECS: DialogSpecs<
   QuotaDialogContext
 > = {
   items: {
-    "show-left": (ctx) => ({
+    "refresh-all": (ctx) => ({
       kind: "button",
-      id: "show-left",
-      label: "남음",
-      pressed: !ctx.used,
-      run: () => ctx.choose(false),
+      id: "refresh-all",
+      icon: "refresh",
+      label: ctx.busy === "*" ? "전체 조회 중…" : "전체 다시 조회",
+      disabled: ctx.busy !== null,
+      spinning: ctx.busy === "*",
+      run: ctx.refreshAll,
     }),
-    "show-used": (ctx) => ({
-      kind: "button",
-      id: "show-used",
-      label: "사용됨",
-      pressed: ctx.used,
-      run: () => ctx.choose(true),
+    "display-mode": (ctx) => ({
+      kind: "choice",
+      id: "display-mode",
+      label: "표시 방식",
+      inline: true,
+      options: [
+        { value: "left", label: "남음" },
+        { value: "used", label: "사용됨" },
+      ],
+      value: ctx.used ? "used" : "left",
+      pick: (value) => ctx.choose(value === "used"),
     }),
     close: (ctx) => closeButton(ctx.close),
+    notice: (ctx) =>
+      ctx.notice
+        ? { kind: "note", id: "notice", tone: "warn", text: ctx.notice }
+        : null,
   },
   sections: {
     agents: (ctx) => ctx.reports.map((r) => agentSection(r, ctx)),
   },
+  reorderSections: (ctx) => ctx.reorder,
 };
