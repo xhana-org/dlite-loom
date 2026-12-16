@@ -417,6 +417,27 @@ async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     until("forgotten", || custom(&s).is_empty()).await;
 }
 
+#[tokio::test]
+async fn chosen_model_is_reapplied_when_session_restores() {
+    let data = folder("restore-model");
+    let first = Arc::new(Script { session_id: Some("sid-1".into()), ..Script::default() });
+    let s = sessions(&first, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
+    until("smart", || s.status("tab").unwrap().options[0].current == OptionValue::Choice("smart".into())).await;
+    s.close_all();
+
+    // After restart, resuming re-applies the saved model even if load_session resets to default.
+    let second = script(true);
+    let s2 = sessions(&second, &data);
+    assert!(s2.restore("tab"));
+    until("restored-smart", || {
+        s2.status("tab").is_some_and(|st| st.state == State::Idle && st.options[0].current == OptionValue::Choice("smart".into()))
+    }).await;
+    assert!(second.log().iter().any(|entry| entry == "set model=smart"), "{:?}", second.log());
+}
+
 /// Runs two prompts in a session, then quits the app.
 async fn saved_session(data: &Path, session_id: Option<&str>) {
     let first = Arc::new(Script { session_id: session_id.map(Into::into), ..Script::default() });

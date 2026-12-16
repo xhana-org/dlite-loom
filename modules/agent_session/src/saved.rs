@@ -2,6 +2,7 @@
 //! `turns.jsonl` (frozen turns, one per line, appended as they freeze) and `pending.json` (the
 //! turn in progress, rewritten as it grows). Written only under the session's lock.
 
+use crate::Setting;
 use crate::entry::{AgentEntry, Turn};
 use loom_storage_io::{append_line, replace};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,9 @@ pub(crate) struct Meta {
     pub session: Option<String>,
     #[serde(default)]
     pub epoch: u64,
+    /// Options chosen for this session (e.g. model, thought_level), re-applied on resume.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<Setting>,
 }
 
 /// A session id the agent gave, safe to keep and send back: plain characters, bounded length.

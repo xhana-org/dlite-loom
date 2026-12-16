@@ -60,7 +60,7 @@ pub struct Prompt {
 /// A setting to apply when a new session opens, before its first prompt. `option` is an option's
 /// id or its category (`model`, `thought_level`, …): by category it applies to whichever option
 /// the new session reports for it, so a setting can be picked before the agent ever ran.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Setting {
     pub option: String,
     pub value: OptionValue,
@@ -189,8 +189,9 @@ pub struct Sessions<R: AgentRuntime> {
 enum Opening {
     /// A new session, these settings applied first.
     New(Vec<Setting>),
-    /// The agent's session with this id where the agent can load it, else a new one.
-    Resume(Option<String>),
+    /// The agent's session with this id where the agent can load it, else a new one,
+    /// re-applying saved settings if the resumed/new session does not already hold them.
+    Resume(Option<String>, Vec<Setting>),
 }
 
 impl<R> Sessions<R>
@@ -279,7 +280,7 @@ where
     /// session the tab had; `settings` apply before the first prompt.
     pub fn start(&self, tab: &str, agent: &str, directory: &Path, settings: Vec<Setting>) {
         let shared = lock(&self.tabs).entry(tab.to_owned()).or_insert_with(|| {
-            Shared::new(tab, self, Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0 }, History::default())
+            Shared::new(tab, self, Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone() }, History::default())
         }).clone();
         let generation = {
             let mut inner = shared.lock();
@@ -287,7 +288,7 @@ where
             inner.stop_worker();
             inner.generation += 1;
             inner.history.clear();
-            inner.meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: inner.history.epoch };
+            inner.meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: inner.history.epoch, settings: settings.clone() };
             let fresh = Inner::new(inner.meta.clone(), std::mem::take(&mut inner.history), inner.saved.take());
             let generation = inner.generation;
             *inner = Inner { generation, seq: inner.seq, unsent: std::mem::take(&mut inner.unsent), ..fresh };
@@ -314,19 +315,25 @@ where
                 inner.generation += 1;
                 inner.state = State::Starting;
                 inner.error = None;
-                (inner.generation, inner.meta.session.clone())
+                (inner.generation, inner.meta.session.clone(), inner.meta.settings.clone())
             };
-            self.spawn(&shared, resume.0, Opening::Resume(resume.1));
+            self.spawn(&shared, resume.0, Opening::Resume(resume.1, resume.2));
             return true;
         }
         let Some((saved, meta, turns)) = Saved::restore(&self.dir(tab)) else { return false };
         let history = History::restore(meta.epoch, turns);
         let session = meta.session.clone();
+        let settings = meta.settings.clone();
+        let agent = meta.agent.clone();
         let shared = Shared::new(tab, self, meta, history);
-        shared.lock().saved = Some(saved);
+        {
+            let mut inner = shared.lock();
+            inner.saved = Some(saved);
+            inner.options = lock(&self.cache.saved).options.get(&agent).cloned().unwrap_or_default();
+        }
         let generation = shared.lock().generation;
         lock(&self.tabs).insert(tab.to_owned(), shared.clone());
-        self.spawn(&shared, generation, Opening::Resume(session));
+        self.spawn(&shared, generation, Opening::Resume(session, settings));
         true
     }
 
@@ -402,10 +409,11 @@ where
             (inner.handle.clone().ok_or(AgentError::Ended)?, inner.meta.agent.clone())
         };
         handle.set_option(id, value.view()).await?;
+        shared.lock().remember_setting(id, value.clone());
         if let OptionValue::Choice(choice) = &value {
             self.cache.remember(&agent, id, choice);
-            shared.changed();
         }
+        shared.changed();
         Ok(())
     }
 
@@ -722,6 +730,13 @@ impl<H> Inner<H> {
         }
     }
 
+    fn remember_setting(&mut self, id: &str, value: OptionValue) {
+        let category = self.options.iter().find(|o| o.id == id).and_then(|o| o.category.clone());
+        self.meta.settings.retain(|s| s.option != id && category.as_deref() != Some(s.option.as_str()));
+        self.meta.settings.push(Setting { option: id.to_owned(), value });
+        self.save_meta();
+    }
+
     /// Hands queued prompts back to the composer.
     fn unsend(&mut self) {
         if !self.queue.is_empty() {
@@ -1016,7 +1031,7 @@ where
     shared.changed();
 
     let (settings, opened) = match opening {
-        Opening::Resume(Some(id)) if capabilities.load_session => {
+        Opening::Resume(Some(id), settings) if capabilities.load_session => {
             shared.with(generation, |i| i.replay = if i.history.turns.is_empty() { Replay::Seed } else { Replay::Skip });
             let loaded = handle.load_session(&id, &directory).await;
             shared.with(generation, |i| {
@@ -1036,11 +1051,11 @@ where
                 // The agent no longer has it: a new session, the kept history still shown.
                 Err(_) => handle.new_session(&directory).await,
             };
-            (Vec::new(), opened)
+            (settings, opened)
         }
-        Opening::Resume(_) => {
+        Opening::Resume(_, settings) => {
             shared.with(generation, |i| i.resumed = Some(false));
-            (Vec::new(), handle.new_session(&directory).await)
+            (settings, handle.new_session(&directory).await)
         }
         Opening::New(settings) => (settings, handle.new_session(&directory).await),
     };
@@ -1066,9 +1081,12 @@ where
         }).flatten().unwrap_or(setting.option);
         match handle.set_option(&id, setting.value.view()).await {
             // A typed-in value the agent takes is offered again from then on.
-            Ok(()) => if let OptionValue::Choice(value) = &setting.value {
-                shared.cache.remember(&agent, &id, value);
-            },
+            Ok(()) => {
+                if let OptionValue::Choice(value) = &setting.value {
+                    shared.cache.remember(&agent, &id, value);
+                }
+                shared.with(generation, |i| i.remember_setting(&id, setting.value.clone()));
+            }
             Err(error) => {
                 shared.with(generation, |i| i.error = Some(error));
             }

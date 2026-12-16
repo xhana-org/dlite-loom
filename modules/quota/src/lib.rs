@@ -56,14 +56,18 @@ impl<S: QuotaSource> Meter<S> {
     }
 
     /// Every agent's last answer, reading again each polled agent whose answer is older than the
-    /// configured active poll period.
+    /// configured active poll period when automatic polling is enabled.
     pub fn snapshot(&self) -> Vec<Report> {
-        let mins = loom_policy::store().current().usage.active_poll_minutes.max(2) as u64;
+        self.snapshot_with(loom_policy::store().current().usage)
+    }
+
+    fn snapshot_with(&self, usage: loom_contract::UsageSettings) -> Vec<Report> {
+        let mins = usage.active_poll_minutes.max(2) as u64;
         let max_age = Duration::from_secs(mins * 60).saturating_sub(POLL_JITTER);
         Agent::ALL.iter().zip(&self.slots).map(|(&agent, slot)| {
             let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
             let manual = self.source.on_request(agent);
-            if !manual && slot.at.is_none_or(|at| at.elapsed() >= max_age) {
+            if usage.auto_poll && !manual && slot.at.is_none_or(|at| at.elapsed() >= max_age) {
                 self.read(agent, &mut slot);
             }
             report(agent, manual, &slot, now())
@@ -227,5 +231,27 @@ mod tests {
         assert_eq!(reports.len(), Agent::ALL.len());
         assert_eq!(meter.source.0.load(Ordering::SeqCst), Agent::ALL.len());
         assert_eq!(reports[2].windows.len(), 4);
+    }
+
+    #[test]
+    fn snapshot_skips_fetch_when_auto_poll_is_off() {
+        let meter = Meter::<Fake>::default();
+        let off = loom_contract::UsageSettings {
+            show_used: false,
+            auto_poll: false,
+            active_poll_minutes: 2,
+            idle_poll_minutes: 20,
+        };
+        let reports = meter.snapshot_with(off);
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 0);
+        assert!(reports.iter().all(|r| r.fetched_at.is_none() && r.windows.is_empty()));
+        // Manual refresh still works when auto_poll is off.
+        let manual = meter.refresh("claude").unwrap();
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
+        assert!(!manual.windows.is_empty());
+        // Cached value is still returned by snapshot without fetching again.
+        let cached = meter.snapshot_with(off);
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
+        assert!(!cached[0].windows.is_empty());
     }
 }

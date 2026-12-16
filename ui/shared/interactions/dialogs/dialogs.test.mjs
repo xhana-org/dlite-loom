@@ -47,7 +47,7 @@ test("parseCount takes whole numbers within limits", () => {
 });
 
 const settings = (over) => ({
-  values: { "chat.historyLines": 5000, "usage.showUsed": false }, rules: [], problem: null,
+  values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
   failure: "", save() {}, close() {}, notify: notify(), app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
@@ -118,6 +118,27 @@ test("settings fields follow the backend's rules and wait for them", () => {
   assert.equal(view.status, "x");
   const waiting = buildSettingsDialog(settings()).sections.filter((s) => s.id !== "notify").flatMap((s) => s.items);
   assert.ok(waiting.every((f) => f.kind === "note" && f.text === "불러오는 중…"));
+});
+
+test("usage poll interval rows collapse when usage.autoPoll is off", () => {
+  const saved = [];
+  const rules = [
+    { key: "usage.showUsed", kind: "toggle", default: false },
+    { key: "usage.autoPoll", kind: "toggle", default: true },
+    { key: "usage.activePollMinutes", kind: "count", min: 2, max: 60, default: 2 },
+    { key: "usage.idlePollMinutes", kind: "count", min: 2, max: 240, default: 20 },
+  ];
+  const usageItems = (autoPoll) =>
+    buildSettingsDialog(settings({
+      rules,
+      values: { "usage.showUsed": false, "usage.autoPoll": autoPoll, "usage.activePollMinutes": 2, "usage.idlePollMinutes": 20 },
+      save: (key, value) => saved.push([key, value]),
+    })).sections.find((s) => s.id === "usage").items;
+  assert.deepEqual(usageItems(true).map((i) => i.id), ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"]);
+  const offItems = usageItems(false);
+  assert.deepEqual(offItems.map((i) => i.id), ["usage.showUsed", "usage.autoPoll"]);
+  offItems.find((i) => i.id === "usage.autoPoll").pick("on");
+  assert.deepEqual(saved, [["usage.autoPoll", true]]);
 });
 
 test("the quota window has one section per agent and locks refresh while one runs", () => {

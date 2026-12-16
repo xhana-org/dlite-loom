@@ -24,6 +24,8 @@ pub const CHAT_SHOW_CACHE_HIT: &str = "chat.showCacheHit";
 pub const CHAT_SHOW_TIMESTAMP: &str = "chat.showTimestamp";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";
+/// Automatically poll agent quota on a schedule (default true).
+pub const USAGE_AUTO_POLL: &str = "usage.autoPoll";
 /// Minutes between automatic quota refreshes while the user is active (default 2).
 pub const USAGE_ACTIVE_POLL_MINUTES: &str = "usage.activePollMinutes";
 /// Minutes between automatic quota refreshes while the user is inactive (default 20).
@@ -75,6 +77,7 @@ pub const KEYS: &[Key] = &[
     Key { key: CHAT_SHOW_CACHE_HIT, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_TIMESTAMP, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
+    Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
     Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
     Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 90 } },
@@ -190,6 +193,7 @@ fn typed(values: &Map<String, Value>) -> Settings {
         },
         usage: UsageSettings {
             show_used: toggle(values, USAGE_SHOW_USED),
+            auto_poll: toggle(values, USAGE_AUTO_POLL),
             active_poll_minutes: count(values, USAGE_ACTIVE_POLL_MINUTES),
             idle_poll_minutes: count(values, USAGE_IDLE_POLL_MINUTES),
         },
@@ -351,6 +355,7 @@ mod tests {
     fn defaults_when_missing_or_mistyped() {
         assert_eq!(defaults().chat.history_lines, 5_000);
         assert!(!defaults().usage.show_used);
+        assert!(defaults().usage.auto_poll);
         assert_eq!(defaults().terminal, TerminalSettings { columns: 90, rows: 70, font_size: 14, line_height: 160 });
         assert_eq!(read(&json!({"terminal":{"columns":120}})).terminal.columns, 120);
         let settings = read(&json!({"chat": {"historyLines": "lots"}, "usage": {"showUsed": 1}}));

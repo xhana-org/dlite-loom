@@ -11,6 +11,7 @@ export type SettingValues = {
   "chat.showCacheHit": boolean;
   "chat.showTimestamp": boolean;
   "usage.showUsed": boolean;
+  "usage.autoPoll": boolean;
   "usage.activePollMinutes": number;
   "usage.idlePollMinutes": number;
   "terminal.columns": number;

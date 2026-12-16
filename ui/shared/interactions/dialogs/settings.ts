@@ -210,7 +210,17 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
         id: group.id,
         title: group.title,
         icon: group.icon,
-        items: group.rows.map((row) => settingItem(row, ctx)),
+        items: group.rows
+          .filter((row) => {
+            if (
+              (row.key === "usage.activePollMinutes" || row.key === "usage.idlePollMinutes") &&
+              !ctx.values["usage.autoPoll"]
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((row) => settingItem(row, ctx)),
       })),
     mobile: (ctx) =>
       ctx.app

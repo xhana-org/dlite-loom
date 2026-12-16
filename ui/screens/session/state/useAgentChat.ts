@@ -27,10 +27,27 @@ import { ensureRegistry, refreshRegistry, registry } from "./agentRegistry";
 import { EMPTY, keep, type Held } from "./chatHistory";
 import { chatRoles, STANDALONE } from "./newChat";
 
-/** What the last start picked, for the next tab's start panel. */
-let lastAgent = "";
-let lastRole = STANDALONE;
-const lastPicks: Record<string, Record<string, OptionValue>> = {};
+/** What the last start picked, for the next tab's start panel (persisted in localStorage). */
+const LAST_PICK_KEY = "loom.lastAgentPick";
+type SavedPick = { agent?: string; role?: string; picks?: Record<string, Record<string, OptionValue>> };
+function readLastPick(): SavedPick {
+  try {
+    const raw = localStorage.getItem(LAST_PICK_KEY);
+    return raw ? (JSON.parse(raw) as SavedPick) : {};
+  } catch {
+    return {};
+  }
+}
+const restoredPick = readLastPick();
+let lastAgent = typeof restoredPick.agent === "string" ? restoredPick.agent : "";
+let lastRole = typeof restoredPick.role === "string" ? restoredPick.role : STANDALONE;
+const lastPicks: Record<string, Record<string, OptionValue>> =
+  restoredPick.picks && typeof restoredPick.picks === "object" ? { ...restoredPick.picks } : {};
+function saveLastPick() {
+  try {
+    localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ agent: lastAgent, role: lastRole, picks: lastPicks }));
+  } catch {}
+}
 
 export interface AgentChatOptions {
   tab: () => string;
@@ -211,6 +228,7 @@ export function useAgentChat(options: AgentChatOptions) {
       lastAgent = picked.key;
       lastPicks[picked.key] = chosen;
       lastRole = role();
+      saveLastPick();
       setPendingRole(() => role() === STANDALONE ? null : role());
       void read();
     } catch (e) {

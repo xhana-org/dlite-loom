@@ -51,22 +51,31 @@ export function StatusBar() {
     quotaSnapshot()
       .then(next => {
         const doneAt = Date.now();
-        lastAllFetch = doneAt;
-        for (const r of next) if (!r.manual) lastAgentFetch.set(r.agent, doneAt);
+        if (next.some(r => !r.manual && r.fetched_at !== null)) {
+          lastAllFetch = doneAt;
+          for (const r of next) if (!r.manual && r.fetched_at !== null) lastAgentFetch.set(r.agent, doneAt);
+        }
         setReports(() => next);
       })
       .catch(console.error)
       .finally(() => { loading = false; });
   };
   createEffect(
-    () => [setting("usage.activePollMinutes"), setting("usage.idlePollMinutes")] as const,
-    ([activeMins, idleMins]) =>
-      everyWithActivity(
+    () => [setting("usage.autoPoll"), setting("usage.activePollMinutes"), setting("usage.idlePollMinutes")] as const,
+    ([autoPoll, activeMins, idleMins]) => {
+      if (!autoPoll) {
+        if (!reports().length) {
+          quotaSnapshot().then(next => setReports(() => next)).catch(console.error);
+        }
+        return;
+      }
+      return everyWithActivity(
         Math.max(MIN_AUTO_POLL_MINUTES, activeMins) * 60_000,
         Math.max(MIN_AUTO_POLL_MINUTES, idleMins) * 60_000,
         load,
         lastLoadAt,
-      ),
+      );
+    },
   );
   function guardCooldown(lastAt:number, now:number) {
     const elapsed = now - lastAt;
