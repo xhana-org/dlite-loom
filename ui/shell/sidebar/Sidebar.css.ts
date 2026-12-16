@@ -74,6 +74,12 @@ rule(`${title}::after`, {
   height: stroke[1],
   background: tint(color.text, 14),
 });
+rule(`${title}[data-has-nav]`, {
+  justifyContent: "space-between",
+  gap: space[2],
+  paddingInlineStart: 0,
+});
+rule(`${title}[data-has-nav]::after`, { display: "none" });
 rule(`${title} h2`, {
   margin: `0 0 0 ${space[2]}`,
   color: color.text,
@@ -89,6 +95,28 @@ rule(list, {
   flex: 1,
   minHeight: 0,
 });
+export const footer = style({});
+rule(footer, {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
+  gap: space[1],
+  flex: "0 0 auto",
+  padding: `${space[2]} ${space[3]}`,
+});
+rule(`${footer} button`, {
+  ...bare,
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
+  flexShrink: 0,
+  borderRadius: radius.lg,
+  color: color.textMuted,
+  transition: `background ${ease}, color ${ease}`,
+});
+rule(`${footer} button:hover:enabled`, { background: hover, color: color.text });
+rule(`${footer} button:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
 export const workspace = style({});
 rule(workspace, {
   margin: `${space[1]} ${space[2]} 0`,

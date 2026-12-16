@@ -1,5 +1,6 @@
 import { can } from "../../services/host";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
 import type { Layout } from "../../services/workspaces";
 import { holdPress, openMenu } from "../../shared/interactions/contextMenu";
@@ -54,6 +55,10 @@ export function Sidebar(props:{
   /** Shows a tab (switches to the session screen). */
   openTab:(tab:string, keepDrawer?:boolean)=>void;
   dismissDrawer?:()=>void;
+  /** Optional nav slot replacing the "Workspace" heading and divider line (used in compact/mobile mode). */
+  headerNav?:JSX.Element;
+  /** Optional footer actions aligned to the bottom-right (e.g. mobile settings). */
+  footer?:JSX.Element;
   /** Activity dots by tab id. */
   activity:Record<string, ops.TabActivity>;
   /** Last response timestamps (epoch ms) by tab id. */
@@ -187,11 +192,16 @@ export function Sidebar(props:{
     else if (e.key === "End") { e.preventDefault(); applyScale(MAX_SCALE, true); }
   }
 
+  const headerNav = createMemo(() => props.headerNav);
+  const footer = createMemo(() => props.footer);
+
   return <>
     <aside ref={el => { aside = el; el.style.setProperty("--sidebar-scale", String(currentScale)); }}
       id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
-    <header class={css.title}>
-      <h2>Workspace</h2>
+    <header class={css.title} data-has-nav={headerNav() ? "" : undefined}>
+      <Show when={headerNav()} fallback={<h2>Workspace</h2>}>
+        {nav => nav()}
+      </Show>
       <button class={css.icon} data-tip="폴더로 새 워크스페이스" aria-label="새 워크스페이스"
         disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><FolderPlus/></button>
@@ -287,6 +297,9 @@ export function Sidebar(props:{
         </li>}
       </For>
     </ul>
+    <Show when={footer()}>
+      {content => <footer class={css.footer}>{content()}</footer>}
+    </Show>
   </aside>
   <button type="button" class={css.resizeHandle} role="separator" aria-orientation="vertical"
     aria-label="사이드바 너비 조정" aria-valuemin={100} aria-valuemax={130} aria-valuenow={Math.round(widthScale() * 100)}

@@ -10,7 +10,7 @@ import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
 import { importDocuments, watchDropZone } from "../services/external";
 import type { FileData } from "../services/files";
-import { can, watchRecord } from "../services/host";
+import { can, currentStatus, watchRecord } from "../services/host";
 import { closeAgent, deleteAgent } from "../services/agents";
 import { close as closeTerminal } from "../services/terminal";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
@@ -23,12 +23,16 @@ import { followDrawerDrag, type DrawerPull } from "../shared/interactions/drawer
 import { setting, startSettings } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
 import { responsive } from "../shared/tokens/responsive";
+import Menu from "@lucide/solid/icons/menu";
+import Settings from "@lucide/solid/icons/settings";
+import Smartphone from "@lucide/solid/icons/smartphone";
 import { StatusBar } from "./footer/StatusBar";
 import { offerInstall } from "./install/offerInstall";
 import * as css from "./MainShell.css";
+import { ScreenNav, type Screen } from "./nav/ScreenNav";
 import { Sidebar } from "./sidebar/Sidebar";
 import * as tabs from "./sidebar/workspaces";
-import { TitleBar, type Screen } from "./titleBar/TitleBar";
+import { TitleBar } from "./titleBar/TitleBar";
 
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
@@ -88,7 +92,6 @@ export function MainShell() {
   // Tabs shown in this run: a restored tab starts its shell, or brings its agent session back, when first opened.
   const [opened, setOpened] = createSignal<string[]>([]);
   const picked = createMemo(() => { const l = layout(); return l ? tabs.current(l) : null; }, { name: "MainShell.picked" });
-  const [connection, setConnection] = createSignal({ tab: "", status: "" });
   const shownTab = () => picked()?.tab?.id ?? null;
 
   // Sidebar dots by tab; `dots` is the same value outside signals (UI 4-2).
@@ -322,9 +325,13 @@ export function MainShell() {
       e.preventDefault();
       if (can("manage") && e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
     }}>
-    <TitleBar status={mobile() && screen() === "session" && connection().tab === shownTab() ? connection().status : ""}
-      screen={screen()} drawer={drawer()} toggleDrawer={() => setDrawer(open => !open)}
-      select={value => { dismiss(); setScreen(() => value); }} openSettings={openSettings} openRemote={openRemote} />
+    <Show when={!mobile()}>
+      <TitleBar
+        nav={<ScreenNav screen={screen()} select={value => setScreen(() => value)} />}
+        openSettings={openSettings}
+        openRemote={openRemote}
+      />
+    </Show>
     <div hidden={!editing()}>
       <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())} /></Firewall>
     </div>
@@ -334,10 +341,22 @@ export function MainShell() {
     </Show>
     <div ref={panes} class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
       onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
+      <Show when={mobile() && !drawer()}>
+        <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
+          aria-controls="workspace-list" onClick={() => setDrawer(() => true)}><Menu /></button>
+      </Show>
       <Show when={drawer() || pulling()}><div class={css.shade} onClick={dismiss} /></Show>
-      <Show when={layout() && (!editing() || mobile()) ? layout() : null}>{current =>
+      <Show when={layout()}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
-          dismissDrawer={mobile() ? dismiss : undefined} activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
+          dismissDrawer={mobile() ? dismiss : undefined}
+          headerNav={mobile() ? <ScreenNav screen={screen()} variant="compact" select={value => setScreen(() => value)} /> : undefined}
+          footer={mobile() ? <>
+            <Show when={currentStatus().principal.kind === "local"}>
+              <button type="button" aria-label="원격 접근" data-tip="원격 접근" onClick={() => { dismiss(); openRemote(); }}><Smartphone /></button>
+            </Show>
+            <button type="button" aria-label="설정" data-tip="설정" onClick={() => { dismiss(); openSettings(); }}><Settings /></button>
+          </> : undefined}
+          activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
       </Show>
       <div inert={w.state.opening || drawer()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
@@ -349,7 +368,7 @@ export function MainShell() {
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-                  compact={mobile()} onStatus={status => setConnection(() => ({ tab, status }))}
+                  compact={mobile()} onStatus={() => {}}
                   command={commands()[tab] ?? null}
                   onCommandSent={() => setCommands(all => { const { [tab]: _, ...rest } = all; return rest; })} /></Firewall>
               </Show>

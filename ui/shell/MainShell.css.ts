@@ -7,7 +7,7 @@ import { responsive } from "../shared/tokens/responsive";
 import { panelColors, vars } from "../shared/tokens/theme.css";
 import { nav } from "./titleBar/TitleBar.css";
 
-const { color, font, radius, contrast, stroke, motion, icon, space, zIndex } = vars;
+const { color, font, radius, contrast, stroke, motion, icon, space, size, shadow, zIndex } = vars;
 
 export { layout };
 export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
@@ -21,6 +21,19 @@ export const shade = style({
   touchAction: "none",
   transition: `opacity ${motion.duration.base} ${motion.ease.out}`,
   selectors: { "[data-pull] > &": { opacity: "var(--pull)", transition: "none" } },
+  "@media": { [responsive.mediumUp]: { display: "none" } },
+});
+export const drawerTrigger = style({
+  position: "absolute",
+  top: space[2.5],
+  left: space[2.5],
+  zIndex: zIndex.above,
+  display: "grid",
+  placeItems: "center",
+  width: size[10],
+  height: size[10],
+  color: color.text,
+  vars: panelColors,
   "@media": { [responsive.mediumUp]: { display: "none" } },
 });
 export const noTab = style({
@@ -127,6 +140,16 @@ globalStyle(button + "[aria-pressed=true]", {
 globalStyle(`${layout} button[aria-label] > svg.lucide${scope}`, {
   width: icon.sm,
   height: icon.sm,
+});
+globalStyle(`${layout} button.${drawerTrigger}`, {
+  padding: 0,
+  background: color.raised,
+  border: `${stroke[1]} solid ${color.border}`,
+  boxShadow: shadow.float,
+});
+globalStyle(`${layout} button.${drawerTrigger}[aria-label] > svg.lucide`, {
+  width: icon.lg,
+  height: icon.lg,
 });
 
 const controls =
