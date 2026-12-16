@@ -46,14 +46,14 @@ const textSizes = [
     space: spaceRow([2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 48, 56]),
   },
   {
+    font: { xs: fluid(13, 14), sm: fluid(15, 16), base: fluid(17, 19) },
+    icon: { sm: "14px", md: "17px", lg: "18px" },
+    space: spaceRow([2, 4, 7, 9, 11, 13, 15, 17, 22, 26, 35, 52, 61]),
+  },
+  {
     font: { xs: fluid(14, 15), sm: fluid(16, 17), base: fluid(18, 20) },
     icon: { sm: "15px", md: "18px", lg: "19px" },
     space: spaceRow([2, 5, 7, 9, 12, 14, 16, 19, 23, 28, 37, 56, 65]),
-  },
-  {
-    font: { xs: fluid(16, 17), sm: fluid(18, 19), base: fluid(20, 22) },
-    icon: { sm: "17px", md: "20px", lg: "21px" },
-    space: spaceRow([3, 5, 8, 11, 13, 16, 19, 21, 27, 32, 43, 64, 75]),
   },
 ];
 const standard = textSizes[1]!;
@@ -70,7 +70,7 @@ export const themeClass = createTheme(vars, {
   scheme: "dark",
   panel: {
     bg:"#1A1818", surface:"#272423", text:"#eeeae3", textMuted:"#b5afa6",
-    border:"#181715", raised:"#34312d", selected:"#403b35",
+    border:"#181715", raised:"#302E2C", selected:"#403b35",
   },
   contrast: { text:"#ffffff", muted:"#e8e6e0", line:"#b9b6af", focus:"#a1ffe0" },
   color: {
@@ -87,7 +87,7 @@ export const themeClass = createTheme(vars, {
     gold: "#ebbe79",
     violet: "#bd9df9",
     line: "#514c45",
-    hover: "#3F423C",
+    hover: "#363434",
     active: "#4D4645",
     focus: "#91ebcf",
     ink: "#2B2727",

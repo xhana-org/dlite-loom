@@ -64,7 +64,8 @@ export function ChatView() {
   const folds = new Map<HTMLDetailsElement, Animation>();
   let foldRevision = 0;
   let pinned = true;
-  const atEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
+  const distanceFromEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+  const atEnd = () => distanceFromEnd() < 120;
 
   function releaseFold(details: HTMLDetailsElement) {
     folds.get(details)?.cancel();
@@ -149,7 +150,13 @@ export function ChatView() {
     const shrink = new ResizeObserver(() => {
       const was = lastHeight;
       lastHeight = feed.clientHeight;
-      if (feed.clientHeight < was && pinned) feed.scrollTop = feed.scrollHeight;
+      if (feed.clientHeight < was) {
+        const beforeDist = feed.scrollHeight - feed.scrollTop - was;
+        if (pinned || beforeDist < Math.max(160, was * 0.3)) {
+          feed.scrollTop = feed.scrollHeight;
+          pinned = true;
+        }
+      }
     });
     feed.addEventListener("scroll", noteEnd, { passive: true });
     shrink.observe(feed);

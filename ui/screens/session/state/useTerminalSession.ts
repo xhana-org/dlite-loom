@@ -37,6 +37,7 @@ export interface TerminalSessionOptions {
 export function useTerminalSession(options: TerminalSessionOptions) {
   const [originalSize, setOriginalSize] = createSignal(false);
   const fitTerminal = () => options.compact() && !originalSize();
+  const [ctrlMod, setCtrlMod] = createSignal(false);
 
   const [terminalFrame, setTerminalFrame] = createSignal<Frame>();
   const [live, setLive] = createSignal(false);
@@ -275,6 +276,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     originalSize,
     toggleOriginalSize: () => setOriginalSize(v => !v),
     fitTerminal,
+    ctrlMod,
+    toggleCtrl: () => setCtrlMod(v => !v),
+    clearCtrl: () => setCtrlMod(() => false),
     terminalFrame,
     live,
     status,

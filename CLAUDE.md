@@ -1,6 +1,6 @@
 # Federated Subscription Architecture — v2
 
-**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST** C:\Users\Future\.xhana-labs\d-light-paseo\skills\SKILLs.yaml
+**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST** C:\Users\Future\AppData\Roaming\xhana.dlightloom\published\default\SKILLs.yaml
 
 ## Preamble
 

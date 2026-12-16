@@ -18,7 +18,20 @@ export function TerminalSurface() {
   const ime = createImeGuard();
   let pinned = true;
 
-  const atEnd = () => surface.scrollHeight - surface.scrollTop - surface.clientHeight < 32;
+  function targetScrollTop(frame = session.terminalFrame()) {
+    if (!frame || !surface.clientHeight) return 0;
+    let last = frame.cursor?.[0] ?? -1;
+    for (let i = frame.rows.length - 1; i > last; i--) {
+      if (frame.rows[i]!.runs.length) { last = i; break; }
+    }
+    if (last < 0) return 0;
+    const line = measure.getBoundingClientRect().height || (frame.rows.length ? surface.scrollHeight / frame.rows.length : 0);
+    return Math.max(0, Math.ceil((last + 1) * line) - surface.clientHeight);
+  }
+  const scrollToActive = (frame = session.terminalFrame()) => {
+    if (surface.clientHeight) surface.scrollTop = targetScrollTop(frame);
+  };
+  const atEnd = () => targetScrollTop() - surface.scrollTop < 32;
   const focus = () => keyboard.focus({ preventScroll: true });
 
   createEffect(() => session.terminalFrame()?.cursor, cursor => {
@@ -31,9 +44,7 @@ export function TerminalSurface() {
     if (!next) return;
     const follow = pinned;
     if (follow) {
-      requestAnimationFrame(() => {
-        if (surface.clientHeight) surface.scrollTop = surface.scrollHeight;
-      });
+      requestAnimationFrame(() => scrollToActive(next));
     }
     // A terminal wider than the pane scrolls sideways to keep the cursor in view while typing.
     if (next.cursor && !session.fitTerminal()) {
@@ -54,7 +65,7 @@ export function TerminalSurface() {
     const follow = atEnd();
     requestAnimationFrame(() => {
       if (session.fitTerminal()) surface.scrollLeft = 0;
-      if (follow) surface.scrollTop = surface.scrollHeight;
+      if (follow) scrollToActive();
     });
   });
 
@@ -108,6 +119,11 @@ export function TerminalSurface() {
     const text = ime.heldKey() === "Enter" ? keyboard.value.replace(/\r?\n$/, "") : keyboard.value;
     keyboard.value = "";
     if (!text) return;
+    if (session.ctrlMod() && text.length === 1 && text.charCodeAt(0) < 128) {
+      session.clearCtrl();
+      void session.write({ Key: { key: text, ctrl: true, alt: false, shift: false } });
+      return;
+    }
     void session.write({ Text: text });
   }
 
@@ -120,7 +136,9 @@ export function TerminalSurface() {
       "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) &&
       !((e.ctrlKey || e.altKey) && e.key.length === 1)) return;
     e.preventDefault();
-    void session.write({ Key: { key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey } });
+    const ctrl = e.ctrlKey || session.ctrlMod();
+    if (session.ctrlMod()) session.clearCtrl();
+    void session.write({ Key: { key: e.key, ctrl, alt: e.altKey, shift: e.shiftKey } });
   }
 
   function endComposition() {
@@ -143,7 +161,7 @@ export function TerminalSurface() {
     const shrink = new ResizeObserver(() => {
       const was = lastHeight;
       lastHeight = surface.clientHeight;
-      if (surface.clientHeight < was && pinned) surface.scrollTop = surface.scrollHeight;
+      if (surface.clientHeight < was && pinned) scrollToActive();
     });
     surface.addEventListener("scroll", noteEnd, { passive: true });
     shrink.observe(surface);

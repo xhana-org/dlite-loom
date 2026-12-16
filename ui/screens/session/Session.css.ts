@@ -3,7 +3,7 @@ import { responsive } from "../../shared/tokens/responsive";
 import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, radius, stroke, space, zIndex } = vars;
+const { color, font, motion, radius, size, stroke, space, zIndex } = vars;
 
 /** The terminal view's text, set on the output from terminal.fontSize and terminal.lineHeight (Terminal.tsx); never a token. */
 export const terminalFontVar = "--terminal-font-size";
@@ -79,20 +79,64 @@ export const dropHint = style({
   background: tint(color.bg, 72),
 });
 
-export const viewTools = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  gap: space[2],
-  paddingBlock: space[1],
+export const zoomButton = style({});
+globalStyle(`${output} button.${zoomButton}`, {
+  position: "absolute",
+  top: space[2],
+  right: space[2],
+  zIndex: zIndex.above,
+  width: size[8],
+  height: size[8],
+  padding: 0,
+  display: "grid",
+  placeItems: "center",
+  borderRadius: radius.full,
+  border: `${stroke[1]} solid ${tint(color.line, 60)}`,
+  background: tint(color.surface, 62),
+  color: color.text,
+  opacity: 0.72,
+  backdropFilter: "blur(6px)",
+  transition: `opacity ${motion.duration.fast} ${motion.ease.standard}, background ${motion.duration.fast} ${motion.ease.standard}`,
+});
+globalStyle(`${output} button.${zoomButton}:is(:hover, :active, :focus-visible)`, {
+  opacity: 1,
+  background: tint(color.raised, 85),
 });
 
-export const viewButton = style({
+export const keyBar = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[1],
+  marginInline: `calc(-1 * clamp(${space[3.5]}, 3vw, ${space[14]}))`,
+  padding: `${space[1]} ${space[2]}`,
+  borderTop: border,
   background: color.surface,
+  overflowX: "auto",
+  scrollbarWidth: "none",
+  touchAction: "pan-x",
+  selectors: { "&::-webkit-scrollbar": { display: "none" } },
+});
+
+export const keyButton = style({});
+globalStyle(`${keyBar} button.${keyButton}`, {
+  flex: "0 0 auto",
+  minWidth: size[8],
+  height: size[8],
+  padding: `0 ${space[2]}`,
+  borderRadius: radius.md,
   border,
-  borderRadius: radius.full,
+  background: color.raised,
   color: color.text,
+  fontFamily: font.family.mono,
   fontSize: font.size.xs,
-  padding: `${space[2]} ${space[3]}`,
-  cursor: "pointer",
+  fontWeight: font.weight.medium,
+  lineHeight: 1,
+  userSelect: "none",
+  touchAction: "manipulation",
+});
+globalStyle(`${keyBar} button.${keyButton}:active`, {
+  background: color.active,
+});
+globalStyle(`${keyBar} button.${keyButton}[aria-pressed=true]`, {
+  borderColor: color.accent,
 });

@@ -2,7 +2,7 @@ import ArrowDownLeft from "@lucide/solid/icons/arrow-down-left";
 import ArrowUpRight from "@lucide/solid/icons/arrow-up-right";
 import Clock from "@lucide/solid/icons/clock";
 import Copy from "@lucide/solid/icons/copy";
-import Target from "@lucide/solid/icons/target";
+import Crosshair from "@lucide/solid/icons/crosshair";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentEntry, ToolCall, ToolContent, TurnUsage } from "../../../services/agents";
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
@@ -28,7 +28,7 @@ const OUTPUT_TOKEN_TIP: TooltipContent = {
 };
 const CACHE_HIT_TIP: TooltipContent = {
   title: "캐시 적중률",
-  icon: Target,
+  icon: Crosshair,
 };
 const ANSWERED_TIP: TooltipContent = {
   title: "마지막 응답",
@@ -135,7 +135,7 @@ export function Message(props: {
             </Show>
             <Show when={setting("chat.showCacheHit") && cacheHit(usage()) !== null}>
               <span class={css.metric} ref={tip(CACHE_HIT_TIP)} aria-label={`캐시 적중률 ${Math.round(cacheHit(usage())! * 100)}%`}>
-                <Target aria-hidden="true" />
+                <Crosshair aria-hidden="true" />
                 {Math.round(cacheHit(usage())! * 100)}%
               </span>
             </Show>

@@ -6,7 +6,7 @@ import {
   type GlobalStyleRule,
 } from "@vanilla-extract/css";
 import { mix, tint } from "../../shared/tokens/color";
-import { vars } from "../../shared/tokens/theme.css";
+import { neutral, vars } from "../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
 
@@ -18,8 +18,8 @@ export const sidebar = style({
   flexDirection: "column",
   minHeight: 0,
   overflow: "hidden",
-  width: layout.sidebar,
-  flex: `0 0 ${layout.sidebar}`,
+  width: `calc(${layout.sidebar} * var(--sidebar-scale, 1))`,
+  flex: `0 0 calc(${layout.sidebar} * var(--sidebar-scale, 1))`,
   borderRight: stroke[1] + " solid " + color.border,
   background: mix(color.surface, 35, color.bg),
   fontSize: font.size.xs,
@@ -35,7 +35,10 @@ export const sidebar = style({
         "[data-pull] &": { visibility:"visible", transform:"translateX(calc((var(--pull) - 1) * 100%))", transition:"none" },
       },
     },
-    [responsive.medium]: { width: layout.sidebarMedium, flexBasis: layout.sidebarMedium },
+    [responsive.medium]: {
+      width: `calc(${layout.sidebarMedium} * var(--sidebar-scale, 1))`,
+      flexBasis: `calc(${layout.sidebarMedium} * var(--sidebar-scale, 1))`,
+    },
   },
 });
 /** Sidebar rules sit under `.sidebar` so they beat the workspace's global `button`/`input` look. */
@@ -151,6 +154,14 @@ export const workspaceIcon = style({
   color: color.accent,
 });
 rule(`${head} ${fold}`, { width: size[6.5] });
+export const countSlot = style({});
+rule(countSlot, {
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+  minWidth: size[8],
+  marginRight: space[0.5],
+});
 export const count = style({});
 rule(count, {
   display: "grid",
@@ -361,4 +372,37 @@ rule(`${dot}[data-state=choice]`, { background: color.gold });
 rule(`${dot}[data-state=done]`, { background: color.accent });
 globalStyle(`${sidebar} ${dot}`, {
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});
+
+export const resizeHandle = style({
+  position: "relative",
+  zIndex: zIndex.above,
+  flex: `0 0 ${size[2]}`,
+  width: size[2],
+  marginInline: `calc(${size[2]} / -2)`,
+  touchAction: "none",
+  userSelect: "none",
+  "@media": { [responsive.compact]: { display: "none" } },
+});
+globalStyle(`button.${resizeHandle}${resizeHandle}`, {
+  padding: 0,
+  marginBlock: 0,
+  border: "none",
+  borderRadius: 0,
+  background: "transparent",
+  cursor: "col-resize",
+  outline: "none",
+});
+globalStyle(`${resizeHandle}::before`, {
+  content: '""',
+  position: "absolute",
+  insetBlock: 0,
+  left: "50%",
+  width: stroke[2],
+  transform: "translateX(-50%)",
+  background: "transparent",
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
+});
+globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before`, {
+  background: neutral.muted,
 });

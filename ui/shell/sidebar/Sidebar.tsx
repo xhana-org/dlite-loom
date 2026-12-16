@@ -19,6 +19,26 @@ import type { TabKind } from "../../services/workspaces";
 const newId = ops.newId;
 const WARN_AFTER_MS = 5 * 60_000;
 const STALE_AFTER_MS = 60 * 60_000;
+const WIDTH_SCALE_KEY = "loom.sidebarScale";
+const MIN_SCALE = 1;
+const MAX_SCALE = 1.3;
+
+function clampScale(value: number): number {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(value * 1000) / 1000));
+}
+function readScale(): number {
+  try {
+    const raw = localStorage.getItem(WIDTH_SCALE_KEY);
+    if (raw == null) return MIN_SCALE;
+    const value = Number(raw);
+    return Number.isFinite(value) ? clampScale(value) : MIN_SCALE;
+  } catch {
+    return MIN_SCALE;
+  }
+}
+function writeScale(value: number) {
+  try { localStorage.setItem(WIDTH_SCALE_KEY, String(value)); } catch {}
+}
 
 const ACTIVITY_LABEL:Record<ops.TabActivity,string> = { busy:"작업 중", choice:"허가를 기다림", done:"새 응답" };
 function Dot(props:{state:ops.TabActivity|undefined}) {
@@ -128,7 +148,48 @@ export function Sidebar(props:{
     const canAdd = props.layout.workspaces.length < ops.MAX_WORKSPACES;
     if(openMenu(e.clientX, e.clientY, buildSidebarMenu({ canAdd, handlers })))e.preventDefault();
   }
-  return <aside id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
+
+  let aside!: HTMLElement;
+  const [widthScale, setWidthScale] = createSignal(readScale());
+  let currentScale = widthScale();
+  const [resizing, setResizing] = createSignal(false);
+  let resizeDrag: { pointer: number; origin: number; baseWidth: number; startScale: number } | undefined;
+
+  function applyScale(next: number, persist = false) {
+    currentScale = clampScale(next);
+    setWidthScale(() => currentScale);
+    aside?.style.setProperty("--sidebar-scale", String(currentScale));
+    if (persist) writeScale(currentScale);
+  }
+  function startResize(e: PointerEvent) {
+    if (resizeDrag || e.button !== 0 || !aside) return;
+    const width = aside.getBoundingClientRect().width;
+    if (width <= 0) return;
+    resizeDrag = { pointer: e.pointerId, origin: e.clientX, baseWidth: width / currentScale, startScale: currentScale };
+    setResizing(() => true);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function moveResize(e: PointerEvent) {
+    if (!resizeDrag || resizeDrag.pointer !== e.pointerId) return;
+    applyScale(resizeDrag.startScale + (e.clientX - resizeDrag.origin) / resizeDrag.baseWidth);
+  }
+  function endResize(e: PointerEvent, cancel = false) {
+    if (!resizeDrag || resizeDrag.pointer !== e.pointerId) return;
+    if (cancel) applyScale(resizeDrag.startScale);
+    else writeScale(currentScale);
+    resizeDrag = undefined;
+    setResizing(() => false);
+  }
+  function resizeKeyDown(e: KeyboardEvent) {
+    if (e.key === "ArrowLeft") { e.preventDefault(); applyScale(currentScale - 0.05, true); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); applyScale(currentScale + 0.05, true); }
+    else if (e.key === "Home") { e.preventDefault(); applyScale(MIN_SCALE, true); }
+    else if (e.key === "End") { e.preventDefault(); applyScale(MAX_SCALE, true); }
+  }
+
+  return <>
+    <aside ref={el => { aside = el; el.style.setProperty("--sidebar-scale", String(currentScale)); }}
+      id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
     <header class={css.title}>
       <h2>Workspace</h2>
       <button class={css.icon} data-tip="폴더로 새 워크스페이스" aria-label="새 워크스페이스"
@@ -152,7 +213,6 @@ export function Sidebar(props:{
             <button class={css.name} aria-expanded={w().collapsed ? "false" : "true"}
               title={w().folder ?? "홈 폴더"}>{w().name}</button>
             <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
-            <span class={css.count} aria-label={`탭 ${w().tabs.length}개`}>{w().tabs.length}</span>
             <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
               onClick={e => { e.stopPropagation(); addTab(w().id, undefined, "terminal"); }}><SquareTerminal/></button>
             <button class={css.icon} data-tip="새 에이전트" aria-label="새 에이전트" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
@@ -199,6 +259,11 @@ export function Sidebar(props:{
                         onClick={e => { e.stopPropagation(); props.dismissDrawer?.(); }}><Chevron/></button>
                     </Show>
                     <Show when={!terminal()}>
+                      <Show when={children().length}>
+                        <span class={css.countSlot}>
+                          <span class={css.count} aria-label={`워커 ${children().length}개`}>{children().length}</span>
+                        </span>
+                      </Show>
                       <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 에이전트 추가"
                         disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
                         onClick={e => {
@@ -222,5 +287,12 @@ export function Sidebar(props:{
         </li>}
       </For>
     </ul>
-  </aside>;
+  </aside>
+  <button type="button" class={css.resizeHandle} role="separator" aria-orientation="vertical"
+    aria-label="사이드바 너비 조정" aria-valuemin={100} aria-valuemax={130} aria-valuenow={Math.round(widthScale() * 100)}
+    data-resizing={resizing() ? "" : undefined}
+    onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={e => endResize(e)}
+    onPointerCancel={e => endResize(e, true)} onLostPointerCapture={e => endResize(e, true)}
+    onDblClick={() => applyScale(MIN_SCALE, true)} onKeyDown={resizeKeyDown} />
+  </>;
 }

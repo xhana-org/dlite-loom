@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { divider, horizontalBar } from "../screens/skillBake/Divider.css";
+import { resizeHandle } from "./sidebar/Sidebar.css";
 import { graph } from "../screens/skillBake/SkillBake.css";
 import { layout } from "../screens/skillBake/workspaceParts.css";
 import { responsive } from "../shared/tokens/responsive";
@@ -82,7 +83,7 @@ globalStyle(
 );
 globalStyle(nav, { color: color.text });
 
-const scope = `:where(:not(${graph}, ${graph} *, [role=menu], [role=menu] *, ${divider}, ${horizontalBar}))`;
+const scope = `:where(:not(${graph}, ${graph} *, [role=menu], [role=menu] *, ${divider}, ${horizontalBar}, ${resizeHandle}))`;
 const button = `${layout} button${scope}`;
 globalStyle(`${layout} :is(input,textarea)${scope}`, {
   border: `${stroke[1]} solid transparent`,
