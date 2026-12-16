@@ -12,7 +12,7 @@ use std::sync::Mutex;
 /// Format version written to settings.json. Bump it together with a step in `migrate`.
 pub const VERSION: u64 = 1;
 
-/// Lines the chat history archive keeps per session (default 5000).
+/// Lines an agent session's chat history keeps (default 5000).
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";

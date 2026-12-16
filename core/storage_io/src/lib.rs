@@ -6,9 +6,7 @@ pub enum Record {
     ModelUsage,
     Layouts,
     Window,
-    TerminalPatterns,
     QuotaView,
-    AgentChoices,
     AgentOptions,
     AgentAdapters,
     GitView,
@@ -23,12 +21,10 @@ pub struct AppData(pub PathBuf);
 impl AppData {
     pub fn access<T>(&self, record: Record, operation: impl FnOnce(&Path) -> T) -> T {
         let name = match record {
-            Record::TerminalPatterns => "terminal-patterns.json",
             Record::Layouts => "layouts.json",
             Record::ModelUsage => "model-usage.json",
             Record::Window => "window.json",
             Record::QuotaView => "quota-view.json",
-            Record::AgentChoices => "agent-choices.json",
             Record::AgentOptions => "agent-options.json",
             Record::AgentAdapters => "agent-adapters.json",
             Record::GitView => "git-view.json",

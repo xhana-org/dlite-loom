@@ -37,17 +37,16 @@
 | `FileProbe` | `loom_file` | 로컬 파일 존재 여부 및 속성 조회 |
 | `BundleFile` | `skill_bake` | 내보내기 출력 상대 경로와 완성된 바이트 쌍 |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
-| `Agent` | — | 에이전트 목록의 단일 출처(키, 제품명, 셸 실행명 `launchers`, 실행 명령 파싱 순수 함수). 에이전트 추가 시 이 열거형과 `QuotaSource` 구현만 수정 |
+| `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
 | `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성 |
 | `Settings` | `policy` | 사용자 설정의 정적 타입 표현 |
-| 채팅 기록 프로토콜 | `terminal` | `ChatEntryKind`(user·agent·fold·note·status), `ChatOrigin`(terminal·chat·engine), `ChatInput`·`ChatEntry`·`ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. UI·전송 방식과 무관한 이어받기 형식(§6) |
+| 채팅 기록 프로토콜 | `agent_session` | `ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. 항목 타입과 무관한 확정 턴 이어받기 형식(§6) |
 | 권한 판정 | `remote_access` | `Scope`(`view ⊂ manage`), `Principal`(anonymous·device·local), `Access`(public·device(scope)·local). 권한 판정은 `Principal::allows` 단일 함수로 수행 |
 | `RemoteExposure` | `remote_access` | 루프백 포트를 원격 HTTPS 주소로 노출·철회. 실패 시 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed) 반환 |
 | `Reach<K>` | `remote_access` | 연결 진입 경로 구분(`Local`·`Remote`·`Peer(키)`) |
 | `Link` | `web_host` | 텍스트 메시지 송수신·종료 연결 추상화. WebSocket과 WebRTC DataChannel이 동일 세션·핸드셰이크·권한 검사를 공유 |
 | `PushTransport` | `push` | VAPID 키 생성·공개키 계산·구독 검증(`accepts`)·Web Push 전송. 대상 `PushTarget`(endpoint·p256dh·auth), 결과 `PushSent`(Delivered·Gone·Refused·Failed) |
 | `AgentRuntime` · `AgentHandle` · `AgentSink` | `agent_session` | ACP 에이전트 연결(`connect`: 키로 어댑터 시작·`AgentCapabilities`), 세션 열기(`new_session`·`load_session`, 리플레이는 load 응답 전 업데이트로), `prompt`→`TurnEnd`(`StopReason`·`TurnUsage`), `cancel`(대기 권한 일괄 거절), `set_option`(`ConfigValue`), 권한 `answer`. 진행 상황은 모듈이 구현한 `AgentSink`가 `AgentUpdate`(Chunk·Tool·Plan·Usage·Options·Commands·Title·Permission·Ended)로 순서대로 수신. 값은 빌린 뷰이며 뷰만 렌더링하는 값(도구 호출 내용·plan·비텍스트 블록)은 ACP 원문 JSON. 설정 옵션은 `category`(`model`·`thought_level`·`mode`·`speed`)로 의미를 구분. 오류 `AgentError`(Missing·SignedOut·Refused·Ended·Failed) |
-| `AgentSessions` | `terminal` | 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 CLI 로그에서 추적해 마지막 모델·effort·기록 시각과 프롬프트별 도구 호출(`AgentCall`: 이름·입력·결과) 반환 |
 
 ### 도메인 모듈 (`modules/`)
 
@@ -85,17 +84,8 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `modules/terminal → Shell ← local_shell::LocalShell` | 데스크톱 셸 PTY 열기(시작 폴더, 없거나 사라졌으면 홈)·크기 조절·입출력 |
-| 6-6 | `app → loom_terminal::Console` | `terminal_start`·`terminal_frame`·`terminal_input`·`terminal_close`·`terminal_rest`(읽을 내용이 없으면 다음 셸 출력 시 `terminal-wake` 1회 예약). 탭 ID별 세션 최대 64개(초과 시 `sessions` 거절), 세션별 셸·화면·채팅 속도·대기열 독립, 공용 화면 기록 512행, 쓰기 큐 64건(사용자 입력 초과 시 거절, 응답은 대기). `terminal_start`는 탭의 워크스페이스 폴더에서 셸 시작 |
-| 6-6 | `app → Console::open_link + loom_file::terminal_link` | `terminal_link`: 현재 프레임의 링크 검증 후 로컬 UTF-8 소스 미리보기(최대 2 MiB) 또는 HTTP(S) 브라우저 열기 |
-| 6-6 | `app → AppData → read_seeded_json + load_patterns` | `terminal-patterns.json` v1을 첫 세션 시작 시 앱 데이터 폴더에 생성. `notices`·`options`·`navigation`·`answers`는 상호작용 인식용 Rust 정규식 배열(에이전트 실행 명령 인식은 `Agent::from_command`, 구버전 `launchers` 무시), 재시작 시 적용. 로드·컴파일 실패 시 사용자 파일 보존 후 내장 데이터 사용 |
-| 6-6 | `app → AppData + loom_file + CustomAgents` | `agent_catalog`·`save_agent_entry`·`save_agent_choice`: 채팅 드롭다운 데이터. 내장 목록은 `modules/terminal/assets/agent-launch.json`(`model`·`effort`의 `{}` 치환, 세션 내 전환 명령 `switch_model`·`switch_effort`, 모델별 effort 목록)으로 앱 업데이트 시 갱신. 사용자 정의 프로바이더(셸 명령 한 단어)·모델과 최근 실행 선택(최신 16개, 시작 패널 정렬 기준)은 `agent-choices.json`(프로바이더 32개·프로바이더당 모델 64개). 값은 따옴표 없이 모든 셸에서 단일 토큰으로 읽히는 문자(영문·숫자·`. _ - : /`, `-` 시작 금지)만 허용 |
-| 6-6 | `app → Console::input(Launch)` | 셸 프롬프트(OSC 133)가 보이고 입력 중인 명령이 없을 때만 시작 패널 선택으로 CLI 실행 명령 입력(출처 `engine`, 실행 선택 및 알려진 모델·effort 갱신). 프롬프트 부재 시 `launch`, 입력 중이면 `draft`, 명령줄 불가 값이면 `choice` 오류. 프롬프트 상태는 `terminal_frame.shell_prompt`로 전달 |
-| 6-6 | `app → Console::input(Switch)` | 실행 중인 에이전트의 모델·effort 변경 시 다음 전송 전에 CLI 전환 명령을 선행 삽입. 조건: 입력칸이 비고 출력이 1.5초 정지(작업 중·초안 존재 시 대기). 대기 중 전송은 전환 뒤에 줄 서며, 이후 입력칸이 비면 줄 간격 0.7초로 순차 입력(90초 초과 시 포기). 대화 전 메뉴(폴더 신뢰·업데이트) 응답은 즉시 전달하며 90초에서 제외. 미전송 메시지는 `terminal_frame.unsent`(`seq`, `texts`)로 반환해 입력창 복원. 현재 실행 선택으로 되돌리면 대기 전환 취소. 전환 명령이 없는 변경은 무시. 채팅 입력·드롭다운은 에이전트를 새로 띄우지 않음(Launch 전용). 상태는 `terminal_frame.agent`(대기 전환 포함)와 `agent_wait`(`applying`·`busy`·`draft`)로 노출 |
-| 6-6 | `app → Console::follow` | 셸 마크 명령줄이 에이전트를 실행하면 프로바이더는 즉시, 모델·effort는 에이전트 로그 첫 턴부터 `terminal_frame.agent`에 반영(터미널 `/model` 입력도 다음 턴 로그로 추적). 마지막 실행·전환 이전 로그, 대기 전환 존재 시, 한 단어가 아닌 값은 무시. 미확인 항목은 `terminal_frame.agent_known`으로 표시해 UI에 '알 수 없음' 노출 |
-| 6-1 | `modules/terminal → AgentSessions ← agent_sessions::AgentLogs` | `terminal_frame`에서 세션당 2초마다 `Console::follow`에 주입. **Codex:** `sessions/YYYY/MM/DD/rollout-*.jsonl` 중 첫 줄 `session_meta`의 cwd·timestamp가 일치하는 가장 이른 세션의 마지막 `turn_context`(model·effort). **Claude Code:** `projects/*/*.jsonl` 중 첫 줄들의 cwd·timestamp가 일치하는 세션의 마지막 assistant 줄 `message.model`(서브에이전트·`<synthetic>` 제외, effort 미기록). **Antigravity:** 로그 없음. 찾은 파일은 캐시해 이후 끝에서 역순 읽기. 턴별 도구 호출(요청 시에만, 파일 끝 64 MiB): Claude Code는 텍스트 user 줄=프롬프트, assistant `tool_use`=호출, user `tool_result`(id 매칭)=결과; Codex는 `user_message`=프롬프트, `…_call`=호출, `…_call_output`(`call_id` 매칭)=결과. 입력은 `키: 값` 줄 형식, 결과는 40줄·4000자 제한 |
-| 6-6 | `app → Console::chat` | `terminal_chat(tab, cursor)`: 커서 이후 확정 턴과 변경 시에만 살아 있는 꼬리 프레임 반환(§6). 원격 리더도 `Console::chat_reader`의 `ChatStore::read`를 동일 커서로 호출 |
-| 6-6 | `app → Console::activity + AgentLogs` | `terminal_activity(tab, turn)`: 마지막 에이전트 실행(프롬프트 복귀 후 포함) 이후의 제출과 로그 프롬프트를 공백 제거 문자열로 순서대로 매칭해 도구 호출 반환. 로그 없거나 미기록 제출(슬래시 명령·메뉴 답)은 `null` |
-| 6-6 | `app → Console::input` | `QueueReport`로 세션별 완료보고 대기(64건·본문 합계 60 KiB, 초과 시 거절), `SendReports`로 클릭 시점까지 일괄 전송. PTY 쓰기 완료 시 해당 묶음 제거, `terminal_frame.reports`에 대기 수·진행·복원 상태 제공 |
+| 6-6 | `app → loom_terminal::Console` | 터미널 탭 셸: `terminal_start`(탭의 워크스페이스 폴더)·`terminal_frame(tab, revision)`(리더가 가진 리비전 이후 바뀐 화면, 앞쪽 동일 행은 `prefix`로 생략, 그대로면 `null`)·`terminal_input`(다른 기기가 5초 내 입력 중이면 `held`)·`terminal_close`·`terminal_rest(tab, revision)`(화면이 리더의 리비전 그대로면 다음 셸 출력 시 `terminal-wake` 1회 예약). 탭 ID별 세션 최대 64개(`sessions` 거절), 화면 기록 512행, 쓰기 큐 64건(초과 입력 `busy`). `Frame.shell_prompt`는 셸 마크(OSC 133) 기준 프롬프트 표시 여부 |
+| 6-6 | `app → Console::open_link + loom_file::terminal_link` | `terminal_link`: 현재 화면에 링크로 보이는 대상만 로컬 UTF-8 소스 미리보기(최대 2 MiB) 또는 HTTP(S) 브라우저 열기 |
 | 6-6 | `app → local_shell::quote_paths` | `terminal_drop_text`: 드롭 경로를 로컬 셸 규칙으로 인용(Windows PowerShell은 필요 시 큰따옴표, `$`·백틱 포함 시 작은따옴표 / POSIX·fish는 작은따옴표). 공백 구분·끝 공백, 제어 문자·비 UTF-8 제외. 채팅은 커서 삽입, 터미널은 단일 Paste |
 
 #### 에이전트 세션 (ACP)
@@ -315,41 +305,34 @@
 ### 설정 API 및 키 추가 절차
 
 * **백엔드:** `loom_policy::store().current().chat.history_lines`로 읽고, 변경 감지는 `store().subscribe(...)`(등록 시 1회 + 로드/저장 시 호출, 콜백 내 재구독 금지)를 사용한다.
-* **프론트엔드:** `state/settings.ts`의 `setting("chat.historyLines")`와 `changeSetting(key, value)`를 사용한다.
+* **프론트엔드:** `state/settings.ts`의 `setting("terminal.columns")`와 `changeSetting(key, value)`를 사용한다.
 * **새 키 추가:** `loom_contract::Settings` 필드 추가 → `loom_policy::KEYS` 정의(기본값·한도) → `typed()` 매핑 → `ui/services/settings.ts` `SettingValues` 타입 → `settings/catalog.ts` 항목 등록. 스키마 변경 시 `VERSION`을 올리고 `migrate` 단계를 추가한다.
 
 ---
 
 ## 6. 채팅 기록 보관소
 
-구현 위치는 `modules/terminal/src/display/archive.rs`, 스키마는 `core/contract`(소유자 `terminal`)이며 데이터 소스는 단일 터미널 화면이다. 지나간 대화를 턴 단위로 확정(굳히기)해 데스크톱·원격 등 여러 리더가 동일한 기록을 이어받도록 한다.
+구현 위치는 `modules/agent_session`(`store.rs`·`saved.rs`), 스키마는 `core/contract`(소유자 `agent_session`)이며 데이터 소스는 ACP 세션 업데이트다. 지나간 대화를 턴 단위로 확정해 데스크톱·원격 등 여러 리더가 같은 기록을 이어받고, 앱을 다시 켜도 같은 기록을 본다.
 
 ### 턴과 항목 구조
 
-전송 번호가 턴을 식별한다. 터미널에 입력 에코가 보이면 그 줄부터 다음 입력 전까지를 한 턴으로 묶고, 에코가 보이지 않으면 전송 기록에서 입력 항목을 복원한다. 채팅 화면은 전송 번호와 턴 내 항목 순번(빈 줄·편집창 제외)으로 상세 내용을 연결한다.
+프롬프트 하나가 턴 하나다. 항목(`AgentEntry`)은 ACP 업데이트를 그대로 옮긴 것이며 화면을 다시 해석하지 않는다.
 
-| 종류 (`ChatEntryKind`) | 의미 | 생성 출처 |
-| --- | --- | --- |
-| `user` | 사용자 입력 | 전송 기록의 PTY 원문과 출처를 `input`에 저장 |
-| `agent` | 에이전트 본문 | 그 외 출력 블록 |
-| `fold` | 접을 수 있는 블록(도구 실행 등) | 들여쓴 흐린 줄 묶음 |
-| `note` | 한 줄 요약("Read 1 file", 경과 시간 등) | 전체가 흐린 블록 |
-| `status` | 상태·진행 표시 | 입력칸 아래 상태 줄, 진행률 |
+| 종류 | 의미 |
+| --- | --- |
+| `user` | 보낸 프롬프트(텍스트·첨부 경로) |
+| `message` · `thought` | 에이전트 본문·생각 청크(연속 청크는 한 항목으로 합침) |
+| `content` | 텍스트 외 블록(이미지 등) ACP 원문 |
+| `tool` | 도구 호출(상태·제목·종류·위치·내용·입력·출력), 같은 id의 갱신은 같은 항목에 반영 |
+| `plan` | 계획 항목 목록(갱신 시 교체) |
+| `new_session` | 외부 세션 재개에 실패해 새 추론 세션으로 시작했다는 표시(이전 대화를 에이전트가 기억하지 못함) |
+| `end` | 턴 끝: 멈춘 이유·토큰 사용량·소요 시간 |
 
-* **부가 메타데이터:** 각 항목은 화면 모양 `shape`, 세션 기준 첫 줄 번호 `line`, 원래 행 `rows`, 머리 행 수 `heading`을 가진다. 살아 있는 꼬리 블록도 동일 분류를 `entry`(빈 줄·프롬프트·후보는 `null`)로, 소속 턴을 `owner`(상단 에코의 제출 번호)로 가진다.
-* **도구 호출 연결:** 요약 문구("Read 1 file", "Worked for 12s")만으로는 실제 파일·명령을 알 수 없으므로 항목에 넣지 않고, 리더 요청 시 `terminal_activity`로 에이전트 로그에서 읽는다(캡처 잠금 외부에서 실행). 한 턴에 요약이 여럿이면 모두 해당 턴의 전체 호출을 보여준다(화면 문구 기반 1:1 추측 매칭 금지).
-* **입력 출처 (`ChatOrigin`):** PTY에 기록한 원문과 함께 `terminal`(터미널 Enter), `chat`(채팅 전송), `engine`(앱 자동 명령: 실행·`/model`·`/effort`)을 저장한다. 필터링·표시 UI는 화면 텍스트를 재추론하지 않고 이 값만 사용한다. 메뉴 선택 키와 접기/펼치기 키는 제출 기록에 남지 않는다.
+### 확정 · 동시성 · 이어받기
 
-### 확정(굳히기) · 동시성 · 이어받기
-
-* **확정 규칙:** 다음 제출의 입력이나 응답이 나타나면 이전 턴을 확정한다. 새 화면에서 이전 내용이 사라졌으면 마지막 관측 응답으로 확정한다. 상세 보기 키로 연 화면은 확정에서 제외한다. 확정 턴은 재렌더링되어도 내용과 번호를 유지한다. 누적 행이 `chat.historyLines`를 넘으면 최신 1턴을 남기고 오래된 턴부터 제거한다. 새 에이전트 시작 등으로 기록을 비우면 `epoch`를 증가시킨다.
-* **동시성 (단일 작성자 · 다중 리더):**
-* 모든 기록은 세션 잠금 안의 `Console::capture`에서만 순차 확정된다.
-* 캡처 완료 시 확정 턴·대화 꼬리·선택 요청·`epoch`·`seq`를 스냅샷으로 묶어 `ChatStore`의 `RwLock<Arc<...>>` 포인터만 원자적으로 교체한다.
-* 리더는 짧은 읽기 잠금으로 `Arc`만 복제한 뒤 잠금 밖에서 응답을 조립한다. 셸/캡처와 리더가 서로를 차단하지 않으며, 리더에게 반쯤 확정된 턴은 노출되지 않는다.
-
-
-* **이어받기 프로토콜:** 리더가 `ChatCursor { epoch, turn, tail }`로 `ChatStore::read`를 호출하면, `ChatUpdate`로 해당 턴 이후 확정 턴, 현재 보관 중인 최구 턴 ID `first`, 새 `seq`를 반환한다. `tail`과 선택 요청 `interaction`은 별도 전송해 선택 이동 중에는 꼬리를 재사용하고 메뉴 영역만 갱신한다(신규 리더는 둘 다 수신). `epoch` 불일치 시 리더는 로컬 턴을 폐기하고 새로 받으며, `first`보다 이전 턴은 용량 초과로 삭제된 것으로 간주한다.
+* **확정 규칙:** 프롬프트가 끝나면(`end`) 그 턴을 확정하고 세션 폴더의 `turns.jsonl`에 한 줄 추가한다(진행 중 턴은 `pending.json`, 세션 정보는 `meta.json`). 확정 턴은 바뀌지 않는다. 누적 줄 수가 `chat.historyLines`를 넘으면 오래된 턴부터 버리고(최신 1턴 유지), 파일에 남은 턴이 보관 턴의 두 배를 넘으면 파일을 다시 쓴다. 새 세션으로 기록을 비우면 `epoch`를 올린다.
+* **동시성 (단일 작성자 · 다중 리더):** 세션 상태 잠금 안에서만 기록을 바꾸고, 33 ms에 한 번 확정 턴·진행 중 턴·`epoch`·`seq`를 스냅샷으로 묶어 `RwLock<Arc<...>>` 포인터만 교체한 뒤 `agent-changed(tab)`을 알린다. 리더는 짧은 읽기 잠금으로 `Arc`만 복제하므로 에이전트 진행과 리더가 서로를 막지 않는다.
+* **이어받기 프로토콜:** 리더가 `ChatCursor { epoch, turn, tail }`로 읽으면 `ChatUpdate`로 그 턴 이후의 확정 턴, 보관 중인 가장 오래된 턴 ID `first`, 새 `seq`, 바뀐 경우에만 진행 중 턴(`tail`)을 받는다. `epoch`가 다르면 리더는 가진 턴을 버리고 새로 받으며, `first`보다 앞선 턴은 용량 초과로 삭제된 것으로 본다.
 
 ---
 
@@ -375,7 +358,7 @@
 
 * **권한 세부 분류:**
 * `view`: 화면·기록·설정·사용량·Git 조회, 본인 기기 푸시 구독·시험 전송.
-* `manage`: PC 폴더 탐색(`host_folders`: 홈·드라이브·현재/상위 폴더·하위 최대 100개), 터미널 시작·입력·닫기·응답·링크, 채팅 선택·설정·배치·레이아웃·이력 저장, 사용량 재조회, Git 폴더·기준·브랜치 변경.
+* `manage`: PC 폴더 탐색(`host_folders`: 홈·드라이브·현재/상위 폴더·하위 최대 100개), 터미널 시작·입력·닫기·링크, 에이전트 세션 시작·재개·프롬프트·취소·권한 응답·설정·첨부·링크·프로바이더 추가, 설정·배치·레이아웃·이력 저장, 사용량 재조회, Git 폴더·기준·브랜치 변경.
 * `local`: 원격 접근 제어(Private/Easy 토글, Easy 사이트, QR, 코드, 요청 승인/거절, 기기 목록·권한 변경·철회).
 
 

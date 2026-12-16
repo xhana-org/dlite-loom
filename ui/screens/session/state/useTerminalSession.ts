@@ -188,7 +188,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
         // Hidden with nothing to type: rest until the shell prints again.
         if (listening && !shown && (commandSent || !options.command?.())) {
           woken = false;
-          if (await rest(options.tab()).catch(() => false)) {
+          if (await rest(options.tab(), revision).catch(() => false)) {
             if (disposed) return;
             if (!woken && !options.active() && !root.clientHeight) {
               resting = true;

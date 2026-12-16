@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EMPTY, keep } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
-import { fitScale, needsGrid, proseContinuations, tableCells, terminalCell } from "../grid/prose.ts";
+import { fitScale, terminalCell } from "../grid/prose.ts";
 
 test("fitting keeps the last column reachable and reverses scroll and fractional scale",()=>{
   assert.equal(fitScale(500,240),1);
@@ -15,50 +15,6 @@ test("fitting keeps the last column reachable and reverses scroll and fractional
     for(const x of [1,columns/2,columns]){
       assert.deepEqual(terminalCell(cell.left+(x-.5)*cell.width,70+cell.height/2,cell),{x,y:21});
     }
-  }
-});
-
-test("a 7 by 7 table reflows without changing the source used for copy or links",()=>{
-  const row=text=>({runs:[{text}],aligned:true});
-  const rows=Array.from({length:7},(_,r)=>row(Array.from({length:7},(_,c)=>r*7+c+1).join("     ")));
-  rows.splice(1,0,row("────  ".repeat(7)));
-  const cells=tableCells(rows);
-  assert.equal(cells.length,7);
-  assert.equal(cells[6][6],"49");
-  assert.ok(rows[0].runs[0].text.includes("     "));
-  assert.equal(tableCells([...rows,row("uneven  row")]),null);
-  assert.equal(tableCells([row("│ a │ b │"),row("└───┴───┘")]),null);
-  assert.equal(tableCells([row("x  ".repeat(15)),row("y  ".repeat(15))]),null);
-  assert.equal(tableCells([row("foo  =  1"),row("bar  =  2"),row("baz  =  3")]),null);
-  assert.equal(tableCells([row("A  B"),row("----"),row("1  2")]),null);
-  assert.deepEqual(tableCells([row("A  B"),row("--  --"),row("1  2")]),[["A","B"],["1","2"]]);
-  rows[0].runs[0].link="file.txt";
-  assert.equal(tableCells(rows),null);
-});
-
-test("lists and indented code preserve line breaks even near the right margin",()=>{
-  for(const text of ["  1. first task","  (1) first task","  - second task","    let foo = bar;"]){
-    const row={aligned:false,wrap:false,runs:[{text,width:119}]};
-    assert.equal(proseContinuations([row,row,row],0,3,120).size,0);
-  }
-});
-
-test("tree output wraps across styled runs while table columns stay aligned",()=>{
-  const row=(...parts)=>({aligned:true,runs:parts.map(text=>({text}))});
-  for(const prefix of ["  │ ", " └ ", " ├── ", " │   │ ", " ⎿  "]){
-    assert.equal(needsGrid(row(prefix,"  command  ","긴경로".repeat(120))),false);
-  }
-  assert.equal(needsGrid(row("│ name ","│ value │")),true);
-  assert.equal(needsGrid(row("┌────┬────┐")),true);
-  assert.equal(needsGrid(row("  key    value")),true);
-});
-
-test("reflow repeated terminal insets without joining short paragraphs or tables",()=>{
-  for(const columns of [60,90,120]){
-    const row=(width,aligned=false)=>({runs:[{text:"  사과 바나나",width}],aligned,wrap:false});
-    const full=row(columns-5);
-    const rows=[full,full,row(22),row(10),full,row(columns,true),full];
-    assert.deepEqual([...proseContinuations(rows,0,rows.length,columns)],[1,2]);
   }
 });
 

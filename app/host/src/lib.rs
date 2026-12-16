@@ -91,7 +91,6 @@ pub(crate) struct Core {
     terminal: Terminal,
     agents: Agents,
     quota: Quota,
-    logs: agent_sessions::AgentLogs,
     git: Git,
     remote: Remote,
     push: Push,
@@ -156,15 +155,15 @@ pub fn access(name: &str) -> Option<Access> {
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
         "templates" | "graph_rules" | "seed_words" | "bake" | "plan_export" | "default_message_directory"
-        | "load_layout" | "load_preset" | "usage_history" | "terminal_frame" | "terminal_chat" | "terminal_activity"
-        | "terminal_rest" | "workspace_layout" | "agent_catalog" | "quota_snapshot" | "settings"
+        | "load_layout" | "load_preset" | "usage_history" | "terminal_frame"
+        | "terminal_rest" | "workspace_layout" | "quota_snapshot" | "settings"
         | "agent_registry" | "agent_chat"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
-        "terminal_start" | "terminal_input" | "terminal_close" | "terminal_answered" | "terminal_link" | "terminal_attach"
-        | "save_agent_choice" | "agent_entry_point" | "host_folders"
-        | "save_settings" | "save_workspace_layout" | "save_agent_entry" | "save_layout" | "save_preset" | "save_usage_history"
+        "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
+        | "agent_entry_point" | "host_folders"
+        | "save_settings" | "save_workspace_layout" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close" => Access::Device(Manage),
@@ -308,7 +307,6 @@ fn wire_settings(core: &Arc<Core>) {
 /// Binds the loopback port and builds everything. Returns the handle and the server task,
 /// which the caller runs on its async runtime.
 pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future::Future<Output = ()> + Send + 'static)> {
-    local_shell::set_env(loom_terminal::shell_env());
     let secret = loom_remote::secret::<32>().map_err(|_| std::io::Error::other("random"))?;
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
@@ -331,7 +329,6 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         presets: Default::default(),
         terminal: Terminal::default(),
         quota: Quota::default(),
-        logs: agent_sessions::AgentLogs::default(),
         git: Git::default(),
         remote: Remote::new(config.exposure, saved),
         // The push services see the web app's address as the contact, never a person's.

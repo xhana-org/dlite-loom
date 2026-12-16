@@ -164,7 +164,7 @@ mod tests {
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term,b"PS E:\\repo> test\r\nat src/terminal/\x1b[31mmain.rs:42:3\x1b[0m ok\r\n\x1b]8;;file:///E:/a.rs#L8\x1b\\source\x1b]8;;\x1b\\");
         let mut cwd = Directory::default();
-        let frame = super::super::Frame::capture_in(&term, false, None, &[], &mut cwd);
+        let frame = super::super::Frame::capture(&term, false, None, &mut cwd);
         let runs: Vec<_> = frame.rows.iter().flat_map(|row| &row.runs).collect();
         let linked: String = runs
             .iter()
@@ -177,7 +177,7 @@ mod tests {
                 .any(|r| r.text == "source" && r.link.as_deref() == Some("file:///E:/a.rs#L8"))
         );
         parser.advance(&mut term, b"\x1b[?1049h\x1b[Hsrc/lib.rs:7");
-        let alt = super::super::Frame::capture_in(&term, false, None, &[], &mut cwd);
+        let alt = super::super::Frame::capture(&term, false, None, &mut cwd);
         assert!(alt.has_link("E:\\repo/src/lib.rs:7"));
         assert!(target("javascript:alert(1)", "").is_none());
     }

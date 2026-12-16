@@ -14,6 +14,8 @@
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
 /integrations/nostr_signal : Nostr 릴레이로 서명·NIP-44 암호화된 협상 메시지 주고받기와 검증(신선도·중복·서명·수신자)
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
+/modules/terminal : 터미널 탭 셸(src/lib.rs 세션·입력 점유·리비전 델타·휴면), 화면 캡처와 링크(src/display.rs, src/display/links.rs), OSC 133/7 마크 분리(src/shell_marks.rs), 키·붙여넣기·마우스 인코딩(src/input.rs)
+/integrations/local_shell : OS 셸 PTY 열기·크기 조절, 셸 통합 훅(OSC 133/7), 드롭 경로 인용
 /modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래) 정리와 기본값
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기

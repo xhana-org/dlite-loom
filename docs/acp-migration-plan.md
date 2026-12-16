@@ -1,6 +1,6 @@
 # DliteLoom — 공식 ACP Rust SDK 기반 에이전트 통합 마이그레이션 계획서
 
-> **상태:** Phase 3 완료 (Codex 프롬프트 실측·화면 수동 확인은 사용자 확인 대기) — Phase 4 착수 대기
+> **상태:** Phase 4 완료 (Codex 프롬프트 실측·화면 수동 확인은 사용자 확인 대기) — Phase 5 착수 대기
 > **참고 문서:** [acp-rust-sdk-reference.md](acp-rust-sdk-reference.md) (공식 ACP Rust SDK API·스키마 로컬 레퍼런스)
 > **목적:** 모든 공식 지원 AI 에이전트를 공식 ACP(Agent Client Protocol) Rust SDK(`agent-client-protocol`) 기반으로 통합하고, 기존 PTY 파이프라인은 일반 터미널·로컬 셸 실행 전용으로 단순화한다.
 > **운영 규칙:** 별도 지시에 따라 한 Phase씩 구현·검증하며, 완료된 체크박스를 갱신하고 현장 발견 사항에 맞춰 이 문서를 최신 상태로 유지한다.
@@ -203,18 +203,14 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 
 > **목적:** ACP 전환 완료 후 중복 경로·에이전트별 특수 처리·취약한 휴리스틱 코드를 완전히 제거해 최종 구조를 단순화한다.
 
-- [ ] `modules/terminal`에서 에이전트 전용 코드 제거:
-  - `launch.rs` (CLI 플래그 조립·`/model` 전환 큐)
-  - `display/startup.rs` (TUI 시작 메뉴·이진 프롬프트 휴리스틱)
-  - `display/chat.rs` (ANSI 에코·스피너·접기 블록 분류)
-  - `display/archive.rs` 및 `persist.rs` (채팅 이력 보관/영속화는 `modules/agent_session` 단일 소유)
-  - `reports.rs` (`BRACKETED_PASTE` 초안 백업/복원 상태 머신 → `modules/agent_session` 프롬프트 큐로 통합)
-  - `assets/agent-launch.json`, `assets/terminal-patterns.json`
-- [ ] `integrations/agent_sessions` (`AgentLogs` JSONL 역공학 크레이트) 및 관련 `core/contract::AgentSessions` 계약 제거, 루트 `Cargo.toml` 정리
-- [ ] `modules/terminal`을 순수 로컬 터미널 에뮬레이터(`alacritty_terminal` + `OSC 133`/`OSC 7` + `Frame` 델타 + `terminal_link` + `terminal_drop_text`)로 정리
-- [ ] `app/host` 및 `ui/`에서 제거된 레거시 명령·임시 분기·미사용 타입 정리
+- [x] `modules/terminal`에서 에이전트 전용 코드 제거: `launch.rs`, `display/startup.rs`, `display/chat.rs`, `display/archive.rs`, `display/cadence.rs`, `display/layout.rs`, `patterns.rs`, `reports.rs`, `assets/agent-launch.json`, `assets/terminal-patterns.json` 삭제(`persist.rs`는 이미 없음 — 채팅 이력 영속화는 `modules/agent_session` 단일 소유). 입력 종류에서 `Launch`·`Switch`·`StartupKey`·`QueueReport`·`SendReports`·`DismissBackup`·`Expand`·`ChatClick` 제거
+- [x] `integrations/agent_sessions`(`AgentLogs`) 및 `core/contract`의 `AgentSessions`·`AgentRun`·`AgentTurn`·`AgentCall`, 행 기반 채팅 타입(`ChatEntryKind`·`ChatOrigin`·`ChatInput`·`ChatEntry`, `ChatUpdate.interaction`), `Agent::launchers`·`from_command` 제거, 루트 `Cargo.toml` 정리. 사용량 조회의 `agy` 실행명은 `agent_quota`가 자체 보유
+- [x] `modules/terminal`을 순수 로컬 터미널 에뮬레이터로 정리: `alacritty_terminal` + `OSC 133`(`shell_prompt`)/`OSC 7`(링크 기준 폴더) + 리비전 `Frame` 델타 + 화면에 보이는 링크만 여는 `open_link` + 작성자 점유(`Hold`). 쓰기 채널은 바이트만 전달, 휴면은 리더의 리비전 기준. `loom_policy` 의존 제거
+- [x] `app/host`·`ui/` 정리: `terminal_chat`·`terminal_activity`·`terminal_answered`·`terminal_attach`·`agent_catalog`·`save_agent_entry`·`save_agent_choice` 명령과 권한 표 항목, `terminal-patterns.json`·`agent-choices.json` 레코드, `local_shell::set_env`(에이전트 CLI용 환경 변수) 삭제. `terminal_frame`·`terminal_rest`는 `{ tab, revision }`. UI의 행 기반 채팅 보조 함수(`tableCells`·`needsGrid`·`proseContinuations`)와 `Row.aligned` 삭제
 
 **검증 기준:** 워크스페이스 전체 `cargo test`, `cargo check -p DliteLoom`, `pnpm typecheck`, `pnpm test`, `pnpm build` 모두 통과. 코드베이스 내 에이전트별 로그 파서·ANSI 채팅 휴리스틱·중복 세션 관리 경로 0건.
+
+> **검증 결과 (2026-12-16):** 워크스페이스 전체 `cargo test` 통과(`loom_terminal` 16건 포함), `cargo check -p DliteLoom` 통과, clippy 신규 경고 0(기존 `git_cli`·`links.rs` 경고 유지), `pnpm typecheck`·`pnpm test`(56건)·`pnpm build` 통과. 헤드리스 호스트 실측: 터미널 탭 시작 → 셸 프롬프트 표시(`shell_prompt`) → 명령 실행·출력 확인 → 변경 없는 읽기 `null` → 휴면 후 다음 출력에 `terminal-wake` 1회 → 삭제된 명령은 `UNKNOWN`. 코드베이스 내 에이전트별 로그 파서·ANSI 채팅 휴리스틱·중복 세션 경로 0건(`rg` 확인).
 
 ---
 

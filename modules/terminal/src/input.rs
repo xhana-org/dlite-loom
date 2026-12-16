@@ -6,27 +6,11 @@ pub enum Input {
     Text(String),
     Paste(String),
     Submit(String),
-    /// A model or effort picked in chat for the running agent, applied once it is idle.
-    Switch(crate::Choice),
-    /// Start an agent with this choice at the shell's prompt (a new session), typed as its command.
-    Launch(crate::Choice),
-    StartupKey { revision: u32, key: String },
-    QueueReport(String),
-    SendReports,
-    DismissBackup,
     Key {
         key: String,
         shift: bool,
         ctrl: bool,
         alt: bool,
-    },
-    /// Show (or hide again) the running agent's details for its tool calls, with the agent's own
-    /// key from the launch list. Agents that expand an item on a click get a `ChatClick` instead.
-    Expand,
-    ChatClick {
-        y: u16,
-        offset: usize,
-        text: String,
     },
     Click {
         x: u16,
@@ -70,7 +54,6 @@ impl Input {
                 }
                 return Err("mouse");
             }
-            Self::Expand => return Err("expand"),
             Self::Click { x, y } => {
                 if !mode.intersects(Mode::MOUSE_MODE) || x == 0 || y == 0 {
                     return Err("mouse");
@@ -186,10 +169,7 @@ impl Input {
                     }
                 }
             }
-            Self::StartupKey { .. } | Self::ChatClick { .. } | Self::Resize { .. } | Self::Switch(_) | Self::Launch(_)
-            | Self::QueueReport(_)
-            | Self::SendReports
-            | Self::DismissBackup => unreachable!(),
+            Self::Resize { .. } => unreachable!(),
         };
         Ok(bytes.into_bytes())
     }

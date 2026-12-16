@@ -197,9 +197,9 @@ fn agy_windows(data: &Value) -> Vec<Window> {
 }
 
 fn run_agy() -> Result<Vec<u8>, QuotaError> {
-    let launchers = Agent::Antigravity.launchers();
+    // Antigravity's own CLI reports its quota.
     let suffixes: &[&str] = if cfg!(windows) { &["", ".cmd"] } else { &[""] };
-    let names = launchers.iter().flat_map(|name| suffixes.iter().map(move |suffix| format!("{name}{suffix}")));
+    let names = suffixes.iter().map(|suffix| format!("agy{suffix}"));
     for name in names {
         let mut command = Command::new(name);
         command.args(["-p", "/usage", "--output-format", "json"])

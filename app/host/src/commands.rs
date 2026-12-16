@@ -69,29 +69,9 @@ struct TabTarget {
 }
 
 #[derive(Deserialize)]
-struct Answered {
-    tab: String,
-    choice: loom_terminal::Choice,
-    prompt: String,
-}
-
-#[derive(Deserialize)]
 struct FrameArgs {
     tab: String,
-    chat: bool,
-    revision: Option<u64>,
-}
-
-#[derive(Deserialize)]
-struct ChatArgs {
-    tab: String,
-    cursor: loom_terminal::ChatCursor,
-}
-
-#[derive(Deserialize)]
-struct Activity {
-    tab: String,
-    turn: u64,
+    revision: u64,
 }
 
 #[derive(Deserialize)]
@@ -127,17 +107,6 @@ struct SaveLayout {
 #[derive(Deserialize)]
 struct History {
     history: UsageHistory,
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    entry: loom_terminal::CustomEntry,
-    remove: bool,
-}
-
-#[derive(Deserialize)]
-struct ChoiceArgs {
-    choice: loom_terminal::Choice,
 }
 
 #[derive(Deserialize)]
@@ -321,11 +290,6 @@ fn save_git_view(core: &Core, update: impl FnOnce(&mut loom_git::View)) -> Resul
     Ok(core.data().access(Record::GitView, |path| loom_file::update_app_json(path, update))?)
 }
 
-fn agent_catalog(core: &Core) -> Result<loom_terminal::Catalog, &'static str> {
-    let custom: loom_terminal::CustomAgents = core.data().access(Record::AgentChoices, loom_file::read_app_json)?;
-    Ok(custom.catalog())
-}
-
 /// Remote access as the desktop shows it: Private Connect's address and its QR once reachable,
 /// and Easy Connect's state (the site its links open, relays connected).
 fn remote_status(core: &Core) -> Answer {
@@ -479,11 +443,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
 
         "terminal_start" => {
             let a: Start = args(a)?;
-            let loaded = loom_terminal::load_patterns(|| {
-                core.data().access(Record::TerminalPatterns, |path| loom_file::read_seeded_json(path, loom_terminal::DEFAULT_PATTERNS))
-            });
-            core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref()).map_err(|e| json!(e))?;
-            ok(loaded)
+            done(core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref()))
         }
         "terminal_input" => {
             let a: TabInput = args(a)?;
@@ -491,13 +451,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 Principal::Device { id, .. } => loom_terminal::Writer::Device(id.clone()),
                 Principal::Local | Principal::Anonymous => loom_terminal::Writer::Desktop,
             };
-            done(core.terminal.input_with_catalog(&a.tab, &by, a.input, || core.data().access(Record::AgentChoices, loom_file::read_app_json)))
-        }
-        // A file from the device's picker, saved into the project and typed back as its quoted path.
-        "terminal_attach" => {
-            let a: Attach = args(a)?;
-            let path = loom_file::save_attachment(&a.directory, &a.name, &a.data).map_err(|e| json!(e))?;
-            done(local_shell::quote_paths(&[path]))
+            done(core.terminal.input(&a.tab, &by, a.input))
         }
         "terminal_link" => {
             let a: TabTarget = args(a)?;
@@ -507,34 +461,18 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.terminal.close(&args::<Tab>(a)?.tab);
             ok(())
         }
-        "terminal_answered" => {
-            let a: Answered = args(a)?;
-            ok(core.terminal.answered(&a.tab, &a.choice, &a.prompt, &core.logs))
-        }
+        // The rows a reader holding `revision` lacks; null when that is still the screen.
         "terminal_frame" => {
             let a: FrameArgs = args(a)?;
-            core.terminal.follow(&a.tab, &core.logs);
-            match a.revision {
-                Some(revision) => ok(core.terminal.terminal_update(&a.tab, revision)),
-                None => ok(core.terminal.frame(&a.tab, a.chat)),
-            }
+            ok(core.terminal.terminal_update(&a.tab, a.revision))
         }
-        "terminal_chat" => {
-            let a: ChatArgs = args(a)?;
-            core.terminal.follow(&a.tab, &core.logs);
-            ok(core.terminal.chat(&a.tab, a.cursor))
-        }
-        "terminal_activity" => {
-            let a: Activity = args(a)?;
-            ok(core.terminal.activity(&a.tab, a.turn, &core.logs))
-        }
-        // A hidden tab with nothing waiting stops reading; `terminal-wake` (data: tab) fires
-        // once at its shell's next output.
+        // A hidden tab whose screen is still the reader's stops reading; `terminal-wake` (data: tab)
+        // fires once at its shell's next output.
         "terminal_rest" => {
-            let tab = args::<Tab>(a)?.tab;
+            let a: FrameArgs = args(a)?;
             let host = core.host.get().cloned();
-            let id = tab.clone();
-            ok(core.terminal.rest(&tab, move || {
+            let id = a.tab.clone();
+            ok(core.terminal.rest(&a.tab, a.revision, move || {
                 if let Some(host) = host {
                     host.publish(web_host::Event { name: "terminal-wake", access: Access::Device(Scope::View), data: json!(id) });
                 }
@@ -608,27 +546,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_close" => {
             core.agents.close(&args::<Tab>(a)?.tab);
             ok(())
-        }
-
-        "agent_catalog" => done(agent_catalog(core)),
-        "save_agent_entry" => {
-            let a: Entry = args(a)?;
-            let mut result = Ok(());
-            core.data().access(Record::AgentChoices, |path| {
-                loom_file::update_app_json(path, |custom: &mut loom_terminal::CustomAgents| {
-                    if a.remove { custom.remove(&a.entry) } else { result = custom.add(&a.entry) }
-                })
-            }).map_err(|e| json!(e))?;
-            result.map_err(|e| json!(e))?;
-            done(agent_catalog(core))
-        }
-        "save_agent_choice" => {
-            let choice = args::<ChoiceArgs>(a)?.choice;
-            let mut result = Ok(());
-            core.data().access(Record::AgentChoices, |path| {
-                loom_file::update_app_json(path, |custom: &mut loom_terminal::CustomAgents| result = custom.choose(choice))
-            }).map_err(|e| json!(e))?;
-            done(result)
         }
 
         "workspace_layout" => done(core.workspaces.read(|| {

@@ -181,7 +181,6 @@ impl ChatStore {
                 history: ChatHistory { epoch: p.epoch, first, turns: p.turns.range(start..).cloned().collect() },
                 seq: p.seq,
                 tail: changed.then(|| p.live.clone()).flatten(),
-                interaction: None,
             },
             status: changed.then(|| p.status.clone()),
         }

@@ -4,7 +4,7 @@ import { call, listen } from "./host";
 // A terminal tab's shell: its screen as rows of styled runs, and what is typed into it.
 
 export type Run = { text:string; width:number; fg:string; bg:string; style:number; link:string|null };
-export type Row = { runs:Run[]; wrap:boolean; aligned:boolean };
+export type Row = { runs:Run[]; wrap:boolean };
 export type Frame = {
   /** Session line number of rows[0]; keeps counting as the scrollback drops old rows. */
   first:number;
@@ -17,12 +17,13 @@ export type Input = { Text:string } | { Paste:string } | { Submit:string } |
   { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Every session call names its tab: each terminal tab has its own shell. */
-export const start = (tab:string, size:Size, directory:string|null) => call<boolean>("terminal_start",{tab,...size,directory});
+export const start = (tab:string, size:Size, directory:string|null) => call<void>("terminal_start",{tab,...size,directory});
 type TerminalUpdate = { revision:number; prefix:number; frame:Frame };
+/** What a reader holding the frame of `revision` (0: none) lacks; null when it is still the screen. */
 export const readFrame = (tab:string, revision:number) =>
-  call<TerminalUpdate|null>("terminal_frame",{tab,chat:false,revision});
-/** True when nothing waits to be read: the tab may stop reading until `onWake` names it. */
-export const rest = (tab:string) => call<boolean>("terminal_rest",{tab});
+  call<TerminalUpdate|null>("terminal_frame",{tab,revision});
+/** True when the screen is still the one of `revision`: the tab may stop reading until `onWake` names it. */
+export const rest = (tab:string, revision:number) => call<boolean>("terminal_rest",{tab,revision});
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */
 export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake",wake);
 export const send = (tab:string, input:Input) => call<void>("terminal_input",{tab,input});

@@ -111,14 +111,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "agent_sessions"
-version = "0.1.0"
-dependencies = [
- "loom_contract",
- "serde_json",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2941,7 +2933,6 @@ version = "0.1.0"
 dependencies = [
  "acp_runtime",
  "agent_quota",
- "agent_sessions",
  "git_cli",
  "local_shell",
  "loom_agent_session",
@@ -3018,7 +3009,6 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "loom_contract",
- "loom_policy",
  "regex",
  "serde",
  "serde_json",

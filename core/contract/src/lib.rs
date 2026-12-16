@@ -20,8 +20,8 @@ pub trait Shell: Sized {
     fn resize(&self, cols: u16, rows: u16) -> bool;
 }
 
-/// A coding agent CLI the terminal can run. This is the one list of agents: adding one here,
-/// plus how its quota is read, is the whole change.
+/// A coding agent the app knows by name: the one list of agents whose quota is read and whose ACP
+/// adapter comes with the app. Adding one here, plus its quota and adapter, is the whole change.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Agent {
     Claude,
@@ -50,35 +50,9 @@ impl Agent {
         }
     }
 
-    /// Executable names that start the agent from a shell.
-    pub const fn launchers(self) -> &'static [&'static str] {
-        match self {
-            Agent::Claude => &["claude"],
-            Agent::Codex => &["codex"],
-            Agent::Antigravity => &["agy"],
-        }
-    }
-
     pub fn from_key(key: &str) -> Option<Agent> {
         Agent::ALL.into_iter().find(|agent| agent.key() == key)
     }
-
-    /// The agent a shell command line starts: its first word, without a directory or a
-    /// `.exe`/`.cmd` suffix, matched case-insensitively against `launchers`.
-    pub fn from_command(command: &str) -> Option<Agent> {
-        let word = command.split_whitespace().next()?;
-        let file = word.rsplit(['/', '\\']).next()?;
-        let stem = [".exe", ".cmd"].iter()
-            .find_map(|ext| strip_suffix_ignore_case(file, ext))
-            .unwrap_or(file);
-        Agent::ALL.into_iter()
-            .find(|agent| agent.launchers().iter().any(|name| name.eq_ignore_ascii_case(stem)))
-    }
-}
-
-fn strip_suffix_ignore_case<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
-    let cut = s.len().checked_sub(suffix.len())?;
-    (s.is_char_boundary(cut) && s[cut..].eq_ignore_ascii_case(suffix)).then(|| &s[..cut])
 }
 
 /// One quota window: how much of it is used and when it resets (Unix seconds).
@@ -112,50 +86,6 @@ pub trait QuotaSource {
     fn on_request(&self, _agent: Agent) -> bool {
         false
     }
-}
-
-/// What a running agent's own session log last recorded about it. `None` is a value the log
-/// does not carry (Claude Code records no effort; Antigravity keeps no readable log).
-pub struct AgentRun<S> {
-    pub model: Option<S>,
-    pub effort: Option<S>,
-    /// When the log line that says it was written, Unix milliseconds.
-    pub at_ms: i64,
-}
-
-/// One tool call an agent made, as its own log records it: the tool's `name`, its input as the
-/// log wrote it (`detail`), and what came back (`output`, cut to a readable size; `None` while
-/// the call runs or when the log has no answer for it).
-#[derive(Clone, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct AgentCall<S> {
-    pub name: S,
-    pub detail: S,
-    pub output: Option<S>,
-}
-
-/// A prompt in an agent's log, as the agent recorded it, and the tool calls it made before the
-/// next prompt.
-pub struct AgentTurn<S, Calls> {
-    /// Model associated with an actual assistant response to this prompt.
-    pub response_model: Option<S>,
-    pub prompt: S,
-    pub calls: Calls,
-}
-
-/// Reads what an agent CLI writes about its own session.
-pub trait AgentSessions {
-    type Text: AsRef<str>;
-    type Directory: ?Sized;
-    type Calls: IntoIterator<Item = AgentCall<Self::Text>>;
-    type Turns: IntoIterator<Item = AgentTurn<Self::Text, Self::Calls>>;
-    /// The newest model and effort in the log of the `agent` session started in `directory`
-    /// (any directory when `None`) at or after `since_ms` (Unix milliseconds), or `None` when
-    /// no such log is found.
-    fn running(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<AgentRun<Self::Text>>;
-    /// Every prompt in the same session's log, oldest first, with the tool calls each led to;
-    /// `None` when no such log is found or the agent keeps none.
-    fn turns(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<Self::Turns>;
 }
 
 // The agent runtime: a coding agent run over the Agent Client Protocol (ACP). Owner: the
@@ -522,24 +452,11 @@ mod tests {
     }
 
     #[test]
-    fn every_agent_round_trips_its_key_and_launchers() {
+    fn every_agent_round_trips_its_key() {
         for agent in Agent::ALL {
             assert_eq!(Agent::from_key(agent.key()), Some(agent));
-            for name in agent.launchers() {
-                assert_eq!(Agent::from_command(name), Some(agent));
-            }
         }
         assert_eq!(Agent::from_key("gemini"), None);
-    }
-
-    #[test]
-    fn a_launch_command_names_its_agent() {
-        assert_eq!(Agent::from_command("agy --resume"), Some(Agent::Antigravity));
-        assert_eq!(Agent::from_command(r"C:\tools\Claude.EXE"), Some(Agent::Claude));
-        assert_eq!(Agent::from_command("/usr/local/bin/codex.cmd exec"), Some(Agent::Codex));
-        assert_eq!(Agent::from_command("claude-notes"), None);
-        assert_eq!(Agent::from_command("ls"), None);
-        assert_eq!(Agent::from_command("   "), None);
     }
 }
 
@@ -697,8 +614,8 @@ pub struct TerminalSettings {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ChatSettings {
-    /// `chat.historyLines`: lines the chat history archive keeps per session before it
-    /// drops the oldest.
+    /// `chat.historyLines`: lines an agent session's chat history keeps before it drops the
+    /// oldest turns.
     pub history_lines: u32,
 }
 
@@ -708,71 +625,13 @@ pub struct UsageSettings {
     pub show_used: bool,
 }
 
-// The chat history protocol: plain messages any transport can carry (the desktop app's
-// commands today, a socket for a phone later). Owner: the terminal module, the one writer that
-// classifies and freezes turns. A reader keeps the turns it got and sends a `ChatCursor`; it gets
-// back only what changed after it.
+// The chat history protocol: frozen turns any transport can carry, and a reader's cursor. Owner:
+// the agent_session module, the one writer of a session's turns. A reader keeps the turns it got
+// and sends a `ChatCursor`; it gets back only what changed after it.
 
-/// What a chat entry is. Decided once, by the terminal module, from the screen's layout and the
-/// submission log; a reader never classifies rows itself.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
-pub enum ChatEntryKind {
-    /// What the user sent, from the submission log only (a chat send or Enter in the terminal).
-    User,
-    /// What the agent wrote: replies, tables, menus, a full screen.
-    Agent,
-    /// A tool call (a file read, a command run): a summary that opens to its details.
-    Fold,
-    /// A muted line of the agent's own (elapsed time, an interruption).
-    Note,
-    /// The agent's state under its editor: progress, mode, hints.
-    Status,
-}
-
-/// Where something sent to the agent came from.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
-pub enum ChatOrigin {
-    /// Typed in the terminal view and sent with Enter.
-    Terminal,
-    /// Sent from the chat composer.
-    Chat,
-    /// Sent by the app itself: an agent launch command, a model or effort switch.
-    Engine,
-}
-
-/// Exactly what was written to the agent for a user entry, and who sent it, so a view can show,
-/// tidy or hide each kind without working it out from the screen again.
-#[derive(Clone, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct ChatInput<Text> {
-    pub origin: ChatOrigin,
-    pub text: Text,
-}
-
-/// One entry of a turn. `rows` are the terminal rows it was drawn on; a fold shows its first
-/// `heading` rows as the summary and the rest as its details. `line` is the session line of its
-/// first row. What a fold or note stands for (the files read, the commands run) is not on the
-/// screen; the turn's tool calls are read from the agent's own log on request (`AgentCall`).
-#[derive(Clone, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct ChatEntry<Rows, Shape, Text> {
-    pub kind: ChatEntryKind,
-    /// How it is laid out (prose, a fixed grid, a menu); rendering only.
-    pub shape: Shape,
-    /// For a user entry: the submission's number, in send order for the session.
-    pub turn: Option<u64>,
-    pub line: u64,
-    pub rows: Rows,
-    pub heading: u32,
-    /// For a user entry: what was sent and where from.
-    pub input: Option<ChatInput<Text>>,
-}
-
-/// A frozen turn: a submission and everything the agent wrote for it, classified once and never
-/// changed. `id` counts freezes and is never reused. `seq` is the submission's number (None for
-/// output from before the first submission).
+/// A frozen turn: a prompt and everything the agent did for it, never changed once frozen. `id`
+/// counts freezes and is never reused. `seq` is the prompt's number (None for a turn no prompt
+/// opened).
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChatTurn<Entries> {
@@ -809,7 +668,4 @@ pub struct ChatUpdate<Turns, Tail> {
     pub history: ChatHistory<Turns>,
     pub seq: u64,
     pub tail: Option<Tail>,
-    /// The active control alone can change while the conversation stays in place.
-    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
-    pub interaction: Option<Tail>,
 }

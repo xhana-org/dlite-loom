@@ -135,8 +135,6 @@ pub(crate) struct ShellState {
     pub seen: bool,
     /// A prompt is drawn and no command was entered since.
     pub at_prompt: bool,
-    /// Where the command starts: rows after the start of the cursor's logical line, and column.
-    pub input: Option<(usize, usize)>,
     pub directory: Option<String>,
 }
 
