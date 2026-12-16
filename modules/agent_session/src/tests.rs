@@ -1,0 +1,538 @@
+//! Sessions against a scripted agent that implements the runtime contract only.
+
+use super::*;
+use loom_contract::{
+    AgentCommand, ConfigChoice, Content, Cost, PermissionChoice, PermissionKind, Speaker, StopReason, TurnUsage,
+};
+use std::sync::atomic::AtomicU64;
+
+/// A scripted agent. Prompts answer by their text: `ask` waits for a permission answer, `slow`
+/// runs until cancelled, `die` ends the process; anything else replies, calls a tool and reports use.
+#[derive(Default)]
+struct Script {
+    log: Mutex<Vec<String>>,
+    load: bool,
+    /// The id `new_session` gives; numbered when None.
+    session_id: Option<String>,
+    sessions: AtomicU64,
+    sink: Mutex<Option<Arc<dyn AgentSink>>>,
+    gate: Notify,
+    cancelled: AtomicBool,
+    answer: Mutex<Option<Option<String>>>,
+    running: AtomicBool,
+}
+
+impl Script {
+    fn note(&self, line: String) {
+        lock(&self.log).push(line);
+    }
+    fn log(&self) -> Vec<String> {
+        lock(&self.log).clone()
+    }
+    fn emit(&self, update: AgentUpdate<'_>) {
+        let sink = lock(&self.sink).clone();
+        sink.unwrap().update(update);
+    }
+    fn options(&self, model: &str) {
+        let choices = [
+            ConfigChoice { value: "fast", name: "Fast", description: None },
+            ConfigChoice { value: "smart", name: "Smart", description: None },
+        ];
+        self.emit(AgentUpdate::Options(&[ConfigOption {
+            id: "model",
+            name: "Model",
+            description: None,
+            category: Some("model"),
+            current: ConfigValue::Choice(model),
+            choices: &choices,
+        }]));
+    }
+}
+
+struct Fake(Arc<Script>);
+struct FakeHandle(Arc<Script>);
+
+impl AgentRuntime for Fake {
+    type Text = String;
+    type Directory = Path;
+    type Handle = FakeHandle;
+    fn connect<K: AgentSink>(&self, key: &str, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
+        let script = self.0.clone();
+        let key = key.to_owned();
+        async move {
+            script.note(format!("connect {key}"));
+            if key == "missing" {
+                return Err(AgentError::Missing);
+            }
+            *lock(&script.sink) = Some(Arc::new(sink));
+            let capabilities = AgentCapabilities { load_session: script.load, ..Default::default() };
+            Ok((FakeHandle(script), capabilities))
+        }
+    }
+}
+
+impl AgentHandle for FakeHandle {
+    type Text = String;
+    type Directory = Path;
+
+    fn new_session(&self, _: &Path) -> impl Future<Output = Result<String, Problem>> + Send {
+        let s = self.0.clone();
+        async move {
+            s.note("new".into());
+            s.options("fast");
+            s.emit(AgentUpdate::Commands(&[AgentCommand { name: "compact", description: "Compact", hint: None }]));
+            let n = s.sessions.fetch_add(1, Ordering::SeqCst);
+            Ok(s.session_id.clone().unwrap_or_else(|| format!("sess-{n}")))
+        }
+    }
+
+    fn load_session(&self, id: &str, _: &Path) -> impl Future<Output = Result<(), Problem>> + Send {
+        let (s, id) = (self.0.clone(), id.to_owned());
+        async move {
+            s.note(format!("load {id}"));
+            if id == "gone" {
+                return Err(AgentError::Refused("no such session".into()));
+            }
+            s.emit(AgentUpdate::Chunk { speaker: Speaker::User, message: None, content: Content::Text("old question") });
+            s.emit(AgentUpdate::Chunk { speaker: Speaker::Agent, message: None, content: Content::Text("old answer") });
+            Ok(())
+        }
+    }
+
+    fn prompt(&self, blocks: &[PromptBlock<'_>]) -> impl Future<Output = Result<TurnEnd, Problem>> + Send {
+        let s = self.0.clone();
+        let text = match blocks.first() {
+            Some(PromptBlock::Text(text)) => text.to_string(),
+            _ => String::new(),
+        };
+        let files = blocks.iter().filter(|b| matches!(b, PromptBlock::File { .. })).count();
+        async move {
+            s.note(format!("prompt {text}{}", if files > 0 { format!(" +{files}") } else { String::new() }));
+            assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
+            s.cancelled.store(false, Ordering::SeqCst);
+            let end = |stop| Ok(TurnEnd { stop, usage: None });
+            let result = match text.as_str() {
+                "ask" => {
+                    let choices = [
+                        PermissionChoice { id: "allow", name: "Yes", kind: PermissionKind::AllowOnce },
+                        PermissionChoice { id: "reject", name: "No", kind: PermissionKind::RejectOnce },
+                    ];
+                    s.emit(AgentUpdate::Permission { request: 7, tool: r#"{"title":"Write b.rs"}"#, choices: &choices });
+                    loop {
+                        if s.cancelled.load(Ordering::SeqCst) {
+                            break end(StopReason::Cancelled);
+                        }
+                        if let Some(choice) = lock(&s.answer).take() {
+                            let said = format!("answered {}", choice.as_deref().unwrap_or("none"));
+                            s.emit(AgentUpdate::Chunk { speaker: Speaker::Agent, message: None, content: Content::Text(&said) });
+                            break end(StopReason::EndTurn);
+                        }
+                        s.gate.notified().await;
+                    }
+                }
+                "slow" => {
+                    s.emit(AgentUpdate::Chunk { speaker: Speaker::Agent, message: None, content: Content::Text("1 2 3") });
+                    while !s.cancelled.load(Ordering::SeqCst) {
+                        s.gate.notified().await;
+                    }
+                    end(StopReason::Cancelled)
+                }
+                "die" => {
+                    s.emit(AgentUpdate::Ended { error: Some("crashed") });
+                    Err(AgentError::Ended)
+                }
+                _ => {
+                    let reply = format!("re: {text}");
+                    s.emit(AgentUpdate::Chunk { speaker: Speaker::Agent, message: Some("m"), content: Content::Text(&reply[..3]) });
+                    s.emit(AgentUpdate::Chunk { speaker: Speaker::Agent, message: Some("m"), content: Content::Text(&reply[3..]) });
+                    s.emit(AgentUpdate::Tool { id: "t1", started: true, status: None, fields: r#"{"title":"Read a.rs","status":"in_progress"}"# });
+                    s.emit(AgentUpdate::Tool { id: "t1", started: false, status: None, fields: r#"{"status":"completed"}"# });
+                    s.emit(AgentUpdate::Usage { used: 100, size: 1000, cost: Some(Cost { amount: 0.5, currency: "USD" }) });
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    let usage = TurnUsage { total: 30, input: 10, output: 20, thought: None, cached_read: Some(12), cached_write: None };
+                    Ok(TurnEnd { stop: StopReason::EndTurn, usage: Some(usage) })
+                }
+            };
+            s.running.store(false, Ordering::SeqCst);
+            result
+        }
+    }
+
+    fn cancel(&self) {
+        self.0.note("cancel".into());
+        self.0.cancelled.store(true, Ordering::SeqCst);
+        self.0.gate.notify_one();
+    }
+
+    fn set_option(&self, id: &str, value: ConfigValue<'_>) -> impl Future<Output = Result<(), Problem>> + Send {
+        let s = self.0.clone();
+        let value = match value {
+            ConfigValue::Choice(choice) => choice.to_owned(),
+            ConfigValue::Flag(flag) => flag.to_string(),
+        };
+        let id = id.to_owned();
+        async move {
+            s.note(format!("set {id}={value}"));
+            if value == "bad" {
+                return Err(AgentError::Refused("Unknown model: bad".into()));
+            }
+            s.options(&value);
+            Ok(())
+        }
+    }
+
+    fn answer(&self, request: u64, choice: Option<&str>) {
+        self.0.note(format!("answer {request} {}", choice.unwrap_or("none")));
+        *lock(&self.0.answer) = Some(choice.map(str::to_owned));
+        self.0.gate.notify_one();
+    }
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("loom-agent-session-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
+    Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_| {})
+}
+
+fn script(load: bool) -> Arc<Script> {
+    Arc::new(Script { load, ..Script::default() })
+}
+
+/// Waits until `check` holds (published snapshots lag changes by up to 33 ms).
+async fn until(what: &str, mut check: impl FnMut() -> bool) {
+    for _ in 0..300 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+fn turns(s: &Sessions<Fake>) -> Vec<Arc<Turn>> {
+    s.read("tab", ChatCursor::default()).map(|v| v.history.turns).unwrap_or_default()
+}
+
+fn state(s: &Sessions<Fake>) -> State {
+    s.status("tab").map_or(State::Ended, |st| st.state)
+}
+
+async fn idle_with(s: &Sessions<Fake>, count: usize) {
+    until(&format!("{count} turns, idle"), || turns(s).len() == count && state(s) == State::Idle).await;
+}
+
+fn end_of(turn: &Turn) -> Option<StopReason> {
+    match turn.entries.last() {
+        Some(AgentEntry::End { stop, .. }) => *stop,
+        other => panic!("no end: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_new_session_applies_its_settings_then_sends_prompts_one_at_a_time() {
+    let (script, data) = (script(false), folder("order"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![Setting { id: "model".into(), value: OptionValue::Choice("smart".into()) }]);
+    // Sent while the agent starts: they wait their turn.
+    for text in ["a", "b", "c"] {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![] }).unwrap();
+    }
+    idle_with(&s, 3).await;
+    assert_eq!(script.log(), ["connect claude", "new", "set model=smart", "prompt a", "prompt b", "prompt c"]);
+
+    let turns = turns(&s);
+    assert_eq!(turns.iter().map(|t| t.id).collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(turns[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![] });
+    assert_eq!(turns[0].entries[1], AgentEntry::Message { text: "re: a".into() });
+    match &turns[0].entries[2] {
+        AgentEntry::Tool { id, call } => {
+            assert_eq!(id, "t1");
+            assert_eq!((call["title"].as_str(), call["status"].as_str()), (Some("Read a.rs"), Some("completed")));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(end_of(&turns[0]), Some(StopReason::EndTurn));
+
+    let status = s.status("tab").unwrap();
+    assert_eq!(status.options[0].current, OptionValue::Choice("smart".into()));
+    assert_eq!(status.commands[0].name, "compact");
+    assert_eq!(status.metrics.context, Some((100, 1000)));
+    assert_eq!(status.metrics.cost, Some((0.5, "USD".into())));
+    assert_eq!(status.metrics.last.and_then(|u| u.cached_read), Some(12));
+    assert!(status.metrics.sent_ms.is_some() && status.metrics.answered_ms.is_some() && status.metrics.took_ms.is_some());
+    // The agent's settings are kept for the next start, also by a later run.
+    assert_eq!(sessions(&script, &data).cached_options()["claude"][0].current, OptionValue::Choice("smart".into()));
+}
+
+#[tokio::test]
+async fn files_go_with_the_prompt_and_stay_on_its_entry() {
+    let (script, data) = (script(false), folder("files"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.prompt("tab", Prompt { text: "look".into(), files: vec!["/work/a.rs".into()] }).unwrap();
+    idle_with(&s, 1).await;
+    assert!(script.log().contains(&"prompt look +1".to_owned()));
+    assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "look".into(), files: vec!["/work/a.rs".into()] });
+}
+
+#[tokio::test]
+async fn a_reader_gets_only_what_its_cursor_lacks() {
+    let (script, data) = (script(false), folder("cursor"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![] }).unwrap();
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![] }).unwrap();
+    idle_with(&s, 2).await;
+    // A reader that reconnects with nothing gets everything; one that has turn 0 gets turn 1.
+    let all = s.read("tab", ChatCursor::default()).unwrap();
+    assert_eq!(all.history.turns.len(), 2);
+    let cursor = ChatCursor { epoch: all.history.epoch, turn: Some(0), tail: all.seq };
+    let delta = s.read("tab", cursor).unwrap();
+    assert_eq!(delta.history.turns.iter().map(|t| t.id).collect::<Vec<_>>(), [1]);
+    assert!(delta.tail.is_none());
+    // A new conversation changes the epoch: readers start over.
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    until("empty history", || turns(&s).is_empty()).await;
+    assert_ne!(s.read("tab", cursor).unwrap().history.epoch, all.history.epoch);
+}
+
+#[tokio::test]
+async fn a_permission_waits_for_the_users_answer() {
+    let (script, data) = (script(false), folder("permission"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.prompt("tab", Prompt { text: "ask".into(), files: vec![] }).unwrap();
+    until("permission", || state(&s) == State::AwaitingPermission).await;
+    let status = s.status("tab").unwrap();
+    assert_eq!(status.permissions[0].request, 7);
+    assert_eq!(status.permissions[0].tool["title"], "Write b.rs");
+    assert_eq!(status.permissions[0].choices[1].kind, PermissionKind::RejectOnce);
+    s.answer("tab", 7, Some("allow"));
+    idle_with(&s, 1).await;
+    assert!(script.log().contains(&"answer 7 allow".to_owned()));
+    assert_eq!(turns(&s)[0].entries[1], AgentEntry::Message { text: "answered allow".into() });
+    assert!(s.status("tab").unwrap().permissions.is_empty());
+}
+
+#[tokio::test]
+async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
+    let (script, data) = (script(false), folder("cancel"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    for text in ["slow", "next", "last"] {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![] }).unwrap();
+    }
+    until("running", || state(&s) == State::Running).await;
+    s.cancel("tab");
+    idle_with(&s, 1).await;
+    assert_eq!(end_of(&turns(&s)[0]), Some(StopReason::Cancelled));
+    let status = s.status("tab").unwrap();
+    assert_eq!((status.unsent.seq, status.unsent.texts.clone()), (1, vec!["next".to_owned(), "last".to_owned()]));
+    assert!(status.queued.is_empty());
+    assert!(!script.log().iter().any(|l| l == "prompt next"));
+
+    // Cancelling while a permission waits ends that turn too.
+    s.prompt("tab", Prompt { text: "ask".into(), files: vec![] }).unwrap();
+    until("permission", || state(&s) == State::AwaitingPermission).await;
+    s.cancel("tab");
+    idle_with(&s, 2).await;
+    assert_eq!(end_of(&turns(&s)[1]), Some(StopReason::Cancelled));
+    assert!(s.status("tab").unwrap().permissions.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_setting_is_shown_and_the_session_goes_on() {
+    let (script, data) = (script(false), folder("refused"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![Setting { id: "model".into(), value: OptionValue::Choice("bad".into()) }]);
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Refused("Unknown model: bad".into())));
+    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
+    until("smart", || s.status("tab").unwrap().options[0].current == OptionValue::Choice("smart".into())).await;
+}
+
+/// Runs two prompts in a session, then quits the app.
+async fn saved_session(data: &Path, session_id: Option<&str>) {
+    let first = Arc::new(Script { session_id: session_id.map(Into::into), ..Script::default() });
+    let s = sessions(&first, data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![] }).unwrap();
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![] }).unwrap();
+    idle_with(&s, 2).await;
+    s.close_all();
+}
+
+#[tokio::test]
+async fn after_a_restart_the_history_comes_back_and_the_agents_session_resumes_once() {
+    let data = folder("restore");
+    saved_session(&data, None).await;
+    let script = script(true);
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    // The agent replayed its history; the kept turns are not doubled by it.
+    assert_eq!(script.log(), ["connect claude", "load sess-0"]);
+    let kept = turns(&s);
+    assert_eq!(kept.iter().map(|t| t.id).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(s.status("tab").unwrap().resumed, Some(true));
+    // The conversation goes on where it was.
+    s.prompt("tab", Prompt { text: "c".into(), files: vec![] }).unwrap();
+    idle_with(&s, 3).await;
+    assert_eq!(turns(&s)[2].id, 2);
+}
+
+#[tokio::test]
+async fn with_no_kept_history_the_agents_replay_becomes_the_history() {
+    let data = folder("seed");
+    saved_session(&data, None).await;
+    std::fs::remove_file(AppData(data.clone()).session_dir("tab").join("turns.jsonl")).unwrap();
+    let s = sessions(&script(true), &data);
+    assert!(s.restore("tab"));
+    until("seeded", || turns(&s).len() == 1 && state(&s) == State::Idle).await;
+    assert_eq!(turns(&s)[0].entries, [
+        AgentEntry::User { text: "old question".into(), files: vec![] },
+        AgentEntry::Message { text: "old answer".into() },
+    ]);
+    s.close_all();
+    // The seeded turns were saved: the next restore keeps them and skips the replay.
+    let s = sessions(&script(true), &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(turns(&s).len(), 1);
+}
+
+#[tokio::test]
+async fn a_session_the_agent_lost_starts_anew_and_keeps_its_history() {
+    let data = folder("lost");
+    saved_session(&data, Some("gone")).await;
+    let script = script(true);
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(script.log(), ["connect claude", "load gone", "new"]);
+    assert_eq!(s.status("tab").unwrap().resumed, Some(false));
+    assert_eq!(turns(&s).len(), 2);
+    let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data).session_dir("tab").join("meta.json")).unwrap()).unwrap();
+    assert_eq!(meta.session.as_deref(), Some("sess-0"));
+}
+
+#[tokio::test]
+async fn an_unsafe_session_id_is_neither_kept_nor_sent_back() {
+    let data = folder("unsafe");
+    saved_session(&data, Some("../../etc passwd")).await;
+    let meta_path = AppData(data.clone()).session_dir("tab").join("meta.json");
+    let meta: Meta = serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    assert_eq!(meta.session, None);
+    // One written by hand is dropped on load.
+    std::fs::write(&meta_path, r#"{"agent":"claude","directory":"/work","session":"a b"}"#).unwrap();
+    let script = script(true);
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(script.log(), ["connect claude", "new"]);
+}
+
+fn turn_line(id: u64, text: &str, end: bool) -> String {
+    let mut entries = vec![AgentEntry::User { text: text.into(), files: vec![] }];
+    if end {
+        entries.push(AgentEntry::End { stop: Some(StopReason::EndTurn), usage: None, took_ms: None });
+    }
+    serde_json::to_string(&Turn { id, seq: Some(id), entries }).unwrap()
+}
+
+#[tokio::test]
+async fn a_crash_leaves_nothing_doubled_torn_or_running() {
+    let data = folder("crash");
+    let dir = AppData(data.clone()).session_dir("tab");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("meta.json"), r#"{"agent":"claude","directory":"/work","session":"s1","epoch":3}"#).unwrap();
+    // Turn 0 twice (a retried append), then a line torn by the crash.
+    let jsonl = format!("{}\n{}\n{{\"id\":1,\"seq\"", turn_line(0, "a", true), turn_line(0, "a", true));
+    std::fs::write(dir.join("turns.jsonl"), jsonl).unwrap();
+    // Turn 1 was in progress.
+    std::fs::write(dir.join("pending.json"), turn_line(1, "b", false)).unwrap();
+
+    let s = sessions(&script(false), &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    let kept = turns(&s);
+    assert_eq!(kept.iter().map(|t| t.id).collect::<Vec<_>>(), [0, 1]);
+    // The cut-off turn is frozen as cut off, never as running.
+    assert_eq!(end_of(&kept[1]), None);
+    assert!(s.read("tab", ChatCursor::default()).unwrap().tail.is_none());
+    assert_eq!(s.read("tab", ChatCursor::default()).unwrap().history.epoch, 3);
+    // The files were repaired.
+    assert_eq!(std::fs::read_to_string(dir.join("turns.jsonl")).unwrap().lines().count(), 2);
+    assert!(!dir.join("pending.json").exists());
+    s.close_all();
+
+    // A pending turn that was already frozen before the crash is not added again.
+    std::fs::write(dir.join("pending.json"), turn_line(1, "b", false)).unwrap();
+    let s = sessions(&script(false), &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(turns(&s).len(), 2);
+}
+
+#[tokio::test]
+async fn quitting_keeps_the_session_and_closing_the_tab_deletes_it() {
+    let data = folder("lifecycle");
+    let dir = AppData(data.clone()).session_dir("tab");
+    let script = script(false);
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.prompt("tab", Prompt { text: "slow".into(), files: vec![] }).unwrap();
+    until("running", || state(&s) == State::Running).await;
+    // Quit mid-turn: the turn is kept as cut off.
+    s.close_all();
+    assert!(dir.join("meta.json").exists() && dir.join("pending.json").exists());
+
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(end_of(&turns(&s)[0]), None);
+    s.close("tab");
+    assert!(!dir.exists());
+    assert!(!s.restore("tab"));
+    assert!(s.status("tab").is_none());
+}
+
+#[tokio::test]
+async fn an_agent_that_ends_can_be_reconnected() {
+    let (script, data) = (script(true), folder("ended"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.prompt("tab", Prompt { text: "die".into(), files: vec![] }).unwrap();
+    s.prompt("tab", Prompt { text: "after".into(), files: vec![] }).unwrap();
+    until("ended", || state(&s) == State::Ended).await;
+    let status = s.status("tab").unwrap();
+    assert_eq!(status.error, Some(AgentError::Failed("crashed".into())));
+    assert_eq!(status.unsent.texts, ["after"]);
+    assert_eq!(s.prompt("tab", Prompt { text: "x".into(), files: vec![] }), Err("ENDED"));
+    // Reopening reconnects and resumes the same session.
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(script.log().last().unwrap(), "load sess-0");
+    assert_eq!(turns(&s).len(), 1);
+}
+
+#[tokio::test]
+async fn an_adapter_that_is_not_installed_ends_the_session_with_why() {
+    let (script, data) = (script(false), folder("missing"));
+    let s = sessions(&script, &data);
+    s.start("tab", "missing", Path::new("/work"), vec![]);
+    until("ended", || state(&s) == State::Ended).await;
+    assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Missing));
+}
+
+#[test]
+fn external_ids_are_plain() {
+    assert!(valid_external_id("4028778f-850f-46ab-a088-1c1e815f2870"));
+    assert!(!valid_external_id(""));
+    assert!(!valid_external_id("../x"));
+    assert!(!valid_external_id(&"a".repeat(129)));
+}

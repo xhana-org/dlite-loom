@@ -1,0 +1,138 @@
+//! A session on disk, so it outlives the app: `meta.json` (which agent, where, its session id),
+//! `turns.jsonl` (frozen turns, one per line, appended as they freeze) and `pending.json` (the
+//! turn in progress, rewritten as it grows). Written only under the session's lock.
+
+use crate::entry::{AgentEntry, Turn};
+use loom_storage_io::{append_line, replace};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Meta {
+    pub agent: String,
+    pub directory: PathBuf,
+    /// The agent's own session id, to load it again.
+    #[serde(default)]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub epoch: u64,
+}
+
+/// A session id the agent gave, safe to keep and send back: plain characters, bounded length.
+pub(crate) fn valid_external_id(id: &str) -> bool {
+    (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+}
+
+pub(crate) struct Saved {
+    dir: PathBuf,
+    /// Turns in `turns.jsonl`, kept or not: past twice the kept ones, the file is rewritten.
+    on_disk: usize,
+}
+
+type Result<T> = std::io::Result<T>;
+
+impl Saved {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir, on_disk: 0 }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+
+    /// The session saved in `dir`, its frozen turns in order, or None when there is none or its
+    /// meta cannot be read. Repairs what a crash left: a torn or unreadable line is dropped, a turn
+    /// written twice is kept once, and a turn left in progress becomes a frozen turn marked cut
+    /// off, unless it was already frozen.
+    pub fn restore(dir: &Path) -> Option<(Saved, Meta, Vec<Turn>)> {
+        let mut saved = Saved::new(dir.to_path_buf());
+        let mut meta: Meta = serde_json::from_slice(&std::fs::read(saved.file("meta.json")).ok()?).ok()?;
+        meta.session = meta.session.filter(|id| valid_external_id(id));
+
+        let text = std::fs::read(saved.file("turns.jsonl")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let mut turns = BTreeMap::new();
+        let mut repaired = false;
+        for line in text.lines().filter(|l| !l.trim().is_empty()) {
+            match serde_json::from_str::<Turn>(line) {
+                Ok(turn) if !turns.contains_key(&turn.id) => {
+                    turns.insert(turn.id, turn);
+                }
+                _ => repaired = true,
+            }
+        }
+        let pending = std::fs::read(saved.file("pending.json")).ok().and_then(|b| serde_json::from_slice::<Turn>(&b).ok());
+        if let Some(mut turn) = pending
+            && let std::collections::btree_map::Entry::Vacant(slot) = turns.entry(turn.id)
+        {
+            if !matches!(turn.entries.last(), Some(AgentEntry::End { .. })) {
+                turn.entries.push(AgentEntry::End { stop: None, usage: None, took_ms: None });
+            }
+            slot.insert(turn);
+            repaired = true;
+        }
+        let turns: Vec<Turn> = turns.into_values().collect();
+        if repaired {
+            saved.rewrite(turns.iter()).ok()?;
+        }
+        saved.on_disk = turns.len();
+        let _ = std::fs::remove_file(saved.file("pending.json"));
+        Some((saved, meta, turns))
+    }
+
+    pub fn meta(&self, meta: &Meta) -> Result<()> {
+        replace(&self.file("meta.json"), &serde_json::to_vec_pretty(meta)?)
+    }
+
+    /// Adds a frozen turn and drops the copy of it in progress.
+    pub fn append(&mut self, turn: &Turn) -> Result<()> {
+        append_line(&self.file("turns.jsonl"), &serde_json::to_vec(turn)?)?;
+        self.on_disk += 1;
+        self.clear_pending()
+    }
+
+    pub fn pending(&self, turn: &Turn) -> Result<()> {
+        replace(&self.file("pending.json"), &serde_json::to_vec(turn)?)
+    }
+
+    fn clear_pending(&self) -> Result<()> {
+        match std::fs::remove_file(self.file("pending.json")) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// Rewrites `turns.jsonl` once it holds over twice the turns kept.
+    pub fn compact<'a>(&mut self, kept: impl ExactSizeIterator<Item = &'a Turn>) -> Result<()> {
+        if self.on_disk > kept.len() * 2 + 8 {
+            self.rewrite(kept)?;
+        }
+        Ok(())
+    }
+
+    /// Writes `turns.jsonl` anew with exactly `turns`.
+    pub fn rewrite<'a>(&mut self, turns: impl Iterator<Item = &'a Turn>) -> Result<()> {
+        let mut text = Vec::new();
+        let mut count = 0;
+        for turn in turns {
+            text.extend(serde_json::to_vec(turn)?);
+            text.push(b'\n');
+            count += 1;
+        }
+        replace(&self.file("turns.jsonl"), &text)?;
+        self.on_disk = count;
+        Ok(())
+    }
+
+    /// Forgets the conversation for a new one.
+    pub fn reset(&mut self) -> Result<()> {
+        self.rewrite(std::iter::empty())?;
+        self.clear_pending()
+    }
+}
+
+/// Deletes a closed session's folder.
+pub(crate) fn remove(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
+}

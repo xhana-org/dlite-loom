@@ -1,0 +1,186 @@
+//! The conversation: what each turn holds, and how the agent's updates build it. One prompt is
+//! one turn: it opens when the prompt is sent and freezes when the agent's answer ends.
+
+use loom_contract::{ChatTurn, Content, Speaker, StopReason, TurnUsage};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+/// One entry of a turn, as the module keeps and readers render it.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentEntry {
+    /// What was sent: its text and the files attached by path.
+    User {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+    },
+    /// The agent's reply (Markdown), its streamed pieces joined.
+    Message { text: String },
+    Thought { text: String },
+    /// A content block other than text (an image, a resource), as the protocol writes it.
+    Content { from: Source, block: Value },
+    /// A tool call: the protocol's tool call fields, later changes merged over the first.
+    Tool { id: String, call: Value },
+    /// The agent's plan entries, as the protocol writes them; the latest replaces the one before.
+    Plan { entries: Value },
+    /// How the turn ended. `stop` is None when it was cut off (the agent's process ended, the
+    /// app quit or crashed) before the agent finished it.
+    End {
+        stop: Option<StopReason>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TurnUsage>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        took_ms: Option<u64>,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    User,
+    Agent,
+    Thought,
+}
+
+pub type Turn = ChatTurn<Vec<AgentEntry>>;
+
+impl AgentEntry {
+    /// Lines it takes, for `chat.historyLines`.
+    fn lines(&self) -> usize {
+        match self {
+            AgentEntry::User { text, .. } | AgentEntry::Message { text } | AgentEntry::Thought { text } => text.lines().count().max(1),
+            _ => 1,
+        }
+    }
+}
+
+pub(crate) fn lines(turn: &Turn) -> usize {
+    turn.entries.iter().map(AgentEntry::lines).sum()
+}
+
+/// A session's conversation: frozen turns, shared with readers, and the one in progress.
+#[derive(Default)]
+pub(crate) struct History {
+    /// Changes when the conversation is replaced by a new one; readers then drop what they hold.
+    pub epoch: u64,
+    pub turns: Arc<VecDeque<Arc<Turn>>>,
+    pub live: Option<Turn>,
+    pub next_id: u64,
+    /// The message id of the last piece, so pieces of one message join and the next starts anew.
+    message: Option<String>,
+}
+
+impl History {
+    pub fn restore(epoch: u64, turns: Vec<Turn>) -> Self {
+        let next_id = turns.last().map_or(0, |t| t.id + 1);
+        Self { epoch, turns: Arc::new(turns.into_iter().map(Arc::new).collect()), next_id, ..Self::default() }
+    }
+
+    /// A new conversation in place of this one.
+    pub fn clear(&mut self) {
+        *self = Self { epoch: self.epoch + 1, ..Self::default() };
+    }
+
+    /// Opens the turn of a prompt.
+    pub fn begin(&mut self, text: &str, files: &[String]) {
+        let id = self.next();
+        self.live = Some(Turn { id, seq: Some(id), entries: vec![AgentEntry::User { text: text.to_owned(), files: files.to_vec() }] });
+    }
+
+    fn next(&mut self) -> u64 {
+        self.message = None;
+        self.next_id += 1;
+        self.next_id - 1
+    }
+
+    /// The turn in progress, opened without a prompt when the agent speaks first.
+    fn live(&mut self) -> &mut Turn {
+        if self.live.is_none() {
+            let id = self.next();
+            self.live = Some(Turn { id, seq: None, entries: Vec::new() });
+        }
+        self.live.as_mut().unwrap()
+    }
+
+    pub fn chunk(&mut self, speaker: Speaker, message: Option<&str>, content: Content<'_>) {
+        // A replayed user message starts the next turn of the replayed history.
+        if speaker == Speaker::User
+            && self.live.as_ref().is_some_and(|t| !matches!(t.entries.last(), Some(AgentEntry::User { .. })))
+        {
+            self.freeze(None);
+        }
+        let joins = message.is_none() || message == self.message.as_deref();
+        self.message = message.map(str::to_owned);
+        let entries = &mut self.live().entries;
+        let text = match content {
+            Content::Text(text) => text,
+            Content::Other(block) => {
+                let from = match speaker {
+                    Speaker::User => Source::User,
+                    Speaker::Agent => Source::Agent,
+                    Speaker::Thought => Source::Thought,
+                };
+                entries.push(AgentEntry::Content { from, block: serde_json::from_str(block).unwrap_or(Value::Null) });
+                return;
+            }
+        };
+        match (speaker, entries.last_mut()) {
+            (Speaker::Agent, Some(AgentEntry::Message { text: last }))
+            | (Speaker::Thought, Some(AgentEntry::Thought { text: last }))
+            | (Speaker::User, Some(AgentEntry::User { text: last, .. }))
+                if joins => last.push_str(text),
+            (Speaker::Agent, _) => entries.push(AgentEntry::Message { text: text.to_owned() }),
+            (Speaker::Thought, _) => entries.push(AgentEntry::Thought { text: text.to_owned() }),
+            (Speaker::User, _) => entries.push(AgentEntry::User { text: text.to_owned(), files: Vec::new() }),
+        }
+    }
+
+    /// A tool call starts, or what changed in it is merged over what it had.
+    pub fn tool(&mut self, id: &str, fields: &str) {
+        let fields: Value = serde_json::from_str(fields).unwrap_or(Value::Null);
+        let entries = &mut self.live().entries;
+        let known = entries.iter_mut().rev().find_map(|e| match e {
+            AgentEntry::Tool { id: known, call } if known == id => Some(call),
+            _ => None,
+        });
+        match (known, fields) {
+            (Some(Value::Object(call)), Value::Object(change)) => call.extend(change),
+            (Some(call), fields) => *call = fields,
+            (None, call) => entries.push(AgentEntry::Tool { id: id.to_owned(), call }),
+        }
+    }
+
+    pub fn plan(&mut self, entries: &str) {
+        let plan = AgentEntry::Plan { entries: serde_json::from_str(entries).unwrap_or(Value::Null) };
+        let turn = self.live();
+        match turn.entries.iter_mut().find(|e| matches!(e, AgentEntry::Plan { .. })) {
+            Some(old) => *old = plan,
+            None => turn.entries.push(plan),
+        }
+    }
+
+    /// Freezes the turn in progress, closed with `end` when given, and returns it.
+    pub fn freeze(&mut self, end: Option<AgentEntry>) -> Option<Arc<Turn>> {
+        let mut turn = self.live.take()?;
+        turn.entries.extend(end);
+        let turn = Arc::new(turn);
+        Arc::make_mut(&mut self.turns).push_back(turn.clone());
+        self.message = None;
+        Some(turn)
+    }
+
+    /// Drops the oldest turns past `max_lines`, keeping the newest. True when any went.
+    pub fn evict(&mut self, max_lines: usize) -> bool {
+        let mut total: usize = self.turns.iter().map(|t| lines(t)).sum();
+        let mut gone = false;
+        while total > max_lines && self.turns.len() > 1 {
+            let turns = Arc::make_mut(&mut self.turns);
+            total -= turns.pop_front().map_or(0, |t| lines(&t));
+            gone = true;
+        }
+        gone
+    }
+}

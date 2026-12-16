@@ -6,6 +6,7 @@
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /core/contract : FileProbe와 BundleFile 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), git Repository 계약, 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
+/modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구(src/saved.rs), 가짜 런타임 테스트(src/tests.rs)
 /modules/push : 알림의 VAPID 키·기기별 구독(push.json), 시험 알림 전송과 사라진 구독 정리
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)

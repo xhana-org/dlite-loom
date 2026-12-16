@@ -1,4 +1,6 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub enum Record {
     ModelUsage,
@@ -7,6 +9,7 @@ pub enum Record {
     TerminalPatterns,
     QuotaView,
     AgentChoices,
+    AgentOptions,
     GitView,
     Workspaces,
     Settings,
@@ -25,6 +28,7 @@ impl AppData {
             Record::Window => "window.json",
             Record::QuotaView => "quota-view.json",
             Record::AgentChoices => "agent-choices.json",
+            Record::AgentOptions => "agent-options.json",
             Record::GitView => "git-view.json",
             Record::Workspaces => "workspaces.json",
             Record::Settings => "settings.json",
@@ -54,6 +58,43 @@ impl AppData {
     pub fn published_entry(&self, key: &str) -> PathBuf {
         self.preset_published(key).join("SKILLs.yaml")
     }
+
+    /// The folder a sidebar tab's agent session keeps its history in.
+    pub fn session_dir(&self, tab: &str) -> PathBuf {
+        self.0.join("sessions").join(Self::safe_name(tab))
+    }
+}
+
+/// Replaces `path` with `bytes` in one step, creating its folder: a reader finds the old file or
+/// the new one, never part of either.
+pub fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?.to_string_lossy();
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let written = std::fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    match written.and_then(|()| std::fs::rename(&tmp, path)) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
+/// Adds `line` and a newline at the end of `path`, creating it and its folder.
+pub fn append_line(path: &Path, line: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(path.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut bytes = Vec::with_capacity(line.len() + 1);
+    bytes.extend_from_slice(line);
+    bytes.push(b'\n');
+    file.write_all(&bytes)?;
+    file.sync_data()
 }
 
 /// Where file-delivered messages between agents are written when the project names no folder.
@@ -89,6 +130,22 @@ impl Revision {
         *version += 1;
         Ok(*version)
     }
+}
+
+#[test]
+fn replace_and_append_write_whole_files_and_lines() {
+    let dir = std::env::temp_dir().join(format!("loom-storage-{}", std::process::id()));
+    let file = dir.join("nested").join("a.json");
+    replace(&file, b"one").unwrap();
+    replace(&file, b"two").unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"two");
+    let log = dir.join("log.jsonl");
+    append_line(&log, b"1").unwrap();
+    append_line(&log, b"2").unwrap();
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1\n2\n");
+    // No temporary file is left behind.
+    assert_eq!(std::fs::read_dir(dir.join("nested")).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

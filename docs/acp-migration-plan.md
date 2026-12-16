@@ -1,6 +1,6 @@
 # DliteLoom — 공식 ACP Rust SDK 기반 에이전트 통합 마이그레이션 계획서
 
-> **상태:** Phase 1 완료 (Phase 0의 Codex 프롬프트 항목 보류) — Phase 2 착수 대기
+> **상태:** Phase 2 완료 (Phase 0의 Codex 프롬프트 항목 보류) — Phase 3 착수 대기
 > **참고 문서:** [acp-rust-sdk-reference.md](acp-rust-sdk-reference.md) (공식 ACP Rust SDK API·스키마 로컬 레퍼런스)
 > **목적:** 모든 공식 지원 AI 에이전트를 공식 ACP(Agent Client Protocol) Rust SDK(`agent-client-protocol`) 기반으로 통합하고, 기존 PTY 파이프라인은 일반 터미널·로컬 셸 실행 전용으로 단순화한다.
 > **운영 규칙:** 별도 지시에 따라 한 Phase씩 구현·검증하며, 완료된 체크박스를 갱신하고 현장 발견 사항에 맞춰 이 문서를 최신 상태로 유지한다.
@@ -151,20 +151,22 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 
 > **목적:** PTY와 독립된 에이전트 세션 관리 모듈을 구축하고, 구조화 채팅 이력·프롬프트 큐·권한 승인·취소·관측 메트릭·Warm/Cold 영속화를 구현한다.
 
-- [ ] `modules/agent_session` 크레이트 신설 (의존성: `core/contract`, `core/policy`, `core/storage_io`만 허용)
-- [ ] 세션 정체성·Warm 실행 핸들·외부 `session_id` 분리 모델 구현 (세션별 FIFO 프롬프트 큐, 실행 상태 머신 `idle | running | awaiting_permission | cancelling | ended`)
-- [ ] 구조화 채팅 항목 `AgentEntry`(user·message·thought·tool_call·plan, 모듈 소유) 정의 — `Tool.fields`는 ACP 도구 호출 JSON 필드 병합(갱신은 바뀐 필드만 덮어씀)
-- [ ] `AgentUpdate::Usage`·`TurnEnd.usage`·프롬프트 송신/종료 시각으로 `SessionMetrics` 조립
-- [ ] ACP `session/update` 스트림을 `ChatTurn<AgentEntry>` + `ChatStore`(`RwLock<Arc<Published>>`, `ChatCursor` 델타)로 직접 투영 (ANSI/VT 파싱 제로), 변경 시 `agent-changed(tab)` 깨우기 신호(33ms 병합)
-- [ ] 에이전트별 마지막 `configOptions` 캐시(시작 패널용) 및 `session/new` 직후 선택값 적용(§1.5-5)
-- [ ] `session/request_permission` 승인/거부 상태 머신 및 `session/cancel` 즉시 중단 경로 구현
-- [ ] 공용 관측 상태(`SessionMetrics`: 모델, config options, context `used`/`size`, token usage, `cached_read_tokens`, 마지막 응답 시각·소요 시간 — 미제공 항목은 `None`) 수집
-- [ ] Cold 영속화 구현: `<AppData>/sessions/<tab>/`에 `turns.jsonl`(증분 추가·컴팩션) + `meta.json`(원자적 교체, 외부 `session_id`·어댑터 키·CWD·`epoch`·`next_turn_id`) 저장 및 크래시 복구
-  - *필수 불변식:* ① `pending_turn` 승격 시 `turns.jsonl`의 `id`·`seq`와 중복 제거(크래시 멱등성) ② `close(tab)` 시 디렉터리 삭제 전 세션 락 하에 영속화 핸들 선제 해제(백그라운드 저장-삭제 경합 차단) ③ 외부 `session_id`는 `valid_external_id` 검증 통과 시에만 저장·로드 ④ 복원된 미완료 턴은 읽기 전용으로 승격해 실행 중 상태로 오인되지 않도록 처리
-- [ ] 콜드 복원 및 네이티브 재개(`session/load`): `loadSession` 리플레이 이벤트가 기존 `Archive` 턴과 중복 적재되지 않도록 `replaying` 구간 경계 처리
-- [ ] 명시적 탭 삭제(`close`) vs 앱 종료(`close_all`) 생명주기 분리 및 삭제-저장 경합 차단
+- [x] `modules/agent_session`(`loom_agent_session`) 크레이트 신설 — 의존성 `core/contract`·`core/policy`·`core/storage_io`(+ serde·tokio)만. 테스트도 계약만 구현한 가짜 런타임을 써서 SDK와 무관
+- [x] 세션 정체성(탭 id)·Warm 실행 핸들(`Arc<Handle>`, 세션당 워커 태스크 1개)·외부 `session_id`(meta) 분리. 세션별 FIFO 프롬프트 큐(`MAX_QUEUE = 64`, 초과 `BUSY`), 상태 `starting | idle | running | awaiting_permission | cancelling | ended`(`starting`: 연결·세션 열기 중, 이때 보낸 프롬프트는 큐에서 대기)
+- [x] 구조화 채팅 항목 `AgentEntry`(user·message·thought·content·tool·plan·end, 모듈 소유) — 메시지 조각은 같은 message id끼리 이어 붙이고, `tool`은 ACP 도구 호출 JSON 필드를 병합(갱신은 바뀐 필드만 덮어씀), `plan`은 최신으로 교체, `end`는 `StopReason`·턴 usage·소요 시간(`stop: None` = 중단됨)
+- [x] `AgentUpdate::Usage`·`TurnEnd.usage`·프롬프트 송신/종료 시각으로 `Metrics` 조립
+- [x] ACP 업데이트를 `ChatTurn<AgentEntry>` + `ChatStore`(`RwLock<Arc<Published>>`, `ChatCursor` 델타)로 직접 투영(ANSI/VT 파싱 제로). 변경은 33ms에 한 번 스냅샷 게시 후 `wake(tab)` 호출 — 이벤트 이름(`agent-changed`)·전송은 Phase 3 배선
+- [x] 에이전트별 마지막 옵션 캐시(`agent-options.json`, `Sessions::cached_options`) 및 `start`의 `settings`를 `session/new` 직후·첫 프롬프트 전에 적용(거절은 `status.error`에 에이전트 메시지 그대로)
+- [x] `session/request_permission` 대기(`awaiting_permission`, `answer`로 회신) 및 `cancel` 즉시 중단(대기 권한은 런타임이 일괄 거절, 큐의 프롬프트는 `unsent`로 반환)
+- [x] 공용 관측 상태(`Metrics`: context `used`/`size`, cost, 직전 턴 usage(`cached_read` 포함), 송신·응답 시각과 소요 시간 — 미제공은 `None`). 모델·effort는 `status.options`의 `category`로 읽음
+- [x] Cold 영속화: `<AppData>/sessions/<tab>/`에 `turns.jsonl`(턴 확정 시 추가, 보관 수의 2배+8 초과 시 컴팩션) + `meta.json`(원자적 교체: 에이전트 키·CWD·외부 `session_id`·`epoch`) + `pending.json`(진행 중 턴, 시작 시와 1초 간격). 다음 턴 id는 저장된 턴에서 계산하므로 `next_turn_id`는 저장하지 않음. 원자적 쓰기는 `core/storage_io::{replace, append_line}`
+  - *필수 불변식:* ① `pending.json` 승격 시 `turns.jsonl`에 같은 `id`가 있으면 버림, 중복·찢어진 줄은 제거 후 파일 재작성 ② `close(tab)`은 세션 락 하에 영속화 핸들을 먼저 놓은 뒤 폴더 삭제 ③ 외부 `session_id`는 `valid_external_id`(영숫자·`-_.:`, 128자 이하) 통과 시에만 저장·로드 ④ 복원된 미완료 턴은 `end{stop: None}`으로 확정 턴이 되어 실행 중으로 보이지 않음
+- [x] 콜드 복원 및 네이티브 재개: 로컬 턴이 있으면 `load` 리플레이의 대화 업데이트를 무시(`Skip`), 없으면 리플레이로 턴을 만들어 저장(`Seed`). `load` 실패(외부 세션 삭제 등) 시 새 세션으로 이어가고 이력은 유지(`status.resumed = false`)
+- [x] 명시적 탭 삭제(`close`: 에이전트 종료 + 폴더 삭제) vs 앱 종료(`close_all`: 에이전트 종료, 진행 중 턴은 `pending.json`으로 남김) 분리. 종료된 에이전트는 `restore`로 재연결
 
 **검증 기준:** `cargo test -p loom_agent_session` 통과 (Warm 재연결, Cold 복원 후 `session/load` 중복 없음, 프롬프트 큐 직렬화, 권한 승인/거부, `cancel`, 크래시/손상 복구, `close` vs `close_all` 회귀 테스트 포함).
+
+> **검증 결과 (2026-12-16):** `cargo test -p loom_agent_session` 15건 통과(6회 반복 동일) — 설정 적용 후 순차 전송·겹침 없음, 첨부 파일, 커서 델타·epoch 교체, 권한 승인, 취소(실행 중·권한 대기 중)와 `unsent`, 설정 거절, 재시작 후 이력 복원·리플레이 중복 없음, 리플레이 시드, 잃어버린 세션의 새 세션 대체, 안전하지 않은 세션 id, 크래시 복구(중복·찢어진 줄·미완료 턴·이미 확정된 pending), `close` vs `close_all`, 종료 후 재연결, 어댑터 미설치. `loom_storage_io`(원자적 쓰기)·`acp_runtime`·`loom_contract` 테스트 통과, `cargo check --workspace`·clippy 경고 0, 실제 `AcpRuntime`이 `Sessions` 경계에 맞는지 별도 컴파일 확인.
 
 ---
 

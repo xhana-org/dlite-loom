@@ -165,6 +165,7 @@ pub trait AgentSessions {
 
 /// Why an agent call failed.
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum AgentError<S> {
     /// No adapter for the agent: an unknown key, or its program is not installed.
     Missing,
@@ -180,6 +181,7 @@ pub enum AgentError<S> {
 
 /// What an agent said it can do when it connected.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct AgentCapabilities {
     /// It can load a session it made before (`AgentHandle::load_session`).
     pub load_session: bool,
@@ -289,6 +291,7 @@ pub struct AgentCommand<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
 pub enum PermissionKind {
     AllowOnce,
     AllowAlways,

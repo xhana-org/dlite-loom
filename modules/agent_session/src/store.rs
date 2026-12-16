@@ -1,0 +1,174 @@
+//! What readers see of a session: an immutable snapshot replaced whole on each publish. A reader
+//! clones the snapshot's `Arc` under a short lock and answers from it, so it never waits on the
+//! agent or the session, and sees a turn either frozen or live, never half of each.
+
+use crate::entry::Turn;
+use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatUpdate, PermissionKind, TurnUsage};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+
+/// Frozen turns a reader lacks, and the turn in progress when it changed since the reader's `tail`.
+/// A new `seq` with no tail means no turn is in progress.
+pub type ChatView = ChatUpdate<Vec<Arc<Turn>>, Arc<Turn>>;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Starting the agent and opening its session; prompts sent now wait in the queue.
+    #[default]
+    Starting,
+    Idle,
+    Running,
+    /// A tool waits for the user to allow it.
+    AwaitingPermission,
+    Cancelling,
+    /// The agent's process is gone; reopening the session reconnects it.
+    Ended,
+}
+
+/// A session setting the agent offers, as last reported.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct OptionInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// `model`, `thought_level`, `mode`, `speed`, … — what the option is, whatever its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    pub current: OptionValue,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<ChoiceInfo>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ChoiceInfo {
+    pub value: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// A setting's value: one of its choices, or on/off.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum OptionValue {
+    Choice(String),
+    Flag(bool),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct CommandInfo {
+    pub name: String,
+    pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+/// A tool waiting for the user's answer.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct PermissionAsk {
+    pub request: u64,
+    /// The protocol's tool call, as the agent sent it.
+    pub tool: Value,
+    pub choices: Vec<PermissionChoiceInfo>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct PermissionChoiceInfo {
+    pub id: String,
+    pub name: String,
+    pub kind: PermissionKind,
+}
+
+/// Prompts that never reached the agent (queued when the turn was cancelled or the agent ended),
+/// for the composer to take back. `seq` grows with each batch.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct Unsent {
+    pub seq: u64,
+    pub texts: Vec<String>,
+}
+
+/// What is known of the session's use, only as the agent reports it (None: not reported).
+#[derive(Clone, PartialEq, Debug, Default, Serialize)]
+pub struct Metrics {
+    /// Tokens in the context window, and its size.
+    pub context: Option<(u64, u64)>,
+    /// The session's cost so far: amount and currency.
+    pub cost: Option<(f64, String)>,
+    /// What the last finished turn used.
+    pub last: Option<TurnUsage>,
+    /// When the last prompt went out and its answer ended (Unix ms), and how long that took.
+    pub sent_ms: Option<u64>,
+    pub answered_ms: Option<u64>,
+    pub took_ms: Option<u64>,
+}
+
+/// The session as a whole, apart from its conversation.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Status {
+    pub agent: String,
+    pub directory: PathBuf,
+    pub state: State,
+    pub error: Option<AgentError<String>>,
+    pub capabilities: Option<AgentCapabilities>,
+    /// After reopening: whether the agent's own session came back (false: a new one was started).
+    pub resumed: Option<bool>,
+    pub title: Option<String>,
+    pub options: Vec<OptionInfo>,
+    pub commands: Vec<CommandInfo>,
+    pub permissions: Vec<PermissionAsk>,
+    pub queued: Vec<String>,
+    pub unsent: Unsent,
+    pub metrics: Metrics,
+}
+
+pub(crate) struct Published {
+    pub epoch: u64,
+    pub turns: Arc<VecDeque<Arc<Turn>>>,
+    /// The id the next frozen turn gets, which is `first` when none is kept.
+    pub next_id: u64,
+    pub seq: u64,
+    pub live: Option<Arc<Turn>>,
+    pub status: Arc<Status>,
+}
+
+/// The readers' side of a session.
+pub(crate) struct ChatStore(RwLock<Arc<Published>>);
+
+impl ChatStore {
+    pub fn new(first: Published) -> Self {
+        Self(RwLock::new(Arc::new(first)))
+    }
+
+    fn snapshot(&self) -> Arc<Published> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn publish(&self, next: Published) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(next);
+    }
+
+    pub fn status(&self) -> Arc<Status> {
+        self.snapshot().status.clone()
+    }
+
+    /// What a reader holding `cursor` lacks.
+    pub fn read(&self, cursor: ChatCursor) -> ChatView {
+        let p = self.snapshot();
+        let first = p.turns.front().map_or(p.next_id, |t| t.id);
+        let same = cursor.epoch == p.epoch;
+        let start = cursor.turn.filter(|_| same).map_or(0, |id| {
+            id.saturating_add(1).saturating_sub(first).min(p.turns.len() as u64) as usize
+        });
+        ChatUpdate {
+            history: ChatHistory { epoch: p.epoch, first, turns: p.turns.range(start..).cloned().collect() },
+            seq: p.seq,
+            tail: (!same || cursor.tail != p.seq).then(|| p.live.clone()).flatten(),
+            interaction: None,
+        }
+    }
+}

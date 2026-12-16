@@ -1,0 +1,761 @@
+//! Agent sessions, one per sidebar tab. A tab's session runs one agent (reached through the
+//! `AgentRuntime` contract) and owns everything about it: the conversation it published, the
+//! prompts waiting their turn, permission requests, what the agent reported of its use, and its
+//! files on disk, so it comes back after the app restarts (and resumes the agent's own session
+//! where the agent can load it).
+//!
+//! Each session has one worker task: it connects, opens the session, then sends queued prompts
+//! one at a time. Updates from the agent and calls from the host change the session under its
+//! lock; readers get snapshots published at most every 33 ms, each followed by `wake(tab)`.
+
+mod entry;
+mod saved;
+mod store;
+#[cfg(test)]
+mod tests;
+
+pub use entry::{AgentEntry, Source, Turn};
+pub use store::{
+    ChatView, ChoiceInfo, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
+    Unsent,
+};
+
+use entry::History;
+use loom_contract::{
+    AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
+    PromptBlock, TurnEnd,
+};
+use loom_storage_io::{AppData, Record};
+use saved::{Meta, Saved, valid_external_id};
+use serde::Deserialize;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::{Duration, Instant};
+use store::{ChatStore, Published};
+use tokio::runtime::Handle;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+
+type Problem = AgentError<String>;
+
+/// Prompts a session holds while one runs.
+pub const MAX_QUEUE: usize = 64;
+/// Readers hear of changes at most this often.
+const FLUSH: Duration = Duration::from_millis(33);
+/// How often the turn in progress is saved while it grows.
+const PENDING_EVERY: Duration = Duration::from_secs(1);
+
+/// What the user sends: text, and files the agent reads by path.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct Prompt {
+    pub text: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// A setting to apply when a new session opens, before its first prompt.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+pub struct Setting {
+    pub id: String,
+    pub value: OptionValue,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+impl OptionValue {
+    fn view(&self) -> ConfigValue<'_> {
+        match self {
+            OptionValue::Choice(choice) => ConfigValue::Choice(choice),
+            OptionValue::Flag(flag) => ConfigValue::Flag(*flag),
+        }
+    }
+}
+
+impl From<&ConfigOption<'_>> for OptionInfo {
+    fn from(o: &ConfigOption<'_>) -> Self {
+        OptionInfo {
+            id: o.id.into(),
+            name: o.name.into(),
+            description: o.description.map(Into::into),
+            category: o.category.map(Into::into),
+            current: match o.current {
+                ConfigValue::Choice(choice) => OptionValue::Choice(choice.into()),
+                ConfigValue::Flag(flag) => OptionValue::Flag(flag),
+            },
+            choices: o.choices.iter().map(|c| ChoiceInfo {
+                value: c.value.into(),
+                name: c.name.into(),
+                description: c.description.map(Into::into),
+            }).collect(),
+        }
+    }
+}
+
+/// Each agent's settings as its last session reported them, for picking before a session opens.
+struct Cache {
+    path: PathBuf,
+    options: Mutex<BTreeMap<String, Vec<OptionInfo>>>,
+}
+
+impl Cache {
+    fn note(&self, agent: &str, options: &[OptionInfo]) {
+        let mut all = lock(&self.options);
+        if all.get(agent).is_some_and(|known| known == options) {
+            return;
+        }
+        all.insert(agent.to_owned(), options.to_vec());
+        if let Ok(bytes) = serde_json::to_vec_pretty(&*all) {
+            let _ = loom_storage_io::replace(&self.path, &bytes);
+        }
+    }
+}
+
+type Wake = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Every tab's agent session.
+pub struct Sessions<R: AgentRuntime> {
+    runtime: Arc<R>,
+    root: PathBuf,
+    tabs: Mutex<HashMap<String, Arc<Shared<R::Handle>>>>,
+    cache: Arc<Cache>,
+    wake: Wake,
+    rt: Handle,
+}
+
+/// How a worker opens its session.
+enum Opening {
+    /// A new session, these settings applied first.
+    New(Vec<Setting>),
+    /// The agent's session with this id where the agent can load it, else a new one.
+    Resume(Option<String>),
+}
+
+impl<R> Sessions<R>
+where
+    R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
+{
+    /// `wake(tab)` runs after each publish. Call inside a Tokio runtime: workers run on it.
+    pub fn new(runtime: R, data: AppData, wake: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        let path = data.access(Record::AgentOptions, Path::to_path_buf);
+        let options = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Self {
+            runtime: Arc::new(runtime),
+            root: data.0,
+            tabs: Mutex::default(),
+            cache: Arc::new(Cache { path, options: Mutex::new(options) }),
+            wake: Arc::new(wake),
+            rt: Handle::current(),
+        }
+    }
+
+    fn dir(&self, tab: &str) -> PathBuf {
+        AppData(self.root.clone()).session_dir(tab)
+    }
+
+    fn get(&self, tab: &str) -> Option<Arc<Shared<R::Handle>>> {
+        lock(&self.tabs).get(tab).cloned()
+    }
+
+    /// Each agent's settings as last reported, by agent key.
+    pub fn cached_options(&self) -> BTreeMap<String, Vec<OptionInfo>> {
+        lock(&self.cache.options).clone()
+    }
+
+    fn spawn(&self, shared: &Arc<Shared<R::Handle>>, generation: u64, opening: Opening) {
+        let worker = self.rt.spawn(drive(self.runtime.clone(), shared.clone(), generation, opening));
+        let mut inner = shared.lock();
+        if inner.generation == generation && !inner.closed {
+            inner.worker = Some(worker);
+        } else {
+            worker.abort();
+        }
+        drop(inner);
+        shared.changed();
+    }
+
+    /// Starts a new conversation in `tab` with `agent` working in `directory`, replacing any
+    /// session the tab had; `settings` apply before the first prompt.
+    pub fn start(&self, tab: &str, agent: &str, directory: &Path, settings: Vec<Setting>) {
+        let shared = lock(&self.tabs).entry(tab.to_owned()).or_insert_with(|| {
+            Shared::new(tab, self, Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0 }, History::default())
+        }).clone();
+        let generation = {
+            let mut inner = shared.lock();
+            let inner = &mut *inner;
+            inner.stop_worker();
+            inner.generation += 1;
+            inner.history.clear();
+            inner.meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: inner.history.epoch };
+            let fresh = Inner::new(inner.meta.clone(), std::mem::take(&mut inner.history), inner.saved.take());
+            let generation = inner.generation;
+            *inner = Inner { generation, seq: inner.seq, unsent: std::mem::take(&mut inner.unsent), ..fresh };
+            inner.options = lock(&self.cache.options).get(agent).cloned().unwrap_or_default();
+            if let Some(saved) = &mut inner.saved {
+                let result = saved.reset().and_then(|()| saved.meta(&inner.meta));
+                inner.saving(result);
+            }
+            generation
+        };
+        self.spawn(&shared, generation, Opening::New(settings));
+    }
+
+    /// Brings `tab`'s session back: one still running as it is, one whose agent ended reconnected,
+    /// or one saved on disk with its history, resuming the agent's own session. False when the tab
+    /// has none.
+    pub fn restore(&self, tab: &str) -> bool {
+        if let Some(shared) = self.get(tab) {
+            let resume = {
+                let mut inner = shared.lock();
+                if inner.state != State::Ended {
+                    return true;
+                }
+                inner.generation += 1;
+                inner.state = State::Starting;
+                inner.error = None;
+                (inner.generation, inner.meta.session.clone())
+            };
+            self.spawn(&shared, resume.0, Opening::Resume(resume.1));
+            return true;
+        }
+        let Some((saved, meta, turns)) = Saved::restore(&self.dir(tab)) else { return false };
+        let history = History::restore(meta.epoch, turns);
+        let session = meta.session.clone();
+        let shared = Shared::new(tab, self, meta, history);
+        shared.lock().saved = Some(saved);
+        let generation = shared.lock().generation;
+        lock(&self.tabs).insert(tab.to_owned(), shared.clone());
+        self.spawn(&shared, generation, Opening::Resume(session));
+        true
+    }
+
+    /// Queues a prompt; it goes out when the ones before it are answered.
+    pub fn prompt(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
+        let shared = self.get(tab).ok_or("NO_SESSION")?;
+        {
+            let mut inner = shared.lock();
+            if inner.state == State::Ended {
+                return Err("ENDED");
+            }
+            if inner.queue.len() >= MAX_QUEUE {
+                return Err("BUSY");
+            }
+            inner.queue.push_back(prompt);
+        }
+        shared.ready.notify_one();
+        shared.changed();
+        Ok(())
+    }
+
+    /// Stops the running turn. Waiting permission requests are declined and queued prompts come
+    /// back as `unsent`.
+    pub fn cancel(&self, tab: &str) {
+        let Some(shared) = self.get(tab) else { return };
+        let handle = {
+            let mut inner = shared.lock();
+            inner.unsend();
+            let running = matches!(inner.state, State::Running | State::AwaitingPermission);
+            if running {
+                inner.state = State::Cancelling;
+                inner.permissions.clear();
+            }
+            inner.handle.clone().filter(|_| running)
+        };
+        shared.changed();
+        if let Some(handle) = handle {
+            handle.cancel();
+        }
+    }
+
+    /// Answers a permission request with a choice's id, or declines it.
+    pub fn answer(&self, tab: &str, request: u64, choice: Option<&str>) {
+        let Some(shared) = self.get(tab) else { return };
+        let handle = {
+            let mut inner = shared.lock();
+            let before = inner.permissions.len();
+            inner.permissions.retain(|p| p.request != request);
+            if inner.permissions.is_empty() && inner.state == State::AwaitingPermission {
+                inner.state = State::Running;
+            }
+            inner.handle.clone().filter(|_| inner.permissions.len() < before)
+        };
+        shared.changed();
+        if let Some(handle) = handle {
+            handle.answer(request, choice);
+        }
+    }
+
+    /// Changes a setting of the running session. The agent's refusal comes back as it said it.
+    pub async fn set_option(&self, tab: &str, id: &str, value: OptionValue) -> Result<(), Problem> {
+        let handle = self.get(tab).and_then(|s| s.lock().handle.clone()).ok_or(AgentError::Ended)?;
+        handle.set_option(id, value.view()).await
+    }
+
+    pub fn read(&self, tab: &str, cursor: ChatCursor) -> Option<ChatView> {
+        self.get(tab).map(|s| s.store.read(cursor))
+    }
+
+    pub fn status(&self, tab: &str) -> Option<Arc<Status>> {
+        self.get(tab).map(|s| s.store.status())
+    }
+
+    /// The tab is gone: its agent ends and its saved session is deleted.
+    pub fn close(&self, tab: &str) {
+        if let Some(shared) = lock(&self.tabs).remove(tab) {
+            let mut inner = shared.lock();
+            inner.closed = true;
+            // Nothing writes to the folder once this is gone, so deleting it cannot race a save.
+            inner.saved = None;
+            inner.stop_worker();
+        }
+        saved::remove(&self.dir(tab));
+    }
+
+    /// The app quits: every agent ends, every session stays saved, a turn in progress as cut off.
+    pub fn close_all(&self) {
+        for (_, shared) in lock(&self.tabs).drain() {
+            let mut inner = shared.lock();
+            if let (Some(live), Some(saved)) = (&inner.history.live, &inner.saved) {
+                let _ = saved.pending(live);
+            }
+            inner.closed = true;
+            inner.saved = None;
+            inner.stop_worker();
+        }
+    }
+}
+
+/// What a tab's worker, its agent's updates and the host's calls share.
+struct Shared<H> {
+    tab: String,
+    inner: Mutex<Inner<H>>,
+    store: ChatStore,
+    /// A prompt was queued.
+    ready: Notify,
+    /// A publish is scheduled.
+    flushing: AtomicBool,
+    wake: Wake,
+    rt: Handle,
+    cache: Arc<Cache>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Replay {
+    #[default]
+    Off,
+    /// A loaded session replays its history and nothing is kept locally: build turns from it.
+    Seed,
+    /// It replays history already kept: ignore it.
+    Skip,
+}
+
+struct Inner<H> {
+    /// Counts workers; updates and steps of an older one are ignored.
+    generation: u64,
+    /// The last snapshot's number.
+    seq: u64,
+    closed: bool,
+    meta: Meta,
+    handle: Option<Arc<H>>,
+    worker: Option<JoinHandle<()>>,
+    history: History,
+    replay: Replay,
+    saved: Option<Saved>,
+    pending_at: Option<Instant>,
+    state: State,
+    error: Option<Problem>,
+    capabilities: Option<AgentCapabilities>,
+    resumed: Option<bool>,
+    title: Option<String>,
+    options: Vec<OptionInfo>,
+    commands: Vec<CommandInfo>,
+    permissions: Vec<PermissionAsk>,
+    queue: VecDeque<Prompt>,
+    unsent: Unsent,
+    metrics: Metrics,
+}
+
+impl<H> Inner<H> {
+    fn new(meta: Meta, history: History, saved: Option<Saved>) -> Self {
+        Self {
+            generation: 0,
+            seq: 1,
+            closed: false,
+            meta,
+            handle: None,
+            worker: None,
+            history,
+            replay: Replay::Off,
+            saved,
+            pending_at: None,
+            state: State::Starting,
+            error: None,
+            capabilities: None,
+            resumed: None,
+            title: None,
+            options: Vec::new(),
+            commands: Vec::new(),
+            permissions: Vec::new(),
+            queue: VecDeque::new(),
+            unsent: Unsent::default(),
+            metrics: Metrics::default(),
+        }
+    }
+
+    /// Ends the worker and with it the agent's process.
+    fn stop_worker(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.abort();
+        }
+        self.handle = None;
+    }
+
+    fn saving(&mut self, result: std::io::Result<()>) {
+        if let Err(e) = result {
+            self.error = Some(AgentError::Failed(format!("SAVE: {e}")));
+        }
+    }
+
+    fn save_meta(&mut self) {
+        self.meta.epoch = self.history.epoch;
+        if let Some(saved) = &self.saved {
+            let result = saved.meta(&self.meta);
+            self.saving(result);
+        }
+    }
+
+    /// Hands queued prompts back to the composer.
+    fn unsend(&mut self) {
+        if !self.queue.is_empty() {
+            self.unsent = Unsent { seq: self.unsent.seq + 1, texts: self.queue.drain(..).map(|p| p.text).collect() };
+        }
+    }
+
+    /// Saves the turn in progress, at most once a second while it grows.
+    fn keep_pending(&mut self, force: bool) {
+        if self.replay != Replay::Off || !force && self.pending_at.is_some_and(|at| at.elapsed() < PENDING_EVERY) {
+            return;
+        }
+        if let (Some(live), Some(saved)) = (&self.history.live, &self.saved) {
+            let result = saved.pending(live);
+            self.pending_at = Some(Instant::now());
+            self.saving(result);
+        }
+    }
+
+    /// Freezes the turn a prompt opened when its answer ends. True when the agent is gone.
+    fn finish(&mut self, result: Result<TurnEnd, Problem>, took_ms: u64) -> bool {
+        let (stop, usage) = match &result {
+            Ok(end) => (Some(end.stop), end.usage),
+            Err(AgentError::Ended) => {
+                self.state = State::Ended;
+                (None, None)
+            }
+            Err(e) => {
+                self.error = Some(e.clone());
+                (None, None)
+            }
+        };
+        if let Some(turn) = self.history.freeze(Some(AgentEntry::End { stop, usage, took_ms: Some(took_ms) })) {
+            let max = loom_policy::store().current().chat.history_lines as usize;
+            let evicted = self.history.evict(max);
+            if let Some(saved) = &mut self.saved {
+                let mut result = saved.append(&turn);
+                if evicted && result.is_ok() {
+                    result = saved.compact(self.history.turns.iter().map(|t| &**t));
+                }
+                self.saving(result);
+            }
+        }
+        self.metrics.last = usage.or(self.metrics.last);
+        self.metrics.answered_ms = Some(now_ms());
+        self.metrics.took_ms = Some(took_ms);
+        self.permissions.clear();
+        self.pending_at = None;
+        if self.state == State::Ended {
+            self.unsend();
+            return true;
+        }
+        self.state = State::Idle;
+        false
+    }
+
+    fn status(&self) -> Status {
+        Status {
+            agent: self.meta.agent.clone(),
+            directory: self.meta.directory.clone(),
+            state: self.state,
+            error: self.error.clone(),
+            capabilities: self.capabilities,
+            resumed: self.resumed,
+            title: self.title.clone(),
+            options: self.options.clone(),
+            commands: self.commands.clone(),
+            permissions: self.permissions.clone(),
+            queued: self.queue.iter().map(|p| p.text.clone()).collect(),
+            unsent: self.unsent.clone(),
+            metrics: self.metrics.clone(),
+        }
+    }
+}
+
+impl<H: Send + Sync + 'static> Shared<H> {
+    fn new<R: AgentRuntime>(tab: &str, sessions: &Sessions<R>, meta: Meta, history: History) -> Arc<Self> {
+        let inner = Inner::new(meta, history, None);
+        let first = Published {
+            epoch: inner.history.epoch,
+            turns: inner.history.turns.clone(),
+            next_id: inner.history.next_id,
+            seq: 1,
+            live: None,
+            status: Arc::new(inner.status()),
+        };
+        let shared = Arc::new(Shared {
+            tab: tab.to_owned(),
+            inner: Mutex::new(inner),
+            store: ChatStore::new(first),
+            ready: Notify::new(),
+            flushing: AtomicBool::new(false),
+            wake: sessions.wake.clone(),
+            rt: sessions.rt.clone(),
+            cache: sessions.cache.clone(),
+        });
+        // A new tab's session starts saving at once; a restored one gets the files it came from.
+        shared.lock().saved = Some(Saved::new(AppData(sessions.root.clone()).session_dir(tab)));
+        shared
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner<H>> {
+        lock(&self.inner)
+    }
+
+    /// Runs `step` for worker `generation`, unless the session moved on or closed.
+    fn with<T>(&self, generation: u64, step: impl FnOnce(&mut Inner<H>) -> T) -> Option<T> {
+        let mut inner = self.lock();
+        (!inner.closed && inner.generation == generation).then(|| step(&mut inner))
+    }
+
+    /// Schedules a publish and a wake, at most one per `FLUSH`.
+    fn changed(self: &Arc<Self>) {
+        if self.flushing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let shared = self.clone();
+        self.rt.spawn(async move {
+            tokio::time::sleep(FLUSH).await;
+            shared.flushing.store(false, Ordering::Release);
+            shared.publish();
+            (shared.wake)(&shared.tab);
+        });
+    }
+
+    /// Publishes under the session's lock, so snapshots go out in the order they were taken.
+    fn publish(&self) {
+        let mut inner = self.lock();
+        inner.seq += 1;
+        self.store.publish(Published {
+            epoch: inner.history.epoch,
+            turns: inner.history.turns.clone(),
+            next_id: inner.history.next_id,
+            seq: inner.seq,
+            live: inner.history.live.clone().map(Arc::new),
+            status: Arc::new(inner.status()),
+        });
+    }
+
+    /// The worker could not go on: the session ends with why.
+    fn stop(self: &Arc<Self>, generation: u64, error: Problem) {
+        self.with(generation, |inner| {
+            inner.state = State::Ended;
+            inner.error = (error != AgentError::Ended).then_some(error);
+            inner.handle = None;
+            inner.unsend();
+        });
+        self.changed();
+    }
+
+    fn update(self: &Arc<Self>, generation: u64, update: AgentUpdate<'_>) {
+        let applied = self.with(generation, |inner| {
+            let conversation = inner.replay != Replay::Skip;
+            match update {
+                AgentUpdate::Chunk { speaker, message, content } if conversation => {
+                    inner.history.chunk(speaker, message, content);
+                    inner.keep_pending(false);
+                }
+                AgentUpdate::Tool { id, fields, .. } if conversation => {
+                    inner.history.tool(id, fields);
+                    inner.keep_pending(false);
+                }
+                AgentUpdate::Plan(entries) if conversation => {
+                    inner.history.plan(entries);
+                    inner.keep_pending(false);
+                }
+                AgentUpdate::Chunk { .. } | AgentUpdate::Tool { .. } | AgentUpdate::Plan(_) => {}
+                AgentUpdate::Usage { used, size, cost } => {
+                    inner.metrics.context = Some((used, size));
+                    if let Some(cost) = cost {
+                        inner.metrics.cost = Some((cost.amount, cost.currency.to_owned()));
+                    }
+                }
+                AgentUpdate::Options(options) => {
+                    inner.options = options.iter().map(OptionInfo::from).collect();
+                    self.cache.note(&inner.meta.agent, &inner.options);
+                }
+                AgentUpdate::Commands(commands) => {
+                    inner.commands = commands.iter().map(|c| CommandInfo {
+                        name: c.name.into(),
+                        description: c.description.into(),
+                        hint: c.hint.map(Into::into),
+                    }).collect();
+                }
+                AgentUpdate::Title(title) => inner.title = Some(title.to_owned()),
+                AgentUpdate::Permission { request, tool, choices } => {
+                    inner.permissions.push(PermissionAsk {
+                        request,
+                        tool: serde_json::from_str(tool).unwrap_or_default(),
+                        choices: choices.iter().map(|c| PermissionChoiceInfo { id: c.id.into(), name: c.name.into(), kind: c.kind }).collect(),
+                    });
+                    if inner.state == State::Running {
+                        inner.state = State::AwaitingPermission;
+                    }
+                }
+                AgentUpdate::Ended { error } => {
+                    inner.state = State::Ended;
+                    if let Some(error) = error {
+                        inner.error = Some(AgentError::Failed(error.to_owned()));
+                    }
+                    inner.handle = None;
+                    inner.permissions.clear();
+                    inner.unsend();
+                }
+            }
+        });
+        if applied.is_some() {
+            // An idle worker wakes to see the session ended.
+            self.ready.notify_one();
+            self.changed();
+        }
+    }
+}
+
+/// Forwards one connection's updates to its session, while the session is there.
+struct Sink<H> {
+    shared: Weak<Shared<H>>,
+    generation: u64,
+}
+
+impl<H: Send + Sync + 'static> AgentSink for Sink<H> {
+    fn update(&self, update: AgentUpdate<'_>) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.update(self.generation, update);
+        }
+    }
+}
+
+/// A session's worker: connects, opens the session, then sends queued prompts one at a time.
+async fn drive<R>(runtime: Arc<R>, shared: Arc<Shared<R::Handle>>, generation: u64, opening: Opening)
+where
+    R: AgentRuntime<Text = String, Directory = Path>,
+{
+    let Some((agent, directory)) = shared.with(generation, |i| (i.meta.agent.clone(), i.meta.directory.clone())) else { return };
+    let sink = Sink { shared: Arc::downgrade(&shared), generation };
+    let (handle, capabilities) = match runtime.connect(&agent, sink).await {
+        Ok(connected) => connected,
+        Err(error) => return shared.stop(generation, error),
+    };
+    let handle = Arc::new(handle);
+    if shared.with(generation, |i| {
+        i.handle = Some(handle.clone());
+        i.capabilities = Some(capabilities);
+    }).is_none() {
+        return;
+    }
+    shared.changed();
+
+    let (settings, opened) = match opening {
+        Opening::Resume(Some(id)) if capabilities.load_session => {
+            shared.with(generation, |i| i.replay = if i.history.turns.is_empty() { Replay::Seed } else { Replay::Skip });
+            let loaded = handle.load_session(&id, &directory).await;
+            shared.with(generation, |i| {
+                if i.replay == Replay::Seed {
+                    i.history.freeze(None);
+                    if let Some(saved) = &mut i.saved {
+                        let result = saved.rewrite(i.history.turns.iter().map(|t| &**t));
+                        i.saving(result);
+                    }
+                }
+                i.replay = Replay::Off;
+                i.resumed = Some(loaded.is_ok());
+            });
+            let opened = match loaded {
+                Ok(()) => Ok(id),
+                Err(AgentError::Ended) => Err(AgentError::Ended),
+                // The agent no longer has it: a new session, the kept history still shown.
+                Err(_) => handle.new_session(&directory).await,
+            };
+            (Vec::new(), opened)
+        }
+        Opening::Resume(_) => {
+            shared.with(generation, |i| i.resumed = Some(false));
+            (Vec::new(), handle.new_session(&directory).await)
+        }
+        Opening::New(settings) => (settings, handle.new_session(&directory).await),
+    };
+    let session = match opened {
+        Ok(session) => session,
+        Err(error) => return shared.stop(generation, error),
+    };
+    shared.with(generation, |i| {
+        i.meta.session = valid_external_id(&session).then_some(session);
+        i.save_meta();
+    });
+    for setting in settings {
+        if let Err(error) = handle.set_option(&setting.id, setting.value.view()).await {
+            shared.with(generation, |i| i.error = Some(error));
+        }
+    }
+    shared.with(generation, |i| i.state = State::Idle);
+    shared.changed();
+
+    loop {
+        let next = shared.with(generation, |i| {
+            if i.state == State::Ended {
+                return None;
+            }
+            let prompt = i.queue.pop_front()?;
+            i.history.begin(&prompt.text, &prompt.files);
+            i.state = State::Running;
+            i.metrics.sent_ms = Some(now_ms());
+            i.keep_pending(true);
+            Some(prompt)
+        });
+        let prompt = match next {
+            None => return,
+            Some(Some(prompt)) => prompt,
+            Some(None) => {
+                shared.ready.notified().await;
+                continue;
+            }
+        };
+        shared.changed();
+        let names: Vec<&str> = prompt.files.iter().map(|f| Path::new(f).file_name().map_or(f.as_str(), |n| n.to_str().unwrap_or(f))).collect();
+        let blocks: Vec<PromptBlock> = std::iter::once(PromptBlock::Text(&prompt.text))
+            .chain(prompt.files.iter().zip(&names).map(|(path, name)| PromptBlock::File { path, name }))
+            .collect();
+        let started = Instant::now();
+        let result = handle.prompt(&blocks).await;
+        let took = started.elapsed().as_millis() as u64;
+        let ended = shared.with(generation, |i| i.finish(result, took));
+        shared.changed();
+        if ended != Some(false) {
+            return;
+        }
+    }
+}

@@ -22,7 +22,7 @@
 
 #### `storage_io` · `core/policy` (`loom_policy`)
 
-* **`storage_io::AppData`:** 앱 데이터 루트 경로를 받아 Record별 파일 경로를 제공한다.
+* **`storage_io::AppData`:** 앱 데이터 루트 경로를 받아 Record별 파일 경로와 탭별 세션 폴더(`session_dir`)를 제공한다. `replace`(임시 파일 후 교체, 읽는 쪽은 이전 또는 새 파일만 봄)·`append_line`(줄 단위 추가)로 앱 데이터를 쓴다.
 * **`loom_policy`:** `KEYS`(점 표기 키·타입·기본값·한도), `settings.json`(버전·중첩 객체), 앱 전역 저장소 `loom_policy::store()`를 관리한다.
 * 관대한 로드: 누락되거나 타입이 잘못된 키는 기본값으로, 범위 밖 숫자는 가까운 한도로 보정한다. 알 수 없는 키(상위 버전 키 포함)는 파일에 그대로 보존한다.
 * 손상 복구: JSON 파싱 실패 시 기본값을 적용해 UI에 알리고, 다음 저장 시 파일을 새로 쓴다.
@@ -63,6 +63,10 @@
 * 페이로드는 코드(`{"kind":"test"}`)만 담고 표시 문구는 서비스 워커가 생성한다. 명령은 싣지 않는다.
 
 
+* **`modules/agent_session` (`loom_agent_session`):** 탭당 ACP 에이전트 세션 1개를 소유한다(`Sessions<R: AgentRuntime>`).
+* **실행:** 세션당 워커 태스크가 연결 → 세션 열기(새 세션은 `settings` 적용, 재개는 `session/load`, 실패 시 새 세션) → FIFO 큐(64건)의 프롬프트를 하나씩 전송. 상태 `starting·idle·running·awaiting_permission·cancelling·ended`. `cancel`은 대기 권한을 거절하고 큐를 `unsent`로 돌려준다. 종료된 에이전트는 `restore`로 재연결.
+* **대화:** 프롬프트 1개 = 턴 1개(`ChatTurn<AgentEntry>`: user·message·thought·content·tool·plan·end). 도구 호출은 ACP JSON 필드 병합. 읽기는 `ChatCursor` 델타(`read`)와 세션 상태(`status`: 옵션·명령·권한 요청·큐·`unsent`·`Metrics`), 33ms마다 스냅샷 게시 후 `wake(tab)`.
+* **저장:** `sessions/<tab>/`의 `meta.json`(에이전트·CWD·외부 세션 id·epoch)·`turns.jsonl`(확정 턴 추가, 보관 수 2배+8 초과 시 재작성)·`pending.json`(진행 중 턴, 1초 간격). 복원 시 중복·찢어진 줄 제거, 미완료 턴은 `end{stop: null}`로 확정. 로컬 턴이 있으면 `load` 리플레이는 무시, 없으면 리플레이로 채움. 외부 세션 id는 영숫자·`-_.:` 128자 이하만. `close(tab)`은 폴더 삭제, `close_all`은 보존. 보관 한도는 `chat.historyLines`(줄 수). 에이전트별 마지막 옵션은 `agent-options.json`.
 * **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 최신 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 관리한다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
 * **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)당 탭은 터미널 세션 1개에 대응하며 탭 ID가 세션 키다. 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
@@ -262,6 +266,7 @@
 | `pnpm typecheck` | TypeScript 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
+| `cargo test -p loom_agent_session` | 에이전트 세션 테스트(계약만 구현한 가짜 런타임): 큐·권한·취소·복원·리플레이·크래시 복구·생명주기 |
 | `cargo test -p acp_runtime` | ACP 런타임 테스트(인프로세스 모의 에이전트). `-- --ignored`: 설치된 `agy acp` 실기 연결·취소, `npx` 실행 파일 해석 |
 | `cargo test -p loom_policy` | 설정 로드·저장·구독 테스트 |
 | `cargo test -p loom_remote -p web_host -p tailscale -p nostr_signal -p rtc_host -p web_push -p loom_push -p loom_host -p loom_contract` | 원격 접근·보안·핸드셰이크·Nostr·DataChannel·Web Push(RFC 8291)·VAPID·SSRF 차단·구독 통합 테스트 |

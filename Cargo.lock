@@ -2894,6 +2894,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "loom_agent_session"
+version = "0.1.0"
+dependencies = [
+ "loom_contract",
+ "loom_policy",
+ "loom_storage_io",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "loom_contract"
 version = "0.1.0"
 dependencies = [
