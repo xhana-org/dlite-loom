@@ -1,5 +1,5 @@
 import type { SettingKey, SettingRule, SettingValues } from "../../../services/settings";
-import { GROUPS, type Row } from "../../settingsCatalog.ts";
+import { GROUPS, NOTIFICATION_ROWS, type Row } from "../../settingsCatalog.ts";
 import type { DialogItem } from "../dialog";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
@@ -149,6 +149,16 @@ function settingItem(row: Row, ctx: SettingsDialogContext): DialogItem {
       value: String(ctx.values[row.key]),
       pick: (value) => ctx.save(row.key, Number(value)),
     };
+  if (rule.kind === "count" && row.time)
+    return {
+      kind: "time",
+      id: row.key,
+      label: row.label,
+      hint: row.hint,
+      fallback: rule.default,
+      value: ctx.values[row.key] as number,
+      save: (value) => ctx.save(row.key, value),
+    };
   if (rule.kind === "count")
     return {
       kind: "count",
@@ -210,7 +220,18 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
       id: "notify",
       title: "알림",
       icon: "notify",
-      items: notifyItems(ctx.notify),
+      items: [
+        ...notifyItems(ctx.notify),
+        ...NOTIFICATION_ROWS
+          .filter((row) => {
+            if (!ctx.rules.some((r) => r.key === row.key)) return false;
+            if ((row.key === "notifications.quietStart" || row.key === "notifications.quietEnd") && !ctx.values["notifications.quietHours"]) {
+              return false;
+            }
+            return true;
+          })
+          .map((row) => settingItem(row, ctx)),
+      ],
     }),
   },
   status: (ctx) => ctx.failure || undefined,

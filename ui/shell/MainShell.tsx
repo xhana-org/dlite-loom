@@ -11,7 +11,7 @@ import { Session } from "../screens/session/Session";
 import { importDocuments, watchDropZone } from "../services/external";
 import type { FileData } from "../services/files";
 import { can, watchRecord } from "../services/host";
-import { closeAgent } from "../services/agents";
+import { closeAgent, deleteAgent } from "../services/agents";
 import { close as closeTerminal } from "../services/terminal";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
 import { ContextMenu } from "../shared/components/ContextMenu";
@@ -21,6 +21,7 @@ import { FolderPicker } from "../shared/components/FolderPicker";
 import { Tooltip } from "../shared/components/Tooltip";
 import { followDrawerDrag, type DrawerPull } from "../shared/interactions/drawerPull";
 import { setting, startSettings } from "../shared/state/settings";
+import { startUserActivity } from "../shared/state/userActivity";
 import { responsive } from "../shared/tokens/responsive";
 import { StatusBar } from "./footer/StatusBar";
 import { offerInstall } from "./install/offerInstall";
@@ -151,6 +152,9 @@ export function MainShell() {
     }
   }
 
+  // Tabs marked for full ACP session deletion when flushed.
+  const pendingDeletes = new Set<string>();
+
   // At most one in-flight write and one replacement snapshot.
   async function flush() {
     if (writing) return;
@@ -161,8 +165,9 @@ export function MainShell() {
         queued = null;
         revision = await saveLayout(next, revision);
         if (committed) for (const id of tabs.removedTabs(committed, next)) {
-          const close = tabs.kindOf(tabs.tabOf(committed, id)) === "terminal" ? closeTerminal : closeAgent;
-          void close(id).catch(reportFailure);
+          const isTerminal = tabs.kindOf(tabs.tabOf(committed, id)) === "terminal";
+          const remove = isTerminal ? closeTerminal : pendingDeletes.delete(id) ? deleteAgent : closeAgent;
+          void remove(id).catch(reportFailure);
         }
         committed = next;
       }
@@ -177,11 +182,15 @@ export function MainShell() {
     }
   }
 
-  function change(op: (layout: Layout) => Layout) {
+  function change(op: (layout: Layout) => Layout, options?: { deleteSessions?: boolean }) {
     if (!latest) return;
     const next = op(latest);
     if (next === latest) return;
-    show(next, tabs.removedTabs(latest, next));
+    const removed = tabs.removedTabs(latest, next);
+    if (options?.deleteSessions) {
+      for (const id of removed) pendingDeletes.add(id);
+    }
+    show(next, removed);
     if (!can("manage") || revision === undefined) return;
     queued = next;
     void flush();
@@ -238,6 +247,7 @@ export function MainShell() {
 
   const editing = () => screen() === "bake";
   onSettled(() => startSettings());
+  onSettled(() => startUserActivity());
   onSettled(() => offerInstall());
 
   const [notice, setNotice] = createSignal("");

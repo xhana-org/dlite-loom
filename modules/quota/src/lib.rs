@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// An agent is read again once its last answer is this old, unless its source reads it only on
 /// request.
-pub const POLL: Duration = Duration::from_secs(300);
+pub const POLL: Duration = Duration::from_secs(60);
 const COUNT: usize = Agent::ALL.len();
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

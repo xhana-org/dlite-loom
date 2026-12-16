@@ -51,6 +51,8 @@ self.addEventListener("fetch", (event) => {
 /** What each notification code says. A lock screen shows these, so they say nothing private. */
 const NOTES = {
   test: "알림이 이 기기에 잘 도착해요.",
+  quota_reset: "사용 한도가 초기화되었어요.",
+  task_complete: "에이전트 작업이 완료되었어요.",
 };
 
 self.addEventListener("push", (event) => {

@@ -99,6 +99,22 @@ impl AgentHandle for FakeHandle {
         }
     }
 
+    fn delete_session(&self, id: &str) -> impl Future<Output = Result<(), Problem>> + Send {
+        let (s, id) = (self.0.clone(), id.to_owned());
+        async move {
+            s.note(format!("delete {id}"));
+            Ok(())
+        }
+    }
+
+    fn session_options(&self, _: &Path) -> impl Future<Output = Result<(), Problem>> + Send {
+        let s = self.0.clone();
+        async move {
+            s.options("fast");
+            Ok(())
+        }
+    }
+
     fn prompt(&self, blocks: &[PromptBlock<'_>]) -> impl Future<Output = Result<TurnEnd, Problem>> + Send {
         let s = self.0.clone();
         let text = match blocks.first() {

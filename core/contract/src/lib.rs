@@ -58,6 +58,7 @@ impl Agent {
 /// One quota window: how much of it is used and when it resets (Unix seconds).
 /// `label` names the window's span (`five_hour`, `seven_day`, or the agent's own word) and
 /// `scope` the models it covers, when it covers only some.
+#[derive(Clone, PartialEq, Debug)]
 pub struct QuotaWindow<L> {
     pub label: L,
     pub scope: Option<L>,
@@ -105,6 +106,8 @@ pub enum AgentError<S> {
     Refused(S),
     /// The agent's process is gone.
     Ended,
+    /// Usage quota exhausted until `resets_at` (Unix seconds, when reported).
+    RateLimited { resets_at: Option<i64>, window: Option<S> },
     /// Anything else, with its message.
     Failed(S),
 }
@@ -115,6 +118,12 @@ pub enum AgentError<S> {
 pub struct AgentCapabilities {
     /// It can load a session it made before (`AgentHandle::load_session`).
     pub load_session: bool,
+    /// It can delete a session (`AgentHandle::delete_session`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub delete_session: bool,
+    /// It can report session config options without creating a session (`AgentHandle::session_options`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub session_options: bool,
     pub image: bool,
     /// It takes a file's content inside a prompt, not only its path.
     pub embedded_context: bool,
@@ -291,6 +300,12 @@ pub trait AgentHandle: Send + Sync + 'static {
         -> impl core::future::Future<Output = Result<Self::Text, AgentError<Self::Text>>> + Send;
     /// Opens session `id` made before. Its history replays as updates before this resolves.
     fn load_session(&self, id: &str, directory: &Self::Directory)
+        -> impl core::future::Future<Output = Result<(), AgentError<Self::Text>>> + Send;
+    /// Deletes session `id` on the agent side (only when `AgentCapabilities::delete_session`).
+    fn delete_session(&self, id: &str)
+        -> impl core::future::Future<Output = Result<(), AgentError<Self::Text>>> + Send;
+    /// Queries initial session options for `directory` without opening a session (only when `AgentCapabilities::session_options`).
+    fn session_options(&self, directory: &Self::Directory)
         -> impl core::future::Future<Output = Result<(), AgentError<Self::Text>>> + Send;
     /// Sends a prompt to the open session; resolves when the agent's turn ends.
     fn prompt(&self, blocks: &[PromptBlock<'_>])
@@ -587,6 +602,23 @@ pub struct Settings {
     pub chat: ChatSettings,
     pub usage: UsageSettings,
     pub terminal: TerminalSettings,
+    pub notifications: NotificationSettings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct NotificationSettings {
+    /// `notifications.quotaReset`: notify when a quota window resets.
+    pub quota_reset: bool,
+    /// `notifications.taskComplete`: notify when an agent finishes a turn.
+    pub task_complete: bool,
+    /// `notifications.quietHours`: suppress notifications during quiet hours.
+    pub quiet_hours: bool,
+    /// `notifications.quietStart`: quiet hours start hour (0..=23, local time).
+    pub quiet_start: u32,
+    /// `notifications.quietEnd`: quiet hours end hour (0..=23, local time).
+    pub quiet_end: u32,
+    /// `notifications.tzOffset`: UTC offset in minutes shifted by +720 (0..=1560, 720 = UTC+0).
+    pub tz_offset: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

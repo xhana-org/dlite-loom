@@ -213,7 +213,7 @@ rule(chip, {
   display: "flex",
   alignItems: "center",
   gap: space[0.5],
-  minHeight: `calc(${size[7]} + 2 * ${space[1]})`,
+  minHeight: `calc(${size[8]} + 2 * ${space[1]})`,
   padding: space[1],
   borderRadius: radius.lg,
   color: color.textMuted,
@@ -292,7 +292,17 @@ rule(close, {
   ...bare,
   flexShrink: 0,
   height: size[8],
-  paddingInline: space[3],
+  paddingInline: space[2.5],
+  borderRadius: radius.lg,
+  color: color.text,
+  background: tint(color.text, 10),
+});
+export const remove = style({});
+rule(remove, {
+  ...bare,
+  flexShrink: 0,
+  height: size[8],
+  paddingInline: space[2.5],
   borderRadius: radius.lg,
   color: color.danger,
   background: tint(color.danger, 15),

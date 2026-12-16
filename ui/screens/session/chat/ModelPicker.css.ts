@@ -1,8 +1,9 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius, space, stroke, shadow, size, motion, container } = vars;
+const { color, font, radius, space, stroke, shadow, size, icon: iconSize, motion, container } = vars;
 /** The centre of the pane the picker opens over, set when it opens (ModelPicker.tsx). */
 export const centerX = "--picker-center-x";
 export const centerY = "--picker-center-y";
@@ -18,14 +19,12 @@ export const sheet = style({
   translate: "-50% -50%",
   margin: 0,
   width: `min(calc(100vw - ${space[6]}), calc(${container["2xl"]} * .7))`,
-  // A set height, not the rows': the panes and the line between them reach the bottom however
-  // few models there are, and a long list scrolls inside.
-  minHeight: "min(60dvh, 480px)",
-  maxHeight: "min(80dvh, 640px)",
+  // Fixed height: switching providers never resizes the sheet, and long lists scroll inside.
+  height: "min(70dvh, 520px)",
   padding: space[3],
   background: color.surface,
   color: color.text,
-  border: 0,
+  border: `${stroke[1]} solid ${color.line}`,
   borderRadius: radius["3xl"],
   boxShadow: shadow.float,
   overflow: "hidden",
@@ -47,8 +46,7 @@ export const sheet = style({
       translate: "none",
       width: "100%",
       maxWidth: "100%",
-      minHeight: "60dvh",
-      maxHeight: "82dvh",
+      height: "68dvh",
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
       paddingBottom: `max(${space[3]}, env(safe-area-inset-bottom))`,
       selectors: { "&[open]": { animation: `${rise} ${motion.duration.base} ${motion.ease.out}` } },
@@ -56,12 +54,20 @@ export const sheet = style({
     [responsive.reducedMotion]: { selectors: { "&[open]": { animation: "none" } } },
   },
 });
+const spin = keyframes({ from: { rotate: "0deg" }, to: { rotate: "360deg" } });
 export const bar = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
+  gap: space[1],
   paddingInlineStart: space[1.5],
   fontSize: font.size.sm,
+});
+export const barActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[0.5],
+  flexShrink: 0,
 });
 export const list = style({
   listStyle: "none",
@@ -98,6 +104,10 @@ export const row = style({
     "&:disabled": { opacity: 0.5, cursor: "default" },
   },
 });
+export const providerIcon = style({
+  width: iconSize.md,
+  height: iconSize.md,
+});
 export const chevron = style({
   flex: "none",
   width: size[4.5],
@@ -118,6 +128,7 @@ export const crumbs = style({
   gap: space[1],
   minWidth: 0,
 });
+export const crumbIcon = style({ width: iconSize.md, height: iconSize.md, color: color.text, marginInlineEnd: space[1] });
 export const crumbArrow = style({ flex: "none", width: size[4.5], height: size[4.5], color: color.textMuted });
 export const crumb = style({
   minWidth: 0,
@@ -153,41 +164,57 @@ export const icon = style({
   },
 });
 globalStyle(`${icon} svg`, { width: size[4.5], height: size[4.5] });
+globalStyle(`${icon}[data-busy=yes] svg`, {
+  animation: `${spin} ${motion.duration.loop} linear infinite`,
+  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+});
 export const add = style({ display: "grid", gap: space[1] });
-globalStyle(`${add} input`, {
+globalStyle(`${sheet} ${add} input`, {
   width: "100%",
   minHeight: size[10],
-  padding: `${space[1.5]} ${space[2]}`,
+  padding: `${space[1.5]} ${space[2.5]}`,
   background: "transparent",
   color: color.text,
   border: 0,
-  borderRadius: 0,
+  borderRadius: radius.lg,
   font: "inherit",
   fontSize: font.size.sm,
   outline: "none",
+  transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
 });
-globalStyle(`${add} input::placeholder`, { color: color.textMuted });
-globalStyle(`${add} input:hover, ${add} input:focus`, { background: color.raised });
+globalStyle(`${sheet} ${add} input::placeholder`, { color: color.textMuted });
+globalStyle(`${sheet} ${add} input:is(:hover, :focus, :focus-visible)`, {
+  background: tint(color.text, 5),
+  border: 0,
+  outline: "none",
+});
 globalStyle(`${add} [role=alert]`, {
   color: color.danger,
   fontSize: font.size.xs,
   paddingInline: space[2],
 });
 // Under the dialog so the workspace's button primitive (rounded, its own padding) gives way: rows stay flat.
-globalStyle(`${sheet} ${row}, ${sheet} ${icon}`, { background: "transparent" });
+globalStyle(`${sheet} ${row}, ${sheet} ${icon}`, { background: "transparent", border: 0, outline: "none" });
 globalStyle(`${sheet} ${row}`, {
-  borderRadius: 0,
-  padding: `${space[1.5]} ${space[2]}`,
+  borderRadius: radius.lg,
+  padding: `${space[1.5]} ${space[2.5]}`,
   fontWeight: font.weight.normal,
 });
-// What is chosen reads bold; nothing else is emphasised (recent use only orders the lists).
-globalStyle(`${sheet} ${row}:is([aria-current=true],[data-focused])`, { fontWeight: font.weight.semibold });
-globalStyle(`${sheet} ${icon}`, { borderRadius: 0, padding: 0 });
+globalStyle(`${sheet} ${row}:enabled:hover`, { background: tint(color.text, 5), opacity: 1 });
+globalStyle(`${sheet} ${row}:focus-visible`, { background: tint(color.text, 5), outline: "none", opacity: 1 });
+// What is chosen reads bold with a subtle flat highlight.
+globalStyle(`${sheet} ${row}:is([aria-current=true],[data-focused])`, {
+  background: color.selected,
+  color: color.text,
+  fontWeight: font.weight.semibold,
+});
+globalStyle(`${sheet} ${icon}`, { borderRadius: radius.full, padding: 0 });
+globalStyle(`${sheet} ${icon}:is(:hover, :focus-visible):enabled`, { background: tint(color.text, 6), outline: "none" });
 
 const slide = `${motion.duration.fast} ${motion.ease.out}`;
 const enter = keyframes({ from: { opacity: 0, translate: "24px 0" }, to: { opacity: 1, translate: "none" } });
 /** Two panes show at a time; the track of three slides by one pane. */
-export const viewport = style({ overflow: "hidden", minHeight: 0, display: "grid" });
+export const viewport = style({ overflow: "clip", minHeight: 0, display: "grid" });
 export const track = style({
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0,1fr))",

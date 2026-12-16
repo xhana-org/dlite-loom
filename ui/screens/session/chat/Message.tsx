@@ -74,7 +74,7 @@ export function Message(props: { entry: AgentEntry; live: boolean; releaseFold: 
     </Match>
     <Match when={props.entry.kind === "end" && props.entry}>{entry =>
       <p class={css.end} data-stop={entry().stop ?? "cut"}>
-        {entry().stop ? STOP[entry().stop!] ?? entry().stop : "중간에 끊김"}
+        {entry().stop ? STOP[entry().stop!] ?? entry().stop : "중단됨"}
         <Show when={entry().took_ms != null}>{" · " + seconds(entry().took_ms!)}</Show>
         <Show when={entry().usage}>{usage =>
           <>

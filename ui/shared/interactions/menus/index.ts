@@ -60,7 +60,7 @@ const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add
 
 const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["close-workspace"];
 
-const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "copy-id"];
+const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "delete-tab", "copy-id"];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(

@@ -12,6 +12,8 @@ export type Row = {
   choices?: [string, string];
   /** Count rows shown as named steps instead of a number: one name per value, from the rule's min. */
   steps?: string[];
+  /** Count rows storing minutes from midnight (0..1439), shown as HH:MM / 2-column roller. */
+  time?: boolean;
 };
 export type Group = { id: string; title: string; icon: DialogIcon; rows: Row[] };
 
@@ -98,5 +100,39 @@ export const GROUPS: Group[] = [
         hint: "글자 크기에 대한 줄 높이 비율이에요. 표나 상자 선이 끊겨 보이면 줄이고, 겹쳐 보이면 늘려 주세요.",
       },
     ],
+  },
+];
+
+/** Policy-backed notification rows shown inside the Settings dialog's notification section. */
+export const NOTIFICATION_ROWS: Row[] = [
+  {
+    key: "notifications.quotaReset",
+    label: "한도 리셋 알림",
+    choices: ["끔", "켬"],
+    hint: "사용 한도가 초기화될 때 알림을 받아요.",
+  },
+  {
+    key: "notifications.taskComplete",
+    label: "작업 완료 알림",
+    choices: ["끔", "켬"],
+    hint: "에이전트 작업이 완료되면 알림을 받아요.",
+  },
+  {
+    key: "notifications.quietHours",
+    label: "방해 금지 시간",
+    choices: ["끔", "켬"],
+    hint: "설정한 현지 시간대에는 알림을 보내지 않아요.",
+  },
+  {
+    key: "notifications.quietStart",
+    label: "방해 금지 시작",
+    time: true,
+    hint: "현지 시각 기준 시작 시각(예: 22:00)이에요.",
+  },
+  {
+    key: "notifications.quietEnd",
+    label: "방해 금지 종료",
+    time: true,
+    hint: "현지 시각 기준 종료 시각(예: 08:00)이에요.",
   },
 ];

@@ -1,5 +1,6 @@
 import { responsive } from "../tokens/responsive";
 import { globalStyle, type GlobalStyleRule } from "@vanilla-extract/css";
+import { tint } from "../tokens/color";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, radius, stroke, motion, shadow, space, size, container } = vars;
@@ -77,12 +78,13 @@ enhanced(field, { appearance, alignItems: "center", gap: space[1.5] });
 enhanced(field + "::picker(select)", {
   appearance,
   marginBlock: space[1],
-  padding: space[1],
+  padding: space[1.5],
   overflowY: "auto",
+  minWidth: "max(anchor-size(self-inline), 8.5rem)",
   maxHeight: "min(55dvh, 22em)",
   maxWidth: container.lg,
   color: color.text,
-  background: color.raised,
+  background: color.surface,
   border: `${stroke[1]} solid ${color.line}`,
   borderRadius: radius.xl,
   boxShadow: shadow.float,
@@ -106,21 +108,30 @@ enhanced(field + ":open::picker-icon", { transform: "rotate(225deg)" });
 enhanced(field + " option", {
   minHeight: size[8],
   padding: `${space[1.5]} ${space[2.5]}`,
-  gap: space[2],
+  gap: space[3],
   borderRadius: radius.lg,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  color: color.text,
   whiteSpace: "normal",
   overflowWrap: "anywhere",
   backgroundColor: "transparent",
+  transition: `background-color ${motion.duration.fast} ${motion.ease.standard}, color ${motion.duration.fast} ${motion.ease.standard}`,
 });
 enhanced(field + " option:checked", {
-  color: color.focus,
-  backgroundColor: color.active,
+  color: color.text,
+  fontWeight: font.weight.semibold,
+  backgroundColor: color.selected,
 });
 enhanced(field + " option:enabled:is(:hover,:focus-visible)", {
-  backgroundColor: color.hover,
+  backgroundColor: tint(color.text, 5),
+});
+enhanced(field + " option:checked:enabled:is(:hover,:focus-visible)", {
+  backgroundColor: color.selected,
 });
 enhanced(field + " option::checkmark", {
   order: 1,
   marginInlineStart: "auto",
   color: color.accent,
+  fontSize: font.size.xs,
 });

@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { addAgent, forgetChoice, loadRegistry, type Registry } from "../../../services/agents";
+import { addAgent, forgetChoice, loadRegistry, onRegistryChanged, refreshAgentOptions, type Registry } from "../../../services/agents";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
@@ -7,14 +7,29 @@ const [registry, setRegistry] = createSignal<Registry>();
 export { registry };
 
 let loading: Promise<void> | undefined;
+let listening = false;
+
+function watch() {
+  if (listening) return;
+  listening = true;
+  void onRegistryChanged(() => { void refreshRegistry(); });
+}
 
 /** Reads the list again (after an install, or a session that reported new settings). */
 export function refreshRegistry() {
+  watch();
   return loading ??= loadRegistry().then(next => { setRegistry(() => next); }).finally(() => { loading = undefined; });
 }
 
 export function ensureRegistry() {
   return registry() ? Promise.resolve() : refreshRegistry();
+}
+
+/** Probes installed ACP adapter(s) to refresh cached model/effort options. */
+export async function refreshOptions(agent?: string, directory?: string | null) {
+  watch();
+  const next = await refreshAgentOptions(agent, directory);
+  setRegistry(() => next);
 }
 
 /** A provider typed in by the user: an ACP adapter program. */

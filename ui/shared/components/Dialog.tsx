@@ -12,8 +12,9 @@ import Type from "@lucide/solid/icons/type";
 import { responsive } from "../tokens/responsive";
 import { Dropdown } from "./Dropdown";
 import { SlideToggle } from "./SlideToggle";
+import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
-import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField } from "../interactions/dialog";
+import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import * as css from "./Dialog.css";
 
@@ -217,6 +218,7 @@ function Item(props:{item:Accessor<DialogItem>}) {
     case "choice": return <Choice item={as<ChoiceField>()}/>;
     case "select": return <Select item={as<SelectField>()}/>;
     case "count": return <Count item={as<CountField>()}/>;
+    case "time": return <Time item={as<TimeField>()}/>;
     case "text": return <Text item={as<TextField>()}/>;
     case "note": return <Note item={as<NoteField>()}/>;
     case "meter": return <Meter item={as<MeterField>()}/>;
@@ -302,6 +304,69 @@ function Count(props:{item:Accessor<CountField>}) {
         </div>
         <span class={wrong()?css.danger:css.muted}>{number(props.item().min)}~{number(props.item().max)} 사이 정수</span>
       </div>
+    </Labeled>
+  );
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const formatMinutes = (minutes: number) => `${pad2(Math.floor(minutes / 60) % 24)}:${pad2(minutes % 60)}`;
+const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: pad2(h) }));
+const MINUTES = Array.from({ length: 60 }, (_, m) => ({ value: String(m), label: pad2(m) }));
+
+function parseTime(raw: string): number | null {
+  const match = raw.trim().match(/^(\d{1,2})\s*:\s*(\d{1,2})$/);
+  if (!match) return null;
+  const h = Number(match[1]), m = Number(match[2]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function Time(props:{item:Accessor<TimeField>}) {
+  const media = window.matchMedia(responsive.compact);
+  const [compact, setCompact] = createSignal(media.matches);
+  const [wrong, setWrong] = createSignal(false);
+  onSettled(() => {
+    const sync = () => setCompact(() => media.matches);
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  });
+  const formatted = () => formatMinutes(props.item().value);
+  function commit(input: HTMLInputElement) {
+    const field = props.item();
+    const next = parseTime(input.value);
+    if (next === null) { setWrong(() => true); input.value = formatMinutes(field.value); return; }
+    setWrong(() => false);
+    input.value = formatMinutes(next);
+    if (next !== field.value) field.save(next);
+  }
+  return (
+    <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
+      <Show when={compact()} fallback={
+        <div class={css.stack}>
+          <div class={css.numericInputRow}>
+            <input aria-labelledby={`field-${props.item().id}`} aria-invalid={wrong() ? "true" : undefined}
+              inputmode="numeric" placeholder="22:00" value={formatted()}
+              onBlur={e => commit(e.currentTarget)}
+              onKeyDown={e => {
+                if (e.key === "Enter" && !e.isComposing) commit(e.currentTarget);
+                if (e.key === "Escape") { e.stopPropagation(); e.currentTarget.value = formatted(); setWrong(() => false); }
+              }} />
+            <button disabled={props.item().value === props.item().fallback} data-tip={`기본값 ${formatMinutes(props.item().fallback)}`}
+              onClick={() => { setWrong(() => false); props.item().save(props.item().fallback); }}>기본값</button>
+          </div>
+          <Show when={wrong()}><span class={css.danger}>00:00 ~ 23:59 형식으로 입력하세요</span></Show>
+        </div>
+      }>
+        <WheelPicker title={props.item().label} display={formatted()} separator=":"
+          columns={[
+            { label: "시", options: HOURS, value: String(Math.floor(props.item().value / 60) % 24) },
+            { label: "분", options: MINUTES, value: String(props.item().value % 60) },
+          ]}
+          confirm={([h, m]) => {
+            const next = Number(h) * 60 + Number(m);
+            if (next !== props.item().value) props.item().save(next);
+          }} />
+      </Show>
     </Labeled>
   );
 }

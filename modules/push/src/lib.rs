@@ -48,12 +48,16 @@ impl Subscription {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Note {
     Test,
+    QuotaReset,
+    TaskComplete,
 }
 
 impl Note {
     fn code(self) -> &'static str {
         match self {
             Note::Test => "test",
+            Note::QuotaReset => "quota_reset",
+            Note::TaskComplete => "task_complete",
         }
     }
 }
@@ -176,6 +180,21 @@ impl<T: PushTransport> Push<T> {
             tests.push_back(now_ms);
         }
         self.send(owner, Note::Test, save).await
+    }
+
+    /// Sends a policy-governed notification (`QuotaReset`, `TaskComplete`) to all subscribed
+    /// devices, respecting notification toggles and quiet hours in `core/policy`.
+    pub async fn notify(&self, note: Note, now_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+        let prefs = loom_policy::store().current().notifications;
+        let allowed = match note {
+            Note::Test => true,
+            Note::QuotaReset => prefs.quota_reset,
+            Note::TaskComplete => prefs.task_complete,
+        };
+        if !allowed || (note != Note::Test && loom_policy::is_quiet(prefs, now_s)) {
+            return Ok(Report::default());
+        }
+        self.send(None, note, save).await
     }
 
     async fn send(&self, owner: Option<&str>, note: Note, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {

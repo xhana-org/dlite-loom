@@ -46,6 +46,8 @@ pub const MAX_QUEUE: usize = 64;
 const FLUSH: Duration = Duration::from_millis(33);
 /// How often the turn in progress is saved while it grows.
 const PENDING_EVERY: Duration = Duration::from_secs(1);
+/// A temporary session idle this long is automatically deleted.
+pub const TEMPORARY_IDLE: Duration = Duration::from_secs(600);
 
 /// What the user sends: text, and files the agent reads by path.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
@@ -177,7 +179,7 @@ type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Sessions<R: AgentRuntime> {
     runtime: Arc<R>,
     root: PathBuf,
-    tabs: Mutex<HashMap<String, Arc<Shared<R::Handle>>>>,
+    tabs: Arc<Mutex<HashMap<String, Arc<Shared<R::Handle>>>>>,
     cache: Arc<Cache>,
     wake: Wake,
     rt: Handle,
@@ -202,7 +204,7 @@ where
         Self {
             runtime: Arc::new(runtime),
             root: data.0,
-            tabs: Mutex::default(),
+            tabs: Arc::default(),
             cache: Arc::new(Cache { path, saved: Mutex::new(saved) }),
             wake: Arc::new(wake),
             rt: Handle::current(),
@@ -240,6 +242,25 @@ where
                 shared.changed();
             }
         }
+    }
+
+    /// Probes one agent over ACP to refresh its cached model/effort options.
+    pub async fn probe_options(&self, agent: &str, directory: &Path) -> bool {
+        probe_one(self.runtime.clone(), self.cache.clone(), agent.to_owned(), directory.to_path_buf()).await
+    }
+
+    /// Probes all given agents concurrently to refresh their cached options.
+    pub async fn probe_all(&self, agents: &[String], directory: &Path) -> bool {
+        let tasks: Vec<_> = agents.iter().map(|key| {
+            self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), key.clone(), directory.to_path_buf()))
+        }).collect();
+        let mut updated = false;
+        for task in tasks {
+            if task.await.unwrap_or(false) {
+                updated = true;
+            }
+        }
+        updated
     }
 
     fn spawn(&self, shared: &Arc<Shared<R::Handle>>, generation: u64, opening: Opening) {
@@ -320,6 +341,12 @@ where
             if inner.queue.len() >= MAX_QUEUE {
                 return Err("BUSY");
             }
+            if let Some(task) = inner.retry_task.take() {
+                task.abort();
+            }
+            inner.scheduled_at = None;
+            inner.error = None;
+            inner.last_activity = Instant::now();
             inner.queue.push_back(prompt);
         }
         shared.ready.notify_one();
@@ -352,6 +379,7 @@ where
         let Some(shared) = self.get(tab) else { return };
         let handle = {
             let mut inner = shared.lock();
+            inner.last_activity = Instant::now();
             let before = inner.permissions.len();
             inner.permissions.retain(|p| p.request != request);
             if inner.permissions.is_empty() && inner.state == State::AwaitingPermission {
@@ -412,7 +440,92 @@ where
         self.get(tab).map(|s| s.store.status())
     }
 
-    /// The tab is gone: its agent ends and its saved session is deleted.
+    /// Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds).
+    pub fn schedule_retry(&self, tab: &str, at_s: i64) -> Result<(), &'static str> {
+        let shared = self.get(tab).ok_or("NO_SESSION")?;
+        {
+            let mut inner = shared.lock();
+            if inner.closed || inner.state == State::Ended {
+                return Err("ENDED");
+            }
+            let prompt = inner.last_prompt.clone().ok_or("NO_PROMPT")?;
+            if let Some(task) = inner.retry_task.take() {
+                task.abort();
+            }
+            inner.scheduled_at = Some(at_s);
+            let target = shared.clone();
+            inner.retry_task = Some(self.rt.spawn(async move {
+                let now_s = (now_ms() / 1000) as i64;
+                let wait_s = (at_s.saturating_sub(now_s)).max(0) as u64 + 2;
+                tokio::time::sleep(Duration::from_secs(wait_s)).await;
+                let ready = {
+                    let mut inner = target.lock();
+                    if inner.closed || inner.state == State::Ended || inner.scheduled_at != Some(at_s) {
+                        false
+                    } else {
+                        inner.scheduled_at = None;
+                        inner.error = None;
+                        inner.last_activity = Instant::now();
+                        inner.queue.push_back(prompt);
+                        true
+                    }
+                };
+                if ready {
+                    target.ready.notify_one();
+                    target.changed();
+                }
+            }));
+        }
+        shared.changed();
+        Ok(())
+    }
+
+    /// Marks a session as temporary (auto-deleted after 10 minutes idle) or persistent.
+    pub fn set_temporary(&self, tab: &str, temporary: bool) -> bool {
+        let Some(shared) = self.get(tab) else { return false };
+        {
+            let mut inner = shared.lock();
+            if inner.closed {
+                return false;
+            }
+            inner.temporary = temporary;
+            inner.last_activity = Instant::now();
+            if let Some(task) = inner.idle_task.take() {
+                task.abort();
+            }
+            if temporary {
+                let tabs = self.tabs.clone();
+                let root = self.root.clone();
+                let wake = self.wake.clone();
+                let rt = self.rt.clone();
+                let tab_id = tab.to_owned();
+                let target = shared.clone();
+                inner.idle_task = Some(self.rt.spawn(async move {
+                    loop {
+                        let wait = {
+                            let inner = target.lock();
+                            if inner.closed || !inner.temporary {
+                                return;
+                            }
+                            match inner.state {
+                                State::Starting | State::Running | State::AwaitingPermission | State::Cancelling => TEMPORARY_IDLE,
+                                State::Idle | State::Ended => match TEMPORARY_IDLE.checked_sub(inner.last_activity.elapsed()) {
+                                    Some(remaining) if !remaining.is_zero() => remaining,
+                                    _ => break,
+                                },
+                            }
+                        };
+                        tokio::time::sleep(wait).await;
+                    }
+                    delete_tab_entry(&tabs, &root, &wake, &rt, &tab_id);
+                }));
+            }
+        }
+        shared.changed();
+        true
+    }
+
+    /// The tab is gone: its agent ends and its saved session is deleted locally (agent-side session stays).
     pub fn close(&self, tab: &str) {
         if let Some(shared) = lock(&self.tabs).remove(tab) {
             let mut inner = shared.lock();
@@ -424,17 +537,70 @@ where
         saved::remove(&self.dir(tab));
     }
 
-    /// The app quits: every agent ends, every session stays saved, a turn in progress as cut off.
+    /// The tab and its agent-side session are deleted (`session/delete` over ACP when supported).
+    pub fn delete(&self, tab: &str) {
+        delete_tab_entry(&self.tabs, &self.root, &self.wake, &self.rt, tab);
+    }
+
+    /// The app quits: every agent ends, every persistent session stays saved, temporary ones are removed.
     pub fn close_all(&self) {
-        for (_, shared) in lock(&self.tabs).drain() {
-            let mut inner = shared.lock();
-            if let (Some(live), Some(saved)) = (&inner.history.live, &inner.saved) {
-                let _ = saved.pending(live);
+        for (tab, shared) in lock(&self.tabs).drain() {
+            let temporary = {
+                let mut inner = shared.lock();
+                if !inner.temporary
+                    && let (Some(live), Some(saved)) = (&inner.history.live, &inner.saved)
+                {
+                    let _ = saved.pending(live);
+                }
+                inner.closed = true;
+                inner.saved = None;
+                inner.stop_worker();
+                inner.temporary
+            };
+            if temporary {
+                saved::remove(&self.dir(&tab));
             }
-            inner.closed = true;
-            inner.saved = None;
-            inner.stop_worker();
         }
+    }
+}
+
+fn delete_tab_entry<H>(
+    tabs: &Mutex<HashMap<String, Arc<Shared<H>>>>,
+    root: &Path,
+    wake: &Wake,
+    rt: &Handle,
+    tab: &str,
+) where
+    H: AgentHandle<Text = String, Directory = Path>,
+{
+    let remote = if let Some(shared) = lock(tabs).remove(tab) {
+        let mut inner = shared.lock();
+        inner.closed = true;
+        inner.saved = None;
+        let can_delete = inner.capabilities.is_some_and(|c| c.delete_session);
+        let session_id = inner.meta.session.clone();
+        let handle = inner.handle.take();
+        if let Some(worker) = inner.worker.take() {
+            worker.abort();
+        }
+        if let Some(idle) = inner.idle_task.take() {
+            idle.abort();
+        }
+        if can_delete {
+            handle.zip(session_id)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    saved::remove(&AppData(root.to_path_buf()).session_dir(tab));
+    wake(tab);
+    if let Some((handle, session_id)) = remote {
+        rt.spawn(async move {
+            let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
+            drop(handle);
+        });
     }
 }
 
@@ -471,6 +637,12 @@ struct Inner<H> {
     meta: Meta,
     handle: Option<Arc<H>>,
     worker: Option<JoinHandle<()>>,
+    idle_task: Option<JoinHandle<()>>,
+    retry_task: Option<JoinHandle<()>>,
+    temporary: bool,
+    scheduled_at: Option<i64>,
+    last_prompt: Option<Prompt>,
+    last_activity: Instant,
     history: History,
     replay: Replay,
     saved: Option<Saved>,
@@ -497,6 +669,12 @@ impl<H> Inner<H> {
             meta,
             handle: None,
             worker: None,
+            idle_task: None,
+            retry_task: None,
+            temporary: false,
+            scheduled_at: None,
+            last_prompt: None,
+            last_activity: Instant::now(),
             history,
             replay: Replay::Off,
             saved,
@@ -520,6 +698,13 @@ impl<H> Inner<H> {
         if let Some(worker) = self.worker.take() {
             worker.abort();
         }
+        if let Some(idle) = self.idle_task.take() {
+            idle.abort();
+        }
+        if let Some(retry) = self.retry_task.take() {
+            retry.abort();
+        }
+        self.scheduled_at = None;
         self.handle = None;
     }
 
@@ -585,6 +770,7 @@ impl<H> Inner<H> {
         self.metrics.took_ms = Some(took_ms);
         self.permissions.clear();
         self.pending_at = None;
+        self.last_activity = Instant::now();
         if self.state == State::Ended {
             self.unsend();
             return true;
@@ -601,6 +787,8 @@ impl<H> Inner<H> {
             error: self.error.clone(),
             capabilities: self.capabilities,
             resumed: self.resumed,
+            temporary: self.temporary,
+            scheduled_at: self.scheduled_at,
             title: self.title.clone(),
             options: self.options.clone(),
             commands: self.commands.clone(),
@@ -767,6 +955,40 @@ impl<H: Send + Sync + 'static> AgentSink for Sink<H> {
     }
 }
 
+async fn probe_one<R>(runtime: Arc<R>, cache: Arc<Cache>, agent: String, directory: PathBuf) -> bool
+where
+    R: AgentRuntime<Text = String, Directory = Path>,
+{
+    struct Capture(Arc<Mutex<Option<Vec<OptionInfo>>>>);
+    impl AgentSink for Capture {
+        fn update(&self, update: AgentUpdate<'_>) {
+            if let AgentUpdate::Options(options) = update {
+                *lock(&self.0) = Some(options.iter().map(OptionInfo::from).collect());
+            }
+        }
+    }
+    let collected = Arc::new(Mutex::new(None));
+    let Ok(Ok((handle, caps))) = tokio::time::timeout(
+        Duration::from_secs(12),
+        runtime.connect(&agent, Capture(collected.clone())),
+    ).await else {
+        return false;
+    };
+    if caps.session_options {
+        let _ = tokio::time::timeout(Duration::from_secs(10), handle.session_options(&directory)).await;
+    } else if let Ok(Ok(session_id)) = tokio::time::timeout(Duration::from_secs(10), handle.new_session(&directory)).await
+        && caps.delete_session
+    {
+        let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
+    }
+    drop(handle);
+    if let Some(options) = lock(&collected).take().filter(|o| !o.is_empty()) {
+        cache.note(&agent, &options);
+        return true;
+    }
+    false
+}
+
 /// A session's worker: connects, opens the session, then sends queued prompts one at a time.
 async fn drive<R>(runtime: Arc<R>, shared: Arc<Shared<R::Handle>>, generation: u64, opening: Opening)
 where
@@ -855,6 +1077,7 @@ where
                 return None;
             }
             let prompt = i.queue.pop_front()?;
+            i.last_prompt = Some(prompt.clone());
             i.history.begin(&prompt.text, &prompt.files);
             i.state = State::Running;
             i.metrics.sent_ms = Some(now_ms());

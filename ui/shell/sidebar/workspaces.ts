@@ -87,14 +87,16 @@ export function selectTab(layout:Layout, tab:string): Layout {
   return owner ? { ...edit(layout, owner.id, w => ({ ...w, active:tab })), active:owner.id } : layout;
 }
 
-/** 닫힌 탭 자리의 다음 탭(없으면 이전 탭)을 보인다. */
+/** 닫힌 탭(에이전트면 하위 워커 포함)을 제거하고, 활성 탭이 닫혔으면 다음(없으면 이전) 탭을 보인다. */
 export function closeTab(layout:Layout, tab:string): Layout {
   const owner = ownerOf(layout, tab);
   if(!owner)return layout;
   return edit(layout, owner.id, w => {
     const at = w.tabs.findIndex(t => t.id === tab);
-    const tabs = w.tabs.filter(t => t.id !== tab).map(t => t.parent === tab ? {id:t.id,name:t.name,kind:t.kind} : t);
-    const active = w.active === tab ? (tabs[at] ?? tabs[at-1] ?? null)?.id ?? null : w.active;
+    const tabs = w.tabs.filter(t => t.id !== tab && t.parent !== tab);
+    const active = w.active !== null && !tabs.some(t => t.id === w.active)
+      ? (tabs[at] ?? tabs[at-1] ?? null)?.id ?? null
+      : w.active;
     const parent = tabs.find(t => t.id === active)?.parent;
     return { ...w, tabs:tabs.map(t => t.id === parent ? {...t,folded:false} : t), active };
   });

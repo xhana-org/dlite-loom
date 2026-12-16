@@ -2,8 +2,9 @@ import { responsive } from "../tokens/responsive";
 import { createSignal } from "solid-js";
 import { loadSettings, onSettingsChanged, saveSettings, type SettingKey, type SettingValues, type SettingsView } from "../../services/settings";
 
+const localTzOffset = () => Math.max(0, Math.min(1560, -new Date().getTimezoneOffset() + 720));
 /** Values until the host answers. No limits: those come only from the host. */
-const PREVIEW:SettingsView = { values:{"appearance.textSize":1,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":5000,"usage.showUsed":false,"terminal.columns":90,"terminal.rows":70,"terminal.fontSize":14,"terminal.lineHeight":160}, keys:[], problem:null };
+const PREVIEW:SettingsView = { values:{"appearance.textSize":1,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":5000,"usage.showUsed":false,"terminal.columns":90,"terminal.rows":70,"terminal.fontSize":14,"terminal.lineHeight":160,"notifications.quotaReset":true,"notifications.taskComplete":false,"notifications.quietHours":false,"notifications.quietStart":1320,"notifications.quietEnd":480,"notifications.tzOffset":localTzOffset()}, keys:[], problem:null };
 const [view,setView] = createSignal<SettingsView>(PREVIEW);
 let started = false;
 
@@ -11,7 +12,13 @@ let started = false;
 export function startSettings() {
   if(started)return;
   started = true;
-  loadSettings().then(next=>setView(()=>next)).catch(console.error);
+  loadSettings().then(next=>{
+    setView(()=>next);
+    const tz = localTzOffset();
+    if(next.values["notifications.tzOffset"] !== tz){
+      saveSettings({"notifications.tzOffset":tz}).then(saved=>setView(()=>saved)).catch(()=>{});
+    }
+  }).catch(console.error);
   void onSettingsChanged(next=>setView(()=>next));
 }
 

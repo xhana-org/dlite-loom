@@ -9,6 +9,7 @@ export function CompactDropdown(props:{
   options:readonly {value:string; label:string}[];
   value:string|undefined;
   disabled?:boolean;
+  variant?:"field"|"quiet"|"inline";
   pick:(value:string)=>void;
 }){
   const media = window.matchMedia(responsive.compact);
@@ -54,7 +55,7 @@ export function CompactDropdown(props:{
     e.preventDefault();
   }
   return <Show when={compact()} fallback={
-    <Dropdown class={css.field} aria-label={props.label} disabled={disabled()}
+    <Dropdown class={css.field} data-dropdown={props.variant ?? "field"} aria-label={props.label} disabled={disabled()}
       onChange={e=>props.pick(e.currentTarget.value)}>
       <For each={props.options} keyed={item=>item.value}>{item=>
         <option value={item().value} selected={item().value===props.value}>{item().label}</option>}

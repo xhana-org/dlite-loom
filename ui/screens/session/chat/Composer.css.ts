@@ -107,6 +107,26 @@ globalStyle(`${footer} ${tools} button:enabled:hover`, {
 });
 globalStyle(`${footer} ${tools} button > svg`, { width: vars.icon.md, height: vars.icon.md });
 
+globalStyle(`${footer} ${tools} select[data-dropdown]`, {
+  flexShrink: 0,
+  minHeight: inner,
+  height: inner,
+  padding: `0 ${space[2.5]}`,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.medium,
+  color: color.textMuted,
+});
+globalStyle(`${footer} ${tools} select[data-dropdown]:enabled:hover`, {
+  "@media": {
+    "(hover: hover)": { backgroundColor: color.line, color: color.text },
+    "(hover: none)": { backgroundColor: "transparent" },
+  },
+});
+globalStyle(`${footer} ${tools} select[data-dropdown]:open`, {
+  backgroundColor: color.line,
+  color: color.text,
+});
+
 /** Small previews of attached files, a row of their own above the text; they scroll sideways. */
 export const previews = style({
   gridColumn: "1 / -1",

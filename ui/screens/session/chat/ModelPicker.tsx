@@ -1,7 +1,9 @@
 import ChevronRight from "@lucide/solid/icons/chevron-right";
+import RotateCw from "@lucide/solid/icons/rotate-cw";
 import X from "@lucide/solid/icons/x";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { AgentInfo, Choice, ConfigOption } from "../../../services/agents";
+import { ProviderIcon } from "../../../shared/components/ProviderIcon";
 import { addProvider, plainWord } from "../state/agentRegistry";
 import * as css from "./ModelPicker.css";
 
@@ -11,8 +13,14 @@ const problems:Record<string,string>={
   busy:"목록이 가득 찼습니다.",
 };
 
-/** The option a session offers for `category`, whatever the agent calls it. */
-export const optionOf=(options:ConfigOption[], category:string)=>options.find(o=>o.category===category);
+const OPTION_IDS:Record<string,readonly string[]>={
+  model:["model"],
+  thought_level:["thought_level","reasoning_effort","effort"],
+};
+/** The option a session offers for `category`, falling back to canonical id only if category is absent. */
+export const optionOf=(options:ConfigOption[], category:string)=>
+  options.find(o=>o.category===category)
+  ?? options.find(o=>!o.category && (OPTION_IDS[category]?.includes(o.id) ?? false));
 
 /** The agent, model and effort picked: model and effort by value, empty for the agent's own default. */
 export type Picked={ agent:string; model:string; effort:string };
@@ -60,6 +68,8 @@ export function ModelPicker(props:{
   /** Applies a pick; resolves to the agent's refusal, or null. */
   pick:(picked:Picked)=>Promise<string|null>;
   remove:(agent:string, category:string, value:string)=>void;
+  /** Re-probes ACP adapters for model/effort options (manual reset button). */
+  refresh?:(agent?:string)=>Promise<void>;
 }){
   let dialog!:HTMLDialogElement;
   const tree=createMemo(()=>props.provider?props.agents.filter(a=>a.key===props.provider):props.agents);
@@ -68,14 +78,29 @@ export function ModelPicker(props:{
   const [provider,setProvider]=createSignal<string>();
   const [family,setFamily]=createSignal<string>();
   const [refused,setRefused]=createSignal("");
+  const [refreshing,setRefreshing]=createSignal(false);
+  async function runRefresh(){
+    if(!props.refresh||refreshing())return;
+    setRefreshing(()=>true);
+    try{await props.refresh(props.provider||undefined)}
+    finally{setRefreshing(()=>false)}
+  }
   const modelOption=()=>optionOf(props.options(provider()??""),"model");
   const effortOption=()=>optionOf(props.options(provider()??""),"thought_level");
+  /** Resolves a typed value case-insensitively against known choices, falling back to lowercase. */
+  const resolveChoice=(option:ConfigOption|undefined, raw:string)=>{
+    const lower=raw.toLowerCase();
+    const choices=option?.choices??[];
+    return choices.find(c=>c.value.toLowerCase()===lower)?.value
+      ?? choices.find(c=>c.name.toLowerCase()===lower)?.value
+      ?? lower;
+  };
   /** A list's choices, with a value picked or typed in that it does not list yet. */
   const listed=(option:ConfigOption|undefined, extra:string|undefined):Choice[]=>{
     const choices=option?.choices??[];
-    return extra&&!choices.some(c=>c.value===extra)?[...choices,{value:extra,name:extra,custom:true}]:choices;
+    return extra&&!choices.some(c=>c.value.toLowerCase()===extra.toLowerCase())?[...choices,{value:extra,name:extra,custom:true}]:choices;
   };
-  const families=createMemo(()=>listed(modelOption(),props.picked.agent===provider()?props.picked.model:family()));
+  const families=createMemo(()=>listed(modelOption(),family()||(props.picked.agent===provider()?props.picked.model:undefined)));
   const efforts=createMemo(()=>listed(effortOption(),props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined));
   const name=(key:string)=>props.agents.find(a=>a.key===key)?.name??key;
   const isPicked=(effort:string)=>props.picked.agent===provider()&&props.picked.model===family()&&props.picked.effort===effort;
@@ -91,7 +116,7 @@ export function ModelPicker(props:{
   }
   /** Typing goes on in the next input line: provider → its model → that model's effort. */
   function typeNext(step:string){
-    requestAnimationFrame(()=>dialog.querySelector<HTMLInputElement>(`input[data-step="${CSS.escape(step)}"]`)?.focus());
+    requestAnimationFrame(()=>dialog.querySelector<HTMLInputElement>(`input[data-step="${CSS.escape(step)}"]`)?.focus({preventScroll:true}));
   }
   /** The effort pane is the one place a choice applies: picking an effort closes the picker. */
   async function chooseEffort(effort:string){
@@ -103,7 +128,7 @@ export function ModelPicker(props:{
   }
   /** Enter in the effort line: a typed effort applies; nothing typed runs the model at the agent's own effort. */
   async function typedEffort(effort:string){
-    await chooseEffort(effort);
+    await chooseEffort(effort?resolveChoice(effortOption(),effort):"");
   }
   function place(){
     const rect=props.anchor().getBoundingClientRect();
@@ -129,7 +154,10 @@ export function ModelPicker(props:{
     <header class={css.bar}>
       <nav class={css.crumbs} aria-label="선택 경로">
         <Show when={provider()} fallback={<strong>모델 선택</strong>}>{key=>
-          <button class={css.crumb} disabled={stage()===0||!!props.provider} onClick={()=>setStage(()=>0)}>{name(key())}</button>}
+          <>
+            <ProviderIcon provider={key()} name={name(key())} class={css.crumbIcon}/>
+            <button class={css.crumb} disabled={stage()===0||!!props.provider} onClick={()=>setStage(()=>0)}>{name(key())}</button>
+          </>}
         </Show>
         <Show when={family()}>{model=>
           <>
@@ -142,7 +170,14 @@ export function ModelPicker(props:{
           <span class={css.crumb}>{choiceName(effortOption(),props.picked.effort)}</span>
         </Show>
       </nav>
-      <button class={css.icon} aria-label="닫기" onClick={()=>dialog.close()}><X/></button>
+      <div class={css.barActions}>
+        <Show when={props.refresh}>
+          <button class={css.icon} type="button" aria-label="모델 목록 새로고침" data-tip="모델 목록 새로고침"
+            data-busy={refreshing()?"yes":undefined} disabled={props.disabled||refreshing()}
+            onClick={()=>void runRefresh()}><RotateCw aria-hidden="true"/></button>
+        </Show>
+        <button class={css.icon} type="button" aria-label="닫기" onClick={()=>dialog.close()}><X aria-hidden="true"/></button>
+      </div>
     </header>
     <div class={css.viewport}>
       <div class={css.track} data-stage={stage()}>
@@ -153,13 +188,17 @@ export function ModelPicker(props:{
                 <button class={css.row} disabled={props.disabled}
                   data-focused={provider()===agent().key?"yes":undefined}
                   onClick={()=>openProvider(agent().key)}>
+                  <ProviderIcon provider={agent().key} name={agent().name} class={css.providerIcon}/>
                   <span class={css.name}>{agent().name}</span>
                   <ChevronRight class={css.chevron}/>
                 </button>
               </li>}
             </For>
-            <AddLine label="프로바이더 입력" step="provider" disabled={props.disabled} add={async key=>{
-              await addProvider(key);
+            <AddLine label="프로바이더 입력" step="provider" disabled={props.disabled} add={async raw=>{
+              const lower=raw.toLowerCase();
+              const existing=tree().find(a=>a.key.toLowerCase()===lower||a.name.toLowerCase()===lower);
+              const key=existing?existing.key:lower;
+              if(!existing)await addProvider(key);
               openProvider(key);
               typeNext("model");
             }}/>
@@ -183,7 +222,7 @@ export function ModelPicker(props:{
                 </li>}
               </For>
               <AddLine label="모델명 입력" step="model" disabled={props.disabled} add={async model=>{
-                openModel(model);
+                openModel(resolveChoice(modelOption(),model));
                 typeNext("effort");
               }}/>
             </ul>}
@@ -204,7 +243,7 @@ export function ModelPicker(props:{
                   </Show>
                 </li>}
               </For>
-              <AddLine label="effort 입력 · 비우고 Enter면 effort 없이" step="effort" blank disabled={props.disabled}
+              <AddLine label="effort 입력" step="effort" blank disabled={props.disabled}
                 add={typedEffort}/>
               <Show when={refused()}><li role="alert" class={css.note}>{refused()}</li></Show>
             </ul>}

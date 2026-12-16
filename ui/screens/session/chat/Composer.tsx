@@ -9,7 +9,7 @@ import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
-import { forget, registry } from "../state/agentRegistry";
+import { forget, refreshOptions, registry } from "../state/agentRegistry";
 import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
 import { choiceName, ModelPicker, optionOf, type Picked } from "./ModelPicker";
@@ -201,10 +201,12 @@ export function Composer() {
     <ModelPicker agents={chat.agents()} options={optionsOf} picked={starting()}
       disabled={chat.starting()} anchor={chat.anchor} bind={open => { openStart = open; }}
       pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }}
-      remove={forgetChoice} />
+      remove={forgetChoice}
+      refresh={agent => refreshOptions(agent, chat.directory())} />
     <ModelPicker agents={chat.agents()} provider={status()?.agent} options={() => options()} picked={running()}
       disabled={!ready()} anchor={chat.anchor} bind={open => { openRunning = open; }}
-      pick={applyRunning} remove={forgetChoice} />
+      pick={applyRunning} remove={forgetChoice}
+      refresh={agent => refreshOptions(agent, chat.directory())} />
     <footer class={css.footer}
       data-preparing={chat.preparing() ? "yes" : undefined}
       data-centered={chat.centered() ? "yes" : undefined}>
@@ -218,7 +220,6 @@ export function Composer() {
           model={startLabel()} openModels={() => openStart()} start={() => void chat.start()}
           missing={chat.agent() && !chat.agent()!.installed ? chat.agent()!.install : undefined}
           install={command => chat.install(command)}
-          cancel={chat.status() ? chat.keepConversation : undefined}
           onRoot={chat.setGitRoot} onError={chat.setError} openProject={chat.openProject} />
       </Show>
       <div class={css.compose} hidden={chat.preparing()}>
@@ -257,7 +258,7 @@ export function Composer() {
             </button>
           </Show>
           <For each={options().filter(own)} keyed={o => o.id}>{option =>
-            <CompactDropdown label={option().name} disabled={!ready()}
+            <CompactDropdown variant="quiet" label={option().name} disabled={!ready()}
               options={typeof option().current === "boolean" ? FLAG : (option().choices ?? []).map(c => ({ value: c.value, label: c.name }))}
               value={String(option().current)}
               pick={value => {

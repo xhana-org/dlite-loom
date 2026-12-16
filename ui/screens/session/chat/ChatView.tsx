@@ -1,9 +1,10 @@
+import Timer from "@lucide/solid/icons/timer";
 import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
 import type { AgentProblem } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildTerminalMenu } from "../../../shared/interactions/menus";
-import { shouldReduceMotion } from "../../../shared/state/settings";
+import { setting, shouldReduceMotion } from "../../../shared/state/settings";
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { useAgent } from "../state/agentContext";
 import { Composer } from "./Composer";
@@ -15,6 +16,17 @@ const STATE: Record<string, string> = {
   starting: "에이전트 시작 중", idle: "입력 대기", running: "응답 중", awaiting_permission: "허가 대기", cancelling: "중단 중", ended: "종료됨",
 };
 
+function formatResetTime(at: number | null): string {
+  if (!at) return "";
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(at * 1000));
+}
+
+function windowName(window: string | null): string {
+  if (window === "five_hour") return "5시간 ";
+  if (window === "seven_day") return "주간 ";
+  return "";
+}
+
 /** What went wrong with the session, in words; null when nothing did. */
 function problemText(problem: AgentProblem | null | undefined, agent: string): string | null {
   if (!problem) return null;
@@ -22,6 +34,10 @@ function problemText(problem: AgentProblem | null | undefined, agent: string): s
   if (problem === "ended") return "에이전트가 종료되었습니다.";
   if ("signed_out" in problem) return `${agent}에 로그인이 필요합니다. ${problem.signed_out}`;
   if ("refused" in problem) return `에이전트가 요청을 거절했습니다. ${problem.refused}`;
+  if ("rate_limited" in problem) {
+    const time = formatResetTime(problem.rate_limited.resets_at);
+    return `${windowName(problem.rate_limited.window)}사용 한도에 도달했습니다${time ? ` · ${time} 초기화` : ""}`;
+  }
   return `에이전트 오류: ${problem.failed}`;
 }
 
@@ -135,6 +151,10 @@ export function ChatView() {
   const status = () => chat.status();
   const agentName = () => chat.agents().find(a => a.key === status()?.agent)?.name ?? status()?.agent ?? "";
   const install = () => status()?.error === "missing" ? chat.agents().find(a => a.key === status()?.agent)?.install ?? null : null;
+  const rateLimited = () => {
+    const err = status()?.error;
+    return err && typeof err === "object" && "rate_limited" in err ? err.rate_limited : null;
+  };
   const problem = createMemo(() => problemText(status()?.error, agentName()), { name: "ChatView.problem" });
   const metrics = () => status()?.metrics;
   const elapsed = () => {
@@ -156,7 +176,15 @@ export function ChatView() {
       <header class={css.bar}>
         <strong data-tip={status()!.directory}>{status()!.title || agentName()}</strong>
         <span>{agentName()}</span>
-        <button disabled={!can("manage")} onClick={chat.newConversation}>새 대화</button>
+        <button class={css.temp} type="button"
+          disabled={!can("manage") || status()!.state === "ended"}
+          aria-label="임시 채팅"
+          aria-pressed={status()!.temporary ? "true" : "false"}
+          data-active={status()!.temporary ? "yes" : undefined}
+          data-tip={status()!.temporary ? "임시 채팅 켜짐 · 10분 미사용 시 세션 자동 삭제" : "임시 채팅 · 10분 미사용 시 세션 자동 삭제"}
+          onClick={() => void chat.setTemporary(!status()!.temporary)}>
+          <Timer aria-hidden="true" />
+        </button>
       </header>
     </Show>
     <div class={css.feed} ref={feed} hidden={chat.centered()} onContextMenu={outputMenu}>
@@ -199,6 +227,22 @@ export function ChatView() {
       <Show when={problem() || status()?.state === "ended"}>
         <div class={css.notice} role="alert">
           <span>{problem() ?? "에이전트가 종료되었습니다."}</span>
+          <Show when={rateLimited()}>{rl => {
+            const at = () => rl().resets_at;
+            const alertSet = () => at() !== null && chat.resetAlertAt() === at();
+            const retrySet = () => at() !== null && status()?.scheduled_at === at();
+            const showAlertBtn = () => !setting("notifications.quotaReset");
+            return <>
+              <Show when={showAlertBtn()}>
+                <button disabled={!at() || alertSet()} onClick={() => { const t = at(); if (t) void chat.requestResetAlert(t); }}>
+                  {alertSet() ? "리셋 알림 예약됨" : "리셋 알림 받기"}
+                </button>
+              </Show>
+              <button disabled={!can("manage") || !at() || retrySet()} onClick={() => { const t = at(); if (t) void chat.scheduleAutoRetry(t); }}>
+                {retrySet() ? "자동 작업 예약됨" : "자동 작업 예약"}
+              </button>
+            </>;
+          }}</Show>
           <Show when={install()}>{command =>
             <button disabled={!can("manage")} data-tip={command()} onClick={() => chat.install(command())}>터미널에서 설치</button>}
           </Show>

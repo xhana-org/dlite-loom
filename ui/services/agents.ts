@@ -44,16 +44,27 @@ export type Command = { name:string; description:string; hint?:string };
 export type PermissionKind = "allow_once"|"allow_always"|"reject_once"|"reject_always";
 export type PermissionAsk = { request:number; tool:ToolCall; choices:{ id:string; name:string; kind:PermissionKind }[] };
 /** Why the session failed. `missing`: its adapter is not installed. */
-export type AgentProblem = "missing"|"ended"|{ signed_out:string }|{ refused:string }|{ failed:string };
+export type AgentProblem =
+  | "missing"
+  | "ended"
+  | { signed_out:string }
+  | { refused:string }
+  | { rate_limited:{ resets_at:number|null; window:string|null } }
+  | { failed:string };
 export type Metrics = {
   context:[used:number, size:number]|null; cost:[amount:number, currency:string]|null; last:TurnUsage|null;
   sent_ms:number|null; answered_ms:number|null; took_ms:number|null;
 };
 export type Status = {
   agent:string; directory:string; state:State; error:AgentProblem|null;
-  capabilities:{ load_session:boolean; image:boolean; embedded_context:boolean }|null;
+  capabilities:{ load_session:boolean; delete_session:boolean; session_options:boolean; image:boolean; embedded_context:boolean }|null;
   /** After reopening: whether the agent's own session came back. */
-  resumed:boolean|null; title:string|null;
+  resumed:boolean|null;
+  /** Temporary chat: auto-deleted after 10 minutes of inactivity. */
+  temporary:boolean;
+  /** Unix seconds when a rate-limited prompt is scheduled to auto-retry. */
+  scheduled_at:number|null;
+  title:string|null;
   options:ConfigOption[]; commands:Command[]; permissions:PermissionAsk[];
   queued:string[]; unsent:{ seq:number; texts:string[] }; metrics:Metrics;
 };
@@ -71,6 +82,9 @@ export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
 
 export const loadRegistry = () => call<Registry>("agent_registry");
+export const refreshAgentOptions = (agent?:string, directory?:string|null) =>
+  call<Registry>("agent_refresh_options",{agent:agent||undefined,directory:directory??undefined});
+export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-registry-changed",changed);
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
 /** A provider typed in: an ACP adapter program, started by its name. */
 export const addAgent = (agent:string) => call<Registry>("agent_add",{agent});
@@ -89,8 +103,14 @@ export const readAgent = (tab:string, cursor:ChatCursor) => call<Reading|null>("
 export const attachFile = (directory:string, name:string, data:string) => call<string>("agent_attach",{directory,name,data});
 /** Opens a link or file path from the tab's conversation: a web page in the browser (null), a file as a preview. */
 export const openAgentLink = (tab:string, target:string) => call<SourcePreview|null>("agent_link",{tab,target});
-/** Ends a closed tab's agent and deletes its saved session. */
+/** Ends a closed tab's agent and deletes its locally saved session. */
 export const closeAgent = (tab:string) => call<void>("agent_close",{tab});
+/** Ends a tab's agent, deletes its locally saved session, and calls ACP `session/delete` when supported. */
+export const deleteAgent = (tab:string) => call<void>("agent_delete",{tab});
+/** Toggles temporary chat mode (10 minutes idle auto-delete) on the tab's session. */
+export const setTemporaryAgent = (tab:string, temporary:boolean) => call<boolean>("agent_set_temporary",{tab,temporary});
+/** Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds). */
+export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
 /** Calls `changed` with a tab's id when its agent session published something new. */
 export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("agent-changed",changed);
 /** Points CLAUDE.md and AGENTS.md at the worktree holding `folder` to the installed entry document. */

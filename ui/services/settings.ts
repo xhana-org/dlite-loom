@@ -11,6 +11,12 @@ export type SettingValues = {
   "terminal.rows": number;
   "terminal.fontSize": number;
   "terminal.lineHeight": number;
+  "notifications.quotaReset": boolean;
+  "notifications.taskComplete": boolean;
+  "notifications.quietHours": boolean;
+  "notifications.quietStart": number;
+  "notifications.quietEnd": number;
+  "notifications.tzOffset": number;
 };
 export type SettingKey = keyof SettingValues;
 export type CountRule = { key:SettingKey; kind:"count"; min:number; max:number; default:number };

@@ -165,7 +165,7 @@ async fn connected() -> (AcpHandle, AgentCapabilities, Record) {
 #[tokio::test]
 async fn connects_and_reports_capabilities() {
     let (_handle, capabilities, _) = connected().await;
-    assert_eq!(capabilities, AgentCapabilities { load_session: true, image: true, embedded_context: false });
+    assert_eq!(capabilities, AgentCapabilities { load_session: true, delete_session: false, session_options: false, image: true, embedded_context: false });
 }
 
 #[tokio::test]

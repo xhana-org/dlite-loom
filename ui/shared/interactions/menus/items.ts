@@ -180,6 +180,7 @@ export interface SidebarMenuHandlers {
   addWorkspace: (withFolder: boolean) => void;
   closeWorkspace: (workspace: string) => void;
   closeTab: (tab: string) => void;
+  deleteTab: (tab: string) => void;
 }
 
 export type SidebarMenuItemId = "add-workspace-folder" | "add-workspace-blank";
@@ -215,16 +216,19 @@ export const WORKSPACE_ITEM_SPECS: Record<WorkspaceMenuItemId, (ctx: WorkspaceMe
   }),
 };
 
-export type TabMenuItemId = "close-tab" | "copy-id";
+export type TabMenuItemId = "close-tab" | "delete-tab" | "copy-id";
 
 export interface TabMenuContext {
   id: string;
+  terminal?: boolean;
   handlers: SidebarMenuHandlers;
 }
 
-export const TAB_ITEM_SPECS: Record<TabMenuItemId, (ctx: TabMenuContext) => ContextMenuEntry> = {
+export const TAB_ITEM_SPECS: Record<TabMenuItemId, (ctx: TabMenuContext) => ContextMenuEntry | null> = {
   "close-tab": ({ id, handlers }) => ({
     id: "close-tab", label: "닫기", icon: "close", run: () => handlers.closeTab(id),
   }),
+  "delete-tab": ({ id, terminal, handlers }) =>
+    terminal ? null : { id: "delete-tab", label: "세션 삭제", icon: "trash", run: () => handlers.deleteTab(id) },
   "copy-id": () => ({ id: "copy-id", label: "ID 복사", icon: "copy", disabled: true }),
 };

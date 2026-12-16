@@ -8,8 +8,10 @@ import {
   pointAgentEntry,
   readAgent,
   resumeAgent,
+  scheduleRetry,
   sendPrompt,
   setOption,
+  setTemporaryAgent,
   startAgent,
   type OptionValue,
   type Status,
@@ -18,6 +20,8 @@ import {
 import type { Project } from "../../../services/bake";
 import type { SourcePreview } from "../../../services/terminal";
 import { can, watchStatus } from "../../../services/host";
+import { scheduleResetAlert } from "../../../services/push";
+import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "./agentRegistry";
 import { EMPTY, keep, type Held } from "./chatHistory";
@@ -65,10 +69,10 @@ export function useAgentChat(options: AgentChatOptions) {
   const [dropped, setDropped] = createSignal<string[]>([]);
   /** A permission request the user put aside to read the conversation first. */
   const [setAside, setSetAside] = createSignal<number | null>(null);
+  const [resetAlertAt, setResetAlertAt] = createSignal<number | null>(null);
   let openingLink = false;
 
   // The start panel's picks.
-  const [choosing, setChoosing] = createSignal(false);
   const [starting, setStarting] = createSignal(false);
   const [agentKey, setAgentKey] = createSignal(lastAgent);
   const [role, setRole] = createSignal(lastRole);
@@ -91,8 +95,8 @@ export function useAgentChat(options: AgentChatOptions) {
   const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];
   const state = () => status()?.state;
   const running = () => state() === "running" || state() === "awaiting_permission" || state() === "cancelling";
-  /** No session yet, or the user asked for a new one: the start panel shows. */
-  const preparing = () => loaded() && (!status() || choosing());
+  /** No session yet: the start panel shows. */
+  const preparing = () => loaded() && !status();
   const centered = () => preparing() && !held().turns.length;
 
   let reported: Reported = null;
@@ -113,6 +117,13 @@ export function useAgentChat(options: AgentChatOptions) {
       unsentSeq = next.unsent.seq;
       if (!first && next.unsent.texts.length) setUnsent(items => [...items, ...next.unsent.texts]);
     }
+    if (next.error && typeof next.error === "object" && "rate_limited" in next.error) {
+      const at = next.error.rate_limited.resets_at;
+      if (at && setting("notifications.quotaReset") && resetAlertAt() !== at) {
+        setResetAlertAt(() => at);
+        void scheduleResetAlert(at).catch(() => {});
+      }
+    }
   }
 
   let reading = false, again = false, disposed = false;
@@ -129,6 +140,8 @@ export function useAgentChat(options: AgentChatOptions) {
         const reading = await readAgent(options.tab(), holding.cursor);
         if (disposed) return;
         if (!reading) {
+          holding = EMPTY;
+          setHeld(() => EMPTY);
           setStatus(() => null);
           setLive(() => null);
           report(null);
@@ -192,7 +205,6 @@ export function useAgentChat(options: AgentChatOptions) {
       lastPicks[picked.key] = chosen;
       lastRole = role();
       setPendingRole(() => role() === STANDALONE ? null : role());
-      setChoosing(() => false);
       void read();
     } catch (e) {
       setError(() => errors[String(e)] ?? "에이전트를 시작하지 못했습니다.");
@@ -348,9 +360,6 @@ export function useAgentChat(options: AgentChatOptions) {
     pendingRole,
     setGitRoot: (root: string | null) => setGitRoot(() => root),
     starting,
-    choosing,
-    newConversation: () => setChoosing(() => true),
-    keepConversation: () => setChoosing(() => false),
 
     focusSeq,
     requestFocus,
@@ -365,6 +374,31 @@ export function useAgentChat(options: AgentChatOptions) {
     cancel,
     answer,
     changeOption,
+    setTemporary: async (temporary: boolean) => {
+      try {
+        await setTemporaryAgent(options.tab(), temporary);
+        void read();
+      } catch {
+        setError(() => "임시 채팅 설정을 바꾸지 못했습니다.");
+      }
+    },
+    resetAlertAt,
+    requestResetAlert: async (at_s: number) => {
+      try {
+        await scheduleResetAlert(at_s);
+        setResetAlertAt(() => at_s);
+      } catch {
+        setError(() => "리셋 알림을 예약하지 못했습니다.");
+      }
+    },
+    scheduleAutoRetry: async (at_s: number) => {
+      try {
+        await scheduleRetry(options.tab(), at_s);
+        void read();
+      } catch {
+        setError(() => "자동 작업 예약을 설정하지 못했습니다.");
+      }
+    },
     attach,
     source,
     closeSource: () => setSource(() => null),

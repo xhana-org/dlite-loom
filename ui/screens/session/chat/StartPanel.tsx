@@ -20,8 +20,6 @@ export function StartPanel(props:{
   model:string; openModels:()=>void; start:()=>void;
   /** The picked agent is not installed: its install command (null when the app has none for it). */
   missing?:string|null; install:(command:string)=>void;
-  /** Back to the conversation the tab has, when it has one. */
-  cancel?:()=>void;
   onRoot:(root:string|null)=>void; onError:(message:string)=>void;
   openProject?:(path:string,name:string)=>void;
 }){
@@ -90,9 +88,6 @@ export function StartPanel(props:{
       <button class={css.model} disabled={props.disabled} aria-haspopup="dialog" onClick={()=>props.openModels()}>
         {props.model||"모델 없음"}
       </button>
-      <Show when={props.cancel}>{cancel=>
-        <button class={css.model} disabled={props.disabled} onClick={()=>cancel()()}>취소</button>}
-      </Show>
       <Show when={props.missing===undefined} fallback={
         <Show when={props.missing} fallback={<span class={css.muted}>설치되어 있지 않습니다</span>}>{command=>
           <button class={css.start} data-tip={command()} disabled={props.disabled||!can("manage")}

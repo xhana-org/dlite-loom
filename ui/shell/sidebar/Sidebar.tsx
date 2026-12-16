@@ -28,7 +28,7 @@ function Dot(props:{state:ops.TabActivity|undefined}) {
 /** Workspaces (a working folder each) with their agent tabs (and the workers under them) and terminal tabs. */
 export function Sidebar(props:{
   layout:Layout;
-  change:(op:(layout:Layout)=>Layout)=>void;
+  change:(op:(layout:Layout)=>Layout, options?:{ deleteSessions?:boolean })=>void;
   /** Shows a tab (switches to the session screen). */
   openTab:(tab:string, keepDrawer?:boolean)=>void;
   dismissDrawer?:()=>void;
@@ -50,6 +50,7 @@ export function Sidebar(props:{
     },
     closeWorkspace:workspace => props.change(l => ops.closeWorkspace(l, workspace)),
     closeTab:tab => props.change(l => ops.closeTab(l, tab)),
+    deleteTab:tab => props.change(l => ops.closeTab(l, tab), { deleteSessions:true }),
   };
   function addTab(workspace:string, parent?:string, kind:TabKind = "agent") {
     const tab = newId();
@@ -71,7 +72,7 @@ export function Sidebar(props:{
     setRevealed(() => null);
     openMenu(x, y, kind === "workspace"
       ? buildWorkspaceMenu({ id, onlyOne:props.layout.workspaces.length === 1, handlers })
-      : buildTabMenu({ id, handlers }));
+      : buildTabMenu({ id, terminal:ops.kindOf(ops.tabOf(props.layout, id)) === "terminal", handlers }));
   }
   function contextMenu(e:MouseEvent, kind:RowKind, id:string) {
     e.stopPropagation();
@@ -188,8 +189,12 @@ export function Sidebar(props:{
                     </Show>
                   </Show>
                   <Show when={can("manage") && revealed() === t().id}>
-                    <button class={css.close} aria-label={t().name + (terminal() ? " 삭제 (셸 종료)" : " 삭제 (에이전트 종료·대화 삭제)")}
-                      onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.closeTab(t().id); }}>삭제</button>
+                    <button class={css.close} aria-label={t().name + (terminal() ? " 닫기 (셸 종료)" : " 닫기")}
+                      onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.closeTab(t().id); }}>닫기</button>
+                    <Show when={!terminal()}>
+                      <button class={css.remove} aria-label={t().name + " 세션 삭제"}
+                        onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.deleteTab(t().id); }}>삭제</button>
+                    </Show>
                   </Show>
                 </li>;
               }}</For>

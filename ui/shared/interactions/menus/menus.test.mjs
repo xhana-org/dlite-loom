@@ -68,13 +68,19 @@ test("workspace and tab chip menus follow their target and limits", () => {
   assert.equal(last[0].run, undefined);
 
   const tab = buildTabMenu({ id: "t1", handlers });
-  assert.deepEqual(ids(tab), ["close-tab", "copy-id"]);
-  assert.deepEqual(tab.map(e => [e.icon, e.label, e.keys]), [["close", "닫기", undefined], ["copy", "ID 복사", undefined]]);
-  assert.equal(tab[1].disabled, true);
-  assert.equal(tab[1].run, undefined);
+  assert.deepEqual(ids(tab), ["close-tab", "delete-tab", "copy-id"]);
+  assert.deepEqual(tab.map(e => [e.icon, e.label, e.keys]), [
+    ["close", "닫기", undefined],
+    ["trash", "세션 삭제", undefined],
+    ["copy", "ID 복사", undefined],
+  ]);
+  assert.equal(tab[2].disabled, true);
+  assert.equal(tab[2].run, undefined);
   calls.length = 0;
   tab[0].run();
   assert.deepEqual(calls, [["closeTab", "t1"]]);
+  const shellTab = buildTabMenu({ id: "s1", terminal: true, handlers });
+  assert.deepEqual(ids(shellTab), ["close-tab", "copy-id"]);
 
   assert.deepEqual(ids(buildSidebarMenu({ canAdd: true, handlers })), ["add-workspace-folder", "add-workspace-blank"]);
   assert.deepEqual(buildSidebarMenu({ canAdd: false, handlers }), []);

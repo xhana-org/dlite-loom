@@ -2,6 +2,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import { closeMenu, openedMenu, type ContextMenuEntry, type OpenMenu } from "../interactions/contextMenu";
 import X from "@lucide/solid/icons/x";
 import Copy from "@lucide/solid/icons/copy";
+import Trash from "@lucide/solid/icons/trash";
 import * as css from "./ContextMenu.css";
 
 // 화면에 하나만 마운트되는 우클릭 메뉴 — 무엇을 띄울지는 interactions/menus가 정하고, 여기는
@@ -99,6 +100,7 @@ function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void }) {
           }}>
           {entry.icon === "close" && <X aria-hidden="true"/>}
           {entry.icon === "copy" && <Copy aria-hidden="true"/>}
+          {entry.icon === "trash" && <Trash aria-hidden="true"/>}
           {entry.label}
           <Show when={entry.submenu} fallback={<Show when={entry.keys}><span class={css.keys}>{entry.keys}</span></Show>}>
             <span class={css.keys}>▸</span>

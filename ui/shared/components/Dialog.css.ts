@@ -413,7 +413,8 @@ globalStyle(`${root} ${numericInputRow} input`, {
 globalStyle(`${root} ${numericInputRow} input:hover`, { background: tint(color.text, 9) });
 globalStyle(`${root} ${numericInputRow} input:focus`, {
   background: color.bg,
-  borderColor: color.accent,
+  borderColor: color.line,
+  outline: "none",
 });
 globalStyle(`${root} ${numericInputRow} input[aria-invalid=true]`, { borderColor: color.danger });
 globalStyle(`${root} ${numericInputRow} > button`, {
@@ -514,4 +515,4 @@ globalStyle(`${root} input${textInput}`, {
   background: soft,
   outline: "none",
 });
-globalStyle(`${root} input${textInput}:focus`, { background: color.bg, borderColor: color.accent });
+globalStyle(`${root} input${textInput}:focus`, { background: color.bg, borderColor: color.line, outline: "none" });

@@ -4,7 +4,7 @@
 //! Adding a setting: a field in `loom_contract::Settings`, a row in [`KEYS`], a line in
 //! [`typed`], and a row in the screen's list (`ui/screens/workspace/settings/catalog.ts`).
 
-use loom_contract::{AppearanceSettings, ChatSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{AppearanceSettings, ChatSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -46,6 +46,12 @@ pub struct Key {
 pub const TEXT_SIZE: &str = "appearance.textSize";
 pub const HIGH_CONTRAST: &str = "appearance.highContrast";
 pub const REDUCE_MOTION: &str = "appearance.reduceMotion";
+pub const NOTIFICATIONS_QUOTA_RESET: &str = "notifications.quotaReset";
+pub const NOTIFICATIONS_TASK_COMPLETE: &str = "notifications.taskComplete";
+pub const NOTIFICATIONS_QUIET_HOURS: &str = "notifications.quietHours";
+pub const NOTIFICATIONS_QUIET_START: &str = "notifications.quietStart";
+pub const NOTIFICATIONS_QUIET_END: &str = "notifications.quietEnd";
+pub const NOTIFICATIONS_TZ_OFFSET: &str = "notifications.tzOffset";
 
 pub const KEYS: &[Key] = &[
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
@@ -57,7 +63,27 @@ pub const KEYS: &[Key] = &[
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
+    Key { key: NOTIFICATIONS_QUOTA_RESET, kind: Kind::Toggle { default: true } },
+    Key { key: NOTIFICATIONS_TASK_COMPLETE, kind: Kind::Toggle { default: false } },
+    Key { key: NOTIFICATIONS_QUIET_HOURS, kind: Kind::Toggle { default: false } },
+    Key { key: NOTIFICATIONS_QUIET_START, kind: Kind::Count { min: 0, max: 1439, default: 1320 } },
+    Key { key: NOTIFICATIONS_QUIET_END, kind: Kind::Count { min: 0, max: 1439, default: 480 } },
+    Key { key: NOTIFICATIONS_TZ_OFFSET, kind: Kind::Count { min: 0, max: 1560, default: 720 } },
 ];
+
+/// True when `unix_secs` falls inside the user's configured quiet hours (local time, minute precision).
+pub fn is_quiet(settings: NotificationSettings, unix_secs: i64) -> bool {
+    if !settings.quiet_hours || settings.quiet_start == settings.quiet_end {
+        return false;
+    }
+    let offset_s = (settings.tz_offset as i64 - 720) * 60;
+    let minute = ((unix_secs + offset_s).rem_euclid(86_400) / 60) as u32;
+    if settings.quiet_start < settings.quiet_end {
+        minute >= settings.quiet_start && minute < settings.quiet_end
+    } else {
+        minute >= settings.quiet_start || minute < settings.quiet_end
+    }
+}
 
 fn find(key: &str) -> Option<&'static Key> {
     KEYS.iter().find(|k| k.key == key)
@@ -144,6 +170,14 @@ fn typed(values: &Map<String, Value>) -> Settings {
             rows: count(values, TERMINAL_ROWS),
             font_size: count(values, TERMINAL_FONT_SIZE),
             line_height: count(values, TERMINAL_LINE_HEIGHT),
+        },
+        notifications: NotificationSettings {
+            quota_reset: toggle(values, NOTIFICATIONS_QUOTA_RESET),
+            task_complete: toggle(values, NOTIFICATIONS_TASK_COMPLETE),
+            quiet_hours: toggle(values, NOTIFICATIONS_QUIET_HOURS),
+            quiet_start: count(values, NOTIFICATIONS_QUIET_START),
+            quiet_end: count(values, NOTIFICATIONS_QUIET_END),
+            tz_offset: count(values, NOTIFICATIONS_TZ_OFFSET),
         },
     }
 }

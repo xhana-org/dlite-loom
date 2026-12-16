@@ -238,6 +238,31 @@ struct AgentChat {
     cursor: loom_contract::ChatCursor,
 }
 
+#[derive(Deserialize)]
+struct AgentTemporary {
+    tab: String,
+    temporary: bool,
+}
+
+#[derive(Deserialize)]
+struct AgentRefreshOptions {
+    #[serde(default)]
+    agent: Option<String>,
+    #[serde(default)]
+    directory: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+struct AgentScheduleRetry {
+    tab: String,
+    at_s: i64,
+}
+
+#[derive(Deserialize)]
+struct PushScheduleReset {
+    at_s: i64,
+}
+
 /// An agent the user typed in: its key, and the ACP adapter program that starts it (one word).
 #[derive(Serialize, Deserialize)]
 pub(crate) struct CustomAdapter {
@@ -547,6 +572,48 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.agents.close(&args::<Tab>(a)?.tab);
             ok(())
         }
+        "agent_delete" => {
+            core.agents.delete(&args::<Tab>(a)?.tab);
+            ok(())
+        }
+        "agent_set_temporary" => {
+            let a: AgentTemporary = args(a)?;
+            ok(core.agents.set_temporary(&a.tab, a.temporary))
+        }
+        "agent_refresh_options" => {
+            let a: AgentRefreshOptions = args(a)?;
+            let dir = a.directory.filter(|d| d.is_absolute() && d.is_dir())
+                .or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
+            if let Some(key) = a.agent.filter(|k| !k.is_empty()) {
+                let _ = core.runtime.block_on(core.agents.probe_options(&key, &dir));
+            } else {
+                let keys: Vec<String> = core.agents.runtime().adapters().into_iter()
+                    .filter(acp_runtime::Adapter::installed)
+                    .map(|ad| ad.key)
+                    .collect();
+                let _ = core.runtime.block_on(core.agents.probe_all(&keys, &dir));
+            }
+            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            agent_registry(core)
+        }
+        "agent_schedule_retry" => {
+            let a: AgentScheduleRetry = args(a)?;
+            done(core.agents.schedule_retry(&a.tab, a.at_s))
+        }
+        "push_schedule_reset" => {
+            let a: PushScheduleReset = args(a)?;
+            let at_s = a.at_s;
+            let host = core.clone();
+            core.runtime.spawn(async move {
+                let now_s = (now_ms() / 1000) as i64;
+                let wait_s = (at_s.saturating_sub(now_s)).max(0) as u64;
+                tokio::time::sleep(std::time::Duration::from_secs(wait_s)).await;
+                let fire_s = (now_ms() / 1000) as i64;
+                let _ = host.push.notify(loom_push::Note::QuotaReset, fire_s, host.save_push()).await;
+                host.publish("quota-reset-alert", Access::Device(Scope::View), json!({ "at_s": at_s }));
+            });
+            ok(())
+        }
 
         "workspace_layout" => done(core.workspaces.read(|| {
             core.data().access(Record::Workspaces, loom_file::read_app_json).map(loom_workspace::Layout::normalized)
@@ -734,7 +801,7 @@ mod tests {
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_set_config", "agent_close"] {
+        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_set_config", "agent_close", "agent_delete", "agent_set_temporary", "agent_refresh_options", "agent_schedule_retry"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

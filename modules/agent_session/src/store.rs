@@ -128,6 +128,10 @@ pub struct Status {
     pub capabilities: Option<AgentCapabilities>,
     /// After reopening: whether the agent's own session came back (false: a new one was started).
     pub resumed: Option<bool>,
+    /// Temporary chat: automatically deleted after 10 minutes of inactivity.
+    pub temporary: bool,
+    /// Unix seconds when a rate-limited prompt is scheduled to auto-retry.
+    pub scheduled_at: Option<i64>,
     pub title: Option<String>,
     pub options: Vec<OptionInfo>,
     pub commands: Vec<CommandInfo>,

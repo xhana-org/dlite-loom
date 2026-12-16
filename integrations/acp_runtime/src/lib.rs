@@ -3,6 +3,7 @@
 //! Implements `AgentRuntime`; which session to open and what to send is the caller's.
 
 mod adapters;
+mod quota;
 mod updates;
 #[cfg(test)]
 mod tests;
@@ -12,19 +13,21 @@ pub use adapters::{Adapter, builtin, find};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ContentBlock, ImageContent, InitializeRequest, LoadSessionRequest, NewSessionRequest,
-    PromptRequest, RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse, ResourceLink,
-    SelectedPermissionOutcome, SessionConfigOptionValue, SessionId, SessionNotification, SetSessionConfigOptionRequest, TextContent,
+    CancelNotification, ContentBlock, DeleteSessionRequest, ImageContent, InitializeRequest, LoadSessionRequest,
+    NewSessionRequest, PromptRequest, QuotaStatusRequest, QuotaStatusUpdateNotification, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, ResourceLink, SelectedPermissionOutcome,
+    SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest, TextContent,
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
 use loom_contract::{
-    AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ConfigValue, PermissionChoice,
-    PromptBlock, TurnEnd,
+    Agent as ContractAgent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
+    ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, TurnEnd,
 };
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 use tokio::sync::oneshot;
 
 type Error = AgentError<String>;
@@ -34,8 +37,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Starts agents from their adapters: the built-in ones, and the user's by key.
+#[derive(Clone)]
 pub struct AcpRuntime {
-    adapters: Mutex<Vec<Adapter>>,
+    adapters: Arc<Mutex<Vec<Adapter>>>,
+    /// Live connections per agent key that advertised ACP `quota` capability.
+    quota_links: Arc<Mutex<HashMap<String, ConnectionTo<Agent>>>>,
+    /// Latest pushed `quota/status_update` snapshot per agent key.
+    pushed_quota: Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
+    /// Whether an adapter advertised ACP `quota` on its last probe.
+    quota_supported: Arc<Mutex<HashMap<String, bool>>>,
 }
 
 impl Default for AcpRuntime {
@@ -47,9 +57,64 @@ impl Default for AcpRuntime {
 impl AcpRuntime {
     /// The built-in adapters, with `custom` ones replacing a built-in of the same key or adding one.
     pub fn new(custom: impl IntoIterator<Item = Adapter>) -> Self {
-        let runtime = Self { adapters: Mutex::new(Vec::new()) };
+        let runtime = Self {
+            adapters: Arc::new(Mutex::new(Vec::new())),
+            quota_links: Arc::new(Mutex::new(HashMap::new())),
+            pushed_quota: Arc::new(Mutex::new(HashMap::new())),
+            quota_supported: Arc::new(Mutex::new(HashMap::new())),
+        };
         runtime.set_custom(custom);
         runtime
+    }
+
+    /// True if this agent was probed and did not advertise ACP `quota`.
+    pub fn quota_unsupported(&self, agent: ContractAgent) -> bool {
+        lock(&self.quota_supported).get(agent.key()) == Some(&false)
+    }
+
+    /// Reads an agent's quota over ACP (`quota/status`). Returns `Ok(None)` when the adapter is
+    /// not installed or does not advertise the ACP `quota` capability so callers can fall back.
+    pub async fn fetch_quota(&self, agent: ContractAgent) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
+        let key = agent.key();
+        // 1. Prefer an existing live connection for this agent that supports `quota/status`.
+        let existing = lock(&self.quota_links).get(key).cloned();
+        if let Some(cx) = existing {
+            match tokio::time::timeout(Duration::from_secs(10), cx.send_request(QuotaStatusRequest::new()).block_task()).await {
+                Ok(Ok(resp)) => {
+                    lock(&self.quota_supported).insert(key.to_owned(), true);
+                    let windows = quota::windows_from_pools(&resp.pools);
+                    if !windows.is_empty() {
+                        lock(&self.pushed_quota).insert(key.to_owned(), windows.clone());
+                        return Ok(Some(windows));
+                    }
+                }
+                Ok(Err(e)) if e.code == ErrorCode::AUTH_REQUIRED => return Err(QuotaError::SignedOut),
+                _ => {
+                    lock(&self.quota_links).remove(key);
+                }
+            }
+        }
+        // 2. If a live session recently pushed `quota/status_update`, return it.
+        if let Some(windows) = lock(&self.pushed_quota).get(key).cloned().filter(|w| !w.is_empty()) {
+            return Ok(Some(windows));
+        }
+        // 3. Otherwise open a short-lived ACP connection and query `quota/status`.
+        let Ok(transport) = self.agent(key) else {
+            return Ok(None);
+        };
+        let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(transport)).await;
+        match result {
+            Ok(Ok(Some(windows))) => {
+                lock(&self.quota_supported).insert(key.to_owned(), true);
+                Ok(Some(windows))
+            }
+            Ok(Ok(None)) => {
+                lock(&self.quota_supported).insert(key.to_owned(), false);
+                Ok(None)
+            }
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(QuotaError::Failed),
+        }
     }
 
     /// Replaces the user's adapters; sessions started from then on use them.
@@ -82,7 +147,10 @@ impl AgentRuntime for AcpRuntime {
 
     fn connect<K: AgentSink>(&self, key: &str, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
         let agent = self.agent(key);
-        async move { open(agent?, Arc::new(sink)).await }
+        let key = key.to_owned();
+        let quota_links = self.quota_links.clone();
+        let pushed_quota = self.pushed_quota.clone();
+        async move { open_with_quota(agent?, Arc::new(sink), Some((key, quota_links, pushed_quota))).await }
     }
 }
 
@@ -103,6 +171,9 @@ impl Shared {
         if self.ended.load(Ordering::SeqCst) {
             return AgentError::Ended;
         }
+        if let Some(rate_limited) = rate_limit_error(&e) {
+            return rate_limited;
+        }
         match e.code {
             ErrorCode::AUTH_REQUIRED => AgentError::SignedOut(message(&e)),
             ErrorCode::INVALID_PARAMS => AgentError::Refused(message(&e)),
@@ -111,23 +182,60 @@ impl Shared {
     }
 }
 
+fn rate_limit_error(e: &agent_client_protocol::Error) -> Option<Error> {
+    let data = e.data.as_ref()?.as_object()?;
+    let is_rate_limit = data.get("errorKind").and_then(|v| v.as_str()) == Some("rate_limit")
+        || data.contains_key("rateLimit");
+    if !is_rate_limit {
+        return None;
+    }
+    let rl = data.get("rateLimit").and_then(|v| v.as_object());
+    let resets_at = rl
+        .and_then(|r| r.get("resetsAt").and_then(|v| v.as_i64()))
+        .or_else(|| data.get("resetsAt").and_then(|v| v.as_i64()))
+        .or_else(|| data.get("resetsAt").and_then(|v| v.as_str()).and_then(quota::parse_iso))
+        .filter(|&at| at > 0);
+    let window = data
+        .get("meterId")
+        .and_then(|v| v.as_str())
+        .or_else(|| rl.and_then(|r| r.get("rateLimitType").and_then(|v| v.as_str())))
+        .map(str::to_owned);
+    Some(AgentError::RateLimited { resets_at, window })
+}
+
 fn message(e: &agent_client_protocol::Error) -> String {
     match &e.data {
-        Some(serde_json::Value::String(data)) => format!("{}: {data}", e.message),
-        Some(data) => format!("{}: {data}", e.message),
-        None => e.message.clone(),
+        Some(serde_json::Value::String(data)) if !data.is_empty() => format!("{}: {data}", e.message),
+        _ => e.message.clone(),
     }
 }
 
 /// Runs a connection to `transport` on its own task and initializes it. The task ends when the
 /// agent goes away or the handle is dropped.
+#[cfg_attr(not(test), allow(dead_code))]
 async fn open<T: ConnectTo<Client> + Send + 'static>(transport: T, sink: Arc<dyn AgentSink>) -> Result<(AcpHandle, AgentCapabilities), Error> {
+    open_with_quota(transport, sink, None).await
+}
+
+type QuotaTrack = (
+    String,
+    Arc<Mutex<HashMap<String, ConnectionTo<Agent>>>>,
+    Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
+);
+
+async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
+    transport: T,
+    sink: Arc<dyn AgentSink>,
+    quota_track: Option<QuotaTrack>,
+) -> Result<(AcpHandle, AgentCapabilities), Error> {
     let shared = Arc::new(Shared::default());
     let (ready, connected) = oneshot::channel::<Result<ConnectionTo<Agent>, String>>();
     let ready = Arc::new(Mutex::new(Some(ready)));
     let (close, closed) = oneshot::channel::<()>();
 
     let (task_sink, task_shared, task_ready) = (sink.clone(), shared.clone(), ready.clone());
+    let push_target = quota_track.as_ref().map(|(k, _, q)| (k.clone(), q.clone()));
+    let cleanup_link = quota_track.as_ref().map(|(k, links, _)| (k.clone(), links.clone()));
     tokio::spawn(async move {
         let (notes, asks, asked) = (task_sink.clone(), task_sink.clone(), task_shared.clone());
         let result = Client
@@ -136,6 +244,16 @@ async fn open<T: ConnectTo<Client> + Send + 'static>(transport: T, sink: Arc<dyn
             .on_receive_notification(
                 async move |n: SessionNotification, _cx| {
                     updates::forward(&*notes, &n.update);
+                    Ok(())
+                },
+                agent_client_protocol::on_receive_notification!(),
+            )
+            .on_receive_notification(
+                async move |n: QuotaStatusUpdateNotification, _cx| {
+                    if let Some((key, store)) = &push_target {
+                        let windows = quota::windows_from_pools(&n.pools);
+                        lock(store).insert(key.clone(), windows);
+                    }
                     Ok(())
                 },
                 agent_client_protocol::on_receive_notification!(),
@@ -172,6 +290,9 @@ async fn open<T: ConnectTo<Client> + Send + 'static>(transport: T, sink: Arc<dyn
                 Ok(())
             })
             .await;
+        if let Some((key, links)) = cleanup_link {
+            lock(&links).remove(&key);
+        }
         task_shared.ended.store(true, Ordering::SeqCst);
         lock(&task_shared.permissions).clear();
         let error = result.err().map(|e| message(&e));
@@ -184,12 +305,60 @@ async fn open<T: ConnectTo<Client> + Send + 'static>(transport: T, sink: Arc<dyn
     let cx = connected.await.map_err(|_| AgentError::Ended)?.map_err(AgentError::Failed)?;
     let init = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)).block_task().await.map_err(|e| shared.error(e))?;
     let caps = &init.agent_capabilities;
+    if caps.quota.is_some()
+        && let Some((key, links, _)) = quota_track
+    {
+        lock(&links).insert(key, cx.clone());
+    }
     let capabilities = AgentCapabilities {
         load_session: caps.load_session,
+        delete_session: caps.session_capabilities.delete.is_some(),
+        session_options: caps.session_capabilities.options.is_some(),
         image: caps.prompt_capabilities.image,
         embedded_context: caps.prompt_capabilities.embedded_context,
     };
     Ok((AcpHandle { cx, sink, shared, session: Mutex::new(None), _close: close }, capabilities))
+}
+
+async fn fetch_quota_over<T: ConnectTo<Client> + Send + 'static>(
+    transport: T,
+) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
+    let (ready, connected) = oneshot::channel::<Result<ConnectionTo<Agent>, ()>>();
+    let ready = Arc::new(Mutex::new(Some(ready)));
+    let (close, closed) = oneshot::channel::<()>();
+    let task_ready = ready.clone();
+    tokio::spawn(async move {
+        let _ = Client
+            .v1()
+            .name("dlite-loom")
+            .connect_with(transport, async move |cx: ConnectionTo<Agent>| {
+                if let Some(ready) = lock(&task_ready).take() {
+                    let _ = ready.send(Ok(cx.clone()));
+                }
+                tokio::select! {
+                    _ = closed => {}
+                    () = cx.incoming_closed() => {}
+                }
+                Ok(())
+            })
+            .await;
+        if let Some(ready) = lock(&ready).take() {
+            let _ = ready.send(Err(()));
+        }
+    });
+    let cx = connected.await.map_err(|_| QuotaError::Failed)?.map_err(|()| QuotaError::Failed)?;
+    let init = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)).block_task().await.map_err(|e| {
+        if e.code == ErrorCode::AUTH_REQUIRED { QuotaError::SignedOut } else { QuotaError::Failed }
+    })?;
+    if init.agent_capabilities.quota.is_none() {
+        drop(close);
+        return Ok(None);
+    }
+    let resp = cx.send_request(QuotaStatusRequest::new()).block_task().await.map_err(|e| {
+        if e.code == ErrorCode::AUTH_REQUIRED { QuotaError::SignedOut } else { QuotaError::Failed }
+    })?;
+    drop(close);
+    Ok(Some(quota::windows_from_pools(&resp.pools)))
 }
 
 /// A connected agent. Dropping it closes the connection, which ends the adapter process.
@@ -244,6 +413,29 @@ impl AgentHandle for AcpHandle {
             let loaded = self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;
             *lock(&self.session) = Some(session);
             if let Some(options) = &loaded.config_options {
+                updates::options(&*self.sink, options);
+            }
+            Ok(())
+        }
+    }
+
+    fn delete_session(&self, id: &str) -> impl Future<Output = Result<(), Error>> + Send {
+        let request = DeleteSessionRequest::new(id.to_owned());
+        async move {
+            self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;
+            let mut current = lock(&self.session);
+            if current.as_ref().is_some_and(|s| s.0.as_ref() == id) {
+                *current = None;
+            }
+            Ok(())
+        }
+    }
+
+    fn session_options(&self, directory: &Path) -> impl Future<Output = Result<(), Error>> + Send {
+        let request = SessionOptionsRequest::new(directory);
+        async move {
+            let resp = self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;
+            if let Some(options) = &resp.config_options {
                 updates::options(&*self.sink, options);
             }
             Ok(())

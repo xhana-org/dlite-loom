@@ -57,6 +57,18 @@ export interface CountField {
   save: (value: number) => void;
 }
 
+/** 시각(자정 기준 분 0~1439). 데스크탑은 HH:MM 입력, 모바일은 2단 롤러. */
+export interface TimeField {
+  kind: "time";
+  id: string;
+  label: string;
+  hint?: string;
+  /** '기본값' 버튼이 넣는 값(분). */
+  fallback: number;
+  value: number;
+  save: (minutes: number) => void;
+}
+
 /** 글 한 줄을 받는 칸. 떠날 때나 Enter에 save, Escape는 되돌린다. */
 export interface TextField {
   kind: "text";
@@ -97,7 +109,7 @@ export interface PictureField {
   alt: string;
 }
 
-export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | TextField | NoteField | MeterField | PictureField;
+export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
 export type DialogIcon = "settings" | "close" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify";

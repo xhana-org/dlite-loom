@@ -2,10 +2,13 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../tokens/theme.css";
 
 const { color, radius, font, space, size, container } = vars;
-export const field = style({width:"100%"});
+export const field = style({
+  flexShrink:0,
+  selectors:{"&[data-dropdown=field]":{width:"100%"}},
+});
 export const trigger = style({
-  display:"flex", alignItems:"center", justifyContent:"space-between",
-  gap:space[2], width:"100%", minWidth:0, textAlign:"left", overflowWrap:"anywhere",
+  display:"inline-flex", alignItems:"center", justifyContent:"space-between",
+  gap:space[1.5], maxWidth:"100%", minWidth:0, textAlign:"left", overflowWrap:"anywhere",
 });
 globalStyle(trigger+" svg",{flexShrink:0});
 export const sheet = style({

@@ -81,10 +81,10 @@ globalStyle(`${status} [data-active=yes]::before`, {
   boxShadow: `0 0 0 ${space[1]} ${tint(color.accent, 12)}`,
 });
 
-/** The session's title and agent, with a new conversation at hand. */
+/** The session's title and agent. */
 export const bar = style({
   display: "flex",
-  alignItems: "baseline",
+  alignItems: "center",
   gap: space[2],
   width: `min(100%, ${container["4xl"]})`,
   margin: "0 auto",
@@ -94,15 +94,23 @@ export const bar = style({
   minWidth: 0,
 });
 globalStyle(`${bar} strong`, { color: color.text, fontSize: font.size.sm, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
-globalStyle(`${bar} button`, {
+export const temp = style({});
+globalStyle(`${bar} button.${temp}`, {
   marginLeft: "auto",
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+  width: size[8],
+  height: size[8],
+  padding: 0,
   background: "transparent",
   color: color.textMuted,
   borderRadius: radius.full,
-  paddingInline: space[2],
-  minHeight: size[8],
 });
-globalStyle(`${bar} button:enabled:hover`, { background: color.selected, color: color.text });
+globalStyle(`${bar} button.${temp}:enabled:hover`, { background: color.selected, color: color.text });
+globalStyle(`${bar} button.${temp}[data-active=yes]`, { background: tint(color.accent, 14), color: color.accent });
+globalStyle(`${bar} button.${temp}[data-active=yes]:enabled:hover`, { background: tint(color.accent, 22), color: color.accent });
+globalStyle(`${bar} button.${temp} > svg`, { width: vars.icon.md, height: vars.icon.md });
 
 /** One turn: a prompt and everything the agent did for it. */
 export const turn = style({ display: "flow-root" });

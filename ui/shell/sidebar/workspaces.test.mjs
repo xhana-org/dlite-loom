@@ -81,7 +81,7 @@ test("workers group under an agent tab, never under a terminal", () => {
   assert.equal(kindOf({ id:"x", name:"x" }), "agent");
 });
 
-test("workers group under their agent and survive closing the parent", () => {
+test("workers group under their agent and close with the parent", () => {
   const roots = addTab(starter,"w1","t2");
   const tree = addTab(addTab(roots,"w1","a","t1"),"w1","b","t1");
   const shown = l => visibleTabs(current(l).workspace.tabs).map(r => r.tab.id);
@@ -90,7 +90,8 @@ test("workers group under their agent and survive closing the parent", () => {
   const folded = toggleWorkers(tree,"t1");
   assert.deepEqual(shown(folded),["t1","t2"]);
   assert.deepEqual(shown(addTab(folded,"w1","c","t1")),["t1","a","b","c","t2"]);
-  const kept = closeTab(folded,"t1");
-  assert.deepEqual(removedTabs(tree,kept),["t1"]);
-  assert.deepEqual(shown(kept),["a","b","t2"]);
+  const closed = closeTab(selectTab(tree,"a"),"t1");
+  assert.deepEqual(removedTabs(tree,closed),["t1","a","b"]);
+  assert.deepEqual(shown(closed),["t2"]);
+  assert.equal(current(closed).tab.id,"t2");
 });

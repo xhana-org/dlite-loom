@@ -36,10 +36,35 @@ const PORT_TRIES: u16 = 9;
 
 type Terminal = loom_terminal::Console<local_shell::LocalShell>;
 type Agents = loom_agent_session::Sessions<acp_runtime::AcpRuntime>;
-type Quota = loom_quota::Meter<agent_quota::AgentQuota>;
+type Quota = loom_quota::Meter<QuotaWire>;
 type Git = loom_git::Workbench<git_cli::GitCli>;
 type Remote = loom_remote::Remote<Exposure>;
 type Push = loom_push::Push<web_push::WebPush>;
+
+/// Reads quota over ACP (`quota/status`) first, falling back to CLI/local quota when an adapter
+/// does not advertise the ACP `quota` capability.
+struct QuotaWire {
+    acp: acp_runtime::AcpRuntime,
+    fallback: agent_quota::AgentQuota,
+    runtime: tokio::runtime::Handle,
+}
+
+impl loom_contract::QuotaSource for QuotaWire {
+    type Label = String;
+    type Windows = Vec<loom_contract::QuotaWindow<String>>;
+
+    fn fetch(&self, agent: loom_contract::Agent) -> Result<Self::Windows, loom_contract::QuotaError> {
+        match self.runtime.block_on(self.acp.fetch_quota(agent)) {
+            Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
+            Ok(_) => self.fallback.fetch(agent),
+            Err(err) => self.fallback.fetch(agent).or(Err(err)),
+        }
+    }
+
+    fn on_request(&self, agent: loom_contract::Agent) -> bool {
+        self.acp.quota_unsupported(agent) && self.fallback.on_request(agent)
+    }
+}
 
 /// How remote access reaches the user's devices. The official way is Tailscale Serve;
 /// `Fixed` exists only in development builds of the runner, for testing without a tailnet.
@@ -160,13 +185,14 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_registry" | "agent_chat"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
-        "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" => Access::Device(View),
+        "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_schedule_reset" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "agent_entry_point" | "host_folders"
         | "save_settings" | "save_workspace_layout" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_set_config"
-        | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close" => Access::Device(Manage),
+        | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close"
+        | "agent_delete" | "agent_set_temporary" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
         | "remote_easy_link" | "remote_easy_site" => Access::Local,
@@ -312,9 +338,11 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
     let pushes: loom_push::Saved = data.access(Record::Push, loom_file::read_app_json).unwrap_or_default();
     let agents_data = AppData(config.data.clone());
+    let acp = acp_runtime::AcpRuntime::default();
+    let rt_handle = tokio::runtime::Handle::current();
     let core = Arc::new_cyclic(|weak: &std::sync::Weak<Core>| Core {
         // Each published change of a tab's agent session wakes its readers.
-        agents: Agents::new(acp_runtime::AcpRuntime::default(), agents_data, {
+        agents: Agents::new(acp.clone(), agents_data, {
             let weak = weak.clone();
             move |tab| {
                 if let Some(core) = weak.upgrade() {
@@ -328,7 +356,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         layouts: Default::default(),
         presets: Default::default(),
         terminal: Terminal::default(),
-        quota: Quota::default(),
+        quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone() }),
         git: Git::default(),
         remote: Remote::new(config.exposure, saved),
         // The push services see the web app's address as the contact, never a person's.
@@ -338,7 +366,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         easy: Default::default(),
         easy_site: config.easy_site,
         stun: config.stun,
-        runtime: tokio::runtime::Handle::current(),
+        runtime: rt_handle,
     });
     wire_settings(&core);
     commands::load_custom_adapters(&core);
@@ -351,6 +379,18 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         restore.remote.restore(restore.port());
         easy::sync(&restore);
         restore.publish("remote-changed", Access::Local, Value::Null);
+    });
+    // Probe installed ACP adapters once at startup so model/effort lists are populated.
+    let probe = core.clone();
+    tokio::spawn(async move {
+        let Some(dir) = std::env::home_dir() else { return };
+        let keys: Vec<String> = probe.agents.runtime().adapters().into_iter()
+            .filter(acp_runtime::Adapter::installed)
+            .map(|a| a.key)
+            .collect();
+        if !keys.is_empty() && probe.agents.probe_all(&keys, &dir).await {
+            probe.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+        }
     });
     Ok((Running { core }, server))
 }

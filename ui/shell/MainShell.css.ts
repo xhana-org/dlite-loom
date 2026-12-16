@@ -57,16 +57,19 @@ globalStyle(`${layout} button`, {
   fontSize: font.size.xs,
   whiteSpace: "nowrap",
 });
-globalStyle(`${layout} button:hover:enabled`, { borderColor: color.accent });
+globalStyle(`${layout} button:hover:enabled`, { borderColor: color.line });
 globalStyle(`${layout} button:disabled`, { cursor: "default", opacity: 0.4 });
 globalStyle(`${layout} button[aria-pressed=true]`, {
   background: color.selected,
-  borderColor: color.accent,
+  borderColor: color.line,
   color: color.accent,
 });
-globalStyle(`${layout} :focus-visible:where(:not([data-dropdown]))`, {
-  outline: `${stroke[2]} solid ${color.accent}`,
-  outlineOffset: `calc(-1 * ${stroke[2]})`,
+globalStyle(`${layout} :focus-visible:where(:not([data-dropdown],input,textarea))`, {
+  outline: `${stroke[1]} solid ${color.line}`,
+  outlineOffset: `calc(-1 * ${stroke[1]})`,
+});
+globalStyle(`${layout} :is(input,textarea):focus-visible`, {
+  outline: "none",
 });
 globalStyle(`${layout} *`, {
   scrollbarColor: `${color.border} transparent`,
@@ -81,11 +84,14 @@ globalStyle(nav, { color: color.text });
 
 const scope = `:where(:not(${graph}, ${graph} *, [role=menu], [role=menu] *, ${divider}, ${horizontalBar}))`;
 const button = `${layout} button${scope}`;
-const line = `${stroke[1]} solid ${color.line}`;
 globalStyle(`${layout} :is(input,textarea)${scope}`, {
-  border: line,
+  border: `${stroke[1]} solid transparent`,
   borderRadius: radius.xl,
-  accentColor: color.accent,
+  outline: "none",
+});
+globalStyle(`${layout} :is(input,textarea)${scope}:focus`, {
+  borderColor: color.line,
+  outline: "none",
 });
 globalStyle(`${layout} input[type=checkbox]${scope}`, {
   margin: 0,
