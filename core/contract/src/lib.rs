@@ -158,6 +158,219 @@ pub trait AgentSessions {
     fn turns(&self, agent: Agent, directory: Option<&Self::Directory>, since_ms: i64) -> Option<Self::Turns>;
 }
 
+// The agent runtime: a coding agent run over the Agent Client Protocol (ACP). Owner: the
+// agent_session module. A runtime carries what the agent says and does what it is asked; which
+// session to open, what to send and how to answer are the module's. What only a view renders (a
+// tool call's content, a plan, a non-text block) passes as the protocol's own JSON, unread here.
+
+/// Why an agent call failed.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum AgentError<S> {
+    /// No adapter for the agent: an unknown key, or its program is not installed.
+    Missing,
+    /// The agent needs the user to sign in first; its own message.
+    SignedOut(S),
+    /// The agent refused the request (a model it does not know, a value it does not offer); its own message.
+    Refused(S),
+    /// The agent's process is gone.
+    Ended,
+    /// Anything else, with its message.
+    Failed(S),
+}
+
+/// What an agent said it can do when it connected.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct AgentCapabilities {
+    /// It can load a session it made before (`AgentHandle::load_session`).
+    pub load_session: bool,
+    pub image: bool,
+    /// It takes a file's content inside a prompt, not only its path.
+    pub embedded_context: bool,
+}
+
+/// One block of a prompt.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PromptBlock<'a> {
+    Text(&'a str),
+    /// Base64 `data` of MIME type `mime`.
+    Image { mime: &'a str, data: &'a str },
+    /// A file by its absolute path, for the agent to read itself.
+    File { path: &'a str, name: &'a str },
+}
+
+/// Why a turn ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum StopReason {
+    EndTurn,
+    MaxTokens,
+    MaxTurnRequests,
+    Refusal,
+    Cancelled,
+}
+
+/// Tokens one turn used. `None`: the agent does not say.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TurnUsage {
+    pub total: u64,
+    pub input: u64,
+    pub output: u64,
+    pub thought: Option<u64>,
+    pub cached_read: Option<u64>,
+    pub cached_write: Option<u64>,
+}
+
+/// How a prompt ended; `usage` when the agent reports it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TurnEnd {
+    pub stop: StopReason,
+    pub usage: Option<TurnUsage>,
+}
+
+/// Who a streamed message piece is from. `User` comes only in a loaded session's replay.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Speaker {
+    User,
+    Agent,
+    Thought,
+}
+
+/// A message piece: text, or another content block as the protocol's JSON.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Content<'a> {
+    Text(&'a str),
+    Other(&'a str),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ToolStatus {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+/// A config option's value: one of its choices, or on/off.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ConfigValue<'a> {
+    Choice(&'a str),
+    Flag(bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConfigChoice<'a> {
+    pub value: &'a str,
+    pub name: &'a str,
+    pub description: Option<&'a str>,
+}
+
+/// A session setting the agent offers. Its `id` differs between agents (one's `effort` is another's
+/// `reasoning_effort`); `category` says what it is: `model`, `thought_level`, `mode`, `speed`,
+/// `model_config`, or the agent's own word.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct ConfigOption<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub description: Option<&'a str>,
+    pub category: Option<&'a str>,
+    pub current: ConfigValue<'a>,
+    /// Empty for an on/off option.
+    pub choices: &'a [ConfigChoice<'a>],
+}
+
+/// A command the agent runs when a prompt starts with `/name` (its own commands and the user's skills).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AgentCommand<'a> {
+    pub name: &'a str,
+    pub description: &'a str,
+    /// What to type after the name, when it takes input.
+    pub hint: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PermissionKind {
+    AllowOnce,
+    AllowAlways,
+    RejectOnce,
+    RejectAlways,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PermissionChoice<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub kind: PermissionKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Cost<'a> {
+    pub amount: f64,
+    pub currency: &'a str,
+}
+
+/// What an agent tells as it goes, in the order it tells it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum AgentUpdate<'a> {
+    /// A piece of a message; pieces of one message share `message` when the agent names it.
+    Chunk { speaker: Speaker, message: Option<&'a str>, content: Content<'a> },
+    /// A tool call began (`started`) or changed. `fields` is the protocol's tool call fields as JSON
+    /// (title, kind, content, locations, raw input and output); a change carries only what changed.
+    Tool { id: &'a str, started: bool, status: Option<ToolStatus>, fields: &'a str },
+    /// The agent's whole plan, replacing the one before: the protocol's plan entries as JSON.
+    Plan(&'a str),
+    /// The context window holds `used` of `size` tokens; `cost` is the session's so far.
+    Usage { used: u64, size: u64, cost: Option<Cost<'a>> },
+    /// Every setting the session has now, with its current value.
+    Options(&'a [ConfigOption<'a>]),
+    Commands(&'a [AgentCommand<'a>]),
+    Title(&'a str),
+    /// The agent waits for an answer before it runs `tool` (the protocol's tool call JSON); answer
+    /// it with `AgentHandle::answer`.
+    Permission { request: u64, tool: &'a str, choices: &'a [PermissionChoice<'a>] },
+    /// The agent's process ended, with its error if it failed. Nothing comes after it.
+    Ended { error: Option<&'a str> },
+}
+
+/// Hears one connected agent's updates, in order. It must return quickly: the agent's messages
+/// wait while it runs.
+pub trait AgentSink: Send + Sync + 'static {
+    fn update(&self, update: AgentUpdate<'_>);
+}
+
+/// Starts agents by key.
+pub trait AgentRuntime {
+    type Text: AsRef<str>;
+    type Directory: ?Sized;
+    type Handle: AgentHandle<Text = Self::Text, Directory = Self::Directory>;
+    /// Starts the agent `key`'s adapter and connects to it. Every update goes to `sink` until
+    /// the process ends.
+    fn connect<K: AgentSink>(&self, key: &str, sink: K)
+        -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
+}
+
+/// One connected agent and its one session. Dropping it ends the agent's process.
+pub trait AgentHandle: Send + Sync + 'static {
+    type Text: AsRef<str>;
+    type Directory: ?Sized;
+    /// Opens a new session working in `directory` (absolute) and returns its id.
+    fn new_session(&self, directory: &Self::Directory)
+        -> impl core::future::Future<Output = Result<Self::Text, AgentError<Self::Text>>> + Send;
+    /// Opens session `id` made before. Its history replays as updates before this resolves.
+    fn load_session(&self, id: &str, directory: &Self::Directory)
+        -> impl core::future::Future<Output = Result<(), AgentError<Self::Text>>> + Send;
+    /// Sends a prompt to the open session; resolves when the agent's turn ends.
+    fn prompt(&self, blocks: &[PromptBlock<'_>])
+        -> impl core::future::Future<Output = Result<TurnEnd, AgentError<Self::Text>>> + Send;
+    /// Stops the running turn (its prompt ends `Cancelled`) and declines every unanswered permission request.
+    fn cancel(&self);
+    /// Changes a setting; the session's settings after it come as an `Options` update.
+    fn set_option(&self, id: &str, value: ConfigValue<'_>)
+        -> impl core::future::Future<Output = Result<(), AgentError<Self::Text>>> + Send;
+    /// Answers permission `request` with a choice's id, or declines it (`None`).
+    fn answer(&self, request: u64, choice: Option<&str>);
+}
+
 // Remote access: who may call the host and how a loopback server is reached from the user's
 // own devices. Owner: the remote_access module (devices and their scopes, the exposure state).
 

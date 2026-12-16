@@ -46,6 +46,7 @@
 | `Reach<K>` | `remote_access` | 연결 진입 경로 구분(`Local`·`Remote`·`Peer(키)`) |
 | `Link` | `web_host` | 텍스트 메시지 송수신·종료 연결 추상화. WebSocket과 WebRTC DataChannel이 동일 세션·핸드셰이크·권한 검사를 공유 |
 | `PushTransport` | `push` | VAPID 키 생성·공개키 계산·구독 검증(`accepts`)·Web Push 전송. 대상 `PushTarget`(endpoint·p256dh·auth), 결과 `PushSent`(Delivered·Gone·Refused·Failed) |
+| `AgentRuntime` · `AgentHandle` · `AgentSink` | `agent_session` | ACP 에이전트 연결(`connect`: 키로 어댑터 시작·`AgentCapabilities`), 세션 열기(`new_session`·`load_session`, 리플레이는 load 응답 전 업데이트로), `prompt`→`TurnEnd`(`StopReason`·`TurnUsage`), `cancel`(대기 권한 일괄 거절), `set_option`(`ConfigValue`), 권한 `answer`. 진행 상황은 모듈이 구현한 `AgentSink`가 `AgentUpdate`(Chunk·Tool·Plan·Usage·Options·Commands·Title·Permission·Ended)로 순서대로 수신. 값은 빌린 뷰이며 뷰만 렌더링하는 값(도구 호출 내용·plan·비텍스트 블록)은 ACP 원문 JSON. 설정 옵션은 `category`(`model`·`thought_level`·`mode`·`speed`)로 의미를 구분. 오류 `AgentError`(Missing·SignedOut·Refused·Ended·Failed) |
 | `AgentSessions` | `terminal` | 셸 프롬프트에서 시작된 에이전트 세션(폴더, 시작 Unix ms)을 CLI 로그에서 추적해 마지막 모델·effort·기록 시각과 프롬프트별 도구 호출(`AgentCall`: 이름·입력·결과) 반환 |
 
 ### 도메인 모듈 (`modules/`)
@@ -261,6 +262,7 @@
 | `pnpm typecheck` | TypeScript 타입 검사 |
 | `pnpm test` | 화면 상태 테스트 (Node 24) |
 | `cargo test -p skill_bake` | 문서 변환 테스트 |
+| `cargo test -p acp_runtime` | ACP 런타임 테스트(인프로세스 모의 에이전트). `-- --ignored`: 설치된 `agy acp` 실기 연결·취소, `npx` 실행 파일 해석 |
 | `cargo test -p loom_policy` | 설정 로드·저장·구독 테스트 |
 | `cargo test -p loom_remote -p web_host -p tailscale -p nostr_signal -p rtc_host -p web_push -p loom_push -p loom_host -p loom_contract` | 원격 접근·보안·핸드셰이크·Nostr·DataChannel·Web Push(RFC 8291)·VAPID·SSRF 차단·구독 통합 테스트 |
 | `LOOM_DATA=<빈 폴더> cargo run -p loom_host --features dev --example serve` | 헤드리스 호스트 단독 실행(`pnpm build` 선행 필요). 환경변수: `LOOM_FAKE_REMOTE`(Tailscale 대체 호스트명), `LOOM_EASY_SITE`(Easy Connect 사이트), `LOOM_STUN`(쉼표 구분 STUN 목록, 빈 값이면 미사용) |

@@ -14,7 +14,7 @@
 
 ```toml
 [dependencies]
-agent-client-protocol = { version = "5", features = ["process"] }
+agent-client-protocol = { version = "=5.9.0", features = ["process", "unstable_end_turn_token_usage", "unstable_session_options"] }  # schema 1.25.0
 ```
 
 ---
@@ -23,7 +23,10 @@ agent-client-protocol = { version = "5", features = ["process"] }
 
 ### 2.1 프로세스 기동 및 클라이언트 핸드셰이크
 
-- **`AcpAgentConfig`:** 실행 파일 경로, 인자(`args`), 환경변수(`env`), 작업 폴더(`cwd`), 선택적 클라이언트 핸들러(파일시스템·터미널 등) 구성.
+- **`AcpAgentConfig`:** 실행 파일 경로, 인자(`args`), 환경변수(`env`)만 구성한다(작업 폴더 필드 없음 — 세션 작업 폴더는 `session/new`·`session/load`의 `cwd`로 전달). 클라이언트 핸들러는 `Client.v1().on_receive_*`로 등록.
+- **Windows 실행 파일:** `process` 전송은 `.cmd`를 PATH에서 찾지 못한다(`npx` → `program not found`). `PATHEXT`로 해석한 전체 경로를 넘긴다(`acp_runtime::find`).
+- **종료:** 연결을 닫으면 stdin을 닫고 유예 후 종료, 연결을 drop하면 즉시 kill(Windows는 직계 자식만). 실측상 어댑터 트리는 stdin EOF로 스스로 종료한다.
+- **테스트:** `Agent.v1()` 빌더는 `ConnectTo<Client>`이므로 프로세스 없이 `connect_with`의 전송으로 바로 넘겨 인프로세스 모의 에이전트를 만들 수 있다. 핸들러 안에서 상대에게 요청을 보내고 기다릴 때는 `cx.spawn`으로 디스패치 루프 밖에서 기다린다(안에서 `block_task`하면 교착).
 - **`AcpAgent`:** 네이티브 서브프로세스를 stdio JSON-RPC 전송 계층으로 래핑 (`AcpAgent::from_args([...])` 또는 `AcpAgentConfig` 기반 생성).
 - **연결 패턴 (`Client::v1()`):**
 

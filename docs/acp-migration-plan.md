@@ -1,6 +1,6 @@
 # DliteLoom — 공식 ACP Rust SDK 기반 에이전트 통합 마이그레이션 계획서
 
-> **상태:** 초안 (Phase 0 착수 전)
+> **상태:** Phase 1 완료 (Phase 0의 Codex 프롬프트 항목 보류) — Phase 2 착수 대기
 > **참고 문서:** [acp-rust-sdk-reference.md](acp-rust-sdk-reference.md) (공식 ACP Rust SDK API·스키마 로컬 레퍼런스)
 > **목적:** 모든 공식 지원 AI 에이전트를 공식 ACP(Agent Client Protocol) Rust SDK(`agent-client-protocol`) 기반으로 통합하고, 기존 PTY 파이프라인은 일반 터미널·로컬 셸 실행 전용으로 단순화한다.
 > **운영 규칙:** 별도 지시에 따라 한 Phase씩 구현·검증하며, 완료된 체크박스를 갱신하고 현장 발견 사항에 맞춰 이 문서를 최신 상태로 유지한다.
@@ -39,6 +39,19 @@
 PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에 남기지 않고 모두 되돌려, 본 계획서([acp-migration-plan.md](acp-migration-plan.md))와 SDK 레퍼런스([acp-rust-sdk-reference.md](acp-rust-sdk-reference.md))만 남긴 깨끗한 상태에서 Phase 0을 시작한다.
 선행 검증 과정에서 확보한 영속화·크래시 복구 불변식(Phase 2 참고)과 `core/storage_io` 원자적 파일 유틸리티는 Phase 1~2 구현 시 깔끔하게 다시 도입한다.
 
+### 1.5 확정된 설계 결정
+
+1. **탭 모델 (사용자 결정):** 사이드바 탭은 `Tab.kind: agent | terminal` 두 종류다.
+   - **에이전트 탭:** ACP 세션 1개. 하위 워커 탭(`Tab.parent`)은 에이전트 탭 아래에만 붙는다. 기존 채팅 UI(`ChatView`·`Composer`·`StartPanel`·`ModelPicker`)를 보존·재사용한다.
+   - **터미널 탭:** 에이전트 탭과 같은 트리 계층의 일반 셸. 프로젝트 루트에서 시작하고 명령어 입출력 인터페이스만 제공한다(채팅 보기·에이전트 실행·하위 워커 없음). 사용 가능하되 권장 경로는 아니다.
+   - 한 세션을 채팅/터미널로 번갈아 보는 기존 토글은 제거한다.
+2. **채팅 항목 타입 신설:** 기존 `ChatEntry`는 터미널 행(`rows`·`shape`·`line`·`heading`) 기반이라 ACP 구조화 이벤트에 맞지 않는다. 제네릭 봉투(`ChatHistory`·`ChatCursor`·`ChatUpdate`)만 재사용하고, 항목은 구조화 타입(`AgentEntry`: user·message·thought·tool_call·plan)을 `modules/agent_session` 안에 둔다(작성자가 그 모듈 하나뿐이므로 7-7). 행 기반 `ChatEntry`는 Phase 4에서 제거한다.
+3. **폴링 → 이벤트 깨우기:** ACP는 푸시이므로 `agent-changed(tab)` 이벤트(33ms 병합)로 리더를 깨우고 리더는 `ChatCursor`로 델타를 읽는다. 16~50ms 화면 폴링은 터미널 탭에만 남는다(6-8).
+4. **계약 형태:** SDK `process` 피처는 tokio가 아닌 `async-io`/`async-process` 기반이다. 계약은 `Link`·`PushTransport`처럼 `impl Future`만 반환하고, 이벤트는 모듈이 구현하는 sink 트레이트로 받으며, 권한 요청은 요청 id로 회신한다(4-8: 런타임 가정 없음).
+5. **모델 목록 시점:** `configOptions`는 `session/new` 이후에만 알 수 있다. 시작 패널은 에이전트별 마지막 세션의 `configOptions` 캐시를 보여주고, 선택값은 `session/new` 직후 첫 프롬프트 전에 `set_config_option`으로 적용한다. 이것이 `agent-launch.json` 정적 카탈로그를 대체한다.
+6. **Registry 원격 조회 연기:** Phase 1은 내장 엔트리(`agy`, `claude`, `codex`)와 사용자 지정 어댑터만 사용하고, 원격 `registry.json` 조회는 Phase 5에서 필요 시 도입한다(10-5).
+7. **`Agent` 열거형 유지:** 쿼터(`QuotaSource`)의 에이전트 단일 목록으로 유지하고, ACP 엔트리는 문자열 키로 대응한다.
+
 ---
 
 ## 2. FSA v2 기준 구조 정련 (Keep / Add / Replace / Remove)
@@ -46,8 +59,9 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 | 구분 | 대상 영역 | 책임 변화 |
 | --- | --- | --- |
 | **유지 (Keep)** | `core/contract` (`Link`, `Access`, `ChatTurn`/`ChatEntry`/`ChatCursor`, `QuotaSource`, `Repository`, `Settings`), `core/storage_io`, `core/policy`, `app/host`, `integrations/web_host`, `rtc_host`, `modules/workspace`, `remote_access`, `push`, `quota`, `git`, `skill_bake` | 기존 전송·권한·워크스페이스·원격·로컬 저장 경계 그대로 유지 |
-| **단순화 유지 (Keep & Slim)** | `modules/terminal`, `integrations/local_shell`, `ui/screens/session/terminal/TerminalSurface.tsx` | **일반 명령어 입출력·로컬 셸 실행 전용**으로 역할 축소. 검증된 VT 그리드 렌더링(`alacritty_terminal`), `OSC 133`/`OSC 7`, 링크·드롭 인용·입력 큐만 유지하고 에이전트 실행/채팅 투영 책임은 모두 제거 |
-| **신설 (Add)** | `integrations/acp_runtime` | 공식 `agent-client-protocol` SDK(`AcpAgent`/`AcpAgentConfig`) 래핑, stdio 프로세스 관리, ACP Registry 조회·어댑터 해석 |
+| **단순화 유지 (Keep & Slim)** | `modules/terminal`, `integrations/local_shell`, `ui/screens/session/terminal/TerminalSurface.tsx` | **터미널 탭 전용 일반 명령어 입출력·로컬 셸 실행**으로 역할 축소(§1.5-1). 검증된 VT 그리드 렌더링(`alacritty_terminal`), `OSC 133`/`OSC 7`, 링크·드롭 인용·입력 큐만 유지하고 에이전트 실행/채팅 투영 책임은 모두 제거 |
+| **신설 (Add)** | `integrations/acp_runtime` | 공식 `agent-client-protocol` SDK(`AcpAgent`/`AcpAgentConfig`) 래핑, stdio 프로세스 관리, 내장 어댑터 엔트리·Windows `PATHEXT` 실행 파일 해석 |
+| **변경 (Change)** | `modules/workspace`, `ui/shell/sidebar` | `Tab.kind: agent \| terminal` 추가. 터미널 탭은 부모·자식 없음(정규화 시 강제), 워커는 에이전트 탭 아래에만 |
 | **신설 (Add)** | `modules/agent_session` | 에이전트 세션 정체성, Warm/Cold 영속화(`turns.jsonl`/`meta.json`), 세션별 프롬프트 큐, 취소(`session/cancel`), 권한 승인 상태 머신, 공용 관측(`UsageUpdate`·컨텍스트·캐시·마지막 응답 시각), 구조화 `ChatStore` 발행 |
 | **대체 후 제거 (Replace → Remove)** | `integrations/agent_sessions` (`AgentLogs`), `modules/terminal` 내 `launch.rs`·`display/startup.rs`·`display/chat.rs`·`reports.rs`·`persist.rs`·`assets/agent-launch.json`·`assets/terminal-patterns.json` | 에이전트별 JSONL 역공학, ANSI 화면 휴리스틱(메뉴·에코·스피너·접기), 타이핑 기반 `/model` 전환, `BRACKETED_PASTE` 보고서 백업/복원 로직을 ACP 표준 이벤트로 대체 후 제거 |
 
@@ -59,12 +73,55 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 
 > **목적:** 구현 전 실제 설치 환경(Windows)에서 `agent-client-protocol` Rust SDK와 3대 에이전트(`agy acp`, `claude-agent-acp`, `codex-acp`)의 실제 capabilities·인증·세션 재개·관측 필드를 실측하여 가정 오류를 제거한다.
 
-- [ ] `agent-client-protocol` / `agent-client-protocol-schema` 최신 안정 버전 및 `process` feature(`AcpAgent`, `AcpAgentConfig`)의 Windows tokio 호환성 확인
-- [ ] `agy acp`, `@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`의 `initialize` 응답 실측 (`loadSession`, `promptCapabilities`, `mcpCapabilities`, `authMethods`)
-- [ ] 3대 에이전트에서 로컬 구독 인증 상속, 프로젝트 `CLAUDE.md`/`AGENTS.md`·스킬·MCP 로드 여부 확인
-- [ ] `session/new` → `session/prompt` → 프로세스 종료 → `session/load` 왕복 시 캐시 프리픽스 비침해 및 히스토리 리플레이 이벤트 형식 확인
-- [ ] `session/set_config_option`(모델·effort 전환), **목록 외 사용자 직접 입력 모델명 수락/거절 동작**, `session/cancel`, `session/request_permission`, `UsageUpdate`/`cachedReadTokens` 실제 지원 매트릭스 기록 (미지원 항목 명시)
-- [ ] 위 실측 결과를 바탕으로 이 계획서의 Phase 1~5 세부 항목 및 제약 조건 갱신
+- [x] `agent-client-protocol` / `agent-client-protocol-schema` 최신 안정 버전 및 `process` feature(`AcpAgent`, `AcpAgentConfig`)의 Windows tokio 호환성 확인
+- [x] `agy acp`, `@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`의 `initialize` 응답 실측 (`loadSession`, `promptCapabilities`, `mcpCapabilities`, `authMethods`)
+- [x] 3대 에이전트에서 로컬 구독 인증 상속, 스킬 로드 여부 확인 (Codex는 인증 상속만 — `session/new` 성공)
+- [x] `session/new` → `session/prompt` → 프로세스 종료 → `session/load` 왕복 시 캐시 프리픽스 비침해 및 히스토리 리플레이 이벤트 형식 확인 (agy·claude)
+- [x] SDK 피처 `unstable_end_turn_token_usage`·`unstable_quota`·`unstable_session_options` 실측 (agy·claude)
+- [x] `session/set_config_option`, 목록 외 모델명 수락/거절, `session/cancel`, `session/request_permission`, `UsageUpdate`/`cachedReadTokens` 매트릭스 기록 (agy·claude)
+- [ ] Codex 프롬프트 의존 항목(프롬프트·재개·캐시·취소·권한·전환) — 사용량 회복 후 동일 프로브로 실행
+- [x] 비정상 종료(호스트 강제 종료) 시 어댑터 고아 프로세스 — 호스트 강제 종료 후 `npx.cmd → cmd → node → node` 트리와 `agy`가 모두 stdin EOF로 스스로 종료(고아 0건). Job Object 불필요
+- [x] 위 실측 결과를 바탕으로 이 계획서의 Phase 1~5 세부 항목 및 제약 조건 갱신
+
+#### Phase 0 실측 결과 (2026-12-16, Windows 11, 프로브: SDK 기반 원시 JSON 기록)
+
+**환경:** `agent-client-protocol 5.9.0` + `agent-client-protocol-schema 1.25.0`, `agy 1.5.31`, `claude-agent-acp 0.118.0`(Claude Code 2.1.348), `codex-acp 2.16.0`(codex-cli 0.177.4), `gemini-cli 0.73.0`.
+
+| 항목 | Antigravity (`agy acp`) | Claude (`claude-agent-acp`) | Codex (`codex-acp`) |
+| --- | --- | --- | --- |
+| 기동 → `initialize` | 0.2s | 1.9s (npx 캐시 후), 첫 다운로드 13.8s | 7.9s (첫 다운로드) |
+| `session/new` | 2.2s | 1.9s | 1.5s |
+| 인증 상속 | 로컬 Google 로그인 그대로 | 로컬 구독 그대로(`authMethods` 비어 있음) | 로컬 ChatGPT 로그인 그대로 |
+| `loadSession` | ✅ | ✅ | ✅ (advertised, 재개 미실측) |
+| `session/load` 리플레이 | `user_message_chunk`/`agent_message_chunk`가 **load 응답 전에** 도착, 이후 `available_commands`·`usage_update`·`session_info_update` | 동일. 취소된 턴은 `user_message_chunk "[Request interrupted by user]"`로 리플레이됨 | 미실측 |
+| 재개 후 캐시 | `cachedReadTokens` 7488 (보존) | `cachedReadTokens` 28727 / 29748 (보존) | 미실측 |
+| `configOptions` | `model`·`thought_level`·`mode` | `model`·`effort`·`fast`·`mode` | `model`·`reasoning_effort`·`fast-mode`·`mode`·`collaboration_mode` |
+| 목록 외 모델명 | 거절 `-32602 "Unknown model ID"` | 실재 ID(`claude-opus-5-5`)는 **수락**(별칭 `opus`로 해석), 미존재는 `-32602` | 미실측 |
+| effort 범위 외 값 | `-32602` (모델별 허용 목록) | `-32602` | 미실측 |
+| 전환 후 옵션 집합 | `config_option_update` 알림 + 응답에 전체 목록 | 응답에 전체 목록, **모델에 따라 옵션 집합이 바뀜**(sonnet 선택 시 `fast` 사라짐) | — |
+| `session/cancel` | 즉시 `stopReason: cancelled` | 즉시 `cancelled` (응답 `usage`는 0, `_meta.quota.model_usage`에 실제 값) | 미실측 |
+| `request_permission` | `default` 모드에서도 **요청 없이 실행** — 사용자 agy 권한 설정을 따름 | 요청 옵션 `allow_once`/`allow_always`/`reject_once`. 취소 시 도구 `failed` 후 턴 계속 | 미실측 |
+| `usage_update` | `used`/`size`(1,048,576), `_meta.antigravity.turnUsage` | `used`/`size`, `cost`(USD). **`size`가 800k↔1M으로 흔들림** | 미실측 |
+| 턴 토큰 (`PromptResponse.usage`) | ✅ input/output/thought/cachedRead/cachedWrite | ✅ input/output/cachedRead/cachedWrite (+`_meta.quota.model_usage` 모델별) | 미실측 |
+| 계정 쿼터 | 없음 | `usage_update._meta._claude/rateLimit`에 5h·7d `utilization`·`resetsAt` | `agentCapabilities.quota` advertised, 미실측 |
+| 네이티브 명령/스킬 | `available_commands_update` 14개(사용자 커스터마이즈 포함) | 58개(사용자 스킬·플러그인 포함) | 미실측 |
+| 기타 | 도구 경로가 `/C:/...` 형태로 오기도 함 | 첫 `tool_call`의 `rawInput`이 비어 있고 `tool_call_update`로 채워짐 | `authMethods`: api-key·chat-gpt |
+
+**Gemini CLI:** `initialize` 성공 후 `session/new`가 `-32000 Authentication required`(개인 티어 지원 종료 안내)로 거절 → 내장 엔트리에서 제외. 인증 필요 진단 경로의 실측 사례로 사용한다.
+
+**설계에 반영한 결론**
+
+1. **Windows 실행 파일 해석:** SDK `process`는 `.cmd`를 찾지 못한다(`npx` → `program not found`, `npx.cmd`는 성공). `acp_runtime`은 `PATHEXT` 기반으로 실행 파일을 직접 해석해 넘긴다.
+2. **런타임:** SDK 프로세스 전송은 `async-io`/`async-process`이지만 tokio 런타임 안에서 문제없이 동작했다. 호스트는 tokio 유지.
+3. **옵션은 `category`로 매핑:** effort의 id가 에이전트마다 다르다(`thought_level`/`effort`/`reasoning_effort`). UI·캐시는 `category`(`model`·`thought_level`·`mode`·`speed`)로 의미를 정하고 전송은 해당 옵션의 `id`로 한다. 옵션 집합은 모델 전환 때마다 응답 전체로 교체한다.
+4. **사용자 직접 입력 모델명:** `set_config_option`으로 그대로 보내고 `-32602` 메시지를 그대로 안내한다(Claude는 목록 밖 실재 ID 수락 확인).
+5. **리플레이 경계:** `load` 응답 전에 도착한 `user/agent_message_chunk`는 리플레이로 간주한다. 로컬 `turns.jsonl`이 있으면 버리고, 없으면 그것으로 시드한다.
+6. **컨텍스트 창 표시:** `size`가 흔들리므로 마지막 값을 표시하되 턴 종료 시점 값을 기준으로 한다.
+7. **권한:** 권한 요청 유무는 에이전트·사용자 설정에 달려 있다. UI는 요청이 올 때만 띄우고, 모드(`mode` 옵션)를 세션 헤더에 노출한다.
+8. **계정 쿼터:** Claude는 `_claude/rateLimit`로 5h·7d를 준다. 기존 `modules/quota`를 유지하되, 세션 중에는 이 관측값을 보조 신호로 쓸 수 있다(Phase 5 검토).
+9. **명령 팔레트:** `available_commands_update`로 네이티브 슬래시 명령·스킬 목록을 받으므로 Composer의 `/` 자동완성 근거로 쓴다(정적 목록 불필요).
+
+> **Codex 보류:** 2026-12-16 기준 Codex 사용량 소진. 무비용 단계(`initialize`·`session/new`·`configOptions` 조회)만 실측하고, 프롬프트가 필요한 항목은 같은 프로브에 준비해 두었다가 사용량 회복 후 실행한다.
 
 **검증 기준:** 3대 에이전트 각각에 대해 실측된 capabilities·제약 표가 이 문서에 기록되어 있고, 추측에 의존한 설계 항목이 0건일 것.
 
@@ -74,14 +131,19 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 
 > **목적:** SDK 타입이 모듈로 누수되지 않도록 FSA 계약을 정의하고, 공식 ACP Rust SDK 기반 단일 런타임 어댑터와 Registry 해석기를 구축한다.
 
-- [ ] `core/contract`에 `#![no_std]` 에이전트 런타임 계약 추가 (`AgentRuntime`, `AgentHandle`, `AgentCapabilities`, `AgentEvent`, `PermissionPrompt`/`PermissionDecision`, `ConfigOption`, `SessionMetrics` — Context/Usage/Cache/LastResponseTime)
-- [ ] `integrations/acp_runtime` 크레이트 신설 및 루트 `Cargo.toml` 등록
-- [ ] `AcpAgent` / `AcpAgentConfig` 기반 서브프로세스 기동·종료(Windows 프로세스 트리 정리 포함) 및 `Client::v1()` 이벤트 루프 구현
-- [ ] ACP Registry (`registry.json`) 로컬 캐시 로드 및 내장 기본 엔트리(`agy`, `claude`, `codex`) + 사용자/레지스트리 어댑터 실행 경로 해석 구현
-- [ ] 어댑터 미설치·실행 불가·인증 필요 상태를 명확한 진단 코드로 반환 (무단 자동 설치 금지, 사용자 온보딩 안내 가능)
-- [ ] 에이전트 런타임 단위 테스트(모의 ACP stdio 서버 대상 `initialize`, `new_session`, `load_session`, `prompt`, `cancel`, `request_permission`, `usage_update`) 작성
+- [x] `core/contract`에 `#![no_std]`(alloc 없음) 에이전트 런타임 계약 추가: `AgentRuntime::connect`, `AgentHandle`(`new_session`·`load_session`·`prompt`·`cancel`·`set_option`·`answer`), `AgentSink`(모듈이 구현), `AgentUpdate`(Chunk·Tool·Plan·Usage·Options·Commands·Title·Permission·Ended), `AgentCapabilities`, `ConfigOption`/`ConfigValue`(`category`로 의미 구분), `TurnEnd`/`TurnUsage`/`StopReason`, `AgentError`(Missing·SignedOut·Refused·Ended·Failed). `impl Future` 반환만, 실행 런타임 가정 없음(§1.5-4)
+  - 계약은 빌린 뷰(`&'a str`, `&'a [..]`)만 전달하고 소유·보관은 모듈이 한다. 뷰가 렌더링만 하는 값(도구 호출 내용·plan·비텍스트 블록)은 ACP 원문 JSON 문자열로 넘겨 SDK 타입 계층을 복제하지 않는다
+  - `SessionMetrics`(누적 관측 상태)는 런타임이 아닌 모듈의 상태이므로 Phase 2에서 `agent_session`이 `Usage` 업데이트와 `TurnEnd.usage`로 조립한다
+- [x] 구조화 채팅 항목 `AgentEntry` — 작성자가 `agent_session` 하나뿐이라 contract가 아닌 모듈 소유로 결정(7-7), Phase 2로 이동
+- [x] `integrations/acp_runtime` 크레이트 신설 및 루트 `Cargo.toml` 등록 (SDK `=5.9.0`, `process`·`unstable_end_turn_token_usage`)
+- [x] `AcpAgent` / `AcpAgentConfig` 기반 서브프로세스 기동·종료 및 `Client.v1()` 연결 태스크 구현. 핸들을 놓으면 연결이 닫히고 SDK가 프로세스를 정리. 별도 프로세스 트리 정리 코드 없음(Phase 0 강제 종료 실측)
+- [x] 내장 기본 엔트리(`antigravity`=`agy acp`, `claude`=`claude-agent-acp`, `codex`=`codex-acp`) + 키 단위 사용자 지정 어댑터 교체·추가, `PATHEXT` 기반 실행 파일 해석. Gemini는 Phase 0 결과(개인 티어 거절)로 제외 (원격 Registry 조회는 Phase 5, §1.5-6)
+- [x] 어댑터 미설치·실행 불가는 `Missing`, 인증 필요(-32000)는 `SignedOut(메시지)`, 거절(-32602)은 `Refused(메시지)`, 프로세스 종료는 `Ended`로 반환 (무단 자동 설치 없음: `npx` 경로는 사용자 지정 어댑터로만)
+- [x] 에이전트 런타임 단위 테스트: SDK 에이전트 측으로 만든 인프로세스 모의 에이전트(실제 JSON-RPC 연결)로 `initialize`, `new_session`, `load_session`(리플레이 순서), `prompt`(스트리밍·도구 호출·usage), `cancel`(대기 권한 거절 포함), `request_permission`, `set_config_option`(수락·거절), 오류 매핑 검증. 실제 `agy acp`·`npx` 해석은 `#[ignore]` 실기 테스트
 
 **검증 기준:** `cargo test -p loom_contract -p acp_runtime` 통과, 모의 ACP 서버 및 실제 `agy acp` 1회 핸드셰이크·세션 생성·취소 동작 확인, `modules/*`가 `agent-client-protocol` 크레이트에 직접 의존하지 않음.
+
+> **검증 결과 (2026-12-16):** `cargo test -p loom_contract -p acp_runtime` 15건 통과(반복 실행 동일, 즉시 종료하는 어댑터 프로세스가 연결을 끝내는 경로 포함), `cargo test -p acp_runtime -- --ignored`로 실제 `agy acp` 핸드셰이크·세션 생성·턴 취소(`Cancelled`) 및 `npx` → `npx.cmd` 해석 통과, `cargo check --workspace`·`cargo clippy` 경고 0, `cargo tree -i agent-client-protocol` 의존자는 `acp_runtime` 하나.
 
 ---
 
@@ -91,7 +153,10 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 
 - [ ] `modules/agent_session` 크레이트 신설 (의존성: `core/contract`, `core/policy`, `core/storage_io`만 허용)
 - [ ] 세션 정체성·Warm 실행 핸들·외부 `session_id` 분리 모델 구현 (세션별 FIFO 프롬프트 큐, 실행 상태 머신 `idle | running | awaiting_permission | cancelling | ended`)
-- [ ] ACP `session/update` 스트림을 기존 `ChatTurn`/`ChatEntry`/`AgentCall` + `ChatStore`(`RwLock<Arc<Published>>`, `ChatCursor` 델타)로 직접 투영 (ANSI/VT 파싱 제로)
+- [ ] 구조화 채팅 항목 `AgentEntry`(user·message·thought·tool_call·plan, 모듈 소유) 정의 — `Tool.fields`는 ACP 도구 호출 JSON 필드 병합(갱신은 바뀐 필드만 덮어씀)
+- [ ] `AgentUpdate::Usage`·`TurnEnd.usage`·프롬프트 송신/종료 시각으로 `SessionMetrics` 조립
+- [ ] ACP `session/update` 스트림을 `ChatTurn<AgentEntry>` + `ChatStore`(`RwLock<Arc<Published>>`, `ChatCursor` 델타)로 직접 투영 (ANSI/VT 파싱 제로), 변경 시 `agent-changed(tab)` 깨우기 신호(33ms 병합)
+- [ ] 에이전트별 마지막 `configOptions` 캐시(시작 패널용) 및 `session/new` 직후 선택값 적용(§1.5-5)
 - [ ] `session/request_permission` 승인/거부 상태 머신 및 `session/cancel` 즉시 중단 경로 구현
 - [ ] 공용 관측 상태(`SessionMetrics`: 모델, config options, context `used`/`size`, token usage, `cached_read_tokens`, 마지막 응답 시각·소요 시간 — 미제공 항목은 `None`) 수집
 - [ ] Cold 영속화 구현: `<AppData>/sessions/<tab>/`에 `turns.jsonl`(증분 추가·컴팩션) + `meta.json`(원자적 교체, 외부 `session_id`·어댑터 키·CWD·`epoch`·`next_turn_id`) 저장 및 크래시 복구
@@ -110,11 +175,13 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 - [ ] `app/host`에서 `modules/agent_session` + `integrations/acp_runtime` 조립 및 권한 테이블(`access()`)에 에이전트 세션 명령 등록 (`agent_start`, `agent_resume`, `agent_prompt`, `agent_cancel`, `agent_permission`, `agent_set_config`, `agent_chat`, `agent_close`, `agent_registry` 등)
 - [ ] 세션 단위 관측 메트릭(`SessionMetrics`) 및 권한 요청 이벤트를 기존 `Link` 델타/이벤트 채널로 노출 (데스크톱·원격 PWA 동일 동작)
 - [ ] `ui/screens/session/` 및 `modules/workspace` 탭 모델 정리:
-  - 에이전트 탭(`modules/agent_session`, ACP)과 일반 로컬 터미널 탭(`modules/terminal`, 명령어 입출력 전용)의 구분 방식 확정 (예: `Tab.kind: "agent" | "terminal"` 또는 독립 터미널 전환)
+  - `Tab.kind: agent | terminal` 도입(§1.5-1): 사이드바에서 에이전트 탭·터미널 탭을 각각 생성, 터미널 탭은 프로젝트 루트 셸·하위 워커 없음, 채팅/터미널 토글 제거
+  - 채팅 리더를 폴링에서 `agent-changed` 이벤트 깨우기 + 커서 읽기로 전환
+  - 구조화 항목 렌더러(마크다운 본문·도구 호출·diff·plan) 신설 — 마크다운 의존성 추가 여부는 착수 시 확인
   - 기존 `ChatView`·`Message`·`Composer`·`StartPanel`·`ModelPicker` UX를 유지하면서 ACP 구조화 턴·도구 호출(실시간 상태·결과 포함)·권한 승인 UI·취소 버튼·관측 표시(Context/Usage/Cache Hit/마지막 응답 시각) 연결
   - `ModelPicker`는 ACP `configOptions` 동적 목록을 기본 표시하되, 신규/프리뷰 모델명의 **사용자 직접 입력**을 유지(`session/set_config_option` 전송 후 수락 시 저장, 거절 시 오류 안내)
   - 역할(`role: ...`)·스킬 진입점(`pointAgentEntry`)은 기존처럼 사용자 선택 시에만 명시적으로 적용(숨은 시스템 프롬프트 주입 금지)
-  - `TerminalSurface`는 일반 로컬 명령어 입출력 전용으로 유지
+  - `TerminalSurface`는 터미널 탭의 일반 로컬 명령어 입출력 전용으로 유지
 - [ ] 기존 원격 접근(`web_host`/`rtc_host`), 푸시 알림, `workspaces.json` 탭 배치, 워커 보고(`QueueReport`)와의 호환 동작 확인
 
 **검증 기준:** `pnpm typecheck`, `pnpm test`, `pnpm build`, `cargo test -p loom_host` 통과. 데스크톱 및 원격 클라이언트에서 `agy`, `claude`, `codex` 세션 생성·대화·권한 승인·취소·모델 전환·앱 재시작 후 네이티브 재개 동작 확인.
@@ -158,6 +225,6 @@ PTY 기반 에이전트 세션 영속화·JSONL 역공학 변경분은 커밋에
 | 리스크 | 대응 원칙 |
 | --- | --- |
 | 어댑터(`claude-agent-acp`, `codex-acp`)가 CLI 최신 업데이트와 일시적 비호환 발생 | 공식 `agentclientprotocol/registry` 버전 추적 활용; Phase 4(레거시 제거)는 Phase 3에서 3대 에이전트 실사용 검증 완료 후에만 수행 |
-| Windows에서 Node 기반 어댑터 서브프로세스 종료 시 고아 프로세스 잔존 | `integrations/acp_runtime`에서 Windows Job Object 또는 명시적 프로세스 트리 종료 적용 (Phase 1에서 검증) |
+| Windows에서 Node 기반 어댑터 서브프로세스 종료 시 고아 프로세스 잔존 | 실측(Phase 0): 정상 종료·호스트 강제 종료 모두 stdin EOF로 어댑터 트리가 스스로 종료. stdin EOF를 무시하는 어댑터가 확인될 때만 프로세스 트리 정리 추가 |
 | 일부 에이전트가 `loadSession` 또는 `UsageUpdate` 미지원 | `AgentCapabilities` 기반 기능 분기. 미지원 시 DliteLoom 표시 이력·CWD만 복원하고 새 세션 시작, 관측값은 `None`(미제공)으로 정직하게 표시 |
 | `session/load` 시 과거 턴 리플레이로 인한 이력 중복 또는 지연 | `modules/agent_session`이 `load` 응답 완료 전까지 리플레이 알림을 `Archive`에 중복 적재하지 않고, 이미 보관된 이력이 없는 경우에만 시드 |
