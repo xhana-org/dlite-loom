@@ -1,18 +1,46 @@
+use base64::Engine;
 use regex::Regex;
 use serde::Serialize;
 use std::{
+    borrow::Cow,
     io::Read,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
 use url::Url;
 
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PreviewKind {
+    Text,
+    Image,
+    Dir,
+}
+
 #[derive(Serialize)]
 pub struct SourcePreview {
+    kind: PreviewKind,
     path: String,
     line: usize,
     column: Option<usize>,
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mime: Option<String>,
+}
+
+fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "svg" => Some("image/svg+xml"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
 }
 
 static POSITION: LazyLock<Regex> = LazyLock::new(|| {
@@ -20,8 +48,117 @@ static POSITION: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-fn location(raw: &str) -> super::Result<(PathBuf, usize, Option<usize>)> {
-    let mut raw = raw;
+fn is_windows_drive(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && (b[2] == b'/' || b[2] == b'\\')
+}
+
+/// Strips accidental leading slashes before a Windows drive letter (e.g. `/E:/foo` or `///C:\bar`).
+fn strip_leading_slash_before_drive(raw: &str) -> &str {
+    if raw.starts_with('/') {
+        let trimmed = raw.trim_start_matches('/');
+        if is_windows_drive(trimmed) {
+            return trimmed;
+        }
+    }
+    raw
+}
+
+fn normalize_file_url(raw: &str) -> Cow<'_, str> {
+    let Some(rest) = raw
+        .strip_prefix("file://")
+        .or_else(|| raw.strip_prefix("FILE://"))
+    else {
+        return Cow::Borrowed(raw);
+    };
+    let trimmed = rest.trim_start_matches('/');
+    if is_windows_drive(trimmed) {
+        return Cow::Owned(format!("file:///{}", trimmed.replace('\\', "/")));
+    }
+    Cow::Borrowed(raw)
+}
+
+fn percent_decode_utf8(input: &str) -> Option<String> {
+    if !input.contains('%') {
+        return None;
+    }
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn resolve_path(raw: &str, base: Option<&Path>) -> super::Result<PathBuf> {
+    let raw = raw
+        .strip_prefix("vscode://file/")
+        .or_else(|| raw.strip_prefix("VSCODE://file/"))
+        .unwrap_or(raw);
+    let path = if raw.starts_with("file://") || raw.starts_with("FILE://") {
+        let normalized = normalize_file_url(raw);
+        let mut url = Url::parse(&normalized).map_err(|_| "link")?;
+        if let Some(host) = url.host_str() {
+            if !host.eq_ignore_ascii_case("localhost")
+                && !std::env::var("COMPUTERNAME")
+                    .is_ok_and(|local| host.eq_ignore_ascii_case(&local))
+            {
+                return Err("link");
+            }
+            url.set_host(None).map_err(|_| "link")?;
+        }
+        url.to_file_path().map_err(|_| "link")?
+    } else {
+        let raw = strip_leading_slash_before_drive(raw);
+        if let Some(relative) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+            std::env::home_dir().ok_or("path")?.join(relative)
+        } else {
+            let path = Path::new(raw);
+            if path.is_absolute() {
+                path.to_owned()
+            } else if let Some(dir) = base {
+                let candidate = dir.join(path);
+                if candidate.exists() {
+                    candidate
+                } else if let Some(home) = std::env::home_dir() {
+                    let fallback = home.join(path);
+                    if fallback.exists() {
+                        fallback
+                    } else {
+                        candidate
+                    }
+                } else {
+                    candidate
+                }
+            } else {
+                std::env::home_dir().ok_or("path")?.join(path)
+            }
+        }
+    };
+    let name = path.to_string_lossy().replace('\\', "/");
+    if name.starts_with("//")
+        || name.contains('\0')
+        || name.get(2..).is_some_and(|s| s.contains(':'))
+    {
+        return Err("link");
+    }
+    Ok(path)
+}
+
+fn location(raw: &str, base: Option<&Path>) -> super::Result<(PathBuf, usize, Option<usize>)> {
+    let mut raw = raw.trim();
     let mut line = 1;
     let mut column = None;
     if let Some(m) = POSITION.captures(raw) {
@@ -34,37 +171,25 @@ fn location(raw: &str) -> super::Result<(PathBuf, usize, Option<usize>)> {
         column = nums.next().filter(|n| *n > 0);
         raw = &raw[..m.get(0).unwrap().start()];
     }
-    let raw = raw.strip_prefix("vscode://file/").unwrap_or(raw);
-    let path = if raw.starts_with("file://") {
-        let mut url = Url::parse(raw).map_err(|_| "link")?;
-        if let Some(host) = url.host_str() {
-            if !std::env::var("COMPUTERNAME").is_ok_and(|local| host.eq_ignore_ascii_case(&local)) {
-                return Err("link");
+    let path = resolve_path(raw, base)?;
+    if !path.exists() && !raw.starts_with("file://") && !raw.starts_with("FILE://") {
+        if let Some(decoded) = percent_decode_utf8(raw) {
+            if let Ok(alt) = resolve_path(&decoded, base) {
+                if alt.exists() {
+                    return Ok((alt, line, column));
+                }
             }
-            url.set_host(None).map_err(|_| "link")?;
         }
-        url.to_file_path().map_err(|_| "link")?
-    } else if let Some(relative) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
-        std::env::home_dir().ok_or("path")?.join(relative)
-    } else {
-        let path = Path::new(raw);
-        if path.is_absolute() {
-            path.to_owned()
-        } else {
-            std::env::home_dir().ok_or("path")?.join(path)
-        }
-    };
-    let name = path.to_string_lossy().replace('\\', "/");
-    if name.starts_with("//")
-        || name.contains('\0')
-        || name.get(2..).is_some_and(|s| s.contains(':'))
-    {
-        return Err("link");
     }
     Ok((path, line, column))
 }
 
 pub fn terminal_link(raw: &str) -> super::Result<Option<SourcePreview>> {
+    terminal_link_in(raw, None)
+}
+
+pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<SourcePreview>> {
+    let raw = raw.trim();
     if raw.starts_with("https://") || raw.starts_with("http://") {
         let url = Url::parse(raw).map_err(|_| "link")?;
         if !url.has_host() || !url.username().is_empty() || url.password().is_some() {
@@ -73,10 +198,43 @@ pub fn terminal_link(raw: &str) -> super::Result<Option<SourcePreview>> {
         browser(url.as_str())?;
         return Ok(None);
     }
-    let (path, line, column) = location(raw)?;
+    let (path, line, column) = location(raw, base)?;
     let info = path.metadata().map_err(|_| "path")?;
+    if info.is_dir() {
+        return Ok(Some(SourcePreview {
+            kind: PreviewKind::Dir,
+            path: path.to_string_lossy().into_owned(),
+            line: 1,
+            column: None,
+            text: String::new(),
+            mime: None,
+        }));
+    }
     if !info.is_file() {
         return Err("path");
+    }
+    if let Some(mime) = image_mime(&path) {
+        const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
+        if info.len() > IMAGE_LIMIT {
+            return Err("large");
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(&path)
+            .map_err(|_| "path")?
+            .take(IMAGE_LIMIT + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "path")?;
+        if bytes.len() as u64 > IMAGE_LIMIT {
+            return Err("large");
+        }
+        return Ok(Some(SourcePreview {
+            kind: PreviewKind::Image,
+            path: path.to_string_lossy().into_owned(),
+            line: 1,
+            column: None,
+            text: base64::engine::general_purpose::STANDARD.encode(bytes),
+            mime: Some(mime.to_owned()),
+        }));
     }
     const LIMIT: u64 = 2 * 1024 * 1024;
     if info.len() > LIMIT {
@@ -95,10 +253,12 @@ pub fn terminal_link(raw: &str) -> super::Result<Option<SourcePreview>> {
         return Err("binary");
     }
     Ok(Some(SourcePreview {
+        kind: PreviewKind::Text,
         path: path.to_string_lossy().into_owned(),
         line,
         column,
         text,
+        mime: None,
     }))
 }
 
@@ -164,6 +324,58 @@ mod tests {
         }
         std::fs::write(&path, b"\x00").unwrap();
         assert!(matches!(terminal_link(url.as_str()), Err("binary")));
-        assert!(location("file://remote.invalid/file.txt").is_err());
+        assert!(location("file://remote.invalid/file.txt", None).is_err());
+    }
+
+    #[test]
+    fn resolves_leading_slash_drive_and_relative_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("src");
+        std::fs::create_dir_all(&sub).unwrap();
+        let path = sub.join("hello world.ts");
+        std::fs::write(&path, "alpha\nbeta").unwrap();
+
+        // Relative path resolved against workspace base directory.
+        let rel = terminal_link_in("src/hello world.ts:2", Some(dir.path()))
+            .unwrap()
+            .unwrap();
+        assert_eq!((rel.line, rel.text.as_str()), (2, "alpha\nbeta"));
+
+        // Percent-encoded relative path (as produced by markdown-it href normalization).
+        let encoded = terminal_link_in("src/hello%20world.ts", Some(dir.path()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(encoded.text.as_str(), "alpha\nbeta");
+
+        // Windows drive path with accidental leading slash(es) or 2-slash file:// URI.
+        if cfg!(windows) {
+            let slash_path = path.to_string_lossy().replace('\\', "/");
+            for raw in [
+                format!("/{slash_path}:2"),
+                format!("///{slash_path}#L2"),
+                format!("file://{slash_path}"),
+                format!("file:////{slash_path}"),
+                format!("vscode://file//{slash_path}:2"),
+            ] {
+                let view = terminal_link(&raw).unwrap().unwrap();
+                assert_eq!(view.text.as_str(), "alpha\nbeta", "failed for {raw}");
+            }
+        }
+    }
+
+    #[test]
+    fn returns_dir_and_image_previews() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("folder");
+        std::fs::create_dir_all(&sub).unwrap();
+        let dir_view = terminal_link(sub.to_str().unwrap()).unwrap().unwrap();
+        assert_eq!(dir_view.kind, PreviewKind::Dir);
+
+        let img = dir.path().join("sample.png");
+        std::fs::write(&img, [0x89, b'P', b'N', b'G']).unwrap();
+        let img_view = terminal_link(img.to_str().unwrap()).unwrap().unwrap();
+        assert_eq!(img_view.kind, PreviewKind::Image);
+        assert_eq!(img_view.mime.as_deref(), Some("image/png"));
+        assert!(!img_view.text.is_empty());
     }
 }

@@ -13,6 +13,7 @@ import {
   type Input,
   type SourcePreview,
 } from "../../../services/terminal";
+import { browseFolder } from "../../../shared/components/FolderPicker";
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
 import { inputQueue } from "./inputQueue";
@@ -105,8 +106,14 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     setError(() => "");
     try {
       const result = await openTarget(options.tab(), target);
-      if (result) setSource(() => result);
-      else requestFocus();
+      if (result?.kind === "dir") {
+        await browseFolder(result.path);
+        requestFocus();
+      } else if (result) {
+        setSource(() => result);
+      } else {
+        requestFocus();
+      }
     } catch (reason) {
       setError(() => (errors[String(reason)] ?? errors.link!) + "  " + target);
     } finally {

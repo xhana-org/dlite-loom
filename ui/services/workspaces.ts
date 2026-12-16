@@ -17,5 +17,6 @@ export const saveLayout = (layout:Layout, revision:number) => call<number>("save
 export const pickNativeFolder = () => invoke<[string,string]|null>("workspace_pick_folder");
 
 export type Folder = [path:string, name:string];
-export type FolderPage = { current:Folder|null; parent:string|null; entries:Folder[]; more:boolean };
-export const hostFolders = (path:string|null, offset:number) => call<FolderPage>("host_folders",{path,offset});
+export type FolderPage = { current:Folder|null; parent:string|null; entries:Folder[]; files?:Folder[]; more:boolean };
+export const hostFolders = (path:string|null, offset:number, includeFiles=false) =>
+  call<FolderPage>("host_folders",{path,offset,include_files:includeFiles});

@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { detectLinkTarget, renderMarkdown } from "./markdown.ts";
+
+test("detectLinkTarget recognizes local paths and URLs while rejecting non-paths", () => {
+  assert.deepEqual(detectLinkTarget("https://example.com/docs"), { kind: "url", target: "https://example.com/docs" });
+  assert.deepEqual(detectLinkTarget("ui/screens/session/chat/Message.tsx"), { kind: "path", target: "ui/screens/session/chat/Message.tsx" });
+  assert.deepEqual(detectLinkTarget("ui/screens/session/chat/Message.tsx:42:3"), { kind: "path", target: "ui/screens/session/chat/Message.tsx:42:3" });
+  assert.deepEqual(detectLinkTarget("E:\\Projects\\DliteLoom\\ui\\app.ts"), { kind: "path", target: "E:\\Projects\\DliteLoom\\ui\\app.ts" });
+  assert.deepEqual(detectLinkTarget("/E:/Projects/DliteLoom/ui/app.ts#L10-L20"), { kind: "path", target: "/E:/Projects/DliteLoom/ui/app.ts#L10-L20" });
+  assert.deepEqual(detectLinkTarget("~/docs/notes.md"), { kind: "path", target: "~/docs/notes.md" });
+  assert.deepEqual(detectLinkTarget("file:///E:/Projects/a.rs"), { kind: "path", target: "file:///E:/Projects/a.rs" });
+
+  for (const nonPath of [
+    "git diff ui/foo.ts",
+    "const x = 1",
+    "application/json",
+    "input/output",
+    "@lucide/solid",
+    "v1.0/v2.0",
+    "2026/12/17",
+  ]) {
+    assert.equal(detectLinkTarget(nonPath), null, `expected null for ${nonPath}`);
+  }
+});
+
+test("renderMarkdown makes inline-code paths clickable without duplicating links inside anchors", () => {
+  const inlineCode = renderMarkdown("Check `ui/screens/session/chat/Message.tsx:42` and `git status`.");
+  assert.match(inlineCode, /<code data-link="ui\/screens\/session\/chat\/Message\.tsx:42" data-link-kind="path" tabindex="0" role="link"/);
+  assert.match(inlineCode, /<code>git status<\/code>/);
+
+  const nested = renderMarkdown("[`Message.tsx`](ui/screens/session/chat/Message.tsx)");
+  assert.match(nested, /<a href="ui\/screens\/session\/chat\/Message\.tsx" data-link="ui\/screens\/session\/chat\/Message\.tsx" data-link-kind="path"/);
+  assert.match(nested, /<code>Message\.tsx<\/code><\/a>/);
+});
+
+test("renderMarkdown linkifies plain-text local paths including leading-slash Windows drives", () => {
+  const html = renderMarkdown("See /E:/Projects/DliteLoom/ui/app.ts:12, and ui/shared/tokens/theme.css.ts.");
+  assert.match(html, /data-link="\/E:\/Projects\/DliteLoom\/ui\/app\.ts:12"/);
+  assert.match(html, /data-link="ui\/shared\/tokens\/theme\.css\.ts"/);
+  assert.match(html, /<\/a>, and /);
+  assert.match(html, /<\/a>\.<\/p>/);
+});
+
+test("renderMarkdown preserves bold emphasis markup", () => {
+  const html = renderMarkdown("This is **important** and ~~removed~~.");
+  assert.match(html, /<strong>important<\/strong>/);
+  assert.match(html, /<s>removed<\/s>/);
+});
+
+test("renderMarkdown handles pathological slash-heavy input without stalling", () => {
+  const tricky = "a/".repeat(2000) + "notapath " + "///".repeat(500) + " ui/app.ts";
+  const start = performance.now();
+  const html = renderMarkdown(tricky);
+  const elapsed = performance.now() - start;
+  assert.match(html, /data-link="ui\/app\.ts"/);
+  assert.ok(elapsed < 500, `took too long: ${elapsed}ms`);
+});

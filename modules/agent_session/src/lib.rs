@@ -428,18 +428,31 @@ where
         if target.is_empty() {
             return false;
         }
+        let decoded = percent_decode_utf8(target);
+        let candidates: Vec<&str> = std::iter::once(target)
+            .chain(decoded.as_deref())
+            .collect();
         // Inside JSON the target is written escaped (a Windows path's backslashes doubled).
-        let quoted = serde_json::to_string(target).unwrap_or_default();
-        let escaped = &quoted[1..quoted.len() - 1];
+        let escaped: Vec<String> = candidates
+            .iter()
+            .filter_map(|c| serde_json::to_string(c).ok())
+            .map(|q| q[1..q.len() - 1].to_owned())
+            .collect();
         let inner = shared.lock();
         let history = &inner.history;
         history.turns.iter().map(|t| &**t).chain(history.live.as_ref())
             .flat_map(|t| &t.entries)
             .any(|entry| match entry {
-                AgentEntry::User { text, files } => text.contains(target) || files.iter().any(|f| f == target),
-                AgentEntry::Message { text } | AgentEntry::Thought { text } => text.contains(target),
-                AgentEntry::Tool { call, .. } => call.to_string().contains(escaped),
-                AgentEntry::Plan { entries } => entries.to_string().contains(escaped),
+                AgentEntry::User { text, files } => candidates.iter().any(|c| text.contains(c) || files.iter().any(|f| f == c)),
+                AgentEntry::Message { text } | AgentEntry::Thought { text } => candidates.iter().any(|c| text.contains(c)),
+                AgentEntry::Tool { call, .. } => {
+                    let s = call.to_string();
+                    escaped.iter().any(|e| s.contains(e.as_str()))
+                }
+                AgentEntry::Plan { entries } => {
+                    let s = entries.to_string();
+                    escaped.iter().any(|e| s.contains(e.as_str()))
+                }
                 _ => false,
             })
     }
@@ -1130,4 +1143,25 @@ where
             return;
         }
     }
+}
+
+fn percent_decode_utf8(input: &str) -> Option<String> {
+    if !input.contains('%') {
+        return None;
+    }
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }

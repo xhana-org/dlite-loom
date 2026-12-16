@@ -561,7 +561,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             if !core.agents.mentions(&a.tab, &a.target) {
                 return Err(json!("link"));
             }
-            done(loom_file::terminal_link(&a.target))
+            let dir = core.agents.status(&a.tab).map(|s| s.directory.clone());
+            done(loom_file::terminal_link_in(&a.target, dir.as_deref()))
         }
         // A file from the device's picker, saved into the project; its path goes with a prompt.
         "agent_attach" => {

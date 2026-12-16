@@ -55,6 +55,16 @@ export const vars = createThemeContract({
     focus: null,
     ink: null,
   },
+  /** Dedicated prose tokens for AI Markdown output (independent of UI state colors). */
+  markdown: {
+    strong: null,
+    link: null,
+    code: null,
+    heading: null,
+    marker: null,
+    quote: null,
+    del: null,
+  },
   icon: { sm: null, md: null, lg: null },
   /** Tailwind border-* widths: key = px. */
   stroke: { 1: null, 2: null, 4: null },

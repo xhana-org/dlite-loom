@@ -21,6 +21,7 @@ import type { Project } from "../../../services/bake";
 import type { SourcePreview } from "../../../services/terminal";
 import { can, watchStatus } from "../../../services/host";
 import { scheduleResetAlert } from "../../../services/push";
+import { browseFolder } from "../../../shared/components/FolderPicker";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "./agentRegistry";
@@ -303,13 +304,18 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  /** A link or path from the conversation: a web page opens in the browser, a file as a preview. */
+  /** A link or path from the conversation: a web page opens in the browser, a folder opens the folder browser, a file previews. */
   async function openLink(target: string) {
     if (openingLink) return;
     openingLink = true;
     try {
       const preview = await openAgentLink(options.tab(), target);
-      if (preview) setSource(() => preview);
+      if (preview?.kind === "dir") {
+        const picked = await browseFolder(preview.path);
+        if (picked) options.openProject?.(picked[0], picked[1]);
+      } else if (preview) {
+        setSource(() => preview);
+      }
     } catch (e) {
       setError(() => (errors[String(e)] ?? errors.link!) + "  " + target);
     } finally {
