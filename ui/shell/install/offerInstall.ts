@@ -1,7 +1,7 @@
 import { currentStatus } from "../../services/host";
 import { native } from "../../services/native";
-import { installed, installWay, watchInstall } from "../../shell/platform/install";
-import { apple } from "../../shell/platform/iosShareSheet";
+import { installed, installWay, watchInstall } from "../../shared/platform/install";
+import { apple } from "../../shared/platform/iosShareSheet";
 import { createSignal } from "solid-js";
 import { closeDialog, openDialog, openedDialog } from "../../shared/interactions/dialog";
 import { buildInstallDialog, type InstallDialogContext } from "../../shared/interactions/dialogs";

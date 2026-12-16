@@ -195,9 +195,8 @@ export function reorder(n: DocumentNode, index: number, delta: number) {
   if (item) n.stack.splice(target, 0, item);
 }
 
-export function kindLabel(kind: Kind) {
-  return kind === "Shared" ? "Skill" : kind === "SharedSkill" ? "Shared Skill" : kind;
-}
+export { kindLabel } from "../../../shared/nodeLabels.ts";
+import { kindLabel } from "../../../shared/nodeLabels.ts";
 
 /** Kinds that stack under a host instead of standing alone. */
 export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>

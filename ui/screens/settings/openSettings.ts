@@ -8,7 +8,7 @@ import {
   installWay,
   watchInstall,
   type InstallWay,
-} from "../../shell/platform/install";
+} from "../../shared/platform/install";
 import type { AppInstallContext } from "../../shared/interactions/dialogs";
 import {
   pushSubscribed,

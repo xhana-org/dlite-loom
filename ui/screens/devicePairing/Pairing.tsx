@@ -1,7 +1,7 @@
 import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 import { call, easyShareLink, easyTicket, signIn, viaEasy, type Scope } from "../../services/host";
 import { LinkPaste } from "./EasyLink";
-import { installWay, watchInstall, type InstallWay } from "../../shell/platform/install";
+import { installWay, watchInstall, type InstallWay } from "../../shared/platform/install";
 import * as css from "./Pairing.css";
 
 // Registering this device: the desktop shows a 6-digit code (or, over Easy Connect, the QR link

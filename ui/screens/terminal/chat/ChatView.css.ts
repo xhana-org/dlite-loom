@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../../shared/tokens/responsive";
+import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, stroke, space, size, motion, zIndex, container } = vars;
@@ -83,7 +84,7 @@ globalStyle(`${status} [role=status]::before`, {
 });
 globalStyle(`${status} [data-active=yes]::before`, {
   background: color.accent,
-  boxShadow: `0 0 0 ${space[1]} color-mix(in srgb, ${color.accent} 12%, transparent)`,
+  boxShadow: `0 0 0 ${space[1]} ${tint(color.accent, 12)}`,
 });
 
 export const current = style({
@@ -104,7 +105,7 @@ export const outgoing = style({
   padding: `${space[3]} ${space[4]} ${space[3]}`,
   borderRadius: `${radius["2xl"]} ${radius.sm} ${radius["2xl"]} ${radius["2xl"]}`,
   background: color.selected,
-  border: stroke[1] + " solid color-mix(in srgb, " + color.accent + " 40%, transparent)",
+  border: `${stroke[1]} solid ${tint(color.accent, 40)}`,
   whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
 });

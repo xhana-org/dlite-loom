@@ -1,0 +1,217 @@
+import type { SettingKey, SettingRule, SettingValues } from "../../../services/settings";
+import { GROUPS, type Row } from "../../settingsCatalog.ts";
+import type { DialogItem } from "../dialog";
+import { closeButton, type DialogSpecs } from "./shared.ts";
+
+// ── 설정 ──────────────────────────────────────────────────────────────────────
+
+/** 설정 창 문맥 — 값·한도는 백엔드(core/policy) 것이다. */
+export interface SettingsDialogContext {
+  values: SettingValues;
+  /** 키별 한도와 기본값. 앱 밖(브라우저 미리보기)이나 읽기 전에는 비어 있다. */
+  rules: SettingRule[];
+  problem: "FORMAT" | "READ" | null;
+  /** 마지막 저장 실패 글(없으면 ""). */
+  failure: string;
+  save: (key: SettingKey, value: number | boolean) => void;
+  notify: NotifyContext;
+  /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
+  app: AppInstallContext | null;
+  close: () => void;
+}
+
+/** 모바일 섹션의 앱 설치 칸 문맥. installed = 홈 화면 앱으로 열림, prompt = 브라우저 설치 창, steps = 따라 할 순서. */
+export interface AppInstallContext {
+  way: "installed" | "prompt" | "steps";
+  steps: readonly string[];
+  install: () => void;
+}
+
+function appItems(app: AppInstallContext): DialogItem[] {
+  if (app.way === "installed")
+    return [
+      {
+        kind: "note",
+        id: "app",
+        label: "앱",
+        text: "홈 화면 앱으로 열려 있어요.",
+      },
+    ];
+  if (app.way === "prompt")
+    return [
+      {
+        kind: "button",
+        id: "app",
+        label: "홈 화면에 추가",
+        primary: true,
+        run: app.install,
+        title: "이 기기에 DliteLoom 앱을 설치해요.",
+      },
+    ];
+  return [
+    {
+      kind: "note",
+      id: "app",
+      label: "홈 화면에 추가",
+      text: "아래 순서로 이 기기에 앱을 설치할 수 있어요. 이미 설치했다면 홈 화면의 DliteLoom 아이콘으로 여세요.",
+    },
+    ...app.steps.map(
+      (step, i): DialogItem => ({
+        kind: "note",
+        id: `app-step-${i}`,
+        text: `${i + 1}. ${step}`,
+      }),
+    ),
+  ];
+}
+export type SettingsDialogItemId = "close" | "problem";
+export type SettingsDialogSectionId = "groups" | "mobile" | "notify";
+
+/** 알림 칸 문맥. */
+export interface NotifyContext {
+  /** 데스크톱 창이면 시험 알림이 연결된 모든 기기로 간다. */
+  desktop: boolean;
+  /** 이 화면에서 받을 수 있는지. */
+  support: "ok" | "unsupported" | "denied";
+  /** 이 기기가 받고 있는지(모르면 null). */
+  subscribed: boolean | null;
+  busy: boolean;
+  /** 마지막 동작의 결과 글(없으면 ""). */
+  result: string;
+  toggle: (on: boolean) => void;
+  test: () => void;
+}
+
+function notifyItems(n: NotifyContext): DialogItem[] {
+  const items: DialogItem[] = [];
+  if (n.support === "ok")
+    items.push({
+      kind: "choice",
+      id: "notify-here",
+      label: "현재 기기에서 알림 활성화",
+      hint: "활성화할 디바이스에서 알림을 허용해주세요",
+      options: [
+        { value: "off", label: "끔" },
+        { value: "on", label: "켬" },
+      ],
+      value: n.subscribed ? "on" : "off",
+      pick: (value) => n.toggle(value === "on"),
+    });
+  else if (!n.desktop)
+    items.push({
+      kind: "note",
+      id: "notify-here",
+      label: "현재 기기에서 알림 활성화",
+      tone: "muted",
+      text:
+        n.support === "denied"
+          ? "알림이 차단돼 있어요. 홈 화면의 앱 아이콘을 길게 눌러 앱 정보 → 알림에서 허용한 뒤 다시 열어 주세요(브라우저에서 열었다면 브라우저의 사이트 설정에서)."
+          : "이 브라우저에서는 알림을 받을 수 없어요. iPhone·iPad는 홈 화면에 추가한 앱으로 열어 주세요.",
+    });
+  items.push({
+    kind: "button",
+    id: "notify-test",
+    label: n.busy ? "보내는 중…" : "테스트 알림 전송",
+    disabled: n.busy,
+    run: n.test,
+    title: n.desktop
+      ? "알림을 켠 모든 기기로 시험 알림을 보내요."
+      : "이 기기로 시험 알림을 보내요.",
+  });
+  if (n.result)
+    items.push({ kind: "note", id: "notify-result", text: n.result });
+  return items;
+}
+
+const PROBLEMS = {
+  FORMAT:
+    "settings.json 형식이 깨져 있어 기본값을 보여줘요. 하나라도 바꾸면 새 파일로 저장해요.",
+  READ: "settings.json을 읽지 못해 기본값을 보여줘요. 하나라도 바꾸면 새로 저장해요.",
+} as const;
+
+function settingItem(row: Row, ctx: SettingsDialogContext): DialogItem {
+  const rule = ctx.rules.find((r) => r.key === row.key);
+  if (!rule)
+    return {
+      kind: "note",
+      id: row.key,
+      label: row.label,
+      hint: row.hint,
+      text: "불러오는 중…",
+    };
+  if (rule.kind === "count" && row.steps)
+    return {
+      kind: "choice",
+      id: row.key,
+      label: row.label,
+      hint: row.hint,
+      options: row.steps.map((label, i) => ({ value: String(rule.min + i), label })),
+      value: String(ctx.values[row.key]),
+      pick: (value) => ctx.save(row.key, Number(value)),
+    };
+  if (rule.kind === "count")
+    return {
+      kind: "count",
+      id: row.key,
+      label: row.label,
+      hint: row.hint,
+      unit: row.unit,
+      min: rule.min,
+      max: rule.max,
+      fallback: rule.default,
+      value: ctx.values[row.key] as number,
+      save: (value) => ctx.save(row.key, value),
+    };
+  const [off, on] = row.choices ?? ["끔", "켬"];
+  return {
+    kind: "choice",
+    id: row.key,
+    label: row.label,
+    hint: row.hint,
+    options: [
+      { value: "off", label: off },
+      { value: "on", label: on },
+    ],
+    value: ctx.values[row.key] ? "on" : "off",
+    pick: (value) => ctx.save(row.key, value === "on"),
+  };
+}
+
+export const SETTINGS_DIALOG_SPECS: DialogSpecs<
+  SettingsDialogItemId,
+  SettingsDialogSectionId,
+  SettingsDialogContext
+> = {
+  items: {
+    close: (ctx) => closeButton(ctx.close),
+    problem: (ctx) =>
+      ctx.problem
+        ? {
+            kind: "note",
+            id: "problem",
+            tone: "warn",
+            text: PROBLEMS[ctx.problem],
+          }
+        : null,
+  },
+  sections: {
+    groups: (ctx) =>
+      GROUPS.map((group) => ({
+        id: group.id,
+        title: group.title,
+        icon: group.icon,
+        items: group.rows.map((row) => settingItem(row, ctx)),
+      })),
+    mobile: (ctx) =>
+      ctx.app
+        ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }
+        : null,
+    notify: (ctx) => ({
+      id: "notify",
+      title: "알림",
+      icon: "notify",
+      items: notifyItems(ctx.notify),
+    }),
+  },
+  status: (ctx) => ctx.failure || undefined,
+};

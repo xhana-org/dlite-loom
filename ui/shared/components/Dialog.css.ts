@@ -1,4 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { mix, tint } from "../tokens/color";
 import { vars } from "../tokens/theme.css";
 import { responsive } from "../tokens/responsive";
 
@@ -6,13 +7,11 @@ const { color, font, radius, shadow, space, stroke, container, size, layout, mot
 
 // 모든 다이얼로그의 한 벌 모양 — 사이드바와 같은 말투: 옅게 가라앉은 바탕, 둥근 카드에 묶인 줄,
 // 제목 뒤로 흐르는 가는 선, 강조색 그림, 고른 줄은 옅은 채움.
-const tint = (color: string, amount: number) =>
-  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 const hover = tint(color.text, 5);
 const soft = tint(color.text, 6);
 const divide = `${stroke[1]} solid ${tint(color.text, 8)}`;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
-const sunken = `color-mix(in srgb, ${color.surface} 45%, ${color.bg})`;
+const sunken = mix(color.surface, 45, color.bg);
 const compact = responsive.compact;
 
 const base = {

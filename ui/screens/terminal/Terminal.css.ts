@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../shared/tokens/responsive";
+import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, radius, stroke, space, motion, zIndex } = vars;
@@ -99,7 +100,7 @@ export const dropHint = style({
   border: stroke[2] + " dashed " + color.accent,
   color: color.text,
   fontSize: font.size.sm,
-  background: "color-mix(in srgb, " + color.bg + " 72%, transparent)",
+  background: tint(color.bg, 72),
 });
 
 export const viewTools = style({

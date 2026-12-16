@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
 import { catalogModels, chatRoles, modelKey, chatSelection, STANDALONE } from "../../../screens/terminal/session/newChat.ts";
-import { GROUPS } from "../../../screens/settings/catalog.ts";
+import { GROUPS } from "../../settingsCatalog.ts";
 
 const button = (id) => () => ({ kind: "button", id, label: id, run() {} });
 const none = () => null;

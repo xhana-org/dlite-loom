@@ -1,9 +1,9 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
+import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, shadow, space, stroke, container, icon, motion } = vars;
-const tint = (c: string, amount: number) => `color-mix(in srgb, ${c} ${amount}%, transparent)`;
 
 export const panel = style({
   width: container.md,
@@ -51,7 +51,7 @@ export const badge = style({
   width: "2.5em",
   height: "2.5em",
   borderRadius: radius.xl,
-  background: "color-mix(in srgb, currentColor 14%, transparent)",
+  background: tint("currentColor", 14),
 });
 globalStyle(`${badge} > svg`, { width: icon.lg, height: icon.lg });
 

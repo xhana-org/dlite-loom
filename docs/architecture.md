@@ -337,7 +337,6 @@
 
 ## 7. 원격 접근 & 알림
 
-> 설계 근거: `docs/ZeroAppArchitecture.md` Phase 1·2
 > 관련 크레이트: `integrations/web_host`(Axum HTTP/WS), `integrations/tailscale`, `integrations/nostr_signal`, `integrations/rtc_host`(webrtc-rs), `integrations/web_push`, `modules/remote_access`, `modules/push`, `app/host`
 
 ### 연결 방식 및 서버 바인딩

@@ -1,5 +1,5 @@
-import type { SettingKey } from "../../services/settings";
-import type { DialogIcon } from "../../shared/interactions/dialog";
+import type { SettingKey } from "../services/settings";
+import type { DialogIcon } from "./interactions/dialog";
 
 /** One row on the settings screen (interactions/dialogs builds its field). Limits and defaults are the backend's (core/policy KEYS). */
 export type Row = {

@@ -1,4 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 import { terminalRatioVar } from "../Terminal.css";
 
@@ -19,7 +20,7 @@ export const message = style({
       padding: `${space[3]} ${space[4]} ${space[3]}`,
       borderRadius: `${radius["2xl"]} ${radius.sm} ${radius["2xl"]} ${radius["2xl"]}`,
       background: color.selected,
-      border: stroke[1] + " solid color-mix(in srgb, " + color.accent + " 40%, transparent)",
+      border: `${stroke[1]} solid ${tint(color.accent, 40)}`,
     },
     "&[data-kind=prompt]": {
       padding: `${space[1.5]} 0`,

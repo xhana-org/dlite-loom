@@ -1,27 +1,16 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
-import {
-  INSTALL_DIALOG_SPECS,
-  QUOTA_DIALOG_SPECS,
-  REMOTE_DIALOG_SPECS,
-  SETTINGS_DIALOG_SPECS,
-  type DialogSpecs,
-  type InstallDialogContext,
-  type InstallDialogItemId,
-  type InstallDialogSectionId,
-  type QuotaDialogContext,
-  type QuotaDialogItemId,
-  type QuotaDialogSectionId,
-  type RemoteDialogContext,
-  type RemoteDialogItemId,
-  type RemoteDialogSectionId,
-  type SettingsDialogContext,
-  type SettingsDialogItemId,
-  type SettingsDialogSectionId,
-} from "./items.ts";
+import { INSTALL_DIALOG_SPECS, type InstallDialogContext, type InstallDialogItemId, type InstallDialogSectionId } from "./install.ts";
+import { QUOTA_DIALOG_SPECS, type QuotaDialogContext, type QuotaDialogItemId, type QuotaDialogSectionId } from "./quota.ts";
+import { REMOTE_DIALOG_SPECS, type RemoteDialogContext, type RemoteDialogItemId, type RemoteDialogSectionId } from "./remote.ts";
+import { SETTINGS_DIALOG_SPECS, type SettingsDialogContext, type SettingsDialogItemId, type SettingsDialogSectionId } from "./settings.ts";
+import type { DialogSpecs } from "./shared.ts";
 
-export { parseCount } from "./items.ts";
-export type { AppInstallContext, InstallDialogContext, QuotaDialogContext, RemoteDialogContext, SettingsDialogContext } from "./items.ts";
-export { exposeProblem, SCOPES } from "./items.ts";
+export { parseCount } from "./shared.ts";
+export type { AppInstallContext, SettingsDialogContext } from "./settings.ts";
+export type { QuotaDialogContext } from "./quota.ts";
+export type { RemoteDialogContext } from "./remote.ts";
+export type { InstallDialogContext } from "./install.ts";
+export { exposeProblem, SCOPES } from "./remote.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
 // 띄우고 닫는 기계장치는 ../dialog.ts, 그리는 껍데기는 dialog/Dialog.tsx 하나다.

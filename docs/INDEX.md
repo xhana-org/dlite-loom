@@ -21,9 +21,8 @@
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
         /sidebar : 좌측 워크스페이스·탭 사이드바 섹션(Sidebar.tsx) 및 배치 순수 함수(workspaces.ts)
-        /footer : 하단 메인 푸터 섹션(StatusBar.tsx — 에이전트 사용량 상태바, format.ts)
+        /footer : 하단 메인 푸터 섹션(StatusBar.tsx — 에이전트 사용량 상태바)
         /install : 브라우저 홈 화면 추가 제안(offerInstall.ts)
-        /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
     /screens/devicePairing : 미등록 기기 페어링 코드 입력(Pairing.tsx) 및 Easy Connect 링크 붙여넣기(EasyLink.tsx)
     /screens/terminal : 터미널·채팅 세션 화면(Terminal.tsx 조립 셸, labels.ts, StartupMenuDialog.tsx, ReportsBanner.tsx, SourcePreview.tsx)
         /chat : 채팅 화면(ChatView.tsx, Message.tsx, Composer.tsx, StartPanel.tsx, ModelPicker.tsx, attachments.ts)
@@ -37,14 +36,15 @@
         /exportDialog : 내보내기 사전 진단 및 일괄 쓰기(ExportDialog.tsx, target.ts)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, models.ts, routingSample.ts)
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx)
-    /screens/settings : 설정 다이얼로그 진입(openSettings.ts) 및 항목 카탈로그(catalog.ts)
+    /screens/settings : 설정 다이얼로그 진입(openSettings.ts)
     /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인·기기 관리 다이얼로그(openRemote.ts)
     /shared : 2개 이상 화면·섹션이 공유하는 자산
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, Tooltip)
         /state : 앱 전역 설정 스토어(settings.ts)
-        /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, dialogs/, menus/)
-        /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, responsive.ts, startup.ts)
-        /gitFormat.ts : Git 상태·오류 문구 포매터(git 화면·terminal 시작 패널 공용)
+        /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, dialogs/{index,shared,settings,quota,remote,install}.ts, menus/)
+        /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
+        /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
+        /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeLabels.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
     /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, git.ts, quota.ts, settings.ts, bake.ts, bundle.ts, external.ts, files.ts, usage.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
@@ -52,6 +52,7 @@
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
+    /terminal-pipeline.md : 터미널 → UI 래핑·중계·버퍼 파이프라인 현재 코드 기준 단일 문서
     /ui : 프론트엔드 메타 헌법서
         /UI-Architecture.md : FSA 대칭 UI 아키텍처·Solid 2.0 제약·스타일링·프리즈 진단 단일 문서
     /INDEX.md : 본 문서

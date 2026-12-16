@@ -5,12 +5,11 @@ import {
   style,
   type GlobalStyleRule,
 } from "@vanilla-extract/css";
+import { mix, tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
 
-const tint = (color: string, amount: number) =>
-  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 const hover = tint(color.text, 5);
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 
@@ -22,7 +21,7 @@ export const sidebar = style({
   width: layout.sidebar,
   flex: `0 0 ${layout.sidebar}`,
   borderRight: stroke[1] + " solid " + color.border,
-  background: `color-mix(in srgb, ${color.surface} 35%, ${color.bg})`,
+  background: mix(color.surface, 35, color.bg),
   fontSize: font.size.xs,
   userSelect: "none",
   "@media": {
@@ -321,7 +320,7 @@ export const workerLed = style({
   marginInlineStart: space[2],
   marginInlineEnd: `calc((${size[8]} - ${size[2]}) / 2)`,
   borderRadius: radius.full,
-  color: `color-mix(in srgb, ${color.mint} 70%, ${color.accent})`,
+  color: mix(color.mint, 70, color.accent),
   background: "currentColor",
   boxShadow: `0 0 0 ${stroke[4]} ${tint("currentColor", 18)}`,
 });

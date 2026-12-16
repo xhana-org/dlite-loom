@@ -76,6 +76,14 @@ screens/<screen>/
 
 **3-3 (포커스 기반 키 라우팅)** 같은 키가 영역마다 다르게 동작할 때 선택 상태로 분기하지 않고 **포커스 스코프 생몰**로 라우팅한다. `onFocusOut`에서는 반드시 `!el?.contains(e.relatedTarget as Node | null)`로 내부 이동을 걸러낸다.
 
+**3-4 (Blueprint-Spec-Mechanism 선언형 조립 패턴)** 우클릭 메뉴(`contextMenu`)·표준 모달(`dialog`)처럼 앱 전역에서 반복되는 오버레이 UI는 반드시 3단으로 분리한다:
+1. **기계장치(Mechanism):** `shared/interactions/<name>.ts` + `shared/components/<Name>.tsx` — 화면에 하나만 띄우기·위치 보정·키보드 이동·닫기만 담당하며, 어떤 항목이 존재하는지 모른다.
+2. **설계도·조립기(Blueprint + `assemble`):** `index.ts` — 앱 전역 목록을 선언적 ID 배열(`["edit", "|", "delete"]`)로 모아두고, 유일한 순수 조립기 `assemble()`이 `null` 생략과 빈 구분선/빈 섹션 제거를 기계적으로 처리한다.
+3. **항목 사전(Specs):** 도메인별 순수 함수 파일(`(ctx) => Entry | null`)로 분리한다(단일 거대 파일 금지).
+   - `run`·`pick`·`save`는 **반드시 1줄**(화면 핸들러 1회 호출)로 유지한다.
+   - 조건 미충족 시 `null`을 반환해 항목을 생략한다(회색 비활성 남용 금지).
+   - 단축키와 메뉴 안내는 단일 데이터 소스(예: `GRAPH_KEYS`)를 공유하고, 조립 로직은 DOM 없이 `node --test`로 단위 검증한다.
+
 ---
 
 ## Chapter 4. Solid 2.0 Runtime Traps & Freeze Defense
@@ -111,19 +119,39 @@ screens/<screen>/
 
 ---
 
-## Chapter 5. Styling & Strings
+## Chapter 5. Styling, Design Tokens & Strings
 
 **5-1 (1:1 Co-location & 단일 스타일 소유권)**
 - 모든 `<Component>.tsx`는 같은 폴더의 `<Component>.css.ts` 하나만 import한다(`ui/componentStyles.test.mjs` 기계 검증).
 - 인라인 `style` prop 금지.
 - **단일 스타일 소유권:** 한 요소(예: `Message`의 `<article>`)의 스타일을 부모 `.css.ts`와 자식 `.css.ts`에 나눠 쓰지 않는다.
 
-**5-2 (토큰 & 반응형)**
-- 색상·글자 크기 리터럴 금지 — `ui/shared/tokens/theme.css.ts`의 `vars.*`만 사용한다.
-- 색상 투명도는 `rgb(from ... / <alpha>)` 상대 색상 문법을 사용한다(`color-mix()` 지양).
+**5-2 (디자인 토큰 강제 & 속성-그룹 1:1 매핑)**
+색상·크기·간격·두께·레이어 리터럴을 금지한다. 모든 값은 `ui/shared/tokens/contract.css.ts`의 `vars.*`로만 쓰며, 그룹 선택은 판단이 아니라 CSS 속성으로 기계 결정한다:
+
+| CSS 속성 | 필수 토큰 그룹 | 비고 |
+|---|---|---|
+| `padding`, `margin`, `gap`, `inset/top/right/bottom/left` | `vars.space.*` | `appearance.textSize` 연동 |
+| 컨트롤·행·히트 영역 `width`/`height` | `vars.size.*` | 반응형 유동 스케일 |
+| `svg` 아이콘·체크박스 크기 | `vars.icon.*` | `appearance.textSize` 연동 |
+| 다이얼로그·시트·팝오버·본문 폭 | `vars.container.*` | `min(px, 92vw)` 캡 내장 |
+| 앱 고유 영역 폭(사이드바·컴포저 등) | `vars.layout.*` | 다중 파일 공유 영역만 |
+| `border`/`outline`/`ring` 두께 | `vars.stroke.*` | `1`, `2`, `4` |
+| `z-index` / `border-radius` / `font-size` / `font-weight` | `vars.zIndex.*` / `vars.radius.*` / `vars.font.size.*` / `vars.font.weight.*` | `font.size`는 `textSize` 연동 |
+
+- **접근성 연동:** `appearance.textSize` 설정이 `font.size.*`, `icon.*`, `space.*`를 한 묶음으로 스왑하므로 리터럴 `px`는 접근성 설정을 깨뜨린다(예외: 터미널 뷰의 `terminal.fontSize`와 상대 의도 단위 `em`/`%`/`vw`/`dvh`).
+- **없는 단계가 필요하면** 리터럴을 쓰지 말고 사람과 합의해 토큰을 추가한다.
+
+**5-3 (색상 의미 계약 & 혼합 규칙)**
+- **표면 층위:** `bg`(앱 바탕) · `surface`(패널·카드) · `raised`(메뉴·팝오버·토스트·칩) · `hover` · `active`(현재 항목, `focus` 텍스트와 짝) · `selected`(선택된 콘텐츠).
+- **경계선:** `border`(영역·패널·카드·다이얼로그·메뉴 경계) vs `line`(입력칸·버튼·드롭다운·힌트 테두리).
+- **텍스트·신호:** `text` · `textMuted` · `ink`(accent/focus 배경 위 텍스트) · `accent`(유일한 강조색) · `focus` · `danger`(오류·파괴적 동작).
+- **데이터 전용 색상:** `gold`·`violet`·`mint`는 데이터 카테고리(신택스·git 상태·노드 종류) 전용이며 UI 상태에 쓰지 않는다(`gold`만 경고 겸용).
+- **`vars.panel.*`, `vars.contrast.*` 직접 참조 금지** (`panelColors`와 `[data-contrast]`가 `color.*`를 스왑한다).
+- **투명도·색상 혼합:** 컴포넌트 `.css.ts`에 `color-mix()`를 직접 쓰지 말고 `ui/shared/tokens/color.ts`의 `tint(color, percent)`(투명도) · `mix(a, percent, b)`(토큰 간 혼합) 단일 헬퍼만 사용한다.
 - 전역 스타일(`globalStyle`)은 `ui/shell/global.css.ts` 1곳에 한정한다.
 
-**5-3 (문자열 & i18n 경계)**
+**5-4 (문자열 & i18n 경계)**
 - 백엔드 발신 사용자 문자열은 **키/코드 + 파라미터**로만 받고, 표시 문구 매핑은 UI가 소유한다.
 - i18n 도입 유예 중에는 가짜 딕셔너리(`t.xxx`)를 선제 생성하지 않고 리터럴로 쓰되, 동적 값은 템플릿 리터럴 대신 JSX 형제 노드(`{count}개 항목`)로 분리한다.
 - 개발은 한국어로 진행하되, 추후 json 마이그레이션 이후, json파일로 번역본을 관리한다. 따라서 백엔드계층에는 한국어가 남아선 안되며, tsx, ts에 하드코딩 하도록 한다.

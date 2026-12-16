@@ -1,7 +1,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { quotaSnapshot, refreshQuota, type QuotaReport } from "../../services/quota";
 import { changeSetting, setting } from "../../shared/state/settings";
-import { ERRORS, level, percent, span, visible } from "./format";
+import { ERRORS, level, percent, span, visible } from "../../shared/quotaFormat";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildQuotaDialog } from "../../shared/interactions/dialogs";
 import * as css from "./StatusBar.css";

@@ -1,4 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, shadow, space, size, container } = vars;
@@ -148,7 +149,7 @@ export const previewFile = style({
   display: "grid",
   placeItems: "center",
   color: color.accent,
-  background: `color-mix(in srgb, ${color.text} 6%, transparent)`,
+  background: tint(color.text, 6),
 });
 
 globalStyle(`${footer} ${previews} button`, {
@@ -216,7 +217,6 @@ globalStyle(`${footer} ${compose} > button.${attach}:enabled:hover`, {
 });
 
 // The attach menu reads like the settings list: tinted icon chips in one rounded card.
-const tint = (base: string, amount: number) => `color-mix(in srgb, ${base} ${amount}%, transparent)`;
 export const attachMenu = style({
   position: "fixed",
   inset: "auto",
