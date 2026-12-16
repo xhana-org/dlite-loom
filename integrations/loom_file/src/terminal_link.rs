@@ -1,3 +1,4 @@
+use super::preview::{self, FormatStrategy, SpreadsheetData};
 use base64::Engine;
 use regex::Regex;
 use serde::Serialize;
@@ -15,6 +16,9 @@ pub enum PreviewKind {
     Text,
     Image,
     Dir,
+    Model,
+    Spreadsheet,
+    Pdf,
 }
 
 #[derive(Serialize)]
@@ -26,21 +30,8 @@ pub struct SourcePreview {
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     mime: Option<String>,
-}
-
-fn image_mime(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "gif" => Some("image/gif"),
-        "webp" => Some("image/webp"),
-        "svg" => Some("image/svg+xml"),
-        "bmp" => Some("image/bmp"),
-        "ico" => Some("image/x-icon"),
-        "avif" => Some("image/avif"),
-        _ => None,
-    }
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sheet: Option<SpreadsheetData>,
 }
 
 static POSITION: LazyLock<Regex> = LazyLock::new(|| {
@@ -200,66 +191,155 @@ pub fn terminal_link_in(raw: &str, base: Option<&Path>) -> super::Result<Option<
     }
     let (path, line, column) = location(raw, base)?;
     let info = path.metadata().map_err(|_| "path")?;
+    let display_path = path.to_string_lossy().into_owned();
     if info.is_dir() {
         return Ok(Some(SourcePreview {
             kind: PreviewKind::Dir,
-            path: path.to_string_lossy().into_owned(),
+            path: display_path,
             line: 1,
             column: None,
             text: String::new(),
             mime: None,
+            sheet: None,
         }));
     }
     if !info.is_file() {
         return Err("path");
     }
-    if let Some(mime) = image_mime(&path) {
-        const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
-        if info.len() > IMAGE_LIMIT {
-            return Err("large");
+    let (strategy, ext) = preview::classify(&path);
+    match strategy {
+        FormatStrategy::ShmcMesh | FormatStrategy::ModelMesh => {
+            const MODEL_LIMIT: u64 = 64 * 1024 * 1024;
+            if info.len() > MODEL_LIMIT {
+                return Err("large");
+            }
+            let meshbin = match strategy {
+                FormatStrategy::ShmcMesh => {
+                    let bytes = std::fs::read(&path).map_err(|_| "path")?;
+                    preview::shmc::unpack_mesh(&bytes).ok_or("binary")?
+                }
+                _ => preview::model::load_mesh_bin(&path, &ext).map_err(|_| "binary")?,
+            };
+            Ok(Some(SourcePreview {
+                kind: PreviewKind::Model,
+                path: display_path,
+                line: 1,
+                column: None,
+                text: base64::engine::general_purpose::STANDARD.encode(meshbin),
+                mime: None,
+                sheet: None,
+            }))
         }
-        let mut bytes = Vec::new();
-        std::fs::File::open(&path)
-            .map_err(|_| "path")?
-            .take(IMAGE_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| "path")?;
-        if bytes.len() as u64 > IMAGE_LIMIT {
-            return Err("large");
+        FormatStrategy::Spreadsheet => {
+            const SHEET_LIMIT: u64 = 32 * 1024 * 1024;
+            if info.len() > SHEET_LIMIT {
+                return Err("large");
+            }
+            let sheet = preview::spreadsheet::preview_spreadsheet(&path).map_err(|_| "binary")?;
+            Ok(Some(SourcePreview {
+                kind: PreviewKind::Spreadsheet,
+                path: display_path,
+                line: 1,
+                column: None,
+                text: String::new(),
+                mime: None,
+                sheet: Some(sheet),
+            }))
         }
-        return Ok(Some(SourcePreview {
-            kind: PreviewKind::Image,
-            path: path.to_string_lossy().into_owned(),
-            line: 1,
-            column: None,
-            text: base64::engine::general_purpose::STANDARD.encode(bytes),
-            mime: Some(mime.to_owned()),
-        }));
+        FormatStrategy::Pdf => {
+            const PDF_LIMIT: u64 = 16 * 1024 * 1024;
+            if info.len() > PDF_LIMIT {
+                return Err("large");
+            }
+            let bytes = std::fs::read(&path).map_err(|_| "path")?;
+            if !bytes.starts_with(b"%PDF") {
+                return Err("binary");
+            }
+            Ok(Some(SourcePreview {
+                kind: PreviewKind::Pdf,
+                path: display_path,
+                line: 1,
+                column: None,
+                text: base64::engine::general_purpose::STANDARD.encode(bytes),
+                mime: Some("application/pdf".to_owned()),
+                sheet: None,
+            }))
+        }
+        FormatStrategy::Psd
+        | FormatStrategy::Tiff
+        | FormatStrategy::Eps
+        | FormatStrategy::RawImage
+        | FormatStrategy::SolidCad => {
+            let (img_bytes, mime) = match strategy {
+                FormatStrategy::Psd => (preview::psd::psd_to_png(&path, 1600).map_err(|_| "binary")?, "image/png"),
+                FormatStrategy::Tiff => (preview::tiff_eps::tiff_to_png(&path, 1600).map_err(|_| "binary")?, "image/png"),
+                FormatStrategy::Eps => (preview::tiff_eps::eps_to_png(&path).map_err(|_| "binary")?, "image/png"),
+                FormatStrategy::RawImage => (preview::embedded::raw_embedded_jpeg(&path).map_err(|_| "binary")?, "image/jpeg"),
+                FormatStrategy::SolidCad => preview::embedded::solid_embedded_preview(&path).map_err(|_| "binary")?,
+                _ => unreachable!(),
+            };
+            Ok(Some(SourcePreview {
+                kind: PreviewKind::Image,
+                path: display_path,
+                line: 1,
+                column: None,
+                text: base64::engine::general_purpose::STANDARD.encode(img_bytes),
+                mime: Some(mime.to_owned()),
+                sheet: None,
+            }))
+        }
+        FormatStrategy::NativeImage(mime) => {
+            const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
+            if info.len() > IMAGE_LIMIT {
+                return Err("large");
+            }
+            let mut bytes = Vec::new();
+            std::fs::File::open(&path)
+                .map_err(|_| "path")?
+                .take(IMAGE_LIMIT + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "path")?;
+            if bytes.len() as u64 > IMAGE_LIMIT {
+                return Err("large");
+            }
+            Ok(Some(SourcePreview {
+                kind: PreviewKind::Image,
+                path: display_path,
+                line: 1,
+                column: None,
+                text: base64::engine::general_purpose::STANDARD.encode(bytes),
+                mime: Some(mime.to_owned()),
+                sheet: None,
+            }))
+        }
+        FormatStrategy::Text => {
+            const LIMIT: u64 = 2 * 1024 * 1024;
+            if info.len() > LIMIT {
+                return Err("large");
+            }
+            let mut text = String::new();
+            std::fs::File::open(&path)
+                .map_err(|_| "path")?
+                .take(LIMIT + 1)
+                .read_to_string(&mut text)
+                .map_err(|_| "binary")?;
+            if text.len() as u64 > LIMIT {
+                return Err("large");
+            }
+            if text.contains('\0') {
+                return Err("binary");
+            }
+            Ok(Some(SourcePreview {
+                kind: PreviewKind::Text,
+                path: display_path,
+                line,
+                column,
+                text,
+                mime: None,
+                sheet: None,
+            }))
+        }
     }
-    const LIMIT: u64 = 2 * 1024 * 1024;
-    if info.len() > LIMIT {
-        return Err("large");
-    }
-    let mut text = String::new();
-    std::fs::File::open(&path)
-        .map_err(|_| "path")?
-        .take(LIMIT + 1)
-        .read_to_string(&mut text)
-        .map_err(|_| "binary")?;
-    if text.len() as u64 > LIMIT {
-        return Err("large");
-    }
-    if text.contains('\0') {
-        return Err("binary");
-    }
-    Ok(Some(SourcePreview {
-        kind: PreviewKind::Text,
-        path: path.to_string_lossy().into_owned(),
-        line,
-        column,
-        text,
-        mime: None,
-    }))
 }
 
 #[cfg(windows)]

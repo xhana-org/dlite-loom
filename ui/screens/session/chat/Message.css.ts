@@ -1,6 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
+import { shikiColors } from "../preview/CodePreview.css";
 
 const { color, font, icon, markdown: mdToken, motion, radius, stroke, space } = vars;
 const border = stroke[1] + " solid " + color.border;
@@ -83,6 +84,9 @@ globalStyle(`${markdown} pre`, {
   border,
 });
 globalStyle(`${markdown} pre code`, { padding: 0, background: "none", color: "inherit" });
+for (const [token, tone] of Object.entries(shikiColors)) {
+  globalStyle(`${markdown} pre code [data-syntax="${token}"]`, { color: tone });
+}
 globalStyle(`${markdown} table`, { borderCollapse: "collapse", display: "block", overflowX: "auto" });
 globalStyle(`${markdown} :is(th, td)`, { padding: `${space[1]} ${space[2]}`, border });
 globalStyle(`${markdown} th`, {
@@ -193,8 +197,6 @@ export const toolKind = style({ flexShrink: 0, fontSize: font.size.xs, fontWeigh
 export const diff = style({ margin: `${space[1]} 0` });
 globalStyle(`${diff} figcaption`, { fontFamily: font.family.mono, fontSize: font.size.xs, color: mdToken.link, cursor: "pointer" });
 globalStyle(`${diff} figcaption:hover`, { textDecoration: "underline", textUnderlineOffset: "2px" });
-globalStyle(`${diff} [data-change="-"]`, { color: color.danger });
-globalStyle(`${diff} [data-change="+"]`, { color: color.mint });
 
 export const files = style({
   display: "flex",

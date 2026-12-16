@@ -136,101 +136,6 @@ globalStyle(`${dialog} button.${actionButton} > svg`, {
   height: icon.md,
 });
 
-export const code = style({
-  flex: 1,
-  minHeight: 0,
-  overflow: "auto",
-  background: color.bg,
-  fontFamily: font.family.mono,
-  fontSize: font.size.sm,
-  lineHeight: 1.65,
-  tabSize: 4,
-  userSelect: "text",
-  paddingBlock: space[2.5],
-  WebkitOverflowScrolling: "touch",
-  "@media": {
-    [compact]: {
-      fontSize: font.size.xs,
-      lineHeight: 1.6,
-    },
-  },
-});
-
-const syntax = {
-  "var(--shiki-foreground)": color.text,
-  "var(--shiki-token-link)": color.accent,
-  "var(--shiki-token-string)": color.mint,
-  "var(--shiki-token-comment)": color.textMuted,
-  "var(--shiki-token-constant)": color.accent,
-  "var(--shiki-token-keyword)": color.danger,
-  "var(--shiki-token-parameter)": color.gold,
-  "var(--shiki-token-function)": color.violet,
-  "var(--shiki-token-string-expression)": color.mint,
-  "var(--shiki-token-punctuation)": color.text,
-  "var(--shiki-token-inserted)": color.mint,
-  "var(--shiki-token-deleted)": color.danger,
-  "var(--shiki-token-changed)": color.gold,
-};
-for (const [token, tone] of Object.entries(syntax)) {
-  globalStyle(`${code} [data-syntax="${token}"]`, { color: tone });
-}
-
-export const row = style({
-  display: "grid",
-  gridTemplateColumns: "3.75rem minmax(0, 1fr)",
-  minWidth: "100%",
-  paddingRight: space[4],
-  selectors: {
-    "&[data-current=yes]": {
-      background: tint(color.accent, 12),
-      boxShadow: `inset ${stroke[2]} 0 0 ${color.accent}`,
-    },
-  },
-  "@media": {
-    [compact]: {
-      gridTemplateColumns: "2.75rem minmax(0, 1fr)",
-      paddingRight: space[3],
-    },
-  },
-});
-
-globalStyle(`${code}[data-wrap=no] .${row}`, {
-  width: "max-content",
-});
-
-export const gutter = style({
-  paddingRight: space[3],
-  textAlign: "right",
-  color: color.textMuted,
-  fontVariantNumeric: "tabular-nums",
-  userSelect: "none",
-  opacity: 0.72,
-  "@media": {
-    [compact]: {
-      paddingRight: space[2],
-    },
-  },
-});
-
-export const lineText = style({
-  minWidth: 0,
-  whiteSpace: "pre-wrap",
-  overflowWrap: "anywhere",
-  wordBreak: "break-word",
-});
-
-globalStyle(`${code}[data-wrap=no] .${lineText}`, {
-  whiteSpace: "pre",
-  overflowWrap: "normal",
-  wordBreak: "normal",
-});
-
-globalStyle(`${code} mark`, {
-  background: color.accent,
-  color: color.ink,
-  borderRadius: radius.xs,
-});
-
 export const imageStage = style({
   flex: 1,
   minHeight: 0,
@@ -247,6 +152,49 @@ export const image = style({
   objectFit: "contain",
   borderRadius: radius.md,
   boxShadow: shadow.float,
+});
+
+export const sheetWrap = style({
+  flex: 1,
+  minHeight: 0,
+  overflow: "auto",
+  background: color.bg,
+  padding: space[3],
+  WebkitOverflowScrolling: "touch",
+});
+
+export const sheetTable = style({
+  borderCollapse: "collapse",
+  width: "max-content",
+  minWidth: "100%",
+  fontSize: font.size.xs,
+  fontVariantNumeric: "tabular-nums",
+});
+globalStyle(`${sheetTable} td`, {
+  padding: `${space[1.5]} ${space[2.5]}`,
+  border: `${stroke[1]} solid ${color.border}`,
+  color: color.text,
+  whiteSpace: "nowrap",
+  maxWidth: "36ch",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+globalStyle(`${sheetTable} tr:first-child td`, {
+  background: color.surface,
+  fontWeight: font.weight.semibold,
+  position: "sticky",
+  top: 0,
+});
+globalStyle(`${sheetTable} tr:nth-child(even) td`, {
+  background: tint(color.surface, 45),
+});
+
+export const pdfFrame = style({
+  flex: 1,
+  minHeight: 0,
+  width: "100%",
+  border: "none",
+  background: color.bg,
 });
 
 export const footer = style({

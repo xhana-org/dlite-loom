@@ -1,112 +1,48 @@
+import Box from "@lucide/solid/icons/box";
 import Check from "@lucide/solid/icons/check";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Copy from "@lucide/solid/icons/copy";
 import FileCode from "@lucide/solid/icons/file-code";
+import FileText from "@lucide/solid/icons/file-text";
 import ImageIcon from "@lucide/solid/icons/image";
+import TableIcon from "@lucide/solid/icons/table";
 import TextWrap from "@lucide/solid/icons/text-wrap";
 import X from "@lucide/solid/icons/x";
-import { createCssVariablesTheme, createHighlighterCore, type HighlighterCore, type LanguageRegistration, type ThemedToken } from "shiki/core";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { SourcePreview } from "../../services/terminal";
 import { shouldReduceMotion } from "../../shared/state/settings";
 import { animation } from "../../shared/tokens/theme.css";
+import { CodePreview } from "./preview/CodePreview";
+import { ModelViewport } from "./preview/ModelViewport";
 import * as css from "./SourcePreview.css";
 
-type LangLoader = () => Promise<{ default: LanguageRegistration[] }>;
-
-const LANG_BY_EXT: Record<string, { id: string; load: LangLoader }> = {
-  ts: { id: "typescript", load: () => import("shiki/langs/typescript.mjs") },
-  mts: { id: "typescript", load: () => import("shiki/langs/typescript.mjs") },
-  cts: { id: "typescript", load: () => import("shiki/langs/typescript.mjs") },
-  tsx: { id: "tsx", load: () => import("shiki/langs/tsx.mjs") },
-  js: { id: "javascript", load: () => import("shiki/langs/javascript.mjs") },
-  mjs: { id: "javascript", load: () => import("shiki/langs/javascript.mjs") },
-  cjs: { id: "javascript", load: () => import("shiki/langs/javascript.mjs") },
-  jsx: { id: "jsx", load: () => import("shiki/langs/jsx.mjs") },
-  rs: { id: "rust", load: () => import("shiki/langs/rust.mjs") },
-  json: { id: "json", load: () => import("shiki/langs/json.mjs") },
-  css: { id: "css", load: () => import("shiki/langs/css.mjs") },
-  scss: { id: "scss", load: () => import("shiki/langs/scss.mjs") },
-  html: { id: "html", load: () => import("shiki/langs/html.mjs") },
-  htm: { id: "html", load: () => import("shiki/langs/html.mjs") },
-  xml: { id: "xml", load: () => import("shiki/langs/xml.mjs") },
-  svg: { id: "xml", load: () => import("shiki/langs/xml.mjs") },
-  md: { id: "markdown", load: () => import("shiki/langs/markdown.mjs") },
-  yaml: { id: "yaml", load: () => import("shiki/langs/yaml.mjs") },
-  yml: { id: "yaml", load: () => import("shiki/langs/yaml.mjs") },
-  toml: { id: "toml", load: () => import("shiki/langs/toml.mjs") },
-  py: { id: "python", load: () => import("shiki/langs/python.mjs") },
-  sh: { id: "shellscript", load: () => import("shiki/langs/shellscript.mjs") },
-  bash: { id: "shellscript", load: () => import("shiki/langs/shellscript.mjs") },
-  ps1: { id: "powershell", load: () => import("shiki/langs/powershell.mjs") },
-  sql: { id: "sql", load: () => import("shiki/langs/sql.mjs") },
-  c: { id: "c", load: () => import("shiki/langs/c.mjs") },
-  h: { id: "c", load: () => import("shiki/langs/c.mjs") },
-  cpp: { id: "cpp", load: () => import("shiki/langs/cpp.mjs") },
-  hpp: { id: "cpp", load: () => import("shiki/langs/cpp.mjs") },
-  go: { id: "go", load: () => import("shiki/langs/go.mjs") },
-};
-
-let highlighterPromise: Promise<HighlighterCore> | null = null;
-const loadedLangs = new Set<string>();
-
-function getHighlighter() {
-  if (!highlighterPromise) {
-    highlighterPromise = createHighlighterCore({
-      langs: [],
-      themes: [createCssVariablesTheme()],
-      engine: createJavaScriptRegexEngine(),
-    });
-  }
-  return highlighterPromise;
-}
-
-function langForPath(path: string) {
-  const ext = path.split(/[\\/]/).pop()?.split(".").pop()?.toLowerCase() ?? "";
-  return LANG_BY_EXT[ext] ?? null;
-}
-
 const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
+
+function base64ToBlobUrl(b64: string, mime: string): string {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
 
 export function SourceDialog(props: { source: SourcePreview; close: () => void }) {
   let dialog!: HTMLDialogElement;
   let body: HTMLDivElement | undefined;
   const file = props.source;
-  const isImage = file.kind === "image";
-  const lines = isImage ? [] : file.text.split(/\r?\n/);
+  const kind = file.kind ?? "text";
+  const isText = kind === "text";
+  const lines = isText ? file.text.split(/\r?\n/) : [];
 
   const [at, setAt] = createSignal(Math.min(lines.length, file.line));
   const [wrap, setWrap] = createSignal(true);
   const [copied, setCopied] = createSignal(false);
-  const [tokens, setTokens] = createSignal<ThemedToken[][] | null>(null);
+  const [triangles, setTriangles] = createSignal(0);
+  const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
 
   const first = () => Math.max(0, at() - 101);
   const last = () => Math.min(lines.length, at() + 100);
   const visible = createMemo(() => lines.slice(first(), last()), { name: "SourceDialog.visible" });
-  const lang = langForPath(file.path);
-
-  createEffect(() => (!isImage && lang ? visible().join("\n") : null), slice => {
-    if (!slice || !lang) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const hl = await getHighlighter();
-        if (!loadedLangs.has(lang.id)) {
-          const mod = await lang.load();
-          await hl.loadLanguage(mod.default);
-          loadedLangs.add(lang.id);
-        }
-        if (cancelled) return;
-        const result = hl.codeToTokens(slice, { lang: lang.id, theme: "css-variables" });
-        if (!cancelled) setTokens(() => result.tokens);
-      } catch {
-        // Fall back silently to plain text when syntax highlighting fails.
-      }
-    })();
-    return () => { cancelled = true; };
-  });
 
   function center() {
     if (!body) return;
@@ -127,7 +63,7 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
   }
 
   async function copyAll() {
-    if (isImage) return;
+    if (!isText) return;
     try {
       await navigator.clipboard.writeText(file.text);
       setCopied(() => true);
@@ -136,15 +72,23 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
   }
 
   onSettled(() => {
+    let createdUrl: string | null = null;
+    if (kind === "pdf") {
+      createdUrl = base64ToBlobUrl(file.text, file.mime ?? "application/pdf");
+      setPdfUrl(() => createdUrl);
+    }
     dialog.showModal();
-    if (!isImage) center();
+    if (isText) center();
     if (!shouldReduceMotion()) {
       dialog.animate(
         [{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "translateY(0)" }],
         { ...animation.enter },
       );
     }
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
   });
 
   return (
@@ -157,14 +101,19 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
     >
       <header class={css.header}>
         <span class={css.badge} aria-hidden="true">
-          <Show when={isImage} fallback={<FileCode />}><ImageIcon /></Show>
+          <Switch fallback={<FileCode />}>
+            <Match when={kind === "image"}><ImageIcon /></Match>
+            <Match when={kind === "model"}><Box /></Match>
+            <Match when={kind === "spreadsheet"}><TableIcon /></Match>
+            <Match when={kind === "pdf"}><FileText /></Match>
+          </Switch>
         </span>
         <div class={css.heading}>
           <strong class={css.title}>{fileName(file.path)}</strong>
           <span class={css.path} data-tip={file.path}>{file.path}</span>
         </div>
         <div class={css.actions}>
-          <Show when={!isImage}>
+          <Show when={isText}>
             <button
               type="button"
               class={css.actionButton}
@@ -191,9 +140,8 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
         </div>
       </header>
 
-      <Show
-        when={!isImage}
-        fallback={
+      <Switch>
+        <Match when={kind === "image"}>
           <div class={css.imageStage}>
             <img
               class={css.image}
@@ -201,59 +149,78 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
               src={`data:${file.mime ?? "image/png"};base64,${file.text}`}
             />
           </div>
-        }
-      >
-        <div ref={body} class={css.code} data-wrap={wrap() ? "yes" : "no"} tabindex={0}>
-          <For each={visible()} keyed={false}>{(line, i) => {
-            const n = () => first() + i + 1;
-            const isCurrent = () => n() === file.line;
-            const lineTokens = () => tokens()?.[i] ?? null;
-            const chars = () => Array.from(line());
-            const col = () => Math.min(chars().length, (file.column ?? 1) - 1);
-            return (
-              <div class={css.row} data-current={isCurrent() ? "yes" : "no"}>
-                <span class={css.gutter} aria-hidden="true">{n()}</span>
-                <span class={css.lineText}>
-                  <Show
-                    when={isCurrent() && file.column}
-                    fallback={
-                      <Show when={lineTokens()} fallback={line() || " "}>{toks =>
-                        <For each={toks()} keyed={false}>{t =>
-                          <span data-syntax={t().color}>{t().content}</span>}
-                        </For>}
-                      </Show>
-                    }
-                  >
-                    {chars().slice(0, col()).join("")}<mark>{chars()[col()] ?? " "}</mark>{chars().slice(col() + 1).join("")}
-                  </Show>
-                </span>
-              </div>
-            );
-          }}</For>
-        </div>
-      </Show>
+        </Match>
+        <Match when={kind === "model"}>
+          <ModelViewport base64={file.text} onTriangles={n => setTriangles(() => n)} />
+        </Match>
+        <Match when={kind === "spreadsheet" && file.sheet}>{sheet =>
+          <div class={css.sheetWrap}>
+            <table class={css.sheetTable}>
+              <tbody>
+                <For each={sheet().rows}>{row =>
+                  <tr>
+                    <For each={row}>{cell => <td>{cell}</td>}</For>
+                  </tr>}
+                </For>
+              </tbody>
+            </table>
+          </div>}
+        </Match>
+        <Match when={kind === "pdf" && pdfUrl()}>{url =>
+          <iframe class={css.pdfFrame} src={url()} title={fileName(file.path)} />}
+        </Match>
+        <Match when={isText}>
+          <CodePreview
+            path={file.path}
+            lines={visible()}
+            firstLine={first()}
+            currentLine={file.line}
+            currentColumn={file.column}
+            wrap={wrap()}
+            onRef={el => { body = el; }}
+          />
+        </Match>
+      </Switch>
 
       <footer class={css.footer}>
-        <Show
-          when={!isImage}
-          fallback={
+        <Switch>
+          <Match when={kind === "image"}>
+            <span>{file.mime ?? "image"}</span>
+            <span class={css.position}>이미지 미리보기</span>
+          </Match>
+          <Match when={kind === "model"}>
+            <span>{triangles() > 0 ? `삼각형 ${triangles().toLocaleString("ko-KR")}개` : "3D 메시"}</span>
+            <span class={css.position}>드래그 회전 · 휠/핀치 확대</span>
+          </Match>
+          <Match when={kind === "spreadsheet" && file.sheet}>{sheet =>
             <>
-              <span>{file.mime ?? "image"}</span>
-              <span class={css.position}>이미지 미리보기</span>
-            </>
-          }
-        >
-          <button type="button" class={css.navButton} disabled={first() === 0} onClick={() => move(-150)}>
-            <ChevronLeft aria-hidden="true" />이전
-          </button>
-          <button type="button" class={css.navButton} disabled={last() >= lines.length} onClick={() => move(150)}>
-            다음<ChevronRight aria-hidden="true" />
-          </button>
-          <span>{first() + 1}–{last()} / {lines.length}줄</span>
-          <span class={css.position}>
-            {file.line > lines.length ? "지정한 줄이 없습니다" : file.line + "행" + (file.column ? " " + file.column + "열" : "")}
-          </span>
-        </Show>
+              <Show when={sheet().sheetName}>
+                <span>
+                  {sheet().sheetName}
+                  <Show when={sheet().sheetNames.length > 1}> 외 {sheet().sheetNames.length - 1}개 시트</Show>
+                </span>
+              </Show>
+              <Show when={sheet().truncated}><span>앞부분만 표시</span></Show>
+              <span class={css.position}>{sheet().rows.length}행</span>
+            </>}
+          </Match>
+          <Match when={kind === "pdf"}>
+            <span>PDF 문서</span>
+            <span class={css.position}>문서 미리보기</span>
+          </Match>
+          <Match when={isText}>
+            <button type="button" class={css.navButton} disabled={first() === 0} onClick={() => move(-150)}>
+              <ChevronLeft aria-hidden="true" />이전
+            </button>
+            <button type="button" class={css.navButton} disabled={last() >= lines.length} onClick={() => move(150)}>
+              다음<ChevronRight aria-hidden="true" />
+            </button>
+            <span>{first() + 1}–{last()} / {lines.length}줄</span>
+            <span class={css.position}>
+              {file.line > lines.length ? "지정한 줄이 없습니다" : file.line + "행" + (file.column ? " " + file.column + "열" : "")}
+            </span>
+          </Match>
+        </Switch>
       </footer>
     </dialog>
   );

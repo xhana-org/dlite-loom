@@ -1,3 +1,4 @@
+mod preview;
 mod terminal_link;
 pub use terminal_link::{terminal_link, terminal_link_in, SourcePreview};
 mod bundle;

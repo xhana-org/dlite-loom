@@ -3,10 +3,12 @@ import ArrowUpRight from "@lucide/solid/icons/arrow-up-right";
 import Clock from "@lucide/solid/icons/clock";
 import Copy from "@lucide/solid/icons/copy";
 import Crosshair from "@lucide/solid/icons/crosshair";
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentEntry, ToolCall, ToolContent, TurnUsage } from "../../../services/agents";
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
 import { setting } from "../../../shared/state/settings";
+import { highlightMarkdownCodeBlocks } from "../preview/codeHighlight";
+import { CodePreview } from "../preview/CodePreview";
 import { lineDiff } from "./diff";
 import { renderMarkdown } from "./markdown";
 import * as css from "./Message.css";
@@ -79,7 +81,7 @@ export function Message(props: {
         </Show>
       </article>}
     </Match>
-    <Match when={props.entry.kind === "message" && props.entry}>{entry => <Reply text={entry().text} />}</Match>
+    <Match when={props.entry.kind === "message" && props.entry}>{entry => <Reply text={entry().text} live={props.live} />}</Match>
     <Match when={props.entry.kind === "thought" && props.entry}>{entry =>
       <Fold release={props.releaseFold} kind="thought" open={false} summary={<span>생각</span>}>
         <div class={css.markdown} innerHTML={renderMarkdown(entry().text)} />
@@ -160,9 +162,18 @@ export function Message(props: {
 }
 
 /** The agent's reply as Markdown, with a copy of its source. */
-function Reply(props: { text: string }) {
+function Reply(props: { text: string; live: boolean }) {
   const [copied, setCopied] = createSignal(false);
+  let bodyEl: HTMLDivElement | undefined;
   const html = createMemo(() => renderMarkdown(props.text), { name: "Message.reply" });
+  // Highlight code blocks once streaming finishes so we never re-tokenize on every chunk.
+  createEffect(() => (props.live ? null : html()), rendered => {
+    const el = bodyEl;
+    if (!rendered || !el) return;
+    let cancelled = false;
+    void highlightMarkdownCodeBlocks(el, () => cancelled);
+    return () => { cancelled = true; };
+  });
   async function copy() {
     try {
       await navigator.clipboard.writeText(props.text);
@@ -172,7 +183,7 @@ function Reply(props: { text: string }) {
   }
   return <article class={css.message} data-kind="message">
     <button class={css.copy} data-tip="이 답변 복사" onClick={copy}><Copy /> {copied() ? "복사됨" : "복사"}</button>
-    <div class={css.markdown} innerHTML={html()} />
+    <div ref={bodyEl} class={css.markdown} innerHTML={html()} />
   </article>;
 }
 
@@ -223,9 +234,7 @@ function ToolPart(props: { part: ToolContent }) {
     <Match when={props.part.type === "diff" && props.part}>{diff =>
       <figure class={css.diff}>
         <figcaption data-link={diff().path}>{diff().path}</figcaption>
-        <pre class={css.code}><For each={lineDiff(diff().oldText, diff().newText)} keyed={false}>{line =>
-          <span data-change={line().kind}>{line().kind + " " + line().text + "\n"}</span>}
-        </For></pre>
+        <CodePreview path={diff().path} diffLines={lineDiff(diff().oldText, diff().newText)} compact />
       </figure>}
     </Match>
     <Match when={props.part.type === "content" && props.part}>{part =>

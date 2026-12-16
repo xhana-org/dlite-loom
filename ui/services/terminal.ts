@@ -29,8 +29,17 @@ export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake
 export const send = (tab:string, input:Input) => call<void>("terminal_input",{tab,input});
 /** Ends a closed tab's shell. */
 export const close = (tab:string) => call<void>("terminal_close",{tab});
-export type PreviewKind = "text" | "image" | "dir";
-export type SourcePreview = { kind?:PreviewKind; path:string; line:number; column:number|null; text:string; mime?:string };
+export type PreviewKind = "text" | "image" | "dir" | "model" | "spreadsheet" | "pdf";
+export type SpreadsheetData = { sheetNames:string[]; sheetName:string; rows:string[][]; truncated:boolean };
+export type SourcePreview = {
+  kind?:PreviewKind;
+  path:string;
+  line:number;
+  column:number|null;
+  text:string;
+  mime?:string;
+  sheet?:SpreadsheetData;
+};
 export const openTarget = (tab:string, target:string) => call<SourcePreview|null>("terminal_link",{tab,target});
 /** Dropped paths quoted for the local shell, space separated, ending in a space. */
 export const dropText = (paths:string[]) => invoke<string>("terminal_drop_text",{paths});

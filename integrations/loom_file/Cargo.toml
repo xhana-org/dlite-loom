@@ -12,6 +12,21 @@ serde.workspace = true
 serde_json.workspace = true
 regex = "1"
 url = "2"
+png = "0.18"
+tiff = "0.9"
+cfb = "0.14"
+umya-spreadsheet = "3"
+xlrd = "0.1"
+csv = "1"
+tl = "0.7"
+encoding_rs = "0.8"
+chardetng = "0.1"
+stl_io = "0.8"
+tobj = "4"
+ufbx = "0.11"
+gltf = { version = "1", default-features = false, features = ["names", "utils"] }
+bytemuck = "1"
+percent-encoding = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
