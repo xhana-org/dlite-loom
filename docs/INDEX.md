@@ -56,7 +56,7 @@
 /Cargo.toml : Rust 워크스페이스 루트
 /docs : 프로젝트 문서들
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
-    /terminal-pipeline.md : 터미널 → UI 래핑·중계·버퍼 파이프라인 현재 코드 기준 단일 문서
+    /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
     /ui : 프론트엔드 메타 헌법서
         /UI-Architecture.md : FSA 대칭 UI 아키텍처·Solid 2.0 제약·스타일링·프리즈 진단 단일 문서
     /INDEX.md : 본 문서
