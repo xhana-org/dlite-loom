@@ -221,7 +221,11 @@ pub struct Sessions<R: AgentRuntime> {
     rt: Handle,
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
+    /// When an agent (by key) can work again after a usage limit: read from its usage windows.
+    reset_of: Mutex<Option<ResetOf>>,
 }
+
+type ResetOf = Arc<dyn Fn(&str) -> Option<i64> + Send + Sync>;
 
 /// How a worker opens its session.
 enum Opening {
@@ -248,6 +252,7 @@ where
             wake: Arc::new(wake),
             rt: Handle::current(),
             exchanges: Mutex::default(),
+            reset_of: Mutex::default(),
         }
     }
 
@@ -257,6 +262,12 @@ where
 
     fn get(&self, tab: &str) -> Option<Arc<Shared<R::Handle>>> {
         lock(&self.tabs).get(tab).cloned()
+    }
+
+    /// How to learn when an agent (by key) can work again after a usage limit: the latest reset of
+    /// its used-up usage windows, read afresh elsewhere (`xhana resume`).
+    pub fn set_reset_lookup(&self, reset_of: impl Fn(&str) -> Option<i64> + Send + Sync + 'static) {
+        *lock(&self.reset_of) = Some(Arc::new(reset_of));
     }
 
     /// The runtime that starts the agents.

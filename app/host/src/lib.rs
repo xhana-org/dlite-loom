@@ -402,6 +402,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         runtime: rt_handle,
     });
     wire_settings(&core);
+    // A session stopped on its usage limit without saying until when: its used-up window tells.
+    let weak = Arc::downgrade(&core);
+    core.agents.set_reset_lookup(move |agent| weak.upgrade()?.quota.exhausted_until(agent));
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;

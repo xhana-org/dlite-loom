@@ -10,6 +10,8 @@ pub const POLL: Duration = Duration::from_secs(120);
 /// Small tolerance so a UI timer firing a few ms before the configured minute still triggers a read.
 const POLL_JITTER: Duration = Duration::from_secs(5);
 const COUNT: usize = Agent::ALL.len();
+/// A window this full is used up: the agent stops until it resets.
+const USED_UP_PCT: f32 = 99.5;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Window {
@@ -90,6 +92,17 @@ impl<S: QuotaSource> Meter<S> {
         let mut slot = self.slots[index].lock().unwrap_or_else(|e| e.into_inner());
         self.read(agent, &mut slot);
         Some(report(agent, self.source.on_request(agent), &slot, now()))
+    }
+
+    /// When the agent `key` can work again, read now: the latest reset of its windows that are
+    /// used up. None when none is used up, or the agent does not say when one resets.
+    pub fn exhausted_until(&self, key: &str) -> Option<i64> {
+        let report = self.refresh(key)?;
+        let now = now();
+        report.windows.iter()
+            .filter(|w| w.used_pct >= USED_UP_PCT)
+            .filter_map(|w| w.resets_at.filter(|&at| at > now))
+            .max()
     }
 
     fn read(&self, agent: Agent, slot: &mut Slot) {
@@ -253,5 +266,39 @@ mod tests {
         let cached = meter.snapshot_with(off);
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
         assert!(!cached[0].windows.is_empty());
+    }
+
+    #[test]
+    fn an_agent_is_held_until_its_latest_used_up_window_resets() {
+        struct Spent(i64);
+        impl QuotaSource for Spent {
+            type Label = &'static str;
+            type Windows = Vec<QuotaWindow<&'static str>>;
+            fn fetch(&self, agent: Agent) -> Result<Self::Windows, QuotaError> {
+                let at = self.0;
+                Ok(match agent {
+                    Agent::Codex => vec![
+                        QuotaWindow { label: "five_hour", scope: None, used_pct: 100.0, resets_at: Some(at + 600) },
+                        QuotaWindow { label: "seven_day", scope: None, used_pct: 100.0, resets_at: Some(at + 7200) },
+                        QuotaWindow { label: "other", scope: None, used_pct: 40.0, resets_at: Some(at + 99_999) },
+                    ],
+                    // Used up, but the reset is past or unknown: not held.
+                    Agent::Claude => vec![
+                        QuotaWindow { label: "five_hour", scope: None, used_pct: 100.0, resets_at: Some(1) },
+                        QuotaWindow { label: "seven_day", scope: None, used_pct: 100.0, resets_at: None },
+                    ],
+                    Agent::Antigravity => vec![QuotaWindow { label: "five_hour", scope: None, used_pct: 80.0, resets_at: Some(at + 60) }],
+                })
+            }
+            fn on_request(&self, _: Agent) -> bool {
+                false
+            }
+        }
+        let now = now();
+        let meter = Meter::new(Spent(now));
+        assert_eq!(meter.exhausted_until("codex"), Some(now + 7200));
+        assert_eq!(meter.exhausted_until("claude"), None);
+        assert_eq!(meter.exhausted_until("antigravity"), None);
+        assert_eq!(meter.exhausted_until("nobody"), None);
     }
 }

@@ -248,8 +248,8 @@ where
         Ok(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1))
     }
 
-    /// Wakes the seat at `address` later (it goes on where it stopped): at the reset its agent
-    /// reported with its usage limit, or `minutes` from now. The group's root only. Answers how long until then.
+    /// Wakes the seat at `address` later (it goes on where it stopped): when its agent's used-up
+    /// usage windows reset (else the reset its agent gave with its error), or `minutes` from now. The group's root only. Answers how long until then.
     pub fn resume_later(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
         let (me, other, _) = self.reach(from, address)?;
         if me.group != from {
@@ -258,10 +258,19 @@ where
         let now = (now_ms() / 1000) as i64;
         let at = match minutes {
             Some(minutes) => now + (minutes.min(7 * 24 * 60) * 60) as i64,
-            None => match self.status(&other.tab).and_then(|s| s.error.clone()) {
-                Some(AgentError::RateLimited { resets_at: Some(at), .. }) => at,
-                _ => return Err("NO_RESET".into()),
-            },
+            // When its used-up usage windows reset, read afresh: it knows which window (five-hour,
+            // weekly) stopped it, and the latest of them. The time the agent gave with its error
+            // only when that tells nothing: it may name one window while another is used up too.
+            None => {
+                let status = self.status(&other.tab);
+                let lookup = lock(&self.reset_of).clone();
+                let windows = lookup.zip(status.as_ref()).and_then(|(reset_of, s)| reset_of(&s.agent));
+                let said = match status.and_then(|s| s.error.clone()) {
+                    Some(AgentError::RateLimited { resets_at: Some(at), .. }) => Some(at),
+                    _ => None,
+                };
+                windows.or(said).filter(|&at| at > now).ok_or("NO_RESET")?
+            }
         };
         self.schedule_retry(&other.tab, at).map_err(|code| Refusal::from(match code {
             "NO_PROMPT" => "NO_TASK",

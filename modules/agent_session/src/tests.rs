@@ -165,6 +165,8 @@ impl AgentHandle for FakeHandle {
                     let at = (now_ms() / 1000) as i64 + 3570;
                     Err(AgentError::RateLimited { resets_at: Some(at), window: Some("five_hour".into()) })
                 }
+                // An agent that says it hit its limit only in words, with no reset time.
+                "spent" => Err(AgentError::Failed("You've hit your usage limit.".into())),
                 "die" => {
                     s.emit(AgentUpdate::Ended { error: Some("crashed") });
                     Err(AgentError::Ended)
@@ -961,3 +963,23 @@ async fn waking_a_stopped_seat_sends_one_line_not_the_prompt_again() {
     let turns = s.read("w1", ChatCursor::default()).unwrap().chat.history.turns;
     assert_eq!(turns[1].entries[0], AgentEntry::User { text: WAKE.into(), files: vec![], origin: Origin::Resume });
 }
+
+#[tokio::test]
+async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_resets() {
+    let data = folder("talk-spent");
+    let (_, s) = team(&data).await;
+    s.send("g", "pear", Letter::Request, "spent".into(), vec![]).unwrap();
+    until("stopped", || s.status("w1").is_some_and(|st| st.error.is_some())).await;
+    assert_eq!(s.resume_later("g", "pear", None), Err(refused("NO_RESET")), "nothing to ask yet");
+    let at = (now_ms() / 1000) as i64 + 7170;
+    s.set_reset_lookup(move |_| Some(at));
+    assert_eq!(s.resume_later("g", "pear", None), Ok("1 h 59 min".into()));
+    until("scheduled", || s.status("w1").is_some_and(|st| st.scheduled_at == Some(at))).await;
+
+    // The usage windows win over the time an agent gave with its error (59 min, one window).
+    s.send("g", "plum", Letter::Request, "limit".into(), vec![]).unwrap();
+    until("stopped", || s.status("w2").is_some_and(|st| st.error.is_some())).await;
+    assert_eq!(s.resume_later("g", "plum", None), Ok("1 h 59 min".into()));
+    until("scheduled", || s.status("w2").is_some_and(|st| st.scheduled_at == Some(at))).await;
+}
+
