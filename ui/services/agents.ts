@@ -69,7 +69,7 @@ export type Status = {
   queued:Waiting[]; unsent:{ seq:number; prompts:Waiting[] }; metrics:Metrics;
 };
 /** Who sent a prompt: the user (no origin), or another agent's seat asking, answering, or running the agent's own command (`/compact`). */
-export type Origin = { kind:"user" } | { kind:"request"; from:string } | { kind:"response"; from:string } | { kind:"command"; from:string } | { kind:"notice"; from:string };
+export type Origin = { kind:"user" } | { kind:"request"; from:string } | { kind:"response"; from:string } | { kind:"command"; from:string } | { kind:"notice"; from:string } | { kind:"resume" };
 /** A prompt waiting in the queue, or handed back unsent. */
 export type Waiting = { text:string; origin?:Origin };
 /** The role a session plays in a preset's group; `group` is the group's root agent tab. */

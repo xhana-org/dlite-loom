@@ -104,7 +104,7 @@
 | `xhana peek <주소> [-n N]` | `agent_peek` | `{of, lines}` → 텍스트 | 상태 한 줄(`peers`와 같은 상태·대기 수·50% 이상이면 `context`) + 대화 마지막 N줄(기본 10, 최대 100). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
 | `xhana open <역할> --agent K --model M [--effort E]` | `agent_open` | `{role, agent, model, effort?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음 |
 | `xhana compact <주소>` | `agent_compact` | `{address}` → `{to, queued}` | 그룹 루트만(`ROOT_ONLY`). 대상 에이전트가 광고한 `compact` 명령일 때만(`UNSUPPORTED`) `/compact`를 머리말·프레임 없이 큐에 넣는다(출처 `command`) |
-| `xhana resume <주소> [--in 분]` | `agent_resume_seat` | `{address, minutes?}` → `{to, in}` | 그룹 루트만. 대상의 마지막 프롬프트를 사용량 한도가 풀리는 시각(대상이 알린 `resets_at`, 없으면 `NO_RESET`) 또는 N분 뒤(최대 7일)에 다시 실행(`schedule_retry`). 다시 실행할 것이 없으면 `NO_TASK` |
+| `xhana resume <주소> [--in 분]` | `agent_resume_seat` | `{address, minutes?}` → `{to, in}` | 그룹 루트만. 사용량 한도가 풀리는 시각(대상이 알린 `resets_at`, 없으면 `NO_RESET`) 또는 N분 뒤(최대 7일)에 대상을 깨운다(`schedule_retry`): 멈춘 프롬프트는 이미 대화에 있으므로 다시 보내지 않고 `Continue where you left off.` 한 줄(출처 `resume`)만 넣는다. 한 번도 일한 적 없으면 `NO_TASK` |
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 
 * **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.

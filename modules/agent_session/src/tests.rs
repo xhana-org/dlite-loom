@@ -940,3 +940,24 @@ async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(logged(&script, "stopped:").len(), 1);
 }
+
+#[tokio::test]
+async fn waking_a_stopped_seat_sends_one_line_not_the_prompt_again() {
+    let data = folder("talk-wake");
+    let (script, s) = team(&data).await;
+    s.send("g", "pear", Letter::Request, "limit".into(), vec![]).unwrap();
+    until("stopped", || s.status("w1").is_some_and(|st| st.error.is_some())).await;
+    assert_eq!(s.resume_later("g", "pear", Some(0)), Ok("under a minute".into()));
+    // It fires two seconds past the time asked, as the usage window settles.
+    for _ in 0..60 {
+        if script.log().iter().any(|l| l == &format!("prompt {WAKE}")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(script.log().contains(&format!("prompt {WAKE}")), "{:?}", script.log());
+    assert_eq!(script.log().iter().filter(|l| l.ends_with("---\nlimit")).count(), 1, "the stopped prompt is not sent again");
+    idle_with_tab(&s, "w1", 2).await;
+    let turns = s.read("w1", ChatCursor::default()).unwrap().chat.history.turns;
+    assert_eq!(turns[1].entries[0], AgentEntry::User { text: WAKE.into(), files: vec![], origin: Origin::Resume });
+}

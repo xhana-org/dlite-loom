@@ -31,6 +31,7 @@ export const errors: Record<string, string> = {
 /** Who an agent-to-agent prompt came from, for its badge; null for the user's own. */
 export function originLabel(origin?: Origin): string | null {
   if (!origin || origin.kind === "user") return null;
+  if (origin.kind === "resume") return "자동 재개";
   const what = { request: "요청", response: "응답", command: "명령", notice: "중단 알림" }[origin.kind];
   return `${origin.from}의 ${what}`;
 }

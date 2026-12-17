@@ -42,6 +42,10 @@ use tokio::task::JoinHandle;
 
 type Problem = AgentError<String>;
 
+/// What a stopped session is woken with: its conversation already holds the prompt it stopped on,
+/// so sending that again would repeat it.
+pub const WAKE: &str = "Continue where you left off.";
+
 /// Prompts a session holds while one runs.
 pub const MAX_QUEUE: usize = 64;
 /// Readers hear of changes at most this often.
@@ -521,7 +525,8 @@ where
         self.get(tab).map(|s| s.store.status())
     }
 
-    /// Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds).
+    /// Wakes the session at `at_s` (Unix seconds), as after its usage limit resets: one line that
+    /// starts its next turn ([`WAKE`]). `NO_PROMPT` when it never ran one, so there is nothing to go on with.
     pub fn schedule_retry(&self, tab: &str, at_s: i64) -> Result<(), &'static str> {
         let shared = self.get(tab).ok_or("NO_SESSION")?;
         {
@@ -529,7 +534,8 @@ where
             if inner.closed || inner.state == State::Ended {
                 return Err("ENDED");
             }
-            let prompt = inner.last_prompt.clone().ok_or("NO_PROMPT")?;
+            inner.metrics.sent_ms.ok_or("NO_PROMPT")?;
+            let prompt = Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume };
             if let Some(task) = inner.retry_task.take() {
                 task.abort();
             }
@@ -665,7 +671,6 @@ struct Inner<H> {
     worker: Option<JoinHandle<()>>,
     retry_task: Option<JoinHandle<()>>,
     scheduled_at: Option<i64>,
-    last_prompt: Option<Prompt>,
     /// What this worker's agent presents to the host as this session (`xhana`); seated sessions only.
     caller: Option<String>,
     /// The group's root was told this seat stopped; cleared when the next turn starts.
@@ -698,7 +703,6 @@ impl<H> Inner<H> {
             worker: None,
             retry_task: None,
             scheduled_at: None,
-            last_prompt: None,
             caller: None,
             reported: false,
             history,
@@ -766,7 +770,7 @@ impl<H> Inner<H> {
     fn frame(&self, origin: &Origin) -> String {
         let address = self.meta.seat.as_ref().map_or("", |s| s.address.as_str());
         match origin {
-            Origin::User | Origin::Command { .. } => String::new(),
+            Origin::User | Origin::Command { .. } | Origin::Resume => String::new(),
             Origin::Notice { from } => format!("[xhana notice]\nYour address: {address}\nFrom: {from}\n---\n"),
             Origin::Request { from } => format!("[xhana request]\nYour address: {address}\nReply to: {from}\n---\n"),
             Origin::Response { from } => format!("[xhana response]\nYour address: {address}\nFrom: {from}\n---\n"),
@@ -1206,7 +1210,6 @@ where
             let prompt = i.queue.pop_front()?;
             // A new turn: if it stops too, that is news again.
             i.reported = false;
-            i.last_prompt = Some(prompt.clone());
             i.history.begin(&prompt.text, &prompt.files, &prompt.origin);
             i.state = State::Running;
             i.metrics.sent_ms = Some(now_ms());

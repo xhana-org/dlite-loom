@@ -248,8 +248,8 @@ where
         Ok(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1))
     }
 
-    /// Runs the seat at `address`'s last prompt again later: at the reset its agent reported with
-    /// its usage limit, or `minutes` from now. The group's root only. Answers how long until then.
+    /// Wakes the seat at `address` later (it goes on where it stopped): at the reset its agent
+    /// reported with its usage limit, or `minutes` from now. The group's root only. Answers how long until then.
     pub fn resume_later(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
         let (me, other, _) = self.reach(from, address)?;
         if me.group != from {
@@ -311,6 +311,7 @@ fn transcript(turn: &Turn, out: &mut Vec<String>) {
                     Origin::Response { from } => format!("response from {from}"),
                     Origin::Command { from } => format!("command from {from}"),
                     Origin::Notice { from } => format!("notice about {from}"),
+                    Origin::Resume => "resume".to_owned(),
                 };
                 let mut lines = text.lines();
                 out.push(format!("> [{who}] {}", lines.next().unwrap_or_default()));

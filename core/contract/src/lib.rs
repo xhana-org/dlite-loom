@@ -578,7 +578,7 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_resume_seat",
         args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
         usage: "xhana resume <address> [--in MINUTES]",
-        summary: "Runs a stopped seat's last prompt again at its usage reset, or MINUTES from now. The group's root only.",
+        summary: "Wakes a stopped seat to go on where it left off, at its usage reset or MINUTES from now. The group's root only."
     },
 ];
 
@@ -604,7 +604,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("ROOT_ONLY", "Only the group's root seat may do this."),
     ("UNSUPPORTED", "That seat's agent does not offer this."),
     ("NO_RESET", "That seat reported no reset time. Give `--in MINUTES`."),
-    ("NO_TASK", "That seat has no prompt to run again."),
+    ("NO_TASK", "That seat has not started any work to go on with."),
 ];
 
 #[cfg(test)]

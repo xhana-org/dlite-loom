@@ -63,6 +63,9 @@ pub enum Origin {
     Response { from: String },
     /// One of the agent's own commands (`/compact`), run by another seat; it goes as written.
     Command { from: String },
+    /// The host waking a session that stopped (its usage limit reset): the one line that starts
+    /// its next turn, since the prompt it stopped on is already in its conversation.
+    Resume,
     /// What the host saw of a worker seat: it stopped (failed, hit its usage limit, its agent
     /// ended). Goes to the group's root.
     Notice { from: String },
