@@ -23,6 +23,14 @@ function readOrder(): string[] {
   }
 }
 
+function logQuotaErrors(source: string, reports: readonly QuotaReport[]) {
+  for (const r of reports) {
+    if (r.error && r.error !== "SIGNED_OUT") {
+      console.warn(`[quota] ${source} ${r.agent} (${r.name}) -> ${r.error}`, r);
+    }
+  }
+}
+
 export function StatusBar() {
   const [reports,setReports] = createSignal<QuotaReport[]>([]);
   const used = () => setting("usage.showUsed");
@@ -55,6 +63,7 @@ export function StatusBar() {
           lastAllFetch = doneAt;
           for (const r of next) if (!r.manual && r.fetched_at !== null) lastAgentFetch.set(r.agent, doneAt);
         }
+        logQuotaErrors("snapshot", next);
         setReports(() => next);
       })
       .catch(console.error)
@@ -93,7 +102,10 @@ export function StatusBar() {
     lastAgentFetch.set(agent, now);
     try{
       const next = await refreshQuota(agent);
-      if(next)setReports(list=>list.map(r=>r.agent===agent?next:r));
+      if(next){
+        logQuotaErrors("refresh", [next]);
+        setReports(list=>list.map(r=>r.agent===agent?next:r));
+      }
     }catch(error){console.error(error)}
     setBusy(()=>null);
   }
@@ -108,6 +120,7 @@ export function StatusBar() {
     for (const r of reports()) lastAgentFetch.set(r.agent, now);
     try{
       const next = await refreshAllQuota();
+      logQuotaErrors("refreshAll", next);
       setReports(()=>next);
     }catch(error){console.error(error)}
     setBusy(()=>null);

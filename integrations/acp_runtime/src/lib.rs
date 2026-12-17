@@ -87,9 +87,18 @@ impl AcpRuntime {
                         lock(&self.pushed_quota).insert(key.to_owned(), windows.clone());
                         return Ok(Some(windows));
                     }
+                    eprintln!("[quota] acp({key}) live quota/status returned empty pools");
                 }
-                Ok(Err(e)) if e.code == ErrorCode::AUTH_REQUIRED => return Err(QuotaError::SignedOut),
-                _ => {
+                Ok(Err(e)) if e.code == ErrorCode::AUTH_REQUIRED => {
+                    eprintln!("[quota] acp({key}) live quota/status auth required: {}", message(&e));
+                    return Err(QuotaError::SignedOut);
+                }
+                Ok(Err(e)) => {
+                    eprintln!("[quota] acp({key}) live quota/status rpc error ({:?}): {}", e.code, message(&e));
+                    lock(&self.quota_links).remove(key);
+                }
+                Err(_) => {
+                    eprintln!("[quota] acp({key}) live quota/status timed out after 10s");
                     lock(&self.quota_links).remove(key);
                 }
             }
@@ -98,7 +107,7 @@ impl AcpRuntime {
         if let Some(windows) = lock(&self.pushed_quota).get(key).cloned().filter(|w| !w.is_empty()) {
             return Ok(Some(windows));
         }
-        // Skip spawning a short-lived ACP adapter if we already know it doesn't advertise `quota`.
+        // Skip spawning a short-lived ACP adapter if we already know it doesn't return quota without a session.
         if self.quota_unsupported(agent) {
             return Ok(None);
         }
@@ -106,18 +115,29 @@ impl AcpRuntime {
         let Ok(transport) = self.agent(key) else {
             return Ok(None);
         };
-        let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(transport)).await;
+        let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(key, transport)).await;
         match result {
-            Ok(Ok(Some(windows))) => {
+            Ok(Ok(Some(windows))) if !windows.is_empty() => {
                 lock(&self.quota_supported).insert(key.to_owned(), true);
                 Ok(Some(windows))
+            }
+            Ok(Ok(Some(_))) => {
+                // Adapters like claude-agent-acp advertise `quota` but only populate pools when a
+                // live session exists. Mark short-lived probing unsupported so we fall back cleanly
+                // without respawning on every poll; live sessions still use `quota_links` above.
+                eprintln!("[quota] acp({key}) short-lived quota/status returned empty pools; falling back");
+                lock(&self.quota_supported).insert(key.to_owned(), false);
+                Ok(None)
             }
             Ok(Ok(None)) => {
                 lock(&self.quota_supported).insert(key.to_owned(), false);
                 Ok(None)
             }
             Ok(Err(e)) => Err(e),
-            Err(_) => Err(QuotaError::Failed),
+            Err(_) => {
+                eprintln!("[quota] acp({key}) short-lived quota/status timed out after 12s");
+                Err(QuotaError::Failed)
+            }
         }
     }
 
@@ -325,14 +345,15 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
 }
 
 async fn fetch_quota_over<T: ConnectTo<Client> + Send + 'static>(
+    key: &str,
     transport: T,
 ) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
-    let (ready, connected) = oneshot::channel::<Result<ConnectionTo<Agent>, ()>>();
+    let (ready, connected) = oneshot::channel::<Result<ConnectionTo<Agent>, String>>();
     let ready = Arc::new(Mutex::new(Some(ready)));
     let (close, closed) = oneshot::channel::<()>();
     let task_ready = ready.clone();
     tokio::spawn(async move {
-        let _ = Client
+        let result = Client
             .v1()
             .name("dlite-loom")
             .connect_with(transport, async move |cx: ConnectionTo<Agent>| {
@@ -347,11 +368,23 @@ async fn fetch_quota_over<T: ConnectTo<Client> + Send + 'static>(
             })
             .await;
         if let Some(ready) = lock(&ready).take() {
-            let _ = ready.send(Err(()));
+            let reason = result.err().map(|e| message(&e)).unwrap_or_else(|| "connection closed before ready".into());
+            let _ = ready.send(Err(reason));
         }
     });
-    let cx = connected.await.map_err(|_| QuotaError::Failed)?.map_err(|()| QuotaError::Failed)?;
+    let cx = match connected.await {
+        Ok(Ok(cx)) => cx,
+        Ok(Err(reason)) => {
+            eprintln!("[quota] acp({key}) connect failed: {reason}");
+            return Err(QuotaError::Failed);
+        }
+        Err(_) => {
+            eprintln!("[quota] acp({key}) connect task ended unexpectedly");
+            return Err(QuotaError::Failed);
+        }
+    };
     let init = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)).block_task().await.map_err(|e| {
+        eprintln!("[quota] acp({key}) initialize failed ({:?}): {}", e.code, message(&e));
         if e.code == ErrorCode::AUTH_REQUIRED { QuotaError::SignedOut } else { QuotaError::Failed }
     })?;
     if init.agent_capabilities.quota.is_none() {
@@ -359,6 +392,7 @@ async fn fetch_quota_over<T: ConnectTo<Client> + Send + 'static>(
         return Ok(None);
     }
     let resp = cx.send_request(QuotaStatusRequest::new()).block_task().await.map_err(|e| {
+        eprintln!("[quota] acp({key}) quota/status failed ({:?}): {}", e.code, message(&e));
         if e.code == ErrorCode::AUTH_REQUIRED { QuotaError::SignedOut } else { QuotaError::Failed }
     })?;
     drop(close);

@@ -54,12 +54,28 @@ impl loom_contract::QuotaSource for QuotaWire {
     type Windows = Vec<loom_contract::QuotaWindow<String>>;
 
     fn fetch(&self, agent: loom_contract::Agent) -> Result<Self::Windows, loom_contract::QuotaError> {
+        let key = agent.key();
         match self.runtime.block_on(self.acp.fetch_quota(agent)) {
             Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
-            Ok(None) => self.fallback.fetch(agent),
-            Ok(Some(_)) => Err(loom_contract::QuotaError::Failed),
-            Err(err) if self.acp.quota_unsupported(agent) => self.fallback.fetch(agent).or(Err(err)),
-            Err(err) => Err(err),
+            Ok(None) | Ok(Some(_)) => {
+                let res = self.fallback.fetch(agent);
+                if let Err(err) = &res {
+                    eprintln!("[quota] fallback({key}) failed: {err:?}");
+                }
+                res
+            }
+            Err(loom_contract::QuotaError::SignedOut) => {
+                eprintln!("[quota] acp({key}) signed out");
+                Err(loom_contract::QuotaError::SignedOut)
+            }
+            Err(err) => {
+                eprintln!("[quota] acp({key}) failed ({err:?}); trying fallback");
+                let res = self.fallback.fetch(agent);
+                if let Err(fb_err) = &res {
+                    eprintln!("[quota] fallback({key}) also failed: {fb_err:?}");
+                }
+                res.or(Err(err))
+            }
         }
     }
 

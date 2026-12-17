@@ -23,7 +23,12 @@ impl QuotaSource for AgentQuota {
             Agent::Codex => codex()?,
             Agent::Antigravity => antigravity()?,
         };
-        if windows.is_empty() { Err(Failed) } else { Ok(windows) }
+        if windows.is_empty() {
+            eprintln!("[quota] fallback({}) returned empty windows", agent.key());
+            Err(Failed)
+        } else {
+            Ok(windows)
+        }
     }
 
     /// Each `agy /usage` refreshes the quota on Google's side, so Antigravity waits to be asked.
@@ -170,11 +175,17 @@ fn codex_window(slot: &str, w: &Value, minutes: Option<i64>, resets_at: Option<i
 
 /// `agy -p /usage --output-format json`. Each run refreshes the quota on Google's side.
 fn antigravity() -> Result<Vec<Window>, QuotaError> {
-    let data: Value = serde_json::from_slice(&run_agy()?).map_err(|_| Failed)?;
+    let raw = run_agy()?;
+    let data: Value = serde_json::from_slice(&raw).map_err(|err| {
+        eprintln!("[quota] fallback(antigravity) invalid json from agy: {err}");
+        Failed
+    })?;
     if data["status"] != "SUCCESS" {
         // A Gemini API key sign-in has no subscription quota.
         let message = data["error"].as_str().unwrap_or_default().to_ascii_lowercase();
-        return Err(if message.contains("api key") || message.contains("api_key") { SignedOut } else { Failed });
+        let err = if message.contains("api key") || message.contains("api_key") { SignedOut } else { Failed };
+        eprintln!("[quota] fallback(antigravity) agy status={}: {}", data["status"], data["error"]);
+        return Err(err);
     }
     Ok(agy_windows(&data))
 }
@@ -219,11 +230,15 @@ fn run_agy() -> Result<Vec<u8>, QuotaError> {
         while child.try_wait().ok().flatten().is_none() {
             if Instant::now() > deadline {
                 let _ = child.kill();
+                eprintln!("[quota] fallback(antigravity) agy /usage timed out after 20s");
                 return Err(Failed);
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        return reader.join().ok().and_then(Result::ok).ok_or(Failed);
+        return reader.join().ok().and_then(Result::ok).ok_or_else(|| {
+            eprintln!("[quota] fallback(antigravity) failed to read agy stdout");
+            Failed
+        });
     }
     Err(SignedOut)
 }
@@ -250,14 +265,41 @@ fn get(url: &str, headers: &[(&str, &str)]) -> Result<Value, QuotaError> {
         .build()
         .into();
     let request = headers.iter().fold(agent.get(url), |r, (k, v)| r.header(*k, *v));
-    let mut response = request.call().map_err(|_| Failed)?;
-    match response.status().as_u16() {
+    let mut response = request.call().map_err(|err| {
+        eprintln!("[quota] HTTP GET {url} transport error: {err}");
+        Failed
+    })?;
+    let status = response.status().as_u16();
+    match status {
         200..=299 => {}
-        401 | 403 => return Err(Rejected),
-        _ => return Err(Failed),
+        401 | 403 => {
+            let body = response.body_mut().read_to_string().unwrap_or_default();
+            eprintln!("[quota] HTTP GET {url} rejected ({status}): {}", snippet(&body));
+            return Err(Rejected);
+        }
+        _ => {
+            let body = response.body_mut().read_to_string().unwrap_or_default();
+            eprintln!("[quota] HTTP GET {url} failed ({status}): {}", snippet(&body));
+            return Err(Failed);
+        }
     }
-    let body = response.body_mut().read_to_string().map_err(|_| Failed)?;
-    serde_json::from_str(&body).map_err(|_| Failed)
+    let body = response.body_mut().read_to_string().map_err(|err| {
+        eprintln!("[quota] HTTP GET {url} read body error: {err}");
+        Failed
+    })?;
+    serde_json::from_str(&body).map_err(|err| {
+        eprintln!("[quota] HTTP GET {url} json parse error: {err}");
+        Failed
+    })
+}
+
+fn snippet(body: &str) -> String {
+    let compact: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = compact.chars().take(200).collect();
+    if compact.chars().count() > 200 {
+        out.push_str("...");
+    }
+    out
 }
 
 fn newest(dir: &Path, count: usize) -> Vec<PathBuf> {
