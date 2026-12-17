@@ -1,6 +1,6 @@
 import { presetId, routingSample } from "./routingSample";
 import { defaultBlocksFor, isHeadingKey, useTemplates } from "./blockTemplates";
-import { isCommunication, uniquePath, properties, type CommunicationKind, type PropertyKind } from "./blocks";
+import { isCommunication, uniquePath, properties, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "./blocks";
 import { createStore, snapshot } from "solid-js";
 import {
   sample,
@@ -483,6 +483,16 @@ export const work = {
       if (path === undefined) return removeScript(s.project, id);
       const item = s.project.scripts.find((x) => x.id === id);
       if (item) item.path = path;
+    });
+  },
+  /** Sets the turnarounds worker seats get on a role-to-role edge, or of one role among themselves. */
+  roundTrips(target: { edge: string } | { node: string }, turns: number) {
+    set(s => {
+      const owner = "edge" in target ? s.project.edges.find(e => e.id === target.edge) : s.project.nodes.find(n => n.id === target.node);
+      if (!owner) return;
+      const key = "edge" in target ? "roundTrips" : "peerRoundTrips";
+      if (turns === ROUND_TRIPS) delete (owner as Record<string, unknown>)[key];
+      else (owner as Record<string, unknown>)[key] = turns;
     });
   },
   messageDirectory(path?:string) {

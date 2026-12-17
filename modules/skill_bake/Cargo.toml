@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 loom_storage_io = { path = "../../core/storage_io" }
-loom_contract = { path = "../../core/contract" }
+loom_contract = { path = "../../core/contract", features = ["serde"] }
 icu_normalizer = "2.4"
 serde.workspace = true
 serde_json.workspace = true

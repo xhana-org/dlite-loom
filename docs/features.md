@@ -76,7 +76,7 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서를 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
+`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
 
 ### 3.6 사용량·설정
 

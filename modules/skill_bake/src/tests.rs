@@ -123,7 +123,8 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
     let paths: Vec<String> = files.iter().map(|f| f.relative.display().to_string().replace('\\', "/")).collect();
     assert!(paths.contains(&"orchestrator-skills/delegate.md".to_owned()));
     assert!(paths.contains(&"worker-skills/report.yaml".to_owned()));
-    assert!(!paths.iter().any(|p| p.ends_with(".loom") || p.ends_with(".json")));
+    assert!(!paths.iter().any(|p| p.ends_with(".loom")));
+    assert_eq!(paths.iter().filter(|p| p.ends_with(".json")).collect::<Vec<_>>(), ["xhana.json"]);
     let r1 = String::from_utf8(files.iter().find(|f| f.relative.ends_with("RoleOrchestrator.md")).unwrap().bytes.clone()).unwrap();
     assert!(r1.contains("orchestrator-skills/delegate.md"));
 }
@@ -194,6 +195,13 @@ fn communication_carries_the_senders_own_language_and_format() {
 
     let worker = bake(&project, "worker");
     let talk = texts(&worker, "communication");
+    assert!(talk.starts_with(&format!("- {}", phrases::phrases().xhana)), "a role's seat is told how to reach its peers first: {talk}");
+    assert!(talk.contains("attached with `--file`"), "{talk}");
+    let alone: Project = serde_json::from_value(json!({
+        "nodes": [{"id": "solo", "kind": "Role", "name": "Solo", "path": "s.md", "model": "", "stack": []}],
+        "edges": [], "scripts": []
+    })).unwrap();
+    assert!(bake(&alone, "solo").slots["communication"].is_empty(), "a role connected to no one is not told about xhana");
     assert!(talk.contains("- Lead (lead)\n  - lang: Japanese\n  - format: a Markdown file in `messages`"), "{talk}");
     assert!(!talk.contains("Korean"), "a peer's language is not the writer's: {talk}");
     let rules = texts(&worker, "instructions");
@@ -251,4 +259,54 @@ fn schema_errors_name_where_they_are() {
     data["project"]["nodes"][2]["docked"] = json!(["m", "m2"]);
     let err = serde_json::from_value::<Document>(data).unwrap().validate().unwrap_err();
     assert_eq!((err.code, err.at.as_str()), ("REFERENCE", "Worker · Model 2"));
+}
+
+#[test]
+fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
+    let doc = |edges: serde_json::Value, worker_turns: serde_json::Value| -> Document {
+        let mut worker = json!({"id": "w", "kind": "Role", "name": "모델링", "key": "modeling", "path": "w.md", "model": "", "stack": []});
+        if !worker_turns.is_null() {
+            worker["peerRoundTrips"] = worker_turns;
+        }
+        serde_json::from_value(json!({
+            "project": {
+                "nodes": [
+                    {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
+                    {"id": "o", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "o.md", "model": "", "stack": []},
+                    worker,
+                    {"id": "v", "kind": "Role", "name": "영상편집", "key": "editing", "path": "v.md", "model": "", "stack": []},
+                    {"id": "s", "kind": "Skill", "name": "공용", "path": "s.md", "model": "", "stack": []}
+                ],
+                "edges": edges,
+                "scripts": []
+            },
+            "positions": {"e": {"x": 0, "y": 0}, "o": {"x": 0, "y": 0}, "w": {"x": 0, "y": 0}, "v": {"x": 0, "y": 0}, "s": {"x": 0, "y": 0}},
+            "serial": 20
+        })).unwrap()
+    };
+    let edges = json!([
+        {"id": "1", "from": "e", "to": "o"},
+        {"id": "2", "from": "o", "to": "w"},
+        {"id": "3", "from": "w", "to": "v", "roundTrips": 8},
+        {"id": "4", "from": "e", "to": "s"}
+    ]);
+    let data = doc(edges.clone(), json!(3));
+    data.validate().unwrap();
+    let files = publish_entries(&data).unwrap();
+    let wiring = files.iter().find(|f| f.relative == std::path::Path::new("xhana.json")).unwrap();
+    let wiring: serde_json::Value = serde_json::from_slice(&wiring.bytes).unwrap();
+    // An edge joins both roles, whichever way it points; a role always reaches its own kind.
+    assert_eq!(wiring, json!({"peers": {
+        "orchestrator": {"orchestrator": 5, "modeling": 5},
+        "modeling": {"modeling": 3, "orchestrator": 5, "editing": 8},
+        "editing": {"editing": 5, "modeling": 8}
+    }}));
+
+    // Turnarounds are 1 to 100, and only between roles.
+    for turns in [json!(0), json!(101)] {
+        assert_eq!(doc(edges.clone(), turns).check(), Err("FORMAT"));
+    }
+    let mut on_skill_edge = edges.clone();
+    on_skill_edge[3]["roundTrips"] = json!(5);
+    assert_eq!(doc(on_skill_edge, serde_json::Value::Null).check(), Err("FORMAT"));
 }

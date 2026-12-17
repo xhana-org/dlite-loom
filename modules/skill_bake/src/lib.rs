@@ -15,6 +15,7 @@ mod project_file;
 mod render;
 mod seed;
 mod slots;
+mod wiring;
 
 pub use brief::brief;
 pub use bundle::{ExportPlan, export_bundle, plan_export, publish_entries};

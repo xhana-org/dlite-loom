@@ -4,7 +4,8 @@
   "script": "Script: `{path}`",
   "scriptAction": "{name}: `{call}` {notes}",
   "thinking": "Think in {lang}.",
-  "formatFile": "{format} in `{directory}`",
+  "formatFile": "{format} in `{directory}`, attached with `--file`",
+  "xhana": "Talk to these agents, and to other seats of your own role, with the `xhana` command in your shell. `xhana peers` lists their addresses and states; `xhana request <address> <message>` asks one and `xhana respond <address> <message>` answers one, both without waiting for a reply; `xhana read <address> -n <lines>` shows its latest lines; `xhana open <role> --agent <key> --model <id> [--effort <id>]` starts a new seat on a model listed for that role, and `xhana close <address>` ends one.",
   "formatInline": "inline in the message, without a file",
   "formats": {
     "md": "a Markdown file",

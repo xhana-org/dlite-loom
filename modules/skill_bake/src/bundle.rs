@@ -202,6 +202,15 @@ pub fn publish_entries(
     if plan.entries.iter().any(|e| !e.issues.is_empty()) {
         return Err("INVALID");
     }
+    // The wiring goes beside the skills, so what the documents say and what is enforced are one bake.
+    let wiring = PathBuf::from(loom_contract::WIRING_FILE);
+    if plan.entries.iter().any(|e| e.path == wiring) {
+        return Err("PATH");
+    }
+    let wiring = loom_contract::BundleFile {
+        relative: wiring,
+        bytes: serde_json::to_vec_pretty(&crate::wiring::wiring(&data.project)).map_err(|_| "FORMAT")?,
+    };
     Ok(plan
         .entries
         .into_iter()
@@ -210,6 +219,7 @@ pub fn publish_entries(
             relative: entry.path,
             bytes: entry.text.into_bytes(),
         })
+        .chain([wiring])
         .collect())
 }
 

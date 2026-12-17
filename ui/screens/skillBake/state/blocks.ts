@@ -29,6 +29,18 @@ export const properties = {
   MessageFormat: {label:"통신 포맷", defaultValue:"md", options:["md","inline","yaml","txt","json"], display:formatLabel},
 } satisfies Record<string, FieldDefinition>;
 export type PropertyKind = keyof typeof properties;
+/** Turnarounds two worker seats get on a pair before a user writes again: the graph sets 1 to 100. */
+export const ROUND_TRIPS = 5;
+export const MAX_ROUND_TRIPS = 100;
+export const roundTripsField: FieldDefinition = {
+  label: "워커 간 왕복 한도", defaultValue: String(ROUND_TRIPS), options: ["3", "5", "10", "20", "50", "100"],
+  display: value => `${value}회`,
+};
+/** A turnaround limit typed or picked, or null when it is not one the graph may hold. */
+export function parseRoundTrips(text: string): number | null {
+  const n = Number(text.trim());
+  return Number.isInteger(n) && n >= 1 && n <= MAX_ROUND_TRIPS ? n : null;
+}
 export const property = (key:string | null) => key && Object.hasOwn(properties,key) ? properties[key as PropertyKind] : undefined;
 /** What a node writes in to every agent it talks to: shown under the node and on each of its connections. */
 export const communicationKinds = ["MessageLang", "MessageFormat"] as const;

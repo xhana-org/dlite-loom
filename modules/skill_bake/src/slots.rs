@@ -92,6 +92,10 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         }
         slots.communication.push(Listed::of(talk(p, node, peer, outgoing), peer));
     }
+    // A role connected to others is played by seats that reach them over `xhana`: say how, ahead of the peers.
+    if node.kind == "Role" && !slots.communication.is_empty() {
+        slots.communication.insert(0, Listed { entry: Entry::Instruction(crate::phrases::phrases().xhana.clone()), target: None, kind: None });
+    }
 
     for (i, id) in node.docked.iter().enumerate() {
         match p.node(id) {

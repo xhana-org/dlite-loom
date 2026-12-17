@@ -2,6 +2,7 @@ import { PropertyField } from "./PropertyField";
 import { Show, createMemo } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { references } from "../state/graph";
+import { parseRoundTrips, roundTripsField, ROUND_TRIPS } from "../state/blocks";
 import * as css from "./Routing.css";
 
 export function Routing() {
@@ -34,6 +35,10 @@ export function Routing() {
           <div class={css.edgeFields}>
             <Sender from={source()} to={target()?.name}/>
             <Sender from={target()} to={source()?.name}/>
+            <Show when={source()?.kind === "Role" && target()?.kind === "Role"}>
+              <PropertyField field={roundTripsField} hint="xhana" value={String(w.edge?.roundTrips ?? ROUND_TRIPS)}
+                onChange={text => { const turns = parseRoundTrips(text); if (turns && w.edge) w.roundTrips({ edge: w.edge.id }, turns); }}/>
+            </Show>
           </div>}
         </Show>
       }>

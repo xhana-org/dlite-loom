@@ -171,6 +171,9 @@ pub(crate) struct Node {
     pub(crate) docked: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) choices: Vec<Choice>,
+    /// Role only: turnarounds two worker seats of this role get (`ROUND_TRIPS` when unset).
+    #[serde(rename = "peerRoundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) peer_round_trips: Option<u8>,
 }
 
 impl Node {
@@ -260,4 +263,7 @@ pub(crate) struct Edge {
     pub(crate) id: String,
     pub(crate) from: String,
     pub(crate) to: String,
+    /// Role to role only: turnarounds two worker seats of these roles get (`ROUND_TRIPS` when unset).
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) round_trips: Option<u8>,
 }

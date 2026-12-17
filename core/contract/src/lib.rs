@@ -9,6 +9,22 @@ pub struct BundleFile<P, B> {
     pub bytes: B,
 }
 
+/// Who may message whom among a preset's seated agents, published beside its skills as
+/// [`WIRING_FILE`]. `Peers` maps each role key to the roles its seats may talk to, each with
+/// how many times two worker seats may turn the exchange around before a user writes again.
+/// A role always lists itself: seats of one role may talk to each other. Owner: `skill_bake`.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Wiring<Peers> {
+    pub peers: Peers,
+}
+
+/// The file a preset's wiring is published as, in the folder of its skills.
+pub const WIRING_FILE: &str = "xhana.json";
+/// Turnarounds two worker seats get when the graph sets none, and the most it may set.
+pub const ROUND_TRIPS: u8 = 5;
+pub const MAX_ROUND_TRIPS: u8 = 100;
+
 pub trait Shell: Sized {
     type Reader;
     type Writer;

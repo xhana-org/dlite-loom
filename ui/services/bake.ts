@@ -34,6 +34,8 @@ export type DocumentNode = {
   docked?: string[];
   /** Model only: catalog entries this role may use, each with when to use it. */
   choices?: ModelChoice[];
+  /** Role only: turnarounds two worker seats of this role get before a user writes again (5 when unset). */
+  peerRoundTrips?: number;
 };
 /** `off` keeps a written note for a model that is not currently checked. */
 export type ModelChoice = { provider: string; model: string; effort?: string; when?: string; off?: boolean };
@@ -46,6 +48,8 @@ export type Edge = {
   id: string;
   from: string;
   to: string;
+  /** Role to role only: turnarounds two worker seats of these roles get before a user writes again (5 when unset). */
+  roundTrips?: number;
 };
 export type Project = {
   messageDirectory?: string;

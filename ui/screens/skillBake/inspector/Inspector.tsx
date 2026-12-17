@@ -2,7 +2,7 @@ import { Dropdown } from "../../../shared/components/Dropdown";
 import { acceptsScript, formatExtension, formatOf, formats, type Format, kindLabel } from "../state/graph";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
-import { isCommunication, properties, property, type CommunicationKind, type PropertyKind } from "../state/blocks";
+import { isCommunication, parseRoundTrips, properties, property, roundTripsField, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "../state/blocks";
 import { Scripts } from "./Scripts";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
@@ -160,6 +160,8 @@ export function Inspector(props:{collapse:()=>void}) {
               <div class={css.section}>
                 <Show when={roleSelected()}>
                   <MessageSettings owner={w.node?.id ?? ""}/>
+                  <PropertyField field={roundTripsField} hint="같은 역할끼리" value={String(w.node?.peerRoundTrips ?? ROUND_TRIPS)}
+                    onChange={text => { const turns = parseRoundTrips(text); if (turns && w.node) w.roundTrips({ node: w.node.id }, turns); }}/>
                 </Show>
                 <Show when={w.node?.kind === "Agent"}>
                   <label>모델

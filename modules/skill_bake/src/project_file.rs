@@ -26,6 +26,11 @@ pub struct Invalid {
     pub at: String,
 }
 
+/// A turnaround limit the graph may set for worker seats.
+fn round_trips(turns: u8) -> bool {
+    (1..=loom_contract::MAX_ROUND_TRIPS).contains(&turns)
+}
+
 fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
     Invalid { code, at: at.into() }
 }
@@ -68,6 +73,9 @@ impl Document {
             if (n.yaml && n.kind != "Entry")
                 || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs")
             {
+                return Err(invalid("FORMAT", at()));
+            }
+            if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) {
                 return Err(invalid("FORMAT", at()));
             }
             let point = self.positions.get(&n.id).ok_or_else(|| invalid("REFERENCE", at()))?;
@@ -147,6 +155,9 @@ impl Document {
                 || !pairs.insert((&edge.from, &edge.to))
             {
                 return Err(invalid("REFERENCE", at()));
+            }
+            if edge.round_trips.is_some_and(|turns| from != "Role" || to != "Role" || !round_trips(turns)) {
+                return Err(invalid("FORMAT", at()));
             }
         }
         Ok(())
