@@ -260,17 +260,17 @@ export function ChatView() {
           <article class={css.outgoing}>{waiting().text}</article>
           <div class={css.delivery}>
             <span>{originLabel(waiting().origin) ? `전달되지 않은 ${originLabel(waiting().origin)}` : "보내지 못한 메시지"}</span>
-            {/* Another agent's message stays theirs: sending it again here would make it the user's. */}
+            {/* Another agent's message stays theirs: sending or editing it here would make it the user's. */}
             <Show when={!originLabel(waiting().origin)}>
               <button disabled={status()?.state === "ended"} onClick={() => {
                 const value = waiting().text;
                 void chat.submit(value, []).then(sent => { if (sent) chat.dismissUnsent(); });
               }}>다시 보내기</button>
+              <button onClick={() => {
+                chat.appendDraft(waiting().text);
+                chat.dismissUnsent();
+              }}>수정</button>
             </Show>
-            <button onClick={() => {
-              chat.appendDraft(waiting().text);
-              chat.dismissUnsent();
-            }}>수정</button>
             <button onClick={chat.dismissUnsent}>닫기</button>
           </div>
         </div>}

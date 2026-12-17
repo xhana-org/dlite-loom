@@ -22,7 +22,7 @@
       { "id": "b4", "kind": "auto", "slot": "instructions", "heading": "instructions", "description": "" }
     ]
   },
-  "headings": ["rules", "role", "roles", "references", "skills", "communication", "models", "instructions", "report", "taskSpec"],
+  "headings": ["rules", "role", "roles", "references", "skills", "communication", "models", "instructions", "report", "taskSpec", "commands"],
   "kinds": {
     "Entry": "yaml",
     "YamlEntry": "yaml",

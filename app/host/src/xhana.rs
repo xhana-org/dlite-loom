@@ -33,9 +33,15 @@ struct Send {
 }
 
 #[derive(Deserialize)]
-struct Read {
+struct Peek {
     of: String,
     lines: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct Schedule {
+    address: String,
+    minutes: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -65,11 +71,19 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let letter = if name == "agent_request" { loom_agent_session::Letter::Request } else { loom_agent_session::Letter::Response };
             agents.send(tab, &a.to, letter, a.text, a.files).map(|queued| json!({ "to": a.to, "queued": queued })).map_err(refused)
         }
-        "agent_read" => {
-            let a: Read = args(a)?;
-            agents.read_seat(tab, &a.of, a.lines).map(Value::String).map_err(refused)
+        "agent_peek" => {
+            let a: Peek = args(a)?;
+            agents.peek(tab, &a.of, a.lines).map(Value::String).map_err(refused)
+        }
+        "agent_schedule" => {
+            let a: Schedule = args(a)?;
+            agents.schedule(tab, &a.address, a.minutes).map(|wait| json!({ "to": a.address, "in": wait })).map_err(refused)
         }
         "agent_open" => open(core, tab, args(a)?),
+        "agent_compact" => {
+            let address = args::<Close>(a)?.address;
+            agents.compact(tab, &address).map(|queued| json!({ "to": address, "queued": queued })).map_err(refused)
+        }
         "agent_close_seat" => {
             let address = args::<Close>(a)?.address;
             let seat = agents.may_close(tab, &address).map_err(refused)?;

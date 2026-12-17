@@ -3,6 +3,12 @@
   "description": "메시지를 수신하고 질문에 답하며 워커를 관리합니다.",
   "blocks": [
     {
+      "id": "b4",
+      "kind": "text",
+      "heading": "commands",
+      "body": "- 워커 목록·상태: `xhana peers` (`idle N min`은 마지막 답 이후 쉰 시간)\n- 워커의 최근 작업 내용: `xhana peek <주소> [-n <줄 수>]`\n- 질문에 답하기: `xhana respond <주소> \"<답>\"` (`<주소>`는 질문 머리말의 `Reply to`)\n- 워커 정리: `xhana close <주소>`"
+    },
+    {
       "id": "b1",
       "kind": "text",
       "heading": "rules",

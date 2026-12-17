@@ -384,6 +384,7 @@ where
                 inner.generation += 1;
                 inner.state = State::Starting;
                 inner.error = None;
+                inner.reported = false;
                 (inner.generation, inner.meta.session.clone(), inner.meta.settings.clone())
             };
             self.spawn(&shared, resume.0, Opening::Resume(resume.1, resume.2));
@@ -418,25 +419,7 @@ where
     }
 
     fn enqueue(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
-        let shared = self.get(tab).ok_or("NO_SESSION")?;
-        {
-            let mut inner = shared.lock();
-            if inner.state == State::Ended {
-                return Err("ENDED");
-            }
-            if inner.queue.len() >= MAX_QUEUE {
-                return Err("BUSY");
-            }
-            if let Some(task) = inner.retry_task.take() {
-                task.abort();
-            }
-            inner.scheduled_at = None;
-            inner.error = None;
-            inner.queue.push_back(prompt);
-        }
-        shared.ready.notify_one();
-        shared.changed();
-        Ok(())
+        self.get(tab).ok_or("NO_SESSION")?.take(prompt)
     }
 
     /// Stops the running turn. Waiting permission requests are declined and queued prompts come
@@ -657,6 +640,8 @@ struct Shared<H> {
     wake: Wake,
     rt: Handle,
     cache: Arc<Cache>,
+    /// Every tab's session, to tell a worker seat's group root when it stops.
+    tabs: Weak<Mutex<HashMap<String, Arc<Shared<H>>>>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -683,6 +668,8 @@ struct Inner<H> {
     last_prompt: Option<Prompt>,
     /// What this worker's agent presents to the host as this session (`xhana`); seated sessions only.
     caller: Option<String>,
+    /// The group's root was told this seat stopped; cleared when the next turn starts.
+    reported: bool,
     history: History,
     replay: Replay,
     saved: Option<Saved>,
@@ -713,6 +700,7 @@ impl<H> Inner<H> {
             scheduled_at: None,
             last_prompt: None,
             caller: None,
+            reported: false,
             history,
             replay: Replay::Off,
             saved,
@@ -778,7 +766,8 @@ impl<H> Inner<H> {
     fn frame(&self, origin: &Origin) -> String {
         let address = self.meta.seat.as_ref().map_or("", |s| s.address.as_str());
         match origin {
-            Origin::User => String::new(),
+            Origin::User | Origin::Command { .. } => String::new(),
+            Origin::Notice { from } => format!("[xhana notice]\nYour address: {address}\nFrom: {from}\n---\n"),
             Origin::Request { from } => format!("[xhana request]\nYour address: {address}\nReply to: {from}\n---\n"),
             Origin::Response { from } => format!("[xhana response]\nYour address: {address}\nFrom: {from}\n---\n"),
         }
@@ -870,7 +859,7 @@ impl<H> Inner<H> {
 }
 
 impl<H: Send + Sync + 'static> Shared<H> {
-    fn new<R: AgentRuntime>(tab: &str, sessions: &Sessions<R>, meta: Meta, history: History) -> Arc<Self> {
+    fn new<R: AgentRuntime<Handle = H>>(tab: &str, sessions: &Sessions<R>, meta: Meta, history: History) -> Arc<Self> {
         let inner = Inner::new(meta, history, None);
         let first = Published {
             epoch: inner.history.epoch,
@@ -889,6 +878,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             wake: sessions.wake.clone(),
             rt: sessions.rt.clone(),
             cache: sessions.cache.clone(),
+            tabs: Arc::downgrade(&sessions.tabs),
         });
         // A new tab's session starts saving at once; a restored one gets the files it came from.
         shared.lock().saved = Some(Saved::new(AppData(sessions.root.clone()).session_dir(tab)));
@@ -944,6 +934,57 @@ impl<H: Send + Sync + 'static> Shared<H> {
             inner.unsend();
         });
         self.changed();
+        self.report_stop();
+    }
+
+    /// Queues a prompt; it goes out when the ones before it are answered. The user's own prompt
+    /// sets aside a scheduled retry and the error it was for; another seat's does not.
+    fn take(self: &Arc<Self>, prompt: Prompt) -> Result<(), &'static str> {
+        {
+            let mut inner = self.lock();
+            if inner.state == State::Ended {
+                return Err("ENDED");
+            }
+            if inner.queue.len() >= MAX_QUEUE {
+                return Err("BUSY");
+            }
+            if prompt.origin.is_user() {
+                if let Some(task) = inner.retry_task.take() {
+                    task.abort();
+                }
+                inner.scheduled_at = None;
+                inner.error = None;
+            }
+            inner.queue.push_back(prompt);
+        }
+        self.ready.notify_one();
+        self.changed();
+        Ok(())
+    }
+
+    /// A worker seat that stopped (its turn failed, or its agent ended) tells its group's root at
+    /// once, once per stop; a closed tab, a root and a seatless session tell no one.
+    fn report_stop(self: &Arc<Self>) {
+        let (root, notice) = {
+            let mut inner = self.lock();
+            let Some(seat) = inner.meta.seat.clone() else { return };
+            if inner.closed || inner.reported || seat.group == self.tab {
+                return;
+            }
+            let why = match (&inner.error, inner.state) {
+                // The agent's process ended, with what it said as it went.
+                (Some(AgentError::Failed(message)), State::Ended) => format!("its agent ended: {message}"),
+                (None, State::Ended) => "its agent ended".to_owned(),
+                (Some(error), _) => talk::why_stopped(error),
+                _ => return,
+            };
+            inner.reported = true;
+            (seat.group, Prompt { text: format!("{} stopped: {why}", seat.address), files: Vec::new(), origin: Origin::Notice { from: seat.address } })
+        };
+        let root = self.tabs.upgrade().and_then(|tabs| lock(&tabs).get(&root).cloned());
+        if let Some(root) = root {
+            let _ = root.take(notice);
+        }
     }
 
     fn update(self: &Arc<Self>, generation: u64, update: AgentUpdate<'_>) {
@@ -1001,11 +1042,15 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     inner.unsend();
                 }
             }
+            matches!(update, AgentUpdate::Ended { .. })
         });
-        if applied.is_some() {
+        if let Some(ended) = applied {
             // An idle worker wakes to see the session ended.
             self.ready.notify_one();
             self.changed();
+            if ended {
+                self.report_stop();
+            }
         }
     }
 }
@@ -1159,12 +1204,18 @@ where
                 return None;
             }
             let prompt = i.queue.pop_front()?;
+            // A new turn: if it stops too, that is news again.
+            i.reported = false;
             i.last_prompt = Some(prompt.clone());
             i.history.begin(&prompt.text, &prompt.files, &prompt.origin);
             i.state = State::Running;
             i.metrics.sent_ms = Some(now_ms());
             i.keep_pending(true);
-            let text = i.brief() + &i.frame(&prompt.origin) + &prompt.text;
+            // An agent's own command goes as written: nothing may come before its slash.
+            let text = match prompt.origin {
+                Origin::Command { .. } => prompt.text.clone(),
+                _ => i.brief() + &i.frame(&prompt.origin) + &prompt.text,
+            };
             Some((prompt, text))
         });
         let (prompt, text) = match next {
@@ -1185,6 +1236,7 @@ where
         let took = started.elapsed().as_millis() as u64;
         let ended = shared.with(generation, |i| i.finish(result, took));
         shared.changed();
+        shared.report_stop();
         if ended != Some(false) {
             return;
         }

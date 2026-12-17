@@ -4,7 +4,8 @@
 
 use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Meta;
-use crate::{Prompt, Seat, Sessions, State, lock};
+use crate::{Problem, Prompt, Seat, Sessions, State, Status, lock, now_ms};
+use loom_contract::AgentError;
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, WIRING_FILE, Wiring};
 use loom_storage_io::AppData;
 use serde::Serialize;
@@ -15,21 +16,23 @@ use std::path::Path;
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 
 /// Lines `read` gives unless asked for another number, and the most it gives.
-pub const READ_LINES: usize = 20;
-pub const MAX_READ_LINES: usize = 200;
+pub const READ_LINES: usize = 10;
+pub const MAX_READ_LINES: usize = 100;
 
-/// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and the address
-/// it is about when the message names one.
+/// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and the addresses
+/// its message names: the seat it is about, and the group's root to report to.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct Refusal {
     pub code: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub peer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
 }
 
 impl From<&'static str> for Refusal {
     fn from(code: &'static str) -> Self {
-        Refusal { code, peer: None }
+        Refusal { code, peer: None, root: None }
     }
 }
 
@@ -57,11 +60,13 @@ pub(crate) type Exchanges = HashMap<String, HashMap<(String, String), Exchange>>
 pub struct Peer {
     pub address: String,
     pub role: String,
-    pub state: State,
+    /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
+    /// whether its agent's prompt cache is likely still warm.
+    pub state: String,
     pub queued: usize,
-    /// Turnarounds left with it; None when either side is the group's root (no limit).
+    /// How full its context window is, from 50%: `62%`, and `over 73%` from 70%. None below.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub turns_left: Option<u8>,
+    pub context: Option<String>,
 }
 
 /// What `peers` answers: the caller's own seat and the seats it may talk to.
@@ -155,17 +160,20 @@ where
             Some(e) => e.turns,
             None => 0,
         };
+        // The exchange stops here; the sender reports what it has to the group's root.
         if workers && turns > limit {
-            return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address) });
+            let root = self.seats(&me.group).into_iter().find(|f| f.tab == me.group).map(|f| f.seat.address);
+            return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address), root });
         }
-        if self.get(&other.tab).is_none() && !self.restore(&other.tab) {
+        if !self.awake(&other.tab) {
             return Err("ENDED".into());
         }
         let origin = match letter {
             Letter::Request => Origin::Request { from: me.address.clone() },
             Letter::Response => Origin::Response { from: me.address.clone() },
         };
-        self.enqueue(&other.tab, Prompt { text, files, origin }).map_err(Refusal::from)?;
+        // A session gone between finding it and queueing to it has ended.
+        self.enqueue(&other.tab, Prompt { text, files, origin }).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
         if workers {
             exchange.insert(key, Exchange { last: me.address, turns });
         }
@@ -183,20 +191,17 @@ where
     /// The caller's seat and every seat of its group it may talk to.
     pub fn peers(&self, from: &str) -> Result<Roster> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
-        let exchanges = lock(&self.exchanges);
         let peers = self.seats(&me.group).into_iter()
             .filter(|f| f.tab != from)
             .filter_map(|f| {
-                let limit = self.wired(&me, &f.seat.role)?;
+                self.wired(&me, &f.seat.role)?;
                 let status = self.status(&f.tab);
-                let workers = me.group != from && f.seat.group != f.tab;
-                let used = exchanges.get(&me.group).and_then(|e| e.get(&pair(&me.address, &f.seat.address))).map_or(0, |e| e.turns);
                 Some(Peer {
                     address: f.seat.address,
                     role: f.seat.role,
-                    state: status.as_ref().map_or(State::Ended, |s| s.state),
-                    queued: status.map_or(0, |s| s.queued.len()),
-                    turns_left: workers.then(|| limit.saturating_sub(used)),
+                    state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
+                    queued: status.as_ref().map_or(0, |s| s.queued.len()),
+                    context: status.as_deref().and_then(context_of),
                 })
             })
             .collect();
@@ -204,7 +209,7 @@ where
     }
 
     /// The seat at `of`: a line on how it is doing, then the last `lines` lines of its conversation.
-    pub fn read_seat(&self, from: &str, of: &str, lines: Option<usize>) -> Result<String> {
+    pub fn peek(&self, from: &str, of: &str, lines: Option<usize>) -> Result<String> {
         let (_, other, _) = self.reach(from, of)?;
         let lines = lines.unwrap_or(READ_LINES).clamp(1, MAX_READ_LINES);
         let Some(shared) = self.get(&other.tab) else {
@@ -217,9 +222,60 @@ where
             transcript(turn, &mut text);
         }
         let skip = text.len().saturating_sub(lines);
-        let state = serde_json::to_value(status.state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
-        let head = format!("{} ({}) · {state} · {} queued", other.seat.address, other.seat.role, status.queued.len());
+        let state = state_text(&status);
+        let mut head = format!("{} ({}) · {state} · {} queued", other.seat.address, other.seat.role, status.queued.len());
+        if let Some(context) = context_of(&status) {
+            head.push_str(&format!(" · context {context}"));
+        }
         Ok(std::iter::once(head).chain(text.into_iter().skip(skip)).collect::<Vec<_>>().join("\n"))
+    }
+
+    /// Has the seat at `address` compact its context: its agent's own `/compact` command, queued
+    /// after what it is doing. Only the group's root may, and only where the agent offers it.
+    pub fn compact(&self, from: &str, address: &str) -> Result<usize> {
+        let (me, other, _) = self.reach(from, address)?;
+        if me.group != from {
+            return Err("ROOT_ONLY".into());
+        }
+        if !self.awake(&other.tab) {
+            return Err("ENDED".into());
+        }
+        if !self.status(&other.tab).is_some_and(|s| s.commands.iter().any(|c| c.name == COMPACT)) {
+            return Err("UNSUPPORTED".into());
+        }
+        let prompt = Prompt { text: format!("/{COMPACT}"), files: Vec::new(), origin: Origin::Command { from: me.address } };
+        self.enqueue(&other.tab, prompt).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        Ok(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1))
+    }
+
+    /// Runs the seat at `address`'s last prompt again later: at the reset its agent reported with
+    /// its usage limit, or `minutes` from now. The group's root only. Answers how long until then.
+    pub fn schedule(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
+        let (me, other, _) = self.reach(from, address)?;
+        if me.group != from {
+            return Err("ROOT_ONLY".into());
+        }
+        let now = (now_ms() / 1000) as i64;
+        let at = match minutes {
+            Some(minutes) => now + (minutes.min(7 * 24 * 60) * 60) as i64,
+            None => match self.status(&other.tab).and_then(|s| s.error.clone()) {
+                Some(AgentError::RateLimited { resets_at: Some(at), .. }) => at,
+                _ => return Err("NO_RESET".into()),
+            },
+        };
+        self.schedule_retry(&other.tab, at).map_err(|code| Refusal::from(match code {
+            "NO_PROMPT" => "NO_TASK",
+            "NO_SESSION" => "ENDED",
+            code => code,
+        }))?;
+        Ok(span(at.saturating_sub(now).max(0) as u64))
+    }
+
+    /// The seat in `tab` is there to take a prompt: open as it is, or brought back (a saved one
+    /// not reopened yet, or one whose agent ended). False when it cannot be.
+    fn awake(&self, tab: &str) -> bool {
+        let open = self.get(tab).is_some_and(|s| s.lock().state != State::Ended);
+        open || self.restore(tab)
     }
 
     /// Whether the caller may open a seat of `role` in its group: the preset and group it goes in.
@@ -253,6 +309,8 @@ fn transcript(turn: &Turn, out: &mut Vec<String>) {
                     Origin::User => "user".to_owned(),
                     Origin::Request { from } => format!("request from {from}"),
                     Origin::Response { from } => format!("response from {from}"),
+                    Origin::Command { from } => format!("command from {from}"),
+                    Origin::Notice { from } => format!("notice about {from}"),
                 };
                 let mut lines = text.lines();
                 out.push(format!("> [{who}] {}", lines.next().unwrap_or_default()));
@@ -271,6 +329,93 @@ fn transcript(turn: &Turn, out: &mut Vec<String>) {
             AgentEntry::Thought { .. } | AgentEntry::Content { .. } | AgentEntry::Plan { .. } => {}
         }
     }
+}
+
+/// Why a worker seat stopped, as its group's root is told.
+pub(crate) fn why_stopped(error: &Problem) -> String {
+    match error {
+        AgentError::RateLimited { resets_at, window } => {
+            let window = window.as_deref().map(|w| format!(" ({w})")).unwrap_or_default();
+            let reset = resets_at.map(|at| format!("; resets in {}", span(at.saturating_sub((now_ms() / 1000) as i64).max(0) as u64))).unwrap_or_default();
+            format!("usage limit reached{window}{reset}")
+        }
+        AgentError::SignedOut(message) => format!("its agent is signed out: {message}"),
+        AgentError::Refused(message) => format!("its agent refused: {message}"),
+        AgentError::Failed(message) => format!("its turn failed: {message}"),
+        AgentError::Missing => "its agent is not installed".to_owned(),
+        AgentError::Ended => "its agent ended".to_owned(),
+    }
+}
+
+/// A stretch of time as `2 h 13 min`, `13 min`, or `under a minute`.
+fn span(seconds: u64) -> String {
+    match (seconds / 3600, seconds % 3600 / 60) {
+        (0, 0) => "under a minute".to_owned(),
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
+#[test]
+fn spans_read_in_hours_and_minutes() {
+    assert_eq!(span(30), "under a minute");
+    assert_eq!(span(13 * 60 + 5), "13 min");
+    assert_eq!(span(2 * 3600), "2 h");
+    assert_eq!(span(2 * 3600 + 13 * 60), "2 h 13 min");
+}
+
+/// The agent command that compacts a session's context, as agents advertise it.
+const COMPACT: &str = "compact";
+
+fn context_of(status: &Status) -> Option<String> {
+    status.metrics.context.and_then(|(used, size)| context_text(used, size))
+}
+
+/// A context window's fill as a peer reads it: nothing below half, the share from 50%, marked
+/// `over` from 70%, where the caller should mind it.
+fn context_text(used: u64, size: u64) -> Option<String> {
+    let percent = (used.saturating_mul(100)).checked_div(size)?;
+    match percent {
+        0..50 => None,
+        50..70 => Some(format!("{percent}%")),
+        _ => Some(format!("over {percent}%")),
+    }
+}
+
+#[test]
+fn a_peers_context_shows_from_half_full_and_is_flagged_from_seventy() {
+    assert_eq!(context_text(49, 100), None);
+    assert_eq!(context_text(100_000, 200_000), Some("50%".into()));
+    assert_eq!(context_text(139_000, 200_000), Some("69%".into()));
+    assert_eq!(context_text(140_000, 200_000), Some("over 70%".into()));
+    assert_eq!(context_text(1, 0), None);
+}
+
+/// Minutes past which an idle seat reads `idle 60+ min`.
+const LONG_IDLE_MIN: u64 = 60;
+
+/// A seat's state as another seat reads it; an idle one with how long it has been idle since its
+/// last answer, in whole minutes.
+fn state_text(status: &Status) -> String {
+    let state = serde_json::to_value(status.state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    match (status.state, status.metrics.answered_ms) {
+        (State::Idle, Some(at)) => idle(now_ms().saturating_sub(at) / 60_000),
+        _ => state,
+    }
+}
+
+fn idle(minutes: u64) -> String {
+    if minutes >= LONG_IDLE_MIN { format!("idle {LONG_IDLE_MIN}+ min") } else { format!("idle {minutes} min") }
+}
+
+#[test]
+fn idle_seats_say_for_how_long_up_to_an_hour() {
+    assert_eq!(idle(0), "idle 0 min");
+    assert_eq!(idle(6), "idle 6 min");
+    assert_eq!(idle(59), "idle 59 min");
+    assert_eq!(idle(60), "idle 60+ min");
+    assert_eq!(idle(600), "idle 60+ min");
 }
 
 /// Compares without stopping at the first difference.

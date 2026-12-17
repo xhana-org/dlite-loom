@@ -3,6 +3,8 @@ import leadJson from "../../../assets/node/role/orchestrator.json" with { type: 
 import workerJson from "../../../assets/node/role/worker.json" with { type: "json" };
 import delegateJson from "../../../assets/node/skills/delegate.json" with { type: "json" };
 import manageJson from "../../../assets/node/skills/orchestrator-manage.json" with { type: "json" };
+import compactJson from "../../../assets/node/skills/compact.json" with { type: "json" };
+import scheduleJson from "../../../assets/node/skills/schedule.json" with { type: "json" };
 import askJson from "../../../assets/node/skills/worker-ask.json" with { type: "json" };
 import reportJson from "../../../assets/node/skills/worker-report.json" with { type: "json" };
 import pipeline from "../../../assets/node/pipeline.json" with { type: "json" };
@@ -21,6 +23,8 @@ const assets: Record<string, NodeAsset> = {
   worker: workerJson as NodeAsset,
   delegate: delegateJson as NodeAsset,
   manage: manageJson as NodeAsset,
+  compact: compactJson as NodeAsset,
+  schedule: scheduleJson as NodeAsset,
   ask: askJson as NodeAsset,
   report: reportJson as NodeAsset,
 };

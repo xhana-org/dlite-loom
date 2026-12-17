@@ -28,6 +28,7 @@ pub(crate) fn message_format(p: &Project, node: &Node) -> String {
         return words.format_inline.clone();
     }
     let directory = p.message_directory.clone().unwrap_or_else(loom_storage_io::default_message_directory);
-    let format = words.formats.get(kind).map_or(kind, String::as_str);
-    fill(&words.format_file, &[("format", format), ("directory", &directory.display().to_string())])
+    let extension = words.formats.get(kind).map_or(kind, String::as_str);
+    let path = directory.join(format!("*.{extension}"));
+    fill(&words.format_file, &[("path", &path.display().to_string())])
 }

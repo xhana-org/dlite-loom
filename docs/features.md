@@ -98,16 +98,20 @@
 
 | CLI | 명령 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `xhana peers` | `agent_peers` | — → `{address, role, peers:[{address, role, state, queued, turns_left?}]}` | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `turns_left`는 워커끼리만 |
+| `xhana peers` | `agent_peers` | — → `{address, role, peers:[{address, role, state, queued, context?}]}` | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `state`는 쉬는 좌석이면 마지막 답 이후 분(`idle 6 min`, 60분부터 `idle 60+ min`: 프롬프트 캐시가 식었는지 판단용). `context`는 ACP가 알린 컨텍스트 사용률이 50% 이상일 때만(`62%`, 70%부터 `over 73%`). 왕복 한도의 남은 횟수는 보여 주지 않음(루프 방지용일 뿐) |
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request]`·`Your address`·`Reply to` 머리말 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response]`·`Your address`·`From`) |
-| `xhana read <주소> [-n N]` | `agent_read` | `{of, lines}` → 텍스트 | 상태 한 줄 + 대화 마지막 N줄(기본 20, 최대 200). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
+| `xhana peek <주소> [-n N]` | `agent_peek` | `{of, lines}` → 텍스트 | 상태 한 줄(`peers`와 같은 상태·대기 수·50% 이상이면 `context`) + 대화 마지막 N줄(기본 10, 최대 100). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
 | `xhana open <역할> --agent K --model M [--effort E]` | `agent_open` | `{role, agent, model, effort?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음 |
+| `xhana compact <주소>` | `agent_compact` | `{address}` → `{to, queued}` | 그룹 루트만(`ROOT_ONLY`). 대상 에이전트가 광고한 `compact` 명령일 때만(`UNSUPPORTED`) `/compact`를 머리말·프레임 없이 큐에 넣는다(출처 `command`) |
+| `xhana schedule <주소> [--in 분]` | `agent_schedule` | `{address, minutes?}` → `{to, in}` | 그룹 루트만. 대상의 마지막 프롬프트를 사용량 한도가 풀리는 시각(대상이 알린 `resets_at`, 없으면 `NO_RESET`) 또는 N분 뒤(최대 7일)에 다시 실행(`schedule_retry`). 다시 실행할 것이 없으면 `NO_TASK` |
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 
 * **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
-* **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`(`<주소>와 대화한도에 도달했습니다 …`). 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
-* **오류 응답:** `{code, peer?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류).
+* **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`: 보낸 쪽에 지금까지의 내용을 그룹 루트(주소를 문구에 넣음)에게, 그게 안 되면 사용자에게 보고하라고 돌려준다. 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
+* **오류 응답:** `{code, peer?, root?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
+* **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice]`·`Your address`·`From` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
+* **미전송 편지:** 취소로 돌아온 편지는 UI에서 닫기만 가능(다시 보내거나 고치면 사용자 입력이 되어 출처가 사라지므로).
 
 ## 4. 이벤트
 

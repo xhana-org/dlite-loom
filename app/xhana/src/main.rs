@@ -18,10 +18,10 @@ fn main() -> ExitCode {
     let Some(verb) = XHANA.iter().find(|v| v.word == first) else { return usage(None) };
     let args = match parse(verb, &words[1..]) {
         Some(args) => args,
-        None => return refuse("ARGS", None, Some(verb)),
+        None => return refuse("ARGS", &[], Some(verb)),
     };
     let (Ok(host), Ok(session)) = (std::env::var("XHANA_HOST"), std::env::var("XHANA_SESSION")) else {
-        return refuse("NO_SEAT", None, None);
+        return refuse("NO_SEAT", &[], None);
     };
     match web_host::client::call(&host, &session, verb.command, args) {
         Ok(Ok(answer)) => {
@@ -29,13 +29,15 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Err(refusal)) => {
-            let code = refusal.get("code").or(Some(&refusal)).and_then(Value::as_str).unwrap_or("ARGS").to_owned();
-            let peer = refusal.get("peer").and_then(Value::as_str).map(str::to_owned);
-            refuse(&code, peer.as_deref(), None)
+            let code = refusal.get("code").or(Some(&refusal)).and_then(Value::as_str).unwrap_or("ARGS");
+            // A command the host does not have: this xhana is newer or older than the host.
+            let code = if code == "UNKNOWN" { "OUTDATED" } else { code }.to_owned();
+            let named = |key| refusal.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+            refuse(&code, &[("{peer}", named("peer")), ("{root}", named("root"))], None)
         }
-        Err(web_host::client::Unanswered::Offline) => refuse("OFFLINE", None, None),
-        Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", None, None),
-        Err(web_host::client::Unanswered::Rejected) => refuse("NO_SEAT", None, None),
+        Err(web_host::client::Unanswered::Offline) => refuse("OFFLINE", &[], None),
+        Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", &[], None),
+        Err(web_host::client::Unanswered::Rejected) => refuse("NO_SEAT", &[], None),
     }
 }
 
@@ -108,10 +110,11 @@ fn scalar(value: &Value) -> String {
     }
 }
 
-/// Says why, by the code's message, and exits with the code's number.
-fn refuse(code: &str, peer: Option<&str>, verb: Option<&XhanaVerb>) -> ExitCode {
+/// Says why, by the code's message with the addresses it names filled in, and exits with the code's number.
+fn refuse(code: &str, named: &[(&str, String)], verb: Option<&XhanaVerb>) -> ExitCode {
     let at = XHANA_ERRORS.iter().position(|(c, _)| *c == code);
-    let message = at.map_or(code, |i| XHANA_ERRORS[i].1).replace("{peer}", peer.unwrap_or(""));
+    let template = at.map_or("The host refused this.", |i| XHANA_ERRORS[i].1);
+    let message = named.iter().fold(template.to_owned(), |text, (slot, value)| text.replace(slot, value));
     eprintln!("{code}: {message}");
     if let Some(verb) = verb {
         eprintln!("usage: {}", verb.usage);

@@ -3,6 +3,12 @@
   "description": "작업 목적, 범위, 기대 결과를 명시합니다.",
   "blocks": [
     {
+      "id": "b5",
+      "kind": "text",
+      "heading": "commands",
+      "body": "- 워커 열기: `xhana open <역할> --agent <에이전트> --model <모델> [--effort <강도>]` → 새 워커의 주소를 출력한다. 에이전트·모델·강도는 사용자가 승인한 것만 쓴다.\n- 위임: `xhana request <주소> --file <명세 파일>`. 명세가 1~3줄이면 `xhana request <주소> \"<명세>\"`.\n- 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다."
+    },
+    {
       "id": "b1",
       "kind": "text",
       "heading": "taskSpec",

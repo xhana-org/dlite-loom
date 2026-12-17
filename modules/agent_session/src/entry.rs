@@ -61,6 +61,11 @@ pub enum Origin {
     User,
     Request { from: String },
     Response { from: String },
+    /// One of the agent's own commands (`/compact`), run by another seat; it goes as written.
+    Command { from: String },
+    /// What the host saw of a worker seat: it stopped (failed, hit its usage limit, its agent
+    /// ended). Goes to the group's root.
+    Notice { from: String },
 }
 
 impl Origin {

@@ -3,6 +3,12 @@
   "description": "변경 사항과 남은 이슈를 요약합니다.",
   "blocks": [
     {
+      "id": "b5",
+      "kind": "text",
+      "heading": "commands",
+      "body": "- 보고서 파일: `xhana respond <주소> --file <보고서 파일>`\n- 짧은 답: `xhana respond <주소> \"<답>\"`\n- `<주소>`는 작업 명세 머리말의 `Reply to`"
+    },
+    {
       "id": "b1",
       "kind": "text",
       "heading": "report",

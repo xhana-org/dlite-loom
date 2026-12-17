@@ -117,9 +117,9 @@ const routing = structuredClone(work.capture());
 test("Bundled graph preserves document structure", () => {
   const { nodes, edges } = work.capture().project;
   assert.deepEqual(nodes.filter(n => n.kind === "Role").map(n => n.key), ["orchestrator","worker"]);
-  assert.equal(nodes.length,8);
+  assert.equal(nodes.length,10);
   assert.equal(edges.length,3);
-  assert.deepEqual(nodes.find(n => n.id === "lead").docked, ["delegate","manage"]);
+  assert.deepEqual(nodes.find(n => n.id === "lead").docked, ["delegate","manage","compact","schedule"]);
   assert.equal(nodes.find(n => n.id === "delegate").name, "작업 위임");
   const lead = nodes.find(n => n.id === "lead");
   assert.ok(Array.isArray(lead.blocks) && lead.blocks.some(b => b.kind === "auto" && b.slot === "models"));

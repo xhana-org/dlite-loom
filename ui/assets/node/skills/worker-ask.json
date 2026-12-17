@@ -3,6 +3,12 @@
   "description": "정보가 부족할 때 질문합니다.",
   "blocks": [
     {
+      "id": "b4",
+      "kind": "text",
+      "heading": "commands",
+      "body": "- `xhana request <주소> \"<질문>\"` (`<주소>`는 작업 명세 머리말의 `Reply to`)"
+    },
+    {
       "id": "b1",
       "kind": "text",
       "heading": "rules",

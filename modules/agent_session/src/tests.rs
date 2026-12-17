@@ -161,6 +161,10 @@ impl AgentHandle for FakeHandle {
                     }
                     end(StopReason::Cancelled)
                 }
+                "limit" => {
+                    let at = (now_ms() / 1000) as i64 + 3570;
+                    Err(AgentError::RateLimited { resets_at: Some(at), window: Some("five_hour".into()) })
+                }
                 "die" => {
                     s.emit(AgentUpdate::Ended { error: Some("crashed") });
                     Err(AgentError::Ended)
@@ -767,7 +771,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
 }
 
 fn refused(code: &'static str) -> Refusal {
-    Refusal { code, peer: None }
+    Refusal::from(code)
 }
 
 #[tokio::test]
@@ -811,8 +815,8 @@ async fn two_workers_turn_around_only_so_often_until_the_user_writes() {
     }
     send("w2", "pear").unwrap();
     send("w1", "plum").unwrap();
-    assert_eq!(send("w2", "pear"), Err(Refusal { code: "LIMIT", peer: Some("pear".into()) }));
-    assert_eq!(s.peers("w2").unwrap().peers.iter().find(|p| p.address == "pear").unwrap().turns_left, Some(0));
+    // The refusal names the root to report to.
+    assert_eq!(send("w2", "pear"), Err(Refusal { code: "LIMIT", peer: Some("pear".into()), root: Some("apple".into()) }));
     // The root is never limited.
     for _ in 0..6 {
         send("g", "pear").unwrap();
@@ -829,18 +833,18 @@ async fn peers_read_open_and_close_follow_the_same_wiring() {
     let (script, s) = team(&data).await;
     let roster = s.peers("w1").unwrap();
     assert_eq!((roster.address.as_str(), roster.role.as_str()), ("pear", "worker"));
-    let listed: Vec<(&str, Option<u8>)> = roster.peers.iter().map(|p| (p.address.as_str(), p.turns_left)).collect();
-    assert_eq!(listed.len(), 2);
-    assert!(listed.contains(&("apple", None)) && listed.contains(&("plum", Some(2))));
+    let mut listed: Vec<&str> = roster.peers.iter().map(|p| p.address.as_str()).collect();
+    listed.sort();
+    assert_eq!(listed, ["apple", "plum"]);
 
     s.prompt("w2", Prompt { text: "first\nsecond".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with_tab(&s, "w2", 1).await;
-    let text = s.read_seat("w1", "plum", Some(3)).unwrap();
+    let text = s.peek("w1", "plum", Some(3)).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "plum (worker) · idle · 0 queued");
+    assert_eq!(lines[0], "plum (worker) · idle 0 min · 0 queued");
     assert_eq!(lines.len(), 4);
     assert_eq!(lines[3], "— end (end_turn)");
-    assert_eq!(s.read_seat("w1", "fig", None), Err(refused("UNWIRED")));
+    assert_eq!(s.peek("w1", "fig", None), Err(refused("UNWIRED")));
 
     assert_eq!(s.may_open("w1", "worker"), Ok(("default".into(), "g".into())));
     assert_eq!(s.may_open("w1", "stray"), Err(refused("UNWIRED")));
@@ -864,4 +868,75 @@ async fn idle_with_tab(s: &Sessions<Fake>, tab: &str, count: usize) {
         s.read(tab, ChatCursor::default()).is_some_and(|r| r.chat.history.turns.len() == count)
             && s.status(tab).is_some_and(|st| st.state == State::Idle)
     }).await;
+}
+
+#[tokio::test]
+async fn the_root_has_a_seat_compact_with_its_agents_own_command() {
+    let data = folder("talk-compact");
+    let (script, s) = team(&data).await;
+    // A worker may not; the root may, on a seat whose agent offers `compact`.
+    assert_eq!(s.compact("w1", "plum"), Err(refused("ROOT_ONLY")));
+    assert_eq!(s.compact("g", "pear"), Ok(1));
+    idle_with_tab(&s, "w1", 1).await;
+    // It goes as the agent's command, with no brief or frame before its slash; the brief still
+    // goes with the first prompt after it.
+    assert!(script.log().contains(&"prompt /compact".to_owned()), "{:?}", script.log());
+    let turn = &s.read("w1", ChatCursor::default()).unwrap().chat.history.turns[0];
+    assert_eq!(turn.entries[0], AgentEntry::User { text: "/compact".into(), files: vec![], origin: Origin::Command { from: "apple".into() } });
+    s.prompt("w1", Prompt { text: "next".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with_tab(&s, "w1", 2).await;
+    assert_eq!(script.log().last().map(String::as_str), Some("prompt ENTRY\nYour address: pear\n\nnext"));
+}
+
+fn logged(script: &Script, start: &str) -> Vec<String> {
+    script.log().into_iter().filter(|l| l.contains(start)).collect()
+}
+
+#[tokio::test]
+async fn a_worker_that_stops_tells_its_root_at_once_and_the_root_can_schedule_it() {
+    let data = folder("talk-stop");
+    let (script, s) = team(&data).await;
+    // pear (w1) hits its usage limit on what the root asked.
+    s.send("g", "pear", Letter::Request, "limit".into(), vec![]).unwrap();
+    until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
+    let notices = logged(&script, "[xhana notice]");
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].contains("[xhana notice]\nYour address: apple\nFrom: pear\n---\npear stopped: usage limit reached (five_hour); resets in 59 min"), "{notices:?}");
+    idle_with_tab(&s, "g", 1).await;
+    let turn = s.read("g", ChatCursor::default()).unwrap().chat.history.turns.last().cloned().unwrap();
+    assert!(matches!(&turn.entries[0], AgentEntry::User { origin: Origin::Notice { from }, .. } if from == "pear"));
+
+    // Only the root schedules; at the reset the agent reported, or when it is told.
+    assert_eq!(s.schedule("w2", "pear", None), Err(refused("ROOT_ONLY")));
+    assert_eq!(s.schedule("g", "pear", None), Ok("59 min".into()));
+    until("scheduled", || s.status("w1").is_some_and(|st| st.scheduled_at.is_some())).await;
+    assert_eq!(s.schedule("g", "plum", None), Err(refused("NO_RESET")));
+    assert_eq!(s.schedule("g", "plum", Some(5)), Err(refused("NO_TASK")));
+    assert_eq!(s.schedule("g", "pear", Some(90)), Ok("1 h 30 min".into()));
+    assert_eq!(logged(&script, "[xhana notice]").len(), 1, "one stop, one notice");
+}
+
+#[tokio::test]
+async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
+    let data = folder("talk-ended");
+    let (script, s) = team(&data).await;
+    s.send("g", "plum", Letter::Request, "die".into(), vec![]).unwrap();
+    until("notice", || !logged(&script, "plum stopped").is_empty()).await;
+    let notice = logged(&script, "plum stopped");
+    // (The scripted agent's own updates reach the session started last, so only its end shows here.)
+    assert!(notice[0].ends_with("plum stopped: its agent ended"), "{notice:?}");
+    until("ended", || s.status("w2").is_some_and(|st| st.state == State::Ended)).await;
+    // The next letter brings it back.
+    s.send("g", "plum", Letter::Request, "again".into(), vec![]).unwrap();
+    until("answered", || script.log().iter().any(|l| l.ends_with("---\nagain"))).await;
+
+    // The user cancelling, the root failing, a closed tab: no notice.
+    s.prompt("w1", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("running", || s.status("w1").is_some_and(|st| st.state == State::Running)).await;
+    s.cancel("w1");
+    s.prompt("g", Prompt { text: "die".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("root ended", || s.status("g").is_some_and(|st| st.state == State::Ended)).await;
+    s.close("w2");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(logged(&script, "stopped:").len(), 1);
 }

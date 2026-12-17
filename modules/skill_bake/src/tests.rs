@@ -195,14 +195,8 @@ fn communication_carries_the_senders_own_language_and_format() {
 
     let worker = bake(&project, "worker");
     let talk = texts(&worker, "communication");
-    assert!(talk.starts_with(&format!("- {}", phrases::phrases().xhana)), "a role's seat is told how to reach its peers first: {talk}");
-    assert!(talk.contains("attached with `--file`"), "{talk}");
-    let alone: Project = serde_json::from_value(json!({
-        "nodes": [{"id": "solo", "kind": "Role", "name": "Solo", "path": "s.md", "model": "", "stack": []}],
-        "edges": [], "scripts": []
-    })).unwrap();
-    assert!(bake(&alone, "solo").slots["communication"].is_empty(), "a role connected to no one is not told about xhana");
-    assert!(talk.contains("- Lead (lead)\n  - lang: Japanese\n  - format: a Markdown file in `messages`"), "{talk}");
+    let files = std::path::Path::new("messages").join("*.md").display().to_string();
+    assert!(talk.contains(&format!("- Lead (lead)\n  - lang: Japanese\n  - format: `{files}`")), "{talk}");
     assert!(!talk.contains("Korean"), "a peer's language is not the writer's: {talk}");
     let rules = texts(&worker, "instructions");
     assert!(rules.contains("- Think in English."), "{rules}");

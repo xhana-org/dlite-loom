@@ -9,7 +9,8 @@
     "models": "모델 규칙",
     "instructions": "지시 사항",
     "report": "보고 형식",
-    "taskSpec": "작업 명세 형식"
+    "taskSpec": "작업 명세 형식",
+    "commands": "명령"
   },
   "slotDescriptions": {
     "roles": "작업에 맞는 역할을 아래에서 골라 그 문서를 읽고 따른다.",

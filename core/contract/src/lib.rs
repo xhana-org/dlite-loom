@@ -541,11 +541,11 @@ pub const XHANA: &[XhanaVerb] = &[
         summary: "Answers a seat; it arrives as a new message to it.",
     },
     XhanaVerb {
-        word: "read",
-        command: "agent_read",
+        word: "peek",
+        command: "agent_peek",
         args: &[arg(ArgForm::Word, "of", true), arg(ArgForm::Count("-n"), "lines", false)],
-        usage: "xhana read <address> [-n LINES]",
-        summary: "A seat's state and the last lines of its conversation (20 unless given, at most 200).",
+        usage: "xhana peek <address> [-n LINES]",
+        summary: "A seat's state and the last lines of its conversation (10 unless given, at most 100).",
     },
     XhanaVerb {
         word: "open",
@@ -566,23 +566,45 @@ pub const XHANA: &[XhanaVerb] = &[
         usage: "xhana close <address>",
         summary: "Ends a seat in your group that is not its root.",
     },
+    XhanaVerb {
+        word: "compact",
+        command: "agent_compact",
+        args: &[arg(ArgForm::Word, "address", true)],
+        usage: "xhana compact <address>",
+        summary: "Has a seat's agent compact its context, after what it is doing now. The group's root only.",
+    },
+    XhanaVerb {
+        word: "schedule",
+        command: "agent_schedule",
+        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
+        usage: "xhana schedule <address> [--in MINUTES]",
+        summary: "Runs a stopped seat's last prompt again at its usage reset, or MINUTES from now. The group's root only.",
+    },
 ];
 
-/// What an `xhana` command's refusal says, by its code: `{peer}` is the address it names. The CLI
-/// exits with the code's place in this list plus 2 (1 is reserved for its own usage errors).
+/// What an `xhana` command's refusal says, by its code: `{peer}` is the seat it is about, `{root}`
+/// the group's root seat. The CLI
+/// exits with the code's place in this list plus 2 (1 is reserved for its own usage errors, and for
+/// a refusal not listed here, such as a failed write). The host's `UNKNOWN` (a command it does not
+/// have) reads as `OUTDATED`.
 pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("ARGS", "Missing or malformed arguments."),
     ("NO_SEAT", "This shell is not an agent session's: xhana works only from an agent DliteLoom started in a seat."),
     ("UNKNOWN_ADDRESS", "No seat in your group has that address. Run `xhana peers`."),
     ("UNWIRED", "Your role is not wired to that seat's role."),
-    ("LIMIT", "{peer}와 대화한도에 도달했습니다 사용자에게 보고하거나 다음작업을 진행하세요"),
+    ("LIMIT", "You reached the exchange limit with {peer}. Report what you have so far to {root}, your group's root (`xhana request {root} ...`); report to the user only if you cannot."),
     ("FULL", "No more seats fit in this group."),
     ("ROOT", "The group's root seat is the user's; it cannot be opened or closed here."),
     ("SELF", "A seat cannot close itself."),
-    ("BUSY", "That seat has too many messages waiting. Try again after it answers some."),
+    ("BUSY", "Too much is waiting there. Try again after some of it is answered."),
+    ("DENIED", "This shell may not do that."),
     ("ENDED", "That seat's agent has ended."),
     ("OFFLINE", "DliteLoom is not running."),
     ("OUTDATED", "This xhana does not match the running DliteLoom. Restart the agent."),
+    ("ROOT_ONLY", "Only the group's root seat may do this."),
+    ("UNSUPPORTED", "That seat's agent does not offer this."),
+    ("NO_RESET", "That seat reported no reset time. Give `--in MINUTES`."),
+    ("NO_TASK", "That seat has no prompt to run again."),
 ];
 
 #[cfg(test)]

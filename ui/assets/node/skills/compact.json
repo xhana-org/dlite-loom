@@ -1,0 +1,32 @@
+{
+  "name": "컨텍스트 압축",
+  "description": "워커의 컨텍스트가 over로 표시될 때 사용자 동의를 얻어 압축합니다.",
+  "blocks": [
+    {
+      "id": "b1",
+      "kind": "text",
+      "heading": "commands",
+      "body": "- `xhana compact <주소>`: 그 워커가 지금 하던 일을 마친 뒤 자기 컨텍스트를 압축한다."
+    },
+    {
+      "id": "b2",
+      "kind": "text",
+      "heading": "rules",
+      "body": "- 압축할 워커와 이유(`xhana peers`의 context 값)를 사용자에게 알리고 동의를 받은 뒤에만 실행한다.\n- 압축 뒤 이어서 맡길 작업이 없다면 압축 대신 정리를 제안한다."
+    },
+    {
+      "id": "b3",
+      "kind": "auto",
+      "slot": "references",
+      "heading": "references",
+      "description": ""
+    },
+    {
+      "id": "b4",
+      "kind": "auto",
+      "slot": "instructions",
+      "heading": "instructions",
+      "description": ""
+    }
+  ]
+}

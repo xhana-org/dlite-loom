@@ -13,11 +13,11 @@ pub(crate) struct Phrases {
     pub(crate) script: String,
     pub(crate) script_action: String,
     pub(crate) thinking: String,
-    /// How a node delivers what it sends to other agents: a file of `{format}` in `{directory}`, or inline.
+    /// How a node delivers what it sends to other agents: files at `{path}` (the folder and the
+    /// format's extension, which says all), or inline.
     pub(crate) format_file: String,
     pub(crate) format_inline: String,
-    /// How a role's seat reaches its peers: the `xhana` commands, ahead of the peers it lists.
-    pub(crate) xhana: String,
+    /// The file extension of each message format.
     pub(crate) formats: BTreeMap<String, String>,
 }
 

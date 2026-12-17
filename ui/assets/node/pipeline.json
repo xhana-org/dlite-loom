@@ -33,6 +33,14 @@
     "models": {
       "x": 330,
       "y": 376
+    },
+    "compact": {
+      "x": 10,
+      "y": 354
+    },
+    "schedule": {
+      "x": 10,
+      "y": 392
     }
   },
   "project": {
@@ -60,7 +68,9 @@
         ],
         "docked": [
           "delegate",
-          "manage"
+          "manage",
+          "compact",
+          "schedule"
         ]
       },
       {
@@ -103,6 +113,20 @@
         "id": "manage",
         "kind": "Skill",
         "path": "skills/orchestrator-manage.yaml",
+        "model": "",
+        "stack": []
+      },
+      {
+        "id": "compact",
+        "kind": "Skill",
+        "path": "skills/compact.md",
+        "model": "",
+        "stack": []
+      },
+      {
+        "id": "schedule",
+        "kind": "Skill",
+        "path": "skills/schedule.md",
         "model": "",
         "stack": []
       },
