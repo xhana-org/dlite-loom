@@ -39,7 +39,7 @@ struct Peek {
 }
 
 #[derive(Deserialize)]
-struct Schedule {
+struct Resume {
     address: String,
     minutes: Option<u64>,
 }
@@ -75,9 +75,9 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: Peek = args(a)?;
             agents.peek(tab, &a.of, a.lines).map(Value::String).map_err(refused)
         }
-        "agent_schedule" => {
-            let a: Schedule = args(a)?;
-            agents.schedule(tab, &a.address, a.minutes).map(|wait| json!({ "to": a.address, "in": wait })).map_err(refused)
+        "agent_resume_seat" => {
+            let a: Resume = args(a)?;
+            agents.resume_later(tab, &a.address, a.minutes).map(|wait| json!({ "to": a.address, "in": wait })).map_err(refused)
         }
         "agent_open" => open(core, tab, args(a)?),
         "agent_compact" => {

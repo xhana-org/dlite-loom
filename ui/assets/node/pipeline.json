@@ -38,7 +38,7 @@
       "x": 10,
       "y": 354
     },
-    "schedule": {
+    "resume": {
       "x": 10,
       "y": 392
     }
@@ -70,7 +70,7 @@
           "delegate",
           "manage",
           "compact",
-          "schedule"
+          "resume"
         ]
       },
       {
@@ -124,9 +124,9 @@
         "stack": []
       },
       {
-        "id": "schedule",
+        "id": "resume",
         "kind": "Skill",
-        "path": "skills/schedule.md",
+        "path": "skills/resume.md",
         "model": "",
         "stack": []
       },

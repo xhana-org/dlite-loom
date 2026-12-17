@@ -574,10 +574,10 @@ pub const XHANA: &[XhanaVerb] = &[
         summary: "Has a seat's agent compact its context, after what it is doing now. The group's root only.",
     },
     XhanaVerb {
-        word: "schedule",
-        command: "agent_schedule",
+        word: "resume",
+        command: "agent_resume_seat",
         args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
-        usage: "xhana schedule <address> [--in MINUTES]",
+        usage: "xhana resume <address> [--in MINUTES]",
         summary: "Runs a stopped seat's last prompt again at its usage reset, or MINUTES from now. The group's root only.",
     },
 ];

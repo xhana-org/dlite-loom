@@ -250,7 +250,7 @@ where
 
     /// Runs the seat at `address`'s last prompt again later: at the reset its agent reported with
     /// its usage limit, or `minutes` from now. The group's root only. Answers how long until then.
-    pub fn schedule(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
+    pub fn resume_later(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
         let (me, other, _) = self.reach(from, address)?;
         if me.group != from {
             return Err("ROOT_ONLY".into());

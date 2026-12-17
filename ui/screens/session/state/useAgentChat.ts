@@ -401,7 +401,7 @@ export function useAgentChat(options: AgentChatOptions) {
         await scheduleRetry(options.tab(), at_s);
         void read();
       } catch {
-        setError(() => "자동 작업 예약을 설정하지 못했습니다.");
+        setError(() => "자동 재개 예약을 설정하지 못했습니다.");
       }
     },
     attach,

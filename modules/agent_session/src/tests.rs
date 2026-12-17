@@ -907,12 +907,12 @@ async fn a_worker_that_stops_tells_its_root_at_once_and_the_root_can_schedule_it
     assert!(matches!(&turn.entries[0], AgentEntry::User { origin: Origin::Notice { from }, .. } if from == "pear"));
 
     // Only the root schedules; at the reset the agent reported, or when it is told.
-    assert_eq!(s.schedule("w2", "pear", None), Err(refused("ROOT_ONLY")));
-    assert_eq!(s.schedule("g", "pear", None), Ok("59 min".into()));
+    assert_eq!(s.resume_later("w2", "pear", None), Err(refused("ROOT_ONLY")));
+    assert_eq!(s.resume_later("g", "pear", None), Ok("59 min".into()));
     until("scheduled", || s.status("w1").is_some_and(|st| st.scheduled_at.is_some())).await;
-    assert_eq!(s.schedule("g", "plum", None), Err(refused("NO_RESET")));
-    assert_eq!(s.schedule("g", "plum", Some(5)), Err(refused("NO_TASK")));
-    assert_eq!(s.schedule("g", "pear", Some(90)), Ok("1 h 30 min".into()));
+    assert_eq!(s.resume_later("g", "plum", None), Err(refused("NO_RESET")));
+    assert_eq!(s.resume_later("g", "plum", Some(5)), Err(refused("NO_TASK")));
+    assert_eq!(s.resume_later("g", "pear", Some(90)), Ok("1 h 30 min".into()));
     assert_eq!(logged(&script, "[xhana notice]").len(), 1, "one stop, one notice");
 }
 

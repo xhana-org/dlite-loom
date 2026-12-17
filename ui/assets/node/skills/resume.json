@@ -1,12 +1,12 @@
 {
-  "name": "작업 예약",
+  "name": "재개 예약",
   "description": "워커 중단 알림([xhana notice])을 받았을 때 상태를 확인하고 재개를 예약합니다.",
   "blocks": [
     {
       "id": "b1",
       "kind": "text",
       "heading": "commands",
-      "body": "- 상태 확인: `xhana peek <주소>`\n- 재개 예약: `xhana schedule <주소>` (사용량 한도가 풀리는 시각) 또는 `xhana schedule <주소> --in <분>`"
+      "body": "- 상태 확인: `xhana peek <주소>`\n- 재개 예약: `xhana resume <주소>` (사용량 한도가 풀리는 시각) 또는 `xhana resume <주소> --in <분>`"
     },
     {
       "id": "b2",
