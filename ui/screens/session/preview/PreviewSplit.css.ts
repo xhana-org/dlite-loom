@@ -113,6 +113,7 @@ export const chrome = style({
 export const tabStrip = style({
   display: "flex",
   alignItems: "center",
+  gap: space[1],
   flexShrink: 0,
 });
 
@@ -186,24 +187,26 @@ globalStyle(`button.${tabLabel}${tabLabel} > span`, {
   whiteSpace: "nowrap",
 });
 
-/** A tab's star: hollow, filled once its address is bookmarked. */
-export const tabStar = style({});
-globalStyle(`button.${tabStar}${tabStar}`, {
+/** Right-aligned bookmark trigger outside the scrolling tabs, vertically centered under `fold`. */
+export const bookmarkBtn = style({});
+globalStyle(`button.${bookmarkBtn}${bookmarkBtn}`, {
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
-  width: size[5.5],
-  height: size[5.5],
+  width: size[8],
+  height: size[8],
+  marginRight: `calc((${size[10]} - ${size[8]}) / 2)`,
   padding: 0,
   border: "none",
   borderRadius: radius.full,
   background: "transparent",
-  color: "inherit",
+  color: color.textMuted,
   cursor: "pointer",
+  transition: `background ${ease}, color ${ease}`,
 });
-globalStyle(`button.${tabStar}${tabStar}:hover`, { background: tint(color.text, 12) });
-globalStyle(`button.${tabStar}${tabStar}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm });
-globalStyle(`button.${tabStar}${tabStar}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
+globalStyle(`button.${bookmarkBtn}${bookmarkBtn}:hover`, { background: tint(color.text, 10), color: color.text });
+globalStyle(`button.${bookmarkBtn}${bookmarkBtn}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
+globalStyle(`button.${bookmarkBtn}${bookmarkBtn}[data-on] > svg.lucide`, { color: color.accent, fill: "currentColor" });
 
 export const tabClose = style({});
 globalStyle(`button.${tabClose}${tabClose}`, {
@@ -285,7 +288,8 @@ globalStyle(`input.${address}${address}`, {
   background: "transparent",
   color: color.text,
   fontFamily: font.family.mono,
-  fontSize: font.size.xs,
+  fontSize: font.size.sm,
+  lineHeight: 1.1,
   outline: "none",
 });
 
@@ -324,6 +328,7 @@ export const addressDivider = style({
   height: size[4.5],
   marginInline: space[0.5],
   background: tint(color.text, 14),
+  selectors: { "&[data-history]": { "@media": { [compact]: { display: "none" } } } },
 });
 
 export const tool = style({});
@@ -331,15 +336,14 @@ globalStyle(`button.${tool}${tool}`, {
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
-  width: size[8],
-  height: size[8],
+  width: size[10],
+  height: size[10],
   padding: 0,
   border: "none",
   borderRadius: radius.full,
   background: "transparent",
   color: color.textMuted,
   cursor: "pointer",
-  "@media": { [compact]: { width: size[10], height: size[10] } },
 });
 globalStyle(`button.${tool}${tool}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
 globalStyle(`button.${tool}${tool}:disabled`, { opacity: 0.35, cursor: "default" });
@@ -469,39 +473,44 @@ globalStyle(`${blank} > strong`, { color: color.text, fontSize: font.size.base, 
 
 export const noneIcon = style({ width: size[10], height: size[10], color: color.textMuted, strokeWidth: 1.5 });
 
-/** Desktop: folds the pane away; the tabs stay. A capsule apart from the address pill. */
+/** Desktop: folds the pane away; a circle at the toolbar's right end, matching the folded button's base shape. */
+const foldOffset = `calc(${space[2]} + ${space[1.5]} + ${stroke[1]})`;
+
 export const fold = style({});
 globalStyle(`button.${fold}${fold}`, {
   display: "inline-flex",
   alignItems: "center",
-  gap: space[0.5],
+  justifyContent: "center",
   flexShrink: 0,
+  width: size[10],
   height: size[10],
-  padding: `0 ${space[2]} 0 ${space[3.5]}`,
+  padding: 0,
   border: `${stroke[1]} solid ${tint(color.text, 10)}`,
   borderRadius: radius.full,
   background: color.bg,
   color: color.text,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
   cursor: "pointer",
   transition: `background ${ease}`,
 });
 globalStyle(`button.${fold}${fold}:hover`, { background: tint(color.text, 8) });
-globalStyle(`button.${fold}${fold} > svg.lucide`, { width: icon.md, height: icon.md });
+globalStyle(`button.${fold}${fold}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
-/** Desktop, while folded: brings the pane back; shows the tab count once there are tabs. */
+/** Desktop, while folded: anchored at `fold`'s exact spot, a circle by default (fits 1-digit count) and expanding leftward for 2+ digits. */
 export const reopen = style({});
 globalStyle(`button.${reopen}${reopen}`, {
   position: "absolute",
-  top: space[2.5],
-  right: space[2.5],
+  top: foldOffset,
+  right: foldOffset,
   zIndex: zIndex.above,
   display: "inline-flex",
   alignItems: "center",
-  gap: space[1],
-  height: size[8],
-  padding: `0 ${space[2.5]} 0 ${space[1.5]}`,
+  justifyContent: "center",
+  gap: 0,
+  minWidth: size[10],
+  height: size[10],
+  padding: 0,
+  overflow: "hidden",
+  whiteSpace: "nowrap",
   border: `${stroke[1]} solid ${tint(color.text, 10)}`,
   borderRadius: radius.full,
   background: color.raised,
@@ -511,6 +520,9 @@ globalStyle(`button.${reopen}${reopen}`, {
   fontVariantNumeric: "tabular-nums",
   boxShadow: shadow.float,
   cursor: "pointer",
+  transition: `background ${ease}`,
 });
+globalStyle(`button.${reopen}${reopen}[data-count]`, { padding: `0 ${space[1.5]}` });
+globalStyle(`button.${reopen}${reopen}[data-count] > svg.lucide`, { marginLeft: "-3px", marginRight: "-2px" });
 globalStyle(`button.${reopen}${reopen}:hover`, { background: tint(color.text, 10) });
-globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
+globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md, flexShrink: 0 });

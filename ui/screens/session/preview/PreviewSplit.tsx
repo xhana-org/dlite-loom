@@ -1,9 +1,8 @@
 import ArrowLeft from "@lucide/solid/icons/arrow-left";
 import ArrowRight from "@lucide/solid/icons/arrow-right";
-import ArrowUp from "@lucide/solid/icons/arrow-up";
 import Box from "@lucide/solid/icons/box";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
-import ChevronRight from "@lucide/solid/icons/chevron-right";
+import ChevronsRight from "@lucide/solid/icons/chevrons-right";
 import FileCode from "@lucide/solid/icons/file-code";
 import FileText from "@lucide/solid/icons/file-text";
 import FileX from "@lucide/solid/icons/file-x";
@@ -77,14 +76,6 @@ const NONE_REASON: Record<string, string> = {
 
 const hostOf = (url: string) => { try { return new URL(url).host || url; } catch { return url; } };
 
-/** The folder holding `path`; a drive root keeps its separator. */
-function dirOf(path: string): string | null {
-  const at = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  if (at < 0) return null;
-  const dir = path.slice(0, at);
-  return /^[A-Za-z]:$/.test(dir) ? dir + "\\" : dir || "/";
-}
-
 function TabIcon(props: { view: PreviewView }) {
   const kind = () => props.view.kind === "file" ? props.view.source.kind ?? "text" : props.view.kind;
   return <Switch fallback={<FileCode aria-hidden="true" />}>
@@ -109,22 +100,27 @@ export function PreviewSplit(props: {
   session: string;
   /** The session tab is the one on screen (a native webview shows only then). */
   active: boolean;
+  /** Opens a browsed folder as a new workspace. */
+  onAddWorkspace?: (path: string, name: string) => void;
   children: JSX.Element;
 }) {
   let root!: HTMLDivElement;
   let addressInput: HTMLInputElement | undefined;
   let chromeBox!: HTMLDivElement;
   let countButton: HTMLButtonElement | undefined;
-  /** The bookmark menu, under the star of tab `tab`. */
-  const [menu, setMenu] = createSignal<{ tab: number; x: number; y: number } | null>(null);
-  function openMenu(tab: number, star: HTMLElement) {
-    if (menu()?.tab === tab) return setMenu(() => null);
+  let starButton: HTMLButtonElement | undefined;
+  /** The bookmark menu, anchored under the right-aligned star button. */
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  function openMenu(star: HTMLElement) {
+    if (menu()) return setMenu(() => null);
     const box = chromeBox.getBoundingClientRect();
     const at = star.getBoundingClientRect();
-    setMenu(() => ({ tab, x: at.right - box.left, y: at.bottom - box.top + 6 }));
+    setMenu(() => ({ x: at.right - box.left, y: at.bottom - box.top + 6 }));
   }
-  const menuTab = () => { const at = menu(); return at ? previews.tabs().find(t => t.id === at.tab) ?? null : null; };
+  const menuTab = () => (menu() ? previews.active() ?? null : null);
   let backButton: HTMLButtonElement | undefined;
+  let reopenButton: HTMLButtonElement | undefined;
+  let reopenWidth: number | undefined;
   const previews = props.previews;
   const [resizing, setResizing] = createSignal(false);
   /** Compact: the list of tabs is up. */
@@ -220,23 +216,10 @@ export function PreviewSplit(props: {
 
   // The shown folder tab's listing.
   const folder = createFolderPage(true);
-  createEffect(() => { const view = previews.active()?.view; return view?.kind === "folder" ? view.path : undefined; },
-    path => { if (path !== undefined) void folder.browse(path); });
+  const folderPath = () => { const view = previews.active()?.view; return view?.kind === "folder" ? view.path : undefined; };
+  createEffect(folderPath, path => { if (path !== undefined) void folder.browse(path); });
   const goFolder = (path: string | null) => { const id = folderTab(); if (id !== null) previews.navigate(id, { kind: "folder", path }); };
 
-  /** Where ↑ goes: the shown file's folder, or the shown folder's parent; undefined when there is none. */
-  const upward = (): string | null | undefined => {
-    const view = previews.active()?.view;
-    if (view?.kind === "file") return dirOf(view.source.path);
-    if (view?.kind === "none") return dirOf(view.path);
-    if (view?.kind === "folder" && view.path !== null) return folder.page()?.parent ?? null;
-    return undefined;
-  };
-  function goUp() {
-    const tab = previews.active();
-    const to = upward();
-    if (tab && to !== undefined) previews.navigate(tab.id, { kind: "folder", path: to });
-  }
   function reload() {
     const tab = previews.active();
     if (tab?.view.kind === "web") { if (native) void webStep(webId(tab.id), "reload").catch(() => {}); }
@@ -248,6 +231,21 @@ export function PreviewSplit(props: {
     setListing(() => false);
     requestAnimationFrame(() => addressInput?.focus());
   }
+  // Desktop: animate the folded pill expanding/shrinking leftward from a circle as it opens or its tab count changes.
+  createEffect(() => [!props.compact && !open(), previews.tabs().length] as const, ([folded]) => {
+    if (!folded) { reopenWidth = undefined; return; }
+    requestAnimationFrame(() => {
+      const el = reopenButton;
+      if (!el?.isConnected) return;
+      const to = el.offsetWidth;
+      const from = reopenWidth ?? el.offsetHeight;
+      reopenWidth = to;
+      if (from !== to && !shouldReduceMotion()) {
+        el.animate([{ width: `${from}px` }, { width: `${to}px` }], { ...animation.expand });
+      }
+    });
+  });
+
   // Compact: the pane comes up with the tab count gliding from where it sat on the session (now the
   // back button's spot) one place left, and the back button sliding in from the edge behind it.
   createEffect(() => props.compact && open(), shown => {
@@ -272,7 +270,9 @@ export function PreviewSplit(props: {
         their count as a browser shows it (compact), or a capsule at the session's right (desktop). */}
     <Show when={!open()}>
       <Show when={props.compact} fallback={
-        <button type="button" class={css.reopen} aria-label={`미리보기 펼치기, 열린 탭 ${previews.tabs().length}개`}
+        <button ref={el => { reopenButton = el; }} type="button" class={css.reopen}
+          data-count={previews.tabs().length ? "yes" : undefined}
+          aria-label={`미리보기 펼치기, 열린 탭 ${previews.tabs().length}개`}
           data-tip="미리보기 펼치기" onClick={previews.show}>
           <ChevronLeft aria-hidden="true" />
           <Show when={previews.tabs().length}>{count => <span>{count()}</span>}</Show>
@@ -315,14 +315,7 @@ export function PreviewSplit(props: {
                   disabled={!canStep("forward")} onClick={() => step("forward")}>
                   <ArrowRight aria-hidden="true" />
                 </button>
-                {/* Compact: a web page has no folder above it, and no room to spare for a dead button. */}
-                <Show when={!(props.compact && webTab() !== null)}>
-                  <button type="button" class={css.addressTool} aria-label="상위 폴더" data-tip="상위 폴더"
-                    disabled={upward() === undefined || folder.busy()} onClick={goUp}>
-                    <ArrowUp aria-hidden="true" />
-                  </button>
-                  <span class={css.addressDivider} aria-hidden="true" />
-                </Show>
+                <span class={css.addressDivider} data-history aria-hidden="true" />
                 <button type="button" class={css.addressTool} aria-label="새로 고침" data-tip="새로 고침"
                   disabled={previews.active()?.view.kind === "blank"} onClick={reload}>
                   <RotateCw aria-hidden="true" />
@@ -330,8 +323,9 @@ export function PreviewSplit(props: {
               </div>
             </form>
             <Show when={!props.compact}>
-              <button type="button" class={css.fold} onClick={() => { setMenu(() => null); previews.hide(); }}>
-                접기<ChevronRight aria-hidden="true" />
+              <button type="button" class={css.fold} aria-label="미리보기 접기" data-tip="미리보기 접기"
+                onClick={() => { setMenu(() => null); previews.hide(); }}>
+                <ChevronsRight aria-hidden="true" />
               </button>
             </Show>
             {/* Compact: the tab count opens the list of tabs; the back button takes the spot the count had on the session. */}
@@ -357,12 +351,7 @@ export function PreviewSplit(props: {
                       <TabIcon view={tab.view} />
                       <span>{titleOf(tab.view)}</span>
                     </button>
-                    <button type="button" class={css.tabStar} aria-label={titleOf(tab.view) + " 북마크"} data-tip="북마크"
-                    data-on={isBookmarked(addressOf(tab.view)) ? "yes" : undefined}
-                    onClick={e => openMenu(tab.id, e.currentTarget)}>
-                    <Star aria-hidden="true" />
-                  </button>
-                  <button type="button" class={css.tabClose} aria-label={titleOf(tab.view) + " 닫기"}
+                    <button type="button" class={css.tabClose} aria-label={titleOf(tab.view) + " 닫기"}
                       onClick={() => previews.close(tab.id)}>
                       <X aria-hidden="true" />
                     </button>
@@ -372,18 +361,25 @@ export function PreviewSplit(props: {
                   <Plus aria-hidden="true" />
                 </button>
               </div>
+              <button ref={el => { starButton = el; }} type="button" class={css.bookmarkBtn}
+                aria-label="북마크" data-tip="북마크"
+                data-on={isBookmarked(address()) ? "yes" : undefined}
+                onClick={e => openMenu(e.currentTarget)}>
+                <Star aria-hidden="true" />
+              </button>
             </div>
           </Show>
           <Show when={menuTab()} keyed>{tab =>
-            <BookmarkMenu address={addressOf(tab.view)} title={titleOf(tab.view)} at={menu()!}
+            <BookmarkMenu address={addressOf(tab.view)} title={titleOf(tab.view)} at={menu()!} anchor={starButton}
               onOpen={address => void previews.go(address, { into: tab.id, picked: true }).catch(() => setInvalid(() => true))}
               close={() => setMenu(() => null)} />}
           </Show>
         </div>
         <Show when={fileView()} keyed>{view => <SourceView source={view.source} />}</Show>
         <Show when={folderTab() !== null}>
-          <FolderView folder={folder} onNavigate={goFolder}
-            onOpenFile={path => void previews.openPicked(path).catch(() => {})} />
+          <FolderView folder={folder} path={folderPath() ?? null} onNavigate={goFolder}
+            onOpenFile={path => void previews.openPicked(path).catch(() => {})}
+            onAddWorkspace={props.onAddWorkspace} />
         </Show>
         <Show when={webTab()} keyed>{id =>
           <WebView id={webId(id)} url={webView()?.url ?? ""} title={titleOf(webView() ?? { kind: "blank" })}

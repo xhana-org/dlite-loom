@@ -1,17 +1,20 @@
-import { responsive } from "../../shared/tokens/responsive";
-import {
-  globalStyle,
-  keyframes,
-  style,
-  type GlobalStyleRule,
-} from "@vanilla-extract/css";
+import { globalStyle, keyframes, style, type GlobalStyleRule } from "@vanilla-extract/css";
 import { mix, tint } from "../../shared/tokens/color";
+import { responsive } from "../../shared/tokens/responsive";
 import { neutral, vars } from "../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
 
-const hover = tint(color.text, 5);
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
+
+/** 사이드바 주요 배경색 토큰 (색상 수정 시 여기만 바꾸면 됩니다) */
+const surface = {
+  sidebar: mix(color.surface, 35, color.bg),
+  hover: tint(color.text, 5),
+  workspaceOpen: tint(color.bg, 80), // 펼쳐진 워크스페이스 박스 배경
+  selectedRow: tint(color.selected, 45),        // 현재 선택된 탭/워커 배경
+  branchRow: tint(color.text, 5),     // 접힌 에이전트 안에 선택된 워커가 있을 때 배경
+};
 
 export const sidebar = style({
   display: "flex",
@@ -20,19 +23,25 @@ export const sidebar = style({
   overflow: "hidden",
   width: `calc(${layout.sidebar} * var(--sidebar-scale, 1))`,
   flex: `0 0 calc(${layout.sidebar} * var(--sidebar-scale, 1))`,
-  borderRight: stroke[1] + " solid " + color.border,
-  background: mix(color.surface, 35, color.bg),
+  borderRight: `${stroke[1]} solid ${color.border}`,
+  background: surface.sidebar,
   fontSize: font.size.xs,
   userSelect: "none",
   "@media": {
     [responsive.compact]: {
-      position:"absolute", insetBlock:0, left:0, zIndex:zIndex.drawer, width:`min(86vw, ${container.sm})`, touchAction:"pan-y pinch-zoom",
-      visibility:"hidden", transform:"translateX(-100%)", pointerEvents:"none",
-      transition:`transform ${motion.duration.base} ${motion.ease.out}, visibility ${motion.duration.base} ${motion.ease.out}`,
+      position: "absolute",
+      insetBlock: 0,
+      left: 0,
+      zIndex: zIndex.drawer,
+      width: `min(86vw, ${container.sm})`,
+      touchAction: "pan-y pinch-zoom",
+      visibility: "hidden",
+      transform: "translateX(-100%)",
+      pointerEvents: "none",
+      transition: `transform ${motion.duration.base} ${motion.ease.out}, visibility ${motion.duration.base} ${motion.ease.out}`,
       selectors: {
-        "[data-drawer=open] &": { visibility:"visible", transform:"translateX(0)", pointerEvents:"auto" },
-        // The finger holds the drawer: it tracks without easing, and letting go eases from wherever it is.
-        "[data-pull] &": { visibility:"visible", transform:"translateX(calc((var(--pull) - 1) * 100%))", transition:"none" },
+        "[data-drawer=open] &": { visibility: "visible", transform: "translateX(0)", pointerEvents: "auto" },
+        "[data-pull] &": { visibility: "visible", transform: "translateX(calc((var(--pull) - 1) * 100%))", transition: "none" },
       },
     },
     [responsive.medium]: {
@@ -41,10 +50,9 @@ export const sidebar = style({
     },
   },
 });
-/** Sidebar rules sit under `.sidebar` so they beat the workspace's global `button`/`input` look. */
-const rule = (selector: string, props: GlobalStyleRule) =>
-  globalStyle(`${sidebar} ${selector}`, props);
-const bare: GlobalStyleRule = {
+
+/** MainShell의 전역 button 스타일을 이기기 위한 버튼 리셋 헬퍼 */
+const bareButton: GlobalStyleRule = {
   background: "transparent",
   border: "none",
   padding: 0,
@@ -56,38 +64,43 @@ const bare: GlobalStyleRule = {
   minWidth: 0,
   outline: "none",
 };
+const buttonRule = (selector: string, props: GlobalStyleRule) =>
+  globalStyle(`${sidebar} ${selector}`, props);
 
 globalStyle(`${sidebar}${sidebar} :focus-visible`, { outline: "none" });
 
-export const title = style({});
-rule(title, {
+// ── 상단 헤더 / 하단 푸터 ─────────────────────────────────────────
+
+export const title = style({
   display: "flex",
   alignItems: "center",
   gap: space[3],
   flex: "0 0 auto",
   marginInline: space[3],
   padding: `${space[2]} 0 ${space[2]} ${space[1]}`,
+  selectors: {
+    "&::after": {
+      content: '""',
+      flex: 1,
+      height: stroke[1],
+      background: tint(color.text, 14),
+    },
+    "&[data-has-nav]": {
+      justifyContent: "space-between",
+      gap: space[2],
+      paddingInlineStart: 0,
+    },
+    "&[data-has-nav]::after": { display: "none" },
+  },
 });
-rule(`${title}::after`, {
-  content: '""',
-  flex: 1,
-  height: stroke[1],
-  background: tint(color.text, 14),
-});
-rule(`${title}[data-has-nav]`, {
-  justifyContent: "space-between",
-  gap: space[2],
-  paddingInlineStart: 0,
-});
-rule(`${title}[data-has-nav]::after`, { display: "none" });
-rule(`${title} h2`, {
+globalStyle(`${title} h2`, {
   margin: `0 0 0 ${space[2]}`,
   color: color.text,
   fontSize: font.size.sm,
   fontWeight: font.weight.semibold,
 });
-export const list = style({});
-rule(list, {
+
+export const list = style({
   listStyle: "none",
   margin: 0,
   padding: `0 0 ${space[3]}`,
@@ -95,8 +108,8 @@ rule(list, {
   flex: 1,
   minHeight: 0,
 });
-export const footer = style({});
-rule(footer, {
+
+export const footer = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "flex-end",
@@ -104,8 +117,8 @@ rule(footer, {
   flex: "0 0 auto",
   padding: `${space[2]} ${space[3]}`,
 });
-rule(`${footer} button`, {
-  ...bare,
+buttonRule(`${footer} button`, {
+  ...bareButton,
   display: "grid",
   placeItems: "center",
   width: size[8],
@@ -115,83 +128,221 @@ rule(`${footer} button`, {
   color: color.textMuted,
   transition: `background ${ease}, color ${ease}`,
 });
-rule(`${footer} button:hover:enabled`, { background: hover, color: color.text });
-rule(`${footer} button:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
-export const workspace = style({});
-rule(workspace, {
-  margin: `${space[1]} ${space[2]} 0`,
-  padding: space[1],
-  borderRadius: radius.xl,
+buttonRule(`${footer} button:hover:enabled`, { background: surface.hover, color: color.text });
+buttonRule(`${footer} button:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
+
+// ── 워크스페이스 박스 & 자식 리스트 ───────────────────────────────
+
+export const children = style({
+  display: "flex",
+  flexDirection: "column",
+  listStyle: "none",
+  gap: space[0.5],
+  margin: 0,
+  padding: `${space[1]} 0 0 ${space[2]}`,
 });
 
-export const head = style({});
-rule(head, {
+export const workspace = style({
+  margin: `0 ${space[2]} 0`,
+  padding: space[1],
+  borderRadius: radius.xl,
+  transition: `background ${ease}, box-shadow ${ease}`,
+  selectors: {
+    [`&[data-active]:has(> ${children})`]: {
+      background: surface.workspaceOpen,
+      boxShadow: "0 2px 8px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.08)",
+    },
+  },
+});
+
+// ── 공통 행 (워크스페이스 헤더 / 탭 / 워커 모두 공유) ──────────────
+
+const revealRow = keyframes({
+  from: { opacity: 0, transform: `translateY(calc(-1 * ${space[1]}))` },
+  to: { opacity: 1, transform: "translateY(0)" },
+});
+
+export const row = style({
   position: "relative",
   display: "flex",
   alignItems: "center",
-  gap: space[1],
-  minHeight: size[10],
-  padding: `0 ${space[1]} 0 ${space[0.5]}`,
+  gap: space[0.5],
+  minHeight: size[9],
+  padding: `0 ${space[1]}`,
   borderRadius: radius.lg,
   color: color.textMuted,
   cursor: "pointer",
-  transition: `background ${ease}`,
-});
-rule(`${head}:hover`, { background: hover, color: color.text });
-rule(`${workspace}[data-active] > ${head}`, {
-  color: color.text,
-});
-rule(`${head}:has(button:focus-visible)`, {
-  boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}`,
+  touchAction: "pan-y pinch-zoom",
+  transition: `background ${ease}, color ${ease}`,
+  selectors: {
+    "&:hover": { background: surface.hover, color: color.text },
+    "&:has(button:focus-visible)": { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` },
+
+    // 상태별 강조
+    "&[data-active]": { color: color.text },
+    "&[data-branch]": { color: color.text, background: surface.branchRow },
+    "&[data-shown]": { color: color.text, background: surface.selectedRow },
+
+    // 워크스페이스 헤더
+    "&[data-kind=workspace]": {
+      gap: space[1],
+      paddingLeft: space[0.5],
+    },
+
+    // 탭 & 워커 등장 애니메이션
+    "&[data-kind=tab], &[data-kind=worker]": {
+      animation: `${revealRow} ${motion.duration.enter} ${motion.ease.out} backwards`,
+      animationDelay: `calc(${motion.duration.enter} / 6 * min(var(--sidebar-row-order, 0), 5))`,
+    },
+
+    // 워커 들여쓰기 & 트리 연결선
+    "&[data-kind=worker]": {
+      marginLeft: `calc(${size[8]} + ${space[1]})`,
+    },
+    "&[data-kind=worker]::before": {
+      content: '""',
+      position: "absolute",
+      left: `calc(${size[8]} / -2)`,
+      top: `calc(-1 * ${space[1]})`,
+      height: `calc(50% + ${space[1]})`,
+      width: `calc(${size[8]} / 2)`,
+      borderLeft: `${stroke[1]} solid ${color.line}`,
+      borderBottom: `${stroke[1]} solid ${color.line}`,
+      borderBottomLeftRadius: radius.lg,
+    },
+    "&[data-kind=worker]:has(+ [data-kind=worker])::after": {
+      content: '""',
+      position: "absolute",
+      left: `calc(${size[8]} / -2)`,
+      insetBlock: 0,
+      width: stroke[1],
+      background: color.line,
+    },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { animation: "none" },
+  },
 });
 
-export const fold = style({});
-rule(fold, {
-  pointerEvents: "none",
+// ── 행 내부 슬롯 (접기 화살표 / 아이콘 / 라벨 / 우측 액션) ─────────
+
+export const fold = style({
+  position: "relative",
   display: "grid",
   placeItems: "center",
-  width: size[10],
-  height: size[10],
-  flex: "0 0 auto",
+  width: size[8],
+  height: size[8],
+  flexShrink: 0,
+  color: color.textMuted,
+  pointerEvents: "none",
+  selectors: {
+    [`${row}[data-kind=workspace] &`]: { width: size[6.5], height: size[10] },
+  },
+});
+buttonRule(`button.${fold}`, {
+  ...bareButton,
+  pointerEvents: "auto",
   color: color.textMuted,
 });
-rule(`${fold} svg`, {
+buttonRule(`button.${fold}:hover`, { background: surface.hover, color: color.text });
+buttonRule(`button.${fold}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
+globalStyle(`button.${fold}::before`, {
+  content: '""',
+  position: "absolute",
+  inset: `calc(-1 * ${space[1]})`,
+});
+globalStyle(`${fold} svg`, {
   transition: `transform ${motion.duration.enter} ${motion.ease.out}`,
   "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
-rule(`${fold}:is([data-expanded],[aria-expanded=true]) svg`, { transform: "rotate(90deg)" });
+globalStyle(`${fold}:is([data-expanded],[aria-expanded=true]) svg`, {
+  transform: "rotate(90deg)",
+});
 
-export const name = style({});
-rule(name, {
-  ...bare,
+export const glyph = style({
+  display: "grid",
+  placeItems: "center",
+  width: size[6.5],
+  flexShrink: 0,
+  selectors: {
+    [`${row}[data-kind=workspace] &`]: { width: "auto", color: color.accent },
+    [`${row}[data-kind=tab] > &`]: { width: size[8] },
+    [`${fold} + &`]: { width: size[6.5], marginLeft: `calc(-1 * ${space[0.5]})` },
+  },
+});
+
+export const label = style({});
+buttonRule(label, {
+  ...bareButton,
   flex: 1,
   alignSelf: "stretch",
   textAlign: "left",
-  paddingInline: space[0.5],
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-  fontWeight: font.weight.semibold,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+});
+buttonRule(`${row}[data-kind=workspace] ${label}`, {
+  paddingInline: space[0.5],
   fontSize: font.size.sm,
+  fontWeight: font.weight.semibold,
+});
+buttonRule(`${row}[data-shown] ${label}`, {
+  fontWeight: font.weight.semibold,
 });
 
-export const workspaceIcon = style({
-  width: vars.icon.lg,
-  height: vars.icon.lg,
+export const icon = style({});
+buttonRule(icon, {
+  ...bareButton,
+  display: "grid",
+  placeItems: "center",
+  width: size[8],
+  height: size[8],
   flexShrink: 0,
+  color: color.textMuted,
+  transition: `background ${ease}, color ${ease}`,
+});
+buttonRule(`${icon}:hover:enabled`, { background: surface.hover, color: color.text });
+buttonRule(`${icon}:disabled`, { opacity: 0.35, cursor: "default" });
+buttonRule(`${icon}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
+buttonRule(`${title} ${icon}`, {
+  order: 1,
+  background: tint(color.text, 6),
+  borderRadius: radius.lg,
   color: color.accent,
 });
-rule(`${head} ${fold}`, { width: size[6.5] });
-export const countSlot = style({});
-rule(countSlot, {
+buttonRule(`${title} ${icon}:hover:enabled`, { background: color.selected });
+
+/** 아이콘 크기 통일: 헤더/푸터·워크스페이스 아이콘은 lg, 행 내부 아이콘은 md */
+globalStyle(`${sidebar}[data-appearance] :is(${title}, ${footer}) button[aria-label] > svg.lucide`, {
+  width: vars.icon.lg,
+  height: vars.icon.lg,
+});
+globalStyle(`${sidebar}[data-appearance] ${row}[data-kind=workspace] > ${glyph} > svg.lucide`, {
+  width: vars.icon.lg,
+  height: vars.icon.lg,
+});
+globalStyle(`${sidebar}[data-appearance] ${row} :is(${fold}, button[aria-label]) > svg.lucide`, {
+  width: vars.icon.md,
+  height: vars.icon.md,
+});
+globalStyle(`${sidebar}[data-appearance] ${row}:not([data-kind=workspace]) > ${glyph} > svg.lucide`, {
+  width: vars.icon.md,
+  height: vars.icon.md,
+});
+
+// ── 뱃지 / 상태 점 / LED / 스와이프 액션 ─────────────────────────
+
+export const countSlot = style({
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
   minWidth: size[8],
   marginRight: space[0.5],
 });
-export const count = style({});
-rule(count, {
+
+export const count = style({
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
@@ -205,161 +356,6 @@ rule(count, {
   fontSize: font.size.xs,
   fontWeight: font.weight.medium,
   fontVariantNumeric: "tabular-nums",
-});
-export const icon = style({});
-rule(icon, {
-  ...bare,
-  display: "grid",
-  placeItems: "center",
-  width: size[8],
-  height: size[8],
-  flexShrink: 0,
-  color: color.textMuted,
-  transition: `background ${ease}, color ${ease}`,
-});
-rule(`${title} ${icon}`, {
-  order: 1,
-  background: tint(color.text, 6),
-  borderRadius: radius.lg,
-  color: color.accent,
-});
-rule(`${icon}:hover:enabled`, { background: hover, color: color.text });
-rule(`${title} ${icon}:hover:enabled`, { background: color.selected });
-rule(`${icon}:disabled`, { opacity: 0.35, cursor: "default" });
-rule(`${icon}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
-
-export const chips = style({});
-rule(`${workspace}[data-active]:has(> ${chips})`, { background: hover });
-rule(chips, {
-  display: "flex",
-  flexDirection: "column",
-  listStyle: "none",
-  gap: space[0.5],
-  margin: 0,
-  padding: `${space[1]} 0 0 ${space[2]}`,
-});
-const revealRow = keyframes({
-  from: { opacity: 0, transform: `translateY(calc(-1 * ${space[1]}))` },
-  to: { opacity: 1, transform: "translateY(0)" },
-});
-export const chip = style({});
-rule(chip, {
-  animation: `${revealRow} ${motion.duration.enter} ${motion.ease.out} backwards`,
-  animationDelay: `calc(${motion.duration.enter} / 6 * min(var(--sidebar-row-order, 0), 5))`,
-  "@media": { [responsive.reducedMotion]: { animation: "none" } },
-  touchAction: "pan-y pinch-zoom",
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  gap: space[0.5],
-  minHeight: `calc(${size[8]} + 2 * ${space[1]})`,
-  padding: space[1],
-  borderRadius: radius.lg,
-  color: color.textMuted,
-  cursor: "pointer",
-  transition: `background ${ease}, color ${ease}`,
-});
-rule(`${chip}[data-worker]`, {
-  marginLeft: `calc(${size[8]} + ${space[1]})`,
-});
-rule(`${chip}[data-worker]::before`, {
-  content: '""',
-  position: "absolute",
-  left: `calc(${size[8]} / -2)`,
-  top: `calc(-1 * ${space[1]})`,
-  height: `calc(50% + ${space[1]})`,
-  width: `calc(${size[8]} / 2)`,
-  borderLeft: `${stroke[1]} solid ${color.line}`,
-  borderBottom: `${stroke[1]} solid ${color.line}`,
-  borderBottomLeftRadius: radius.lg,
-});
-rule(`${chip}[data-worker]:has(+ [data-worker])::after`, {
-  content: '""',
-  position: "absolute",
-  left: `calc(${size[8]} / -2)`,
-  insetBlock: 0,
-  width: stroke[1],
-  background: color.line,
-});
-rule(`${chip}:hover`, { background: hover, color: color.text });
-rule(`${chip}[data-branch]`, {
-  color: color.text,
-  background: hover,
-});
-rule(`${chip}[data-shown]`, {
-  color: color.text,
-  background: color.selected,
-});
-rule(`${chip}:has(button:focus-visible)`, {
-  boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}`,
-});
-export const glyph = style({});
-rule(`${chip} ${fold}`, { ...bare, pointerEvents: "auto", color: color.textMuted });
-rule(`${chip} ${fold}:hover`, { background: hover, color: color.text });
-rule(`${chip} ${fold}:focus-visible`, { boxShadow: `inset 0 0 0 ${stroke[2]} ${color.accent}` });
-rule(`${chip} ${glyph}`, {
-  display: "grid",
-  placeItems: "center",
-  width: size[6.5],
-  flexShrink: 0,
-});
-rule(`${chip}:not([data-worker]) > ${glyph}`, {
-  width: vars.icon.md,
-  marginLeft: `calc((${size[8]} - ${vars.icon.md}) / 2)`,
-  marginRight: space[0.5],
-});
-rule(`${chip} ${fold} + ${glyph}`, { marginLeft: `calc(-1 * ${space[0.5]})` });
-globalStyle(`${sidebar}[data-appearance] :is(${glyph}, ${fold}, button[aria-label]) > svg.lucide`, {
-  width: vars.icon.lg,
-  height: vars.icon.lg,
-});
-export const chipName = style({});
-rule(chipName, {
-  ...bare,
-  flex: 1,
-  textAlign: "left",
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  alignSelf: "stretch",
-});
-rule(`${chip}[data-shown] ${chipName}`, { fontWeight: font.weight.semibold });
-export const close = style({});
-rule(close, {
-  ...bare,
-  flexShrink: 0,
-  height: size[8],
-  paddingInline: space[2.5],
-  borderRadius: radius.lg,
-  color: color.text,
-  background: tint(color.text, 10),
-});
-export const remove = style({});
-rule(remove, {
-  ...bare,
-  flexShrink: 0,
-  height: size[8],
-  paddingInline: space[2.5],
-  borderRadius: radius.lg,
-  color: color.danger,
-  background: tint(color.danger, 15),
-});
-rule(`${chip} ${fold}`, {
-  width: size[8],
-  height: size[8],
-  flexShrink: 0,
-});
-rule(`${chip} ${fold}`, { position: "relative" });
-rule(`${chip} ${fold}::before`, {
-  content: '""',
-  position: "absolute",
-  inset: `calc(-1 * ${space[1]})`,
-});
-globalStyle(`${sidebar}[data-appearance] :is(${head}, ${chip}) :is(${glyph}, button[aria-label]) > svg.lucide`, {
-  width: vars.icon.md,
-  height: vars.icon.md,
 });
 
 export const workerLed = style({
@@ -378,29 +374,54 @@ export const workerLed = style({
   },
 });
 
-/** Activity dot: an agent working, asking, or done while the tab was out of sight. */
 const pulse = keyframes({
   "0%, 100%": { opacity: 1 },
   "50%": { opacity: 0.35 },
 });
-export const dot = style({});
-rule(dot, {
+
+export const dot = style({
   width: size[1.5],
   height: size[1.5],
   borderRadius: "50%",
   flex: "0 0 auto",
   marginRight: space[1],
   background: color.textMuted,
+  selectors: {
+    "&[data-state=busy]": {
+      background: color.accent,
+      animation: `${pulse} ${motion.duration.loop} ${motion.ease.inOut} infinite`,
+    },
+    "&[data-state=choice]": { background: color.gold },
+    "&[data-state=done]": { background: color.accent },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { animation: "none" },
+  },
 });
-rule(`${dot}[data-state=busy]`, {
-  background: color.accent,
-  animation: `${pulse} ${motion.duration.loop} ${motion.ease.inOut} infinite`,
+
+export const close = style({});
+buttonRule(close, {
+  ...bareButton,
+  flexShrink: 0,
+  height: size[8],
+  paddingInline: space[2.5],
+  borderRadius: radius.lg,
+  color: color.text,
+  background: tint(color.text, 10),
 });
-rule(`${dot}[data-state=choice]`, { background: color.gold });
-rule(`${dot}[data-state=done]`, { background: color.accent });
-globalStyle(`${sidebar} ${dot}`, {
-  "@media": { [responsive.reducedMotion]: { animation: "none" } },
+
+export const remove = style({});
+buttonRule(remove, {
+  ...bareButton,
+  flexShrink: 0,
+  height: size[8],
+  paddingInline: space[2.5],
+  borderRadius: radius.lg,
+  color: color.danger,
+  background: tint(color.danger, 15),
 });
+
+// ── 사이드바 너비 리사이즈 핸들 ──────────────────────────────────
 
 export const resizeHandle = style({
   position: "relative",
@@ -433,4 +454,57 @@ globalStyle(`${resizeHandle}::before`, {
 });
 globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before`, {
   background: neutral.muted,
+});
+
+// ── 드래그 앤 드롭 (고스트 / 플레이스홀더 / 밀려남 애니메이션) ────
+
+export const dragGhost = style({
+  position: "fixed",
+  top: 0,
+  left: 0,
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
+  display: "flex",
+  flexDirection: "column",
+  gap: space[0.5],
+  zIndex: zIndex.popover,
+  pointerEvents: "none",
+  willChange: "transform",
+  opacity: 0.96,
+  borderRadius: radius.xl,
+  boxShadow: "0 12px 28px rgb(0 0 0 / 0.34), 0 2px 6px rgb(0 0 0 / 0.18)",
+});
+globalStyle(`${dragGhost} > ${workspace}`, {
+  margin: 0,
+  background: surface.workspaceOpen,
+});
+globalStyle(`${dragGhost} > ${row}`, {
+  animation: "none",
+  background: surface.selectedRow,
+  color: color.text,
+});
+globalStyle(`${dragGhost} > ${row}[data-kind=worker]:first-child`, {
+  marginLeft: 0,
+});
+globalStyle(`${dragGhost} > ${row}[data-kind=worker]:first-child::before, ${dragGhost} > ${row}[data-kind=worker]:first-child::after`, {
+  display: "none",
+});
+
+globalStyle(`${sidebar}[data-dragging]`, {
+  cursor: "grabbing",
+  touchAction: "none",
+});
+globalStyle(`${sidebar}[data-dragging] ${list}`, {
+  pointerEvents: "none",
+  touchAction: "none",
+});
+globalStyle(`${sidebar}[data-dragging] :is(${workspace}, ${row})`, {
+  transition: `transform ${motion.duration.enter} ${motion.ease.out}`,
+  willChange: "transform",
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+globalStyle(`${sidebar}[data-dragging] [data-drag-source]`, {
+  opacity: 0.2,
+  transition: "none",
 });

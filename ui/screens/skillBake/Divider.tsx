@@ -73,6 +73,7 @@ export function createDivider(vertical = false) {
 export function Divider(props:{control?:ReturnType<typeof createDivider>}) {
   const control = props.control ?? createDivider();
   return <button ref={el => control.attach(el)} class={control.vertical ? css.horizontalBar : css.divider}
+    data-raw-controls=""
     data-edge={control.edge()}
     aria-label={control.vertical ? (control.edge() ? "속성 패널 펼치기" : "속성 패널 높이 조정")
       : control.edge() ? "패널 복원" : "패널 너비 조정"}

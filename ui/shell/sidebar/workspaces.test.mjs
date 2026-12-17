@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addTab, addWorkspace, closeTab, closeWorkspace, current, MAX_TABS,
+  moveTab, moveWorkspace,
   visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf,
 } from "./workspaces.ts";
 
@@ -94,4 +95,30 @@ test("workers group under their agent and close with the parent", () => {
   assert.deepEqual(removedTabs(tree,closed),["t1","a","b"]);
   assert.deepEqual(shown(closed),["t2"]);
   assert.equal(current(closed).tab.id,"t2");
+});
+
+test("workspaces, root tabs (agent/terminal), and sibling workers reorder within their own scope", () => {
+  let layout = addWorkspace(addWorkspace(starter, "w2", "t2", null), "w3", "t3", null);
+  layout = moveWorkspace(layout, "w3", 0);
+  assert.deepEqual(layout.workspaces.map(w => w.id), ["w3", "w1", "w2"]);
+  assert.equal(moveWorkspace(layout, "w3", 0), layout);
+
+  let tabs = addTab(addTab(starter, "w1", "s1", undefined, "terminal"), "w1", "t2");
+  tabs = addTab(addTab(tabs, "w1", "a", "t1"), "w1", "b", "t1");
+  tabs = addTab(tabs, "w1", "c", "t2");
+  const shown = l => visibleTabs(current(l).workspace.tabs).map(r => r.tab.id);
+  assert.deepEqual(shown(tabs), ["t1", "a", "b", "s1", "t2", "c"]);
+
+  // Move agent t1 (with its workers a, b) after terminal s1
+  const movedRoot = moveTab(tabs, "t1", 1);
+  assert.deepEqual(shown(movedRoot), ["s1", "t1", "a", "b", "t2", "c"]);
+
+  // Move terminal s1 to the end
+  const movedTerminal = moveTab(movedRoot, "s1", 2);
+  assert.deepEqual(shown(movedTerminal), ["t1", "a", "b", "t2", "c", "s1"]);
+
+  // Reorder workers under t1 only (does not affect t2's worker c)
+  const movedWorker = moveTab(movedTerminal, "b", 0);
+  assert.deepEqual(shown(movedWorker), ["t1", "b", "a", "t2", "c", "s1"]);
+  assert.equal(moveTab(movedWorker, "c", 5), movedWorker);
 });

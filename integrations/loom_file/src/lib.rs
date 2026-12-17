@@ -16,7 +16,7 @@ impl loom_contract::FileProbe<Path> for NativeFiles {
 mod folders;
 mod attachment;
 pub use attachment::save_attachment;
-pub use folders::{folders, FolderQuery, FolderPage};
+pub use folders::{delete_entry, folders, paste_entry, rename_entry, DeleteArgs, FolderPage, FolderQuery, PasteArgs, RenameArgs};
 
 pub use bundle::{remove_preset_files, write_bundle, write_published};
 

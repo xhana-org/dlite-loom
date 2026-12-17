@@ -1,5 +1,8 @@
 import type { ContextMenuEntry } from "../contextMenu";
 import {
+  FILE_ITEM_SPECS,
+  FOLDER_EMPTY_SPECS,
+  FOLDER_ITEM_SPECS,
   GRAPH_CANVAS_ITEM_SPECS,
   GRAPH_EDGE_ITEM_SPECS,
   GRAPH_NODE_ITEM_SPECS,
@@ -7,6 +10,12 @@ import {
   TAB_ITEM_SPECS,
   TERMINAL_ITEM_SPECS,
   WORKSPACE_ITEM_SPECS,
+  type FileItemMenuContext,
+  type FileItemMenuItemId,
+  type FolderEmptyMenuContext,
+  type FolderEmptyMenuItemId,
+  type FolderItemMenuContext,
+  type FolderItemMenuItemId,
   type GraphCanvasMenuContext,
   type GraphCanvasMenuItemId,
   type GraphEdgeMenuContext,
@@ -24,7 +33,7 @@ import {
 } from "./items.ts";
 
 export { GRAPH_KEYS } from "./items.ts";
-export type { GraphMenuHandlers, SidebarMenuHandlers } from "./items.ts";
+export type { FileBrowserMenuHandlers, GraphMenuHandlers, SidebarMenuHandlers } from "./items.ts";
 
 // 조립부 — 앱 전역의 우클릭 목록은 전부 여기 있다(흩지 않는다). 항목 정의는 items.ts,
 // 메뉴를 그리고 닫는 기계장치는 ../contextMenu.ts와 contextMenu/ContextMenu.tsx.
@@ -61,6 +70,32 @@ const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add
 const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["close-workspace"];
 
 const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "delete-tab", "copy-id"];
+
+/** 파일 브라우저 폴더 항목 우클릭. */
+const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [
+  "copy-path",
+  "rename",
+  "add-to-workspace",
+  "|",
+  "copy",
+  "cut",
+  "|",
+  "delete",
+];
+
+/** 파일 브라우저 파일 항목 우클릭. */
+const FILE_ITEM_MENU: Blueprint<FileItemMenuItemId> = [
+  "copy-path",
+  "rename",
+  "|",
+  "copy-file",
+  "cut",
+  "|",
+  "delete",
+];
+
+/** 파일 브라우저 빈 공간 우클릭. */
+const FOLDER_EMPTY_MENU: Blueprint<FolderEmptyMenuItemId> = ["paste"];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(
@@ -116,4 +151,19 @@ export function buildWorkspaceMenu(ctx: WorkspaceMenuContext): ContextMenuEntry[
 /** 탭 칩 우클릭. */
 export function buildTabMenu(ctx: TabMenuContext): ContextMenuEntry[] {
   return assemble(TAB_MENU, TAB_ITEM_SPECS, ctx);
+}
+
+/** 파일 브라우저 폴더 우클릭. */
+export function buildFolderItemMenu(ctx: FolderItemMenuContext): ContextMenuEntry[] {
+  return assemble(FOLDER_ITEM_MENU, FOLDER_ITEM_SPECS, ctx);
+}
+
+/** 파일 브라우저 파일 우클릭. */
+export function buildFileItemMenu(ctx: FileItemMenuContext): ContextMenuEntry[] {
+  return assemble(FILE_ITEM_MENU, FILE_ITEM_SPECS, ctx);
+}
+
+/** 파일 브라우저 빈 공간 우클릭. */
+export function buildFolderEmptyMenu(ctx: FolderEmptyMenuContext): ContextMenuEntry[] {
+  return assemble(FOLDER_EMPTY_MENU, FOLDER_EMPTY_SPECS, ctx);
 }

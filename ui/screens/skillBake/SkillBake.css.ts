@@ -2,19 +2,34 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../shared/tokens/responsive";
 import { panelColors, vars } from "../../shared/tokens/theme.css";
 import { horizontalBar } from "./Divider.css";
-import { layout, slide } from "./workspaceParts.css";
+import { slide } from "./workspaceParts.css";
 
 const { color, size } = vars;
 
 export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
 
+export const screen = style({
+  display: "flex",
+  flexDirection: "column",
+  height: "100%",
+  minHeight: 0,
+  "@media": {
+    [responsive.compact]: {
+      height: "auto",
+      minHeight: "100%",
+    },
+  },
+});
+
 export const studio = style({
   display: "grid",
-  height: "100%",
+  flex: 1,
+  minHeight: 0,
   gridTemplateColumns: "var(--board, 50%) 0 minmax(0,1fr)",
   background: color.border,
   "@media": {
     [responsive.compact]: {
+      flex: "0 0 auto",
       height: "auto",
       gridTemplateColumns: "minmax(0,1fr)",
       gridTemplateRows: "auto 60vh",
@@ -110,10 +125,10 @@ globalStyle(board + "[data-collapsed=bottom] " + side, {
 });
 
 for (const pane of [side, horizontalBar]) {
-  globalStyle(layout + " " + board + "[data-resizing=true] > " + pane, {
+  globalStyle(screen + " " + board + "[data-resizing=true] > " + pane, {
     transition: "none",
   });
-  globalStyle(layout + " " + board + " > " + pane, {
+  globalStyle(screen + " " + board + " > " + pane, {
     "@media": { [responsive.reducedMotion]: { transition: "none" } },
   });
 }

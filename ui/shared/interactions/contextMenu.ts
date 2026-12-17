@@ -3,10 +3,20 @@ import { createSignal } from "solid-js";
 // 우클릭 메뉴 기계장치 — 화면에 메뉴 하나만 띄우는 창구와 터치 길게 누르기.
 // 어느 자리에 무엇이 뜨는지는 menus/index.ts, 항목 정의는 menus/items.ts.
 
+export type ContextMenuIcon =
+  | "close"
+  | "copy"
+  | "trash"
+  | "clipboard-copy"
+  | "clipboard-paste"
+  | "pencil"
+  | "folder-plus"
+  | "scissors";
+
 export interface ContextMenuEntry {
   id: string;
   label: string;
-  icon?: "close" | "copy" | "trash";
+  icon?: ContextMenuIcon;
   /** 오른쪽에 흐리게 붙는 단축키 안내. 표시일 뿐이고 키 연결은 shortcuts.ts 층이 한다. */
   keys?: string;
   disabled?: boolean;

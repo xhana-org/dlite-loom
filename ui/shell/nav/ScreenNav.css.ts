@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { layout } from "../../screens/skillBake/workspaceParts.css";
+import { layout } from "../layout.css";
 import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, icon, radius, size, space } = vars;

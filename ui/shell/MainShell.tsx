@@ -2,15 +2,15 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { Git } from "../screens/git/Git";
 import { openRemote } from "../screens/remoteAccess/openRemote";
 import { openSettings } from "../screens/settings/openSettings";
-import { ExportDialog } from "../screens/skillBake/exportDialog/ExportDialog";
-import { FileBar } from "../screens/skillBake/FileBar";
 import { SkillBake } from "../screens/skillBake/SkillBake";
+import { fileSession, startFileSession } from "../screens/skillBake/state/fileSession";
 import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
 import { importDocuments, watchDropZone } from "../services/external";
-import type { FileData } from "../services/files";
 import { can, currentStatus, watchRecord } from "../services/host";
+import { watchQuit } from "../services/native";
+import { subscribe } from "../services/window";
 import { closeAgent, deleteAgent } from "../services/agents";
 import { close as closeTerminal } from "../services/terminal";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
@@ -23,7 +23,7 @@ import { followDrawerDrag, type DrawerPull } from "../shared/interactions/drawer
 import { setting, startSettings } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
 import { responsive } from "../shared/tokens/responsive";
-import Menu from "@lucide/solid/icons/menu";
+import Menu from "@lucide/solid/icons/text-align-start";
 import Settings from "@lucide/solid/icons/settings";
 import Smartphone from "@lucide/solid/icons/smartphone";
 import { StatusBar } from "./footer/StatusBar";
@@ -41,7 +41,6 @@ const PREVIEW_LAYOUT: Layout = {
 };
 
 export function MainShell() {
-  const [snapshot, setSnapshot] = createSignal<FileData | null>(null);
   const [screen, setScreen] = createSignal<Screen>("session");
   const compact = window.matchMedia(responsive.compact);
   const [mobile, setMobile] = createSignal(compact.matches);
@@ -262,6 +261,13 @@ export function MainShell() {
   });
 
   const editing = () => screen() === "bake";
+  let quitPrompt: HTMLDialogElement | undefined;
+  onSettled(() => startFileSession());
+  onSettled(() => subscribe(() => watchQuit(() => {
+    if (fileSession.locked() || quitPrompt?.open) return;
+    if (fileSession.dirty()) quitPrompt?.showModal();
+    else void fileSession.exitWindow().catch(() => fileSession.fail("IPC"));
+  }), () => fileSession.fail("IPC")));
   onSettled(() => startSettings());
   onSettled(() => startUserActivity());
   onSettled(() => offerInstall());
@@ -272,7 +278,7 @@ export function MainShell() {
   }
 
   function receive(files: [string, string][]) {
-    if (w.state.opening || snapshot()) return;
+    if (w.state.opening || fileSession.exportData()) return;
     if (!files.length) return;
     w.importDocuments(files);
     setScreen(() => "bake");
@@ -332,13 +338,7 @@ export function MainShell() {
         openRemote={openRemote}
       />
     </Show>
-    <div hidden={!editing()}>
-      <Firewall label="프로젝트"><FileBar active={editing()} onExport={() => setSnapshot(() => w.capture())} /></Firewall>
-    </div>
     <Show when={notice()}><button role="status" onClick={() => setNotice(() => "")}>{notice()}　×</button></Show>
-    <Show when={snapshot()} keyed>{data =>
-      <Firewall label="내보내기"><ExportDialog data={data} close={() => setSnapshot(() => null)} /></Firewall>}
-    </Show>
     <div ref={panes} class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
       onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
       <Show when={mobile() && !drawer()}>
@@ -358,7 +358,7 @@ export function MainShell() {
           </> : undefined}
           activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
       </Show>
-      <div inert={w.state.opening || drawer()} class={css.scroll}>
+      <div inert={drawer()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
           <For each={opened()}>{tab =>
             <div hidden={tab !== shownTab()} class={css.tabPane}>
@@ -368,7 +368,7 @@ export function MainShell() {
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-                  compact={mobile()} onStatus={() => {}}
+                  compact={mobile()} onStatus={() => {}} openProject={openProject}
                   command={commands()[tab] ?? null}
                   onCommandSent={() => setCommands(all => { const { [tab]: _, ...rest } = all; return rest; })} /></Firewall>
               </Show>
@@ -391,6 +391,20 @@ export function MainShell() {
       </div>
     </div>
     <Firewall label="사용량"><StatusBar /></Firewall>
+    <dialog ref={quitPrompt} class={css.quitPrompt} aria-label="종료 확인" onCancel={fileSession.stay}>
+      <p>변경 사항을 저장하고 종료할까요?</p>
+      <div class={css.quitActions}>
+        <button onClick={() => { quitPrompt?.close(); fileSession.stay(); }}>취소</button>
+        <button onClick={() => {
+          quitPrompt?.close();
+          void fileSession.exitWindow().catch(() => fileSession.fail("IPC"));
+        }}>버리고 종료</button>
+        <button onClick={() => {
+          quitPrompt?.close();
+          void fileSession.run("save", false, true);
+        }}>저장 후 종료</button>
+      </div>
+    </dialog>
     <Firewall label="다이얼로그"><Dialog /></Firewall>
     <FolderPicker />
     <Tooltip />

@@ -16,9 +16,9 @@ export const message = style({
       width: "fit-content",
       maxWidth: "94%",
       marginLeft: "auto",
-      padding: `${space[3]} ${space[4]} ${space[3]}`,
+      padding: `${space[2]} ${space[4]} ${space[2]}`,
       borderRadius: `${radius["2xl"]} ${radius.sm} ${radius["2xl"]} ${radius["2xl"]}`,
-      background: color.selected,
+      background: color.surface,
       border: `${stroke[1]} solid ${tint(color.accent, 40)}`,
     },
     "&[data-kind=thought], &[data-kind=tool]": {

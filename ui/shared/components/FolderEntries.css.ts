@@ -11,8 +11,8 @@ const compact = responsive.compact;
 export const body = style({
   flex: 1,
   minHeight: 0,
-  overflowY: "auto",
-  overscrollBehavior: "contain",
+  display: "flex",
+  flexDirection: "column",
   padding: `${space[1]} ${space[4]} ${space[3]}`,
   "@media": {
     [compact]: {
@@ -21,19 +21,80 @@ export const body = style({
   },
 });
 
+export const cardWrap = style({
+  position: "relative",
+  flex: "0 1 auto",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+});
+
 export const card = style({
+  flex: "1 1 auto",
+  minHeight: 0,
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "none",
   display: "flex",
   flexDirection: "column",
   padding: space[1.5],
   borderRadius: radius.xl,
   background: cardBg,
   gap: space[0.5],
+  selectors: {
+    "&::-webkit-scrollbar": { display: "none" },
+  },
+});
+
+export const thumb = style({
+  position: "absolute",
+  top: "var(--thumb-y, 0px)",
+  right: "3px",
+  width: "5px",
+  height: "var(--thumb-h, 0px)",
+  borderRadius: radius.full,
+  background: tint(color.text, 28),
+  opacity: 0,
+  pointerEvents: "none",
+  transition: `opacity ${ease}, background ${ease}`,
+  selectors: {
+    "&[data-show=yes]": { pointerEvents: "auto", cursor: "grab" },
+    "&[data-show=yes][data-active=yes]": { opacity: 1 },
+    "&[data-show=yes]:hover": { background: tint(color.text, 45) },
+  },
+});
+globalStyle(`${cardWrap}:hover > .${thumb}[data-show=yes]`, { opacity: 0.85 });
+
+export const renameRow = style({
+  display: "flex",
+  alignItems: "center",
+  flexShrink: 0,
+  gap: space[2.5],
+  width: "100%",
+  minHeight: size[10],
+  padding: `${space[1.5]} ${space[3]}`,
+  borderRadius: radius.lg,
+  background: color.selected,
+});
+
+export const renameInput = style({
+  flex: 1,
+  minWidth: 0,
+  padding: `${space[0.5]} ${space[1.5]}`,
+  border: `${stroke[1]} solid ${color.accent}`,
+  borderRadius: radius.sm,
+  background: color.bg,
+  color: color.text,
+  fontSize: font.size.sm,
+  fontFamily: "inherit",
+  outline: "none",
 });
 
 export const item = style({});
 globalStyle(`button.${item}${item}`, {
   display: "flex",
   alignItems: "center",
+  flexShrink: 0,
   gap: space[2.5],
   width: "100%",
   minHeight: size[10],
@@ -54,10 +115,14 @@ globalStyle(`button.${item}${item}:disabled`, {
   opacity: 0.5,
   cursor: "default",
 });
+globalStyle(`button.${item}${item}[data-cut=yes]`, {
+  opacity: 0.45,
+});
 
 export const fileRow = style({
   display: "flex",
   alignItems: "center",
+  flexShrink: 0,
   gap: space[2.5],
   width: "100%",
   minHeight: size[10],
@@ -98,6 +163,7 @@ export const chevron = style({
 });
 
 export const divider = style({
+  flexShrink: 0,
   height: stroke[1],
   margin: `${space[1.5]} ${space[2]}`,
   background: tint(color.text, 8),

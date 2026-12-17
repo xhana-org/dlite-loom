@@ -2,14 +2,9 @@ export { bar, grow, muted } from "./workspaceParts.css";
 import { style } from "@vanilla-extract/css";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, space, stroke } = vars;
-export const prompt = style({
-  background: color.surface,
-  color: color.text,
-  border: `${stroke[1]} solid ${color.border}`,
-  padding: space[3],
-});
+const { color, font, space } = vars;
 export const toolbar = style({
+  flexShrink: 0,
   paddingBlock: space[1],
   fontSize: font.size.xs,
 });

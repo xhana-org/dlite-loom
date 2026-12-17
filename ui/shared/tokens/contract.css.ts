@@ -90,7 +90,7 @@ export const vars = createThemeContract({
    * size:  n × 4px up to the medium breakpoint, rising to n × 4.5px at the wide breakpoint.
    */
   space: { 0.5: null, 1: null, 1.5: null, 2: null, 2.5: null, 3: null, 3.5: null, 4: null, 5: null, 6: null, 8: null, 12: null, 14: null },
-  size: { 1: null, 1.5: null, 2: null, 3.5: null, 4.5: null, 5.5: null, 6.5: null, 7: null, 8: null, 10: null, 12: null },
+  size: { 1: null, 1.5: null, 2: null, 3.5: null, 4.5: null, 5.5: null, 6.5: null, 7: null, 8: null, 9: null, 10: null, 12: null },
   /** Stacking layers, lowest first. under/raised/above order siblings inside one component. */
   zIndex: { under: null, raised: null, above: null, toast: null, scrim: null, drawer: null, popover: null, banner: null },
   /** Tailwind rounded-* names and px. */

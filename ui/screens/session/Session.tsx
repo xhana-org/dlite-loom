@@ -42,6 +42,7 @@ export function Session(props: {
   tab: string;
   directory: string | null;
   active: boolean;
+  openProject?: (path: string, name: string) => void;
   /** A command to type once the shell is ready (an agent adapter install). */
   command?: string | null;
   onCommandSent?: () => void;
@@ -104,7 +105,7 @@ export function Session(props: {
     }
   }
 
-  return <TerminalContext value={session}><PreviewSplit compact={props.compact} previews={session.previews} home={props.directory} session={props.tab} active={props.active}>
+  return <TerminalContext value={session}><PreviewSplit compact={props.compact} previews={session.previews} home={props.directory} session={props.tab} active={props.active} onAddWorkspace={props.openProject}>
     <section ref={root} class={css.session} aria-label="터미널" data-dropping={dropping() ? "yes" : undefined}>
       <header class={css.header}>
         <Show when={!props.compact}>

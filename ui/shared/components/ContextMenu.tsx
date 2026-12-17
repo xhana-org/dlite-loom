@@ -1,8 +1,13 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { closeMenu, openedMenu, type ContextMenuEntry, type OpenMenu } from "../interactions/contextMenu";
-import X from "@lucide/solid/icons/x";
+import ClipboardCopy from "@lucide/solid/icons/clipboard-copy";
+import ClipboardPaste from "@lucide/solid/icons/clipboard-paste";
 import Copy from "@lucide/solid/icons/copy";
+import FolderPlus from "@lucide/solid/icons/folder-plus";
+import Pencil from "@lucide/solid/icons/pencil";
+import Scissors from "@lucide/solid/icons/scissors";
 import Trash from "@lucide/solid/icons/trash";
+import X from "@lucide/solid/icons/x";
 import * as css from "./ContextMenu.css";
 
 // 화면에 하나만 마운트되는 우클릭 메뉴 — 무엇을 띄울지는 interactions/menus가 정하고, 여기는
@@ -101,6 +106,11 @@ function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void }) {
           {entry.icon === "close" && <X aria-hidden="true"/>}
           {entry.icon === "copy" && <Copy aria-hidden="true"/>}
           {entry.icon === "trash" && <Trash aria-hidden="true"/>}
+          {entry.icon === "clipboard-copy" && <ClipboardCopy aria-hidden="true"/>}
+          {entry.icon === "clipboard-paste" && <ClipboardPaste aria-hidden="true"/>}
+          {entry.icon === "pencil" && <Pencil aria-hidden="true"/>}
+          {entry.icon === "folder-plus" && <FolderPlus aria-hidden="true"/>}
+          {entry.icon === "scissors" && <Scissors aria-hidden="true"/>}
           {entry.label}
           <Show when={entry.submenu} fallback={<Show when={entry.keys}><span class={css.keys}>{entry.keys}</span></Show>}>
             <span class={css.keys}>▸</span>

@@ -1,11 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { divider, horizontalBar } from "../screens/skillBake/Divider.css";
 import { resizeHandle } from "./sidebar/Sidebar.css";
-import { graph } from "../screens/skillBake/SkillBake.css";
-import { layout } from "../screens/skillBake/workspaceParts.css";
+import { layout } from "./layout.css";
 import { responsive } from "../shared/tokens/responsive";
 import { panelColors, vars } from "../shared/tokens/theme.css";
 import { nav } from "./titleBar/TitleBar.css";
+import { tint } from "../shared/tokens/color";
 
 const { color, font, radius, contrast, stroke, motion, icon, space, size, shadow, zIndex } = vars;
 
@@ -52,6 +51,19 @@ export const sessionPane = style({
   height: "100%",
 });
 export const tabPane = style({ height: "100%" });
+export const quitPrompt = style({
+  background: color.surface,
+  color: color.text,
+  border: `${stroke[1]} solid ${color.border}`,
+  padding: space[3],
+});
+export const quitActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  paddingTop: space[3],
+  flexWrap: "wrap",
+});
 
 globalStyle(
   `${layout} :is(button,input,select,textarea):where(:not([data-dropdown]))`,
@@ -96,7 +108,7 @@ globalStyle(
 );
 globalStyle(nav, { color: color.text });
 
-const scope = `:where(:not(${graph}, ${graph} *, [role=menu], [role=menu] *, ${divider}, ${horizontalBar}, ${resizeHandle}))`;
+const scope = `:where(:not([data-raw-controls], [data-raw-controls] *, [role=menu], [role=menu] *, ${resizeHandle}))`;
 const button = `${layout} button${scope}`;
 globalStyle(`${layout} :is(input,textarea)${scope}`, {
   border: `${stroke[1]} solid transparent`,
@@ -143,13 +155,13 @@ globalStyle(`${layout} button[aria-label] > svg.lucide${scope}`, {
 });
 globalStyle(`${layout} button.${drawerTrigger}`, {
   padding: 0,
-  background: color.raised,
-  border: `${stroke[1]} solid ${color.border}`,
+  background: tint(color.surface, 95),
   boxShadow: shadow.float,
 });
 globalStyle(`${layout} button.${drawerTrigger}[aria-label] > svg.lucide`, {
   width: icon.lg,
   height: icon.lg,
+  strokeWidth: 3,
 });
 
 const controls =

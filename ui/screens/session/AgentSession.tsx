@@ -73,7 +73,7 @@ export function AgentSession(props: {
     },
   }, () => chat.setError("파일 끌어놓기를 연결하지 못했습니다.")));
 
-  return <AgentContext value={chat}><PreviewSplit compact={props.compact} previews={chat.previews} home={props.directory} session={props.tab} active={props.active}>
+  return <AgentContext value={chat}><PreviewSplit compact={props.compact} previews={chat.previews} home={props.directory} session={props.tab} active={props.active} onAddWorkspace={props.openProject}>
     <section ref={root} class={css.session} aria-label="에이전트"
       onTouchStart={beginDrag} onTouchMove={e => drawerDrag?.move(e)}
       onTouchEnd={e => drawerDrag?.end(e)} onTouchCancel={e => drawerDrag?.end(e)}>

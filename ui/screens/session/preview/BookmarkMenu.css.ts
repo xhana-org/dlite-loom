@@ -19,12 +19,20 @@ export const menu = style({
   boxShadow: shadow.float,
 });
 
+export const header = style({
+  display: "flex",
+  alignItems: "stretch",
+  justifyContent: "space-between",
+  gap: space[1.5],
+  fontSize: font.size.xs,
+});
+
 export const toggle = style({});
 globalStyle(`button.${toggle}${toggle}`, {
-  display: "flex",
+  display: "inline-flex",
   alignItems: "center",
-  gap: space[2],
-  height: size[8],
+  gap: space[1.5],
+  flexShrink: 0,
   padding: `0 ${space[3]}`,
   border: "none",
   borderRadius: radius.full,
@@ -32,36 +40,13 @@ globalStyle(`button.${toggle}${toggle}`, {
   color: color.text,
   fontSize: font.size.xs,
   fontWeight: font.weight.medium,
+  whiteSpace: "nowrap",
   cursor: "pointer",
   transition: `background ${ease}`,
 });
 globalStyle(`button.${toggle}${toggle}:hover:enabled`, { background: tint(color.text, 10) });
 globalStyle(`button.${toggle}${toggle}:disabled`, { opacity: 0.4, cursor: "default" });
 globalStyle(`button.${toggle}${toggle} > svg.lucide`, { width: icon.md, height: icon.md, color: color.accent });
-
-/** Web | local, one list shown at a time. */
-export const kinds = style({
-  display: "flex",
-  padding: stroke[2],
-  borderRadius: radius.full,
-  background: tint(color.text, 6),
-});
-
-export const kind = style({});
-globalStyle(`button.${kind}${kind}`, {
-  flex: 1,
-  height: size[7],
-  padding: 0,
-  border: "none",
-  borderRadius: radius.full,
-  background: "transparent",
-  color: color.textMuted,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  cursor: "pointer",
-  transition: `background ${ease}, color ${ease}`,
-});
-globalStyle(`button.${kind}${kind}[aria-selected=true]`, { background: color.bg, color: color.text });
 
 export const list = style({
   margin: 0,

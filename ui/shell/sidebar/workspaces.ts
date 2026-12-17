@@ -115,6 +115,50 @@ export function toggleCollapsed(layout:Layout, workspace:string): Layout {
   return edit(layout, workspace, w => ({ ...w, collapsed:!w.collapsed }));
 }
 
+/** 워크스페이스 순서를 바꾼다. */
+export function moveWorkspace(layout:Layout, id:string, toIndex:number): Layout {
+  const from = layout.workspaces.findIndex(w => w.id === id);
+  if(from < 0)return layout;
+  const to = Math.max(0, Math.min(layout.workspaces.length - 1, toIndex));
+  if(from === to)return layout;
+  const workspaces = [...layout.workspaces];
+  const [picked] = workspaces.splice(from, 1);
+  workspaces.splice(to, 0, picked!);
+  return { ...layout, workspaces };
+}
+
+/** 탭 순서를 바꾼다. 터미널/에이전트(루트)는 같은 워크스페이스 내 루트끼리, 워커는 같은 부모의 워커끼리만 이동한다. */
+export function moveTab(layout:Layout, tabId:string, toIndex:number): Layout {
+  const owner = ownerOf(layout, tabId);
+  if(!owner)return layout;
+  const target = owner.tabs.find(t => t.id === tabId);
+  if(!target)return layout;
+
+  if(target.parent) {
+    const parentId = target.parent;
+    const siblings = owner.tabs.filter(t => t.parent === parentId);
+    const from = siblings.findIndex(t => t.id === tabId);
+    const to = Math.max(0, Math.min(siblings.length - 1, toIndex));
+    if(from < 0 || from === to)return layout;
+    const nextSiblings = [...siblings];
+    const [picked] = nextSiblings.splice(from, 1);
+    nextSiblings.splice(to, 0, picked!);
+    let cursor = 0;
+    const tabs = owner.tabs.map(t => t.parent === parentId ? nextSiblings[cursor++]! : t);
+    return edit(layout, owner.id, w => ({ ...w, tabs }));
+  }
+
+  const roots = owner.tabs.filter(t => !t.parent);
+  const from = roots.findIndex(t => t.id === tabId);
+  const to = Math.max(0, Math.min(roots.length - 1, toIndex));
+  if(from < 0 || from === to)return layout;
+  const nextRoots = [...roots];
+  const [picked] = nextRoots.splice(from, 1);
+  nextRoots.splice(to, 0, picked!);
+  const tabs = nextRoots.flatMap(root => [root, ...owner.tabs.filter(t => t.parent === root.id)]);
+  return edit(layout, owner.id, w => ({ ...w, tabs }));
+}
+
 /** 폴더는 그 뒤에 여는 탭의 셸부터 적용된다(이미 열린 셸은 그대로). */
 export function setFolder(layout:Layout, workspace:string, folder:string|null): Layout {
   return edit(layout, workspace, w => ({ ...w, folder }));

@@ -426,6 +426,9 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "plan_export" => ok(skill_bake::plan_export(&args::<Data>(a)?.data)),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
         "host_folders" => done(loom_file::folders(args(a)?)),
+        "fs_rename" => done(loom_file::rename_entry(args(a)?)),
+        "fs_delete" => done(loom_file::delete_entry(args(a)?)),
+        "fs_paste" => done(loom_file::paste_entry(args(a)?)),
         // Unlike a chat or terminal link, a path picked in a folder tab or typed in the address bar
         // need not appear anywhere first: browsing the host's folders already reaches it.
         "file_preview" => {
@@ -823,7 +826,7 @@ mod tests {
     #[test]
     fn levels() {
         use loom_contract::{Access, Scope};
-        for name in ["host_folders", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset"] {
+        for name in ["host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));

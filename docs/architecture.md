@@ -135,7 +135,7 @@
 | 6-6 | `app → AppData + loom_file` (부가 JSON) | `usage_history`·`save_usage_history`(`model-usage.json`: 모델 키별 최근 `when` 문구), `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |
 | 6-6 / 6-3 | `app / skill_bake → loom_file + storage_io::default_message_directory` | 프로젝트 공용 `messageDirectory` 선택(미지정 시 `TEMP/xhana.dliteloom/`). 통신 항목의 파일 포맷에 경로 주입(`inline`이면 경로 생략) |
 | 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`·`import_script`(로컬 스크립트 선택·UTF-8 본문 가져오기), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
-| 6-6 | `app → skill_bake` (`plan_export`·`export_bundle`·`point_agent_docs`) `+ loom_file` | `plan_export`(모델·스크립트 노드 제외 문서 + 본문 있는 공용 스크립트 + `pipeline.loom` 경로·진단), `export_bundle`(동일 스냅샷 재검증 후 새 하위 폴더에 일괄 쓰기), `agent_entry_point`(작업 폴더 git 루트 또는 해당 폴더의 `CLAUDE.md`·`AGENTS.md` 진입 줄을 `~/.xhana-labs/d-light-paseo/skills/SKILLs.yaml`로 교체·삽입, 없으면 생성) |
+| 6-6 | `app → skill_bake` (`plan_export`·`export_bundle`·`point_agent_docs`) `+ loom_file` | `plan_export`(모델·스크립트 노드 제외 문서 + 본문 있는 공용 스크립트 + `pipeline.loom` 경로·진단), `export_bundle`(동일 스냅샷 재검증 후 새 하위 폴더에 일괄 쓰기), `agent_entry_point`(작업 폴더 git 루트 또는 해당 폴더의 `CLAUDE.md`·`AGENTS.md` 진입 줄을 게시된 기본 프리셋의 `published/default/SKILLs.yaml`로 교체·삽입, 없으면 생성) |
 
 ---
 
@@ -257,7 +257,6 @@
 * 경로는 Rust `std::path::Path`/`PathBuf`로만 조합한다(`\`, `/` 하드코딩 및 드라이브 문자 가정 금지, UI는 경로를 표시 문자열로만 취급하고 파싱 금지).
 * 파일명 대소문자를 엄격히 맞추고(Linux 대응) 줄바꿈은 LF(`.gitattributes`)로 통일한다.
 * OS 분기는 백엔드 `#[cfg(target_os = "...")]`에만 두고 프론트엔드 OS 분기 및 `npm scripts`/셸 스크립트 내 OS 전용 명령(`del`, `rm -rf` 등)을 금지한다.
-* 내장 프리셋 `d-light-paseo`의 `.ps1` 스크립트는 PowerShell 전용 프로젝트 데이터이며 앱 핵심 기능은 이에 의존하지 않는다.
 
 ---
 

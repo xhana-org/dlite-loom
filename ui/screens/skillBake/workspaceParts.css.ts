@@ -2,11 +2,6 @@ import { style } from "@vanilla-extract/css";
 import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, space, motion, stroke } = vars;
-export const layout = style({
-  height: "100%",
-  display: "flex",
-  flexDirection: "column",
-});
 export const slide = `${motion.duration.base} ${motion.ease.out}`;
 export const bar = style({
   display: "flex",

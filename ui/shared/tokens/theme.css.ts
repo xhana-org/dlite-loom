@@ -121,7 +121,7 @@ export const themeClass = createTheme(vars, {
     weight: { normal: "400", medium: "500", semibold: "600", bold: "700" },
   },
   space: standard.space,
-  size: { 1: grow(1), 1.5: grow(1.5), 2: grow(2), 3.5: grow(3.5), 4.5: grow(4.5), 5.5: grow(5.5), 6.5: grow(6.5), 7: grow(7), 8: grow(8), 10: grow(10), 12: grow(12) },
+  size: { 1: grow(1), 1.5: grow(1.5), 2: grow(2), 3.5: grow(3.5), 4.5: grow(4.5), 5.5: grow(5.5), 6.5: grow(6.5), 7: grow(7), 8: grow(8), 9: grow(9), 10: grow(10), 12: grow(12) },
   zIndex: { under: "-1", raised: "1", above: "2", toast: "5", scrim: "30", drawer: "31", popover: "50", banner: "1000" },
   radius: { xs: "2px", sm: "4px", md: "6px", lg: "8px", xl: "12px", "2xl": "16px", "3xl": "24px", full: "9999px" },
 });

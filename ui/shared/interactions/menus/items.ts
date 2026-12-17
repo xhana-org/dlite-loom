@@ -232,3 +232,146 @@ export const TAB_ITEM_SPECS: Record<TabMenuItemId, (ctx: TabMenuContext) => Cont
     terminal ? null : { id: "delete-tab", label: "세션 삭제", icon: "trash", run: () => handlers.deleteTab(id) },
   "copy-id": () => ({ id: "copy-id", label: "ID 복사", icon: "copy", disabled: true }),
 };
+
+// ── 파일 브라우저(프리뷰 폴더 뷰) ──────────────────────────────────────────────
+
+/** 폴더 뷰 우클릭 메뉴가 부리는 화면 기능 — FolderView.tsx가 구현해 넘긴다. */
+export interface FileBrowserMenuHandlers {
+  copyPath: (path: string) => void;
+  rename: (path: string) => void;
+  addToWorkspace?: (path: string, name: string) => void;
+  copy: (path: string) => void;
+  cut: (path: string) => void;
+  paste: () => void;
+  remove: (path: string, name: string, isDir: boolean) => void;
+}
+
+export type FolderItemMenuItemId =
+  | "copy-path"
+  | "rename"
+  | "add-to-workspace"
+  | "copy"
+  | "cut"
+  | "delete";
+
+export interface FolderItemMenuContext {
+  path: string;
+  name: string;
+  /** 드라이브 루트 등 직접 수정·삭제할 수 없는 항목. */
+  isRoot?: boolean;
+  handlers: FileBrowserMenuHandlers;
+}
+
+export const FOLDER_ITEM_SPECS: Record<
+  FolderItemMenuItemId,
+  (ctx: FolderItemMenuContext) => ContextMenuEntry | null
+> = {
+  "copy-path": ({ path, handlers }) => ({
+    id: "copy-path",
+    label: "경로 복사",
+    icon: "clipboard-copy",
+    run: () => handlers.copyPath(path),
+  }),
+  rename: ({ path, isRoot, handlers }) => ({
+    id: "rename",
+    label: "이름 변경",
+    icon: "pencil",
+    disabled: isRoot,
+    run: isRoot ? undefined : () => handlers.rename(path),
+  }),
+  "add-to-workspace": ({ path, name, handlers }) =>
+    !handlers.addToWorkspace
+      ? null
+      : {
+          id: "add-to-workspace",
+          label: "워크스페이스에 추가",
+          icon: "folder-plus",
+          run: () => handlers.addToWorkspace?.(path, name),
+        },
+  copy: ({ path, isRoot, handlers }) => ({
+    id: "copy",
+    label: "복사",
+    icon: "copy",
+    disabled: isRoot,
+    run: isRoot ? undefined : () => handlers.copy(path),
+  }),
+  cut: ({ path, isRoot, handlers }) => ({
+    id: "cut",
+    label: "잘라내기",
+    icon: "scissors",
+    disabled: isRoot,
+    run: isRoot ? undefined : () => handlers.cut(path),
+  }),
+  delete: ({ path, name, isRoot, handlers }) => ({
+    id: "delete",
+    label: "삭제",
+    icon: "trash",
+    disabled: isRoot,
+    run: isRoot ? undefined : () => handlers.remove(path, name, true),
+  }),
+};
+
+export type FileItemMenuItemId = "copy-path" | "rename" | "copy-file" | "cut" | "delete";
+
+export interface FileItemMenuContext {
+  path: string;
+  name: string;
+  handlers: FileBrowserMenuHandlers;
+}
+
+export const FILE_ITEM_SPECS: Record<
+  FileItemMenuItemId,
+  (ctx: FileItemMenuContext) => ContextMenuEntry | null
+> = {
+  "copy-path": ({ path, handlers }) => ({
+    id: "copy-path",
+    label: "경로 복사",
+    icon: "clipboard-copy",
+    run: () => handlers.copyPath(path),
+  }),
+  rename: ({ path, handlers }) => ({
+    id: "rename",
+    label: "이름 변경",
+    icon: "pencil",
+    run: () => handlers.rename(path),
+  }),
+  "copy-file": ({ path, handlers }) => ({
+    id: "copy-file",
+    label: "파일 복사",
+    icon: "copy",
+    run: () => handlers.copy(path),
+  }),
+  cut: ({ path, handlers }) => ({
+    id: "cut",
+    label: "잘라내기",
+    icon: "scissors",
+    run: () => handlers.cut(path),
+  }),
+  delete: ({ path, name, handlers }) => ({
+    id: "delete",
+    label: "삭제",
+    icon: "trash",
+    run: () => handlers.remove(path, name, false),
+  }),
+};
+
+export type FolderEmptyMenuItemId = "paste";
+
+export interface FolderEmptyMenuContext {
+  /** 붙여넣을 복사/잘라내기 항목이 있는지 — 비어 있으면 회색으로 남긴다(탐색기 관례). */
+  canPaste: boolean;
+  handlers: FileBrowserMenuHandlers;
+}
+
+export const FOLDER_EMPTY_SPECS: Record<
+  FolderEmptyMenuItemId,
+  (ctx: FolderEmptyMenuContext) => ContextMenuEntry | null
+> = {
+  paste: ({ canPaste, handlers }) => ({
+    id: "paste",
+    label: "붙여넣기",
+    icon: "clipboard-paste",
+    disabled: !canPaste,
+    run: canPaste ? () => handlers.paste() : undefined,
+  }),
+};

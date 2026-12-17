@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildGraphCanvasMenu, buildGraphNodeMenu, buildSidebarMenu, buildTabMenu, buildTerminalMenu, buildWorkspaceMenu, GRAPH_KEYS } from "./index.ts";
+import {
+  assemble,
+  buildFileItemMenu,
+  buildFolderEmptyMenu,
+  buildFolderItemMenu,
+  buildGraphCanvasMenu,
+  buildGraphNodeMenu,
+  buildSidebarMenu,
+  buildTabMenu,
+  buildTerminalMenu,
+  buildWorkspaceMenu,
+  GRAPH_KEYS,
+} from "./index.ts";
 import { chordLabel } from "../shortcuts.ts";
 
 const entry = (id) => () => ({ id, label: id });
@@ -84,6 +96,41 @@ test("workspace and tab chip menus follow their target and limits", () => {
 
   assert.deepEqual(ids(buildSidebarMenu({ canAdd: true, handlers })), ["add-workspace-folder", "add-workspace-blank"]);
   assert.deepEqual(buildSidebarMenu({ canAdd: false, handlers }), []);
+});
+
+test("file browser folder, file, and empty menus match their target specs", () => {
+  const folder = buildFolderItemMenu({ path: "E:\\proj", name: "proj", handlers });
+  assert.deepEqual(ids(folder), ["copy-path", "rename", "add-to-workspace", "|copy", "cut", "|delete"]);
+  calls.length = 0;
+  folder.forEach(e => e.run());
+  assert.deepEqual(calls, [
+    ["copyPath", "E:\\proj"],
+    ["rename", "E:\\proj"],
+    ["addToWorkspace", "E:\\proj", "proj"],
+    ["copy", "E:\\proj"],
+    ["cut", "E:\\proj"],
+    ["remove", "E:\\proj", "proj", true],
+  ]);
+
+  const rootFolder = buildFolderItemMenu({ path: "E:\\", name: "E:\\", isRoot: true, handlers });
+  assert.equal(rootFolder[0].disabled, undefined);
+  assert.equal(rootFolder[1].disabled, true);
+  assert.equal(rootFolder[3].disabled, true);
+
+  const file = buildFileItemMenu({ path: "E:\\proj\\a.txt", name: "a.txt", handlers });
+  assert.deepEqual(ids(file), ["copy-path", "rename", "|copy-file", "cut", "|delete"]);
+  assert.equal(file[2].label, "파일 복사");
+
+  const emptyDisabled = buildFolderEmptyMenu({ canPaste: false, handlers });
+  assert.deepEqual(ids(emptyDisabled), ["paste"]);
+  assert.equal(emptyDisabled[0].disabled, true);
+  assert.equal(emptyDisabled[0].run, undefined);
+
+  const emptyEnabled = buildFolderEmptyMenu({ canPaste: true, handlers });
+  assert.equal(emptyEnabled[0].disabled, false);
+  calls.length = 0;
+  emptyEnabled[0].run();
+  assert.deepEqual(calls, [["paste"]]);
 });
 
 test("chord labels", () => {

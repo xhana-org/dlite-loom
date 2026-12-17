@@ -1,7 +1,7 @@
 import { responsive } from "../../shared/tokens/responsive";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { neutral, vars } from "../../shared/tokens/theme.css";
-import { layout, slide } from "./workspaceParts.css";
+import { slide } from "./workspaceParts.css";
 
 const { color, motion, zIndex, size, stroke } = vars;
 export const divider = style({
@@ -11,7 +11,7 @@ export const divider = style({
   position: "relative",
   "@media": { [responsive.compact]: { display: "none" } },
 });
-globalStyle(layout + " button." + divider, {
+globalStyle(`button.${divider}.${divider}`, {
   padding: 0,
   cursor: "col-resize",
   color: neutral.text,
@@ -33,7 +33,7 @@ globalStyle(divider + "::before", {
   transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
 });
 globalStyle(divider + ":hover::before", { background: neutral.muted });
-globalStyle(layout + " button." + divider + "[data-edge]:not([data-edge=''])", {
+globalStyle(`button.${divider}.${divider}[data-edge]:not([data-edge=''])`, {
   width: "100%",
   marginLeft: 0,
   display: "flex",
@@ -43,7 +43,7 @@ globalStyle(layout + " button." + divider + "[data-edge]:not([data-edge=''])", {
   "@media": { [responsive.compact]: { display: "none" } },
 });
 globalStyle(
-  layout + " button." + divider + "[data-edge]:not([data-edge='']):hover",
+  `button.${divider}.${divider}[data-edge]:not([data-edge='']):hover`,
   { background: neutral.muted, color: color.bg },
 );
 globalStyle(divider + "[data-edge]:not([data-edge=''])::before", {
@@ -67,7 +67,7 @@ export const horizontalBar = style({
     background: color.border,
   },
 });
-globalStyle(layout + " " + horizontalBar + "[data-edge]", {
+globalStyle(`button.${horizontalBar}.${horizontalBar}[data-edge]`, {
   padding: 0,
   minHeight: 0,
   border: 0,
@@ -78,7 +78,7 @@ globalStyle(layout + " " + horizontalBar + "[data-edge]", {
     "flex-basis " + slide + ", margin " + slide + `, background ${motion.duration.fast} ${motion.ease.standard}`,
 });
 globalStyle(horizontalBar + ":hover::before", { background: neutral.muted });
-globalStyle(layout + " " + horizontalBar + "[data-edge=bottom]", {
+globalStyle(`button.${horizontalBar}.${horizontalBar}[data-edge=bottom]`, {
   flexBasis: size[8],
   marginBlock: 0,
   background: color.border,
@@ -86,7 +86,7 @@ globalStyle(layout + " " + horizontalBar + "[data-edge=bottom]", {
   cursor: "pointer",
 });
 globalStyle(horizontalBar + "[data-edge=bottom]::before", { display: "none" });
-globalStyle(layout + " " + horizontalBar + "[data-edge=bottom]:hover", {
+globalStyle(`button.${horizontalBar}.${horizontalBar}[data-edge=bottom]:hover`, {
   background: neutral.muted,
   color: color.bg,
 });

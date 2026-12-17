@@ -87,6 +87,169 @@ pub fn folders(query: FolderQuery) -> Result<FolderPage> {
     })
 }
 
+fn valid_entry_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0'])
+        && !name.chars().any(|c| c.is_control())
+}
+
+#[derive(Deserialize)]
+pub struct RenameArgs {
+    path: PathBuf,
+    new_name: String,
+}
+
+pub fn rename_entry(args: RenameArgs) -> Result<PathBuf> {
+    let new_name = args.new_name.trim();
+    if !local(&args.path) || !valid_entry_name(new_name) {
+        return Err("PATH");
+    }
+    let parent = args.path.parent().ok_or("PATH")?;
+    let target = parent.join(new_name);
+    if target == args.path {
+        return Ok(target);
+    }
+    if target.try_exists().map_err(|_| "READ")? {
+        return Err("EXISTS");
+    }
+    fs::rename(&args.path, &target).map_err(|_| "WRITE")?;
+    Ok(target)
+}
+
+#[derive(Deserialize)]
+pub struct DeleteArgs {
+    path: PathBuf,
+}
+
+pub fn delete_entry(args: DeleteArgs) -> Result<()> {
+    if !local(&args.path) || args.path.parent().is_none() {
+        return Err("PATH");
+    }
+    let meta = fs::symlink_metadata(&args.path).map_err(|_| "READ")?;
+    if meta.is_dir() {
+        fs::remove_dir_all(&args.path).map_err(|_| "WRITE")?;
+    } else {
+        fs::remove_file(&args.path).map_err(|_| "WRITE")?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct PasteArgs {
+    source: PathBuf,
+    dest_dir: PathBuf,
+    #[serde(default)]
+    cut: bool,
+}
+
+fn unique_dest(dest_dir: &Path, source: &Path) -> Result<PathBuf> {
+    let name = source.file_name().ok_or("PATH")?;
+    let initial = dest_dir.join(name);
+    if !initial.try_exists().map_err(|_| "READ")? {
+        return Ok(initial);
+    }
+    let is_dir = source.is_dir();
+    let stem = if is_dir {
+        name.to_string_lossy().into_owned()
+    } else {
+        source.file_stem().unwrap_or(name).to_string_lossy().into_owned()
+    };
+    let ext = if is_dir {
+        String::new()
+    } else {
+        source
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()))
+            .unwrap_or_default()
+    };
+    for n in 2..=1000 {
+        let candidate = dest_dir.join(format!("{stem} ({n}){ext}"));
+        if !candidate.try_exists().map_err(|_| "READ")? {
+            return Ok(candidate);
+        }
+    }
+    Err("EXISTS")
+}
+
+fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_all(&entry.path(), &to)?;
+        } else {
+            fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn paste_entry(args: PasteArgs) -> Result<PathBuf> {
+    if !local(&args.source) || !local(&args.dest_dir) || args.source.parent().is_none() {
+        return Err("PATH");
+    }
+    if !args.dest_dir.is_dir() {
+        return Err("PATH");
+    }
+    let meta = fs::symlink_metadata(&args.source).map_err(|_| "READ")?;
+    if meta.is_dir() && args.dest_dir.starts_with(&args.source) {
+        return Err("CYCLE");
+    }
+    if args.cut && args.source.parent() == Some(args.dest_dir.as_path()) {
+        return Ok(args.source);
+    }
+    let target = unique_dest(&args.dest_dir, &args.source)?;
+    if args.cut {
+        if fs::rename(&args.source, &target).is_ok() {
+            return Ok(target);
+        }
+        if meta.is_dir() {
+            copy_dir_all(&args.source, &target).map_err(|_| "WRITE")?;
+            fs::remove_dir_all(&args.source).map_err(|_| "WRITE")?;
+        } else {
+            fs::copy(&args.source, &target).map_err(|_| "WRITE")?;
+            fs::remove_file(&args.source).map_err(|_| "WRITE")?;
+        }
+        return Ok(target);
+    }
+    if meta.is_dir() {
+        copy_dir_all(&args.source, &target).map_err(|_| "WRITE")?;
+    } else {
+        fs::copy(&args.source, &target).map_err(|_| "WRITE")?;
+    }
+    Ok(target)
+}
+
+#[test]
+fn entry_ops_rename_copy_cut_and_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("hello.txt");
+    fs::write(&file, "hi").unwrap();
+
+    let renamed = rename_entry(RenameArgs { path: file, new_name: "world.txt".into() }).unwrap();
+    assert_eq!(renamed.file_name().unwrap(), "world.txt");
+    assert_eq!(fs::read_to_string(&renamed).unwrap(), "hi");
+
+    let copied = paste_entry(PasteArgs { source: renamed.clone(), dest_dir: dir.path().into(), cut: false }).unwrap();
+    assert_eq!(copied.file_name().unwrap(), "world (2).txt");
+    assert_eq!(fs::read_to_string(&copied).unwrap(), "hi");
+
+    let sub = dir.path().join("sub");
+    fs::create_dir(&sub).unwrap();
+    let moved = paste_entry(PasteArgs { source: copied.clone(), dest_dir: sub.clone(), cut: true }).unwrap();
+    assert!(!copied.exists());
+    assert_eq!(moved, sub.join("world (2).txt"));
+
+    assert_eq!(paste_entry(PasteArgs { source: sub.clone(), dest_dir: sub.clone(), cut: false }).unwrap_err(), "CYCLE");
+
+    delete_entry(DeleteArgs { path: sub.clone() }).unwrap();
+    assert!(!sub.exists());
+}
+
 #[test]
 fn browse_only_directories_in_bounded_pages() {
     let dir = tempfile::tempdir().unwrap();
