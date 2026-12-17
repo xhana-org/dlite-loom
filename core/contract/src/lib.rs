@@ -491,7 +491,8 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
-    /// The words left, or stdin when there are none or the only one is `-`.
+    /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
+    /// takes a message also takes files, and one of the two is enough (the host checks).
     Message,
 }
 
@@ -529,14 +530,14 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "request",
         command: "agent_request",
-        args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", true)],
+        args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", false)],
         usage: "xhana request <address> [--file PATH]... [MESSAGE | -]",
         summary: "Asks a seat something; its answer comes later as a new message to you.",
     },
     XhanaVerb {
         word: "respond",
         command: "agent_respond",
-        args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", true)],
+        args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", false)],
         usage: "xhana respond <address> [--file PATH]... [MESSAGE | -]",
         summary: "Answers a seat; it arrives as a new message to it.",
     },

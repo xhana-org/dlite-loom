@@ -360,21 +360,21 @@ test("model nodes stack once on a non-orchestrator role and keep notes when unch
   assert.equal(work.node.path, "");
   assert.ok(!work.dock(work.node.id, undefined, "worker", false, { x: 0, y: 0 }));
   work.pick("models");
-  const opus = { provider: "claude", model: "claude-opus-5-5", effort: "high" };
+  const opus = { provider: "claude", model: "opus", effort: "high" };
   const sol = { provider: "codex", model: "gpt-6.2-sol", effort: "medium" };
   work.choiceWhen(opus, "Hard bugs");
   work.toggleChoice(opus);
   work.toggleChoice(sol);
   flush();
   const choices = () => work.capture().project.nodes.find(n => n.id === "models").choices;
-  assert.deepEqual(choices().find(c => c.model === "claude-opus-5-5" && c.effort === "high"),
+  assert.deepEqual(choices().find(c => c.model === "opus" && c.effort === "high"),
     { ...opus, when: "Hard bugs", off: true });
   assert.equal(choices().some(c => c.model === "gpt-6.2-sol" && c.effort === "medium"), false);
   work.toggleChoice(opus);
   const fresh = { provider: "x", model: "y" };
   work.choiceWhen(fresh, "Later");
   flush();
-  assert.equal(choices().find(c => c.effort === "high" && c.model === "claude-opus-5-5").off, undefined);
+  assert.equal(choices().find(c => c.effort === "high" && c.model === "opus").off, undefined);
   assert.deepEqual(choices().at(-1), { ...fresh, when: "Later", off: true });
 });
 

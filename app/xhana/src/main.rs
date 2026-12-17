@@ -16,7 +16,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let Some(verb) = XHANA.iter().find(|v| v.word == first) else { return usage(None) };
-    let args = match parse(verb, &words[1..]) {
+    let args = match parse(verb, &words[1..], &mut std::io::stdin()) {
         Some(args) => args,
         None => return refuse("ARGS", &[], Some(verb)),
     };
@@ -42,7 +42,8 @@ fn main() -> ExitCode {
 }
 
 /// The arguments by the verb's table, as the host reads them; None when one is missing or malformed.
-fn parse(verb: &XhanaVerb, words: &[String]) -> Option<Value> {
+/// `stdin` is read only when the message is `-`: an agent's shell may leave it open and empty.
+fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Value> {
     let mut args = Map::new();
     let mut positional = verb.args.iter().filter(|a| a.form == ArgForm::Word);
     let mut message: Option<Vec<String>> = None;
@@ -70,12 +71,13 @@ fn parse(verb: &XhanaVerb, words: &[String]) -> Option<Value> {
     }
     if let Some(arg) = verb.args.iter().find(|a| a.form == ArgForm::Message) {
         let text = match message {
-            Some(words) if words != ["-"] => words.join(" "),
-            _ => {
+            Some(words) if words == ["-"] => {
                 let mut text = String::new();
-                std::io::stdin().read_to_string(&mut text).ok()?;
+                stdin.read_to_string(&mut text).ok()?;
                 text
             }
+            Some(words) => words.join(" "),
+            None => String::new(),
         };
         args.insert(arg.key.into(), text.into());
     }
@@ -133,4 +135,32 @@ fn help() -> String {
         text.push_str(&format!("  {}\n      {}\n", verb.usage, verb.summary));
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+    use serde_json::json;
+
+    fn verb(word: &str) -> &'static loom_contract::XhanaVerb {
+        loom_contract::XHANA.iter().find(|v| v.word == word).unwrap()
+    }
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_file_alone_is_a_message_and_stdin_is_read_only_for_a_dash() {
+        // stdin would answer, but nothing asked it to.
+        let mut stdin = "from stdin".as_bytes();
+        assert_eq!(parse(verb("request"), &words("pear --file C:/spec.md"), &mut stdin),
+            Some(json!({"to": "pear", "files": ["C:/spec.md"], "text": ""})));
+        assert_eq!(parse(verb("respond"), &words("apple done, see above"), &mut stdin),
+            Some(json!({"to": "apple", "text": "done, see above"})));
+        assert_eq!(parse(verb("request"), &words("pear -"), &mut stdin), Some(json!({"to": "pear", "text": "from stdin"})));
+        assert_eq!(parse(verb("request"), &[], &mut stdin), None, "the address is required");
+        assert_eq!(parse(verb("open"), &words("worker --agent claude"), &mut stdin), None, "--model is required");
+        assert_eq!(parse(verb("peek"), &words("plum -n 30"), &mut stdin), Some(json!({"of": "plum", "lines": 30})));
+    }
 }

@@ -13,7 +13,7 @@ export const defaultCatalog: Provider[] = [
       when: "컨텍스트 창 전반의 연속 지식이 필요 없는 국소 직접 구현과 디버깅" }] },
   ] },
   { name: "claude", models: [
-    { name: "claude-opus-5-5", efforts: [
+    { name: "opus", efforts: [
       { name: "high", when: "메인 코더: 수학적 모델 설계, 범용 구현, 전체 아키텍처와 구조 정제, 리팩터링 같은 대규모 코드 변경" },
       { name: "medium", when: "넓은 시야의 광범위 탐색, 에이전트 드리프트 조사와 정제 작업 수행, 불필요한 복잡성 찾아 제거" },
     ] },

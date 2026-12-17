@@ -1,6 +1,6 @@
 {
   "name": "질문하기",
-  "description": "정보가 부족할 때 질문합니다.",
+  "description": "정보가 부족하면 이 문서대로 요청한 쪽(`Reply to`)에 질문을 보냅니다.",
   "blocks": [
     {
       "id": "b4",
