@@ -4,8 +4,8 @@ import GitBranch from "@lucide/solid/icons/git-branch";
 import GitBranchPlus from "@lucide/solid/icons/git-branch-plus";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { Dropdown } from "../../shared/components/Dropdown";
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { can } from "../../services/host";
 import {
   commitStaged, createBranch, gitOverview, setGitBase, stageFiles, switchBranch, unstageFiles,
@@ -48,6 +48,15 @@ export function Git(props:{active:boolean; folder:string|null}) {
   const locals = createMemo(()=>overview()?.branches.filter(b=>!b.remote) ?? [],{name:"Git.locals"});
   const remotes = createMemo(()=>overview()?.branches.filter(b=>b.remote) ?? [],{name:"Git.remotes"});
   const head = () => overview()?.head;
+  const branchOptions = createMemo(()=>{
+    const items = locals().map(b=>({value:b.name,label:b.name}));
+    if(!head()?.branch)items.unshift({value:"",label:head()?.oid?.slice(0,7) ?? "브랜치 없음"});
+    return items;
+  },{name:"Git.branchOptions"});
+  const startOptions = createMemo(()=>[
+    {value:"",label:`${head()?.branch ?? "현재 위치"}에서`},
+    ...[...locals(),...remotes()].filter(b=>!b.current).map(b=>({value:b.name,label:`${b.name}에서`})),
+  ],{name:"Git.startOptions"});
   const root = () => overview()?.root ?? "";
   const rootName = () => root().split(/[\\/]/).filter(Boolean).pop() ?? "";
   const manage = () => can("manage");
@@ -130,16 +139,10 @@ export function Git(props:{active:boolean; folder:string|null}) {
           <div class={css.bar}>
             <span class={css.project} data-tip={root()}><FolderOpen aria-hidden="true"/>{rootName()}</span>
             <span class={css.divider} aria-hidden="true"/>
-            <GitBranch class={css.branchIcon} aria-hidden="true"/>
-            <Dropdown data-dropdown="quiet" class={css.branch} aria-label="작업 브랜치" disabled={!manage() || busy()}
-              onChange={e=>switchTo(e.currentTarget.value)}>
-              <Show when={!head()?.branch}>
-                <option value="" selected>{head()?.oid?.slice(0,7) ?? "브랜치 없음"}</option>
-              </Show>
-              <For each={locals()} keyed={b=>b.name}>{b=>
-                <option value={b().name} selected={b().current}>{b().name}</option>}
-              </For>
-            </Dropdown>
+            <CompactDropdown variant="quiet" class={css.branch} label="작업 브랜치"
+              icon={<GitBranch aria-hidden="true"/>}
+              options={branchOptions()} value={head()?.branch ?? ""}
+              disabled={!manage() || busy()} pick={switchTo}/>
             <Show when={head()?.upstream && (head()?.ahead || head()?.behind)}>
               <span class={css.sync} data-tip={head()?.upstream ?? ""}>
                 <Show when={head()?.ahead}>↑{head()?.ahead}</Show>
@@ -172,10 +175,9 @@ export function Git(props:{active:boolean; folder:string|null}) {
               <input ref={el=>{ nameInput = el; }} class={css.name} aria-label="새 브랜치 이름" placeholder="새 브랜치 이름"
                 spellcheck={false} autocomplete="off" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
                 onKeyDown={e=>{ if(e.key==="Escape")openCreate(false); }}/>
-              <Dropdown data-dropdown="quiet" aria-label="시작점" value={start()} onChange={e=>setStart(()=>e.currentTarget.value)}>
-                <option value="">{head()?.branch ?? "현재 위치"}에서</option>
-                <For each={[...locals(),...remotes()].filter(b=>!b.current)}>{b=><option value={b.name}>{b.name}에서</option>}</For>
-              </Dropdown>
+              <CompactDropdown variant="quiet" label="시작점" sheetIcon={<GitBranch aria-hidden="true"/>}
+                options={startOptions()} value={start()}
+                disabled={busy()} pick={value=>setStart(()=>value)}/>
               <button type="submit" class={css.confirm} aria-label="만들고 전환" data-tip="만들고 전환" disabled={busy() || !name().trim()}>
                 <Check aria-hidden="true"/>
               </button>

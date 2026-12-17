@@ -2,8 +2,9 @@ import FolderOpen from "@lucide/solid/icons/folder-open";
 import GitBranch from "@lucide/solid/icons/git-branch";
 import Download from "@lucide/solid/icons/download";
 import Play from "@lucide/solid/icons/play";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { Dropdown } from "../../../shared/components/Dropdown";
+import Users from "@lucide/solid/icons/users";
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { gitOverview, switchBranch, type GitOverview } from "../../../services/git";
 import { can } from "../../../services/host";
 import { pickWorkspaceFolder } from "../../../shared/components/FolderPicker";
@@ -17,7 +18,7 @@ import * as css from "./StartPanel.css";
 export function StartPanel(props:{
   folder:string|null; active:boolean; disabled:boolean; ready:boolean;
   roles:ChatRole[]; role:string; pickRole:(key:string)=>void;
-  model:string; openModels:()=>void; start:()=>void;
+  provider?:string; model:string; openModels:()=>void; start:()=>void;
   /** The picked agent is not installed: its install command (null when the app has none for it). */
   missing?:string|null; install:(command:string)=>void;
   onRoot:(root:string|null)=>void; onError:(message:string)=>void;
@@ -25,7 +26,34 @@ export function StartPanel(props:{
 }){
   const [overview,setOverview]=createSignal<GitOverview|null>(null);
   const [switching,setSwitching]=createSignal(false);
+  const [flowing,setFlowing]=createSignal(false);
+  let modelViewport:HTMLSpanElement|undefined;
+  let modelSample:HTMLSpanElement|undefined;
+  function measureModel(){
+    if(!modelViewport||!modelSample)return;
+    setFlowing(()=>modelSample!.offsetWidth>modelViewport!.clientWidth+1);
+  }
+  onSettled(()=>{
+    const observer=new ResizeObserver(measureModel);
+    if(modelViewport)observer.observe(modelViewport);
+    if(modelSample)observer.observe(modelSample);
+    measureModel();
+    return ()=>observer.disconnect();
+  });
+  createEffect(()=>[props.active,props.provider,props.model] as const,([active])=>{
+    if(active)requestAnimationFrame(measureModel);
+    else setFlowing(()=>false);
+  });
   const locals=createMemo(()=>overview()?.branches.filter(b=>!b.remote)??[]);
+  const branchOptions=createMemo(()=>{
+    const items=locals().map(b=>({value:b.name,label:b.name}));
+    if(!head()?.branch)items.unshift({value:"",label:`detached ${head()?.oid?.slice(0,7)??""}`});
+    return items;
+  });
+  const roleOptions=createMemo(()=>[
+    {value:STANDALONE,label:"단독 세션"},
+    ...props.roles.map(r=>({value:r.key,label:r.name})),
+  ]);
   function show(next:GitOverview|null){
     setOverview(()=>next);
     props.onRoot(next?.root||null);
@@ -61,40 +89,52 @@ export function StartPanel(props:{
         <button class={css.project} data-tip={(root()??"홈 폴더")+" · 다른 폴더는 새 워크스페이스로 열기"}
           disabled={props.disabled} onClick={()=>void changeProject()}><FolderOpen aria-hidden="true"/>{rootName()}</button>
       </Show>
-      <GitBranch aria-hidden="true"/>
-      <Show when={overview()} fallback={<span class={css.muted}>Git 저장소 아님</span>}>
-        <Dropdown data-dropdown="quiet" aria-label="작업 브랜치" disabled={!can("manage")||props.disabled||switching()}
-          onChange={e=>void switchTo(e.currentTarget.value)}>
-          <Show when={!head()?.branch}>
-            <option value="" selected>detached {head()?.oid?.slice(0,7)??""}</option>
-          </Show>
-          <For each={locals()} keyed={b=>b.name}>{b=>
-            <option value={b().name} selected={b().current}>{b().name}</option>}
-          </For>
-        </Dropdown>
+      <Show when={overview()} fallback={
+        <span class={css.branchEmpty}><GitBranch aria-hidden="true"/>Git 저장소 아님</span>}>
+        <CompactDropdown variant="quiet" label="작업 브랜치" icon={<GitBranch aria-hidden="true"/>}
+          options={branchOptions()} value={head()?.branch??""}
+          disabled={!can("manage")||props.disabled||switching()}
+          pick={branch=>void switchTo(branch)} />
         <Show when={head()?.upstream}>
           <span class={css.muted}>↑{head()?.ahead??0} ↓{head()?.behind??0}</span>
         </Show>
       </Show>
     </div>
-    <div class={css.row}>
-      <Dropdown data-dropdown="quiet" aria-label="역할" disabled={props.disabled}
-        onChange={e=>props.pickRole(e.currentTarget.value)}>
-        <option value={STANDALONE} selected={props.role===STANDALONE}>단독 세션</option>
-        <For each={props.roles} keyed={r=>r.key}>{r=>
-          <option value={r().key} selected={props.role===r().key}>{r().name}</option>}
-        </For>
-      </Dropdown>
-      <button class={css.model} disabled={props.disabled} aria-haspopup="dialog" onClick={()=>props.openModels()}>
-        {props.model||"모델 없음"}
-      </button>
+    <div class={css.controls}>
+      <div class={css.modelBar}>
+        <CompactDropdown variant="quiet" class={css.roleChip} label="역할" sheetIcon={<Users aria-hidden="true"/>}
+          options={roleOptions()} value={props.role}
+          disabled={props.disabled}
+          pick={props.pickRole} />
+        <button class={css.model} data-flow={props.active&&flowing()?"yes":undefined}
+          disabled={props.disabled} aria-haspopup="dialog" onClick={()=>props.openModels()}>
+          <span ref={el=>{modelViewport=el;}} class={css.modelViewport}>
+            <span class={css.modelTrack}>
+              <span ref={el=>{modelSample=el;}} class={css.modelCopy}>
+                <Show when={props.provider}>
+                  <span class={css.provider}>{props.provider} · </span>
+                </Show>
+                {props.model||"모델 없음"}
+              </span>
+              <Show when={props.active&&flowing()}>
+                <span class={css.modelCopy} aria-hidden="true">
+                  <Show when={props.provider}>
+                    <span class={css.provider}>{props.provider} · </span>
+                  </Show>
+                  {props.model||"모델 없음"}
+                </span>
+              </Show>
+            </span>
+          </span>
+        </button>
+      </div>
       <Show when={props.missing===undefined} fallback={
         <Show when={props.missing} fallback={<span class={css.muted}>설치되어 있지 않습니다</span>}>{command=>
           <button class={css.start} data-tip={command()} disabled={props.disabled||!can("manage")}
             onClick={()=>props.install(command())}><Download aria-hidden="true"/> 터미널에서 설치</button>}
         </Show>}>
-        <button class={css.start} disabled={props.disabled||!props.ready} onClick={()=>props.start()}>
-          <Play aria-hidden="true"/> 시작
+        <button class={css.start} aria-label="시작" disabled={props.disabled||!props.ready} onClick={()=>props.start()}>
+          <Play aria-hidden="true"/><span class={css.startLabel}>시작</span>
         </button>
       </Show>
     </div>

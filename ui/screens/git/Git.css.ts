@@ -88,11 +88,9 @@ export const divider = style({
   background: tint(color.text, 14),
   flex: "none",
 });
-export const branchIcon = style({ color: color.textMuted });
-
 // The branch picker reads as the bar's text: same size, no field box.
 export const branch = style({});
-globalStyle(`${bar} select${branch}[data-dropdown]`, {
+globalStyle(`${bar} :is(select, button)${branch}[data-dropdown]`, {
   flex: "0 1 auto",
   minWidth: 0,
   fontSize: font.size.sm,
@@ -241,7 +239,7 @@ globalStyle(`input.${name}${name}`, {
   outline: "none",
   "@media": { [touch]: { fontSize: `max(16px, ${font.size.sm})` } },
 });
-globalStyle(`${create} select[data-dropdown]`, {
+globalStyle(`${create} :is(select, button)[data-dropdown]`, {
   flex: "0 1 auto",
   color: color.textMuted,
 });

@@ -3,8 +3,8 @@ import CircleCheck from "@lucide/solid/icons/circle-check";
 import GitCommitHorizontal from "@lucide/solid/icons/git-commit-horizontal";
 import GitFork from "@lucide/solid/icons/git-fork";
 import PencilLine from "@lucide/solid/icons/pencil-line";
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
-import { Dropdown } from "../../shared/components/Dropdown";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { gitFiles, gitPatch, type GitFile, type GitLayer, type GitOverview, type GitPatch, type GitProblem, type LayerKey } from "../../services/git";
 import { asProblem, CHANGE, layerId, problemText, when } from "../../shared/gitFormat";
 import { responsive } from "../../shared/tokens/responsive";
@@ -30,6 +30,12 @@ export function Stack(props:{
   const [openFiles,setOpenFiles] = createSignal<string[]>([]);
   const [commitFiles,setCommitFiles] = createSignal<Record<string,Loaded<GitFile[]>>>({});
   const [patches,setPatches] = createSignal<Record<string,Loaded<GitPatch>>>({});
+  const baseOptions = createMemo(()=>[
+    {value:"",label:props.overview.head.upstream ?? "기준 없음"},
+    ...props.overview.branches
+      .filter(b=>!b.current && b.name!==props.overview.head.upstream)
+      .map(b=>({value:b.name,label:b.name})),
+  ],{name:"Stack.baseOptions"});
   // Which file each open patch belongs to, kept outside signals so a refresh can reload them.
   const shown = new Map<string,{key:LayerKey; file:GitFile}>();
   // Desktop widths read a patch side by side; phones and tablets read it unified.
@@ -168,16 +174,10 @@ export function Stack(props:{
     }}</For>
     <div class={css.base}>
       <div class={css.baseCard} data-tip="이 브랜치에서 갈라진 뒤의 커밋만 위에 쌓여요">
-        <GitFork class={css.baseIcon} aria-hidden="true"/>
-        <Dropdown data-dropdown="quiet" aria-label="기준 브랜치" disabled={!props.canChooseBase}
-          onChange={e=>props.chooseBase(e.currentTarget.value)}>
-          <option value="" selected={!props.overview.base_chosen}>
-            {props.overview.head.upstream ?? "기준 없음"}
-          </option>
-          <For each={props.overview.branches.filter(b=>!b.current && b.name!==props.overview.head.upstream)} keyed={b=>b.name}>{b=>
-            <option value={b().name} selected={props.overview.base_chosen && props.overview.base===b().name}>{b().name}</option>}
-          </For>
-        </Dropdown>
+        <CompactDropdown variant="quiet" label="기준 브랜치"
+          icon={<GitFork aria-hidden="true"/>}
+          options={baseOptions()} value={props.overview.base_chosen ? (props.overview.base ?? "") : ""}
+          disabled={!props.canChooseBase} pick={props.chooseBase}/>
         <Show when={props.overview.more_commits}><span>최근 50개</span></Show>
         <Show when={props.overview.base_problem}><span class={css.problem}>{problemText(props.overview.base_problem)}</span></Show>
       </div>

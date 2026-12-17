@@ -213,7 +213,6 @@ export function ModelPicker(props:{
                     data-focused={family()===m().value?"yes":undefined}
                     onClick={()=>openModel(m().value)}>
                     <span class={css.name}>{m().name}</span>
-                    <ChevronRight class={css.chevron}/>
                   </button>
                   <Show when={m().custom&&modelOption()?.choices?.some(c=>c.value===m().value)}>
                     <button class={css.icon} aria-label={m().name+" 빼기"} disabled={props.disabled}

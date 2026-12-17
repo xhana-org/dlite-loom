@@ -1,47 +1,89 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../tokens/color";
 import { vars } from "../tokens/theme.css";
 
-const { color, radius, font, space, size, container } = vars;
+const { color, radius, font, space, size } = vars;
+
 export const field = style({
-  flexShrink:0,
-  selectors:{"&[data-dropdown=field]":{width:"100%"}},
+  flexShrink: 0,
+  selectors: { "&[data-dropdown=field]": { width: "100%" } },
 });
+
+export const withIcon = style({
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+  minWidth: 0,
+  maxWidth: "100%",
+});
+
+export const icon = style({
+  position: "absolute",
+  insetInlineStart: space[3],
+  top: "50%",
+  transform: "translateY(-50%)",
+  display: "inline-flex",
+  alignItems: "center",
+  pointerEvents: "none",
+  color: color.textMuted,
+});
+
+export const inlineIcon = style({
+  display: "inline-flex",
+  alignItems: "center",
+  flex: "none",
+  color: color.textMuted,
+});
+
+globalStyle(`${withIcon} > select[data-dropdown][data-has-icon]`, {
+  paddingInlineStart: `calc(${space[3]} + ${size[4.5]} + ${space[1.5]})`,
+});
+
+globalStyle(`${icon} > svg.lucide, ${inlineIcon} > svg.lucide`, {
+  width: size[4.5],
+  height: size[4.5],
+  flex: "none",
+});
+
 export const trigger = style({
-  display:"inline-flex", alignItems:"center", justifyContent:"space-between",
-  gap:space[1.5], maxWidth:"100%", minWidth:0, textAlign:"left", overflowWrap:"anywhere",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: space[1.5],
+  maxWidth: "100%",
+  minWidth: 0,
+  minHeight: size[8],
+  padding: `${space[1]} ${space[3]}`,
+  border: 0,
+  borderRadius: radius.full,
+  background: "transparent",
+  color: color.text,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.medium,
+  textAlign: "left",
+  cursor: "pointer",
+  touchAction: "manipulation",
+  selectors: {
+    "&:enabled:hover": {
+      "@media": {
+        "(hover: hover)": { background: tint(color.text, 8), color: color.text },
+        "(hover: none)": { background: "transparent", color: color.text },
+      },
+    },
+    "&:disabled": { color: color.textMuted, cursor: "default", opacity: 1 },
+  },
 });
-globalStyle(trigger+" svg",{flexShrink:0});
-export const sheet = style({
-  position:"fixed", inset:"auto 0 0", margin:"0 auto", width:`min(100%, ${container.lg})`,
-  maxWidth:"100%", maxHeight:"92dvh", boxSizing:"border-box", overflowY:"auto",
-  background:color.surface, color:color.text, border:0,
-  borderRadius:`${radius["3xl"]} ${radius["3xl"]} 0 0`,
-  padding:`${space[2]} ${space[2.5]} max(${space[2.5]}, env(safe-area-inset-bottom))`,
-  selectors:{"&::backdrop":{background:"rgb(0 0 0 / .42)"}},
+
+export const label = style({
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 });
-export const actions = style({display:"flex",alignItems:"center",justifyContent:"space-between"});
-globalStyle(`${sheet} ${actions} button[type=button]`,{
-  background:"transparent",border:0,minHeight:size[12],color:color.textMuted,
-});
-globalStyle(`${sheet} ${actions} button[type=button]:last-child`,{color:color.accent,fontWeight:font.weight.semibold});
-const height = size[12];
-export const track = style({
-  position:"relative",
-  "::before":{content:'""',position:"absolute",insetInline:0,top:"50%",transform:"translateY(-50%)",
-    height,background:color.hover,borderRadius:radius.xl,pointerEvents:"none"},
-});
-export const wheel = style({
-  position:"relative",height:`calc(5 * ${height})`,boxSizing:"border-box",
-  paddingBlock:`calc(2 * ${height})`,overflowY:"auto",overscrollBehavior:"contain",
-  scrollSnapType:"y mandatory",scrollbarWidth:"none",touchAction:"pan-y",
-  maskImage:"linear-gradient(transparent, black 37%, black 63%, transparent)",
-});
-export const row = style({
-  height,lineHeight:height,scrollSnapAlign:"center",textAlign:"center",cursor:"pointer",
-  paddingInline:space[2],whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",
-  fontSize:font.size.sm,color:color.textMuted,userSelect:"none",
-  selectors:{'&[aria-selected=true]':{color:color.text,fontWeight:font.weight.semibold}},
-});
-export const preview = style({
-  textAlign:"center",overflowWrap:"anywhere",color:color.textMuted,fontSize:font.size.xs,
+
+export const chevron = style({});
+globalStyle(`button${trigger} > svg.${chevron}`, {
+  width: size[3.5],
+  height: size[3.5],
+  flex: "none",
+  color: color.textMuted,
 });

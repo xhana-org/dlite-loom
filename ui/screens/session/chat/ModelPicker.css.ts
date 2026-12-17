@@ -79,6 +79,8 @@ export const list = style({
   minHeight: 0,
   overflowY: "auto",
   overscrollBehavior: "contain",
+  scrollbarWidth: "none",
+  selectors: { "&::-webkit-scrollbar": { display: "none" } },
 });
 export const item = style({ display: "flex", alignItems: "center", gap: space[1] });
 export const row = style({

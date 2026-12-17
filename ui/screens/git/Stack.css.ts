@@ -236,7 +236,6 @@ export const note = style({
   fontSize: font.size.xs,
 });
 export const base = style({});
-export const baseIcon = style({ width: vars.icon.md, height: vars.icon.md, flex: "none", marginInlineStart: space[1.5] });
 /** The ground the floors stand on: the base branch, picked in place. */
 export const baseCard = style({
   display: "flex",
@@ -250,5 +249,9 @@ export const baseCard = style({
   color: color.textMuted,
   fontSize: font.size.xs,
 });
-globalStyle(`${baseCard} select[data-dropdown]`, { color: color.textMuted, minHeight: vars.size[7] });
+globalStyle(`${baseCard} :is(select, button)[data-dropdown]`, {
+  color: color.textMuted,
+  minHeight: vars.size[7],
+  fontSize: font.size.xs,
+});
 export const empty = style({ color: color.textMuted, padding: space[3] });

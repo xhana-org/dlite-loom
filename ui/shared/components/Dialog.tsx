@@ -3,6 +3,7 @@ import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Bell from "@lucide/solid/icons/bell";
 import ChartColumn from "@lucide/solid/icons/chart-column";
+import Clock from "@lucide/solid/icons/clock";
 import GripVertical from "@lucide/solid/icons/grip-vertical";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import Settings from "@lucide/solid/icons/settings";
@@ -528,7 +529,7 @@ function Time(props:{item:Accessor<TimeField>}) {
           <Show when={wrong()}><span class={css.danger}>00:00 ~ 23:59 형식으로 입력하세요</span></Show>
         </div>
       }>
-        <WheelPicker title={props.item().label} display={formatted()} separator=":"
+        <WheelPicker title={props.item().label} icon={<Clock aria-hidden="true"/>} display={formatted()} separator=":"
           columns={[
             { label: "시", options: HOURS, value: String(Math.floor(props.item().value / 60) % 24) },
             { label: "분", options: MINUTES, value: String(props.item().value % 60) },

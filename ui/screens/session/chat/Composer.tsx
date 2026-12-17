@@ -54,7 +54,7 @@ export function Composer() {
     return [picked.model && choiceName(optionOf(of, "model"), picked.model), picked.effort && choiceName(optionOf(of, "thought_level"), picked.effort)]
       .filter(Boolean).join(" · ");
   }
-  const startLabel = () => [chat.agent()?.name, label(chat.startOptions(), starting()) || "기본 모델"].filter(Boolean).join(" · ");
+  const startModel = () => label(chat.startOptions(), starting()) || "기본 모델";
 
   /** A pick for the running session: the model, then the effort, each as the agent takes it. */
   async function applyRunning(picked: Picked) {
@@ -217,7 +217,7 @@ export function Composer() {
         <StartPanel folder={chat.directory()} active={chat.active() && chat.preparing()}
           ready={can("manage") && !!chat.agent()} disabled={chat.starting()}
           roles={chat.roles()} role={chat.role()} pickRole={chat.setRole}
-          model={startLabel()} openModels={() => openStart()} start={() => void chat.start()}
+          provider={chat.agent()?.name} model={startModel()} openModels={() => openStart()} start={() => void chat.start()}
           missing={chat.agent() && !chat.agent()!.installed ? chat.agent()!.install : undefined}
           install={command => chat.install(command)}
           onRoot={chat.setGitRoot} onError={chat.setError} openProject={chat.openProject} />

@@ -83,7 +83,7 @@ globalStyle(`${layout} :focus-visible:where(:not([data-dropdown],input,textarea)
 globalStyle(`${layout} :is(input,textarea):focus-visible`, {
   outline: "none",
 });
-globalStyle(`${layout} *`, {
+globalStyle(`:where(${layout} *)`, {
   scrollbarColor: `${color.border} transparent`,
   scrollbarWidth: "thin",
 });

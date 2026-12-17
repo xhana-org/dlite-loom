@@ -1,3 +1,5 @@
+import type { JSX } from "@solidjs/web";
+import Check from "@lucide/solid/icons/check";
 import { createSignal, For, Show } from "solid-js";
 import * as css from "./WheelPicker.css";
 
@@ -11,17 +13,23 @@ export type WheelColumn = {
 const LOOPS = 3;
 
 /**
- * Shared wheel-roller dialog (1-column or 2-column), centered on screen with circular wrap-around.
- * Each column scrolls independently with scroll-snap (no cross-column rollover).
+ * Shared glassmorphism wheel-roller dialog (1-column or 2-column), centered on screen.
+ * Each column scrolls independently with scroll-snap (circular by default; set `loop={false}` to clamp).
  */
 export function WheelPicker(props: {
   title: string;
+  /** Optional icon shown to the left of the header title. */
+  icon?: JSX.Element;
   /** 1 column (single roller) or 2 columns (dual roller). */
   columns: readonly WheelColumn[];
   /** Optional glyph between columns in a 2-column roller (e.g. ":"). */
   separator?: string;
-  /** Button label shown on the trigger. */
-  display: string;
+  /** Whether columns wrap around infinitely (default true). */
+  loop?: boolean;
+  /** Button label shown on the default trigger. */
+  display?: string;
+  /** Custom trigger element; receives the open handler. */
+  trigger?: (open: () => void) => JSX.Element;
   disabled?: boolean;
   /** Called on confirm with the selected value of each column in order. */
   confirm: (values: string[]) => void;
@@ -30,22 +38,25 @@ export function WheelPicker(props: {
   const wheels: HTMLDivElement[] = [];
   const [drafts, setDrafts] = createSignal<string[]>([]);
 
-  const loopsOf = (len: number) => (len >= 3 ? LOOPS : 1);
-  const middleOffset = (len: number) => (len >= 3 ? len : 0);
+  const isLoop = () => props.loop !== false;
+  const loopsOf = (len: number) => (isLoop() && len >= 3 ? LOOPS : 1);
+  const middleOffset = (len: number) => (isLoop() && len >= 3 ? len : 0);
 
   function center(colIndex: number, logicalIndex: number) {
     const wheel = wheels[colIndex];
     const col = props.columns[colIndex];
     if (!wheel || !col || !col.options.length) return;
     const n = col.options.length;
-    const wrapped = ((logicalIndex % n) + n) % n;
-    const domIndex = middleOffset(n) + wrapped;
+    const target = isLoop()
+      ? ((logicalIndex % n) + n) % n
+      : Math.max(0, Math.min(n - 1, logicalIndex));
+    const domIndex = middleOffset(n) + target;
     const row = wheel.children[domIndex] as HTMLElement | undefined;
     if (!row) return;
     wheel.scrollTop = row.offsetTop - (wheel.clientHeight - row.offsetHeight) / 2;
     setDrafts(prev => {
       const next = [...prev];
-      next[colIndex] = col.options[wrapped]!.value;
+      next[colIndex] = col.options[target]!.value;
       return next;
     });
   }
@@ -92,7 +103,9 @@ export function WheelPicker(props: {
     const height = wheel.firstElementChild?.getBoundingClientRect().height;
     if (!height) return;
     const raw = Math.round(wheel.scrollTop / height);
-    const logical = ((raw % n) + n) % n;
+    const logical = isLoop()
+      ? ((raw % n) + n) % n
+      : Math.max(0, Math.min(n - 1, raw));
     const value = col.options[logical]?.value;
     if (value !== undefined) {
       setDrafts(prev => {
@@ -122,19 +135,29 @@ export function WheelPicker(props: {
   }
 
   return <>
-    <button type="button" class={css.trigger} disabled={props.disabled} aria-haspopup="dialog"
-      aria-label={`${props.title} · ${props.display}`} onClick={open}>
-      {props.display}
-    </button>
+    <Show when={props.trigger} fallback={
+      <button type="button" class={css.trigger} disabled={props.disabled} aria-haspopup="dialog"
+        aria-label={`${props.title} · ${props.display ?? ""}`} onClick={open}>
+        {props.display}
+      </button>
+    }>
+      {render => render()(open)}
+    </Show>
     <dialog ref={sheet} class={css.sheet} aria-label={props.title} onClick={e => {
       if (e.target !== sheet) return;
       const r = sheet.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) sheet.close();
     }}>
       <div class={css.actions}>
-        <button type="button" onClick={() => sheet.close()}>취소</button>
-        <strong>{props.title}</strong>
-        <button type="button" disabled={props.disabled} onClick={apply}>완료</button>
+        <div class={css.heading}>
+          <Show when={props.icon}>
+            <span class={css.headerIcon} aria-hidden="true">{props.icon}</span>
+          </Show>
+          <strong class={css.title}>{props.title}</strong>
+        </div>
+        <button type="button" class={css.confirm} aria-label="완료" disabled={props.disabled} onClick={apply}>
+          <Check aria-hidden="true"/>
+        </button>
       </div>
       <div class={css.track}>
         <div class={css.columns} data-dual={props.columns.length > 1 ? "yes" : undefined}>
