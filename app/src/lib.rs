@@ -161,6 +161,8 @@ pub fn run() {
                 exposure: loom_host::Exposure::Tailscale(Default::default()),
                 easy_site: loom_host::EASY_SITE.map(Into::into),
                 stun: loom_host::default_stun(),
+                // The bundle installs `xhana` beside the app (`externalBin`).
+                cli_dir: std::env::current_exe().ok().and_then(|exe| exe.parent().map(Into::into)),
             };
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;
             tauri::async_runtime::spawn(server);

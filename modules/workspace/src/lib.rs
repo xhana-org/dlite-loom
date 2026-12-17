@@ -150,6 +150,33 @@ impl Layout {
         }
         self
     }
+
+    /// Adds worker `id` under the top-level agent tab `parent`, after its last worker, named `stem n`
+    /// with the first free n. `None` when there is no such parent or its workspace is full.
+    pub fn add_worker(&mut self, parent: &str, id: &str, stem: &str) -> Option<()> {
+        let w = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == parent))?;
+        let owner = w.tabs.iter().find(|t| t.id == parent)?;
+        if owner.parent.is_some() || owner.kind != TabKind::Agent || w.tabs.len() >= MAX_TABS || !plain_id(id) {
+            return None;
+        }
+        let at = w.tabs.iter().rposition(|t| t.id == parent || t.parent.as_deref() == Some(parent))? + 1;
+        let name = (1..).map(|n| tidy_name(&format!("{stem} {n}"), String::new)).find(|n| !w.tabs.iter().any(|t| &t.name == n))?;
+        w.tabs.insert(at, Tab { kind: TabKind::Agent, parent: Some(parent.to_owned()), folded: false, id: id.to_owned(), name });
+        if let Some(owner) = w.tabs.iter_mut().find(|t| t.id == parent) {
+            owner.folded = false;
+        }
+        Some(())
+    }
+
+    /// Removes worker or tab `id`; a removed top-level agent tab takes its workers with it, as in the sidebar.
+    pub fn remove_tab(&mut self, id: &str) -> bool {
+        let Some(w) = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == id)) else { return false };
+        w.tabs.retain(|t| t.id != id && t.parent.as_deref() != Some(id));
+        if w.active.as_deref() == Some(id) {
+            w.active = w.tabs.first().map(|t| t.id.clone());
+        }
+        true
+    }
 }
 
 #[cfg(test)]
@@ -280,5 +307,27 @@ mod tests {
         // A tab saved without a kind is an agent tab.
         let saved: Tab = serde_json::from_str(r#"{"id":"x","name":"x"}"#).unwrap();
         assert_eq!(saved.kind, TabKind::Agent);
+    }
+
+    #[test]
+    fn a_worker_joins_its_agent_after_the_last_worker_and_leaves_alone() {
+        let mut layout = Layout::starter();
+        layout.workspaces[0].tabs.push(Tab { kind: TabKind::Terminal, name: "터미널 1".into(), ..tab("term") });
+        layout.workspaces[0].tabs[0].folded = true;
+        layout.add_worker("t1", "w-a", "modeling").unwrap();
+        layout.add_worker("t1", "w-b", "modeling").unwrap();
+        let tabs = &layout.workspaces[0].tabs;
+        let order: Vec<(&str, &str)> = tabs.iter().map(|t| (t.id.as_str(), t.name.as_str())).collect();
+        assert_eq!(order, [("t1", "에이전트 1"), ("w-a", "modeling 1"), ("w-b", "modeling 2"), ("term", "터미널 1")]);
+        assert!(!tabs[0].folded && tabs[1].parent.as_deref() == Some("t1"));
+        // Not under a worker or a terminal, not past the limit.
+        assert!(layout.add_worker("w-a", "x", "m").is_none() && layout.add_worker("term", "x", "m").is_none());
+        for n in 0..12 {
+            layout.add_worker("t1", &format!("n{n}"), "m").unwrap();
+        }
+        assert!(layout.add_worker("t1", "over", "m").is_none());
+        assert!(layout.remove_tab("w-a") && !layout.remove_tab("w-a"));
+        assert!(!layout.workspaces[0].tabs.iter().any(|t| t.id == "w-a"));
+        assert_eq!(layout.clone().normalized(), layout);
     }
 }

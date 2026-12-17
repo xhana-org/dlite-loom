@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "sidecar": "node infra/sidecar.mjs",
     "icons": "tauri icon app/icons/logo.png -o target/loom-icons && node ui/shell/generateIcons.mjs --desktop",
     "dev": "node ui/shell/generateIcons.mjs && vite",
     "test": "node --conditions=browser --test ui/componentStyles.test.mjs ui/screens/skillBake/state/graph.test.mjs ui/screens/skillBake/exportDialog/target.test.mjs ui/shared/interactions/menus/menus.test.mjs ui/screens/session/state/chatHistory.test.mjs ui/screens/session/chat/markdown.test.mjs ui/shell/sidebar/workspaces.test.mjs ui/shared/interactions/dialogs/dialogs.test.mjs",

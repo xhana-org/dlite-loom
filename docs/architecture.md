@@ -43,7 +43,8 @@
 | `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋 |
 | `Settings` | `policy` | 사용자 설정의 정적 타입 표현 |
 | 채팅 기록 프로토콜 | `agent_session` | `ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. 항목 타입과 무관한 확정 턴 이어받기 형식(§6) |
-| 권한 판정 | `remote_access` | `Scope`(`view ⊂ manage`), `Principal`(anonymous·device·local), `Access`(public·device(scope)·local). 권한 판정은 `Principal::allows` 단일 함수로 수행 |
+| 권한 판정 | `remote_access` | `Scope`(`view ⊂ manage`), `Principal`(anonymous·device·local·agent(탭)), `Access`(public·device(scope)·local·agent). 권한 판정은 `Principal::allows` 단일 함수로 수행. `agent`는 `Access::Agent`만 통과 |
+| `xhana` 명령 표 | `agent_session` | `XHANA`(동사 → 호스트 명령·인자 형태 `ArgForm`·사용법·요약), `XHANA_ERRORS`(코드 → 문구, 순서 = 종료 코드), `HOST_PROTOCOL`(호스트 메시지 프로토콜 버전, 소유 `web_host`) |
 | `RemoteExposure` | `remote_access` | 루프백 포트를 원격 HTTPS 주소로 노출·철회. 실패 시 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed) 반환 |
 | `Reach<K>` | `remote_access` | 연결 진입 경로 구분(`Local`·`Remote`·`Peer(키)`) |
 | `Link` | `web_host` | 텍스트 메시지 송수신·종료 연결 추상화. WebSocket과 WebRTC DataChannel이 동일 세션·핸드셰이크·권한 검사를 공유 |
@@ -99,6 +100,9 @@
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 `antigravity`·`claude`·`codex` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
 | 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소, 첫 요청 앞머리는 `skill_bake::brief`)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
+| 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
+| 6-5 | `agent_session → Wiring(skill_bake)` | `published/<preset>/xhana.json`을 보낼 때마다 읽어 역할 관계와 왕복 한도 판정 |
+| 6-6 | `app/host/src/xhana.rs → agent_session + loom_workspace` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. `agent_open`·`agent_close_seat`는 허용 판정 → 세션 시작·종료 → 배치 변경(`Revision::change`, `Layout::add_worker`·`remove_tab`) → `workspaces-changed` |
 | 6-6 | `app → AcpRuntime + AppData + loom_file` | `agent_registry`(에이전트별 설치 여부·설치 명령·사용자 추가 여부 + 마지막 옵션), `agent_add`(프로바이더 한 단어 = 어댑터 실행 파일, 저장 후 즉시 반영) |
 | 6-6 | `app → loom_file::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.loom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
 | 6-6 | `app → Sessions::mentions + loom_file::terminal_link` | `agent_link`: 세션 대화에 나온 링크·경로만 웹 브라우저로 열거나 소스 미리보기(최대 2 MiB) |
@@ -267,6 +271,7 @@
 
 | 명령 | 용도 |
 | --- | --- |
+| `pnpm sidecar [--release]` | `xhana`를 빌드해 `app/binaries/xhana-<host triple>[.exe]`로 복사(`bundle.externalBin`). `pnpm tauri dev`·`build`가 먼저 실행하며, `app` 크레이트(`DliteLoom`)는 이 파일이 있어야 컴파일된다 |
 | `pnpm tauri dev` | 데스크톱 개발 실행 (Vite `1420`, `/ws`·`/api` → `127.0.0.1:${LOOM_HOST_PORT:-47831}` 프록시) |
 | `pnpm tauri build` | 배포 번들 빌드 |
 | `pnpm typecheck` | TypeScript 타입 검사 |
@@ -276,7 +281,8 @@
 | `cargo test -p acp_runtime` | ACP 런타임 테스트(인프로세스 모의 에이전트). `-- --ignored`: 설치된 `agy acp` 실기 연결·취소, `npx` 실행 파일 해석 |
 | `cargo test -p loom_policy` | 설정 로드·저장·구독 테스트 |
 | `cargo test -p loom_remote -p web_host -p tailscale -p nostr_signal -p rtc_host -p web_push -p loom_push -p loom_host -p loom_contract` | 원격 접근·보안·핸드셰이크·Nostr·DataChannel·Web Push(RFC 8291)·VAPID·SSRF 차단·구독 통합 테스트 |
-| `LOOM_DATA=<빈 폴더> cargo run -p loom_host --features dev --example serve` | 헤드리스 호스트 단독 실행(`pnpm build` 선행 필요). 환경변수: `LOOM_FAKE_REMOTE`(Tailscale 대체 호스트명), `LOOM_EASY_SITE`(Easy Connect 사이트), `LOOM_STUN`(쉼표 구분 STUN 목록, 빈 값이면 미사용) |
+| `LOOM_DATA=<빈 폴더> cargo run -p loom_host --features dev --example serve` | 헤드리스 호스트 단독 실행(`pnpm build` 선행 필요). 환경변수: `LOOM_FAKE_REMOTE`(Tailscale 대체 호스트명), `LOOM_EASY_SITE`(Easy Connect 사이트), `LOOM_STUN`(쉼표 구분 STUN 목록, 빈 값이면 미사용), `LOOM_CLI_DIR`(`xhana`가 있는 폴더) |
+| `cargo test -p web_host --features client` | `xhana`의 동기 클라이언트가 실제 서버에 에이전트로 한 번 호출하는 통합 테스트 |
 
 ---
 
@@ -360,6 +366,7 @@
 | `local` | 프로세스 기동 시 메모리 생성 시크릿(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크 미노출). 루프백 Host(`127.0.0.1:PORT`, `localhost:PORT`, 개발 시 `localhost:1420`) 및 프록시 헤더(`Forwarded`, `X-Forwarded-*`, `Tailscale-User-*`) 부재는 허용 진입점만 좁히며 시크릿 없이 `local` 불가 | 전체 권한 + 원격 설정·승인·철회·권한 변경 |
 | `device` | 기기 토큰. Private Connect 활성 + 노출 Host 일치, 또는 Easy Connect 활성 + 토큰에 바인딩된 Peer 키 일치 | 승인 시 부여된 `Scope` (`view ⊂ manage`) |
 | `anonymous` | 미인증 | 공개 명령(`pair_claim`, `pair_collect`)만 |
+| `agent` | 루프백(프록시 헤더 없음) + 좌석 세션이 자기 에이전트 프로세스에만 넘긴 자격 정보(연결마다 새로 발급, 메모리만, 상수 시간 비교). Origin 없는 연결은 이 경로에서만 허용(브라우저는 항상 Origin을 보냄) | `xhana` 명령(`Access::Agent`)만. 이벤트·공개 명령도 받지 않음 |
 
 * **권한 세부 분류:**
 * `view`: 화면·기록·설정·사용량·Git 조회, 본인 기기 푸시 구독·시험 전송.

@@ -130,6 +130,15 @@ impl Revision {
         *version += 1;
         Ok(*version)
     }
+
+    /// Reads, changes and writes the record under one lock, from whatever version it is at: for a
+    /// change the host makes itself. Readers holding the old version find theirs stale.
+    pub fn change(&self, write: impl FnOnce() -> Result<(), &'static str>) -> Result<u64, &'static str> {
+        let mut version = self.0.lock().map_err(|_| "BUSY")?;
+        write()?;
+        *version += 1;
+        Ok(*version)
+    }
 }
 
 #[test]

@@ -1,0 +1,9 @@
+[package]
+name = "xhana"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+web_host = { path = "../../integrations/web_host", default-features = false, features = ["client"] }
+serde_json.workspace = true

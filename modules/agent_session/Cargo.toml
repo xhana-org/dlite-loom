@@ -10,6 +10,7 @@ loom_storage_io = { path = "../../core/storage_io" }
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 tokio = { version = "1", features = ["rt", "sync", "time"] }
+getrandom = "0.3"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

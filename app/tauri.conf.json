@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "xhana.dlightloom",
   "build": {
-    "beforeDevCommand": "pnpm icons && pnpm dev",
+    "beforeDevCommand": "pnpm sidecar && pnpm icons && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm icons && pnpm build",
+    "beforeBuildCommand": "pnpm sidecar --release && pnpm icons && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -18,6 +18,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": ["binaries/xhana"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

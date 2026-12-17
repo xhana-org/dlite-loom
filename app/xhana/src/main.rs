@@ -1,0 +1,133 @@
+//! `xhana`: what an agent runs in its own shell to reach the agents it is wired to. It parses its
+//! words by the command table in `loom_contract::XHANA`, makes one call to the running DliteLoom
+//! as the session that started it (`XHANA_HOST`, `XHANA_SESSION`), and prints the answer.
+//! It holds no state and decides nothing: the host does.
+
+use loom_contract::{ArgForm, XHANA, XHANA_ERRORS, XhanaVerb};
+use serde_json::{Map, Value};
+use std::io::Read;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let Some(first) = words.first() else { return usage(None) };
+    if matches!(first.as_str(), "-h" | "--help" | "help") {
+        print!("{}", help());
+        return ExitCode::SUCCESS;
+    }
+    let Some(verb) = XHANA.iter().find(|v| v.word == first) else { return usage(None) };
+    let args = match parse(verb, &words[1..]) {
+        Some(args) => args,
+        None => return refuse("ARGS", None, Some(verb)),
+    };
+    let (Ok(host), Ok(session)) = (std::env::var("XHANA_HOST"), std::env::var("XHANA_SESSION")) else {
+        return refuse("NO_SEAT", None, None);
+    };
+    match web_host::client::call(&host, &session, verb.command, args) {
+        Ok(Ok(answer)) => {
+            print!("{}", render(&answer, 0));
+            ExitCode::SUCCESS
+        }
+        Ok(Err(refusal)) => {
+            let code = refusal.get("code").or(Some(&refusal)).and_then(Value::as_str).unwrap_or("ARGS").to_owned();
+            let peer = refusal.get("peer").and_then(Value::as_str).map(str::to_owned);
+            refuse(&code, peer.as_deref(), None)
+        }
+        Err(web_host::client::Unanswered::Offline) => refuse("OFFLINE", None, None),
+        Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", None, None),
+        Err(web_host::client::Unanswered::Rejected) => refuse("NO_SEAT", None, None),
+    }
+}
+
+/// The arguments by the verb's table, as the host reads them; None when one is missing or malformed.
+fn parse(verb: &XhanaVerb, words: &[String]) -> Option<Value> {
+    let mut args = Map::new();
+    let mut positional = verb.args.iter().filter(|a| a.form == ArgForm::Word);
+    let mut message: Option<Vec<String>> = None;
+    let mut rest = words.iter();
+    while let Some(word) = rest.next() {
+        if let Some(text) = &mut message {
+            text.push(word.clone());
+            continue;
+        }
+        let flagged = verb.args.iter().find(|a| matches!(a.form, ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) if f == word));
+        if let Some(arg) = flagged {
+            let value = rest.next()?;
+            match arg.form {
+                ArgForm::Many(_) => args.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(value.clone().into()),
+                ArgForm::Count(_) => { args.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
+                _ => { args.insert(arg.key.into(), value.clone().into()); }
+            }
+        } else if let Some(arg) = positional.next() {
+            args.insert(arg.key.into(), word.clone().into());
+        } else if verb.args.iter().any(|a| a.form == ArgForm::Message) {
+            message = Some(vec![word.clone()]);
+        } else {
+            return None;
+        }
+    }
+    if let Some(arg) = verb.args.iter().find(|a| a.form == ArgForm::Message) {
+        let text = match message {
+            Some(words) if words != ["-"] => words.join(" "),
+            _ => {
+                let mut text = String::new();
+                std::io::stdin().read_to_string(&mut text).ok()?;
+                text
+            }
+        };
+        args.insert(arg.key.into(), text.into());
+    }
+    verb.args.iter().filter(|a| a.required).all(|a| args.get(a.key).is_some_and(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())))
+        .then_some(Value::Object(args))
+}
+
+/// An answer as indented `key: value` lines; a string as it is.
+fn render(value: &Value, depth: usize) -> String {
+    let pad = "  ".repeat(depth);
+    match value {
+        Value::String(text) => format!("{text}\n"),
+        Value::Object(map) => map.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| match v {
+            Value::Object(_) | Value::Array(_) => format!("{pad}{k}:\n{}", render(v, depth + 1)),
+            _ => format!("{pad}{k}: {}\n", scalar(v)),
+        }).collect(),
+        Value::Array(items) => items.iter().map(|item| match item {
+            Value::Object(map) => {
+                let fields: Vec<String> = map.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| format!("{k}: {}", scalar(v))).collect();
+                format!("{pad}- {}\n", fields.join(", "))
+            }
+            other => format!("{pad}- {}\n", scalar(other)),
+        }).collect(),
+        other => format!("{}\n", scalar(other)),
+    }
+}
+
+fn scalar(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Says why, by the code's message, and exits with the code's number.
+fn refuse(code: &str, peer: Option<&str>, verb: Option<&XhanaVerb>) -> ExitCode {
+    let at = XHANA_ERRORS.iter().position(|(c, _)| *c == code);
+    let message = at.map_or(code, |i| XHANA_ERRORS[i].1).replace("{peer}", peer.unwrap_or(""));
+    eprintln!("{code}: {message}");
+    if let Some(verb) = verb {
+        eprintln!("usage: {}", verb.usage);
+    }
+    ExitCode::from(at.map_or(1, |i| i as u8 + 2))
+}
+
+fn usage(_: Option<&XhanaVerb>) -> ExitCode {
+    eprint!("{}", help());
+    ExitCode::from(1)
+}
+
+fn help() -> String {
+    let mut text = String::from("xhana: talk to the agents your role is wired to, from an agent DliteLoom started.\n\n");
+    for verb in XHANA {
+        text.push_str(&format!("  {}\n      {}\n", verb.usage, verb.summary));
+    }
+    text
+}

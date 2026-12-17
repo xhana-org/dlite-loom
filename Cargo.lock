@@ -3418,6 +3418,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "loom_agent_session"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.3.4",
  "loom_contract",
  "loom_policy",
  "loom_storage_io",
@@ -7361,6 +7362,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "tungstenite 0.30.0",
 ]
 
 [[package]]
@@ -8065,6 +8067,15 @@ dependencies = [
  "rusticata-macros",
  "thiserror 2.0.21",
  "time",
+]
+
+[[package]]
+name = "xhana"
+version = "0.1.0"
+dependencies = [
+ "loom_contract",
+ "serde_json",
+ "web_host",
 ]
 
 [[package]]

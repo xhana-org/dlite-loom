@@ -20,6 +20,8 @@ struct Script {
     cancelled: AtomicBool,
     answer: Mutex<Option<Option<String>>>,
     running: AtomicBool,
+    /// Credentials the seated sessions' agents were started with.
+    callers: Mutex<Vec<String>>,
 }
 
 impl Script {
@@ -56,11 +58,15 @@ impl AgentRuntime for Fake {
     type Text = String;
     type Directory = Path;
     type Handle = FakeHandle;
-    fn connect<K: AgentSink>(&self, key: &str, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
+    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
         let script = self.0.clone();
         let key = key.to_owned();
+        let caller = caller.map(str::to_owned);
         async move {
             script.note(format!("connect {key}"));
+            if let Some(caller) = &caller {
+                lock(&script.callers).push(caller.clone());
+            }
             if key == "missing" {
                 return Err(AgentError::Missing);
             }
@@ -124,6 +130,8 @@ impl AgentHandle for FakeHandle {
         let files = blocks.iter().filter(|b| matches!(b, PromptBlock::File { .. })).count();
         async move {
             s.note(format!("prompt {text}{}", if files > 0 { format!(" +{files}") } else { String::new() }));
+            // A letter answers by its body, past the frame another seat's message comes in.
+            let text = text.rsplit("\n---\n").next().unwrap_or_default().to_owned();
             assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
             s.cancelled.store(false, Ordering::SeqCst);
             let end = |stop| Ok(TurnEnd { stop, usage: None });
@@ -735,4 +743,125 @@ async fn who_sent_a_prompt_stays_with_it_queued_sent_or_handed_back() {
     // Kept on disk with it.
     let saved = std::fs::read_to_string(AppData(data.clone()).session_dir("tab").join("turns.jsonl")).unwrap();
     assert!(saved.contains(r#""origin":{"kind":"request","from":"kiwi"}"#));
+}
+
+/// A group: the root `g` (orchestrator) and workers `w1`, `w2`; a `stray` seat of an unwired role;
+/// `other` the root of another group. Worker pairs get two turnarounds.
+async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
+    let wiring = AppData(data.to_path_buf()).preset_published("default").join(loom_contract::WIRING_FILE);
+    std::fs::create_dir_all(wiring.parent().unwrap()).unwrap();
+    std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5},"stray":{"stray":5}}}"#).unwrap();
+    let script = script(false);
+    let s = sessions(&script, data);
+    let seat = |role: &str, group: &str| Some(Seating { preset: "default".into(), role: role.into(), group: group.into(), brief: "ENTRY".into() });
+    s.start("g", "claude", Path::new("/work"), vec![], seat("orchestrator", "g")).unwrap();
+    s.start("w1", "claude", Path::new("/work"), vec![], seat("worker", "g")).unwrap();
+    s.start("w2", "claude", Path::new("/work"), vec![], seat("worker", "g")).unwrap();
+    s.start("stray", "claude", Path::new("/work"), vec![], seat("stray", "g")).unwrap();
+    s.start("other", "claude", Path::new("/work"), vec![], seat("orchestrator", "other")).unwrap();
+    s.start("solo", "claude", Path::new("/work"), vec![], None).unwrap();
+    for tab in ["g", "w1", "w2", "stray", "other", "solo"] {
+        until("idle", || s.status(tab).is_some_and(|st| st.state == State::Idle)).await;
+    }
+    (script, s)
+}
+
+fn refused(code: &'static str) -> Refusal {
+    Refusal { code, peer: None }
+}
+
+#[tokio::test]
+async fn a_request_reaches_the_seat_framed_with_who_to_answer() {
+    let data = folder("talk-frame");
+    let (script, s) = team(&data).await;
+    // g is apple, w1 pear, w2 plum.
+    assert_eq!(s.send("w1", "plum", Letter::Request, "check this".into(), vec![]), Ok(1));
+    until("delivered", || s.read("w2", ChatCursor::default()).is_some_and(|r| !r.chat.history.turns.is_empty())).await;
+    let turn = &s.read("w2", ChatCursor::default()).unwrap().chat.history.turns[0];
+    assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: "pear".into() } });
+    assert!(script.log().contains(&"prompt ENTRY\nYour address: plum\n\n[xhana request]\nYour address: plum\nReply to: pear\n---\ncheck this".to_owned()));
+    s.send("w2", "pear", Letter::Response, "looks fine".into(), vec![]).unwrap();
+    until("answered", || script.log().iter().any(|l| l.ends_with("[xhana response]\nYour address: pear\nFrom: plum\n---\nlooks fine"))).await;
+}
+
+#[tokio::test]
+async fn only_wired_seats_of_the_same_group_can_be_reached() {
+    let data = folder("talk-wired");
+    let (_, s) = team(&data).await;
+    // stray (fig) is wired to its own role only; other's apple is another group's; solo has no seat.
+    assert_eq!(s.send("w1", "fig", Letter::Request, "x".into(), vec![]), Err(refused("UNWIRED")));
+    assert_eq!(s.send("stray", "pear", Letter::Request, "x".into(), vec![]), Err(refused("UNWIRED")));
+    assert_eq!(s.send("other", "pear", Letter::Request, "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")));
+    assert_eq!(s.send("w1", "pear", Letter::Request, "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")), "not to itself");
+    assert_eq!(s.send("solo", "apple", Letter::Request, "x".into(), vec![]), Err(refused("NO_SEAT")));
+    assert_eq!(s.send("w1", "plum", Letter::Request, " ".into(), vec![]), Err(refused("ARGS")));
+    // Seats of one role reach each other; the root reaches its workers.
+    assert!(s.send("w1", "plum", Letter::Request, "x".into(), vec![]).is_ok());
+    assert!(s.send("g", "pear", Letter::Request, "x".into(), vec![]).is_ok());
+}
+
+#[tokio::test]
+async fn two_workers_turn_around_only_so_often_until_the_user_writes() {
+    let data = folder("talk-limit");
+    let (_, s) = team(&data).await;
+    let send = |from: &str, to: &str| s.send(from, to, Letter::Request, "x".into(), vec![]).map(|_| ());
+    // One way is free; each turnaround counts; the limit is 2.
+    for _ in 0..3 {
+        send("w1", "plum").unwrap();
+    }
+    send("w2", "pear").unwrap();
+    send("w1", "plum").unwrap();
+    assert_eq!(send("w2", "pear"), Err(Refusal { code: "LIMIT", peer: Some("pear".into()) }));
+    assert_eq!(s.peers("w2").unwrap().peers.iter().find(|p| p.address == "pear").unwrap().turns_left, Some(0));
+    // The root is never limited.
+    for _ in 0..6 {
+        send("g", "pear").unwrap();
+        send("w1", "apple").unwrap();
+    }
+    // The user writing to any seat of the group starts the exchanges over.
+    s.prompt("w1", Prompt { text: "go on".into(), files: vec![], origin: Origin::User }).unwrap();
+    send("w2", "pear").unwrap();
+}
+
+#[tokio::test]
+async fn peers_read_open_and_close_follow_the_same_wiring() {
+    let data = folder("talk-roster");
+    let (script, s) = team(&data).await;
+    let roster = s.peers("w1").unwrap();
+    assert_eq!((roster.address.as_str(), roster.role.as_str()), ("pear", "worker"));
+    let listed: Vec<(&str, Option<u8>)> = roster.peers.iter().map(|p| (p.address.as_str(), p.turns_left)).collect();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.contains(&("apple", None)) && listed.contains(&("plum", Some(2))));
+
+    s.prompt("w2", Prompt { text: "first\nsecond".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with_tab(&s, "w2", 1).await;
+    let text = s.read_seat("w1", "plum", Some(3)).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "plum (worker) · idle · 0 queued");
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[3], "— end (end_turn)");
+    assert_eq!(s.read_seat("w1", "fig", None), Err(refused("UNWIRED")));
+
+    assert_eq!(s.may_open("w1", "worker"), Ok(("default".into(), "g".into())));
+    assert_eq!(s.may_open("w1", "stray"), Err(refused("UNWIRED")));
+    assert_eq!(s.may_close("w1", "plum"), Ok("w2".into()));
+    assert_eq!(s.may_close("w1", "apple"), Err(refused("ROOT")));
+    assert_eq!(s.may_close("w1", "pear"), Err(refused("SELF")));
+
+    // Each seated agent was started with a credential of its own that names its session.
+    let callers = lock(&script.callers).clone();
+    assert_eq!(callers.len(), 5, "the seatless session gets none");
+    let tabs: std::collections::HashSet<_> = callers.iter().map(|c| s.caller(c).unwrap()).collect();
+    assert_eq!(tabs.len(), 5);
+    assert_eq!(s.caller("nope"), None);
+    assert_eq!(s.caller(""), None);
+    s.close("w2");
+    assert!(callers.iter().filter(|c| s.caller(c).is_some()).count() == 4);
+}
+
+async fn idle_with_tab(s: &Sessions<Fake>, tab: &str, count: usize) {
+    until("idle", || {
+        s.read(tab, ChatCursor::default()).is_some_and(|r| r.chat.history.turns.len() == count)
+            && s.status(tab).is_some_and(|st| st.state == State::Idle)
+    }).await;
 }

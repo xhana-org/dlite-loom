@@ -4,6 +4,7 @@
 
 mod commands;
 mod easy;
+mod xhana;
 
 use loom_contract::{Access, Principal, Reach, Scope};
 use loom_storage_io::{AppData, Record};
@@ -123,6 +124,8 @@ pub struct Config {
     pub easy_site: Option<String>,
     /// STUN servers for Easy Connect ([`rtc_host::DEFAULT_STUN`] normally).
     pub stun: Vec<String>,
+    /// The folder the `xhana` program is in, put on every seated agent's PATH; None when there is none.
+    pub cli_dir: Option<PathBuf>,
 }
 
 pub(crate) struct Core {
@@ -196,6 +199,9 @@ pub(crate) fn now_ms() -> u64 {
 /// they stay on the desktop's own IPC.
 pub fn access(name: &str) -> Option<Access> {
     use Scope::*;
+    if xhana::is_command(name) {
+        return Some(Access::Agent);
+    }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
         "templates" | "graph_rules" | "seed_words" | "bake" | "plan_export" | "default_message_directory"
@@ -226,6 +232,12 @@ impl Service for Hub {
     fn authenticate(&self, credential: &str, reach: Reach<&str>) -> Principal<String> {
         if is_local(credential, &self.0.secret, reach == Reach::Local) {
             return Principal::Local;
+        }
+        // An agent's own `xhana`, on this computer, holding what its session handed it.
+        if reach == Reach::Local
+            && let Some(tab) = self.0.agents.caller(credential)
+        {
+            return Principal::Agent { tab };
         }
         let peer = match reach {
             Reach::Peer(key) => Some(key),
@@ -394,6 +406,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);
+    core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir });
     // Remote access left on: expose again (the CLI can be slow, so off the start path).
     let restore = core.clone();
     tokio::task::spawn_blocking(move || {

@@ -42,7 +42,7 @@
 | `agent_link` | Manage | `{tab, target}` → 미리보기 \| null | 그 세션 대화에 나온 링크·경로만: 웹은 브라우저, 파일은 소스 미리보기(최대 2 MiB) |
 | `agent_close` | Manage | `{tab}` → — | 세션 종료 |
 
-* **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·queued·unsent·metrics`.
+* **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·metrics`. `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, 사용자 입력은 생략).
 * **대화 항목:** `user`·`message`·`thought`·`content`·`tool`·`plan`·`new_session`·`end`(멈춘 이유·토큰·소요 시간). ACP 데이터를 그대로 옮긴다.
 * **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`. 미설치 시 `install` 명령을 UI가 새 터미널 탭에서 실행(사용자가 누를 때만).
 
@@ -92,6 +92,23 @@
 * **데스크톱 전용(Local):** `remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve {request, scope}`·`remote_deny {request}`·`remote_devices`·`remote_set_scope {device, scope}`·`remote_revoke {device}`·`remote_easy_enable`·`remote_easy_disable`·`remote_easy_link`·`remote_easy_site`.
 * **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`.
 
+### 3.8 에이전트 간 통신 — `xhana` (Agent)
+
+에이전트가 자기 셸에서 실행하는 `xhana`가 부르는 명령이다. 명령 이름·인자·오류는 `loom_contract::XHANA`·`XHANA_ERRORS` 표 하나가 정하고, CLI와 호스트가 같은 표를 쓴다. 호출자는 그 세션의 에이전트로 증명된 `agent` 주체뿐이다(§7).
+
+| CLI | 명령 | 인자 → 결과 | 설명 |
+| --- | --- | --- | --- |
+| `xhana peers` | `agent_peers` | — → `{address, role, peers:[{address, role, state, queued, turns_left?}]}` | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `turns_left`는 워커끼리만 |
+| `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request]`·`Your address`·`Reply to` 머리말 |
+| `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response]`·`Your address`·`From`) |
+| `xhana read <주소> [-n N]` | `agent_read` | `{of, lines}` → 텍스트 | 상태 한 줄 + 대화 마지막 N줄(기본 20, 최대 200). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
+| `xhana open <역할> --agent K --model M [--effort E]` | `agent_open` | `{role, agent, model, effort?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음 |
+| `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
+
+* **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
+* **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`(`<주소>와 대화한도에 도달했습니다 …`). 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
+* **오류 응답:** `{code, peer?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류).
+
 ## 4. 이벤트
 
 | 이벤트 | data | 권한 | 의미 |
@@ -118,3 +135,5 @@
 | `session/new` · `session/load` | 작업 폴더만(MCP 서버 없음, 시스템 프롬프트·`_meta` 없음) | 세션 시작·재개 |
 | `session/set_config_option` | 고른 모델·effort 등 | 시작 직후·사용자가 바꿀 때 |
 | `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 진입 줄(`published/<preset>/SKILLs.yaml`)·`role: <역할>`·`Your address: <주소>` 앞머리(대화 기록에는 남지 않음) | 보낼 때마다(그 외 덧붙임 없음) |
+| 다른 좌석의 편지 | 본문 앞 `[xhana request]`(또는 `response`)·`Your address`·`Reply to`(또는 `From`)·`---` (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
+| 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더 | 에이전트 연결 시 |

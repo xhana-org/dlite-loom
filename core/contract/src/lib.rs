@@ -19,6 +19,10 @@ pub struct Wiring<Peers> {
     pub peers: Peers,
 }
 
+/// The version of the host's message protocol (owner: `web_host`): a client on another one is
+/// told to reload, or, for `xhana`, that it is out of date.
+pub const HOST_PROTOCOL: u32 = 2;
+
 /// The file a preset's wiring is published as, in the folder of its skills.
 pub const WIRING_FILE: &str = "xhana.json";
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
@@ -302,8 +306,9 @@ pub trait AgentRuntime {
     type Directory: ?Sized;
     type Handle: AgentHandle<Text = Self::Text, Directory = Self::Directory>;
     /// Starts the agent `key`'s adapter and connects to it. Every update goes to `sink` until
-    /// the process ends.
-    fn connect<K: AgentSink>(&self, key: &str, sink: K)
+    /// the process ends. `caller`, when given, is what the agent's own commands present to the
+    /// host to be known as this session; it reaches them and nothing else.
+    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K)
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
 }
 
@@ -354,6 +359,9 @@ pub enum Principal<Id> {
     Anonymous,
     Device { id: Id, scope: Scope },
     Local,
+    /// An agent session's own commands (`xhana`), proven by what its session handed its process:
+    /// `tab` is the session. May only use [`Access::Agent`] commands.
+    Agent { tab: Id },
 }
 
 /// What a command or event needs from its caller.
@@ -365,11 +373,14 @@ pub enum Access {
     Device(Scope),
     /// The desktop app only: remote access, devices, security settings.
     Local,
+    /// An agent session talking to its peers (`xhana`).
+    Agent,
 }
 
 impl<Id> Principal<Id> {
     pub fn allows(&self, access: Access) -> bool {
         match (self, access) {
+            (Principal::Agent { .. }, access) => access == Access::Agent,
             (_, Access::Public) | (Principal::Local, _) => true,
             (Principal::Device { scope, .. }, Access::Device(need)) => *scope >= need,
             _ => false,
@@ -465,6 +476,115 @@ pub trait Link: Send + 'static {
     fn close(&mut self, code: u16, reason: &'static str) -> impl core::future::Future<Output = ()> + Send;
 }
 
+// `xhana`: the commands an agent runs in its own shell to reach the agents it is wired to. The
+// table is the one place they are named; the CLI parses by it and the host serves by it.
+// Owner: `agent_session`, which carries them out.
+
+/// How an argument of an `xhana` command is written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArgForm {
+    /// The next word, in order.
+    Word,
+    /// `--flag VALUE` (or `-f VALUE`), at most once.
+    Flag(&'static str),
+    /// `--flag VALUE`, as many times as given, into a list.
+    Many(&'static str),
+    /// `--flag N`, a whole number.
+    Count(&'static str),
+    /// The words left, or stdin when there are none or the only one is `-`.
+    Message,
+}
+
+/// One argument: how it is written, the key the host reads it under, whether it must be given.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct XhanaArg {
+    pub form: ArgForm,
+    pub key: &'static str,
+    pub required: bool,
+}
+
+/// One `xhana` command: the word an agent types, the host command it runs, how its arguments
+/// are written and what it does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct XhanaVerb {
+    pub word: &'static str,
+    pub command: &'static str,
+    pub args: &'static [XhanaArg],
+    pub usage: &'static str,
+    pub summary: &'static str,
+}
+
+const fn arg(form: ArgForm, key: &'static str, required: bool) -> XhanaArg {
+    XhanaArg { form, key, required }
+}
+
+pub const XHANA: &[XhanaVerb] = &[
+    XhanaVerb {
+        word: "peers",
+        command: "agent_peers",
+        args: &[],
+        usage: "xhana peers",
+        summary: "Your address and role, and the seats you may talk to: address, role, state, turnarounds left.",
+    },
+    XhanaVerb {
+        word: "request",
+        command: "agent_request",
+        args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", true)],
+        usage: "xhana request <address> [--file PATH]... [MESSAGE | -]",
+        summary: "Asks a seat something; its answer comes later as a new message to you.",
+    },
+    XhanaVerb {
+        word: "respond",
+        command: "agent_respond",
+        args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", true)],
+        usage: "xhana respond <address> [--file PATH]... [MESSAGE | -]",
+        summary: "Answers a seat; it arrives as a new message to it.",
+    },
+    XhanaVerb {
+        word: "read",
+        command: "agent_read",
+        args: &[arg(ArgForm::Word, "of", true), arg(ArgForm::Count("-n"), "lines", false)],
+        usage: "xhana read <address> [-n LINES]",
+        summary: "A seat's state and the last lines of its conversation (20 unless given, at most 200).",
+    },
+    XhanaVerb {
+        word: "open",
+        command: "agent_open",
+        args: &[
+            arg(ArgForm::Word, "role", true),
+            arg(ArgForm::Flag("--agent"), "agent", true),
+            arg(ArgForm::Flag("--model"), "model", true),
+            arg(ArgForm::Flag("--effort"), "effort", false),
+        ],
+        usage: "xhana open <role> --agent KEY --model ID [--effort ID]",
+        summary: "Starts a new seat of a role in your group, on a model listed for it; prints its address.",
+    },
+    XhanaVerb {
+        word: "close",
+        command: "agent_close_seat",
+        args: &[arg(ArgForm::Word, "address", true)],
+        usage: "xhana close <address>",
+        summary: "Ends a seat in your group that is not its root.",
+    },
+];
+
+/// What an `xhana` command's refusal says, by its code: `{peer}` is the address it names. The CLI
+/// exits with the code's place in this list plus 2 (1 is reserved for its own usage errors).
+pub const XHANA_ERRORS: &[(&str, &str)] = &[
+    ("ARGS", "Missing or malformed arguments."),
+    ("NO_SEAT", "This shell is not an agent session's: xhana works only from an agent DliteLoom started in a seat."),
+    ("UNKNOWN_ADDRESS", "No seat in your group has that address. Run `xhana peers`."),
+    ("UNWIRED", "Your role is not wired to that seat's role."),
+    ("LIMIT", "{peer}와 대화한도에 도달했습니다 사용자에게 보고하거나 다음작업을 진행하세요"),
+    ("FULL", "No more seats fit in this group."),
+    ("ROOT", "The group's root seat is the user's; it cannot be opened or closed here."),
+    ("SELF", "A seat cannot close itself."),
+    ("BUSY", "That seat has too many messages waiting. Try again after it answers some."),
+    ("ENDED", "That seat's agent has ended."),
+    ("OFFLINE", "DliteLoom is not running."),
+    ("OUTDATED", "This xhana does not match the running DliteLoom. Restart the agent."),
+];
+
 #[cfg(test)]
 mod tests {
     use super::Agent;
@@ -480,6 +600,11 @@ mod tests {
         assert!(Principal::<u8>::Local.allows(Access::Local));
         assert!(Principal::<u8>::Anonymous.allows(Access::Public));
         assert!(!Principal::<u8>::Anonymous.allows(Access::Device(Scope::View)));
+        // An agent reaches its own commands and nothing else, not even the public ones.
+        let agent: Principal<u8> = Principal::Agent { tab: 1 };
+        assert!(agent.allows(Access::Agent));
+        assert!([Access::Public, Access::Device(Scope::View), Access::Local].into_iter().all(|a| !agent.allows(a)));
+        assert!(!manage.allows(Access::Agent) && !Principal::<u8>::Anonymous.allows(Access::Agent));
     }
 
     #[test]

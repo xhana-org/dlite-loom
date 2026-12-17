@@ -249,8 +249,8 @@ async fn errors_say_what_the_user_can_do() {
     // No session yet: nothing to prompt.
     assert!(matches!(handle.prompt(&[PromptBlock::Text("hi")]).await, Err(AgentError::Failed(_))));
     let runtime = AcpRuntime::new([adapter("ghost", &["no-such-adapter-dlite"])]);
-    assert!(matches!(runtime.connect("ghost", Record::default()).await, Err(AgentError::Missing)));
-    assert!(matches!(runtime.connect("unknown", Record::default()).await, Err(AgentError::Missing)));
+    assert!(matches!(runtime.connect("ghost", None, Record::default()).await, Err(AgentError::Missing)));
+    assert!(matches!(runtime.connect("unknown", None, Record::default()).await, Err(AgentError::Missing)));
 }
 
 /// A process that exits at once: connecting fails instead of waiting forever.
@@ -258,7 +258,7 @@ async fn errors_say_what_the_user_can_do() {
 async fn an_agent_that_exits_fails_the_connect() {
     let command = if cfg!(windows) { ["cmd", "/c", "exit"] } else { ["sh", "-c", "exit"] };
     let runtime = AcpRuntime::new([adapter("gone", &command)]);
-    let result = tokio::time::timeout(Duration::from_secs(10), runtime.connect("gone", Record::default())).await;
+    let result = tokio::time::timeout(Duration::from_secs(10), runtime.connect("gone", None, Record::default())).await;
     assert!(matches!(result, Ok(Err(AgentError::Ended | AgentError::Failed(_)))), "{:?}", result.map(|r| r.err()));
 }
 
@@ -295,7 +295,7 @@ fn prompt_files_become_file_uris() {
 #[ignore]
 async fn live_agy_connects_opens_and_cancels() {
     let record = Record::default();
-    let (handle, capabilities) = AcpRuntime::default().connect("antigravity", record.clone()).await.expect("agy acp");
+    let (handle, capabilities) = AcpRuntime::default().connect("antigravity", None, record.clone()).await.expect("agy acp");
     assert!(capabilities.load_session);
     let directory = std::env::temp_dir();
     let id = handle.new_session(&directory).await.expect("session");
@@ -321,4 +321,22 @@ fn live_find_resolves_npm_launchers() {
     if cfg!(windows) {
         assert!(npx.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")), "{npx:?}");
     }
+}
+
+#[test]
+fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
+    let exe = std::env::current_exe().unwrap();
+    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![] }]);
+    let bin = exe.parent().unwrap().to_path_buf();
+    // Before the host is up, nothing is handed out.
+    assert!(runtime.agent_as("probe", Some("secret")).unwrap().config().environment().is_empty());
+    runtime.set_xhana(Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()) });
+    let agent = runtime.agent_as("probe", Some("secret")).unwrap();
+    let env = agent.config().environment();
+    assert_eq!(env.get(XHANA_SESSION).map(String::as_str), Some("secret"));
+    assert_eq!(env.get(XHANA_HOST).map(String::as_str), Some("127.0.0.1:47831"));
+    assert!(env.get(XHANA_BIN).is_some_and(|b| std::path::Path::new(b).parent() == Some(bin.as_path())));
+    assert_eq!(std::env::split_paths(&env["PATH"]).next(), Some(bin));
+    // A session with no seat, or a short-lived probe, gets none of it.
+    assert!(runtime.agent_as("probe", None).unwrap().config().environment().is_empty());
 }

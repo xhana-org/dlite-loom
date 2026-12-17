@@ -11,10 +11,12 @@
 mod entry;
 mod saved;
 mod store;
+mod talk;
 #[cfg(test)]
 mod tests;
 
 pub use entry::{AgentEntry, Origin, Source, Turn};
+pub use talk::{Letter, MAX_READ_LINES, Peer, READ_LINES, Refusal, Roster};
 pub use store::{
     ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
     Unsent, Waiting,
@@ -213,6 +215,8 @@ pub struct Sessions<R: AgentRuntime> {
     cache: Arc<Cache>,
     wake: Wake,
     rt: Handle,
+    /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
+    exchanges: Mutex<talk::Exchanges>,
 }
 
 /// How a worker opens its session.
@@ -239,6 +243,7 @@ where
             cache: Arc::new(Cache { path, saved: Mutex::new(saved) }),
             wake: Arc::new(wake),
             rt: Handle::current(),
+            exchanges: Mutex::default(),
         }
     }
 
@@ -401,8 +406,18 @@ where
         true
     }
 
-    /// Queues a prompt; it goes out when the ones before it are answered.
+    /// Queues a prompt; it goes out when the ones before it are answered. One the user wrote starts
+    /// the exchanges of the tab's group over.
     pub fn prompt(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
+        let user = prompt.origin.is_user();
+        self.enqueue(tab, prompt)?;
+        if user {
+            self.user_wrote(tab);
+        }
+        Ok(())
+    }
+
+    fn enqueue(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
         let shared = self.get(tab).ok_or("NO_SESSION")?;
         {
             let mut inner = shared.lock();
@@ -666,6 +681,8 @@ struct Inner<H> {
     retry_task: Option<JoinHandle<()>>,
     scheduled_at: Option<i64>,
     last_prompt: Option<Prompt>,
+    /// What this worker's agent presents to the host as this session (`xhana`); seated sessions only.
+    caller: Option<String>,
     history: History,
     replay: Replay,
     saved: Option<Saved>,
@@ -695,6 +712,7 @@ impl<H> Inner<H> {
             retry_task: None,
             scheduled_at: None,
             last_prompt: None,
+            caller: None,
             history,
             replay: Replay::Off,
             saved,
@@ -723,6 +741,7 @@ impl<H> Inner<H> {
         }
         self.scheduled_at = None;
         self.handle = None;
+        self.caller = None;
     }
 
     fn saving(&mut self, result: std::io::Result<()>) {
@@ -753,6 +772,16 @@ impl<H> Inner<H> {
         self.meta.briefed = true;
         self.save_meta();
         brief
+    }
+
+    /// What a letter from another seat starts with: what it is, this seat's address, who it is from.
+    fn frame(&self, origin: &Origin) -> String {
+        let address = self.meta.seat.as_ref().map_or("", |s| s.address.as_str());
+        match origin {
+            Origin::User => String::new(),
+            Origin::Request { from } => format!("[xhana request]\nYour address: {address}\nReply to: {from}\n---\n"),
+            Origin::Response { from } => format!("[xhana response]\nYour address: {address}\nFrom: {from}\n---\n"),
+        }
     }
 
     /// Hands queued prompts back to the composer.
@@ -1010,7 +1039,7 @@ where
     let collected = Arc::new(Mutex::new(None));
     let Ok(Ok((handle, caps))) = tokio::time::timeout(
         Duration::from_secs(12),
-        runtime.connect(&agent, Capture(collected.clone())),
+        runtime.connect(&agent, None, Capture(collected.clone())),
     ).await else {
         return false;
     };
@@ -1036,7 +1065,12 @@ where
 {
     let Some((agent, directory)) = shared.with(generation, |i| (i.meta.agent.clone(), i.meta.directory.clone())) else { return };
     let sink = Sink { shared: Arc::downgrade(&shared), generation };
-    let (handle, capabilities) = match runtime.connect(&agent, sink).await {
+    // A seated session's agent gets a credential of its own, good while this worker runs.
+    let caller = shared.with(generation, |i| {
+        i.caller = i.meta.seat.as_ref().and_then(|_| talk::credential());
+        i.caller.clone()
+    }).flatten();
+    let (handle, capabilities) = match runtime.connect(&agent, caller.as_deref(), sink).await {
         Ok(connected) => connected,
         Err(error) => return shared.stop(generation, error),
     };
@@ -1130,7 +1164,7 @@ where
             i.state = State::Running;
             i.metrics.sent_ms = Some(now_ms());
             i.keep_pending(true);
-            let text = i.brief() + &prompt.text;
+            let text = i.brief() + &i.frame(&prompt.origin) + &prompt.text;
             Some((prompt, text))
         });
         let (prompt, text) = match next {

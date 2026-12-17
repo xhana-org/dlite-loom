@@ -24,7 +24,7 @@ use loom_contract::{
     ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, TurnEnd,
 };
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -46,7 +46,24 @@ pub struct AcpRuntime {
     pushed_quota: Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
     /// Whether an adapter advertised ACP `quota` on its last probe.
     quota_supported: Arc<Mutex<HashMap<String, bool>>>,
+    /// Where a session's `xhana` reaches the host, once the host is up.
+    xhana: Arc<Mutex<Option<Xhana>>>,
 }
+
+/// What an adapter's environment holds for its agent's `xhana` commands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Xhana {
+    /// The host's loopback address, `127.0.0.1:<port>`.
+    pub host: String,
+    /// The folder `xhana` is in, put first on the adapter's PATH; None when it is not installed
+    /// beside the app (the agent then finds none).
+    pub bin: Option<PathBuf>,
+}
+
+/// The environment names `xhana` reads. None holds TOKEN, KEY or SECRET: agents' shells drop such names.
+pub const XHANA_SESSION: &str = "XHANA_SESSION";
+pub const XHANA_HOST: &str = "XHANA_HOST";
+pub const XHANA_BIN: &str = "XHANA_BIN";
 
 impl Default for AcpRuntime {
     fn default() -> Self {
@@ -62,6 +79,7 @@ impl AcpRuntime {
             quota_links: Arc::new(Mutex::new(HashMap::new())),
             pushed_quota: Arc::new(Mutex::new(HashMap::new())),
             quota_supported: Arc::new(Mutex::new(HashMap::new())),
+            xhana: Arc::new(Mutex::new(None)),
         };
         runtime.set_custom(custom);
         runtime
@@ -156,11 +174,33 @@ impl AcpRuntime {
         lock(&self.adapters).clone()
     }
 
+    /// Lets sessions started from now on reach the host with `xhana`.
+    pub fn set_xhana(&self, xhana: Xhana) {
+        *lock(&self.xhana) = Some(xhana);
+    }
+
     fn agent(&self, key: &str) -> Result<AcpAgent, Error> {
+        self.agent_as(key, None)
+    }
+
+    /// The adapter for `key`; with `caller`, its environment lets the agent's `xhana` act as that session.
+    fn agent_as(&self, key: &str, caller: Option<&str>) -> Result<AcpAgent, Error> {
         let command = lock(&self.adapters).iter().find(|a| a.key == key).ok_or(AgentError::Missing)?.command.clone();
         let (program, args) = command.split_first().ok_or(AgentError::Missing)?;
         let program = find(program).ok_or(AgentError::Missing)?;
-        Ok(AcpAgent::new(AcpAgentConfig::new(program).args(args)))
+        let mut config = AcpAgentConfig::new(program).args(args);
+        if let (Some(caller), Some(xhana)) = (caller, lock(&self.xhana).clone()) {
+            config = config.env(XHANA_SESSION, caller).env(XHANA_HOST, xhana.host);
+            if let Some(bin) = xhana.bin {
+                let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
+                config = config.env(XHANA_BIN, exe.display().to_string());
+                let path = std::env::var_os("PATH").unwrap_or_default();
+                if let Ok(path) = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path))) {
+                    config = config.env("PATH", path.to_string_lossy().into_owned());
+                }
+            }
+        }
+        Ok(AcpAgent::new(config))
     }
 }
 
@@ -169,8 +209,8 @@ impl AgentRuntime for AcpRuntime {
     type Directory = Path;
     type Handle = AcpHandle;
 
-    fn connect<K: AgentSink>(&self, key: &str, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
-        let agent = self.agent(key);
+    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
+        let agent = self.agent_as(key, caller);
         let key = key.to_owned();
         let quota_links = self.quota_links.clone();
         let pushed_quota = self.pushed_quota.clone();

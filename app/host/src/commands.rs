@@ -392,7 +392,7 @@ struct Site {
 fn push_owner(caller: &Principal<String>) -> &str {
     match caller {
         Principal::Device { id, .. } => id,
-        Principal::Local | Principal::Anonymous => DESKTOP,
+        Principal::Local | Principal::Anonymous | Principal::Agent { .. } => DESKTOP,
     }
 }
 const DESKTOP: &str = "desktop";
@@ -415,6 +415,9 @@ struct PushEndpoint {
 }
 
 pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: Value) -> Answer {
+    if crate::xhana::is_command(name) {
+        return crate::xhana::run(core, caller, name, a);
+    }
     match name {
         "push_state" => {
             let a: PushState = args(a)?;
@@ -522,7 +525,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: TabInput = args(a)?;
             let by = match caller {
                 Principal::Device { id, .. } => loom_terminal::Writer::Device(id.clone()),
-                Principal::Local | Principal::Anonymous => loom_terminal::Writer::Desktop,
+                Principal::Local | Principal::Anonymous | Principal::Agent { .. } => loom_terminal::Writer::Desktop,
             };
             done(core.terminal.input(&a.tab, &by, a.input))
         }
@@ -865,6 +868,15 @@ mod tests {
         for name in &listed {
             assert!(source.contains(&format!("\"{name}\" =>")), "{name} is not routed");
             assert!(crate::access(name).is_some());
+        }
+    }
+
+    #[test]
+    fn every_xhana_command_is_an_agents_and_is_served() {
+        let served = include_str!("xhana.rs");
+        for verb in loom_contract::XHANA {
+            assert_eq!(crate::access(verb.command), Some(loom_contract::Access::Agent), "{}", verb.word);
+            assert!(served.contains(&format!("\"{}\"", verb.command)), "{} is not served", verb.command);
         }
     }
 

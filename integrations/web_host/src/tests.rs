@@ -18,6 +18,7 @@ impl Service for Fake {
             "peer-token" if reach == Reach::Peer("device-key") => Principal::Device { id: 3, scope: Scope::View },
             "view-token" => Principal::Device { id: 1, scope: Scope::View },
             "manage-token" => Principal::Device { id: 2, scope: Scope::Manage },
+            "agent-credential" if reach == Reach::Local => Principal::Agent { tab: 7 },
             _ => Principal::Anonymous,
         }
     }
@@ -27,6 +28,7 @@ impl Service for Fake {
             "look" => Access::Device(Scope::View),
             "type" => Access::Device(Scope::Manage),
             "admin" => Access::Local,
+            "talk" => Access::Agent,
             _ => return None,
         })
     }
@@ -129,9 +131,12 @@ async fn sockets_need_their_own_origin() {
     let host = start().await;
     let port = host.port();
     let local = format!("127.0.0.1:{port}");
-    assert!(open(port, &local, None, &[]).await.is_err());
+    // No origin is no browser: a program on this computer, straight to loopback, may sign in.
+    assert!(open(port, &local, None, &[]).await.is_ok());
+    assert!(open(port, &local, None, &[("x-forwarded-for", "10.0.0.2")]).await.is_err());
     assert!(open(port, &local, Some("https://evil.example"), &[]).await.is_err());
     *lock(&host.service().remote) = Some(REMOTE.into());
+    assert!(open(port, REMOTE, None, &[]).await.is_err());
     assert!(open(port, REMOTE, Some(&format!("http://{local}")), &[]).await.is_err());
     assert!(open(port, REMOTE, Some(&format!("https://{REMOTE}")), &[]).await.is_ok());
 }
@@ -291,4 +296,25 @@ async fn a_peer_link_runs_the_same_session_with_its_key() {
     // Turning a way in off closes its links only.
     host.disconnect(|reach, _| matches!(reach, Reach::Peer(_)));
     assert_eq!(heard(&mut rx).await["code"], CLOSE_REVOKED);
+}
+
+/// An agent's `xhana` on this computer: no origin, its session's credential, one call.
+#[cfg(feature = "client")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_here_makes_one_call_as_its_agent() {
+    use crate::client::{Unanswered, call};
+    let host = start().await;
+    let address = format!("127.0.0.1:{}", host.port());
+    let run = |credential: &'static str, name: &'static str| {
+        let address = address.clone();
+        tokio::task::spawn_blocking(move || call(&address, credential, name, json!({"to":"kiwi"})))
+    };
+    assert_eq!(run("agent-credential", "talk").await.unwrap(), Ok(Ok(json!({"name":"talk","args":{"to":"kiwi"}}))));
+    // An agent reaches its own commands only; a credential the host does not know is turned away.
+    assert_eq!(run("agent-credential", "look").await.unwrap(), Ok(Err(json!("DENIED"))));
+    assert_eq!(run("manage-token", "talk").await.unwrap(), Ok(Err(json!("DENIED"))));
+    assert_eq!(run("nobody", "talk").await.unwrap(), Err(Unanswered::Rejected));
+    host.shutdown();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(run("agent-credential", "talk").await.unwrap(), Err(Unanswered::Offline));
 }
