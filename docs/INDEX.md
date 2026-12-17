@@ -60,6 +60,7 @@
 /docs : 프로젝트 문서들
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
     /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
+    /xhana-next.md : 다음 단계 명세(작업 예약 `xhana schedule`·역할별 완료 알림), 구현 후 삭제
     /ui : 프론트엔드 메타 헌법서
         /UI-Architecture.md : FSA 대칭 UI 아키텍처·Solid 2.0 제약·스타일링·프리즈 진단 단일 문서
     /INDEX.md : 본 문서
