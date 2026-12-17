@@ -239,12 +239,6 @@ struct AgentChat {
 }
 
 #[derive(Deserialize)]
-struct AgentTemporary {
-    tab: String,
-    temporary: bool,
-}
-
-#[derive(Deserialize)]
 struct AgentRefreshOptions {
     #[serde(default)]
     agent: Option<String>,
@@ -577,10 +571,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.agents.delete(&args::<Tab>(a)?.tab);
             ok(())
         }
-        "agent_set_temporary" => {
-            let a: AgentTemporary = args(a)?;
-            ok(core.agents.set_temporary(&a.tab, a.temporary))
-        }
         "agent_refresh_options" => {
             let a: AgentRefreshOptions = args(a)?;
             let dir = a.directory.filter(|d| d.is_absolute() && d.is_dir())
@@ -803,7 +793,7 @@ mod tests {
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_set_config", "agent_close", "agent_delete", "agent_set_temporary", "agent_refresh_options", "agent_schedule_retry"] {
+        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_set_config", "agent_close", "agent_delete", "agent_refresh_options", "agent_schedule_retry"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

@@ -3,7 +3,7 @@ import { responsive } from "../../shared/tokens/responsive";
 import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, motion, radius, size, stroke, space, zIndex } = vars;
+const { color, font, radius, size, stroke, space, zIndex } = vars;
 
 /** The terminal view's text, set on the output from terminal.fontSize and terminal.lineHeight (Terminal.tsx); never a token. */
 export const terminalFontVar = "--terminal-font-size";
@@ -77,30 +77,6 @@ export const dropHint = style({
   color: color.text,
   fontSize: font.size.sm,
   background: tint(color.bg, 72),
-});
-
-export const zoomButton = style({});
-globalStyle(`${output} button.${zoomButton}`, {
-  position: "absolute",
-  top: space[2],
-  right: space[2],
-  zIndex: zIndex.above,
-  width: size[8],
-  height: size[8],
-  padding: 0,
-  display: "grid",
-  placeItems: "center",
-  borderRadius: radius.full,
-  border: `${stroke[1]} solid ${tint(color.line, 60)}`,
-  background: tint(color.surface, 62),
-  color: color.text,
-  opacity: 0.72,
-  backdropFilter: "blur(6px)",
-  transition: `opacity ${motion.duration.fast} ${motion.ease.standard}, background ${motion.duration.fast} ${motion.ease.standard}`,
-});
-globalStyle(`${output} button.${zoomButton}:is(:hover, :active, :focus-visible)`, {
-  opacity: 1,
-  background: tint(color.raised, 85),
 });
 
 export const keyBar = style({

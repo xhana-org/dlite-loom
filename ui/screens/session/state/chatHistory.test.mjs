@@ -3,15 +3,11 @@ import assert from "node:assert/strict";
 import { EMPTY, keep } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
-import { fitScale, terminalCell } from "../grid/prose.ts";
+import { terminalCell } from "../grid/prose.ts";
 
-test("fitting keeps the last column reachable and reverses scroll and fractional scale",()=>{
-  assert.equal(fitScale(500,240),1);
-  assert.equal(fitScale(0,960),1);
-  for(const columns of [90,120])for(const width of [256,320,360,480,1024]){
-    const scale=fitScale(width,columns*8.25);
-    const cell={left:14,top:70-20*22*scale,width:8.25*scale,height:22*scale};
-    assert.ok(columns*cell.width<=width+1e-6);
+test("a pointer maps to its cell from the first cell's box, scroll included",()=>{
+  for(const columns of [40,90,120]){
+    const cell={left:14,top:70-20*22,width:8.25,height:22};
     for(const x of [1,columns/2,columns]){
       assert.deepEqual(terminalCell(cell.left+(x-.5)*cell.width,70+cell.height/2,cell),{x,y:21});
     }

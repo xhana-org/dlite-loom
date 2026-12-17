@@ -46,8 +46,6 @@ pub const MAX_QUEUE: usize = 64;
 const FLUSH: Duration = Duration::from_millis(33);
 /// How often the turn in progress is saved while it grows.
 const PENDING_EVERY: Duration = Duration::from_secs(1);
-/// A temporary session idle this long is automatically deleted.
-pub const TEMPORARY_IDLE: Duration = Duration::from_secs(600);
 
 /// What the user sends: text, and files the agent reads by path.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
@@ -353,7 +351,6 @@ where
             }
             inner.scheduled_at = None;
             inner.error = None;
-            inner.last_activity = Instant::now();
             inner.queue.push_back(prompt);
         }
         shared.ready.notify_one();
@@ -386,7 +383,6 @@ where
         let Some(shared) = self.get(tab) else { return };
         let handle = {
             let mut inner = shared.lock();
-            inner.last_activity = Instant::now();
             let before = inner.permissions.len();
             inner.permissions.retain(|p| p.request != request);
             if inner.permissions.is_empty() && inner.state == State::AwaitingPermission {
@@ -486,7 +482,6 @@ where
                     } else {
                         inner.scheduled_at = None;
                         inner.error = None;
-                        inner.last_activity = Instant::now();
                         inner.queue.push_back(prompt);
                         true
                     }
@@ -499,51 +494,6 @@ where
         }
         shared.changed();
         Ok(())
-    }
-
-    /// Marks a session as temporary (auto-deleted after 10 minutes idle) or persistent.
-    pub fn set_temporary(&self, tab: &str, temporary: bool) -> bool {
-        let Some(shared) = self.get(tab) else { return false };
-        {
-            let mut inner = shared.lock();
-            if inner.closed {
-                return false;
-            }
-            inner.temporary = temporary;
-            inner.last_activity = Instant::now();
-            if let Some(task) = inner.idle_task.take() {
-                task.abort();
-            }
-            if temporary {
-                let tabs = self.tabs.clone();
-                let root = self.root.clone();
-                let wake = self.wake.clone();
-                let rt = self.rt.clone();
-                let tab_id = tab.to_owned();
-                let target = shared.clone();
-                inner.idle_task = Some(self.rt.spawn(async move {
-                    loop {
-                        let wait = {
-                            let inner = target.lock();
-                            if inner.closed || !inner.temporary {
-                                return;
-                            }
-                            match inner.state {
-                                State::Starting | State::Running | State::AwaitingPermission | State::Cancelling => TEMPORARY_IDLE,
-                                State::Idle | State::Ended => match TEMPORARY_IDLE.checked_sub(inner.last_activity.elapsed()) {
-                                    Some(remaining) if !remaining.is_zero() => remaining,
-                                    _ => break,
-                                },
-                            }
-                        };
-                        tokio::time::sleep(wait).await;
-                    }
-                    delete_tab_entry(&tabs, &root, &wake, &rt, &tab_id);
-                }));
-            }
-        }
-        shared.changed();
-        true
     }
 
     /// The tab is gone: its agent ends and its saved session is deleted locally (agent-side session stays).
@@ -563,24 +513,16 @@ where
         delete_tab_entry(&self.tabs, &self.root, &self.wake, &self.rt, tab);
     }
 
-    /// The app quits: every agent ends, every persistent session stays saved, temporary ones are removed.
+    /// The app quits: every agent ends and every session stays saved.
     pub fn close_all(&self) {
-        for (tab, shared) in lock(&self.tabs).drain() {
-            let temporary = {
-                let mut inner = shared.lock();
-                if !inner.temporary
-                    && let (Some(live), Some(saved)) = (&inner.history.live, &inner.saved)
-                {
-                    let _ = saved.pending(live);
-                }
-                inner.closed = true;
-                inner.saved = None;
-                inner.stop_worker();
-                inner.temporary
-            };
-            if temporary {
-                saved::remove(&self.dir(&tab));
+        for shared in lock(&self.tabs).drain().map(|(_, shared)| shared) {
+            let mut inner = shared.lock();
+            if let (Some(live), Some(saved)) = (&inner.history.live, &inner.saved) {
+                let _ = saved.pending(live);
             }
+            inner.closed = true;
+            inner.saved = None;
+            inner.stop_worker();
         }
     }
 }
@@ -603,9 +545,6 @@ fn delete_tab_entry<H>(
         let handle = inner.handle.take();
         if let Some(worker) = inner.worker.take() {
             worker.abort();
-        }
-        if let Some(idle) = inner.idle_task.take() {
-            idle.abort();
         }
         if can_delete {
             handle.zip(session_id)
@@ -658,12 +597,9 @@ struct Inner<H> {
     meta: Meta,
     handle: Option<Arc<H>>,
     worker: Option<JoinHandle<()>>,
-    idle_task: Option<JoinHandle<()>>,
     retry_task: Option<JoinHandle<()>>,
-    temporary: bool,
     scheduled_at: Option<i64>,
     last_prompt: Option<Prompt>,
-    last_activity: Instant,
     history: History,
     replay: Replay,
     saved: Option<Saved>,
@@ -690,12 +626,9 @@ impl<H> Inner<H> {
             meta,
             handle: None,
             worker: None,
-            idle_task: None,
             retry_task: None,
-            temporary: false,
             scheduled_at: None,
             last_prompt: None,
-            last_activity: Instant::now(),
             history,
             replay: Replay::Off,
             saved,
@@ -718,9 +651,6 @@ impl<H> Inner<H> {
     fn stop_worker(&mut self) {
         if let Some(worker) = self.worker.take() {
             worker.abort();
-        }
-        if let Some(idle) = self.idle_task.take() {
-            idle.abort();
         }
         if let Some(retry) = self.retry_task.take() {
             retry.abort();
@@ -804,7 +734,6 @@ impl<H> Inner<H> {
         self.metrics.took_ms = Some(took_ms);
         self.permissions.clear();
         self.pending_at = None;
-        self.last_activity = Instant::now();
         if self.state == State::Ended {
             self.unsend();
             return true;
@@ -821,7 +750,6 @@ impl<H> Inner<H> {
             error: self.error.clone(),
             capabilities: self.capabilities,
             resumed: self.resumed,
-            temporary: self.temporary,
             scheduled_at: self.scheduled_at,
             title: self.title.clone(),
             options: self.options.clone(),

@@ -1,4 +1,3 @@
-import Timer from "@lucide/solid/icons/timer";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { AgentProblem } from "../../../services/agents";
 import { can } from "../../../services/host";
@@ -219,15 +218,6 @@ export function ChatView() {
       <header class={css.bar}>
         <strong data-tip={status()!.directory}>{status()!.title || agentName()}</strong>
         <span>{agentName()}</span>
-        <button class={css.temp} type="button"
-          disabled={!can("manage") || status()!.state === "ended"}
-          aria-label="임시 채팅"
-          aria-pressed={status()!.temporary ? "true" : "false"}
-          data-active={status()!.temporary ? "yes" : undefined}
-          data-tip={status()!.temporary ? "임시 채팅 켜짐 · 10분 미사용 시 세션 자동 삭제" : "임시 채팅 · 10분 미사용 시 세션 자동 삭제"}
-          onClick={() => void chat.setTemporary(!status()!.temporary)}>
-          <Timer aria-hidden="true" />
-        </button>
       </header>
     </Show>
     <div class={css.feed} ref={feed} hidden={chat.centered()} onContextMenu={outputMenu}>

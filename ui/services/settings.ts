@@ -14,7 +14,6 @@ export type SettingValues = {
   "usage.autoPoll": boolean;
   "usage.activePollMinutes": number;
   "usage.idlePollMinutes": number;
-  "terminal.columns": number;
   "terminal.rows": number;
   "terminal.fontSize": number;
   "terminal.lineHeight": number;

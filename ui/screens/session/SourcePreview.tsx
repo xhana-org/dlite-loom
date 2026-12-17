@@ -1,23 +1,10 @@
-import Box from "@lucide/solid/icons/box";
-import Check from "@lucide/solid/icons/check";
-import ChevronLeft from "@lucide/solid/icons/chevron-left";
-import ChevronRight from "@lucide/solid/icons/chevron-right";
-import Copy from "@lucide/solid/icons/copy";
-import FileCode from "@lucide/solid/icons/file-code";
-import FileText from "@lucide/solid/icons/file-text";
-import ImageIcon from "@lucide/solid/icons/image";
-import TableIcon from "@lucide/solid/icons/table";
-import TextWrap from "@lucide/solid/icons/text-wrap";
-import X from "@lucide/solid/icons/x";
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, onSettled, Switch } from "solid-js";
 import type { SourcePreview } from "../../services/terminal";
-import { shouldReduceMotion } from "../../shared/state/settings";
-import { animation } from "../../shared/tokens/theme.css";
 import { CodePreview } from "./preview/CodePreview";
 import { ModelViewport } from "./preview/ModelViewport";
 import * as css from "./SourcePreview.css";
 
-const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
+export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 function base64ToBlobUrl(b64: string, mime: string): string {
   const bin = atob(b64);
@@ -26,23 +13,27 @@ function base64ToBlobUrl(b64: string, mime: string): string {
   return URL.createObjectURL(new Blob([bytes], { type: mime }));
 }
 
-export function SourceDialog(props: { source: SourcePreview; close: () => void }) {
-  let dialog!: HTMLDialogElement;
+/** Lines text adds at an edge when scrolled near it. */
+const STEP = 150;
+/** How near an edge (px) the scroll gets before more lines come in. */
+const EDGE = 240;
+
+/** A file drawn by its kind. Text starts with 200 lines around the asked line, wrapped, and grows
+ * toward whichever end is scrolled near. */
+export function SourceView(props: { source: SourcePreview }) {
   let body: HTMLDivElement | undefined;
   const file = props.source;
   const kind = file.kind ?? "text";
   const isText = kind === "text";
   const lines = isText ? file.text.split(/\r?\n/) : [];
 
-  const [at, setAt] = createSignal(Math.min(lines.length, file.line));
-  const [wrap, setWrap] = createSignal(true);
-  const [copied, setCopied] = createSignal(false);
-  const [triangles, setTriangles] = createSignal(0);
+  const start = Math.min(lines.length, file.line);
+  const [range, setRange] = createSignal([Math.max(0, start - 101), Math.min(lines.length, start + 100)] as const);
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
 
-  const first = () => Math.max(0, at() - 101);
-  const last = () => Math.min(lines.length, at() + 100);
-  const visible = createMemo(() => lines.slice(first(), last()), { name: "SourceDialog.visible" });
+  const first = () => range()[0];
+  const last = () => range()[1];
+  const visible = createMemo(() => lines.slice(first(), last()), { name: "SourceView.visible" });
 
   function center() {
     if (!body) return;
@@ -51,24 +42,20 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
     const pane = body.getBoundingClientRect();
     const row = current.getBoundingClientRect();
     body.scrollTop += row.top - pane.top - (pane.height - row.height) / 2;
-    if (!wrap()) {
-      const mark = current.querySelector("mark")?.getBoundingClientRect();
-      if (mark) body.scrollLeft += mark.left - pane.left - pane.width / 2;
+  }
+
+  function grow() {
+    if (!body) return;
+    const pane = body;
+    const [a, b] = range();
+    if (b < lines.length && pane.scrollTop + pane.clientHeight > pane.scrollHeight - EDGE) {
+      setRange(() => [a, Math.min(lines.length, b + STEP)] as const);
+    } else if (a > 0 && pane.scrollTop < EDGE) {
+      // Lines added above push the view down; keep what was on screen in place.
+      const before = pane.scrollHeight;
+      setRange(() => [Math.max(0, a - STEP), b] as const);
+      requestAnimationFrame(() => { pane.scrollTop += pane.scrollHeight - before; });
     }
-  }
-
-  function move(delta: number) {
-    setAt(n => Math.max(1, Math.min(lines.length, n + delta)));
-    requestAnimationFrame(center);
-  }
-
-  async function copyAll() {
-    if (!isText) return;
-    try {
-      await navigator.clipboard.writeText(file.text);
-      setCopied(() => true);
-      setTimeout(() => setCopied(() => false), 1200);
-    } catch {}
   }
 
   onSettled(() => {
@@ -77,69 +64,13 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
       createdUrl = base64ToBlobUrl(file.text, file.mime ?? "application/pdf");
       setPdfUrl(() => createdUrl);
     }
-    dialog.showModal();
-    if (isText) center();
-    if (!shouldReduceMotion()) {
-      dialog.animate(
-        [{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "translateY(0)" }],
-        { ...animation.enter },
-      );
-    }
-    return () => {
-      dialog.close();
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
-    };
+    // After layout: only a shown pane has rows to measure.
+    if (isText) requestAnimationFrame(center);
+    return () => { if (createdUrl) URL.revokeObjectURL(createdUrl); };
   });
 
   return (
-    <dialog
-      class={css.dialog}
-      ref={dialog}
-      aria-label="파일 미리보기"
-      onClick={e => { if (e.target === dialog) props.close(); }}
-      onCancel={e => { e.preventDefault(); props.close(); }}
-    >
-      <header class={css.header}>
-        <span class={css.badge} aria-hidden="true">
-          <Switch fallback={<FileCode />}>
-            <Match when={kind === "image"}><ImageIcon /></Match>
-            <Match when={kind === "model"}><Box /></Match>
-            <Match when={kind === "spreadsheet"}><TableIcon /></Match>
-            <Match when={kind === "pdf"}><FileText /></Match>
-          </Switch>
-        </span>
-        <div class={css.heading}>
-          <strong class={css.title}>{fileName(file.path)}</strong>
-          <span class={css.path} data-tip={file.path}>{file.path}</span>
-        </div>
-        <div class={css.actions}>
-          <Show when={isText}>
-            <button
-              type="button"
-              class={css.actionButton}
-              aria-label="줄바꿈"
-              aria-pressed={wrap() ? "true" : "false"}
-              data-tip={wrap() ? "줄바꿈 켜짐" : "줄바꿈 꺼짐 (가로 스크롤)"}
-              onClick={() => setWrap(v => !v)}
-            >
-              <TextWrap aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class={css.actionButton}
-              aria-label="파일 내용 복사"
-              data-tip={copied() ? "복사됨" : "내용 복사"}
-              onClick={() => void copyAll()}
-            >
-              <Show when={copied()} fallback={<Copy aria-hidden="true" />}><Check aria-hidden="true" /></Show>
-            </button>
-          </Show>
-          <button type="button" class={css.actionButton} aria-label="미리보기 닫기" data-tip="닫기" onClick={props.close}>
-            <X aria-hidden="true" />
-          </button>
-        </div>
-      </header>
-
+    <div class={css.frame}>
       <Switch>
         <Match when={kind === "image"}>
           <div class={css.imageStage}>
@@ -151,7 +82,7 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
           </div>
         </Match>
         <Match when={kind === "model"}>
-          <ModelViewport base64={file.text} onTriangles={n => setTriangles(() => n)} />
+          <ModelViewport base64={file.text} />
         </Match>
         <Match when={kind === "spreadsheet" && file.sheet}>{sheet =>
           <div class={css.sheetWrap}>
@@ -176,52 +107,15 @@ export function SourceDialog(props: { source: SourcePreview; close: () => void }
             firstLine={first()}
             currentLine={file.line}
             currentColumn={file.column}
-            wrap={wrap()}
-            onRef={el => { body = el; }}
+            wrap
+            onRef={el => {
+              body = el;
+              el.addEventListener("scroll", grow, { passive: true });
+            }}
           />
         </Match>
       </Switch>
 
-      <footer class={css.footer}>
-        <Switch>
-          <Match when={kind === "image"}>
-            <span>{file.mime ?? "image"}</span>
-            <span class={css.position}>이미지 미리보기</span>
-          </Match>
-          <Match when={kind === "model"}>
-            <span>{triangles() > 0 ? `삼각형 ${triangles().toLocaleString("ko-KR")}개` : "3D 메시"}</span>
-            <span class={css.position}>드래그 회전 · 휠/핀치 확대</span>
-          </Match>
-          <Match when={kind === "spreadsheet" && file.sheet}>{sheet =>
-            <>
-              <Show when={sheet().sheetName}>
-                <span>
-                  {sheet().sheetName}
-                  <Show when={sheet().sheetNames.length > 1}> 외 {sheet().sheetNames.length - 1}개 시트</Show>
-                </span>
-              </Show>
-              <Show when={sheet().truncated}><span>앞부분만 표시</span></Show>
-              <span class={css.position}>{sheet().rows.length}행</span>
-            </>}
-          </Match>
-          <Match when={kind === "pdf"}>
-            <span>PDF 문서</span>
-            <span class={css.position}>문서 미리보기</span>
-          </Match>
-          <Match when={isText}>
-            <button type="button" class={css.navButton} disabled={first() === 0} onClick={() => move(-150)}>
-              <ChevronLeft aria-hidden="true" />이전
-            </button>
-            <button type="button" class={css.navButton} disabled={last() >= lines.length} onClick={() => move(150)}>
-              다음<ChevronRight aria-hidden="true" />
-            </button>
-            <span>{first() + 1}–{last()} / {lines.length}줄</span>
-            <span class={css.position}>
-              {file.line > lines.length ? "지정한 줄이 없습니다" : file.line + "행" + (file.column ? " " + file.column + "열" : "")}
-            </span>
-          </Match>
-        </Switch>
-      </footer>
-    </dialog>
+    </div>
   );
 }

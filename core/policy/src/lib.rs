@@ -30,8 +30,6 @@ pub const USAGE_AUTO_POLL: &str = "usage.autoPoll";
 pub const USAGE_ACTIVE_POLL_MINUTES: &str = "usage.activePollMinutes";
 /// Minutes between automatic quota refreshes while the user is inactive (default 20).
 pub const USAGE_IDLE_POLL_MINUTES: &str = "usage.idlePollMinutes";
-/// Columns every terminal runs at, whatever the window's width.
-pub const TERMINAL_COLUMNS: &str = "terminal.columns";
 /// Rows every terminal runs at, whatever the window's height.
 pub const TERMINAL_ROWS: &str = "terminal.rows";
 /// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
@@ -80,7 +78,6 @@ pub const KEYS: &[Key] = &[
     Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
     Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
-    Key { key: TERMINAL_COLUMNS, kind: Kind::Count { min: 60, max: 320, default: 90 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
@@ -198,7 +195,6 @@ fn typed(values: &Map<String, Value>) -> Settings {
             idle_poll_minutes: count(values, USAGE_IDLE_POLL_MINUTES),
         },
         terminal: TerminalSettings {
-            columns: count(values, TERMINAL_COLUMNS),
             rows: count(values, TERMINAL_ROWS),
             font_size: count(values, TERMINAL_FONT_SIZE),
             line_height: count(values, TERMINAL_LINE_HEIGHT),
@@ -356,8 +352,8 @@ mod tests {
         assert_eq!(defaults().chat.history_lines, 5_000);
         assert!(!defaults().usage.show_used);
         assert!(defaults().usage.auto_poll);
-        assert_eq!(defaults().terminal, TerminalSettings { columns: 90, rows: 70, font_size: 14, line_height: 160 });
-        assert_eq!(read(&json!({"terminal":{"columns":120}})).terminal.columns, 120);
+        assert_eq!(defaults().terminal, TerminalSettings { rows: 70, font_size: 14, line_height: 160 });
+        assert_eq!(read(&json!({"terminal":{"rows":40}})).terminal.rows, 40);
         let settings = read(&json!({"chat": {"historyLines": "lots"}, "usage": {"showUsed": 1}}));
         assert_eq!(settings, defaults());
         assert_eq!(read(&json!([1, 2])), defaults());

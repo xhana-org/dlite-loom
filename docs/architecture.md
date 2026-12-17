@@ -284,7 +284,7 @@
   "version": 1,
   "chat": { "historyLines": 5000 },
   "usage": { "showUsed": false },
-  "terminal": { "columns": 90, "rows": 70 }
+  "terminal": { "rows": 70 }
 }
 
 ```
@@ -293,19 +293,18 @@
 | --- | --- | --- | --- | --- |
 | `chat.historyLines` | 정수 | `5000` | `500~100000` | 세션별 채팅 기록 보관 줄 수(초과 시 오래된 턴부터 삭제) |
 | `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
-| `terminal.columns` | 정수 | `90` | `60~320` | 전체 터미널 PTY 폭(창 크기와 독립) |
 | `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
 
 ### 화면 렌더링 및 상호작용 규칙
 
-* **창 크기와 분리된 PTY:** PTY 크기는 `terminal.*` 설정 변경 시에만 열린 터미널에 반영해 기기·창 크기가 달라도 셀 좌표와 줄 배치를 일정하게 유지한다. 모바일은 기본으로 전체 열을 화면 폭에 축소하고 포인터 좌표를 셀 크기로 환산한다. 원본 배율과 데스크톱에서는 가로·세로 스크롤을 허용하며 입력 중 커서를 추적한다.
+* **PTY 크기:** 터미널 탭의 PTY 열 수는 터미널 뷰의 폭(글자 크기 반영)에 맞춰 따라가고, 행 수는 `terminal.rows` 설정을 따른다. 세로는 스크롤하며 입력 중 커서를 추적한다.
 * **채팅 표시:** 일반 본문은 화면 폭에 맞춰 줄바꿈한다. 열 구분선이 있는 직사각형 표는 최대 8열까지 셀 단위로 배치한다. 정렬된 코드·도식은 원래 간격을 유지한 채 한 덩어리로 축소 표시하며 확대 볼 수 있다.
 * **선택 요청 판별:** 마지막 입력 이후 활성 화면의 행별 판별 결과만 유지하며, 같은 위치에 남은 행은 직전 화면 대비 내용이 바뀐 경우에만 재판별한다. 선택 표시 묶음, 확인 입력 형식, 방향키 이동 시 강조 변화를 관찰하며, 선택 키는 표시된 메뉴 버전과 현재 요청이 일치할 때만 전송한다.
 
 ### 설정 API 및 키 추가 절차
 
 * **백엔드:** `loom_policy::store().current().chat.history_lines`로 읽고, 변경 감지는 `store().subscribe(...)`(등록 시 1회 + 로드/저장 시 호출, 콜백 내 재구독 금지)를 사용한다.
-* **프론트엔드:** `state/settings.ts`의 `setting("terminal.columns")`와 `changeSetting(key, value)`를 사용한다.
+* **프론트엔드:** `state/settings.ts`의 `setting("terminal.rows")`와 `changeSetting(key, value)`를 사용한다.
 * **새 키 추가:** `loom_contract::Settings` 필드 추가 → `loom_policy::KEYS` 정의(기본값·한도) → `typed()` 매핑 → `ui/services/settings.ts` `SettingValues` 타입 → `settings/catalog.ts` 항목 등록. 스키마 변경 시 `VERSION`을 올리고 `migrate` 단계를 추가한다.
 
 ---

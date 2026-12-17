@@ -629,13 +629,10 @@ pub struct AppearanceSettings {
     pub reduce_motion: bool,
 }
 
-/// Every session's terminal. `columns` and `rows` are the size its PTY runs at, whatever the window's
-/// size: a window resize never reaches an agent, so it never redraws its screen for one; the terminal
-/// view scrolls instead, and the chat is drawn from the history, not the terminal's width.
+/// Every terminal tab's view. Its PTY is as many columns wide as the view holds and `rows` high,
+/// whatever the window's height: the view scrolls instead.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TerminalSettings {
-    /// `terminal.columns`.
-    pub columns: u32,
     /// `terminal.rows`.
     pub rows: u32,
     /// `terminal.fontSize`: px of the terminal view's text, apart from the app's text-size step.

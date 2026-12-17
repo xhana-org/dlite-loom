@@ -1,6 +1,6 @@
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { can, watchStatus } from "../../../services/host";
-import { loadSettings, onSettingsChanged, type SettingValues } from "../../../services/settings";
+import { loadSettings, onSettingsChanged } from "../../../services/settings";
 import {
   dropText,
   onWake,
@@ -11,12 +11,16 @@ import {
   start,
   type Frame,
   type Input,
-  type SourcePreview,
 } from "../../../services/terminal";
-import { browseFolder } from "../../../shared/components/FolderPicker";
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
 import { inputQueue } from "./inputQueue";
+import { createPreviewTabs } from "./previewTabs";
+
+/** The width the shell starts at before the view has been measured. */
+const FALLBACK_COLUMNS = 80;
+/** The narrowest shell, however narrow the view. */
+const MIN_COLUMNS = 20;
 
 /** How often a hidden tab with a command to run reads its frame (it waits for the shell's prompt). */
 const HIDDEN_READ_MS = 1000;
@@ -36,18 +40,21 @@ export interface TerminalSessionOptions {
 
 /** A terminal tab's shell: its screen, read by revision deltas, and what is typed into it. */
 export function useTerminalSession(options: TerminalSessionOptions) {
-  const [originalSize, setOriginalSize] = createSignal(false);
-  const fitTerminal = () => options.compact() && !originalSize();
   const [ctrlMod, setCtrlMod] = createSignal(false);
 
   const [terminalFrame, setTerminalFrame] = createSignal<Frame>();
   const [live, setLive] = createSignal(false);
   const [status, setStatus] = createSignal("연결 중");
   const [error, setError] = createSignal("");
-  const [source, setSource] = createSignal<SourcePreview | null>(null);
-  const [size, setSize] = createSignal({ cols: setting("terminal.columns"), rows: setting("terminal.rows") });
+  const [size, setSize] = createSignal({ cols: FALLBACK_COLUMNS, rows: setting("terminal.rows") });
+  /** Columns that fit the view's width, once it has been measured. */
+  let fitted: number | null = null;
   const [focusSeq, setFocusSeq] = createSignal(0);
   const requestFocus = () => setFocusSeq(n => n + 1);
+  const previews = createPreviewTabs({
+    resolve: target => openTarget(options.tab(), target),
+    onEmpty: () => requestAnimationFrame(requestFocus),
+  });
 
   let timer = 0;
   let disposed = false;
@@ -105,25 +112,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     openingLink = true;
     setError(() => "");
     try {
-      const result = await openTarget(options.tab(), target);
-      if (result?.kind === "dir") {
-        await browseFolder(result.path);
-        requestFocus();
-      } else if (result) {
-        setSource(() => result);
-      } else {
-        requestFocus();
-      }
+      if (!(await previews.go(target))) requestFocus();
     } catch (reason) {
       setError(() => (errors[String(reason)] ?? errors.link!) + "  " + target);
     } finally {
       openingLink = false;
     }
-  }
-
-  function closeSource() {
-    setSource(() => null);
-    requestAnimationFrame(requestFocus);
   }
 
   /** Dropped files go in as their paths, quoted for this shell, in one paste. */
@@ -139,10 +133,23 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     requestFocus();
   }
 
-  const sizeOf = (values: SettingValues) => ({ cols: values["terminal.columns"], rows: values["terminal.rows"] });
-  async function configuredSize() {
+  async function configuredRows() {
     const values = await loadSettings().then(view => view.values, () => null);
-    return values ? sizeOf(values) : size();
+    return values ? values["terminal.rows"] : size().rows;
+  }
+
+  /** The shell's size follows the view: the width in columns, the rows from settings. */
+  function resize(next: { cols: number; rows: number }) {
+    const cur = size();
+    if (disposed || !live() || next.cols === cur.cols && next.rows === cur.rows) return;
+    setSize(() => next);
+    options.onResizeCols(next.cols);
+    void write({ Resize: next });
+  }
+
+  function fitColumns(cols: number) {
+    fitted = Math.max(MIN_COLUMNS, cols);
+    resize({ cols: fitted, rows: size().rows });
   }
 
   function fail() {
@@ -217,7 +224,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     setError(() => "");
     setStatus(() => "연결 중");
     try {
-      const nextSize = await configuredSize();
+      const nextSize = { cols: fitted ?? size().cols, rows: await configuredRows() };
       setSize(() => nextSize);
       options.onResizeCols(nextSize.cols);
       revision = 0;
@@ -246,14 +253,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   });
 
   onSettled(() => {
-    const stopSettings = onSettingsChanged(view => {
-      const next = sizeOf(view.values);
-      const cur = size();
-      if (disposed || !live() || next.cols === cur.cols && next.rows === cur.rows) return;
-      setSize(() => next);
-      options.onResizeCols(next.cols);
-      void write({ Resize: next });
-    });
+    const stopSettings = onSettingsChanged(view => resize({ cols: size().cols, rows: view.values["terminal.rows"] }));
     let link = "";
     const stopLink = watchStatus(next => {
       const was = link;
@@ -280,9 +280,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     tab: options.tab,
     active: options.active,
     compact: options.compact,
-    originalSize,
-    toggleOriginalSize: () => setOriginalSize(v => !v),
-    fitTerminal,
+    fitColumns,
     ctrlMod,
     toggleCtrl: () => setCtrlMod(v => !v),
     clearCtrl: () => setCtrlMod(() => false),
@@ -291,8 +289,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     status,
     error,
     setError: (message: string) => setError(() => message),
-    source,
-    closeSource,
+    previews,
     size,
     pending: () => pending,
     focusSeq,

@@ -60,8 +60,6 @@ export type Status = {
   capabilities:{ load_session:boolean; delete_session:boolean; session_options:boolean; image:boolean; embedded_context:boolean }|null;
   /** After reopening: whether the agent's own session came back. */
   resumed:boolean|null;
-  /** Temporary chat: auto-deleted after 10 minutes of inactivity. */
-  temporary:boolean;
   /** Unix seconds when a rate-limited prompt is scheduled to auto-retry. */
   scheduled_at:number|null;
   title:string|null;
@@ -107,8 +105,6 @@ export const openAgentLink = (tab:string, target:string) => call<SourcePreview|n
 export const closeAgent = (tab:string) => call<void>("agent_close",{tab});
 /** Ends a tab's agent, deletes its locally saved session, and calls ACP `session/delete` when supported. */
 export const deleteAgent = (tab:string) => call<void>("agent_delete",{tab});
-/** Toggles temporary chat mode (10 minutes idle auto-delete) on the tab's session. */
-export const setTemporaryAgent = (tab:string, temporary:boolean) => call<boolean>("agent_set_temporary",{tab,temporary});
 /** Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds). */
 export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
 /** Calls `changed` with a tab's id when its agent session published something new. */

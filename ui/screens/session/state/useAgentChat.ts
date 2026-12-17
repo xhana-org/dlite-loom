@@ -11,22 +11,20 @@ import {
   scheduleRetry,
   sendPrompt,
   setOption,
-  setTemporaryAgent,
   startAgent,
   type OptionValue,
   type Status,
   type Turn,
 } from "../../../services/agents";
 import type { Project } from "../../../services/bake";
-import type { SourcePreview } from "../../../services/terminal";
 import { can, watchStatus } from "../../../services/host";
 import { scheduleResetAlert } from "../../../services/push";
-import { browseFolder } from "../../../shared/components/FolderPicker";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "./agentRegistry";
 import { EMPTY, keep, type Held } from "./chatHistory";
 import { chatRoles, STANDALONE } from "./newChat";
+import { createPreviewTabs } from "./previewTabs";
 
 /** What the last start picked, for the next tab's start panel (persisted in localStorage). */
 const LAST_PICK_KEY = "loom.lastAgentPick";
@@ -83,7 +81,7 @@ export function useAgentChat(options: AgentChatOptions) {
   const [unsent, setUnsent] = createSignal<string[]>([]);
   let unsentSeq: number | undefined;
   const [now, setNow] = createSignal(Date.now());
-  const [source, setSource] = createSignal<SourcePreview | null>(null);
+  const previews = createPreviewTabs({ resolve: target => openAgentLink(options.tab(), target) });
   /** Files dropped on the tab, for the composer to attach. */
   const [dropped, setDropped] = createSignal<string[]>([]);
   /** A permission request the user put aside to read the conversation first. */
@@ -304,18 +302,12 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  /** A link or path from the conversation: a web page opens in the browser, a folder opens the folder browser, a file previews. */
+  /** A link or path from the conversation: a web page opens in the browser, a file or folder in a preview tab. */
   async function openLink(target: string) {
     if (openingLink) return;
     openingLink = true;
     try {
-      const preview = await openAgentLink(options.tab(), target);
-      if (preview?.kind === "dir") {
-        const picked = await browseFolder(preview.path);
-        if (picked) options.openProject?.(picked[0], picked[1]);
-      } else if (preview) {
-        setSource(() => preview);
-      }
+      await previews.go(target);
     } catch (e) {
       setError(() => (errors[String(e)] ?? errors.link!) + "  " + target);
     } finally {
@@ -405,14 +397,6 @@ export function useAgentChat(options: AgentChatOptions) {
     cancel,
     answer,
     changeOption,
-    setTemporary: async (temporary: boolean) => {
-      try {
-        await setTemporaryAgent(options.tab(), temporary);
-        void read();
-      } catch {
-        setError(() => "임시 채팅 설정을 바꾸지 못했습니다.");
-      }
-    },
     resetAlertAt,
     requestResetAlert: async (at_s: number) => {
       try {
@@ -431,8 +415,7 @@ export function useAgentChat(options: AgentChatOptions) {
       }
     },
     attach,
-    source,
-    closeSource: () => setSource(() => null),
+    previews,
     dropped,
     dropFiles: (paths: string[]) => setDropped(() => [...paths]),
     setAside,

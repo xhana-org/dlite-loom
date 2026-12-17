@@ -21,9 +21,15 @@ export const surface = style({
   "@media": {
     [responsive.compact]: {
       touchAction: "pan-y pinch-zoom",
-      selectors: { "&[data-original]": { touchAction: "auto" } },
     },
   },
+});
+
+/** The screen's rows, as wide as the shell's columns. */
+export const sheet = style({
+  position: "relative",
+  width: "max-content",
+  minWidth: "var(--terminal-width)",
 });
 
 export const row = style({

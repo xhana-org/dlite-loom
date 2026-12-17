@@ -5,10 +5,10 @@ import { Firewall } from "../../shared/components/Firewall";
 import { Snackbar } from "../../shared/components/Snackbar";
 import { followDrawerDrag, type DrawerPull } from "../../shared/interactions/drawerPull";
 import { ChatView } from "./chat/ChatView";
+import { PreviewSplit } from "./preview/PreviewSplit";
 import type { Reported } from "./labels";
 import { AgentContext } from "./state/agentContext";
 import { useAgentChat } from "./state/useAgentChat";
-import { SourceDialog } from "./SourcePreview";
 import * as css from "./AgentSession.css";
 
 export type { Reported };
@@ -60,7 +60,7 @@ export function AgentSession(props: {
   // Files dropped on the tab are attached to the next prompt.
   const [dropping, setDropping] = createSignal(false);
   const over = (p: Point) => {
-    if (!chat.status() || chat.source() || !root.clientHeight) return false;
+    if (!chat.status() || (props.compact && chat.previews.visible()) || !root.clientHeight) return false;
     const hit = document.elementFromPoint(p.x, p.y);
     return !!hit && root.contains(hit);
   };
@@ -73,16 +73,15 @@ export function AgentSession(props: {
     },
   }, () => chat.setError("파일 끌어놓기를 연결하지 못했습니다.")));
 
-  return <AgentContext value={chat}>
+  return <AgentContext value={chat}><PreviewSplit compact={props.compact} previews={chat.previews} home={props.directory}>
     <section ref={root} class={css.session} aria-label="에이전트"
       onTouchStart={beginDrag} onTouchMove={e => drawerDrag?.move(e)}
       onTouchEnd={e => drawerDrag?.end(e)} onTouchCancel={e => drawerDrag?.end(e)}>
       <Snackbar message={chat.error()} urgent dismiss={() => chat.setError("")} />
-      <Show when={chat.source()} keyed>{file => <SourceDialog source={file} close={chat.closeSource} />}</Show>
       <div class={css.output}>
         <Show when={dropping()}><div class={css.dropHint} aria-hidden="true">놓으면 다음 메시지에 첨부합니다</div></Show>
         <Firewall label="대화"><ChatView /></Firewall>
       </div>
     </section>
-  </AgentContext>;
+  </PreviewSplit></AgentContext>;
 }

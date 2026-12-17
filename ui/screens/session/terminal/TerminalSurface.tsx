@@ -1,7 +1,6 @@
 import { createEffect, createSignal, For, onSettled } from "solid-js";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildTerminalMenu } from "../../../shared/interactions/menus";
-import { FitSheet } from "../grid/FitSheet";
 import { Line } from "../grid/Line";
 import { terminalCell } from "../grid/prose";
 import { useTerminal } from "../state/terminalContext";
@@ -46,8 +45,8 @@ export function TerminalSurface() {
     if (follow) {
       requestAnimationFrame(() => scrollToActive(next));
     }
-    // A terminal wider than the pane scrolls sideways to keep the cursor in view while typing.
-    if (next.cursor && !session.fitTerminal()) {
+    // A line wider than the pane scrolls sideways to keep the cursor in view while typing.
+    if (next.cursor) {
       requestAnimationFrame(() => {
         const cell = measure.getBoundingClientRect().width, at = next.cursor![1] * cell;
         if (at < surface.scrollLeft || at + cell * 2 > surface.scrollLeft + surface.clientWidth) {
@@ -59,14 +58,6 @@ export function TerminalSurface() {
 
   createEffect(session.focusSeq, seq => {
     if (seq) focus();
-  });
-
-  createEffect(session.originalSize, () => {
-    const follow = atEnd();
-    requestAnimationFrame(() => {
-      if (session.fitTerminal()) surface.scrollLeft = 0;
-      if (follow) scrollToActive();
-    });
   });
 
   function activate(e: MouseEvent | KeyboardEvent) {
@@ -158,13 +149,17 @@ export function TerminalSurface() {
     surface.addEventListener("keydown", activate, true);
     const noteEnd = () => { pinned = atEnd(); };
     let lastHeight = 0;
+    // The shell is as many columns wide as the view holds; the cell changes with the font size.
     const shrink = new ResizeObserver(() => {
+      const cell = measure.getBoundingClientRect().width;
+      if (surface.clientWidth && cell) session.fitColumns(Math.floor(surface.clientWidth / cell));
       const was = lastHeight;
       lastHeight = surface.clientHeight;
       if (surface.clientHeight < was && pinned) scrollToActive();
     });
     surface.addEventListener("scroll", noteEnd, { passive: true });
     shrink.observe(surface);
+    shrink.observe(measure);
     return () => {
       surface.removeEventListener("click", activate, true);
       surface.removeEventListener("keydown", activate, true);
@@ -175,9 +170,8 @@ export function TerminalSurface() {
   });
 
   return <div class={css.surface} ref={surface} data-surface="yes" onContextMenu={outputMenu}
-    data-original={session.originalSize() ? "yes" : undefined}
     onClick={clickSurface} onWheel={wheelSurface}>
-    <FitSheet fit={session.fitTerminal()} terminal>
+    <div class={css.sheet}>
       <span class={css.measure} ref={measure}>M</span>
       <For each={session.terminalFrame()?.rows ?? []} keyed={false}>{row =>
         <div class={css.row}><Line row={row()} fixed /></div>}
@@ -195,6 +189,6 @@ export function TerminalSurface() {
           e.preventDefault();
           void session.write({ Paste: e.clipboardData?.getData("text/plain") ?? "" });
         }} />
-    </FitSheet>
+    </div>
   </div>;
 }

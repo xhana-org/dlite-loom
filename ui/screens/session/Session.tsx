@@ -1,12 +1,10 @@
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
-import ZoomIn from "@lucide/solid/icons/zoom-in";
-import ZoomOut from "@lucide/solid/icons/zoom-out";
 import { watchDropZone, type Point } from "../../services/external";
 import { Snackbar } from "../../shared/components/Snackbar";
 import { setting } from "../../shared/state/settings";
 import { TerminalContext } from "./state/terminalContext";
 import { useTerminalSession } from "./state/useTerminalSession";
-import { SourceDialog } from "./SourcePreview";
+import { PreviewSplit } from "./preview/PreviewSplit";
 import { TerminalSurface } from "./terminal/TerminalSurface";
 import * as css from "./Session.css";
 
@@ -76,7 +74,7 @@ export function Session(props: {
   // Dropped files go in as their paths, quoted for the local shell.
   const [dropping, setDropping] = createSignal(false);
   const over = (p: Point) => {
-    if (!session.live() || session.source() || !root.clientHeight) return false;
+    if (!session.live() || (props.compact && session.previews.visible()) || !root.clientHeight) return false;
     const hit = document.elementFromPoint(p.x, p.y);
     return !!hit && root.contains(hit);
   };
@@ -106,7 +104,7 @@ export function Session(props: {
     }
   }
 
-  return <TerminalContext value={session}>
+  return <TerminalContext value={session}><PreviewSplit compact={props.compact} previews={session.previews} home={props.directory}>
     <section ref={root} class={css.session} aria-label="터미널" data-dropping={dropping() ? "yes" : undefined}>
       <header class={css.header}>
         <Show when={!props.compact}>
@@ -118,23 +116,11 @@ export function Session(props: {
         </Show>
       </header>
       <Snackbar message={session.error()} urgent dismiss={() => session.setError("")} />
-      <Show when={session.source()} keyed>{file =>
-        <SourceDialog source={file} close={session.closeSource} />}
-      </Show>
       <div class={css.output} ref={output}>
         <Show when={dropping()}>
           <div class={css.dropHint} aria-hidden="true">놓으면 경로를 터미널에 넣습니다</div>
         </Show>
         <TerminalSurface />
-        <Show when={props.compact}>
-          <button type="button" class={css.zoomButton} tabindex={-1}
-            aria-label={session.originalSize() ? "폭 맞춤" : "원본 크기"}
-            data-tip={session.originalSize() ? "폭 맞춤" : "원본 크기"}
-            onPointerDown={e => e.preventDefault()}
-            onClick={session.toggleOriginalSize}>
-            <Show when={session.originalSize()} fallback={<ZoomIn />}><ZoomOut /></Show>
-          </button>
-        </Show>
       </div>
       <Show when={props.compact}>
         <div class={css.keyBar} role="toolbar" aria-label="터미널 키">
@@ -150,5 +136,5 @@ export function Session(props: {
         </div>
       </Show>
     </section>
-  </TerminalContext>;
+  </PreviewSplit></TerminalContext>;
 }

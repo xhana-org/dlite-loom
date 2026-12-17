@@ -118,12 +118,6 @@ export const GROUPS: Group[] = [
     icon: "terminal",
     rows: [
       {
-        key: "terminal.columns",
-        label: "터미널 폭",
-        unit: "칸",
-        hint: "백그라운드 터미널 사이즈 고정 폭",
-      },
-      {
         key: "terminal.rows",
         label: "터미널 높이",
         unit: "줄",
