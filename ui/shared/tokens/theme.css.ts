@@ -92,6 +92,12 @@ export const themeClass = createTheme(vars, {
     focus: "#91ebcf",
     ink: "#2B2727",
   },
+  git: {
+    added: "#8ccf7e",
+    removed: "#f2878f",
+    addedBg: "#8ccf7e1a",
+    removedBg: "#f2878f1a",
+  },
   markdown: {
     strong: "#d8915c",
     link: "#74b8e6",

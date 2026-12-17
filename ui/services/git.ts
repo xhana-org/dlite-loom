@@ -26,10 +26,13 @@ export type GitPatch = { hunks:GitHunk[]; truncated:boolean };
 
 /** The repository holding `folder` (the shown workspace's folder), else the saved working folder. */
 export const gitOverview = (folder:string|null) => call<GitOverview|null>("git_overview",{folder});
-export const openGitFolder = (folder:string) => call<GitOverview>("git_open",{folder});
 export const setGitBase = (root:string, base:string|null) => call<GitOverview>("git_set_base",{root,base});
 export const gitFiles = (root:string, layer:LayerKey) => call<GitFile[]>("git_files",{root,layer});
 export const gitPatch = (root:string, layer:LayerKey, file:{path:string; from:string|null; untracked:boolean}) =>
   call<GitPatch>("git_patch",{root,layer,file});
 export const switchBranch = (root:string, branch:string) => call<GitOverview>("git_switch",{root,branch});
+/** Stage or unstage files by repository path; no paths means every change. */
+export const stageFiles = (root:string, paths:string[]) => call<GitOverview>("git_stage",{root,paths});
+export const unstageFiles = (root:string, paths:string[]) => call<GitOverview>("git_unstage",{root,paths});
+export const commitStaged = (root:string, message:string) => call<GitOverview>("git_commit",{root,message});
 export const createBranch = (root:string, branch:string, start:string) => call<GitOverview>("git_create_branch",{root,branch,start});

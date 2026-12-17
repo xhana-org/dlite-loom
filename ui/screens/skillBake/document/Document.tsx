@@ -358,8 +358,34 @@ function Editor() {
   </>;
 }
 
+/** A docs node only hands its host a reference: a title, a line on when to read it, and its path in the project. */
+function DocsReference() {
+  return (
+    <div class={css.paper}>
+      <div class={css.stack}>
+        <div class={css.pageInfo} role="group" aria-label="문서 참조">
+          <div class={css.titleRow}>
+            <input class={css.titleInput} aria-label="문서 제목" placeholder="문서 제목"
+              value={w.node?.name ?? ""}
+              onInput={(e) => w.rename(e.currentTarget.value)} />
+            <span class={css.hint}>붙은 문서의 참조 목록에 주입되는 프로젝트 문서</span>
+          </div>
+          <input class={css.descriptionInput} aria-label="문서 설명" placeholder="상위 문서에 표시될 한 줄 설명"
+            value={w.node?.description ?? ""}
+            onInput={(e) => w.patch({ description: e.currentTarget.value })} />
+          <input class={css.descriptionInput} aria-label="문서 경로" placeholder="프로젝트 루트 기준 경로 (예: docs/architecture.md)"
+            spellcheck={false}
+            value={w.node?.path ?? ""}
+            onInput={(e) => w.patch({ path: e.currentTarget.value })} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Document() {
   return <Show when={w.node?.id} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
-    {(_id) => <Show when={w.node?.kind === "Model"} fallback={<Editor />}><Catalog /></Show>}
+    {(_id) => <Show when={w.node?.kind === "Model"} fallback={
+      <Show when={w.node?.kind === "Docs"} fallback={<Editor />}><DocsReference /></Show>}><Catalog /></Show>}
   </Show>;
 }

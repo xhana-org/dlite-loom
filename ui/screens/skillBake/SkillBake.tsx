@@ -4,7 +4,6 @@ import { Firewall } from "../../shared/components/Firewall";
 import { createDivider, Divider } from "./Divider";
 import { Document } from "./document/Document";
 import { ExportDialog } from "./exportDialog/ExportDialog";
-import { FileBar } from "./FileBar";
 import { Graph } from "./graph/Graph";
 import { Inspector } from "./inspector/Inspector";
 import { Scripts } from "./inspector/Scripts";
@@ -37,7 +36,6 @@ export function SkillBake() {
     });
   }
   return <div class={css.screen} inert={w.state.opening}>
-    <Firewall label="프로젝트"><FileBar onExport={() => fileSession.openExport()} /></Firewall>
     <Show when={fileSession.exportData()} keyed>{data =>
       <Firewall label="내보내기"><ExportDialog data={data} close={() => fileSession.closeExport()} /></Firewall>}
     </Show>

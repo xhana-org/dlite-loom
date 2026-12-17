@@ -129,7 +129,7 @@ export function Inspector(props:{collapse:()=>void}) {
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key === "Escape") { e.currentTarget.value = w.node?.name ?? ""; e.currentTarget.blur(); }
             }}/>
-          <Show when={w.node?.kind !== "Model" && w.node?.kind !== "Script"}>
+          <Show when={w.node?.kind !== "Model" && w.node?.kind !== "Script" && w.node?.kind !== "Docs"}>
             <span class={css.formatPicker}>
             <Dropdown data-dropdown="inline" aria-label="파일 형식"
               onChange={e => w.format(e.currentTarget.value as Format)}>
@@ -173,7 +173,7 @@ export function Inspector(props:{collapse:()=>void}) {
               </div>
               </Show>
               <Show when={w.node?.kind === "Model"}><Models /></Show>
-              <Stack/>
+              <Show when={w.node?.kind !== "Docs"}><Stack/></Show>
             </>
           }
         >

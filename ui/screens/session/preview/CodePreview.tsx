@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
-import { highlightLines, type ThemedToken } from "./codeHighlight";
+import { highlightLines, type ThemedToken } from "../../../shared/codeHighlight";
 import * as css from "./CodePreview.css";
 
 export interface DiffLineItem {

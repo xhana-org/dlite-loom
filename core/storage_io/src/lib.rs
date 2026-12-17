@@ -48,7 +48,7 @@ impl AppData {
     }
 
     pub fn preset_source(&self, key: &str) -> PathBuf {
-        self.0.join("sources").join("presets").join(format!("{}.json", Self::safe_name(key)))
+        self.0.join("sources").join("presets").join(format!("{}.loom", Self::safe_name(key)))
     }
 
     pub fn preset_published(&self, key: &str) -> PathBuf {

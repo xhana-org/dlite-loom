@@ -32,6 +32,9 @@ import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
 import { loadPreset, savePreset, type FileData } from "../../../services/files";
 const initial = routingSample();
+const OPEN_PRESET = "skillBake.preset";
+/** The preset this editor has open (remembered per device); the bundled pipeline's key until another is opened. */
+let presetKey = (() => { try { return localStorage.getItem(OPEN_PRESET) || presetId; } catch { return presetId; } })();
 let presetRevision:number|undefined;
 let publishing = false;
 let presetRead = 0;
@@ -300,7 +303,7 @@ export const work = {
   async loadUserPreset(accept:()=>boolean, version?:number) {
     if (publishing || (version !== undefined && version === presetRevision)) return false;
     const ticket = ++presetRead;
-    const [revision,saved] = await loadPreset(presetId);
+    const [revision,saved] = await loadPreset(presetKey);
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
     const initialRead = presetRevision === undefined;
     if (!accept()) throw "STALE";
@@ -309,20 +312,24 @@ export const work = {
     work.load(saved ?? routingSample());
     return true;
   },
+  presetKey: () => presetKey,
+  /** Opens `data` as a new preset under a fresh key; storing it is the caller's next step. */
+  openNewPreset(data: FileData) {
+    presetKey = "p-" + Date.now().toString(36);
+    try { localStorage.setItem(OPEN_PRESET, presetKey); } catch { /* not remembered: this device reopens the bundled key */ }
+    work.load(data);
+  },
+  /** Stores the preset; resolves whether its skills were published. */
   async saveUserPreset() {
     if (presetRevision === undefined || publishing) throw "BUSY";
     publishing = true;
     presetRead++;
-    try { presetRevision = await savePreset(presetId, work.capture(),presetRevision); }
+    try {
+      const [revision, published] = await savePreset(presetKey, work.capture(), presetRevision);
+      presetRevision = revision;
+      return published;
+    }
     finally { publishing = false; }
-  },
-  async resetUserPreset() {
-    if (presetRevision === undefined || publishing) throw "BUSY";
-    publishing = true;
-    presetRead++;
-    try { presetRevision = await savePreset(presetId, null,presetRevision); }
-    finally { publishing = false; }
-    work.load(routingSample());
   },
   patch(p: Patch) {
     edit((n) => {
@@ -330,7 +337,7 @@ export const work = {
     });
   },
   format(format: Format) {
-    edit((n) => { if (n.kind !== "Model" && n.kind !== "Script") setFormat(n, format); });
+    edit((n) => { if (n.kind !== "Model" && n.kind !== "Script" && n.kind !== "Docs") setFormat(n, format); });
   },
   rename(name: string) {
     const trimmed = name.trim();

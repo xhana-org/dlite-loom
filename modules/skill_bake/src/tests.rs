@@ -86,13 +86,13 @@ fn saved_graphs_follow_the_same_rules() {
     valid.validate().unwrap();
     let mut data = shared_case_document();
     data["project"]["nodes"][2]["docked"] = json!(["m", "m2"]);
-    assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
+    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("REFERENCE"));
     let mut data = shared_case_document();
     data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead"}));
-    assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
+    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("REFERENCE"));
     let mut data = shared_case_document();
     data["project"]["edges"][2]["targetPort"] = json!(12);
-    assert_eq!(serde_json::from_value::<Document>(data).unwrap().validate(), Err("REFERENCE"));
+    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("REFERENCE"));
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
     };
     assert!(doc("rules", false).validate().is_ok());
     assert!(doc("", false).validate().is_ok());
-    assert_eq!(doc("Release notes", false).validate().err(), Some("FORMAT"), "words in an app-made heading break the schema");
+    assert_eq!(doc("Release notes", false).check().err(), Some("FORMAT"), "words in an app-made heading break the schema");
     assert!(doc("Release notes", true).validate().is_ok());
 }
 
@@ -205,4 +205,50 @@ fn communication_carries_the_senders_own_language_and_format() {
     assert!(talk.contains("- Worker\n  - lang: Korean") && talk.contains("- Other\n  - lang: Korean"), "{talk}");
     let talk = texts(&bake(&project, "other"), "communication");
     assert!(talk.contains("- Lead (lead)\n  - format:") && !talk.contains("lang:"), "{talk}");
+}
+
+#[test]
+fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
+    let doc: Document = serde_json::from_value(json!({
+        "project": {
+            "nodes": [
+                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
+                {"id": "r", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "model": "", "stack": [], "docked": ["s", "d"]},
+                {"id": "s", "kind": "Skill", "name": "보고", "path": "skills/report.md", "model": "", "stack": [], "docked": ["d"]},
+                {"id": "d", "kind": "Docs", "name": "아키텍처", "description": "구조를 바꿀 때 읽는다", "path": "docs\\architecture.md", "model": "", "stack": []}
+            ],
+            "edges": [{"id": "1", "from": "e", "to": "r"}],
+            "scripts": []
+        },
+        "positions": {"e": {"x": 0, "y": 0}, "r": {"x": 0, "y": 0}, "s": {"x": 0, "y": 0}, "d": {"x": 0, "y": 0}},
+        "serial": 1
+    })).unwrap();
+    doc.validate().unwrap();
+    for host in ["r", "s"] {
+        let out = bake(&doc.project, host);
+        assert!(out.issues.is_empty(), "{host}");
+        let refs: Vec<_> = out.slots["references"].iter().map(|i| i.text.clone()).collect();
+        assert!(refs.iter().any(|t| t.contains("아키텍처") && t.contains("docs/architecture.md")), "{host}: {refs:?}");
+    }
+    let files = publish_entries(&doc).unwrap();
+    assert!(!files.iter().any(|f| f.relative.ends_with("architecture.md")), "a docs node has no file of its own");
+
+    for path in ["", "/abs/a.md", "../out.md", "docs/../../x.md"] {
+        let mut data = serde_json::to_value(&doc).unwrap();
+        data["project"]["nodes"][3]["path"] = json!(path);
+        let doc: Document = serde_json::from_value(data).unwrap();
+        assert_eq!(bake(&doc.project, "r").issues.first().map(|i| i.code), Some("DOCS_PATH"), "{path:?}");
+    }
+}
+
+#[test]
+fn schema_errors_name_where_they_are() {
+    let mut data = shared_case_document();
+    data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead"}));
+    let err = serde_json::from_value::<Document>(data).unwrap().validate().unwrap_err();
+    assert_eq!((err.code, err.at.as_str()), ("REFERENCE", "Worker → Lead"));
+    let mut data = shared_case_document();
+    data["project"]["nodes"][2]["docked"] = json!(["m", "m2"]);
+    let err = serde_json::from_value::<Document>(data).unwrap().validate().unwrap_err();
+    assert_eq!((err.code, err.at.as_str()), ("REFERENCE", "Worker · Model 2"));
 }

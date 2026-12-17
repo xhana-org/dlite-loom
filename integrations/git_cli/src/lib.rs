@@ -207,6 +207,26 @@ impl Repository<Path> for GitCli {
         cmd.args(["switch", "-c", name, guard(start)?]);
         listing(cmd).map(drop)
     }
+
+    fn stage(&self, root: &Path, paths: &[&str]) -> Result<()> {
+        let mut cmd = git(root);
+        cmd.args(["add", "-A", "--"]).args(paths);
+        listing(cmd).map(drop)
+    }
+
+    fn unstage(&self, root: &Path, paths: &[&str]) -> Result<()> {
+        // `reset` also empties the index on a branch with no commit yet, where `restore --staged` fails.
+        let mut cmd = git(root);
+        cmd.args(["reset", "-q", "--"]).args(paths);
+        listing(cmd).map(drop)
+    }
+
+    fn commit(&self, root: &Path, message: &str) -> Result<()> {
+        // The message goes in as the value of -m, so it is never read as an option.
+        let mut cmd = git(root);
+        cmd.args(["commit", "-q", "-m", message]);
+        listing(cmd).map(drop)
+    }
 }
 
 /// `# branch.*` headers of `status --porcelain=v2 --branch -z`.

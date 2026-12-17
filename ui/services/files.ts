@@ -14,16 +14,16 @@ export type FileData = {
   positions: Record<string, { x: number; y: number }>;
   serial: number;
 };
-export type Target = { token: string; path: string };
-export const openProject = () =>
-  invoke<(Target & { data: FileData }) | null>("open_project");
-export const saveProject = (token: string | null, data: FileData) =>
-  invoke<Target | null>("save_project", { token, data });
+/** A `.loom` file the user picks, read as a copy (desktop only); null when cancelled. */
+export const importProject = () => invoke<FileData | null>("import_project");
+/** Writes a copy of the project to a `.loom` file the user picks (desktop only); its path, or null when cancelled. */
+export const exportProject = (data: FileData) => invoke<string | null>("export_project", { data });
 
 export type Layout = Pick<FileData, "positions"> & {baseline: FileData["positions"]};
 export const loadLayout = (key:string) => call<[number,Layout | null]>("load_layout",{key});
 export const saveLayout = (key:string, layout:Layout | null, revision:number) => call<number>("save_layout",{key,layout,revision});
 export const loadPreset = (key:string) => call<[number,FileData | null]>("load_preset",{key});
-export const savePreset = (key:string, preset:FileData | null, revision:number) => call<number>("save_preset",{key,preset,revision});
+/** Stores the preset; answers its new revision and whether its skills were published (a bake with issues is not). */
+export const savePreset = (key:string, preset:FileData, revision:number) => call<[number,boolean]>("save_preset",{key,preset,revision});
 
 export const defaultMessageDirectory = () => call<string>("default_message_directory");

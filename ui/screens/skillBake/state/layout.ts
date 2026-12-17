@@ -1,12 +1,11 @@
 import { loadLayout, saveLayout, type FileData, type Layout } from "../../../services/files";
 import { can } from "../../../services/host";
-import { presetId } from "./routingSample";
 
 type Positions = FileData["positions"];
-const identity = (path?:string) => path ? "file:"+path : "preset:"+presetId;
 
-export function layoutSession(initial:Positions, failed:(reason:unknown)=>void) {
-  let key = identity();
+/** Node positions this device moved, kept per preset (`preset:<key>`); `preset` names the one open. */
+export function layoutSession(initial:Positions, preset:()=>string, failed:(reason:unknown)=>void) {
+  const key = () => "preset:"+preset();
   let baseline = initial;
   let version:number|undefined;
   let pending = Promise.resolve();
@@ -26,7 +25,7 @@ export function layoutSession(initial:Positions, failed:(reason:unknown)=>void) 
           const data = queued;
           queued = undefined;
           if (version === undefined) throw "BUSY";
-          version = await saveLayout(key,data,version);
+          version = await saveLayout(key(),data,version);
         }
       } catch (error) {
         queued = undefined;
@@ -35,17 +34,15 @@ export function layoutSession(initial:Positions, failed:(reason:unknown)=>void) 
     })();
   }
 
-  async function restore(data:FileData, path?:string, refresh=false, expected?:number) {
-    const dataset = identity(path);
+  async function restore(data:FileData, refresh=false, expected?:number) {
     if (refresh && expected !== undefined && expected === version) return false;
     const ticket = ++epoch;
     await pending;
-    if (ticket !== epoch || (refresh && dataset !== key)) return false;
+    if (ticket !== epoch) return false;
     try {
-      const [revision,saved] = await loadLayout(dataset);
+      const [revision,saved] = await loadLayout(key());
       if (ticket !== epoch || (refresh && revision === version)) return false;
       if (!refresh) baseline = structuredClone(data.positions);
-      key = dataset;
       version = revision;
       for (const [id,point] of Object.entries(baseline)) {
         if (!data.positions[id]) continue;
@@ -58,15 +55,5 @@ export function layoutSession(initial:Positions, failed:(reason:unknown)=>void) 
     } catch (error) { failed(error); return false; }
   }
 
-  async function saved(path:string, positions:Positions, moved?:Positions) {
-    await pending;
-    if (key !== identity(path)) {
-      const [revision] = await loadLayout(identity(path));
-      version = revision;
-    }
-    key = identity(path);
-    baseline = positions;
-    persist(moved ?? null);
-  }
-  return {persist,restore,saved,flush:() => pending};
+  return {persist,restore,flush:() => pending};
 }

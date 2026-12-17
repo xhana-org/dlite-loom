@@ -7,6 +7,7 @@ import {
   buildFolderItemMenu,
   buildGraphCanvasMenu,
   buildGraphNodeMenu,
+  buildPresetMenu,
   buildSidebarMenu,
   buildTabMenu,
   buildTerminalMenu,
@@ -139,4 +140,16 @@ test("chord labels", () => {
   assert.equal(chordLabel("Mod+Minus"), "Ctrl+-");
   assert.equal(chordLabel("Mod+Digit0"), "Ctrl+0");
   assert.equal(chordLabel("Delete"), "Del");
+});
+
+test("preset menu opens new pipelines and offers .loom copies on the desktop", () => {
+  const calls = [];
+  const handlers = Object.fromEntries(["newPipeline", "importLoom", "exportLoom"].map((k) => [k, () => calls.push(k)]));
+  const desktop = buildPresetMenu({ canManage: true, native: true, handlers });
+  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-loom", "export-loom"]);
+  desktop.forEach((e) => e.run());
+  assert.deepEqual(calls, ["newPipeline", "importLoom", "exportLoom"]);
+  const web = buildPresetMenu({ canManage: false, native: false, handlers });
+  assert.deepEqual(ids(web), ["new-pipeline"]);
+  assert.ok(web[0].disabled);
 });

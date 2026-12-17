@@ -51,6 +51,9 @@ impl Repository<Path> for Fake {
     }
     fn switch(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
     fn create(&self, _: &Path, _: &str, _: &str) -> std::result::Result<(), E> { Ok(()) }
+    fn stage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
+    fn unstage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
+    fn commit(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
 }
 
 fn root() -> PathBuf {
@@ -112,4 +115,11 @@ fn names_are_never_options_and_untracked_only_applies_to_the_worktree() {
     let file = FileRef { path: "f".into(), from: None, untracked: true };
     assert_eq!(bench.patch(&root(), &LayerKey::Unstaged, &file).unwrap().hunks[0].lines[0].kind, "added");
     assert_eq!(bench.patch(&root(), &LayerKey::Staged, &file).unwrap().hunks[0].lines[0].kind, "context");
+}
+
+#[test]
+fn blank_commit_message_is_refused_before_git() {
+    let bench = Workbench::new(Fake::default());
+    assert_eq!(bench.commit(&root(), "  \n ").unwrap_err().code, "GIT_MESSAGE");
+    assert!(bench.commit(&root(), "fix").is_ok());
 }

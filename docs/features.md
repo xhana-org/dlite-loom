@@ -73,11 +73,11 @@
 
 ### 3.4 Git — `ui/services/git.ts`
 
-`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리.
+`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`·`git_stage {root, paths}`·`git_unstage {root, paths}`(paths 없음 = 전체)·`git_commit {root, message}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리, 스테이지·커밋.
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). 프리셋 저장은 스킬 문서를 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 `agent_entry_point`가 가리키는 엔트리다.
+`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서를 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 `agent_entry_point`가 가리키는 엔트리다.
 
 ### 3.6 사용량·설정
 
@@ -105,7 +105,7 @@
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `open_project`·`save_project`·`export_bundle`, `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기)·`export_bundle`, `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 

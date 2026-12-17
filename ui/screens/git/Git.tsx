@@ -1,9 +1,14 @@
-import { Dropdown } from "../../shared/components/Dropdown";
+import Check from "@lucide/solid/icons/check";
+import FolderOpen from "@lucide/solid/icons/folder-open";
+import GitBranch from "@lucide/solid/icons/git-branch";
+import GitBranchPlus from "@lucide/solid/icons/git-branch-plus";
+import RotateCw from "@lucide/solid/icons/rotate-cw";
+import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
+import { Dropdown } from "../../shared/components/Dropdown";
 import { can } from "../../services/host";
 import {
-  createBranch, gitOverview, openGitFolder, setGitBase, switchBranch,
+  commitStaged, createBranch, gitOverview, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview, type GitProblem,
 } from "../../services/git";
 import { asProblem, problemText } from "../../shared/gitFormat";
@@ -17,26 +22,39 @@ const EMPTY:GitOverview = {
   base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false,
 };
 
-/** Local git of the shown workspace's folder (or the saved working folder when the workspace has
- * none): the user picks the folder, the working branch and the base. */
-export function Git(props:{active:boolean; folder:string|null; workspace:string; chooseFolder:(folder:string)=>void}) {
+/** Local git of the workspace picked in the sidebar: the user switches or creates the working
+ * branch and picks the base the stack is measured against. */
+export function Git(props:{active:boolean; folder:string|null}) {
   const [overview,setOverview] = createSignal<GitOverview|null>(null);
   const [revision,setRevision] = createSignal(0);
   const [problem,setProblem] = createSignal<GitProblem|null>(null);
   const [busy,setBusy] = createSignal(false);
-  const [target,setTarget] = createSignal("");
+  const [creating,setCreating] = createSignal(false);
   const [name,setName] = createSignal("");
   const [start,setStart] = createSignal("");
+  const [message,setMessage] = createSignal("");
   // A latch read in the same tick as it is set, so it lives outside signals (SUI 1.1).
   let working = false;
   // A refresh asked for while another request runs (say, the workspace changed): run it after.
   let again = false;
+  let nameInput:HTMLInputElement|undefined;
+  let body:HTMLDivElement|undefined;
+  // The bar sticks on top; an open file's row sticks right under it, at its measured height.
+  const sticky = new ResizeObserver(([entry])=>{
+    body?.style.setProperty("--git-sticky", (entry?.borderBoxSize[0]?.blockSize ?? 0) + "px");
+  });
+  onSettled(()=>()=>sticky.disconnect());
 
   const locals = createMemo(()=>overview()?.branches.filter(b=>!b.remote) ?? [],{name:"Git.locals"});
   const remotes = createMemo(()=>overview()?.branches.filter(b=>b.remote) ?? [],{name:"Git.remotes"});
+  const head = () => overview()?.head;
+  const root = () => overview()?.root ?? "";
+  const rootName = () => root().split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const manage = () => can("manage");
 
+  /** A poll that read the same repository state changes nothing on screen. */
   function show(next:GitOverview|null) {
-    setOverview(()=>next);
+    if(JSON.stringify(next)!==JSON.stringify(overview()))setOverview(()=>next);
     setRevision(n=>n+1);
   }
   /** Runs one git request at a time; a refusal shows git's message and keeps the last stack. */
@@ -56,7 +74,9 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
     return true;
   }
   async function refresh(quiet=false) {
-    if(!await act(()=>gitOverview(props.folder),quiet))again = true;
+    const folder = props.folder;
+    if(!folder){ show(null); setProblem(()=>null); return; }
+    if(!await act(()=>gitOverview(folder),quiet))again = true;
   }
 
   onSettled(()=>{
@@ -65,84 +85,121 @@ export function Git(props:{active:boolean; folder:string|null; workspace:string;
     },POLL_MS);
     return ()=>clearInterval(clock);
   });
-  // Switching workspaces (or their folder) shows that folder's repository.
+  // The sidebar's workspace (or its folder) changing shows that folder's repository.
   createEffect(()=>[props.active, props.folder] as const, ([active])=>{
     if(active)void refresh();
   });
 
-  /** The picked folder becomes the workspace's folder; without one it is the saved working folder. */
-  async function pick() {
-    const folder = (await pickWorkspaceFolder().catch(()=>null))?.[0];
-    if(!folder)return;
-    if(props.workspace)props.chooseFolder(folder);
-    else void act(()=>openGitFolder(folder));
+  function switchTo(branch:string) {
+    const r = root();
+    if(r && branch && branch!==head()?.branch)void act(()=>switchBranch(r,branch));
   }
-  function root() { return overview()?.root ?? ""; }
   function chooseBase(value:string) {
     const r = root();
-    if(r && can("manage"))void act(()=>setGitBase(r,value||null));
+    if(r && manage())void act(()=>setGitBase(r,value||null));
   }
-  function switchTo() {
-    const r = root(), branch = target();
-    if(r && branch)void act(()=>switchBranch(r,branch)).then(()=>setTarget(()=>""));
+  const staged = () => overview()?.layers.some(l=>l.key.kind==="staged") ?? false;
+  function move(to:"stage"|"unstage", paths:string[]) {
+    const r = root();
+    if(r && manage())void act(()=>(to==="stage" ? stageFiles : unstageFiles)(r,paths));
   }
-  function create() {
-    const r = root(), branch = name().trim(), from = start() || overview()?.head.branch || overview()?.head.oid || "";
-    if(r && branch && from)void act(()=>createBranch(r,branch,from)).then(()=>{ if(!problem())setName(()=>""); });
+  async function commit() {
+    const r = root(), text = message().trim();
+    if(!r || !text || !staged() || !manage())return;
+    await act(()=>commitStaged(r,text));
+    if(!problem())setMessage(()=>"");
+  }
+  function openCreate(next:boolean) {
+    setCreating(()=>next);
+    if(next)queueMicrotask(()=>nameInput?.focus());
+    else { setName(()=>""); setStart(()=>""); }
+  }
+  async function create() {
+    const r = root(), branch = name().trim(), from = start() || head()?.branch || head()?.oid || "";
+    if(!r || !branch || !from)return;
+    await act(()=>createBranch(r,branch,from));
+    if(!problem())openCreate(false);
   }
 
   return <div class={css.screen}>
     <Show when={can("view")} fallback={<p class={css.empty}>이 기기에는 Git 화면을 볼 권한이 없어요.</p>}>
-      <div class={css.settings}>
-        <label>작업 폴더 <span class={css.track}>{props.workspace ? "· " + props.workspace + (props.folder ? "" : " (폴더 없음, 마지막 저장소)") : ""}</span></label>
-        <div class={css.row}>
-          <span class={css.path} data-tip={overview()?.root ?? ""}>{overview()?.root ?? "아직 고르지 않았어요"}</span>
-          <Show when={can("manage")}><button disabled={busy()} onClick={()=>void pick()}>폴더 선택</button></Show>
-          <button disabled={busy() || !overview()} onClick={()=>void refresh()}>새로 고침</button>
-        </div>
-        <Show when={overview()}>
-          <label>작업 브랜치</label>
-          <div class={css.row}>
-            <strong>{overview()?.head.branch ?? "브랜치 없음 (detached " + (overview()?.head.oid?.slice(0,7) ?? "") + ")"}</strong>
-            <Show when={overview()?.head.upstream}>
-              <span class={css.track}>{overview()?.head.upstream} 기준 ↑{overview()?.head.ahead ?? 0} ↓{overview()?.head.behind ?? 0}</span>
+     <div ref={el=>{ body = el; }} class={css.body}>
+      <Show when={overview()} fallback={
+        <p class={css.empty}>{props.folder ? busy() ? "" : "Git 저장소가 아니에요" : "사이드바에서 워크스페이스를 고르세요"}</p>}>
+        <header ref={el=>{ sticky.disconnect(); sticky.observe(el); }} class={css.header}>
+          <div class={css.bar}>
+            <span class={css.project} data-tip={root()}><FolderOpen aria-hidden="true"/>{rootName()}</span>
+            <span class={css.divider} aria-hidden="true"/>
+            <GitBranch class={css.branchIcon} aria-hidden="true"/>
+            <Dropdown data-dropdown="quiet" class={css.branch} aria-label="작업 브랜치" disabled={!manage() || busy()}
+              onChange={e=>switchTo(e.currentTarget.value)}>
+              <Show when={!head()?.branch}>
+                <option value="" selected>{head()?.oid?.slice(0,7) ?? "브랜치 없음"}</option>
+              </Show>
+              <For each={locals()} keyed={b=>b.name}>{b=>
+                <option value={b().name} selected={b().current}>{b().name}</option>}
+              </For>
+            </Dropdown>
+            <Show when={head()?.upstream && (head()?.ahead || head()?.behind)}>
+              <span class={css.sync} data-tip={head()?.upstream ?? ""}>
+                <Show when={head()?.ahead}>↑{head()?.ahead}</Show>
+                <Show when={head()?.behind}> ↓{head()?.behind}</Show>
+              </span>
             </Show>
-            <Dropdown disabled={!can("manage")} aria-label="전환할 브랜치" value={target()} onChange={e=>setTarget(()=>e.currentTarget.value)}>
-              <option value="">다른 브랜치…</option>
-              <For each={locals().filter(b=>!b.current)}>{b=><option value={b.name}>{b.name}</option>}</For>
-            </Dropdown>
-            <button disabled={!can("manage") || busy() || !target()} onClick={switchTo}>전환</button>
+            <Show when={manage()}>
+              <form class={css.commit} onSubmit={e=>{ e.preventDefault(); void commit(); }}>
+                <input class={css.message} aria-label="커밋 메시지" spellcheck={false} autocomplete="off"
+                  placeholder={staged() ? "커밋 메시지" : "스테이징된 변경이 없어요"} value={message()}
+                  onInput={e=>setMessage(()=>e.currentTarget.value)}/>
+                <button type="submit" class={css.commitButton} disabled={busy() || !staged() || !message().trim()}>Commit</button>
+              </form>
+            </Show>
+            <div class={css.tools}>
+              <Show when={manage()}>
+                <button type="button" class={css.tool} aria-label="새 브랜치" data-tip="새 브랜치"
+                  aria-pressed={creating() ? "true" : "false"} onClick={()=>openCreate(!creating())}>
+                  <GitBranchPlus aria-hidden="true"/>
+                </button>
+              </Show>
+              <button type="button" class={css.tool} aria-label="새로 고침" data-tip="새로 고침"
+                disabled={busy()} onClick={()=>void refresh()}>
+                <RotateCw aria-hidden="true" class={busy() ? css.spinning : undefined}/>
+              </button>
+            </div>
           </div>
-          <label>새 브랜치</label>
-          <div class={css.row}>
-            <input disabled={!can("manage")} aria-label="새 브랜치 이름" placeholder="이름" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
-              onKeyDown={e=>{ if(e.key==="Enter")create(); }}/>
-            <Dropdown disabled={!can("manage")} aria-label="시작점" value={start()} onChange={e=>setStart(()=>e.currentTarget.value)}>
-              <option value="">현재 위치에서</option>
-              <For each={[...locals(),...remotes()]}>{b=><option value={b.name}>{b.name}</option>}</For>
-            </Dropdown>
-            <button disabled={!can("manage") || busy() || !name().trim()} onClick={create}>만들고 전환</button>
-          </div>
-          <label>기준</label>
-          <div class={css.row}>
-            <Dropdown disabled={!can("manage")} aria-label="기준 브랜치" value={overview()?.base_chosen ? overview()?.base ?? "" : ""} onChange={e=>chooseBase(e.currentTarget.value)}>
-              <option value="">{overview()?.head.upstream ? "자동 (upstream " + overview()?.head.upstream + ")" : "없음"}</option>
-              <For each={[...locals(),...remotes()].filter(b=>!b.current)}>{b=><option value={b.name}>{b.name}</option>}</For>
-            </Dropdown>
-            <span class={css.track}>이 브랜치에 없는 커밋이 위로 쌓여요</span>
-          </div>
-        </Show>
-      </div>
+          <Show when={creating()}>
+            <form class={css.create} onSubmit={e=>{ e.preventDefault(); void create(); }}>
+              <input ref={el=>{ nameInput = el; }} class={css.name} aria-label="새 브랜치 이름" placeholder="새 브랜치 이름"
+                spellcheck={false} autocomplete="off" value={name()} onInput={e=>setName(()=>e.currentTarget.value)}
+                onKeyDown={e=>{ if(e.key==="Escape")openCreate(false); }}/>
+              <Dropdown data-dropdown="quiet" aria-label="시작점" value={start()} onChange={e=>setStart(()=>e.currentTarget.value)}>
+                <option value="">{head()?.branch ?? "현재 위치"}에서</option>
+                <For each={[...locals(),...remotes()].filter(b=>!b.current)}>{b=><option value={b.name}>{b.name}에서</option>}</For>
+              </Dropdown>
+              <button type="submit" class={css.confirm} aria-label="만들고 전환" data-tip="만들고 전환" disabled={busy() || !name().trim()}>
+                <Check aria-hidden="true"/>
+              </button>
+              <button type="button" class={css.tool} aria-label="닫기" onClick={()=>openCreate(false)}>
+                <X aria-hidden="true"/>
+              </button>
+            </form>
+          </Show>
+        </header>
+      </Show>
       <Show when={problem()}>
-        <div class={css.notice} role="alert">
-          <span class={css.problem}>{problemText(problem())}</span>
-          <button onClick={()=>setProblem(()=>null)}>×</button>
+        <div class={css.lane}>
+          <div class={css.notice} role="alert">
+            <span class={css.problem}>{problemText(problem())}</span>
+            <button type="button" class={css.tool} aria-label="닫기" onClick={()=>setProblem(()=>null)}><X aria-hidden="true"/></button>
+          </div>
         </div>
       </Show>
-      <Show when={overview()} fallback={<p class={css.empty}>폴더 선택을 눌러 Git 저장소(또는 그 안의 폴더)를 고르세요.</p>}>
+      <Show when={overview()}>
         {/* Not keyed: a refresh keeps the open floors and files. */}
-        {_=><Stack overview={overview() ?? EMPTY} revision={revision()}/>}
+        {_=><Stack overview={overview() ?? EMPTY} revision={revision()} canChooseBase={manage() && !busy()} chooseBase={chooseBase}
+          move={manage() ? move : undefined}/>}
       </Show>
+     </div>
     </Show>
   </div>;
 }

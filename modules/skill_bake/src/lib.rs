@@ -22,7 +22,7 @@ pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Project};
 pub use output::{Output, SlotItem};
-pub use project_file::{Document, Layout, Layouts, VERSION};
+pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
 pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, templates};
 
 /// The document of node `id`, with the items each auto slot holds and the issues found on the way.

@@ -375,3 +375,33 @@ export const FOLDER_EMPTY_SPECS: Record<
     run: canPaste ? () => handlers.paste() : undefined,
   }),
 };
+
+// ── 스킬 베이크 프리셋(그래프 툴바 ⋯ 메뉴) ────────────────────────────────────────
+
+/** 프리셋 ⋯ 메뉴가 부리는 기능 — PresetTools.tsx가 fileSession으로 구현해 넘긴다. 새 파이프라인과 가져오기는
+ * 지금 프리셋을 저장한 뒤 새 프리셋으로 연다. */
+export interface PresetMenuHandlers {
+  newPipeline: () => void;
+  importLoom: () => void;
+  exportLoom: () => void;
+}
+
+export type PresetMenuItemId = "new-pipeline" | "import-loom" | "export-loom";
+
+export interface PresetMenuContext {
+  /** 프리셋을 바꿀 권한이 있는지. */
+  canManage: boolean;
+  /** 데스크톱 파일 대화상자를 쓸 수 있는지(.loom 가져오기·내보내기). */
+  native: boolean;
+  handlers: PresetMenuHandlers;
+}
+
+export const PRESET_ITEM_SPECS: Record<PresetMenuItemId, (ctx: PresetMenuContext) => ContextMenuEntry | null> = {
+  "new-pipeline": ({ canManage, handlers }) => ({
+    id: "new-pipeline", label: "새 파이프라인", disabled: !canManage, run: handlers.newPipeline,
+  }),
+  "import-loom": ({ native, canManage, handlers }) =>
+    !native ? null : { id: "import-loom", label: ".loom 가져오기…", disabled: !canManage, run: handlers.importLoom },
+  "export-loom": ({ native, handlers }) =>
+    !native ? null : { id: "export-loom", label: ".loom 내보내기…", run: handlers.exportLoom },
+};

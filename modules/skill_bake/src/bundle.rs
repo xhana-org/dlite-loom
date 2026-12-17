@@ -115,8 +115,8 @@ pub fn plan_export(data: &Document) -> ExportPlan {
     let p = &data.project;
     let mut entries = Vec::new();
     let mut emitted_skills = std::collections::HashSet::new();
-    // Model and Script nodes do not have documents of their own; docked skills are isolated per host.
-    for n in p.nodes.iter().filter(|n| n.kind != "Model" && n.kind != "Script" && !is_skill(&n.kind)) {
+    // Model, Script and Docs nodes do not have documents of their own; docked skills are isolated per host.
+    for n in p.nodes.iter().filter(|n| !matches!(n.kind.as_str(), "Model" | "Script" | "Docs") && !is_skill(&n.kind)) {
         let result = bake(p, &n.id);
         entries.push(Entry {
             id: n.id.clone(),
@@ -187,7 +187,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
     let error = if entries.is_empty() {
         Some("EMPTY")
     } else {
-        data.validate().err()
+        data.check().err()
     };
     ExportPlan { entries, error }
 }

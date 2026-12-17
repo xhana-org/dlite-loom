@@ -5,6 +5,7 @@ use crate::instructions::{Instruction, instructions};
 use crate::model::{Node, Project, is_skill};
 use crate::output::Output;
 use std::collections::HashSet;
+use std::path::{Component, Path};
 
 /// A peer as its entries head it: its name, and its role key when it has one.
 pub(crate) struct PeerName {
@@ -98,6 +99,11 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
                 let path = node.skill_path(skill).display().to_string().replace('\\', "/");
                 slots.references.push(Listed::of(document(skill, path), skill));
             }
+            // A project document, listed by its path from the project root; nothing is written for it.
+            Some(doc) if doc.kind == "Docs" => match project_path(&doc.path) {
+                Some(path) => slots.references.push(Listed::of(document(doc, path), doc)),
+                None => out.issue("DOCS_PATH", &doc.name, i + 1, 1),
+            },
             Some(_) => {}
             None => out.issue("DOCK", id, i + 1, 1),
         }
@@ -108,6 +114,12 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         .map(|Instruction { kind, text, target }| Listed { entry: Entry::Instruction(text), target, kind: Some(kind.to_owned()) })
         .collect();
     slots
+}
+
+/// A path inside the project, written with `/`: relative, not empty, never leaving the project root.
+fn project_path(path: &Path) -> Option<String> {
+    let inside = !path.as_os_str().is_empty() && path.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    inside.then(|| path.display().to_string().replace('\\', "/"))
 }
 
 fn document(target: &Node, path: String) -> Entry {

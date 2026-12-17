@@ -85,7 +85,7 @@ struct FrameArgs {
 struct SavePreset {
     revision: u64,
     key: String,
-    preset: Option<skill_bake::Document>,
+    preset: skill_bake::Document,
 }
 
 #[derive(Deserialize)]
@@ -178,6 +178,20 @@ struct Create {
     root: PathBuf,
     branch: String,
     start: String,
+}
+
+/// Files to stage or unstage; none means every change.
+#[derive(Deserialize)]
+struct Paths {
+    root: PathBuf,
+    #[serde(default)]
+    paths: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct CommitArgs {
+    root: PathBuf,
+    message: String,
 }
 
 #[derive(Deserialize)]
@@ -461,27 +475,27 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "load_preset" => {
             let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
-            done(core.presets.read(|| {
-                let preset = loom_file::read_app_json::<Option<skill_bake::Document>>(&source)?;
-                if let Some(doc) = &preset {
-                    doc.validate()?;
-                }
-                Ok(preset)
-            }))
+            done(core.presets.read(|| loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::check)))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;
             let source = core.data().preset_source(&a.key);
             let published = core.data().preset_published(&a.key);
-            changed(core, "presets-changed", core.presets.commit(a.revision, || match a.preset {
-                Some(preset) => {
-                    preset.validate()?;
-                    let files = skill_bake::publish_entries(&preset)?;
+            // The source is kept whenever its schema holds; the published skills follow only a clean bake.
+            // A schema error names where it is, so the editor can say what could not be saved.
+            a.preset.validate().map_err(|e| json!(e))?;
+            let mut publishable = false;
+            let revision = core.presets.commit(a.revision, || {
+                loom_file::write_project(&source, skill_bake::VERSION, &a.preset)?;
+                if let Ok(files) = skill_bake::publish_entries(&a.preset) {
                     loom_file::write_published(&published, files)?;
-                    loom_file::write_app_json(&source, &preset)
+                    publishable = true;
                 }
-                None => loom_file::remove_preset_files(&source, &published),
-            }))
+                Ok(())
+            });
+            let revision = revision.map_err(|e| json!(e))?;
+            core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
+            ok((revision, publishable))
         }
         "usage_history" => done(core.data().access(Record::ModelUsage, loom_file::read_app_json::<UsageHistory>)),
         "save_usage_history" => {
@@ -728,6 +742,27 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 core.git.overview(&a.root, &git_view(core)?)
             })())
         }
+        "git_stage" => {
+            let a: Paths = args(a)?;
+            done((|| {
+                core.git.stage(&a.root, &a.paths)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+        "git_unstage" => {
+            let a: Paths = args(a)?;
+            done((|| {
+                core.git.unstage(&a.root, &a.paths)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+        "git_commit" => {
+            let a: CommitArgs = args(a)?;
+            done((|| {
+                core.git.commit(&a.root, &a.message)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
 
         // Pairing, from a device not signed in yet.
         "pair_claim" => {
@@ -843,7 +878,7 @@ mod tests {
         assert_eq!(crate::access("pair_claim"), Some(Access::Public));
         assert_eq!(crate::access("push_test"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
-        for native in ["open_project", "save_project", "export_bundle", "run_script", "pick_script", "import_script",
+        for native in ["import_project", "export_project", "export_bundle", "run_script", "pick_script", "import_script",
             "import_documents", "inspect_files", "workspace_pick_folder", "save_window"] {
             assert_eq!(crate::access(native), None, "{native}");
         }

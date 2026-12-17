@@ -10,6 +10,7 @@ import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
 import type { Edge } from "../../../services/bake";
 import { AddNodeDialog } from "./AddNodeDialog";
+import { PresetTools } from "./PresetTools";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import Plus from "@lucide/solid/icons/plus";
 import * as css from "./Graph.css";
@@ -31,7 +32,7 @@ function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 /** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. */
-const addable = ["Role", "Skill", "SharedSkill", "Model", "Script"] as const;
+const addable = ["Role", "Skill", "SharedSkill", "Docs", "Model", "Script"] as const;
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
@@ -404,6 +405,7 @@ export function Graph(props: { edit: (id: string) => void }) {
         <button class={css.tool} onClick={fit} title="전체 노드를 중앙에 맞추기"><Crosshair />리셋</button>
         <span class={css.grow} />
         <button class={css.tool} aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus />노드 추가</button>
+        <PresetTools tool={css.tool} />
       </div>
       <Show when={adding()}>
         <AddNodeDialog kinds={addable} add={menuHandlers.add} close={() => setAdding(false)} />

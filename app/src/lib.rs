@@ -84,19 +84,14 @@ fn save_size(app: &tauri::AppHandle, window: &tauri::Window) {
 }
 
 #[tauri::command]
-async fn open_project(
-    files: tauri::State<'_, loom_file::Files>,
-) -> Result<Option<loom_file::Selection<skill_bake::Document>>, &'static str> {
-    files.open(skill_bake::VERSION, skill_bake::Document::validate)
+async fn import_project() -> Result<Option<skill_bake::Document>, &'static str> {
+    loom_file::import_project(skill_bake::VERSION, skill_bake::Document::check)
 }
 
 #[tauri::command]
-async fn save_project(
-    files: tauri::State<'_, loom_file::Files>,
-    token: Option<String>,
-    data: skill_bake::Document,
-) -> Result<Option<loom_file::Selection<()>>, &'static str> {
-    files.save(token, data, skill_bake::VERSION, skill_bake::Document::validate)
+async fn export_project(data: skill_bake::Document) -> Result<Option<std::path::PathBuf>, &'static str> {
+    data.check()?;
+    loom_file::export_project(&data, skill_bake::VERSION)
 }
 
 #[tauri::command]
@@ -226,13 +221,12 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .manage(loom_file::Files::default())
         .invoke_handler(tauri::generate_handler![
             local_session,
             quit_app,
             quit_cancelled,
-            open_project,
-            save_project,
+            import_project,
+            export_project,
             export_bundle,
             import_script,
             pick_script,

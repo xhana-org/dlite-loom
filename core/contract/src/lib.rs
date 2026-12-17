@@ -569,7 +569,8 @@ pub enum GitError<S> {
     Failed,
 }
 
-/// A local repository that can be read and whose branches can be switched or created.
+/// A local repository that can be read, whose branches can be switched or created, and whose
+/// index can be staged, unstaged and committed.
 /// `P` is the folder type; every call after `root` takes the root it returned.
 pub trait Repository<P: ?Sized> {
     type Text: AsRef<str>;
@@ -592,6 +593,13 @@ pub trait Repository<P: ?Sized> {
     fn switch(&self, root: &P, branch: &str) -> Result<(), GitError<Self::Text>>;
     /// Creates `name` at `start` and switches to it.
     fn create(&self, root: &P, name: &str, start: &str) -> Result<(), GitError<Self::Text>>;
+    /// Stages the working-tree changes of `paths` (repository-relative, taken literally),
+    /// untracked files and deletions included; no paths stages every change.
+    fn stage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
+    /// Takes `paths` back out of the index; no paths unstages everything.
+    fn unstage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
+    /// Commits the index with `message`; git refuses an empty index or message.
+    fn commit(&self, root: &P, message: &str) -> Result<(), GitError<Self::Text>>;
 }
 
 /// User settings as typed values. core/policy owns their defaults, limits and file

@@ -55,16 +55,6 @@ pub fn write_published(
     Ok(())
 }
 
-pub fn remove_preset_files(source: &Path, published: &Path) -> Result<(), &'static str> {
-    if source.exists() {
-        fs::remove_file(source).map_err(|_| "WRITE")?;
-    }
-    if published.exists() {
-        fs::remove_dir_all(published).map_err(|_| "WRITE")?;
-    }
-    Ok(())
-}
-
 pub fn write_bundle(files: Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>) -> Result<Option<PathBuf>, &'static str> {
     let Some(parent) = rfd::FileDialog::new().pick_folder() else {
         return Ok(None);

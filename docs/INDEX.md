@@ -34,7 +34,7 @@
         /terminal : 터미널 탭 화면(TerminalSurface.tsx)
         /grid : 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
         /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, agentRegistry.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts)
-    /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, FileBar.tsx, Divider.tsx, workspaceParts.css.ts)
+    /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, Divider.tsx, workspaceParts.css.ts)
         /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, ports.ts)
         /inspector : 선택 노드 속성·모델·통신·스크립트 편집(Inspector.tsx, Models.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx, Scripts.tsx)
         /document : 문서·코드·카탈로그 편집(Document.tsx, Code.tsx, Catalog.tsx, askAi.ts)

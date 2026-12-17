@@ -261,13 +261,8 @@ export function MainShell() {
   });
 
   const editing = () => screen() === "bake";
-  let quitPrompt: HTMLDialogElement | undefined;
-  onSettled(() => startFileSession());
-  onSettled(() => subscribe(() => watchQuit(() => {
-    if (fileSession.locked() || quitPrompt?.open) return;
-    if (fileSession.dirty()) quitPrompt?.showModal();
-    else void fileSession.exitWindow().catch(() => fileSession.fail("IPC"));
-  }), () => fileSession.fail("IPC")));
+  startFileSession();
+  onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
   onSettled(() => startSettings());
   onSettled(() => startUserActivity());
   onSettled(() => offerInstall());
@@ -382,8 +377,7 @@ export function MainShell() {
           </Show>
         </div>
         <div hidden={screen() !== "git"} class={css.sessionPane}>
-          <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} workspace={picked()?.workspace.name ?? ""}
-            chooseFolder={folder => { const ws = picked()?.workspace; if (ws) change(l => tabs.setFolder(l, ws.id, folder)); }} /></Firewall>
+          <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} /></Firewall>
         </div>
         <Show when={editing()}>
           <SkillBake />
@@ -391,20 +385,6 @@ export function MainShell() {
       </div>
     </div>
     <Firewall label="사용량"><StatusBar /></Firewall>
-    <dialog ref={quitPrompt} class={css.quitPrompt} aria-label="종료 확인" onCancel={fileSession.stay}>
-      <p>변경 사항을 저장하고 종료할까요?</p>
-      <div class={css.quitActions}>
-        <button onClick={() => { quitPrompt?.close(); fileSession.stay(); }}>취소</button>
-        <button onClick={() => {
-          quitPrompt?.close();
-          void fileSession.exitWindow().catch(() => fileSession.fail("IPC"));
-        }}>버리고 종료</button>
-        <button onClick={() => {
-          quitPrompt?.close();
-          void fileSession.run("save", false, true);
-        }}>저장 후 종료</button>
-      </div>
-    </dialog>
     <Firewall label="다이얼로그"><Dialog /></Firewall>
     <FolderPicker />
     <Tooltip />

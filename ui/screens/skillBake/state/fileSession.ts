@@ -1,185 +1,177 @@
-import { action, createEffect, createMemo, createRoot, createSignal } from "solid-js";
-import { openProject, saveProject, type FileData, type Target } from "../../../services/files";
-import { watchRecord } from "../../../services/host";
-import { native, quitApp, quitCancelled } from "../../../services/native";
+import { createEffect, createSignal, onSettled } from "solid-js";
+import { exportProject, importProject, type FileData } from "../../../services/files";
+import { can, watchRecord } from "../../../services/host";
+import { quitApp, quitCancelled } from "../../../services/native";
 import { layoutSession } from "./layout";
 import { routingSample } from "./routingSample";
 import { work as w } from "./workspaceStore";
 
-export type Replacement = "open" | "routing";
-export type Operation = Replacement | "save" | "saveAs";
+// The preset is saved when an edit is committed: a text field losing focus, or any other change
+// (graph actions, pickers) at once. Saves run one after another; each saves only if still behind.
 
-const write = action(function* (
-  token: string | null,
-  data: ReturnType<typeof w.capture>,
-) {
-  return (yield saveProject(token, data)) as Target | null;
-});
+/** What went wrong: a code, where it is (a schema error names its node, script or edge), and whether the preset was left unsaved. */
+export type Problem = { code: string; at?: string; unsaved?: boolean };
 
-const [target, setTarget] = createSignal<Target | null>(null);
-const [saved, setSaved] = createSignal(0);
-const [savedLayout, setSavedLayout] = createSignal(0);
-const [busy, setBusy] = createSignal(false);
-const [confirm, setConfirm] = createSignal<Replacement | null>(null);
-const [error, setError] = createSignal<unknown>();
+const [saving, setSaving] = createSignal(false);
+const [published, setPublished] = createSignal(true);
+const [error, setError] = createSignal<Problem>();
 const [exportData, setExportData] = createSignal<FileData | null>(null);
-const dirty = createMemo(() => w.state.revision !== saved(), {
-  name: "fileSession.dirty",
-});
 
-let locked = false;
-let stopSession: (() => void) | undefined;
+/** The revision last stored. A load starts at revision 0; `-1` marks loaded content not stored yet. */
+let savedRevision = 0;
+let chain = Promise.resolve();
+let exiting = false;
 
-const layouts = layoutSession(w.positions(), reason => {
-  setError(() => reason === "STALE" ? "LAYOUT_STALE" : reason);
-  if (reason === "STALE") void refreshLayout();
+const dirty = () => w.state.revision !== savedRevision;
+
+function problem(failure: unknown, unsaved = false): Problem {
+  if (typeof failure === "string") return { code: failure, unsaved };
+  if (failure && typeof failure === "object" && "code" in failure && typeof failure.code === "string")
+    return { code: failure.code, at: "at" in failure && typeof failure.at === "string" ? failure.at : undefined, unsaved };
+  return { code: "IPC", unsaved };
+}
+
+/** A text field, whose edit is committed when it loses focus. */
+const textField = (el: unknown) =>
+  el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
+
+async function save() {
+  if (!can("manage") || w.state.opening || !dirty()) return;
+  const revision = w.state.revision;
+  const generation = w.state.generation;
+  setSaving(() => true);
+  try {
+    const clean = await w.saveUserPreset();
+    if (generation === w.state.generation) savedRevision = revision;
+    setPublished(() => clean);
+    setError(() => undefined);
+  } catch (failure) {
+    setError(() => problem(failure, true));
+    throw failure;
+  } finally {
+    setSaving(() => false);
+  }
+}
+
+/** Queues a save behind the one running. */
+function commit() {
+  const run = chain.then(save);
+  chain = run.catch(() => {});
+  return run;
+}
+
+const layouts = layoutSession(w.positions(), w.presetKey, failure => {
+  setError(() => problem(failure === "STALE" ? "LAYOUT_STALE" : failure));
+  if (failure === "STALE") void refreshLayout();
 });
 
 async function refreshLayout(version?: number, initial = false) {
   if (w.state.opening) return;
   const data = w.capture();
   const generation = w.state.generation;
-  if (await layouts.restore(data, target()?.path, !initial, version) && generation === w.state.generation)
+  if (await layouts.restore(data, !initial, version) && generation === w.state.generation)
     w.restorePositions(data.positions);
 }
 
+/** Loads the stored preset when another device saved it; `discard` drops unsaved edits here. */
 async function refreshPreset(version?: number, discard = false) {
   const generation = w.state.generation;
-  if (target()) return;
   const revision = w.state.revision;
   try {
     const loaded = await w.loadUserPreset(
-      () => !target() && !w.state.opening &&
-        generation === w.state.generation && revision === w.state.revision && (discard || !dirty()),
+      () => !w.state.opening && generation === w.state.generation && revision === w.state.revision && (discard || !dirty()),
       version,
     );
     if (loaded) {
-      setSaved(() => 0);
+      savedRevision = 0;
       setError(() => undefined);
       await refreshLayout(undefined, true);
     }
-  } catch (reason) {
-    setError(() => reason);
+  } catch (failure) {
+    setError(() => problem(failure));
   }
 }
 
-async function exitWindow() {
-  await layouts.flush();
-  await quitApp();
-}
-
-const stay = () => void quitCancelled().catch(() => {});
-
-async function run(op: Operation, approved = false, exit = false) {
-  if (locked || (!native && op !== "routing")) return;
+/** Opens `next` (a `.loom` copy or the bundled pipeline) as a new preset once the open one is stored.
+ * If that save fails, nothing opens and the save's error says where. */
+async function openNew(next: () => Promise<FileData | null>) {
+  if (!can("manage") || w.state.opening) return;
+  try { await commit(); } catch { return; }
   setError(() => undefined);
-  if (op !== "save" && op !== "saveAs" && dirty() && !approved) {
-    setConfirm(() => op);
-    return;
-  }
-  setConfirm(() => null);
-  locked = true;
-  setBusy(() => true);
-  const revision = w.state.revision;
+  w.opening(true);
   try {
-    if (op === "routing") {
-      w.opening(true);
-      const data = routingSample();
-      if (!await layouts.restore(data)) return;
-      w.load(data);
-      setSavedLayout(() => w.state.layoutRevision);
-      setTarget(() => null);
-      setSaved(() => 0);
-    } else if (op === "open") {
-      w.opening(true);
-      const result = await openProject();
-      if (!result) return;
-      if (revision !== w.state.revision) {
-        setError(() => "CONFLICT");
-        return;
-      }
-      if (!await layouts.restore(result.data, result.path)) return;
-      w.load(result.data);
-      setSavedLayout(() => w.state.layoutRevision);
-      setTarget(() => ({ path: result.path, token: result.token }));
-      setSaved(() => 0);
-    } else {
-      const data = w.capture();
-      const layoutRevision = w.state.layoutRevision;
-      const result = await write(
-        op === "save" ? (target()?.token ?? null) : null,
-        data,
-      );
-      if (!result) { if (exit) stay(); return; }
-      await layouts.saved(
-        result.path,
-        data.positions,
-        layoutRevision === w.state.layoutRevision ? undefined : w.positions(),
-      );
-      setTarget(() => result);
-      setSaved(() => revision);
-      setSavedLayout(() => layoutRevision);
-      if (exit && revision === w.state.revision) await exitWindow();
-    }
-  } catch (reason) {
-    if (exit) stay();
-    setError(() => (typeof reason === "string" ? reason : "IPC"));
+    const data = await next();
+    if (!data) return;
+    w.openNewPreset(data);
+    await layouts.restore(w.capture());
+    savedRevision = -1;
+  } catch (failure) {
+    setError(() => problem(failure));
+    return;
   } finally {
-    if (op === "open" || op === "routing") w.opening(false);
-    locked = false;
-    setBusy(() => false);
+    w.opening(false);
+  }
+  await commit().catch(() => {});
+}
+
+/** Writes a `.loom` copy of the pipeline. */
+async function exportLoom() {
+  setError(() => undefined);
+  try { await exportProject(w.capture()); }
+  catch (failure) { setError(() => problem(failure)); }
+}
+
+/** Quits once pending edits are stored; a failed save keeps the window open with its error shown. */
+async function exitWindow() {
+  if (exiting) return;
+  exiting = true;
+  try {
+    await commit();
+    await layouts.flush();
+    await quitApp();
+  } catch {
+    void quitCancelled().catch(() => {});
+  } finally {
+    exiting = false;
   }
 }
 
-function saveUserPreset() {
-  const revision = w.state.revision;
-  setBusy(() => true);
-  setError(() => undefined);
-  void w.saveUserPreset()
-    .then(() => setSaved(() => revision), reason => setError(() => reason))
-    .finally(() => setBusy(() => false));
-}
-
-/** Starts layout/preset persistence and sync watchers for the skillBake project session. */
+/** Attaches autosave, layout persistence and sync watchers to the current reactive owner. */
 export function startFileSession() {
-  if (stopSession) return stopSession;
   let lastLayout = w.state.layoutRevision;
-  stopSession = createRoot(dispose => {
-    createEffect(() => w.state.layoutRevision, revision => {
-      if (lastLayout === revision) return;
-      lastLayout = revision;
-      layouts.persist(w.positions());
-    });
+  createEffect(() => w.state.layoutRevision, revision => {
+    if (lastLayout === revision) return;
+    lastLayout = revision;
+    layouts.persist(w.positions());
+  });
+  createEffect(() => w.state.revision, () => {
+    if (!textField(document.activeElement)) void commit().catch(() => {});
+  });
+  onSettled(() => {
+    const left = (e: FocusEvent) => { if (textField(e.target)) void commit().catch(() => {}); };
+    document.addEventListener("focusout", left, true);
     const stopLayout = watchRecord("layouts-changed", refreshLayout);
     const stopPreset = watchRecord("presets-changed", refreshPreset);
     return () => {
+      document.removeEventListener("focusout", left, true);
       stopLayout();
       stopPreset();
-      dispose();
-      stopSession = undefined;
     };
   });
-  return stopSession;
 }
 
 export const fileSession = {
-  target,
-  saved,
-  savedLayout,
-  busy,
-  confirm,
+  saving,
+  published,
   error,
-  dirty,
   exportData,
-  locked: () => locked,
-  run,
-  saveUserPreset,
   refreshPreset,
   exitWindow,
-  stay,
-  fail(reason: unknown) { setError(() => reason); },
+  importLoom: () => openNew(importProject),
+  exportLoom,
+  newPipeline: () => openNew(async () => routingSample()),
+  fail(failure: unknown) { setError(() => problem(failure)); },
   clearError() { setError(() => undefined); },
-  setConfirm(next: Replacement | null) { setConfirm(() => next); },
   openExport() { setExportData(() => w.capture()); },
   closeExport() { setExportData(() => null); },
 };

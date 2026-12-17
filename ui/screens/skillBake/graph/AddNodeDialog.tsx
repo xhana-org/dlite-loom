@@ -1,3 +1,4 @@
+import BookOpenText from "@lucide/solid/icons/book-open-text";
 import Cpu from "@lucide/solid/icons/cpu";
 import FileCode from "@lucide/solid/icons/file-code";
 import Share2 from "@lucide/solid/icons/share-2";
@@ -13,6 +14,7 @@ const icons: Partial<Record<Kind, typeof Cpu>> = {
   Role: UserRound,
   Skill: Sparkles,
   SharedSkill: Share2,
+  Docs: BookOpenText,
   Model: Cpu,
   Script: FileCode,
 };

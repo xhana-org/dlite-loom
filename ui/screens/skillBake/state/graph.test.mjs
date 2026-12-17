@@ -378,6 +378,22 @@ test("model nodes stack once on a non-orchestrator role and keep notes when unch
   assert.deepEqual(choices().at(-1), { ...fresh, when: "Later", off: true });
 });
 
+test("docs nodes carry only a project path and dock under roles and skills, shared", () => {
+  work.load(structuredClone(routing), "worker");
+  work.send({ type: "clear" });
+  work.add("Docs");
+  flush();
+  const id = work.node.id;
+  assert.equal(work.node.path, `docs/${id}.md`);
+  assert.equal(work.node.blocks, undefined);
+  assert.ok(work.dock(id, undefined, "worker", false, { x: 0, y: 0 }));
+  assert.ok(work.dock(id, undefined, "ask", false, { x: 0, y: 0 }));
+  assert.ok(!work.dock(id, undefined, "entry", false, { x: 0, y: 0 }));
+  flush();
+  const hostsOf = () => work.capture().project.nodes.filter(n => n.docked?.includes(id)).map(n => n.id);
+  assert.deepEqual(hostsOf().sort(), ["ask", "worker"]);
+});
+
 import { uniquePath } from "./blocks.ts";
 
 test("copies always find a free path, including empty and extensionless names", () => {

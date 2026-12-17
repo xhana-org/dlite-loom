@@ -118,9 +118,9 @@ export function addNode(s: State, kind: Kind) {
     kind,
     name: kindLabel(kind) + " " + id,
     yaml: kind === "Entry",
-    path: kind === "Script" || kind === "Model" ? "" : id + (kind === "Entry" ? ".yaml" : ".md"),
+    path: kind === "Script" || kind === "Model" ? "" : (kind === "Docs" ? "docs/" : "") + id + (kind === "Entry" ? ".yaml" : ".md"),
     model: kind === "Agent" ? "gpt-6.2-sol" : "",
-    blocks: kind === "Script" || kind === "Model" ? undefined : defaultBlocksFor(kind, kind === "Entry"),
+    blocks: kind === "Script" || kind === "Model" || kind === "Docs" ? undefined : defaultBlocksFor(kind, kind === "Entry"),
     stack: [],
   });
   s.session.positions[id] = { x, y };

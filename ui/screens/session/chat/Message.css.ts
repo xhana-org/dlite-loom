@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
-import { shikiColors } from "../preview/CodePreview.css";
+import { syntaxColors } from "../../../shared/tokens/syntax";
 
 const { color, font, icon, markdown: mdToken, motion, radius, stroke, space } = vars;
 const border = stroke[1] + " solid " + color.border;
@@ -84,7 +84,7 @@ globalStyle(`${markdown} pre`, {
   border,
 });
 globalStyle(`${markdown} pre code`, { padding: 0, background: "none", color: "inherit" });
-for (const [token, tone] of Object.entries(shikiColors)) {
+for (const [token, tone] of Object.entries(syntaxColors)) {
   globalStyle(`${markdown} pre code [data-syntax="${token}"]`, { color: tone });
 }
 globalStyle(`${markdown} table`, { borderCollapse: "collapse", display: "block", overflowX: "auto" });

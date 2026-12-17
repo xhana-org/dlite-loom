@@ -40,7 +40,7 @@ impl View {
 }
 
 /// A failure as a code plus git's own message, for the screen to word.
-/// GIT_MISSING · GIT_REFUSED · GIT_FAILED · GIT_NAME, or a storage code (READ, WRITE, …).
+/// GIT_MISSING · GIT_REFUSED · GIT_FAILED · GIT_NAME · GIT_MESSAGE, or a storage code (READ, WRITE, …).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Problem {
     pub code: &'static str,
@@ -315,6 +315,27 @@ impl<R: Repository<Path>> Workbench<R> {
     /// Creates a branch at `start` (a branch or commit) and switches to it.
     pub fn create(&self, root: &Path, branch: &str, start: &str) -> Result<()> {
         Ok(self.repo.create(root, name(branch)?, name(start)?)?)
+    }
+
+    /// Stages the listed files' changes; an empty list stages every change.
+    pub fn stage(&self, root: &Path, paths: &[String]) -> Result<()> {
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        Ok(self.repo.stage(root, &paths)?)
+    }
+
+    /// Unstages the listed files; an empty list unstages everything.
+    pub fn unstage(&self, root: &Path, paths: &[String]) -> Result<()> {
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        Ok(self.repo.unstage(root, &paths)?)
+    }
+
+    /// Commits what is staged.
+    pub fn commit(&self, root: &Path, message: &str) -> Result<()> {
+        let message = message.trim();
+        if message.is_empty() {
+            return Err(Problem { code: "GIT_MESSAGE", detail: None });
+        }
+        Ok(self.repo.commit(root, message)?)
     }
 }
 

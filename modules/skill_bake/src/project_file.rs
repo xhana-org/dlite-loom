@@ -18,8 +18,20 @@ pub struct Point {
     y: f64,
 }
 
+/// Why a document breaks the schema, and where: the node, script or edge as the user names it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Invalid {
+    pub code: &'static str,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub at: String,
+}
+
+fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
+    Invalid { code, at: at.into() }
+}
+
 impl Document {
-    pub fn validate(&self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> Result<(), Invalid> {
         let p = &self.project;
         let mut ids = HashSet::new();
         let mut unique = |id: &String| {
@@ -30,75 +42,82 @@ impl Document {
                 && ids.insert(id.clone())
         };
         if self.serial >= 9_007_199_254_740_991 || self.positions.len() != p.nodes.len() {
-            return Err("FORMAT");
+            return Err(invalid("FORMAT", ""));
         }
         let mut scripts = HashSet::new();
         for s in &p.scripts {
+            let at = || s.path.display().to_string();
             if !unique(&s.id) {
-                return Err("ID");
+                return Err(invalid("ID", at()));
             }
             if s.reference && s.body.is_some() {
-                return Err("FORMAT");
+                return Err(invalid("FORMAT", at()));
             }
             for action in &s.actions {
                 if !unique(&action.id) || s.reference {
-                    return Err("FORMAT");
+                    return Err(invalid("FORMAT", format!("{} · {}", at(), action.name)));
                 }
             }
             scripts.insert(&s.id);
         }
         for n in &p.nodes {
+            let at = || if n.name.trim().is_empty() { n.id.clone() } else { n.name.clone() };
             if !unique(&n.id) {
-                return Err("ID");
+                return Err(invalid("ID", at()));
             }
             if (n.yaml && n.kind != "Entry")
-                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script")
+                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs")
             {
-                return Err("FORMAT");
+                return Err(invalid("FORMAT", at()));
             }
-            let point = self.positions.get(&n.id).ok_or("REFERENCE")?;
+            let point = self.positions.get(&n.id).ok_or_else(|| invalid("REFERENCE", at()))?;
             if !point.x.is_finite() || !point.y.is_finite() {
-                return Err("FORMAT");
+                return Err(invalid("FORMAT", at()));
             }
             let mut block_ids = HashSet::new();
             for b in &n.blocks {
                 let bid = b.id();
                 if bid.is_empty() || bid.len() > 128 || !block_ids.insert(bid) {
-                    return Err("ID");
+                    return Err(invalid("ID", at()));
                 }
                 // An app-made block's heading is a key; only a user's own block holds words.
                 match b {
                     Block::Text { custom: true, .. } => {}
-                    Block::Text { heading, .. } | Block::Auto { heading, .. } if !is_heading_key(heading) => return Err("FORMAT"),
+                    Block::Text { heading, .. } | Block::Auto { heading, .. } if !is_heading_key(heading) => {
+                        return Err(invalid("FORMAT", format!("{} · {heading}", at())));
+                    }
                     _ => {}
                 }
             }
             for item in &n.stack {
                 if !unique(&item.id) {
-                    return Err("ID");
+                    return Err(invalid("ID", at()));
                 }
                 if let Some(action) = &item.action {
-                    let Feature::Script(script) = &item.feature else { return Err("FORMAT") };
+                    let Feature::Script(script) = &item.feature else { return Err(invalid("FORMAT", at())) };
                     if !p.scripts.iter().any(|s| &s.id == script && s.actions.iter().any(|a| &a.id == action)) {
-                        return Err("REFERENCE");
+                        return Err(invalid("REFERENCE", at()));
                     }
                 }
                 if let Feature::Script(id) = &item.feature
                     && !scripts.contains(id)
                 {
-                    return Err("REFERENCE");
+                    return Err(invalid("REFERENCE", at()));
                 }
             }
         }
         let rules = crate::graph_rules();
-        let kind = |id: &String| p.nodes.iter().find(|n| &n.id == id).map(|n| n.kind.as_str());
+        let node = |id: &String| p.nodes.iter().find(|n| &n.id == id);
+        let kind = |id: &String| node(id).map(|n| n.kind.as_str());
+        let name = |id: &String| node(id).map_or_else(|| id.clone(), |n| n.name.clone());
         let mut owned = HashSet::new();
         for n in &p.nodes {
             let mut seen = HashSet::new();
             let mut held: BTreeMap<&str, usize> = BTreeMap::new();
             for id in &n.docked {
+                let at = || format!("{} · {}", n.name, name(id));
                 let Some(child) = kind(id) else {
-                    return Err("REFERENCE");
+                    return Err(invalid("REFERENCE", at()));
                 };
                 let count = held.entry(child).or_default();
                 *count += 1;
@@ -107,17 +126,18 @@ impl Document {
                     || !seen.insert(id)
                     || (!rules.is_shared(child) && !owned.insert(id))
                 {
-                    return Err("REFERENCE");
+                    return Err(invalid("REFERENCE", at()));
                 }
             }
         }
         let mut pairs = HashSet::new();
         for edge in &p.edges {
+            let at = || format!("{} → {}", name(&edge.from), name(&edge.to));
             if !unique(&edge.id) {
-                return Err("ID");
+                return Err(invalid("ID", at()));
             }
             let (Some(from), Some(to)) = (kind(&edge.from), kind(&edge.to)) else {
-                return Err("REFERENCE");
+                return Err(invalid("REFERENCE", at()));
             };
             if edge.target_port.is_some_and(|port| port >= rules.ports())
                 || edge.source_port.is_some_and(|port| port >= rules.ports())
@@ -126,10 +146,15 @@ impl Document {
                 || (rules.paired(from, to) && pairs.contains(&(&edge.to, &edge.from)))
                 || !pairs.insert((&edge.from, &edge.to))
             {
-                return Err("REFERENCE");
+                return Err(invalid("REFERENCE", at()));
             }
         }
         Ok(())
+    }
+
+    /// The schema check as a bare code, for readers that only accept or refuse a file.
+    pub fn check(&self) -> Result<(), &'static str> {
+        self.validate().map_err(|e| e.code)
     }
 }
 

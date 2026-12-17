@@ -20,6 +20,7 @@ export const card = recipe({
       Shared: { color: color.gold },
       Script: { color: color.gold },
       Model: { color: color.violet },
+      Docs: { color: color.mint },
     },
   },
 });

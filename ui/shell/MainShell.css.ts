@@ -51,20 +51,6 @@ export const sessionPane = style({
   height: "100%",
 });
 export const tabPane = style({ height: "100%" });
-export const quitPrompt = style({
-  background: color.surface,
-  color: color.text,
-  border: `${stroke[1]} solid ${color.border}`,
-  padding: space[3],
-});
-export const quitActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[2],
-  paddingTop: space[3],
-  flexWrap: "wrap",
-});
-
 globalStyle(
   `${layout} :is(button,input,select,textarea):where(:not([data-dropdown]))`,
   {

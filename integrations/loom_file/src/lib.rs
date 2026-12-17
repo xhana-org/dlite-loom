@@ -18,7 +18,7 @@ mod attachment;
 pub use attachment::save_attachment;
 pub use folders::{delete_entry, folders, paste_entry, rename_entry, DeleteArgs, FolderPage, FolderQuery, PasteArgs, RenameArgs};
 
-pub use bundle::{remove_preset_files, write_bundle, write_published};
+pub use bundle::{write_bundle, write_published};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -29,21 +29,6 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
-
-#[derive(Default)]
-pub struct Files(Mutex<Option<Target>>);
-struct Target {
-    path: PathBuf,
-    bytes: Vec<u8>,
-    token: String,
-}
-
-#[derive(Serialize)]
-pub struct Selection<T> {
-    path: String,
-    token: String,
-    data: T,
-}
 
 #[derive(Serialize, Deserialize)]
 struct Envelope<T> {
@@ -122,101 +107,51 @@ fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-fn selected<T>(slot: &mut Option<Target>, path: PathBuf, bytes: Vec<u8>, data: T) -> Selection<T> {
-    let token = slot
-        .as_ref()
-        .and_then(|t| t.token.parse::<u64>().ok())
-        .unwrap_or_default()
-        + 1;
-    let result = Selection {
-        path: path.to_string_lossy().into_owned(),
-        token: token.to_string(),
-        data,
-    };
-    *slot = Some(Target {
-        path,
-        bytes,
-        token: result.token.clone(),
-    });
-    result
-}
-
 pub fn encode_project<T: Serialize>(version: u32, data: &T) -> Result<Vec<u8>> {
     serde_json::to_vec_pretty(&Envelope { version, data }).map_err(|_| "FORMAT")
 }
 
-impl Files {
-    pub fn open<T: DeserializeOwned>(
-        &self,
-        version: u32,
-        validate: fn(&T) -> Result<()>,
-    ) -> Result<Option<Selection<T>>> {
-        let mut slot = self.0.try_lock().map_err(|_| "BUSY")?;
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("*.loom", &["loom"])
-            .pick_file()
-        else {
-            return Ok(None);
-        };
-        let bytes = fs::read(&path).map_err(|_| "READ")?;
-        let data = decode(&bytes, version, validate)?;
-        Ok(Some(selected(&mut slot, path, bytes, data)))
+/// Reads a `.loom` project file; a missing file is `None`.
+pub fn read_project<T: DeserializeOwned>(path: &Path, version: u32, validate: fn(&T) -> Result<()>) -> Result<Option<T>> {
+    match fs::read(path) {
+        Ok(bytes) => decode(&bytes, version, validate).map(Some),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("READ"),
     }
+}
 
-    pub fn save<T: Serialize + DeserializeOwned>(
-        &self,
-        token: Option<String>,
-        data: T,
-        version: u32,
-        validate: fn(&T) -> Result<()>,
-    ) -> Result<Option<Selection<()>>> {
-        let mut slot = self.0.try_lock().map_err(|_| "BUSY")?;
-        validate(&data)?;
-        let path = match token.as_ref() {
-            Some(id) => slot
-                .as_ref()
-                .filter(|t| &t.token == id)
-                .ok_or("CONFLICT")?
-                .path
-                .clone(),
-            None => {
-                let Some(mut path) = rfd::FileDialog::new()
-                    .add_filter("*.loom", &["loom"])
-                    .save_file()
-                else {
-                    return Ok(None);
-                };
-                if path.extension().is_none() {
-                    path.set_extension("loom");
-                    if path.try_exists().map_err(|_| "READ")? {
-                        return Err("CONFLICT");
-                    }
-                }
-                if !path
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("loom"))
-                {
-                    return Err("EXTENSION");
-                }
-                path
-            }
-        };
-        let bytes = encode_project(version, &data)?;
-        let existing = match fs::read(&path) {
-            Ok(old) => {
-                decode(&old, version, validate)?;
-                if token.is_some() && slot.as_ref().is_none_or(|t| t.bytes != old) {
-                    return Err("CONFLICT");
-                }
-                true
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound && token.is_none() => false,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Err("CONFLICT"),
-            Err(_) => return Err("READ"),
-        };
-        replace(&path, &bytes, existing).map_err(|_| "WRITE")?;
-        Ok(Some(selected(&mut slot, path, bytes, ())))
+/// Replaces a `.loom` project file atomically, creating its folder on first use.
+pub fn write_project<T: Serialize>(path: &Path, version: u32, data: &T) -> Result<()> {
+    let bytes = encode_project(version, data)?;
+    fs::create_dir_all(path.parent().ok_or("WRITE")?).map_err(|_| "WRITE")?;
+    replace(path, &bytes, path.exists()).map_err(|_| "WRITE")
+}
+
+/// A `.loom` file the user picks, read as a copy: nothing remembers where it came from.
+pub fn import_project<T: DeserializeOwned>(version: u32, validate: fn(&T) -> Result<()>) -> Result<Option<T>> {
+    let Some(path) = rfd::FileDialog::new().add_filter("*.loom", &["loom"]).pick_file() else {
+        return Ok(None);
+    };
+    read_project(&path, version, validate)?.ok_or("READ").map(Some)
+}
+
+/// Writes a copy of the project to a `.loom` file the user picks; `None` when cancelled.
+pub fn export_project<T: Serialize>(data: &T, version: u32) -> Result<Option<PathBuf>> {
+    let Some(mut path) = rfd::FileDialog::new().add_filter("*.loom", &["loom"]).save_file() else {
+        return Ok(None);
+    };
+    if path.extension().is_none() {
+        path.set_extension("loom");
+        // The dialog confirmed the name without the extension, not this file.
+        if path.try_exists().map_err(|_| "READ")? {
+            return Err("CONFLICT");
+        }
     }
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("loom")) {
+        return Err("EXTENSION");
+    }
+    replace(&path, &encode_project(version, data)?, path.exists()).map_err(|_| "WRITE")?;
+    Ok(Some(path))
 }
 
 pub fn dropped_documents(paths: Vec<PathBuf>) -> Result<Vec<(String, String)>> {
@@ -278,4 +213,18 @@ fn seeded_patterns_preserve_local_edits_and_format_errors() {
     fs::write(&path, "[").unwrap();
     assert_eq!(read().unwrap_err(), "FORMAT");
     assert_eq!(fs::read_to_string(path).unwrap(), "[");
+}
+
+
+#[test]
+fn project_files_round_trip_in_their_envelope() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("presets").join("default.loom");
+    let ok = |_: &Vec<String>| Ok(());
+    assert_eq!(read_project::<Vec<String>>(&path, 4, ok).unwrap(), None);
+    write_project(&path, 4, &vec!["a".to_owned()]).unwrap();
+    assert_eq!(read_project::<Vec<String>>(&path, 4, ok).unwrap(), Some(vec!["a".to_owned()]));
+    assert_eq!(read_project::<Vec<String>>(&path, 3, ok).unwrap_err(), "VERSION");
+    let reject = |_: &Vec<String>| Err("REFERENCE");
+    assert_eq!(read_project::<Vec<String>>(&path, 4, reject).unwrap_err(), "REFERENCE");
 }

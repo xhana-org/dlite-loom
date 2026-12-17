@@ -7,7 +7,7 @@ import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Sw
 import type { AgentEntry, ToolCall, ToolContent, TurnUsage } from "../../../services/agents";
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
 import { setting } from "../../../shared/state/settings";
-import { highlightMarkdownCodeBlocks } from "../preview/codeHighlight";
+import { highlightMarkdownCodeBlocks } from "../../../shared/codeHighlight";
 import { CodePreview } from "../preview/CodePreview";
 import { lineDiff } from "./diff";
 import { renderMarkdown } from "./markdown";

@@ -89,6 +89,7 @@ export const tile = recipe({
       Shared: { selectors: { [`${grid} > &`]: { color: color.gold } } },
       Script: { selectors: { [`${grid} > &`]: { color: color.gold } } },
       Model: { selectors: { [`${grid} > &`]: { color: color.violet } } },
+      Docs: { selectors: { [`${grid} > &`]: { color: color.mint } } },
     },
   },
 });

@@ -1,6 +1,6 @@
 import { call } from "./host";
 
-export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script";
+export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs";
 export type AutoSlot = "roles" | "references" | "communication" | "models" | "instructions";
 /**
  * `heading` of an app-made block is a key (`rules`, `role`…) shown in the user's language; only a `custom`
@@ -22,6 +22,7 @@ export type DocumentNode = {
   id: string;
   kind: Kind;
   name: string;
+  /** Docs: a document in the project, from its root; a docs node writes no file of its own. */
   path: string;
   model: string;
   yaml?: boolean;

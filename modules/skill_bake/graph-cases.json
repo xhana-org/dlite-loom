@@ -9,7 +9,8 @@
       {"id": "ss", "kind": "SharedSkill", "name": "Shared", "path": "shared.md", "model": "", "stack": []},
       {"id": "m", "kind": "Model", "name": "Model", "path": "", "model": "", "stack": []},
       {"id": "m2", "kind": "Model", "name": "Model 2", "path": "", "model": "", "stack": []},
-      {"id": "x", "kind": "Script", "name": "Script", "path": "", "model": "", "stack": []}
+      {"id": "x", "kind": "Script", "name": "Script", "path": "", "model": "", "stack": []},
+      {"id": "d", "kind": "Docs", "name": "Docs", "path": "docs/guide.md", "model": "", "stack": []}
     ],
     "edges": [
       {"id": "1", "from": "e", "to": "lead"},
@@ -33,7 +34,14 @@
     {"kind": "Script", "host": "m", "expect": true},
     {"kind": "Script", "host": "x", "expect": false},
     {"kind": "Role", "host": "lead", "expect": false},
-    {"kind": "Skill", "host": "missing", "expect": false}
+    {"kind": "Skill", "host": "missing", "expect": false},
+    {"kind": "Docs", "host": "worker", "expect": true},
+    {"kind": "Docs", "host": "s", "expect": true},
+    {"kind": "Docs", "host": "ss", "expect": true},
+    {"kind": "Docs", "host": "e", "expect": false},
+    {"kind": "Docs", "host": "a", "expect": false},
+    {"kind": "Docs", "host": "m", "expect": false},
+    {"kind": "Script", "host": "d", "expect": false}
   ],
   "connect": [
     {"from": "worker", "to": "e", "expect": false},
@@ -45,6 +53,8 @@
     {"from": "lead", "to": "worker", "expect": false},
     {"from": "a", "to": "worker", "expect": true},
     {"from": "e", "to": "worker", "expect": true},
-    {"from": "lead", "to": "a", "expect": true}
+    {"from": "lead", "to": "a", "expect": true},
+    {"from": "lead", "to": "d", "expect": false},
+    {"from": "d", "to": "worker", "expect": false}
   ]
 }

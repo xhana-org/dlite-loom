@@ -55,6 +55,9 @@ export const vars = createThemeContract({
     focus: null,
     ink: null,
   },
+  /** Line changes wherever a diff shows: added/removed are text (+/− counts, signs, change letters,
+   * diff syntax), addedBg/removedBg fill the changed lines. */
+  git: { added: null, removed: null, addedBg: null, removedBg: null },
   /** Dedicated prose tokens for AI Markdown output (independent of UI state colors). */
   markdown: {
     strong: null,

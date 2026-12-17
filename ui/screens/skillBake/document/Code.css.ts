@@ -1,25 +1,11 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { syntaxColors } from "../../../shared/tokens/syntax";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, space } = vars;
 export const frame = style({ position: "relative", flex: 1, minHeight: 0 });
 export const code = style({});
-const syntax = {
-  "var(--shiki-foreground)": color.text,
-  "var(--shiki-token-link)": color.accent,
-  "var(--shiki-token-string)": color.mint,
-  "var(--shiki-token-comment)": color.textMuted,
-  "var(--shiki-token-constant)": color.accent,
-  "var(--shiki-token-keyword)": color.danger,
-  "var(--shiki-token-parameter)": color.gold,
-  "var(--shiki-token-function)": color.violet,
-  "var(--shiki-token-string-expression)": color.mint,
-  "var(--shiki-token-punctuation)": color.text,
-  "var(--shiki-token-inserted)": color.mint,
-  "var(--shiki-token-deleted)": color.danger,
-  "var(--shiki-token-changed)": color.gold,
-};
-for (const [token, color] of Object.entries(syntax)) {
+for (const [token, color] of Object.entries(syntaxColors)) {
   globalStyle(`${code} [data-syntax="${token}"]`, { color });
 }
 export const input = style({});

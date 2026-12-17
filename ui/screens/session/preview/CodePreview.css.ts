@@ -1,26 +1,12 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
+import { syntaxColors } from "../../../shared/tokens/syntax";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, space, stroke } = vars;
 const compactMedia = responsive.compact;
 
-export const shikiColors: Record<string, string> = {
-  "var(--shiki-foreground)": color.text,
-  "var(--shiki-token-link)": color.accent,
-  "var(--shiki-token-string)": color.mint,
-  "var(--shiki-token-comment)": color.textMuted,
-  "var(--shiki-token-constant)": color.accent,
-  "var(--shiki-token-keyword)": color.danger,
-  "var(--shiki-token-parameter)": color.gold,
-  "var(--shiki-token-function)": color.violet,
-  "var(--shiki-token-string-expression)": color.mint,
-  "var(--shiki-token-punctuation)": color.text,
-  "var(--shiki-token-inserted)": color.mint,
-  "var(--shiki-token-deleted)": color.danger,
-  "var(--shiki-token-changed)": color.gold,
-};
 
 export const code = style({
   flex: 1,
@@ -53,7 +39,7 @@ export const code = style({
   },
 });
 
-for (const [token, tone] of Object.entries(shikiColors)) {
+for (const [token, tone] of Object.entries(syntaxColors)) {
   globalStyle(`${code} [data-syntax="${token}"]`, { color: tone });
 }
 
@@ -72,10 +58,10 @@ export const row = style({
       paddingRight: space[3],
     },
     '&[data-change="+"]': {
-      background: tint(color.mint, 10),
+      background: vars.git.addedBg,
     },
     '&[data-change="-"]': {
-      background: tint(color.danger, 10),
+      background: vars.git.removedBg,
     },
   },
   "@media": {
@@ -99,13 +85,13 @@ export const gutter = style({
   opacity: 0.72,
   selectors: {
     '&[data-change="+"]': {
-      color: color.mint,
+      color: vars.git.added,
       opacity: 1,
       textAlign: "center",
       paddingRight: 0,
     },
     '&[data-change="-"]': {
-      color: color.danger,
+      color: vars.git.removed,
       opacity: 1,
       textAlign: "center",
       paddingRight: 0,

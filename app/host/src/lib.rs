@@ -193,6 +193,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_entry_point" | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
+        | "git_stage" | "git_unstage" | "git_commit"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close"
         | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),
