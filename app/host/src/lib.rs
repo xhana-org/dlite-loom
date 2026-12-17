@@ -113,6 +113,7 @@ pub(crate) struct Core {
     dir: PathBuf,
     secret: String,
     workspaces: loom_storage_io::Revision,
+    bookmarks: loom_storage_io::Revision,
     layouts: loom_storage_io::Revision,
     presets: loom_storage_io::Revision,
     terminal: Terminal,
@@ -183,14 +184,14 @@ pub fn access(name: &str) -> Option<Access> {
         "pair_claim" | "pair_collect" => Access::Public,
         "templates" | "graph_rules" | "seed_words" | "bake" | "plan_export" | "default_message_directory"
         | "load_layout" | "load_preset" | "usage_history" | "terminal_frame"
-        | "terminal_rest" | "workspace_layout" | "quota_snapshot" | "settings"
+        | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "agent_chat"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_schedule_reset" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
-        | "agent_entry_point" | "host_folders"
-        | "save_settings" | "save_workspace_layout" | "save_layout" | "save_preset" | "save_usage_history"
+        | "agent_entry_point" | "host_folders" | "file_preview"
+        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close"
@@ -355,6 +356,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         dir: config.data,
         secret,
         workspaces: Default::default(),
+        bookmarks: Default::default(),
         layouts: Default::default(),
         presets: Default::default(),
         terminal: Terminal::default(),

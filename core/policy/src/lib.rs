@@ -4,7 +4,7 @@
 //! Adding a setting: a field in `loom_contract::Settings`, a row in [`KEYS`], a line in
 //! [`typed`], and a row in the screen's list (`ui/screens/workspace/settings/catalog.ts`).
 
-use loom_contract::{AppearanceSettings, ChatSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{AppearanceSettings, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -58,6 +58,8 @@ pub struct Key {
 pub const TEXT_SIZE: &str = "appearance.textSize";
 pub const HIGH_CONTRAST: &str = "appearance.highContrast";
 pub const REDUCE_MOTION: &str = "appearance.reduceMotion";
+/// Where a clicked web address opens: the system browser (true) or the preview pane (false, default).
+pub const LINKS_WEB_IN_BROWSER: &str = "links.webInBrowser";
 pub const NOTIFICATIONS_QUOTA_RESET: &str = "notifications.quotaReset";
 pub const NOTIFICATIONS_TASK_COMPLETE: &str = "notifications.taskComplete";
 pub const NOTIFICATIONS_QUIET_HOURS: &str = "notifications.quietHours";
@@ -74,6 +76,7 @@ pub const KEYS: &[Key] = &[
     Key { key: CHAT_SHOW_OUTPUT_TOKENS, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_CACHE_HIT, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_TIMESTAMP, kind: Kind::Toggle { default: false } },
+    Key { key: LINKS_WEB_IN_BROWSER, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
@@ -199,6 +202,7 @@ fn typed(values: &Map<String, Value>) -> Settings {
             font_size: count(values, TERMINAL_FONT_SIZE),
             line_height: count(values, TERMINAL_LINE_HEIGHT),
         },
+        links: LinkSettings { web_in_browser: toggle(values, LINKS_WEB_IN_BROWSER) },
         notifications: NotificationSettings {
             quota_reset: toggle(values, NOTIFICATIONS_QUOTA_RESET),
             task_complete: toggle(values, NOTIFICATIONS_TASK_COMPLETE),

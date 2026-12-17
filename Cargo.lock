@@ -3427,6 +3427,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom_bookmarks"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "loom_contract"
 version = "0.1.0"
 dependencies = [
@@ -3480,6 +3488,7 @@ dependencies = [
  "git_cli",
  "local_shell",
  "loom_agent_session",
+ "loom_bookmarks",
  "loom_contract",
  "loom_file",
  "loom_git",

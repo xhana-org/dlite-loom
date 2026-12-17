@@ -79,6 +79,12 @@ export const GROUPS: Group[] = [
         choices: ["끔", "켬"],
         hint: "각 응답 아래에 응답 시각 표시",
       },
+      {
+        key: "links.webInBrowser",
+        label: "웹 링크 열기",
+        choices: ["미리보기", "브라우저"],
+        hint: "채팅·터미널의 웹 주소를 클릭했을 때 여는 곳 · Ctrl+클릭은 반대",
+      },
     ],
   },
   {

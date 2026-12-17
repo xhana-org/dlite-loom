@@ -10,6 +10,7 @@ export type SettingValues = {
   "chat.showOutputTokens": boolean;
   "chat.showCacheHit": boolean;
   "chat.showTimestamp": boolean;
+  "links.webInBrowser": boolean;
   "usage.showUsed": boolean;
   "usage.autoPoll": boolean;
   "usage.activePollMinutes": number;

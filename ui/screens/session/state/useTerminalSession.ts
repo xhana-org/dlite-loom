@@ -53,6 +53,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   const requestFocus = () => setFocusSeq(n => n + 1);
   const previews = createPreviewTabs({
     resolve: target => openTarget(options.tab(), target),
+    base: options.directory,
     onEmpty: () => requestAnimationFrame(requestFocus),
   });
 
@@ -107,12 +108,13 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     return enqueue(input).finally(() => pending--);
   }
 
-  async function openLink(target: string) {
+  /** As in the chat: `flip` (a Ctrl+click) swaps where a web address opens. */
+  async function openLink(target: string, flip = false) {
     if (openingLink) return;
     openingLink = true;
     setError(() => "");
     try {
-      if (!(await previews.go(target))) requestFocus();
+      if (!(await previews.go(target, { browser: setting("links.webInBrowser") !== flip }))) requestFocus();
     } catch (reason) {
       setError(() => (errors[String(reason)] ?? errors.link!) + "  " + target);
     } finally {

@@ -67,7 +67,7 @@ export function TerminalSurface() {
     if (e instanceof MouseEvent && window.getSelection()?.toString()) return;
     e.preventDefault();
     e.stopPropagation();
-    void session.openLink(target);
+    void session.openLink(target, e.ctrlKey || e.metaKey);
   }
 
   function clickSurface(e: MouseEvent) {

@@ -603,6 +603,15 @@ pub struct Settings {
     pub usage: UsageSettings,
     pub terminal: TerminalSettings,
     pub notifications: NotificationSettings,
+    pub links: LinkSettings,
+}
+
+/// Links clicked in a chat or a terminal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct LinkSettings {
+    /// `links.webInBrowser`: a click on a web address opens the system browser (Ctrl+click: the
+    /// preview pane); off, the other way round.
+    pub web_in_browser: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

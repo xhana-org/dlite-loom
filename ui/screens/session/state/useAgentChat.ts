@@ -81,7 +81,10 @@ export function useAgentChat(options: AgentChatOptions) {
   const [unsent, setUnsent] = createSignal<string[]>([]);
   let unsentSeq: number | undefined;
   const [now, setNow] = createSignal(Date.now());
-  const previews = createPreviewTabs({ resolve: target => openAgentLink(options.tab(), target) });
+  const previews = createPreviewTabs({
+    resolve: target => openAgentLink(options.tab(), target),
+    base: options.directory,
+  });
   /** Files dropped on the tab, for the composer to attach. */
   const [dropped, setDropped] = createSignal<string[]>([]);
   /** A permission request the user put aside to read the conversation first. */
@@ -302,12 +305,13 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  /** A link or path from the conversation: a web page opens in the browser, a file or folder in a preview tab. */
-  async function openLink(target: string) {
+  /** A link or path from the conversation: a file or folder opens in a preview tab, a web page in a
+   * web tab or the system browser (`links.webInBrowser`; `flip`, a Ctrl+click, swaps the two). */
+  async function openLink(target: string, flip = false) {
     if (openingLink) return;
     openingLink = true;
     try {
-      await previews.go(target);
+      await previews.go(target, { browser: setting("links.webInBrowser") !== flip });
     } catch (e) {
       setError(() => (errors[String(e)] ?? errors.link!) + "  " + target);
     } finally {

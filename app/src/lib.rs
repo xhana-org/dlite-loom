@@ -3,6 +3,8 @@
 //! shells and the server. IPC here is only for start-up (the local sign-in), the window and
 //! native features; everything else goes over the same HTTP/WS every client uses.
 
+mod browser;
+
 use loom_storage_io::{AppData, Record};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
@@ -238,7 +240,12 @@ pub fn run() {
             import_documents,
             inspect_files,
             terminal_drop_text,
-            workspace_pick_folder
+            workspace_pick_folder,
+            browser::web_open,
+            browser::web_bounds,
+            browser::web_show,
+            browser::web_step,
+            browser::web_close
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -68,6 +68,13 @@ struct TabTarget {
     target: String,
 }
 
+/// A path the user picked or typed in a preview tab; a relative one is read from `base`.
+#[derive(Deserialize)]
+struct PreviewPath {
+    path: String,
+    base: Option<std::path::PathBuf>,
+}
+
 #[derive(Deserialize)]
 struct FrameArgs {
     tab: String,
@@ -113,6 +120,12 @@ struct History {
 struct Workspaces {
     revision: u64,
     layout: loom_workspace::Layout,
+}
+
+#[derive(Deserialize)]
+struct SaveBookmarks {
+    revision: u64,
+    bookmarks: loom_bookmarks::Bookmarks,
 }
 
 #[derive(Deserialize)]
@@ -413,6 +426,19 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "plan_export" => ok(skill_bake::plan_export(&args::<Data>(a)?.data)),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
         "host_folders" => done(loom_file::folders(args(a)?)),
+        // Unlike a chat or terminal link, a path picked in a folder tab or typed in the address bar
+        // need not appear anywhere first: browsing the host's folders already reaches it.
+        "file_preview" => {
+            let a: PreviewPath = args(a)?;
+            let lower = a.path.trim_start().to_ascii_lowercase();
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                return Err(json!("link"));
+            }
+            if a.base.is_none() && !std::path::Path::new(a.path.trim()).is_absolute() {
+                return Err(json!("path"));
+            }
+            done(loom_file::terminal_link_in(&a.path, a.base.as_deref()))
+        }
         "load_layout" => {
             let key = args::<LayoutKey>(a)?.key;
             done(core.layouts.read(|| core.data().access(Record::Layouts, |path| {
@@ -617,6 +643,17 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             }))
         }
 
+        "bookmarks" => done(core.bookmarks.read(|| {
+            core.data().access(Record::Bookmarks, loom_file::read_app_json).map(loom_bookmarks::Bookmarks::normalized)
+        })),
+        "save_bookmarks" => {
+            let bookmarks = args::<SaveBookmarks>(a)?;
+            let marks = bookmarks.bookmarks.normalized();
+            changed(core, "bookmarks-changed", core.bookmarks.commit(bookmarks.revision, || {
+                core.data().access(Record::Bookmarks, |path| loom_file::write_app_json(path, &marks))
+            }))
+        }
+
         "quota_snapshot" => ok(core.quota.snapshot()),
         "quota_refresh" => ok(core.quota.refresh(&args::<Agent>(a)?.agent)),
         "quota_refresh_all" => ok(core.quota.refresh_all()),
@@ -786,7 +823,7 @@ mod tests {
     #[test]
     fn levels() {
         use loom_contract::{Access, Scope};
-        for name in ["host_folders", "save_workspace_layout", "save_layout", "save_preset"] {
+        for name in ["host_folders", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));

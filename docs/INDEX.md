@@ -17,6 +17,7 @@
 /modules/terminal : 터미널 탭 셸(src/lib.rs 세션·입력 점유·리비전 델타·휴면), 화면 캡처와 링크(src/display.rs, src/display/links.rs), OSC 133/7 마크 분리(src/shell_marks.rs), 키·붙여넣기·마우스 인코딩(src/input.rs)
 /integrations/local_shell : OS 셸 PTY 열기·크기 조절, 셸 통합 훅(OSC 133/7), 드롭 경로 인용
 /modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래) 정리와 기본값
+/modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
@@ -49,7 +50,7 @@
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeLabels.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
-    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, git.ts, quota.ts, settings.ts, bake.ts, bundle.ts, external.ts, files.ts, usage.ts)
+    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, bundle.ts, external.ts, files.ts, usage.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)

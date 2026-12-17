@@ -10,7 +10,8 @@
 
 * **세그먼트 계층 (3-2, 3-5):** 백엔드는 Rust 단일 언어이므로 세그먼트 계층을 전역 생략한다. `ui/`는 TypeScript 별도 트리로 관리한다(3-1 면제).
 * **컴포지션 루트:** `app/host`(`loom_host`, Tauri 비의존)가 코어·모듈·HTTP/WS 호스트를 조립하고 전체 명령 표면을 관리한다. `app/`(Tauri 실행 크레이트)은 `loom_host`를 구동하고 창·트레이·OS 네이티브 기능만 연결한다. 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록한다.
-* **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`open_project`·`save_project`·`export_bundle`·`import_script`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
+* **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`open_project`·`save_project`·`export_bundle`·`import_script`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
+* **웹 탭 (데스크톱):** 미리보기 패널의 웹 탭마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 두고, 화면이 패널 본문 영역의 위치·표시 여부를 맞춘다. 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)에만 주어 웹 페이지는 앱 명령을 호출할 수 없다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
 * **생명주기:** 앱은 시스템 트레이에 상주한다.
 * 창 닫기: 창 크기를 저장하고 숨김 처리(코어·서버 유지).
 * 트레이 열기/클릭: 창 재표시.
@@ -68,6 +69,7 @@
 * **저장:** `sessions/<tab>/`의 `meta.json`(에이전트·CWD·외부 세션 id·epoch)·`turns.jsonl`(확정 턴 추가, 보관 수 2배+8 초과 시 재작성)·`pending.json`(진행 중 턴, 1초 간격). 복원 시 중복·찢어진 줄 제거, 미완료 턴은 `end{stop: null}`로 확정. 로컬 턴이 있으면 `load` 리플레이는 무시, 없으면 리플레이로 채움. 외부 세션 id는 영숫자·`-_.:` 128자 이하만. `close(tab)`은 폴더 삭제, `close_all`은 보존. 보관 한도는 `chat.historyLines`(줄 수). 에이전트별 마지막 옵션은 `agent-options.json`.
 * **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 최신 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성 요청을 관리한다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
 * **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)의 탭은 `kind`가 `agent`(기본, ACP 에이전트 세션) 또는 `terminal`(셸)이며 탭 ID가 세션 키다. 워커(`parent`)는 최상위 에이전트 탭 아래에만 붙고 터미널 탭은 부모·자식이 없다(정규화로 강제). 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다.
+* **`modules/bookmarks` (`loom_bookmarks`):** 미리보기 북마크(`bookmarks.json`)를 관리한다. 웹(`http(s)://`)과 로컬 경로 두 목록을 추가 순서대로 두며, 정규화로 공백 제거·빈 항목 제거·목록별 주소 중복 제거(앞이 우선)·다른 종류 주소 제거·목록당 최대 200개(최신 유지)·제목 120자(비면 주소)를 강제한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
 * **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·연결 성격·오케스트레이터 판정. 연결 성격은 양끝 노드 종류로 결정: 진입점에서 나가거나 스킬로 들어가는 연결은 문서 참조(이름·경로·설명), 그 밖은 통신), `block-templates.json`(노드별 언어 무관 기본 블록과 제목 키 목록, YAML 문서는 모두 `YamlEntry`), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 블록 `description`이 비면 안내 문구 삽입).
@@ -113,7 +115,8 @@
 
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
-| 6-6 | `app → AppData + loom_file + loom_workspace::Layout` | `workspace_layout`·`save_workspace_layout`·`host_folders`·`workspace_pick_folder`. `workspaces.json` 읽기·저장 전 정규화(잘못된·중복 ID, 상대 경로, 한도 초과, 유실된 선택 제거, 비면 기본 배치) |
+| 6-6 | `app → AppData + loom_file + loom_workspace::Layout` | `workspace_layout`·`save_workspace_layout`·`host_folders`·`file_preview`·`workspace_pick_folder`. `workspaces.json` 읽기·저장 전 정규화(잘못된·중복 ID, 상대 경로, 한도 초과, 유실된 선택 제거, 비면 기본 배치) |
+| 6-6 | `app → AppData + loom_file + loom_bookmarks::Bookmarks` | `bookmarks`·`save_bookmarks`. `bookmarks.json` 읽기·저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `bookmarks-changed` |
 | 6-1 | `modules/quota → QuotaSource ← agent_quota::AgentQuota` | Claude Code(`.credentials.json` → OAuth usage), Codex(최근 세션 로그 끝에서 역순으로 `rate_limits` 탐색, 모든 창 경과 시 `auth.json` → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기 전용(미갱신) |
 | 6-6 | `app → loom_quota::Meter` | `quota_snapshot`·`quota_refresh`. Claude·Codex는 마지막 조회 후 5분 경과 시 재조회, Antigravity는 요청 시에만 조회(호출마다 쿼터 갱신). 초기화 시각 경과 창은 0%. 에이전트별 5h·주간 최다 사용 창 1개씩 `summary`로 하단바 제공 |
 | 6-6 | `app → AppData + loom_file + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. 기동 시 `usage.showUsed`가 없으면 구 `quota-view.json` 값을 승계해 다음 저장 시 반영(구 파일 유지) |
@@ -294,6 +297,7 @@
 | `chat.historyLines` | 정수 | `5000` | `500~100000` | 세션별 채팅 기록 보관 줄 수(초과 시 오래된 턴부터 삭제) |
 | `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
 | `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
+| `links.webInBrowser` | 불리언 | `false` (미리보기) | — | 채팅·터미널 웹 주소 클릭 시 여는 곳. Ctrl+클릭은 반대 |
 
 ### 화면 렌더링 및 상호작용 규칙
 

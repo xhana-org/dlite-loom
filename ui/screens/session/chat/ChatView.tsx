@@ -115,7 +115,7 @@ export function ChatView() {
     if (e instanceof MouseEvent && window.getSelection()?.toString()) return;
     e.preventDefault();
     e.stopPropagation();
-    void chat.openLink(target);
+    void chat.openLink(target, e.ctrlKey || e.metaKey);
   }
 
   function outputMenu(e: MouseEvent) {

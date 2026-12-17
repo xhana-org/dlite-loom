@@ -15,5 +15,6 @@ loom_storage_io = { path = "../core/storage_io" }
 loom_file = { path = "../integrations/loom_file" }
 skill_bake = { path = "../modules/skill_bake" }
 local_shell = { path = "../integrations/local_shell" }
-tauri = { version = "2.13", features = ["tray-icon"] }
+# `unstable`: child webviews (web tabs in the preview pane, browser.rs).
+tauri = { version = "2.13", features = ["tray-icon", "unstable"] }
 serde.workspace = true

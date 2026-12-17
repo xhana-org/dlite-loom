@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { call } from "./host";
 import type { Project } from "./bake";
+import type { SourcePreview } from "./terminal";
+
+/** A path picked in a folder tab or typed in the address bar, read for preview; a relative one from `base`. */
+export const previewPath = (path:string, base:string|null) => call<SourcePreview|null>("file_preview",{path,base});
 
 export type FileData = {
   project: Project;

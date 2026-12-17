@@ -104,7 +104,7 @@ export function Session(props: {
     }
   }
 
-  return <TerminalContext value={session}><PreviewSplit compact={props.compact} previews={session.previews} home={props.directory}>
+  return <TerminalContext value={session}><PreviewSplit compact={props.compact} previews={session.previews} home={props.directory} session={props.tab} active={props.active}>
     <section ref={root} class={css.session} aria-label="터미널" data-dropping={dropping() ? "yes" : undefined}>
       <header class={css.header}>
         <Show when={!props.compact}>

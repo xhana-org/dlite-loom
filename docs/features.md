@@ -66,7 +66,10 @@
 | --- | --- | --- | --- |
 | `workspace_layout` | View | — → `[revision, layout]` | 사이드바 배치. 탭 `kind: agent`(기본) \| `terminal`, 워커는 에이전트 탭 아래에만 |
 | `save_workspace_layout` | Manage | `{layout, revision}` → revision | 리비전이 다르면 거절. 성공 시 `workspaces-changed` |
+| `bookmarks` | View | — → `[revision, {web, local}]` | 미리보기 북마크(항목: `title`·`address`) |
+| `save_bookmarks` | Manage | `{bookmarks, revision}` → revision | 리비전이 다르면 거절. 정규화 후 저장, 성공 시 `bookmarks-changed` |
 | `host_folders` | Manage | `{path, offset}` → 폴더 페이지 | 원격 기기용 PC 폴더 탐색(하위 최대 100개) |
+| `file_preview` | Manage | `{path, base}` → 미리보기 | 폴더 탭·주소창·북마크에서 고른 경로 읽기. 대화·터미널 언급 여부를 묻지 않음(링크는 `agent_link`·`terminal_link`가 언급된 대상만). 상대 경로는 `base` 기준, `base`가 없으면 절대 경로만. 웹 주소는 거절 |
 
 ### 3.4 Git — `ui/services/git.ts`
 
@@ -102,7 +105,7 @@
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `open_project`·`save_project`·`export_bundle`, `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`.
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `open_project`·`save_project`·`export_bundle`, `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 

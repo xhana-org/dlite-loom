@@ -18,6 +18,7 @@ agent_quota = { path = "../../integrations/agent_quota" }
 loom_git = { path = "../../modules/git" }
 git_cli = { path = "../../integrations/git_cli" }
 loom_workspace = { path = "../../modules/workspace" }
+loom_bookmarks = { path = "../../modules/bookmarks" }
 loom_remote = { path = "../../modules/remote_access" }
 web_host = { path = "../../integrations/web_host" }
 tailscale = { path = "../../integrations/tailscale" }
