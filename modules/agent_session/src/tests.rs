@@ -241,6 +241,10 @@ async fn idle_with(s: &Sessions<Fake>, count: usize) {
     until(&format!("{count} turns, idle"), || turns(s).len() == count && state(s) == State::Idle).await;
 }
 
+fn texts(waiting: &[Waiting]) -> Vec<String> {
+    waiting.iter().map(|w| w.text.clone()).collect()
+}
+
 fn end_of(turn: &Turn) -> Option<StopReason> {
     match turn.entries.last() {
         Some(AgentEntry::End { stop, .. }) => *stop,
@@ -253,17 +257,17 @@ async fn a_new_session_applies_its_settings_then_sends_prompts_one_at_a_time() {
     let (script, data) = (script(false), folder("order"));
     let s = sessions(&script, &data);
     // By category: the agent's own id for it is found once the session reports its options.
-    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }]);
+    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
     // Sent while the agent starts: they wait their turn.
     for text in ["a", "b", "c"] {
-        s.prompt("tab", Prompt { text: text.into(), files: vec![] }).unwrap();
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
     }
     idle_with(&s, 3).await;
     assert_eq!(script.log(), ["connect claude", "new", "set model=smart", "prompt a", "prompt b", "prompt c"]);
 
     let turns = turns(&s);
     assert_eq!(turns.iter().map(|t| t.id).collect::<Vec<_>>(), [0, 1, 2]);
-    assert_eq!(turns[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![] });
+    assert_eq!(turns[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![], origin: Origin::User });
     assert_eq!(turns[0].entries[1], AgentEntry::Message { text: "re: a".into() });
     match &turns[0].entries[2] {
         AgentEntry::Tool { id, call } => {
@@ -289,20 +293,20 @@ async fn a_new_session_applies_its_settings_then_sends_prompts_one_at_a_time() {
 async fn files_go_with_the_prompt_and_stay_on_its_entry() {
     let (script, data) = (script(false), folder("files"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
-    s.prompt("tab", Prompt { text: "look".into(), files: vec!["/work/a.rs".into()] }).unwrap();
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "look".into(), files: vec!["/work/a.rs".into()], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
     assert!(script.log().contains(&"prompt look +1".to_owned()));
-    assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "look".into(), files: vec!["/work/a.rs".into()] });
+    assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "look".into(), files: vec!["/work/a.rs".into()], origin: Origin::User });
 }
 
 #[tokio::test]
 async fn a_reader_gets_only_what_its_cursor_lacks() {
     let (script, data) = (script(false), folder("cursor"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
-    s.prompt("tab", Prompt { text: "a".into(), files: vec![] }).unwrap();
-    s.prompt("tab", Prompt { text: "b".into(), files: vec![] }).unwrap();
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 2).await;
     // A reader that reconnects with nothing gets everything; one that has turn 0 gets turn 1.
     let all = s.read("tab", ChatCursor::default()).unwrap().chat;
@@ -314,7 +318,7 @@ async fn a_reader_gets_only_what_its_cursor_lacks() {
     assert!(delta.chat.tail.is_none() && delta.status.is_none());
     assert!(all.tail.is_none());
     // A new conversation changes the epoch: readers start over.
-    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
     until("empty history", || turns(&s).is_empty()).await;
     let fresh = s.read("tab", cursor).unwrap();
     assert_ne!(fresh.chat.history.epoch, all.history.epoch);
@@ -325,8 +329,8 @@ async fn a_reader_gets_only_what_its_cursor_lacks() {
 async fn only_what_the_conversation_holds_can_be_opened_from_it() {
     let (script, data) = (script(false), folder("mentions"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
-    s.prompt("tab", Prompt { text: "see https://example.com/a".into(), files: vec![r"C:\work\b.rs".into()] }).unwrap();
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "see https://example.com/a".into(), files: vec![r"C:\work\b.rs".into()], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
     assert!(s.mentions("tab", "https://example.com/a"));
     assert!(s.mentions("tab", r"C:\work\b.rs"));
@@ -341,8 +345,8 @@ async fn only_what_the_conversation_holds_can_be_opened_from_it() {
 async fn a_permission_waits_for_the_users_answer() {
     let (script, data) = (script(false), folder("permission"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
-    s.prompt("tab", Prompt { text: "ask".into(), files: vec![] }).unwrap();
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
     until("permission", || state(&s) == State::AwaitingPermission).await;
     let status = s.status("tab").unwrap();
     assert_eq!(status.permissions[0].request, 7);
@@ -359,21 +363,21 @@ async fn a_permission_waits_for_the_users_answer() {
 async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
     let (script, data) = (script(false), folder("cancel"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
     for text in ["slow", "next", "last"] {
-        s.prompt("tab", Prompt { text: text.into(), files: vec![] }).unwrap();
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
     }
     until("running", || state(&s) == State::Running).await;
     s.cancel("tab");
     idle_with(&s, 1).await;
     assert_eq!(end_of(&turns(&s)[0]), Some(StopReason::Cancelled));
     let status = s.status("tab").unwrap();
-    assert_eq!((status.unsent.seq, status.unsent.texts.clone()), (1, vec!["next".to_owned(), "last".to_owned()]));
+    assert_eq!((status.unsent.seq, texts(&status.unsent.prompts)), (1, vec!["next".to_owned(), "last".to_owned()]));
     assert!(status.queued.is_empty());
     assert!(!script.log().iter().any(|l| l == "prompt next"));
 
     // Cancelling while a permission waits ends that turn too.
-    s.prompt("tab", Prompt { text: "ask".into(), files: vec![] }).unwrap();
+    s.prompt("tab", Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
     until("permission", || state(&s) == State::AwaitingPermission).await;
     s.cancel("tab");
     idle_with(&s, 2).await;
@@ -385,7 +389,7 @@ async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
 async fn a_refused_setting_is_shown_and_the_session_goes_on() {
     let (script, data) = (script(false), folder("refused"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("bad".into()) }]);
+    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("bad".into()) }], None).unwrap();
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Refused("Unknown model: bad".into())));
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
@@ -396,7 +400,7 @@ async fn a_refused_setting_is_shown_and_the_session_goes_on() {
 async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     let (script, data) = (script(false), folder("custom"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
     until("idle", || state(&s) == State::Idle).await;
     let custom = |s: &Sessions<Fake>| s.status("tab").unwrap().options[0].choices.iter()
         .filter(|c| c.custom).map(|c| c.value.clone()).collect::<Vec<_>>();
@@ -407,7 +411,7 @@ async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     assert!(s.set_option("tab", "model", OptionValue::Choice("bad".into())).await.is_err());
     // A typed-in value set at start is kept the same way.
     let other = sessions(&script, &data);
-    other.start("tab2", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }]);
+    other.start("tab2", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }], None).unwrap();
     until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].choices.iter().any(|c| c.custom && c.value == "preview-10"))).await;
     // Kept for starting the next session too, also after a restart.
     let later = sessions(&script, &data);
@@ -422,7 +426,7 @@ async fn chosen_model_is_reapplied_when_session_restores() {
     let data = folder("restore-model");
     let first = Arc::new(Script { session_id: Some("sid-1".into()), ..Script::default() });
     let s = sessions(&first, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
     until("smart", || s.status("tab").unwrap().options[0].current == OptionValue::Choice("smart".into())).await;
@@ -442,9 +446,9 @@ async fn chosen_model_is_reapplied_when_session_restores() {
 async fn saved_session(data: &Path, session_id: Option<&str>) {
     let first = Arc::new(Script { session_id: session_id.map(Into::into), ..Script::default() });
     let s = sessions(&first, data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
-    s.prompt("tab", Prompt { text: "a".into(), files: vec![] }).unwrap();
-    s.prompt("tab", Prompt { text: "b".into(), files: vec![] }).unwrap();
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 2).await;
     s.close_all();
 }
@@ -463,7 +467,7 @@ async fn after_a_restart_the_history_comes_back_and_the_agents_session_resumes_o
     assert_eq!(kept.iter().map(|t| t.id).collect::<Vec<_>>(), [0, 1]);
     assert_eq!(s.status("tab").unwrap().resumed, Some(true));
     // The conversation goes on where it was.
-    s.prompt("tab", Prompt { text: "c".into(), files: vec![] }).unwrap();
+    s.prompt("tab", Prompt { text: "c".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 3).await;
     assert_eq!(turns(&s)[2].id, 2);
 }
@@ -477,7 +481,7 @@ async fn with_no_kept_history_the_agents_replay_becomes_the_history() {
     assert!(s.restore("tab"));
     until("seeded", || turns(&s).len() == 1 && state(&s) == State::Idle).await;
     assert_eq!(turns(&s)[0].entries, [
-        AgentEntry::User { text: "old question".into(), files: vec![] },
+        AgentEntry::User { text: "old question".into(), files: vec![], origin: Origin::User },
         AgentEntry::Message { text: "old answer".into() },
     ]);
     s.close_all();
@@ -505,7 +509,7 @@ async fn a_session_the_agent_lost_starts_anew_and_keeps_its_history() {
     let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data.clone()).session_dir("tab").join("meta.json")).unwrap()).unwrap();
     assert_eq!(meta.session.as_deref(), Some("sess-0"));
     // The marker is saved where it happened; the next turn comes after it.
-    s.prompt("tab", Prompt { text: "c".into(), files: vec![] }).unwrap();
+    s.prompt("tab", Prompt { text: "c".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 4).await;
     s.close_all();
     let s = sessions(&script, &data);
@@ -534,7 +538,7 @@ async fn an_unsafe_session_id_is_neither_kept_nor_sent_back() {
 }
 
 fn turn_line(id: u64, text: &str, end: bool) -> String {
-    let mut entries = vec![AgentEntry::User { text: text.into(), files: vec![] }];
+    let mut entries = vec![AgentEntry::User { text: text.into(), files: vec![], origin: Origin::User }];
     if end {
         entries.push(AgentEntry::End { stop: Some(StopReason::EndTurn), usage: None, took_ms: None, at_ms: None });
     }
@@ -581,8 +585,8 @@ async fn quitting_keeps_the_session_and_closing_the_tab_deletes_it() {
     let dir = AppData(data.clone()).session_dir("tab");
     let script = script(false);
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
-    s.prompt("tab", Prompt { text: "slow".into(), files: vec![] }).unwrap();
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
     until("running", || state(&s) == State::Running).await;
     // Quit mid-turn: the turn is kept as cut off.
     s.close_all();
@@ -602,14 +606,14 @@ async fn quitting_keeps_the_session_and_closing_the_tab_deletes_it() {
 async fn an_agent_that_ends_can_be_reconnected() {
     let (script, data) = (script(true), folder("ended"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![]);
-    s.prompt("tab", Prompt { text: "die".into(), files: vec![] }).unwrap();
-    s.prompt("tab", Prompt { text: "after".into(), files: vec![] }).unwrap();
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "die".into(), files: vec![], origin: Origin::User }).unwrap();
+    s.prompt("tab", Prompt { text: "after".into(), files: vec![], origin: Origin::User }).unwrap();
     until("ended", || state(&s) == State::Ended).await;
     let status = s.status("tab").unwrap();
     assert_eq!(status.error, Some(AgentError::Failed("crashed".into())));
-    assert_eq!(status.unsent.texts, ["after"]);
-    assert_eq!(s.prompt("tab", Prompt { text: "x".into(), files: vec![] }), Err("ENDED"));
+    assert_eq!(texts(&status.unsent.prompts), ["after"]);
+    assert_eq!(s.prompt("tab", Prompt { text: "x".into(), files: vec![], origin: Origin::User }), Err("ENDED"));
     // Reopening reconnects and resumes the same session.
     assert!(s.restore("tab"));
     until("idle", || state(&s) == State::Idle).await;
@@ -621,7 +625,7 @@ async fn an_agent_that_ends_can_be_reconnected() {
 async fn an_adapter_that_is_not_installed_ends_the_session_with_why() {
     let (script, data) = (script(false), folder("missing"));
     let s = sessions(&script, &data);
-    s.start("tab", "missing", Path::new("/work"), vec![]);
+    s.start("tab", "missing", Path::new("/work"), vec![], None).unwrap();
     until("ended", || state(&s) == State::Ended).await;
     assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Missing));
 }
@@ -632,4 +636,103 @@ fn external_ids_are_plain() {
     assert!(!valid_external_id(""));
     assert!(!valid_external_id("../x"));
     assert!(!valid_external_id(&"a".repeat(129)));
+}
+
+fn seating(group: &str) -> Option<Seating> {
+    Some(Seating { preset: "default".into(), role: "worker".into(), group: group.into(), brief: "ENTRY\nrole: worker".into() })
+}
+
+fn address(s: &Sessions<Fake>, tab: &str) -> Option<String> {
+    s.status(tab).and_then(|st| st.address.clone())
+}
+
+#[tokio::test]
+async fn seats_take_addresses_free_in_their_group() {
+    let (script, data) = (script(false), folder("addresses"));
+    let s = sessions(&script, &data);
+    s.start("a", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.start("b", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.start("c", "claude", Path::new("/work"), vec![], seating("h")).unwrap();
+    s.start("solo", "claude", Path::new("/work"), vec![], None).unwrap();
+    assert_eq!(address(&s, "a").as_deref(), Some("apple"));
+    assert_eq!(address(&s, "b").as_deref(), Some("pear"));
+    // Another group has its own names; a session on its own has none.
+    assert_eq!(address(&s, "c").as_deref(), Some("apple"));
+    assert_eq!(address(&s, "solo"), None);
+    // Starting over in the same tab keeps its address; a closed tab's address is free again.
+    s.start("a", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    assert_eq!(address(&s, "a").as_deref(), Some("apple"));
+    s.close("b");
+    s.start("d", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    assert_eq!(address(&s, "d").as_deref(), Some("pear"));
+
+    // After a restart, seats saved but not reopened yet still hold their names.
+    s.close_all();
+    let s = sessions(&script, &data);
+    s.start("e", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    assert_eq!(address(&s, "e").as_deref(), Some("plum"));
+    for n in 0..13 {
+        s.start(&format!("f{n}"), "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    }
+    assert_eq!(s.start("full", "claude", Path::new("/work"), vec![], seating("g")), Err("FULL"));
+}
+
+#[tokio::test]
+async fn the_brief_goes_once_with_the_first_prompt_of_each_agent_session() {
+    let (script, data) = (script(false), folder("brief"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    for text in ["a", "b"] {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+    }
+    idle_with(&s, 2).await;
+    let sent: Vec<String> = script.log().into_iter().filter(|l| l.starts_with("prompt")).collect();
+    assert_eq!(sent, ["prompt ENTRY\nrole: worker\nYour address: apple\n\na", "prompt b"]);
+    // The conversation keeps what the user wrote, not the brief.
+    assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![], origin: Origin::User });
+
+    // The agent could not resume its session: the new one gets the brief again.
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    s.prompt("tab", Prompt { text: "c".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 4).await;
+    assert_eq!(script.log().last().map(String::as_str), Some("prompt ENTRY\nrole: worker\nYour address: apple\n\nc"));
+}
+
+#[tokio::test]
+async fn a_resumed_agent_session_is_not_briefed_again() {
+    let (script, data) = (script(true), folder("brief-resume"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 2).await;
+    assert_eq!(script.log().last().map(String::as_str), Some("prompt b"));
+}
+
+#[tokio::test]
+async fn who_sent_a_prompt_stays_with_it_queued_sent_or_handed_back() {
+    let (script, data) = (script(false), folder("origin"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    let from = |text: &str| Prompt { text: text.into(), files: vec![], origin: Origin::Request { from: "kiwi".into() } };
+    for text in ["slow", "next"] {
+        s.prompt("tab", from(text)).unwrap();
+    }
+    until("running", || state(&s) == State::Running).await;
+    assert_eq!(s.status("tab").unwrap().queued, [Waiting { text: "next".into(), origin: Origin::Request { from: "kiwi".into() } }]);
+    s.cancel("tab");
+    idle_with(&s, 1).await;
+    assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "slow".into(), files: vec![], origin: Origin::Request { from: "kiwi".into() } });
+    assert_eq!(s.status("tab").unwrap().unsent.prompts, [Waiting { text: "next".into(), origin: Origin::Request { from: "kiwi".into() } }]);
+    // Kept on disk with it.
+    let saved = std::fs::read_to_string(AppData(data.clone()).session_dir("tab").join("turns.jsonl")).unwrap();
+    assert!(saved.contains(r#""origin":{"kind":"request","from":"kiwi"}"#));
 }

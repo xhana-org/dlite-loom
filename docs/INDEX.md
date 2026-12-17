@@ -6,7 +6,7 @@
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /core/contract : FileProbe와 BundleFile 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), git Repository 계약, 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
-/modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구(src/saved.rs), 가짜 런타임 테스트(src/tests.rs)
+/modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구와 좌석(역할·그룹·과일 주소)(src/saved.rs), 가짜 런타임 테스트(src/tests.rs)
 /modules/push : 알림의 VAPID 키·기기별 구독(push.json), 시험 알림 전송과 사라진 구독 정리
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)
@@ -21,7 +21,7 @@
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
-/modules/skill_bake : 문서 굽기(lib.rs 진입 → src/slots.rs 슬롯 항목 수집 → src/render.rs Markdown·YAML 작성), src/model.rs 그래프 데이터, src/communication.rs 연결별 언어·포맷·보내는 메시지, src/instructions.rs 지시 사항, src/phrases.rs 지시 문구, src/seed.rs 블록 시드·로케일, src/output.rs 결과·이슈, src/project_file.rs 프로젝트 파일 데이터 및 참조 검사, src/graph.rs 그래프 규칙, src/bundle.rs 내보내기 목록·경로 충돌 검사, src/external.rs 드롭 분류와 경로 재사용, src/agent_docs.rs 에이전트 기본 문서 진입 줄, src/tests.rs 변환 검증
+/modules/skill_bake : 문서 굽기(lib.rs 진입 → src/slots.rs 슬롯 항목 수집 → src/render.rs Markdown·YAML 작성), src/model.rs 그래프 데이터, src/communication.rs 연결별 언어·포맷·보내는 메시지, src/instructions.rs 지시 사항, src/phrases.rs 지시 문구, src/seed.rs 블록 시드·로케일, src/output.rs 결과·이슈, src/project_file.rs 프로젝트 파일 데이터 및 참조 검사, src/graph.rs 그래프 규칙, src/bundle.rs 내보내기 목록·경로 충돌 검사, src/external.rs 드롭 분류와 경로 재사용, src/brief.rs 역할 세션 첫 요청 앞머리(진입 줄·역할), src/tests.rs 변환 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)

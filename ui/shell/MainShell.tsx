@@ -237,6 +237,8 @@ export function MainShell() {
 
   /** A tab's folder: where its shell starts or its agent works. */
   const folderOf = (tab: string) => { const l = layout(); return (l && tabs.ownerOf(l, tab)?.folder) ?? null; };
+  /** A worker belongs to its parent's group; a top-level agent tab is a group's root. */
+  const groupOf = (tab: string) => { const l = layout(); return (l && tabs.tabOf(l, tab)?.parent) || tab; };
   const kindOf = (tab: string) => { const l = layout(); return tabs.kindOf(l ? tabs.tabOf(l, tab) : undefined); };
 
   // Commands a new terminal tab types once its shell is ready (an agent adapter's install).
@@ -360,7 +362,7 @@ export function MainShell() {
             <div hidden={tab !== shownTab()} class={css.tabPane}>
               <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-                  project={() => w.state.project} compact={mobile()} pullDrawer={pullDrawer}
+                  project={() => w.state.project} presetKey={w.presetKey} group={groupOf(tab)} compact={mobile()} pullDrawer={pullDrawer}
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}

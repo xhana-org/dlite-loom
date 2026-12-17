@@ -11,11 +11,13 @@ use std::sync::Arc;
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentEntry {
-    /// What was sent: its text and the files attached by path.
+    /// What was sent: its text, the files attached by path, and who sent it.
     User {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        #[serde(default, skip_serializing_if = "Origin::is_user")]
+        origin: Origin,
     },
     /// The agent's reply (Markdown), its streamed pieces joined.
     Message { text: String },
@@ -48,6 +50,23 @@ pub enum Source {
     User,
     Agent,
     Thought,
+}
+
+/// Who a prompt came from: the user typing it, or another agent's seat (by its address) asking
+/// something of this one or answering it.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Origin {
+    #[default]
+    User,
+    Request { from: String },
+    Response { from: String },
+}
+
+impl Origin {
+    pub fn is_user(&self) -> bool {
+        *self == Origin::User
+    }
 }
 
 pub type Turn = ChatTurn<Vec<AgentEntry>>;
@@ -90,9 +109,10 @@ impl History {
     }
 
     /// Opens the turn of a prompt.
-    pub fn begin(&mut self, text: &str, files: &[String]) {
+    pub fn begin(&mut self, text: &str, files: &[String], origin: &Origin) {
         let id = self.next();
-        self.live = Some(Turn { id, seq: Some(id), entries: vec![AgentEntry::User { text: text.to_owned(), files: files.to_vec() }] });
+        let user = AgentEntry::User { text: text.to_owned(), files: files.to_vec(), origin: origin.clone() };
+        self.live = Some(Turn { id, seq: Some(id), entries: vec![user] });
     }
 
     fn next(&mut self) -> u64 {
@@ -139,7 +159,7 @@ impl History {
                 if joins => last.push_str(text),
             (Speaker::Agent, _) => entries.push(AgentEntry::Message { text: text.to_owned() }),
             (Speaker::Thought, _) => entries.push(AgentEntry::Thought { text: text.to_owned() }),
-            (Speaker::User, _) => entries.push(AgentEntry::User { text: text.to_owned(), files: Vec::new() }),
+            (Speaker::User, _) => entries.push(AgentEntry::User { text: text.to_owned(), files: Vec::new(), origin: Origin::User }),
         }
     }
 

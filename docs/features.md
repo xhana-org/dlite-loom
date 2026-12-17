@@ -31,8 +31,7 @@
 | `agent_registry` | View | — → `{agents, options}` | 시작 가능한 에이전트(`key·name·installed·install·custom`)와 에이전트별 마지막 설정 옵션(직접 입력 값 포함) |
 | `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
-| `agent_entry_point` | Manage | `{folder}` → — | 폴더의 git 루트(없으면 그 폴더) `CLAUDE.md`·`AGENTS.md` 맨 위에 스킬 엔트리 경로 한 줄을 쓰거나 고침. UI가 에이전트 시작 직전에 호출 |
-| `agent_start` | Manage | `{tab, agent, directory, settings:[{option, value}]}` → — | 탭에 새 세션. `directory`가 없거나 잘못되면 홈. `option`은 옵션 id 또는 종류(`model`·`thought_level`), 세션이 열린 직후 첫 프롬프트 전에 적용 |
+| `agent_start` | Manage | `{tab, agent, directory, settings:[{option, value}], seat:{preset, role, group}\|null}` → — | 탭에 새 세션. `directory`가 없거나 잘못되면 홈. `option`은 옵션 id 또는 종류(`model`·`thought_level`), 세션이 열린 직후 첫 프롬프트 전에 적용. `seat`(역할을 고른 경우)은 그룹(루트 에이전트 탭) 안에서 비어 있는 과일 이름 주소를 받는다(없으면 `FULL`) |
 | `agent_resume` | Manage | `{tab}` → bool | 재시작 후 저장된 세션 복원·종료된 에이전트 재연결. 외부 세션 재개 실패 시 `new_session` 표시 턴을 남기고 새 세션 |
 | `agent_prompt` | Manage | `{tab, prompt:{text, files}}` → — | 텍스트 + 파일 경로(리소스 링크). 진행 중이면 세션 큐에 대기 |
 | `agent_cancel` | Manage | `{tab}` → — | 진행 중 턴 취소(대기 중 권한 요청은 거절) |
@@ -77,7 +76,7 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서를 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 `agent_entry_point`가 가리키는 엔트리다.
+`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서를 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
 
 ### 3.6 사용량·설정
 
@@ -118,5 +117,4 @@
 | `initialize` | 프로토콜 버전만(클라이언트 fs·terminal 기능 선언 없음) | 연결 시 1회 |
 | `session/new` · `session/load` | 작업 폴더만(MCP 서버 없음, 시스템 프롬프트·`_meta` 없음) | 세션 시작·재개 |
 | `session/set_config_option` | 고른 모델·effort 등 | 시작 직후·사용자가 바꿀 때 |
-| `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 시작 때 역할을 골랐으면 **첫 메시지에만** `role: <역할>` 앞머리 | 보낼 때마다(그 외 덧붙임 없음) |
-| 작업 폴더 파일 | `CLAUDE.md`·`AGENTS.md` 맨 위 엔트리 한 줄(약 130바이트, 가리키는 `SKILLs.yaml`은 약 1 KB) | 에이전트 시작 직전(`agent_entry_point`). 읽을지는 에이전트가 정함 |
+| `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 진입 줄(`published/<preset>/SKILLs.yaml`)·`role: <역할>`·`Your address: <주소>` 앞머리(대화 기록에는 남지 않음) | 보낼 때마다(그 외 덧붙임 없음) |

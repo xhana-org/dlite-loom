@@ -2,7 +2,7 @@
 //! clones the snapshot's `Arc` under a short lock and answers from it, so it never waits on the
 //! agent or the session, and sees a turn either frozen or live, never half of each.
 
-use crate::entry::Turn;
+use crate::entry::{Origin, Turn};
 use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatUpdate, PermissionKind, TurnUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -95,12 +95,20 @@ pub struct PermissionChoiceInfo {
     pub kind: PermissionKind,
 }
 
+/// A prompt waiting in the queue, or handed back unsent: its text and who sent it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct Waiting {
+    pub text: String,
+    #[serde(skip_serializing_if = "Origin::is_user")]
+    pub origin: Origin,
+}
+
 /// Prompts that never reached the agent (queued when the turn was cancelled or the agent ended),
-/// for the composer to take back. `seq` grows with each batch.
+/// for the user to take back. `seq` grows with each batch.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize)]
 pub struct Unsent {
     pub seq: u64,
-    pub texts: Vec<String>,
+    pub prompts: Vec<Waiting>,
 }
 
 /// What is known of the session's use, only as the agent reports it (None: not reported).
@@ -134,7 +142,10 @@ pub struct Status {
     pub options: Vec<OptionInfo>,
     pub commands: Vec<CommandInfo>,
     pub permissions: Vec<PermissionAsk>,
-    pub queued: Vec<String>,
+    /// Where the session sits among the agents that talk; None for a session on its own.
+    pub role: Option<String>,
+    pub address: Option<String>,
+    pub queued: Vec<Waiting>,
     pub unsent: Unsent,
     pub metrics: Metrics,
 }

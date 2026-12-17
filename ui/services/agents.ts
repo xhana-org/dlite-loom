@@ -6,7 +6,7 @@ import type { SourcePreview } from "./terminal";
 
 /** A turn's entry. `tool.call` holds the protocol's tool call fields (title, kind, status, content, locations, rawInput, rawOutput). */
 export type AgentEntry =
-  | { kind:"user"; text:string; files?:string[] }
+  | { kind:"user"; text:string; files?:string[]; origin?:Origin }
   | { kind:"message"; text:string }
   | { kind:"thought"; text:string }
   | { kind:"content"; from:"user"|"agent"|"thought"; block:Record<string, unknown> }
@@ -64,8 +64,16 @@ export type Status = {
   scheduled_at:number|null;
   title:string|null;
   options:ConfigOption[]; commands:Command[]; permissions:PermissionAsk[];
-  queued:string[]; unsent:{ seq:number; texts:string[] }; metrics:Metrics;
+  /** Where the session sits among the agents that talk; null for a session on its own. */
+  role:string|null; address:string|null;
+  queued:Waiting[]; unsent:{ seq:number; prompts:Waiting[] }; metrics:Metrics;
 };
+/** Who sent a prompt: the user (no origin), or another agent's seat asking or answering. */
+export type Origin = { kind:"user" } | { kind:"request"; from:string } | { kind:"response"; from:string };
+/** A prompt waiting in the queue, or handed back unsent. */
+export type Waiting = { text:string; origin?:Origin };
+/** The role a session plays in a preset's group; `group` is the group's root agent tab. */
+export type Seat = { preset:string; role:string; group:string };
 /** One read: frozen turns past the cursor, the turn in progress and the status when they changed. */
 export type Reading = {
   history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Turn|null; status:Status|null;
@@ -86,9 +94,10 @@ export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-re
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
 /** A provider typed in: an ACP adapter program, started by its name. */
 export const addAgent = (agent:string) => call<Registry>("agent_add",{agent});
-/** A new conversation in the tab with `agent`, in `directory` (the home folder when null); settings apply before the first prompt. */
-export const startAgent = (tab:string, agent:string, directory:string|null, settings:Setting[]) =>
-  call<void>("agent_start",{tab,agent,directory,settings});
+/** A new conversation in the tab with `agent`, in `directory` (the home folder when null); settings apply before the first prompt.
+ * With a seat, its first prompt starts with the preset's skill entry, the role and the session's address. */
+export const startAgent = (tab:string, agent:string, directory:string|null, settings:Setting[], seat:Seat|null) =>
+  call<void>("agent_start",{tab,agent,directory,settings,seat});
 /** Brings the tab's session back after a restart, or reconnects an agent that ended. False: the tab has none. */
 export const resumeAgent = (tab:string) => call<boolean>("agent_resume",{tab});
 export const sendPrompt = (tab:string, prompt:Prompt) => call<void>("agent_prompt",{tab,prompt});
@@ -109,5 +118,3 @@ export const deleteAgent = (tab:string) => call<void>("agent_delete",{tab});
 export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
 /** Calls `changed` with a tab's id when its agent session published something new. */
 export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("agent-changed",changed);
-/** Points CLAUDE.md and AGENTS.md at the worktree holding `folder` to the installed entry document. */
-export const pointAgentEntry = (folder:string) => call<void>("agent_entry_point",{folder});

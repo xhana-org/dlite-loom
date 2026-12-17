@@ -6,6 +6,13 @@ import { syntaxColors } from "../../../shared/tokens/syntax";
 const { color, font, icon, markdown: mdToken, motion, radius, stroke, space } = vars;
 const border = stroke[1] + " solid " + color.border;
 
+/** Who sent an input that came from another agent's seat. */
+export const origin = style({
+  display: "block",
+  fontSize: font.size.xs,
+  color: color.textMuted,
+});
+
 // Agent replies read as plain text on the page; only the user's input keeps a bubble.
 export const message = style({
   position: "relative",

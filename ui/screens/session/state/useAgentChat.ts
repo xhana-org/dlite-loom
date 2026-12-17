@@ -5,7 +5,6 @@ import {
   cancelTurn,
   onAgentChanged,
   openAgentLink,
-  pointAgentEntry,
   readAgent,
   resumeAgent,
   scheduleRetry,
@@ -15,6 +14,7 @@ import {
   type OptionValue,
   type Status,
   type Turn,
+  type Waiting,
 } from "../../../services/agents";
 import type { Project } from "../../../services/bake";
 import { can, watchStatus } from "../../../services/host";
@@ -54,6 +54,10 @@ export interface AgentChatOptions {
   directory: () => string | null;
   active: () => boolean;
   project: () => Project;
+  /** The key of the preset `project` is, whose skills and wiring a seated session follows. */
+  presetKey: () => string;
+  /** The tab's group: its root agent tab (the tab itself, or a worker's parent). */
+  group: () => string;
   anchor: () => HTMLElement;
   onActivity?: (state: Reported) => void;
   onAnswered?: (at: number | null) => void;
@@ -78,7 +82,7 @@ export function useAgentChat(options: AgentChatOptions) {
   /** The first read came back: until then neither the start panel nor the feed shows. */
   const [loaded, setLoaded] = createSignal(false);
   const [error, setError] = createSignal("");
-  const [unsent, setUnsent] = createSignal<string[]>([]);
+  const [unsent, setUnsent] = createSignal<Waiting[]>([]);
   let unsentSeq: number | undefined;
   const [now, setNow] = createSignal(Date.now());
   const previews = createPreviewTabs({
@@ -97,9 +101,6 @@ export function useAgentChat(options: AgentChatOptions) {
   const [agentKey, setAgentKey] = createSignal(lastAgent);
   const [role, setRole] = createSignal(lastRole);
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
-  const [gitRoot, setGitRoot] = createSignal<string | null>(null);
-  /** The role a started agent still waits to hear: it goes in front of the first message. */
-  const [pendingRole, setPendingRole] = createSignal<string | null>(null);
 
   const [focusSeq, setFocusSeq] = createSignal(0);
   const [draftEvent, setDraftEvent] = createSignal<DraftEvent | null>(null);
@@ -141,7 +142,7 @@ export function useAgentChat(options: AgentChatOptions) {
     if (next.unsent.seq !== unsentSeq) {
       const first = unsentSeq === undefined;
       unsentSeq = next.unsent.seq;
-      if (!first && next.unsent.texts.length) setUnsent(items => [...items, ...next.unsent.texts]);
+      if (!first && next.unsent.prompts.length) setUnsent(items => [...items, ...next.unsent.prompts]);
     }
     if (next.error && typeof next.error === "object" && "rate_limited" in next.error) {
       const at = next.error.rate_limited.resets_at;
@@ -207,31 +208,22 @@ export function useAgentChat(options: AgentChatOptions) {
     void read();
   }
 
-  /** Starts the picked agent in the workspace's folder, its worktree's CLAUDE.md and AGENTS.md
-   * first pointed at the installed entry. */
+  /** Starts the picked agent in the workspace's folder. With a role picked, the session takes a seat
+   * in the tab's group: its first prompt starts with the preset's skill entry, the role and its address. */
   async function start() {
     const picked = agent();
     if (!picked || starting() || !can("manage")) return;
     setStarting(() => true);
     setError(() => "");
     try {
-      const folder = options.directory() ?? gitRoot();
-      if (folder) {
-        try {
-          await pointAgentEntry(folder);
-        } catch {
-          setError(() => "CLAUDE.md · AGENTS.md에 엔트리 경로를 쓰지 못했습니다.");
-          return;
-        }
-      }
       const chosen = picks();
       const settings = Object.entries(chosen).map(([option, value]) => ({ option, value }));
-      await startAgent(options.tab(), picked.key, options.directory(), settings);
+      const seat = role() === STANDALONE ? null : { preset: options.presetKey(), role: role(), group: options.group() };
+      await startAgent(options.tab(), picked.key, options.directory(), settings, seat);
       lastAgent = picked.key;
       lastPicks[picked.key] = chosen;
       lastRole = role();
       saveLastPick();
-      setPendingRole(() => role() === STANDALONE ? null : role());
       void read();
     } catch (e) {
       setError(() => errors[String(e)] ?? "에이전트를 시작하지 못했습니다.");
@@ -254,15 +246,11 @@ export function useAgentChat(options: AgentChatOptions) {
     if (first && agents().some(a => a.key === first.provider)) choose(first.provider, first.model, first.effort);
   }
 
-  /** Sends a prompt; one sent while the agent works waits in the session's queue. The role picked
-   * at start goes in front of the first. */
+  /** Sends a prompt; one sent while the agent works waits in the session's queue. */
   async function submit(text: string, files: string[]): Promise<boolean> {
     if (!text.trim() && !files.length) return false;
-    const as = pendingRole();
-    const head = as && !text.startsWith("role: ") ? `role: ${as}\n\n` : "";
     try {
-      await sendPrompt(options.tab(), { text: head + text, files });
-      if (head) setPendingRole(() => null);
+      await sendPrompt(options.tab(), { text, files });
       setChatScrollSeq(n => n + 1);
       return true;
     } catch (e) {
@@ -384,8 +372,6 @@ export function useAgentChat(options: AgentChatOptions) {
     roles,
     role,
     setRole: pickRole,
-    pendingRole,
-    setGitRoot: (root: string | null) => setGitRoot(() => root),
     starting,
 
     focusSeq,

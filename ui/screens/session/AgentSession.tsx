@@ -21,6 +21,10 @@ export function AgentSession(props: {
   active: boolean;
   compact: boolean;
   project: () => Project;
+  /** The key of the preset `project` is. */
+  presetKey: () => string;
+  /** The tab's group: its root agent tab. */
+  group: string;
   onActivity?: (state: Reported) => void;
   onAnswered?: (at: number | null) => void;
   /** Runs an adapter install command in a terminal tab of this workspace. */
@@ -36,6 +40,8 @@ export function AgentSession(props: {
     directory: () => props.directory,
     active: () => props.active,
     project: props.project,
+    presetKey: props.presetKey,
+    group: () => props.group,
     anchor: () => root,
     onActivity: state => props.onActivity?.(state),
     onAnswered: at => props.onAnswered?.(at),

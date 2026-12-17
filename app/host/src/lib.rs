@@ -206,7 +206,7 @@ pub fn access(name: &str) -> Option<Access> {
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_schedule_reset" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
-        | "agent_entry_point" | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
+        | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit"

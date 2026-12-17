@@ -14,10 +14,10 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use entry::{AgentEntry, Source, Turn};
+pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use store::{
     ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
-    Unsent,
+    Unsent, Waiting,
 };
 
 use entry::History;
@@ -28,7 +28,7 @@ use loom_contract::{
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -53,6 +53,38 @@ pub struct Prompt {
     pub text: String,
     #[serde(default)]
     pub files: Vec<String>,
+    /// Set by the host, never by the caller: a prompt the user sends is the user's.
+    #[serde(skip)]
+    pub origin: Origin,
+}
+
+/// The names seats are addressed by: short fruit names, one token each, so an agent can name a
+/// peer cheaply. Unique within a group, which never holds more tabs than there are names.
+pub const ADDRESSES: [&str; 16] = [
+    "apple", "pear", "plum", "fig", "lime", "lemon", "peach", "grape",
+    "mango", "melon", "kiwi", "cherry", "berry", "olive", "orange", "banana",
+];
+
+/// Where a session sits among the agents that talk to each other: the preset whose skills and
+/// wiring it follows, its role there, its group (the root agent tab it belongs under) and the
+/// address its peers name it by. Fixed when the session starts.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Seat {
+    pub preset: String,
+    pub role: String,
+    pub group: String,
+    pub address: String,
+    /// What the first prompt of each agent-side session starts with: the skill entry and the role.
+    pub brief: String,
+}
+
+/// What a start is told of the seat; the session picks the address.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Seating {
+    pub preset: String,
+    pub role: String,
+    pub group: String,
+    pub brief: String,
 }
 
 /// A setting to apply when a new session opens, before its first prompt. `option` is an option's
@@ -275,18 +307,27 @@ where
     }
 
     /// Starts a new conversation in `tab` with `agent` working in `directory`, replacing any
-    /// session the tab had; `settings` apply before the first prompt.
-    pub fn start(&self, tab: &str, agent: &str, directory: &Path, settings: Vec<Setting>) {
-        let shared = lock(&self.tabs).entry(tab.to_owned()).or_insert_with(|| {
-            Shared::new(tab, self, Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone() }, History::default())
-        }).clone();
+    /// session the tab had; `settings` apply before the first prompt. With `seating`, the session
+    /// takes a seat in its group under an address free there (`FULL` when none is).
+    pub fn start(&self, tab: &str, agent: &str, directory: &Path, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
+        let mut tabs = lock(&self.tabs);
+        let seat = match seating {
+            None => None,
+            Some(s) => {
+                let address = self.free_address(&tabs, tab, &s.group).ok_or("FULL")?;
+                Some(Seat { preset: s.preset, role: s.role, group: s.group, address, brief: s.brief })
+            }
+        };
+        let meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false };
+        let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
+        drop(tabs);
         let generation = {
             let mut inner = shared.lock();
             let inner = &mut *inner;
             inner.stop_worker();
             inner.generation += 1;
             inner.history.clear();
-            inner.meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: inner.history.epoch, settings: settings.clone() };
+            inner.meta = Meta { epoch: inner.history.epoch, ..meta };
             let fresh = Inner::new(inner.meta.clone(), std::mem::take(&mut inner.history), inner.saved.take());
             let generation = inner.generation;
             *inner = Inner { generation, seq: inner.seq, unsent: std::mem::take(&mut inner.unsent), ..fresh };
@@ -298,6 +339,31 @@ where
             generation
         };
         self.spawn(&shared, generation, Opening::New(settings));
+        Ok(())
+    }
+
+    /// An address no other seat of `group` holds, open now or saved: the one `tab` already has
+    /// there, else the first free name.
+    fn free_address(&self, tabs: &HashMap<String, Arc<Shared<R::Handle>>>, tab: &str, group: &str) -> Option<String> {
+        let mut taken = HashSet::new();
+        let mut own = None;
+        for (at, shared) in tabs {
+            if let Some(seat) = shared.lock().meta.seat.as_ref().filter(|s| s.group == group) {
+                if at == tab { own = Some(seat.address.clone()) } else { taken.insert(seat.address.clone()); }
+            }
+        }
+        let mine = self.dir(tab);
+        for dir in std::fs::read_dir(self.root.join("sessions")).into_iter().flatten().flatten() {
+            if dir.path() == mine {
+                continue;
+            }
+            let meta = std::fs::read(dir.path().join("meta.json")).ok().and_then(|b| serde_json::from_slice::<Meta>(&b).ok());
+            if let Some(seat) = meta.and_then(|m| m.seat).filter(|s| s.group == group) {
+                taken.insert(seat.address);
+            }
+        }
+        own.filter(|a| !taken.contains(a))
+            .or_else(|| ADDRESSES.iter().find(|a| !taken.contains(**a)).map(|a| (*a).to_owned()))
     }
 
     /// Brings `tab`'s session back: one still running as it is, one whose agent ended reconnected,
@@ -439,7 +505,7 @@ where
         history.turns.iter().map(|t| &**t).chain(history.live.as_ref())
             .flat_map(|t| &t.entries)
             .any(|entry| match entry {
-                AgentEntry::User { text, files } => candidates.iter().any(|c| text.contains(c) || files.iter().any(|f| f == c)),
+                AgentEntry::User { text, files, .. } => candidates.iter().any(|c| text.contains(c) || files.iter().any(|f| f == c)),
                 AgentEntry::Message { text } | AgentEntry::Thought { text } => candidates.iter().any(|c| text.contains(c)),
                 AgentEntry::Tool { call, .. } => {
                     let s = call.to_string();
@@ -680,10 +746,20 @@ impl<H> Inner<H> {
         self.save_meta();
     }
 
+    /// What the next prompt starts with: the seat's brief and address, once per agent-side session.
+    fn brief(&mut self) -> String {
+        let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
+        let brief = format!("{}\nYour address: {}\n\n", seat.brief, seat.address);
+        self.meta.briefed = true;
+        self.save_meta();
+        brief
+    }
+
     /// Hands queued prompts back to the composer.
     fn unsend(&mut self) {
         if !self.queue.is_empty() {
-            self.unsent = Unsent { seq: self.unsent.seq + 1, texts: self.queue.drain(..).map(|p| p.text).collect() };
+            let prompts = self.queue.drain(..).map(|p| Waiting { text: p.text, origin: p.origin }).collect();
+            self.unsent = Unsent { seq: self.unsent.seq + 1, prompts };
         }
     }
 
@@ -755,7 +831,9 @@ impl<H> Inner<H> {
             options: self.options.clone(),
             commands: self.commands.clone(),
             permissions: self.permissions.clone(),
-            queued: self.queue.iter().map(|p| p.text.clone()).collect(),
+            role: self.meta.seat.as_ref().map(|s| s.role.clone()),
+            address: self.meta.seat.as_ref().map(|s| s.address.clone()),
+            queued: self.queue.iter().map(|p| Waiting { text: p.text.clone(), origin: p.origin.clone() }).collect(),
             unsent: self.unsent.clone(),
             metrics: self.metrics.clone(),
         }
@@ -971,7 +1049,8 @@ where
     }
     shared.changed();
 
-    let (settings, opened) = match opening {
+    // `fresh`: the agent-side session is a new one, which has not had the seat's brief.
+    let (settings, opened, fresh) = match opening {
         Opening::Resume(Some(id), settings) if capabilities.load_session => {
             shared.with(generation, |i| i.replay = if i.history.turns.is_empty() { Replay::Seed } else { Replay::Skip });
             let loaded = handle.load_session(&id, &directory).await;
@@ -986,19 +1065,20 @@ where
                 i.replay = Replay::Off;
                 i.resumed = Some(loaded.is_ok());
             });
+            let fresh = loaded.is_err();
             let opened = match loaded {
                 Ok(()) => Ok(id),
                 Err(AgentError::Ended) => Err(AgentError::Ended),
                 // The agent no longer has it: a new session, the kept history still shown.
                 Err(_) => handle.new_session(&directory).await,
             };
-            (settings, opened)
+            (settings, opened, fresh)
         }
         Opening::Resume(_, settings) => {
             shared.with(generation, |i| i.resumed = Some(false));
-            (settings, handle.new_session(&directory).await)
+            (settings, handle.new_session(&directory).await, true)
         }
-        Opening::New(settings) => (settings, handle.new_session(&directory).await),
+        Opening::New(settings) => (settings, handle.new_session(&directory).await, true),
     };
     let session = match opened {
         Ok(session) => session,
@@ -1014,6 +1094,9 @@ where
             }
         }
         i.meta.session = valid_external_id(&session).then_some(session);
+        if fresh {
+            i.meta.briefed = false;
+        }
         i.save_meta();
     });
     for setting in settings {
@@ -1043,15 +1126,16 @@ where
             }
             let prompt = i.queue.pop_front()?;
             i.last_prompt = Some(prompt.clone());
-            i.history.begin(&prompt.text, &prompt.files);
+            i.history.begin(&prompt.text, &prompt.files, &prompt.origin);
             i.state = State::Running;
             i.metrics.sent_ms = Some(now_ms());
             i.keep_pending(true);
-            Some(prompt)
+            let text = i.brief() + &prompt.text;
+            Some((prompt, text))
         });
-        let prompt = match next {
+        let (prompt, text) = match next {
             None => return,
-            Some(Some(prompt)) => prompt,
+            Some(Some(next)) => next,
             Some(None) => {
                 shared.ready.notified().await;
                 continue;
@@ -1059,7 +1143,7 @@ where
         };
         shared.changed();
         let names: Vec<&str> = prompt.files.iter().map(|f| Path::new(f).file_name().map_or(f.as_str(), |n| n.to_str().unwrap_or(f))).collect();
-        let blocks: Vec<PromptBlock> = std::iter::once(PromptBlock::Text(&prompt.text))
+        let blocks: Vec<PromptBlock> = std::iter::once(PromptBlock::Text(&text))
             .chain(prompt.files.iter().zip(&names).map(|(path, name)| PromptBlock::File { path, name }))
             .collect();
         let started = Instant::now();

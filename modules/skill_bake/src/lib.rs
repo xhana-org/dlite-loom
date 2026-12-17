@@ -2,7 +2,7 @@
 //!
 //! Baking one node: `slots` gathers what its auto blocks list (connections, docked skills, its own
 //! instructions), then `render` writes the entries and the blocks as Markdown or YAML.
-mod agent_docs;
+mod brief;
 mod bundle;
 mod communication;
 mod external;
@@ -16,7 +16,7 @@ mod render;
 mod seed;
 mod slots;
 
-pub use agent_docs::point_agent_docs;
+pub use brief::brief;
 pub use bundle::{ExportPlan, export_bundle, plan_export, publish_entries};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};

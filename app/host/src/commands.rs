@@ -230,6 +230,17 @@ struct AgentStart {
     directory: Option<PathBuf>,
     #[serde(default)]
     settings: Vec<loom_agent_session::Setting>,
+    /// The role it plays in a preset's group; none for a session on its own.
+    #[serde(default)]
+    seat: Option<SeatPick>,
+}
+
+#[derive(Deserialize)]
+struct SeatPick {
+    preset: String,
+    role: String,
+    /// The group's root agent tab.
+    group: String,
 }
 
 #[derive(Deserialize)]
@@ -547,8 +558,13 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: AgentStart = args(a)?;
             let directory = a.directory.filter(|d| d.is_absolute() && d.is_dir())
                 .or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
-            core.agents.start(&a.tab, &a.agent, &directory, a.settings);
-            ok(())
+            let seating = a.seat.map(|s| loom_agent_session::Seating {
+                brief: skill_bake::brief(&core.data().published_entry(&s.preset), &s.role),
+                preset: s.preset,
+                role: s.role,
+                group: s.group,
+            });
+            done(core.agents.start(&a.tab, &a.agent, &directory, a.settings, seating))
         }
         // The tab's session after a restart (or an agent that ended): false when it has none.
         "agent_resume" => ok(core.agents.restore(&args::<Tab>(a)?.tab)),
@@ -729,12 +745,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             })())
         }
         // Points the worktree's agent base documents at the published entry before an agent starts.
-        "agent_entry_point" => {
-            let folder = args::<OpenFolder>(a)?.folder;
-            let root = core.git.root(&folder).unwrap_or(folder);
-            let entry = core.data().published_entry("default");
-            done(skill_bake::point_agent_docs(&root, &entry, loom_file::read_text, loom_file::write_text))
-        }
         "git_create_branch" => {
             let a: Create = args(a)?;
             done((|| {

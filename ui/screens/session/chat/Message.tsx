@@ -8,6 +8,7 @@ import type { AgentEntry, ToolCall, ToolContent, TurnUsage } from "../../../serv
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
 import { setting } from "../../../shared/state/settings";
 import { highlightMarkdownCodeBlocks } from "../../../shared/codeHighlight";
+import { originLabel } from "../labels";
 import { CodePreview } from "../preview/CodePreview";
 import { lineDiff } from "./diff";
 import { renderMarkdown } from "./markdown";
@@ -72,7 +73,8 @@ export function Message(props: {
 }) {
   return <Switch>
     <Match when={props.entry.kind === "user" && props.entry}>{entry =>
-      <article class={css.message} data-kind="input">
+      <article class={css.message} data-kind="input" data-origin={entry().origin?.kind}>
+        <Show when={originLabel(entry().origin)}>{label => <span class={css.origin}>{label()}</span>}</Show>
         <div class={css.content}>{entry().text}</div>
         <Show when={entry().files?.length}>
           <ul class={css.files} aria-label="첨부한 파일">

@@ -1,3 +1,4 @@
+import type { Origin } from "../../services/agents";
 import { responsive } from "../../shared/tokens/responsive";
 
 /** On a touch keyboard Enter is a new line; the send button sends. */
@@ -23,8 +24,15 @@ export const errors: Record<string, string> = {
   NO_SESSION: "이 탭에는 에이전트 세션이 없습니다. 먼저 시작하세요.",
   ENDED: "에이전트가 종료되었습니다. 다시 연결한 뒤 보내세요.",
   BUSY: "보낼 메시지가 너무 많이 쌓였습니다. 앞의 답을 기다린 뒤 보내세요.",
+  FULL: "이 그룹에 더 둘 수 있는 에이전트 주소가 없습니다.",
   resize: "터미널 크기를 조정하지 못했습니다.",
 };
+
+/** Who an agent-to-agent prompt came from, for its badge; null for the user's own. */
+export function originLabel(origin?: Origin): string | null {
+  if (!origin || origin.kind === "user") return null;
+  return origin.kind === "request" ? `${origin.from}의 요청` : `${origin.from}의 응답`;
+}
 
 /** What the sidebar dot shows for a tab: an agent working, asking for permission, or neither. */
 export type Reported = "busy" | "choice" | null;

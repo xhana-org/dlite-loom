@@ -220,7 +220,7 @@ export function Composer() {
           provider={chat.agent()?.name} model={startModel()} openModels={() => openStart()} start={() => void chat.start()}
           missing={chat.agent() && !chat.agent()!.installed ? chat.agent()!.install : undefined}
           install={command => chat.install(command)}
-          onRoot={chat.setGitRoot} onError={chat.setError} openProject={chat.openProject} />
+          onError={chat.setError} openProject={chat.openProject} />
       </Show>
       <div class={css.compose} hidden={chat.preparing()}>
         <Show when={attached().length}>
@@ -236,8 +236,7 @@ export function Composer() {
           </ul>
         </Show>
         <textarea ref={composer} rows={1} disabled={!ready()} aria-label="에이전트에게 보낼 내용"
-          placeholder={chat.pendingRole() ? `첫 메시지 앞에 role: ${chat.pendingRole()} 이(가) 붙습니다${touchTyping ? "" : "　·　Shift+Enter 줄바꿈"}`
-            : touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
+          placeholder={touchTyping ? "에이전트에게 보낼 내용" : "에이전트에게 보낼 내용　·　Shift+Enter 줄바꿈"}
           onKeyDown={keydown}
           onCompositionStart={() => { ime.start(); composing = true; }}
           onCompositionEnd={endComposition}

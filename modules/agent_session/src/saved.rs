@@ -2,7 +2,7 @@
 //! `turns.jsonl` (frozen turns, one per line, appended as they freeze) and `pending.json` (the
 //! turn in progress, rewritten as it grows). Written only under the session's lock.
 
-use crate::Setting;
+use crate::{Seat, Setting};
 use crate::entry::{AgentEntry, Turn};
 use loom_storage_io::{append_line, replace};
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,12 @@ pub(crate) struct Meta {
     /// Options chosen for this session (e.g. model, thought_level), re-applied on resume.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<Setting>,
+    /// Where the session sits among the agents that talk; None for a session on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<Seat>,
+    /// The agent's current session got the seat's brief with its first prompt.
+    #[serde(default)]
+    pub briefed: bool,
 }
 
 /// A session id the agent gave, safe to keep and send back: plain characters, bounded length.

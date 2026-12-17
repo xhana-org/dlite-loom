@@ -5,6 +5,7 @@ import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildTerminalMenu } from "../../../shared/interactions/menus";
 import { setting, shouldReduceMotion } from "../../../shared/state/settings";
 import { animation as timing } from "../../../shared/tokens/theme.css";
+import { originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
 import { Composer } from "./Composer";
 import { Message, type AnsweredStamp } from "./Message";
@@ -218,6 +219,9 @@ export function ChatView() {
       <header class={css.bar}>
         <strong data-tip={status()!.directory}>{status()!.title || agentName()}</strong>
         <span>{agentName()}</span>
+        <Show when={status()!.address}>{address =>
+          <span data-tip={`${status()!.role} 역할 · 다른 에이전트가 부르는 주소`}>{status()!.role} · {address()}</span>}
+        </Show>
       </header>
     </Show>
     <div class={css.feed} ref={feed} hidden={chat.centered()} onContextMenu={outputMenu}>
@@ -246,20 +250,25 @@ export function ChatView() {
           </span>
         </div>
       </Show>
-      <For each={status()?.queued ?? []} keyed={false}>{text =>
-        <article class={css.outgoing} data-queued="yes"><span class={css.queuedLabel}>대기 중</span>{text()}</article>}
+      <For each={status()?.queued ?? []} keyed={false}>{waiting =>
+        <article class={css.outgoing} data-queued="yes">
+          <span class={css.queuedLabel}>대기 중{originLabel(waiting().origin) ? ` · ${originLabel(waiting().origin)}` : ""}</span>{waiting().text}
+        </article>}
       </For>
-      <Show when={chat.unsent()[0]}>{text =>
+      <Show when={chat.unsent()[0]}>{waiting =>
         <div>
-          <article class={css.outgoing}>{text()}</article>
+          <article class={css.outgoing}>{waiting().text}</article>
           <div class={css.delivery}>
-            <span>보내지 못한 메시지</span>
-            <button disabled={status()?.state === "ended"} onClick={() => {
-              const value = text();
-              void chat.submit(value, []).then(sent => { if (sent) chat.dismissUnsent(); });
-            }}>다시 보내기</button>
+            <span>{originLabel(waiting().origin) ? `전달되지 않은 ${originLabel(waiting().origin)}` : "보내지 못한 메시지"}</span>
+            {/* Another agent's message stays theirs: sending it again here would make it the user's. */}
+            <Show when={!originLabel(waiting().origin)}>
+              <button disabled={status()?.state === "ended"} onClick={() => {
+                const value = waiting().text;
+                void chat.submit(value, []).then(sent => { if (sent) chat.dismissUnsent(); });
+              }}>다시 보내기</button>
+            </Show>
             <button onClick={() => {
-              chat.appendDraft(text());
+              chat.appendDraft(waiting().text);
               chat.dismissUnsent();
             }}>수정</button>
             <button onClick={chat.dismissUnsent}>닫기</button>

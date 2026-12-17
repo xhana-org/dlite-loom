@@ -21,7 +21,7 @@ export function StartPanel(props:{
   provider?:string; model:string; openModels:()=>void; start:()=>void;
   /** The picked agent is not installed: its install command (null when the app has none for it). */
   missing?:string|null; install:(command:string)=>void;
-  onRoot:(root:string|null)=>void; onError:(message:string)=>void;
+  onError:(message:string)=>void;
   openProject?:(path:string,name:string)=>void;
 }){
   const [overview,setOverview]=createSignal<GitOverview|null>(null);
@@ -56,7 +56,6 @@ export function StartPanel(props:{
   ]);
   function show(next:GitOverview|null){
     setOverview(()=>next);
-    props.onRoot(next?.root||null);
   }
   // Read again whenever the panel shows: the branch may have moved in the Git screen or the shell.
   createEffect(()=>[props.active,props.folder] as const,([active,folder])=>{
