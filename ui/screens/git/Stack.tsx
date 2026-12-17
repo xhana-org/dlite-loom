@@ -2,8 +2,6 @@ import ChevronDown from "@lucide/solid/icons/chevron-down";
 import CircleCheck from "@lucide/solid/icons/circle-check";
 import GitCommitHorizontal from "@lucide/solid/icons/git-commit-horizontal";
 import GitFork from "@lucide/solid/icons/git-fork";
-import Minus from "@lucide/solid/icons/minus";
-import Plus from "@lucide/solid/icons/plus";
 import PencilLine from "@lucide/solid/icons/pencil-line";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { Dropdown } from "../../shared/components/Dropdown";
@@ -22,7 +20,7 @@ function Counts(props:{added:number; removed:number}) {
   return <><span class={css.plus}>+{props.added}</span> <span class={css.minus}>−{props.removed}</span></>;
 }
 
-/** The change sets as floors: working tree on top, then the index, then commits down to the base. */
+/** The change sets as floors: the index on top, then the working tree, then commits down to the base. */
 export function Stack(props:{
   overview:GitOverview; revision:number; canChooseBase:boolean; chooseBase:(base:string)=>void;
   /** Stage or unstage files' paths (none: every change); absent where this device may not change the repository. */
@@ -89,38 +87,37 @@ export function Stack(props:{
   const filesOf = (layer:GitLayer): Loaded<GitFile[]> =>
     layer.files ?? (layer.key.kind==="commit" ? commitFiles()[layer.key.oid] ?? "loading" : []);
   const total = (files:GitFile[]) => files.reduce((sum,f)=>({added:sum.added+(f.added??0),removed:sum.removed+(f.removed??0)}),{added:0,removed:0});
-  const floors = () => props.overview.layers.length;
   // What is about to be committed sits on top, the edits still loose under it, then the commits.
   const RANK = { staged:0, unstaged:1, commit:2 } as const;
   const layers = () => [...props.overview.layers].sort((a,b)=>RANK[a.key.kind]-RANK[b.key.kind]);
 
   return <div class={css.stack}>
-    <For each={layers()} keyed={l=>layerId(l.key)}>{(layer,index)=>{
+    <For each={layers()} keyed={l=>layerId(l.key)}>{layer=>{
       const id = () => layerId(layer().key);
       const kind = () => layer().key.kind;
       // The working tree's changes move to the index and back; commits stay as they are.
       const to = () => kind()==="unstaged" ? "stage" as const : kind()==="staged" ? "unstage" as const : null;
       const Move = (p:{paths:string[]; label:string; class:string}) =>
         <Show when={props.move && to()}>{direction=>
-          <button type="button" class={p.class} aria-label={p.label} data-tip={p.label}
-            onClick={()=>props.move?.(direction(),p.paths)}>
-            {direction()==="stage" ? <Plus aria-hidden="true"/> : <Minus aria-hidden="true"/>}
-          </button>}
+          <button type="button" class={p.class}
+            onClick={e=>{ e.stopPropagation(); props.move?.(direction(),p.paths); }}>{p.label}</button>}
         </Show>;
-      return <div class={css.floor}>
-        <span class={css.level} data-tip="층">{floors()-index()}</span>
-        <section class={css.card} data-open={open().includes(id()) ? "yes" : undefined}>
-          <div class={css.headRow}>
-          <button class={css.head} aria-expanded={open().includes(id())?"true":"false"} onClick={()=>toggleLayer(layer())}>
+      return <section class={css.card} data-open={open().includes(id()) ? "yes" : undefined}>
+          {/* The whole row opens the floor; its button carries the state for keyboards and readers. */}
+          <div class={css.headRow} data-open={open().includes(id()) ? "yes" : undefined} onClick={()=>toggleLayer(layer())}>
+          <button class={css.head} aria-expanded={open().includes(id())?"true":"false"} onClick={e=>{ e.stopPropagation(); toggleLayer(layer()); }}>
             <span class={[css.mark, css.markTone[kind()]]}>
               {kind()==="staged" ? <CircleCheck aria-hidden="true"/> : kind()==="unstaged" ? <PencilLine aria-hidden="true"/> : <GitCommitHorizontal aria-hidden="true"/>}
             </span>
             <span class={css.heading}>
-              <span class={css.title}>{kind()==="staged" ? "스테이징" : kind()==="unstaged" ? "변경 사항" : layer().commit?.subject ?? ""}</span>
+              <span class={css.title}>{kind()==="staged" ? "Staged" : kind()==="unstaged" ? "Changes" : layer().commit?.subject ?? ""}</span>
               <Show when={layer().commit} keyed>{commit=>
                 <span class={css.sub}><span class={css.hash}>{commit.short}</span>{commit.author} · {when(commit.time)}</span>}
               </Show>
             </span>
+          </button>
+          <Move paths={[]} label={to()==="stage" ? "Stage All" : "Unstage All"} class={css.move}/>
+          <span class={css.spacer}/>
             <Show when={!layer().commit}>
               <span class={css.stat}>
                 <span class={css.count}>{layer().files?.length ?? 0}</span>
@@ -128,8 +125,6 @@ export function Stack(props:{
               </span>
             </Show>
             <ChevronDown class={css.chevron} aria-hidden="true"/>
-          </button>
-          <Move paths={[]} label={to()==="stage" ? "모두 스테이지" : "모두 언스테이지"} class={css.move}/>
           </div>
           <Show when={open().includes(id())}>
             <div class={css.files}>
@@ -150,7 +145,7 @@ export function Stack(props:{
                       </span>
                     </button>
                     <Move paths={f().from ? [f().from!, f().path] : [f().path]}
-                      label={to()==="stage" ? "스테이지" : "언스테이지"} class={css.fileMove}/>
+                      label={to()==="stage" ? "Stage" : "Unstage"} class={css.fileMove}/>
                     </div>
                     <Show when={openFiles().includes(fid())}>
                       {f().binary ? <div class={css.note}>바이너리 파일이라 줄 단위로 보여줄 수 없어요.</div> :
@@ -169,12 +164,11 @@ export function Stack(props:{
               </>; })()}
             </div>
           </Show>
-        </section>
-      </div>;
+        </section>;
     }}</For>
     <div class={css.base}>
-      <span class={css.level}><GitFork class={css.baseIcon} aria-hidden="true"/></span>
       <div class={css.baseCard} data-tip="이 브랜치에서 갈라진 뒤의 커밋만 위에 쌓여요">
+        <GitFork class={css.baseIcon} aria-hidden="true"/>
         <Dropdown data-dropdown="quiet" aria-label="기준 브랜치" disabled={!props.canChooseBase}
           onChange={e=>props.chooseBase(e.currentTarget.value)}>
           <option value="" selected={!props.overview.base_chosen}>

@@ -338,6 +338,7 @@ export function MainShell() {
       onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
       <Show when={mobile() && !drawer()}>
         <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
+          data-inset={screen() === "git" ? "" : undefined}
           aria-controls="workspace-list" onClick={() => setDrawer(() => true)}><Menu /></button>
       </Show>
       <Show when={drawer() || pulling()}><div class={css.shade} onClick={dismiss} /></Show>

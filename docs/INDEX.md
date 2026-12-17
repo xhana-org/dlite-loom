@@ -62,8 +62,3 @@
         /UI-Architecture.md : FSA 대칭 UI 아키텍처·Solid 2.0 제약·스타일링·프리즈 진단 단일 문서
     /INDEX.md : 본 문서
     /project.md : 전체 프로젝트 지시사항
-/sample-docs
-    /d-light-paseo : paseo ADE를 단일 타겟으로 최적화한 스킬 예시,
-        /bin : 스크립트 파일 (AI가 skills조회시 스크립트내용까지 읽지 않게 하기위한 폴더 분리)
-        /skills : 에이전트 관리 스킬 모음집, 문서 예시 데이터
-            / ...

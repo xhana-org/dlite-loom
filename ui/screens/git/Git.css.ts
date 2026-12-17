@@ -5,9 +5,6 @@ import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, icon, radius, size, space, stroke } = vars;
 const { compact, touch } = responsive;
-/** The floors' columns: floor-number gutter, then the cards. Stack.css lays its floors on these. */
-export const gutter = "2.5em minmax(0,1fr)";
-export const gutterCompact = "1.75em minmax(0,1fr)";
 
 export const screen = style({
   display: "flex",
@@ -22,37 +19,32 @@ export const body = style({
   flex: 1,
   minHeight: 0,
   overflow: "auto",
-  scrollbarGutter: "stable",
+  // The scrollbar's room is kept on both edges, so the left and right margins stay equal.
+  scrollbarGutter: "stable both-edges",
   display: "flex",
   flexDirection: "column",
   gap: space[1.5],
   padding: `0 4% ${space[5]}`,
-  "@media": { [compact]: { padding: `0 ${space[3]} ${space[5]} ${space[1]}` } },
+  // A phone scrolls by touch and shows no scrollbar room at all: the margins are equal and the bar
+  // still meets the drawer button, which sits at a fixed place in the pane.
+  "@media": { [compact]: { padding: `0 ${space[3]} ${space[5]}`, scrollbarGutter: "auto", scrollbarWidth: "none" } },
 });
 
-/** The bar and the new-branch row sit in the floors' card column, past the floor-number gutter;
- * they stay on top while the floors scroll under them. */
+/** The bar and the new-branch row stay on top while the floors scroll under them. */
 export const header = style({
   position: "sticky",
   top: 0,
   zIndex: vars.zIndex.raised,
   display: "grid",
-  gridTemplateColumns: gutter,
-  columnGap: space[2],
-  rowGap: space[2],
-  paddingBlock: space[3],
+  gap: space[2],
+  paddingTop: space[3],
+  // With the column's own gap under it, about half the space it had: the floors sit close to the bar.
+  paddingBottom: space[1],
   background: color.bg,
-  "@media": { [compact]: { gridTemplateColumns: gutterCompact, columnGap: space[1.5] } },
+  // A phone's drawer button floats at the pane's top left (MainShell drawerTrigger): the bar sits
+  // level with it and holds it at its left end.
+  "@media": { [compact]: { paddingTop: space[2.5] } },
 });
-globalStyle(`${header} > *`, { gridColumn: 2 });
-/** A row outside the header laid on the same columns. */
-export const lane = style({
-  display: "grid",
-  gridTemplateColumns: gutter,
-  columnGap: space[2],
-  "@media": { [compact]: { gridTemplateColumns: gutterCompact, columnGap: space[1.5] } },
-});
-globalStyle(`${lane} > *`, { gridColumn: 2 });
 
 /** Project, branch and tools in one pill, like the preview's address bar. */
 export const bar = style({
@@ -67,7 +59,12 @@ export const bar = style({
   background: color.surface,
   fontSize: font.size.sm,
   // A phone puts the commit capsule on its own line under the project and branch.
-  "@media": { [compact]: { flexWrap: "wrap", height: "auto", rowGap: space[1.5], borderRadius: radius["3xl"] } },
+  "@media": { [compact]: {
+    flexWrap: "wrap", height: "auto", minHeight: size[12], rowGap: space[1.5], borderRadius: radius["3xl"],
+    // The bar takes in the drawer button: its left edge meets the button's, and the project starts past it.
+    marginInlineStart: `calc(${space[2.5]} - ${space[3]})`,
+    paddingInlineStart: `calc(${size[12]} + ${space[2]})`,
+  } },
 });
 globalStyle(`${bar} svg.lucide`, { width: icon.lg, height: icon.lg, flex: "none" });
 
@@ -128,7 +125,11 @@ export const commit = style({
   background: color.bg,
   transition: `border-color ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
   selectors: { "&:focus-within": { borderColor: color.line } },
-  "@media": { [compact]: { order: 1, flexBasis: "100%", marginInline: 0, minHeight: size[10] } },
+  // On a phone the capsule's own line spans the bar, under the drawer button too.
+  "@media": { [compact]: {
+    order: 1, flexBasis: "100%", minHeight: size[10],
+    marginInline: `calc(${space[3]} - ${size[12]} - ${space[2]}) 0`,
+  } },
 });
 export const message = style({});
 globalStyle(`input.${message}${message}`, {
@@ -166,12 +167,19 @@ globalStyle(`button.${commitButton}${commitButton}:disabled`, {
 });
 
 /** The round tool chip at the bar's end. */
+/** The bar's inner height: its height less its edge and inset. The tool chip and its round buttons
+ * take it as a fixed length, so the chip's width is known before layout and the buttons fit it. On a
+ * phone it also sets the bar's first line, so the drawer button, the project and branch, and the
+ * chip share one centre line, and the chip sits the same inset from the corner as the commit capsule. */
+const inner = `calc(${size[12]} - 2 * ${space[1]} - 2 * ${stroke[1]})`;
 export const tools = style({
   display: "flex",
   alignItems: "center",
-  alignSelf: "stretch",
+  height: inner,
   marginInlineStart: "auto",
-  paddingInline: stroke[2],
+  // The same inset on every side, so each round button is concentric with the chip's round ends.
+  padding: stroke[2],
+  gap: space[1],
   borderRadius: radius.full,
   background: tint(color.text, 6),
   flex: "none",
@@ -181,9 +189,10 @@ export const tool = style({});
 globalStyle(`button.${tool}${tool}`, {
   display: "grid",
   placeItems: "center",
-  width: size[9],
-  height: "100%",
-  minHeight: size[8],
+  // Round: as wide as it is tall, whatever height its row gives it.
+  width: "auto",
+  height: size[8],
+  aspectRatio: "1",
   padding: 0,
   border: "none",
   borderRadius: radius.full,
@@ -192,6 +201,8 @@ globalStyle(`button.${tool}${tool}`, {
   cursor: "pointer",
   flex: "none",
 });
+const toolSize = `calc(${inner} - 2 * ${stroke[2]})`;
+globalStyle(`${tools} > button.${tool}${tool}`, { width: toolSize, height: toolSize });
 globalStyle(`button.${tool}${tool}:hover:enabled`, { background: tint(color.text, 8), color: color.text });
 globalStyle(`button.${tool}${tool}[aria-pressed=true]`, { color: color.accent });
 globalStyle(`button.${tool}${tool}:disabled`, { opacity: 0.35, cursor: "default" });
@@ -238,7 +249,7 @@ export const confirm = style({});
 globalStyle(`button.${confirm}${confirm}`, {
   display: "grid",
   placeItems: "center",
-  width: size[9],
+  width: size[8],
   height: size[8],
   padding: 0,
   border: "none",

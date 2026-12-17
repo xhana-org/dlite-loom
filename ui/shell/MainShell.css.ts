@@ -144,6 +144,11 @@ globalStyle(`${layout} button.${drawerTrigger}`, {
   background: tint(color.surface, 95),
   boxShadow: shadow.float,
 });
+// Inset in a screen's own top bar (Git): the bar is its backdrop, so it draws no fill or shadow of its own.
+globalStyle(`${layout} button.${drawerTrigger}[data-inset]`, {
+  background: "transparent",
+  boxShadow: "none",
+});
 globalStyle(`${layout} button.${drawerTrigger}[aria-label] > svg.lucide`, {
   width: icon.lg,
   height: icon.lg,

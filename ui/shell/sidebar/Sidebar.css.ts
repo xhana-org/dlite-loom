@@ -88,6 +88,8 @@ export const title = style({
     "&[data-has-nav]": {
       justifyContent: "space-between",
       gap: space[2],
+      marginTop: space[3],
+      marginInlineEnd: `calc(${space[4]} - (${size[9]} - ${size[8]}) / 2)`,
       paddingInlineStart: 0,
     },
     "&[data-has-nav]::after": { display: "none" },
@@ -313,6 +315,10 @@ buttonRule(`${title} ${icon}`, {
   color: color.accent,
 });
 buttonRule(`${title} ${icon}:hover:enabled`, { background: color.selected });
+buttonRule(`${title}[data-has-nav] ${icon}`, {
+  width: size[9],
+  height: size[9],
+});
 
 /** 아이콘 크기 통일: 헤더/푸터·워크스페이스 아이콘은 lg, 행 내부 아이콘은 md */
 globalStyle(`${sidebar}[data-appearance] :is(${title}, ${footer}) button[aria-label] > svg.lucide`, {

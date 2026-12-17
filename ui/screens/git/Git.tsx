@@ -187,11 +187,9 @@ export function Git(props:{active:boolean; folder:string|null}) {
         </header>
       </Show>
       <Show when={problem()}>
-        <div class={css.lane}>
-          <div class={css.notice} role="alert">
-            <span class={css.problem}>{problemText(problem())}</span>
-            <button type="button" class={css.tool} aria-label="닫기" onClick={()=>setProblem(()=>null)}><X aria-hidden="true"/></button>
-          </div>
+        <div class={css.notice} role="alert">
+          <span class={css.problem}>{problemText(problem())}</span>
+          <button type="button" class={css.tool} aria-label="닫기" onClick={()=>setProblem(()=>null)}><X aria-hidden="true"/></button>
         </div>
       </Show>
       <Show when={overview()}>

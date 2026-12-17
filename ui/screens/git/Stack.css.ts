@@ -2,7 +2,6 @@ import { globalStyle, style, styleVariants } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
-import { gutter, gutterCompact } from "./Git.css";
 
 const { color, font, git, radius, space, stroke } = vars;
 
@@ -13,22 +12,6 @@ export const stack = style({
   gap: space[1.5],
 });
 
-/** A floor of the stack: the gutter shows its floor number, the card its change set. */
-export const floor = style({
-  display: "grid",
-  gridTemplateColumns: gutter,
-  "@media": { [responsive.compact]: { gridTemplateColumns: gutterCompact, gap: space[1.5] } },
-  gap: space[2],
-  alignItems: "start",
-});
-export const level = style({
-  color: color.textMuted,
-  textAlign: "right",
-  fontVariantNumeric: "tabular-nums",
-  // Level with the card head's centre line.
-  lineHeight: vars.size[12],
-  fontSize: font.size.xs,
-});
 export const card = style({
   border,
   borderRadius: radius.xl,
@@ -38,22 +21,25 @@ export const card = style({
   transition: `border-color ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
   selectors: { "&[data-open=yes]": { borderColor: color.line } },
 });
-/** The head's toggle and, for the working tree and index, its move-all button. */
+/** The head: its toggle (kind and title), the move-all button beside the title, then counts and chevron. */
 export const headRow = style({
   display: "flex",
   alignItems: "center",
+  gap: space[2],
   minWidth: 0,
+  paddingRight: space[3],
+  cursor: "pointer",
   selectors: { "&:hover": { background: color.hover } },
 });
 export const head = style({});
 globalStyle(`button.${head}${head}`, {
-  flex: 1,
+  flex: "0 1 auto",
   display: "flex",
   gap: space[2.5],
   alignItems: "center",
   minWidth: 0,
   minHeight: vars.size[12],
-  padding: `${space[2]} ${space[3]} ${space[2]} ${space[2]}`,
+  padding: `${space[2]} 0 ${space[2]} ${space[2]}`,
   textAlign: "left",
   background: "transparent",
   border: "none",
@@ -110,6 +96,7 @@ export const hash = style({
   color: color.text,
   flex: "none",
 });
+export const spacer = style({ flex: 1, minWidth: 0 });
 export const stat = style({
   display: "flex",
   alignItems: "center",
@@ -136,7 +123,7 @@ export const chevron = style({
   color: color.textMuted,
   transform: "rotate(-90deg)",
   transition: `transform ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
-  selectors: { [`${head}[aria-expanded=true] &`]: { transform: "none" } },
+  selectors: { [`${headRow}[data-open=yes] &`]: { transform: "none" } },
   "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
 export const meta = style({
@@ -189,38 +176,36 @@ globalStyle(`button.${file}${file}`, {
   fontWeight: font.weight.normal,
 });
 
-/** Stage/unstage: a small round icon button. */
+/** Stage/unstage: a small text capsule, named for what it does. */
 const moveButton = {
-  display: "grid",
-  placeItems: "center",
   flex: "none",
-  padding: 0,
-  border: "none",
+  height: vars.size[6.5],
+  padding: `0 ${space[2.5]}`,
+  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
   borderRadius: radius.full,
   background: "transparent",
   color: color.textMuted,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.medium,
+  whiteSpace: "nowrap",
   cursor: "pointer",
 } as const;
 export const move = style({});
-globalStyle(`button.${move}${move}`, {
-  ...moveButton,
-  width: vars.size[8],
-  height: vars.size[8],
-  marginRight: space[2],
-});
+globalStyle(`button.${move}${move}`, moveButton);
 export const fileMove = style({});
 globalStyle(`button.${fileMove}${fileMove}`, {
   ...moveButton,
-  width: vars.size[7],
-  height: vars.size[7],
   "@media": {
     // With a mouse the file's button shows only on its row; a finger always sees it.
     [responsive.finePointer]: { opacity: 0 },
   },
 });
 globalStyle(`${fileRow}:hover button.${fileMove}${fileMove}, button.${fileMove}${fileMove}:focus-visible`, { opacity: 1 });
-globalStyle(`button.${move}${move}:hover, button.${fileMove}${fileMove}:hover`, { background: tint(color.text, 10), color: color.text });
-globalStyle(`${move} svg.lucide, ${fileMove} svg.lucide`, { width: vars.icon.lg, height: vars.icon.lg });
+globalStyle(`button.${move}${move}:hover, button.${fileMove}${fileMove}:hover`, {
+  background: tint(color.text, 8),
+  borderColor: tint(color.text, 20),
+  color: color.text,
+});
 export const letter = style({
   fontFamily: font.family.mono,
   width: "1.2em",
@@ -250,9 +235,8 @@ export const note = style({
   padding: `${space[1]} ${space[3]}`,
   fontSize: font.size.xs,
 });
-export const base = style([floor, { alignItems: "center" }]);
-globalStyle(`${base} > ${level}`, { lineHeight: "normal" });
-export const baseIcon = style({ width: vars.icon.md, height: vars.icon.md, verticalAlign: "middle" });
+export const base = style({});
+export const baseIcon = style({ width: vars.icon.md, height: vars.icon.md, flex: "none", marginInlineStart: space[1.5] });
 /** The ground the floors stand on: the base branch, picked in place. */
 export const baseCard = style({
   display: "flex",

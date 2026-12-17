@@ -50,13 +50,24 @@ globalStyle(`${layout} ${group} button.${tab}[aria-label] > svg.lucide`, {
 });
 
 globalStyle(`${layout} ${group}[data-compact] button.${tab}`, {
-  width: size[8],
-  height: size[8],
-  minHeight: size[8],
+  width: size[9],
+  height: size[9],
+  minHeight: size[9],
   aspectRatio: "1",
   padding: 0,
   gap: 0,
   borderRadius: radius.full,
+  fontSize: font.size.sm,
+});
+
+globalStyle(`${layout} ${group}[data-compact] button.${tab} > svg.lucide`, {
+  width: icon.lg,
+  height: icon.lg,
+});
+
+globalStyle(`${layout} ${group}[data-compact] button.${tab}[aria-label] > svg.lucide`, {
+  width: icon.lg,
+  height: icon.lg,
 });
 
 globalStyle(`${layout} ${group}[data-compact] button.${tab}[aria-pressed=false] ${label}`, {
@@ -66,7 +77,7 @@ globalStyle(`${layout} ${group}[data-compact] button.${tab}[aria-pressed=false] 
 globalStyle(`${layout} ${group}[data-compact] button.${tab}[aria-pressed=true]`, {
   width: "auto",
   aspectRatio: "auto",
-  paddingInline: space[2.5],
+  paddingInline: space[3],
   gap: space[1.5],
   background: color.selected,
   color: color.text,
