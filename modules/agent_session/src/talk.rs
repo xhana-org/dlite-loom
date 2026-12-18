@@ -30,8 +30,8 @@ pub(crate) fn notifies(data: &AppData, seat: &Seat) -> bool {
 pub const READ_LINES: usize = 10;
 pub const MAX_READ_LINES: usize = 100;
 
-/// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and the addresses
-/// its message names: the seat it is about, and the group's root to report to.
+/// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and what its
+/// message names: the seat it is about, the group's root to report to, or git's own words.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct Refusal {
     pub code: &'static str,
@@ -39,24 +39,27 @@ pub struct Refusal {
     pub peer: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl From<&'static str> for Refusal {
     fn from(code: &'static str) -> Self {
-        Refusal { code, peer: None, root: None }
+        Refusal { code, peer: None, root: None, detail: None }
     }
 }
 
 type Result<T> = std::result::Result<T, Refusal>;
 
 /// What `xhana open` asks for: a seat of `role`, its session on `agent` with `model` (and
-/// `effort`, when given).
+/// `effort`, when given), working on `branch` in its worktree when given.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct OpenSeat {
     pub role: String,
     pub agent: String,
     pub model: String,
     pub effort: Option<String>,
+    pub branch: Option<String>,
 }
 
 /// A seat `xhana open` opened.
@@ -194,7 +197,7 @@ where
         // The exchange stops here; the sender reports what it has to the group's root.
         if workers && turns > limit {
             let root = self.seats(&me.group).into_iter().find(|f| f.tab == me.group).map(|f| f.seat.address);
-            return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address), root });
+            return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address), root, detail: None });
         }
         if !self.awake(&other.tab) {
             return Err("ENDED".into());
@@ -316,7 +319,8 @@ where
     }
 
     /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
-    /// places set), its session started on the agent and model asked for, in the tab's folder.
+    /// places set), its session started on the agent and model asked for, in the tab's folder (the
+    /// branch's worktree when one is asked for).
     /// The tab is taken away again when the session cannot start.
     pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<OpenedSeat> {
         let (preset, group) = self.may_open(from, &a.role)?;
@@ -324,7 +328,9 @@ where
             return Err("ARGS".into());
         }
         let places = lock(&self.places).clone().ok_or("FULL")?;
-        let place = places.place(&group, &a.role)?;
+        let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
+        let place = places.place(&group, &a.role, branch)
+            .map_err(|r| Refusal { detail: r.detail, ..Refusal::from(r.code) })?;
         let choice = |value: String| OptionValue::Choice(value);
         let mut settings = vec![Setting { option: "model".into(), value: choice(a.model) }];
         settings.extend(a.effort.filter(|e| !e.trim().is_empty()).map(|e| Setting { option: "thought_level".into(), value: choice(e) }));

@@ -52,6 +52,7 @@ struct Open {
     agent: String,
     model: String,
     effort: Option<String>,
+    branch: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -95,7 +96,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_open" => {
             let a: Open = args(a)?;
-            let seat = loom_agent_session::OpenSeat { role: a.role, agent: a.agent, model: a.model, effort: a.effort };
+            let seat = loom_agent_session::OpenSeat { role: a.role, agent: a.agent, model: a.model, effort: a.effort, branch: a.branch };
             agents.open_seat(tab, seat).map(|opened| json!(opened)).map_err(refused)
         }
         "agent_compact" => {

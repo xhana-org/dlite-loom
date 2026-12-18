@@ -100,6 +100,13 @@ pub struct BranchView {
     pub current: bool,
 }
 
+/// A linked worktree: its folder and the branch checked out there (None: detached).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct WorktreeView {
+    pub folder: PathBuf,
+    pub branch: Option<String>,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct CommitView {
     pub short: String,
@@ -132,6 +139,8 @@ pub struct Overview {
     pub root: PathBuf,
     pub head: HeadView,
     pub branches: Vec<BranchView>,
+    /// The repository's linked worktrees (the main one and the one shown left out).
+    pub worktrees: Vec<WorktreeView>,
     /// The base the stack starts from: the user's choice for this repository, else the
     /// current branch's upstream, else none (no commit layers).
     pub base: Option<String>,
@@ -250,6 +259,7 @@ impl<R: Repository<Path>> Workbench<R> {
             upstream: b.upstream.as_ref().map(owned),
             current: b.current,
         }).collect();
+        let worktrees = self.worktrees(&root)?.into_iter().filter(|t| t.folder != root).collect();
         let chosen = view.base(&root).map(str::to_owned);
         let base_chosen = chosen.is_some();
         let base = chosen.or_else(|| head.upstream.clone());
@@ -277,7 +287,7 @@ impl<R: Repository<Path>> Workbench<R> {
                 Err(problem) => base_problem = Some(problem),
             }
         }
-        Ok(Overview { root, head, branches, base, base_chosen, base_problem, layers, more_commits })
+        Ok(Overview { root, head, branches, worktrees, base, base_chosen, base_problem, layers, more_commits })
     }
 
     pub fn files(&self, root: &Path, key: &LayerKey) -> Result<Vec<FileView>> {
@@ -308,6 +318,22 @@ impl<R: Repository<Path>> Workbench<R> {
     }
 
     /// Switches the working tree to a local branch; git refuses when local changes would be lost.
+    /// The repository's linked worktrees, the main one left out.
+    fn worktrees(&self, root: &Path) -> Result<Vec<WorktreeView>> {
+        Ok(self.repo.worktrees(root)?.into_iter().skip(1).map(|t| WorktreeView {
+            folder: t.folder.as_ref().to_path_buf(),
+            branch: t.branch.as_ref().map(owned),
+        }).collect())
+    }
+
+    /// Removes one of the repository's linked worktrees; git refuses one with changes.
+    pub fn remove_worktree(&self, root: &Path, folder: &Path) -> Result<()> {
+        if !self.worktrees(root)?.iter().any(|t| t.folder == folder) {
+            return Err(Problem { code: "GIT_WORKTREE", detail: None });
+        }
+        Ok(self.repo.remove_worktree(root, folder)?)
+    }
+
     pub fn switch(&self, root: &Path, branch: &str) -> Result<()> {
         Ok(self.repo.switch(root, name(branch)?)?)
     }

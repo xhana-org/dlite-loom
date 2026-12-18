@@ -73,7 +73,7 @@
 
 ### 3.4 Git — `ui/services/git.ts`
 
-`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`·`git_stage {root, paths}`·`git_unstage {root, paths}`(paths 없음 = 전체)·`git_commit {root, message}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리, 스테이지·커밋.
+`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`·`git_stage {root, paths}`·`git_unstage {root, paths}`(paths 없음 = 전체)·`git_commit {root, message}`·`git_remove_worktree {root, folder}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리, 스테이지·커밋. 개요의 `worktrees`(연결된 worktree `{folder, branch}`, 메인·보이는 것 제외)는 헤더의 작업 트리 시트에 나오고, 지우기는 git이 변경·미추적 파일이 있는 worktree를 거절한다(강제 없음).
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
@@ -103,7 +103,7 @@
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request]`·`Your address`·`Reply to` 머리말 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response]`·`Your address`·`From`) |
 | `xhana peek <주소> [-n N]` | `agent_peek` | `{of, lines}` → 텍스트 | 상태 한 줄(`peers`와 같은 상태·대기 수·50% 이상이면 `context`) + 대화 마지막 N줄(기본 10, 최대 100). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
-| `xhana open <역할> --agent K --model M [--effort E]` | `agent_open` | `{role, agent, model, effort?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음 |
+| `xhana open <역할> --agent K --model M [--effort E] [--branch B]` | `agent_open` | `{role, agent, model, effort?, branch?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음. `--branch`면 그 브랜치의 worktree에서 일한다: 이미 체크아웃된 worktree가 있으면 그 폴더, 없으면 저장소 옆 `<저장소>.worktrees/<브랜치>`(`/`는 `-`)에 만들고, 브랜치가 없으면 HEAD에서 새로. 워크스페이스에 폴더가 없으면 `NO_REPO`, git을 못 돌리면 `NO_GIT`, git이 거절하면 `GIT`(git 원문). 좌석을 닫아도 worktree는 남고, 지우기는 Git 화면에서 사용자만. 병합은 하지 않음 |
 | `xhana compact <주소>` | `agent_compact` | `{address}` → `{to, queued}` | 그룹 루트만(`ROOT_ONLY`). 대상 에이전트가 광고한 `compact` 명령일 때만(`UNSUPPORTED`) `/compact`를 머리말·프레임 없이 큐에 넣는다(출처 `command`) |
 | `xhana resume <주소> [--in 분]` | `agent_resume_seat` | `{address, minutes?}` → `{to, in}` | 그룹 루트만. 사용량 한도가 풀리는 시각 또는 N분 뒤(최대 7일)에 대상을 깨운다. 풀리는 시각은 사용량을 한 번 새로 읽어 소진된 창(5시간·주간) 중 가장 늦은 해제 시각, 그게 없을 때만 에이전트가 오류에 실은 `resets_at`(둘 다 없으면 `NO_RESET`)(`schedule_retry`): 멈춘 프롬프트는 이미 대화에 있으므로 다시 보내지 않고 `Continue where you left off.` 한 줄(출처 `resume`)만 넣는다. 한 번도 일한 적 없으면 `NO_TASK` |
 | `xhana askuser [YAML\|-]` | `agent_ask_user` | `{text}` → `{asked}` | 사용자에게 질문지를 남긴다(답을 기다리지 않음). YAML `title?`·`steps:`(1~8개, 각 `question`·`direction?`·`suggestions?`(최대 8개, 각 `label`·`detail?`)), 모르는 키는 `ARGS`. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
@@ -112,7 +112,7 @@
 * **본문:** `request`·`respond`는 본문과 `--file` 중 하나면 된다(둘 다 없으면 `ARGS`). 본문 자리의 `-`만 stdin을 읽는다(에이전트 셸의 stdin은 열린 채 비어 있을 수 있음).
 * **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
 * **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`: 보낸 쪽에 지금까지의 내용을 그룹 루트(주소를 문구에 넣음)에게, 그게 안 되면 사용자에게 보고하라고 돌려준다. 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
-* **오류 응답:** `{code, peer?, root?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
+* **오류 응답:** `{code, peer?, root?, detail?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
 * **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice]`·`Your address`·`From` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
 * **질문지:** 글자 수는 제목 120·질문/안내 500·선택지 120·설명 300·답 4000자까지. 세션 메타에 저장돼 재시작 후에도 남고, 사람만 답한다(다른 좌석은 볼 수 없음). 첫 질문지가 생기면 `WaitingOnUser` 알림. UI는 권한 요청이 먼저, 그다음 질문지를 같은 시트로 하나씩 띄우고 단계마다 선택지 하나 또는 직접 쓰기로 답한다.
 * **미전송 편지:** 취소로 돌아온 다른 좌석의 편지는 UI에서 닫기만 가능(다시 보내거나 고치면 사용자 입력이 되어 출처가 사라지므로). 질문 답변은 사용자가 쓴 것이므로 다시 보내거나 고칠 수 있다.

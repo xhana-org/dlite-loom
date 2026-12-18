@@ -189,6 +189,12 @@ struct Paths {
 }
 
 #[derive(Deserialize)]
+struct WorktreeArgs {
+    root: PathBuf,
+    folder: PathBuf,
+}
+
+#[derive(Deserialize)]
 struct CommitArgs {
     root: PathBuf,
     message: String,
@@ -766,6 +772,13 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: CommitArgs = args(a)?;
             done((|| {
                 core.git.commit(&a.root, &a.message)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
+        "git_remove_worktree" => {
+            let a: WorktreeArgs = args(a)?;
+            done((|| {
+                core.git.remove_worktree(&a.root, &a.folder)?;
                 core.git.overview(&a.root, &git_view(core)?)
             })())
         }

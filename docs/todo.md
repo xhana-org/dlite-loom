@@ -79,11 +79,3 @@ json깨진것 바로잡기, 코드가 진실이고 json이 못따라온것
 * 토글·방해 금지 시간은 push가 policy에서 읽는다(`Push::at`). 알림에는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다). 문구는 `public/sw.js`.
 * `waitingOnUser` 기본 켬: 파이프라인이 사람 때문에 멈췄다는 유일한 신호이고, 대기가 시작될 때 한 번만 간다. 턴마다 가는 `taskComplete`(기본 끔)와 다르다.
 * 루트 에이전트에게 가는 중단 보고(`report_stop`, `[xhana notice]`)는 오류·종료를 알리는 편지로, push 알림과 별개다. 권한 대기는 루트에게 보내지 않는다(루트는 `peers`·`peek`로 상태를 본다).
-
-##### 3.3 브랜치 좌석 — `xhana open … --branch`
-
-* `SeatPlaces::place`에 `branch: Option<&str>`를 더한다. `Seats`가 그 워크스페이스 폴더에서 worktree를 마련한다. git 명령은 `core/contract`의 git 계약에 worktree 메서드를 더하고 `integrations/git_cli`가 구현, 앱이 `Seats`에 주입한다(모듈끼리 이름으로 부르지 않는다).
-* 위치는 저장소 밖 형제 폴더 `<저장소>.worktrees/<브랜치>`(브랜치의 `/`는 `-`로). 저장소 안이면 검색·빌드가 사본을 같이 보고, 앱 데이터 폴더면 찾기 어렵고 앱 데이터와 함께 사라진다.
-* 있으면 쓰고 없으면 만든다: 그 브랜치의 worktree가 있으면 그 폴더, 브랜치만 있으면 `git worktree add <폴더> <브랜치>`, 둘 다 없으면 저장소 HEAD에서 새 브랜치. 다른 곳에 체크아웃된 브랜치는 git의 거절을 그대로 돌려준다.
-* 좌석을 닫아도 worktree는 지우지 않는다(`SeatPlaces::remove`는 탭만 뺀다). UI에서 사용자가 지울 때만 `git worktree remove`(강제 옵션 없음).
-* 병합은 CLI 일이 아니다.

@@ -3,10 +3,10 @@
 //! never mixes with another's. Workers group under an agent tab; a terminal stands alone.
 //! [`Seats`] places agents' seats as worker tabs ([`SeatPlaces`]).
 
-use loom_contract::{SeatPlace, SeatPlaces};
+use loom_contract::{GitError, PlaceRefusal, Repository, SeatPlace, SeatPlaces};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const MAX_WORKSPACES: usize = 64;
 pub const MAX_TABS: usize = 16;
@@ -191,35 +191,75 @@ pub type Edit<'a> = &'a mut dyn FnMut(&mut Layout) -> bool;
 
 /// Seats' worker tabs in the saved layout. `change` reads the layout, applies the edit and writes
 /// it back under the record's lock (`FULL` when the edit did not apply); the app wires it to the file.
-pub struct Seats<C> {
+/// `git` makes the worktree of a seat opened on a branch.
+pub struct Seats<C, G> {
     change: C,
+    git: G,
 }
 
-impl<C> Seats<C>
+impl<C, G> Seats<C, G>
 where
     C: Fn(Edit<'_>) -> Result<(), &'static str> + Send + Sync,
+    G: Repository<Path, Text = String, Root = PathBuf> + Send + Sync,
 {
-    pub fn new(change: C) -> Self {
-        Seats { change }
+    pub fn new(change: C, git: G) -> Self {
+        Seats { change, git }
+    }
+
+    /// The folder `branch` is worked on in, in the repository holding `folder`: the worktree it
+    /// is checked out in, else a new one beside the main worktree at `<main>.worktrees/<branch>`
+    /// (`/` in the branch as `-`) on the branch, made from HEAD when neither it nor a remote's
+    /// branch of that name exists yet.
+    fn worktree(&self, folder: &Path, branch: &str) -> Result<PathBuf, PlaceRefusal<String>> {
+        let root = self.git.root(folder).map_err(refused)?;
+        let trees: Vec<_> = self.git.worktrees(&root).map_err(refused)?.into_iter().collect();
+        if let Some(tree) = trees.iter().find(|t| t.branch.as_deref() == Some(branch)) {
+            return Ok(tree.folder.clone());
+        }
+        let main = trees.first().map_or(root.as_path(), |t| t.folder.as_path());
+        let name = main.file_name().ok_or("NO_REPO")?.to_string_lossy();
+        let at = main.with_file_name(format!("{name}.worktrees")).join(branch.replace('/', "-"));
+        // A branch only a remote has is git's to set up (it tracks that remote's).
+        let known = |b: &loom_contract::Branch<String>| if b.remote { b.name.split_once('/').is_some_and(|(_, n)| n == branch) } else { b.name == branch };
+        let exists = self.git.branches(&root).map_err(refused)?.into_iter().any(|b| known(&b));
+        self.git.add_worktree(&root, &at, branch, !exists).map_err(refused)?;
+        Ok(at)
     }
 }
 
-impl<C> SeatPlaces for Seats<C>
+fn refused(error: GitError<String>) -> PlaceRefusal<String> {
+    match error {
+        GitError::Refused(text) => PlaceRefusal { code: "GIT", detail: Some(text) },
+        GitError::Missing | GitError::Failed => "NO_GIT".into(),
+    }
+}
+
+impl<C, G> SeatPlaces for Seats<C, G>
 where
     C: Fn(Edit<'_>) -> Result<(), &'static str> + Send + Sync,
+    G: Repository<Path, Text = String, Root = PathBuf> + Send + Sync,
 {
     type Text = String;
     type Folder = PathBuf;
 
-    /// A worker tab named after `role` under the group's root, with a fresh id.
-    fn place(&self, group: &str, role: &str) -> Result<SeatPlace<String, PathBuf>, &'static str> {
+    /// A worker tab named after `role` under the group's root, with a fresh id. With `branch`,
+    /// the tab is taken away again when its worktree cannot be had.
+    fn place(&self, group: &str, role: &str, branch: Option<&str>) -> Result<SeatPlace<String, PathBuf>, PlaceRefusal<String>> {
         let tab = new_id().ok_or("FULL")?;
         let mut folder = None;
         (self.change)(&mut |layout| {
             folder = layout.folder_of(group);
             layout.add_worker(group, &tab, role).is_some()
         })?;
-        Ok(SeatPlace { tab, folder })
+        let Some(branch) = branch else { return Ok(SeatPlace { tab, folder }) };
+        let worktree = folder.ok_or_else(|| PlaceRefusal::from("NO_REPO")).and_then(|f| self.worktree(&f, branch));
+        match worktree {
+            Ok(folder) => Ok(SeatPlace { tab, folder: Some(folder) }),
+            Err(refusal) => {
+                self.remove(&tab);
+                Err(refusal)
+            }
+        }
     }
 
     fn remove(&self, tab: &str) {
@@ -386,18 +426,107 @@ mod tests {
         assert_eq!(layout.clone().normalized(), layout);
     }
 
+    use loom_contract::{Branch, Commit, DiffLine, FileChange, Head, Hunk, Layer, Worktree};
+    use std::sync::Mutex;
+
+    type E = GitError<String>;
+
+    /// A repository at `/r` with branches `main` (checked out there) and `old`, and the worktrees
+    /// it was asked to add.
+    #[derive(Default)]
+    struct Repo {
+        added: Mutex<Vec<(PathBuf, String, bool)>>,
+    }
+
+    impl Repository<Path> for Repo {
+        type Text = String;
+        type Root = PathBuf;
+        type Branches = Vec<Branch<String>>;
+        type Commits = Vec<Commit<String>>;
+        type Files = Vec<FileChange<String>>;
+        type Lines = Vec<DiffLine<String>>;
+        type Hunks = Vec<Hunk<String, Vec<DiffLine<String>>>>;
+        type Worktrees = Vec<Worktree<String, PathBuf>>;
+        fn root(&self, folder: &Path) -> Result<PathBuf, E> {
+            if folder.starts_with("/r") { Ok("/r".into()) } else { Err(GitError::Refused("not a git repository".into())) }
+        }
+        fn head(&self, _: &Path) -> Result<Head<String>, E> { Err(GitError::Failed) }
+        fn branches(&self, _: &Path) -> Result<Self::Branches, E> {
+            let branch = |name: &str, remote| Branch { name: name.into(), remote, upstream: None, current: false };
+            Ok(vec![branch("main", false), branch("old", false), branch("origin/new", true)])
+        }
+        fn commits(&self, _: &Path, _: &str, _: usize) -> Result<Self::Commits, E> { Err(GitError::Failed) }
+        fn files(&self, _: &Path, _: Layer<&str>) -> Result<Self::Files, E> { Err(GitError::Failed) }
+        fn hunks(&self, _: &Path, _: Layer<&str>, _: &str, _: Option<&str>, _: bool, _: usize) -> Result<(Self::Hunks, bool), E> { Err(GitError::Failed) }
+        fn switch(&self, _: &Path, _: &str) -> Result<(), E> { Err(GitError::Failed) }
+        fn create(&self, _: &Path, _: &str, _: &str) -> Result<(), E> { Err(GitError::Failed) }
+        fn stage(&self, _: &Path, _: &[&str]) -> Result<(), E> { Err(GitError::Failed) }
+        fn unstage(&self, _: &Path, _: &[&str]) -> Result<(), E> { Err(GitError::Failed) }
+        fn commit(&self, _: &Path, _: &str) -> Result<(), E> { Err(GitError::Failed) }
+        fn worktrees(&self, _: &Path) -> Result<Self::Worktrees, E> {
+            Ok(vec![Worktree { folder: "/r".into(), branch: Some("main".into()) }])
+        }
+        fn add_worktree(&self, _: &Path, folder: &Path, branch: &str, create: bool) -> Result<(), E> {
+            if branch == "taken" {
+                return Err(GitError::Refused("'taken' is already used by worktree at '/x'".into()));
+            }
+            self.added.lock().unwrap().push((folder.to_path_buf(), branch.into(), create));
+            Ok(())
+        }
+        fn remove_worktree(&self, _: &Path, _: &Path) -> Result<(), E> { Err(GitError::Failed) }
+    }
+
+    fn layout(folder: &str) -> Mutex<Layout> {
+        let saved = Mutex::new(Layout::starter());
+        saved.lock().unwrap().workspaces[0].folder = Some(folder.into());
+        saved
+    }
+
     #[test]
     fn a_seat_is_placed_under_its_group_with_its_workspace_folder_and_removed() {
-        let saved = std::sync::Mutex::new(Layout::starter());
-        saved.lock().unwrap().workspaces[0].folder = Some(std::env::temp_dir());
-        let seats = Seats::new(|edit: Edit<'_>| if edit(&mut saved.lock().unwrap()) { Ok(()) } else { Err("FULL") });
-        let place = seats.place("t1", "worker").unwrap();
-        assert_eq!(place.folder, Some(std::env::temp_dir()));
+        let saved = layout("/r");
+        let seats = Seats::new(|edit: Edit<'_>| if edit(&mut saved.lock().unwrap()) { Ok(()) } else { Err("FULL") }, Repo::default());
+        let place = seats.place("t1", "worker", None).unwrap();
+        assert_eq!(place.folder, Some("/r".into()));
         assert_eq!(place.tab.len(), 32);
         let named = |id: &str| saved.lock().unwrap().workspaces[0].tabs.iter().find(|t| t.id == id).map(|t| (t.name.clone(), t.parent.clone()));
         assert_eq!(named(&place.tab), Some(("worker 1".into(), Some("t1".into()))));
-        assert_eq!(seats.place("nowhere", "worker"), Err("FULL"));
+        assert_eq!(seats.place("nowhere", "worker", None), Err("FULL".into()));
         seats.remove(&place.tab);
         assert_eq!(named(&place.tab), None);
+    }
+
+    #[test]
+    fn a_seat_on_a_branch_works_in_its_worktree_beside_the_repository() {
+        let saved = layout("/r/sub");
+        let seats = Seats::new(|edit: Edit<'_>| if edit(&mut saved.lock().unwrap()) { Ok(()) } else { Err("FULL") }, Repo::default());
+        let tabs = || saved.lock().unwrap().workspaces[0].tabs.len();
+        // Checked out already: that worktree, nothing added.
+        assert_eq!(seats.place("t1", "worker", Some("main")).unwrap().folder, Some("/r".into()));
+        // An existing branch, one only a remote has, and a new one.
+        assert_eq!(seats.place("t1", "worker", Some("old")).unwrap().folder, Some("/r.worktrees/old".into()));
+        assert_eq!(seats.place("t1", "worker", Some("feat/x")).unwrap().folder, Some("/r.worktrees/feat-x".into()));
+        assert_eq!(seats.place("t1", "worker", Some("new")).unwrap().folder, Some("/r.worktrees/new".into()));
+        assert_eq!(*seats.git.added.lock().unwrap(), [
+            ("/r.worktrees/old".into(), "old".into(), false),
+            ("/r.worktrees/feat-x".into(), "feat/x".into(), true),
+            ("/r.worktrees/new".into(), "new".into(), false),
+        ]);
+        // Git's refusal comes back as it is, and the tab goes away again.
+        let before = tabs();
+        let refused = seats.place("t1", "worker", Some("taken")).unwrap_err();
+        assert_eq!((refused.code, refused.detail.as_deref()), ("GIT", Some("'taken' is already used by worktree at '/x'")));
+        assert_eq!(tabs(), before);
+    }
+
+    #[test]
+    fn a_seat_on_a_branch_needs_a_repository() {
+        let home = Mutex::new(Layout::starter());
+        let seats = Seats::new(|edit: Edit<'_>| if edit(&mut home.lock().unwrap()) { Ok(()) } else { Err("FULL") }, Repo::default());
+        assert_eq!(seats.place("t1", "worker", Some("x")), Err("NO_REPO".into()));
+        let elsewhere = layout("/elsewhere");
+        let seats = Seats::new(|edit: Edit<'_>| if edit(&mut elsewhere.lock().unwrap()) { Ok(()) } else { Err("FULL") }, Repo::default());
+        assert_eq!(seats.place("t1", "worker", Some("x")).unwrap_err().code, "GIT");
+        assert_eq!(elsewhere.lock().unwrap().workspaces[0].tabs.len(), 1);
     }
 }

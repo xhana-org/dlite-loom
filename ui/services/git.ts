@@ -8,11 +8,15 @@ export type GitFile = { path:string; from:string|null; change:GitChange; added:n
 export type GitCommit = { short:string; subject:string; author:string; time:number };
 export type GitLayer = { key:LayerKey; commit:GitCommit|null; files:GitFile[]|null };
 export type GitBranch = { name:string; remote:boolean; upstream:string|null; current:boolean };
+/** A linked worktree of the repository (a branch seat's folder). */
+export type GitWorktree = { folder:string; branch:string|null };
 export type GitHead = { branch:string|null; oid:string|null; upstream:string|null; ahead:number; behind:number };
 export type GitOverview = {
   root:string;
   head:GitHead;
   branches:GitBranch[];
+  /** Linked worktrees, the main one and the shown one left out. */
+  worktrees:GitWorktree[];
   base:string|null;
   base_chosen:boolean;
   base_problem:GitProblem|null;
@@ -35,4 +39,6 @@ export const switchBranch = (root:string, branch:string) => call<GitOverview>("g
 export const stageFiles = (root:string, paths:string[]) => call<GitOverview>("git_stage",{root,paths});
 export const unstageFiles = (root:string, paths:string[]) => call<GitOverview>("git_unstage",{root,paths});
 export const commitStaged = (root:string, message:string) => call<GitOverview>("git_commit",{root,message});
+/** Removes a linked worktree; git refuses one with changes or untracked files. */
+export const removeWorktree = (root:string, folder:string) => call<GitOverview>("git_remove_worktree",{root,folder});
 export const createBranch = (root:string, branch:string, start:string) => call<GitOverview>("git_create_branch",{root,branch,start});

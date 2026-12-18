@@ -1,5 +1,5 @@
 use super::*;
-use loom_contract::{Branch, Commit, DiffLine, FileChange, Head, Hunk, Layer};
+use loom_contract::{Branch, Commit, DiffLine, FileChange, Head, Hunk, Layer, Worktree};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -9,6 +9,7 @@ struct Fake {
     staged: bool,
     unborn: bool,
     asked_base: RefCell<Option<String>>,
+    removed: RefCell<Option<PathBuf>>,
 }
 
 type E = GitError<String>;
@@ -21,6 +22,7 @@ impl Repository<Path> for Fake {
     type Files = Vec<FileChange<String>>;
     type Lines = Vec<DiffLine<String>>;
     type Hunks = Vec<Hunk<String, Vec<DiffLine<String>>>>;
+    type Worktrees = Vec<Worktree<String, PathBuf>>;
     fn root(&self, folder: &Path) -> std::result::Result<PathBuf, E> {
         Ok(folder.to_path_buf())
     }
@@ -54,6 +56,15 @@ impl Repository<Path> for Fake {
     fn stage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn unstage(&self, _: &Path, _: &[&str]) -> std::result::Result<(), E> { Ok(()) }
     fn commit(&self, _: &Path, _: &str) -> std::result::Result<(), E> { Ok(()) }
+    fn worktrees(&self, _: &Path) -> std::result::Result<Self::Worktrees, E> {
+        let tree = |folder: &str, branch: Option<&str>| Worktree { folder: folder.into(), branch: branch.map(Into::into) };
+        Ok(vec![tree("repo", Some("feat")), tree("repo.worktrees/x", Some("x")), tree("detached", None)])
+    }
+    fn add_worktree(&self, _: &Path, _: &Path, _: &str, _: bool) -> std::result::Result<(), E> { Ok(()) }
+    fn remove_worktree(&self, _: &Path, folder: &Path) -> std::result::Result<(), E> {
+        *self.removed.borrow_mut() = Some(folder.to_path_buf());
+        Ok(())
+    }
 }
 
 fn root() -> PathBuf {
@@ -122,4 +133,17 @@ fn blank_commit_message_is_refused_before_git() {
     let bench = Workbench::new(Fake::default());
     assert_eq!(bench.commit(&root(), "  \n ").unwrap_err().code, "GIT_MESSAGE");
     assert!(bench.commit(&root(), "fix").is_ok());
+}
+
+#[test]
+fn linked_worktrees_are_listed_and_only_they_are_removed() {
+    let bench = Workbench::new(Fake::default());
+    let overview = bench.overview(&root(), &View::default()).unwrap();
+    let folders: Vec<_> = overview.worktrees.iter().map(|t| (t.folder.clone(), t.branch.clone())).collect();
+    assert_eq!(folders, [(PathBuf::from("repo.worktrees/x"), Some("x".into())), (PathBuf::from("detached"), None)]);
+    let code = |r: Result<()>| r.err().map(|p| p.code);
+    assert_eq!(code(bench.remove_worktree(&root(), Path::new("repo"))), Some("GIT_WORKTREE"));
+    assert_eq!(code(bench.remove_worktree(&root(), Path::new("elsewhere"))), Some("GIT_WORKTREE"));
+    assert!(bench.remove_worktree(&root(), Path::new("repo.worktrees/x")).is_ok());
+    assert_eq!(*bench.repo.removed.borrow(), Some(PathBuf::from("repo.worktrees/x")));
 }

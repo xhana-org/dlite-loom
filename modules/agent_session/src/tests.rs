@@ -880,7 +880,7 @@ async fn two_workers_turn_around_only_so_often_until_the_user_writes() {
     send("w2", "pear").unwrap();
     send("w1", "plum").unwrap();
     // The refusal names the root to report to.
-    assert_eq!(send("w2", "pear"), Err(Refusal { code: "LIMIT", peer: Some("pear".into()), root: Some("apple".into()) }));
+    assert_eq!(send("w2", "pear"), Err(Refusal { code: "LIMIT", peer: Some("pear".into()), root: Some("apple".into()), detail: None }));
     // The root is never limited.
     for _ in 0..6 {
         send("g", "pear").unwrap();
@@ -1055,9 +1055,12 @@ struct Places {
 impl loom_contract::SeatPlaces for Places {
     type Text = String;
     type Folder = PathBuf;
-    fn place(&self, group: &str, _role: &str) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
+    fn place(&self, group: &str, _role: &str, branch: Option<&str>) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, loom_contract::PlaceRefusal<String>> {
         if group != "g" {
-            return Err("FULL");
+            return Err("FULL".into());
+        }
+        if branch == Some("taken") {
+            return Err(loom_contract::PlaceRefusal { code: "GIT", detail: Some("already checked out".into()) });
         }
         let mut given = lock(&self.given);
         *given += 1;
@@ -1072,7 +1075,7 @@ impl loom_contract::SeatPlaces for Places {
 async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     let data = folder("open-seat");
     let (script, s) = team(&data).await;
-    let ask = |role: &str, agent: &str, model: &str| OpenSeat { role: role.into(), agent: agent.into(), model: model.into(), effort: None };
+    let ask = |role: &str, agent: &str, model: &str| OpenSeat { role: role.into(), agent: agent.into(), model: model.into(), effort: None, branch: None };
     // No places set: nowhere to put it.
     assert_eq!(s.open_seat("w1", ask("worker", "claude", "smart")), Err(refused("FULL")));
     let removed = Arc::default();
@@ -1080,6 +1083,9 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert_eq!(s.open_seat("w1", ask("stray", "claude", "smart")), Err(refused("UNWIRED")));
     assert_eq!(s.open_seat("w1", ask("worker", "unknown", "smart")), Err(refused("ARGS")));
     assert_eq!(s.open_seat("w1", ask("worker", "claude", " ")), Err(refused("ARGS")));
+    // Git's refusal of the branch comes back with git's words.
+    let taken = OpenSeat { branch: Some("taken".into()), ..ask("worker", "claude", "smart") };
+    assert_eq!(s.open_seat("w1", taken), Err(Refusal { detail: Some("already checked out".into()), ..refused("GIT") }));
     let opened = s.open_seat("w1", ask("worker", "claude", "smart")).unwrap();
     assert_eq!(opened.role, "worker");
     assert_eq!(opened.address, address(&s, "t1"));

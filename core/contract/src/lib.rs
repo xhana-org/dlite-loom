@@ -380,11 +380,26 @@ pub trait AgentRuntime {
 pub trait SeatPlaces: Send + Sync {
     type Text;
     type Folder;
-    /// A new worker tab for `role` under `group`, and the folder its workspace works in (None:
-    /// it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`).
-    fn place(&self, group: &str, role: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
+    /// A new worker tab for `role` under `group`, and the folder it works in: its workspace's
+    /// folder, or with `branch` a worktree of that folder's repository with `branch` checked out
+    /// (None: it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`, `NO_REPO`,
+    /// `NO_GIT`, or `GIT` with git's own message).
+    fn place(&self, group: &str, role: &str, branch: Option<&str>) -> Result<SeatPlace<Self::Text, Self::Folder>, PlaceRefusal<Self::Text>>;
     /// Takes worker tab `tab` away.
     fn remove(&self, tab: &str);
+}
+
+/// Why a seat was not placed: a code from [`XHANA_ERRORS`], and the text its message names.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PlaceRefusal<T> {
+    pub code: &'static str,
+    pub detail: Option<T>,
+}
+
+impl<T> From<&'static str> for PlaceRefusal<T> {
+    fn from(code: &'static str) -> Self {
+        PlaceRefusal { code, detail: None }
+    }
 }
 
 /// A placed seat: its tab, and the folder it works in.
@@ -652,9 +667,10 @@ pub const XHANA: &[XhanaVerb] = &[
             arg(ArgForm::Flag("--agent"), "agent", true),
             arg(ArgForm::Flag("--model"), "model", true),
             arg(ArgForm::Flag("--effort"), "effort", false),
+            arg(ArgForm::Flag("--branch"), "branch", false),
         ],
-        usage: "xhana open <role> --agent KEY --model ID [--effort ID]",
-        summary: "Starts a new seat of a role in your group, on a model listed for it; prints its address.",
+        usage: "xhana open <role> --agent KEY --model ID [--effort ID] [--branch NAME]",
+        summary: "Starts a new seat of a role in your group, on a model listed for it; prints its address. With --branch it works in a worktree of that branch beside the repository (made if missing, from HEAD for a new branch).",
     },
     XhanaVerb {
         word: "close",
@@ -709,6 +725,9 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("UNSUPPORTED", "That seat's agent does not offer this."),
     ("NO_RESET", "That seat reported no reset time. Give `--in MINUTES`."),
     ("NO_TASK", "That seat has not started any work to go on with."),
+    ("NO_REPO", "Your group's workspace has no folder for a branch worktree."),
+    ("NO_GIT", "Git could not be run there."),
+    ("GIT", "Git refused: {detail}"),
 ];
 
 #[cfg(test)]
@@ -847,6 +866,7 @@ pub trait Repository<P: ?Sized> {
     type Files: IntoIterator<Item = FileChange<Self::Text>>;
     type Lines: IntoIterator<Item = DiffLine<Self::Text>>;
     type Hunks: IntoIterator<Item = Hunk<Self::Text, Self::Lines>>;
+    type Worktrees: IntoIterator<Item = Worktree<Self::Text, Self::Root>>;
     fn root(&self, folder: &P) -> Result<Self::Root, GitError<Self::Text>>;
     fn head(&self, root: &P) -> Result<Head<Self::Text>, GitError<Self::Text>>;
     fn branches(&self, root: &P) -> Result<Self::Branches, GitError<Self::Text>>;
@@ -867,6 +887,19 @@ pub trait Repository<P: ?Sized> {
     fn unstage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
     /// Commits the index with `message`; git refuses an empty index or message.
     fn commit(&self, root: &P, message: &str) -> Result<(), GitError<Self::Text>>;
+    /// The repository's worktrees, the main one first.
+    fn worktrees(&self, root: &P) -> Result<Self::Worktrees, GitError<Self::Text>>;
+    /// Adds a worktree at `folder` with `branch` checked out; `create` makes `branch` at HEAD
+    /// first. Git refuses a folder that exists or a branch checked out elsewhere.
+    fn add_worktree(&self, root: &P, folder: &P, branch: &str, create: bool) -> Result<(), GitError<Self::Text>>;
+    /// Removes the linked worktree at `folder`; git refuses one with changes or untracked files.
+    fn remove_worktree(&self, root: &P, folder: &P) -> Result<(), GitError<Self::Text>>;
+}
+
+/// One worktree of a repository: its folder and the branch checked out there (None: detached).
+pub struct Worktree<S, F> {
+    pub folder: F,
+    pub branch: Option<S>,
 }
 
 /// User settings as typed values. core/policy owns their defaults, limits and file
