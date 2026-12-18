@@ -24,7 +24,6 @@ export type DocumentNode = {
   name: Words;
   /** Docs: a document in the project, from its root; a docs node writes no file of its own. */
   path: string;
-  yaml?: boolean;
   key?: string;
   description?: Words;
   blocks?: Block[];
@@ -73,10 +72,10 @@ export type GraphRules = {
   /** `reference`: edges that list their target as a document to read; every other edge communicates. */
   edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][]; reference: { from: Kind[]; to: Kind[] } };
 };
-/** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */
+/** Default block layouts owned by skill_bake (block-templates.json): a kind names its layout. */
 export type BlockTemplates = {
   layouts: Record<string, Block[]>;
-  kinds: Partial<Record<Kind | "YamlEntry", string>>;
+  kinds: Partial<Record<Kind, string>>;
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");

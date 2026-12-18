@@ -46,7 +46,7 @@ pub fn bake(project: &Project, id: &str) -> Output {
     let yaml = node.is_yaml();
     let defaults;
     let blocks = if node.blocks.is_empty() {
-        defaults = default_blocks(&node.kind, yaml);
+        defaults = default_blocks(&node.kind);
         &defaults
     } else {
         &node.blocks

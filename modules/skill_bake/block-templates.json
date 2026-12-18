@@ -25,7 +25,6 @@
   "headings": ["rules", "role", "roles", "references", "skills", "communication", "models", "instructions", "report", "taskSpec", "commands"],
   "kinds": {
     "Entry": "yaml",
-    "YamlEntry": "yaml",
     "Role": "role",
     "Agent": "document",
     "Shared": "document",

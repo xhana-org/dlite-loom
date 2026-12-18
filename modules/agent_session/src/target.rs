@@ -254,7 +254,7 @@ mod tests {
         let mut resolver = Resolver::new(tmp.clone());
 
         // 1. Baked skill via title (with spaces in root/temp path if any)
-        let entry_path = data.preset_published("p-1").join("SKILLs.yaml");
+        let entry_path = data.preset_published("p-1").join(loom_contract::ENTRY_FILE);
         let call = json!({ "title": format!("Read {}", entry_path.display()), "kind": "read" });
         assert_eq!(
             resolver.resolve(&call, &ws, Some("p-1")),
@@ -262,7 +262,7 @@ mod tests {
                 preset: "p-1".into(),
                 doc_kind: DocKind::Entry,
                 name: "기본 파이프라인".into(),
-                rel: "SKILLs.yaml".into(),
+                rel: loom_contract::ENTRY_FILE.into(),
             })
         );
 

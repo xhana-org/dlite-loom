@@ -152,8 +152,6 @@ pub(crate) struct Node {
     pub(crate) key: String,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub(crate) description: Words,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) yaml: bool,
     #[serde(default)]
     pub(crate) path: PathBuf,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -203,9 +201,9 @@ impl Node {
             .chain(self.models.iter().map(|m| (m.key.as_str(), &m.when)))
     }
 
-    /// Whether the node bakes as YAML: marked so, or its path says so.
+    /// Whether the node bakes as YAML: the entry always does, any other node when its path says so.
     pub(crate) fn is_yaml(&self) -> bool {
-        self.yaml
+        self.kind == "Entry"
             || self
                 .path
                 .extension()

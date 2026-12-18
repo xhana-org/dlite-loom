@@ -3,7 +3,7 @@
 //! as the session that started it (`XHANA_HOST`, `XHANA_SESSION`), and prints the answer.
 //! It holds no state and decides nothing: the host does.
 
-use loom_contract::{ArgForm, XHANA, XHANA_ERRORS, XhanaVerb};
+use loom_contract::{ArgForm, XHANA, XHANA_ERRORS, XHANA_HOST, XHANA_SESSION, XhanaVerb};
 use serde_json::{Map, Value};
 use std::io::Read;
 use std::process::ExitCode;
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
         Some(args) => args,
         None => return refuse("ARGS", &[], Some(verb)),
     };
-    let (Ok(host), Ok(session)) = (std::env::var("XHANA_HOST"), std::env::var("XHANA_SESSION")) else {
+    let (Ok(host), Ok(session)) = (std::env::var(XHANA_HOST), std::env::var(XHANA_SESSION)) else {
         return refuse("NO_SEAT", &[], None);
     };
     match web_host::client::call(&host, &session, verb.command, args) {

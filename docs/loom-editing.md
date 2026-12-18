@@ -126,8 +126,7 @@ nodes:
 |---|---|---|
 | `key` | `Role` | 역할을 부르는 이름(영문). 비면 `name`의 bake 문구 |
 | `description` | 모두 | 이 노드를 여는 쪽 문서에 실리는 설명. `{text, en}` |
-| `yaml` | `Entry` | `true`면 YAML 문서로 굽는다 |
-| `path` | 문서를 쓰는 노드 | 게시 폴더 안 상대 경로. `Docs`는 프로젝트 루트 기준 상대 경로 |
+| `path` | 문서를 쓰는 노드 | 게시 폴더 안 상대 경로. 확장자가 `.yaml`·`.yml`이면 YAML로 굽는다. `Entry`는 항상 `SKILLs.yaml`(다르면 `FORMAT`), `Docs`는 프로젝트 루트 기준 상대 경로 |
 | `blocks` | 문서를 쓰는 노드 | 본문 블록 목록. 비우면 앱 기본 블록('블록') |
 | `stack` | 모두 | 노드의 설정 항목 |
 | `models` | `Model` | 붙은 역할에 체크한 모델 목록 |

@@ -75,7 +75,7 @@ function Editor() {
   const blocks = createMemo<Block[]>(() => {
     const n = w.node;
     if (!n) return [];
-    return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind, !!n.yaml);
+    return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind);
   });
 
   /** Moves the block at `from` so it lands before the block now at `insertAt` (0…length). */
@@ -243,7 +243,7 @@ function Editor() {
             const def = () => {
               const n = w.node;
               if (!n) return undefined;
-              const d = w.shippedBlock(n.id, block.id, n.kind, !!n.yaml);
+              const d = w.shippedBlock(n.id, block.id, n.kind);
               return d?.kind === "auto" ? d : undefined;
             };
             const lead = () => words().slotDescriptions[block.slot] ?? "";

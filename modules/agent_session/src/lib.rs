@@ -403,8 +403,10 @@ where
         probe_one(self.runtime.clone(), self.cache.clone(), agent.to_owned(), directory.to_path_buf()).await
     }
 
-    /// Probes all given agents concurrently to refresh their cached options.
-    pub async fn probe_all(&self, agents: &[String], directory: &Path) -> bool {
+    /// Probes every installed agent concurrently to refresh their cached options; true when any changed.
+    pub async fn probe_installed(&self, directory: &Path) -> bool {
+        let mut agents = Vec::new();
+        self.runtime.installed(|key| agents.push(key.to_owned()));
         let tasks: Vec<_> = agents.iter().map(|key| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), key.clone(), directory.to_path_buf()))
         }).collect();

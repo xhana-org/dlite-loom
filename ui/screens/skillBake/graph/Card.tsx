@@ -47,7 +47,7 @@ export function Card(props: {
     }>
       <foreignObject x={x} y={y-19} width={width-x-10} height={30}
         onPointerDown={e => e.stopPropagation()} onDblClick={e => e.stopPropagation()}>
-        <input aria-label="?? ??" value={node()?.name.text} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
+        <input aria-label="노드 이름" value={node()?.name.text} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
           onBlur={e => { if (w.node?.id === props.card.id) w.rename(e.currentTarget.value); edit(false); }}
           onKeyDown={e => {
             if (e.isComposing) return;

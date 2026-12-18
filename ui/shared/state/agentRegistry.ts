@@ -47,21 +47,13 @@ export async function forget(agent: string, id: string, value: string) {
   setRegistry(() => next);
 }
 
-// A model key names one leaf of the model dialog: `agent/model/effort`, or `agent/model` with no effort.
-
-const OPTION_IDS:Record<string,readonly string[]>={
-  model:["model"],
-  thought_level:["thought_level","reasoning_effort","effort"],
-};
-/** The option a session offers for `category`, falling back to canonical id only if category is absent. */
-export const optionOf=(options:ConfigOption[], category:string)=>
-  options.find(o=>o.category===category)
-  ?? options.find(o=>!o.category && (OPTION_IDS[category]?.includes(o.id) ?? false));
+/** The option a session offers for `name` (`model`, `thought_level`): by its id or its category, as agent_session matches it. */
+export const optionOf=(options:ConfigOption[], name:string)=>options.find(o=>o.id===name||o.category===name);
 
 /** The agent, model and effort picked: model and effort by value, empty for the agent's own default. */
 export type Picked={ agent:string; model:string; effort:string };
 
-/** A model key: the agent, its model and the effort when there is one, joined by `/`. */
+/** A model key, one leaf of the model dialog: the agent, its model and the effort when there is one, joined by `/`. */
 export const modelKey=(picked:Picked)=>[picked.agent,picked.model,picked.effort].filter(Boolean).join("/");
 
 /** How agent_session reads `keys` (agent, model, effort, offered), read again whenever the keys or the

@@ -90,6 +90,8 @@ impl AgentRuntime for Fake {
     fn knows(&self, key: &str) -> bool {
         key != "unknown"
     }
+
+    fn installed<F: FnMut(&str)>(&self, _: F) {}
 }
 
 impl AgentHandle for FakeHandle {

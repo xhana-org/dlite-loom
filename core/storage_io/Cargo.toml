@@ -2,3 +2,6 @@
 name = "loom_storage_io"
 edition.workspace = true
 version.workspace = true
+
+[dependencies]
+loom_contract = { path = "../contract" }

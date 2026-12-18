@@ -30,8 +30,7 @@ export function sample(rules?: GraphRules): {
           id: "e",
           kind: "Entry",
           name: { text: "Editorial" },
-          path: "index.yaml",
-          yaml: true,
+          path: "SKILLs.yaml",
           stack: [],
         },
         {
@@ -113,9 +112,8 @@ export function addNode(s: State, kind: Kind) {
     id,
     kind,
     name: { text: kindLabel(kind) + " " + id },
-    yaml: kind === "Entry",
-    path: kind === "Script" || kind === "Model" ? "" : (kind === "Docs" ? "docs/" : "") + id + (kind === "Entry" ? ".yaml" : ".md"),
-    blocks: kind === "Script" || kind === "Model" || kind === "Docs" ? undefined : defaultBlocksFor(kind, kind === "Entry"),
+    path: kind === "Script" || kind === "Model" ? "" : (kind === "Docs" ? "docs/" : "") + id + ".md",
+    blocks: kind === "Script" || kind === "Model" || kind === "Docs" ? undefined : defaultBlocksFor(kind),
     stack: [],
   });
   s.session.positions[id] = { x, y };
@@ -318,9 +316,8 @@ export function formatOf(path: string): Format {
   return /\.ya?ml$/i.test(path) ? "yaml" : /\.txt$/i.test(path) ? "txt" : "markdown";
 }
 
-/** Swaps the output extension; only an entry renders through the YAML entry template. */
+/** Swaps the output extension. The entry keeps its one published name, so its format never changes. */
 export function setFormat(n: DocumentNode, format: Format) {
-  if (formatOf(n.path) === format && /\.[^./\\]+$/.test(n.path)) return;
+  if (n.kind === "Entry" || formatOf(n.path) === format && /\.[^./\\]+$/.test(n.path)) return;
   n.path = n.path.replace(/\.[^./\\]+$/, "") + extensions[format];
-  n.yaml = n.kind === "Entry" && format === "yaml";
 }

@@ -34,16 +34,10 @@ function reason(code: string) {
       return "참조한 파일의 경로가 비어 있습니다.";
     case "EMPTY_SCRIPT":
       return "본문을 입력하거나 외부 참조로 전환하세요.";
-    case "SYNTAX":
-      return "템플릿 문법을 확인하세요.";
-    case "UNRESOLVED":
-      return "값을 찾을 수 없습니다.";
     case "DOCS_PATH":
       return "문서 노드의 경로를 프로젝트 루트 기준 상대 경로로 입력하세요.";
     case "ROLE_KEY":
       return "역할 키가 비어 있거나 중복됩니다.";
-    case "LIMIT":
-      return "템플릿 처리 한도를 초과했습니다.";
     case "FOLDER":
       return "새 폴더를 만들 수 없습니다. 다른 위치를 선택하세요.";
     case "WRITE":

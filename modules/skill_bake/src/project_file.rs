@@ -89,7 +89,7 @@ impl Document {
             if !unique(&n.id) {
                 return Err(invalid("ID", at()));
             }
-            if (n.yaml && n.kind != "Entry")
+            if (n.kind == "Entry" && n.path != std::path::Path::new(loom_contract::ENTRY_FILE))
                 || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs")
             {
                 return Err(invalid("FORMAT", at()));

@@ -104,8 +104,9 @@ const { useTemplates, defaultBlocksFor } = await import("./blockTemplates.ts");
 useTemplates(blockTemplates);
 flush();
 
-test("default blocks follow skill_bake's templates: entry and any YAML document share a layout", () => {
-  assert.deepEqual(defaultBlocksFor("Entry"), defaultBlocksFor("Skill", true));
+test("default blocks follow skill_bake's templates, one layout per kind", () => {
+  assert.ok(defaultBlocksFor("Entry").some((b) => b.kind === "auto" && b.slot === "roles"));
+  assert.ok(!defaultBlocksFor("Skill").some((b) => b.kind === "auto" && b.slot === "roles"));
   assert.ok(defaultBlocksFor("Role").some((b) => b.kind === "auto" && b.slot === "models"));
   assert.deepEqual(defaultBlocksFor("Model"), []);
   const first = defaultBlocksFor("Role");
@@ -427,17 +428,15 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
 
 import { formatOf, setFormat } from "./graph.ts";
 
-test("format chip swaps the extension and keeps YAML rendering to the entry", () => {
+test("format chip swaps the extension, and the entry keeps its one name", () => {
   const role = { kind: "Role", path: "roles/editor.md" };
   setFormat(role, "yaml");
-  assert.deepEqual([role.path, role.yaml, formatOf(role.path)], ["roles/editor.yaml", false, "yaml"]);
+  assert.deepEqual([role.path, formatOf(role.path)], ["roles/editor.yaml", "yaml"]);
   setFormat(role, "txt");
   assert.equal(role.path, "roles/editor.txt");
-  const entry = { kind: "Entry", path: "SKILLs", yaml: false };
-  setFormat(entry, "yaml");
-  assert.deepEqual([entry.path, entry.yaml], ["SKILLs.yaml", true]);
+  const entry = { kind: "Entry", path: "SKILLs.yaml" };
   setFormat(entry, "markdown");
-  assert.deepEqual([entry.path, entry.yaml], ["SKILLs.md", false]);
+  assert.equal(entry.path, "SKILLs.yaml");
 });
 
 test("an existing edge takes the ports the user drew from and to", () => {

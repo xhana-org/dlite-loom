@@ -19,7 +19,7 @@ use agent_client_protocol::v1::schema::{
     SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest, TextContent,
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
-use loom_contract::{
+use loom_contract::{XHANA_BIN, XHANA_HOST, XHANA_SESSION, 
     Agent as ContractAgent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
     ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, TurnEnd,
 };
@@ -59,11 +59,6 @@ pub struct Xhana {
     /// beside the app (the agent then finds none).
     pub bin: Option<PathBuf>,
 }
-
-/// The environment names `xhana` reads. None holds TOKEN, KEY or SECRET: agents' shells drop such names.
-pub const XHANA_SESSION: &str = "XHANA_SESSION";
-pub const XHANA_HOST: &str = "XHANA_HOST";
-pub const XHANA_BIN: &str = "XHANA_BIN";
 
 impl Default for AcpRuntime {
     fn default() -> Self {
@@ -219,6 +214,10 @@ impl AgentRuntime for AcpRuntime {
 
     fn knows(&self, key: &str) -> bool {
         lock(&self.adapters).iter().any(|a| a.key == key)
+    }
+
+    fn installed<F: FnMut(&str)>(&self, mut each: F) {
+        lock(&self.adapters).iter().filter(|a| a.installed()).for_each(|a| each(&a.key));
     }
 }
 

@@ -32,8 +32,6 @@ fn done<T: Serialize, E: Serialize>(result: Result<T, E>) -> Answer {
     }
 }
 
-/// Model key ("provider/model/effort") → recently written "when to use" notes.
-
 #[derive(Deserialize)]
 struct Tab {
     tab: String,
@@ -655,11 +653,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             if let Some(key) = a.agent.filter(|k| !k.is_empty()) {
                 let _ = core.runtime.block_on(core.agents.probe_options(&key, &dir));
             } else {
-                let keys: Vec<String> = core.agents.runtime().adapters().into_iter()
-                    .filter(acp_runtime::Adapter::installed)
-                    .map(|ad| ad.key)
-                    .collect();
-                let _ = core.runtime.block_on(core.agents.probe_all(&keys, &dir));
+                let _ = core.runtime.block_on(core.agents.probe_installed(&dir));
             }
             core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
             agent_registry(core)

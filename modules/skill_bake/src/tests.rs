@@ -29,7 +29,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
     let project: Project = from(json!({
         "nodes": [
             {
-                "id": "e", "kind": "Entry", "name": "기본 파이프라인", "path": "SKILLs.yaml", "yaml": true, "stack": [],
+                "id": "e", "kind": "Entry", "name": "기본 파이프라인", "path": "SKILLs.yaml", "stack": [],
                 "blocks": [
                     {"id": "b1", "kind": "text", "heading": "rules", "body": "- 단독 세션이면 하위 스킬을 읽지 않는다."},
                     {"id": "b2", "kind": "auto", "slot": "roles", "heading": "roles", "description": ""},
@@ -122,7 +122,7 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
     let doc: Document = from(json!({
         "project": {
             "nodes": [
-                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "stack": []},
+                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "stack": []},
                 {"id": "r1", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "role/RoleOrchestrator.md", "stack": [], "docked": ["s1"]},
                 {"id": "r2", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "stack": [], "docked": ["s2"]},
                 {"id": "s1", "kind": "Skill", "name": "위임", "path": "skills/delegate.md", "stack": []},
@@ -153,10 +153,9 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
 
 #[test]
 fn default_templates_produce_valid_blocks() {
-    assert!(default_blocks("Entry", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })));
-    assert!(default_blocks("Skill", true).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })), "any YAML document takes the entry layout");
-    assert!(default_blocks("Role", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Models, .. })));
-    assert!(default_blocks("Skill", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Instructions, .. })));
+    assert!(default_blocks("Entry").iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })));
+    assert!(default_blocks("Role").iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Models, .. })));
+    assert!(default_blocks("Skill").iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Instructions, .. })));
     let raw: serde_json::Value = serde_json::from_str(include_str!("../block-templates.json")).unwrap();
     for key in raw["layouts"].as_object().unwrap().values().flat_map(|l| l.as_array().unwrap()).map(|b| b["heading"].as_str().unwrap()) {
         assert!(seed::is_heading_key(key), "layout heading {key:?} is not a declared key");
@@ -171,7 +170,7 @@ fn default_templates_produce_valid_blocks() {
             assert!(locale.slot_descriptions.contains_key(slot.as_str()), "slot {slot:?} has no lead-in in {lang}");
         }
     }
-    let Block::Text { heading, .. } = &default_blocks("Role", false)[0] else { panic!() };
+    let Block::Text { heading, .. } = &default_blocks("Role")[0] else { panic!() };
     assert_eq!(heading, "role", "templates carry heading keys, not words");
 }
 
@@ -238,7 +237,7 @@ fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
     let doc: Document = from(json!({
         "project": {
             "nodes": [
-                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "stack": []},
+                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "stack": []},
                 {"id": "r", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "stack": [], "docked": ["s", "d"]},
                 {"id": "s", "kind": "Skill", "name": "보고", "path": "skills/report.md", "stack": [], "docked": ["d"]},
                 {"id": "d", "kind": "Docs", "name": "아키텍처", "description": "구조를 바꿀 때 읽는다", "path": "docs\\architecture.md", "stack": []}
@@ -289,7 +288,7 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
         from(json!({
             "project": {
                 "nodes": [
-                    {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "stack": []},
+                    {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "stack": []},
                     {"id": "o", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "o.md", "stack": []},
                     worker,
                     {"id": "v", "kind": "Role", "name": "영상편집", "key": "editing", "path": "v.md", "stack": []},
@@ -378,7 +377,7 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
         "project": {
             "messageDirectory": "msgs",
             "nodes": [
-                {"id": "entry", "kind": "Entry", "name": {"text": "시작", "en": "Start"}, "yaml": true, "path": "entry.yaml",
+                {"id": "entry", "kind": "Entry", "name": {"text": "시작", "en": "Start"}, "path": "SKILLs.yaml",
                  "stack": [], "docked": ["s"]},
                 {"id": "lead", "kind": "Role", "name": {"text": "리드", "en": "Lead"}, "key": "lead",
                  "description": {"text": "이끈다", "en": "Leads"}, "path": "lead.md",
@@ -441,7 +440,7 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
     assert_eq!(broken(|f| f["definitions"][3]["x"] = json!(1)), Some("FORMAT"), "a place half written");
     assert_eq!(broken(|f| { f["definitions"][3]["x"] = json!(1); f["definitions"][3]["y"] = json!(1) }), Some("FORMAT"), "a stacked node has no place");
     assert_eq!(broken(|f| f["layout"] = json!({})), Some("SCHEMA"));
-    assert_eq!(broken(|f| f["catalog"] = json!([])), Some("SCHEMA"), "the models on offer come from the agents, never the file");
+    assert_eq!(broken(|f| f["nodes"]["entry"]["path"] = json!("start.yaml")), Some("FORMAT"), "the entry is published under one name");
     assert_eq!(broken(|f| f["nodes"]["lead"]["models"] = json!([{"key": "claude/opus"}])), Some("FORMAT"), "only a model node lists models");
     assert_eq!(broken(|f| f["nodes"]["m"]["models"][1]["key"] = json!("claude/opus/high")), Some("FORMAT"), "a key once");
     assert_eq!(broken(|f| f["nodes"]["m"]["models"][1]["key"] = json!("opus")), Some("FORMAT"), "a key names its agent");

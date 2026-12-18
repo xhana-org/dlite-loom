@@ -450,11 +450,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let probe = core.clone();
     tokio::spawn(async move {
         let Some(dir) = std::env::home_dir() else { return };
-        let keys: Vec<String> = probe.agents.runtime().adapters().into_iter()
-            .filter(acp_runtime::Adapter::installed)
-            .map(|a| a.key)
-            .collect();
-        if !keys.is_empty() && probe.agents.probe_all(&keys, &dir).await {
+        if probe.agents.probe_installed(&dir).await {
             probe.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
         }
     });

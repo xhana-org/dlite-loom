@@ -128,7 +128,6 @@ edges:
     host: "worker"
 nodes:
   entry:
-    yaml: true
     path: "SKILLs.yaml"
     blocks:
     - kind: "text"

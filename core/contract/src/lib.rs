@@ -43,6 +43,8 @@ pub const HOST_PROTOCOL: u32 = 2;
 
 /// The file a preset's wiring is published as, in the folder of its skills.
 pub const WIRING_FILE: &str = "xhana.json";
+/// The file the entry node is published as, at the top of the folder of its skills. Owner: `skill_bake`.
+pub const ENTRY_FILE: &str = "SKILLs.yaml";
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
 pub const ROUND_TRIPS: u8 = 5;
 pub const MAX_ROUND_TRIPS: u8 = 100;
@@ -388,6 +390,8 @@ pub trait AgentRuntime {
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
+    /// Each agent whose adapter is installed on this computer, by key.
+    fn installed<F: FnMut(&str)>(&self, each: F);
 }
 
 /// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root
@@ -634,6 +638,12 @@ pub struct XhanaVerb {
     pub usage: &'static str,
     pub summary: &'static str,
 }
+
+/// The environment a seat's adapter gets and its `xhana` reads: the session it acts as, the host to call
+/// and the `xhana` program itself. None holds TOKEN, KEY or SECRET: agents' shells drop such names.
+pub const XHANA_SESSION: &str = "XHANA_SESSION";
+pub const XHANA_HOST: &str = "XHANA_HOST";
+pub const XHANA_BIN: &str = "XHANA_BIN";
 
 const fn arg(form: ArgForm, key: &'static str, required: bool) -> XhanaArg {
     XhanaArg { form, key, required }

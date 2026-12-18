@@ -65,9 +65,9 @@ function set(fn: (s: ReturnType<typeof sample>) => void) {
     s.revision++;
   });
 }
-type Patch = Partial<Pick<DocumentNode, "path" | "key" | "yaml"> & { description: string }>;
+type Patch = Partial<Pick<DocumentNode, "path" | "key"> & { description: string }>;
 function ensureBlocks(n: DocumentNode): Block[] {
-  if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind, !!n.yaml);
+  if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind);
   return n.blocks;
 }
 function edit(fn: (n: DocumentNode) => void) {
@@ -191,7 +191,7 @@ export const work = {
         const path = uniquePath(name, s.project.nodes.map(n => n.path));
         addNode(s, "Skill");
         const n = s.project.nodes.at(-1)!;
-        const blocks = defaultBlocksFor("Skill", false);
+        const blocks = defaultBlocksFor("Skill");
         const first = blocks.find((b) => b.kind === "text");
         if (first && first.kind === "text") first.body = { text };
         Object.assign(n, { name: { text: path.replace(/\.[^.]+$/, "") }, path, blocks });
@@ -227,7 +227,7 @@ export const work = {
     edit((n) => {
       const block = ensureBlocks(n).find((b) => b.id === blockId);
       if (block?.kind !== "auto") return;
-      const shipped = work.shippedBlock(n.id, blockId, n.kind, !!n.yaml);
+      const shipped = work.shippedBlock(n.id, blockId, n.kind);
       block.description = shipped?.kind === "auto" ? shipped.description : undefined;
     });
   },
@@ -261,10 +261,10 @@ export const work = {
   },
   shippedPreset,
   /** A block as the shipped pipeline has it, else the kind's default layout. */
-  shippedBlock(nodeId: string, blockId: string, kind: Kind, yaml = false): Block | undefined {
+  shippedBlock(nodeId: string, blockId: string, kind: Kind): Block | undefined {
     void shippedPreset().catch(() => {});
     const block = shippedProject()?.nodes.find((n) => n.id === nodeId)?.blocks?.find((b) => b.id === blockId);
-    return block ? structuredClone(block) : defaultBlocksFor(kind, yaml).find((b) => b.id === blockId);
+    return block ? structuredClone(block) : defaultBlocksFor(kind).find((b) => b.id === blockId);
   },
   presetKey: () => presetKey,
   /** Opens `data` as a new preset under a fresh key; storing it is the caller's next step. */

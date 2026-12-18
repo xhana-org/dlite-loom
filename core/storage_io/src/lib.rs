@@ -62,7 +62,7 @@ impl AppData {
     }
 
     pub fn published_entry(&self, key: &str) -> PathBuf {
-        self.preset_published(key).join("SKILLs.yaml")
+        self.preset_published(key).join(loom_contract::ENTRY_FILE)
     }
 
     /// The folder a sidebar tab's agent session keeps its history in.
