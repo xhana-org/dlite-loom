@@ -26,7 +26,12 @@ fn sidecar() {
     let built = target.join(&triple).join(profile);
     let binaries = app.join("binaries");
     fs::create_dir_all(&binaries).expect("app/binaries can be made");
-    fs::copy(built.join(format!("xhana{exe}")), binaries.join(format!("xhana-{triple}{exe}"))).expect("xhana is copied");
+    // Written only when it changed: Tauri builds again whenever this file's time moves.
+    let fresh = fs::read(built.join(format!("xhana{exe}"))).expect("xhana was built");
+    let copy = binaries.join(format!("xhana-{triple}{exe}"));
+    if fs::read(&copy).ok().as_ref() != Some(&fresh) {
+        fs::write(&copy, &fresh).expect("xhana is copied");
+    }
 
     // Build again whenever a source xhana was built from changes: cargo's own list of them.
     let sources = fs::read_to_string(built.join("xhana.d")).expect("cargo lists xhana's sources");
