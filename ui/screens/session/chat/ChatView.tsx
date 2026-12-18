@@ -1,16 +1,27 @@
+import Check from "@lucide/solid/icons/check";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
-import type { AgentProblem } from "../../../services/agents";
+import type { AgentProblem, Turn } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
-import { buildTerminalMenu } from "../../../shared/interactions/menus";
-import { setting, shouldReduceMotion } from "../../../shared/state/settings";
+import { buildChatFoldMenu, type ChatFoldSettingKey } from "../../../shared/interactions/menus";
+import { changeSetting, setting, shouldReduceMotion } from "../../../shared/state/settings";
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
 import { Composer } from "./Composer";
-import { ActivityGroup, Message, type AnsweredStamp } from "./Message";
+import {
+  buildCopyBlocks,
+  buildReplyCopyBlocks,
+  collectBlockItemIndices,
+  collectSelectedCopyText,
+  indexCopyBlocks,
+  isSelectableItem,
+  type CopyBlock,
+  type CopyItemPlacement,
+} from "./copySelection";
+import { ActivityGroup, Message, type AnsweredStamp, type CopyItemState, type TurnCopyActions } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
-import { groupEntries, type ToolFoldPrefs } from "./toolFormat";
+import { groupEntries, type DisplayItem, type ToolFoldPrefs } from "./toolFormat";
 import * as css from "./ChatView.css";
 
 const WARN_AFTER_MS = 5 * 60_000;
@@ -121,12 +132,127 @@ export function ChatView() {
     void chat.openLink(target, e.ctrlKey || e.metaKey);
   }
 
-  function outputMenu(e: MouseEvent) {
+  interface ActiveCopyState {
+    turnKey: string;
+    blocks: CopyBlock[];
+    placement: Map<number, CopyItemPlacement>;
+    selectedBlocks: Set<number>;
+  }
+  interface FlashCopyState {
+    turnKey: string;
+    seq: number;
+    blocks: CopyBlock[];
+  }
+  const [activeCopy, setActiveCopy] = createSignal<ActiveCopyState | null>(null);
+  const [flashCopy, setFlashCopy] = createSignal<FlashCopyState | null>(null);
+  let flashTimer: number | undefined;
+  let flashSeq = 0;
+
+  function triggerCopyFlash(turnKey: string, blocks: readonly CopyBlock[]) {
+    if (!blocks.length) return;
+    if (flashTimer != null) window.clearTimeout(flashTimer);
+    const seq = ++flashSeq;
+    setFlashCopy(() => ({ turnKey, seq, blocks: [...blocks] }));
+    flashTimer = window.setTimeout(() => {
+      if (flashCopy()?.seq === seq) setFlashCopy(() => null);
+    }, 1550);
+  }
+
+  function toggleCopyBlock(blockId: number) {
+    setActiveCopy(current => {
+      if (!current) return null;
+      const next = new Set(current.selectedBlocks);
+      if (next.has(blockId)) next.delete(blockId);
+      else next.add(blockId);
+      return { ...current, selectedBlocks: next };
+    });
+  }
+
+  function toggleSelectCopy(turnKey: string, items: readonly DisplayItem[], sectionEl: HTMLElement | undefined) {
+    if (activeCopy()?.turnKey === turnKey) {
+      setActiveCopy(() => null);
+      return;
+    }
+    const candidates: { itemIndex: number; expanded: boolean }[] = [];
+    for (let i = 0; i < items.length; i++) {
+      if (!isSelectableItem(items[i]!)) continue;
+      const el = sectionEl?.querySelector<HTMLElement>(`:scope > article[data-copy-item="${i}"]`);
+      const details = el?.querySelector(":scope > details");
+      const expanded = details instanceof HTMLDetailsElement ? details.open : true;
+      candidates.push({ itemIndex: i, expanded });
+    }
+    if (!candidates.length) return;
+    const blocks = buildCopyBlocks(candidates);
+    const placement = indexCopyBlocks(blocks);
+    const selectedBlocks = new Set(blocks.map(b => b.blockId));
+    setActiveCopy(() => ({ turnKey, blocks, placement, selectedBlocks }));
+  }
+
+  /** Unified copy pipeline: resolves target blocks (selected vs. reply-only), copies text, and fades out the copied frames. */
+  async function runTurnCopy(
+    turnKey: string,
+    items: readonly DisplayItem[],
+    sectionEl: HTMLElement | undefined,
+  ): Promise<boolean> {
+    const current = activeCopy();
+    const isSelectMode = current?.turnKey === turnKey;
+    const targetBlocks = isSelectMode
+      ? current!.blocks.filter(b => current!.selectedBlocks.has(b.blockId))
+      : buildReplyCopyBlocks(items);
+    if (!targetBlocks.length) return false;
+
+    const itemElements = new Map<number, HTMLElement>();
+    if (sectionEl) {
+      for (const el of sectionEl.querySelectorAll<HTMLElement>(":scope > article[data-copy-item]")) {
+        const idx = Number(el.dataset.copyItem);
+        if (!Number.isNaN(idx)) itemElements.set(idx, el);
+      }
+    }
+    const text = collectSelectedCopyText(items, collectBlockItemIndices(targetBlocks), itemElements);
+    if (!text) return false;
+    await navigator.clipboard.writeText(text);
+    if (isSelectMode) setActiveCopy(() => null);
+    triggerCopyFlash(turnKey, targetBlocks);
+    return true;
+  }
+
+  function handleSelectCopyClick(e: MouseEvent) {
+    const current = activeCopy();
+    if (!current || !(e.target instanceof Element)) return;
+    const article = e.target.closest<HTMLElement>("[data-copy-block]");
+    const section = article?.closest<HTMLElement>("[data-turn-key]");
+    if (!article || section?.dataset.turnKey !== current.turnKey) return;
+    const blockId = Number(article.dataset.copyBlock);
+    if (Number.isNaN(blockId)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggleCopyBlock(blockId);
+  }
+
+  function foldMenu(e: MouseEvent) {
     const t = e.target;
     if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) return;
     const sel = window.getSelection();
-    const selectedText = sel && !sel.isCollapsed && feed.contains(sel.anchorNode) && feed.contains(sel.focusNode) ? sel.toString() : "";
-    if (openMenu(e.clientX, e.clientY, buildTerminalMenu({ selectedText, body: feed }))) e.preventDefault();
+    if (sel && !sel.isCollapsed) return;
+    const el = t instanceof Element ? t : t instanceof Node ? t.parentElement : null;
+    const raw = el?.closest<HTMLElement>("[data-fold-keys]")?.dataset.foldKeys;
+    if (!raw) return;
+    const keys = raw.split(",").filter(Boolean) as ChatFoldSettingKey[];
+    const folded: Record<ChatFoldSettingKey, boolean> = {
+      "chat.foldThought": setting("chat.foldThought"),
+      "chat.foldRead": setting("chat.foldRead"),
+      "chat.foldSearch": setting("chat.foldSearch"),
+      "chat.foldEdit": setting("chat.foldEdit"),
+      "chat.foldExecute": setting("chat.foldExecute"),
+      "chat.foldOther": setting("chat.foldOther"),
+    };
+    if (openMenu(e.clientX, e.clientY, buildChatFoldMenu({
+      keys,
+      folded,
+      toggle: (key, nextFolded) => { void changeSetting(key, nextFolded); },
+    }))) {
+      e.preventDefault();
+    }
   }
 
   // Keep the feed at its end as the conversation grows, unless a fold is moving.
@@ -143,9 +269,17 @@ export function ChatView() {
   });
 
   onSettled(() => {
+    feed.addEventListener("click", handleSelectCopyClick, true);
     feed.addEventListener("click", activate, true);
     feed.addEventListener("keydown", activate, true);
     feed.addEventListener("click", toggleDetails);
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && activeCopy()) {
+        e.preventDefault();
+        setActiveCopy(() => null);
+      }
+    };
+    window.addEventListener("keydown", onEscape);
     const noteEnd = () => { pinned = atEnd(); };
     let lastHeight = 0;
     // A phone's keyboard opening under the composer keeps the end in view.
@@ -163,13 +297,16 @@ export function ChatView() {
     feed.addEventListener("scroll", noteEnd, { passive: true });
     shrink.observe(feed);
     return () => {
+      feed.removeEventListener("click", handleSelectCopyClick, true);
       feed.removeEventListener("click", activate, true);
       feed.removeEventListener("keydown", activate, true);
       feed.removeEventListener("click", toggleDetails);
+      window.removeEventListener("keydown", onEscape);
       feed.removeEventListener("scroll", noteEnd);
       shrink.disconnect();
       for (const animation of folds.values()) animation.cancel();
       folds.clear();
+      if (flashTimer != null) window.clearTimeout(flashTimer);
     };
   });
 
@@ -188,6 +325,9 @@ export function ChatView() {
     execute: setting("chat.foldExecute"),
     other: setting("chat.foldOther"),
   }), { name: "ChatView.toolFold" });
+  createEffect(toolFold, () => {
+    if (activeCopy()) setActiveCopy(() => null);
+  });
   const metrics = () => status()?.metrics;
   const elapsed = () => {
     const sent = metrics()?.sent_ms;
@@ -223,6 +363,137 @@ export function ChatView() {
     };
   };
 
+  function TurnView(props: { turn: Turn; turnKey: string; live: boolean; frozen?: boolean; answered: AnsweredStamp | null }) {
+    let sectionEl!: HTMLElement;
+    const items = createMemo(() => groupEntries(props.turn.entries, toolFold()), { name: "ChatView.turnItems" });
+    const canCopyReply = createMemo(() => props.turn.entries.some(e => e.kind === "message" && e.text.length > 0));
+    const canSelectCopy = createMemo(() => items().some(isSelectableItem));
+    const activeHere = () => {
+      const current = activeCopy();
+      return current && current.turnKey === props.turnKey ? current : null;
+    };
+    const flashHere = () => {
+      if (activeHere()) return null;
+      const current = flashCopy();
+      return current && current.turnKey === props.turnKey ? current : null;
+    };
+    const [boxRects, setBoxRects] = createSignal<{ key: string; blockId: number; top: number; height: number; flash: boolean }[]>([]);
+
+    createEffect(() => {
+      const active = activeHere();
+      if (active) return { blocks: active.blocks, flash: false, tag: "sel" };
+      const flash = flashHere();
+      if (flash) return { blocks: flash.blocks, flash: true, tag: `flash-${flash.seq}` };
+      return null;
+    }, target => {
+      if (!target || !sectionEl) {
+        setBoxRects(() => []);
+        return;
+      }
+      const measure = () => {
+        const rects: { key: string; blockId: number; top: number; height: number; flash: boolean }[] = [];
+        for (const block of target.blocks) {
+          const firstIdx = block.itemIndices[0];
+          const lastIdx = block.itemIndices[block.itemIndices.length - 1];
+          const firstEl = sectionEl.querySelector<HTMLElement>(`:scope > article[data-copy-item="${firstIdx}"]`);
+          const lastEl = sectionEl.querySelector<HTMLElement>(`:scope > article[data-copy-item="${lastIdx}"]`);
+          if (!firstEl || !lastEl) continue;
+          const top = firstEl.offsetTop - 3;
+          const bottom = lastEl.offsetTop + lastEl.offsetHeight + 3;
+          rects.push({
+            key: `${target.tag}-${block.blockId}`,
+            blockId: block.blockId,
+            top,
+            height: Math.max(0, bottom - top),
+            flash: target.flash,
+          });
+        }
+        setBoxRects(() => rects);
+      };
+      measure();
+      const ro = new ResizeObserver(measure);
+      ro.observe(sectionEl);
+      return () => ro.disconnect();
+    });
+
+    const copyStateFor = (itemIndex: number): CopyItemState | null => {
+      const current = activeHere();
+      if (!current) return null;
+      const placed = current.placement.get(itemIndex);
+      if (!placed) return null;
+      return {
+        blockId: placed.blockId,
+        selected: current.selectedBlocks.has(placed.blockId),
+      };
+    };
+    const turnCopy = (): TurnCopyActions => {
+      const current = activeHere();
+      const selecting = !!current;
+      return {
+        canCopyReply: canCopyReply(),
+        canSelectCopy: canSelectCopy(),
+        selecting,
+        selectedCount: selecting ? current!.selectedBlocks.size : 0,
+        onCopy: () => runTurnCopy(props.turnKey, items(), sectionEl),
+        onToggleSelect: () => toggleSelectCopy(props.turnKey, items(), sectionEl),
+      };
+    };
+    return <section
+      ref={sectionEl}
+      class={css.turn}
+      data-frozen={props.frozen ? "" : undefined}
+      data-turn-key={props.turnKey}
+    >
+      <For each={boxRects()} keyed={r => r.key}>{rect => {
+        let boxEl!: HTMLDivElement;
+        const selected = () => rect().flash || (activeHere()?.selectedBlocks.has(rect().blockId) ?? false);
+        createEffect(rect, r => {
+          if (!boxEl) return;
+          boxEl.style.setProperty("--copy-top", `${r.top}px`);
+          boxEl.style.setProperty("--copy-height", `${r.height}px`);
+        });
+        return <div
+          ref={boxEl}
+          class={css.copyBox}
+          data-selected={rect().flash ? undefined : (selected() ? "yes" : "no")}
+          data-flash={rect().flash ? "yes" : undefined}
+          aria-hidden="true"
+        >
+          <Show when={selected()}>
+            <span class={css.copyCheck}><Check /></span>
+          </Show>
+        </div>;
+      }}</For>
+      <For each={items()} keyed={false}>{(item, idx) => {
+        const grouped = () => { const v = item(); return v.kind === "group" ? v.entries : null; };
+        const single = () => { const v = item(); return v.kind === "entry" ? v.entry : null; };
+        return <Switch>
+          <Match when={grouped()}>{entries =>
+            <ActivityGroup
+              entries={entries()}
+              live={props.live}
+              releaseFold={releaseFold}
+              copyItemIndex={idx}
+              copyItem={copyStateFor(idx)}
+            />}
+          </Match>
+          <Match when={single()}>{entry =>
+            <Message
+              entry={entry()}
+              live={props.live}
+              releaseFold={releaseFold}
+              toolFold={toolFold()}
+              answered={props.answered}
+              copyItemIndex={idx}
+              copyItem={copyStateFor(idx)}
+              turnCopy={entry().kind === "end" ? turnCopy() : null}
+            />}
+          </Match>
+        </Switch>;
+      }}</For>
+    </section>;
+  }
+
   return <div class={css.chatPage} data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
       <header class={css.bar}>
@@ -233,40 +504,23 @@ export function ChatView() {
         </Show>
       </header>
     </Show>
-    <div class={css.feed} ref={feed} hidden={chat.centered()} onContextMenu={outputMenu}>
+    <div class={css.feed} ref={feed} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}>
       <For each={chat.turns()} keyed={turn => turn.id}>{(turn, index) =>
-        <section class={css.turn} data-frozen>
-          <For each={groupEntries(turn().entries, toolFold())} keyed={false}>{item => {
-            const grouped = () => { const v = item(); return v.kind === "group" ? v.entries : null; };
-            const single = () => { const v = item(); return v.kind === "entry" ? v.entry : null; };
-            return <Switch>
-              <Match when={grouped()}>{entries =>
-                <ActivityGroup entries={entries()} live={false} releaseFold={releaseFold} />}
-              </Match>
-              <Match when={single()}>{entry =>
-                <Message entry={entry()} live={false} releaseFold={releaseFold} toolFold={toolFold()}
-                  answered={!chat.running() && !chat.live() && index() === chat.turns().length - 1 ? answered() : null} />}
-              </Match>
-            </Switch>;
-          }}</For>
-        </section>}
+        <TurnView
+          turn={turn()}
+          turnKey={`turn-${turn().id}`}
+          live={false}
+          frozen
+          answered={!chat.running() && !chat.live() && index() === chat.turns().length - 1 ? answered() : null}
+        />}
       </For>
       <Show when={chat.live()}>{turn =>
-        <section class={css.turn}>
-          <For each={groupEntries(turn().entries, toolFold())} keyed={false}>{item => {
-            const grouped = () => { const v = item(); return v.kind === "group" ? v.entries : null; };
-            const single = () => { const v = item(); return v.kind === "entry" ? v.entry : null; };
-            return <Switch>
-              <Match when={grouped()}>{entries =>
-                <ActivityGroup entries={entries()} live releaseFold={releaseFold} />}
-              </Match>
-              <Match when={single()}>{entry =>
-                <Message entry={entry()} live releaseFold={releaseFold} toolFold={toolFold()}
-                  answered={!chat.running() ? answered() : null} />}
-              </Match>
-            </Switch>;
-          }}</For>
-        </section>}
+        <TurnView
+          turn={turn()}
+          turnKey={`live-${turn().id}`}
+          live
+          answered={!chat.running() ? answered() : null}
+        />}
       </Show>
       <Show when={status()?.state === "running" || status()?.state === "starting"}>
         <div class={css.waiting} role="status" aria-label="응답을 기다리는 중">

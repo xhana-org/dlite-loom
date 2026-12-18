@@ -1,4 +1,5 @@
 import type { AgentEntry, DocKind, ToolCall, ToolStatus, ToolTarget } from "../../../services/agents";
+import type { ChatFoldSettingKey } from "../../../shared/interactions/menus";
 
 export type ToolEntry = Extract<AgentEntry, { kind: "tool" }>;
 
@@ -56,6 +57,27 @@ const DOC_KIND_LABEL: Record<DocKind, string> = {
   script: "스크립트",
   wiring: "배선",
 };
+
+/** Maps a tool call `kind` to its `settingsCatalog` fold setting key. */
+export function foldSettingKeyForToolKind(kind: string | undefined): ChatFoldSettingKey {
+  switch (kind?.toLowerCase()) {
+    case "read": return "chat.foldRead";
+    case "search": return "chat.foldSearch";
+    case "edit": return "chat.foldEdit";
+    case "execute": return "chat.foldExecute";
+    default: return "chat.foldOther";
+  }
+}
+
+/** Unique fold setting keys represented by a tool group, in first-seen order. */
+export function foldSettingKeysForGroup(entries: readonly ToolEntry[]): ChatFoldSettingKey[] {
+  const keys: ChatFoldSettingKey[] = [];
+  for (const item of entries) {
+    const key = foldSettingKeyForToolKind(item.call.kind);
+    if (!keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
 
 /** Whether a tool call of `kind` should be grouped and folded according to user settings. */
 export function isToolFolded(kind: string | undefined, prefs: ToolFoldPrefs = DEFAULT_TOOL_FOLD): boolean {

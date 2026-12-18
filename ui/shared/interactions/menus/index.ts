@@ -1,5 +1,6 @@
 import type { ContextMenuEntry } from "../contextMenu";
 import {
+  CHAT_FOLD_ITEM_SPECS,
   FILE_ITEM_SPECS,
   FOLDER_EMPTY_SPECS,
   FOLDER_ITEM_SPECS,
@@ -11,6 +12,8 @@ import {
   TAB_ITEM_SPECS,
   TERMINAL_ITEM_SPECS,
   WORKSPACE_ITEM_SPECS,
+  type ChatFoldMenuContext,
+  type ChatFoldMenuItemId,
   type FileItemMenuContext,
   type FileItemMenuItemId,
   type FolderEmptyMenuContext,
@@ -36,7 +39,7 @@ import {
 } from "./items.ts";
 
 export { GRAPH_KEYS } from "./items.ts";
-export type { FileBrowserMenuHandlers, GraphMenuHandlers, PresetMenuHandlers, SidebarMenuHandlers } from "./items.ts";
+export type { ChatFoldSettingKey, FileBrowserMenuHandlers, GraphMenuHandlers, PresetMenuHandlers, SidebarMenuHandlers } from "./items.ts";
 
 // 조립부 — 앱 전역의 우클릭 목록은 전부 여기 있다(흩지 않는다). 항목 정의는 items.ts,
 // 메뉴를 그리고 닫는 기계장치는 ../contextMenu.ts와 contextMenu/ContextMenu.tsx.
@@ -63,9 +66,19 @@ const GRAPH_EDGE_MENU: Blueprint<GraphEdgeMenuItemId> = ["delete-edge"];
 // prettier-ignore
 const GRAPH_CANVAS_MENU: Blueprint<GraphCanvasMenuItemId> = ["add", "|", "select-all", "|", "fit", "zoom-in", "zoom-out"];
 
-/** 터미널 화면·채팅 피드의 출력 위. 입력칸 위에서는 열지 않는다(네이티브 잘라내기·붙여넣기).
+/** 터미널 화면 출력 위. 입력칸 위에서는 열지 않는다(네이티브 잘라내기·붙여넣기).
  * 조건부: copy-text(고른 글자가 있을 때만). */
 const TERMINAL_MENU: Blueprint<TerminalMenuItemId> = ["copy-text", "select-all-text"];
+
+/** 채팅 피드의 생각·도구 항목 위 — 해당 항목의 기본 접기/펼치기 설정을 즉시 바꾼다. */
+const CHAT_FOLD_MENU: Blueprint<ChatFoldMenuItemId> = [
+  "chat.foldThought",
+  "chat.foldRead",
+  "chat.foldSearch",
+  "chat.foldEdit",
+  "chat.foldExecute",
+  "chat.foldOther",
+];
 
 /** 사이드바 빈 곳(워크스페이스 목록 아래·제목줄). 조건부: 둘 다 한도에 닿으면 빠짐. */
 const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add-workspace-blank"];
@@ -139,9 +152,14 @@ export function buildGraphCanvasMenu(ctx: GraphCanvasMenuContext): ContextMenuEn
   return assemble(GRAPH_CANVAS_MENU, GRAPH_CANVAS_ITEM_SPECS, ctx);
 }
 
-/** 터미널·채팅 출력 우클릭 — 고른 글자가 없어도 '전체 선택'은 남는다. */
+/** 터미널 출력 우클릭 — 고른 글자가 없어도 '전체 선택'은 남는다. */
 export function buildTerminalMenu(ctx: TerminalMenuContext): ContextMenuEntry[] {
   return assemble(TERMINAL_MENU, TERMINAL_ITEM_SPECS, ctx);
+}
+
+/** 채팅 생각·도구 항목 우클릭 — 대상 항목에 해당하는 접기 설정만 남는다. */
+export function buildChatFoldMenu(ctx: ChatFoldMenuContext): ContextMenuEntry[] {
+  return assemble(CHAT_FOLD_MENU, CHAT_FOLD_ITEM_SPECS, ctx);
 }
 
 /** 사이드바 빈 곳 우클릭. */

@@ -95,7 +95,55 @@ export const bar = style({
 });
 globalStyle(`${bar} strong`, { color: color.text, fontSize: font.size.sm, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 /** One turn: a prompt and everything the agent did for it. */
-export const turn = style({ display: "flow-root" });
+export const turn = style({ position: "relative", zIndex: 0, display: "flow-root" });
+
+const copyFlash = keyframes({
+  "0%": { opacity: 0 },
+  "12%": { opacity: 1 },
+  "100%": { opacity: 0 },
+});
+
+/** Single continuous highlight frame drawn behind a selectable copy block (zero layout shift, zero seam). */
+export const copyBox = style({
+  position: "absolute",
+  top: "var(--copy-top, 0px)",
+  height: "var(--copy-height, 0px)",
+  left: `calc(-1 * ${space[1]})`,
+  right: `calc(-1 * ${space[1]})`,
+  zIndex: -1,
+  pointerEvents: "none",
+  borderRadius: radius.md,
+  border: `${stroke[1]} solid ${tint(color.border, 50)}`,
+  transition: `background-color 120ms ease, border-color 120ms ease`,
+  selectors: {
+    "&[data-selected=yes]": {
+      background: tint(color.accent, 5),
+      borderColor: tint(color.accent, 30),
+    },
+    "&[data-flash=yes]": {
+      background: tint(color.accent, 5),
+      borderColor: tint(color.accent, 30),
+      animation: `${copyFlash} 1500ms ease-out forwards`,
+    },
+  },
+});
+
+export const copyCheck = style({
+  position: "absolute",
+  top: space[1],
+  right: space[1],
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: vars.icon.md,
+  height: vars.icon.md,
+  borderRadius: radius.full,
+  background: tint(color.accent, 14),
+  color: color.accent,
+  pointerEvents: "none",
+  userSelect: "none",
+});
+globalStyle(`${copyCheck} > svg`, { width: vars.icon.sm, height: vars.icon.sm, strokeWidth: 2.5 });
 
 /** Monochrome three-body prism orbit shown while waiting for the agent's reply.
  * Each prism uses a slightly different period (3.1s / 3.7s / 4.3s) so crossings drift organically. */

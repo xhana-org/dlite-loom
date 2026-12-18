@@ -11,8 +11,9 @@ if (import.meta.env.DEV) void import("./devDiagnostics");
 // screens/workspace/interactions/menus에 모여 있다. 글 입력칸은 잘라내기·붙여넣기가 쓸모 있어
 // 남기고, 개발 빌드는 '검사'(DevTools)로 가는 길이라 남긴다(docs/ui/UI-Architecture.md UI 4-5).
 else window.addEventListener("contextmenu", (e) => {
-  const t = e.target;
-  if (!(t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))))
+  const el = e.target instanceof Element ? e.target : e.target instanceof Node ? e.target.parentElement : null;
+  if (el?.closest("[data-native-context-menu]")) return;
+  if (!(el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))))
     e.preventDefault();
 });
 // The home-screen app keeps its shell for when the desktop is out of reach (public/sw.js).

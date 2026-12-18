@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   assemble,
+  buildChatFoldMenu,
   buildFileItemMenu,
   buildFolderEmptyMenu,
   buildFolderItemMenu,
@@ -152,4 +153,34 @@ test("preset menu opens new pipelines and offers .loom copies on the desktop", (
   const web = buildPresetMenu({ canManage: false, native: false, handlers });
   assert.deepEqual(ids(web), ["new-pipeline"]);
   assert.ok(web[0].disabled);
+});
+
+test("chat fold menu shows only target fold settings and toggles them", () => {
+  const folded = {
+    "chat.foldThought": false,
+    "chat.foldRead": true,
+    "chat.foldSearch": true,
+    "chat.foldEdit": false,
+    "chat.foldExecute": true,
+    "chat.foldOther": true,
+  };
+  const toggled = [];
+  const toggle = (key, next) => toggled.push([key, next]);
+
+  const thought = buildChatFoldMenu({ keys: ["chat.foldThought"], folded, toggle });
+  assert.deepEqual(ids(thought), ["chat.foldThought"]);
+  assert.equal(thought[0].label, "생각 기본 접기");
+  thought[0].run();
+  assert.deepEqual(toggled, [["chat.foldThought", true]]);
+
+  toggled.length = 0;
+  const group = buildChatFoldMenu({ keys: ["chat.foldSearch", "chat.foldRead"], folded, toggle });
+  assert.deepEqual(ids(group), ["chat.foldRead", "chat.foldSearch"]);
+  assert.equal(group[0].label, "읽기 도구 기본 펼치기");
+  assert.equal(group[1].label, "검색 도구 기본 펼치기");
+  group.forEach((e) => e.run());
+  assert.deepEqual(toggled, [
+    ["chat.foldRead", false],
+    ["chat.foldSearch", false],
+  ]);
 });

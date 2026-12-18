@@ -44,7 +44,7 @@ const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSecti
 const QUOTA_DIALOG: DialogBlueprint<QuotaDialogItemId, QuotaDialogSectionId> = {
   title: "사용량", icon: "chart", size: "narrow", nav: false,
   header: ["display-mode", "refresh-all", "close"], banner: ["notice"], sections: ["agents"], footer: [],
-  empty: "로그인된 에이전트가 없습니다.",
+  empty: "로그인된 에이전트가 없거나, 설정에서 비활성 되어 있습니다.",
 };
 
 /** 원격 접근(타이틀바, 데스크톱에서만). Easy Connect(QR 직접 연결)와 Private Connect(Tailscale) 두 길. 조건부: problem(노출·철회에 실패했을 때), copy-link(tailnet 허용이 필요할 때), address(주소가 있을 때),

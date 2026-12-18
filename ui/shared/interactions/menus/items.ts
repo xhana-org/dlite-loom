@@ -139,12 +139,12 @@ export const GRAPH_CANVAS_ITEM_SPECS: Record<
 
 // ── 터미널 ────────────────────────────────────────────────────────────────────
 
-/** 터미널·채팅 출력 위 — 셸 출력은 읽기 전용이라 할 수 있는 일은 글자 고르기·복사뿐이다.
+/** 터미널 출력 위 — 셸 출력은 읽기 전용이라 할 수 있는 일은 글자 고르기·복사뿐이다.
  * 붙여넣기는 입력칸(네이티브 메뉴·Ctrl+V)의 몫이다. */
 export type TerminalMenuItemId = "copy-text" | "select-all-text";
 
 export interface TerminalMenuContext {
-  /** 지금 보이는 출력(터미널 화면 또는 채팅 피드) 안에 잡힌 선택 글자 — 밖이면 빈 문자열. */
+  /** 지금 보이는 터미널 출력 안에 잡힌 선택 글자 — 밖이면 빈 문자열. */
   selectedText: string;
   /** 지금 보이는 출력 루트 — '전체 선택'의 범위. */
   body: HTMLElement;
@@ -170,6 +170,60 @@ export const TERMINAL_ITEM_SPECS: Record<
     label: "전체 선택",
     run: () => window.getSelection()?.selectAllChildren(body),
   }),
+};
+
+// ── 채팅 접기/펼치기 설정 ──────────────────────────────────────────────────────
+
+export type ChatFoldSettingKey =
+  | "chat.foldThought"
+  | "chat.foldRead"
+  | "chat.foldSearch"
+  | "chat.foldEdit"
+  | "chat.foldExecute"
+  | "chat.foldOther";
+
+export type ChatFoldMenuItemId = ChatFoldSettingKey;
+
+export interface ChatFoldMenuContext {
+  /** 우클릭된 대상에 해당하는 접기 설정 키 목록(settingsCatalog의 chat.fold* 항목). */
+  keys: readonly ChatFoldSettingKey[];
+  /** 각 설정의 현재 값(true = 기본 접기, false = 기본 펼치기). */
+  folded: Readonly<Record<ChatFoldSettingKey, boolean>>;
+  /** 설정 변경 핸들러. */
+  toggle: (key: ChatFoldSettingKey, nextFolded: boolean) => void;
+}
+
+const CHAT_FOLD_LABELS: Record<ChatFoldSettingKey, string> = {
+  "chat.foldThought": "생각",
+  "chat.foldRead": "읽기 도구",
+  "chat.foldSearch": "검색 도구",
+  "chat.foldEdit": "수정 도구",
+  "chat.foldExecute": "실행 도구",
+  "chat.foldOther": "기타 도구",
+};
+
+function chatFoldSpec(key: ChatFoldSettingKey) {
+  return ({ keys, folded, toggle }: ChatFoldMenuContext): ContextMenuEntry | null => {
+    if (!keys.includes(key)) return null;
+    const isFolded = folded[key];
+    return {
+      id: key,
+      label: `${CHAT_FOLD_LABELS[key]} 기본 ${isFolded ? "펼치기" : "접기"}`,
+      run: () => toggle(key, !isFolded),
+    };
+  };
+}
+
+export const CHAT_FOLD_ITEM_SPECS: Record<
+  ChatFoldMenuItemId,
+  (ctx: ChatFoldMenuContext) => ContextMenuEntry | null
+> = {
+  "chat.foldThought": chatFoldSpec("chat.foldThought"),
+  "chat.foldRead": chatFoldSpec("chat.foldRead"),
+  "chat.foldSearch": chatFoldSpec("chat.foldSearch"),
+  "chat.foldEdit": chatFoldSpec("chat.foldEdit"),
+  "chat.foldExecute": chatFoldSpec("chat.foldExecute"),
+  "chat.foldOther": chatFoldSpec("chat.foldOther"),
 };
 
 // ── 사이드바(워크스페이스·탭 칩) ───────────────────────────────────────────────

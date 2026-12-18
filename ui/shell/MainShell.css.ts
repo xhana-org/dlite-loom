@@ -51,8 +51,9 @@ export const sessionPane = style({
   height: "100%",
 });
 export const tabPane = style({ height: "100%" });
+// 전역 기본 컨트롤 스타일은 :where()로 명시도를 0으로 유지해 컴포넌트 자체 스타일이 우회 없이 우선하도록 한다.
 globalStyle(
-  `${layout} :is(button,input,select,textarea):where(:not([data-dropdown]))`,
+  `:where(${layout} :is(button,input,select,textarea):not([data-dropdown]))`,
   {
     font: "inherit",
     color: color.text,
@@ -63,24 +64,24 @@ globalStyle(
     minWidth: 0,
   },
 );
-globalStyle(`${layout} button`, {
+globalStyle(`:where(${layout} button)`, {
   background: color.raised,
   cursor: "pointer",
   fontSize: font.size.xs,
   whiteSpace: "nowrap",
 });
-globalStyle(`${layout} button:hover:enabled`, { borderColor: color.line });
-globalStyle(`${layout} button:disabled`, { cursor: "default", opacity: 0.4 });
-globalStyle(`${layout} button[aria-pressed=true]`, {
+globalStyle(`:where(${layout} button:hover:enabled)`, { borderColor: color.line });
+globalStyle(`:where(${layout} button:disabled)`, { cursor: "default", opacity: 0.4 });
+globalStyle(`:where(${layout} button[aria-pressed=true])`, {
   background: color.selected,
   borderColor: color.line,
   color: color.accent,
 });
-globalStyle(`${layout} :focus-visible:where(:not([data-dropdown],input,textarea))`, {
+globalStyle(`:where(${layout} :focus-visible:not([data-dropdown],input,textarea))`, {
   outline: `${stroke[1]} solid ${color.line}`,
   outlineOffset: `calc(-1 * ${stroke[1]})`,
 });
-globalStyle(`${layout} :is(input,textarea):focus-visible`, {
+globalStyle(`:where(${layout} :is(input,textarea):focus-visible)`, {
   outline: "none",
 });
 globalStyle(`:where(${layout} *)`, {
@@ -94,18 +95,18 @@ globalStyle(
 );
 globalStyle(nav, { color: color.text });
 
-const scope = `:where(:not([data-raw-controls], [data-raw-controls] *, [role=menu], [role=menu] *, ${resizeHandle}))`;
+const scope = `:not([data-raw-controls], [data-raw-controls] *, [role=menu], [role=menu] *, ${resizeHandle})`;
 const button = `${layout} button${scope}`;
-globalStyle(`${layout} :is(input,textarea)${scope}`, {
+globalStyle(`:where(${layout} :is(input,textarea)${scope})`, {
   border: `${stroke[1]} solid transparent`,
   borderRadius: radius.xl,
   outline: "none",
 });
-globalStyle(`${layout} :is(input,textarea)${scope}:focus`, {
+globalStyle(`:where(${layout} :is(input,textarea)${scope}:focus)`, {
   borderColor: color.line,
   outline: "none",
 });
-globalStyle(`${layout} input[type=checkbox]${scope}`, {
+globalStyle(`:where(${layout} input[type=checkbox]${scope})`, {
   margin: 0,
   padding: 0,
   width: icon.lg,
@@ -114,7 +115,7 @@ globalStyle(`${layout} input[type=checkbox]${scope}`, {
   cursor: "pointer",
   verticalAlign: "middle",
 });
-globalStyle(button, {
+globalStyle(`:where(${button})`, {
   border: 0,
   borderRadius: radius.full,
   fontWeight: font.weight.medium,
@@ -123,19 +124,19 @@ globalStyle(button, {
   transitionDuration: motion.duration.fast,
   transitionTimingFunction: motion.ease.standard,
 });
-globalStyle(button + " > svg.lucide", {
+globalStyle(`:where(${button} > svg.lucide)`, {
   width: icon.md,
   height: icon.md,
   verticalAlign: "middle",
   pointerEvents: "none",
   flexShrink: 0,
 });
-globalStyle(button + ":where(:enabled:hover)", { backgroundColor: color.hover });
-globalStyle(button + "[aria-pressed=true]", {
+globalStyle(`:where(${button}:enabled:hover)`, { backgroundColor: color.hover });
+globalStyle(`:where(${button}[aria-pressed=true])`, {
   color: color.focus,
   background: color.active,
 });
-globalStyle(`${layout} button[aria-label] > svg.lucide${scope}`, {
+globalStyle(`:where(${layout} button[aria-label] > svg.lucide${scope})`, {
   width: icon.sm,
   height: icon.sm,
 });
