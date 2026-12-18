@@ -22,7 +22,10 @@ pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Project};
 pub use output::{Output, SlotItem};
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
-pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, templates};
+pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, locales, templates};
+
+/// The preset the app ships: the pipeline a new user starts from, written in English.
+pub const DEFAULT_PRESET: &str = include_str!("../default.loom");
 
 /// The document of node `id`, with the items each auto slot holds and the issues found on the way.
 pub fn bake(project: &Project, id: &str) -> Output {
@@ -31,6 +34,12 @@ pub fn bake(project: &Project, id: &str) -> Output {
         out.issue("NODE", id, 1, 1);
         return out;
     };
+    // Words still waiting for their English bake as nothing; the user sees which field before it publishes.
+    for (field, words) in node.words() {
+        if words.untranslated() {
+            out.issue("EN", field, 1, 1);
+        }
+    }
     let yaml = node.is_yaml();
     let defaults;
     let blocks = if node.blocks.is_empty() {

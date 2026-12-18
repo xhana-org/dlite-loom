@@ -452,7 +452,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
-        "seed_words" => ok(skill_bake::locale()),
+        "seed_words" => ok(skill_bake::locales()),
+        "default_preset" => done(loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check)),
         "bake" => {
             let a: Bake = args(a)?;
             ok(skill_bake::bake(&a.project, &a.id))
@@ -875,6 +876,20 @@ mod tests {
             assert!(source.contains(&format!("\"{name}\" =>")), "{name} is not routed");
             assert!(crate::access(name).is_some());
         }
+    }
+
+    #[test]
+    fn the_shipped_preset_reads_and_publishes_with_no_issue() {
+        let preset: skill_bake::Document =
+            loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check).unwrap();
+        let files = skill_bake::publish_entries(&preset).unwrap();
+        assert!(files.iter().any(|f| f.relative.ends_with(loom_contract::WIRING_FILE)));
+        // Written back, it reads the same: the text the app saves is the text it ships.
+        let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
+        loom_file::decode_project::<skill_bake::Document>(&text, skill_bake::VERSION, skill_bake::Document::check).unwrap();
+        assert!(text.contains("body:\n          en: |"), "long words stay plain text blocks");
+        assert!(text.contains("\n  lang: en\n") && !text.contains("user_lang"), "the shipped pipeline is written in English only");
+        assert!(text.contains("key: orchestrator") && text.contains("key: worker"));
     }
 
     #[test]

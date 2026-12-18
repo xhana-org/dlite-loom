@@ -76,7 +76,7 @@
 * **`modules/bookmarks` (`loom_bookmarks`):** 미리보기 북마크(`bookmarks.json`)를 관리한다. 웹(`http(s)://`)과 로컬 경로 두 목록을 추가 순서대로 두며, 정규화로 공백 제거·빈 항목 제거·목록별 주소 중복 제거(앞이 우선)·다른 종류 주소 제거·목록당 최대 200개(최신 유지)·제목 120자(비면 주소)를 강제한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
-* **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·연결 성격·오케스트레이터 판정. 연결 성격은 양끝 노드 종류로 결정: 진입점에서 나가거나 스킬로 들어가는 연결은 문서 참조(이름·경로·설명), 그 밖은 통신), `block-templates.json`(노드별 언어 무관 기본 블록과 제목 키 목록, YAML 문서는 모두 `YamlEntry`), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 블록 `description`이 비면 안내 문구 삽입).
+* **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·연결 성격·오케스트레이터 판정. 연결 성격은 양끝 노드 종류로 결정: 진입점에서 나가거나 스킬로 들어가는 연결은 문서 참조(이름·경로·설명), 그 밖은 통신), `block-templates.json`(노드별 언어 무관 기본 블록과 제목 키 목록, YAML 문서는 모두 `YamlEntry`), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 생성 문서는 항상 `en`, UI는 문서 `lang`의 것을 쓴다. 블록 `description`이 비면 안내 문구 삽입), `default.loom`(앱 기본 파이프라인: 역할·스킬·xhana 명령 공유 스킬. 명령의 플래그는 명령 아래 들여쓴 `--플래그: 설명` 줄).
 * **문서(Docs) 노드:** 프로젝트 안 문서 하나를 프로젝트 루트 기준 상대경로로 가리키는 참조 전용 노드다. Role·Skill 아래에 공유 도킹되어 호스트 문서의 참조 슬롯에 이름·설명·경로를 넘길 뿐, 자기 파일·연결·스택은 없다. 경로가 비었거나 절대경로이거나 루트를 벗어나면 `DOCS_PATH` 진단으로 게시를 막는다.
 * **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·경로·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
 * **현지화 정책:** 앱 생성 블록 제목은 키로만 저장해 UI·생성 문서에서 사용자 언어로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장, JSON 적용). Rust 소스에는 사용자 문구를 두지 않는다.
@@ -117,10 +117,10 @@
 #### xhana 배선
 
 설계 방향:
-* **점진적 문서 공개.** AI의 컨텍스트를 아끼는 것이 이 앱의 존재 이유다. 스킬 베이크가 노드로 라우팅한 문서로 CLI 명령을 공개하고, 필요한 정보는 필요한 에이전트만 받는다.
-* **주입은 아주 작다.** 좌석 주소는 짧은 과일 이름이고, 시스템이 에이전트에게 넣는 글은 진입 머리말과 편지 머리말뿐이다.
-* **CLI 명령은 원소다.** 에이전트가 길게 할 일을 한 줄로 처리한다. 수직 계층이 없다: 워커든 오케스트레이터든 자기에게 공개된 스킬의 명령을 쓸 뿐이다.
-* **앱은 명령에 연결된 기능을 부르고, 보여주거나 예약한다.** 그 이상의 판단을 앱이 하지 않는다.
+* **점진적 문서 공개가 핵심이다.** AI의 컨텍스트를 아끼는 것이 이 앱의 존재 이유다. 스킬 베이크가 노드로 라우팅한 문서로 CLI 명령을 공개하고, 필요한 정보는 필요한 에이전트만 받는다.
+* **주입은 아주 작다.** 좌석 주소는 터미널 해시가 아니라 짧은 과일 이름이다. 시스템이 에이전트에게 넣는 글은 진입 머리말과 편지 머리말뿐이다.
+* **CLI 명령은 원소다.** "AI가 복잡하게 할 일을 한 줄로 처리해 준다." 수직 계층이 없다: 워커든 오케스트레이터든 자기에게 공개된 스킬의 명령을 쓸 뿐이다.
+* **앱은 명령에 연결된 기능을 부르고, 보여주거나 예약한다.** 과설계가 필요 없고 있을 수도 없는 구조다. CLI에 더할 것은 질문·알림·브랜치 좌석으로 끝이다.
 * **미출시 앱이다.** 마이그레이션·호환 코드를 넣지 않는다.
 
 방향마다 타입 하나, 경로 하나다. 공통 배선은 한 번 만들고 모두가 지나며, 새 기능은 타입에 변형 하나·표에 행 하나로 얹는다.
@@ -172,7 +172,7 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles` | 앱 주입. 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID 판별 |
-| 6-6 | `app → loom_file + skill_bake::Document::validate` | 프리셋 하나 = `sources/presets/<key>.loom` 하나. `import_project`·`export_project`는 그 사본을 사용자 `.loom` 파일과 주고받을 뿐 파일 위치를 기억하지 않는다. `.loom` v1~현재 버전 로드, 현재 버전 저장(그래프·위치·ID 카운터·선택적 스크립트 본문·공용 파일 `reference`(기본 false)·연결 `sourcePort`/`targetPort`·역할 스택 `docked`·이름 고정 `named`·모델 `choices`/`catalog`·Script `stack`/`notes`·`Thinking`/`MessageLang`/`MessageFormat`) |
+| 6-6 | `app → loom_file + skill_bake::Document::validate` | 프리셋 하나 = `sources/presets/<key>.loom` 하나. `import_project`·`export_project`는 그 사본을 사용자 `.loom` 파일과 주고받을 뿐 파일 위치를 기억하지 않는다. `.loom`은 평문 YAML(`{version, data}`, 현재 버전만 읽고 씀, 빈 필드는 생략)이며 `data` = `lang`(사용자 언어) + 그래프·위치(선택)·ID 카운터·선택적 스크립트 본문·공용 파일 `reference`(기본 false)·연결 `sourcePort`/`targetPort`·역할 스택 `docked`·모델 `choices`/`catalog`·Script `stack`/`notes`·`Thinking`/`MessageLang`/`MessageFormat`. 번역 대상(노드 이름·설명, 블록 본문, 자동 블록 설명)은 항상 `{en, user_lang}` 맵: `user_lang`은 `lang`으로 쓴 진실(`lang: en`이면 없음), `en`은 bake되는 번역. UI는 불러온 내용과 비교해 `user_lang`이 바뀐 필드의 `en`을 저장 때 지우고, `en`이 빈 필드는 bake 이슈 `EN`·`plan_export` 오류 `EN`으로 게시만 막는다(저장은 됨). 검증: `lang`의 locale 존재, `lang: en`이면 `user_lang` 금지, 아니면 `en`이 있는 필드에 `user_lang` 필수, 맵 키는 `en`·`user_lang`뿐. 앱 기본 파이프라인은 `skill_bake/default.loom`(`lang: en`, `default_preset`), 저장된 프리셋이 없을 때와 새 파이프라인이 연다 |
 | 6-6 | `app → skill_bake` (`templates`·`seed_document`·`graph_rules`·`bake`) | 노드 기본 본문, 가져온 문서·프리셋 시드(`seed_documents`), 쌓기·연결 규칙(`graph_rules`), 단건 베이크(`bake`: 역할 스택 스킬은 참조 문서, 문서·모델의 docked 스크립트는 선택 항목 반영, 모델 스크립트는 연결된 역할 문서에만 반영, 체크된 모델은 호출 측 문서의 `models` 블록에 반영하며 `when` 공백 시 모델 정의의 추론 강도·설명 사용) |
 | 6-6 | `app → loom_file::dropped_documents` | `import_documents`: 터미널 외 영역(편집 화면·타이틀바) 드롭 Markdown/YAML 읽기(최대 32개·2 MiB) |
 | 6-6 | `app → AppData + loom_file` (부가 JSON) | `usage_history`·`save_usage_history`(`model-usage.json`: 모델 키별 최근 `when` 문구), `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |

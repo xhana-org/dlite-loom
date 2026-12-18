@@ -109,7 +109,7 @@ fn indent_lines(text: &str, prefix: &str) -> String {
 pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems, yaml: bool) -> String {
     let filled = |slot: &AutoSlot| slots.get(slot.as_str()).filter(|v| !v.is_empty());
     let joined = |items: &Vec<SlotItem>| items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
-    let name = node.name.trim();
+    let name = node.title();
     let mut sections: Vec<String> = Vec::new();
     if yaml {
         if !name.is_empty() {
@@ -118,7 +118,7 @@ pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems, yaml: b
         for block in blocks {
             match block {
                 Block::Text { heading, body, custom, .. } => {
-                    let body = body.trim();
+                    let body = body.en().trim();
                     if body.is_empty() {
                         continue;
                     }
@@ -135,7 +135,7 @@ pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems, yaml: b
                     let key = heading_text(heading).trim_end_matches(':');
                     let key = if key.is_empty() { slot_heading(*slot) } else { key };
                     let mut chunk = String::new();
-                    let desc = slot_description(*slot, description);
+                    let desc = slot_description(*slot, description.en());
                     if !desc.is_empty() {
                         chunk.push_str(&indent_lines(desc, "# "));
                         chunk.push('\n');
@@ -153,7 +153,7 @@ pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems, yaml: b
             match block {
                 Block::Text { heading, body, custom, .. } => {
                     let heading = if *custom { heading.trim() } else { heading_text(heading) };
-                    let body = body.trim();
+                    let body = body.en().trim();
                     if heading.is_empty() && body.is_empty() {
                         continue;
                     }
@@ -174,7 +174,7 @@ pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems, yaml: b
                     if !heading.is_empty() {
                         chunk.push_str(&format!("## {heading}\n\n"));
                     }
-                    let desc = slot_description(*slot, description);
+                    let desc = slot_description(*slot, description.en());
                     if !desc.is_empty() {
                         chunk.push_str(&format!("{desc}\n\n"));
                     }

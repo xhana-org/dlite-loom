@@ -1,7 +1,6 @@
-import { presetId, routingSample } from "./routingSample";
 import { defaultBlocksFor, isHeadingKey, useTemplates } from "./blockTemplates";
 import { isCommunication, uniquePath, properties, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "./blocks";
-import { createStore, snapshot } from "solid-js";
+import { createSignal, createStore, snapshot } from "solid-js";
 import {
   sample,
   addNode,
@@ -23,6 +22,7 @@ import type {
   Edge,
   Item,
   Kind,
+  Project,
   ScriptAction,
 } from "../../../services/bake";
 
@@ -30,11 +30,23 @@ import type { External } from "../../../services/external";
 import { graphRules, templates, type GraphRules } from "../../../services/bake";
 import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
-import { loadPreset, savePreset, type FileData } from "../../../services/files";
-const initial = routingSample();
+import { defaultPreset, loadPreset, savePreset, type FileData } from "../../../services/files";
+import { flatten, unflatten } from "./words";
+import type { WireProject } from "../../../services/bake";
 const OPEN_PRESET = "skillBake.preset";
-/** The preset this editor has open (remembered per device); the bundled pipeline's key until another is opened. */
-let presetKey = (() => { try { return localStorage.getItem(OPEN_PRESET) || presetId; } catch { return presetId; } })();
+const DEFAULT_PRESET = "default";
+/** The preset this editor has open (remembered per device); the shipped pipeline's key until another is opened. */
+let presetKey = (() => { try { return localStorage.getItem(OPEN_PRESET) || DEFAULT_PRESET; } catch { return DEFAULT_PRESET; } })();
+/** The project as last loaded or stored: what a save compares words against. */
+let stored: WireProject | undefined;
+let shipped: Promise<FileData> | undefined;
+/** The shipped pipeline, read once. */
+function shippedPreset() {
+  shipped ??= defaultPreset().then((data) => { setShippedProject(() => flatten(data.lang, data.project)); return data; },
+    (failure) => { shipped = undefined; throw failure; });
+  return shipped;
+}
+const [shippedProject, setShippedProject] = createSignal<Project | undefined>();
 let presetRevision:number|undefined;
 let publishing = false;
 let presetRead = 0;
@@ -42,9 +54,11 @@ function pickChoice(c: Pick<ModelChoice, "provider" | "model" | "effort">): Mode
   return { provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) };
 }
 const [state, update] = createStore({
-  project: initial.project,
-  serial: initial.serial,
-  session: { document: "entry", selected: ["entry"], mode: "edit", gesture: { type: "idle" }, positions: initial.positions } as import("./session").Session,
+  /** The user's language: the one the editor shows and `user_lang` words are written in. */
+  lang: "en",
+  project: { nodes: [], edges: [], scripts: [] } as Project,
+  serial: 0,
+  session: { document: "", selected: [], mode: "edit", gesture: { type: "idle" }, positions: {} } as import("./session").Session,
   /** Graph rules from skill_bake; until they arrive nothing docks or connects. */
   rules: undefined as GraphRules | undefined,
   revision: 0,
@@ -91,17 +105,22 @@ export const work = {
   restorePositions(positions:FileData["positions"]) {
     update(s => { s.session.positions = positions; });
   },
+  /** The document as a `.loom` file holds it. */
   capture(): FileData {
     return {
-      project: snapshot(state.project),
+      lang: state.lang,
+      project: unflatten(state.lang, snapshot(state.project), stored),
       positions: snapshot(state.session.positions),
       serial: state.serial,
     };
   },
   load(data: FileData, selected = data.project.nodes[0]?.id ?? "") {
+    stored = structuredClone(data.project);
     update((s) => {
       delete s.project.messageDirectory;
-      Object.assign(s.project, data.project);
+      delete s.project.catalog;
+      Object.assign(s.project, flatten(data.lang, data.project));
+      s.lang = data.lang;
       s.serial = data.serial;
       s.session.positions = data.positions;
       transition(s.session, { type: "select", id: selected });
@@ -305,12 +324,19 @@ export const work = {
     const ticket = ++presetRead;
     const [revision,saved] = await loadPreset(presetKey);
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
-    const initialRead = presetRevision === undefined;
+    const data = saved ?? await shippedPreset();
+    if (ticket !== presetRead || publishing) return false;
     if (!accept()) throw "STALE";
     presetRevision = revision;
-    if (initialRead && !saved) return false;
-    work.load(saved ?? routingSample());
+    work.load(data);
     return true;
+  },
+  shippedPreset,
+  /** A block as the shipped pipeline has it, else the kind's default layout. */
+  shippedBlock(nodeId: string, blockId: string, kind: Kind, yaml = false): Block | undefined {
+    void shippedPreset().catch(() => {});
+    const block = shippedProject()?.nodes.find((n) => n.id === nodeId)?.blocks?.find((b) => b.id === blockId);
+    return block ? structuredClone(block) : defaultBlocksFor(kind, yaml).find((b) => b.id === blockId);
   },
   presetKey: () => presetKey,
   /** Opens `data` as a new preset under a fresh key; storing it is the caller's next step. */
@@ -325,8 +351,10 @@ export const work = {
     publishing = true;
     presetRead++;
     try {
-      const [revision, published] = await savePreset(presetKey, work.capture(), presetRevision);
+      const data = work.capture();
+      const [revision, published] = await savePreset(presetKey, data, presetRevision);
       presetRevision = revision;
+      stored = data.project;
       return published;
     }
     finally { publishing = false; }

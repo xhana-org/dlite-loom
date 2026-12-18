@@ -45,11 +45,12 @@ fn decode<T: DeserializeOwned>(
     struct Header {
         version: u32,
     }
-    let header: Header = serde_json::from_slice(bytes).map_err(|_| "FORMAT")?;
-    if !(1..=version).contains(&header.version) {
+    // `.loom` is YAML text; a file written as JSON reads the same, being YAML too.
+    let header: Header = serde_yaml_ng::from_slice(bytes).map_err(|_| "FORMAT")?;
+    if header.version != version {
         return Err("VERSION");
     }
-    let file: Envelope<T> = serde_json::from_slice(bytes).map_err(|_| "FORMAT")?;
+    let file: Envelope<T> = serde_yaml_ng::from_slice(bytes).map_err(|_| "FORMAT")?;
     validate(&file.data)?;
     Ok(file.data)
 }
@@ -93,8 +94,14 @@ fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
     Ok(())
 }
 
+/// A `.loom` file's bytes: plain YAML text, its long words as literal blocks.
 pub fn encode_project<T: Serialize>(version: u32, data: &T) -> Result<Vec<u8>> {
-    serde_json::to_vec_pretty(&Envelope { version, data }).map_err(|_| "FORMAT")
+    serde_yaml_ng::to_string(&Envelope { version, data }).map(String::into_bytes).map_err(|_| "FORMAT")
+}
+
+/// A `.loom` text held in memory, such as the bundled default preset.
+pub fn decode_project<T: DeserializeOwned>(text: &str, version: u32, validate: fn(&T) -> Result<()>) -> Result<T> {
+    decode(text.as_bytes(), version, validate)
 }
 
 /// Reads a `.loom` project file; a missing file is `None`.

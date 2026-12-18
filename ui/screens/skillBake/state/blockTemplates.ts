@@ -13,9 +13,9 @@ export function isHeadingKey(heading: string) {
   return heading === "" || !!templates()?.headings.includes(heading);
 }
 
-/** The default blocks for a node: every YAML document takes the `YamlEntry` layout. */
+/** The default blocks for a node, with empty text: every YAML document takes the `YamlEntry` layout. */
 export function defaultBlocksFor(kind: Kind, yaml = false): Block[] {
   const t = templates();
   const layout = t?.layouts[t.kinds[yaml ? "YamlEntry" : kind] ?? ""];
-  return layout ? structuredClone(layout) : [];
+  return (layout ?? []).map((b) => b.kind === "text" ? { ...b, body: "" } : { ...b, description: "" });
 }

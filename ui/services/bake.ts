@@ -81,15 +81,38 @@ export type GraphRules = {
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */
 export type BlockTemplates = {
-  layouts: Record<string, Block[]>;
+  layouts: Record<string, WireBlock[]>;
   /** Every heading key an app-made block may carry; empty is allowed too. */
   headings: string[];
   kinds: Partial<Record<Kind | "YamlEntry", string>>;
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
-/** skill_bake's words in the user's language (locales/<lang>.json): heading key → text, auto slot → lead-in. */
+/** skill_bake's words per language (locales/<lang>.json): heading key → text, auto slot → lead-in. */
 export type SeedWords = { headings: Record<string, string>; slotDescriptions: Partial<Record<AutoSlot, string>> };
-export const seedWords = () => call<SeedWords>("seed_words");
-export const bake = (project: Project, id: string) =>
+export const seedWords = () => call<Record<string, SeedWords>>("seed_words");
+export const bake = (project: WireProject, id: string) =>
   call<Result>("bake", { project, id });
+
+/**
+ * A translatable field as a `.loom` file holds it: `en` is what bakes, `user_lang` is the text in the
+ * document's `lang` and the truth (absent when `lang` is `en`).
+ */
+export type Words = { en?: string; user_lang?: string };
+export type WireBlock =
+  | (Omit<TextBlock, "body"> & { body?: Words })
+  | (Omit<AutoBlock, "description"> & { description?: Words });
+/** A node as skill_bake reads and writes it: words as `Words`, empty fields left out. */
+export type WireNode = Omit<DocumentNode, "name" | "description" | "blocks" | "path" | "model" | "stack"> & {
+  name?: Words;
+  description?: Words;
+  blocks?: WireBlock[];
+  path?: string;
+  model?: string;
+  stack?: Item[];
+};
+export type WireProject = Omit<Project, "nodes" | "edges" | "scripts"> & {
+  nodes: WireNode[];
+  edges?: Edge[];
+  scripts?: Project["scripts"];
+};

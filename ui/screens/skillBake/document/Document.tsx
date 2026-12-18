@@ -12,7 +12,6 @@ import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
 import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result, type SeedWords } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
-import { bundledBlockDefault } from "../state/routingSample";
 import { defaultBlocksFor } from "../state/blockTemplates";
 import { instructionLabel } from "../state/blocks";
 import { buildAskAiPrompt } from "./askAi";
@@ -35,14 +34,16 @@ const slotIcons: Record<AutoSlot, () => JSX.Element> = {
   instructions: () => <ListChecks />,
 };
 
-/** skill_bake's words in the user's language, fetched once: heading keys and slot lead-ins. */
-const [words, setWords] = createSignal<SeedWords>({ headings: {}, slotDescriptions: {} });
+/** skill_bake's words per language, fetched once: heading keys and slot lead-ins. */
+const [locales, setLocales] = createSignal<Record<string, SeedWords>>({});
 let wordsAsked = false;
 function askWords() {
   if (wordsAsked) return;
   wordsAsked = true;
-  seedWords().then((d) => setWords(() => d), () => { wordsAsked = false; });
+  seedWords().then((d) => setLocales(() => d), () => { wordsAsked = false; });
 }
+/** The words in the document's language. */
+const words = (): SeedWords => locales()[w.state.lang] ?? { headings: {}, slotDescriptions: {} };
 /** The words an app-made heading key shows; anything else (words from an older file) shows as written. */
 const headingText = (key: string) => words().headings[key] ?? key;
 
@@ -284,7 +285,7 @@ function Editor() {
             const def = () => {
               const n = w.node;
               if (!n) return undefined;
-              const d = bundledBlockDefault(n.id, block.id, n.kind, !!n.yaml);
+              const d = w.shippedBlock(n.id, block.id, n.kind, !!n.yaml);
               return d?.kind === "auto" ? d : undefined;
             };
             const lead = () => words().slotDescriptions[block.slot] ?? "";

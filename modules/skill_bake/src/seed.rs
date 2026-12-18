@@ -17,10 +17,18 @@ pub struct Locale {
     pub(crate) slot_descriptions: SlotDescriptions,
 }
 
-/// The language in use. One locale ships today; choosing among several is added with the second.
+/// The words of every language a document may be written in, by language code.
+pub fn locales() -> &'static BTreeMap<String, Locale> {
+    static DATA: OnceLock<BTreeMap<String, Locale>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let read = |raw: &str| serde_json::from_str(raw).expect("locales/<lang>.json");
+        BTreeMap::from([("en".to_owned(), read(include_str!("../locales/en.json"))), ("ko".to_owned(), read(include_str!("../locales/ko.json")))])
+    })
+}
+
+/// The words documents bake in: English.
 pub fn locale() -> &'static Locale {
-    static DATA: OnceLock<Locale> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("../locales/ko.json")).expect("locales/ko.json"))
+    &locales()["en"]
 }
 
 /// The block's own lead-in, or the slot's default when it has none.
