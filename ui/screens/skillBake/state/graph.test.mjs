@@ -254,22 +254,6 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   work.rename("Custom");
   flush();
   assert.equal(work.node.name, "Custom");
-  const err = work.applyNodeJson(JSON.stringify({
-    name: "AI Skill",
-    description: "AI 설명",
-    blocks: [{ id: "t1", kind: "text", heading: "rules", body: "본문" }],
-  }));
-  flush();
-  assert.equal(err, null);
-  const broken = (block) => work.applyNodeJson(JSON.stringify({ name: "x", blocks: [block] }));
-  assert.match(broken({ id: "t", kind: "text", heading: "규칙", body: "" }), /시스템 키/, "words in an app-made heading are rejected, not converted");
-  assert.match(broken({ id: "a", kind: "auto", slot: "references", heading: "documents" }), /시스템 키/);
-  flush();
-  assert.equal(work.node.name, "AI Skill", "a rejected answer changes nothing");
-  assert.equal(work.node.name, "AI Skill");
-  assert.equal(work.node.description, "AI 설명");
-  assert.ok(work.node.blocks.some(b => b.kind === "text" && b.body === "본문"));
-  assert.ok(work.node.blocks.some(b => b.kind === "auto" && b.slot === "instructions"));
 });
 
 test("independent script features can be attached and removed without losing siblings", () => {

@@ -1,4 +1,4 @@
-import { defaultBlocksFor, isHeadingKey, useTemplates } from "./blockTemplates";
+import { defaultBlocksFor, useTemplates } from "./blockTemplates";
 import { isCommunication, uniquePath, properties, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "./blocks";
 import { createSignal, createStore, snapshot } from "solid-js";
 import {
@@ -16,7 +16,6 @@ import {
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
 import type {
-  AutoSlot,
   Block,
   DocumentNode,
   Edge,
@@ -82,7 +81,6 @@ type Patch = Partial<
     "name" | "path" | "model" | "blocks" | "key" | "description" | "yaml"
   >
 >;
-const AUTO_SLOTS = new Set<AutoSlot>(["roles", "references", "communication", "models", "instructions"]);
 function ensureBlocks(n: DocumentNode): Block[] {
   if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind, !!n.yaml);
   return n.blocks;
@@ -131,6 +129,10 @@ export const work = {
   },
   get node() {
     return state.project.nodes.find((n) => n.id === state.session.document);
+  },
+  /** The open node as the file holds it, translations included. */
+  wireNode() {
+    return work.capture().project.nodes.find((n) => n.id === state.session.document);
   },
   get edge() {
     return state.project.edges.find((e) => e.id === state.session.edge);
@@ -258,66 +260,6 @@ export const work = {
       const [moved] = blocks.splice(fromIndex, 1);
       blocks.splice(toIndex, 0, moved!);
     });
-  },
-  applyNodeJson(raw: string): string | null {
-    let parsed: unknown;
-    try {
-      const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-      parsed = JSON.parse(cleaned);
-    } catch {
-      return "유효한 JSON 형식이 아닙니다.";
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "JSON 객체여야 합니다.";
-    const obj = parsed as Record<string, unknown>;
-    if (!Array.isArray(obj.blocks)) return "blocks 배열이 필요합니다.";
-    const seen = new Set<string>();
-    const nextBlocks: Block[] = [];
-    for (let i = 0; i < obj.blocks.length; i++) {
-      const item = obj.blocks[i] as Record<string, unknown> | null;
-      if (!item || typeof item !== "object") return `${i + 1}번째 블록 형식이 올바르지 않습니다.`;
-      let id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `b${i + 1}`;
-      while (seen.has(id)) id += "_";
-      seen.add(id);
-      const heading = typeof item.heading === "string" ? item.heading : "";
-      if (!(item.kind === "text" && item.custom === true) && !isHeadingKey(heading))
-        return `${i + 1}번째 블록의 heading "${heading}"은 시스템 키가 아닙니다. 직접 쓴 제목은 custom: true 블록에만 쓸 수 있습니다.`;
-      if (item.kind === "text") {
-        nextBlocks.push({
-          id,
-          kind: "text",
-          heading,
-          body: typeof item.body === "string" ? item.body : "",
-          ...(typeof item.note === "string" && item.note ? { note: item.note } : {}),
-          ...(item.custom === true ? { custom: true } : {}),
-        });
-      } else if (item.kind === "auto" && typeof item.slot === "string" && AUTO_SLOTS.has(item.slot as AutoSlot)) {
-        nextBlocks.push({
-          id,
-          kind: "auto",
-          slot: item.slot as AutoSlot,
-          heading,
-          description: typeof item.description === "string" ? item.description : "",
-        });
-      } else {
-        return `${i + 1}번째 블록의 kind 또는 slot이 올바르지 않습니다.`;
-      }
-    }
-    edit((n) => {
-      if (typeof obj.name === "string" && obj.name.trim()) n.name = obj.name.trim();
-      if (typeof obj.description === "string") n.description = obj.description;
-      // Preserve any required auto slots missing from AI response
-      const defaults = defaultBlocksFor(n.kind, !!n.yaml);
-      for (const def of defaults) {
-        if (def.kind === "auto" && !nextBlocks.some((b) => b.kind === "auto" && b.slot === def.slot)) {
-          let id = def.id;
-          while (seen.has(id)) id += "_";
-          seen.add(id);
-          nextBlocks.push({ ...def, id });
-        }
-      }
-      n.blocks = nextBlocks;
-    });
-    return null;
   },
   async loadUserPreset(accept:()=>boolean, version?:number) {
     if (publishing || (version !== undefined && version === presetRevision)) return false;

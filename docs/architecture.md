@@ -79,7 +79,7 @@
 * **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지·쌍 유일·연결 성격·오케스트레이터 판정. 연결 성격은 양끝 노드 종류로 결정: 진입점에서 나가거나 스킬로 들어가는 연결은 문서 참조(이름·경로·설명), 그 밖은 통신), `block-templates.json`(노드별 언어 무관 기본 블록과 제목 키 목록, YAML 문서는 모두 `YamlEntry`), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 생성 문서는 항상 `en`, UI는 문서 `lang`의 것을 쓴다. 블록 `description`이 비면 안내 문구 삽입), `default.loom`(앱 기본 파이프라인: 역할·스킬·xhana 명령 공유 스킬. 명령의 플래그는 명령 아래 들여쓴 `--플래그: 설명` 줄).
 * **문서(Docs) 노드:** 프로젝트 안 문서 하나를 프로젝트 루트 기준 상대경로로 가리키는 참조 전용 노드다. Role·Skill 아래에 공유 도킹되어 호스트 문서의 참조 슬롯에 이름·설명·경로를 넘길 뿐, 자기 파일·연결·스택은 없다. 경로가 비었거나 절대경로이거나 루트를 벗어나면 `DOCS_PATH` 진단으로 게시를 막는다.
 * **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·경로·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
-* **현지화 정책:** 생성 문서는 항상 영어로 굽는다(`en`). 사용자가 쓰고 읽는 원문은 문서 `lang`의 `user_lang`이며 그쪽이 진실이고, `en`은 그 번역이다. 앱 생성 블록 제목은 키로만 저장해 UI에서는 문서 `lang`, 생성 문서에서는 영어 locale 문구로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장, JSON 적용). Rust 소스에는 사용자 문구를 두지 않는다.
+* **현지화 정책:** 생성 문서는 항상 영어로 굽는다(`en`). 사용자가 쓰고 읽는 원문은 문서 `lang`의 `user_lang`이며 그쪽이 진실이고, `en`은 그 번역이다. 앱 생성 블록 제목은 키로만 저장해 UI에서는 문서 `lang`, 생성 문서에서는 영어 locale 문구로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장). Rust 소스에는 사용자 문구를 두지 않는다.
 * **관계표:** 진단 없이 게시될 때 SKILL 문서와 같은 폴더에 `xhana.json`(`Wiring`)을 함께 쓴다. 왕복 한도는 Role↔Role 통신 엣지의 `roundTrips`와 Role 노드의 `peerRoundTrips`(같은 역할끼리)에서 오며 1~100 밖이거나 다른 종류에 있으면 `FORMAT`으로 거부한다.
 * **엔트리·일관성:** 진입 문서를 `published/<preset>/`에 게시한다(역할을 가진 세션의 첫 요청 앞머리는 `agent_session`이 이 경로로 만든다). Entry 문서 지시 최상단에는 진입점 규칙(`instruction-phrases.json`의 `entryRule`: 스킬 형식을 따르지 않은 입력은 라우팅·위임 없이 현재 세션이 직접 응답)을 구조적으로 삽입한다. UI는 동일한 `graph-rules.json`을 기계적으로 적용하며 `graph-cases.json`으로 양단 일치 여부를 검증한다.
 
@@ -259,7 +259,7 @@
 | `SkillBake.tsx` · `Divider.tsx` | 스킬 베이크 편집 화면 조립(그래프·속성·문서 분할), 패널 크기 조절. 프리셋 저장 상태·스킬 내보내기·새 파이프라인·`.loom` 사본은 그래프 툴바의 `graph/PresetTools.tsx`. 새 파이프라인·`.loom` 가져오기는 현재 프리셋을 먼저 저장한 뒤 항상 새 프리셋(새 키)으로 열고, 열린 키는 기기별로 기억한다. 저장이 스키마 검증에 걸리면 위치와 함께 알리고 열지 않는다 |
 | `graph/Graph.tsx` · `Card.tsx` · `ports.ts` | 휠·핀치 확대, 다중 선택·이동, 스킬·모델·스크립트 쌓기/복사/공유 및 하위 스택 배치, 포트·곡선 연결·역할 간 평행 양방향 화살표·재연결, 네이티브 드롭 대상 선택 |
 | `inspector/Inspector.tsx` · `Models.tsx` · `MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` · `Scripts.tsx` | 노드 이름·확장자, 역할 통신 언어·포맷·경로, 모델 `when`, 속성, 스크립트 등록·로컬 실행 |
-| `document/Document.tsx` · `Code.tsx` · `Catalog.tsx` · `askAi.ts` | 제목·설명·단락 편집, 블록뷰/미리보기, 코드 강조, 탭 계층 모델 카탈로그 편집 |
+| `document/Document.tsx` · `Code.tsx` · `Catalog.tsx` | 제목·설명·단락 편집, 블록뷰/미리보기, 사용자 언어·영어 번역 보기 전환, 코드 강조, 탭 계층 모델 카탈로그 편집 |
 | `state/workspaceStore.ts` · `graph.ts` · `session.ts` · `blocks.ts` · `models.ts` · `words.ts` · `layout.ts` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, 모델 파싱·직렬화, `.loom` 번역 맵 ↔ 편집기 문구 변환, 프리셋·좌표 복원. 기본 파이프라인은 `default_preset`으로 한 번 읽는다 |
 | `exportDialog/ExportDialog.tsx` · `target.ts` | 내보내기 사전 진단, 편집 대상 이동, 내보내기 결과 표시 |
 

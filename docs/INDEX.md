@@ -44,7 +44,7 @@
     /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, Divider.tsx, workspaceParts.css.ts)
         /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, ports.ts)
         /inspector : 선택 노드 속성·모델·통신·스크립트 편집(Inspector.tsx, Models.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx, Scripts.tsx)
-        /document : 문서·코드·카탈로그 편집(Document.tsx, Code.tsx, Catalog.tsx, askAi.ts)
+        /document : 문서·코드·카탈로그 편집(Document.tsx, Code.tsx, Catalog.tsx)
         /exportDialog : 내보내기 사전 진단 및 일괄 쓰기(ExportDialog.tsx, target.ts)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, models.ts, words.ts). words.ts는 `.loom`의 `{en, user_lang}` 맵과 편집기 문구를 오가며 바뀐 문구의 `en`을 지운다
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)
