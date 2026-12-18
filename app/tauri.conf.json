@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "xhana.dlightloom",
   "build": {
-    "beforeDevCommand": "pnpm sidecar && pnpm icons && pnpm dev",
+    "beforeDevCommand": "pnpm icons && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm sidecar --release && pnpm icons && pnpm build",
+    "beforeBuildCommand": "pnpm icons && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

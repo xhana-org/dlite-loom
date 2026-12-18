@@ -2,10 +2,9 @@
 책임범위: 프로젝트 전체의 구조도 작성 어떤 파일이 어떤 일을 하는가?
 
 
-/app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, capabilities, icons)
+/app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, capabilities, icons), build.rs가 `xhana`를 소스에서 빌드해 `app/binaries/xhana-<타깃 트리플>`로 넘김(`bundle.externalBin`)
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, src/xhana.rs 에이전트용 `xhana` 명령 배선, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /app/xhana : 에이전트가 셸에서 실행하는 `xhana` CLI(계약 명령 표로 인자 해석 → 호스트 호출 1회 → 출력). Tauri 사이드카로 번들
-/infra/sidecar.mjs : `xhana`를 빌드해 `app/binaries/`에 타깃 트리플 이름으로 복사(`pnpm sidecar`)
 /core/contract : FileProbe와 BundleFile 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 좌석 자리 SeatPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
 /core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전

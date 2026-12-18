@@ -308,7 +308,6 @@
 
 | 명령 | 용도 |
 | --- | --- |
-| `pnpm sidecar [--release]` | `xhana`를 빌드해 `app/binaries/xhana-<host triple>[.exe]`로 복사(`bundle.externalBin`). `pnpm tauri dev`·`build`가 먼저 실행하며, `app` 크레이트(`DliteLoom`)는 이 파일이 있어야 컴파일된다 |
 | `pnpm tauri dev` | 데스크톱 개발 실행 (Vite `1420`, `/ws`·`/api` → `127.0.0.1:${LOOM_HOST_PORT:-47831}` 프록시) |
 | `pnpm tauri build` | 배포 번들 빌드 |
 | `pnpm typecheck` | TypeScript 타입 검사 |
