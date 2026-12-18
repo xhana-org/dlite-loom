@@ -65,12 +65,15 @@ export type Result = {
   slots: Record<string, SlotItem[]>;
   issues: { code: string; key: string; line: number; column: number }[];
 };
+/** What a node's path names: the published entry, a written document, a project file read in place, or nothing. */
+export type PathForm = "entry" | "document" | "project" | "none";
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number }>>;
-  /** `reference`: edges that list their target as a document to read; every other edge communicates. */
-  edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][]; reference: { from: Kind[]; to: Kind[] } };
+  /** A kind with `hosts` stacks under them and no edge touches it. */
+  kinds: Partial<Record<Kind, { path: PathForm; hosts?: Kind[]; shared?: boolean; perHost?: number }>>;
+  /** `referenceFrom`: kinds whose edges list their target as a document to read; every other edge communicates. */
+  edges: { noTarget: Kind[]; pairs: [Kind, Kind][]; referenceFrom: Kind[] };
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind names its layout. */
 export type BlockTemplates = {

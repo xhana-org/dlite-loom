@@ -69,14 +69,11 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
             continue;
         };
         let reference = crate::graph_rules().references(p, e);
+        // A reference edge leaves the entry for a role, so the entry lists the role to open.
         if outgoing && reference {
-            let path = relative_path(&node.path, &peer.path);
-            if peer.kind != "Role" {
-                slots.references.push(Listed::of(document(peer, path), peer));
-            } else if let Some(role) = role(peer, path, &mut role_keys) {
-                slots.roles.push(Listed::of(role, peer));
-            } else {
-                out.issue("ROLE_KEY", peer.role_key(), i + 1, 1);
+            match role(peer, relative_path(&node.path, &peer.path), &mut role_keys) {
+                Some(role) => slots.roles.push(Listed::of(role, peer)),
+                None => out.issue("ROLE_KEY", peer.role_key(), i + 1, 1),
             }
         }
         if reference {

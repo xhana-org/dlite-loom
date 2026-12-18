@@ -8,13 +8,16 @@ use std::sync::OnceLock;
 pub struct GraphRules {
     /// Connection points on each side of a card, counted around it.
     ports: u8,
-    /// Kinds that stack under a host instead of standing alone.
-    children: BTreeMap<String, Child>,
+    /// Every node kind a project may hold.
+    kinds: BTreeMap<String, Kind>,
     edges: Edges,
 }
 
 #[derive(Deserialize, Serialize)]
-struct Child {
+struct Kind {
+    path: PathForm,
+    /// Hosts a kind stacks under. A kind with hosts never stands alone, so no edge touches it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hosts: Vec<String>,
     /// A shared child may sit under several hosts at once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -24,26 +27,30 @@ struct Child {
     per_host: Option<usize>,
 }
 
+/// What a node's path names.
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum PathForm {
+    /// The one published entry file.
+    Entry,
+    /// A document the bake writes.
+    Document,
+    /// A file already in the project, read where it lies.
+    Project,
+    /// No file at all.
+    None,
+}
+
 #[derive(Deserialize, Serialize)]
 struct Edges {
     /// Kinds no edge may point to.
     #[serde(rename = "noTarget")]
     no_target: Vec<String>,
-    /// Kinds no edge may touch.
-    #[serde(rename = "noEndpoint")]
-    no_endpoint: Vec<String>,
-    /// Kind pairs joined by at most one edge, whichever way it points.
+    /// Kind pairs that communicate, joined by at most one edge whichever way it points.
     pairs: Vec<[String; 2]>,
-    /// Edges that list their target as a document to read. Every other edge communicates, and only
-    /// a kind pair in `pairs` does.
-    reference: Ends,
-}
-
-/// Kinds on either end of an edge: the edge matches when its `from` or its `to` is one of them.
-#[derive(Deserialize, Serialize)]
-struct Ends {
-    from: Vec<String>,
-    to: Vec<String>,
+    /// Kinds whose edges list their target as a document to read.
+    #[serde(rename = "referenceFrom")]
+    reference_from: Vec<String>,
 }
 
 pub fn graph_rules() -> &'static GraphRules {
@@ -56,33 +63,41 @@ impl GraphRules {
         self.ports
     }
 
+    /// The path form of a kind; `None` for a kind the rules do not know.
+    pub(crate) fn path(&self, kind: &str) -> Option<PathForm> {
+        self.kinds.get(kind).map(|k| k.path)
+    }
+
     pub(crate) fn is_shared(&self, kind: &str) -> bool {
-        self.children.get(kind).is_some_and(|c| c.shared)
+        self.kinds.get(kind).is_some_and(|k| k.shared)
     }
 
     pub(crate) fn per_host(&self, kind: &str) -> Option<usize> {
-        self.children.get(kind)?.per_host
+        self.kinds.get(kind)?.per_host
     }
 
     pub(crate) fn can_hold(&self, host: &str, child: &str) -> bool {
-        self.children.get(child).is_some_and(|c| c.hosts.iter().any(|h| h == host))
+        self.kinds.get(child).is_some_and(|k| k.hosts.iter().any(|h| h == host))
     }
 
-    /// Whether an edge lists its target as a document to read. Decided by the kinds it joins: an edge that
+    fn stacks(&self, kind: &str) -> bool {
+        self.kinds.get(kind).is_some_and(|k| !k.hosts.is_empty())
+    }
+
+    /// Whether an edge lists its target as a document to read. Decided by the kind it leaves: an edge that
     /// does not reference communicates.
     pub(crate) fn references(&self, p: &Project, e: &Edge) -> bool {
-        p.node(&e.from).zip(p.node(&e.to)).is_some_and(|(a, b)| self.refers(&a.kind, &b.kind))
+        p.node(&e.from).is_some_and(|a| self.refers(&a.kind))
     }
 
-    fn refers(&self, from: &str, to: &str) -> bool {
-        let r = &self.edges.reference;
-        r.from.iter().any(|k| k == from) || r.to.iter().any(|k| k == to)
+    fn refers(&self, from: &str) -> bool {
+        self.edges.reference_from.iter().any(|k| k == from)
     }
 
     /// Whether a child of `kind` may dock under `host`. `moving` is the child itself when it is already placed.
     pub fn can_dock(&self, p: &Project, kind: &str, host: &str, moving: Option<&str>) -> bool {
         let Some(h) = p.node(host) else { return false };
-        let Some(child) = self.children.get(kind) else { return false };
+        let Some(child) = self.kinds.get(kind) else { return false };
         if !self.can_hold(&h.kind, kind) {
             return false;
         }
@@ -92,11 +107,12 @@ impl GraphRules {
     }
 
     pub(crate) fn can_end(&self, from: &str, to: &str) -> bool {
-        let none = |kind: &str| self.edges.no_endpoint.iter().any(|k| k == kind);
-        !none(from)
-            && !none(to)
+        self.kinds.contains_key(from)
+            && self.kinds.contains_key(to)
+            && !self.stacks(from)
+            && !self.stacks(to)
             && !self.edges.no_target.iter().any(|k| k == to)
-            && (self.refers(from, to) || self.paired(from, to))
+            && (self.refers(from) || self.paired(from, to))
     }
 
     pub(crate) fn paired(&self, a: &str, b: &str) -> bool {

@@ -1,4 +1,4 @@
-import type { DocumentNode, Edge, GraphRules, Kind, Project } from "../../../services/bake";
+import type { DocumentNode, Edge, GraphRules, Kind, PathForm, Project } from "../../../services/bake";
 import { transition, type Point, type Session } from "./session.ts";
 import { uniquePath } from "./blocks.ts";
 import { defaultBlocksFor } from "./blockTemplates.ts";
@@ -87,6 +87,14 @@ export function cardItems(node?:DocumentNode) {
   return node?.stack.filter(item => item.kind === "Script" || item.kind === "Rule") ?? [];
 }
 
+/** A new node's path, by the form its kind names. The entry is never added, so it keeps its one published name. */
+const freshPath: Record<PathForm, (id: string) => string> = {
+  entry: () => "",
+  document: (id) => id + ".md",
+  project: (id) => "docs/" + id + ".md",
+  none: () => "",
+};
+
 export function addNode(s: State, kind: Kind) {
   const id = String(++s.serial);
   let x = 28,
@@ -112,8 +120,8 @@ export function addNode(s: State, kind: Kind) {
     id,
     kind,
     name: { text: kindLabel(kind) + " " + id },
-    path: kind === "Script" || kind === "Model" ? "" : (kind === "Docs" ? "docs/" : "") + id + ".md",
-    blocks: kind === "Script" || kind === "Model" || kind === "Docs" ? undefined : defaultBlocksFor(kind),
+    path: freshPath[pathForm(s.rules, kind)](id),
+    blocks: pathForm(s.rules, kind) === "document" ? defaultBlocksFor(kind) : undefined,
     stack: [],
   });
   s.session.positions[id] = { x, y };
@@ -124,7 +132,7 @@ export function addNode(s: State, kind: Kind) {
 }
 
 export const acceptsScript = (rules: GraphRules | undefined, kind?: Kind) =>
-  kind !== undefined && !!rules?.children.Script?.hosts.includes(kind);
+  kind !== undefined && !!rules?.kinds.Script?.hosts?.includes(kind);
 
 export function choose(s: State, id: string) {
   const g = s.session.gesture;
@@ -188,12 +196,15 @@ export function reorder(n: DocumentNode, index: number, delta: number) {
   if (item) n.stack.splice(target, 0, item);
 }
 
-export { kindLabel } from "../../../shared/nodeLabels.ts";
-import { kindLabel } from "../../../shared/nodeLabels.ts";
+export { kindLabel } from "../../../shared/nodeKinds.ts";
+import { kindLabel } from "../../../shared/nodeKinds.ts";
 
 /** Kinds that stack under a host instead of standing alone. */
 export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
-  kind !== undefined && !!rules && Object.hasOwn(rules.children, kind);
+  kind !== undefined && !!rules?.kinds[kind]?.hosts?.length;
+
+/** What a kind's path names; a kind the rules do not know has none. */
+export const pathForm = (rules: GraphRules | undefined, kind: Kind): PathForm => rules?.kinds[kind]?.path ?? "none";
 
 export function hosts(p: Project, id: string) {
   return p.nodes.filter((n) => n.docked?.includes(id)).map((n) => n.id);
@@ -201,17 +212,16 @@ export function hosts(p: Project, id: string) {
 
 const kindOf = (p: Project, id: string) => p.nodes.find((n) => n.id === id)?.kind;
 
-/** Whether an edge lists its target as a document to read, by the kinds it joins; every other edge communicates. */
-export function references(rules: GraphRules | undefined, p: Project, e: Pick<Edge, "from" | "to">) {
-  const r = rules?.edges.reference;
-  return !!r && (r.from.includes(kindOf(p, e.from)!) || r.to.includes(kindOf(p, e.to)!));
+/** Whether an edge lists its target as a document to read, by the kind it leaves; every other edge communicates. */
+export function references(rules: GraphRules | undefined, p: Project, e: Pick<Edge, "from">) {
+  return !!rules?.edges.referenceFrom.includes(kindOf(p, e.from)!);
 }
 
 /** `moving` is the child itself when it is already placed somewhere. */
 export function canDock(rules: GraphRules | undefined, p: Project, kind: Kind, host: string, moving?: string) {
   const target = p.nodes.find((n) => n.id === host);
-  const child = rules?.children[kind];
-  if (!target || !child || !child.hosts.includes(target.kind)) return false;
+  const child = rules?.kinds[kind];
+  if (!target || !child?.hosts?.includes(target.kind)) return false;
   return child.perHost === undefined || (target.docked ?? []).filter((d) =>
     d !== moving && kindOf(p, d) === kind).length < child.perHost;
 }
@@ -222,12 +232,11 @@ export const paired = (rules: GraphRules | undefined, a: Kind, b: Kind) =>
 /** Whether an edge from → to may exist next to the other edges, leaving out the edge `except`. */
 export function canConnect(rules: GraphRules | undefined, p: Project, from: string, to: string, except?: string) {
   const a = kindOf(p, from), b = kindOf(p, to);
-  if (!rules || !a || !b || from === to) return false;
-  const { noEndpoint, noTarget } = rules.edges;
-  if (noEndpoint.includes(a) || noEndpoint.includes(b) || noTarget.includes(b)) return false;
+  if (!rules || !a || !b || !rules.kinds[a] || !rules.kinds[b] || from === to) return false;
+  if (stackable(rules, a) || stackable(rules, b) || rules.edges.noTarget.includes(b)) return false;
   const pair = paired(rules, a, b);
   // An edge either lists its target to read or joins a pair that communicates.
-  if (!pair && !references(rules, p, { from, to })) return false;
+  if (!pair && !rules.edges.referenceFrom.includes(a)) return false;
   return !p.edges.some((e) => e.id !== except &&
     ((e.from === from && e.to === to) || (pair && e.from === to && e.to === from)));
 }
@@ -241,14 +250,14 @@ export function dock(
   let node = p.nodes.find((n) => n.id === id);
   if (!node || !stackable(s.rules, node.kind)) return false;
   // A free script copies into a new one; docked, it is shared like any shared child.
-  const shared = !!s.rules?.children[node.kind]?.shared && (node.kind !== "Script" || !!to);
+  const shared = !!s.rules?.kinds[node.kind]?.shared && (node.kind !== "Script" || !!to);
   if (to && !canDock(s.rules, p, node.kind, to, copy && !shared ? undefined : id)) return false;
   if (copy && shared && !to) return false;
   if (copy && !shared) {
     const clone: DocumentNode = JSON.parse(JSON.stringify(node));
     clone.id = String(++s.serial);
     for (const item of clone.stack) item.id = String(++s.serial);
-    if (node.kind !== "Model" && node.kind !== "Script") clone.path = uniquePath(node.path, p.nodes.map((n) => n.path));
+    if (pathForm(s.rules, node.kind) !== "none") clone.path = uniquePath(node.path, p.nodes.map((n) => n.path));
     if (node.kind === "Script") delete clone.docked;
     p.nodes.push(clone);
     node = p.nodes[p.nodes.length - 1]!;
@@ -318,8 +327,8 @@ export function formatOf(path: string): Format {
   return /\.ya?ml$/i.test(path) ? "yaml" : /\.txt$/i.test(path) ? "txt" : "markdown";
 }
 
-/** Swaps the output extension. The entry keeps its one published name, so its format never changes. */
+/** Swaps the output extension of a written document. */
 export function setFormat(n: DocumentNode, format: Format) {
-  if (n.kind === "Entry" || formatOf(n.path) === format && /\.[^./\\]+$/.test(n.path)) return;
+  if (formatOf(n.path) === format && /\.[^./\\]+$/.test(n.path)) return;
   n.path = n.path.replace(/\.[^./\\]+$/, "") + extensions[format];
 }

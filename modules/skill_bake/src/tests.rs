@@ -320,8 +320,7 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let edges = json!([
         {"id": "1", "from": "e", "to": "o"},
         {"id": "2", "from": "o", "to": "w"},
-        {"id": "3", "from": "w", "to": "v", "roundTrips": 8},
-        {"id": "4", "from": "e", "to": "s"}
+        {"id": "3", "from": "w", "to": "v", "roundTrips": 8}
     ]);
     let data = doc(edges.clone(), json!(3));
     data.validate().unwrap();
@@ -353,9 +352,9 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     for turns in [json!(0), json!(101)] {
         assert_eq!(doc(edges.clone(), turns).check(), Err("FORMAT"));
     }
-    let mut on_skill_edge = edges.clone();
-    on_skill_edge[3]["roundTrips"] = json!(5);
-    assert_eq!(doc(on_skill_edge, serde_json::Value::Null).check(), Err("FORMAT"));
+    let mut on_entry_edge = edges.clone();
+    on_entry_edge[0]["roundTrips"] = json!(5);
+    assert_eq!(doc(on_entry_edge, serde_json::Value::Null).check(), Err("FORMAT"));
 }
 
 #[test]
@@ -515,4 +514,25 @@ fn a_new_chat_offers_the_roles_joined_to_the_entry_with_their_checked_models() {
         "the memo as the user wrote it, for the user to read"
     );
     assert!(roles[1].models.is_empty());
+}
+
+#[test]
+fn each_kind_names_its_path_in_the_form_the_rules_give() {
+    let doc = |kind: &str, path: &str| -> Document {
+        serde_json::from_value(json!({"project": {"nodes": [{"id": "n", "kind": kind, "path": path, "name": {"text": "n"}}]}, "serial": 0}))
+            .unwrap()
+    };
+    for (kind, path, fits) in [
+        ("Entry", loom_contract::ENTRY_FILE, true),
+        ("Entry", "entry.yaml", false),
+        ("Role", "r.md", true),
+        ("Role", "", false),
+        ("Docs", "docs/guide.md", true),
+        ("Model", "", true),
+        ("Model", "m.md", false),
+        ("Script", "run.sh", false),
+        ("Agent", "a.md", false),
+    ] {
+        assert_eq!(doc(kind, path).check().is_ok(), fits, "{kind} at {path:?}");
+    }
 }

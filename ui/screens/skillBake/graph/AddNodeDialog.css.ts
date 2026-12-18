@@ -57,7 +57,7 @@ globalStyle(`${badge} > svg`, { width: icon.lg, height: icon.lg });
 
 export const label = style({ color: color.text, fontSize: font.size.xs, fontWeight: font.weight.medium });
 
-// 종류 색은 그래프 카드(Card.css)와 같은 짝이다.
+// 종류마다 어느 색인지는 shared/nodeKinds 한 곳에 있다.
 export const tile = recipe({
   base: {
     selectors: {
@@ -80,14 +80,11 @@ export const tile = recipe({
     },
   },
   variants: {
-    kind: {
-      Entry: { selectors: { [`${grid} > &`]: { color: color.accent } } },
-      Role: { selectors: { [`${grid} > &`]: { color: color.accent } } },
-      Skill: { selectors: { [`${grid} > &`]: { color: color.gold } } },
-      SharedSkill: { selectors: { [`${grid} > &`]: { color: color.accent } } },
-      Script: { selectors: { [`${grid} > &`]: { color: color.gold } } },
-      Model: { selectors: { [`${grid} > &`]: { color: color.violet } } },
-      Docs: { selectors: { [`${grid} > &`]: { color: color.mint } } },
+    tone: {
+      accent: { selectors: { [`${grid} > &`]: { color: color.accent } } },
+      gold: { selectors: { [`${grid} > &`]: { color: color.gold } } },
+      violet: { selectors: { [`${grid} > &`]: { color: color.violet } } },
+      mint: { selectors: { [`${grid} > &`]: { color: color.mint } } },
     },
   },
 });

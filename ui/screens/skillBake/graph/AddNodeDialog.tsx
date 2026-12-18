@@ -1,23 +1,8 @@
-import BookOpenText from "@lucide/solid/icons/book-open-text";
-import Cpu from "@lucide/solid/icons/cpu";
-import FileCode from "@lucide/solid/icons/file-code";
-import Share2 from "@lucide/solid/icons/share-2";
-import Sparkles from "@lucide/solid/icons/sparkles";
-import UserRound from "@lucide/solid/icons/user-round";
 import X from "@lucide/solid/icons/x";
 import { For, onSettled } from "solid-js";
-import { kindLabel } from "../state/graph";
+import { NODE_KINDS } from "../../../shared/nodeKinds";
 import type { Kind } from "../../../services/bake";
 import * as css from "./AddNodeDialog.css";
-
-const icons: Partial<Record<Kind, typeof Cpu>> = {
-  Role: UserRound,
-  Skill: Sparkles,
-  SharedSkill: Share2,
-  Docs: BookOpenText,
-  Model: Cpu,
-  Script: FileCode,
-};
 
 /** 툴바 '노드 추가'의 고르기 창 — 종류 하나를 누르면 추가하고 닫힌다. */
 export function AddNodeDialog(props: { kinds: readonly Kind[]; add: (kind: Kind) => void; close: () => void }) {
@@ -40,11 +25,11 @@ export function AddNodeDialog(props: { kinds: readonly Kind[]; add: (kind: Kind)
       <div class={css.grid}>
         <For each={props.kinds}>
           {kind => {
-            const Icon = icons[kind] ?? Sparkles;
+            const { icon: Icon, label, tone } = NODE_KINDS[kind];
             return (
-              <button class={css.tile({ kind })} onClick={() => { props.add(kind); props.close(); }}>
+              <button class={css.tile({ tone })} onClick={() => { props.add(kind); props.close(); }}>
                 <span class={css.badge}><Icon /></span>
-                <span class={css.label}>{kindLabel(kind)}</span>
+                <span class={css.label}>{label}</span>
               </button>
             );
           }}

@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { cardItems, kindLabel } from "../state/graph";
+import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { work as w } from "../state/workspaceStore";
 import { ports, width } from "./ports";
 import * as css from "./Card.css";
@@ -64,7 +65,7 @@ export function Card(props: {
         data-receiving={props.receiving ? "true" : "false"}
         data-connecting={props.connecting ? "true" : "false"}
         data-host={props.card.host}
-        class={[css.card({ kind: node()?.kind ?? "Skill" }), { [css.ghost]: !!props.ghost }]}
+        class={[css.card({ tone: NODE_KINDS[node()?.kind ?? "Skill"].tone }), { [css.ghost]: !!props.ghost }]}
         data-active={!props.ghost && w.state.session.selected.includes(props.card.id) && !w.state.session.edge
           ? "true" : "false"}
         transform={`translate(${props.card.x} ${props.card.y})`}

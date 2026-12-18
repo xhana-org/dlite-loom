@@ -8,7 +8,8 @@ import { holdPress, openMenu } from "../../../shared/interactions/contextMenu";
 import { GRAPH_KEYS, buildGraphCanvasMenu, buildGraphEdgeMenu, buildGraphNodeMenu, type GraphMenuHandlers } from "../../../shared/interactions/menus";
 import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
-import type { Edge } from "../../../services/bake";
+import type { Edge, Kind } from "../../../services/bake";
+import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { AddNodeDialog } from "./AddNodeDialog";
 import { PresetTools } from "./PresetTools";
 import Crosshair from "@lucide/solid/icons/crosshair";
@@ -31,8 +32,8 @@ function rolePair(from: string, to: string) {
 function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
-/** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. */
-const addable = ["Role", "Skill", "SharedSkill", "Docs", "Model", "Script"] as const;
+/** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. 진입점은 하나뿐이라 더하지 않는다. */
+const addable = (Object.keys(NODE_KINDS) as Kind[]).filter((kind) => kind !== "Entry");
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
