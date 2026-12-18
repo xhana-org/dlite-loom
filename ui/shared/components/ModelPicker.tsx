@@ -5,7 +5,7 @@ import X from "@lucide/solid/icons/x";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { ProviderIcon } from "./ProviderIcon";
-import { addProvider, modelKey, optionOf, pickedOf, plainWord, type Picked } from "../state/agentRegistry";
+import { addProvider, modelKey, optionOf, pickedOf, plainWord, readModelKeys, type Picked } from "../state/agentRegistry";
 import * as css from "./ModelPicker.css";
 
 const problems:Record<string,string>={
@@ -110,7 +110,8 @@ export function ModelPicker(props:{
     return choices;
   };
   /** The marked leaves as their parts. */
-  const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>pickedOf(key)??[]));
+  const read=readModelKeys(()=>[...props.marks?.keys()??[]]);
+  const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>pickedOf(read().get(key))??[]));
   const families=createMemo(()=>listed(modelOption(),[family()||(props.picked.agent===provider()?props.picked.model:undefined),
     ...marked().filter(p=>p.agent===provider()).map(p=>p.model)]));
   const efforts=createMemo(()=>listed(effortOption(),[props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined,

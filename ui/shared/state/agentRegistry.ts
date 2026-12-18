@@ -1,18 +1,10 @@
-import { createSignal } from "solid-js";
-import { keyReads } from "./keyReads";
+import { createEffect, createSignal } from "solid-js";
 import { addAgent, forgetChoice, loadRegistry, modelKeys, onRegistryChanged, refreshAgentOptions, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
 const [registry, setRegistry] = createSignal<Registry>();
 export { registry };
-
-/** A new list: keys read against the old one are asked again. */
-function take(next: Registry) {
-  reads.reset();
-  setKeys(new Map());
-  setRegistry(() => next);
-}
 
 let loading: Promise<void> | undefined;
 let listening = false;
@@ -26,7 +18,7 @@ function watch() {
 /** Reads the list again (after an install, or a session that reported new settings). */
 export function refreshRegistry() {
   watch();
-  return loading ??= loadRegistry().then(take).finally(() => { loading = undefined; });
+  return loading ??= loadRegistry().then(next => { setRegistry(() => next); }).finally(() => { loading = undefined; });
 }
 
 export function ensureRegistry() {
@@ -37,13 +29,13 @@ export function ensureRegistry() {
 export async function refreshOptions(agent?: string, directory?: string | null) {
   watch();
   const next = await refreshAgentOptions(agent, directory);
-  take(next);
+  setRegistry(() => next);
 }
 
 /** A provider typed in by the user: an ACP adapter program. */
 export async function addProvider(agent: string) {
   const next = await addAgent(agent);
-  take(next);
+  setRegistry(() => next);
 }
 
 /** What the command line takes as one word: letters, digits and . _ - : /, not starting with -. */
@@ -52,7 +44,7 @@ export const plainWord = (text: string) => /^(?!-)[A-Za-z0-9._:/-]{1,128}$/.test
 /** Stops offering a value the user typed in for an agent's option. */
 export async function forget(agent: string, id: string, value: string) {
   const next = await forgetChoice(agent, id, value);
-  take(next);
+  setRegistry(() => next);
 }
 
 // A model key names one leaf of the model dialog: `agent/model/effort`, or `agent/model` with no effort.
@@ -72,30 +64,19 @@ export type Picked={ agent:string; model:string; effort:string };
 /** A model key: the agent, its model and the effort when there is one, joined by `/`. */
 export const modelKey=(picked:Picked)=>[picked.agent,picked.model,picked.effort].filter(Boolean).join("/");
 
-// How agent_session reads a model key (agent, model, effort, offered), asked once per key and asked
-// again whenever the agents report new settings.
-
-const [keys, setKeys] = createSignal<ReadonlyMap<string, ModelKey>>(new Map());
-const learn = (read: ModelKey[]) => setKeys(prev => new Map([...prev, ...read.map(k => [k.key, k] as const)]));
-const reads = keyReads(modelKeys, learn);
-
-/** The key as agent_session reads it; undefined until the first answer comes back. */
-export function keyOf(key: string): ModelKey | undefined {
-  registry();
-  const known = keys().get(key);
-  if (!known) reads.ask(key);
-  return known;
-}
-
-/** Asks for the keys now and waits for them. */
-export async function readKeys(list: string[]): Promise<ModelKey[]> {
-  const read = await modelKeys(list);
-  learn(read);
+/** How agent_session reads `keys` (agent, model, effort, offered), read again whenever the keys or the
+ * agents change. A failed read waits for the next change. */
+export function readModelKeys(keys: () => string[]) {
+  const [read, setRead] = createSignal<ReadonlyMap<string, ModelKey>>(new Map());
+  createEffect(() => (registry(), JSON.stringify(keys())), list => {
+    let live = true;
+    const asked = JSON.parse(list) as string[];
+    if (asked.length) modelKeys(asked).then(next => { if (live) setRead(new Map(next.map(k => [k.key, k]))); }, () => {});
+    return () => { live = false; };
+  });
   return read;
 }
 
-/** A key's agent, model and effort as agent_session reads it, once read and when the agent runs here. */
-export function pickedOf(key: string): Picked | undefined {
-  const k = keyOf(key);
-  return k?.agent && k.model ? { agent: k.agent, model: k.model, effort: k.effort ?? "" } : undefined;
-}
+/** A read key's agent, model and effort, when the agent runs here and the model is not empty. */
+export const pickedOf = (k: ModelKey | undefined): Picked | undefined =>
+  k?.agent && k.model ? { agent: k.agent, model: k.model, effort: k.effort ?? "" } : undefined;

@@ -8,7 +8,7 @@ import type { QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { option, Sheet, SheetButton } from "../../../shared/components/Sheet";
-import { ensureRegistry, forget, modelKey, pickedOf, refreshOptions, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, forget, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { useAgent } from "../state/agentContext";
 import * as css from "./QuestionSheet.css";
 
@@ -55,6 +55,9 @@ export function QuestionSheet() {
     const pick = picks()[i];
     return pick === "own" ? (own()[i] ?? "").trim() : pick === undefined ? "" : s.suggestions?.[pick]?.label ?? "";
   };
+  /** The model a model step has picked, as agent_session reads it. */
+  const pickedKey = () => current()?.model ? own()[step()] ?? "" : "";
+  const read = readModelKeys(() => pickedKey() ? [pickedKey()] : []);
   const ready = () => !!current() && text(current()!, step()) !== "" && !sending() && can("manage");
 
   const set = <T,>(list: T[], at: number, value: T) => { const next = [...list]; next[at] = value; return next; };
@@ -138,7 +141,7 @@ export function QuestionSheet() {
       </div>}
     </Show>
     <ModelPicker title="모델 고르기" agents={registry()?.agents ?? []} options={optionsOf}
-      picked={pickedOf(current()?.model ? own()[step()] ?? "" : "") ?? { agent: "", model: "", effort: "" }}
+      picked={pickedOf(read().get(pickedKey())) ?? { agent: "", model: "", effort: "" }}
       disabled={!can("manage")} anchor={() => other ?? dialog} bind={show => { openModels = show; }}
       marks={new Map((current()?.model?.checked ?? []).map(c => [c.key, c.when ?? ""]))}
       pick={async picked => { setOwn(list => set(list, step(), modelKey(picked))); pick("own"); return null; }}

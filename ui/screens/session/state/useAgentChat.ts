@@ -5,6 +5,7 @@ import {
   attachFile,
   cancelTurn,
   onAgentChanged,
+  modelKeys,
   openAgentLink,
   readAgent,
   resumeAgent,
@@ -24,7 +25,7 @@ import { can, watchStatus } from "../../../services/host";
 import { scheduleResetAlert } from "../../../services/push";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
-import { ensureRegistry, readKeys, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
 import { EMPTY, keep, type Held } from "./chatHistory";
 import { seatRoles, STANDALONE } from "./newChat";
 import { createPreviewTabs } from "./previewTabs";
@@ -244,7 +245,7 @@ export function useAgentChat(options: AgentChatOptions) {
     setRole(() => key);
     const first = roles().find(r => r.key === key)?.models[0];
     if (!first) return;
-    void readKeys([first.key]).then(([k]) => {
+    void modelKeys([first.key]).then(([k]) => {
       if (role() !== key || !k?.agent || !k.model || !agents().some(a => a.key === k.agent)) return;
       choose(k.agent, k.model, k.effort ?? "");
     }, () => {});

@@ -2,7 +2,7 @@ import ListChecks from "@lucide/solid/icons/list-checks";
 import X from "@lucide/solid/icons/x";
 import { createMemo, For, onSettled, Show } from "solid-js";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
-import { ensureRegistry, forget, keyOf, refreshOptions, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, forget, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { hosts } from "../state/graph";
 import { shown } from "../state/words";
 import { work as w } from "../state/workspaceStore";
@@ -21,8 +21,9 @@ export function RoleModels() {
     const id = w.node ? hosts(w.state.project, w.node.id)[0] : undefined;
     return w.state.project.nodes.find((n) => n.id === id);
   }, { name: "RoleModels.host" });
+  const read = readModelKeys(() => entries().map((m) => m.key));
   /** Until agent_session has read the key, it counts as offered. */
-  const offered = (key: string) => keyOf(key)?.offered ?? true;
+  const offered = (key: string) => read().get(key)?.offered ?? true;
   return (
     <div class={css.paper}>
       <div class={css.stack}>

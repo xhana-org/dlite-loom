@@ -233,7 +233,7 @@
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
 | `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
-| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` · `keyReads.ts` | 3단 모델 창(프로바이더·모델·강도, 직접 입력; `marks`로 키와 메모 표시, `toggle`이면 끝 칸이 체크박스), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않고 호스트 `model_keys`가 돌려준 값을 키마다 한 번 받아 둔다(`keyOf`·`pickedOf`, 목록이 바뀌면 다시 받음). 묻기는 `keyReads`: 한 틱에 물은 키는 요청 하나로, 요청이 나가 있는 동안 물은 키는 다음 요청으로, 실패한 묶음은 기다렸다 다시 |
+| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도, 직접 입력; `marks`로 키와 메모 표시, `toggle`이면 끝 칸이 체크박스), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않는다: `readModelKeys`가 화면에 보이는 키 목록을 호스트 `model_keys`로 읽고, 키 목록이나 에이전트 목록이 바뀌면 다시 읽는다(실패하면 다음 변화까지 그대로) |
 | `shared/interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
 | `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구·터치 길게 누르기, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
 | `shared/interactions/menus/index.ts` · `items.ts` | 전체 우클릭 메뉴 블루프린트(그래프·터미널·사이드바·워크스페이스·탭 칩, `|` 구분선)와 단일 조립기 `assemble`, 항목 사전(`null` 생략) 및 `GRAPH_KEYS` |
