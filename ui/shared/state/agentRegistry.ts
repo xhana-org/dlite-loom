@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { keyReads } from "./keyReads";
 import { addAgent, forgetChoice, loadRegistry, modelKeys, onRegistryChanged, refreshAgentOptions, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
@@ -8,8 +9,7 @@ export { registry };
 
 /** A new list: keys read against the old one are asked again. */
 function take(next: Registry) {
-  round++;
-  asking = new Set();
+  reads.reset();
   setKeys(new Map());
   setRegistry(() => next);
 }
@@ -73,39 +73,24 @@ export type Picked={ agent:string; model:string; effort:string };
 export const modelKey=(picked:Picked)=>[picked.agent,picked.model,picked.effort].filter(Boolean).join("/");
 
 // How agent_session reads a model key (agent, model, effort, offered), asked once per key and asked
-// again whenever the agents report new settings. Keys asked in one tick go out as one request.
+// again whenever the agents report new settings.
 
 const [keys, setKeys] = createSignal<ReadonlyMap<string, ModelKey>>(new Map());
-let asking = new Set<string>();
-let round = 0;
-
-function ask(key: string) {
-  if (asking.has(key)) return;
-  const first = asking.size === 0;
-  asking.add(key);
-  if (!first) return;
-  queueMicrotask(() => {
-    const batch = [...asking];
-    const at = round;
-    void modelKeys(batch).then(read => {
-      if (at !== round) return;
-      setKeys(prev => new Map([...prev, ...read.map(k => [k.key, k] as const)]));
-    }).finally(() => { if (at === round) batch.forEach(k => asking.delete(k)); });
-  });
-}
+const learn = (read: ModelKey[]) => setKeys(prev => new Map([...prev, ...read.map(k => [k.key, k] as const)]));
+const reads = keyReads(modelKeys, learn);
 
 /** The key as agent_session reads it; undefined until the first answer comes back. */
 export function keyOf(key: string): ModelKey | undefined {
   registry();
   const known = keys().get(key);
-  if (!known) ask(key);
+  if (!known) reads.ask(key);
   return known;
 }
 
 /** Asks for the keys now and waits for them. */
 export async function readKeys(list: string[]): Promise<ModelKey[]> {
   const read = await modelKeys(list);
-  setKeys(prev => new Map([...prev, ...read.map(k => [k.key, k] as const)]));
+  learn(read);
   return read;
 }
 
