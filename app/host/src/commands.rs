@@ -496,7 +496,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "load_preset" => {
             let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
-            done(core.presets.read(|| loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::check)))
+            let read = core.presets.read(|| Ok(loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::check)));
+            done(read.map_err(loom_file::Unreadable::from).and_then(|(revision, file)| Ok((revision, file?))))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;
@@ -884,12 +885,25 @@ mod tests {
             loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check).unwrap();
         let files = skill_bake::publish_entries(&preset).unwrap();
         assert!(files.iter().any(|f| f.relative.ends_with(loom_contract::WIRING_FILE)));
-        // Written back, it reads the same: the text the app saves is the text it ships.
+        // The text the app saves is the text it ships, character for character.
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
-        loom_file::decode_project::<skill_bake::Document>(&text, skill_bake::VERSION, skill_bake::Document::check).unwrap();
-        assert!(text.contains("body:\n          en: |"), "long words stay plain text blocks");
-        assert!(text.contains("\n  lang: en\n") && !text.contains("user_lang"), "the shipped pipeline is written in English only");
-        assert!(text.contains("key: orchestrator") && text.contains("key: worker"));
+        assert_eq!(text, skill_bake::DEFAULT_PRESET);
+        assert!(text.contains("\n  lang: \"en\"\n") && !text.contains("user_lang"), "the shipped pipeline is written in English only");
+        assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
+    }
+
+    #[test]
+    fn the_shipped_preset_teaches_every_xhana_command_and_flag() {
+        use loom_contract::ArgForm;
+        let preset = skill_bake::DEFAULT_PRESET;
+        for verb in loom_contract::XHANA {
+            assert!(preset.contains(&format!("xhana {}", verb.word)), "xhana {} is not taught", verb.word);
+            for arg in verb.args {
+                if let ArgForm::Flag(flag) | ArgForm::Many(flag) | ArgForm::Count(flag) = arg.form {
+                    assert!(preset.contains(&format!(" {flag}: ")), "xhana {} {flag} is not taught", verb.word);
+                }
+            }
+        }
     }
 
     #[test]

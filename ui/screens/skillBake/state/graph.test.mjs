@@ -365,7 +365,7 @@ test("area selection moves, cancels and removes nodes as one group", () => {
   assert.equal(s.project.nodes.length, 2);
 });
 
-import { parseCatalog, formatCatalog, catalogChoices, remember, defaultCatalog } from "./models.ts";
+import { parseCatalog, formatCatalog, catalogChoices, remember } from "./models.ts";
 
 test("model catalog round-trips tab hierarchy without repeated input", () => {
   const text = "claude\n\tclaude-opus-5-5\n\t\t? General\n\t\thigh\n\t\t\t? Hard bugs\n\t\tmax\ncodex\n  gpt-6.2-sol\nclaude\n\tclaude-opus-5-5\n\t\thigh";
@@ -376,7 +376,6 @@ test("model catalog round-trips tab hierarchy without repeated input", () => {
     { name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [] }] },
   ]);
   assert.deepEqual(parseCatalog(formatCatalog(catalog)), catalog);
-  assert.deepEqual(parseCatalog(formatCatalog(defaultCatalog)), defaultCatalog);
   assert.deepEqual(catalogChoices(catalog).map(c => [c.provider, c.model, c.effort, c.note]),
     [["claude","claude-opus-5-5","high","Hard bugs"],["claude","claude-opus-5-5","max","General"],
      ["codex","gpt-6.2-sol",undefined,undefined]]);

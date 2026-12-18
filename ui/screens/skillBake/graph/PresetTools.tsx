@@ -17,6 +17,7 @@ function message(code: string) {
     case "BUSY": return "PC가 사용 중입니다. 잠시 후 다시 시도하세요.";
     case "VERSION": return "지원하지 않는 파일 버전입니다.";
     case "FORMAT": return "프로젝트 형식이 올바르지 않습니다.";
+    case "COMMENT": return "따옴표 없는 한 줄 값에 ' #'이 있어 뒤가 잘립니다. 값을 큰따옴표로 감싸세요.";
     case "ID":
     case "REFERENCE": return "중복된 ID 또는 잘못된 참조가 있습니다.";
     case "CONFLICT": return "같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.";
@@ -29,7 +30,8 @@ function message(code: string) {
 
 /** A failed save says the preset was not stored; a schema error also says where. */
 function failure(p: Problem) {
-  return (p.unsaved ? "현재 프로젝트가 저장되지 못했습니다: " : "") + message(p.code) + (p.at ? ` (${p.at})` : "");
+  const at = p.at && p.code === "COMMENT" ? `${p.at}행` : p.at;
+  return (p.unsaved ? "현재 프로젝트가 저장되지 못했습니다: " : "") + message(p.code) + (at ? ` (${at})` : "");
 }
 
 function menu(anchor: HTMLElement) {

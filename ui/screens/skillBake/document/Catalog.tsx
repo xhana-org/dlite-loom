@@ -1,11 +1,11 @@
-import { formatCatalog, parseCatalog, defaultCatalog } from "../state/models";
+import { formatCatalog, parseCatalog } from "../state/models";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./Catalog.css";
 
 /** Model definitions as tab-indented text; stored as parsed JSON, never typed as JSON. */
 export function Catalog() {
   // Read once: the textarea owns the text while typing so the caret never jumps.
-  const initial = formatCatalog(w.state.project.catalog ?? defaultCatalog);
+  const initial = formatCatalog(w.state.project.catalog ?? []);
   let area!: HTMLTextAreaElement;
   function commit() {
     w.catalog(parseCatalog(area.value));

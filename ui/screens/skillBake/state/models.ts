@@ -3,29 +3,6 @@ import type { CatalogModel, Effort, ModelChoice, Provider } from "../../../servi
 // Tab-indented catalog text: provider → model → effort, plus "? note" for when
 // to use the item above it. Parsed while typing, so it stays proportional to
 // the user's own lines (SUI:core 4.3 interaction-loop exception).
-export const defaultCatalog: Provider[] = [
-  { name: "antigravity", models: [
-    { name: "gemini-4-neon", efforts: [{ name: "high",
-      when: "넓은 시야의 광범위 탐색, 에이전트 드리프트 조사와 경로가 짧은 경우의 교정, 불필요한 복잡성 찾기" }] },
-    { name: "gemini-4-hydrogen", efforts: [{ name: "high",
-      when: "단순 조사, 파급 없는 구현의 국소 수정, 문서 정리·압축, 측정 결과와 남은 작업 정리" }] },
-    { name: "gemini-4-carbon", efforts: [{ name: "high",
-      when: "컨텍스트 창 전반의 연속 지식이 필요 없는 국소 직접 구현과 디버깅" }] },
-  ] },
-  { name: "claude", models: [
-    { name: "opus", efforts: [
-      { name: "high", when: "메인 코더: 수학적 모델 설계, 범용 구현, 전체 아키텍처와 구조 정제, 리팩터링 같은 대규모 코드 변경" },
-      { name: "medium", when: "넓은 시야의 광범위 탐색, 에이전트 드리프트 조사와 정제 작업 수행, 불필요한 복잡성 찾아 제거" },
-    ] },
-  ] },
-  { name: "codex", models: [
-    { name: "gpt-6.2-sol", efforts: [
-      { name: "high", when: "날카로운 핀포인트 탐색·아이디어·리뷰, 간결하고 일반적인 수학적 방법 연구, 잠재 결함과 반례 찾기, 수학적 고도화" },
-      { name: "medium", when: "넓은 시야의 광범위 탐색, 에이전트 간 수학적 모순 찾기, 불필요한 복잡성 찾기" },
-    ] },
-  ] },
-];
-
 function depth(line: string) {
   const lead = /^[\t ]*/.exec(line)?.[0] ?? "";
   let level = 0, spaces = 0;
