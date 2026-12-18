@@ -15,7 +15,6 @@
 | `edges` | 아니오 | 연결부: 무엇이 무엇에 연결되고, 무엇이 무엇 위에 쌓였는가 |
 | `nodes` | 아니오 | 노드부: 각 노드의 실제 내용 |
 | `scripts` | 아니오 | 사용자가 만든 스크립트의 명세(프로젝트 공용, '4. scripts') |
-| `catalog` | 아니오 | 모델 노드가 고를 수 있는 모델 목록(프로젝트 공용, 임시 구조) |
 
 짧은 예:
 
@@ -54,10 +53,10 @@ nodes:
     key: "worker"
     path: "role/RoleWorker.md"
   models:
-    choices:
-    - provider: "claude"
-      model: "opus"
-      effort: "high"
+    models:
+    - key: "claude/opus/high"
+      when:
+        text: "긴 작업"
 ```
 
 ## id
@@ -129,10 +128,9 @@ nodes:
 | `description` | 모두 | 이 노드를 여는 쪽 문서에 실리는 설명. `{text, en}` |
 | `yaml` | `Entry` | `true`면 YAML 문서로 굽는다 |
 | `path` | 문서를 쓰는 노드 | 게시 폴더 안 상대 경로. `Docs`는 프로젝트 루트 기준 상대 경로 |
-| `model` | `Agent` | 외부 에이전트의 모델 |
 | `blocks` | 문서를 쓰는 노드 | 본문 블록 목록. 비우면 앱 기본 블록('블록') |
 | `stack` | 모두 | 노드의 설정 항목 |
-| `choices` | `Model` | 고른 모델 |
+| `models` | `Model` | 붙은 역할에 체크한 모델 목록 |
 | `peerRoundTrips` | `Role` | 같은 역할 좌석끼리의 왕복 한도, 1~100 |
 | `notifyDone` | `Role` | `true`면 그 역할 좌석의 턴이 끝날 때 사용자에게 알림 |
 
@@ -146,7 +144,12 @@ nodes:
 | `Rule` | 규칙 한 줄 |
 | `Script` | `scripts`의 스크립트 id. 동작 하나만 쓰면 `action`에 그 동작 id |
 
-모델 선택 `choices`(임시 구조, 곧 바뀐다): `provider`, `model`, 선택 `effort`, 선택 `when`(언제 쓸지, `{text, en}`이 아닌 그냥 문자열), 선택 `off: true`(메모만 남기고 제외).
+모델 목록 `models`: 항목마다 `key`와 선택 `when`.
+
+- `key`는 모델 고르기 창의 맨 끝 칸이다: `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델`. 에이전트가 실제로 제공하는 모델 목록은 파일이 아니라 앱이 에이전트에게서 받는다.
+- `when`은 그 모델을 언제 쓰면 좋은지에 대한 메모(`{text, en}`). 규칙이 아니라 추천이다. 이 역할을 열 수 있는 역할이 askuser로 사용자에게 모델을 물을 때 이 메모를 보고 추천을 고른다.
+- 지금 어떤 에이전트도 제공하지 않는 키도 지우지 않는다. 편집기가 흐리게 표시할 뿐이다.
+- `Model`이 아닌 노드에 `models`를 쓰거나, 키에 `/`가 없거나, 키에 공백이 있거나, 같은 키를 두 번 쓰면 `FORMAT`.
 
 ## 4. scripts: 스크립트
 
@@ -172,10 +175,6 @@ scripts:
 - `body`가 있으면 게시할 때 그 내용이 `path` 파일로 함께 나간다.
 - 노드와의 관계: 스택의 `Script` 항목이 `value`로 스크립트 id를, 선택 `action`으로 동작 id 하나를 가리킨다. `Script` 노드는 이런 항목을 담아 호스트 위에 쌓이고, 그 항목들이 호스트 문서의 안내(`instructions`)에 들어간다. `Role` 같은 노드가 자기 스택에 직접 둘 수도 있다.
 - 없는 스크립트나 동작을 가리키면 `REFERENCE`.
-
-## 5. catalog: 모델 목록 (임시 구조)
-
-곧 다른 구조로 바뀐다. 지금 모양은 `[{name, models: [{name, efforts: [{name, when?}], when?}]}]`이고, `when`은 그냥 문자열이다. 고칠 일이 있으면 기존 항목 모양을 그대로 따른다.
 
 ## 좌표와 크기
 
