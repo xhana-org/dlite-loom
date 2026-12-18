@@ -5,13 +5,13 @@
 use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Meta;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
-use loom_contract::AgentError;
+use loom_contract::{AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, WIRING_FILE, Wiring};
 use loom_storage_io::AppData;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
@@ -319,28 +319,40 @@ where
     }
 
     /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
-    /// places set), its session started on the agent and model asked for, in the tab's folder (the
-    /// branch's worktree when one is asked for).
-    /// The tab is taken away again when the session cannot start.
+    /// places set), its session started on the agent and model asked for, in the tab's folder or,
+    /// with a branch, that branch's worktree. The tab is taken away again when either fails.
     pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<OpenedSeat> {
         let (preset, group) = self.may_open(from, &a.role)?;
         if !self.runtime.knows(&a.agent) || a.model.trim().is_empty() {
             return Err("ARGS".into());
         }
         let places = lock(&self.places).clone().ok_or("FULL")?;
-        let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
-        let place = places.place(&group, &a.role, branch)
-            .map_err(|r| Refusal { detail: r.detail, ..Refusal::from(r.code) })?;
+        let place = places.place(&group, &a.role)?;
         let choice = |value: String| OptionValue::Choice(value);
         let mut settings = vec![Setting { option: "model".into(), value: choice(a.model) }];
         settings.extend(a.effort.filter(|e| !e.trim().is_empty()).map(|e| Setting { option: "thought_level".into(), value: choice(e) }));
         let seating = Seating { preset, role: a.role.clone(), group };
-        if let Err(code) = self.start(&place.tab, &a.agent, place.folder.as_deref(), settings, Some(seating)) {
+        let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
+        let started = self.seat_folder(place.folder, branch)
+            .and_then(|folder| Ok(self.start(&place.tab, &a.agent, folder.as_deref(), settings, Some(seating))?));
+        if let Err(refusal) = started {
             places.remove(&place.tab);
-            return Err(code.into());
+            return Err(refusal);
         }
         let address = self.status(&place.tab).and_then(|s| s.address.clone());
         Ok(OpenedSeat { address, role: a.role })
+    }
+
+    /// Where a seat placed in `folder` works: there, or with `branch` that branch's worktree.
+    fn seat_folder(&self, folder: Option<PathBuf>, branch: Option<&str>) -> Result<Option<PathBuf>> {
+        let Some(branch) = branch else { return Ok(folder) };
+        let folder = folder.ok_or("NO_REPO")?;
+        let worktrees = lock(&self.worktrees).clone().ok_or("NO_GIT")?;
+        match worktrees.worktree_for(&folder, branch) {
+            Ok(worktree) => Ok(Some(worktree)),
+            Err(GitError::Refused(text)) => Err(Refusal { detail: Some(text), ..Refusal::from("GIT") }),
+            Err(GitError::Missing | GitError::Failed) => Err("NO_GIT".into()),
+        }
     }
 
     /// Ends the seat at `address` in the caller's group and takes its tab away. Never the group's

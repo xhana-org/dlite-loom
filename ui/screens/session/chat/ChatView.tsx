@@ -557,16 +557,10 @@ export function ChatView() {
           </div>
         </div>}
       </Show>
-      <Show when={status()?.permissions.some(p => p.request === chat.setAside())}>
-        <div class={css.delivery}>
-          <span>도구 실행 허가를 기다리고 있습니다</span>
-          <button onClick={chat.review}>허가 요청 다시 보기</button>
-        </div>
-      </Show>
-      <Show when={!chat.awaiting() && status()?.questions.length}>
+      <Show when={chat.waitingAside()}>
         <div class={css.delivery}>
           <span>에이전트가 답을 기다리고 있습니다</span>
-          <button onClick={chat.review}>질문 보기</button>
+          <button onClick={chat.review}>다시 보기</button>
         </div>
       </Show>
       <Show when={problem() || status()?.state === "ended"}>

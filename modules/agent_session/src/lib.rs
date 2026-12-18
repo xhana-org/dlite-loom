@@ -33,7 +33,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
+    BranchWorktrees, PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -224,6 +224,7 @@ impl Cache {
 type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
 type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
+type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
 
 /// Every tab's agent session.
 pub struct Sessions<R: AgentRuntime> {
@@ -236,6 +237,8 @@ pub struct Sessions<R: AgentRuntime> {
     rt: Handle,
     /// Where new seats go in the sidebar ([`Sessions::set_places`]).
     places: Mutex<Option<Places>>,
+    /// Where a seat opened on a branch works ([`Sessions::set_worktrees`]).
+    worktrees: Mutex<Option<Worktrees>>,
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
     /// When an agent (by key) can work again after a usage limit: read from its usage windows.
@@ -276,6 +279,7 @@ where
             hear: Arc::new(hear),
             rt: Handle::current(),
             places: Mutex::default(),
+            worktrees: Mutex::default(),
             exchanges: Mutex::default(),
             reset_of: Mutex::default(),
         }
@@ -298,6 +302,11 @@ where
     /// Where seats opened with `xhana open` go: their worker tab and folder.
     pub fn set_places(&self, places: impl SeatPlaces<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.places) = Some(Arc::new(places));
+    }
+
+    /// Where a seat opened with `xhana open --branch` works: its branch's worktree.
+    pub fn set_worktrees(&self, worktrees: impl BranchWorktrees<Text = String, Folder = PathBuf> + 'static) {
+        *lock(&self.worktrees) = Some(Arc::new(worktrees));
     }
 
     /// The runtime that starts the agents.
@@ -1325,15 +1334,12 @@ where
         let result = handle.prompt(&blocks).await;
         let took = started.elapsed().as_millis() as u64;
         let done = matches!(&result, Ok(end) if end.stop == StopReason::EndTurn);
-        let finished = shared.with(generation, |i| {
-            // A seat notifies by its role's `notifyDone`; a seatless session leaves it to the user's settings.
-            let notify = done.then(|| i.meta.seat.as_ref().is_none_or(|seat| talk::notifies(&i.data, seat)));
-            (i.finish(result, took), notify)
-        });
-        let ended = finished.map(|(ended, _)| ended);
+        let finished = shared.with(generation, |i| (i.finish(result, took), done.then(|| (AppData(i.data.0.clone()), i.meta.seat.clone()))));
+        let ended = finished.as_ref().map(|(ended, _)| *ended);
         shared.changed();
-        if let Some((false, Some(notify))) = finished {
-            (shared.hear)(&shared.tab, SessionFact::TurnDone { notify });
+        if let Some((false, Some((data, seat)))) = finished {
+            let role_notify = seat.map(|seat| talk::notifies(&data, &seat));
+            (shared.hear)(&shared.tab, SessionFact::TurnDone { role_notify });
         }
         shared.report_stop();
         if ended != Some(false) {

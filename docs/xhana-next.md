@@ -15,7 +15,7 @@
 | 재개 예약 | `xhana resume`(UI 자동 재개도 같음): 멈춘 좌석을 한도 해제 시각(또는 N분 뒤)에 **깨우기만** 한다. 멈춘 프롬프트는 이미 대화에 있으므로 `WAKE` 한 줄(출처 `resume`)만 넣는다. 메모리, 세션당 하나 | `Sessions::schedule_retry` |
 | 중단 보고 | 워커 좌석이 멈추면 루트 큐에 `[xhana notice]` 즉시 | `Shared::report_stop` |
 | 관계표 | `published/<key>/xhana.json`: 역할 → {상대 역할: 워커 쌍 왕복 한도} | `skill_bake/src/wiring.rs`, 계약 `Wiring` |
-| 알림 | Web Push 파이프라인. `Note::{Test, QuotaReset, TaskComplete, Waiting}`, 페이로드는 코드만(`{"kind": …}`), 문구는 `public/sw.js`. 턴 종료는 세션 사실 `TurnDone{notify}`(역할의 `notifyDone`, 좌석 없으면 설정만)로 app이 `push`에 잇는다 | `modules/push`, `core/policy`, `SessionFact` |
+| 알림 | Web Push 파이프라인. `Note::{Test, QuotaReset, TaskComplete, Waiting}`, 페이로드는 코드만(`{"kind": …}`), 문구는 `public/sw.js`. 턴 종료는 세션 사실 `TurnDone{role_notify}`(좌석 역할의 `notifyDone`, 좌석 없으면 없음)로 app이 `push`에 잇고 push가 판단한다 | `modules/push`, `core/policy`, `SessionFact` |
 
 ---
 
@@ -47,7 +47,7 @@ xhana unschedule <job>
 | `--every N{m,h,d}` | 반복 주기. `--start TIME`이 없으면 지금부터 한 주기 뒤 |
 | `--first PROMPT` | 첫 실행에 보내는 프롬프트(작업 전체 지시). `-`면 stdin |
 | `--then PROMPT` | 두 번째부터 보내는 짧은 프롬프트(예: "오늘 분량 진행"). 없으면 `--first`를 다시 보낸다 |
-| `--notify` | 실행이 끝날 때마다 완료 알림 1회(`TurnDone{notify: true}`로 내보내는 시스템 알림. 역할 설정과 무관하고, 사용자의 전역 설정·방해 금지 시간은 그대로 적용) |
+| `--notify` | 실행이 끝날 때마다 완료 알림 1회(턴 종료 사실로 push가 보내는 시스템 알림. 역할 설정과 무관하고, 사용자의 전역 설정·방해 금지 시간은 그대로 적용) |
 
 * 시각은 사용자 설정 `notifications.tzOffset`의 현지 시각으로 해석한다.
 * 결과: `job: j3`, `next: 2026-12-18 09:00 (in 14 h 20 min)`.

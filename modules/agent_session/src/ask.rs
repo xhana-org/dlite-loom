@@ -69,10 +69,10 @@ fn fits_opt(text: &Option<String>, max: usize) -> bool {
     text.as_deref().is_none_or(|t| fits(t, max))
 }
 
-/// Reads a questionnaire the agent wrote in YAML (JSON is YAML too), within the limits; trims
-/// every text and drops empty optional ones.
+/// Reads a questionnaire the agent wrote in JSON, within the limits; trims every text and drops
+/// empty optional ones.
 pub(crate) fn read(text: &str) -> Option<(Option<String>, Vec<Step>)> {
-    let Written { title, steps } = serde_yaml_ng::from_str(text).ok()?;
+    let Written { title, steps } = serde_json::from_str(text).ok()?;
     let trim = |t: Option<String>| t.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
     let title = trim(title);
     let steps: Vec<Step> = steps.into_iter().map(|s| Step {

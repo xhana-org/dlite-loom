@@ -19,7 +19,6 @@ export function PermissionDialog() {
   const ask = () => { const waiting = chat.awaiting(); return waiting && "permission" in waiting ? waiting.permission : undefined; };
   const choices = () => can("manage") ? [...ask()?.choices ?? []].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)) : [];
   const primary = () => choices().at(-1);
-  const putAside = () => { const request = ask()?.request; if (request !== undefined) chat.putAside(request); };
 
   createEffect(() => ask()?.request, request => {
     if (request === undefined) return;
@@ -27,9 +26,9 @@ export function PermissionDialog() {
     return () => dialog.close();
   });
 
-  return <Sheet ref={el => { dialog = el; }} wide dismiss={putAside} icon={<ShieldQuestionMark/>}
+  return <Sheet ref={el => { dialog = el; }} wide dismiss={chat.putAside} icon={<ShieldQuestionMark/>}
     title={ask()?.tool.title || ask()?.tool.name || "도구"} aside={ask()?.tool.kind}
-    actions={<SheetButton label="대화에서 보기" run={putAside}><ChevronDown aria-hidden="true"/></SheetButton>}
+    actions={<SheetButton label="대화에서 보기" run={chat.putAside}><ChevronDown aria-hidden="true"/></SheetButton>}
     confirm={primary() ? { label: primary()!.name, run: () => chat.answer(ask()!.request, primary()!.id) } : undefined}>
     <Show when={ask()}>{current =>
       <div class={css.detail} aria-live="polite"><ToolDetail call={current().tool}/></div>}

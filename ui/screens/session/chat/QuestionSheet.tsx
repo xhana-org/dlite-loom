@@ -73,7 +73,6 @@ export function QuestionSheet() {
     setSending(() => true);
     if (!await chat.answerQuestion(q.id, null)) setSending(() => false);
   }
-  const putAside = () => { const id = asked()?.id; if (id) chat.putAside(id); };
 
   /** Up and down move between the choices, as on a list. */
   function arrows(e: KeyboardEvent) {
@@ -84,13 +83,13 @@ export function QuestionSheet() {
     e.preventDefault();
   }
 
-  return <Sheet ref={el => { dialog = el; }} dismiss={putAside} icon={<MessageCircleQuestionMark/>}
+  return <Sheet ref={el => { dialog = el; }} dismiss={chat.putAside} icon={<MessageCircleQuestionMark/>}
     title={asked()?.title ?? "질문"} aside={steps().length > 1 ? `${step() + 1}/${steps().length}` : undefined}
     actions={<>
       <Show when={step() > 0}>
         <SheetButton label="이전" run={() => go(step() - 1)}><ChevronLeft aria-hidden="true"/></SheetButton>
       </Show>
-      <SheetButton label="대화에서 보기" run={putAside}><ChevronDown aria-hidden="true"/></SheetButton>
+      <SheetButton label="대화에서 보기" run={chat.putAside}><ChevronDown aria-hidden="true"/></SheetButton>
     </>}
     confirm={{
       label: last() ? "보내기" : "다음",

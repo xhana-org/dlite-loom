@@ -1,6 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../tokens/color";
 import { vars } from "../tokens/theme.css";
+import { backdrop } from "./Dialog.css";
 
 const { color, radius, font, icon, space, size, stroke, shadow, container } = vars;
 
@@ -25,7 +26,7 @@ export const sheet = style({
   boxShadow: `${shadow.float}, inset 0 1px 0 ${tint(color.text, 10)}`,
   padding: `${space[2]} ${space[3]} ${space[3]}`,
   selectors: {
-    "&::backdrop": { background: "rgb(0 0 0 / .42)" },
+    "&::backdrop": { background: backdrop },
     "&::-webkit-scrollbar": { display: "none", width: 0, height: 0 },
   },
 });
@@ -103,7 +104,8 @@ globalStyle(`${round}.${confirm}:focus-visible, ${round}.${quiet}:focus-visible`
 globalStyle(`${round} > svg.lucide`, { width: icon.md, height: icon.md });
 globalStyle(`${round}.${confirm} > svg.lucide`, { strokeWidth: 2.5 });
 
-/** A choice in a sheet: one line (a label, an optional detail under it); the picked one is tinted. */
+/** A line in a sheet (a label, an optional detail under it): a choice, whose picked one is tinted,
+ * or a list row with its own button on the right. */
 export const option = style({
   display: "grid",
   gridTemplateColumns: "minmax(0,1fr) auto",
@@ -120,8 +122,9 @@ export const option = style({
   font: "inherit",
   fontSize: font.size.sm,
   textAlign: "start",
-  cursor: "pointer",
+  overflowWrap: "anywhere",
   selectors: {
+    "button&": { cursor: "pointer" },
     "&:hover": { background: tint(color.text, 5) },
     "&[aria-checked=true], &[aria-pressed=true]": { background: tint(color.text, 7), fontWeight: font.weight.semibold },
     "&:focus-visible": { outline: "none", boxShadow: `inset 0 0 0 ${stroke[1]} ${tint(color.text, 30)}` },

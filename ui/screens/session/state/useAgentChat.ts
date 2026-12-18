@@ -76,6 +76,9 @@ export interface DraftEvent {
 
 /** One agent tab's session: its conversation as the host published it, its status, and what the
  * user does with it. Reads only when the host says the tab's session changed. */
+const permissionKey = (p: PermissionAsk) => `permission:${p.request}`;
+const questionKey = (q: Questionnaire) => `question:${q.id}`;
+
 export function useAgentChat(options: AgentChatOptions) {
   // What the reader holds; `holding` is the same value outside signals, for the next read (UI 4-2).
   const [held, setHeld] = createSignal<Held>(EMPTY);
@@ -94,9 +97,9 @@ export function useAgentChat(options: AgentChatOptions) {
   });
   /** Files dropped on the tab, for the composer to attach. */
   const [dropped, setDropped] = createSignal<string[]>([]);
-  /** What waits on the user that they put aside to read the conversation first: a permission
-   * request (its number) or a questionnaire (its id). */
-  const [setAside, setSetAside] = createSignal<number | string | null>(null);
+  /** What waited on the user when they put it aside to read the conversation: permission requests
+   * and questionnaires, by key. Only something new comes up over the conversation again. */
+  const [aside, setAside] = createSignal<ReadonlySet<string>>(new Set());
   const [resetAlertAt, setResetAlertAt] = createSignal<number | null>(null);
   let openingLink = false;
 
@@ -269,11 +272,14 @@ export function useAgentChat(options: AgentChatOptions) {
   const awaiting = createMemo((): { permission: PermissionAsk } | { question: Questionnaire } | null => {
     const current = status();
     if (!current || !options.active()) return null;
-    const permission = current.permissions.find(p => p.request !== setAside());
+    const permission = current.permissions.find(p => !aside().has(permissionKey(p)));
     if (permission) return { permission };
-    const question = current.questions.find(q => q.id !== setAside());
+    const question = current.questions.find(q => !aside().has(questionKey(q)));
     return question ? { question } : null;
   }, { name: "useAgentChat.awaiting" });
+
+  /** Something waits on the user that they put aside. */
+  const waitingAside = () => !awaiting() && !!(status()?.permissions.length || status()?.questions.length);
 
   /** Sends the user's answers to a questionnaire (null declines it); false when it did not go. */
   async function answerQuestion(question: string, answers: string[] | null): Promise<boolean> {
@@ -430,9 +436,12 @@ export function useAgentChat(options: AgentChatOptions) {
     dropFiles: (paths: string[]) => setDropped(() => [...paths]),
     awaiting,
     answerQuestion,
-    setAside,
-    putAside: (key: number | string) => setSetAside(() => key),
-    review: () => setSetAside(() => null),
+    waitingAside,
+    putAside: () => {
+      const current = status();
+      setAside(new Set([...current?.permissions.map(permissionKey) ?? [], ...current?.questions.map(questionKey) ?? []]));
+    },
+    review: () => setAside(new Set<string>()),
     openLink,
   };
 }

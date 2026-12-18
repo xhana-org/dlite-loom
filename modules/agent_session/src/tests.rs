@@ -1045,29 +1045,41 @@ async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_re
     until("scheduled", || s.status("w2").is_some_and(|st| st.scheduled_at == Some(at))).await;
 }
 
-/// Seat places that hand out tabs `t1`, `t2`, … and note the ones taken away.
+/// Seat places that hand out tabs `t1`, `t2`, … in `folder`, and note the ones taken away.
 #[derive(Default)]
 struct Places {
     given: Mutex<u32>,
+    folder: Option<PathBuf>,
     removed: Arc<Mutex<Vec<String>>>,
 }
 
 impl loom_contract::SeatPlaces for Places {
     type Text = String;
     type Folder = PathBuf;
-    fn place(&self, group: &str, _role: &str, branch: Option<&str>) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, loom_contract::PlaceRefusal<String>> {
+    fn place(&self, group: &str, _role: &str) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
         if group != "g" {
-            return Err("FULL".into());
-        }
-        if branch == Some("taken") {
-            return Err(loom_contract::PlaceRefusal { code: "GIT", detail: Some("already checked out".into()) });
+            return Err("FULL");
         }
         let mut given = lock(&self.given);
         *given += 1;
-        Ok(loom_contract::SeatPlace { tab: format!("t{given}"), folder: None })
+        Ok(loom_contract::SeatPlace { tab: format!("t{given}"), folder: self.folder.clone() })
     }
     fn remove(&self, tab: &str) {
         lock(&self.removed).push(tab.to_owned());
+    }
+}
+
+/// Worktrees where branch `taken` is checked out elsewhere and every other is `<folder>/<branch>`.
+struct Trees;
+
+impl loom_contract::BranchWorktrees for Trees {
+    type Text = String;
+    type Folder = PathBuf;
+    fn worktree_for(&self, folder: &PathBuf, branch: &str) -> std::result::Result<PathBuf, loom_contract::GitError<String>> {
+        if branch == "taken" {
+            return Err(loom_contract::GitError::Refused("already checked out".into()));
+        }
+        Ok(folder.join(branch))
     }
 }
 
@@ -1079,25 +1091,28 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     // No places set: nowhere to put it.
     assert_eq!(s.open_seat("w1", ask("worker", "claude", "smart")), Err(refused("FULL")));
     let removed = Arc::default();
-    s.set_places(Places { removed: Arc::clone(&removed), ..Places::default() });
+    s.set_places(Places { removed: Arc::clone(&removed), folder: Some(data.clone()), ..Places::default() });
     assert_eq!(s.open_seat("w1", ask("stray", "claude", "smart")), Err(refused("UNWIRED")));
     assert_eq!(s.open_seat("w1", ask("worker", "unknown", "smart")), Err(refused("ARGS")));
     assert_eq!(s.open_seat("w1", ask("worker", "claude", " ")), Err(refused("ARGS")));
-    // Git's refusal of the branch comes back with git's words.
-    let taken = OpenSeat { branch: Some("taken".into()), ..ask("worker", "claude", "smart") };
-    assert_eq!(s.open_seat("w1", taken), Err(Refusal { detail: Some("already checked out".into()), ..refused("GIT") }));
+    // A branch's worktree that cannot be had takes the placed tab away again.
+    let on = |branch: &str| OpenSeat { branch: Some(branch.into()), ..ask("worker", "claude", "smart") };
+    assert_eq!(s.open_seat("w1", on("x")), Err(refused("NO_GIT")));
+    s.set_worktrees(Trees);
+    assert_eq!(s.open_seat("w1", on("taken")), Err(Refusal { detail: Some("already checked out".into()), ..refused("GIT") }));
+    assert_eq!(*lock(&removed), ["t1", "t2"]);
     let opened = s.open_seat("w1", ask("worker", "claude", "smart")).unwrap();
     assert_eq!(opened.role, "worker");
-    assert_eq!(opened.address, address(&s, "t1"));
-    assert_eq!(s.status("t1").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
+    assert_eq!(opened.address, address(&s, "t3"));
+    assert_eq!(s.status("t3").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
     until("model", || script.log().iter().any(|l| l == "set model=smart")).await;
     // Closing takes the tab away and ends the session; never the root or the caller itself.
     let at = opened.address.unwrap();
     assert_eq!(s.close_seat("w1", "apple"), Err(refused("ROOT")));
     assert_eq!(s.close_seat("w1", "pear"), Err(refused("SELF")));
     assert_eq!(s.close_seat("w1", &at), Ok(()));
-    assert_eq!(*lock(&removed), ["t1"]);
-    assert!(s.status("t1").is_none());
+    assert_eq!(*lock(&removed), ["t1", "t2", "t3"]);
+    assert!(s.status("t3").is_none());
 }
 
 #[tokio::test]
@@ -1134,18 +1149,18 @@ fn heard(script: &Script, tab: &str) -> Vec<SessionFact> {
 async fn a_finished_turn_and_a_wait_on_the_user_are_heard() {
     let data = folder("heard-done");
     let (script, s) = team(&data).await;
-    // Only roles the wiring lists under `notify` ask for the notice; a seatless session leaves it to the settings.
+    // The fact says whether the seat's role is listed under `notify`; a seatless session has no role.
     let wiring = AppData(data.to_path_buf()).preset_published("default").join(loom_contract::WIRING_FILE);
     std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5}},"notify":["worker"]}"#).unwrap();
     s.request("g", "pear", "hello".into(), vec![]).unwrap();
     until("w1 done", || !heard(&script, "w1").is_empty()).await;
-    assert_eq!(heard(&script, "w1"), [SessionFact::TurnDone { notify: true }]);
+    assert_eq!(heard(&script, "w1"), [SessionFact::TurnDone { role_notify: Some(true) }]);
     s.prompt("g", Prompt { text: "hi".into(), files: vec![], origin: Origin::User }).unwrap();
     until("g done", || !heard(&script, "g").is_empty()).await;
-    assert_eq!(heard(&script, "g"), [SessionFact::TurnDone { notify: false }]);
+    assert_eq!(heard(&script, "g"), [SessionFact::TurnDone { role_notify: Some(false) }]);
     s.prompt("solo", Prompt { text: "hi".into(), files: vec![], origin: Origin::User }).unwrap();
     until("solo done", || !heard(&script, "solo").is_empty()).await;
-    assert_eq!(heard(&script, "solo"), [SessionFact::TurnDone { notify: true }]);
+    assert_eq!(heard(&script, "solo"), [SessionFact::TurnDone { role_notify: None }]);
     // A permission request is a wait, heard once; a turn that did not end as meant is no turn done.
     let (script, data) = (self::script(false), folder("heard-wait"));
     let s = sessions(&script, &data);
@@ -1170,17 +1185,17 @@ fn an_origins_kind_word_is_how_it_is_saved() {
 async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     let data = folder("ask-user");
     let (script, s) = team(&data).await;
-    let yaml = "title: Before merging\nsteps:\n  - question: Which branch?\n    direction: not main this week\n    suggestions:\n      - label: release/1.2\n        detail: being stabilised\n      - label: main\n  - question: Write the migration note too?\n";
+    let json = r#"{"title":"Before merging","steps":[{"question":"Which branch?","direction":"not main this week","suggestions":[{"label":"release/1.2","detail":"being stabilised"},{"label":"main"}]},{"question":"Write the migration note too?"}]}"#;
     // Seats only, and only what the schema allows.
-    assert_eq!(s.ask_user("solo", yaml), Err(refused("NO_SEAT")));
-    assert_eq!(s.ask_user("w1", "steps: []"), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", "steps:\n  - question: x\n    extra: y\n"), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", "not: yaml: at: all"), Err(refused("ARGS")));
-    let many = format!("steps:\n{}", "  - question: q\n".repeat(MAX_STEPS + 1));
+    assert_eq!(s.ask_user("solo", json), Err(refused("NO_SEAT")));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"x","extra":"y"}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", "title: not json"), Err(refused("ARGS")));
+    let many = format!(r#"{{"steps":[{}]}}"#, vec![r#"{"question":"q"}"#; MAX_STEPS + 1].join(","));
     assert_eq!(s.ask_user("w1", &many), Err(refused("ARGS")));
 
-    assert_eq!(s.ask_user("w1", yaml), Ok("q1".to_owned()));
-    assert_eq!(s.ask_user("w1", "steps:\n  - question: And this?\n"), Ok("q2".to_owned()));
+    assert_eq!(s.ask_user("w1", json), Ok("q1".to_owned()));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"And this?"}]}"#), Ok("q2".to_owned()));
     // The wait starts once, with the first questionnaire.
     assert_eq!(heard(&script, "w1"), [SessionFact::WaitingOnUser]);
     until("shown", || s.status("w1").is_some_and(|st| st.questions.len() == 2)).await;
@@ -1206,5 +1221,5 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     s.answer_questions("w1", "q2", None).unwrap();
     until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer]\nYour address: pear\nQuestion: q2\n---\ndeclined"))).await;
     // Ids go on from where they were.
-    assert_eq!(s.ask_user("w1", "steps:\n  - question: Next?\n"), Ok("q3".to_owned()));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"Next?"}]}"#), Ok("q3".to_owned()));
 }

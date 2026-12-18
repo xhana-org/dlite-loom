@@ -4,7 +4,7 @@
 //! The stack, top first: working tree (unstaged and untracked), index (staged), then each
 //! commit on HEAD that the base does not have, newest to oldest, down to the base.
 
-use loom_contract::{Change, GitError, LineKind, Repository};
+use loom_contract::{BranchWorktrees, Change, GitError, LineKind, Repository};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -259,7 +259,7 @@ impl<R: Repository<Path>> Workbench<R> {
             upstream: b.upstream.as_ref().map(owned),
             current: b.current,
         }).collect();
-        let worktrees = self.worktrees(&root)?.into_iter().filter(|t| t.folder != root).collect();
+        let worktrees = self.trees(&root)?.into_iter().skip(1).collect();
         let chosen = view.base(&root).map(str::to_owned);
         let base_chosen = chosen.is_some();
         let base = chosen.or_else(|| head.upstream.clone());
@@ -317,23 +317,24 @@ impl<R: Repository<Path>> Workbench<R> {
         })
     }
 
-    /// Switches the working tree to a local branch; git refuses when local changes would be lost.
-    /// The repository's linked worktrees, the main one left out.
-    fn worktrees(&self, root: &Path) -> Result<Vec<WorktreeView>> {
-        Ok(self.repo.worktrees(root)?.into_iter().skip(1).map(|t| WorktreeView {
+    /// Every worktree of the repository at `root`, the main one first.
+    fn trees(&self, root: &Path) -> std::result::Result<Vec<WorktreeView>, GitError<R::Text>> {
+        Ok(self.repo.worktrees(root)?.into_iter().map(|t| WorktreeView {
             folder: t.folder.as_ref().to_path_buf(),
             branch: t.branch.as_ref().map(owned),
         }).collect())
     }
 
-    /// Removes one of the repository's linked worktrees; git refuses one with changes.
+    /// Removes one of the repository's linked worktrees (never the main one); git refuses one
+    /// with changes.
     pub fn remove_worktree(&self, root: &Path, folder: &Path) -> Result<()> {
-        if !self.worktrees(root)?.iter().any(|t| t.folder == folder) {
+        if !self.trees(root)?.iter().skip(1).any(|t| t.folder == folder) {
             return Err(Problem { code: "GIT_WORKTREE", detail: None });
         }
         Ok(self.repo.remove_worktree(root, folder)?)
     }
 
+    /// Switches the working tree to a local branch; git refuses when local changes would be lost.
     pub fn switch(&self, root: &Path, branch: &str) -> Result<()> {
         Ok(self.repo.switch(root, name(branch)?)?)
     }
@@ -362,6 +363,38 @@ impl<R: Repository<Path>> Workbench<R> {
             return Err(Problem { code: "GIT_MESSAGE", detail: None });
         }
         Ok(self.repo.commit(root, message)?)
+    }
+}
+
+/// A seat's branch gets its own worktree: `<main>.worktrees/<branch>` beside the main worktree
+/// (`/` in the branch as `-`), on the branch as it is when a local or remote branch of that name
+/// exists (git tracks a remote's), else a new branch from HEAD.
+impl<R> BranchWorktrees for Workbench<R>
+where
+    R: Repository<Path> + Send + Sync,
+{
+    type Text = String;
+    type Folder = PathBuf;
+
+    fn worktree_for(&self, folder: &PathBuf, branch: &str) -> std::result::Result<PathBuf, GitError<String>> {
+        let text = |error: GitError<R::Text>| match error {
+            GitError::Refused(text) => GitError::Refused(owned(&text)),
+            GitError::Missing => GitError::Missing,
+            GitError::Failed => GitError::Failed,
+        };
+        let branch = name(branch).map_err(|_| GitError::Refused(format!("'{branch}'")))?;
+        let root = self.repo.root(folder).map_err(text)?.as_ref().to_path_buf();
+        let trees = self.trees(&root).map_err(text)?;
+        if let Some(tree) = trees.iter().find(|t| t.branch.as_deref() == Some(branch)) {
+            return Ok(tree.folder.clone());
+        }
+        let main = trees.first().map_or(&root, |t| &t.folder);
+        let folder_name = main.file_name().ok_or(GitError::Failed)?.to_string_lossy();
+        let at = main.with_file_name(format!("{folder_name}.worktrees")).join(branch.replace('/', "-"));
+        let named = |b: &str, remote: bool| if remote { b.split_once('/').is_some_and(|(_, b)| b == branch) } else { b == branch };
+        let exists = self.repo.branches(&root).map_err(text)?.into_iter().any(|b| named(b.name.as_ref(), b.remote));
+        self.repo.add_worktree(&root, &at, branch, !exists).map_err(text)?;
+        Ok(at)
     }
 }
 

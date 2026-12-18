@@ -1,6 +1,6 @@
 use super::*;
 use loom_contract::{Branch, Commit, DiffLine, FileChange, Head, Hunk, Layer, Worktree};
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 #[derive(Default)]
 struct Fake {
@@ -8,8 +8,9 @@ struct Fake {
     commits: usize,
     staged: bool,
     unborn: bool,
-    asked_base: RefCell<Option<String>>,
-    removed: RefCell<Option<PathBuf>>,
+    asked_base: Mutex<Option<String>>,
+    removed: Mutex<Option<PathBuf>>,
+    added: Mutex<Vec<(PathBuf, String, bool)>>,
 }
 
 type E = GitError<String>;
@@ -30,10 +31,11 @@ impl Repository<Path> for Fake {
         Ok(Head { branch: Some("feat".into()), oid: (!self.unborn).then(|| "abc".into()), upstream: self.upstream.map(Into::into), ahead: 0, behind: 0 })
     }
     fn branches(&self, _: &Path) -> std::result::Result<Self::Branches, E> {
-        Ok(vec![Branch { name: "feat".into(), remote: false, upstream: None, current: true }])
+        let branch = |name: &str, remote, current| Branch { name: name.into(), remote, upstream: None, current };
+        Ok(vec![branch("feat", false, true), branch("old", false, false), branch("origin/far", true, false)])
     }
     fn commits(&self, _: &Path, base: &str, limit: usize) -> std::result::Result<Self::Commits, E> {
-        *self.asked_base.borrow_mut() = Some(base.into());
+        *self.asked_base.lock().unwrap() = Some(base.into());
         if base == "missing" {
             return Err(GitError::Refused("bad revision".into()));
         }
@@ -60,9 +62,15 @@ impl Repository<Path> for Fake {
         let tree = |folder: &str, branch: Option<&str>| Worktree { folder: folder.into(), branch: branch.map(Into::into) };
         Ok(vec![tree("repo", Some("feat")), tree("repo.worktrees/x", Some("x")), tree("detached", None)])
     }
-    fn add_worktree(&self, _: &Path, _: &Path, _: &str, _: bool) -> std::result::Result<(), E> { Ok(()) }
+    fn add_worktree(&self, _: &Path, folder: &Path, branch: &str, create: bool) -> std::result::Result<(), E> {
+        if branch == "taken" {
+            return Err(GitError::Refused("'taken' is already used by worktree at 'w'".into()));
+        }
+        self.added.lock().unwrap().push((folder.to_path_buf(), branch.into(), create));
+        Ok(())
+    }
     fn remove_worktree(&self, _: &Path, folder: &Path) -> std::result::Result<(), E> {
-        *self.removed.borrow_mut() = Some(folder.to_path_buf());
+        *self.removed.lock().unwrap() = Some(folder.to_path_buf());
         Ok(())
     }
 }
@@ -91,7 +99,7 @@ fn chosen_base_wins_and_is_kept_per_repository() {
     let bench = Workbench::new(fake);
     let o = bench.overview(&root(), &view).unwrap();
     assert_eq!((o.base.as_deref(), o.base_chosen), (Some("main"), true));
-    assert_eq!(bench.repo.asked_base.borrow().as_deref(), Some("main"));
+    assert_eq!(bench.repo.asked_base.lock().unwrap().as_deref(), Some("main"));
     // Empty index: no staged layer.
     assert!(!o.layers.iter().any(|l| l.key == LayerKey::Staged));
     assert!(view.base(Path::new("other")).is_none());
@@ -145,5 +153,26 @@ fn linked_worktrees_are_listed_and_only_they_are_removed() {
     assert_eq!(code(bench.remove_worktree(&root(), Path::new("repo"))), Some("GIT_WORKTREE"));
     assert_eq!(code(bench.remove_worktree(&root(), Path::new("elsewhere"))), Some("GIT_WORKTREE"));
     assert!(bench.remove_worktree(&root(), Path::new("repo.worktrees/x")).is_ok());
-    assert_eq!(*bench.repo.removed.borrow(), Some(PathBuf::from("repo.worktrees/x")));
+    assert_eq!(*bench.repo.removed.lock().unwrap(), Some(PathBuf::from("repo.worktrees/x")));
+}
+
+#[test]
+fn a_branch_is_worked_on_in_its_own_worktree_beside_the_repository() {
+    let bench = Workbench::new(Fake::default());
+    let for_branch = |branch| bench.worktree_for(&root(), branch);
+    // Checked out already: that worktree, nothing added.
+    assert_eq!(for_branch("x"), Ok("repo.worktrees/x".into()));
+    // A local branch, one only a remote has, and a new one.
+    assert_eq!(for_branch("old"), Ok("repo.worktrees/old".into()));
+    assert_eq!(for_branch("far"), Ok("repo.worktrees/far".into()));
+    assert_eq!(for_branch("feat/y"), Ok("repo.worktrees/feat-y".into()));
+    assert_eq!(*bench.repo.added.lock().unwrap(), [
+        ("repo.worktrees/old".into(), "old".into(), false),
+        ("repo.worktrees/far".into(), "far".into(), false),
+        ("repo.worktrees/feat-y".into(), "feat/y".into(), true),
+    ]);
+    // Git's refusal comes back in its own words; a name read as an option never reaches git.
+    assert_eq!(for_branch("taken"), Err(GitError::Refused("'taken' is already used by worktree at 'w'".into())));
+    assert!(matches!(for_branch("-x"), Err(GitError::Refused(_))));
+    assert_eq!(bench.repo.added.lock().unwrap().len(), 3);
 }

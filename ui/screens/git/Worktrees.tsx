@@ -1,7 +1,7 @@
 import FolderGit2 from "@lucide/solid/icons/folder-git-2";
 import Trash from "@lucide/solid/icons/trash";
 import { For, Show } from "solid-js";
-import { Sheet } from "../../shared/components/Sheet";
+import { option, Sheet } from "../../shared/components/Sheet";
 import type { GitWorktree } from "../../services/git";
 import * as css from "./Worktrees.css";
 
@@ -20,9 +20,9 @@ export function Worktrees(props:{trees:GitWorktree[]; busy:boolean; remove?:(fol
     <Sheet ref={el=>{ dialog = el; }} title="작업 트리" icon={<FolderGit2/>} aside={String(props.trees.length)}>
       <ul class={css.list}>
         <For each={props.trees}>{tree=>
-          <li class={css.row}>
-            <span class={css.name}>{tree.branch ?? "브랜치 없음"}</span>
-            <small class={css.folder} data-tip={tree.folder}>{short(tree.folder)}</small>
+          <li class={option}>
+            <span>{tree.branch ?? "브랜치 없음"}</span>
+            <small data-tip={tree.folder}>{short(tree.folder)}</small>
             <Show when={props.remove}>{remove=>
               <button type="button" class={css.remove} aria-label="작업 트리 지우기" data-tip="지우기"
                 disabled={props.busy} onClick={()=>remove()(tree.folder)}>

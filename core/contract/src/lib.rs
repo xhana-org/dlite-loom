@@ -380,26 +380,20 @@ pub trait AgentRuntime {
 pub trait SeatPlaces: Send + Sync {
     type Text;
     type Folder;
-    /// A new worker tab for `role` under `group`, and the folder it works in: its workspace's
-    /// folder, or with `branch` a worktree of that folder's repository with `branch` checked out
-    /// (None: it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`, `NO_REPO`,
-    /// `NO_GIT`, or `GIT` with git's own message).
-    fn place(&self, group: &str, role: &str, branch: Option<&str>) -> Result<SeatPlace<Self::Text, Self::Folder>, PlaceRefusal<Self::Text>>;
+    /// A new worker tab for `role` under `group`, and the folder its workspace works in (None:
+    /// it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`).
+    fn place(&self, group: &str, role: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
     /// Takes worker tab `tab` away.
     fn remove(&self, tab: &str);
 }
 
-/// Why a seat was not placed: a code from [`XHANA_ERRORS`], and the text its message names.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct PlaceRefusal<T> {
-    pub code: &'static str,
-    pub detail: Option<T>,
-}
-
-impl<T> From<&'static str> for PlaceRefusal<T> {
-    fn from(code: &'static str) -> Self {
-        PlaceRefusal { code, detail: None }
-    }
+/// The folder a branch is worked on in, so a seat can open on its own branch. Owner: `loom_git`.
+pub trait BranchWorktrees: Send + Sync {
+    type Text;
+    type Folder;
+    /// The worktree of the repository holding `folder` that has `branch` checked out: the one it
+    /// is checked out in, else a new one beside the main worktree, from HEAD when the branch is new.
+    fn worktree_for(&self, folder: &Self::Folder, branch: &str) -> Result<Self::Folder, GitError<Self::Text>>;
 }
 
 /// A placed seat: its tab, and the folder it works in.
@@ -416,9 +410,9 @@ pub struct SeatPlace<T, F> {
 pub enum SessionFact {
     /// It stopped on a usage limit that resets at `resets_at` (Unix seconds).
     Limited { resets_at: i64 },
-    /// A turn ended as the agent meant it to (`EndTurn`). `notify`: the session wants the user told
-    /// (its seat's role has `notifyDone`, or it has no seat and only the user's settings decide).
-    TurnDone { notify: bool },
+    /// A turn ended as the agent meant it to (`EndTurn`). `role_notify`: whether its seat's role
+    /// has `notifyDone` (None: it has no seat).
+    TurnDone { role_notify: Option<bool> },
     /// It began waiting on the user: a permission request or a question came up. Once per wait.
     WaitingOnUser,
 }
@@ -697,8 +691,8 @@ pub const XHANA: &[XhanaVerb] = &[
         word: "askuser",
         command: "agent_ask_user",
         args: &[arg(ArgForm::Message, "text", true)],
-        usage: "xhana askuser [YAML | -]",
-        summary: "Puts questions to the user: YAML `title?` and `steps:` (up to 8), each `question`, `direction?` and `suggestions?` (up to 8, each `label`, `detail?`). Does not wait; their answer comes later as a new message to you.",
+        usage: "xhana askuser [JSON | -]",
+        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?). Does not wait; their answer comes later as a new message to you.",
     },
 ];
 

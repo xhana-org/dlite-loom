@@ -204,8 +204,9 @@ impl<T: PushTransport> Push<T> {
     pub async fn hear(&self, fact: SessionFact, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
         match fact {
             SessionFact::Limited { resets_at } => self.at(Note::QuotaReset, resets_at, Wanted::BySetting, save).await,
-            SessionFact::TurnDone { notify: true } => self.at(Note::TaskComplete, now_s(), Wanted::BySetting, save).await,
-            SessionFact::TurnDone { notify: false } => Ok(Report::default()),
+            // A seat's role decides with its `notifyDone`; a seatless session leaves it to the setting.
+            SessionFact::TurnDone { role_notify: Some(false) } => Ok(Report::default()),
+            SessionFact::TurnDone { .. } => self.at(Note::TaskComplete, now_s(), Wanted::BySetting, save).await,
             SessionFact::WaitingOnUser => self.at(Note::Waiting, now_s(), Wanted::BySetting, save).await,
         }
     }
