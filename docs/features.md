@@ -42,6 +42,9 @@
 | `agent_attach` | Manage | `{directory, name, data(base64)}` → path | 첨부를 프로젝트 `.loom/attachments`에 저장 |
 | `agent_link` | Manage | `{tab, target}` → 미리보기 \| null | 그 세션 대화에 나온 링크·경로만: 웹은 브라우저, 파일은 소스 미리보기(최대 2 MiB) |
 | `agent_close` | Manage | `{tab}` → — | 세션 종료 |
+| `agent_delete` | Manage | `{tab}` → — | 탭의 세션 기록을 지우고, 에이전트가 지원하면 에이전트 쪽 세션도 지운다(ACP `session/delete`) |
+| `agent_refresh_options` | Manage | `{agent?, directory?}` → registry | 세션을 열지 않고 에이전트 옵션(모델 등)을 다시 읽는다. `agent`가 없으면 설치된 모든 에이전트. `directory`가 없거나 잘못되면 홈. 끝나면 `agent-registry-changed` |
+| `agent_schedule_retry` | Manage | `{tab, at_s}` → — | `at_s`(Unix 초)에 세션을 깨워 `Continue where you left off.` 한 줄로 다음 턴을 연다(사용량 한도 해제 뒤 이어 하기). 한 번도 일한 적 없으면 `NO_PROMPT` |
 
 * **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·questions·metrics`. `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, `answer` + 질문 id, 사용자 입력은 생략). `questions`는 답을 기다리는 질문지 `{id, title?, steps:[{question, direction?, suggestions:[{label, detail?}]}]}`.
 * **대화 항목:** `user`·`message`·`thought`·`content`·`tool`·`plan`·`new_session`·`end`(멈춘 이유·토큰·소요 시간). ACP 데이터를 그대로 옮긴다.
@@ -69,6 +72,9 @@
 | `bookmarks` | View | — → `[revision, {web, local}]` | 미리보기 북마크(항목: `title`·`address`) |
 | `save_bookmarks` | Manage | `{bookmarks, revision}` → revision | 리비전이 다르면 거절. 정규화 후 저장, 성공 시 `bookmarks-changed` |
 | `host_folders` | Manage | `{path, offset}` → 폴더 페이지 | 원격 기기용 PC 폴더 탐색(하위 최대 100개) |
+| `fs_rename` | Manage | `{path, new_name}` → 새 경로 | 같은 폴더 안에서 이름 바꾸기. 잘못된 이름 `PATH`, 이미 있으면 `EXISTS` |
+| `fs_delete` | Manage | `{path}` → — | 파일 또는 폴더(하위 포함) 삭제. 루트는 불가(`PATH`) |
+| `fs_paste` | Manage | `{source, dest_dir, cut}` → 새 경로 | 붙여넣기(복사, `cut`이면 이동). 같은 이름이 있으면 `이름 (2)`처럼 비어 있는 이름으로, 폴더를 자기 안으로는 `CYCLE` |
 | `file_preview` | Manage | `{path, base}` → 미리보기 | 폴더 탭·주소창·북마크에서 고른 경로 읽기. 대화·터미널 언급 여부를 묻지 않음(링크는 `agent_link`·`terminal_link`가 언급된 대상만). 상대 경로는 `base` 기준, `base`가 없으면 절대 경로만. 웹 주소는 거절 |
 
 ### 3.4 Git — `ui/services/git.ts`
@@ -83,7 +89,7 @@
 
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
-| `quota_snapshot` · `quota_refresh {agent}` | View · Manage | 에이전트별 잔여 사용량 창 조회·재조회 |
+| `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
 | `usage_history` · `save_usage_history {history}` | View · Manage | 모델 사용 기록 |
 | `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
 

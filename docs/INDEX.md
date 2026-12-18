@@ -6,10 +6,14 @@
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, src/xhana.rs 에이전트용 `xhana` 명령 배선, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /app/xhana : 에이전트가 셸에서 실행하는 `xhana` CLI(계약 명령 표로 인자 해석 → 호스트 호출 1회 → 출력). Tauri 사이드카로 번들
 /infra/sidecar.mjs : `xhana`를 빌드해 `app/binaries/`에 타깃 트리플 이름으로 복사(`pnpm sidecar`)
-/core/contract : FileProbe와 BundleFile 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), git Repository 계약, 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
+/core/contract : FileProbe와 BundleFile 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 좌석 자리 SeatPlaces 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
+/core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
+/core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
-/modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구와 좌석(역할·그룹·과일 주소)(src/saved.rs), 좌석 간 요청·응답·조회(peek)·압축·재개 예약·워커 왕복 한도·중단 이유·자격 정보(src/talk.rs), 가짜 런타임 테스트(src/tests.rs)
-/modules/push : 알림의 VAPID 키·기기별 구독(push.json), 시험 알림 전송과 사라진 구독 정리
+/modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구와 좌석(역할·그룹·과일 주소)(src/saved.rs), 좌석 간 요청·응답·조회(peek)·좌석 열기·닫기·압축·재개 예약·워커 왕복 한도·중단 이유·자격 정보(src/talk.rs), 사용자에게 묻는 질문지와 답 편지(src/ask.rs), 도구 호출 대상 경로 해석(src/target.rs), 가짜 런타임 테스트(src/tests.rs)
+/modules/push : 알림의 VAPID 키·기기별 구독(push.json), 세션 사실(SessionFact) → 알림(한도 해제·작업 완료·응답 대기), 방해 금지 시간, 시험 알림 전송과 사라진 구독 정리
+/modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
+/integrations/agent_quota : 각 에이전트 CLI가 이 PC에 둔 정보로 남은 구독 사용량 읽기(토큰은 읽기만)
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)
 /integrations/web_host : 루프백 HTTP/WebSocket 호스트(src/server.rs: Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일, WebSocket·DataChannel 공통 세션)와 `client` 기능의 동기 1회 호출 클라이언트(src/client.rs, `xhana`용)
@@ -18,10 +22,10 @@
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
 /modules/terminal : 터미널 탭 셸(src/lib.rs 세션·입력 점유·리비전 델타·휴면), 화면 캡처와 링크(src/display.rs, src/display/links.rs), OSC 133/7 마크 분리(src/shell_marks.rs), 키·붙여넣기·마우스 인코딩(src/input.rs)
 /integrations/local_shell : OS 셸 PTY 열기·크기 조절, 셸 통합 훅(OSC 133/7), 드롭 경로 인용
-/modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래) 정리와 기본값
+/modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래) 정리와 기본값, 좌석 워커 탭과 브랜치 좌석 worktree 마련(Seats)
 /modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
-/modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성
-/integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기
+/modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거
+/integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, JSON 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
 /modules/skill_bake : 문서 굽기(lib.rs 진입 → src/slots.rs 슬롯 항목 수집 → src/render.rs Markdown·YAML 작성), src/model.rs 그래프 데이터, src/communication.rs 연결별 언어·포맷·보내는 메시지, src/instructions.rs 지시 사항, src/phrases.rs 지시 문구, src/seed.rs 블록 시드·로케일, src/output.rs 결과·이슈, src/project_file.rs 프로젝트 파일 데이터 및 참조 검사, src/graph.rs 그래프 규칙, src/bundle.rs 내보내기 목록·경로 충돌 검사, src/external.rs 드롭 분류와 경로 재사용, src/brief.rs 역할 세션 첫 요청 앞머리(진입 줄·역할), src/tests.rs 변환 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
@@ -32,7 +36,8 @@
         /install : 브라우저 홈 화면 추가 제안(offerInstall.ts)
     /screens/devicePairing : 미등록 기기 페어링 코드 입력(Pairing.tsx) 및 Easy Connect 링크 붙여넣기(EasyLink.tsx)
     /screens/session : 에이전트 탭(AgentSession.tsx)·터미널 탭(Session.tsx) 화면, labels.ts, imeInput.ts, SourcePreview.tsx
-        /chat : 에이전트 대화(ChatView.tsx, Message.tsx, PermissionDialog.tsx, Composer.tsx, StartPanel.tsx, ModelPicker.tsx, markdown.ts, diff.ts, attachments.ts)
+        /chat : 에이전트 대화(ChatView.tsx, Message.tsx, PermissionDialog.tsx, QuestionSheet.tsx, Composer.tsx, StartPanel.tsx, ModelPicker.tsx, markdown.ts, diff.ts, attachments.ts)
+        /preview : 미리보기 분할 패널(PreviewSplit.tsx)과 웹·폴더·코드·3D 모델 보기(WebView.tsx, FolderView.tsx, CodePreview.tsx, ModelViewport.tsx), 북마크 메뉴(BookmarkMenu.tsx)
         /terminal : 터미널 탭 화면(TerminalSurface.tsx)
         /grid : 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
         /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, agentRegistry.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts)
@@ -42,11 +47,11 @@
         /document : 문서·코드·카탈로그 편집(Document.tsx, Code.tsx, Catalog.tsx, askAi.ts)
         /exportDialog : 내보내기 사전 진단 및 일괄 쓰기(ExportDialog.tsx, target.ts)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, models.ts, routingSample.ts)
-    /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx)
+    /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)
     /screens/settings : 설정 다이얼로그 진입(openSettings.ts)
     /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인·기기 관리 다이얼로그(openRemote.ts)
     /shared : 2개 이상 화면·섹션이 공유하는 자산
-        /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, Tooltip)
+        /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip)
         /state : 앱 전역 설정 스토어(settings.ts)
         /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, dialogs/{index,shared,settings,quota,remote,install}.ts, menus/)
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
@@ -60,8 +65,9 @@
 /docs : 프로젝트 문서들
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
     /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
-    /xhana-next.md : 다음 단계 명세(작업 예약 `xhana schedule`·역할별 완료 알림), 구현 후 삭제
+    /xhana-next.md : 다음 단계 명세(작업 예약 `xhana schedule`), 구현 후 삭제
+    /todo.md : 할 일 목록
+    /acp-rust-sdk-reference.md : ACP Rust SDK 참고
     /ui : 프론트엔드 메타 헌법서
         /UI-Architecture.md : FSA 대칭 UI 아키텍처·Solid 2.0 제약·스타일링·프리즈 진단 단일 문서
     /INDEX.md : 본 문서
-    /project.md : 전체 프로젝트 지시사항

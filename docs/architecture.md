@@ -113,6 +113,35 @@
 | 6-6 | `app → loom_file::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.loom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
 | 6-6 | `app → Sessions::mentions + loom_file::terminal_link` | `agent_link`: 세션 대화에 나온 링크·경로만 웹 브라우저로 열거나 소스 미리보기(최대 2 MiB) |
 
+#### xhana 배선
+
+설계 방향:
+* **점진적 문서 공개.** AI의 컨텍스트를 아끼는 것이 이 앱의 존재 이유다. 스킬 베이크가 노드로 라우팅한 문서로 CLI 명령을 공개하고, 필요한 정보는 필요한 에이전트만 받는다.
+* **주입은 아주 작다.** 좌석 주소는 짧은 과일 이름이고, 시스템이 에이전트에게 넣는 글은 진입 머리말과 편지 머리말뿐이다.
+* **CLI 명령은 원소다.** 에이전트가 길게 할 일을 한 줄로 처리한다. 수직 계층이 없다: 워커든 오케스트레이터든 자기에게 공개된 스킬의 명령을 쓸 뿐이다.
+* **앱은 명령에 연결된 기능을 부르고, 보여주거나 예약한다.** 그 이상의 판단을 앱이 하지 않는다.
+* **미출시 앱이다.** 마이그레이션·호환 코드를 넣지 않는다.
+
+방향마다 타입 하나, 경로 하나다. 공통 배선은 한 번 만들고 모두가 지나며, 새 기능은 타입에 변형 하나·표에 행 하나로 얹는다.
+
+| 방향 | 유일한 타입 | 유일한 경로 | 새 기능이 더하는 것 |
+| --- | --- | --- | --- |
+| 에이전트 → 시스템 | `XhanaVerb`(명령 표 `XHANA`, 거절 표 `XHANA_ERRORS`, `core/contract`) | CLI 공통 파서 → 호스트 호출 → `app/host/src/xhana.rs`의 갈래 하나 → `Sessions` 메서드 하나 | 표에 행 하나, 갈래에 한 줄, 인자 구조체 하나(일치 테스트 `every_command_in_the_table_reads_into_its_arguments`에 한 줄) |
+| 시스템 → 에이전트(글) | `Origin`(`agent_session/src/entry.rs`) | `Inner::brief`(진입 머리말) + `Inner::frame`(편지 머리말), `agent_session/src/lib.rs` | `Origin` 변형 하나와 `kind`·`from`·`label`에 한 줄씩 |
+| 시스템 → 사용자 · 다른 모듈 | `SessionFact`(`core/contract`, 소유 `agent_session`) | `Sessions::new`의 `hear(tab, fact)` → app이 `Push::hear`에 잇는다(위 6-6) | 변형 하나, 내보내는 곳 한 곳, `Push::hear`의 match 한 줄 |
+| 좌석 자리(동기 질의) | 계약 `SeatPlaces`(소유·구현 `loom_workspace::Seats`) | `Sessions::set_places`로 한 번 주입(6-1), `open_seat`·`close_seat`만 쓴다 | 메서드 인자 하나 |
+| 시스템 → 에이전트(설정) | ACP 세션 설정(`mode` 등, policy) | 세션이 열릴 때 `agent_session` | — |
+| 사용자 → 에이전트 | 프롬프트, 질문지 답, 권한 답 | UI 명령 → `agent_session` | — |
+
+규칙:
+* **갈래 하나 = 모듈 호출 하나.** `xhana.rs`·`commands.rs`의 갈래는 인자를 타입으로 읽고, 모듈 메서드 하나를 부르고, 답을 그대로 돌려준다. 여러 모듈을 차례로 부르거나, 실패하면 되돌리거나, 조건으로 고르는 일은 모듈의 것이다(5-2).
+* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + 게시된 진입 경로, `role`, `Your address`)과 편지 머리말(`[xhana <kind>]`, `Your address`, `<label>: <from>`)을 `agent_session`이 데이터로 만든다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
+* **사실과 변경 신호는 다르다.** `wake(tab)`은 "다시 읽어라"(33 ms마다 올 수 있는 고빈도 신호), `SessionFact`는 "이 일이 있었다"(저빈도, 6-8)다. 둘을 섞지 않는다.
+* **해석은 듣는 쪽이 한다.** `agent_session`은 사실만 내보내고, 어떤 알림을 언제 보낼지는 push가 정한다. 알림 페이로드는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다).
+* **동기로 답이 필요한 것은 계약, 일어난 일은 사실.** 좌석 탭이 생겨야 세션을 열 수 있으므로 자리는 계약으로 묻고, 실패하면 `open_seat` 안에서 되돌린다. 몰라도 진행되는 것만 사실로 보낸다.
+* **사람이 결정할 일은 사람 쪽으로만 간다.** 권한 요청과 질문지는 세션 상태(UI)와 `WaitingOnUser`(push)로만 나가고, 편지로 에이전트에게 보내지 않는다. 루트에게 가는 중단 보고(`[xhana notice]`)는 오류·종료만 알리며, 루트는 대기 상태를 `peers`·`peek`로 본다.
+* **권한 요청에는 사람만 답한다.** 앱이 자동으로 승인하지 않고, 에이전트가 다른 에이전트의 권한 요청에 답하는 명령도 없다. 덜 묻게 하는 것은 에이전트 자체의 `mode`(설정 `agents.permissionMode`)의 몫이다.
+
 #### 원격 접근 · 푸시 알림
 
 | 채널 | 연결 | 동작 및 제약 |
@@ -254,7 +283,7 @@
 
 ### 모바일 원격 (PWA)
 
-데스크톱 앱과 원격 접근이 활성화된 상태에서 휴대폰 브라우저로 접속한다(별도 모바일 앱·네이티브 빌드 없음; 같은 tailnet 브라우저 접속 기준).
+데스크톱 앱과 원격 접근이 활성화된 상태에서 휴대폰 브라우저로 접속한다(별도 모바일 앱·네이티브 빌드 없음). 연결은 Private Connect(같은 tailnet) 또는 Easy Connect(WebRTC)다(§7)..
 
 | 브라우저 | 지원 수준 | 홈 화면 추가 |
 | --- | --- | --- |
@@ -300,20 +329,38 @@
 ```json
 {
   "version": 1,
-  "chat": { "historyLines": 5000 },
+  "chat": { "historyLines": 20000 },
   "usage": { "showUsed": false },
   "terminal": { "rows": 70 }
 }
-
 ```
+
+키·기본값·한도의 정본은 `loom_policy::KEYS`, 화면 문구는 `ui/shared/settingsCatalog.ts`다.
 
 | 키 | 타입 | 기본값 | 한도 | 적용 대상 |
 | --- | --- | --- | --- | --- |
-| `chat.historyLines` | 정수 | `5000` | `500~100000` | 세션별 채팅 기록 보관 줄 수(초과 시 오래된 턴부터 삭제) |
-| `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
-| `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
+| `appearance.textSize` | 정수 | `1` | `0~3` | 글자·아이콘 크기 단계 |
+| `appearance.highContrast` | 불리언 | `false` | — | 글자를 선명하게(고대비) |
+| `appearance.reduceMotion` | 불리언 | `false` | — | 화면 전환·버튼 효과 감소(OS의 동작 줄이기도 따름) |
+| `chat.historyLines` | 정수 | `20000` | `500~100000` | 세션별 채팅 기록 보관 줄 수(초과 시 오래된 턴부터 삭제) |
+| `chat.showInputTokens` · `chat.showOutputTokens` · `chat.showCacheHit` | 불리언 | `true` | — | 응답 아래 입력·출력 토큰 수, KV 캐시 적중률 |
+| `chat.showTimestamp` | 불리언 | `false` | — | 응답 아래 응답 시각 |
+| `chat.foldThought` · `chat.foldRead` · `chat.foldSearch` · `chat.foldEdit` · `chat.foldExecute` · `chat.foldOther` | 불리언 | `true`(접음) | — | 생각과 도구 종류별(읽기·검색·수정·실행·기타) 호출을 접어서 보일지 |
 | `links.webInBrowser` | 불리언 | `false` (미리보기) | — | 채팅·터미널 웹 주소 클릭 시 여는 곳. Ctrl+클릭은 반대 |
+| `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
+| `usage.autoPoll` | 불리언 | `true` | — | 에이전트 사용량 주기 조회 |
+| `usage.activePollMinutes` | 정수(분) | `2` | `2~60` | 활동 중 조회 간격 |
+| `usage.idlePollMinutes` | 정수(분) | `20` | `2~240` | 활동이 없을 때 조회 간격 |
 | `agents.permissionMode` | 에이전트별 낱말 `{ "<agent>": "<mode>" }` | `{ "antigravity": "auto" }` | 낱말 128바이트 | 세션이 열릴 때 들어갈 권한 모드(에이전트 자신의 `mode` 옵션 값). `""`·없음은 에이전트 자체 기본값. 파일 항목이 기본값 위에 하나씩 얹히고, 저장은 이름 붙인 에이전트만 바꾼다 |
+| `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
+| `terminal.fontSize` | 정수(px) | `14` | `10~32` | 터미널 글자 크기 |
+| `terminal.lineHeight` | 정수(%) | `160` | `100~250` | 글자 크기에 대한 줄 높이 비율 |
+| `notifications.quotaReset` | 불리언 | `true` | — | 사용 한도 해제 알림 |
+| `notifications.taskComplete` | 불리언 | `false` | — | 턴 완료 알림(좌석은 역할의 `notifyDone`이 켜진 것만, 좌석 없는 세션은 전부) |
+| `notifications.waitingOnUser` | 불리언 | `true` | — | 권한 요청·질문지로 답을 기다리기 시작할 때 알림(대기마다 한 번) |
+| `notifications.quietHours` | 불리언 | `false` | — | 방해 금지 시간 사용 |
+| `notifications.quietStart` · `notifications.quietEnd` | 정수(자정부터 분) | `1320` · `480` | `0~1439` | 방해 금지 시작·끝(기본 22:00~08:00, 자정을 넘을 수 있음) |
+| `notifications.tzOffset` | 정수(분 + 720) | `720` (UTC+0) | `0~1560` | 방해 금지 시간을 읽을 UTC 오프셋. UI가 기기 시간대로 채운다 |
 
 ### 화면 렌더링 및 상호작용 규칙
 
@@ -411,17 +458,3 @@
 * **비활성 정리:** Private Connect 해제 시 Tailscale 연결 종료, Easy Connect 해제 시 Peer 연결·티켓 제거, 둘 다 해제 시 코드·대기 요청 전체 삭제.
 * **홈 화면 추가 유도:** 등록 기기가 설치 앱 밖의 브라우저 탭으로 접속하면 설치 다이얼로그를 표시한다(Chromium은 설치 이벤트 존재 시 버튼, iOS는 수동 절차, 30일 재표시 억제, "나중에" 선택 시 설정→모바일 경로 안내). 설치 앱·데스크톱 창에서는 띄우지 않는다.
 * **Web Push 알림:** 설정의 "알림" 섹션에서 기기는 구독 활성화(권한 요청 및 데스크톱 VAPID 공개키 등록·교체)와 자기 기기 시험 전송을, 데스크톱은 전체 활성 기기 시험 전송을 제공한다. `public/sw.js`가 알림 코드를 문구로 렌더링하며(잠금 화면 민감 내용 미노출) 클릭 시 앱을 연다. iOS/iPadOS는 홈 화면 추가 앱(16.4+)에서만 수신한다.
-
-
-
----
-
-### 정리 과정에서 수정한 오타 및 확인 필요 항목
-
-원문의 기술적 사실·수치·제약은 누락 없이 유지하면서 문장 구조와 용어만 실무 문서 톤으로 다듬었습니다. 작업 중 명백한 마크다운 깨짐만 바로잡았고, 내용 판단이 필요한 항목은 원문 그대로 두었으니 확인해 보세요.
-
-* **바로잡은 마크다운 오타 (2건):** §1 `agent*catalog`·`. * - : /` → `agent_catalog`·`. _ - : /`, §2 `interactions/menus/index.ts` 행의 이스케이프 누락 파이프 ``|`` → `\|`.
-* **원문 유지(추후 확인 권장 3건):**
-1. §2에 언급된 `appearance.reduceMotion`이 §5 `settings.json` 예시와 키 표에 빠져 있습니다.
-2. §3 모바일 원격 설명이 아직 Tailscale(같은 tailnet) 기준만 적혀 있어 §7의 Easy Connect 경로와 톤을 맞추면 좋습니다.
-3. §5는 PTY 크기가 설정 변경 시에만 바뀐다고 되어 있는데, §7 입력 주도권 예외에는 `(크기 조절 제외)`가 남아 있습니다.

@@ -636,7 +636,7 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_peers",
         args: &[],
         usage: "xhana peers",
-        summary: "Your address and role, and the seats you may talk to: address, role, state, turnarounds left.",
+        summary: "Your address and role, and the seats you may talk to: address, role, state, queued letters, context use from 50%.",
     },
     XhanaVerb {
         word: "request",
