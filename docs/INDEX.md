@@ -45,7 +45,7 @@
         /inspector : 선택 노드 속성·통신·스크립트 편집(Inspector.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx, Scripts.tsx)
         /document : 문서·코드·모델 노드 편집(Document.tsx, Code.tsx, RoleModels.tsx)
         /exportDialog : 내보내기 사전 진단 및 일괄 쓰기(ExportDialog.tsx, target.ts)
-        /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, models.ts, words.ts). words.ts는 `{text, en}` 필드의 표시 글과, 글이 바뀌면 `en`을 지우는 `rewrite`
+        /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, words.ts). words.ts는 `{text, en}` 필드의 표시 글과, 글이 바뀌면 `en`을 지우는 `rewrite`
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)
     /screens/settings : 설정 다이얼로그 진입(openSettings.ts)
     /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인·기기 관리 다이얼로그(openRemote.ts)
@@ -56,7 +56,7 @@
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeLabels.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
-    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, bundle.ts, external.ts, files.ts, usage.ts)
+    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, bundle.ts, external.ts, files.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)

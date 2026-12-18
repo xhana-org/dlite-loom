@@ -33,7 +33,6 @@ fn done<T: Serialize, E: Serialize>(result: Result<T, E>) -> Answer {
 }
 
 /// Model key ("provider/model/effort") → recently written "when to use" notes.
-type UsageHistory = std::collections::BTreeMap<String, Vec<String>>;
 
 #[derive(Deserialize)]
 struct Tab {
@@ -117,8 +116,8 @@ struct SaveLayout {
 }
 
 #[derive(Deserialize)]
-struct History {
-    history: UsageHistory,
+struct Keys {
+    keys: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -534,11 +533,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
             ok((revision, publishable))
         }
-        "usage_history" => done(core.data().access(Record::ModelUsage, loom_file::read_app_json::<UsageHistory>)),
-        "save_usage_history" => {
-            let history = args::<History>(a)?.history;
-            done(core.data().access(Record::ModelUsage, |path| loom_file::write_app_json(path, &history)))
-        }
 
         "terminal_start" => {
             let a: Start = args(a)?;
@@ -579,6 +573,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
 
         "agent_registry" => agent_registry(core),
+        "model_keys" => ok(core.agents.model_keys(&args::<Keys>(a)?.keys)),
         // A new conversation in the tab, working in its workspace's folder.
         "agent_start" => {
             let a: AgentStart = args(a)?;

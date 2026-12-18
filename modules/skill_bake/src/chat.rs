@@ -24,7 +24,7 @@ pub fn chat_roles(p: &Project) -> Vec<ChatRole> {
         if key.is_empty() || roles.iter().any(|r| r.key == key) {
             continue;
         }
-        let models = crate::wiring::checked(p, role);
+        let models = p.checked(role, crate::model::Words::written);
         let name = role.name.text.trim();
         roles.push(ChatRole { key: key.to_owned(), name: if name.is_empty() { key } else { name }.to_owned(), models });
     }

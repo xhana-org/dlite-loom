@@ -221,15 +221,15 @@ pub fn access(name: &str) -> Option<Access> {
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
         "templates" | "graph_rules" | "seed_words" | "default_preset" | "bake" | "chat_roles" | "plan_export" | "default_message_directory"
-        | "load_layout" | "load_preset" | "usage_history" | "terminal_frame"
+        | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
-        | "agent_registry" | "agent_chat"
+        | "agent_registry" | "model_keys" | "agent_chat"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_schedule_reset" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
-        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "save_usage_history"
+        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"

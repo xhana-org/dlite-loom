@@ -58,16 +58,32 @@ pub const WAKE: &str = "Continue where you left off.";
 pub const MAX_QUEUE: usize = 64;
 /// Readers hear of changes at most this often.
 const FLUSH: Duration = Duration::from_millis(33);
-/// How often the turn in progress is saved while it grows.
-/// The setting a seat's effort goes in, matched as any setting is: by an option's id or its category.
+/// The settings a seat's model and effort go in, matched as any setting is: by an option's id or its category.
+const MODEL: &str = "model";
 const EFFORT: &str = "thought_level";
 
-fn is_effort(option: &OptionInfo) -> bool {
-    option.id == EFFORT || option.category.as_deref() == Some(EFFORT)
+fn is_option(option: &OptionInfo, name: &str) -> bool {
+    option.id == name || option.category.as_deref() == Some(name)
+}
+
+/// A model key as a seat would open on it: the agent, model and effort (none of them when the agent
+/// is not one the app runs or the model is empty), and whether the agent lists that model and effort
+/// as it last reported them. An agent that has reported no list offers whatever is asked of it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct ModelKey {
+    pub key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    pub offered: bool,
 }
 
 /// The option category of an agent's permission mode (ACP session config `mode`).
 const MODE: &str = "mode";
+/// How often the turn in progress is saved while it grows.
 const PENDING_EVERY: Duration = Duration::from_secs(1);
 
 /// What the user sends: text, and files the agent reads by path.
@@ -335,19 +351,40 @@ where
     /// efforts, or when the agent has reported none yet; otherwise it belongs to the model, whose
     /// own name may hold a `/`.
     pub(crate) fn split_model_key(&self, key: &str) -> Option<(String, String, Option<String>)> {
+        self.split_key(key, &self.cached_options())
+    }
+
+    fn split_key(&self, key: &str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(String, String, Option<String>)> {
         let (agent, rest) = key.split_once('/')?;
         if !self.runtime.knows(agent) || rest.trim().is_empty() {
             return None;
         }
         let Some((model, effort)) = rest.rsplit_once('/') else { return Some((agent.into(), rest.into(), None)) };
-        let options = self.cached_options().remove(agent).unwrap_or_default();
-        let efforts = options.iter().find(|o| is_effort(o)).map(|o| &o.choices);
+        let efforts = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, EFFORT))).map(|o| &o.choices);
         let is_effort = efforts.is_none_or(|choices| choices.iter().any(|c| c.value == effort));
         Some(if is_effort && !model.is_empty() && !effort.is_empty() {
             (agent.into(), model.into(), Some(effort.into()))
         } else {
             (agent.into(), rest.into(), None)
         })
+    }
+
+    /// Each key as a seat would open on it, by the one rule `xhana open` uses: the model dialog reads
+    /// its keys here rather than splitting them itself.
+    pub fn model_keys(&self, keys: &[String]) -> Vec<ModelKey> {
+        let options = self.cached_options();
+        keys.iter().map(|key| {
+            let parts = self.split_key(key.trim(), &options);
+            let offered = parts.as_ref().is_some_and(|(agent, model, effort)| {
+                let listed = |name: &str, value: &str| {
+                    let option = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, name)));
+                    option.is_none_or(|o| o.choices.is_empty() || o.choices.iter().any(|c| c.value == value))
+                };
+                listed(MODEL, model) && effort.as_deref().is_none_or(|e| listed(EFFORT, e))
+            });
+            let (agent, model, effort) = parts.map_or((None, None, None), |(a, m, e)| (Some(a), Some(m), e));
+            ModelKey { key: key.clone(), agent, model, effort, offered }
+        }).collect()
     }
 
     /// Stops offering a value the user typed in for an agent's option.

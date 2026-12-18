@@ -102,6 +102,10 @@ export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
 
 export const loadRegistry = () => call<Registry>("agent_registry");
+/** A model key as a seat would open on it, read by agent_session: no parts when the app does not run
+ * the agent or the model is empty; `offered` when the agent lists them as it last reported. */
+export type ModelKey = { key:string; agent?:string; model?:string; effort?:string; offered:boolean };
+export const modelKeys = (keys:string[]) => call<ModelKey[]>("model_keys",{keys});
 export const refreshAgentOptions = (agent?:string, directory?:string|null) =>
   call<Registry>("agent_refresh_options",{agent:agent||undefined,directory:directory??undefined});
 export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-registry-changed",changed);

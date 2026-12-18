@@ -327,7 +327,7 @@ where
         let places = lock(&self.places).clone().ok_or("FULL")?;
         let place = places.place(&group, &a.role)?;
         let choice = |value: String| OptionValue::Choice(value);
-        let mut settings = vec![Setting { option: "model".into(), value: choice(model) }];
+        let mut settings = vec![Setting { option: crate::MODEL.into(), value: choice(model) }];
         settings.extend(effort.map(|e| Setting { option: crate::EFFORT.into(), value: choice(e) }));
         let seating = Seating { preset, role: a.role.clone(), group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());

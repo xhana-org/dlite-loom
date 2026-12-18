@@ -20,11 +20,12 @@ export function choiceName(option:ConfigOption|undefined, value:string){
 }
 
 /** A row's name, with its memo when it is marked and a checkbox in check mode. */
-function Leaf(props:{name:string; memo:string|undefined; box:boolean}){
+/** A row's text; its box shows only on a row that is a checkbox. */
+function Leaf(props:{name:string; memo:string|undefined}){
   return <>
     <span class={css.name}>{props.name}</span>
     <Show when={props.memo}><span class={css.memo}>{props.memo}</span></Show>
-    <Show when={props.box}><span class={css.box} aria-hidden="true"><Check/></span></Show>
+    <span class={css.box} aria-hidden="true"><Check/></span>
   </>;
 }
 
@@ -109,7 +110,7 @@ export function ModelPicker(props:{
     return choices;
   };
   /** The marked leaves as their parts. */
-  const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>{const p=pickedOf(key,props.options);return p?[p]:[]}));
+  const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>pickedOf(key)??[]));
   const families=createMemo(()=>listed(modelOption(),[family()||(props.picked.agent===provider()?props.picked.model:undefined),
     ...marked().filter(p=>p.agent===provider()).map(p=>p.model)]));
   const efforts=createMemo(()=>listed(effortOption(),[props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined,
@@ -118,7 +119,13 @@ export function ModelPicker(props:{
   const modelIsLeaf=()=>!effortOption();
   const leaf=(model:string, effort="")=>modelKey({agent:provider()??"",model,effort});
   const memo=(key:string)=>props.marks?.get(key);
-  const ticked=(key:string)=>props.toggle?(memo(key)===undefined?"false":"true"):undefined;
+  /** The leaf a row stands for: an effort, or a model of an agent that has no effort. */
+  const leafOf=(model:string, effort?:string)=>effort!==undefined||modelIsLeaf()?leaf(model,effort??""):undefined;
+  /** A row's state, in one place: with `toggle` a leaf is a checkbox over `marks`; otherwise the row
+   * is lit where the picker stands. */
+  const rowState=(key:string|undefined, here:boolean)=>props.toggle
+    ?(key===undefined?{}:{role:"checkbox" as const,"aria-checked":memo(key)===undefined?"false" as const:"true" as const})
+    :{"aria-current":here?"true" as const:undefined};
   /** A model row is marked when it, or one of its efforts, is. */
   const modelMarked=(model:string)=>marked().some(p=>p.agent===provider()&&p.model===model);
   const name=(key:string)=>props.agents.find(a=>a.key===key)?.name??key;
@@ -128,28 +135,28 @@ export function ModelPicker(props:{
     setFamily(()=>undefined);
     setStage(()=>0);
   }
-  function openModel(model:string){
-    if(props.toggle&&modelIsLeaf()){setFamily(()=>model);props.toggle(leaf(model));return}
-    setFamily(()=>model);
-    setRefused(()=>"");
-    setStage(()=>1);
-  }
   /** Typing goes on in the next input line: provider → its model → that model's effort. */
   function typeNext(step:string){
     requestAnimationFrame(()=>dialog.querySelector<HTMLInputElement>(`input[data-step="${CSS.escape(step)}"]`)?.focus({preventScroll:true}));
   }
-  /** The effort pane is the one place a choice applies: picking an effort closes the picker. */
-  async function chooseEffort(effort:string){
-    const agent=provider(), model=family();
-    if(agent===undefined||model===undefined)return;
-    if(props.toggle){props.toggle(leaf(model,effort));return}
+  /** A row pressed. With `toggle` a leaf is checked or unchecked and nothing closes; otherwise a
+   * model opens its efforts, and an effort is the one place a choice applies: picking it closes the picker. */
+  async function press(model:string, effort?:string){
+    const agent=provider();
+    if(agent===undefined)return;
+    setFamily(()=>model);
+    const key=leafOf(model,effort);
+    if(props.toggle&&key){props.toggle(key);return}
+    setRefused(()=>"");
+    if(effort===undefined){setStage(()=>1);return}
     const problem=await props.pick?.({agent,model,effort});
     if(problem)setRefused(()=>problem);
     else dialog.close();
   }
   /** Enter in the effort line: a typed effort applies; nothing typed runs the model at the agent's own effort. */
   async function typedEffort(effort:string){
-    await chooseEffort(effort?resolveChoice(effortOption(),effort):"");
+    const model=family();
+    if(model!==undefined)await press(model,effort?resolveChoice(effortOption(),effort):"");
   }
   function place(){
     const rect=props.anchor().getBoundingClientRect();
@@ -231,12 +238,10 @@ export function ModelPicker(props:{
               <For each={families()} keyed={c=>c.value}>{m=>
                 <li class={css.item}>
                   <button class={css.row} disabled={props.disabled} data-tip={m().description}
-                    data-focused={!props.toggle&&family()===m().value?"yes":undefined}
+                    {...rowState(leafOf(m().value),family()===m().value)}
                     data-marked={modelMarked(m().value)?"yes":undefined}
-                    role={props.toggle&&modelIsLeaf()?"checkbox":undefined}
-                    aria-checked={modelIsLeaf()?ticked(leaf(m().value)):undefined}
-                    onClick={()=>openModel(m().value)}>
-                    <Leaf name={m().name} memo={modelIsLeaf()?memo(leaf(m().value)):undefined} box={!!props.toggle&&modelIsLeaf()}/>
+                    onClick={()=>void press(m().value)}>
+                    <Leaf name={m().name} memo={modelIsLeaf()?memo(leaf(m().value)):undefined}/>
                   </button>
                   <Show when={m().custom&&modelOption()?.choices?.some(c=>c.value===m().value)}>
                     <button class={css.icon} aria-label={m().name+" 빼기"} disabled={props.disabled}
@@ -245,7 +250,7 @@ export function ModelPicker(props:{
                 </li>}
               </For>
               <AddLine label="모델명 입력" step="model" disabled={props.disabled} add={async model=>{
-                openModel(resolveChoice(modelOption(),model));
+                await press(resolveChoice(modelOption(),model));
                 typeNext("effort");
               }}/>
             </ul>}
@@ -257,12 +262,10 @@ export function ModelPicker(props:{
               <For each={efforts()} keyed={c=>c.value}>{e=>
                 <li class={css.item}>
                   <button class={css.row} disabled={props.disabled} data-tip={e().description}
-                    aria-current={!props.toggle&&isPicked(e().value)?"true":undefined}
+                    {...rowState(leaf(family()!,e().value),isPicked(e().value))}
                     data-marked={memo(leaf(family()!,e().value))!==undefined?"yes":undefined}
-                    role={props.toggle?"checkbox":undefined}
-                    aria-checked={ticked(leaf(family()!,e().value))}
-                    onClick={()=>void chooseEffort(e().value)}>
-                    <Leaf name={e().name} memo={memo(leaf(family()!,e().value))} box={!!props.toggle}/>
+                    onClick={()=>void press(family()!,e().value)}>
+                    <Leaf name={e().name} memo={memo(leaf(family()!,e().value))}/>
                   </button>
                   <Show when={e().custom&&effortOption()?.choices?.some(c=>c.value===e().value)}>
                     <button class={css.icon} aria-label={e().name+" 빼기"} disabled={props.disabled}

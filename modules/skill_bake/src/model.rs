@@ -1,5 +1,6 @@
 //! The pipeline graph as the editor sends it: nodes, edges and scripts, and the lookups every part
 //! of baking shares.
+use loom_contract::RoleModel;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -39,6 +40,11 @@ impl Words {
     /// What bakes: the English translation where there is one, else the text itself.
     pub fn baked(&self) -> &str {
         self.en.as_deref().filter(|en| !en.trim().is_empty()).unwrap_or(&self.text)
+    }
+
+    /// What the user reads: the text as they wrote it.
+    pub(crate) fn written(&self) -> &str {
+        &self.text
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -110,9 +116,16 @@ impl Project {
         self.children(role, "Model").filter(move |_| role.kind == "Role")
     }
 
-    /// The models checked for a role, each with the model node that holds it.
-    pub(crate) fn role_models<'a>(&'a self, role: &'a Node) -> impl Iterator<Item = (&'a Node, &'a ModelEntry)> + 'a {
-        self.docked_models(role).flat_map(|n| n.models.iter().map(move |m| (n, m)))
+    /// The models checked for a role, each with its memo as `face` reads it: the user's text where the
+    /// user reads it, `Words::baked` in the documents an agent reads.
+    pub(crate) fn checked(&self, role: &Node, face: fn(&Words) -> &str) -> Vec<RoleModel<String>> {
+        self.docked_models(role)
+            .flat_map(|n| &n.models)
+            .map(|m| RoleModel {
+                key: m.key.trim().to_owned(),
+                when: Some(face(&m.when).trim()).filter(|w| !w.is_empty()).map(str::to_owned),
+            })
+            .collect()
     }
 }
 

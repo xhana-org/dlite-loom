@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub enum Record {
-    ModelUsage,
     Layouts,
     Window,
     QuotaView,
@@ -23,7 +22,6 @@ impl AppData {
     pub fn access<T>(&self, record: Record, operation: impl FnOnce(&Path) -> T) -> T {
         let name = match record {
             Record::Layouts => "layouts.json",
-            Record::ModelUsage => "model-usage.json",
             Record::Window => "window.json",
             Record::QuotaView => "quota-view.json",
             Record::AgentOptions => "agent-options.json",

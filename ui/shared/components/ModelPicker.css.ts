@@ -277,5 +277,6 @@ export const box = style({
   color: color.bg,
   selectors: { "[aria-checked=true] &": { background: color.accent, borderColor: color.accent } },
 });
+globalStyle(`${row}:not([role=checkbox]) ${box}`, { display: "none" });
 globalStyle(`${box} svg`, { width: "100%", height: "100%", strokeWidth: 3 });
 globalStyle(`${box}:not([aria-checked=true] *) svg`, { visibility: "hidden" });

@@ -1109,6 +1109,17 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert_eq!(s.status("t3").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
     until("model", || script.log().iter().any(|l| l == "set model=smart")).await;
     until("effort", || script.log().iter().any(|l| l.starts_with("set ") && l.ends_with("=high"))).await;
+    // The model dialog reads keys by the same rule, with whether the agent lists them as last reported.
+    let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "unknown/fast", "claude"].map(String::from).into();
+    let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.agent, k.model, k.effort, k.offered)).collect();
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(read, [
+        (some("claude"), some("smart"), some("high"), true),
+        (some("claude"), some("fast"), None, true),
+        (some("claude"), some("huge"), None, false),
+        (None, None, None, false),
+        (None, None, None, false),
+    ]);
     // Closing takes the tab away and ends the session; never the root or the caller itself.
     let at = opened.address.unwrap();
     assert_eq!(s.close_seat("w1", "apple"), Err(refused("ROOT")));

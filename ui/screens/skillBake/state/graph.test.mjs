@@ -346,16 +346,6 @@ test("area selection moves, cancels and removes nodes as one group", () => {
   assert.equal(s.project.nodes.length, 2);
 });
 
-import { remember } from "./models.ts";
-
-test("model notes are remembered most recent first, once each", () => {
-  let history = remember({}, "a", "one");
-  history = remember(history, "a", "two");
-  history = remember(history, "a", " one ");
-  assert.deepEqual(history.a, ["one", "two"]);
-  assert.equal(remember(history, "a", "  "), history);
-});
-
 test("a role holds one model node, any role, and a model's note goes with its check", () => {
   work.load(structuredClone(routing), "worker");
   assert.ok(work.dock("models", "worker", "lead", false, { x: 0, y: 0 }));

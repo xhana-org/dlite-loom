@@ -1,36 +1,18 @@
 import ListChecks from "@lucide/solid/icons/list-checks";
 import X from "@lucide/solid/icons/x";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { saveUsageHistory, usageHistory, type UsageHistory } from "../../../services/usage";
+import { createMemo, For, onSettled, Show } from "solid-js";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
-import { ensureRegistry, forget, offers, refreshOptions, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, forget, keyOf, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { hosts } from "../state/graph";
-import { remember } from "../state/models";
 import { shown } from "../state/words";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./RoleModels.css";
-
-// Notes written on checked models live in the app data folder and are offered again in every project.
-const [history, setHistory] = createSignal<UsageHistory>({});
-let loaded = false;
-function load() {
-  if (loaded) return;
-  loaded = true;
-  usageHistory().then((h) => setHistory(() => h), () => { loaded = false; });
-}
-function record(key: string, when: string) {
-  const current = history();
-  const next = remember(current, key, when);
-  if (next === current) return;
-  setHistory(() => next);
-  void saveUsageHistory(next).catch(() => {});
-}
 
 const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
 
 /** A model node: the models its role opens on, checked in the model dialog, each with a note on when it suits. */
 export function RoleModels() {
-  onSettled(() => { load(); void ensureRegistry(); });
+  onSettled(() => { void ensureRegistry(); });
   let button!: HTMLButtonElement;
   let open = () => {};
   const entries = () => w.node?.models ?? [];
@@ -39,8 +21,8 @@ export function RoleModels() {
     const id = w.node ? hosts(w.state.project, w.node.id)[0] : undefined;
     return w.state.project.nodes.find((n) => n.id === id);
   }, { name: "RoleModels.host" });
-  /** Until the agents are known, every key counts as offered. */
-  const offered = (key: string) => !registry() || offers(key, registry()!.agents, optionsOf);
+  /** Until agent_session has read the key, it counts as offered. */
+  const offered = (key: string) => keyOf(key)?.offered ?? true;
   return (
     <div class={css.paper}>
       <div class={css.stack}>
@@ -67,13 +49,9 @@ export function RoleModels() {
               {(m) => (
                 <li class={css.entry} data-offered={offered(m().key) ? "true" : "false"}>
                   <span class={css.key} data-tip={offered(m().key) ? undefined : "지금 이 모델을 제공하는 에이전트가 없습니다"}>{m().key}</span>
-                  <input class={css.descriptionInput} aria-label={m().key + " 메모"} list={"when-" + m().key}
+                  <input class={css.descriptionInput} aria-label={m().key + " 메모"}
                     placeholder="언제 쓰면 좋은지" value={shown(m().when)}
-                    onInput={(e) => w.modelWhen(m().key, e.currentTarget.value)}
-                    onChange={(e) => record(m().key, e.currentTarget.value)} />
-                  <datalist id={"when-" + m().key}>
-                    <For each={history()[m().key] ?? []}>{(t) => <option value={t} />}</For>
-                  </datalist>
+                    onInput={(e) => w.modelWhen(m().key, e.currentTarget.value)} />
                   <button class={css.tool} type="button" aria-label={m().key + " 체크 해제"} onClick={() => w.toggleModel(m().key)}>
                     <X aria-hidden="true" />
                   </button>

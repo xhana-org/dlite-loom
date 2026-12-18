@@ -173,9 +173,9 @@
 | --- | --- | --- |
 | 6-1 | `skill_bake::inspect_files → FileProbe ← loom_file::NativeFiles` | 앱 주입. 절대 경로 파일 여부·확장자 분류·공용 경로 재사용 ID 판별 |
 | 6-6 | `app → loom_file + skill_bake::Document::validate` | 프리셋 하나 = `sources/presets/<key>.loom` 하나. `import_project`·`export_project`는 그 사본을 사용자 `.loom` 파일과 주고받을 뿐 파일 위치를 기억하지 않는다. `.loom`은 평문 YAML(맨 위 `version` 옆에 데이터 필드, 현재 버전만 읽고 씀, 빈 필드는 생략, `loom_file/src/loom_text.rs`가 씀: 한 줄 문자열은 항상 큰따옴표, 여러 줄은 `|` 블록, 주석 없음. 읽을 때 `|` 블록 밖의 따옴표 없는 값에 ` #`이 있거나 주석 줄이 있으면 조용히 잘리지 않게 `COMMENT`와 줄 번호로 거부)이며 `skill_bake::LoomFile`의 세 구역으로 쓴다: `definitions`(노드 `id`·`kind`·`name`, 캔버스에 선 노드만 좌표 `x`·`y`), `edges`(`links` 연결 + `stacked` 쌓기, 붙은 호스트마다 한 줄, 쌓인 노드는 좌표 없이 호스트와 순서만), `nodes`(id별 내용: 노드 필드 목록은 `model.rs`의 `Node` 한 벌이고, 파일은 그것을 직렬화해 정의·연결 필드와 빈 값을 뺀 것). 그 뒤 프로젝트 공용 `scripts`, 위에 `serial`(ID 카운터)·`messageDirectory`. 편집기와 호스트가 주고받는 `Document`는 노드 목록 모양 그대로이고(이름·경로·스택·연결·스크립트는 비어도 보내 편집기가 기본값을 채우지 않음) 파일로 오갈 때만 `Document::file`·`Document::open`이 바꾼다. 번역 대상(노드 이름·설명, 블록 본문, 자동 블록 설명)은 항상 `{text, en}` 맵(`text` 필수, 키는 둘뿐). 편집기 상태도 이 맵을 그대로 들고, 글을 고치는 곳(`rename`·`patch`·`updateBlock`)이 `text`가 바뀐 필드의 `en`을 지운다(`words.ts`의 `rewrite`). 앱 기본 파이프라인은 `skill_bake/default.<언어>.loom` 중 설정 `language`의 것(없으면 첫 번째), 저장된 프리셋이 없을 때와 새 파이프라인이 연다 |
-| 6-6 | `app → skill_bake` (`templates`·`seed_document`·`graph_rules`·`bake`) | 노드 기본 본문, 가져온 문서·프리셋 시드(`seed_documents`), 쌓기·연결 규칙(`graph_rules`), 단건 베이크(`bake`: 역할 스택 스킬은 참조 문서, 문서·모델의 docked 스크립트는 선택 항목 반영, 모델에 쌓인 스크립트는 그 모델을 쌓은 역할 문서에 반영. 모델 노드는 자기를 쌓은 역할의 것이고 간선이 없다. 역할 A가 열 수 있는 역할(자기 자신 + 역할↔역할 통신 간선으로 이어진 역할, `wiring.rs`의 배선과 같은 판정) B마다 B에 체크한 모델 키와 메모(`when`의 bake 문구, 비면 키만)가 A 문서의 `models` 블록에 들어간다. 같은 키·메모는 관계표 `xhana.json`의 `models`에도 실려, 좌석의 askuser 모델 단계가 읽는다) |
+| 6-6 | `app → skill_bake` (`templates`·`seed_document`·`graph_rules`·`bake`) | 노드 기본 본문, 가져온 문서·프리셋 시드(`seed_documents`), 쌓기·연결 규칙(`graph_rules`), 단건 베이크(`bake`: 역할 스택 스킬은 참조 문서, 문서·모델의 docked 스크립트는 선택 항목 반영, 모델에 쌓인 스크립트는 그 모델을 쌓은 역할 문서에 반영. 모델 노드는 자기를 쌓은 역할의 것이고 간선이 없다. 역할 A가 열 수 있는 역할(자기 자신 + 역할↔역할 통신 간선으로 이어진 역할, `wiring.rs`의 배선과 같은 판정) B마다 B에 체크한 모델 키와 메모가 A 문서의 `models` 블록에 들어간다. 키·메모는 `Project::checked` 한 곳에서 꺼내고, 메모를 어느 쪽 글로 읽을지만 다르다: 구운 문서는 bake 문구(`Words::baked`, 비면 키만), 관계표 `xhana.json`의 `models`(좌석의 askuser 모델 단계가 읽음)와 편집기는 사용자가 쓴 `text`) |
 | 6-6 | `app → loom_file::dropped_documents` | `import_documents`: 터미널 외 영역(편집 화면·타이틀바) 드롭 Markdown/YAML 읽기(최대 32개·2 MiB) |
-| 6-6 | `app → AppData + loom_file` (부가 JSON) | `usage_history`·`save_usage_history`(`model-usage.json`: 모델 키별 최근 메모), `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |
+| 6-6 | `app → AppData + loom_file` (부가 JSON) | `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |
 | 6-6 / 6-3 | `app / skill_bake → loom_file + storage_io::default_message_directory` | 프로젝트 공용 `messageDirectory` 선택(미지정 시 `TEMP/xhana.dliteloom/`). 통신 항목의 파일 포맷에 경로 주입(`inline`이면 경로 생략) |
 | 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`·`import_script`(로컬 스크립트 선택·UTF-8 본문 가져오기), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
 | 6-6 | `app → skill_bake` (`plan_export`·`export_bundle`) `+ loom_file` | `plan_export`(모델·스크립트 노드 제외 문서 + 본문 있는 공용 스크립트 + `pipeline.loom` 경로·진단), `export_bundle`(동일 스냅샷 재검증 후 새 하위 폴더에 일괄 쓰기) |
@@ -233,7 +233,7 @@
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
 | `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
-| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도, 직접 입력; `marks`로 키와 메모 표시, `toggle`이면 끝 칸이 체크박스), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립·해석(`modelKey`·`pickedOf`는 agent_session `split_model_key`와 같은 규칙, `offers`) |
+| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도, 직접 입력; `marks`로 키와 메모 표시, `toggle`이면 끝 칸이 체크박스), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않고 호스트 `model_keys`가 돌려준 값을 키마다 한 번 받아 둔다(`keyOf`·`pickedOf`, 목록이 바뀌면 다시 받음) |
 | `shared/interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
 | `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구·터치 길게 누르기, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
 | `shared/interactions/menus/index.ts` · `items.ts` | 전체 우클릭 메뉴 블루프린트(그래프·터미널·사이드바·워크스페이스·탭 칩, `|` 구분선)와 단일 조립기 `assemble`, 항목 사전(`null` 생략) 및 `GRAPH_KEYS` |
@@ -261,7 +261,7 @@
 | `graph/Graph.tsx` · `Card.tsx` · `ports.ts` | 휠·핀치 확대, 다중 선택·이동, 스킬·모델·스크립트 쌓기/복사/공유 및 하위 스택 배치, 포트·곡선 연결·역할 간 평행 양방향 화살표·재연결, 네이티브 드롭 대상 선택 |
 | `inspector/Inspector.tsx` · `MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` · `Scripts.tsx` | 노드 이름·확장자, 역할 통신 언어·포맷·경로, 속성, 스크립트 등록·로컬 실행 |
 | `document/Document.tsx` · `Code.tsx` · `RoleModels.tsx` | 제목·설명·단락 편집, 블록뷰/미리보기, 사용자 언어·영어 번역 보기 전환, 코드 강조, 모델 노드(모델 창 체크로 키 추가, 키별 메모, 제공하는 에이전트가 없는 키는 흐리게) |
-| `state/workspaceStore.ts` · `graph.ts` · `session.ts` · `blocks.ts` · `models.ts` · `words.ts` · `layout.ts` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, 모델 파싱·직렬화, `.loom` 번역 맵 ↔ 편집기 문구 변환, 프리셋·좌표 복원. 기본 파이프라인은 `default_preset`으로 한 번 읽는다 |
+| `state/workspaceStore.ts` · `graph.ts` · `session.ts` · `blocks.ts` · `words.ts` · `layout.ts` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, `.loom` 번역 맵 ↔ 편집기 문구 변환, 프리셋·좌표 복원. 기본 파이프라인은 `default_preset`으로 한 번 읽는다 |
 | `exportDialog/ExportDialog.tsx` · `target.ts` | 내보내기 사전 진단, 편집 대상 이동, 내보내기 결과 표시 |
 
 #### Git · 설정
