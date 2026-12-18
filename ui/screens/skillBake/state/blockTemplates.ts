@@ -8,11 +8,6 @@ export function useTemplates(next: BlockTemplates) {
   setTemplates(() => next);
 }
 
-/** Whether an app-made block's heading follows the schema: empty or one of skill_bake's heading keys. */
-export function isHeadingKey(heading: string) {
-  return heading === "" || !!templates()?.headings.includes(heading);
-}
-
 /** The default blocks for a node, with empty text: every YAML document takes the `YamlEntry` layout. */
 export function defaultBlocksFor(kind: Kind, yaml = false): Block[] {
   const t = templates();

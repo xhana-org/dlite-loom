@@ -28,7 +28,7 @@ export const toggle = style({
     boxShadow: "inset 0 0 0 " + stroke[1] + " " + color.border,
     transition: `transform ${motion.duration.base} ${motion.ease.out}`,
   },
-  selectors: { "&[data-preview=true]::before": { transform: "translateX(100%)" } },
+  selectors: { "&[data-second=true]::before": { transform: "translateX(100%)" } },
 });
 globalStyle(toggle + " button[aria-pressed]", {
   background: "transparent",
@@ -38,7 +38,7 @@ globalStyle(toggle + " button[aria-pressed]", {
   fontWeight: font.weight.semibold,
   transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
 });
-globalStyle(toggle + "[data-preview] button[aria-pressed=true]", { color: neutral.text, background: "transparent" });
+globalStyle(toggle + "[data-second] button[aria-pressed=true]", { color: neutral.text, background: "transparent" });
 globalStyle(toggle + " button[aria-pressed]:hover", { color: neutral.text });
 globalStyle(toggle + "::before", { "@media": { [responsive.reducedMotion]: { transition: "none" } } });
 
@@ -46,6 +46,11 @@ globalStyle(toggle + "::before", { "@media": { [responsive.reducedMotion]: { tra
 const gutter = space[8];
 
 export const stack = style({
+  /** A fieldset, disabled while the English translation is shown. */
+  margin: 0,
+  padding: 0,
+  border: 0,
+  minWidth: 0,
   display: "grid",
   gap: space[3],
   paddingInline: gutter,
@@ -333,25 +338,11 @@ export const language = style({
   fontWeight: font.weight.medium,
 });
 
-export const importBox = style({
-  display: "grid",
-  gap: space[2],
-  marginBottom: space[4],
-  marginInline: gutter,
-  padding: space[3],
-  borderRadius: radius.md,
-  background: color.raised,
-  borderLeft: stroke[4] + " solid " + color.accent,
-});
+/** The translation stays readable while its fields are locked. */
+globalStyle(`${stack}:disabled :is(input, textarea)`, { color: neutral.text, cursor: "default" });
 
 export const errorText = style({
   color: color.danger,
   fontSize: font.size.xs,
 });
 
-export const importActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[0.5],
-  marginLeft: "auto",
-});

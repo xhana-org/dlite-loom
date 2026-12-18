@@ -10,11 +10,10 @@ import AlignLeft from "@lucide/solid/icons/text-align-start";
 import LetterText from "@lucide/solid/icons/text-initial";
 import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
-import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result, type SeedWords } from "../../../services/bake";
+import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result, type SeedWords, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import { defaultBlocksFor } from "../state/blockTemplates";
 import { instructionLabel } from "../state/blocks";
-import { buildAskAiPrompt } from "./askAi";
 import * as css from "./Document.css";
 import { Catalog } from "./Catalog";
 
@@ -42,8 +41,11 @@ function askWords() {
   wordsAsked = true;
   seedWords().then((d) => setLocales(() => d), () => { wordsAsked = false; });
 }
-/** The words in the document's language. */
-const words = (): SeedWords => locales()[w.state.lang] ?? { headings: {}, slotDescriptions: {} };
+/** Whether the editor shows the English translation in place of the user's language: a view only, never an edit. */
+const [english, setEnglish] = createSignal(false);
+const showingEnglish = () => english() && w.state.lang !== "en";
+/** The words in the language shown. */
+const words = (): SeedWords => locales()[showingEnglish() ? "en" : w.state.lang] ?? { headings: {}, slotDescriptions: {} };
 /** The words an app-made heading key shows; anything else (words from an older file) shows as written. */
 const headingText = (key: string) => words().headings[key] ?? key;
 
@@ -54,16 +56,17 @@ function Editor() {
   const entry = () => w.node?.kind === "Entry";
   const [result, setResult] = createSignal<Result | undefined>();
   const [error, setError] = createSignal("");
-  const [copied, setCopied] = createSignal(false);
-  const [importOpen, setImportOpen] = createSignal(false);
-  const [importText, setImportText] = createSignal("");
-  const [importError, setImportError] = createSignal("");
   const [dragFrom, setDragFrom] = createSignal<number | undefined>();
   const [dropAt, setDropAt] = createSignal<number | undefined>();
-  let fileInput: HTMLInputElement | undefined;
   let revision = 0;
 
   askWords();
+  /** The open node as the file holds it, read only while its translation is shown. */
+  const wire = createMemo(() => (showingEnglish() ? w.wireNode() : undefined));
+  /** A field's text in the language shown: the editor's own text, or the English the file holds for it. */
+  const text = (own: string, words: () => Words | undefined) => (showingEnglish() ? words()?.en ?? "" : own);
+  const wireBlock = (id: string) => wire()?.blocks?.find((b) => b.id === id);
+  const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
   const blocks = createMemo<Block[]>(() => {
     const n = w.node;
     if (!n) return [];
@@ -157,51 +160,22 @@ function Editor() {
     return () => { revision++; };
   });
 
-  async function copyForAi() {
-    const node = w.node;
-    if (!node) return;
-    try {
-      await navigator.clipboard.writeText(buildAskAiPrompt(node));
-      setCopied(() => true);
-      setTimeout(() => setCopied(() => false), 1500);
-    } catch {
-      setError(() => "클립보드에 복사하지 못했습니다.");
-    }
-  }
-
-  function applyImport() {
-    const issue = w.applyNodeJson(importText());
-    if (issue) {
-      setImportError(() => issue);
-      return;
-    }
-    setImportError(() => "");
-    setImportText(() => "");
-    setImportOpen(() => false);
-  }
-
-  async function loadJsonFile(file?: File) {
-    if (!file) return;
-    setImportText(() => "");
-    const text = await file.text();
-    setImportText(() => text);
-    setImportError(() => "");
-  }
-
   return <>
     <div class={css.bar}>
       <strong class={css.grow}>{w.node?.path}</strong>
       <Show when={error()}><span role="alert" class={css.errorText}>{error()}</span></Show>
       <Show when={!preview()}>
-        <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
-        <button type="button" onClick={() => void copyForAi()}>
-          {copied() ? "복사됨" : "AI에게 묻기"}
-        </button>
-        <button type="button" onClick={() => { setImportOpen((v) => !v); setImportError(() => ""); }}>
-          JSON 적용
-        </button>
+        <Show when={!showingEnglish()}>
+          <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
+        </Show>
+        <Show when={w.state.lang !== "en"}>
+          <div role="group" aria-label="표시 언어" class={css.toggle} data-second={english() ? "true" : "false"}>
+            <button aria-pressed={english() ? "false" : "true"} onClick={() => setEnglish(false)}>{w.state.lang.toUpperCase()}</button>
+            <button aria-pressed={english() ? "true" : "false"} onClick={() => setEnglish(true)}>EN</button>
+          </div>
+        </Show>
       </Show>
-      <div role="group" aria-label="문서 보기" class={css.toggle} data-preview={preview() ? "true" : "false"}>
+      <div role="group" aria-label="문서 보기" class={css.toggle} data-second={preview() ? "true" : "false"}>
         <button aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({ type: "edit" })}>블록뷰</button>
         <button aria-pressed={preview() ? "true" : "false"}
           onClick={() => { w.send({ type: "preview" }); void refresh(); }}>미리보기</button>
@@ -213,39 +187,17 @@ function Editor() {
     </Show>
 
     <div hidden={preview()} class={css.paper}>
-      <Show when={importOpen()}>
-        <div class={css.importBox} role="region" aria-label="AI JSON 적용">
-          <div class={css.blockHead}>
-            <span class={css.hint}>AI 응답 JSON 붙여넣기 또는 파일 열기</span>
-            <div class={css.importActions}>
-              <input ref={fileInput} type="file" accept=".json,application/json" hidden
-                onChange={(e) => void loadJsonFile(e.currentTarget.files?.[0])} />
-              <button type="button" class={css.tool} onClick={() => fileInput?.click()}>파일 선택</button>
-              <button type="button" class={css.tool} onClick={applyImport}>적용</button>
-              <button type="button" class={css.tool} onClick={() => setImportOpen(() => false)}>취소</button>
-            </div>
-          </div>
-          <textarea class={css.code} rows={6} spellcheck={false}
-            placeholder='{"name": "...", "description": "...", "blocks": [...]}'
-            value={importText()}
-            onInput={(e) => setImportText(() => e.currentTarget.value)} />
-          <Show when={importError()}>
-            <span role="alert" class={css.errorText}>{importError()}</span>
-          </Show>
-        </div>
-      </Show>
-
-      <div class={css.stack}>
+      <fieldset class={css.stack} disabled={showingEnglish()}>
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>
-            <input class={css.titleInput} aria-label="문서 제목" placeholder="문서 제목"
-              value={w.node?.name ?? ""}
+            <input class={css.titleInput} aria-label="문서 제목" placeholder={hint("문서 제목")}
+              value={text(w.node?.name ?? "", () => wire()?.name)}
               onInput={(e) => w.rename(e.currentTarget.value)} />
             <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "상위 문서에 주입되는 제목과 설명"}</span>
           </div>
           <Show when={!entry()}>
-            <input class={css.descriptionInput} aria-label="문서 설명" placeholder="상위 문서에 표시될 한 줄 설명"
-              value={w.node?.description ?? ""}
+            <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("상위 문서에 표시될 한 줄 설명")}
+              value={text(w.node?.description ?? "", () => wire()?.description)}
               onInput={(e) => w.patch({ description: e.currentTarget.value })} />
           </Show>
         </div>
@@ -253,6 +205,7 @@ function Editor() {
         <For each={blocks()}>
           {(block, index) => {
             if (block.kind === "text") {
+              const body = () => text(block.body, () => { const b = wireBlock(block.id); return b?.kind === "text" ? b.body : undefined; });
               const remove = <button type="button" class={css.tool} onClick={() => w.removeBlock(block.id)}>삭제</button>;
               return (
                 <Show when={block.custom} fallback={
@@ -260,8 +213,8 @@ function Editor() {
                     head={<>
                       <span class={css.heading}>{headingText(block.heading) || "본문"}</span>
                     </>}>
-                    <textarea class={css.textarea} aria-label="블록 본문" placeholder="내용을 입력하세요" spellcheck={false}
-                      value={block.body}
+                    <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
+                      value={body()}
                       onInput={(e) => w.updateBlock(block.id, { body: e.currentTarget.value })} />
                   </Shell>
                 }>
@@ -274,8 +227,8 @@ function Editor() {
                         value={block.note ?? ""}
                         onInput={(e) => w.updateBlock(block.id, { note: e.currentTarget.value })} />
                     </>}>
-                    <textarea class={css.textarea} aria-label="블록 본문" placeholder="내용을 입력하세요" spellcheck={false}
-                      value={block.body}
+                    <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
+                      value={body()}
                       onInput={(e) => w.updateBlock(block.id, { body: e.currentTarget.value })} />
                   </Shell>
                 </Show>
@@ -294,7 +247,7 @@ function Editor() {
             const [guideOpen, setGuideOpen] = createSignal(false);
             const [draft, setDraft] = createSignal("");
             let guideField: HTMLTextAreaElement | undefined;
-            const shown = () => (block as AutoBlock).description || lead();
+            const shown = () => text((block as AutoBlock).description, () => { const b = wireBlock(block.id); return b?.kind === "auto" ? b.description : undefined; }) || lead();
             function toggleGuide() {
               const open = !guideOpen();
               if (open) setDraft(() => shown());
@@ -327,7 +280,7 @@ function Editor() {
                       </div>
                       <textarea ref={guideField} class={css.textarea} aria-label="안내 설명" spellcheck={false}
                         placeholder={lead()}
-                        value={draft()}
+                        value={showingEnglish() ? shown() : draft()}
                         onInput={(e) => {
                           setDraft(() => e.currentTarget.value);
                           w.updateBlock(block.id, { description: e.currentTarget.value });
@@ -354,7 +307,7 @@ function Editor() {
             );
           }}
         </For>
-      </div>
+      </fieldset>
     </div>
   </>;
 }

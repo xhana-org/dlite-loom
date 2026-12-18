@@ -82,8 +82,6 @@ export type GraphRules = {
 /** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */
 export type BlockTemplates = {
   layouts: Record<string, WireBlock[]>;
-  /** Every heading key an app-made block may carry; empty is allowed too. */
-  headings: string[];
   kinds: Partial<Record<Kind | "YamlEntry", string>>;
 };
 export const templates = () => call<BlockTemplates>("templates");

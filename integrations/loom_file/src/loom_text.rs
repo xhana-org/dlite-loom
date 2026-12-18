@@ -81,9 +81,16 @@ fn key(out: &mut String, k: &str) {
     if bare { out.push_str(k) } else { quoted(out, k) }
 }
 
-/// A JSON string is a YAML double-quoted scalar: the same escapes mean the same characters.
+/// Characters YAML reads as line breaks though JSON does not escape them.
+const BREAKS: [char; 3] = ['\u{85}', '\u{2028}', '\u{2029}'];
+
+/// A JSON string is a YAML double-quoted scalar: the same escapes mean the same characters, once the
+/// breaks YAML alone knows are escaped too.
 fn quoted(out: &mut String, s: &str) {
-    out.push_str(&serde_json::to_string(s).unwrap_or_default());
+    let json = serde_json::to_string(s).unwrap_or_default();
+    for c in json.chars() {
+        if BREAKS.contains(&c) { out.push_str(&format!("\\u{:04x}", c as u32)) } else { out.push(c) }
+    }
 }
 
 fn scalar(out: &mut String, v: &Value, block: usize) {
@@ -126,7 +133,7 @@ fn literal(s: &str) -> Option<(&'static str, &str)> {
     let first = text.lines().find(|l| !l.is_empty())?;
     if !text.contains('\n') && text.len() == s.len()
         || first.starts_with([' ', '\t'])
-        || s.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
+        || s.chars().any(|c| c.is_control() && c != '\n' && c != '\t' || BREAKS.contains(&c))
     {
         return None;
     }
@@ -170,7 +177,8 @@ pub(crate) fn comment(text: &str) -> Option<usize> {
                     None => continue,
                 }
             }
-            None => value.find(": ").map(|at| &value[at + 1..]).or(value.strip_suffix(':').map(|_| "")),
+            None => value.find([':']).filter(|&at| value[at + 1..].starts_with([' ', '\t'])).map(|at| &value[at + 1..])
+                .or(value.strip_suffix(':').map(|_| "")),
         };
         let (value, opened) = match keyed {
             Some(v) => (v.trim_start(), column),
@@ -178,7 +186,7 @@ pub(crate) fn comment(text: &str) -> Option<usize> {
         };
         if value.starts_with(['|', '>']) {
             block = Some(opened);
-        } else if !value.starts_with(['"', '\'']) && value.contains(" #") {
+        } else if value.starts_with('#') || !value.starts_with(['"', '\'']) && (value.contains(" #") || value.contains("\t#")) {
             return Some(i + 1);
         } else if let Some(rest) = value.strip_prefix(['"', '\'']) {
             let end = closing(rest, value.as_bytes()[0]);
@@ -215,7 +223,7 @@ mod tests {
         let words = [
             "-worker", "a: b", "x #y", "C#", "#tag", "yes", "no", "true", "null", "~", "1.0", "21", "", " lead",
             "say \"hi\"", "it's", "back\\slash", "tab\there", "{x}", "[x]", "*star", "&anchor", "!tag", "%pct", "@at", "`tick`",
-            "two\nlines", "ends\n", "two ends\n\n", "\nleading", "  indented\nnext", "x #y\n- z: w\n", "\n\n", "trailing \nspace ",
+            "two\nlines", "ends\n", "two ends\n\n", "\nleading", "  indented\nnext", "x #y\n- z: w\n", "\n\n", "trailing \nspace ", "next\u{85}line", "line\u{2028}sep", "two\nnext\u{85}line",
         ];
         let data: BTreeMap<String, Vec<String>> =
             words.iter().map(|w| (w.to_string(), vec![w.to_string()])).collect();
@@ -236,5 +244,9 @@ mod tests {
         assert_eq!(comment("name: \"ok\" # note\n"), Some(1));
         assert_eq!(comment("- x #y\n"), Some(1));
         assert_eq!(comment("lang: C#\nkey: a#b\n"), None);
+        assert_eq!(comment("id: a\nname: #lost\n"), Some(2), "a value that starts as a comment would read as null");
+        assert_eq!(comment("- en: #lost\n"), Some(1));
+        assert_eq!(comment("name: a\t#lost\n"), Some(1), "a tab opens a comment as a space does");
+        assert_eq!(comment("name:\ta #lost\n"), Some(1));
     }
 }
