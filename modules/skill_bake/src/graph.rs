@@ -11,7 +11,6 @@ pub struct GraphRules {
     /// Kinds that stack under a host instead of standing alone.
     children: BTreeMap<String, Child>,
     edges: Edges,
-    orchestrator: Orchestrator,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -23,13 +22,6 @@ struct Child {
     /// Most children of this kind one host may hold.
     #[serde(rename = "perHost", default, skip_serializing_if = "Option::is_none")]
     per_host: Option<usize>,
-    /// False: an orchestrator does not accept this kind when docking.
-    #[serde(default = "yes")]
-    orchestrator: bool,
-}
-
-fn yes() -> bool {
-    true
 }
 
 #[derive(Deserialize, Serialize)]
@@ -51,17 +43,6 @@ struct Edges {
 struct Ends {
     from: Vec<String>,
     to: Vec<String>,
-}
-
-/// A node of `kind` that sends work over a communicating edge to a `sends_to` node
-/// and receives work from no `receives_from` node.
-#[derive(Deserialize, Serialize)]
-struct Orchestrator {
-    kind: String,
-    #[serde(rename = "sendsTo")]
-    sends_to: String,
-    #[serde(rename = "receivesFrom")]
-    receives_from: String,
 }
 
 pub fn graph_rules() -> &'static GraphRules {
@@ -93,19 +74,11 @@ impl GraphRules {
         p.node(&e.from).is_some_and(|n| r.from.contains(&n.kind)) || p.node(&e.to).is_some_and(|n| r.to.contains(&n.kind))
     }
 
-    pub(crate) fn is_orchestrator(&self, p: &Project, id: &str) -> bool {
-        let o = &self.orchestrator;
-        let kind = |id: &str, kind: &str| p.node(id).is_some_and(|n| n.kind == kind);
-        kind(id, &o.kind)
-            && p.edges.iter().any(|e| !self.references(p, e) && e.from == id && kind(&e.to, &o.sends_to))
-            && !p.edges.iter().any(|e| !self.references(p, e) && e.to == id && kind(&e.from, &o.receives_from))
-    }
-
     /// Whether a child of `kind` may dock under `host`. `moving` is the child itself when it is already placed.
     pub fn can_dock(&self, p: &Project, kind: &str, host: &str, moving: Option<&str>) -> bool {
         let Some(h) = p.node(host) else { return false };
         let Some(child) = self.children.get(kind) else { return false };
-        if !self.can_hold(&h.kind, kind) || (!child.orchestrator && self.is_orchestrator(p, host)) {
+        if !self.can_hold(&h.kind, kind) {
             return false;
         }
         child.per_host.is_none_or(|limit| {

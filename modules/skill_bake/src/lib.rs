@@ -7,6 +7,7 @@ mod communication;
 mod external;
 mod graph;
 mod instructions;
+mod loom_sections;
 mod model;
 mod output;
 mod phrases;
@@ -21,13 +22,19 @@ pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Project};
 pub use output::{Output, SlotItem};
+pub use loom_sections::LoomFile;
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
 pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, locales, templates};
 
-/// The preset the app ships: the pipeline a new user starts from, written in Korean with its English bake.
-pub const DEFAULT_PRESET: &str = include_str!("../default.loom");
+/// The presets the app ships, by the language their text is written in: `default.<lang>.loom`.
+const PRESETS: &[(&str, &str)] = &[("ko", include_str!("../default.ko.loom"))];
 
-/// The document of node `id` in a file written in `lang`, with the items each auto slot holds and the issues found on the way.
+/// The pipeline a new user starts from: the preset written in their language, else the first one shipped.
+pub fn default_preset(lang: &str) -> &'static str {
+    PRESETS.iter().find(|(l, _)| *l == lang).unwrap_or(&PRESETS[0]).1
+}
+
+/// The document of node `id` for a user who works in `lang`, with the items each auto slot holds and the issues found on the way.
 pub fn bake(project: &Project, lang: &str, id: &str) -> Output {
     let mut out = Output::default();
     let Some(node) = project.node(id) else {

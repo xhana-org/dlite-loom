@@ -85,18 +85,18 @@ fn save_size(app: &tauri::AppHandle, window: &tauri::Window) {
 
 #[tauri::command]
 async fn import_project() -> Result<Option<skill_bake::Document>, loom_file::Unreadable> {
-    loom_file::import_project(skill_bake::VERSION, skill_bake::Document::check)
+    loom_file::import_project(skill_bake::VERSION, skill_bake::Document::open)
 }
 
 #[tauri::command]
 async fn export_project(data: skill_bake::Document) -> Result<Option<std::path::PathBuf>, &'static str> {
     data.check()?;
-    loom_file::export_project(&data, skill_bake::VERSION)
+    loom_file::export_project(&data.file(), skill_bake::VERSION)
 }
 
 #[tauri::command]
-async fn export_bundle(data: skill_bake::Document) -> Result<Option<std::path::PathBuf>, &'static str> {
-    skill_bake::export_bundle(&data, loom_file::encode_project, loom_file::write_bundle)
+async fn export_bundle(data: skill_bake::Document, lang: String) -> Result<Option<std::path::PathBuf>, &'static str> {
+    skill_bake::export_bundle(&data, &lang, loom_file::encode_project, loom_file::write_bundle)
 }
 
 #[tauri::command]

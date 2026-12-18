@@ -5,9 +5,12 @@
 use serde::Serialize;
 use serde_yaml_ng::{Mapping, Value};
 
-/// The data as `.loom` text, its fields in the order they are declared.
-pub(crate) fn write<T: Serialize>(data: &T) -> Result<String, &'static str> {
-    let Value::Mapping(top) = serde_yaml_ng::to_value(data).map_err(|_| "FORMAT")? else { return Err("FORMAT") };
+/// The data as `.loom` text: `version` first, then the data's fields in the order they are declared.
+pub(crate) fn write<T: Serialize>(version: u32, data: &T) -> Result<String, &'static str> {
+    let Value::Mapping(fields) = serde_yaml_ng::to_value(data).map_err(|_| "FORMAT")? else { return Err("FORMAT") };
+    let mut top = Mapping::new();
+    top.insert("version".into(), version.into());
+    top.extend(fields);
     let mut out = String::new();
     map(&mut out, &top, 0);
     Ok(out)
@@ -227,9 +230,12 @@ mod tests {
         ];
         let data: BTreeMap<String, Vec<String>> =
             words.iter().map(|w| (w.to_string(), vec![w.to_string()])).collect();
-        let text = write(&data).unwrap();
+        let text = write(1, &data).unwrap();
         assert_eq!(comment(&text), None, "{text}");
-        let back: BTreeMap<String, Vec<String>> = serde_yaml_ng::from_str(&text).unwrap();
+        assert!(text.starts_with("version: 1\n"), "{text}");
+        let mut back: Mapping = serde_yaml_ng::from_str(&text).unwrap();
+        back.remove("version");
+        let back: BTreeMap<String, Vec<String>> = serde_yaml_ng::from_value(Value::Mapping(back)).unwrap();
         assert_eq!(back, data, "{text}");
         assert!(text.contains("\"x #y\""), "one-line words are quoted: {text}");
         assert!(text.contains("|-\n  two\n  lines"), "long words are literal blocks: {text}");
@@ -243,7 +249,7 @@ mod tests {
         assert_eq!(comment("id: a\n# note\n"), Some(2));
         assert_eq!(comment("name: \"ok\" # note\n"), Some(1));
         assert_eq!(comment("- x #y\n"), Some(1));
-        assert_eq!(comment("lang: C#\nkey: a#b\n"), None);
+        assert_eq!(comment("name: C#\nkey: a#b\n"), None);
         assert_eq!(comment("id: a\nname: #lost\n"), Some(2), "a value that starts as a comment would read as null");
         assert_eq!(comment("- en: #lost\n"), Some(1));
         assert_eq!(comment("name: a\t#lost\n"), Some(1), "a tab opens a comment as a space does");

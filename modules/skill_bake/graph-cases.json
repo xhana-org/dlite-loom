@@ -19,9 +19,8 @@
     ],
     "scripts": []
   },
-  "orchestrators": ["lead"],
   "dock": [
-    {"kind": "Model", "host": "lead", "expect": false},
+    {"kind": "Model", "host": "lead", "expect": true},
     {"kind": "Model", "host": "worker", "expect": false},
     {"kind": "Model", "host": "worker", "moving": "m", "expect": true},
     {"kind": "Model", "host": "a", "expect": false},
@@ -55,6 +54,8 @@
     {"from": "e", "to": "worker", "expect": true},
     {"from": "lead", "to": "a", "expect": true},
     {"from": "lead", "to": "d", "expect": false},
-    {"from": "d", "to": "worker", "expect": false}
+    {"from": "d", "to": "worker", "expect": false},
+    {"from": "lead", "to": "m2", "expect": false},
+    {"from": "m2", "to": "worker", "expect": false}
   ]
 }

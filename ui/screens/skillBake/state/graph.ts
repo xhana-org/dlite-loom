@@ -214,20 +214,11 @@ export function references(rules: GraphRules | undefined, p: Project, e: Pick<Ed
   return !!r && (r.from.includes(kindOf(p, e.from)!) || r.to.includes(kindOf(p, e.to)!));
 }
 
-export function isOrchestrator(rules: GraphRules | undefined, p: Project, id: string) {
-  if (!rules) return false;
-  const o = rules.orchestrator;
-  return kindOf(p, id) === o.kind &&
-    p.edges.some((e) => !references(rules, p, e) && e.from === id && kindOf(p, e.to) === o.sendsTo) &&
-    !p.edges.some((e) => !references(rules, p, e) && e.to === id && kindOf(p, e.from) === o.receivesFrom);
-}
-
 /** `moving` is the child itself when it is already placed somewhere. */
 export function canDock(rules: GraphRules | undefined, p: Project, kind: Kind, host: string, moving?: string) {
   const target = p.nodes.find((n) => n.id === host);
   const child = rules?.children[kind];
   if (!target || !child || !child.hosts.includes(target.kind)) return false;
-  if (child.orchestrator === false && isOrchestrator(rules, p, host)) return false;
   return child.perHost === undefined || (target.docked ?? []).filter((d) =>
     d !== moving && kindOf(p, d) === kind).length < child.perHost;
 }

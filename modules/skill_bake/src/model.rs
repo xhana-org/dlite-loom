@@ -25,8 +25,8 @@ impl AutoSlot {
     }
 }
 
-/// Words a user writes: `text` in the file's `lang`, the truth, always there; `en`, its English bake,
-/// there only when `lang` is not English. A missing `en` in such a file holds the publish back.
+/// Words a user writes: `text`, the truth, in whatever language the user wrote it; `en`, its English bake,
+/// filled by the translate step. A user who does not work in English publishes only once each text has it.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Words {
@@ -41,7 +41,7 @@ impl Words {
         self.en.as_deref().unwrap_or(&self.text)
     }
 
-    /// Text with no English yet in a file not written in English: the publish waits for it.
+    /// Text with no English yet, for a user who does not work in English: the publish waits for it.
     pub fn untranslated(&self, english: bool) -> bool {
         !english && !self.text.trim().is_empty() && self.en.as_deref().is_none_or(|t| t.trim().is_empty())
     }
@@ -116,13 +116,13 @@ impl Project {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Provider {
     name: String,
     models: Vec<CatalogModel>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct CatalogModel {
     name: String,
     #[serde(default)]
@@ -131,14 +131,14 @@ struct CatalogModel {
     when: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Effort {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     when: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Choice {
     provider: String,
     model: String,
@@ -193,7 +193,7 @@ pub(crate) struct Node {
     #[serde(default, skip_serializing_if = "no_path")]
     pub(crate) path: PathBuf,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    model: String,
+    pub(crate) model: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -267,7 +267,7 @@ pub(crate) fn is_skill(kind: &str) -> bool {
     matches!(kind, "Shared" | "Skill" | "SharedSkill")
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Item {
     pub(crate) id: String,
     #[serde(flatten)]
@@ -276,7 +276,7 @@ pub(crate) struct Item {
     pub(crate) action: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", content = "value")]
 pub(crate) enum Feature {
     Thinking(String),
@@ -288,7 +288,7 @@ pub(crate) enum Feature {
     Script(String),
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct ScriptAction {
     pub(crate) id: String,
     pub(crate) name: String,
@@ -300,7 +300,7 @@ pub(crate) struct ScriptAction {
     pub(crate) args: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Script {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) actions: Vec<ScriptAction>,
@@ -312,15 +312,17 @@ pub(crate) struct Script {
     pub(crate) path: PathBuf,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Edge {
-    #[serde(rename = "targetPort", skip_serializing_if = "Option::is_none")]
-    pub(crate) target_port: Option<u8>,
-    #[serde(rename = "sourcePort", default, skip_serializing_if = "Option::is_none")]
-    pub(crate) source_port: Option<u8>,
     pub(crate) id: String,
     pub(crate) from: String,
     pub(crate) to: String,
+    /// Where the edge leaves and meets a card: a port counted around it from the top left.
+    #[serde(rename = "sourcePort", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_port: Option<u8>,
+    #[serde(rename = "targetPort", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target_port: Option<u8>,
     /// Role to role only: turnarounds two worker seats of these roles get (`ROUND_TRIPS` when unset).
     #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
     pub(crate) round_trips: Option<u8>,

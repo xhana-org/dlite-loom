@@ -1,21 +1,22 @@
+use crate::loom_sections::LoomFile;
 use crate::model::{Block, Feature, Project};
 use crate::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
+/// A project as the editor holds it. A `.loom` file writes it as [`LoomFile`]'s four sections.
 #[derive(Deserialize, Serialize)]
 pub struct Document {
-    /// The language every `text` is written in; when it is not `en`, each field also holds its English bake.
-    lang: String,
-    pub(super) project: Project,
+    pub(crate) project: Project,
     #[serde(default)]
-    positions: BTreeMap<String, Point>,
-    serial: u64,
+    pub(crate) positions: BTreeMap<String, Point>,
+    pub(crate) serial: u64,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Point {
     x: f64,
     y: f64,
@@ -39,9 +40,16 @@ fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
 }
 
 impl Document {
-    /// The language the file's text is written in.
-    pub fn lang(&self) -> &str {
-        &self.lang
+    /// The document a `.loom` file's sections describe, once it holds to the schema; a bare code when not.
+    pub fn open(file: LoomFile) -> Result<Self, &'static str> {
+        let doc = file.into_document().map_err(|e| e.code)?;
+        doc.check()?;
+        Ok(doc)
+    }
+
+    /// The document as a `.loom` file writes it.
+    pub fn file(&self) -> LoomFile {
+        LoomFile::from(self)
     }
 
     pub fn validate(&self) -> Result<(), Invalid> {
@@ -54,10 +62,9 @@ impl Document {
                 && id.parse::<u64>().map_or(true, |n| n <= self.serial)
                 && ids.insert(id.clone())
         };
-        if self.serial >= 9_007_199_254_740_991 || crate::seed::locales().get(&self.lang).is_none() {
+        if self.serial >= 9_007_199_254_740_991 {
             return Err(invalid("FORMAT", ""));
         }
-        let english = self.lang == "en";
         if self.positions.keys().any(|id| p.node(id).is_none()) {
             return Err(invalid("FORMAT", ""));
         }
@@ -89,10 +96,6 @@ impl Document {
             }
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
                 return Err(invalid("FORMAT", at()));
-            }
-            // `en` is the English of a text in another language: an English file holds none, and none stands without its text.
-            if let Some((field, _)) = n.words().find(|(_, w)| w.en.is_some() && (english || w.text.trim().is_empty())) {
-                return Err(invalid("LANG", format!("{} · {field}", at())));
             }
             // A node without a place is laid out by the editor.
             if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {

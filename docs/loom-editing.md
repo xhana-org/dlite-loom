@@ -1,0 +1,237 @@
+# `.loom` 편집 규칙
+
+스킬빌더 AI가 `.loom` 파일을 직접 고칠 때 따르는 규칙이다. 앱은 이 규칙을 벗어난 파일을 열지 않고 오류 코드를 낸다. 현재 파일 버전은 `6`이다.
+
+## 파일 모양
+
+`.loom`은 평문 YAML 한 장이다. 맨 위 키는 아래 순서로만 쓴다. 표에 없는 키가 있으면 `FORMAT`으로 거부된다.
+
+| 키 | 필수 | 내용 |
+|---|---|---|
+| `version` | 예 | 파일 버전. 지금은 `6` |
+| `serial` | 예 | 숫자 id의 최댓값. 숫자 id를 새로 만들면 이 값도 올린다 |
+| `messageDirectory` | 아니오 | 파일로 주고받는 메시지를 쓸 폴더 |
+| `definitions` | 예 | 정의부: 어떤 노드가 있는가 |
+| `edges` | 아니오 | 연결부: 무엇이 무엇에 연결되고, 무엇이 무엇 위에 쌓였는가 |
+| `nodes` | 아니오 | 노드부: 각 노드의 실제 내용 |
+| `layout` | 아니오 | 배치부: 각 노드의 좌표 |
+| `scripts` | 아니오 | 노드들이 실행하는 스크립트(프로젝트 공용) |
+| `catalog` | 아니오 | 모델 노드가 고를 수 있는 모델 목록(프로젝트 공용) |
+
+짧은 예:
+
+```yaml
+version: 6
+serial: 0
+definitions:
+- id: "lead"
+  kind: "Role"
+  name:
+    text: "오케스트레이터"
+    en: "Orchestrator"
+- id: "worker"
+  kind: "Role"
+  name:
+    text: "워커"
+- id: "models"
+  kind: "Model"
+edges:
+  links:
+  - id: "lead-worker"
+    from: "lead"
+    to: "worker"
+  stacked:
+  - node: "models"
+    host: "worker"
+nodes:
+  lead:
+    key: "orchestrator"
+    path: "role/RoleOrchestrator.md"
+  worker:
+    key: "worker"
+    path: "role/RoleWorker.md"
+  models:
+    choices:
+    - provider: "claude"
+      model: "opus"
+      effort: "high"
+layout:
+  lead:
+    x: 0.0
+    "y": 184.0
+  worker:
+    x: 320.0
+    "y": 184.0
+```
+
+## id
+
+- 노드, 연결, 스크립트, 스크립트 동작, 스택 항목의 id는 모두 한 이름공간을 쓴다. 파일 안에서 겹치면 `ID`.
+- 영문자, 숫자, `-`만 쓴다. 1~128자.
+- 새 노드는 역할이 드러나는 소문자 이름을 쓴다(`reviewer`, `review-skill`). 숫자만으로 된 id는 `serial` 이하여야 하므로, 숫자 id를 쓰면 `serial`을 그 수 이상으로 올린다.
+- 블록 id는 한 노드 안에서만 겹치지 않으면 된다.
+- id는 바꾸지 않는다. 바꿔야 하면 `definitions`, `edges`, `nodes`, `layout`에 나오는 그 id를 모두 같이 바꾼다.
+
+## 1. definitions: 정의부
+
+노드 하나에 항목 하나. 항목에는 `id`, `kind`, `name`만 둔다. 목록 순서가 편집기의 노드 순서이고, 앱은 `nodes`와 `layout`도 이 순서로 쓴다.
+
+| kind | 뜻 | 서 있는 곳 |
+|---|---|---|
+| `Entry` | 진입점 문서(YAML) | 캔버스. 들어오는 연결 없음 |
+| `Role` | 역할. 좌석 에이전트가 읽는 역할 문서 | 캔버스 |
+| `Agent` | 역할 아닌 외부 에이전트 | 캔버스 |
+| `Skill`, `Shared` | 스킬 문서 | `Entry`·`Role` 위에 쌓임 |
+| `SharedSkill` | 여러 호스트가 함께 쓰는 스킬 | `Entry`·`Role` 위, 여러 곳에 동시에 |
+| `Model` | 그 역할이 쓰는 모델 목록 | `Role` 위에만, 역할마다 하나 |
+| `Docs` | 프로젝트 안의 기존 문서 | `Role`·스킬 위, 여러 곳에 동시에 |
+| `Script` | 스크립트 | `Entry`·`Role`·`Agent`·스킬·`Model` 위, 여러 곳에 동시에 |
+
+오케스트레이터는 따로 있는 종류가 아니다. 이름과 설명이 그 역할을 오케스트레이터로 만들 뿐, 구조는 다른 `Role`과 같다.
+
+## 2. edges: 연결부
+
+### `links`: 연결
+
+```yaml
+- id: "lead-worker"
+  from: "lead"
+  to: "worker"
+  sourcePort: 4
+  targetPort: 10
+  roundTrips: 3
+```
+
+- `sourcePort`(나가는 칸), `targetPort`(들어오는 칸), `roundTrips`(왕복 한도, `Role`↔`Role`만, 1~100)는 선택이다.
+
+- 연결의 성격은 양끝 종류로 정해진다. `Entry`에서 나가거나 스킬(`Skill`·`Shared`·`SharedSkill`)로 들어가는 연결은 문서 참조다. 나머지는 통신이다.
+- `Entry`로 들어가는 연결은 없다. `Script`, `Docs`, `Model`은 연결의 어느 끝에도 오지 않는다.
+- 자기 자신으로 가는 연결은 없다. 같은 방향 연결은 하나뿐이다. `Role`↔`Role`은 방향과 상관없이 쌍마다 하나뿐이다.
+- 역할 A와 B가 통신 연결로 이어져 있으면 서로를 열 수 있다. 역할은 자기 자신도 열 수 있다. 화살표 방향은 이 판정에 상관없다.
+- 위 규칙을 어기면 `REFERENCE`, `roundTrips`가 잘못되면 `FORMAT`.
+
+### `stacked`: 쌓기
+
+```yaml
+- node: "models"
+  host: "worker"
+```
+
+- 쌓인 노드 쪽에서 한 번만 쓴다. 호스트 쪽에 역방향 정의를 두지 않는다.
+- 한 호스트 위 노드들은 목록에 나온 순서대로 쌓인다.
+- `SharedSkill`, `Docs`, `Script`는 여러 호스트에 쌓일 수 있다. 그때는 호스트마다 한 줄씩 쓴다. 나머지 종류는 한 호스트에만 쌓인다.
+- 모델 노드는 쌓기로만 역할에 붙는다. 모델로 가는 연결은 없다. 역할 A가 열 수 있는 역할 B마다 B의 모델 목록이 A의 문서에 들어간다.
+- `host`가 정의에 없으면 `REFERENCE`.
+
+## 3. nodes: 노드부
+
+`id: { 내용 }` 맵이다. 정의에 없는 id를 쓰면 `REFERENCE`. 내용이 하나도 없는 노드는 항목을 생략한다. 빈 필드는 쓰지 않는다.
+
+| 필드 | 쓰는 노드 | 내용 |
+|---|---|---|
+| `key` | `Role` | 역할을 부르는 이름(영문). 비면 `name`의 bake 문구 |
+| `description` | 모두 | 이 노드를 여는 쪽 문서에 실리는 설명. `{text, en}` |
+| `yaml` | `Entry` | `true`면 YAML 문서로 굽는다 |
+| `path` | 문서를 쓰는 노드 | 게시 폴더 안 상대 경로. `Docs`는 프로젝트 루트 기준 상대 경로 |
+| `model` | `Agent` | 외부 에이전트의 모델 |
+| `blocks` | 문서를 쓰는 노드 | 본문 블록 목록. 비우면 앱 기본 블록 |
+| `stack` | 모두 | 노드의 설정 항목 |
+| `choices` | `Model` | 고른 모델 |
+| `peerRoundTrips` | `Role` | 같은 역할 좌석끼리의 왕복 한도, 1~100 |
+| `notifyDone` | `Role` | `true`면 그 역할 좌석의 턴이 끝날 때 사용자에게 알림 |
+
+블록:
+
+```yaml
+blocks:
+- kind: "text"
+  id: "role"
+  heading: "role"          # 앱 제목 키
+  body:
+    text: |
+      요청을 수행한다.
+- kind: "auto"
+  id: "models"
+  slot: "models"
+  heading: "models"
+- kind: "text"
+  id: "note-1"
+  heading: "검토 기준"       # 사용자 제목
+  custom: true
+  body:
+    text: "짧게 쓴다."
+```
+
+- `heading`은 앱 제목 키(`rules`, `role`, `roles`, `references`, `skills`, `communication`, `models`, `instructions`, `report`, `taskSpec`, `commands`) 중 하나다. 다른 말을 제목으로 쓰려면 `custom: true`를 둔다. 아니면 `FORMAT`.
+- `auto` 블록의 `slot`은 `roles`, `references`, `communication`, `models`, `instructions` 중 하나다. 내용은 앱이 그래프에서 채운다.
+
+스택 항목 `stack`:
+
+| kind | value |
+|---|---|
+| `Thinking` | 생각할 때 쓰는 언어(`English` 등) |
+| `MessageLang` | 다른 에이전트에게 쓰는 언어 |
+| `MessageFormat` | `md`(기본), `inline` 등 전달 방식 |
+| `Rule` | 규칙 한 줄 |
+| `Script` | `scripts`의 스크립트 id. 동작 하나만 쓰면 `action`에 그 동작 id |
+
+모델 선택 `choices`: `provider`, `model`, 선택 `effort`, 선택 `when`(언제 쓸지), 선택 `off: true`(메모만 남기고 제외).
+
+## 4. layout: 배치부
+
+- `id: { x, y }`. 카드 왼쪽 위 꼭짓점의 화면 좌표(px)다. 숫자는 소수로 쓴다(`320.0`). `y`는 키가 따옴표로 쓰인다(`"y"`).
+- 캔버스에 서 있는 노드만 쓴다. 쌓인 노드는 호스트 카드 아래에 그려지므로 쓰지 않는다.
+- 좌표가 없는 노드는 편집기가 빈자리에 놓는다.
+- 크기는 저장하지 않는다. 편집기가 계산한다.
+  - 카드 너비는 `164`.
+  - 카드 높이는 `68 + 22 × (스택의 Script·Rule 항목 수)`.
+  - 쌓인 노드 한 줄은 높이 `34`, 들여쓰기 `10`.
+- 간격: 편집기는 새 노드를 `(28, 20)`에서 시작해 가로 `240`, 세로 `150`씩 띄워 놓는다. 기본 파이프라인은 진입점을 `(160, 0)`, 두 역할을 `(0, 184)`와 `(320, 184)`에 둔다. 카드끼리 가로 `185` 이상 떨어뜨리면 겹치지 않는다.
+- 연결 칸(`sourcePort`, `targetPort`)은 카드 둘레 12칸이다. `0~2` 위쪽(왼→오), `3~5` 오른쪽(위→아래), `6~8` 아래쪽(왼→오), `9~11` 왼쪽(위→아래). 각 변의 1/4, 1/2, 3/4 지점이다. 생략하면 편집기가 가까운 칸을 고른다.
+
+## 노드 추가와 삭제
+
+추가:
+
+1. `definitions`에 `id`, `kind`, `name`을 넣는다.
+2. 필요한 내용을 `nodes`에 넣는다.
+3. 다른 노드와 이어지면 `edges.links`에 연결을 넣는다.
+4. 다른 노드 위에 쌓이면 `edges.stacked`에 `node`와 `host`를 넣는다. 이때 `layout`에는 넣지 않는다.
+5. 캔버스에 서는 노드면 `layout`에 좌표를 넣는다.
+
+삭제는 그 id가 나오는 곳을 모두 지운다: `definitions`, `nodes`, `layout`, 그 id가 `from`·`to`인 연결, 그 id가 `node`·`host`인 쌓기 줄. 그 노드 위에 쌓여 있던 노드가 다른 곳에 쌓이지 않았다면 그것도 함께 지우거나 다른 호스트로 옮긴다.
+
+## 문구: text와 en
+
+이름, 설명, 블록 본문, auto 블록 설명은 항상 `{text, en}` 맵이다.
+
+- `text`는 진실이다. 사용자가 쓴 언어 그대로 둔다. 항상 있어야 한다.
+- `en`은 그 영어 번역이다. 생성 문서에는 `en`이 있으면 `en`, 없으면 `text`가 들어간다.
+- 맵 키는 `text`, `en` 둘뿐이다.
+- 편집할 때는 `text`만 고친다. 고친 필드의 `en`은 낡았으므로 지운다(앱도 저장할 때 같은 일을 한다).
+- `en`은 번역 단계에서만 채운다. 그때는 `en`만 쓰고 `text`는 건드리지 않는다.
+- 사용자 언어가 영어가 아니면, `en`이 빈 필드가 남아 있는 동안 게시가 멈춘다(`EN`). 저장은 된다.
+- 문서는 자기 언어를 적지 않는다. 사용자 언어는 앱 설정이 정하고, 기본 파일은 파일명(`default.ko.loom`, `default.en.loom`)으로 고른다.
+
+## 값 쓰는 법
+
+- 한 줄 문자열은 항상 큰따옴표로 감싼다: `name: "Deploy #now"`. 안에서는 JSON 이스케이프를 쓴다: `\"`, `\\`, `\t`.
+- 여러 줄 문자열은 `|` 블록으로 쓴다. 키보다 두 칸 더 들여쓴다. 끝 줄바꿈이 없으면 `|-`, 줄바꿈이 둘 이상이면 `|+`.
+- 숫자와 `true`/`false`는 따옴표 없이 쓴다.
+- 키는 영문자로 시작하고 영문자·숫자·`_`·`-`만 있으면 따옴표 없이 쓴다. `y`, `on`, `yes`, `no`, `true` 같은 낱말은 따옴표로 감싼다.
+- `#` 규칙:
+  - 주석 줄은 쓸 수 없다.
+  - 따옴표 없는 값의 맨 앞이나 공백·탭 바로 뒤에 `#`이 오면 읽기가 `COMMENT`와 줄 번호로 멈춘다. 이런 값은 큰따옴표로 감싼다.
+  - 따옴표 안과 `|` 블록 안의 `#`은 그대로 글자다.
+- 앱은 저장할 때 이 모양으로 다시 쓴다. 손으로 고친 파일도 앱이 다시 쓴 결과와 같은 모양이 되도록 쓴다.
+
+## 오류 코드
+
+| 코드 | 뜻 |
+|---|---|
+| `VERSION` | `version`이 지금 버전이 아니다 |
+| `COMMENT` | 주석이나 따옴표 없는 값 속 `#` (줄 번호와 함께) |
+| `FORMAT` | 모르는 키, 잘못된 종류·값, 키가 아닌 앱 제목 |
+| `ID` | id가 겹치거나 규칙에 어긋난다 |
+| `REFERENCE` | 없는 노드를 가리키거나, 연결·쌓기 규칙을 어긴다 |
+| `EN` | 영어가 아닌 사용자에게 `en`이 빈 필드가 남았다(게시만 멈춤) |

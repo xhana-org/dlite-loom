@@ -117,7 +117,6 @@ import { flatten, unflatten } from "./words.ts";
 const node = (id, kind, name, more = {}) => ({ id, kind, name, path: "", model: "", stack: [], ...more });
 /** A small pipeline in the shape the shipped one has: entry, two roles, skills and a model node. */
 const routing = {
-  lang: "en",
   project: unflatten({
     nodes: [
       node("entry", "Entry", "Entry", { path: "SKILLs.yaml", yaml: true }),
@@ -170,11 +169,10 @@ test("imported text wraps in a text block and duplicate paths are disambiguated"
 });
 
 test("dock and connect answers match the shared skill_bake cases", async () => {
-  const { canDock, canConnect, isOrchestrator } = await import("./graph.ts");
+  const { canDock, canConnect } = await import("./graph.ts");
   const { ports } = await import("../graph/ports.ts");
   const cases = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-cases.json", import.meta.url), "utf8"));
   const p = cases.project;
-  assert.deepEqual(p.nodes.filter(n => isOrchestrator(rules,p,n.id)).map(n => n.id), cases.orchestrators);
   for (const c of cases.dock)
     assert.equal(canDock(rules,p,c.kind,c.host,c.moving), c.expect, JSON.stringify(c));
   for (const c of cases.connect)
@@ -186,7 +184,7 @@ test("dock and connect answers match the shared skill_bake cases", async () => {
 test("live preview tracks nested changes and keeps the original document", () => {
   createRoot((dispose) => {
     const {project,session,serial} = sample(rules);
-    work.load({lang:"en",project:unflatten(project),positions:session.positions,serial},session.document);
+    work.load({project:unflatten(project),positions:session.positions,serial},session.document);
     flush();
     const input = createMemo(() => deep(work.state.project));
     const before = input();
@@ -369,9 +367,10 @@ test("model catalog round-trips tab hierarchy without repeated input", () => {
   assert.equal(remember(history, "a", "  "), history);
 });
 
-test("model nodes stack once on a non-orchestrator role and keep notes when unchecked", () => {
+test("a role holds one model node, any role, and unchecked models keep their notes", () => {
   work.load(structuredClone(routing), "worker");
-  assert.ok(!work.dock("models", "worker", "lead", false, { x: 0, y: 0 }));
+  assert.ok(work.dock("models", "worker", "lead", false, { x: 0, y: 0 }));
+  assert.ok(work.dock("models", "lead", "worker", false, { x: 0, y: 0 }));
   work.send({ type: "clear" });
   work.add("Model");
   flush();

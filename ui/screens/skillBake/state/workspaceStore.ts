@@ -53,8 +53,6 @@ function pickChoice(c: Pick<ModelChoice, "provider" | "model" | "effort">): Mode
   return { provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) };
 }
 const [state, update] = createStore({
-  /** The document's language: the one every `text` the editor shows is written in. */
-  lang: "en",
   project: { nodes: [], edges: [], scripts: [] } as Project,
   serial: 0,
   session: { document: "", selected: [], mode: "edit", gesture: { type: "idle" }, positions: {} } as import("./session").Session,
@@ -106,7 +104,6 @@ export const work = {
   /** The document as a `.loom` file holds it. */
   capture(): FileData {
     return {
-      lang: state.lang,
       project: unflatten(snapshot(state.project), stored),
       positions: snapshot(state.session.positions),
       serial: state.serial,
@@ -118,7 +115,6 @@ export const work = {
       delete s.project.messageDirectory;
       delete s.project.catalog;
       Object.assign(s.project, flatten(data.project));
-      s.lang = data.lang;
       s.serial = data.serial;
       s.session.positions = data.positions;
       transition(s.session, { type: "select", id: selected });

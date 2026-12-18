@@ -33,7 +33,7 @@ pub(crate) enum Entry {
     Document { name: String, description: String, path: String },
     /// A peer this node talks to, with the language and format it writes to that peer in.
     Peer { peer: PeerName, path: String, description: String, lang: String, format: String },
-    /// The models a peer this node sends work to may run on.
+    /// The models a role this node can open runs on.
     Models { peer: PeerName, picks: Vec<ModelPick> },
     Instruction(String),
 }
@@ -87,10 +87,12 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         if reference {
             continue;
         }
-        if outgoing && node.kind != "Entry" {
-            slots.models.extend(models(p, peer));
-        }
         slots.communication.push(Listed::of(talk(p, node, peer, outgoing), peer));
+    }
+
+    // A role opens the roles it is wired to, so its document lists the models each of them runs on.
+    if node.kind == "Role" {
+        slots.models.extend(crate::wiring::openable(p, node).into_iter().filter_map(|role| models(p, role)));
     }
 
     for (i, id) in node.docked.iter().enumerate() {
@@ -161,7 +163,7 @@ fn role(target: &Node, path: String, seen: &mut HashSet<String>) -> Option<Entry
     })
 }
 
-/// The peer's offered models as one entry, opening the first model node; `None` when it offers none.
+/// The models a role offers as one entry, opening the first model node; `None` when it offers none.
 fn models(p: &Project, peer: &Node) -> Option<Listed> {
     let offered: Vec<_> = p
         .docked_models(peer)

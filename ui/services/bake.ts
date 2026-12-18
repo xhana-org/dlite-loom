@@ -74,10 +74,9 @@ export type Result = {
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number; orchestrator?: boolean }>>;
+  children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number }>>;
   /** `reference`: edges that list their target as a document to read; every other edge communicates. */
   edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][]; reference: { from: Kind[]; to: Kind[] } };
-  orchestrator: { kind: Kind; sendsTo: Kind; receivesFrom: Kind };
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */
 export type BlockTemplates = {
@@ -89,13 +88,11 @@ export const graphRules = () => call<GraphRules>("graph_rules");
 /** skill_bake's words per language (locales/<lang>.json): heading key → text, auto slot → lead-in. */
 export type SeedWords = { headings: Record<string, string>; slotDescriptions: Partial<Record<AutoSlot, string>> };
 export const seedWords = () => call<Record<string, SeedWords>>("seed_words");
+/** `lang` is the user's language: text with no English is an issue unless it is `en`. */
 export const bake = (project: WireProject, lang: string, id: string) =>
   call<Result>("bake", { project, lang, id });
 
-/**
- * A translatable field as a `.loom` file holds it: `text` is the truth in the document's `lang`; `en` is
- * what bakes when `lang` is not `en`, and absent when it is.
- */
+/** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
 export type WireBlock =
   | (Omit<TextBlock, "body"> & { body?: Words })

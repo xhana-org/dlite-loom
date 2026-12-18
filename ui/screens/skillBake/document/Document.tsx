@@ -12,6 +12,7 @@ import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
 import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result, type SeedWords, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
+import { userLang } from "../../../services/language";
 import { defaultBlocksFor } from "../state/blockTemplates";
 import { instructionLabel } from "../state/blocks";
 import * as css from "./Document.css";
@@ -41,13 +42,8 @@ function askWords() {
   wordsAsked = true;
   seedWords().then((d) => setLocales(() => d), () => { wordsAsked = false; });
 }
-/** Whether the editor shows the English translation in place of the user's language: a view only, never an edit. */
+/** Whether the editor shows the English translation in place of the text as written: a view only, never an edit. */
 const [english, setEnglish] = createSignal(false);
-const showingEnglish = () => english() && w.state.lang !== "en";
-/** The words in the language shown. */
-const words = (): SeedWords => locales()[showingEnglish() ? "en" : w.state.lang] ?? { headings: {}, slotDescriptions: {} };
-/** The words an app-made heading key shows; anything else (words from an older file) shows as written. */
-const headingText = (key: string) => words().headings[key] ?? key;
 
 function Editor() {
   const id = w.state.session.document;
@@ -61,8 +57,19 @@ function Editor() {
   let revision = 0;
 
   askWords();
-  /** The open node as the file holds it, read only while its translation is shown. */
-  const wire = createMemo(() => (showingEnglish() ? w.wireNode() : undefined));
+  /** The open node as the file holds it, with the English its fields hold. */
+  const wire = createMemo(() => w.wireNode());
+  /** The translation can be shown once any field of the node holds English. */
+  const translated = createMemo(() => {
+    const n = wire();
+    const fields = [n?.name, n?.description, ...(n?.blocks ?? []).map((b) => (b.kind === "text" ? b.body : b.description))];
+    return fields.some((f) => !!f?.en?.trim());
+  });
+  const showingEnglish = () => english() && translated();
+  /** The words in the language shown: English, or the user's own, else English. */
+  const words = (): SeedWords => (showingEnglish() ? undefined : locales()[userLang()]) ?? locales().en ?? { headings: {}, slotDescriptions: {} };
+  /** The words an app-made heading key shows; anything else (a custom heading) shows as written. */
+  const headingText = (key: string) => words().headings[key] ?? key;
   /** A field's text in the language shown: the editor's own text, or the English the file holds for it. */
   const text = (own: string, words: () => Words | undefined) => (showingEnglish() ? words()?.en ?? "" : own);
   const wireBlock = (id: string) => wire()?.blocks?.find((b) => b.id === id);
@@ -142,7 +149,7 @@ function Editor() {
     const project = w.capture().project;
     if (!project.nodes.some((n) => n.id === id)) return;
     try {
-      const next = await bake(project, w.state.lang, id);
+      const next = await bake(project, userLang(), id);
       if (ticket !== revision || w.node?.id !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));
@@ -168,10 +175,10 @@ function Editor() {
         <Show when={!showingEnglish()}>
           <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
         </Show>
-        <Show when={w.state.lang !== "en"}>
-          <div role="group" aria-label="표시 언어" class={css.toggle} data-second={english() ? "true" : "false"}>
-            <button aria-pressed={english() ? "false" : "true"} onClick={() => setEnglish(false)}>{w.state.lang.toUpperCase()}</button>
-            <button aria-pressed={english() ? "true" : "false"} onClick={() => setEnglish(true)}>EN</button>
+        <Show when={translated()}>
+          <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
+            <button aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => setEnglish(false)}>원문</button>
+            <button aria-pressed={showingEnglish() ? "true" : "false"} onClick={() => setEnglish(true)}>EN</button>
           </div>
         </Show>
       </Show>
