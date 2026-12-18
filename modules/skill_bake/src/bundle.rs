@@ -22,7 +22,6 @@ fn doc_kind(kind: &str) -> DocKind {
     match kind {
         "Entry" => DocKind::Entry,
         "Role" => DocKind::Role,
-        "Agent" => DocKind::Agent,
         "Docs" => DocKind::Docs,
         "Script" => DocKind::Script,
         _ => DocKind::Skill,

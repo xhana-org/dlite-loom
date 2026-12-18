@@ -47,14 +47,14 @@ export function sample(rules?: GraphRules): {
         },
         {
           id: "a",
-          kind: "Agent",
+          kind: "Role",
           name: { text: "Reader" },
           path: "reader.md",
           stack: [],
         },
         {
           id: "s",
-          kind: "Shared",
+          kind: "Skill",
           name: { text: "Citations" },
           description: { text: "Keep source citations with each finding." },
           path: "sources.md",
@@ -226,6 +226,8 @@ export function canConnect(rules: GraphRules | undefined, p: Project, from: stri
   const { noEndpoint, noTarget } = rules.edges;
   if (noEndpoint.includes(a) || noEndpoint.includes(b) || noTarget.includes(b)) return false;
   const pair = paired(rules, a, b);
+  // An edge either lists its target to read or joins a pair that communicates.
+  if (!pair && !references(rules, p, { from, to })) return false;
   return !p.edges.some((e) => e.id !== except &&
     ((e.from === from && e.to === to) || (pair && e.from === to && e.to === from)));
 }

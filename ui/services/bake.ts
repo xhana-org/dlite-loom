@@ -1,6 +1,6 @@
 import { call } from "./host";
 
-export type Kind = "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs";
+export type Kind = "Entry" | "Role" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs";
 export type AutoSlot = "roles" | "references" | "communication" | "models" | "instructions";
 /**
  * `heading` of an app-made block is a key (`rules`, `role`…) shown in the user's language; only a `custom`

@@ -24,7 +24,7 @@ export type ToolContent =
   | { type:"content"; content:{ type:string; text?:string; [key:string]:unknown } }
   | { type:"diff"; path:string; oldText?:string|null; newText:string }
   | { type:"terminal"; terminalId:string };
-export type DocKind = "entry"|"role"|"agent"|"skill"|"docs"|"script"|"wiring";
+export type DocKind = "entry"|"role"|"skill"|"docs"|"script"|"wiring";
 export type ToolTarget =
   | { scope:"published_root"; preset:string }
   | { scope:"published_doc"; preset:string; doc_kind:DocKind; name:string; rel:string }

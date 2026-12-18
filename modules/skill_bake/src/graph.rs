@@ -34,7 +34,8 @@ struct Edges {
     no_endpoint: Vec<String>,
     /// Kind pairs joined by at most one edge, whichever way it points.
     pairs: Vec<[String; 2]>,
-    /// Edges that list their target as a document to read; every other edge communicates.
+    /// Edges that list their target as a document to read. Every other edge communicates, and only
+    /// a kind pair in `pairs` does.
     reference: Ends,
 }
 
@@ -70,8 +71,12 @@ impl GraphRules {
     /// Whether an edge lists its target as a document to read. Decided by the kinds it joins: an edge that
     /// does not reference communicates.
     pub(crate) fn references(&self, p: &Project, e: &Edge) -> bool {
+        p.node(&e.from).zip(p.node(&e.to)).is_some_and(|(a, b)| self.refers(&a.kind, &b.kind))
+    }
+
+    fn refers(&self, from: &str, to: &str) -> bool {
         let r = &self.edges.reference;
-        p.node(&e.from).is_some_and(|n| r.from.contains(&n.kind)) || p.node(&e.to).is_some_and(|n| r.to.contains(&n.kind))
+        r.from.iter().any(|k| k == from) || r.to.iter().any(|k| k == to)
     }
 
     /// Whether a child of `kind` may dock under `host`. `moving` is the child itself when it is already placed.
@@ -88,7 +93,10 @@ impl GraphRules {
 
     pub(crate) fn can_end(&self, from: &str, to: &str) -> bool {
         let none = |kind: &str| self.edges.no_endpoint.iter().any(|k| k == kind);
-        !none(from) && !none(to) && !self.edges.no_target.iter().any(|k| k == to)
+        !none(from)
+            && !none(to)
+            && !self.edges.no_target.iter().any(|k| k == to)
+            && (self.refers(from, to) || self.paired(from, to))
     }
 
     pub(crate) fn paired(&self, a: &str, b: &str) -> bool {

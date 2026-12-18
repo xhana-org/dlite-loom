@@ -26,8 +26,6 @@
   "kinds": {
     "Entry": "yaml",
     "Role": "role",
-    "Agent": "document",
-    "Shared": "document",
     "Skill": "document",
     "SharedSkill": "document"
   }

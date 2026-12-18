@@ -51,7 +51,6 @@ const TOOL_KIND_LABEL: Record<string, string> = {
 const DOC_KIND_LABEL: Record<DocKind, string> = {
   entry: "엔트리",
   role: "역할",
-  agent: "에이전트",
   skill: "스킬",
   docs: "문서",
   script: "스크립트",

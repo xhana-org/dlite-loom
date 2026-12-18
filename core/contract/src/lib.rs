@@ -45,6 +45,30 @@ pub const HOST_PROTOCOL: u32 = 2;
 pub const WIRING_FILE: &str = "xhana.json";
 /// The file the entry node is published as, at the top of the folder of its skills. Owner: `skill_bake`.
 pub const ENTRY_FILE: &str = "SKILLs.yaml";
+/// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
+/// default loom's documents quote them, and a test in `skill_bake` holds the two together.
+pub mod head {
+    /// Opens the first prompt of each agent-side session of a seat, before the path of its
+    /// preset's entry.
+    pub const ENTRY_MARK: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
+    /// The brief's line with the seat's role key: `role: <key>`.
+    pub const ROLE: &str = "role";
+    /// The line with the seat's own address, in the brief and at the head of every letter.
+    pub const ADDRESS: &str = "Your address";
+    /// A letter's first line, `[xhana <kind>]`, names its kind.
+    pub const LETTER: &str = "xhana";
+    /// The kind of the host's letter that a worker seat stopped.
+    pub const NOTICE: &str = "notice";
+    /// A request's label for the seat that asked: answers go there.
+    pub const REPLY_TO: &str = "Reply to";
+    /// The label for the seat a response or a notice comes from.
+    pub const FROM: &str = "From";
+    /// An answer's label for the questionnaire it answers.
+    pub const QUESTION: &str = "Question";
+    /// The line that ends a letter's head.
+    pub const END: &str = "---";
+}
+
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
 pub const ROUND_TRIPS: u8 = 5;
 pub const MAX_ROUND_TRIPS: u8 = 100;
@@ -56,7 +80,6 @@ pub const MAX_ROUND_TRIPS: u8 = 100;
 pub enum DocKind {
     Entry,
     Role,
-    Agent,
     Skill,
     Docs,
     Script,

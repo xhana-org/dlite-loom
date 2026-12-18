@@ -1,7 +1,7 @@
 //! The conversation: what each turn holds, and how the agent's updates build it. One prompt is
 //! one turn: it opens when the prompt is sent and freezes when the agent's answer ends.
 
-use loom_contract::{ChatTurn, Content, Speaker, StopReason, ToolTarget, TurnUsage};
+use loom_contract::{head, ChatTurn, Content, Speaker, StopReason, ToolTarget, TurnUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -99,7 +99,7 @@ impl Origin {
             Origin::Response { .. } => "response",
             Origin::Command { .. } => "command",
             Origin::Resume => "resume",
-            Origin::Notice { .. } => "notice",
+            Origin::Notice { .. } => head::NOTICE,
             Origin::Answer { .. } => "answer",
         }
     }
@@ -117,9 +117,9 @@ impl Origin {
     /// written (the user's, a command, a resume).
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Origin::Request { .. } => Some("Reply to"),
-            Origin::Response { .. } | Origin::Notice { .. } => Some("From"),
-            Origin::Answer { .. } => Some("Question"),
+            Origin::Request { .. } => Some(head::REPLY_TO),
+            Origin::Response { .. } | Origin::Notice { .. } => Some(head::FROM),
+            Origin::Answer { .. } => Some(head::QUESTION),
             Origin::User | Origin::Command { .. } | Origin::Resume => None,
         }
     }

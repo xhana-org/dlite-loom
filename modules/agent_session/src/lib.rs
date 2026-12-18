@@ -34,6 +34,7 @@ use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
+    head::{ADDRESS, END, ENTRY_MARK, LETTER, ROLE},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -123,10 +124,6 @@ pub struct Seating {
     /// The group's root agent tab.
     pub group: String,
 }
-
-/// What the first prompt of each agent-side session of a seat starts with, before its address:
-/// where the preset's skills begin, then its role.
-const ENTRY_MARK: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
 
 /// A setting to apply when a new session opens, before its first prompt. `option` is an option's
 /// id or its category (`model`, `thought_level`, …): by category it applies to whichever option
@@ -888,7 +885,7 @@ impl<H> Inner<H> {
     fn brief(&mut self) -> String {
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
         let entry = self.data.published_entry(&seat.preset);
-        let brief = format!("{ENTRY_MARK} {}\nrole: {}\nYour address: {}\n\n", entry.display(), seat.role, seat.address);
+        let brief = format!("{ENTRY_MARK} {}\n{ROLE}: {}\n{ADDRESS}: {}\n\n", entry.display(), seat.role, seat.address);
         self.meta.briefed = true;
         self.save_meta();
         brief
@@ -899,7 +896,7 @@ impl<H> Inner<H> {
     fn frame(&self, origin: &Origin) -> String {
         let address = self.meta.seat.as_ref().map_or("", |s| s.address.as_str());
         match (origin.label(), origin.from()) {
-            (Some(label), Some(from)) => format!("[xhana {}]\nYour address: {address}\n{label}: {from}\n---\n", origin.kind()),
+            (Some(label), Some(from)) => format!("[{LETTER} {}]\n{ADDRESS}: {address}\n{label}: {from}\n{END}\n", origin.kind()),
             _ => String::new(),
         }
     }

@@ -225,7 +225,7 @@ impl Node {
 }
 
 pub(crate) fn is_skill(kind: &str) -> bool {
-    matches!(kind, "Shared" | "Skill" | "SharedSkill")
+    matches!(kind, "Skill" | "SharedSkill")
 }
 
 #[derive(Clone, Deserialize, Serialize)]

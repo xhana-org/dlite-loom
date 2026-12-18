@@ -110,7 +110,7 @@ fn saved_graphs_follow_the_same_rules() {
     data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead"}));
     assert_eq!(from::<Document>(data).unwrap().check(), Err("REFERENCE"));
     let mut data = shared_case_document();
-    data["project"]["edges"][2]["targetPort"] = json!(12);
+    data["project"]["edges"][1]["targetPort"] = json!(12);
     assert_eq!(from::<Document>(data).unwrap().check(), Err("REFERENCE"));
     let mut data = shared_case_document();
     data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"lead","to":"m2"}));
@@ -149,6 +149,20 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
     assert_eq!(paths.iter().filter(|p| p.ends_with(".json")).collect::<Vec<_>>(), ["xhana.json"]);
     let r1 = String::from_utf8(files.iter().find(|f| f.relative.ends_with("RoleOrchestrator.md")).unwrap().bytes.clone()).unwrap();
     assert!(r1.contains("orchestrator-skills/delegate.md"));
+}
+
+#[test]
+fn the_default_loom_quotes_the_heads_the_host_writes() {
+    use loom_contract::head::{LETTER, NOTICE, REPLY_TO, ROLE};
+    for (lang, text) in PRESETS {
+        for quote in [format!("`{REPLY_TO}`"), format!("[{LETTER} {NOTICE}]"), format!("`{ROLE}: ")] {
+            assert!(text.contains(&quote), "default.{lang}.loom quotes {quote:?} as the host writes it");
+        }
+        let letters = format!("[{LETTER} ");
+        for (at, _) in text.match_indices(&letters) {
+            assert!(text[at..].starts_with(&format!("[{LETTER} {NOTICE}]")), "default.{lang}.loom quotes a letter head the host never writes");
+        }
+    }
 }
 
 #[test]
@@ -435,7 +449,7 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
     assert_eq!(broken(|f| f["nodes"]["ghost"] = json!({"key": "x"})), Some("REFERENCE"), "content for a node no definition names");
     assert_eq!(broken(|f| f["edges"]["stacked"][0]["host"] = json!("ghost")), Some("REFERENCE"));
     assert_eq!(broken(|f| f["nodes"]["lead"]["docked"] = json!(["s"])), Some("FORMAT"), "stacking is written in edges, never in a node");
-    assert_eq!(broken(|f| f["nodes"]["lead"]["kind"] = json!("Agent")), Some("FORMAT"), "the definition says what a node is");
+    assert_eq!(broken(|f| f["nodes"]["lead"]["kind"] = json!("Ghost")), Some("FORMAT"), "the definition says what a node is");
     assert_eq!(broken(|f| f["nodes"]["lead"]["colour"] = json!("red")), Some("FORMAT"), "a field no node has");
     assert_eq!(broken(|f| f["definitions"][3]["x"] = json!(1)), Some("FORMAT"), "a place half written");
     assert_eq!(broken(|f| { f["definitions"][3]["x"] = json!(1); f["definitions"][3]["y"] = json!(1) }), Some("FORMAT"), "a stacked node has no place");

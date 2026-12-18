@@ -4,7 +4,6 @@
       {"id": "e", "kind": "Entry", "name": "Entry", "path": "SKILLs.yaml", "stack": []},
       {"id": "lead", "kind": "Role", "name": "Lead", "path": "lead.md", "stack": [], "docked": ["s"]},
       {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "stack": [], "docked": ["m", "x"]},
-      {"id": "a", "kind": "Agent", "name": "Agent", "path": "agent.md", "stack": []},
       {"id": "s", "kind": "Skill", "name": "Skill", "path": "skill.md", "stack": []},
       {"id": "ss", "kind": "SharedSkill", "name": "Shared", "path": "shared.md", "stack": []},
       {"id": "m", "kind": "Model", "name": "Model", "path": "", "stack": []},
@@ -14,8 +13,7 @@
     ],
     "edges": [
       {"id": "1", "from": "e", "to": "lead"},
-      {"id": "2", "from": "lead", "to": "worker"},
-      {"id": "3", "from": "worker", "to": "a"}
+      {"id": "2", "from": "lead", "to": "worker"}
     ],
     "scripts": []
   },
@@ -23,10 +21,8 @@
     {"kind": "Model", "host": "lead", "expect": true},
     {"kind": "Model", "host": "worker", "expect": false},
     {"kind": "Model", "host": "worker", "moving": "m", "expect": true},
-    {"kind": "Model", "host": "a", "expect": false},
     {"kind": "Skill", "host": "lead", "expect": true},
     {"kind": "Skill", "host": "e", "expect": true},
-    {"kind": "Skill", "host": "a", "expect": false},
     {"kind": "SharedSkill", "host": "worker", "expect": true},
     {"kind": "Script", "host": "worker", "expect": true},
     {"kind": "Script", "host": "e", "expect": true},
@@ -38,7 +34,6 @@
     {"kind": "Docs", "host": "s", "expect": true},
     {"kind": "Docs", "host": "ss", "expect": true},
     {"kind": "Docs", "host": "e", "expect": false},
-    {"kind": "Docs", "host": "a", "expect": false},
     {"kind": "Docs", "host": "m", "expect": false},
     {"kind": "Script", "host": "d", "expect": false}
   ],
@@ -50,9 +45,9 @@
     {"from": "worker", "to": "lead", "expect": false},
     {"from": "worker", "to": "lead", "except": "2", "expect": true},
     {"from": "lead", "to": "worker", "expect": false},
-    {"from": "a", "to": "worker", "expect": true},
     {"from": "e", "to": "worker", "expect": true},
-    {"from": "lead", "to": "a", "expect": true},
+    {"from": "lead", "to": "ss", "expect": true},
+    {"from": "ss", "to": "worker", "expect": false},
     {"from": "lead", "to": "d", "expect": false},
     {"from": "d", "to": "worker", "expect": false},
     {"from": "lead", "to": "m2", "expect": false},

@@ -74,7 +74,7 @@ test("move cancellation and stack ownership", () => {
     removeSelected(s);
   }
   assert.deepEqual(s.project.nodes.map((n) => n.kind), ["Entry"]);
-  for (const kind of ["Agent", "Shared", "Entry", "Role"]) {
+  for (const kind of ["Skill", "Entry", "Role"]) {
     addNode(s, kind);
     assert.equal(s.project.nodes.at(-1).kind, kind);
   }
@@ -409,10 +409,10 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   addNode(s, "Role");
   const role = s.session.document;
   assert.ok(!rewire(s, "5", "to", "e", 4));
-  assert.ok(rewire(s, "5", "to", "a", 4));
-  let edge = s.project.edges.find((e) => e.id === "5");
-  assert.deepEqual([edge.from, edge.to, edge.targetPort], ["r", "a", 4]);
-  assert.equal(s.session.edge, "5");
+  assert.ok(rewire(s, "4", "to", "a", 4));
+  let edge = s.project.edges.find((e) => e.id === "4");
+  assert.deepEqual([edge.from, edge.to, edge.targetPort], ["e", "a", 4]);
+  assert.equal(s.session.edge, "4");
   assert.ok(!rewire(s, "5", "to", "r"));
   assert.ok(!rewire(s, "5", "from", "a"));
   assert.ok(!rewire(s, "5", "to", "s"));
@@ -452,7 +452,7 @@ test("an existing edge takes the ports the user drew from and to", () => {
   // Worker ↔ Orchestrator already communicate, so this would duplicate the role pair.
   assert.ok(!work.rewire(edge().id, "from", "worker", 7));
   const s = sample(rules);
-  assert.ok(rewire(s, "4", "from", "a", 7));
+  assert.ok(rewire(s, "4", "from", "e", 7));
   assert.equal(s.project.edges.find(e => e.id === "4").sourcePort, 7);
   const a = { x: 0, y: 0, height: 68 }, b = { x: 300, y: 0, height: 68 };
   assert.ok(routes(a, b, false, undefined, 0)[0].startsWith("M " + ports(a)[0].x + " " + ports(a)[0].y));
