@@ -2,11 +2,9 @@
 //! sessions that carry them out. Only a caller proven as a session's agent reaches them.
 
 use crate::Core;
-use loom_contract::{Access, Principal, Scope};
-use loom_storage_io::Record;
+use loom_contract::Principal;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 type Answer = Result<Value, Value>;
@@ -25,6 +23,7 @@ fn args<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, Value> {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Send {
     to: String,
     text: String,
@@ -33,18 +32,21 @@ struct Send {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Peek {
     of: String,
     lines: Option<usize>,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Resume {
     address: String,
     minutes: Option<u64>,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Open {
     role: String,
     agent: String,
@@ -53,7 +55,8 @@ struct Open {
 }
 
 #[derive(Deserialize)]
-struct Close {
+#[serde(deny_unknown_fields)]
+struct Seat {
     address: String,
 }
 
@@ -61,15 +64,20 @@ pub(crate) fn is_command(name: &str) -> bool {
     loom_contract::XHANA.iter().any(|verb| verb.command == name)
 }
 
+/// One command, one call to the sessions: its arguments read as the table names them, its answer
+/// or refusal given back as it is.
 pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: Value) -> Answer {
     let Principal::Agent { tab } = caller else { return Err(code("NO_SEAT")) };
     let agents = &core.agents;
     match name {
         "agent_peers" => agents.peers(tab).map(|roster| json!(roster)).map_err(refused),
-        "agent_request" | "agent_respond" => {
+        "agent_request" => {
             let a: Send = args(a)?;
-            let letter = if name == "agent_request" { loom_agent_session::Letter::Request } else { loom_agent_session::Letter::Response };
-            agents.send(tab, &a.to, letter, a.text, a.files).map(|queued| json!({ "to": a.to, "queued": queued })).map_err(refused)
+            agents.request(tab, &a.to, a.text, a.files).map(|queued| json!({ "to": a.to, "queued": queued })).map_err(refused)
+        }
+        "agent_respond" => {
+            let a: Send = args(a)?;
+            agents.respond(tab, &a.to, a.text, a.files).map(|queued| json!({ "to": a.to, "queued": queued })).map_err(refused)
         }
         "agent_peek" => {
             let a: Peek = args(a)?;
@@ -79,65 +87,54 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: Resume = args(a)?;
             agents.resume_later(tab, &a.address, a.minutes).map(|wait| json!({ "to": a.address, "in": wait })).map_err(refused)
         }
-        "agent_open" => open(core, tab, args(a)?),
+        "agent_open" => {
+            let a: Open = args(a)?;
+            let seat = loom_agent_session::OpenSeat { role: a.role, agent: a.agent, model: a.model, effort: a.effort };
+            agents.open_seat(tab, seat).map(|opened| json!(opened)).map_err(refused)
+        }
         "agent_compact" => {
-            let address = args::<Close>(a)?.address;
+            let address = args::<Seat>(a)?.address;
             agents.compact(tab, &address).map(|queued| json!({ "to": address, "queued": queued })).map_err(refused)
         }
         "agent_close_seat" => {
-            let address = args::<Close>(a)?.address;
-            let seat = agents.may_close(tab, &address).map_err(refused)?;
-            change_layout(core, |layout| layout.remove_tab(&seat).then_some(()))?;
-            agents.close(&seat);
-            Ok(json!({ "closed": address }))
+            let address = args::<Seat>(a)?.address;
+            agents.close_seat(tab, &address).map(|()| json!({ "closed": address })).map_err(refused)
         }
         _ => Err(code("ARGS")),
     }
 }
 
-/// A new seat of `role` in the caller's group: a worker tab under the group's root, its session
-/// started on the agent and model the caller named. Answers with its address.
-fn open(core: &Arc<Core>, from: &str, a: Open) -> Answer {
-    let agents = &core.agents;
-    let (preset, group) = agents.may_open(from, &a.role).map_err(refused)?;
-    if !agents.runtime().adapters().iter().any(|adapter| adapter.key == a.agent) || a.model.trim().is_empty() {
-        return Err(code("ARGS"));
-    }
-    let tab = loom_remote::secret::<16>().map_err(|_| code("FULL"))?;
-    let layout: loom_workspace::Layout = core.data().access(Record::Workspaces, loom_file::read_app_json).map_err(|_| code("FULL"))?;
-    let directory = layout.workspaces.iter()
-        .find(|w| w.tabs.iter().any(|t| t.id == group))
-        .and_then(|w| w.folder.clone())
-        .filter(|d| d.is_absolute() && d.is_dir())
-        .or_else(std::env::home_dir)
-        .unwrap_or_else(PathBuf::new);
-    let choice = |value: String| loom_agent_session::OptionValue::Choice(value);
-    let mut settings = vec![loom_agent_session::Setting { option: "model".into(), value: choice(a.model) }];
-    settings.extend(a.effort.filter(|e| !e.trim().is_empty()).map(|e| loom_agent_session::Setting { option: "thought_level".into(), value: choice(e) }));
-    let seating = loom_agent_session::Seating {
-        brief: skill_bake::brief(&core.data().published_entry(&preset), &a.role),
-        preset,
-        role: a.role.clone(),
-        group: group.clone(),
-    };
-    agents.start(&tab, &a.agent, &directory, settings, Some(seating)).map_err(code)?;
-    if let Err(refusal) = change_layout(core, |layout| layout.add_worker(&group, &tab, &a.role)) {
-        agents.close(&tab);
-        return Err(refusal);
-    }
-    let address = agents.status(&tab).and_then(|s| s.address.clone());
-    Ok(json!({ "address": address, "role": a.role }))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loom_contract::{ArgForm, XHANA};
 
-/// Changes the saved sidebar layout and tells every screen; `FULL` when `edit` cannot.
-fn change_layout(core: &Core, edit: impl FnOnce(&mut loom_workspace::Layout) -> Option<()>) -> Result<(), Value> {
-    let revision = core.workspaces.change(|| {
-        core.data().access(Record::Workspaces, |path| {
-            let mut layout: loom_workspace::Layout = loom_file::read_app_json::<loom_workspace::Layout>(path)?.normalized();
-            edit(&mut layout).ok_or("FULL")?;
-            loom_file::write_app_json(path, &layout.normalized())
-        })
-    }).map_err(code)?;
-    core.publish("workspaces-changed", Access::Device(Scope::View), json!(revision));
-    Ok(())
+    /// Arguments as the CLI would send them for `verb`, every one given.
+    fn sample(verb: &loom_contract::XhanaVerb) -> Value {
+        verb.args.iter().map(|arg| {
+            let value = match arg.form {
+                ArgForm::Count(_) => json!(3),
+                ArgForm::Many(_) => json!(["a.txt"]),
+                ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message => json!("x"),
+            };
+            (arg.key.to_owned(), value)
+        }).collect::<serde_json::Map<_, _>>().into()
+    }
+
+    #[test]
+    fn every_command_in_the_table_reads_into_its_arguments() {
+        for verb in XHANA {
+            let a = sample(verb);
+            let read = match verb.command {
+                "agent_peers" => true,
+                "agent_request" | "agent_respond" => args::<Send>(a).is_ok(),
+                "agent_peek" => args::<Peek>(a).is_ok(),
+                "agent_resume_seat" => args::<Resume>(a).is_ok(),
+                "agent_open" => args::<Open>(a).is_ok(),
+                "agent_compact" | "agent_close_seat" => args::<Seat>(a).is_ok(),
+                other => panic!("{other} has no arguments to read into"),
+            };
+            assert!(read, "{} does not read the keys its table names", verb.command);
+        }
+    }
 }

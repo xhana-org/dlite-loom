@@ -1,7 +1,9 @@
 //! The sidebar's saved layout: workspaces (a working folder each) and the tabs under them.
 //! A tab is an agent session or a plain terminal; its id is the session key, so a tab's session
 //! never mixes with another's. Workers group under an agent tab; a terminal stands alone.
+//! [`Seats`] places agents' seats as worker tabs ([`SeatPlaces`]).
 
+use loom_contract::{SeatPlace, SeatPlaces};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -168,6 +170,11 @@ impl Layout {
         Some(())
     }
 
+    /// The folder of the workspace tab `id` is in (None: the home folder, or no such tab).
+    pub fn folder_of(&self, id: &str) -> Option<PathBuf> {
+        self.workspaces.iter().find(|w| w.tabs.iter().any(|t| t.id == id))?.folder.clone()
+    }
+
     /// Removes worker or tab `id`; a removed top-level agent tab takes its workers with it, as in the sidebar.
     pub fn remove_tab(&mut self, id: &str) -> bool {
         let Some(w) = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == id)) else { return false };
@@ -177,6 +184,54 @@ impl Layout {
         }
         true
     }
+}
+
+/// One change to the saved layout: true when it applied.
+pub type Edit<'a> = &'a mut dyn FnMut(&mut Layout) -> bool;
+
+/// Seats' worker tabs in the saved layout. `change` reads the layout, applies the edit and writes
+/// it back under the record's lock (`FULL` when the edit did not apply); the app wires it to the file.
+pub struct Seats<C> {
+    change: C,
+}
+
+impl<C> Seats<C>
+where
+    C: Fn(Edit<'_>) -> Result<(), &'static str> + Send + Sync,
+{
+    pub fn new(change: C) -> Self {
+        Seats { change }
+    }
+}
+
+impl<C> SeatPlaces for Seats<C>
+where
+    C: Fn(Edit<'_>) -> Result<(), &'static str> + Send + Sync,
+{
+    type Text = String;
+    type Folder = PathBuf;
+
+    /// A worker tab named after `role` under the group's root, with a fresh id.
+    fn place(&self, group: &str, role: &str) -> Result<SeatPlace<String, PathBuf>, &'static str> {
+        let tab = new_id().ok_or("FULL")?;
+        let mut folder = None;
+        (self.change)(&mut |layout| {
+            folder = layout.folder_of(group);
+            layout.add_worker(group, &tab, role).is_some()
+        })?;
+        Ok(SeatPlace { tab, folder })
+    }
+
+    fn remove(&self, tab: &str) {
+        let _ = (self.change)(&mut |layout| layout.remove_tab(tab));
+    }
+}
+
+/// A tab id no other tab has: 16 random bytes in hex.
+fn new_id() -> Option<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 #[cfg(test)]
@@ -329,5 +384,20 @@ mod tests {
         assert!(layout.remove_tab("w-a") && !layout.remove_tab("w-a"));
         assert!(!layout.workspaces[0].tabs.iter().any(|t| t.id == "w-a"));
         assert_eq!(layout.clone().normalized(), layout);
+    }
+
+    #[test]
+    fn a_seat_is_placed_under_its_group_with_its_workspace_folder_and_removed() {
+        let saved = std::sync::Mutex::new(Layout::starter());
+        saved.lock().unwrap().workspaces[0].folder = Some(std::env::temp_dir());
+        let seats = Seats::new(|edit: Edit<'_>| if edit(&mut saved.lock().unwrap()) { Ok(()) } else { Err("FULL") });
+        let place = seats.place("t1", "worker").unwrap();
+        assert_eq!(place.folder, Some(std::env::temp_dir()));
+        assert_eq!(place.tab.len(), 32);
+        let named = |id: &str| saved.lock().unwrap().workspaces[0].tabs.iter().find(|t| t.id == id).map(|t| (t.name.clone(), t.parent.clone()));
+        assert_eq!(named(&place.tab), Some(("worker 1".into(), Some("t1".into()))));
+        assert_eq!(seats.place("nowhere", "worker"), Err("FULL"));
+        seats.remove(&place.tab);
+        assert_eq!(named(&place.tab), None);
     }
 }

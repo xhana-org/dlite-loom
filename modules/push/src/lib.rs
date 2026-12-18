@@ -4,9 +4,9 @@
 //! Sending itself is a [`PushTransport`].
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use loom_contract::{PushSent, PushTarget, PushTransport};
+use loom_contract::{PushSent, PushTarget, PushTransport, SessionFact};
 use serde::{Deserialize, Serialize};
-use std::{collections::VecDeque, sync::Mutex};
+use std::{collections::{HashSet, VecDeque}, sync::Mutex};
 
 /// Subscriptions kept in all, and per owner (a device with a few browsers).
 pub const MAX_SUBSCRIPTIONS: usize = 64;
@@ -45,7 +45,7 @@ impl Subscription {
 }
 
 /// What a notification is about; the device words it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Note {
     Test,
     QuotaReset,
@@ -60,6 +60,13 @@ impl Note {
             Note::TaskComplete => "task_complete",
         }
     }
+}
+
+/// Why a notification goes: the user's settings want such notes, or the user asked for this one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Wanted {
+    BySetting,
+    Asked,
 }
 
 /// How a send went, per subscription.
@@ -77,6 +84,12 @@ pub struct Push<T> {
     subject: String,
     saved: Mutex<Saved>,
     tests: Mutex<VecDeque<u64>>,
+    /// Notifications waiting for their time: one per note and time, however often it was asked.
+    waiting: Mutex<HashSet<(Note, i64)>>,
+}
+
+fn now_s() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -85,7 +98,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl<T: PushTransport> Push<T> {
     pub fn new(transport: T, subject: String, saved: Saved) -> Self {
-        Push { transport, subject, saved: Mutex::new(saved), tests: Mutex::new(VecDeque::new()) }
+        Push { transport, subject, saved: Mutex::new(saved), tests: Mutex::new(VecDeque::new()), waiting: Mutex::default() }
     }
 
     fn key(saved: &Saved) -> Option<[u8; 32]> {
@@ -182,16 +195,36 @@ impl<T: PushTransport> Push<T> {
         self.send(owner, Note::Test, save).await
     }
 
-    /// Sends a policy-governed notification (`QuotaReset`, `TaskComplete`) to all subscribed
-    /// devices, respecting notification toggles and quiet hours in `core/policy`.
-    pub async fn notify(&self, note: Note, now_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+    /// What an agent session's fact means here, sent when the user's settings want it: a usage
+    /// limit is a quota-reset notification at its reset time.
+    pub async fn hear(&self, fact: SessionFact, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+        match fact {
+            SessionFact::Limited { resets_at } => self.at(Note::QuotaReset, resets_at, Wanted::BySetting, save).await,
+        }
+    }
+
+    /// `note` at `at_s`, because the user asked for this one: its toggle does not stop it.
+    pub async fn remind_at(&self, note: Note, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+        self.at(note, at_s, Wanted::Asked, save).await
+    }
+
+    /// Sends `note` at `at_s` (Unix seconds; at once when it has passed) to every device, by the
+    /// rules that hold then: a toggle switched off (unless asked for) or quiet hours stop it. The
+    /// same note for the same time goes once.
+    async fn at(&self, note: Note, at_s: i64, wanted: Wanted, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+        if !lock(&self.waiting).insert((note, at_s)) {
+            return Ok(Report::default());
+        }
+        let wait_s = at_s.saturating_sub(now_s()).max(0) as u64;
+        tokio::time::sleep(std::time::Duration::from_secs(wait_s)).await;
+        lock(&self.waiting).remove(&(note, at_s));
         let prefs = loom_policy::store().current().notifications;
-        let allowed = match note {
+        let switched_on = match note {
             Note::Test => true,
             Note::QuotaReset => prefs.quota_reset,
             Note::TaskComplete => prefs.task_complete,
         };
-        if !allowed || (note != Note::Test && loom_policy::is_quiet(prefs, now_s)) {
+        if wanted == Wanted::BySetting && !switched_on || loom_policy::is_quiet(prefs, now_s()) {
             return Ok(Report::default());
         }
         self.send(None, note, save).await

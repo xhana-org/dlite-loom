@@ -135,7 +135,7 @@ app (6-6 배선)  ─▶ push.notify(TaskComplete) (전역 토글·방해 금지
 public/sw.js    ─▶ "pear(worker) 작업이 완료되었어요"   ← 페이로드에 역할·주소를 실을지 D-6
 ```
 
-* `agent_session`은 `push`를 모른다. 지금 `wake(tab)` 콜백처럼 세션 사실을 콜백으로 내보내고 app이 연결한다.
+* `agent_session`은 `push`를 모른다. 지금 `wake(tab)` 콜백처럼 세션 사실을 콜백으로 내보내고 app이 연결한다. 콜백의 모양은 `todo.md`의 "세션 사실"(`SessionFact`) 하나로 정한다.
 * 같은 콜백이 A의 `notify` 실행에도 쓰인다.
 
 ---

@@ -164,6 +164,22 @@ impl Core {
         self.host.get().map_or(0, Host::port)
     }
 
+    /// Reads the saved layout, applies `edit` and writes it back under its revision, then tells
+    /// every screen; `FULL` when the edit does not apply.
+    pub(crate) fn change_workspaces(&self, edit: loom_workspace::Edit<'_>) -> Result<(), &'static str> {
+        let revision = self.workspaces.change(|| {
+            self.data().access(Record::Workspaces, |path| {
+                let mut layout = loom_file::read_app_json::<loom_workspace::Layout>(path)?.normalized();
+                if !edit(&mut layout) {
+                    return Err("FULL");
+                }
+                loom_file::write_app_json(path, &layout.normalized())
+            })
+        })?;
+        self.publish("workspaces-changed", Access::Device(Scope::View), json!(revision));
+        Ok(())
+    }
+
     pub(crate) fn save_push(&self) -> impl Fn(&loom_push::Saved) -> loom_push::Result<()> + '_ {
         move |saved| self.data().access(Record::Push, |path| loom_file::write_app_json(path, saved))
     }
@@ -373,12 +389,20 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();
     let core = Arc::new_cyclic(|weak: &std::sync::Weak<Core>| Core {
-        // Each published change of a tab's agent session wakes its readers.
+        // Each published change of a tab's agent session wakes its readers; what happened in one
+        // goes to the notifications.
         agents: Agents::new(acp.clone(), agents_data, {
             let weak = weak.clone();
             move |tab| {
                 if let Some(core) = weak.upgrade() {
                     core.publish("agent-changed", Access::Device(Scope::View), json!(tab));
+                }
+            }
+        }, {
+            let weak = weak.clone();
+            move |_tab, fact| {
+                if let Some(core) = weak.upgrade() {
+                    core.runtime.clone().spawn(async move { let _ = core.push.hear(fact, core.save_push()).await; });
                 }
             }
         }),
@@ -405,6 +429,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // A session stopped on its usage limit without saying until when: its used-up window tells.
     let weak = Arc::downgrade(&core);
     core.agents.set_reset_lookup(move |agent| weak.upgrade()?.quota.exhausted_until(agent));
+    // Seats opened with `xhana open` sit in the sidebar's saved layout.
+    let weak = Arc::downgrade(&core);
+    core.agents.set_places(loom_workspace::Seats::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;

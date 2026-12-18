@@ -7,6 +7,10 @@
 //! Each session has one worker task: it connects, opens the session, then sends queued prompts
 //! one at a time. Updates from the agent and calls from the host change the session under its
 //! lock; readers get snapshots published at most every 33 ms, each followed by `wake(tab)`.
+//! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`.
+//!
+//! Everything the app writes into an agent's prompts is made here, in one place: the seat's
+//! entry line ([`Inner::brief`]) and each letter's head ([`Inner::frame`], by [`Origin`]).
 
 mod entry;
 mod saved;
@@ -17,7 +21,7 @@ mod target;
 mod tests;
 
 pub use entry::{AgentEntry, Origin, Source, Turn};
-pub use talk::{Letter, MAX_READ_LINES, Peer, READ_LINES, Refusal, Roster};
+pub use talk::{MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster};
 pub use store::{
     ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
     Unsent, Waiting,
@@ -26,7 +30,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    PromptBlock, TurnEnd,
+    PromptBlock, SeatPlaces, SessionFact, TurnEnd,
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -83,18 +87,20 @@ pub struct Seat {
     pub role: String,
     pub group: String,
     pub address: String,
-    /// What the first prompt of each agent-side session starts with: the skill entry and the role.
-    pub brief: String,
 }
 
 /// What a start is told of the seat; the session picks the address.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 pub struct Seating {
     pub preset: String,
     pub role: String,
+    /// The group's root agent tab.
     pub group: String,
-    pub brief: String,
 }
+
+/// What the first prompt of each agent-side session of a seat starts with, before its address:
+/// where the preset's skills begin, then its role.
+const ENTRY_MARK: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
 
 /// A setting to apply when a new session opens, before its first prompt. `option` is an option's
 /// id or its category (`model`, `thought_level`, …): by category it applies to whichever option
@@ -213,6 +219,8 @@ impl Cache {
 }
 
 type Wake = Arc<dyn Fn(&str) + Send + Sync>;
+type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
+type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
 
 /// Every tab's agent session.
 pub struct Sessions<R: AgentRuntime> {
@@ -221,7 +229,10 @@ pub struct Sessions<R: AgentRuntime> {
     tabs: Arc<Mutex<HashMap<String, Arc<Shared<R::Handle>>>>>,
     cache: Arc<Cache>,
     wake: Wake,
+    hear: Hear,
     rt: Handle,
+    /// Where new seats go in the sidebar ([`Sessions::set_places`]).
+    places: Mutex<Option<Places>>,
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
     /// When an agent (by key) can work again after a usage limit: read from its usage windows.
@@ -243,8 +254,14 @@ impl<R> Sessions<R>
 where
     R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 {
-    /// `wake(tab)` runs after each publish. Call inside a Tokio runtime: workers run on it.
-    pub fn new(runtime: R, data: AppData, wake: impl Fn(&str) + Send + Sync + 'static) -> Self {
+    /// `wake(tab)` runs after each publish; `hear(tab, fact)` once for each [`SessionFact`].
+    /// Call inside a Tokio runtime: workers run on it.
+    pub fn new(
+        runtime: R,
+        data: AppData,
+        wake: impl Fn(&str) + Send + Sync + 'static,
+        hear: impl Fn(&str, SessionFact) + Send + Sync + 'static,
+    ) -> Self {
         let path = data.access(Record::AgentOptions, Path::to_path_buf);
         let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         Self {
@@ -253,7 +270,9 @@ where
             tabs: Arc::default(),
             cache: Arc::new(Cache { path, saved: Mutex::new(saved) }),
             wake: Arc::new(wake),
+            hear: Arc::new(hear),
             rt: Handle::current(),
+            places: Mutex::default(),
             exchanges: Mutex::default(),
             reset_of: Mutex::default(),
         }
@@ -271,6 +290,11 @@ where
     /// its used-up usage windows, read afresh elsewhere (`xhana resume`).
     pub fn set_reset_lookup(&self, reset_of: impl Fn(&str) -> Option<i64> + Send + Sync + 'static) {
         *lock(&self.reset_of) = Some(Arc::new(reset_of));
+    }
+
+    /// Where seats opened with `xhana open` go: their worker tab and folder.
+    pub fn set_places(&self, places: impl SeatPlaces<Text = String, Folder = PathBuf> + 'static) {
+        *lock(&self.places) = Some(Arc::new(places));
     }
 
     /// The runtime that starts the agents.
@@ -329,16 +353,20 @@ where
         shared.changed();
     }
 
-    /// Starts a new conversation in `tab` with `agent` working in `directory`, replacing any
+    /// Starts a new conversation in `tab` with `agent` working in `directory` (the home folder
+    /// when it is none, not absolute or not a folder; `FOLDER` without one), replacing any
     /// session the tab had; `settings` apply before the first prompt. With `seating`, the session
     /// takes a seat in its group under an address free there (`FULL` when none is).
-    pub fn start(&self, tab: &str, agent: &str, directory: &Path, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
+    pub fn start(&self, tab: &str, agent: &str, directory: Option<&Path>, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
+        let directory = directory.filter(|d| d.is_absolute() && d.is_dir()).map(Path::to_path_buf)
+            .or_else(std::env::home_dir).ok_or("FOLDER")?;
+        let directory = directory.as_path();
         let mut tabs = lock(&self.tabs);
         let seat = match seating {
             None => None,
             Some(s) => {
                 let address = self.free_address(&tabs, tab, &s.group).ok_or("FULL")?;
-                Some(Seat { preset: s.preset, role: s.role, group: s.group, address, brief: s.brief })
+                Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
         let meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false };
@@ -658,6 +686,7 @@ struct Shared<H> {
     /// A publish is scheduled.
     flushing: AtomicBool,
     wake: Wake,
+    hear: Hear,
     rt: Handle,
     cache: Arc<Cache>,
     /// Every tab's session, to tell a worker seat's group root when it stops.
@@ -705,6 +734,8 @@ struct Inner<H> {
     unsent: Unsent,
     metrics: Metrics,
     resolver: target::Resolver,
+    /// The app's data folder, where the seat's preset is published.
+    data: AppData,
 }
 
 impl<H> Inner<H> {
@@ -735,7 +766,8 @@ impl<H> Inner<H> {
             queue: VecDeque::new(),
             unsent: Unsent::default(),
             metrics: Metrics::default(),
-            resolver: target::Resolver::new(root),
+            resolver: target::Resolver::new(root.clone()),
+            data: AppData(root),
         }
     }
 
@@ -773,23 +805,24 @@ impl<H> Inner<H> {
         self.save_meta();
     }
 
-    /// What the next prompt starts with: the seat's brief and address, once per agent-side session.
+    /// What the next prompt starts with, once per agent-side session of a seat: where its
+    /// preset's skills begin, its role and its address.
     fn brief(&mut self) -> String {
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
-        let brief = format!("{}\nYour address: {}\n\n", seat.brief, seat.address);
+        let entry = self.data.published_entry(&seat.preset);
+        let brief = format!("{ENTRY_MARK} {}\nrole: {}\nYour address: {}\n\n", entry.display(), seat.role, seat.address);
         self.meta.briefed = true;
         self.save_meta();
         brief
     }
 
-    /// What a letter from another seat starts with: what it is, this seat's address, who it is from.
+    /// What a letter starts with: `[xhana <kind>]`, this seat's address, and the seat it names
+    /// under its letter's label. Prompts that are not letters start with nothing.
     fn frame(&self, origin: &Origin) -> String {
         let address = self.meta.seat.as_ref().map_or("", |s| s.address.as_str());
-        match origin {
-            Origin::User | Origin::Command { .. } | Origin::Resume => String::new(),
-            Origin::Notice { from } => format!("[xhana notice]\nYour address: {address}\nFrom: {from}\n---\n"),
-            Origin::Request { from } => format!("[xhana request]\nYour address: {address}\nReply to: {from}\n---\n"),
-            Origin::Response { from } => format!("[xhana response]\nYour address: {address}\nFrom: {from}\n---\n"),
+        match (origin.label(), origin.from()) {
+            (Some(label), Some(from)) => format!("[xhana {}]\nYour address: {address}\n{label}: {from}\n---\n", origin.kind()),
+            _ => String::new(),
         }
     }
 
@@ -896,6 +929,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             ready: Notify::new(),
             flushing: AtomicBool::new(false),
             wake: sessions.wake.clone(),
+            hear: sessions.hear.clone(),
             rt: sessions.rt.clone(),
             cache: sessions.cache.clone(),
             tabs: Arc::downgrade(&sessions.tabs),
@@ -982,13 +1016,13 @@ impl<H: Send + Sync + 'static> Shared<H> {
         Ok(())
     }
 
-    /// A worker seat that stopped (its turn failed, or its agent ended) tells its group's root at
-    /// once, once per stop; a closed tab, a root and a seatless session tell no one.
+    /// Once per stop (its turn failed, or its agent ended): a usage limit with its reset time is
+    /// heard as [`SessionFact::Limited`], and a worker seat tells its group's root at once. A
+    /// closed tab tells no one; a root and a seatless session tell no root.
     fn report_stop(self: &Arc<Self>) {
-        let (root, notice) = {
+        let (fact, notice) = {
             let mut inner = self.lock();
-            let Some(seat) = inner.meta.seat.clone() else { return };
-            if inner.closed || inner.reported || seat.group == self.tab {
+            if inner.closed || inner.reported {
                 return;
             }
             let why = match (&inner.error, inner.state) {
@@ -999,8 +1033,19 @@ impl<H: Send + Sync + 'static> Shared<H> {
                 _ => return,
             };
             inner.reported = true;
-            (seat.group, Prompt { text: format!("{} stopped: {why}", seat.address), files: Vec::new(), origin: Origin::Notice { from: seat.address } })
+            let fact = match &inner.error {
+                Some(AgentError::RateLimited { resets_at: Some(at), .. }) => Some(SessionFact::Limited { resets_at: *at }),
+                _ => None,
+            };
+            let notice = inner.meta.seat.clone().filter(|seat| seat.group != self.tab).map(|seat| {
+                (seat.group, Prompt { text: format!("{} stopped: {why}", seat.address), files: Vec::new(), origin: Origin::Notice { from: seat.address } })
+            });
+            (fact, notice)
         };
+        if let Some(fact) = fact {
+            (self.hear)(&self.tab, fact);
+        }
+        let Some((root, notice)) = notice else { return };
         let root = self.tabs.upgrade().and_then(|tabs| lock(&tabs).get(&root).cloned());
         if let Some(root) = root {
             let _ = root.take(notice);

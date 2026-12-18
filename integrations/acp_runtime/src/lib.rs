@@ -216,6 +216,10 @@ impl AgentRuntime for AcpRuntime {
         let pushed_quota = self.pushed_quota.clone();
         async move { open_with_quota(agent?, Arc::new(sink), Some((key, quota_links, pushed_quota))).await }
     }
+
+    fn knows(&self, key: &str) -> bool {
+        lock(&self.adapters).iter().any(|a| a.key == key)
+    }
 }
 
 /// Answers one permission request with a choice's id, or declines it (None).

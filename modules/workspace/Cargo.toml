@@ -4,7 +4,9 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+loom_contract = { path = "../../core/contract" }
 serde.workspace = true
+getrandom = "0.3"
 
 [dev-dependencies]
 serde_json.workspace = true

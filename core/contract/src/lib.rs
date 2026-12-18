@@ -368,6 +368,36 @@ pub trait AgentRuntime {
     /// host to be known as this session; it reaches them and nothing else.
     fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K)
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
+    /// Whether `key` names an agent it can start.
+    fn knows(&self, key: &str) -> bool;
+}
+
+/// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root
+/// agent tab, and taking one away. `agent_session` asks; the sidebar's layout answers.
+pub trait SeatPlaces: Send + Sync {
+    type Text;
+    type Folder;
+    /// A new worker tab for `role` under `group`, and the folder its workspace works in (None:
+    /// it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`).
+    fn place(&self, group: &str, role: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
+    /// Takes worker tab `tab` away.
+    fn remove(&self, tab: &str);
+}
+
+/// A placed seat: its tab, and the folder it works in.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SeatPlace<T, F> {
+    pub tab: T,
+    pub folder: Option<F>,
+}
+
+/// What happened in an agent session, for whoever wires in to hear it (owner: `agent_session`).
+/// A fact, not a command: the hearer decides what it means to it. Low-frequency (6-8); the
+/// per-publish wake is a separate signal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SessionFact {
+    /// It stopped on a usage limit that resets at `resets_at` (Unix seconds).
+    Limited { resets_at: i64 },
 }
 
 /// One connected agent and its one session. Dropping it ends the agent's process.

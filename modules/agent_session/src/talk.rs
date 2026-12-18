@@ -4,7 +4,7 @@
 
 use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Meta;
-use crate::{Problem, Prompt, Seat, Sessions, State, Status, lock, now_ms};
+use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::AgentError;
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, WIRING_FILE, Wiring};
 use loom_storage_io::AppData;
@@ -38,11 +38,21 @@ impl From<&'static str> for Refusal {
 
 type Result<T> = std::result::Result<T, Refusal>;
 
-/// A request asks; a response answers. Both reach the other seat the same way.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Letter {
-    Request,
-    Response,
+/// What `xhana open` asks for: a seat of `role`, its session on `agent` with `model` (and
+/// `effort`, when given).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct OpenSeat {
+    pub role: String,
+    pub agent: String,
+    pub model: String,
+    pub effort: Option<String>,
+}
+
+/// A seat `xhana open` opened.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct OpenedSeat {
+    pub address: Option<String>,
+    pub role: String,
 }
 
 /// Where two worker seats' exchange stands: who sent last, and how often it turned around.
@@ -144,9 +154,20 @@ where
         wiring.peers.get(&me.role)?.get(role).map(|turns| (*turns).min(MAX_ROUND_TRIPS))
     }
 
-    /// Sends a request or a response from `from`'s seat to the seat at `to`. Returns what waits
-    /// in its queue now. Two worker seats turning the exchange around past their limit get `LIMIT`.
-    pub fn send(&self, from: &str, to: &str, letter: Letter, text: String, files: Vec<String>) -> Result<usize> {
+    /// Asks the seat at `to` something from `from`'s seat; its answer comes later as a response.
+    /// Returns what waits in its queue now.
+    pub fn request(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<usize> {
+        self.send(from, to, |me| Origin::Request { from: me }, text, files)
+    }
+
+    /// Answers the seat at `to` from `from`'s seat. Returns what waits in its queue now.
+    pub fn respond(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<usize> {
+        self.send(from, to, |me| Origin::Response { from: me }, text, files)
+    }
+
+    /// Sends a letter from `from`'s seat to the seat at `to`, marked by `origin` with the sender's
+    /// address. Two worker seats turning the exchange around past their limit get `LIMIT`.
+    fn send(&self, from: &str, to: &str, origin: fn(String) -> Origin, text: String, files: Vec<String>) -> Result<usize> {
         if text.trim().is_empty() && files.is_empty() {
             return Err("ARGS".into());
         }
@@ -168,10 +189,7 @@ where
         if !self.awake(&other.tab) {
             return Err("ENDED".into());
         }
-        let origin = match letter {
-            Letter::Request => Origin::Request { from: me.address.clone() },
-            Letter::Response => Origin::Response { from: me.address.clone() },
-        };
+        let origin = origin(me.address.clone());
         // A session gone between finding it and queueing to it has ended.
         self.enqueue(&other.tab, Prompt { text, files, origin }).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
         if workers {
@@ -287,15 +305,48 @@ where
         open || self.restore(tab)
     }
 
+    /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
+    /// places set), its session started on the agent and model asked for, in the tab's folder.
+    /// The tab is taken away again when the session cannot start.
+    pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<OpenedSeat> {
+        let (preset, group) = self.may_open(from, &a.role)?;
+        if !self.runtime.knows(&a.agent) || a.model.trim().is_empty() {
+            return Err("ARGS".into());
+        }
+        let places = lock(&self.places).clone().ok_or("FULL")?;
+        let place = places.place(&group, &a.role)?;
+        let choice = |value: String| OptionValue::Choice(value);
+        let mut settings = vec![Setting { option: "model".into(), value: choice(a.model) }];
+        settings.extend(a.effort.filter(|e| !e.trim().is_empty()).map(|e| Setting { option: "thought_level".into(), value: choice(e) }));
+        let seating = Seating { preset, role: a.role.clone(), group };
+        if let Err(code) = self.start(&place.tab, &a.agent, place.folder.as_deref(), settings, Some(seating)) {
+            places.remove(&place.tab);
+            return Err(code.into());
+        }
+        let address = self.status(&place.tab).and_then(|s| s.address.clone());
+        Ok(OpenedSeat { address, role: a.role })
+    }
+
+    /// Ends the seat at `address` in the caller's group and takes its tab away. Never the group's
+    /// root or the caller itself.
+    pub fn close_seat(&self, from: &str, address: &str) -> Result<()> {
+        let tab = self.may_close(from, address)?;
+        if let Some(places) = lock(&self.places).clone() {
+            places.remove(&tab);
+        }
+        self.close(&tab);
+        Ok(())
+    }
+
     /// Whether the caller may open a seat of `role` in its group: the preset and group it goes in.
-    pub fn may_open(&self, from: &str, role: &str) -> Result<(String, String)> {
+    pub(crate) fn may_open(&self, from: &str, role: &str) -> Result<(String, String)> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         self.wired(&me, role).ok_or("UNWIRED")?;
         Ok((me.preset, me.group))
     }
 
     /// Whether the caller may close the seat at `address`: its tab. Never the group's root or itself.
-    pub fn may_close(&self, from: &str, address: &str) -> Result<String> {
+    pub(crate) fn may_close(&self, from: &str, address: &str) -> Result<String> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         if address == me.address {
             return Err("SELF".into());
@@ -314,13 +365,9 @@ fn transcript(turn: &Turn, out: &mut Vec<String>) {
     for entry in &turn.entries {
         match entry {
             AgentEntry::User { text, origin, .. } => {
-                let who = match origin {
-                    Origin::User => "user".to_owned(),
-                    Origin::Request { from } => format!("request from {from}"),
-                    Origin::Response { from } => format!("response from {from}"),
-                    Origin::Command { from } => format!("command from {from}"),
-                    Origin::Notice { from } => format!("notice about {from}"),
-                    Origin::Resume => "resume".to_owned(),
+                let who = match origin.from() {
+                    Some(from) => format!("{} from {from}", origin.kind()),
+                    None => origin.kind().to_owned(),
                 };
                 let mut lines = text.lines();
                 out.push(format!("> [{who}] {}", lines.next().unwrap_or_default()));

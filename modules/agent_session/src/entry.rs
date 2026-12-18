@@ -59,7 +59,8 @@ pub enum Source {
 }
 
 /// Who a prompt came from: the user typing it, or another agent's seat (by its address) asking
-/// something of this one or answering it.
+/// something of this one or answering it. Its kind word (the serialized `kind`) is the one name
+/// the letter's head, `peek` and the screen's badge all use.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Origin {
@@ -80,6 +81,36 @@ pub enum Origin {
 impl Origin {
     pub fn is_user(&self) -> bool {
         *self == Origin::User
+    }
+
+    /// Its kind word, as serialized.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Origin::User => "user",
+            Origin::Request { .. } => "request",
+            Origin::Response { .. } => "response",
+            Origin::Command { .. } => "command",
+            Origin::Resume => "resume",
+            Origin::Notice { .. } => "notice",
+        }
+    }
+
+    /// The seat it names.
+    pub fn from(&self) -> Option<&str> {
+        match self {
+            Origin::Request { from } | Origin::Response { from } | Origin::Command { from } | Origin::Notice { from } => Some(from),
+            Origin::User | Origin::Resume => None,
+        }
+    }
+
+    /// A letter's label for the seat it names, in its head; None for a prompt that goes as it is
+    /// written (the user's, a command, a resume).
+    pub fn label(&self) -> Option<&'static str> {
+        match self {
+            Origin::Request { .. } => Some("Reply to"),
+            Origin::Response { .. } | Origin::Notice { .. } => Some("From"),
+            Origin::User | Origin::Command { .. } | Origin::Resume => None,
+        }
     }
 }
 

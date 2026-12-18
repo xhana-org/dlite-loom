@@ -90,7 +90,7 @@
 
 * **페어링(Public):** `pair_claim {code, name}`, `pair_collect`.
 * **데스크톱 전용(Local):** `remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve {request, scope}`·`remote_deny {request}`·`remote_devices`·`remote_set_scope {device, scope}`·`remote_revoke {device}`·`remote_easy_enable`·`remote_easy_disable`·`remote_easy_link`·`remote_easy_site`.
-* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`.
+* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_schedule_reset {at_s}`: 사용자가 요청한 리셋 알림 한 번(자동 리셋 알림 토글이 꺼져 있어도 보냄). 자동 리셋 알림은 세션 사실(`Limited`)로 백엔드가 예약한다.
 
 ### 3.8 에이전트 간 통신 — `xhana` (Agent)
 

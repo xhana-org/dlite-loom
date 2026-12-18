@@ -232,15 +232,7 @@ struct AgentStart {
     settings: Vec<loom_agent_session::Setting>,
     /// The role it plays in a preset's group; none for a session on its own.
     #[serde(default)]
-    seat: Option<SeatPick>,
-}
-
-#[derive(Deserialize)]
-struct SeatPick {
-    preset: String,
-    role: String,
-    /// The group's root agent tab.
-    group: String,
+    seat: Option<loom_agent_session::Seating>,
 }
 
 #[derive(Deserialize)]
@@ -558,18 +550,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
 
         "agent_registry" => agent_registry(core),
-        // A new conversation in the tab, working in its workspace's folder (the home folder without one).
+        // A new conversation in the tab, working in its workspace's folder.
         "agent_start" => {
             let a: AgentStart = args(a)?;
-            let directory = a.directory.filter(|d| d.is_absolute() && d.is_dir())
-                .or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
-            let seating = a.seat.map(|s| loom_agent_session::Seating {
-                brief: skill_bake::brief(&core.data().published_entry(&s.preset), &s.role),
-                preset: s.preset,
-                role: s.role,
-                group: s.group,
-            });
-            done(core.agents.start(&a.tab, &a.agent, &directory, a.settings, seating))
+            done(core.agents.start(&a.tab, &a.agent, a.directory.as_deref(), a.settings, a.seat))
         }
         // The tab's session after a restart (or an agent that ended): false when it has none.
         "agent_resume" => ok(core.agents.restore(&args::<Tab>(a)?.tab)),
@@ -656,16 +640,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             done(core.agents.schedule_retry(&a.tab, a.at_s))
         }
         "push_schedule_reset" => {
-            let a: PushScheduleReset = args(a)?;
-            let at_s = a.at_s;
+            let at_s = args::<PushScheduleReset>(a)?.at_s;
             let host = core.clone();
             core.runtime.spawn(async move {
-                let now_s = (now_ms() / 1000) as i64;
-                let wait_s = (at_s.saturating_sub(now_s)).max(0) as u64;
-                tokio::time::sleep(std::time::Duration::from_secs(wait_s)).await;
-                let fire_s = (now_ms() / 1000) as i64;
-                let _ = host.push.notify(loom_push::Note::QuotaReset, fire_s, host.save_push()).await;
-                host.publish("quota-reset-alert", Access::Device(Scope::View), json!({ "at_s": at_s }));
+                let _ = host.push.remind_at(loom_push::Note::QuotaReset, at_s, host.save_push()).await;
             });
             ok(())
         }

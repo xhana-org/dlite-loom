@@ -22,6 +22,8 @@ struct Script {
     running: AtomicBool,
     /// Credentials the seated sessions' agents were started with.
     callers: Mutex<Vec<String>>,
+    /// What the sessions told `hear`, by tab.
+    facts: Mutex<Vec<(String, SessionFact)>>,
     /// The session's `mode` option; a new session starts in `default`.
     mode: Mutex<String>,
     model: Mutex<String>,
@@ -83,6 +85,10 @@ impl AgentRuntime for Fake {
             let capabilities = AgentCapabilities { load_session: script.load, ..Default::default() };
             Ok((FakeHandle(script), capabilities))
         }
+    }
+
+    fn knows(&self, key: &str) -> bool {
+        key != "unknown"
     }
 }
 
@@ -240,7 +246,8 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
-    Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_| {})
+    let heard = script.clone();
+    Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)))
 }
 
 fn script(load: bool) -> Arc<Script> {
@@ -286,7 +293,7 @@ async fn a_new_session_applies_its_settings_then_sends_prompts_one_at_a_time() {
     let (script, data) = (script(false), folder("order"));
     let s = sessions(&script, &data);
     // By category: the agent's own id for it is found once the session reports its options.
-    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
     // Sent while the agent starts: they wait their turn.
     for text in ["a", "b", "c"] {
         s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
@@ -322,7 +329,7 @@ async fn a_new_session_applies_its_settings_then_sends_prompts_one_at_a_time() {
 async fn files_go_with_the_prompt_and_stay_on_its_entry() {
     let (script, data) = (script(false), folder("files"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "look".into(), files: vec!["/work/a.rs".into()], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
     assert!(script.log().contains(&"prompt look +1".to_owned()));
@@ -333,7 +340,7 @@ async fn files_go_with_the_prompt_and_stay_on_its_entry() {
 async fn a_reader_gets_only_what_its_cursor_lacks() {
     let (script, data) = (script(false), folder("cursor"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
     s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 2).await;
@@ -347,7 +354,7 @@ async fn a_reader_gets_only_what_its_cursor_lacks() {
     assert!(delta.chat.tail.is_none() && delta.status.is_none());
     assert!(all.tail.is_none());
     // A new conversation changes the epoch: readers start over.
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     until("empty history", || turns(&s).is_empty()).await;
     let fresh = s.read("tab", cursor).unwrap();
     assert_ne!(fresh.chat.history.epoch, all.history.epoch);
@@ -358,7 +365,7 @@ async fn a_reader_gets_only_what_its_cursor_lacks() {
 async fn only_what_the_conversation_holds_can_be_opened_from_it() {
     let (script, data) = (script(false), folder("mentions"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "see https://example.com/a".into(), files: vec![r"C:\work\b.rs".into()], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
     assert!(s.mentions("tab", "https://example.com/a"));
@@ -374,7 +381,7 @@ async fn only_what_the_conversation_holds_can_be_opened_from_it() {
 async fn a_permission_waits_for_the_users_answer() {
     let (script, data) = (script(false), folder("permission"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
     until("permission", || state(&s) == State::AwaitingPermission).await;
     let status = s.status("tab").unwrap();
@@ -392,7 +399,7 @@ async fn a_permission_waits_for_the_users_answer() {
 async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
     let (script, data) = (script(false), folder("cancel"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     for text in ["slow", "next", "last"] {
         s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
     }
@@ -418,7 +425,7 @@ async fn cancel_stops_the_turn_and_hands_back_what_was_queued() {
 async fn a_refused_setting_is_shown_and_the_session_goes_on() {
     let (script, data) = (script(false), folder("refused"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("bad".into()) }], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![Setting { option: "model".into(), value: OptionValue::Choice("bad".into()) }], None).unwrap();
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Refused("Unknown model: bad".into())));
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
@@ -429,7 +436,7 @@ async fn a_refused_setting_is_shown_and_the_session_goes_on() {
 async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     let (script, data) = (script(false), folder("custom"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     until("idle", || state(&s) == State::Idle).await;
     let custom = |s: &Sessions<Fake>| s.status("tab").unwrap().options[0].choices.iter()
         .filter(|c| c.custom).map(|c| c.value.clone()).collect::<Vec<_>>();
@@ -440,7 +447,7 @@ async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     assert!(s.set_option("tab", "model", OptionValue::Choice("bad".into())).await.is_err());
     // A typed-in value set at start is kept the same way.
     let other = sessions(&script, &data);
-    other.start("tab2", "claude", Path::new("/work"), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }], None).unwrap();
+    other.start("tab2", "claude", Some(Path::new("/work")), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }], None).unwrap();
     until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].choices.iter().any(|c| c.custom && c.value == "preview-10"))).await;
     // Kept for starting the next session too, also after a restart.
     let later = sessions(&script, &data);
@@ -455,7 +462,7 @@ async fn chosen_model_is_reapplied_when_session_restores() {
     let data = folder("restore-model");
     let first = Arc::new(Script { session_id: Some("sid-1".into()), ..Script::default() });
     let s = sessions(&first, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
     until("smart", || s.status("tab").unwrap().options[0].current == OptionValue::Choice("smart".into())).await;
@@ -481,9 +488,9 @@ async fn a_session_opens_in_the_permission_mode_policy_sets_for_its_agent() {
     let (script, data) = (script(false), folder("policy-mode"));
     let s = sessions(&script, &data);
     // Policy's default sets Antigravity's mode; Claude has none, so its session keeps its own.
-    s.start("agy", "antigravity", Path::new("/work"), vec![], None).unwrap();
+    s.start("agy", "antigravity", Some(Path::new("/work")), vec![], None).unwrap();
     until("auto", || s.status("agy").is_some_and(|st| st.state == State::Idle) && mode_of(&s, "agy") == Some(OptionValue::Choice("auto".into()))).await;
-    s.start("cc", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("cc", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     until("idle", || s.status("cc").is_some_and(|st| st.state == State::Idle)).await;
     assert_eq!(mode_of(&s, "cc"), Some(OptionValue::Choice("default".into())));
     assert_eq!(script.log().iter().filter(|l| l.starts_with("set mode=")).collect::<Vec<_>>(), ["set mode=auto"]);
@@ -496,7 +503,7 @@ async fn a_session_opens_in_the_permission_mode_policy_sets_for_its_agent() {
 async fn a_mode_the_session_names_wins_over_policy() {
     let (script, data) = (script(false), folder("named-mode"));
     let s = sessions(&script, &data);
-    s.start("agy", "antigravity", Path::new("/work"), vec![Setting { option: "mode".into(), value: OptionValue::Choice("default".into()) }], None).unwrap();
+    s.start("agy", "antigravity", Some(Path::new("/work")), vec![Setting { option: "mode".into(), value: OptionValue::Choice("default".into()) }], None).unwrap();
     until("idle", || s.status("agy").is_some_and(|st| st.state == State::Idle)).await;
     assert_eq!(mode_of(&s, "agy"), Some(OptionValue::Choice("default".into())));
     assert!(!script.log().iter().any(|l| l == "set mode=auto"), "{:?}", script.log());
@@ -506,7 +513,7 @@ async fn a_mode_the_session_names_wins_over_policy() {
 async fn saved_session(data: &Path, session_id: Option<&str>) {
     let first = Arc::new(Script { session_id: session_id.map(Into::into), ..Script::default() });
     let s = sessions(&first, data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
     s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 2).await;
@@ -645,7 +652,7 @@ async fn quitting_keeps_the_session_and_closing_the_tab_deletes_it() {
     let dir = AppData(data.clone()).session_dir("tab");
     let script = script(false);
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
     until("running", || state(&s) == State::Running).await;
     // Quit mid-turn: the turn is kept as cut off.
@@ -666,7 +673,7 @@ async fn quitting_keeps_the_session_and_closing_the_tab_deletes_it() {
 async fn an_agent_that_ends_can_be_reconnected() {
     let (script, data) = (script(true), folder("ended"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "die".into(), files: vec![], origin: Origin::User }).unwrap();
     s.prompt("tab", Prompt { text: "after".into(), files: vec![], origin: Origin::User }).unwrap();
     until("ended", || state(&s) == State::Ended).await;
@@ -685,7 +692,7 @@ async fn an_agent_that_ends_can_be_reconnected() {
 async fn an_adapter_that_is_not_installed_ends_the_session_with_why() {
     let (script, data) = (script(false), folder("missing"));
     let s = sessions(&script, &data);
-    s.start("tab", "missing", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "missing", Some(Path::new("/work")), vec![], None).unwrap();
     until("ended", || state(&s) == State::Ended).await;
     assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Missing));
 }
@@ -699,7 +706,7 @@ fn external_ids_are_plain() {
 }
 
 fn seating(group: &str) -> Option<Seating> {
-    Some(Seating { preset: "default".into(), role: "worker".into(), group: group.into(), brief: "ENTRY\nrole: worker".into() })
+    Some(Seating { preset: "default".into(), role: "worker".into(), group: group.into() })
 }
 
 fn address(s: &Sessions<Fake>, tab: &str) -> Option<String> {
@@ -710,44 +717,46 @@ fn address(s: &Sessions<Fake>, tab: &str) -> Option<String> {
 async fn seats_take_addresses_free_in_their_group() {
     let (script, data) = (script(false), folder("addresses"));
     let s = sessions(&script, &data);
-    s.start("a", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
-    s.start("b", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
-    s.start("c", "claude", Path::new("/work"), vec![], seating("h")).unwrap();
-    s.start("solo", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("a", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
+    s.start("b", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
+    s.start("c", "claude", Some(Path::new("/work")), vec![], seating("h")).unwrap();
+    s.start("solo", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     assert_eq!(address(&s, "a").as_deref(), Some("apple"));
     assert_eq!(address(&s, "b").as_deref(), Some("pear"));
     // Another group has its own names; a session on its own has none.
     assert_eq!(address(&s, "c").as_deref(), Some("apple"));
     assert_eq!(address(&s, "solo"), None);
     // Starting over in the same tab keeps its address; a closed tab's address is free again.
-    s.start("a", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.start("a", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     assert_eq!(address(&s, "a").as_deref(), Some("apple"));
     s.close("b");
-    s.start("d", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.start("d", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     assert_eq!(address(&s, "d").as_deref(), Some("pear"));
 
     // After a restart, seats saved but not reopened yet still hold their names.
     s.close_all();
     let s = sessions(&script, &data);
-    s.start("e", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.start("e", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     assert_eq!(address(&s, "e").as_deref(), Some("plum"));
     for n in 0..13 {
-        s.start(&format!("f{n}"), "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+        s.start(&format!("f{n}"), "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     }
-    assert_eq!(s.start("full", "claude", Path::new("/work"), vec![], seating("g")), Err("FULL"));
+    assert_eq!(s.start("full", "claude", Some(Path::new("/work")), vec![], seating("g")), Err("FULL"));
 }
 
 #[tokio::test]
 async fn the_brief_goes_once_with_the_first_prompt_of_each_agent_session() {
     let (script, data) = (script(false), folder("brief"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     for text in ["a", "b"] {
         s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
     }
     idle_with(&s, 2).await;
     let sent: Vec<String> = script.log().into_iter().filter(|l| l.starts_with("prompt")).collect();
-    assert_eq!(sent, ["prompt ENTRY\nrole: worker\nYour address: apple\n\na", "prompt b"]);
+    let entry = AppData(data.clone()).published_entry("default");
+    let brief = |text: &str| format!("prompt {ENTRY_MARK} {}\nrole: worker\nYour address: apple\n\n{text}", entry.display());
+    assert_eq!(sent, [brief("a"), "prompt b".to_owned()]);
     // The conversation keeps what the user wrote, not the brief.
     assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![], origin: Origin::User });
 
@@ -758,14 +767,14 @@ async fn the_brief_goes_once_with_the_first_prompt_of_each_agent_session() {
     until("idle", || state(&s) == State::Idle).await;
     s.prompt("tab", Prompt { text: "c".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 4).await;
-    assert_eq!(script.log().last().map(String::as_str), Some("prompt ENTRY\nrole: worker\nYour address: apple\n\nc"));
+    assert_eq!(script.log().last(), Some(&brief("c")));
 }
 
 #[tokio::test]
 async fn a_resumed_agent_session_is_not_briefed_again() {
     let (script, data) = (script(true), folder("brief-resume"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], seating("g")).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
     s.close_all();
@@ -781,7 +790,7 @@ async fn a_resumed_agent_session_is_not_briefed_again() {
 async fn who_sent_a_prompt_stays_with_it_queued_sent_or_handed_back() {
     let (script, data) = (script(false), folder("origin"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Path::new("/work"), vec![], None).unwrap();
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     let from = |text: &str| Prompt { text: text.into(), files: vec![], origin: Origin::Request { from: "kiwi".into() } };
     for text in ["slow", "next"] {
         s.prompt("tab", from(text)).unwrap();
@@ -805,17 +814,23 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5},"stray":{"stray":5}}}"#).unwrap();
     let script = script(false);
     let s = sessions(&script, data);
-    let seat = |role: &str, group: &str| Some(Seating { preset: "default".into(), role: role.into(), group: group.into(), brief: "ENTRY".into() });
-    s.start("g", "claude", Path::new("/work"), vec![], seat("orchestrator", "g")).unwrap();
-    s.start("w1", "claude", Path::new("/work"), vec![], seat("worker", "g")).unwrap();
-    s.start("w2", "claude", Path::new("/work"), vec![], seat("worker", "g")).unwrap();
-    s.start("stray", "claude", Path::new("/work"), vec![], seat("stray", "g")).unwrap();
-    s.start("other", "claude", Path::new("/work"), vec![], seat("orchestrator", "other")).unwrap();
-    s.start("solo", "claude", Path::new("/work"), vec![], None).unwrap();
+    let seat = |role: &str, group: &str| Some(Seating { preset: "default".into(), role: role.into(), group: group.into() });
+    s.start("g", "claude", Some(Path::new("/work")), vec![], seat("orchestrator", "g")).unwrap();
+    s.start("w1", "claude", Some(Path::new("/work")), vec![], seat("worker", "g")).unwrap();
+    s.start("w2", "claude", Some(Path::new("/work")), vec![], seat("worker", "g")).unwrap();
+    s.start("stray", "claude", Some(Path::new("/work")), vec![], seat("stray", "g")).unwrap();
+    s.start("other", "claude", Some(Path::new("/work")), vec![], seat("orchestrator", "other")).unwrap();
+    s.start("solo", "claude", Some(Path::new("/work")), vec![], None).unwrap();
     for tab in ["g", "w1", "w2", "stray", "other", "solo"] {
         until("idle", || s.status(tab).is_some_and(|st| st.state == State::Idle)).await;
     }
     (script, s)
+}
+
+/// What a seat's first prompt in an agent session starts with.
+fn entry_line(data: &Path, role: &str, address: &str) -> String {
+    let entry = AppData(data.to_path_buf()).published_entry("default");
+    format!("{ENTRY_MARK} {}\nrole: {role}\nYour address: {address}\n\n", entry.display())
 }
 
 fn refused(code: &'static str) -> Refusal {
@@ -827,12 +842,13 @@ async fn a_request_reaches_the_seat_framed_with_who_to_answer() {
     let data = folder("talk-frame");
     let (script, s) = team(&data).await;
     // g is apple, w1 pear, w2 plum.
-    assert_eq!(s.send("w1", "plum", Letter::Request, "check this".into(), vec![]), Ok(1));
+    assert_eq!(s.request("w1", "plum", "check this".into(), vec![]), Ok(1));
     until("delivered", || s.read("w2", ChatCursor::default()).is_some_and(|r| !r.chat.history.turns.is_empty())).await;
     let turn = &s.read("w2", ChatCursor::default()).unwrap().chat.history.turns[0];
     assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: "pear".into() } });
-    assert!(script.log().contains(&"prompt ENTRY\nYour address: plum\n\n[xhana request]\nYour address: plum\nReply to: pear\n---\ncheck this".to_owned()));
-    s.send("w2", "pear", Letter::Response, "looks fine".into(), vec![]).unwrap();
+    let sent = format!("prompt {}[xhana request]\nYour address: plum\nReply to: pear\n---\ncheck this", entry_line(&data, "worker", "plum"));
+    assert!(script.log().contains(&sent), "{:?}", script.log());
+    s.respond("w2", "pear", "looks fine".into(), vec![]).unwrap();
     until("answered", || script.log().iter().any(|l| l.ends_with("[xhana response]\nYour address: pear\nFrom: plum\n---\nlooks fine"))).await;
 }
 
@@ -841,22 +857,22 @@ async fn only_wired_seats_of_the_same_group_can_be_reached() {
     let data = folder("talk-wired");
     let (_, s) = team(&data).await;
     // stray (fig) is wired to its own role only; other's apple is another group's; solo has no seat.
-    assert_eq!(s.send("w1", "fig", Letter::Request, "x".into(), vec![]), Err(refused("UNWIRED")));
-    assert_eq!(s.send("stray", "pear", Letter::Request, "x".into(), vec![]), Err(refused("UNWIRED")));
-    assert_eq!(s.send("other", "pear", Letter::Request, "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")));
-    assert_eq!(s.send("w1", "pear", Letter::Request, "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")), "not to itself");
-    assert_eq!(s.send("solo", "apple", Letter::Request, "x".into(), vec![]), Err(refused("NO_SEAT")));
-    assert_eq!(s.send("w1", "plum", Letter::Request, " ".into(), vec![]), Err(refused("ARGS")));
+    assert_eq!(s.request("w1", "fig", "x".into(), vec![]), Err(refused("UNWIRED")));
+    assert_eq!(s.request("stray", "pear", "x".into(), vec![]), Err(refused("UNWIRED")));
+    assert_eq!(s.request("other", "pear", "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")));
+    assert_eq!(s.request("w1", "pear", "x".into(), vec![]), Err(refused("UNKNOWN_ADDRESS")), "not to itself");
+    assert_eq!(s.request("solo", "apple", "x".into(), vec![]), Err(refused("NO_SEAT")));
+    assert_eq!(s.request("w1", "plum", " ".into(), vec![]), Err(refused("ARGS")));
     // Seats of one role reach each other; the root reaches its workers.
-    assert!(s.send("w1", "plum", Letter::Request, "x".into(), vec![]).is_ok());
-    assert!(s.send("g", "pear", Letter::Request, "x".into(), vec![]).is_ok());
+    assert!(s.request("w1", "plum", "x".into(), vec![]).is_ok());
+    assert!(s.request("g", "pear", "x".into(), vec![]).is_ok());
 }
 
 #[tokio::test]
 async fn two_workers_turn_around_only_so_often_until_the_user_writes() {
     let data = folder("talk-limit");
     let (_, s) = team(&data).await;
-    let send = |from: &str, to: &str| s.send(from, to, Letter::Request, "x".into(), vec![]).map(|_| ());
+    let send = |from: &str, to: &str| s.request(from, to, "x".into(), vec![]).map(|_| ());
     // One way is free; each turnaround counts; the limit is 2.
     for _ in 0..3 {
         send("w1", "plum").unwrap();
@@ -933,7 +949,7 @@ async fn the_root_has_a_seat_compact_with_its_agents_own_command() {
     assert_eq!(turn.entries[0], AgentEntry::User { text: "/compact".into(), files: vec![], origin: Origin::Command { from: "apple".into() } });
     s.prompt("w1", Prompt { text: "next".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with_tab(&s, "w1", 2).await;
-    assert_eq!(script.log().last().map(String::as_str), Some("prompt ENTRY\nYour address: pear\n\nnext"));
+    assert_eq!(script.log().last(), Some(&format!("prompt {}next", entry_line(&data, "worker", "pear"))));
 }
 
 fn logged(script: &Script, start: &str) -> Vec<String> {
@@ -945,7 +961,7 @@ async fn a_worker_that_stops_tells_its_root_at_once_and_the_root_can_schedule_it
     let data = folder("talk-stop");
     let (script, s) = team(&data).await;
     // pear (w1) hits its usage limit on what the root asked.
-    s.send("g", "pear", Letter::Request, "limit".into(), vec![]).unwrap();
+    s.request("g", "pear", "limit".into(), vec![]).unwrap();
     until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
     let notices = logged(&script, "[xhana notice]");
     assert_eq!(notices.len(), 1);
@@ -968,14 +984,14 @@ async fn a_worker_that_stops_tells_its_root_at_once_and_the_root_can_schedule_it
 async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
     let data = folder("talk-ended");
     let (script, s) = team(&data).await;
-    s.send("g", "plum", Letter::Request, "die".into(), vec![]).unwrap();
+    s.request("g", "plum", "die".into(), vec![]).unwrap();
     until("notice", || !logged(&script, "plum stopped").is_empty()).await;
     let notice = logged(&script, "plum stopped");
     // (The scripted agent's own updates reach the session started last, so only its end shows here.)
     assert!(notice[0].ends_with("plum stopped: its agent ended"), "{notice:?}");
     until("ended", || s.status("w2").is_some_and(|st| st.state == State::Ended)).await;
     // The next letter brings it back.
-    s.send("g", "plum", Letter::Request, "again".into(), vec![]).unwrap();
+    s.request("g", "plum", "again".into(), vec![]).unwrap();
     until("answered", || script.log().iter().any(|l| l.ends_with("---\nagain"))).await;
 
     // The user cancelling, the root failing, a closed tab: no notice.
@@ -993,7 +1009,7 @@ async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
 async fn waking_a_stopped_seat_sends_one_line_not_the_prompt_again() {
     let data = folder("talk-wake");
     let (script, s) = team(&data).await;
-    s.send("g", "pear", Letter::Request, "limit".into(), vec![]).unwrap();
+    s.request("g", "pear", "limit".into(), vec![]).unwrap();
     until("stopped", || s.status("w1").is_some_and(|st| st.error.is_some())).await;
     assert_eq!(s.resume_later("g", "pear", Some(0)), Ok("under a minute".into()));
     // It fires two seconds past the time asked, as the usage window settles.
@@ -1014,7 +1030,7 @@ async fn waking_a_stopped_seat_sends_one_line_not_the_prompt_again() {
 async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_resets() {
     let data = folder("talk-spent");
     let (_, s) = team(&data).await;
-    s.send("g", "pear", Letter::Request, "spent".into(), vec![]).unwrap();
+    s.request("g", "pear", "spent".into(), vec![]).unwrap();
     until("stopped", || s.status("w1").is_some_and(|st| st.error.is_some())).await;
     assert_eq!(s.resume_later("g", "pear", None), Err(refused("NO_RESET")), "nothing to ask yet");
     let at = (now_ms() / 1000) as i64 + 7170;
@@ -1023,9 +1039,87 @@ async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_re
     until("scheduled", || s.status("w1").is_some_and(|st| st.scheduled_at == Some(at))).await;
 
     // The usage windows win over the time an agent gave with its error (59 min, one window).
-    s.send("g", "plum", Letter::Request, "limit".into(), vec![]).unwrap();
+    s.request("g", "plum", "limit".into(), vec![]).unwrap();
     until("stopped", || s.status("w2").is_some_and(|st| st.error.is_some())).await;
     assert_eq!(s.resume_later("g", "plum", None), Ok("1 h 59 min".into()));
     until("scheduled", || s.status("w2").is_some_and(|st| st.scheduled_at == Some(at))).await;
 }
 
+/// Seat places that hand out tabs `t1`, `t2`, … and note the ones taken away.
+#[derive(Default)]
+struct Places {
+    given: Mutex<u32>,
+    removed: Arc<Mutex<Vec<String>>>,
+}
+
+impl loom_contract::SeatPlaces for Places {
+    type Text = String;
+    type Folder = PathBuf;
+    fn place(&self, group: &str, _role: &str) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
+        if group != "g" {
+            return Err("FULL");
+        }
+        let mut given = lock(&self.given);
+        *given += 1;
+        Ok(loom_contract::SeatPlace { tab: format!("t{given}"), folder: None })
+    }
+    fn remove(&self, tab: &str) {
+        lock(&self.removed).push(tab.to_owned());
+    }
+}
+
+#[tokio::test]
+async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
+    let data = folder("open-seat");
+    let (script, s) = team(&data).await;
+    let ask = |role: &str, agent: &str, model: &str| OpenSeat { role: role.into(), agent: agent.into(), model: model.into(), effort: None };
+    // No places set: nowhere to put it.
+    assert_eq!(s.open_seat("w1", ask("worker", "claude", "smart")), Err(refused("FULL")));
+    let removed = Arc::default();
+    s.set_places(Places { removed: Arc::clone(&removed), ..Places::default() });
+    assert_eq!(s.open_seat("w1", ask("stray", "claude", "smart")), Err(refused("UNWIRED")));
+    assert_eq!(s.open_seat("w1", ask("worker", "unknown", "smart")), Err(refused("ARGS")));
+    assert_eq!(s.open_seat("w1", ask("worker", "claude", " ")), Err(refused("ARGS")));
+    let opened = s.open_seat("w1", ask("worker", "claude", "smart")).unwrap();
+    assert_eq!(opened.role, "worker");
+    assert_eq!(opened.address, address(&s, "t1"));
+    assert_eq!(s.status("t1").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
+    until("model", || script.log().iter().any(|l| l == "set model=smart")).await;
+    // Closing takes the tab away and ends the session; never the root or the caller itself.
+    let at = opened.address.unwrap();
+    assert_eq!(s.close_seat("w1", "apple"), Err(refused("ROOT")));
+    assert_eq!(s.close_seat("w1", "pear"), Err(refused("SELF")));
+    assert_eq!(s.close_seat("w1", &at), Ok(()));
+    assert_eq!(*lock(&removed), ["t1"]);
+    assert!(s.status("t1").is_none());
+}
+
+#[tokio::test]
+async fn a_usage_limit_is_heard_once_per_stop_from_any_session() {
+    let data = folder("heard-limit");
+    let (script, s) = team(&data).await;
+    // One at a time: the scripted agent runs one prompt across its sessions.
+    s.prompt("solo", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("heard", || lock(&script.facts).len() == 1).await;
+    s.request("g", "pear", "limit".into(), vec![]).unwrap();
+    until("heard", || lock(&script.facts).len() == 2).await;
+    idle_with_tab(&s, "g", 1).await;
+    let mut tabs: Vec<String> = lock(&script.facts).iter().map(|(tab, fact)| {
+        assert!(matches!(fact, SessionFact::Limited { resets_at } if *resets_at > 0));
+        tab.clone()
+    }).collect();
+    tabs.sort();
+    assert_eq!(tabs, ["solo", "w1"]);
+    // A failure with no reset time is no fact.
+    s.request("g", "plum", "spent".into(), vec![]).unwrap();
+    until("stopped", || s.status("w2").is_some_and(|st| st.error.is_some())).await;
+    assert_eq!(lock(&script.facts).len(), 2);
+}
+
+#[test]
+fn an_origins_kind_word_is_how_it_is_saved() {
+    let from = || "kiwi".to_owned();
+    for origin in [Origin::User, Origin::Request { from: from() }, Origin::Response { from: from() }, Origin::Command { from: from() }, Origin::Resume, Origin::Notice { from: from() }] {
+        assert_eq!(serde_json::to_value(&origin).unwrap()["kind"], origin.kind());
+    }
+}

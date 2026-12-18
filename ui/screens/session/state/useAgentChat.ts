@@ -144,13 +144,6 @@ export function useAgentChat(options: AgentChatOptions) {
       unsentSeq = next.unsent.seq;
       if (!first && next.unsent.prompts.length) setUnsent(items => [...items, ...next.unsent.prompts]);
     }
-    if (next.error && typeof next.error === "object" && "rate_limited" in next.error) {
-      const at = next.error.rate_limited.resets_at;
-      if (at && setting("notifications.quotaReset") && resetAlertAt() !== at) {
-        setResetAlertAt(() => at);
-        void scheduleResetAlert(at).catch(() => {});
-      }
-    }
   }
 
   let reading = false, again = false, disposed = false;

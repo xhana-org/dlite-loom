@@ -80,7 +80,7 @@
 * **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·경로·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
 * **현지화 정책:** 앱 생성 블록 제목은 키로만 저장해 UI·생성 문서에서 사용자 언어로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장, JSON 적용). Rust 소스에는 사용자 문구를 두지 않는다.
 * **관계표:** 진단 없이 게시될 때 SKILL 문서와 같은 폴더에 `xhana.json`(`Wiring`)을 함께 쓴다. 왕복 한도는 Role↔Role 통신 엣지의 `roundTrips`와 Role 노드의 `peerRoundTrips`(같은 역할끼리)에서 오며 1~100 밖이거나 다른 종류에 있으면 `FORMAT`으로 거부한다.
-* **엔트리·일관성:** 역할을 가진 세션의 첫 요청 앞머리(진입 줄 + `role`, `brief`)를 만든다. Entry 문서 지시 최상단에는 진입점 규칙(`instruction-phrases.json`의 `entryRule`: 스킬 형식을 따르지 않은 입력은 라우팅·위임 없이 현재 세션이 직접 응답)을 구조적으로 삽입한다. UI는 동일한 `graph-rules.json`을 기계적으로 적용하며 `graph-cases.json`으로 양단 일치 여부를 검증한다.
+* **엔트리·일관성:** 진입 문서를 `published/<preset>/`에 게시한다(역할을 가진 세션의 첫 요청 앞머리는 `agent_session`이 이 경로로 만든다). Entry 문서 지시 최상단에는 진입점 규칙(`instruction-phrases.json`의 `entryRule`: 스킬 형식을 따르지 않은 입력은 라우팅·위임 없이 현재 세션이 직접 응답)을 구조적으로 삽입한다. UI는 동일한 `graph-rules.json`을 기계적으로 적용하며 `graph-cases.json`으로 양단 일치 여부를 검증한다.
 
 
 
@@ -100,12 +100,14 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 `antigravity`·`claude`·`codex` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
-| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소, 첫 요청 앞머리는 `skill_bake::brief`)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
+| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소. 에이전트에게 가는 글(첫 요청 앞머리: 진입 경로·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 에이전트 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
 | 6-5 | `agent_session → Wiring(skill_bake)` | `published/<preset>/xhana.json`을 보낼 때마다 읽어 역할 관계와 왕복 한도 판정 |
 | 6-5 | `agent_session → PublishedManifest(skill_bake)` | `manifests/<preset>.json`을 mtime 캐시로 구독해 ACP 도구 호출 경로를 알려진 OS 루트(`published_root`·`message_dir`·`directory`)와 리터럴 prefix 매칭으로 `ToolTarget` 해석 |
-| 6-6 | `app/host/src/xhana.rs → agent_session + loom_workspace` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. `agent_open`·`agent_close_seat`는 허용 판정 → 세션 시작·종료 → 배치 변경(`Revision::change`, `Layout::add_worker`·`remove_tab`) → `workspaces-changed` |
+| 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
+| 6-1 | `modules/agent_session → SeatPlaces ← loom_workspace::Seats` | 앱 주입(`set_places`). `open_seat`이 워커 탭과 폴더를 받고(세션 시작 실패 시 되돌림), `close_seat`이 탭을 뺀다. 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
+| 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)를 push에 잇기만 한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`·방해 금지 적용, 같은 시각은 한 번) |
 | 6-6 | `app → AcpRuntime + AppData + loom_file` | `agent_registry`(에이전트별 설치 여부·설치 명령·사용자 추가 여부 + 마지막 옵션), `agent_add`(프로바이더 한 단어 = 어댑터 실행 파일, 저장 후 즉시 반영) |
 | 6-6 | `app → loom_file::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.loom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
 | 6-6 | `app → Sessions::mentions + loom_file::terminal_link` | `agent_link`: 세션 대화에 나온 링크·경로만 웹 브라우저로 열거나 소스 미리보기(최대 2 MiB) |
@@ -119,7 +121,7 @@
 | 6-6 | `app/host → web_host::Host + loom_remote::Remote` | 호스트 명령 표면(`loom_host::access` 권한 표 + `commands::run`). `web_host`가 권한 선검사(`DENIED`·`UNKNOWN`·`BUSY`) 후 실행. 이벤트는 권한 범위 내 연결에만 전송(`settings-changed`·`terminal-wake`: 조회 권한, `remote-changed`: 로컬 전용) |
 | 6-6 | `app/host → loom_remote::Remote` | 공개(`pair_claim`·`pair_collect`), 로컬 전용(`remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve`·`remote_deny`·`remote_devices`·`remote_set_scope`·`remote_revoke`). 비활성 시 전체 기기, 철회 시 해당 기기 즉시 단절(`4001`). 권한 변경 시 재로그인 유도(`4008`). 기동 시 저장된 활성 상태 복원 |
 | 6-1 | `modules/push → PushTransport ← web_push::WebPush` | RFC 8291(`aes128gcm` 단일 레코드) + RFC 8292 VAPID(`ES256`, 12시간, `sub`=`loom_host::OFFICIAL_SITE`), `aws-lc-rs` 사용. SSRF 차단: `https`·기본 포트·userinfo 없음·IP 리터럴 금지·FCM/Apple/Mozilla/Windows 푸시 도메인만 허용, DNS 해석 IP가 모두 공인 IP일 때 해당 IP로 직접 접속(TLS는 호스트명 검증), 프록시·리다이렉트 금지, 접속 5초·전체 15초, 응답 본문 미읽기 |
-| 6-6 | `app/host → loom_push::Push + loom_remote::Remote` | `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`(조회 권한, 호출 기기 구독만 대상). 기기 철회 시 구독 즉시 삭제, 시험 전송 전 만료 기기 구독 정리 |
+| 6-6 | `app/host → loom_push::Push + loom_remote::Remote` | `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`(조회 권한, 호출 기기 구독만 대상), `push_schedule_reset`(사용자가 고른 리셋 알림 한 번: `remind_at`, 토글과 무관). 기기 철회 시 구독 즉시 삭제, 시험 전송 전 만료 기기 구독 정리 |
 
 #### 워크스페이스 · 쿼터 · 설정 · Git
 

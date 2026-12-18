@@ -107,6 +107,28 @@ async fn a_test_reaches_its_owner_and_drops_gone_subscriptions() {
 }
 
 #[tokio::test]
+async fn a_notification_due_already_goes_out_at_once() {
+    let (push, saved) = push(&[]);
+    push.public_key(saver!(saved)).unwrap();
+    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    let report = push.hear(SessionFact::Limited { resets_at: 0 }, saver!(saved)).await.unwrap();
+    assert_eq!(report, Report { delivered: 1, gone: 0, failed: 0 });
+    assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"quota_reset"}"#);
+    assert_eq!(push.remind_at(Note::QuotaReset, 0, saver!(saved)).await.unwrap().delivered, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_note_for_one_time_goes_once_however_often_it_is_asked() {
+    let (push, saved) = push(&[]);
+    push.public_key(saver!(saved)).unwrap();
+    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    let at = now_s() + 60;
+    let (first, again) = tokio::join!(push.remind_at(Note::QuotaReset, at, saver!(saved)), push.remind_at(Note::QuotaReset, at, saver!(saved)));
+    assert_eq!((first.unwrap().delivered, again.unwrap().delivered), (1, 0));
+    assert_eq!(lock(&push.transport.sent).len(), 1);
+}
+
+#[tokio::test]
 async fn tests_are_rate_limited() {
     let (push, saved) = push(&[]);
     for n in 0..TESTS_PER_MINUTE as u64 {
