@@ -89,10 +89,6 @@ export const bake = (project: Project, id: string) => call<Result>("bake", { pro
 
 /** A model a role's model node checked: its key, and the note as it bakes. */
 export type RoleModel = { key: string; when?: string };
-/** A role a new chat can take a seat as: `key` is what the published wiring calls it, `name` what the user wrote. */
-export type ChatRole = { key: string; name: string; models: RoleModel[] };
-/** The roles joined to the entry node, each with the models its model node offers. */
-export const chatRoles = (project: Project) => call<ChatRole[]>("chat_roles", { project });
 
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };

@@ -362,7 +362,7 @@ export function MainShell() {
             <div hidden={tab !== shownTab()} class={css.tabPane}>
               <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-                  project={() => w.state.project} presetKey={w.presetKey} group={groupOf(tab)} compact={mobile()} pullDrawer={pullDrawer}
+                  presetKey={w.presetKey} group={groupOf(tab)} compact={mobile()} pullDrawer={pullDrawer}
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}

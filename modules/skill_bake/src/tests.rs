@@ -335,7 +335,7 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     }, "notify": [], "models": {
         // The models checked for a role, with the memo as the user wrote it: the user picks from them.
         "modeling": [{"key": "claude/opus/high", "when": "모델링"}, {"key": "codex/sol"}]
-    }}));
+    }, "seats": [{"key": "orchestrator", "name": "오케스트레이터"}]}));
 
     // A role that notifies when a turn ends is listed under `notify`; no other kind may say so.
     let mut data = serde_json::to_value(doc(edges.clone(), serde_json::Value::Null)).unwrap();
@@ -488,7 +488,7 @@ fn a_role_document_lists_the_models_of_every_role_it_can_open() {
 }
 
 #[test]
-fn a_new_chat_offers_the_roles_joined_to_the_entry_with_their_checked_models() {
+fn the_wiring_seats_a_new_chat_as_the_roles_the_entry_opens() {
     let project: Project = from(json!({
         "nodes": [
             {"id": "1", "kind": "Role", "name": "Orchestrator", "key": "orchestrator", "docked": ["2", "5"]},
@@ -502,18 +502,20 @@ fn a_new_chat_offers_the_roles_joined_to_the_entry_with_their_checked_models() {
             {"id": "7", "kind": "Entry", "name": "Entry"},
             {"id": "8", "kind": "Role", "name": "Unlinked", "key": "unlinked"}
         ],
-        "edges": [{"id": "a", "from": "7", "to": "1"}, {"id": "b", "from": "3", "to": "7"}, {"id": "c", "from": "7", "to": "4"}, {"id": "d", "from": "1", "to": "8"}]
+        "edges": [{"id": "a", "from": "7", "to": "1"}, {"id": "b", "from": "7", "to": "3"}, {"id": "c", "from": "7", "to": "4"}, {"id": "d", "from": "1", "to": "8"}]
     }))
     .unwrap();
-    let roles = chat_roles(&project);
-    let named: Vec<(&str, &str)> = roles.iter().map(|r| (r.key.as_str(), r.name.as_str())).collect();
-    assert_eq!(named, [("orchestrator", "Orchestrator"), ("reviewer", "검토")], "the key the wiring uses, the name the user wrote");
+    let wiring = serde_json::to_value(crate::wiring::wiring(&project)).unwrap();
     assert_eq!(
-        serde_json::to_value(&roles[0].models).unwrap(),
+        wiring["seats"],
+        json!([{"key": "orchestrator", "name": "Orchestrator"}, {"key": "reviewer", "name": "검토"}]),
+        "the key the wiring uses, the name the user wrote"
+    );
+    assert_eq!(
+        wiring["models"]["orchestrator"],
         json!([{"key": "claude/claude-opus-5-5/high", "when": "주력"}, {"key": "codex/gpt-6.2-sol"}]),
         "the memo as the user wrote it, for the user to read"
     );
-    assert!(roles[1].models.is_empty());
 }
 
 #[test]

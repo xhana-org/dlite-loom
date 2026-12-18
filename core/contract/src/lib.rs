@@ -14,15 +14,27 @@ pub struct BundleFile<P, B> {
 /// how many times two worker seats may turn the exchange around before a user writes again.
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
 /// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
-/// the models checked for it, as [`RoleModel`]s. Owner: `skill_bake`.
+/// the models checked for it, as [`RoleModel`]s. `Seats` lists the roles a new chat may take a
+/// seat as, the entry's roles in order, as [`RoleSeat`]s. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Wiring<Peers, Roles, Models> {
+pub struct Wiring<Peers, Roles, Models, Seats> {
     pub peers: Peers,
     #[cfg_attr(feature = "serde", serde(default))]
     pub notify: Roles,
     #[cfg_attr(feature = "serde", serde(default))]
     pub models: Models,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub seats: Seats,
+}
+
+/// A role a new chat may take a seat as: the key the wiring calls it, and the name the user gave
+/// it (its key when the user gave none). Owner: `skill_bake`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RoleSeat<S> {
+    pub key: S,
+    pub name: S,
 }
 
 /// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or

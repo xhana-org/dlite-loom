@@ -1,4 +1,4 @@
-import type { ChatRole } from "../../../services/bake";
+import type { ChatRole } from "../../../services/agents";
 
 /** 단독 세션. 이 키의 역할 노드는 목록에서 빠진다. */
 export const STANDALONE = "standalone";

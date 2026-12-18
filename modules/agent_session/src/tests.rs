@@ -1261,3 +1261,19 @@ async fn a_model_question_carries_the_checked_models_of_a_role_the_seat_may_open
     let checked: Vec<_> = checked.iter().map(|m| (m.key.as_str(), m.when.as_deref())).collect();
     assert_eq!(checked, [("claude/smart/high", Some("long work")), ("claude/quick", None)]);
 }
+
+#[test]
+fn a_new_chat_offers_the_seats_the_preset_published() {
+    let data = AppData(folder("chat-roles"));
+    assert_eq!(chat_roles(&data, "default"), [], "a preset that published nothing offers no role");
+    let wiring = data.preset_published("default").join(loom_contract::WIRING_FILE);
+    std::fs::create_dir_all(wiring.parent().unwrap()).unwrap();
+    std::fs::write(&wiring, r#"{"peers":{},"models":{"worker":[{"key":"claude/smart/high","when":"long work"}]},
+        "seats":[{"key":"orchestrator","name":"오케스트레이터"},{"key":"worker","name":"Worker"}]}"#).unwrap();
+    let roles = chat_roles(&data, "default");
+    assert_eq!(
+        roles.iter().map(|r| (r.key.as_str(), r.name.as_str(), r.models.len())).collect::<Vec<_>>(),
+        [("orchestrator", "오케스트레이터", 0), ("worker", "Worker", 1)],
+        "the seats in order, each with the models checked for it"
+    );
+}

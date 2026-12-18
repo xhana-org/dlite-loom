@@ -24,7 +24,7 @@ mod tests;
 
 pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, Questionnaire, Step, Suggestion};
 pub use entry::{AgentEntry, Origin, Source, Turn};
-pub use talk::{MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster};
+pub use talk::{ChatRole, MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster, chat_roles};
 pub use store::{
     ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
     Unsent, Waiting,

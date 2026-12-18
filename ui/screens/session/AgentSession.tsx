@@ -1,5 +1,4 @@
 import { createSignal, onSettled, Show } from "solid-js";
-import type { Project } from "../../services/bake";
 import { watchDropZone, type Point } from "../../services/external";
 import { Firewall } from "../../shared/components/Firewall";
 import { Snackbar } from "../../shared/components/Snackbar";
@@ -20,8 +19,7 @@ export function AgentSession(props: {
   directory: string | null;
   active: boolean;
   compact: boolean;
-  project: () => Project;
-  /** The key of the preset `project` is. */
+  /** The key of the preset a seated session follows. */
   presetKey: () => string;
   /** The tab's group: its root agent tab. */
   group: string;
@@ -39,7 +37,6 @@ export function AgentSession(props: {
     tab: () => props.tab,
     directory: () => props.directory,
     active: () => props.active,
-    project: props.project,
     presetKey: props.presetKey,
     group: () => props.group,
     anchor: () => root,
