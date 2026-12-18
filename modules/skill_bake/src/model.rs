@@ -174,6 +174,9 @@ pub(crate) struct Node {
     /// Role only: turnarounds two worker seats of this role get (`ROUND_TRIPS` when unset).
     #[serde(rename = "peerRoundTrips", default, skip_serializing_if = "Option::is_none")]
     pub(crate) peer_round_trips: Option<u8>,
+    /// Role only: its seats notify the user when a turn ends.
+    #[serde(rename = "notifyDone", default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) notify_done: bool,
 }
 
 impl Node {

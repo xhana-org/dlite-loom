@@ -50,6 +50,8 @@ pub enum Note {
     Test,
     QuotaReset,
     TaskComplete,
+    /// An agent began waiting on the user's answer.
+    Waiting,
 }
 
 impl Note {
@@ -58,6 +60,7 @@ impl Note {
             Note::Test => "test",
             Note::QuotaReset => "quota_reset",
             Note::TaskComplete => "task_complete",
+            Note::Waiting => "waiting",
         }
     }
 }
@@ -196,10 +199,14 @@ impl<T: PushTransport> Push<T> {
     }
 
     /// What an agent session's fact means here, sent when the user's settings want it: a usage
-    /// limit is a quota-reset notification at its reset time.
+    /// limit is a quota-reset notification at its reset time, a turn done that asks for it a
+    /// task-complete one now, and a wait on the user a waiting one now.
     pub async fn hear(&self, fact: SessionFact, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
         match fact {
             SessionFact::Limited { resets_at } => self.at(Note::QuotaReset, resets_at, Wanted::BySetting, save).await,
+            SessionFact::TurnDone { notify: true } => self.at(Note::TaskComplete, now_s(), Wanted::BySetting, save).await,
+            SessionFact::TurnDone { notify: false } => Ok(Report::default()),
+            SessionFact::WaitingOnUser => self.at(Note::Waiting, now_s(), Wanted::BySetting, save).await,
         }
     }
 
@@ -223,6 +230,7 @@ impl<T: PushTransport> Push<T> {
             Note::Test => true,
             Note::QuotaReset => prefs.quota_reset,
             Note::TaskComplete => prefs.task_complete,
+            Note::Waiting => prefs.waiting_on_user,
         };
         if wanted == Wanted::BySetting && !switched_on || loom_policy::is_quiet(prefs, now_s()) {
             return Ok(Report::default());

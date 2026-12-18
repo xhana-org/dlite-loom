@@ -12,11 +12,14 @@ pub struct BundleFile<P, B> {
 /// Who may message whom among a preset's seated agents, published beside its skills as
 /// [`WIRING_FILE`]. `Peers` maps each role key to the roles its seats may talk to, each with
 /// how many times two worker seats may turn the exchange around before a user writes again.
-/// A role always lists itself: seats of one role may talk to each other. Owner: `skill_bake`.
+/// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
+/// keys whose seats notify the user when a turn ends (`notifyDone`). Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Wiring<Peers> {
+pub struct Wiring<Peers, Roles> {
     pub peers: Peers,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub notify: Roles,
 }
 
 /// The version of the host's message protocol (owner: `web_host`): a client on another one is
@@ -398,6 +401,11 @@ pub struct SeatPlace<T, F> {
 pub enum SessionFact {
     /// It stopped on a usage limit that resets at `resets_at` (Unix seconds).
     Limited { resets_at: i64 },
+    /// A turn ended as the agent meant it to (`EndTurn`). `notify`: the session wants the user told
+    /// (its seat's role has `notifyDone`, or it has no seat and only the user's settings decide).
+    TurnDone { notify: bool },
+    /// It began waiting on the user: a permission request or a question came up. Once per wait.
+    WaitingOnUser,
 }
 
 /// One connected agent and its one session. Dropping it ends the agent's process.
@@ -880,6 +888,8 @@ pub struct NotificationSettings {
     pub quota_reset: bool,
     /// `notifications.taskComplete`: notify when an agent finishes a turn.
     pub task_complete: bool,
+    /// `notifications.waitingOnUser`: notify when an agent starts waiting on the user's answer.
+    pub waiting_on_user: bool,
     /// `notifications.quietHours`: suppress notifications during quiet hours.
     pub quiet_hours: bool,
     /// `notifications.quietStart`: quiet hours start hour (0..=23, local time).

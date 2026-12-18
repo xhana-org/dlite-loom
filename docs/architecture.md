@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | `FileProbe` | `loom_file` | 로컬 파일 존재 여부 및 속성 조회 |
 | `BundleFile` | `skill_bake` | 내보내기 출력 상대 경로와 완성된 바이트 쌍 |
-| `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}. 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
+| `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): `peers` 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}, `notify` 턴이 끝나면 알리는 역할 키 목록(Role 노드 `notifyDone`). 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
 | `PublishedManifest` · `ToolTarget` | `skill_bake` · `agent_session` | 프리셋별 발행 문서 경로 인덱스(`manifests/<preset>.json`, 발행 폴더 외부 저장으로 에이전트 탐색 오염 차단: `docs`·`project_docs`·`message_dir`)와 ACP 도구 호출의 구조화 대상(`ToolTarget`: 영문 키+파라미터만 발행, 표시 문구는 UI 소유) |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
@@ -107,7 +107,7 @@
 | 6-5 | `agent_session → PublishedManifest(skill_bake)` | `manifests/<preset>.json`을 mtime 캐시로 구독해 ACP 도구 호출 경로를 알려진 OS 루트(`published_root`·`message_dir`·`directory`)와 리터럴 prefix 매칭으로 `ToolTarget` 해석 |
 | 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
 | 6-1 | `modules/agent_session → SeatPlaces ← loom_workspace::Seats` | 앱 주입(`set_places`). `open_seat`이 워커 탭과 폴더를 받고(세션 시작 실패 시 되돌림), `close_seat`이 탭을 뺀다. 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
-| 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)를 push에 잇기만 한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`·방해 금지 적용, 같은 시각은 한 번) |
+| 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)를 push에 잇기만 한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`), `TurnDone { notify }`(턴이 `EndTurn`으로 끝남, `notify` = 좌석 역할이 `xhana.json`의 `notify`에 있음, 좌석 없는 세션은 항상) → `notify`일 때 즉시 `TaskComplete`(토글 `notifications.taskComplete`, 기본 끔), `WaitingOnUser`(권한 요청으로 상태가 `awaiting_permission`이 될 때 한 번) → 즉시 `Waiting`(토글 `notifications.waitingOnUser`, 기본 켬). 모두 방해 금지 적용, 같은 알림·같은 시각은 한 번 |
 | 6-6 | `app → AcpRuntime + AppData + loom_file` | `agent_registry`(에이전트별 설치 여부·설치 명령·사용자 추가 여부 + 마지막 옵션), `agent_add`(프로바이더 한 단어 = 어댑터 실행 파일, 저장 후 즉시 반영) |
 | 6-6 | `app → loom_file::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.loom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
 | 6-6 | `app → Sessions::mentions + loom_file::terminal_link` | `agent_link`: 세션 대화에 나온 링크·경로만 웹 브라우저로 열거나 소스 미리보기(최대 2 MiB) |

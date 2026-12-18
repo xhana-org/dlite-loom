@@ -7,7 +7,8 @@
 //! Each session has one worker task: it connects, opens the session, then sends queued prompts
 //! one at a time. Updates from the agent and calls from the host change the session under its
 //! lock; readers get snapshots published at most every 33 ms, each followed by `wake(tab)`.
-//! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`.
+//! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`: a usage
+//! limit, a turn that ended as meant, and the start of a wait on the user.
 //!
 //! Everything the app writes into an agent's prompts is made here, in one place: the seat's
 //! entry line ([`Inner::brief`]) and each letter's head ([`Inner::frame`], by [`Origin`]).
@@ -30,7 +31,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    PromptBlock, SeatPlaces, SessionFact, TurnEnd,
+    PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -1053,6 +1054,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
     }
 
     fn update(self: &Arc<Self>, generation: u64, update: AgentUpdate<'_>) {
+        let mut waiting = false;
         let applied = self.with(generation, |inner| {
             let conversation = inner.replay != Replay::Skip;
             match update {
@@ -1098,6 +1100,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     });
                     if inner.state == State::Running {
                         inner.state = State::AwaitingPermission;
+                        waiting = true;
                     }
                 }
                 AgentUpdate::Ended { error } => {
@@ -1118,6 +1121,9 @@ impl<H: Send + Sync + 'static> Shared<H> {
             self.changed();
             if ended {
                 self.report_stop();
+            }
+            if waiting {
+                (self.hear)(&self.tab, SessionFact::WaitingOnUser);
             }
         }
     }
@@ -1315,8 +1321,17 @@ where
         let started = Instant::now();
         let result = handle.prompt(&blocks).await;
         let took = started.elapsed().as_millis() as u64;
-        let ended = shared.with(generation, |i| i.finish(result, took));
+        let done = matches!(&result, Ok(end) if end.stop == StopReason::EndTurn);
+        let finished = shared.with(generation, |i| {
+            // A seat notifies by its role's `notifyDone`; a seatless session leaves it to the user's settings.
+            let notify = done.then(|| i.meta.seat.as_ref().is_none_or(|seat| talk::notifies(&i.data, seat)));
+            (i.finish(result, took), notify)
+        });
+        let ended = finished.map(|(ended, _)| ended);
         shared.changed();
+        if let Some((false, Some(notify))) = finished {
+            (shared.hear)(&shared.tab, SessionFact::TurnDone { notify });
+        }
         shared.report_stop();
         if ended != Some(false) {
             return;

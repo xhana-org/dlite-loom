@@ -1100,11 +1100,11 @@ async fn a_usage_limit_is_heard_once_per_stop_from_any_session() {
     let (script, s) = team(&data).await;
     // One at a time: the scripted agent runs one prompt across its sessions.
     s.prompt("solo", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
-    until("heard", || lock(&script.facts).len() == 1).await;
+    until("heard", || limits(&script) == 1).await;
     s.request("g", "pear", "limit".into(), vec![]).unwrap();
-    until("heard", || lock(&script.facts).len() == 2).await;
+    until("heard", || limits(&script) == 2).await;
     idle_with_tab(&s, "g", 1).await;
-    let mut tabs: Vec<String> = lock(&script.facts).iter().map(|(tab, fact)| {
+    let mut tabs: Vec<String> = lock(&script.facts).iter().filter(|(_, fact)| matches!(fact, SessionFact::Limited { .. })).map(|(tab, fact)| {
         assert!(matches!(fact, SessionFact::Limited { resets_at } if *resets_at > 0));
         tab.clone()
     }).collect();
@@ -1113,7 +1113,43 @@ async fn a_usage_limit_is_heard_once_per_stop_from_any_session() {
     // A failure with no reset time is no fact.
     s.request("g", "plum", "spent".into(), vec![]).unwrap();
     until("stopped", || s.status("w2").is_some_and(|st| st.error.is_some())).await;
-    assert_eq!(lock(&script.facts).len(), 2);
+    assert_eq!(limits(&script), 2);
+}
+
+fn limits(script: &Script) -> usize {
+    lock(&script.facts).iter().filter(|(_, fact)| matches!(fact, SessionFact::Limited { .. })).count()
+}
+
+fn heard(script: &Script, tab: &str) -> Vec<SessionFact> {
+    lock(&script.facts).iter().filter(|(t, _)| t == tab).map(|(_, fact)| *fact).collect()
+}
+
+#[tokio::test]
+async fn a_finished_turn_and_a_wait_on_the_user_are_heard() {
+    let data = folder("heard-done");
+    let (script, s) = team(&data).await;
+    // Only roles the wiring lists under `notify` ask for the notice; a seatless session leaves it to the settings.
+    let wiring = AppData(data.to_path_buf()).preset_published("default").join(loom_contract::WIRING_FILE);
+    std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5}},"notify":["worker"]}"#).unwrap();
+    s.request("g", "pear", "hello".into(), vec![]).unwrap();
+    until("w1 done", || !heard(&script, "w1").is_empty()).await;
+    assert_eq!(heard(&script, "w1"), [SessionFact::TurnDone { notify: true }]);
+    s.prompt("g", Prompt { text: "hi".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("g done", || !heard(&script, "g").is_empty()).await;
+    assert_eq!(heard(&script, "g"), [SessionFact::TurnDone { notify: false }]);
+    s.prompt("solo", Prompt { text: "hi".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("solo done", || !heard(&script, "solo").is_empty()).await;
+    assert_eq!(heard(&script, "solo"), [SessionFact::TurnDone { notify: true }]);
+    // A permission request is a wait, heard once; a turn that did not end as meant is no turn done.
+    let (script, data) = (self::script(false), folder("heard-wait"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "ask".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("waits", || !heard(&script, "tab").is_empty()).await;
+    assert_eq!(heard(&script, "tab"), [SessionFact::WaitingOnUser]);
+    s.cancel("tab");
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(heard(&script, "tab"), [SessionFact::WaitingOnUser]);
 }
 
 #[test]

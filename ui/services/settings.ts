@@ -26,6 +26,7 @@ export type SettingValues = {
   "terminal.lineHeight": number;
   "notifications.quotaReset": boolean;
   "notifications.taskComplete": boolean;
+  "notifications.waitingOnUser": boolean;
   "notifications.quietHours": boolean;
   "notifications.quietStart": number;
   "notifications.quietEnd": number;

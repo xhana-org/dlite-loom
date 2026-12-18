@@ -75,7 +75,7 @@ impl Document {
             {
                 return Err(invalid("FORMAT", at()));
             }
-            if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) {
+            if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
                 return Err(invalid("FORMAT", at()));
             }
             let point = self.positions.get(&n.id).ok_or_else(|| invalid("REFERENCE", at()))?;

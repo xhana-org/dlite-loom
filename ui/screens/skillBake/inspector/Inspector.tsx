@@ -1,4 +1,5 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
+import { SlideToggle } from "../../../shared/components/SlideToggle";
 import { acceptsScript, formatExtension, formatOf, formats, type Format, kindLabel } from "../state/graph";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
@@ -11,6 +12,8 @@ import { Models } from "./Models";
 import * as css from "./Inspector.css";
 
 const p = w.state.project;
+/** A role's seats notify the user when a turn ends, by the global toggle and quiet hours. */
+const NOTIFY_OPTIONS = [{ value: "off", label: "끔" }, { value: "on", label: "켬" }] as const;
 
 
 /** A role sets how it sends; a connection shows the same setting per direction. */
@@ -162,6 +165,10 @@ export function Inspector(props:{collapse:()=>void}) {
                   <MessageSettings owner={w.node?.id ?? ""}/>
                   <PropertyField field={roundTripsField} hint="같은 역할끼리" value={String(w.node?.peerRoundTrips ?? ROUND_TRIPS)}
                     onChange={text => { const turns = parseRoundTrips(text); if (turns && w.node) w.roundTrips({ node: w.node.id }, turns); }}/>
+                  <label>작업 완료 알림
+                    <SlideToggle label="작업 완료 알림" options={NOTIFY_OPTIONS} value={w.node?.notifyDone ? "on" : "off"}
+                      pick={value => w.notifyDone(value === "on")}/>
+                  </label>
                 </Show>
                 <Show when={w.node?.kind === "Agent"}>
                   <label>모델

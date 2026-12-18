@@ -76,7 +76,7 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
+`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
 
 ### 3.6 사용량·설정
 
@@ -90,7 +90,7 @@
 
 * **페어링(Public):** `pair_claim {code, name}`, `pair_collect`.
 * **데스크톱 전용(Local):** `remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve {request, scope}`·`remote_deny {request}`·`remote_devices`·`remote_set_scope {device, scope}`·`remote_revoke {device}`·`remote_easy_enable`·`remote_easy_disable`·`remote_easy_link`·`remote_easy_site`.
-* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_schedule_reset {at_s}`: 사용자가 요청한 리셋 알림 한 번(자동 리셋 알림 토글이 꺼져 있어도 보냄). 자동 리셋 알림은 세션 사실(`Limited`)로 백엔드가 예약한다.
+* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_schedule_reset {at_s}`: 사용자가 요청한 리셋 알림 한 번(자동 리셋 알림 토글이 꺼져 있어도 보냄). 자동 알림은 세션 사실로 백엔드가 보낸다: `Limited` → 해제 시각에 한도 리셋, `TurnDone` → 작업 완료(`notifyDone` 역할만, 좌석 없는 세션은 항상), `WaitingOnUser` → 응답 대기. 각각 `notifications.quotaReset`·`taskComplete`·`waitingOnUser` 토글과 방해 금지 시간을 따르고, 페이로드는 코드(`quota_reset`·`task_complete`·`waiting`)뿐이다.
 
 ### 3.8 에이전트 간 통신 — `xhana` (Agent)
 

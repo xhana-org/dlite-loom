@@ -10,10 +10,21 @@ use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, WIRING_FILE, Wiri
 use loom_storage_io::AppData;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
+type Roles = BTreeSet<String>;
+
+/// The wiring `preset` published, if it published one.
+fn published_wiring(data: &AppData, preset: &str) -> Option<Wiring<Peers, Roles>> {
+    serde_json::from_slice(&std::fs::read(data.preset_published(preset).join(WIRING_FILE)).ok()?).ok()
+}
+
+/// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its preset's wiring).
+pub(crate) fn notifies(data: &AppData, seat: &Seat) -> bool {
+    published_wiring(data, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
+}
 
 /// Lines `read` gives unless asked for another number, and the most it gives.
 pub const READ_LINES: usize = 10;
@@ -149,8 +160,7 @@ where
 
     /// The turnarounds `me`'s role has with `role` in its preset's wiring, if they are wired.
     fn wired(&self, me: &Seat, role: &str) -> Option<u8> {
-        let path = AppData(self.root.clone()).preset_published(&me.preset).join(WIRING_FILE);
-        let wiring: Wiring<Peers> = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        let wiring = published_wiring(&AppData(self.root.clone()), &me.preset)?;
         wiring.peers.get(&me.role)?.get(role).map(|turns| (*turns).min(MAX_ROUND_TRIPS))
     }
 

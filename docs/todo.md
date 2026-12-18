@@ -60,8 +60,8 @@ json깨진것 바로잡기, 코드가 진실이고 json이 못따라온것
 | 사실 | 언제 | push | 코드 |
 |---|---|---|---|
 | `Limited { resets_at }` | 사용량 한도로 멈춤(멈출 때 한 번, 좌석이든 아니든) | `QuotaReset`을 해제 시각에(토글·방해 금지 적용, 같은 시각은 한 번) | 있음 |
-| `TurnDone { notify }` | 턴 정상 종료. `notify` = 좌석 역할의 `notifyDone`(xhana-next §4.2) | `TaskComplete` | 추가할 것 |
-| `WaitingOnUser` | 권한 요청이나 질문지가 생겨 사람 답을 기다리기 시작할 때(상태가 바뀔 때 한 번) | Note `waiting`(토글 `notifications.waitingOnUser`, 기본 켬) | 추가할 것 |
+| `TurnDone { notify }` | 턴 정상 종료. `notify` = 좌석 역할의 `notifyDone`(xhana-next §4.2) | `TaskComplete` | 있음 |
+| `WaitingOnUser` | 권한 요청이나 질문지가 생겨 사람 답을 기다리기 시작할 때(상태가 바뀔 때 한 번) | Note `waiting`(토글 `notifications.waitingOnUser`, 기본 켬) | 있음 |
 
 #### 3. 기능을 배선에 얹기
 

@@ -294,7 +294,18 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
         "orchestrator": {"orchestrator": 5, "modeling": 5},
         "modeling": {"modeling": 3, "orchestrator": 5, "editing": 8},
         "editing": {"editing": 5, "modeling": 8}
-    }}));
+    }, "notify": []}));
+
+    // A role that notifies when a turn ends is listed under `notify`; no other kind may say so.
+    let mut data = serde_json::to_value(doc(edges.clone(), serde_json::Value::Null)).unwrap();
+    data["project"]["nodes"][2]["notifyDone"] = json!(true);
+    let notifying: Document = serde_json::from_value(data.clone()).unwrap();
+    let files = publish_entries(&notifying).unwrap();
+    let wiring = files.iter().find(|f| f.relative == std::path::Path::new("xhana.json")).unwrap();
+    let wiring: serde_json::Value = serde_json::from_slice(&wiring.bytes).unwrap();
+    assert_eq!(wiring["notify"], json!(["modeling"]));
+    data["project"]["nodes"][4]["notifyDone"] = json!(true);
+    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("FORMAT"));
 
     // Turnarounds are 1 to 100, and only between roles.
     for turns in [json!(0), json!(101)] {
