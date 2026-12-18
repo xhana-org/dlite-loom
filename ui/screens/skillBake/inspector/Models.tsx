@@ -36,7 +36,7 @@ export function Models() {
       <strong>사용할 모델</strong>
       <span class={css.muted}>
         <Show when={host()} fallback="역할 위에 붙이면 그 역할이 쓰는 모델이 됩니다.">
-          {host()?.name} 역할을 여는 문서에 체크한 모델만 들어갑니다.
+          {host()?.name.text} 역할을 여는 문서에 체크한 모델만 들어갑니다.
         </Show>
       </span>
       <For each={options()}>

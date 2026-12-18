@@ -193,7 +193,7 @@ function Manifest(props: {
                   {entry.dataset ? "노드 배치·연결·스크립트 정의" : entry.script
                     ? entry.id
                     : work.state.project.nodes.find((n) => n.id === entry.id)
-                        ?.name || entry.id}
+                        ?.name.text || entry.id}
                 </span>
                 <span class={css.path}>{entry.path || "경로 없음"}</span>
                 <Show when={!entry.dataset && entry.issues.length &&

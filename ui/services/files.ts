@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { call } from "./host";
-import type { WireProject } from "./bake";
+import type { Project } from "./bake";
 import type { SourcePreview } from "./terminal";
 import { userLang } from "./language";
 
@@ -12,7 +12,7 @@ export const pasteEntry = (source:string, destDir:string, cut:boolean) => call<s
 
 /** A project as the editor and the host exchange it; a `.loom` file writes it in four sections. */
 export type FileData = {
-  project: WireProject;
+  project: Project;
   positions: Record<string, { x: number; y: number }>;
   serial: number;
 };

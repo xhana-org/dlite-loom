@@ -511,8 +511,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "load_preset" => {
             let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
-            let read = core.presets.read(|| Ok(loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::open)));
-            done(read.map_err(loom_file::Unreadable::from).and_then(|(revision, file)| Ok((revision, file?))))
+            done(core.presets.read(|| loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::open)))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;

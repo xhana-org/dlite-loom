@@ -29,7 +29,7 @@ export function sample(rules?: GraphRules): {
         {
           id: "e",
           kind: "Entry",
-          name: "Editorial",
+          name: { text: "Editorial" },
           path: "index.yaml",
           yaml: true,
           model: "",
@@ -38,8 +38,8 @@ export function sample(rules?: GraphRules): {
         {
           id: "r",
           kind: "Role",
-          name: "Editor",
-          description: "Review the draft and report concrete changes.",
+          name: { text: "Editor" },
+          description: { text: "Review the draft and report concrete changes." },
           path: "editor.md",
           model: "",
           stack: [
@@ -51,7 +51,7 @@ export function sample(rules?: GraphRules): {
         {
           id: "a",
           kind: "Agent",
-          name: "Reader",
+          name: { text: "Reader" },
           path: "reader.md",
           model: "reader-01",
           stack: [],
@@ -59,8 +59,8 @@ export function sample(rules?: GraphRules): {
         {
           id: "s",
           kind: "Shared",
-          name: "Citations",
-          description: "Keep source citations with each finding.",
+          name: { text: "Citations" },
+          description: { text: "Keep source citations with each finding." },
           path: "sources.md",
           model: "",
           stack: [],
@@ -116,7 +116,7 @@ export function addNode(s: State, kind: Kind) {
   s.project.nodes.push({
     id,
     kind,
-    name: kindLabel(kind) + " " + id,
+    name: { text: kindLabel(kind) + " " + id },
     yaml: kind === "Entry",
     path: kind === "Script" || kind === "Model" ? "" : (kind === "Docs" ? "docs/" : "") + id + (kind === "Entry" ? ".yaml" : ".md"),
     model: kind === "Agent" ? "gpt-6.2-sol" : "",

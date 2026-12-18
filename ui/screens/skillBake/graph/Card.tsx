@@ -43,15 +43,15 @@ export function Card(props: {
           if (e.button || e.pointerType === "touch" || props.ghost || w.node?.id !== props.card.id || w.state.session.selected.length !== 1) return;
           e.stopPropagation();
           edit(true);
-        }}>{node()?.name.slice(0,length)}</text>
+        }}>{node()?.name.text.slice(0,length)}</text>
     }>
       <foreignObject x={x} y={y-19} width={width-x-10} height={30}
         onPointerDown={e => e.stopPropagation()} onDblClick={e => e.stopPropagation()}>
-        <input aria-label="?? ??" value={node()?.name} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
+        <input aria-label="?? ??" value={node()?.name.text} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
           onBlur={e => { if (w.node?.id === props.card.id) w.rename(e.currentTarget.value); edit(false); }}
           onKeyDown={e => {
             if (e.isComposing) return;
-            if (e.key === "Escape") e.currentTarget.value = node()?.name ?? "";
+            if (e.key === "Escape") e.currentTarget.value = node()?.name.text ?? "";
             if (["Escape","Enter"].includes(e.key)) e.currentTarget.blur();
           }}/>
       </foreignObject>

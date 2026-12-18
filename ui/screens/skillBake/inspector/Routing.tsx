@@ -1,3 +1,4 @@
+import type { DocumentNode } from "../../../services/bake";
 import { PropertyField } from "./PropertyField";
 import { Show, createMemo } from "solid-js";
 import { work as w } from "../state/workspaceStore";
@@ -16,9 +17,9 @@ export function Routing() {
     { name: "Routing.source" },
   );
   /** One end of the connection: what that node writes in to every agent it talks to. Editing it edits the node. */
-  const Sender = (props: { from?: { id: string; kind: string; name: string }; to?: string }) => (
+  const Sender = (props: { from?: DocumentNode; to?: string }) => (
     <div class={css.direction}>
-      <span class={css.muted}>{props.from?.name} → {props.to}</span>
+      <span class={css.muted}>{props.from?.name.text} → {props.to}</span>
       <Show when={props.from?.kind === "Role"}>
         <PropertyField owner={props.from?.id ?? ""} kind="MessageLang"/>
         <PropertyField owner={props.from?.id ?? ""} kind="MessageFormat"/>
@@ -28,13 +29,13 @@ export function Routing() {
   return (
     <div class={css.section}>
       <strong>
-        {source()?.name} → {target()?.name}
+        {source()?.name.text} → {target()?.name.text}
       </strong>
       <Show when={reference()} fallback={
         <Show when={w.edge?.id} keyed>{(_edgeId) =>
           <div class={css.edgeFields}>
-            <Sender from={source()} to={target()?.name}/>
-            <Sender from={target()} to={source()?.name}/>
+            <Sender from={source()} to={target()?.name.text}/>
+            <Sender from={target()} to={source()?.name.text}/>
             <Show when={source()?.kind === "Role" && target()?.kind === "Role"}>
               <PropertyField field={roundTripsField} hint="xhana" value={String(w.edge?.roundTrips ?? ROUND_TRIPS)}
                 onChange={text => { const turns = parseRoundTrips(text); if (turns && w.edge) w.roundTrips({ edge: w.edge.id }, turns); }}/>

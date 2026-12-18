@@ -86,15 +86,17 @@ impl Block {
     }
 }
 
+/// The project as the editor and the host pass it. Names, paths, stacks, edges and scripts are always sent,
+/// so the editor reads them with no defaults of its own; the `.loom` file leaves empty ones out (`LoomFile`).
 #[derive(Deserialize, Serialize)]
 pub struct Project {
     /// Where file-delivered messages are written.
     #[serde(default, rename = "messageDirectory", skip_serializing_if = "Option::is_none")]
     pub(crate) message_directory: Option<PathBuf>,
     pub(crate) nodes: Vec<Node>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub(crate) edges: Vec<Edge>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub(crate) scripts: Vec<Script>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) catalog: Vec<Provider>,
@@ -182,7 +184,7 @@ impl Choice {
 pub(crate) struct Node {
     pub(crate) id: String,
     pub(crate) kind: String,
-    #[serde(default, skip_serializing_if = "Words::is_empty")]
+    #[serde(default)]
     pub(crate) name: Words,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) key: String,
@@ -190,13 +192,13 @@ pub(crate) struct Node {
     pub(crate) description: Words,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) yaml: bool,
-    #[serde(default, skip_serializing_if = "no_path")]
+    #[serde(default)]
     pub(crate) path: PathBuf,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub(crate) model: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub(crate) stack: Vec<Item>,
     /// Child node IDs in display order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -257,10 +259,6 @@ impl Node {
         let file = skill.path.file_name().map(PathBuf::from).unwrap_or_else(|| skill.path.clone());
         PathBuf::from(format!("{folder}-skills")).join(file)
     }
-}
-
-fn no_path(path: &PathBuf) -> bool {
-    path.as_os_str().is_empty()
 }
 
 pub(crate) fn is_skill(kind: &str) -> bool {

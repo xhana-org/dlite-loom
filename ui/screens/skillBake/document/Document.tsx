@@ -14,6 +14,7 @@ import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result
 import { work as w } from "../state/workspaceStore";
 import { userLang } from "../../../services/language";
 import { defaultBlocksFor } from "../state/blockTemplates";
+import { shown } from "../state/words";
 import { instructionLabel } from "../state/blocks";
 import * as css from "./Document.css";
 import { Catalog } from "./Catalog";
@@ -57,11 +58,9 @@ function Editor() {
   let revision = 0;
 
   askWords();
-  /** The open node as the file holds it, with the English its fields hold. */
-  const wire = createMemo(() => w.wireNode());
   /** The translation can be shown once any field of the node holds English. */
   const translated = createMemo(() => {
-    const n = wire();
+    const n = w.node;
     const fields = [n?.name, n?.description, ...(n?.blocks ?? []).map((b) => (b.kind === "text" ? b.body : b.description))];
     return fields.some((f) => !!f?.en?.trim());
   });
@@ -70,9 +69,8 @@ function Editor() {
   const words = (): SeedWords => (showingEnglish() ? undefined : locales()[userLang()]) ?? locales().en ?? { headings: {}, slotDescriptions: {} };
   /** The words an app-made heading key shows; anything else (a custom heading) shows as written. */
   const headingText = (key: string) => words().headings[key] ?? key;
-  /** A field's text in the language shown: the editor's own text, or the English the file holds for it. */
-  const text = (own: string, words: () => Words | undefined) => (showingEnglish() ? words()?.en ?? "" : own);
-  const wireBlock = (id: string) => wire()?.blocks?.find((b) => b.id === id);
+  /** A field in the language shown: its text, or the English it holds. */
+  const text = (field: Words | undefined) => (showingEnglish() ? field?.en ?? "" : shown(field));
   const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
   const blocks = createMemo<Block[]>(() => {
     const n = w.node;
@@ -198,13 +196,13 @@ function Editor() {
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>
             <input class={css.titleInput} aria-label="문서 제목" placeholder={hint("문서 제목")}
-              value={text(w.node?.name ?? "", () => wire()?.name)}
+              value={text(w.node?.name)}
               onInput={(e) => w.rename(e.currentTarget.value)} />
             <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "상위 문서에 주입되는 제목과 설명"}</span>
           </div>
           <Show when={!entry()}>
             <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("상위 문서에 표시될 한 줄 설명")}
-              value={text(w.node?.description ?? "", () => wire()?.description)}
+              value={text(w.node?.description)}
               onInput={(e) => w.patch({ description: e.currentTarget.value })} />
           </Show>
         </div>
@@ -212,7 +210,7 @@ function Editor() {
         <For each={blocks()}>
           {(block, index) => {
             if (block.kind === "text") {
-              const body = () => text(block.body, () => { const b = wireBlock(block.id); return b?.kind === "text" ? b.body : undefined; });
+              const body = () => text(block.body);
               const remove = <button type="button" class={css.tool} onClick={() => w.removeBlock(block.id)}>삭제</button>;
               return (
                 <Show when={block.custom} fallback={
@@ -250,19 +248,19 @@ function Editor() {
             };
             const lead = () => words().slotDescriptions[block.slot] ?? "";
             const title = () => headingText(block.heading || block.slot);
-            const bundled = () => def()?.description ?? "";
+            const bundled = () => shown(def()?.description);
             const [guideOpen, setGuideOpen] = createSignal(false);
             const [draft, setDraft] = createSignal("");
             let guideField: HTMLTextAreaElement | undefined;
-            const shown = () => text((block as AutoBlock).description, () => { const b = wireBlock(block.id); return b?.kind === "auto" ? b.description : undefined; }) || lead();
+            const guide = () => text((block as AutoBlock).description) || lead();
             function toggleGuide() {
               const open = !guideOpen();
-              if (open) setDraft(() => shown());
+              if (open) setDraft(() => guide());
               setGuideOpen(() => open);
               if (open) setTimeout(() => guideField?.focus());
             }
             function resetGuide() {
-              w.updateBlock(block.id, { description: bundled() });
+              w.resetGuide(block.id);
               setDraft(() => bundled() || lead());
             }
             return (
@@ -281,13 +279,13 @@ function Editor() {
                       <div class={css.guideHead}>
                         <span class={css.hint}>항목 앞에 들어가는 안내 설명 · 자동 저장 · 비우면 기본 설명</span>
                         <div class={css.guideActions}>
-                          <button type="button" class={css.tool} disabled={block.description === bundled()}
+                          <button type="button" class={css.tool} disabled={shown(block.description) === bundled()}
                             onClick={resetGuide}><RotateCcw /> 리셋</button>
                         </div>
                       </div>
                       <textarea ref={guideField} class={css.textarea} aria-label="안내 설명" spellcheck={false}
                         placeholder={lead()}
-                        value={showingEnglish() ? shown() : draft()}
+                        value={showingEnglish() ? guide() : draft()}
                         onInput={(e) => {
                           setDraft(() => e.currentTarget.value);
                           w.updateBlock(block.id, { description: e.currentTarget.value });
@@ -327,12 +325,12 @@ function DocsReference() {
         <div class={css.pageInfo} role="group" aria-label="문서 참조">
           <div class={css.titleRow}>
             <input class={css.titleInput} aria-label="문서 제목" placeholder="문서 제목"
-              value={w.node?.name ?? ""}
+              value={shown(w.node?.name)}
               onInput={(e) => w.rename(e.currentTarget.value)} />
             <span class={css.hint}>붙은 문서의 참조 목록에 주입되는 프로젝트 문서</span>
           </div>
           <input class={css.descriptionInput} aria-label="문서 설명" placeholder="상위 문서에 표시될 한 줄 설명"
-            value={w.node?.description ?? ""}
+            value={shown(w.node?.description)}
             onInput={(e) => w.patch({ description: e.currentTarget.value })} />
           <input class={css.descriptionInput} aria-label="문서 경로" placeholder="프로젝트 루트 기준 경로 (예: docs/architecture.md)"
             spellcheck={false}

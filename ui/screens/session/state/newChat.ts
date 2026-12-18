@@ -16,7 +16,8 @@ export function chatRoles(project: Pick<Project, "nodes" | "edges">): ChatRole[]
   const roles: ChatRole[] = [];
   for (const node of project.nodes) {
     if (node.kind !== "Role" || !linked.has(node.id)) continue;
-    const key = node.key?.trim() || node.name.trim();
+    // The same key skill_bake addresses the role by: its own key, else its name as it bakes.
+    const key = node.key?.trim() || (node.name.en || node.name.text).trim();
     if (!key || key === STANDALONE || roles.some((role) => role.key === key)) continue;
     const models = (node.docked ?? [])
       .map((id) => project.nodes.find((n) => n.id === id))
@@ -24,7 +25,7 @@ export function chatRoles(project: Pick<Project, "nodes" | "edges">): ChatRole[]
       .flatMap((n) => n?.choices ?? [])
       .filter((c) => !c.off && c.provider && c.model)
       .map((c) => ({ provider: c.provider, model: c.model, effort: c.effort ?? "", when: c.when }));
-    roles.push({ key, name: node.name.trim() || key, models });
+    roles.push({ key, name: node.name.text.trim() || key, models });
   }
   return roles;
 }

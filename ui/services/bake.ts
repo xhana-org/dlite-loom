@@ -6,9 +6,9 @@ export type AutoSlot = "roles" | "references" | "communication" | "models" | "in
  * `heading` of an app-made block is a key (`rules`, `role`…) shown in the user's language; only a `custom`
  * block (added by the user) holds its own words there, plus `note`, an editor-only muted line.
  */
-export type TextBlock = { id: string; kind: "text"; heading: string; body: string; note?: string; custom?: boolean };
-/** `heading` is a key (empty: the slot's own). An empty `description` means the slot's lead-in from the locale. */
-export type AutoBlock = { id: string; kind: "auto"; slot: AutoSlot; heading: string; description: string };
+export type TextBlock = { id: string; kind: "text"; heading: string; body?: Words; note?: string; custom?: boolean };
+/** `heading` is a key (empty: the slot's own). No `description` means the slot's lead-in from the locale. */
+export type AutoBlock = { id: string; kind: "auto"; slot: AutoSlot; heading: string; description?: Words };
 export type Block = TextBlock | AutoBlock;
 
 export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
@@ -21,13 +21,13 @@ export type Item = {
 export type DocumentNode = {
   id: string;
   kind: Kind;
-  name: string;
+  name: Words;
   /** Docs: a document in the project, from its root; a docs node writes no file of its own. */
   path: string;
   model: string;
   yaml?: boolean;
   key?: string;
-  description?: string;
+  description?: Words;
   blocks?: Block[];
   stack: Item[];
   /** Child node IDs in display order. */
@@ -80,7 +80,7 @@ export type GraphRules = {
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */
 export type BlockTemplates = {
-  layouts: Record<string, WireBlock[]>;
+  layouts: Record<string, Block[]>;
   kinds: Partial<Record<Kind | "YamlEntry", string>>;
 };
 export const templates = () => call<BlockTemplates>("templates");
@@ -89,25 +89,8 @@ export const graphRules = () => call<GraphRules>("graph_rules");
 export type SeedWords = { headings: Record<string, string>; slotDescriptions: Partial<Record<AutoSlot, string>> };
 export const seedWords = () => call<Record<string, SeedWords>>("seed_words");
 /** `lang` is the user's language: text with no English is an issue unless it is `en`. */
-export const bake = (project: WireProject, lang: string, id: string) =>
+export const bake = (project: Project, lang: string, id: string) =>
   call<Result>("bake", { project, lang, id });
 
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
-export type WireBlock =
-  | (Omit<TextBlock, "body"> & { body?: Words })
-  | (Omit<AutoBlock, "description"> & { description?: Words });
-/** A node as skill_bake reads and writes it: words as `Words`, empty fields left out. */
-export type WireNode = Omit<DocumentNode, "name" | "description" | "blocks" | "path" | "model" | "stack"> & {
-  name?: Words;
-  description?: Words;
-  blocks?: WireBlock[];
-  path?: string;
-  model?: string;
-  stack?: Item[];
-};
-export type WireProject = Omit<Project, "nodes" | "edges" | "scripts"> & {
-  nodes: WireNode[];
-  edges?: Edge[];
-  scripts?: Project["scripts"];
-};

@@ -244,17 +244,17 @@ test("sortReports and moveId keep agent order consistent across dialog and foote
 
 const project = {
   nodes: [
-    { id: "1", kind: "Role", name: "Orchestrator", key: "orchestrator", docked: ["2", "5"], stack: [] },
-    { id: "2", kind: "Model", name: "m", docked: [], stack: [], choices: [
+    { id: "1", kind: "Role", name: { text: "Orchestrator" }, key: "orchestrator", docked: ["2", "5"], stack: [] },
+    { id: "2", kind: "Model", name: { text: "m" }, docked: [], stack: [], choices: [
       { provider: "claude", model: "claude-opus-5-5", effort: "high", when: "main" },
       { provider: "codex", model: "gpt-6.2-sol", effort: "medium", off: true },
     ] },
-    { id: "3", kind: "Role", name: "reviewer", key: " ", stack: [] },
-    { id: "4", kind: "Role", name: "Again", key: "orchestrator", stack: [] },
-    { id: "5", kind: "Skill", name: "s", stack: [] },
-    { id: "6", kind: "Role", name: "Solo", key: "standalone", stack: [] },
-    { id: "7", kind: "Entry", name: "Entry", stack: [] },
-    { id: "8", kind: "Role", name: "Unlinked", key: "unlinked", stack: [] },
+    { id: "3", kind: "Role", name: { text: "reviewer" }, key: " ", stack: [] },
+    { id: "4", kind: "Role", name: { text: "Again" }, key: "orchestrator", stack: [] },
+    { id: "5", kind: "Skill", name: { text: "s" }, stack: [] },
+    { id: "6", kind: "Role", name: { text: "Solo" }, key: "standalone", stack: [] },
+    { id: "7", kind: "Entry", name: { text: "Entry" }, stack: [] },
+    { id: "8", kind: "Role", name: { text: "Unlinked" }, key: "unlinked", stack: [] },
   ],
   edges: [["7", "1"], ["3", "7"], ["7", "4"], ["7", "6"], ["1", "8"]].map(([from, to], i) => ({ id: String(i), from, to })),
 };

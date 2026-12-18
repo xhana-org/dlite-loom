@@ -515,7 +515,7 @@ export function Graph(props: { edit: (id: string) => void }) {
             }}>
               <option value="">연결할 노드 선택</option>
               <For each={project.nodes}>
-                {(n) => <option value={n.id}>{n.name} · {n.id}</option>}
+                {(n) => <option value={n.id}>{n.name.text} · {n.id}</option>}
               </For>
             </select>
             <button onClick={() => { setPending(() => []); setNotice(() => ""); }}>등록만 유지</button>
