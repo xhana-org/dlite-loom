@@ -1,12 +1,13 @@
-//! How a `.loom` file writes a document: four sections read top to bottom. `definitions` says which nodes
-//! exist, `edges` what joins them and what is stacked on what, `nodes` what each holds and `layout` where
-//! each sits. The editor and the bake work on [`Document`]; this is only its text form.
-use crate::model::{Block, Choice, Edge, Item, Node, Project, Provider, Script, Words};
+//! How a `.loom` file writes a document: three sections read top to bottom. `definitions` says which nodes
+//! exist and where each free one sits, `edges` what joins them and what is stacked on what, and `nodes`
+//! what each holds. The editor and the bake work on [`Document`]; this is only its text form.
+use crate::model::{Edge, Node, Project, Provider, Script, Words};
 use crate::project_file::{Document, Invalid, Point};
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::HashMap;
+use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 use std::path::PathBuf;
 
@@ -22,8 +23,6 @@ pub struct LoomFile {
     edges: Edges,
     #[serde(default, skip_serializing_if = "Keyed::is_empty")]
     nodes: Keyed<Body>,
-    #[serde(default, skip_serializing_if = "Keyed::is_empty")]
-    layout: Keyed<Point>,
     /// Scripts the nodes' stacks run, shared by the whole project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scripts: Vec<Script>,
@@ -32,6 +31,8 @@ pub struct LoomFile {
     catalog: Vec<Provider>,
 }
 
+/// A node that exists: what it is called and, when it stands free, where it sits. A stacked node sits
+/// on its host, so it has no place of its own.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Definition {
@@ -39,6 +40,10 @@ struct Definition {
     kind: String,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     name: Words,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    y: Option<f64>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -46,7 +51,8 @@ struct Definition {
 struct Edges {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     links: Vec<Edge>,
-    /// Each stacked node once, from its own side; nodes on one host stack in the order listed.
+    /// One line for each host a node is stacked on, so a shared node gets a line per host; the nodes on
+    /// one host stack in the order listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     stacked: Vec<Stacked>,
 }
@@ -64,49 +70,28 @@ struct Stacked {
     host: String,
 }
 
-/// What a node holds besides its definition and its place.
-#[derive(Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Body {
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    key: String,
-    #[serde(default, skip_serializing_if = "Words::is_empty")]
-    description: Words,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    yaml: bool,
-    #[serde(default, skip_serializing_if = "no_path")]
-    path: PathBuf,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    model: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    blocks: Vec<Block>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    stack: Vec<Item>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    choices: Vec<Choice>,
-    #[serde(rename = "peerRoundTrips", default, skip_serializing_if = "Option::is_none")]
-    peer_round_trips: Option<u8>,
-    #[serde(rename = "notifyDone", default, skip_serializing_if = "std::ops::Not::not")]
-    notify_done: bool,
-}
+/// What a node holds: its own fields as the editor sends them, less those `definitions` and `edges`
+/// write, with every empty one left out.
+type Body = Map<String, Value>;
 
-fn no_path(path: &PathBuf) -> bool {
-    path.as_os_str().is_empty()
-}
+/// A node's fields its definition or the edges hold, never its body.
+const HEAD: [&str; 4] = ["id", "kind", "name", "docked"];
 
-impl Body {
-    fn is_empty(&self) -> bool {
-        self.key.is_empty()
-            && self.description.is_empty()
-            && !self.yaml
-            && no_path(&self.path)
-            && self.model.is_empty()
-            && self.blocks.is_empty()
-            && self.stack.is_empty()
-            && self.choices.is_empty()
-            && self.peer_round_trips.is_none()
-            && !self.notify_done
+fn empty(v: &Value) -> bool {
+    match v {
+        Value::Null => true,
+        Value::Bool(b) => !b,
+        Value::Number(_) => false,
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
     }
+}
+
+fn body(node: &Node) -> Body {
+    let Ok(Value::Object(mut fields)) = serde_json::to_value(node) else { return Body::new() };
+    fields.retain(|k, v| !HEAD.contains(&k.as_str()) && !empty(v));
+    fields
 }
 
 /// A map written and read in its own order, keyed by node id.
@@ -173,41 +158,26 @@ fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
 impl From<&Document> for LoomFile {
     fn from(doc: &Document) -> Self {
         let p = &doc.project;
-        let ids = || p.nodes.iter().map(|n| &n.id);
+        let stacked: Vec<Stacked> = p
+            .nodes
+            .iter()
+            .flat_map(|host| host.docked.iter().map(|child| Stacked { node: child.clone(), host: host.id.clone() }))
+            .collect();
+        let on_host: HashSet<&str> = stacked.iter().map(|s| s.node.as_str()).collect();
+        let definitions = p
+            .nodes
+            .iter()
+            .map(|n| {
+                let at = doc.positions.get(&n.id).filter(|_| !on_host.contains(n.id.as_str()));
+                Definition { id: n.id.clone(), kind: n.kind.clone(), name: n.name.clone(), x: at.map(|a| a.x), y: at.map(|a| a.y) }
+            })
+            .collect();
         LoomFile {
             serial: doc.serial,
             message_directory: p.message_directory.clone(),
-            definitions: p.nodes.iter().map(|n| Definition { id: n.id.clone(), kind: n.kind.clone(), name: n.name.clone() }).collect(),
-            edges: Edges {
-                links: p.edges.clone(),
-                stacked: p
-                    .nodes
-                    .iter()
-                    .flat_map(|host| host.docked.iter().map(|child| Stacked { node: child.clone(), host: host.id.clone() }))
-                    .collect(),
-            },
-            nodes: Keyed(
-                p.nodes
-                    .iter()
-                    .map(|n| {
-                        let body = Body {
-                            key: n.key.clone(),
-                            description: n.description.clone(),
-                            yaml: n.yaml,
-                            path: n.path.clone(),
-                            model: n.model.clone(),
-                            blocks: n.blocks.clone(),
-                            stack: n.stack.clone(),
-                            choices: n.choices.clone(),
-                            peer_round_trips: n.peer_round_trips,
-                            notify_done: n.notify_done,
-                        };
-                        (n.id.clone(), body)
-                    })
-                    .filter(|(_, body)| !body.is_empty())
-                    .collect(),
-            ),
-            layout: Keyed(ids().filter_map(|id| Some((id.clone(), doc.positions.get(id)?.clone()))).collect()),
+            definitions,
+            edges: Edges { links: p.edges.clone(), stacked },
+            nodes: Keyed(p.nodes.iter().map(|n| (n.id.clone(), body(n))).filter(|(_, b)| !b.is_empty()).collect()),
             scripts: p.scripts.clone(),
             catalog: p.catalog.clone(),
         }
@@ -215,33 +185,30 @@ impl From<&Document> for LoomFile {
 }
 
 impl LoomFile {
-    /// The document the sections describe. A body, a stack or a place for a node no definition names breaks it.
+    /// The document the sections describe. A body or a stack for a node no definition names, a place for
+    /// a stacked node, or a body field that is not a node's breaks it.
     pub fn into_document(self) -> Result<Document, Invalid> {
         let mut bodies = self.nodes.into_map().map_err(|id| invalid("ID", id))?;
-        let positions = self.layout.into_map().map_err(|id| invalid("ID", id))?;
-        let mut nodes: Vec<Node> = self
-            .definitions
-            .into_iter()
-            .map(|d| {
-                let b = bodies.remove(&d.id).unwrap_or_default();
-                Node {
-                    id: d.id,
-                    kind: d.kind,
-                    name: d.name,
-                    key: b.key,
-                    description: b.description,
-                    yaml: b.yaml,
-                    path: b.path,
-                    model: b.model,
-                    blocks: b.blocks,
-                    stack: b.stack,
-                    docked: Vec::new(),
-                    choices: b.choices,
-                    peer_round_trips: b.peer_round_trips,
-                    notify_done: b.notify_done,
+        let on_host: HashSet<&str> = self.edges.stacked.iter().map(|s| s.node.as_str()).collect();
+        let mut positions = std::collections::BTreeMap::new();
+        let mut nodes = Vec::with_capacity(self.definitions.len());
+        for d in self.definitions {
+            match (d.x, d.y) {
+                (Some(x), Some(y)) if !on_host.contains(d.id.as_str()) => {
+                    positions.insert(d.id.clone(), Point { x, y });
                 }
-            })
-            .collect();
+                (None, None) => {}
+                _ => return Err(invalid("FORMAT", d.id)),
+            }
+            let mut fields = bodies.remove(&d.id).unwrap_or_default();
+            if let Some(field) = fields.keys().find(|k| HEAD.contains(&k.as_str())) {
+                return Err(invalid("FORMAT", format!("{} · {field}", d.id)));
+            }
+            fields.insert("name".into(), serde_json::to_value(&d.name).map_err(|_| invalid("FORMAT", d.id.as_str()))?);
+            fields.insert("kind".into(), d.kind.into());
+            fields.insert("id".into(), d.id.clone().into());
+            nodes.push(serde_json::from_value::<Node>(Value::Object(fields)).map_err(|_| invalid("FORMAT", d.id))?);
+        }
         if let Some(id) = bodies.into_keys().next() {
             return Err(invalid("REFERENCE", id));
         }
@@ -258,6 +225,6 @@ impl LoomFile {
             scripts: self.scripts,
             catalog: self.catalog,
         };
-        Ok(Document { project, positions: positions.into_iter().collect(), serial: self.serial })
+        Ok(Document { project, positions, serial: self.serial })
     }
 }

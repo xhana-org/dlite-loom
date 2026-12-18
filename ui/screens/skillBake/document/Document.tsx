@@ -12,9 +12,9 @@ import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
 import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result, type SeedWords, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
-import { userLang } from "../../../services/language";
 import { defaultBlocksFor } from "../state/blockTemplates";
 import { shown } from "../state/words";
+import { setting } from "../../../shared/state/settings";
 import { instructionLabel } from "../state/blocks";
 import * as css from "./Document.css";
 import { Catalog } from "./Catalog";
@@ -65,8 +65,8 @@ function Editor() {
     return fields.some((f) => !!f?.en?.trim());
   });
   const showingEnglish = () => english() && translated();
-  /** The words in the language shown: English, or the user's own, else English. */
-  const words = (): SeedWords => (showingEnglish() ? undefined : locales()[userLang()]) ?? locales().en ?? { headings: {}, slotDescriptions: {} };
+  /** The words in the language shown: English, or the one set in settings, else English. */
+  const words = (): SeedWords => (showingEnglish() ? undefined : locales()[setting("language")]) ?? locales().en ?? { headings: {}, slotDescriptions: {} };
   /** The words an app-made heading key shows; anything else (a custom heading) shows as written. */
   const headingText = (key: string) => words().headings[key] ?? key;
   /** A field in the language shown: its text, or the English it holds. */
@@ -147,7 +147,7 @@ function Editor() {
     const project = w.capture().project;
     if (!project.nodes.some((n) => n.id === id)) return;
     try {
-      const next = await bake(project, userLang(), id);
+      const next = await bake(project, id);
       if (ticket !== revision || w.node?.id !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));

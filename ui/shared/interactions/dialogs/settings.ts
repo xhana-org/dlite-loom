@@ -14,7 +14,7 @@ export interface SettingsDialogContext {
   /** 마지막 저장 실패 글(없으면 ""). */
   failure: string;
   /** 에이전트별 값은 바꾸는 에이전트만 담는다({ antigravity: "auto" }). */
-  save: (key: SettingKey, value: number | boolean | Record<string, string>) => void;
+  save: (key: SettingKey, value: number | boolean | string | Record<string, string>) => void;
   /** 권한 모드를 고를 에이전트들(설치된 것). */
   agents: AgentModes[];
   notify: NotifyContext;
@@ -208,7 +208,17 @@ function settingItem(row: Row, ctx: SettingsDialogContext): DialogItem {
       value: ctx.values[row.key] as number,
       save: (value) => ctx.save(row.key, value),
     };
-  const [off, on] = row.choices ?? ["끔", "켬"];
+  if (rule.kind === "choice")
+    return {
+      kind: "choice",
+      id: row.key,
+      label: row.label,
+      hint: row.hint,
+      options: rule.choices.map((value, i) => ({ value, label: row.choices?.[i] ?? value })),
+      value: String(ctx.values[row.key]),
+      pick: (value) => ctx.save(row.key, value),
+    };
+  const [off = "끔", on = "켬"] = row.choices ?? [];
   return {
     kind: "choice",
     id: row.key,

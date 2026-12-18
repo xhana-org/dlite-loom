@@ -95,8 +95,8 @@ async fn export_project(data: skill_bake::Document) -> Result<Option<std::path::
 }
 
 #[tauri::command]
-async fn export_bundle(data: skill_bake::Document, lang: String) -> Result<Option<std::path::PathBuf>, &'static str> {
-    skill_bake::export_bundle(&data, &lang, loom_file::encode_project, loom_file::write_bundle)
+async fn export_bundle(data: skill_bake::Document) -> Result<Option<std::path::PathBuf>, &'static str> {
+    skill_bake::export_bundle(&data, loom_file::encode_project, loom_file::write_bundle)
 }
 
 #[tauri::command]

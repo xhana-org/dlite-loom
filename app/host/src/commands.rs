@@ -86,26 +86,22 @@ struct SavePreset {
     revision: u64,
     key: String,
     preset: skill_bake::Document,
-    /// The user's language: the published skills wait for English unless it is `en`.
-    lang: String,
+}
+
+#[derive(Deserialize)]
+struct ProjectOnly {
+    project: skill_bake::Project,
 }
 
 #[derive(Deserialize)]
 struct Bake {
     project: skill_bake::Project,
-    lang: String,
     id: String,
 }
 
 #[derive(Deserialize)]
 struct Data {
     data: skill_bake::Document,
-    lang: String,
-}
-
-#[derive(Deserialize)]
-struct Lang {
-    lang: String,
 }
 
 #[derive(Deserialize)]
@@ -462,17 +458,20 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
         "seed_words" => ok(skill_bake::locales()),
-        "default_preset" => {
-            let lang = args::<Lang>(a)?.lang;
-            done(loom_file::decode_project(skill_bake::default_preset(&lang), skill_bake::VERSION, skill_bake::Document::open))
-        }
+        // The one place the user's language counts: which shipped preset opens first.
+        "default_preset" => done(loom_file::decode_project(
+            skill_bake::default_preset(loom_policy::store().current().language),
+            skill_bake::VERSION,
+            skill_bake::Document::open,
+        )),
         "bake" => {
             let a: Bake = args(a)?;
-            ok(skill_bake::bake(&a.project, &a.lang, &a.id))
+            ok(skill_bake::bake(&a.project, &a.id))
         }
+        "chat_roles" => ok(skill_bake::chat_roles(&args::<ProjectOnly>(a)?.project)),
         "plan_export" => {
             let a: Data = args(a)?;
-            ok(skill_bake::plan_export(&a.data, &a.lang))
+            ok(skill_bake::plan_export(&a.data))
         }
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
         "host_folders" => done(loom_file::folders(args(a)?)),
@@ -524,9 +523,9 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let mut publishable = false;
             let revision = core.presets.commit(a.revision, || {
                 loom_file::write_project(&source, skill_bake::VERSION, &a.preset.file())?;
-                if let Ok(files) = skill_bake::publish_entries(&a.preset, &a.lang) {
+                if let Ok(files) = skill_bake::publish_entries(&a.preset) {
                     loom_file::write_published(&published, files)?;
-                    loom_file::write_app_json(&manifest, &skill_bake::publish_manifest(&a.preset, &a.lang))?;
+                    loom_file::write_app_json(&manifest, &skill_bake::publish_manifest(&a.preset))?;
                     publishable = true;
                 }
                 Ok(())
@@ -898,15 +897,13 @@ mod tests {
         let shipped = skill_bake::default_preset("ko");
         assert_eq!(skill_bake::default_preset("xx"), shipped, "a language with no preset of its own gets the first one shipped");
         let preset = loom_file::decode_project(shipped, skill_bake::VERSION, skill_bake::Document::open).unwrap();
-        for lang in ["ko", "en"] {
-            let files = skill_bake::publish_entries(&preset, lang).unwrap();
-            assert!(files.iter().any(|f| f.relative.ends_with(loom_contract::WIRING_FILE)));
-        }
+        let files = skill_bake::publish_entries(&preset).unwrap();
+        assert!(files.iter().any(|f| f.relative.ends_with(loom_contract::WIRING_FILE)));
         // The text the app saves is the text it ships, character for character.
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset.file()).unwrap()).unwrap();
         assert_eq!(text, shipped);
         let sections: Vec<&str> = text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).map(|l| l.split(':').next().unwrap()).collect();
-        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes", "layout", "catalog"]);
+        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes", "catalog"]);
         assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
     }
 

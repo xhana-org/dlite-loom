@@ -138,14 +138,14 @@ fn check_paths(entries: &mut [Entry]) {
     }
 }
 
-/// What exporting writes for a user who works in `lang`, and what holds it back.
-pub fn plan_export(data: &Document, lang: &str) -> ExportPlan {
+/// What exporting writes, and what holds it back.
+pub fn plan_export(data: &Document) -> ExportPlan {
     let p = &data.project;
     let mut entries = Vec::new();
     let mut emitted_skills = std::collections::HashSet::new();
     // Model, Script and Docs nodes do not have documents of their own; docked skills are isolated per host.
     for n in p.nodes.iter().filter(|n| !matches!(n.kind.as_str(), "Model" | "Script" | "Docs") && !is_skill(&n.kind)) {
-        let result = bake(p, lang, &n.id);
+        let result = bake(p, &n.id);
         entries.push(Entry {
             id: n.id.clone(),
             path: n.path.clone(),
@@ -159,7 +159,7 @@ pub fn plan_export(data: &Document, lang: &str) -> ExportPlan {
                 continue;
             };
             emitted_skills.insert(skill.id.as_str());
-            let skill_res = bake(p, lang, &skill.id);
+            let skill_res = bake(p, &skill.id);
             entries.push(Entry {
                 id: skill.id.clone(),
                 path: n.skill_path(skill),
@@ -171,7 +171,7 @@ pub fn plan_export(data: &Document, lang: &str) -> ExportPlan {
         }
     }
     for skill in p.nodes.iter().filter(|n| is_skill(&n.kind) && !emitted_skills.contains(n.id.as_str())) {
-        let result = bake(p, lang, &skill.id);
+        let result = bake(p, &skill.id);
         entries.push(Entry {
             id: skill.id.clone(),
             path: skill.path.clone(),
@@ -212,19 +212,13 @@ pub fn plan_export(data: &Document, lang: &str) -> ExportPlan {
         });
     }
     check_paths(&mut entries);
-    // A node that writes no document of its own (a project document, a model) still bakes its name in English.
-    let untranslated = p.nodes.iter().any(|n| n.words().any(|(_, w)| w.untranslated(lang == "en")));
-    let error = if entries.is_empty() {
-        Some("EMPTY")
-    } else {
-        data.check().err().or(untranslated.then_some("EN"))
-    };
+    let error = if entries.is_empty() { Some("EMPTY") } else { data.check().err() };
     ExportPlan { entries, error }
 }
 
 /// Builds the path-to-document manifest for a preset from the exact same export plan.
-pub fn publish_manifest(data: &Document, lang: &str) -> Manifest {
-    let plan = plan_export(data, lang);
+pub fn publish_manifest(data: &Document) -> Manifest {
+    let plan = plan_export(data);
     let mut docs = BTreeMap::new();
     for entry in plan.entries.iter().filter(|e| !e.dataset) {
         let key = norm_rel_key(&entry.path);
@@ -265,9 +259,8 @@ pub fn publish_manifest(data: &Document, lang: &str) -> Manifest {
 
 pub fn publish_entries(
     data: &Document,
-    lang: &str,
 ) -> Result<Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>, &'static str> {
-    let plan = plan_export(data, lang);
+    let plan = plan_export(data);
     if let Some(code) = plan.error {
         return Err(code);
     }
@@ -297,11 +290,10 @@ pub fn publish_entries(
 
 pub fn export_bundle(
     data: &Document,
-    lang: &str,
     encode: impl FnOnce(u32, &crate::LoomFile) -> Result<Vec<u8>, &'static str>,
     write: impl FnOnce(Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>) -> Result<Option<PathBuf>, &'static str>,
 ) -> Result<Option<PathBuf>, &'static str> {
-    let plan = plan_export(data, lang);
+    let plan = plan_export(data);
     if let Some(code) = plan.error {
         return Err(code);
     }

@@ -4,9 +4,9 @@ use crate::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
-/// A project as the editor holds it. A `.loom` file writes it as [`LoomFile`]'s four sections.
+/// A project as the editor holds it. A `.loom` file writes it as [`LoomFile`]'s three sections.
 #[derive(Deserialize, Serialize)]
 pub struct Document {
     pub(crate) project: Project,
@@ -18,8 +18,8 @@ pub struct Document {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Point {
-    x: f64,
-    y: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 /// Why a document breaks the schema, and where: the node, script or edge as the user names it.
@@ -96,6 +96,10 @@ impl Document {
             }
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
                 return Err(invalid("FORMAT", at()));
+            }
+            // The text is the truth; an English translation of nothing has nothing to translate.
+            if let Some((field, _)) = n.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
+                return Err(invalid("FORMAT", format!("{} · {field}", at())));
             }
             // A node without a place is laid out by the editor.
             if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {

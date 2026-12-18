@@ -220,7 +220,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "seed_words" | "default_preset" | "bake" | "plan_export" | "default_message_directory"
+        "templates" | "graph_rules" | "seed_words" | "default_preset" | "bake" | "chat_roles" | "plan_export" | "default_message_directory"
         | "load_layout" | "load_preset" | "usage_history" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "agent_chat"

@@ -122,7 +122,11 @@ fn scalar_line(out: &mut String, v: &Value) {
     match v {
         Value::Mapping(_) => out.push_str("{}"),
         Value::Sequence(_) => out.push_str("[]"),
-        Value::Number(n) => out.push_str(&n.to_string()),
+        // A whole number written as a float (a place) reads back the same without its `.0`.
+        Value::Number(n) => match n.as_f64().filter(|f| n.is_f64() && f.fract() == 0.0 && f.abs() < 1e15) {
+            Some(whole) => out.push_str(&(whole as i64).to_string()),
+            None => out.push_str(&n.to_string()),
+        },
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::String(s) => quoted(out, s),
         Value::Null | Value::Tagged(_) => out.push_str("null"),

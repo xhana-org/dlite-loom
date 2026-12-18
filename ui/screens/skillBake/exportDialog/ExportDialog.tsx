@@ -40,8 +40,6 @@ function reason(code: string) {
       return "값을 찾을 수 없습니다.";
     case "DOCS_PATH":
       return "문서 노드의 경로를 프로젝트 루트 기준 상대 경로로 입력하세요.";
-    case "EN":
-      return "영어 번역이 없습니다.";
     case "ROLE_KEY":
       return "역할 키가 비어 있거나 중복됩니다.";
     case "LIMIT":

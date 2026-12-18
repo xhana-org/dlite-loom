@@ -900,6 +900,9 @@ pub struct Worktree<S, F> {
 /// (`settings.json`); a module takes these values from it, never from the file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settings {
+    /// `language`: the code of the language the user works in (`ko`, `en`). The app opens the
+    /// shipped preset written in it; nothing else reads it.
+    pub language: &'static str,
     pub appearance: AppearanceSettings,
     pub chat: ChatSettings,
     pub usage: UsageSettings,

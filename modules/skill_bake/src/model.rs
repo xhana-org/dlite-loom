@@ -25,8 +25,8 @@ impl AutoSlot {
     }
 }
 
-/// Words a user writes: `text`, the truth, in whatever language the user wrote it; `en`, its English bake,
-/// filled by the translate step. A user who does not work in English publishes only once each text has it.
+/// Words a user writes: `text`, the truth, in whatever language the user wrote it; `en`, an English
+/// translation the user may add, which bakes in place of the text.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Words {
@@ -36,14 +36,9 @@ pub struct Words {
 }
 
 impl Words {
-    /// What bakes: the English words where the file holds them, else the text itself.
+    /// What bakes: the English translation where there is one, else the text itself.
     pub fn baked(&self) -> &str {
-        self.en.as_deref().unwrap_or(&self.text)
-    }
-
-    /// Text with no English yet, for a user who does not work in English: the publish waits for it.
-    pub fn untranslated(&self, english: bool) -> bool {
-        !english && !self.text.trim().is_empty() && self.en.as_deref().is_none_or(|t| t.trim().is_empty())
+        self.en.as_deref().filter(|en| !en.trim().is_empty()).unwrap_or(&self.text)
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -154,6 +149,16 @@ pub(crate) struct Choice {
 }
 
 impl Choice {
+    /// The model a new chat may start with: checked, and naming both its agent and its model.
+    pub(crate) fn offered(&self) -> Option<crate::chat::RoleModel> {
+        (!self.off && !self.provider.is_empty() && !self.model.is_empty()).then(|| crate::chat::RoleModel {
+            provider: self.provider.clone(),
+            model: self.model.clone(),
+            effort: self.effort.clone().unwrap_or_default(),
+            when: self.when.clone(),
+        })
+    }
+
     pub(crate) fn name(&self) -> String {
         [Some(&self.provider), Some(&self.model), self.effort.as_ref()]
             .into_iter()
@@ -180,7 +185,10 @@ impl Choice {
     }
 }
 
+/// A node as the editor and the host pass it, and the one list of its fields: the `.loom` file writes
+/// these too, split between its definition and its body (`LoomFile`).
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Node {
     pub(crate) id: String,
     pub(crate) kind: String,
@@ -214,9 +222,10 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    /// The key a role is addressed by: its own key, else its name.
+    /// The key a role is addressed by, everywhere it is: its own key, else its name as it bakes.
     pub fn role_key(&self) -> &str {
-        if self.key.trim().is_empty() { self.name.baked() } else { &self.key }
+        let key = self.key.trim();
+        if key.is_empty() { self.name.baked().trim() } else { key }
     }
 
     /// The node as the user names it in messages: its name in their language, else its id.

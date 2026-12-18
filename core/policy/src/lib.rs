@@ -13,6 +13,8 @@ use std::sync::Mutex;
 /// Format version written to settings.json. Bump it together with a step in `migrate`.
 pub const VERSION: u64 = 1;
 
+/// The language the user works in: picks which shipped preset a new user starts from (default `ko`).
+pub const LANGUAGE: &str = "language";
 /// Lines an agent session's chat history keeps (default 20000).
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
 /// Show input token count under each agent response (default true).
@@ -60,6 +62,8 @@ pub enum Kind {
     /// A whole number kept within `min..=max`.
     Count { min: u32, max: u32, default: u32 },
     Toggle { default: bool },
+    /// One of a fixed list of words.
+    Choice { choices: &'static [&'static str], default: &'static str },
     /// A word per agent key: an object `{ "<agent>": "<word>" }`. The file's entries go over the
     /// defaults one by one, and an edit changes only the entries it names. A word is at most
     /// [`WORD_MAX`] bytes; empty clears what the default sets.
@@ -99,6 +103,7 @@ pub const NOTIFICATIONS_QUIET_END: &str = "notifications.quietEnd";
 pub const NOTIFICATIONS_TZ_OFFSET: &str = "notifications.tzOffset";
 
 pub const KEYS: &[Key] = &[
+    Key { key: LANGUAGE, kind: Kind::Choice { choices: &["ko", "en"], default: "ko" } },
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
     Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
@@ -155,6 +160,7 @@ fn default_value(key: &Key) -> Value {
     match key.kind {
         Kind::Count { default, .. } => default.into(),
         Kind::Toggle { default } => default.into(),
+        Kind::Choice { default, .. } => default.into(),
         Kind::PerAgent { default } => default.iter().map(|&(agent, word)| (agent.to_owned(), Value::from(word))).collect::<Map<_, _>>().into(),
     }
 }
@@ -168,6 +174,7 @@ fn check(key: &Key, value: &Value) -> Option<Value> {
             Some(n.clamp(min as i64, max as i64).into())
         }
         Kind::Toggle { .. } => value.as_bool().map(Value::from),
+        Kind::Choice { choices, .. } => value.as_str().filter(|w| choices.contains(w)).map(Value::from),
         Kind::PerAgent { .. } => {
             let entries = value.as_object()?;
             let word = |v: &Value| v.as_str().filter(|w| w.len() <= WORD_MAX).map(Value::from);
@@ -233,9 +240,17 @@ fn toggle(values: &Map<String, Value>, key: &str) -> bool {
     values.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// The checked word of a [`Kind::Choice`] key, as the one in its list.
+fn choice(values: &Map<String, Value>, key: &str) -> &'static str {
+    let Some(Key { kind: Kind::Choice { choices, default }, .. }) = find(key) else { return "" };
+    let word = values.get(key).and_then(Value::as_str);
+    choices.iter().copied().find(|c| Some(*c) == word).unwrap_or(default)
+}
+
 /// The typed settings of checked values.
 fn typed(values: &Map<String, Value>) -> Settings {
     Settings {
+        language: choice(values, LANGUAGE),
         appearance: AppearanceSettings {
             text_size: count(values, TEXT_SIZE),
             high_contrast: toggle(values, HIGH_CONTRAST),
@@ -439,6 +454,17 @@ mod tests {
         assert_eq!(settings, defaults());
         assert_eq!(read(&json!([1, 2])), defaults());
         assert_eq!(read(&json!({"chat": 3})), defaults());
+    }
+
+    #[test]
+    fn the_language_is_one_of_its_choices() {
+        assert_eq!(defaults().language, "ko");
+        assert_eq!(read(&json!({"language": "en"})).language, "en");
+        assert_eq!(read(&json!({"language": "xx"})).language, "ko");
+        let store = Store::default();
+        assert!(store.edit(changes(json!({"language": "xx"})), |_| Ok::<_, &str>(())).is_err());
+        store.edit(changes(json!({"language": "en"})), |_| Ok::<_, &str>(())).unwrap();
+        assert_eq!(store.current().language, "en");
     }
 
     #[test]

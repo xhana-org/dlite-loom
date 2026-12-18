@@ -1,4 +1,4 @@
-version: 6
+version: 7
 serial: 0
 definitions:
 - id: "entry"
@@ -6,16 +6,22 @@ definitions:
   name:
     text: "기본 파이프라인"
     en: "Default pipeline"
+  x: 160
+  "y": 0
 - id: "lead"
   kind: "Role"
   name:
     text: "오케스트레이터"
     en: "Orchestrator"
+  x: 0
+  "y": 184
 - id: "worker"
   kind: "Role"
   name:
     text: "워커"
     en: "Worker"
+  x: 320
+  "y": 184
 - id: "delegate"
   kind: "Skill"
   name:
@@ -638,16 +644,6 @@ nodes:
     - provider: "codex"
       model: "gpt-6.2-sol"
       effort: "medium"
-layout:
-  entry:
-    x: 160.0
-    "y": 0.0
-  lead:
-    x: 0.0
-    "y": 184.0
-  worker:
-    x: 320.0
-    "y": 184.0
 catalog:
 - name: "antigravity"
   models:

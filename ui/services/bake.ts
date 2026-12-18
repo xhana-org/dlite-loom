@@ -88,9 +88,14 @@ export const graphRules = () => call<GraphRules>("graph_rules");
 /** skill_bake's words per language (locales/<lang>.json): heading key → text, auto slot → lead-in. */
 export type SeedWords = { headings: Record<string, string>; slotDescriptions: Partial<Record<AutoSlot, string>> };
 export const seedWords = () => call<Record<string, SeedWords>>("seed_words");
-/** `lang` is the user's language: text with no English is an issue unless it is `en`. */
-export const bake = (project: Project, lang: string, id: string) =>
-  call<Result>("bake", { project, lang, id });
+export const bake = (project: Project, id: string) => call<Result>("bake", { project, id });
+
+/** A model a role's model node offers: the agent's key, its model, and an effort ("" is the agent's own). */
+export type RoleModel = { provider: string; model: string; effort: string; when?: string };
+/** A role a new chat can take a seat as: `key` is what the published wiring calls it, `name` what the user wrote. */
+export type ChatRole = { key: string; name: string; models: RoleModel[] };
+/** The roles joined to the entry node, each with the models its model node offers. */
+export const chatRoles = (project: Project) => call<ChatRole[]>("chat_roles", { project });
 
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };

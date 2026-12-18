@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
-import { chatRoles } from "../../../screens/session/state/newChat.ts";
 import { GROUPS } from "../../settingsCatalog.ts";
 
 const button = (id) => () => ({ kind: "button", id, label: id, run() {} });
@@ -96,6 +95,21 @@ test("appearance choices save each display preference separately", () => {
     field.pick("off");
   }
   assert.deepEqual(saved, [["appearance.textSize", 3], ...toggles.map(key => [key, false])]);
+});
+
+test("the language is picked from the backend's choices by their names", () => {
+  const saved = [];
+  const view = buildSettingsDialog(settings({
+    rules: [{ key: "language", kind: "choice", choices: ["ko", "en"], default: "ko" }],
+    values: { language: "ko" },
+    save: (key, value) => saved.push([key, value]),
+  }));
+  const [language] = view.sections.find(section => section.id === "general").items;
+  assert.equal(language.kind, "choice");
+  assert.deepEqual(language.options, [{ value: "ko", label: "한국어" }, { value: "en", label: "English" }]);
+  assert.equal(language.value, "ko");
+  language.pick("en");
+  assert.deepEqual(saved, [["language", "en"]]);
 });
 
 test("settings fields follow the backend's rules and wait for them", () => {
@@ -240,31 +254,6 @@ test("sortReports and moveId keep agent order consistent across dialog and foote
   assert.deepEqual(sortReports(reports, ["codex", "antigravity"]).map((r) => r.agent), ["codex", "antigravity", "claude"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "antigravity", 0), ["antigravity", "claude", "codex"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "claude", 2), ["codex", "antigravity", "claude"]);
-});
-
-const project = {
-  nodes: [
-    { id: "1", kind: "Role", name: { text: "Orchestrator" }, key: "orchestrator", docked: ["2", "5"], stack: [] },
-    { id: "2", kind: "Model", name: { text: "m" }, docked: [], stack: [], choices: [
-      { provider: "claude", model: "claude-opus-5-5", effort: "high", when: "main" },
-      { provider: "codex", model: "gpt-6.2-sol", effort: "medium", off: true },
-    ] },
-    { id: "3", kind: "Role", name: { text: "reviewer" }, key: " ", stack: [] },
-    { id: "4", kind: "Role", name: { text: "Again" }, key: "orchestrator", stack: [] },
-    { id: "5", kind: "Skill", name: { text: "s" }, stack: [] },
-    { id: "6", kind: "Role", name: { text: "Solo" }, key: "standalone", stack: [] },
-    { id: "7", kind: "Entry", name: { text: "Entry" }, stack: [] },
-    { id: "8", kind: "Role", name: { text: "Unlinked" }, key: "unlinked", stack: [] },
-  ],
-  edges: [["7", "1"], ["3", "7"], ["7", "4"], ["7", "6"], ["1", "8"]].map(([from, to], i) => ({ id: String(i), from, to })),
-};
-
-
-test("new chat roles come from role nodes linked to the entry, models from the role's model node", () => {
-  const roles = chatRoles(project);
-  assert.deepEqual(roles.map((r) => [r.key, r.name]), [["orchestrator", "Orchestrator"], ["reviewer", "reviewer"]]);
-  assert.deepEqual(roles[0].models, [{ provider: "claude", model: "claude-opus-5-5", effort: "high", when: "main" }]);
-  assert.deepEqual(roles[1].models, []);
 });
 
 test("a paired device's scope is changed from its row", () => {

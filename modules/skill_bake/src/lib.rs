@@ -3,6 +3,7 @@
 //! Baking one node: `slots` gathers what its auto blocks list (connections, docked skills, its own
 //! instructions), then `render` writes the entries and the blocks as Markdown or YAML.
 mod bundle;
+mod chat;
 mod communication;
 mod external;
 mod graph;
@@ -17,6 +18,7 @@ mod seed;
 mod slots;
 mod wiring;
 
+pub use chat::{ChatRole, RoleModel, chat_roles};
 pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
@@ -34,19 +36,13 @@ pub fn default_preset(lang: &str) -> &'static str {
     PRESETS.iter().find(|(l, _)| *l == lang).unwrap_or(&PRESETS[0]).1
 }
 
-/// The document of node `id` for a user who works in `lang`, with the items each auto slot holds and the issues found on the way.
-pub fn bake(project: &Project, lang: &str, id: &str) -> Output {
+/// The document of node `id`, with the items each auto slot holds and the issues found on the way.
+pub fn bake(project: &Project, id: &str) -> Output {
     let mut out = Output::default();
     let Some(node) = project.node(id) else {
         out.issue("NODE", id, 1, 1);
         return out;
     };
-    // Words still waiting for their English bake as their own text; the user sees which field before it publishes.
-    for (field, words) in node.words() {
-        if words.untranslated(lang == "en") {
-            out.issue("EN", field, 1, 1);
-        }
-    }
     let yaml = node.is_yaml();
     let defaults;
     let blocks = if node.blocks.is_empty() {
