@@ -106,8 +106,8 @@
 | CLI | 명령 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
 | `xhana peers` | `agent_peers` | — → `{address, role, peers:[{address, role, state, queued, context?}]}` | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `state`는 쉬는 좌석이면 마지막 답 이후 분(`idle 6 min`, 60분부터 `idle 60+ min`: 프롬프트 캐시가 식었는지 판단용). `context`는 ACP가 알린 컨텍스트 사용률이 50% 이상일 때만(`62%`, 70%부터 `over 73%`). 왕복 한도의 남은 횟수는 보여 주지 않음(루프 방지용일 뿐) |
-| `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request]`·`Your address`·`Reply to` 머리말 |
-| `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response]`·`Your address`·`From`) |
+| `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request] Reply to: <주소>` 머리말 한 줄 |
+| `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response] From: <주소>`) |
 | `xhana peek <주소> [-n N]` | `agent_peek` | `{of, lines}` → 텍스트 | 상태 한 줄(`peers`와 같은 상태·대기 수·50% 이상이면 `context`) + 대화 마지막 N줄(기본 10, 최대 100). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
 | `xhana open <역할> --model 에이전트/모델[/강도] [--branch B]` | `agent_open` | `{role, model, branch?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 모델 키는 필수이며 시스템이 대신 고르지 않음. 키의 첫 칸은 앱이 아는 에이전트, 마지막 칸은 그 에이전트가 강도로 알리는 값(강도 목록을 알리지 않은 에이전트면 그대로 강도)일 때만 강도, 아니면 나머지 전체가 모델. 에이전트를 모르거나 모델이 비면 `ARGS`. `--branch`면 그 브랜치의 worktree에서 일한다: 이미 체크아웃된 worktree가 있으면 그 폴더, 없으면 저장소 옆 `<저장소>.worktrees/<브랜치>`(`/`는 `-`)에 만들고, 브랜치가 없으면 HEAD에서 새로. 워크스페이스에 폴더가 없으면 `NO_REPO`, git을 못 돌리면 `NO_GIT`, git이 거절하면 `GIT`(git 원문). 좌석을 닫아도 worktree는 남고, 지우기는 Git 화면에서 사용자만. 병합은 하지 않음 |
 | `xhana compact <주소>` | `agent_compact` | `{address}` → `{to, queued}` | 그룹 루트만(`ROOT_ONLY`). 대상 에이전트가 광고한 `compact` 명령일 때만(`UNSUPPORTED`) `/compact`를 머리말·프레임 없이 큐에 넣는다(출처 `command`) |
@@ -119,7 +119,7 @@
 * **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
 * **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`: 보낸 쪽에 지금까지의 내용을 그룹 루트(주소를 문구에 넣음)에게, 그게 안 되면 사용자에게 보고하라고 돌려준다. 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
 * **오류 응답:** `{code, peer?, root?, detail?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
-* **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice]`·`Your address`·`From` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
+* **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice] From: <주소>` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
 * **질문지:** 글자 수는 제목 120·질문/안내 500·선택지 120·설명 300·답 4000자까지. 세션 메타에 저장돼 재시작 후에도 남고, 사람만 답한다(다른 좌석은 볼 수 없음). 첫 질문지가 생기면 `WaitingOnUser` 알림. UI는 권한 요청이 먼저, 그다음 질문지를 같은 시트로 하나씩 띄우고 단계마다 선택지 하나 또는 직접 쓰기로 답한다. "대화에서 보기"는 그때 기다리던 것을 모두 내려 두고 배너 하나("다시 보기")만 남기며, 그 뒤에 새로 온 요청만 다시 시트로 뜬다.
 * **미전송 편지:** 취소로 돌아온 다른 좌석의 편지는 UI에서 닫기만 가능(다시 보내거나 고치면 사용자 입력이 되어 출처가 사라지므로). 질문 답변은 사용자가 쓴 것이므로 다시 보내거나 고칠 수 있다.
 
@@ -148,7 +148,7 @@
 | `initialize` | 프로토콜 버전만(클라이언트 fs·terminal 기능 선언 없음) | 연결 시 1회 |
 | `session/new` · `session/load` | 작업 폴더만(MCP 서버 없음, 시스템 프롬프트·`_meta` 없음) | 세션 시작·재개 |
 | `session/set_config_option` | 고른 모델·effort 등 | 시작 직후·사용자가 바꿀 때 |
-| `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 진입 줄(`published/<preset>/SKILLs.yaml`)·`role: <역할>`·`Your address: <주소>` 앞머리(대화 기록에는 남지 않음) | 보낼 때마다(그 외 덧붙임 없음) |
-| 다른 좌석의 편지 | 본문 앞 `[xhana request]`(또는 `response`)·`Your address`·`Reply to`(또는 `From`)·`---` (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
-| 질문 답변 | 본문 앞 `[xhana answer]`·`Your address`·`Question: <id>`·`---`, 본문은 단계마다 `N. 질문 → 답` 한 줄(답하지 않으면 `declined`) | 사용자가 보내면 그 좌석 큐로(멈춰 있으면 되살림) |
+| `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 진입 줄(`**MUST READ BEFORE ACTING:** published/<preset>/SKILLs.yaml`)·`role: <역할>`·`Your address: <주소>` 앞머리(대화 기록에는 남지 않음) | 보낼 때마다(그 외 덧붙임 없음) |
+| 다른 좌석의 편지 | 본문 앞 한 줄 `[xhana request] Reply to: <주소>`(또는 `[xhana response] From: <주소>`) (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
+| 질문 답변 | 본문 앞 한 줄 `[xhana answer] Question: <id>`, 본문은 단계마다 `N. 질문 → 답` 한 줄(답하지 않으면 `declined`) | 사용자가 보내면 그 좌석 큐로(멈춰 있으면 되살림) |
 | 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더 | 에이전트 연결 시 |

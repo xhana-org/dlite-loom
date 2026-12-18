@@ -50,12 +50,12 @@ pub const ENTRY_FILE: &str = "SKILLs.yaml";
 pub mod head {
     /// Opens the first prompt of each agent-side session of a seat, before the path of its
     /// preset's entry.
-    pub const ENTRY_MARK: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
+    pub const ENTRY_MARK: &str = "**MUST READ BEFORE ACTING:**";
     /// The brief's line with the seat's role key: `role: <key>`.
     pub const ROLE: &str = "role";
-    /// The line with the seat's own address, in the brief and at the head of every letter.
+    /// The brief's line with the seat's own address.
     pub const ADDRESS: &str = "Your address";
-    /// A letter's first line, `[xhana <kind>]`, names its kind.
+    /// A letter's head is one line before its body: `[xhana <kind>] <label>: <name>`.
     pub const LETTER: &str = "xhana";
     /// The kind of the host's letter that a worker seat stopped.
     pub const NOTICE: &str = "notice";
@@ -65,8 +65,6 @@ pub mod head {
     pub const FROM: &str = "From";
     /// An answer's label for the questionnaire it answers.
     pub const QUESTION: &str = "Question";
-    /// The line that ends a letter's head.
-    pub const END: &str = "---";
 }
 
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.

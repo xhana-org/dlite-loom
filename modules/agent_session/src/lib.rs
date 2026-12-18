@@ -34,7 +34,7 @@ use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
-    head::{ADDRESS, END, ENTRY_MARK, LETTER, ROLE},
+    head::{ADDRESS, ENTRY_MARK, LETTER, ROLE},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -891,12 +891,11 @@ impl<H> Inner<H> {
         brief
     }
 
-    /// What a letter starts with: `[xhana <kind>]`, this seat's address, and the seat it names
-    /// under its letter's label. Prompts that are not letters start with nothing.
+    /// What a letter starts with: one line with its kind and the seat it names under its letter's
+    /// label. Prompts that are not letters start with nothing.
     fn frame(&self, origin: &Origin) -> String {
-        let address = self.meta.seat.as_ref().map_or("", |s| s.address.as_str());
         match (origin.label(), origin.from()) {
-            (Some(label), Some(from)) => format!("[{LETTER} {}]\n{ADDRESS}: {address}\n{label}: {from}\n{END}\n", origin.kind()),
+            (Some(label), Some(from)) => format!("[{LETTER} {}] {label}: {from}\n", origin.kind()),
             _ => String::new(),
         }
     }

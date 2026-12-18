@@ -148,8 +148,11 @@ impl AgentHandle for FakeHandle {
         let files = blocks.iter().filter(|b| matches!(b, PromptBlock::File { .. })).count();
         async move {
             s.note(format!("prompt {text}{}", if files > 0 { format!(" +{files}") } else { String::new() }));
-            // A letter answers by its body, past the frame another seat's message comes in.
-            let text = text.rsplit("\n---\n").next().unwrap_or_default().to_owned();
+            // It answers what it was asked, past the heads the host puts first: a seat's brief,
+            // then a letter's head line.
+            let body = text.strip_prefix(ENTRY_MARK).map_or(text.as_str(), |rest| rest.split_once("\n\n").map_or("", |(_, b)| b));
+            let letter = format!("[{LETTER} ");
+            let text = if body.starts_with(&letter) { body.split_once('\n').map_or("", |(_, b)| b) } else { body }.to_owned();
             assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
             s.cancelled.store(false, Ordering::SeqCst);
             let end = |stop| Ok(TurnEnd { stop, usage: None });
@@ -848,10 +851,10 @@ async fn a_request_reaches_the_seat_framed_with_who_to_answer() {
     until("delivered", || s.read("w2", ChatCursor::default()).is_some_and(|r| !r.chat.history.turns.is_empty())).await;
     let turn = &s.read("w2", ChatCursor::default()).unwrap().chat.history.turns[0];
     assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: "pear".into() } });
-    let sent = format!("prompt {}[xhana request]\nYour address: plum\nReply to: pear\n---\ncheck this", entry_line(&data, "worker", "plum"));
+    let sent = format!("prompt {}[xhana request] Reply to: pear\ncheck this", entry_line(&data, "worker", "plum"));
     assert!(script.log().contains(&sent), "{:?}", script.log());
     s.respond("w2", "pear", "looks fine".into(), vec![]).unwrap();
-    until("answered", || script.log().iter().any(|l| l.ends_with("[xhana response]\nYour address: pear\nFrom: plum\n---\nlooks fine"))).await;
+    until("answered", || script.log().iter().any(|l| l.ends_with("[xhana response] From: plum\nlooks fine"))).await;
 }
 
 #[tokio::test]
@@ -967,7 +970,7 @@ async fn a_worker_that_stops_tells_its_root_at_once_and_the_root_can_schedule_it
     until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
     let notices = logged(&script, "[xhana notice]");
     assert_eq!(notices.len(), 1);
-    assert!(notices[0].contains("[xhana notice]\nYour address: apple\nFrom: pear\n---\npear stopped: usage limit reached (five_hour); resets in 59 min"), "{notices:?}");
+    assert!(notices[0].contains("[xhana notice] From: pear\npear stopped: usage limit reached (five_hour); resets in 59 min"), "{notices:?}");
     idle_with_tab(&s, "g", 1).await;
     let turn = s.read("g", ChatCursor::default()).unwrap().chat.history.turns.last().cloned().unwrap();
     assert!(matches!(&turn.entries[0], AgentEntry::User { origin: Origin::Notice { from }, .. } if from == "pear"));
@@ -994,7 +997,7 @@ async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
     until("ended", || s.status("w2").is_some_and(|st| st.state == State::Ended)).await;
     // The next letter brings it back.
     s.request("g", "plum", "again".into(), vec![]).unwrap();
-    until("answered", || script.log().iter().any(|l| l.ends_with("---\nagain"))).await;
+    until("answered", || script.log().iter().any(|l| l.ends_with("\nagain"))).await;
 
     // The user cancelling, the root failing, a closed tab: no notice.
     s.prompt("w1", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
@@ -1022,7 +1025,7 @@ async fn waking_a_stopped_seat_sends_one_line_not_the_prompt_again() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(script.log().contains(&format!("prompt {WAKE}")), "{:?}", script.log());
-    assert_eq!(script.log().iter().filter(|l| l.ends_with("---\nlimit")).count(), 1, "the stopped prompt is not sent again");
+    assert_eq!(script.log().iter().filter(|l| l.ends_with("\nlimit")).count(), 1, "the stopped prompt is not sent again");
     idle_with_tab(&s, "w1", 2).await;
     let turns = s.read("w1", ChatCursor::default()).unwrap().chat.history.turns;
     assert_eq!(turns[1].entries[0], AgentEntry::User { text: WAKE.into(), files: vec![], origin: Origin::Resume });
@@ -1223,7 +1226,7 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(s.answer_questions("w1", "q1", Some(vec!["main".into()])), Err("ARGS"));
     assert_eq!(s.answer_questions("w1", "q9", None), Err("NO_QUESTION"));
     s.answer_questions("w1", "q1", Some(vec!["release/1.2".into(), "  yes, short  ".into()])).unwrap();
-    let letter = "[xhana answer]\nYour address: pear\nQuestion: q1\n---\n1. Which branch? → release/1.2\n2. Write the migration note too? → yes, short";
+    let letter = "[xhana answer] Question: q1\n1. Which branch? → release/1.2\n2. Write the migration note too? → yes, short";
     until("answered", || script.log().iter().any(|l| l.ends_with(letter))).await;
     until("one left", || s.status("w1").is_some_and(|st| st.questions.len() == 1)).await;
     // An answer given twice goes once.
@@ -1235,7 +1238,7 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert!(s.restore("w1"));
     until("restored", || s.status("w1").is_some_and(|st| st.questions.iter().map(|q| q.id.as_str()).eq(["q2"]))).await;
     s.answer_questions("w1", "q2", None).unwrap();
-    until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer]\nYour address: pear\nQuestion: q2\n---\ndeclined"))).await;
+    until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer] Question: q2\ndeclined"))).await;
     // Ids go on from where they were.
     assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"Next?"}]}"#), Ok("q3".to_owned()));
 }
