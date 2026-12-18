@@ -1,16 +1,12 @@
 use super::*;
 use serde_json::{Value, json};
 
-/// A fixture written with plain words, as a `.loom` holds them: every user-written field is `{en}`, and a
-/// document is written in English.
+/// A fixture written with plain words: every user-written field is `{text}`.
 fn loom(mut v: Value) -> Value {
     fn wrap(v: &mut Value, key: &str) {
         if let Some(text) = v.get(key).and_then(Value::as_str).map(str::to_owned) {
-            v[key] = json!({"en": text});
+            v[key] = json!({"text": text});
         }
-    }
-    if v.get("project").is_some() && v.get("lang").is_none() {
-        v["lang"] = json!("en");
     }
     let project = if v.get("project").is_some() { &mut v["project"] } else { &mut v };
     for node in project.get_mut("nodes").and_then(Value::as_array_mut).into_iter().flatten() {
@@ -86,10 +82,6 @@ fn graph_rules_answer_the_shared_cases() {
     let cases: Value = serde_json::from_str(include_str!("../graph-cases.json")).unwrap();
     let p: Project = from(cases["project"].clone()).unwrap();
     let rules = graph_rules();
-    for n in &p.nodes {
-        let expected = cases["orchestrators"].as_array().unwrap().iter().any(|id| id == n.id.as_str());
-        assert_eq!(rules.is_orchestrator(&p, &n.id), expected, "orchestrator {}", n.id);
-    }
     for c in cases["dock"].as_array().unwrap() {
         let got = rules.can_dock(&p, c["kind"].as_str().unwrap(), c["host"].as_str().unwrap(), c["moving"].as_str());
         assert_eq!(got, c["expect"].as_bool().unwrap(), "dock {c}");
@@ -120,6 +112,9 @@ fn saved_graphs_follow_the_same_rules() {
     let mut data = shared_case_document();
     data["project"]["edges"][2]["targetPort"] = json!(12);
     assert_eq!(from::<Document>(data).unwrap().check(), Err("REFERENCE"));
+    let mut data = shared_case_document();
+    data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"lead","to":"m2"}));
+    assert_eq!(from::<Document>(data).unwrap().check(), Err("REFERENCE"), "a model node takes no edge: it belongs to the role it stacks on");
 }
 
 #[test]
@@ -346,22 +341,151 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
 }
 
 #[test]
-fn the_users_language_is_the_truth_and_english_is_what_bakes() {
-    let doc = |lang: &str, name: Value| -> Document {
-        serde_json::from_value(json!({"lang": lang, "project": {"nodes": [{"id": "r", "kind": "Role", "key": "r", "path": "r.md", "name": name}]}, "serial": 0}))
+fn the_text_is_the_truth_and_english_is_what_bakes() {
+    let doc = |name: Value| -> Document {
+        serde_json::from_value(json!({"project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": name}]}, "serial": 0}))
             .unwrap()
     };
-    assert!(doc("en", json!({"en": "Lead"})).validate().is_ok());
-    assert_eq!(doc("en", json!({"en": "Lead", "user_lang": "리드"})).check(), Err("LANG"), "an English file holds no second copy");
-    assert_eq!(doc("ko", json!({"en": "Lead"})).check(), Err("LANG"), "English never stands alone where the user writes another language");
-    assert!(doc("ko", json!({"en": "Lead", "user_lang": "리드"})).validate().is_ok());
-    assert_eq!(doc("xx", json!({"en": "Lead"})).check(), Err("FORMAT"), "a language with no locale");
-    let other_key = json!({"lang": "ko", "project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": {"ko": "리드"}}]}, "serial": 0});
-    assert!(serde_json::from_value::<Document>(other_key).is_err(), "the keys are en and user_lang only");
-    // Words the user changed wait for their English: the bake names the field and nothing publishes.
-    let waiting = doc("ko", json!({"user_lang": "리드"}));
-    waiting.validate().unwrap();
-    let baked = bake(&waiting.project, "r");
-    assert_eq!((baked.issues[0].code, baked.issues[0].key.as_str()), ("EN", "name"));
-    assert_eq!(publish_entries(&waiting).err(), Some("EN"));
+    let plain = doc(json!({"text": "Lead"}));
+    plain.validate().unwrap();
+    assert_eq!(bake(&plain.project, "r").issues.len(), 0);
+    assert_eq!(plain.project.nodes[0].role_key(), "Lead", "text with no English bakes as it is");
+    let korean = doc(json!({"text": "리드", "en": "Lead"}));
+    korean.validate().unwrap();
+    assert_eq!((korean.project.nodes[0].role_key(), korean.project.nodes[0].label().as_str()), ("Lead", "리드"));
+    for shape in [json!({"en": "Lead"}), json!({"text": "리드", "ko": "리드"})] {
+        let file = json!({"project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": shape}]}, "serial": 0});
+        assert!(serde_json::from_value::<Document>(file).is_err(), "text is always there, and the keys are text and en only");
+    }
+    // An English translation needs a text to translate.
+    assert_eq!(doc(json!({"text": " ", "en": "Lead"})).validate(), Err(Invalid { code: "FORMAT", at: "r · name".into() }));
+    // A text with no English bakes and publishes as it is, whatever language it is in.
+    let korean_only = doc(json!({"text": "리드", "en": " "}));
+    assert_eq!(korean_only.project.nodes[0].role_key(), "리드", "an empty translation is no translation");
+    assert!(bake(&korean_only.project, "r").issues.is_empty());
+    assert!(publish_entries(&korean_only).is_ok());
+}
+
+#[test]
+fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
+    // Every field a node has, so a field the file drops or misreads fails here.
+    let doc: Document = serde_json::from_value(json!({
+        "project": {
+            "messageDirectory": "msgs",
+            "nodes": [
+                {"id": "entry", "kind": "Entry", "name": {"text": "시작", "en": "Start"}, "yaml": true, "path": "entry.yaml", "model": "",
+                 "stack": [], "docked": ["s"]},
+                {"id": "lead", "kind": "Role", "name": {"text": "리드", "en": "Lead"}, "key": "lead",
+                 "description": {"text": "이끈다", "en": "Leads"}, "path": "lead.md", "model": "opus",
+                 "blocks": [
+                     {"kind": "text", "id": "b1", "heading": "Mine", "body": {"text": "본문", "en": "Body"}, "note": "memo", "custom": true},
+                     {"kind": "auto", "id": "b2", "slot": "roles", "heading": "roles", "description": {"text": "역할"}}
+                 ],
+                 "stack": [
+                     {"id": "i1", "kind": "MessageLang", "value": "Korean"},
+                     {"id": "i2", "kind": "Script", "value": "sc", "action": "a1"}
+                 ],
+                 "docked": ["s", "m"], "peerRoundTrips": 3, "notifyDone": true},
+                {"id": "worker", "kind": "Role", "name": {"text": "워커"}, "path": "worker.md", "model": "", "stack": [], "docked": ["s"]},
+                {"id": "s", "kind": "SharedSkill", "name": {"text": "공유"}, "path": "s.md", "model": "", "stack": []},
+                {"id": "m", "kind": "Model", "name": {"text": ""}, "path": "", "model": "", "stack": [],
+                 "choices": [{"provider": "claude", "model": "opus", "effort": "high", "when": "hard", "off": true}]}
+            ],
+            "edges": [{"id": "e1", "from": "lead", "to": "worker", "roundTrips": 3, "sourcePort": 1, "targetPort": 2}],
+            "scripts": [{"id": "sc", "path": "run.sh", "reference": false, "body": "echo",
+                         "actions": [{"id": "a1", "name": "Run", "command": "go", "notes": "n", "flags": "-x", "args": "a"}]}],
+            "catalog": [{"name": "claude", "models": [{"name": "opus", "efforts": [{"name": "high", "when": "hard"}], "when": "big"}]}]
+        },
+        "positions": {"entry": {"x": 160.0, "y": 0.0}, "lead": {"x": 0.5, "y": 184.0}, "s": {"x": 9.0, "y": 9.0}},
+        "serial": 9
+    }))
+    .unwrap();
+    doc.validate().unwrap();
+    let file = serde_json::to_value(doc.file()).unwrap();
+    let keys: Vec<&str> = file.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["serial", "messageDirectory", "definitions", "edges", "nodes", "scripts", "catalog"]);
+    assert_eq!(file["definitions"][1], json!({"id": "lead", "kind": "Role", "name": {"text": "리드", "en": "Lead"}, "x": 0.5, "y": 184.0}));
+    assert_eq!(file["definitions"][3], json!({"id": "s", "kind": "SharedSkill", "name": {"text": "공유"}}), "a stacked node sits on its host");
+    assert_eq!(file["definitions"][4], json!({"id": "m", "kind": "Model"}));
+    assert_eq!(
+        file["edges"]["stacked"],
+        json!([{"node": "s", "host": "entry"}, {"node": "s", "host": "lead"}, {"node": "m", "host": "lead"}, {"node": "s", "host": "worker"}]),
+        "a line for each host a node is stacked on"
+    );
+    assert_eq!(file["nodes"]["worker"], json!({"path": "worker.md"}), "an empty field is left out");
+    assert_eq!(file["nodes"]["m"].as_object().unwrap().keys().collect::<Vec<_>>(), ["choices"]);
+    let back = serde_json::from_value::<LoomFile>(file.clone()).unwrap().into_document().unwrap();
+    assert_eq!(serde_json::to_value(back.file()).unwrap(), file);
+    let mut sent = serde_json::to_value(&doc).unwrap();
+    sent["positions"].as_object_mut().unwrap().remove("s");
+    assert_eq!(serde_json::to_value(&back).unwrap(), sent, "every field comes back, less the stacked node's place");
+
+    let broken = |edit: fn(&mut Value)| {
+        let mut f = file.clone();
+        edit(&mut f);
+        serde_json::from_value::<LoomFile>(f).map_err(|_| "SCHEMA").and_then(|f| f.into_document().map_err(|e| e.code)).err()
+    };
+    assert_eq!(broken(|f| f["nodes"]["ghost"] = json!({"key": "x"})), Some("REFERENCE"), "content for a node no definition names");
+    assert_eq!(broken(|f| f["edges"]["stacked"][0]["host"] = json!("ghost")), Some("REFERENCE"));
+    assert_eq!(broken(|f| f["nodes"]["lead"]["docked"] = json!(["s"])), Some("FORMAT"), "stacking is written in edges, never in a node");
+    assert_eq!(broken(|f| f["nodes"]["lead"]["kind"] = json!("Agent")), Some("FORMAT"), "the definition says what a node is");
+    assert_eq!(broken(|f| f["nodes"]["lead"]["colour"] = json!("red")), Some("FORMAT"), "a field no node has");
+    assert_eq!(broken(|f| f["definitions"][3]["x"] = json!(1)), Some("FORMAT"), "a place half written");
+    assert_eq!(broken(|f| { f["definitions"][3]["x"] = json!(1); f["definitions"][3]["y"] = json!(1) }), Some("FORMAT"), "a stacked node has no place");
+    assert_eq!(broken(|f| f["layout"] = json!({})), Some("SCHEMA"));
+}
+
+#[test]
+fn a_role_document_lists_the_models_of_every_role_it_can_open() {
+    let project: Project = from(json!({
+        "nodes": [
+            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "path": "lead.md", "docked": ["lm"],
+             "blocks": [{"id": "m", "kind": "auto", "slot": "models", "heading": "models"}]},
+            {"id": "worker", "kind": "Role", "name": "Worker", "key": "worker", "path": "worker.md", "docked": ["wm"],
+             "blocks": [{"id": "m", "kind": "auto", "slot": "models", "heading": "models"}]},
+            {"id": "alone", "kind": "Role", "name": "Alone", "key": "alone", "path": "alone.md",
+             "blocks": [{"id": "m", "kind": "auto", "slot": "models", "heading": "models"}]},
+            {"id": "lm", "kind": "Model", "choices": [{"provider": "claude", "model": "opus"}]},
+            {"id": "wm", "kind": "Model", "choices": [{"provider": "codex", "model": "sol"}]}
+        ],
+        "edges": [{"id": "1", "from": "worker", "to": "lead"}]
+    })).unwrap();
+    let listed = |id: &str| {
+        let out = bake(&project, id);
+        out.slots.get("models").into_iter().flatten().map(|i| i.text.clone()).collect::<Vec<_>>().join("\n")
+    };
+    // Which way the edge points does not matter: both roles can open each other, and each can open itself.
+    for id in ["lead", "worker"] {
+        let models = listed(id);
+        assert!(models.contains("claude/opus") && models.contains("codex/sol"), "{id}: {models}");
+    }
+    assert_eq!(listed("alone"), "", "a role wired to no one opens only itself, and it has no models");
+}
+
+#[test]
+fn a_new_chat_offers_the_roles_joined_to_the_entry_with_their_checked_models() {
+    let project: Project = from(json!({
+        "nodes": [
+            {"id": "1", "kind": "Role", "name": "Orchestrator", "key": "orchestrator", "docked": ["2", "5"]},
+            {"id": "2", "kind": "Model", "choices": [
+                {"provider": "claude", "model": "claude-opus-5-5", "effort": "high", "when": "main"},
+                {"provider": "codex", "model": "gpt-6.2-sol", "effort": "medium", "off": true}
+            ]},
+            {"id": "3", "kind": "Role", "name": {"text": "검토", "en": "reviewer"}, "key": " "},
+            {"id": "4", "kind": "Role", "name": "Again", "key": "orchestrator"},
+            {"id": "5", "kind": "Skill", "name": "s"},
+            {"id": "7", "kind": "Entry", "name": "Entry"},
+            {"id": "8", "kind": "Role", "name": "Unlinked", "key": "unlinked"}
+        ],
+        "edges": [{"id": "a", "from": "7", "to": "1"}, {"id": "b", "from": "3", "to": "7"}, {"id": "c", "from": "7", "to": "4"}, {"id": "d", "from": "1", "to": "8"}]
+    }))
+    .unwrap();
+    let roles = chat_roles(&project);
+    let named: Vec<(&str, &str)> = roles.iter().map(|r| (r.key.as_str(), r.name.as_str())).collect();
+    assert_eq!(named, [("orchestrator", "Orchestrator"), ("reviewer", "검토")], "the key the wiring uses, the name the user wrote");
+    assert_eq!(
+        serde_json::to_value(&roles[0].models).unwrap(),
+        json!([{"provider": "claude", "model": "claude-opus-5-5", "effort": "high", "when": "main"}])
+    );
+    assert!(roles[1].models.is_empty());
 }

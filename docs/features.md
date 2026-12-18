@@ -83,7 +83,7 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(앱 기본 파이프라인)·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
+`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`bake {project, id}`·`chat_roles {project}`(진입점에 이어진 역할: 배선과 같은 키, 이름, 모델 노드의 켠 모델)·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
 
 ### 3.6 사용량·설정
 
@@ -91,7 +91,7 @@
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
 | `usage_history` · `save_usage_history {history}` | View · Manage | 모델 사용 기록 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
 
 ### 3.7 원격 접근·푸시
 

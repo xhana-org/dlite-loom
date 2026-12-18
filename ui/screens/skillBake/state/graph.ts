@@ -29,7 +29,7 @@ export function sample(rules?: GraphRules): {
         {
           id: "e",
           kind: "Entry",
-          name: "Editorial",
+          name: { text: "Editorial" },
           path: "index.yaml",
           yaml: true,
           model: "",
@@ -38,8 +38,8 @@ export function sample(rules?: GraphRules): {
         {
           id: "r",
           kind: "Role",
-          name: "Editor",
-          description: "Review the draft and report concrete changes.",
+          name: { text: "Editor" },
+          description: { text: "Review the draft and report concrete changes." },
           path: "editor.md",
           model: "",
           stack: [
@@ -51,7 +51,7 @@ export function sample(rules?: GraphRules): {
         {
           id: "a",
           kind: "Agent",
-          name: "Reader",
+          name: { text: "Reader" },
           path: "reader.md",
           model: "reader-01",
           stack: [],
@@ -59,8 +59,8 @@ export function sample(rules?: GraphRules): {
         {
           id: "s",
           kind: "Shared",
-          name: "Citations",
-          description: "Keep source citations with each finding.",
+          name: { text: "Citations" },
+          description: { text: "Keep source citations with each finding." },
           path: "sources.md",
           model: "",
           stack: [],
@@ -116,7 +116,7 @@ export function addNode(s: State, kind: Kind) {
   s.project.nodes.push({
     id,
     kind,
-    name: kindLabel(kind) + " " + id,
+    name: { text: kindLabel(kind) + " " + id },
     yaml: kind === "Entry",
     path: kind === "Script" || kind === "Model" ? "" : (kind === "Docs" ? "docs/" : "") + id + (kind === "Entry" ? ".yaml" : ".md"),
     model: kind === "Agent" ? "gpt-6.2-sol" : "",
@@ -214,20 +214,11 @@ export function references(rules: GraphRules | undefined, p: Project, e: Pick<Ed
   return !!r && (r.from.includes(kindOf(p, e.from)!) || r.to.includes(kindOf(p, e.to)!));
 }
 
-export function isOrchestrator(rules: GraphRules | undefined, p: Project, id: string) {
-  if (!rules) return false;
-  const o = rules.orchestrator;
-  return kindOf(p, id) === o.kind &&
-    p.edges.some((e) => !references(rules, p, e) && e.from === id && kindOf(p, e.to) === o.sendsTo) &&
-    !p.edges.some((e) => !references(rules, p, e) && e.to === id && kindOf(p, e.from) === o.receivesFrom);
-}
-
 /** `moving` is the child itself when it is already placed somewhere. */
 export function canDock(rules: GraphRules | undefined, p: Project, kind: Kind, host: string, moving?: string) {
   const target = p.nodes.find((n) => n.id === host);
   const child = rules?.children[kind];
   if (!target || !child || !child.hosts.includes(target.kind)) return false;
-  if (child.orchestrator === false && isOrchestrator(rules, p, host)) return false;
   return child.perHost === undefined || (target.docked ?? []).filter((d) =>
     d !== moving && kindOf(p, d) === kind).length < child.perHost;
 }

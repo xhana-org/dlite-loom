@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { call } from "./host";
-import type { WireProject } from "./bake";
+import type { Project } from "./bake";
 import type { SourcePreview } from "./terminal";
 
 /** A path picked in a folder tab or typed in the address bar, read for preview; a relative one from `base`. */
@@ -9,10 +9,9 @@ export const renameEntry = (path:string, newName:string) => call<string>("fs_ren
 export const deleteEntry = (path:string) => call<void>("fs_delete",{path});
 export const pasteEntry = (source:string, destDir:string, cut:boolean) => call<string>("fs_paste",{source,dest_dir:destDir,cut});
 
-/** A `.loom` document: `lang` is the user's language, the one `user_lang` words are written in. */
+/** A project as the editor and the host exchange it; a `.loom` file writes it in three sections. */
 export type FileData = {
-  lang: string;
-  project: WireProject;
+  project: Project;
   positions: Record<string, { x: number; y: number }>;
   serial: number;
 };
@@ -28,7 +27,7 @@ export const loadPreset = (key:string) => call<[number,FileData | null]>("load_p
 /** Stores the preset; answers its new revision and whether its skills were published (a bake with issues is not). */
 export const savePreset = (key:string, preset:FileData, revision:number) => call<[number,boolean]>("save_preset",{key,preset,revision});
 
-/** The pipeline the app ships with (skill_bake's default.loom). */
+/** The pipeline the app ships with: the shipped preset in the language set in settings. */
 export const defaultPreset = () => call<FileData>("default_preset");
 
 export const defaultMessageDirectory = () => call<string>("default_message_directory");

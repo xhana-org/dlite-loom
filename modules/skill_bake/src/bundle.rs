@@ -138,6 +138,7 @@ fn check_paths(entries: &mut [Entry]) {
     }
 }
 
+/// What exporting writes, and what holds it back.
 pub fn plan_export(data: &Document) -> ExportPlan {
     let p = &data.project;
     let mut entries = Vec::new();
@@ -211,13 +212,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
         });
     }
     check_paths(&mut entries);
-    // A node that writes no document of its own (a project document, a model) still bakes its name in English.
-    let untranslated = p.nodes.iter().any(|n| n.words().any(|(_, w)| w.untranslated()));
-    let error = if entries.is_empty() {
-        Some("EMPTY")
-    } else {
-        data.check().err().or(untranslated.then_some("EN"))
-    };
+    let error = if entries.is_empty() { Some("EMPTY") } else { data.check().err() };
     ExportPlan { entries, error }
 }
 
@@ -295,7 +290,7 @@ pub fn publish_entries(
 
 pub fn export_bundle(
     data: &Document,
-    encode: impl FnOnce(u32, &Document) -> Result<Vec<u8>, &'static str>,
+    encode: impl FnOnce(u32, &crate::LoomFile) -> Result<Vec<u8>, &'static str>,
     write: impl FnOnce(Vec<loom_contract::BundleFile<PathBuf, Vec<u8>>>) -> Result<Option<PathBuf>, &'static str>,
 ) -> Result<Option<PathBuf>, &'static str> {
     let plan = plan_export(data);
@@ -305,7 +300,7 @@ pub fn export_bundle(
     if plan.entries.iter().any(|e| !e.issues.is_empty()) {
         return Err("INVALID");
     }
-    let mut project = encode(super::VERSION, data)?;
+    let mut project = encode(super::VERSION, &data.file())?;
     write(plan.entries.into_iter().map(|entry| loom_contract::BundleFile {
         relative: entry.path,
         bytes: if entry.dataset { std::mem::take(&mut project) } else { entry.text.into_bytes() },

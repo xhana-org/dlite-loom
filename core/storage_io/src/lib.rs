@@ -126,7 +126,8 @@ impl Default for Revision {
 }
 
 impl Revision {
-    pub fn read<T>(&self, read: impl FnOnce() -> Result<T, &'static str>) -> Result<(u64, T), &'static str> {
+    /// `read` may fail with its own error type, as long as `BUSY` can become one.
+    pub fn read<T, E: From<&'static str>>(&self, read: impl FnOnce() -> Result<T, E>) -> Result<(u64, T), E> {
         let version = self.0.lock().map_err(|_| "BUSY")?;
         Ok((*version, read()?))
     }
@@ -168,7 +169,7 @@ fn replace_and_append_write_whole_files_and_lines() {
 #[test]
 fn concurrent_snapshots_cannot_overwrite_a_commit() {
     let gate = Revision::default();
-    let (rev, _) = gate.read(|| Ok(())).unwrap();
+    let (rev, _) = gate.read(|| Ok::<_, &str>(())).unwrap();
     assert_eq!(gate.commit(rev, || Err("WRITE")), Err("WRITE"));
     assert_eq!(gate.commit(rev, || Ok(())), Ok(rev + 1));
     assert_eq!(gate.commit(rev, || panic!("stale write")), Err("STALE"));

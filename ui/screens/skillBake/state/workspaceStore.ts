@@ -30,18 +30,15 @@ import { graphRules, templates, type GraphRules } from "../../../services/bake";
 import type { ModelChoice, Provider } from "../../../services/bake";
 import { choiceKey } from "./models.ts";
 import { defaultPreset, loadPreset, savePreset, type FileData } from "../../../services/files";
-import { flatten, unflatten } from "./words";
-import type { WireProject } from "../../../services/bake";
+import { rewrite } from "./words";
 const OPEN_PRESET = "skillBake.preset";
 const DEFAULT_PRESET = "default";
 /** The preset this editor has open (remembered per device); the shipped pipeline's key until another is opened. */
 let presetKey = (() => { try { return localStorage.getItem(OPEN_PRESET) || DEFAULT_PRESET; } catch { return DEFAULT_PRESET; } })();
-/** The project as last loaded or stored: what a save compares words against. */
-let stored: WireProject | undefined;
 let shipped: Promise<FileData> | undefined;
 /** The shipped pipeline, read once. */
 function shippedPreset() {
-  shipped ??= defaultPreset().then((data) => { setShippedProject(() => flatten(data.lang, data.project)); return data; },
+  shipped ??= defaultPreset().then((data) => { setShippedProject(() => data.project); return data; },
     (failure) => { shipped = undefined; throw failure; });
   return shipped;
 }
@@ -53,8 +50,6 @@ function pickChoice(c: Pick<ModelChoice, "provider" | "model" | "effort">): Mode
   return { provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) };
 }
 const [state, update] = createStore({
-  /** The user's language: the one the editor shows and `user_lang` words are written in. */
-  lang: "en",
   project: { nodes: [], edges: [], scripts: [] } as Project,
   serial: 0,
   session: { document: "", selected: [], mode: "edit", gesture: { type: "idle" }, positions: {} } as import("./session").Session,
@@ -75,12 +70,7 @@ function set(fn: (s: ReturnType<typeof sample>) => void) {
     s.revision++;
   });
 }
-type Patch = Partial<
-  Pick<
-    DocumentNode,
-    "name" | "path" | "model" | "blocks" | "key" | "description" | "yaml"
-  >
->;
+type Patch = Partial<Pick<DocumentNode, "path" | "model" | "key" | "yaml"> & { description: string }>;
 function ensureBlocks(n: DocumentNode): Block[] {
   if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind, !!n.yaml);
   return n.blocks;
@@ -106,19 +96,16 @@ export const work = {
   /** The document as a `.loom` file holds it. */
   capture(): FileData {
     return {
-      lang: state.lang,
-      project: unflatten(state.lang, snapshot(state.project), stored),
+      project: snapshot(state.project),
       positions: snapshot(state.session.positions),
       serial: state.serial,
     };
   },
   load(data: FileData, selected = data.project.nodes[0]?.id ?? "") {
-    stored = structuredClone(data.project);
     update((s) => {
       delete s.project.messageDirectory;
       delete s.project.catalog;
-      Object.assign(s.project, flatten(data.lang, data.project));
-      s.lang = data.lang;
+      Object.assign(s.project, data.project);
       s.serial = data.serial;
       s.session.positions = data.positions;
       transition(s.session, { type: "select", id: selected });
@@ -129,10 +116,6 @@ export const work = {
   },
   get node() {
     return state.project.nodes.find((n) => n.id === state.session.document);
-  },
-  /** The open node as the file holds it, translations included. */
-  wireNode() {
-    return work.capture().project.nodes.find((n) => n.id === state.session.document);
   },
   get edge() {
     return state.project.edges.find((e) => e.id === state.session.edge);
@@ -216,8 +199,8 @@ export const work = {
         const n = s.project.nodes.at(-1)!;
         const blocks = defaultBlocksFor("Skill", false);
         const first = blocks.find((b) => b.kind === "text");
-        if (first && first.kind === "text") first.body = text;
-        Object.assign(n, { name: path.replace(/\.[^.]+$/, ""), path, blocks });
+        if (first && first.kind === "text") first.body = { text };
+        Object.assign(n, { name: { text: path.replace(/\.[^.]+$/, "") }, path, blocks });
       }
     });
   },
@@ -230,7 +213,7 @@ export const work = {
       let idx = blocks.length + 1;
       while (blocks.some((b) => b.id === "b" + idx)) idx++;
       const insertAt = blocks.findIndex((b) => b.kind === "auto");
-      const block: Block = { id: "b" + idx, kind: "text", heading: "", body: "", note: "", custom: true };
+      const block: Block = { id: "b" + idx, kind: "text", heading: "", note: "", custom: true };
       if (insertAt < 0) blocks.push(block);
       else blocks.splice(insertAt, 0, block);
     });
@@ -240,9 +223,18 @@ export const work = {
       const block = ensureBlocks(n).find((b) => b.id === blockId);
       if (!block) return;
       if (patch.heading !== undefined) block.heading = patch.heading;
-      if (block.kind === "text" && patch.body !== undefined) block.body = patch.body;
+      if (block.kind === "text" && patch.body !== undefined) block.body = rewrite(block.body, patch.body);
       if (block.kind === "text" && patch.note !== undefined) block.note = patch.note;
-      if (block.kind === "auto" && patch.description !== undefined) block.description = patch.description;
+      if (block.kind === "auto" && patch.description !== undefined) block.description = rewrite(block.description, patch.description);
+    });
+  },
+  /** Puts an auto block's lead-in back as the shipped pipeline has it, its English included. */
+  resetGuide(blockId: string) {
+    edit((n) => {
+      const block = ensureBlocks(n).find((b) => b.id === blockId);
+      if (block?.kind !== "auto") return;
+      const shipped = work.shippedBlock(n.id, blockId, n.kind, !!n.yaml);
+      block.description = shipped?.kind === "auto" ? shipped.description : undefined;
     });
   },
   removeBlock(blockId: string) {
@@ -296,14 +288,14 @@ export const work = {
       const data = work.capture();
       const [revision, published] = await savePreset(presetKey, data, presetRevision);
       presetRevision = revision;
-      stored = data.project;
       return published;
     }
     finally { publishing = false; }
   },
-  patch(p: Patch) {
+  patch({ description, ...p }: Patch) {
     edit((n) => {
       Object.assign(n, p);
+      if (description !== undefined) n.description = rewrite(n.description, description);
     });
   },
   format(format: Format) {
@@ -313,7 +305,7 @@ export const work = {
     const trimmed = name.trim();
     if (!trimmed) return;
     edit((n) => {
-      n.name = trimmed;
+      n.name = rewrite(n.name, trimmed);
     });
   },
   catalog(catalog: Provider[]) {

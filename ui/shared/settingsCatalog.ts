@@ -8,8 +8,8 @@ export type Row = {
   hint: string;
   /** Count rows: the unit after the number. */
   unit?: string;
-  /** Toggle rows: the two choices, false first. */
-  choices?: [string, string];
+  /** Toggle rows: the two choices, false first. Choice rows: one name per word, in the rule's order. */
+  choices?: string[];
   /** Count rows shown as named steps instead of a number: one name per value, from the rule's min. */
   steps?: string[];
   /** Count rows storing minutes from midnight (0..1439), shown as HH:MM / 2-column roller. */
@@ -19,6 +19,19 @@ export type Group = { id: string; title: string; icon: DialogIcon; rows: Row[] }
 
 /** The screen's sections in order. A new setting gets its row here once core/policy has its key. */
 export const GROUPS: Group[] = [
+  {
+    id: "general",
+    title: "일반",
+    icon: "settings",
+    rows: [
+      {
+        key: "language",
+        label: "언어",
+        choices: ["한국어", "English"],
+        hint: "새 파이프라인을 이 언어의 기본 구성으로 시작",
+      },
+    ],
+  },
   {
     id: "appearance",
     title: "화면 및 접근성",

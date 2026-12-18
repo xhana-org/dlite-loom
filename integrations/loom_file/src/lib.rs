@@ -46,32 +46,20 @@ impl From<&'static str> for Unreadable {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct Envelope<T> {
-    version: u32,
-    data: T,
-}
-
-fn decode<T: DeserializeOwned>(
-    bytes: &[u8],
-    version: u32,
-    validate: fn(&T) -> Result<()>,
-) -> std::result::Result<T, Unreadable> {
-    #[derive(Deserialize)]
-    struct Header {
-        version: u32,
-    }
+/// A `.loom` file is one mapping: `version` first, then the data's own fields beside it.
+fn decode<F: DeserializeOwned, T>(bytes: &[u8], version: u32, open: fn(F) -> Result<T>) -> std::result::Result<T, Unreadable> {
     let text = std::str::from_utf8(bytes).map_err(|_| "FORMAT")?;
     if let Some(line) = loom_text::comment(text) {
         return Err(Unreadable { code: "COMMENT", at: line.to_string() });
     }
-    let header: Header = serde_yaml_ng::from_slice(bytes).map_err(|_| "FORMAT")?;
-    if header.version != version {
+    let serde_yaml_ng::Value::Mapping(mut top) = serde_yaml_ng::from_slice(bytes).map_err(|_| "FORMAT")? else {
+        return Err("FORMAT".into());
+    };
+    if top.remove("version").and_then(|v| v.as_u64()) != Some(version.into()) {
         return Err("VERSION".into());
     }
-    let file: Envelope<T> = serde_yaml_ng::from_slice(bytes).map_err(|_| "FORMAT")?;
-    validate(&file.data)?;
-    Ok(file.data)
+    let file = F::deserialize(serde_yaml_ng::Value::Mapping(top)).map_err(|_| "FORMAT")?;
+    Ok(open(file)?)
 }
 
 /// Reads an app-owned JSON record; a missing file is an empty record.
@@ -115,18 +103,18 @@ fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
 
 /// A `.loom` file's bytes: plain YAML text, one-line words quoted and long words as literal blocks.
 pub fn encode_project<T: Serialize>(version: u32, data: &T) -> Result<Vec<u8>> {
-    loom_text::write(&Envelope { version, data }).map(String::into_bytes)
+    loom_text::write(version, data).map(String::into_bytes)
 }
 
-/// A `.loom` text held in memory, such as the bundled default preset.
-pub fn decode_project<T: DeserializeOwned>(text: &str, version: u32, validate: fn(&T) -> Result<()>) -> std::result::Result<T, Unreadable> {
-    decode(text.as_bytes(), version, validate)
+/// A `.loom` text held in memory, such as a bundled preset, opened into what `open` makes of it.
+pub fn decode_project<F: DeserializeOwned, T>(text: &str, version: u32, open: fn(F) -> Result<T>) -> std::result::Result<T, Unreadable> {
+    decode(text.as_bytes(), version, open)
 }
 
 /// Reads a `.loom` project file; a missing file is `None`.
-pub fn read_project<T: DeserializeOwned>(path: &Path, version: u32, validate: fn(&T) -> Result<()>) -> std::result::Result<Option<T>, Unreadable> {
+pub fn read_project<F: DeserializeOwned, T>(path: &Path, version: u32, open: fn(F) -> Result<T>) -> std::result::Result<Option<T>, Unreadable> {
     match fs::read(path) {
-        Ok(bytes) => decode(&bytes, version, validate).map(Some),
+        Ok(bytes) => decode(&bytes, version, open).map(Some),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(_) => Err("READ".into()),
     }
@@ -140,11 +128,11 @@ pub fn write_project<T: Serialize>(path: &Path, version: u32, data: &T) -> Resul
 }
 
 /// A `.loom` file the user picks, read as a copy: nothing remembers where it came from.
-pub fn import_project<T: DeserializeOwned>(version: u32, validate: fn(&T) -> Result<()>) -> std::result::Result<Option<T>, Unreadable> {
+pub fn import_project<F: DeserializeOwned, T>(version: u32, open: fn(F) -> Result<T>) -> std::result::Result<Option<T>, Unreadable> {
     let Some(path) = rfd::FileDialog::new().add_filter("*.loom", &["loom"]).pick_file() else {
         return Ok(None);
     };
-    read_project(&path, version, validate)?.ok_or("READ".into()).map(Some)
+    read_project(&path, version, open)?.ok_or("READ".into()).map(Some)
 }
 
 /// Writes a copy of the project to a `.loom` file the user picks; `None` when cancelled.
@@ -229,14 +217,23 @@ fn seeded_patterns_preserve_local_edits_and_format_errors() {
 
 
 #[test]
-fn project_files_round_trip_in_their_envelope() {
+fn project_files_hold_their_version_beside_the_data() {
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Data {
+        names: Vec<String>,
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("presets").join("default.loom");
-    let ok = |_: &Vec<String>| Ok(());
-    assert_eq!(read_project::<Vec<String>>(&path, 4, ok).unwrap(), None);
-    write_project(&path, 4, &vec!["a".to_owned()]).unwrap();
-    assert_eq!(read_project::<Vec<String>>(&path, 4, ok).unwrap(), Some(vec!["a".to_owned()]));
-    assert_eq!(read_project::<Vec<String>>(&path, 3, ok).unwrap_err(), "VERSION".into());
-    let reject = |_: &Vec<String>| Err("REFERENCE");
-    assert_eq!(read_project::<Vec<String>>(&path, 4, reject).unwrap_err(), "REFERENCE".into());
+    let ok = |d: Data| Ok(d);
+    assert_eq!(read_project(&path, 4, ok).unwrap(), None);
+    let data = Data { names: vec!["a".to_owned()] };
+    write_project(&path, 4, &data).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "version: 4\nnames:\n- \"a\"\n");
+    assert_eq!(read_project(&path, 4, ok).unwrap(), Some(data));
+    assert_eq!(read_project(&path, 3, ok).unwrap_err(), "VERSION".into());
+    let reject = |_: Data| Err::<Data, _>("REFERENCE");
+    assert_eq!(read_project(&path, 4, reject).unwrap_err(), "REFERENCE".into());
+    fs::write(&path, "version: 4\nnames: []\nextra: 1\n").unwrap();
+    assert_eq!(read_project(&path, 4, ok).unwrap_err(), "FORMAT".into());
 }

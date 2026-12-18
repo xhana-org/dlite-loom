@@ -25,34 +25,24 @@ impl AutoSlot {
     }
 }
 
-/// Words a user writes, in two places: `en`, what bakes; `user_lang`, the same words in the file's `lang`,
-/// which is the truth when `lang` is not English. A missing `en` beside `user_lang` holds the bake back.
+/// Words a user writes: `text`, the truth, in whatever language the user wrote it; `en`, an English
+/// translation the user may add, which bakes in place of the text.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Words {
+    pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub en: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user_lang: Option<String>,
 }
 
 impl Words {
-    /// What bakes: the English words, empty when there are none.
-    pub fn en(&self) -> &str {
-        self.en.as_deref().unwrap_or("")
-    }
-
-    fn written(&self) -> bool {
-        self.user_lang.as_deref().is_some_and(|t| !t.trim().is_empty())
-    }
-
-    /// Words written in the user's language with no English yet: the bake has nothing to write.
-    pub fn untranslated(&self) -> bool {
-        self.written() && self.en.is_none()
+    /// What bakes: the English translation where there is one, else the text itself.
+    pub fn baked(&self) -> &str {
+        self.en.as_deref().filter(|en| !en.trim().is_empty()).unwrap_or(&self.text)
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.en.is_none() && self.user_lang.is_none()
+        self.text.is_empty() && self.en.is_none()
     }
 }
 
@@ -91,15 +81,17 @@ impl Block {
     }
 }
 
+/// The project as the editor and the host pass it. Names, paths, stacks, edges and scripts are always sent,
+/// so the editor reads them with no defaults of its own; the `.loom` file leaves empty ones out (`LoomFile`).
 #[derive(Deserialize, Serialize)]
 pub struct Project {
     /// Where file-delivered messages are written.
     #[serde(default, rename = "messageDirectory", skip_serializing_if = "Option::is_none")]
     pub(crate) message_directory: Option<PathBuf>,
     pub(crate) nodes: Vec<Node>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub(crate) edges: Vec<Edge>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub(crate) scripts: Vec<Script>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) catalog: Vec<Provider>,
@@ -121,13 +113,13 @@ impl Project {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Provider {
     name: String,
     models: Vec<CatalogModel>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct CatalogModel {
     name: String,
     #[serde(default)]
@@ -136,14 +128,14 @@ struct CatalogModel {
     when: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Effort {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     when: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Choice {
     provider: String,
     model: String,
@@ -157,6 +149,16 @@ pub(crate) struct Choice {
 }
 
 impl Choice {
+    /// The model a new chat may start with: checked, and naming both its agent and its model.
+    pub(crate) fn offered(&self) -> Option<crate::chat::RoleModel> {
+        (!self.off && !self.provider.is_empty() && !self.model.is_empty()).then(|| crate::chat::RoleModel {
+            provider: self.provider.clone(),
+            model: self.model.clone(),
+            effort: self.effort.clone().unwrap_or_default(),
+            when: self.when.clone(),
+        })
+    }
+
     pub(crate) fn name(&self) -> String {
         [Some(&self.provider), Some(&self.model), self.effort.as_ref()]
             .into_iter()
@@ -183,11 +185,14 @@ impl Choice {
     }
 }
 
+/// A node as the editor and the host pass it, and the one list of its fields: the `.loom` file writes
+/// these too, split between its definition and its body (`LoomFile`).
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Node {
     pub(crate) id: String,
     pub(crate) kind: String,
-    #[serde(default, skip_serializing_if = "Words::is_empty")]
+    #[serde(default)]
     pub(crate) name: Words,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) key: String,
@@ -195,13 +200,13 @@ pub(crate) struct Node {
     pub(crate) description: Words,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) yaml: bool,
-    #[serde(default, skip_serializing_if = "no_path")]
+    #[serde(default)]
     pub(crate) path: PathBuf,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    model: String,
+    #[serde(default)]
+    pub(crate) model: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub(crate) stack: Vec<Item>,
     /// Child node IDs in display order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -217,25 +222,21 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    /// The key a role is addressed by: its own key, else its name.
+    /// The key a role is addressed by, everywhere it is: its own key, else its name as it bakes.
     pub fn role_key(&self) -> &str {
-        if self.key.trim().is_empty() { self.name.en() } else { &self.key }
+        let key = self.key.trim();
+        if key.is_empty() { self.name.baked().trim() } else { key }
     }
 
-    /// The node as the user names it in messages: its name in their language, else in English, else its id.
+    /// The node as the user names it in messages: its name in their language, else its id.
     pub(crate) fn label(&self) -> String {
-        [self.name.user_lang.as_deref(), self.name.en.as_deref()]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .find(|t| !t.is_empty())
-            .unwrap_or(&self.id)
-            .to_owned()
+        let name = self.name.text.trim();
+        if name.is_empty() { self.id.clone() } else { name.to_owned() }
     }
 
     /// The node's name as it bakes, trimmed.
     pub(crate) fn title(&self) -> &str {
-        self.name.en().trim()
+        self.name.baked().trim()
     }
 
     /// Every field the user writes, by where it is, so a check can name the one that breaks.
@@ -269,15 +270,11 @@ impl Node {
     }
 }
 
-fn no_path(path: &PathBuf) -> bool {
-    path.as_os_str().is_empty()
-}
-
 pub(crate) fn is_skill(kind: &str) -> bool {
     matches!(kind, "Shared" | "Skill" | "SharedSkill")
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Item {
     pub(crate) id: String,
     #[serde(flatten)]
@@ -286,7 +283,7 @@ pub(crate) struct Item {
     pub(crate) action: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", content = "value")]
 pub(crate) enum Feature {
     Thinking(String),
@@ -298,7 +295,7 @@ pub(crate) enum Feature {
     Script(String),
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct ScriptAction {
     pub(crate) id: String,
     pub(crate) name: String,
@@ -310,7 +307,7 @@ pub(crate) struct ScriptAction {
     pub(crate) args: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Script {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) actions: Vec<ScriptAction>,
@@ -322,15 +319,17 @@ pub(crate) struct Script {
     pub(crate) path: PathBuf,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Edge {
-    #[serde(rename = "targetPort", skip_serializing_if = "Option::is_none")]
-    pub(crate) target_port: Option<u8>,
-    #[serde(rename = "sourcePort", default, skip_serializing_if = "Option::is_none")]
-    pub(crate) source_port: Option<u8>,
     pub(crate) id: String,
     pub(crate) from: String,
     pub(crate) to: String,
+    /// Where the edge leaves and meets a card: a port counted around it from the top left.
+    #[serde(rename = "sourcePort", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_port: Option<u8>,
+    #[serde(rename = "targetPort", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) target_port: Option<u8>,
     /// Role to role only: turnarounds two worker seats of these roles get (`ROUND_TRIPS` when unset).
     #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
     pub(crate) round_trips: Option<u8>,

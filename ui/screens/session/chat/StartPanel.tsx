@@ -9,7 +9,8 @@ import { gitOverview, switchBranch, type GitOverview } from "../../../services/g
 import { can } from "../../../services/host";
 import { pickWorkspaceFolder } from "../../../shared/components/FolderPicker";
 import { asProblem, problemText } from "../../../shared/gitFormat";
-import { STANDALONE, type ChatRole } from "../state/newChat";
+import type { ChatRole } from "../../../services/bake";
+import { STANDALONE } from "../state/newChat";
 import * as css from "./StartPanel.css";
 
 /** What a new session starts with: the worktree's branch, the role, the agent and its model. The

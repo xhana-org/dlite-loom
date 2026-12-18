@@ -125,12 +125,12 @@ export function Inspector(props:{collapse:()=>void}) {
           <span class={css.muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
           <div class={css.nodeHeading}>
           <input class={css.title} aria-label="노드 이름" data-tip="클릭해서 이름 수정 · 비우면 문서 첫 줄"
-            value={w.node?.name ?? ""}
+            value={w.node?.name.text ?? ""}
             onChange={e => w.rename(e.currentTarget.value)}
             onKeyDown={e => {
               if (e.isComposing) return;
               if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") { e.currentTarget.value = w.node?.name ?? ""; e.currentTarget.blur(); }
+              if (e.key === "Escape") { e.currentTarget.value = w.node?.name.text ?? ""; e.currentTarget.blur(); }
             }}/>
           <Show when={w.node?.kind !== "Model" && w.node?.kind !== "Script" && w.node?.kind !== "Docs"}>
             <span class={css.formatPicker}>

@@ -8,9 +8,9 @@ export function useTemplates(next: BlockTemplates) {
   setTemplates(() => next);
 }
 
-/** The default blocks for a node, with empty text: every YAML document takes the `YamlEntry` layout. */
+/** The default blocks for a node, with no text yet: every YAML document takes the `YamlEntry` layout. */
 export function defaultBlocksFor(kind: Kind, yaml = false): Block[] {
   const t = templates();
   const layout = t?.layouts[t.kinds[yaml ? "YamlEntry" : kind] ?? ""];
-  return (layout ?? []).map((b) => b.kind === "text" ? { ...b, body: "" } : { ...b, description: "" });
+  return (layout ?? []).map((b) => ({ ...b }));
 }

@@ -4,15 +4,14 @@
     "Shared": { "hosts": ["Entry", "Role"] },
     "Skill": { "hosts": ["Entry", "Role"] },
     "SharedSkill": { "hosts": ["Entry", "Role"], "shared": true },
-    "Model": { "hosts": ["Role"], "perHost": 1, "orchestrator": false },
+    "Model": { "hosts": ["Role"], "perHost": 1 },
     "Docs": { "hosts": ["Role", "Shared", "Skill", "SharedSkill"], "shared": true },
     "Script": { "hosts": ["Entry", "Role", "Agent", "Shared", "Skill", "SharedSkill", "Model"], "shared": true }
   },
   "edges": {
     "noTarget": ["Entry"],
-    "noEndpoint": ["Script", "Docs"],
+    "noEndpoint": ["Script", "Docs", "Model"],
     "pairs": [["Role", "Role"]],
     "reference": { "from": ["Entry"], "to": ["Shared", "Skill", "SharedSkill"] }
-  },
-  "orchestrator": { "kind": "Role", "sendsTo": "Role", "receivesFrom": "Role" }
+  }
 }

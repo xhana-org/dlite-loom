@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { saveUsageHistory, usageHistory, type UsageHistory } from "../../../services/usage";
-import { hosts, isOrchestrator } from "../state/graph";
+import { hosts } from "../state/graph";
 import { catalogChoices, choiceKey, remember } from "../state/models";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./Models.css";
@@ -35,13 +35,10 @@ export function Models() {
     <div class={css.section}>
       <strong>사용할 모델</strong>
       <span class={css.muted}>
-        <Show when={host()} fallback="역할 위로 끌어 붙이면 그 역할에 일을 보내는 문서에 들어갑니다.">
-          {host()?.name}에 일을 보내는 문서에 체크한 모델만 들어갑니다.
+        <Show when={host()} fallback="역할 위에 붙이면 그 역할이 쓰는 모델이 됩니다.">
+          {host()?.name.text} 역할을 여는 문서에 체크한 모델만 들어갑니다.
         </Show>
       </span>
-      <Show when={isOrchestrator(w.state.rules,w.state.project, host()?.id ?? "")}>
-        <span role="alert">오케스트레이터에는 모델을 붙일 수 없습니다.</span>
-      </Show>
       <For each={options()}>
         {(o) => {
           const key = choiceKey(o);

@@ -333,7 +333,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     const p = point(e), gap = insertion(p,id);
     const done = w.dock(id, from, gap?.host, copy, { x: p.x - offset.x, y: p.y - offset.y }, gap?.before);
     if (!done) setNotice(() => node(id)?.kind === "Model"
-      ? "모델은 오케스트레이터가 아닌 역할에 하나만 붙일 수 있습니다."
+      ? "모델은 역할에 하나만 붙일 수 있습니다."
       : copy ? "공용 스킬 복사는 역할 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
   }
   const [focused, setFocused] = createSignal(false);
@@ -515,7 +515,7 @@ export function Graph(props: { edit: (id: string) => void }) {
             }}>
               <option value="">연결할 노드 선택</option>
               <For each={project.nodes}>
-                {(n) => <option value={n.id}>{n.name} · {n.id}</option>}
+                {(n) => <option value={n.id}>{n.name.text} · {n.id}</option>}
               </For>
             </select>
             <button onClick={() => { setPending(() => []); setNotice(() => ""); }}>등록만 유지</button>

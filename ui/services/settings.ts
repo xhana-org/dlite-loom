@@ -2,6 +2,8 @@ import { call, listen } from "./host";
 
 /** The backend (core/policy) owns the keys, their defaults and limits; this mirrors their names and types. */
 export type SettingValues = {
+  /** The language the user works in: the shipped preset written in it is the one a new pipeline starts from. */
+  "language": string;
   "appearance.textSize": number;
   "appearance.highContrast": boolean;
   "appearance.reduceMotion": boolean;
@@ -37,9 +39,10 @@ export type SettingValues = {
 export type SettingKey = keyof SettingValues;
 export type CountRule = { key:SettingKey; kind:"count"; min:number; max:number; default:number };
 export type ToggleRule = { key:SettingKey; kind:"toggle"; default:boolean };
+export type ChoiceRule = { key:SettingKey; kind:"choice"; choices:string[]; default:string };
 /** A word per agent key. A save names only the agents it changes; the backend keeps the rest. */
 export type PerAgentRule = { key:SettingKey; kind:"perAgent"; default:Record<string, string> };
-export type SettingRule = CountRule|ToggleRule|PerAgentRule;
+export type SettingRule = CountRule|ToggleRule|ChoiceRule|PerAgentRule;
 export type SettingsView = {
   values:SettingValues;
   keys:SettingRule[];

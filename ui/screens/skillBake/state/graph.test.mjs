@@ -112,13 +112,12 @@ test("default blocks follow skill_bake's templates: entry and any YAML document 
   first[0].heading = "changed";
   assert.notEqual(defaultBlocksFor("Role")[0].heading, "changed", "each call returns a fresh copy");
 });
-import { flatten, unflatten } from "./words.ts";
+import { rewrite } from "./words.ts";
 
-const node = (id, kind, name, more = {}) => ({ id, kind, name, path: "", model: "", stack: [], ...more });
+const node = (id, kind, name, more = {}) => ({ id, kind, name: { text: name }, path: "", model: "", stack: [], ...more });
 /** A small pipeline in the shape the shipped one has: entry, two roles, skills and a model node. */
 const routing = {
-  lang: "en",
-  project: unflatten("en", {
+  project: {
     nodes: [
       node("entry", "Entry", "Entry", { path: "SKILLs.yaml", yaml: true }),
       node("lead", "Role", "Lead", { key: "orchestrator", path: "roles/orchestrator.md", docked: ["delegate"] }),
@@ -136,30 +135,29 @@ const routing = {
       { id: "3", from: "lead", to: "worker" },
     ],
     scripts: [],
-  }),
+  },
   positions: { entry: { x: 0, y: 0 }, lead: { x: 300, y: 0 }, worker: { x: 300, y: 240 } },
   serial: 10,
 };
 
-test("the user's language is what the editor shows, and a changed text drops its English", () => {
-  const project = {
-    nodes: [{ id: "s", kind: "Skill", path: "s.md", model: "", stack: [],
-      name: { en: "Open a worker", user_lang: "워커 열기" },
-      description: { en: "Starts one", user_lang: "하나 연다" },
-      blocks: [{ id: "rules", kind: "text", heading: "rules", body: { en: "Be brief", user_lang: "짧게" } }] }],
-  };
-  const flat = flatten("ko", project);
-  assert.equal(flat.nodes[0].name, "워커 열기");
-  assert.equal(flat.nodes[0].blocks[0].body, "짧게");
-  flat.nodes[0].blocks[0].body = "길게";
-  const back = unflatten("ko", flat, project);
-  assert.deepEqual(back.nodes[0].name, project.nodes[0].name, "untouched words keep their translation");
-  assert.deepEqual(back.nodes[0].blocks[0].body, { user_lang: "길게" }, "changed words wait for English again");
-  flat.nodes[0].blocks[0].body = "짧게";
-  assert.deepEqual(unflatten("ko", flat, project).nodes[0].blocks[0].body, project.nodes[0].blocks[0].body);
-  assert.deepEqual(unflatten("en", flatten("en", project), project).nodes[0].name, project.nodes[0].name);
-  flat.nodes[0].name = "";
-  assert.deepEqual(unflatten("ko", flat, project).nodes[0].name, {});
+test("a changed text drops its English, an unchanged one keeps it", () => {
+  const words = { text: "워커 열기", en: "Open a worker" };
+  assert.equal(rewrite(words, "워커 열기"), words);
+  assert.deepEqual(rewrite(words, "워커 하나 열기"), { text: "워커 하나 열기" });
+  assert.deepEqual(rewrite(undefined, "새 글"), { text: "새 글" });
+  createRoot((dispose) => {
+    work.load({ project: { nodes: [{ id: "s", kind: "Skill", path: "s.md", model: "", stack: [], name: words,
+      blocks: [{ id: "rules", kind: "text", heading: "rules", body: { text: "짧게", en: "Be brief" } }] }], edges: [], scripts: [] },
+      positions: {}, serial: 0 }, "s");
+    flush();
+    work.rename("워커 열기");
+    work.updateBlock("rules", { body: "길게" });
+    flush();
+    const saved = work.capture().project.nodes[0];
+    assert.deepEqual(saved.name, words, "untouched text keeps its English");
+    assert.deepEqual(saved.blocks[0].body, { text: "길게" }, "changed text waits for English again");
+    dispose();
+  });
 });
 
 test("imported text wraps in a text block and duplicate paths are disambiguated", async () => {
@@ -167,15 +165,14 @@ test("imported text wraps in a text block and duplicate paths are disambiguated"
   await work.importDocuments([["guide.md",text],["guide.md",text]]);
   flush();
   assert.equal(work.node.path,"guide-2.md");
-  assert.equal(work.node.blocks.find(b => b.kind === "text")?.body, text);
+  assert.deepEqual(work.node.blocks.find(b => b.kind === "text")?.body, { text });
 });
 
 test("dock and connect answers match the shared skill_bake cases", async () => {
-  const { canDock, canConnect, isOrchestrator } = await import("./graph.ts");
+  const { canDock, canConnect } = await import("./graph.ts");
   const { ports } = await import("../graph/ports.ts");
   const cases = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-cases.json", import.meta.url), "utf8"));
   const p = cases.project;
-  assert.deepEqual(p.nodes.filter(n => isOrchestrator(rules,p,n.id)).map(n => n.id), cases.orchestrators);
   for (const c of cases.dock)
     assert.equal(canDock(rules,p,c.kind,c.host,c.moving), c.expect, JSON.stringify(c));
   for (const c of cases.connect)
@@ -187,13 +184,16 @@ test("dock and connect answers match the shared skill_bake cases", async () => {
 test("live preview tracks nested changes and keeps the original document", () => {
   createRoot((dispose) => {
     const {project,session,serial} = sample(rules);
-    work.load({lang:"en",project:unflatten("en",project),positions:session.positions,serial},session.document);
+    work.load({project,positions:session.positions,serial},session.document);
     flush();
     const input = createMemo(() => deep(work.state.project));
     const before = input();
     work.selectEdge(before.edges[1]);
     flush();
-    work.patch({ blocks: [{ id: "b1", kind: "text", heading: "rules", body: "Custom" }] });
+    work.addBlock();
+    flush();
+    const custom = work.node.blocks.find(b => b.custom).id;
+    work.updateBlock(custom, { body: "Custom" });
     work.send({ type: "preview" });
     flush();
     work.setProperty(before.edges[1].to, "MessageLang", "French");
@@ -216,7 +216,7 @@ test("live preview tracks nested changes and keeps the original document", () =>
     work.pick("r");
     work.send({ type: "edit" });
     flush();
-    assert.equal(work.node.blocks[0].body, "Custom");
+    assert.deepEqual(work.node.blocks.find(b => b.id === custom).body, { text: "Custom" });
     dispose();
   });
 });
@@ -253,7 +253,7 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   assert.ok(!docked("lead").includes("delegate"));
   work.rename("Custom");
   flush();
-  assert.equal(work.node.name, "Custom");
+  assert.deepEqual(work.node.name, { text: "Custom" });
 });
 
 test("independent script features can be attached and removed without losing siblings", () => {
@@ -370,9 +370,10 @@ test("model catalog round-trips tab hierarchy without repeated input", () => {
   assert.equal(remember(history, "a", "  "), history);
 });
 
-test("model nodes stack once on a non-orchestrator role and keep notes when unchecked", () => {
+test("a role holds one model node, any role, and unchecked models keep their notes", () => {
   work.load(structuredClone(routing), "worker");
-  assert.ok(!work.dock("models", "worker", "lead", false, { x: 0, y: 0 }));
+  assert.ok(work.dock("models", "worker", "lead", false, { x: 0, y: 0 }));
+  assert.ok(work.dock("models", "lead", "worker", false, { x: 0, y: 0 }));
   work.send({ type: "clear" });
   work.add("Model");
   flush();

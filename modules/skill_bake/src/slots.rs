@@ -33,7 +33,7 @@ pub(crate) enum Entry {
     Document { name: String, description: String, path: String },
     /// A peer this node talks to, with the language and format it writes to that peer in.
     Peer { peer: PeerName, path: String, description: String, lang: String, format: String },
-    /// The models a peer this node sends work to may run on.
+    /// The models a role this node can open runs on.
     Models { peer: PeerName, picks: Vec<ModelPick> },
     Instruction(String),
 }
@@ -87,10 +87,12 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         if reference {
             continue;
         }
-        if outgoing && node.kind != "Entry" {
-            slots.models.extend(models(p, peer));
-        }
         slots.communication.push(Listed::of(talk(p, node, peer, outgoing), peer));
+    }
+
+    // A role opens the roles it is wired to, so its document lists the models each of them runs on.
+    if node.kind == "Role" {
+        slots.models.extend(crate::wiring::openable(p, node).into_iter().filter_map(|role| models(p, role)));
     }
 
     for (i, id) in node.docked.iter().enumerate() {
@@ -147,7 +149,7 @@ fn project_path(path: &Path) -> Option<String> {
 }
 
 fn document(target: &Node, path: String) -> Entry {
-    Entry::Document { name: target.title().to_owned(), description: target.description.en().to_owned(), path }
+    Entry::Document { name: target.title().to_owned(), description: target.description.baked().to_owned(), path }
 }
 
 /// A role entry, or `None` when its key is empty or already listed.
@@ -156,12 +158,12 @@ fn role(target: &Node, path: String, seen: &mut HashSet<String>) -> Option<Entry
     (!key.trim().is_empty() && seen.insert(key.to_owned())).then(|| Entry::Role {
         key: key.to_owned(),
         name: target.title().to_owned(),
-        description: target.description.en().to_owned(),
+        description: target.description.baked().to_owned(),
         path,
     })
 }
 
-/// The peer's offered models as one entry, opening the first model node; `None` when it offers none.
+/// The models a role offers as one entry, opening the first model node; `None` when it offers none.
 fn models(p: &Project, peer: &Node) -> Option<Listed> {
     let offered: Vec<_> = p
         .docked_models(peer)
@@ -177,7 +179,7 @@ fn models(p: &Project, peer: &Node) -> Option<Listed> {
 
 fn talk(p: &Project, node: &Node, peer: &Node, outgoing: bool) -> Entry {
     // A peer this node sends work to is described.
-    let description = if outgoing { peer.description.en().trim() } else { "" };
+    let description = if outgoing { peer.description.baked().trim() } else { "" };
     Entry::Peer {
         peer: PeerName::of(peer),
         path: relative_path(&node.path, &peer.path),

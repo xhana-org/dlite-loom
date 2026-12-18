@@ -6,9 +6,9 @@ export type AutoSlot = "roles" | "references" | "communication" | "models" | "in
  * `heading` of an app-made block is a key (`rules`, `role`…) shown in the user's language; only a `custom`
  * block (added by the user) holds its own words there, plus `note`, an editor-only muted line.
  */
-export type TextBlock = { id: string; kind: "text"; heading: string; body: string; note?: string; custom?: boolean };
-/** `heading` is a key (empty: the slot's own). An empty `description` means the slot's lead-in from the locale. */
-export type AutoBlock = { id: string; kind: "auto"; slot: AutoSlot; heading: string; description: string };
+export type TextBlock = { id: string; kind: "text"; heading: string; body?: Words; note?: string; custom?: boolean };
+/** `heading` is a key (empty: the slot's own). No `description` means the slot's lead-in from the locale. */
+export type AutoBlock = { id: string; kind: "auto"; slot: AutoSlot; heading: string; description?: Words };
 export type Block = TextBlock | AutoBlock;
 
 export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
@@ -21,13 +21,13 @@ export type Item = {
 export type DocumentNode = {
   id: string;
   kind: Kind;
-  name: string;
+  name: Words;
   /** Docs: a document in the project, from its root; a docs node writes no file of its own. */
   path: string;
   model: string;
   yaml?: boolean;
   key?: string;
-  description?: string;
+  description?: Words;
   blocks?: Block[];
   stack: Item[];
   /** Child node IDs in display order. */
@@ -74,14 +74,13 @@ export type Result = {
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number; orchestrator?: boolean }>>;
+  children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number }>>;
   /** `reference`: edges that list their target as a document to read; every other edge communicates. */
   edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][]; reference: { from: Kind[]; to: Kind[] } };
-  orchestrator: { kind: Kind; sendsTo: Kind; receivesFrom: Kind };
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind (or `YamlEntry`) names its layout. */
 export type BlockTemplates = {
-  layouts: Record<string, WireBlock[]>;
+  layouts: Record<string, Block[]>;
   kinds: Partial<Record<Kind | "YamlEntry", string>>;
 };
 export const templates = () => call<BlockTemplates>("templates");
@@ -89,28 +88,14 @@ export const graphRules = () => call<GraphRules>("graph_rules");
 /** skill_bake's words per language (locales/<lang>.json): heading key → text, auto slot → lead-in. */
 export type SeedWords = { headings: Record<string, string>; slotDescriptions: Partial<Record<AutoSlot, string>> };
 export const seedWords = () => call<Record<string, SeedWords>>("seed_words");
-export const bake = (project: WireProject, id: string) =>
-  call<Result>("bake", { project, id });
+export const bake = (project: Project, id: string) => call<Result>("bake", { project, id });
 
-/**
- * A translatable field as a `.loom` file holds it: `en` is what bakes, `user_lang` is the text in the
- * document's `lang` and the truth (absent when `lang` is `en`).
- */
-export type Words = { en?: string; user_lang?: string };
-export type WireBlock =
-  | (Omit<TextBlock, "body"> & { body?: Words })
-  | (Omit<AutoBlock, "description"> & { description?: Words });
-/** A node as skill_bake reads and writes it: words as `Words`, empty fields left out. */
-export type WireNode = Omit<DocumentNode, "name" | "description" | "blocks" | "path" | "model" | "stack"> & {
-  name?: Words;
-  description?: Words;
-  blocks?: WireBlock[];
-  path?: string;
-  model?: string;
-  stack?: Item[];
-};
-export type WireProject = Omit<Project, "nodes" | "edges" | "scripts"> & {
-  nodes: WireNode[];
-  edges?: Edge[];
-  scripts?: Project["scripts"];
-};
+/** A model a role's model node offers: the agent's key, its model, and an effort ("" is the agent's own). */
+export type RoleModel = { provider: string; model: string; effort: string; when?: string };
+/** A role a new chat can take a seat as: `key` is what the published wiring calls it, `name` what the user wrote. */
+export type ChatRole = { key: string; name: string; models: RoleModel[] };
+/** The roles joined to the entry node, each with the models its model node offers. */
+export const chatRoles = (project: Project) => call<ChatRole[]>("chat_roles", { project });
+
+/** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
+export type Words = { text: string; en?: string };

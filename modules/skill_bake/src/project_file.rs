@@ -1,24 +1,25 @@
+use crate::loom_sections::LoomFile;
 use crate::model::{Block, Feature, Project};
 use crate::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 7;
 
+/// A project as the editor holds it. A `.loom` file writes it as [`LoomFile`]'s three sections.
 #[derive(Deserialize, Serialize)]
 pub struct Document {
-    /// The language the user writes in: every `user_lang` is in it, and when it is `en` there is none.
-    lang: String,
-    pub(super) project: Project,
+    pub(crate) project: Project,
     #[serde(default)]
-    positions: BTreeMap<String, Point>,
-    serial: u64,
+    pub(crate) positions: BTreeMap<String, Point>,
+    pub(crate) serial: u64,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Point {
-    x: f64,
-    y: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 /// Why a document breaks the schema, and where: the node, script or edge as the user names it.
@@ -39,6 +40,18 @@ fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
 }
 
 impl Document {
+    /// The document a `.loom` file's sections describe, once it holds to the schema; a bare code when not.
+    pub fn open(file: LoomFile) -> Result<Self, &'static str> {
+        let doc = file.into_document().map_err(|e| e.code)?;
+        doc.check()?;
+        Ok(doc)
+    }
+
+    /// The document as a `.loom` file writes it.
+    pub fn file(&self) -> LoomFile {
+        LoomFile::from(self)
+    }
+
     pub fn validate(&self) -> Result<(), Invalid> {
         let p = &self.project;
         let mut ids = HashSet::new();
@@ -49,10 +62,9 @@ impl Document {
                 && id.parse::<u64>().map_or(true, |n| n <= self.serial)
                 && ids.insert(id.clone())
         };
-        if self.serial >= 9_007_199_254_740_991 || crate::seed::locales().get(&self.lang).is_none() {
+        if self.serial >= 9_007_199_254_740_991 {
             return Err(invalid("FORMAT", ""));
         }
-        let english = self.lang == "en";
         if self.positions.keys().any(|id| p.node(id).is_none()) {
             return Err(invalid("FORMAT", ""));
         }
@@ -85,12 +97,9 @@ impl Document {
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
                 return Err(invalid("FORMAT", at()));
             }
-            // Words in the user's language are the truth: English alone never stands where they write in another.
-            for (field, words) in n.words() {
-                let english_only = words.en.as_deref().is_some_and(|t| !t.trim().is_empty()) && words.user_lang.is_none();
-                if (english && words.user_lang.is_some()) || (!english && english_only) {
-                    return Err(invalid("LANG", format!("{} · {field}", at())));
-                }
+            // The text is the truth; an English translation of nothing has nothing to translate.
+            if let Some((field, _)) = n.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
+                return Err(invalid("FORMAT", format!("{} · {field}", at())));
             }
             // A node without a place is laid out by the editor.
             if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {

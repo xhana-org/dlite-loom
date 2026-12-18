@@ -19,14 +19,14 @@ import {
   type Turn,
   type Waiting,
 } from "../../../services/agents";
-import type { Project } from "../../../services/bake";
+import { chatRoles, type ChatRole, type Project } from "../../../services/bake";
 import { can, watchStatus } from "../../../services/host";
 import { scheduleResetAlert } from "../../../services/push";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "./agentRegistry";
 import { EMPTY, keep, type Held } from "./chatHistory";
-import { chatRoles, STANDALONE } from "./newChat";
+import { seatRoles, STANDALONE } from "./newChat";
 import { createPreviewTabs } from "./previewTabs";
 
 /** What the last start picked, for the next tab's start panel (persisted in localStorage). */
@@ -115,7 +115,7 @@ export function useAgentChat(options: AgentChatOptions) {
   const requestFocus = () => setFocusSeq(n => n + 1);
   let draftCounter = 0;
 
-  const roles = createMemo(() => chatRoles(options.project()), { name: "useAgentChat.roles" });
+  const [roles, setRoles] = createSignal<ChatRole[]>([]);
   const agents = () => registry()?.agents ?? [];
   const agent = createMemo(() => agents().find(a => a.key === agentKey()) ?? agents().find(a => a.installed) ?? agents()[0],
     { name: "useAgentChat.agent" });
@@ -347,6 +347,15 @@ export function useAgentChat(options: AgentChatOptions) {
 
   createEffect(options.active, active => {
     if (active) requestAnimationFrame(requestFocus);
+  });
+
+  // The roles to take a seat as follow the project as it is edited; the host names them as the wiring does.
+  createEffect(() => JSON.stringify(options.project()), project => {
+    let live = true;
+    const timer = window.setTimeout(() => {
+      chatRoles(JSON.parse(project) as Project).then(next => { if (live) setRoles(() => seatRoles(next)); }, () => {});
+    }, 100);
+    return () => { live = false; window.clearTimeout(timer); };
   });
 
   onSettled(() => {

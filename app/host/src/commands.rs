@@ -89,6 +89,11 @@ struct SavePreset {
 }
 
 #[derive(Deserialize)]
+struct ProjectOnly {
+    project: skill_bake::Project,
+}
+
+#[derive(Deserialize)]
 struct Bake {
     project: skill_bake::Project,
     id: String,
@@ -453,12 +458,21 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
         "seed_words" => ok(skill_bake::locales()),
-        "default_preset" => done(loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check)),
+        // The one place the user's language counts: which shipped preset opens first.
+        "default_preset" => done(loom_file::decode_project(
+            skill_bake::default_preset(loom_policy::store().current().language),
+            skill_bake::VERSION,
+            skill_bake::Document::open,
+        )),
         "bake" => {
             let a: Bake = args(a)?;
             ok(skill_bake::bake(&a.project, &a.id))
         }
-        "plan_export" => ok(skill_bake::plan_export(&args::<Data>(a)?.data)),
+        "chat_roles" => ok(skill_bake::chat_roles(&args::<ProjectOnly>(a)?.project)),
+        "plan_export" => {
+            let a: Data = args(a)?;
+            ok(skill_bake::plan_export(&a.data))
+        }
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
         "host_folders" => done(loom_file::folders(args(a)?)),
         "fs_rename" => done(loom_file::rename_entry(args(a)?)),
@@ -496,8 +510,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "load_preset" => {
             let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
-            let read = core.presets.read(|| Ok(loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::check)));
-            done(read.map_err(loom_file::Unreadable::from).and_then(|(revision, file)| Ok((revision, file?))))
+            done(core.presets.read(|| loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::open)))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;
@@ -509,7 +522,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             a.preset.validate().map_err(|e| json!(e))?;
             let mut publishable = false;
             let revision = core.presets.commit(a.revision, || {
-                loom_file::write_project(&source, skill_bake::VERSION, &a.preset)?;
+                loom_file::write_project(&source, skill_bake::VERSION, &a.preset.file())?;
                 if let Ok(files) = skill_bake::publish_entries(&a.preset) {
                     loom_file::write_published(&published, files)?;
                     loom_file::write_app_json(&manifest, &skill_bake::publish_manifest(&a.preset))?;
@@ -881,21 +894,23 @@ mod tests {
 
     #[test]
     fn the_shipped_preset_reads_and_publishes_with_no_issue() {
-        let preset: skill_bake::Document =
-            loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check).unwrap();
+        let shipped = skill_bake::default_preset("ko");
+        assert_eq!(skill_bake::default_preset("xx"), shipped, "a language with no preset of its own gets the first one shipped");
+        let preset = loom_file::decode_project(shipped, skill_bake::VERSION, skill_bake::Document::open).unwrap();
         let files = skill_bake::publish_entries(&preset).unwrap();
         assert!(files.iter().any(|f| f.relative.ends_with(loom_contract::WIRING_FILE)));
         // The text the app saves is the text it ships, character for character.
-        let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
-        assert_eq!(text, skill_bake::DEFAULT_PRESET);
-        assert!(text.contains("\n  lang: \"en\"\n") && !text.contains("user_lang"), "the shipped pipeline is written in English only");
+        let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset.file()).unwrap()).unwrap();
+        assert_eq!(text, shipped);
+        let sections: Vec<&str> = text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).map(|l| l.split(':').next().unwrap()).collect();
+        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes", "catalog"]);
         assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
     }
 
     #[test]
     fn the_shipped_preset_teaches_every_xhana_command_and_flag() {
         use loom_contract::ArgForm;
-        let preset = skill_bake::DEFAULT_PRESET;
+        let preset = skill_bake::default_preset("ko");
         let lines: Vec<&str> = preset.lines().collect();
         let indent = |line: &str| line.len() - line.trim_start().len();
         for verb in loom_contract::XHANA {
