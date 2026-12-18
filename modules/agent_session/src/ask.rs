@@ -24,41 +24,53 @@ const LABEL: usize = 120;
 const DETAIL: usize = 300;
 const ANSWER: usize = 4000;
 
-/// One questionnaire, as the agent wrote it and the user sees it.
+/// One questionnaire, as the agent wrote it and the user sees it. The agent writes no `id`; the
+/// session gives one.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Questionnaire {
     /// `q1`, `q2`, … within the session; the answer's letter names it.
+    #[serde(default)]
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub steps: Vec<Step>,
 }
 
+/// One step, by its kind: what it asks and how the user answers it. Every step has a question and
+/// may say why it asks and which way the agent leans (`direction`).
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Step {
-    pub question: String,
-    /// Why it asks, and which way the agent leans.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub direction: Option<String>,
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Step {
     /// Answers it offers; the user may always write their own instead.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<Suggestion>,
-    /// The role whose model the user picks, in place of suggestions.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<ModelAsk>,
+    Choice {
+        question: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        suggestions: Vec<Suggestion>,
+    },
+    /// The model a role opens on: the user picks from every model the agents offer, and the
+    /// answer is one model key. `pick` is the key the agent recommends; `checked` are the
+    /// models checked for the role in its preset's wiring, filled by the session.
+    Model {
+        question: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<String>,
+        role: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pick: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        checked: Vec<RoleModel<String>>,
+    },
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelAsk {
-    pub role: String,
-    /// The key the agent recommends.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pick: Option<String>,
-    /// The models checked for the role, from its preset's wiring; filled by the session, never by the agent.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub checked: Vec<RoleModel<String>>,
+impl Step {
+    pub fn question(&self) -> &str {
+        match self {
+            Step::Choice { question, .. } | Step::Model { question, .. } => question,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -69,63 +81,39 @@ pub struct Suggestion {
     pub detail: Option<String>,
 }
 
-/// What the agent writes: the questionnaire without its id, and a model step without the checked models.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Written {
-    #[serde(default)]
-    title: Option<String>,
-    steps: Vec<WrittenStep>,
+/// Trimmed text within `max` characters, not empty.
+fn fit(text: &mut String, max: usize) -> bool {
+    *text = text.trim().to_owned();
+    !text.is_empty() && text.chars().count() <= max
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WrittenStep {
-    question: String,
-    #[serde(default)]
-    direction: Option<String>,
-    #[serde(default)]
-    suggestions: Vec<Suggestion>,
-    #[serde(default)]
-    model: Option<WrittenModel>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WrittenModel {
-    role: String,
-    #[serde(default)]
-    pick: Option<String>,
-}
-
-fn fits(text: &str, max: usize) -> bool {
-    !text.trim().is_empty() && text.chars().count() <= max
-}
-
-fn fits_opt(text: &Option<String>, max: usize) -> bool {
-    text.as_deref().is_none_or(|t| fits(t, max))
+/// Trimmed optional text within `max` characters; empty becomes none.
+fn fit_opt(text: &mut Option<String>, max: usize) -> bool {
+    if let Some(t) = text.as_mut() {
+        *t = t.trim().to_owned();
+    }
+    text.take_if(|t| t.is_empty());
+    text.as_mut().is_none_or(|t| t.chars().count() <= max)
 }
 
 /// Reads a questionnaire the agent wrote in JSON, within the limits; trims every text and drops
-/// empty optional ones.
+/// empty optional ones. Its id and the checked models are the session's to fill.
 pub(crate) fn read(text: &str) -> Option<(Option<String>, Vec<Step>)> {
-    let Written { title, steps } = serde_json::from_str(text).ok()?;
-    let trim = |t: Option<String>| t.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
-    let title = trim(title);
-    let steps: Vec<Step> = steps.into_iter().map(|s| Step {
-        question: s.question.trim().to_owned(),
-        direction: trim(s.direction),
-        suggestions: s.suggestions.into_iter().map(|c| Suggestion { label: c.label.trim().to_owned(), detail: trim(c.detail) }).collect(),
-        model: s.model.map(|m| ModelAsk { role: m.role.trim().to_owned(), pick: trim(m.pick), checked: Vec::new() }),
-    }).collect();
-    let ok = fits_opt(&title, TITLE)
+    let Questionnaire { id, mut title, mut steps } = serde_json::from_str(text).ok()?;
+    let ok = id.is_empty()
+        && fit_opt(&mut title, TITLE)
         && (1..=MAX_STEPS).contains(&steps.len())
-        && steps.iter().all(|s| {
-            fits(&s.question, QUESTION)
-                && fits_opt(&s.direction, QUESTION)
-                && s.suggestions.len() <= MAX_SUGGESTIONS
-                && s.suggestions.iter().all(|c| fits(&c.label, LABEL) && fits_opt(&c.detail, DETAIL))
-                && s.model.as_ref().is_none_or(|m| s.suggestions.is_empty() && fits(&m.role, LABEL) && fits_opt(&m.pick, LABEL))
+        && steps.iter_mut().all(|step| match step {
+            Step::Choice { question, direction, suggestions } => {
+                fit(question, QUESTION)
+                    && fit_opt(direction, QUESTION)
+                    && suggestions.len() <= MAX_SUGGESTIONS
+                    && suggestions.iter_mut().all(|c| fit(&mut c.label, LABEL) && fit_opt(&mut c.detail, DETAIL))
+            }
+            Step::Model { question, direction, role, pick, checked } => {
+                checked.is_empty()
+                    && fit(question, QUESTION) && fit_opt(direction, QUESTION) && fit(role, LABEL) && fit_opt(pick, LABEL)
+            }
         });
     ok.then_some((title, steps))
 }
@@ -135,7 +123,7 @@ pub(crate) fn read(text: &str) -> Option<(Option<String>, Vec<Step>)> {
 pub(crate) fn letter(questionnaire: &Questionnaire, answers: Option<&[String]>) -> String {
     let Some(answers) = answers else { return "declined".to_owned() };
     questionnaire.steps.iter().zip(answers).enumerate()
-        .map(|(n, (step, answer))| format!("{}. {} → {}", n + 1, step.question, answer.trim()))
+        .map(|(n, (step, answer))| format!("{}. {} → {}", n + 1, step.question(), answer.trim()))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -149,8 +137,10 @@ where
     pub fn ask_user(&self, tab: &str, text: &str) -> Result<String, Refusal> {
         let shared = self.get(tab).ok_or("NO_SEAT")?;
         let (title, mut steps) = read(text).ok_or("ARGS")?;
-        for ask in steps.iter_mut().filter_map(|s| s.model.as_mut()) {
-            ask.checked = self.role_models(tab, &ask.role)?;
+        for step in &mut steps {
+            if let Step::Model { role, checked, .. } = step {
+                *checked = self.role_models(tab, role)?;
+            }
         }
         let (id, first) = {
             let mut inner = shared.lock();
@@ -184,7 +174,7 @@ where
             let inner = shared.lock();
             let questionnaire = inner.meta.questions.iter().find(|q| q.id == question).ok_or("NO_QUESTION")?;
             if let Some(answers) = &answers
-                && (answers.len() != questionnaire.steps.len() || !answers.iter().all(|a| fits(a, ANSWER)))
+                && (answers.len() != questionnaire.steps.len() || !answers.iter().all(|a| !a.trim().is_empty() && a.chars().count() <= ANSWER))
             {
                 return Err("ARGS");
             }

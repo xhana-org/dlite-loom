@@ -736,7 +736,7 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_ask_user",
         args: &[arg(ArgForm::Message, "text", true)],
         usage: "xhana askuser [JSON | -]",
-        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?), or `model`: {`role`, `pick`?} to have the user pick the model a role opens on, with your recommended key as `pick`; that step's answer is one model key. Does not wait; their answer comes later as a new message to you.",
+        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `kind`, `question` and `direction`?. A `choice` step has `suggestions`? (up to 8, each `label`, `detail`?). A `model` step has `role` and your recommended key as `pick`?; the user picks the model that role opens on, and its answer is one model key. Does not wait; their answer comes later as a new message to you.",
     },
 ];
 

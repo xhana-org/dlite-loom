@@ -1204,23 +1204,26 @@ fn an_origins_kind_word_is_how_it_is_saved() {
 async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     let data = folder("ask-user");
     let (script, s) = team(&data).await;
-    let json = r#"{"title":"Before merging","steps":[{"question":"Which branch?","direction":"not main this week","suggestions":[{"label":"release/1.2","detail":"being stabilised"},{"label":"main"}]},{"question":"Write the migration note too?"}]}"#;
+    let json = r#"{"title":"Before merging","steps":[{"kind":"choice","question":"Which branch?","direction":"not main this week","suggestions":[{"label":"release/1.2","detail":"being stabilised"},{"label":"main"}]},{"kind":"choice","question":"Write the migration note too?"}]}"#;
     // Seats only, and only what the schema allows.
     assert_eq!(s.ask_user("solo", json), Err(refused("NO_SEAT")));
     assert_eq!(s.ask_user("w1", r#"{"steps":[]}"#), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"x","extra":"y"}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"kind":"choice","question":"x","extra":"y"}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"no kind"}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", r#"{"id":"q7","steps":[{"kind":"choice","question":"x"}]}"#), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", "title: not json"), Err(refused("ARGS")));
-    let many = format!(r#"{{"steps":[{}]}}"#, vec![r#"{"question":"q"}"#; MAX_STEPS + 1].join(","));
+    let many = format!(r#"{{"steps":[{}]}}"#, vec![r#"{"kind":"choice","question":"q"}"#; MAX_STEPS + 1].join(","));
     assert_eq!(s.ask_user("w1", &many), Err(refused("ARGS")));
 
     assert_eq!(s.ask_user("w1", json), Ok("q1".to_owned()));
-    assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"And this?"}]}"#), Ok("q2".to_owned()));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"kind":"choice","question":"And this?"}]}"#), Ok("q2".to_owned()));
     // The wait starts once, with the first questionnaire.
     assert_eq!(heard(&script, "w1"), [SessionFact::WaitingOnUser]);
     until("shown", || s.status("w1").is_some_and(|st| st.questions.len() == 2)).await;
     let shown = &s.status("w1").unwrap().questions[0];
     assert_eq!(shown.title.as_deref(), Some("Before merging"));
-    assert_eq!(shown.steps[0].suggestions[0], Suggestion { label: "release/1.2".into(), detail: Some("being stabilised".into()) });
+    let Step::Choice { suggestions, .. } = &shown.steps[0] else { panic!("{shown:?}") };
+    assert_eq!(suggestions[0], Suggestion { label: "release/1.2".into(), detail: Some("being stabilised".into()) });
 
     // Answers must match the steps; the right ones go to the agent framed with the question.
     assert_eq!(s.answer_questions("w1", "q1", Some(vec!["main".into()])), Err("ARGS"));
@@ -1240,21 +1243,21 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     s.answer_questions("w1", "q2", None).unwrap();
     until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer] Question: q2\ndeclined"))).await;
     // Ids go on from where they were.
-    assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"Next?"}]}"#), Ok("q3".to_owned()));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"kind":"choice","question":"Next?"}]}"#), Ok("q3".to_owned()));
 }
 
 #[tokio::test]
 async fn a_model_question_carries_the_checked_models_of_a_role_the_seat_may_open() {
     let data = folder("ask-model");
     let (_, s) = team(&data).await;
-    let ask = |role: &str| format!(r#"{{"steps":[{{"question":"Which model?","model":{{"role":"{role}","pick":" claude/smart/high "}}}}]}}"#);
+    let ask = |role: &str| format!(r#"{{"steps":[{{"kind":"model","question":"Which model?","role":"{role}","pick":" claude/smart/high "}}]}}"#);
     assert_eq!(s.ask_user("g", &ask("stray")), Err(refused("UNWIRED")));
-    assert_eq!(s.ask_user("g", r#"{"steps":[{"question":"q","model":{"role":"worker"},"suggestions":[{"label":"a"}]}]}"#), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("g", r#"{"steps":[{"question":"q","model":{"role":"worker","checked":[]}}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("g", r#"{"steps":[{"kind":"model","question":"q","role":"worker","suggestions":[{"label":"a"}]}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("g", r#"{"steps":[{"kind":"model","question":"q","role":"worker","checked":[{"key":"claude/quick"}]}]}"#), Err(refused("ARGS")));
     assert_eq!(s.ask_user("g", &ask("worker")), Ok("q1".to_owned()));
     until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
-    let model = s.status("g").unwrap().questions[0].steps[0].model.clone().unwrap();
-    assert_eq!(model.pick.as_deref(), Some("claude/smart/high"));
-    let checked: Vec<_> = model.checked.iter().map(|m| (m.key.as_str(), m.when.as_deref())).collect();
+    let Step::Model { pick, checked, .. } = s.status("g").unwrap().questions[0].steps[0].clone() else { panic!() };
+    assert_eq!(pick.as_deref(), Some("claude/smart/high"));
+    let checked: Vec<_> = checked.iter().map(|m| (m.key.as_str(), m.when.as_deref())).collect();
     assert_eq!(checked, [("claude/smart/high", Some("long work")), ("claude/quick", None)]);
 }

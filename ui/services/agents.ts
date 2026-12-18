@@ -53,10 +53,12 @@ export type PermissionKind = "allow_once"|"allow_always"|"reject_once"|"reject_a
 export type PermissionAsk = { request:number; tool:ToolCall; choices:{ id:string; name:string; kind:PermissionKind }[] };
 /** Questions the agent put to the user (`xhana askuser`), in steps; the user may always write their own answer. */
 export type Questionnaire = { id:string; title?:string; steps:QuestionStep[] };
-export type QuestionStep = { question:string; direction?:string; suggestions?:{ label:string; detail?:string }[]; model?:ModelAsk };
-/** A step that asks the model a role opens on: the agent's recommended key, and the keys the role checked with their notes.
- * The answer is one model key, any the user picks. */
-export type ModelAsk = { role:string; pick?:string; checked?:{ key:string; when?:string }[] };
+/** A step by its kind. `choice`: answers it offers. `model`: the model a role opens on, with the agent's recommended key
+ * and the keys the role checked with their notes; the answer is one model key, any the user picks. */
+export type QuestionStep = { question:string; direction?:string } & (
+  | { kind:"choice"; suggestions?:{ label:string; detail?:string }[] }
+  | { kind:"model"; role:string; pick?:string; checked?:{ key:string; when?:string }[] }
+);
 /** Why the session failed. `missing`: its adapter is not installed. */
 export type AgentProblem =
   | "missing"
