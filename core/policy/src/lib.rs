@@ -2,9 +2,10 @@
 //! is read and written, and the live store that modules subscribe to.
 //!
 //! Adding a setting: a field in `loom_contract::Settings`, a row in [`KEYS`], a line in
-//! [`typed`], and a row in the screen's list (`ui/screens/workspace/settings/catalog.ts`).
+//! [`typed`], and a row in the screen's list (`ui/shared/settingsCatalog.ts`). A per-agent
+//! setting ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
 
-use loom_contract::{AppearanceSettings, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{Agent, AppearanceSettings, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -42,6 +43,9 @@ pub const USAGE_AUTO_POLL: &str = "usage.autoPoll";
 pub const USAGE_ACTIVE_POLL_MINUTES: &str = "usage.activePollMinutes";
 /// Minutes between automatic quota refreshes while the user is inactive (default 20).
 pub const USAGE_IDLE_POLL_MINUTES: &str = "usage.idlePollMinutes";
+/// The mode each agent's sessions open in, by agent key: a value of the agent's own `mode`
+/// option (its permission mode). Missing or empty: the mode the agent starts in by itself.
+pub const AGENTS_PERMISSION_MODE: &str = "agents.permissionMode";
 /// Rows every terminal runs at, whatever the window's height.
 pub const TERMINAL_ROWS: &str = "terminal.rows";
 /// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
@@ -56,6 +60,20 @@ pub enum Kind {
     /// A whole number kept within `min..=max`.
     Count { min: u32, max: u32, default: u32 },
     Toggle { default: bool },
+    /// A word per agent key: an object `{ "<agent>": "<word>" }`. The file's entries go over the
+    /// defaults one by one, and an edit changes only the entries it names. A word is at most
+    /// [`WORD_MAX`] bytes; empty clears what the default sets.
+    PerAgent {
+        #[serde(serialize_with = "as_object")]
+        default: &'static [(&'static str, &'static str)],
+    },
+}
+
+/// The longest word a [`Kind::PerAgent`] entry holds.
+pub const WORD_MAX: usize = 128;
+
+fn as_object<S: serde::Serializer>(pairs: &&'static [(&'static str, &'static str)], to: S) -> Result<S::Ok, S::Error> {
+    to.collect_map(pairs.iter().copied())
 }
 
 /// One setting. `key` is dotted: `chat.historyLines` is `{"chat":{"historyLines":…}}` in the file.
@@ -99,6 +117,8 @@ pub const KEYS: &[Key] = &[
     Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
     Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
+    // Antigravity opens in `default`, which asks before every edit outside its trusted folders.
+    Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { default: &[(Agent::Antigravity.key(), "auto")] } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
@@ -132,6 +152,7 @@ fn default_value(key: &Key) -> Value {
     match key.kind {
         Kind::Count { default, .. } => default.into(),
         Kind::Toggle { default } => default.into(),
+        Kind::PerAgent { default } => default.iter().map(|&(agent, word)| (agent.to_owned(), Value::from(word))).collect::<Map<_, _>>().into(),
     }
 }
 
@@ -144,6 +165,26 @@ fn check(key: &Key, value: &Value) -> Option<Value> {
             Some(n.clamp(min as i64, max as i64).into())
         }
         Kind::Toggle { .. } => value.as_bool().map(Value::from),
+        Kind::PerAgent { .. } => {
+            let entries = value.as_object()?;
+            let word = |v: &Value| v.as_str().filter(|w| w.len() <= WORD_MAX).map(Value::from);
+            entries.iter().map(|(agent, v)| Some((agent.clone(), word(v)?))).collect::<Option<Map<_, _>>>().map(Value::from)
+        }
+    }
+}
+
+/// `key`'s value in `document`: checked, a missing or mistyped one its default; a per-agent
+/// one the file's entries over the defaults.
+fn resolve(key: &Key, document: &Value) -> Value {
+    let found = document.pointer(&pointer(key.key)).and_then(|v| check(key, v));
+    match (key.kind, found) {
+        (Kind::PerAgent { .. }, Some(Value::Object(entries))) => {
+            let mut merged = default_value(key);
+            merged.as_object_mut().unwrap().extend(entries);
+            merged
+        }
+        (_, Some(value)) => value,
+        (_, None) => default_value(key),
     }
 }
 
@@ -178,12 +219,7 @@ fn migrate(document: &mut Value) {
 
 /// Every known key's checked value; a missing or mistyped one is its default.
 fn values(document: &Value) -> Map<String, Value> {
-    KEYS.iter()
-        .map(|key| {
-            let value = document.pointer(&pointer(key.key)).and_then(|v| check(key, v)).unwrap_or_else(|| default_value(key));
-            (key.key.to_owned(), value)
-        })
-        .collect()
+    KEYS.iter().map(|key| (key.key.to_owned(), resolve(key, document))).collect()
 }
 
 fn count(values: &Map<String, Value>, key: &str) -> u32 {
@@ -319,6 +355,13 @@ impl Store {
         self.state.lock().unwrap().settings
     }
 
+    /// The mode `agent`'s sessions open in ([`AGENTS_PERMISSION_MODE`]); None: the agent's own.
+    pub fn permission_mode(&self, agent: &str) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        let modes = resolve(find(AGENTS_PERMISSION_MODE).unwrap(), &state.document);
+        modes.get(agent).and_then(Value::as_str).filter(|w| !w.is_empty()).map(str::to_owned)
+    }
+
     pub fn view(&self) -> View {
         let state = self.state.lock().unwrap();
         View { values: values(&state.document), keys: KEYS, problem: state.problem }
@@ -345,7 +388,13 @@ impl Store {
             let mut document = state.document.clone();
             for (key, value) in &changes {
                 let known = find(key).ok_or("KEY")?;
-                place(&mut document, key, check(known, value).ok_or("VALUE")?);
+                let mut value = check(known, value).ok_or("VALUE")?;
+                if let (Kind::PerAgent { .. }, Some(Value::Object(kept))) = (known.kind, document.pointer(&pointer(key)).and_then(|v| check(known, v))) {
+                    let mut entries = kept;
+                    entries.extend(value.as_object().cloned().unwrap_or_default());
+                    value = entries.into();
+                }
+                place(&mut document, key, value);
             }
             persist(&document)?;
             state.settings = read(&document);
@@ -470,6 +519,24 @@ mod tests {
         assert_eq!(store.current(), defaults());
         store.edit(changes(json!({"usage.showUsed": true})), |_| Ok::<_, &str>(())).unwrap();
         assert_eq!(store.view().problem, None);
+    }
+
+    #[test]
+    fn per_agent_entries_go_over_defaults_and_edits_merge() {
+        let store = Store::default();
+        assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
+        assert_eq!(store.permission_mode("claude"), None);
+        store.load(Ok(json!({"agents": {"permissionMode": {"codex": "agent-full-access"}}})), []);
+        assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
+        assert_eq!(store.permission_mode("codex").as_deref(), Some("agent-full-access"));
+        let mut written = Value::Null;
+        let view = store.edit(changes(json!({AGENTS_PERMISSION_MODE: {"antigravity": ""}})), |doc| { written = doc.clone(); Ok::<_, &str>(()) }).unwrap();
+        assert_eq!(written["agents"]["permissionMode"], json!({"codex": "agent-full-access", "antigravity": ""}));
+        assert_eq!(view.values[AGENTS_PERMISSION_MODE], json!({"antigravity": "", "codex": "agent-full-access"}));
+        assert_eq!(store.permission_mode("antigravity"), None);
+        let ok = |_: &Value| Ok::<_, &str>(());
+        assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: {"claude": 3}})), ok).unwrap_err(), "VALUE");
+        assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: "auto"})), ok).unwrap_err(), "VALUE");
     }
 
     #[test]

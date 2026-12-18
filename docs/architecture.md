@@ -130,7 +130,7 @@
 | 6-1 | `modules/quota → QuotaSource ← agent_quota::AgentQuota` | Claude Code(`.credentials.json` → OAuth usage), Codex(최근 세션 로그 끝에서 역순으로 `rate_limits` 탐색, 모든 창 경과 시 `auth.json` → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기 전용(미갱신) |
 | 6-6 | `app → loom_quota::Meter` | `quota_snapshot`·`quota_refresh`. Claude·Codex는 마지막 조회 후 5분 경과 시 재조회, Antigravity는 요청 시에만 조회(호출마다 쿼터 갱신). 초기화 시각 경과 창은 0%. 에이전트별 5h·주간 최다 사용 창 1개씩 `summary`로 하단바 제공 |
 | 6-6 | `app → AppData + loom_file + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. 기동 시 `usage.showUsed`가 없으면 구 `quota-view.json` 값을 승계해 다음 저장 시 반영(구 파일 유지) |
-| 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). 채팅 보관소는 캡처마다 `chat.historyLines` 참조 |
+| 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
 | 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), NUL 구분 `log`·`for-each-ref`, 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
 | 6-6 | `app → AppData + loom_file + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
 
@@ -309,6 +309,7 @@
 | `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
 | `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
 | `links.webInBrowser` | 불리언 | `false` (미리보기) | — | 채팅·터미널 웹 주소 클릭 시 여는 곳. Ctrl+클릭은 반대 |
+| `agents.permissionMode` | 에이전트별 낱말 `{ "<agent>": "<mode>" }` | `{ "antigravity": "auto" }` | 낱말 128바이트 | 세션이 열릴 때 들어갈 권한 모드(에이전트 자신의 `mode` 옵션 값). `""`·없음은 에이전트 자체 기본값. 파일 항목이 기본값 위에 하나씩 얹히고, 저장은 이름 붙인 에이전트만 바꾼다 |
 
 ### 화면 렌더링 및 상호작용 규칙
 
@@ -320,6 +321,7 @@
 
 * **백엔드:** `loom_policy::store().current().chat.history_lines`로 읽고, 변경 감지는 `store().subscribe(...)`(등록 시 1회 + 로드/저장 시 호출, 콜백 내 재구독 금지)를 사용한다.
 * **프론트엔드:** `state/settings.ts`의 `setting("terminal.rows")`와 `changeSetting(key, value)`를 사용한다.
+* **에이전트별 키(`Kind::PerAgent`):** `Settings`(no_std 계약)에 넣지 않고 `store()`의 질의 메서드(`permission_mode(agent)`)로 답한다.
 * **새 키 추가:** `loom_contract::Settings` 필드 추가 → `loom_policy::KEYS` 정의(기본값·한도) → `typed()` 매핑 → `ui/services/settings.ts` `SettingValues` 타입 → `settings/catalog.ts` 항목 등록. 스키마 변경 시 `VERSION`을 올리고 `migrate` 단계를 추가한다.
 
 ---

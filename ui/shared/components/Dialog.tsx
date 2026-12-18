@@ -2,6 +2,7 @@ import { shouldReduceMotion } from "../state/settings";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import Bell from "@lucide/solid/icons/bell";
+import Bot from "@lucide/solid/icons/bot";
 import ChartColumn from "@lucide/solid/icons/chart-column";
 import Clock from "@lucide/solid/icons/clock";
 import GripVertical from "@lucide/solid/icons/grip-vertical";
@@ -32,7 +33,7 @@ export function Dialog() {
 }
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
-  settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell,
+  settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell, agent: Bot,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {

@@ -13,7 +13,10 @@ export interface SettingsDialogContext {
   problem: "FORMAT" | "READ" | null;
   /** 마지막 저장 실패 글(없으면 ""). */
   failure: string;
-  save: (key: SettingKey, value: number | boolean) => void;
+  /** 에이전트별 값은 바꾸는 에이전트만 담는다({ antigravity: "auto" }). */
+  save: (key: SettingKey, value: number | boolean | Record<string, string>) => void;
+  /** 권한 모드를 고를 에이전트들(설치된 것). */
+  agents: AgentModes[];
   notify: NotifyContext;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
   app: AppInstallContext | null;
@@ -65,7 +68,40 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "groups" | "mobile" | "notify";
+export type SettingsDialogSectionId = "groups" | "agents" | "mobile" | "notify";
+
+/** 한 에이전트와, 그 세션이 마지막으로 알려 준 `mode` 옵션의 선택지(아직 모르면 빈 목록). */
+export interface AgentModes {
+  key: string;
+  name: string;
+  modes: readonly { value: string; name: string; description?: string }[];
+}
+
+const PERMISSION_MODE = "agents.permissionMode";
+
+/** 에이전트마다 세션이 열릴 때 들어갈 권한 모드. 선택지는 에이전트가 알려 준 것 그대로, 맨 앞은 에이전트 기본값(""). */
+function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
+  if (!ctx.rules.some((r) => r.key === PERMISSION_MODE)) return [];
+  const picked = ctx.values[PERMISSION_MODE] ?? {};
+  return ctx.agents.map((agent): DialogItem => {
+    const value = picked[agent.key] ?? "";
+    const options = [
+      { value: "", label: "에이전트 기본값", hint: "에이전트가 스스로 시작하는 모드 그대로" },
+      ...agent.modes.map((m) => ({ value: m.value, label: m.name, hint: m.description })),
+    ];
+    // 아직 세션을 연 적 없어 선택지를 모르는 값도 지금 값으로 보인다.
+    if (!options.some((o) => o.value === value)) options.push({ value, label: value, hint: undefined });
+    return {
+      kind: "select",
+      id: `${PERMISSION_MODE}.${agent.key}`,
+      label: agent.name,
+      hint: agent.modes.length ? "세션이 열릴 때 이 모드로 시작" : "세션을 한 번 열면 이 에이전트의 모드를 고를 수 있어요",
+      options,
+      value,
+      pick: (next) => ctx.save(PERMISSION_MODE, { [agent.key]: next }),
+    };
+  });
+}
 
 /** 알림 칸 문맥. */
 export interface NotifyContext {
@@ -222,6 +258,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
           })
           .map((row) => settingItem(row, ctx)),
       })),
+    agents: (ctx) => ({ id: "agents", title: "에이전트 권한", icon: "agent", items: agentModeItems(ctx) }),
     mobile: (ctx) =>
       ctx.app
         ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }

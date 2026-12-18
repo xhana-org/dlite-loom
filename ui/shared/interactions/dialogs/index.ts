@@ -6,7 +6,7 @@ import { SETTINGS_DIALOG_SPECS, type SettingsDialogContext, type SettingsDialogI
 import type { DialogSpecs } from "./shared.ts";
 
 export { parseCount } from "./shared.ts";
-export type { AppInstallContext, SettingsDialogContext } from "./settings.ts";
+export type { AgentModes, AppInstallContext, SettingsDialogContext } from "./settings.ts";
 export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
 export type { InstallDialogContext } from "./install.ts";
@@ -34,10 +34,10 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 
 // ── 다이얼로그 목록 ────────────────────────────────────────────────────────────
 
-/** 설정 창(타이틀바 톱니). 섹션은 settings/catalog의 분류마다 하나와 모바일(홈 화면 앱 설치, 데스크톱 창 제외)·알림(이 기기 구독·시험 전송). 조건부: problem(settings.json을 못 쓸 때만). */
+/** 설정 창(타이틀바 톱니). 섹션은 settings/catalog의 분류마다 하나와 에이전트 권한(설치된 에이전트마다 세션 시작 모드)·모바일(홈 화면 앱 설치, 데스크톱 창 제외)·알림(이 기기 구독·시험 전송). 조건부: problem(settings.json을 못 쓸 때만). */
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", icon: "settings", size: "wide", nav: true,
-  header: ["close"], banner: ["problem"], sections: ["groups", "mobile", "notify"], footer: [],
+  header: ["close"], banner: ["problem"], sections: ["groups", "agents", "mobile", "notify"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */

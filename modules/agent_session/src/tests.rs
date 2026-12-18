@@ -22,6 +22,9 @@ struct Script {
     running: AtomicBool,
     /// Credentials the seated sessions' agents were started with.
     callers: Mutex<Vec<String>>,
+    /// The session's `mode` option; a new session starts in `default`.
+    mode: Mutex<String>,
+    model: Mutex<String>,
 }
 
 impl Script {
@@ -36,18 +39,24 @@ impl Script {
         sink.unwrap().update(update);
     }
     fn options(&self, model: &str) {
-        let choices = [
+        *lock(&self.model) = model.to_owned();
+        self.publish();
+    }
+    fn publish(&self) {
+        let models = [
             ConfigChoice { value: "fast", name: "Fast", description: None },
             ConfigChoice { value: "smart", name: "Smart", description: None },
         ];
-        self.emit(AgentUpdate::Options(&[ConfigOption {
-            id: "model",
-            name: "Model",
-            description: None,
-            category: Some("model"),
-            current: ConfigValue::Choice(model),
-            choices: &choices,
-        }]));
+        let modes = [
+            ConfigChoice { value: "default", name: "Default", description: None },
+            ConfigChoice { value: "auto", name: "Auto", description: None },
+        ];
+        let (model, mode) = (lock(&self.model).clone(), lock(&self.mode).clone());
+        let mode = if mode.is_empty() { "default" } else { &mode };
+        self.emit(AgentUpdate::Options(&[
+            ConfigOption { id: "model", name: "Model", description: None, category: Some("model"), current: ConfigValue::Choice(&model), choices: &models },
+            ConfigOption { id: "mode", name: "Mode", description: None, category: Some("mode"), current: ConfigValue::Choice(mode), choices: &modes },
+        ]));
     }
 }
 
@@ -85,6 +94,7 @@ impl AgentHandle for FakeHandle {
         let s = self.0.clone();
         async move {
             s.note("new".into());
+            lock(&s.mode).clear();
             s.options("fast");
             s.emit(AgentUpdate::Commands(&[AgentCommand { name: "compact", description: "Compact", hint: None }]));
             let n = s.sessions.fetch_add(1, Ordering::SeqCst);
@@ -206,7 +216,12 @@ impl AgentHandle for FakeHandle {
             if value == "bad" {
                 return Err(AgentError::Refused("Unknown model: bad".into()));
             }
-            s.options(&value);
+            if id == "mode" {
+                *lock(&s.mode) = value;
+                s.publish();
+            } else {
+                s.options(&value);
+            }
             Ok(())
         }
     }
@@ -454,6 +469,37 @@ async fn chosen_model_is_reapplied_when_session_restores() {
         s2.status("tab").is_some_and(|st| st.state == State::Idle && st.options[0].current == OptionValue::Choice("smart".into()))
     }).await;
     assert!(second.log().iter().any(|entry| entry == "set model=smart"), "{:?}", second.log());
+}
+
+/// The mode option's current value in `tab`'s session.
+fn mode_of(s: &Sessions<Fake>, tab: &str) -> Option<OptionValue> {
+    s.status(tab)?.options.iter().find(|o| o.id == "mode").map(|o| o.current.clone())
+}
+
+#[tokio::test]
+async fn a_session_opens_in_the_permission_mode_policy_sets_for_its_agent() {
+    let (script, data) = (script(false), folder("policy-mode"));
+    let s = sessions(&script, &data);
+    // Policy's default sets Antigravity's mode; Claude has none, so its session keeps its own.
+    s.start("agy", "antigravity", Path::new("/work"), vec![], None).unwrap();
+    until("auto", || s.status("agy").is_some_and(|st| st.state == State::Idle) && mode_of(&s, "agy") == Some(OptionValue::Choice("auto".into()))).await;
+    s.start("cc", "claude", Path::new("/work"), vec![], None).unwrap();
+    until("idle", || s.status("cc").is_some_and(|st| st.state == State::Idle)).await;
+    assert_eq!(mode_of(&s, "cc"), Some(OptionValue::Choice("default".into())));
+    assert_eq!(script.log().iter().filter(|l| l.starts_with("set mode=")).collect::<Vec<_>>(), ["set mode=auto"]);
+    // Not kept with the session: a changed policy reaches its next opening.
+    let meta: Meta = serde_json::from_slice(&std::fs::read(s.dir("agy").join("meta.json")).unwrap()).unwrap();
+    assert!(meta.settings.is_empty(), "{:?}", meta.settings);
+}
+
+#[tokio::test]
+async fn a_mode_the_session_names_wins_over_policy() {
+    let (script, data) = (script(false), folder("named-mode"));
+    let s = sessions(&script, &data);
+    s.start("agy", "antigravity", Path::new("/work"), vec![Setting { option: "mode".into(), value: OptionValue::Choice("default".into()) }], None).unwrap();
+    until("idle", || s.status("agy").is_some_and(|st| st.state == State::Idle)).await;
+    assert_eq!(mode_of(&s, "agy"), Some(OptionValue::Choice("default".into())));
+    assert!(!script.log().iter().any(|l| l == "set mode=auto"), "{:?}", script.log());
 }
 
 /// Runs two prompts in a session, then quits the app.

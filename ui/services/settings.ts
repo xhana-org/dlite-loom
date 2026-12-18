@@ -30,11 +30,15 @@ export type SettingValues = {
   "notifications.quietStart": number;
   "notifications.quietEnd": number;
   "notifications.tzOffset": number;
+  /** The permission mode each agent's sessions open in, by agent key: a value of that agent's own `mode` option; "" is the agent's own. */
+  "agents.permissionMode": Record<string, string>;
 };
 export type SettingKey = keyof SettingValues;
 export type CountRule = { key:SettingKey; kind:"count"; min:number; max:number; default:number };
 export type ToggleRule = { key:SettingKey; kind:"toggle"; default:boolean };
-export type SettingRule = CountRule|ToggleRule;
+/** A word per agent key. A save names only the agents it changes; the backend keeps the rest. */
+export type PerAgentRule = { key:SettingKey; kind:"perAgent"; default:Record<string, string> };
+export type SettingRule = CountRule|ToggleRule|PerAgentRule;
 export type SettingsView = {
   values:SettingValues;
   keys:SettingRule[];

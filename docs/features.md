@@ -84,7 +84,7 @@
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {agent}` | View · Manage | 에이전트별 잔여 사용량 창 조회·재조회 |
 | `usage_history` · `save_usage_history {history}` | View · Manage | 모델 사용 기록 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight` |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
 
 ### 3.7 원격 접근·푸시
 

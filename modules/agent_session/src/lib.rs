@@ -52,6 +52,8 @@ pub const MAX_QUEUE: usize = 64;
 /// Readers hear of changes at most this often.
 const FLUSH: Duration = Duration::from_millis(33);
 /// How often the turn in progress is saved while it grows.
+/// The option category of an agent's permission mode (ACP session config `mode`).
+const MODE: &str = "mode";
 const PENDING_EVERY: Duration = Duration::from_secs(1);
 
 /// What the user sends: text, and files the agent reads by path.
@@ -1199,6 +1201,20 @@ where
         }
         i.save_meta();
     });
+    // The permission mode the user set for this agent (policy), unless the session's own
+    // settings name a mode. Applied each time a session opens and never kept in its meta, so a
+    // changed policy reaches the next opening.
+    let policy_mode = shared.with(generation, |i| {
+        let mode = i.options.iter().find(|o| o.category.as_deref() == Some(MODE))?;
+        let named = settings.iter().any(|s| s.option == MODE || s.option == mode.id);
+        let wanted = (!named).then(|| loom_policy::store().permission_mode(&agent)).flatten()?;
+        (mode.current != OptionValue::Choice(wanted.clone())).then(|| (mode.id.clone(), wanted))
+    }).flatten();
+    if let Some((id, wanted)) = policy_mode
+        && let Err(error) = handle.set_option(&id, ConfigValue::Choice(&wanted)).await
+    {
+        shared.with(generation, |i| i.error = Some(error));
+    }
     for setting in settings {
         let id = shared.with(generation, |i| {
             i.options.iter().find(|o| o.id == setting.option || o.category.as_deref() == Some(setting.option.as_str())).map(|o| o.id.clone())

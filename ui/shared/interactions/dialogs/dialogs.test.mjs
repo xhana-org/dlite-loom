@@ -48,7 +48,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, notify: notify(), app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], notify: notify(), app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -118,6 +118,29 @@ test("settings fields follow the backend's rules and wait for them", () => {
   assert.equal(view.status, "x");
   const waiting = buildSettingsDialog(settings()).sections.filter((s) => s.id !== "notify").flatMap((s) => s.items);
   assert.ok(waiting.every((f) => f.kind === "note" && f.text === "불러오는 중…"));
+});
+
+test("each installed agent picks the permission mode its sessions open in, from its own modes", () => {
+  const saved = [];
+  const rule = { key: "agents.permissionMode", kind: "perAgent", default: { antigravity: "auto" } };
+  const agents = [
+    { key: "antigravity", name: "Antigravity", modes: [{ value: "default", name: "Default" }, { value: "auto", name: "Auto", description: "Approve edits" }] },
+    { key: "codex", name: "Codex", modes: [] },
+  ];
+  const section = (over) => buildSettingsDialog(settings({
+    rules: [rule], agents, values: { "agents.permissionMode": { antigravity: "auto", codex: "agent" } },
+    save: (key, value) => saved.push([key, value]), ...over,
+  })).sections.find((s) => s.id === "agents");
+  const [agy, codex] = section().items;
+  assert.equal(agy.kind, "select");
+  assert.deepEqual(agy.options.map((o) => o.value), ["", "default", "auto"]);
+  assert.equal(agy.value, "auto");
+  agy.pick("");
+  assert.deepEqual(saved, [["agents.permissionMode", { antigravity: "" }]]);
+  // Modes not known yet: the value it has is still shown.
+  assert.deepEqual(codex.options.map((o) => o.value), ["", "agent"]);
+  // Before the backend's rules arrive there is no section.
+  assert.equal(section({ rules: [] }), undefined);
 });
 
 test("usage poll interval rows collapse when usage.autoPoll is off", () => {

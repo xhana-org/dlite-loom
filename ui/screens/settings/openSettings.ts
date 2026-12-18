@@ -9,7 +9,8 @@ import {
   watchInstall,
   type InstallWay,
 } from "../../shared/platform/install";
-import type { AppInstallContext } from "../../shared/interactions/dialogs";
+import type { AgentModes, AppInstallContext } from "../../shared/interactions/dialogs";
+import { ensureRegistry, registry } from "../session/state/agentRegistry";
 import {
   pushSubscribed,
   pushSupport,
@@ -119,9 +120,20 @@ async function testPush(desktop: boolean) {
   }
 }
 
+/** Installed agents with the `mode` choices each one's sessions last reported. */
+function agentModes(): AgentModes[] {
+  const known = registry();
+  return (known?.agents ?? []).filter((a) => a.installed).map((a) => ({
+    key: a.key,
+    name: a.name,
+    modes: (known?.options[a.key] ?? []).find((o) => o.category === "mode")?.choices ?? [],
+  }));
+}
+
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
 export function openSettings() {
   setFailure(() => "");
+  void ensureRegistry().catch(() => {});
   setResult(() => "");
   void readPush();
   if (!native) {
@@ -145,6 +157,7 @@ export function openSettings() {
           setFailure(() => "저장하지 못했어요. 잠시 뒤 다시 해 주세요."),
         );
       },
+      agents: agentModes(),
       notify: {
         desktop,
         support: support(),
