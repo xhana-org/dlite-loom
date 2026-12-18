@@ -1,7 +1,5 @@
 # Federated Subscription Architecture — v2
 
-**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST** C:\Users\Future\AppData\Roaming\xhana.dlightloom\published\default\SKILLs.yaml
-
 ## Preamble
 
 This document does not describe any specific project. Like Clean Architecture, FSD, or Event-Driven Architecture, it is a meta-architecture document defining a **discipline for folder, file, and role management** shared across projects.

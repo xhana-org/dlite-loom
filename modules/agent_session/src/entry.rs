@@ -1,7 +1,7 @@
 //! The conversation: what each turn holds, and how the agent's updates build it. One prompt is
 //! one turn: it opens when the prompt is sent and freezes when the agent's answer ends.
 
-use loom_contract::{ChatTurn, Content, Speaker, StopReason, TurnUsage};
+use loom_contract::{ChatTurn, Content, Speaker, StopReason, ToolTarget, TurnUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -24,8 +24,14 @@ pub enum AgentEntry {
     Thought { text: String },
     /// A content block other than text (an image, a resource), as the protocol writes it.
     Content { from: Source, block: Value },
-    /// A tool call: the protocol's tool call fields, later changes merged over the first.
-    Tool { id: String, call: Value },
+    /// A tool call: the protocol's tool call fields, later changes merged over the first,
+    /// plus its resolved target when it touches a known published/message/workspace root.
+    Tool {
+        id: String,
+        call: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<ToolTarget<String>>,
+    },
     /// The agent's plan entries, as the protocol writes them; the latest replaces the one before.
     Plan { entries: Value },
     /// The agent's own session could not be resumed and a new one began here: the agent does not
@@ -171,18 +177,30 @@ impl History {
         }
     }
 
-    /// A tool call starts, or what changed in it is merged over what it had.
-    pub fn tool(&mut self, id: &str, fields: &str) {
+    /// A tool call starts, or what changed in it is merged over what it had; returns the merged call.
+    pub fn tool(&mut self, id: &str, fields: &str, resolve: impl FnOnce(&Value) -> Option<ToolTarget<String>>) {
         let fields: Value = serde_json::from_str(fields).unwrap_or(Value::Null);
         let entries = &mut self.live().entries;
         let known = entries.iter_mut().rev().find_map(|e| match e {
-            AgentEntry::Tool { id: known, call } if known == id => Some(call),
+            AgentEntry::Tool { id: known, call, target } if known == id => Some((call, target)),
             _ => None,
         });
         match (known, fields) {
-            (Some(Value::Object(call)), Value::Object(change)) => call.extend(change),
-            (Some(call), fields) => *call = fields,
-            (None, call) => entries.push(AgentEntry::Tool { id: id.to_owned(), call }),
+            (Some((Value::Object(call), target)), Value::Object(change)) => {
+                call.extend(change);
+                let merged = Value::Object(call.clone());
+                if let Some(resolved) = resolve(&merged) {
+                    *target = Some(resolved);
+                }
+            }
+            (Some((call, target)), fields) => {
+                *call = fields;
+                *target = resolve(call);
+            }
+            (None, call) => {
+                let target = resolve(&call);
+                entries.push(AgentEntry::Tool { id: id.to_owned(), call, target });
+            }
         }
     }
 

@@ -4,7 +4,7 @@ import Clock from "@lucide/solid/icons/clock";
 import Copy from "@lucide/solid/icons/copy";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
-import type { AgentEntry, ToolCall, ToolContent, TurnUsage } from "../../../services/agents";
+import type { AgentEntry, ToolCall, ToolContent, ToolTarget, TurnUsage } from "../../../services/agents";
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
 import { setting } from "../../../shared/state/settings";
 import { highlightMarkdownCodeBlocks } from "../../../shared/codeHighlight";
@@ -12,6 +12,7 @@ import { originLabel } from "../labels";
 import { CodePreview } from "../preview/CodePreview";
 import { lineDiff } from "./diff";
 import { renderMarkdown } from "./markdown";
+import { formatToolEntry, isToolFolded, summarizeGroup, type ToolEntry, type ToolFoldPrefs } from "./toolFormat";
 import * as css from "./Message.css";
 
 const TOOL_STATUS: Record<string, string> = { pending: "대기", in_progress: "실행 중", completed: "완료", failed: "실패" };
@@ -69,6 +70,7 @@ export function Message(props: {
   entry: AgentEntry;
   live: boolean;
   releaseFold: (details: HTMLDetailsElement) => void;
+  toolFold?: ToolFoldPrefs;
   answered?: AnsweredStamp | null;
 }) {
   return <Switch>
@@ -85,11 +87,20 @@ export function Message(props: {
     </Match>
     <Match when={props.entry.kind === "message" && props.entry}>{entry => <Reply text={entry().text} live={props.live} />}</Match>
     <Match when={props.entry.kind === "thought" && props.entry}>{entry =>
-      <Fold release={props.releaseFold} kind="thought" open={false} summary={<span>생각</span>}>
-        <div class={css.markdown} innerHTML={renderMarkdown(entry().text)} />
-      </Fold>}
+      <Show when={setting("chat.foldThought")} fallback={
+        <article class={css.message} data-kind="thought">
+          <div class={css.unfoldedHead}><span class={css.toolTitle}>생각</span></div>
+          <div class={css.children}><div class={css.markdown} innerHTML={renderMarkdown(entry().text)} /></div>
+        </article>
+      }>
+        <Fold release={props.releaseFold} kind="thought" open={false} summary={<span class={css.toolTitle}>생각</span>}>
+          <div class={css.markdown} innerHTML={renderMarkdown(entry().text)} />
+        </Fold>
+      </Show>}
     </Match>
-    <Match when={props.entry.kind === "tool" && props.entry}>{entry => <Tool call={entry().call} release={props.releaseFold} />}</Match>
+    <Match when={props.entry.kind === "tool" && props.entry}>{entry =>
+      <Tool call={entry().call} target={entry().target} folded={isToolFolded(entry().call.kind, props.toolFold)} release={props.releaseFold} />}
+    </Match>
     <Match when={props.entry.kind === "plan" && props.entry}>{entry =>
       <article class={css.message} data-kind="plan">
         <ol class={css.plan} aria-label="에이전트 계획">
@@ -200,17 +211,46 @@ function Fold(props: { kind: string; open: boolean; summary: unknown; children: 
   </article>;
 }
 
-/** A tool call: its state and title; open, what it changed, returned and touched. */
-function Tool(props: { call: ToolCall; release: (details: HTMLDetailsElement) => void }) {
-  const status = () => props.call.status ?? "pending";
-  return <Fold kind="tool" open={false} release={props.release} summary={
+/** Consecutive foldable tool calls bundled into one collapsible row. */
+export function ActivityGroup(props: {
+  entries: ToolEntry[];
+  live: boolean;
+  releaseFold: (details: HTMLDetailsElement) => void;
+}) {
+  const summary = createMemo(() => summarizeGroup(props.entries), { name: "Message.groupSummary" });
+  return <Fold kind="group" open={false} release={props.releaseFold} summary={
     <span class={css.tool}>
-      <span class={css.toolState} data-status={status()}>{TOOL_STATUS[status()] ?? status()}</span>
-      <span class={css.toolTitle}>{props.call.title || props.call.name || "도구 호출"}</span>
-      <Show when={props.call.kind}><span class={css.toolKind}>{props.call.kind}</span></Show>
+      <span class={css.toolState} data-status={summary().status}>{summary().statusLabel}</span>
+      <span class={css.toolTitle}>{summary().title}</span>
+      <span class={css.toolKind}>{summary().count}건</span>
     </span>}>
-    <ToolDetail call={props.call} />
+    <For each={props.entries} keyed={false}>{item =>
+      <Message entry={item()} live={props.live} releaseFold={props.releaseFold} />}
+    </For>
   </Fold>;
+}
+
+/** A tool call: folded by default, or rendered directly unfolded when its kind is an exception. */
+function Tool(props: { call: ToolCall; target?: ToolTarget; folded: boolean; release: (details: HTMLDetailsElement) => void }) {
+  const status = () => props.call.status ?? "pending";
+  const formatted = () => formatToolEntry(props.call, props.target);
+  const head = () => <span class={css.tool}>
+    <span class={css.toolState} data-status={status()}>{TOOL_STATUS[status()] ?? status()}</span>
+    <span class={css.toolTitle} title={formatted().rawTitle !== formatted().title ? formatted().rawTitle : undefined}>
+      {formatted().title}
+    </span>
+    <Show when={props.call.kind}><span class={css.toolKind}>{props.call.kind}</span></Show>
+  </span>;
+  return <Show when={props.folded} fallback={
+    <article class={css.message} data-kind="tool">
+      <div class={css.unfoldedHead}>{head()}</div>
+      <div class={css.children}><ToolDetail call={props.call} /></div>
+    </article>
+  }>
+    <Fold kind="tool" open={false} release={props.release} summary={head()}>
+      <ToolDetail call={props.call} />
+    </Fold>
+  </Show>;
 }
 
 /** What a tool call touches, changes and returns, as the feed and a permission request show it. */

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentProblem } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
@@ -8,8 +8,9 @@ import { animation as timing } from "../../../shared/tokens/theme.css";
 import { originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
 import { Composer } from "./Composer";
-import { Message, type AnsweredStamp } from "./Message";
+import { ActivityGroup, Message, type AnsweredStamp } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
+import { groupEntries, type ToolFoldPrefs } from "./toolFormat";
 import * as css from "./ChatView.css";
 
 const WARN_AFTER_MS = 5 * 60_000;
@@ -73,7 +74,7 @@ export function ChatView() {
   }
 
   function animateFold(details: HTMLDetailsElement, opening: boolean) {
-    const summary = details.querySelector("summary")!;
+    const summary = details.querySelector(":scope > summary")!;
     const body = details.lastElementChild as HTMLElement;
     const start = details.getBoundingClientRect().height;
     folds.get(details)?.cancel();
@@ -105,6 +106,7 @@ export function ChatView() {
     const summary = e.target instanceof Element ? e.target.closest("summary") : null;
     const details = summary?.parentElement;
     if (e.defaultPrevented || !(details instanceof HTMLDetailsElement) || (e.target as Element).closest("[data-link]")) return;
+    if (window.getSelection()?.toString()) return;
     e.preventDefault();
     animateFold(details, details.dataset.closing === "true" || !details.open);
   }
@@ -179,6 +181,13 @@ export function ChatView() {
     return err && typeof err === "object" && "rate_limited" in err ? err.rate_limited : null;
   };
   const problem = createMemo(() => problemText(status()?.error, agentName()), { name: "ChatView.problem" });
+  const toolFold = createMemo<ToolFoldPrefs>(() => ({
+    read: setting("chat.foldRead"),
+    search: setting("chat.foldSearch"),
+    edit: setting("chat.foldEdit"),
+    execute: setting("chat.foldExecute"),
+    other: setting("chat.foldOther"),
+  }), { name: "ChatView.toolFold" });
   const metrics = () => status()?.metrics;
   const elapsed = () => {
     const sent = metrics()?.sent_ms;
@@ -227,18 +236,36 @@ export function ChatView() {
     <div class={css.feed} ref={feed} hidden={chat.centered()} onContextMenu={outputMenu}>
       <For each={chat.turns()} keyed={turn => turn.id}>{(turn, index) =>
         <section class={css.turn} data-frozen>
-          <For each={turn().entries} keyed={false}>{entry =>
-            <Message entry={entry()} live={false} releaseFold={releaseFold}
-              answered={!chat.running() && !chat.live() && index() === chat.turns().length - 1 ? answered() : null} />}
-          </For>
+          <For each={groupEntries(turn().entries, toolFold())} keyed={false}>{item => {
+            const grouped = () => { const v = item(); return v.kind === "group" ? v.entries : null; };
+            const single = () => { const v = item(); return v.kind === "entry" ? v.entry : null; };
+            return <Switch>
+              <Match when={grouped()}>{entries =>
+                <ActivityGroup entries={entries()} live={false} releaseFold={releaseFold} />}
+              </Match>
+              <Match when={single()}>{entry =>
+                <Message entry={entry()} live={false} releaseFold={releaseFold} toolFold={toolFold()}
+                  answered={!chat.running() && !chat.live() && index() === chat.turns().length - 1 ? answered() : null} />}
+              </Match>
+            </Switch>;
+          }}</For>
         </section>}
       </For>
       <Show when={chat.live()}>{turn =>
         <section class={css.turn}>
-          <For each={turn().entries} keyed={false}>{entry =>
-            <Message entry={entry()} live releaseFold={releaseFold}
-              answered={!chat.running() ? answered() : null} />}
-          </For>
+          <For each={groupEntries(turn().entries, toolFold())} keyed={false}>{item => {
+            const grouped = () => { const v = item(); return v.kind === "group" ? v.entries : null; };
+            const single = () => { const v = item(); return v.kind === "entry" ? v.entry : null; };
+            return <Switch>
+              <Match when={grouped()}>{entries =>
+                <ActivityGroup entries={entries()} live releaseFold={releaseFold} />}
+              </Match>
+              <Match when={single()}>{entry =>
+                <Message entry={entry()} live releaseFold={releaseFold} toolFold={toolFold()}
+                  answered={!chat.running() ? answered() : null} />}
+              </Match>
+            </Switch>;
+          }}</For>
         </section>}
       </Show>
       <Show when={status()?.state === "running" || status()?.state === "starting"}>

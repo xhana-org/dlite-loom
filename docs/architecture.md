@@ -38,6 +38,7 @@
 | `FileProbe` | `loom_file` | 로컬 파일 존재 여부 및 속성 조회 |
 | `BundleFile` | `skill_bake` | 내보내기 출력 상대 경로와 완성된 바이트 쌍 |
 | `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}. 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
+| `PublishedManifest` · `ToolTarget` | `skill_bake` · `agent_session` | 프리셋별 발행 문서 경로 인덱스(`manifests/<preset>.json`, 발행 폴더 외부 저장으로 에이전트 탐색 오염 차단: `docs`·`project_docs`·`message_dir`)와 ACP 도구 호출의 구조화 대상(`ToolTarget`: 영문 키+파라미터만 발행, 표시 문구는 UI 소유) |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
 | `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋 |
@@ -103,6 +104,7 @@
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 에이전트 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
 | 6-5 | `agent_session → Wiring(skill_bake)` | `published/<preset>/xhana.json`을 보낼 때마다 읽어 역할 관계와 왕복 한도 판정 |
+| 6-5 | `agent_session → PublishedManifest(skill_bake)` | `manifests/<preset>.json`을 mtime 캐시로 구독해 ACP 도구 호출 경로를 알려진 OS 루트(`published_root`·`message_dir`·`directory`)와 리터럴 prefix 매칭으로 `ToolTarget` 해석 |
 | 6-6 | `app/host/src/xhana.rs → agent_session + loom_workspace` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. `agent_open`·`agent_close_seat`는 허용 판정 → 세션 시작·종료 → 배치 변경(`Revision::change`, `Layout::add_worker`·`remove_tab`) → `workspaces-changed` |
 | 6-6 | `app → AcpRuntime + AppData + loom_file` | `agent_registry`(에이전트별 설치 여부·설치 명령·사용자 추가 여부 + 마지막 옵션), `agent_add`(프로바이더 한 단어 = 어댑터 실행 파일, 저장 후 즉시 반영) |
 | 6-6 | `app → loom_file::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.loom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |

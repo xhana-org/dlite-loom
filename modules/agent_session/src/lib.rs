@@ -12,6 +12,7 @@ mod entry;
 mod saved;
 mod store;
 mod talk;
+mod target;
 #[cfg(test)]
 mod tests;
 
@@ -348,7 +349,7 @@ where
             inner.generation += 1;
             inner.history.clear();
             inner.meta = Meta { epoch: inner.history.epoch, ..meta };
-            let fresh = Inner::new(inner.meta.clone(), std::mem::take(&mut inner.history), inner.saved.take());
+            let fresh = Inner::new(inner.meta.clone(), std::mem::take(&mut inner.history), inner.saved.take(), self.root.clone());
             let generation = inner.generation;
             *inner = Inner { generation, seq: inner.seq, unsent: std::mem::take(&mut inner.unsent), ..fresh };
             inner.options = lock(&self.cache.saved).options.get(agent).cloned().unwrap_or_default();
@@ -701,10 +702,11 @@ struct Inner<H> {
     queue: VecDeque<Prompt>,
     unsent: Unsent,
     metrics: Metrics,
+    resolver: target::Resolver,
 }
 
 impl<H> Inner<H> {
-    fn new(meta: Meta, history: History, saved: Option<Saved>) -> Self {
+    fn new(meta: Meta, history: History, saved: Option<Saved>, root: PathBuf) -> Self {
         Self {
             generation: 0,
             seq: 1,
@@ -731,6 +733,7 @@ impl<H> Inner<H> {
             queue: VecDeque::new(),
             unsent: Unsent::default(),
             metrics: Metrics::default(),
+            resolver: target::Resolver::new(root),
         }
     }
 
@@ -875,7 +878,7 @@ impl<H> Inner<H> {
 
 impl<H: Send + Sync + 'static> Shared<H> {
     fn new<R: AgentRuntime<Handle = H>>(tab: &str, sessions: &Sessions<R>, meta: Meta, history: History) -> Arc<Self> {
-        let inner = Inner::new(meta, history, None);
+        let inner = Inner::new(meta, history, None, sessions.root.clone());
         let first = Published {
             epoch: inner.history.epoch,
             turns: inner.history.turns.clone(),
@@ -1011,7 +1014,10 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     inner.keep_pending(false);
                 }
                 AgentUpdate::Tool { id, fields, .. } if conversation => {
-                    inner.history.tool(id, fields);
+                    let workspace = inner.meta.directory.clone();
+                    let seat_preset = inner.meta.seat.as_ref().map(|s| s.preset.clone());
+                    let resolver = &mut inner.resolver;
+                    inner.history.tool(id, fields, |call| resolver.resolve(call, &workspace, seat_preset.as_deref()));
                     inner.keep_pending(false);
                 }
                 AgentUpdate::Plan(entries) if conversation => {

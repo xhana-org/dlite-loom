@@ -10,6 +10,12 @@ export type SettingValues = {
   "chat.showOutputTokens": boolean;
   "chat.showCacheHit": boolean;
   "chat.showTimestamp": boolean;
+  "chat.foldThought": boolean;
+  "chat.foldRead": boolean;
+  "chat.foldSearch": boolean;
+  "chat.foldEdit": boolean;
+  "chat.foldExecute": boolean;
+  "chat.foldOther": boolean;
   "links.webInBrowser": boolean;
   "usage.showUsed": boolean;
   "usage.autoPoll": boolean;

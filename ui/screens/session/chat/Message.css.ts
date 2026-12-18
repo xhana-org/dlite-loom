@@ -28,9 +28,10 @@ export const message = style({
       background: color.surface,
       border: `${stroke[1]} solid ${tint(color.accent, 40)}`,
     },
-    "&[data-kind=thought], &[data-kind=tool]": {
-      marginBlock: space[1.5],
-      fontSize: font.size.sm,
+    "&[data-kind=thought], &[data-kind=tool], &[data-kind=group], &[data-kind=plan], &[data-kind=content]": {
+      marginBlock: space[1],
+      fontSize: font.size.xs,
+      lineHeight: 1.45,
     },
     "&[data-kind=thought]": { color: color.textMuted },
   },
@@ -38,9 +39,24 @@ export const message = style({
 
 globalStyle(message + " details", { overflow: "clip" });
 globalStyle(message + " summary", {
+  display: "flex",
+  alignItems: "baseline",
+  gap: space[1.5],
   cursor: "pointer",
   fontWeight: font.weight.medium,
-  overflowWrap: "anywhere",
+  listStyle: "none",
+});
+globalStyle(`${message} summary::-webkit-details-marker`, { display: "none" });
+globalStyle(`${message} summary::before`, {
+  content: '"▸"',
+  display: "inline-block",
+  flexShrink: 0,
+  width: "0.85em",
+  color: color.textMuted,
+  transition: `transform ${motion.duration.fast} ${motion.ease.standard}`,
+});
+globalStyle(`${message} details[open]:not([data-closing]) > summary::before`, {
+  transform: "rotate(90deg)",
 });
 
 export const content = style({
@@ -50,10 +66,13 @@ export const content = style({
 });
 
 export const children = style({
-  marginTop: space[1.5],
-  paddingLeft: space[3.5],
+  marginTop: space[1],
+  paddingLeft: space[3],
   borderLeft: border,
   minWidth: 0,
+});
+globalStyle(`${children} ${message}`, {
+  marginBlock: space[0.5],
 });
 
 /** A reply's Markdown: prose, lists, tables and code as the agent wrote them. */
@@ -188,18 +207,34 @@ export const code = style({
   background: color.surface,
 });
 
-export const tool = style({ display: "inline-flex", alignItems: "baseline", gap: space[2], minWidth: 0 });
+export const tool = style({ display: "flex", flex: "1 1 auto", alignItems: "baseline", gap: space[1.5], minWidth: 0 });
+export const unfoldedHead = style({ display: "flex", alignItems: "baseline", gap: space[1.5], fontWeight: font.weight.medium });
 export const toolState = style({
   flexShrink: 0,
+  whiteSpace: "nowrap",
   fontSize: font.size.xs,
   color: color.textMuted,
   selectors: {
     "&[data-status=in_progress], &[data-status=pending]": { color: color.accent },
+    "&[data-status=partial]": { color: color.gold },
     "&[data-status=failed]": { color: color.danger },
   },
 });
-export const toolTitle = style({ overflowWrap: "anywhere" });
-export const toolKind = style({ flexShrink: 0, fontSize: font.size.xs, fontWeight: font.weight.normal, color: color.textMuted });
+export const toolTitle = style({
+  flex: "0 1 auto",
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+globalStyle(`${message} details[open] > summary ${toolTitle}, ${unfoldedHead} ${toolTitle}`, {
+  whiteSpace: "normal",
+  overflowWrap: "anywhere",
+});
+globalStyle(`${message}[data-kind=thought] ${markdown} :is(h1, h2, h3, h4), ${message}[data-kind=thought] ${markdown} code`, {
+  fontSize: font.size.xs,
+});
+export const toolKind = style({ flexShrink: 0, whiteSpace: "nowrap", fontSize: font.size.xs, fontWeight: font.weight.normal, color: color.textMuted });
 
 export const diff = style({ margin: `${space[1]} 0` });
 globalStyle(`${diff} figcaption`, { fontFamily: font.family.mono, fontSize: font.size.xs, color: mdToken.link, cursor: "pointer" });
@@ -228,7 +263,7 @@ globalStyle(`${files} [data-link]:hover`, {
   borderColor: tint(mdToken.link, 55),
 });
 
-export const plan = style({ margin: 0, paddingLeft: space[5], fontSize: font.size.sm });
+export const plan = style({ margin: 0, paddingLeft: space[5], fontSize: font.size.xs });
 globalStyle(`${plan} [data-status=completed]`, { color: color.textMuted, textDecoration: "line-through" });
 globalStyle(`${plan} [data-status=in_progress]`, { color: color.accent, fontWeight: font.weight.medium });
 
@@ -245,7 +280,7 @@ export const divider = style({
   fontSize: font.size.xs,
   color: color.textMuted,
 });
-globalStyle(`${divider} strong`, { color: color.text, fontSize: font.size.sm });
+globalStyle(`${divider} strong`, { color: color.text, fontSize: font.size.xs });
 
 /** How a turn ended: muted, under its answer. */
 export const end = style({

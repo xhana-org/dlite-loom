@@ -18,7 +18,7 @@ mod slots;
 mod wiring;
 
 pub use brief::brief;
-pub use bundle::{ExportPlan, export_bundle, plan_export, publish_entries};
+pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Project};

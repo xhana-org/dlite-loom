@@ -29,6 +29,64 @@ pub const WIRING_FILE: &str = "xhana.json";
 pub const ROUND_TRIPS: u8 = 5;
 pub const MAX_ROUND_TRIPS: u8 = 100;
 
+/// Kind of a document in a preset's published manifest. Owner: `skill_bake`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum DocKind {
+    Entry,
+    Role,
+    Agent,
+    Skill,
+    Docs,
+    Script,
+    Wiring,
+}
+
+/// One baked or referenced document in a preset's published manifest. Owner: `skill_bake`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PublishedDoc<S> {
+    pub kind: DocKind,
+    pub name: S,
+}
+
+/// Published path-to-document index for a preset, stored outside its published folder so agents
+/// scanning skills never ingest it. Owner: `skill_bake`.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PublishedManifest<Map, P> {
+    /// Relative path inside `published/<preset>/` (forward slashes, lowercase key) → document info.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub docs: Map,
+    /// Relative path inside the workspace root (for `Docs` nodes) → document info.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub project_docs: Map,
+    /// Custom inter-agent message folder configured by the project, if any.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub message_dir: Option<P>,
+}
+
+/// Structured target of an ACP tool call, resolved once by `agent_session` from known OS roots
+/// and the preset's [`PublishedManifest`]. Emits stable keys + parameters only; UI owns copy.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(tag = "scope", rename_all = "snake_case"))]
+pub enum ToolTarget<S> {
+    /// The preset's published skills folder itself.
+    PublishedRoot { preset: S },
+    /// A baked document matched in the preset's manifest.
+    PublishedDoc { preset: S, doc_kind: DocKind, name: S, rel: S },
+    /// A path under a preset's published folder not listed in its manifest.
+    PublishedPath { preset: S, rel: S },
+    /// An inter-agent message file in the message folder.
+    Message { rel: S },
+    /// A `Docs` node referenced from the workspace project.
+    WorkspaceDoc { name: S, rel: S },
+    /// Any other file or folder inside the session's workspace.
+    WorkspacePath { rel: S },
+}
+
 pub trait Shell: Sized {
     type Reader;
     type Writer;
@@ -836,6 +894,18 @@ pub struct ChatSettings {
     /// `chat.showTimestamp`: show completion time under every agent response (the last response's
     /// time is always shown).
     pub show_timestamp: bool,
+    /// `chat.foldThought`: collapse agent thoughts instead of showing them inline.
+    pub fold_thought: bool,
+    /// `chat.foldRead`: group and collapse read tool calls.
+    pub fold_read: bool,
+    /// `chat.foldSearch`: group and collapse search tool calls.
+    pub fold_search: bool,
+    /// `chat.foldEdit`: group and collapse edit tool calls.
+    pub fold_edit: bool,
+    /// `chat.foldExecute`: group and collapse execute tool calls.
+    pub fold_execute: bool,
+    /// `chat.foldOther`: group and collapse other tool calls (delete, move, fetch, etc.).
+    pub fold_other: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

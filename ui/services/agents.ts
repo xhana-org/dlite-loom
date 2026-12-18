@@ -10,7 +10,7 @@ export type AgentEntry =
   | { kind:"message"; text:string }
   | { kind:"thought"; text:string }
   | { kind:"content"; from:"user"|"agent"|"thought"; block:Record<string, unknown> }
-  | { kind:"tool"; id:string; call:ToolCall }
+  | { kind:"tool"; id:string; call:ToolCall; target?:ToolTarget }
   | { kind:"plan"; entries:PlanEntry[] }
   /** The agent's own session could not be resumed: a new one began here, without the turns above. */
   | { kind:"new_session" }
@@ -24,6 +24,14 @@ export type ToolContent =
   | { type:"content"; content:{ type:string; text?:string; [key:string]:unknown } }
   | { type:"diff"; path:string; oldText?:string|null; newText:string }
   | { type:"terminal"; terminalId:string };
+export type DocKind = "entry"|"role"|"agent"|"skill"|"docs"|"script"|"wiring";
+export type ToolTarget =
+  | { scope:"published_root"; preset:string }
+  | { scope:"published_doc"; preset:string; doc_kind:DocKind; name:string; rel:string }
+  | { scope:"published_path"; preset:string; rel:string }
+  | { scope:"message"; rel:string }
+  | { scope:"workspace_doc"; name:string; rel:string }
+  | { scope:"workspace_path"; rel:string };
 export type ToolCall = {
   title?:string; kind?:string; status?:ToolStatus; name?:string;
   content?:ToolContent[]; locations?:{ path:string; line?:number }[];

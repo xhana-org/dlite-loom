@@ -80,6 +80,42 @@ export const GROUPS: Group[] = [
         hint: "각 응답 아래에 응답 시각 표시",
       },
       {
+        key: "chat.foldThought",
+        label: "생각 표시",
+        choices: ["펼치기", "접기"],
+        hint: "에이전트의 생각 과정을 접어서 표시하거나 바로 펼침",
+      },
+      {
+        key: "chat.foldRead",
+        label: "읽기 도구",
+        choices: ["펼치기", "접기"],
+        hint: "파일·스킬 읽기 도구 호출을 묶어 접거나 예외로 바로 펼침",
+      },
+      {
+        key: "chat.foldSearch",
+        label: "검색 도구",
+        choices: ["펼치기", "접기"],
+        hint: "파일·내용 검색 도구 호출을 묶어 접거나 예외로 바로 펼침",
+      },
+      {
+        key: "chat.foldEdit",
+        label: "수정 도구",
+        choices: ["펼치기", "접기"],
+        hint: "파일 수정·diff 도구 호출을 묶어 접거나 예외로 바로 펼침",
+      },
+      {
+        key: "chat.foldExecute",
+        label: "실행 도구",
+        choices: ["펼치기", "접기"],
+        hint: "명령 실행 도구 호출을 묶어 접거나 예외로 바로 펼침",
+      },
+      {
+        key: "chat.foldOther",
+        label: "기타 도구",
+        choices: ["펼치기", "접기"],
+        hint: "삭제·이동·요청 등 기타 도구 호출을 묶어 접거나 예외로 바로 펼침",
+      },
+      {
         key: "links.webInBrowser",
         label: "웹 링크 열기",
         choices: ["미리보기", "브라우저"],

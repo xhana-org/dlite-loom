@@ -495,6 +495,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: SavePreset = args(a)?;
             let source = core.data().preset_source(&a.key);
             let published = core.data().preset_published(&a.key);
+            let manifest = core.data().preset_manifest(&a.key);
             // The source is kept whenever its schema holds; the published skills follow only a clean bake.
             // A schema error names where it is, so the editor can say what could not be saved.
             a.preset.validate().map_err(|e| json!(e))?;
@@ -503,6 +504,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 loom_file::write_project(&source, skill_bake::VERSION, &a.preset)?;
                 if let Ok(files) = skill_bake::publish_entries(&a.preset) {
                     loom_file::write_published(&published, files)?;
+                    loom_file::write_app_json(&manifest, &skill_bake::publish_manifest(&a.preset))?;
                     publishable = true;
                 }
                 Ok(())

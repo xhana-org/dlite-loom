@@ -75,7 +75,7 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         };
         let reference = crate::graph_rules().references(p, e);
         if outgoing && reference {
-            let path = peer.path.display().to_string();
+            let path = relative_path(&node.path, &peer.path);
             if peer.kind != "Role" {
                 slots.references.push(Listed::of(document(peer, path), peer));
             } else if let Some(role) = role(peer, path, &mut role_keys) {
@@ -96,7 +96,7 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
     for (i, id) in node.docked.iter().enumerate() {
         match p.node(id) {
             Some(skill) if is_skill(&skill.kind) => {
-                let path = node.skill_path(skill).display().to_string().replace('\\', "/");
+                let path = relative_path(&node.path, &node.skill_path(skill));
                 slots.references.push(Listed::of(document(skill, path), skill));
             }
             // A project document, listed by its path from the project root; nothing is written for it.
@@ -114,6 +114,30 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         .map(|Instruction { kind, text, target }| Listed { entry: Entry::Instruction(text), target, kind: Some(kind.to_owned()) })
         .collect();
     slots
+}
+
+/// Relative path from `from_file`'s folder to `to_file` (forward slashes), so an agent reading
+/// `from_file` resolves references inside the published bundle without guessing parent folders.
+fn relative_path(from_file: &Path, to_file: &Path) -> String {
+    let from_dir: Vec<_> = from_file
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .filter_map(|c| match c { Component::Normal(s) => Some(s), _ => None })
+        .collect();
+    let to_parts: Vec<_> = to_file
+        .components()
+        .filter_map(|c| match c { Component::Normal(s) => Some(s), _ => None })
+        .collect();
+    let common = from_dir.iter().zip(to_parts.iter()).take_while(|(a, b)| a == b).count();
+    let mut out = Vec::with_capacity(from_dir.len() - common + to_parts.len() - common);
+    for _ in common..from_dir.len() {
+        out.push("..".to_owned());
+    }
+    for part in &to_parts[common..] {
+        out.push(part.to_string_lossy().into_owned());
+    }
+    out.join("/")
 }
 
 /// A path inside the project, written with `/`: relative, not empty, never leaving the project root.
@@ -156,7 +180,7 @@ fn talk(p: &Project, node: &Node, peer: &Node, outgoing: bool) -> Entry {
     let description = if outgoing { peer.description.trim() } else { "" };
     Entry::Peer {
         peer: PeerName::of(peer),
-        path: peer.path.display().to_string(),
+        path: relative_path(&node.path, &peer.path),
         description: description.to_owned(),
         lang: message_language(node).to_owned(),
         format: message_format(p, node),

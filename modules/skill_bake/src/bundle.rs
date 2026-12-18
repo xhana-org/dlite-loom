@@ -2,11 +2,38 @@ use crate::model::is_skill;
 use crate::output::Issue;
 use crate::{Document, bake};
 use icu_normalizer::ComposingNormalizerBorrowed;
+use loom_contract::{DocKind, PublishedDoc, PublishedManifest};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
     path::{Component, Path, PathBuf},
 };
+
+pub type Manifest = PublishedManifest<BTreeMap<String, PublishedDoc<String>>, PathBuf>;
+
+fn norm_rel_key(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('\\', "/")
+        .trim_start_matches('/')
+        .to_lowercase()
+}
+
+fn doc_kind(kind: &str) -> DocKind {
+    match kind {
+        "Entry" => DocKind::Entry,
+        "Role" => DocKind::Role,
+        "Agent" => DocKind::Agent,
+        "Docs" => DocKind::Docs,
+        "Script" => DocKind::Script,
+        _ => DocKind::Skill,
+    }
+}
+
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
 
 #[derive(Serialize)]
 pub struct ExportPlan {
@@ -190,6 +217,55 @@ pub fn plan_export(data: &Document) -> ExportPlan {
         data.check().err()
     };
     ExportPlan { entries, error }
+}
+
+/// Builds the path-to-document manifest for a preset from the exact same export plan.
+pub fn publish_manifest(data: &Document) -> Manifest {
+    let plan = plan_export(data);
+    let mut docs = BTreeMap::new();
+    for entry in plan.entries.iter().filter(|e| !e.dataset) {
+        let key = norm_rel_key(&entry.path);
+        if key.is_empty() {
+            continue;
+        }
+        let doc = if entry.script {
+            PublishedDoc { kind: DocKind::Script, name: file_label(&entry.path) }
+        } else if let Some(node) = data.project.node(&entry.id) {
+            let name = if node.name.trim().is_empty() {
+                file_label(&entry.path)
+            } else {
+                node.name.trim().to_owned()
+            };
+            PublishedDoc { kind: doc_kind(&node.kind), name }
+        } else {
+            continue;
+        };
+        docs.insert(key, doc);
+    }
+    docs.insert(
+        loom_contract::WIRING_FILE.to_lowercase(),
+        PublishedDoc { kind: DocKind::Wiring, name: loom_contract::WIRING_FILE.to_owned() },
+    );
+
+    let mut project_docs = BTreeMap::new();
+    for node in data.project.nodes.iter().filter(|n| n.kind == "Docs") {
+        let key = norm_rel_key(&node.path);
+        if key.is_empty() {
+            continue;
+        }
+        let name = if node.name.trim().is_empty() {
+            file_label(&node.path)
+        } else {
+            node.name.trim().to_owned()
+        };
+        project_docs.insert(key, PublishedDoc { kind: DocKind::Docs, name });
+    }
+
+    PublishedManifest {
+        docs,
+        project_docs,
+        message_dir: data.project.message_directory.clone(),
+    }
 }
 
 pub fn publish_entries(

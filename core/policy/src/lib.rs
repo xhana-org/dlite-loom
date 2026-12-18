@@ -12,7 +12,7 @@ use std::sync::Mutex;
 /// Format version written to settings.json. Bump it together with a step in `migrate`.
 pub const VERSION: u64 = 1;
 
-/// Lines an agent session's chat history keeps (default 5000).
+/// Lines an agent session's chat history keeps (default 20000).
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";
 /// Show input token count under each agent response (default true).
 pub const CHAT_SHOW_INPUT_TOKENS: &str = "chat.showInputTokens";
@@ -22,6 +22,18 @@ pub const CHAT_SHOW_OUTPUT_TOKENS: &str = "chat.showOutputTokens";
 pub const CHAT_SHOW_CACHE_HIT: &str = "chat.showCacheHit";
 /// Show completion timestamp under every agent response (default false; last response always shown).
 pub const CHAT_SHOW_TIMESTAMP: &str = "chat.showTimestamp";
+/// Collapse agent thoughts instead of showing them inline (default true).
+pub const CHAT_FOLD_THOUGHT: &str = "chat.foldThought";
+/// Group and collapse read tool calls (default true).
+pub const CHAT_FOLD_READ: &str = "chat.foldRead";
+/// Group and collapse search tool calls (default true).
+pub const CHAT_FOLD_SEARCH: &str = "chat.foldSearch";
+/// Group and collapse edit tool calls (default true).
+pub const CHAT_FOLD_EDIT: &str = "chat.foldEdit";
+/// Group and collapse execute tool calls (default true).
+pub const CHAT_FOLD_EXECUTE: &str = "chat.foldExecute";
+/// Group and collapse other tool calls (default true).
+pub const CHAT_FOLD_OTHER: &str = "chat.foldOther";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";
 /// Automatically poll agent quota on a schedule (default true).
@@ -71,11 +83,17 @@ pub const KEYS: &[Key] = &[
     Key { key: TEXT_SIZE, kind: Kind::Count { min: 0, max: 3, default: 1 } },
     Key { key: HIGH_CONTRAST, kind: Kind::Toggle { default: false } },
     Key { key: REDUCE_MOTION, kind: Kind::Toggle { default: false } },
-    Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 5_000 } },
+    Key { key: CHAT_HISTORY_LINES, kind: Kind::Count { min: 500, max: 100_000, default: 20_000 } },
     Key { key: CHAT_SHOW_INPUT_TOKENS, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_OUTPUT_TOKENS, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_CACHE_HIT, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_SHOW_TIMESTAMP, kind: Kind::Toggle { default: false } },
+    Key { key: CHAT_FOLD_THOUGHT, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_FOLD_READ, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_FOLD_SEARCH, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_FOLD_EDIT, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_FOLD_EXECUTE, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_FOLD_OTHER, kind: Kind::Toggle { default: true } },
     Key { key: LINKS_WEB_IN_BROWSER, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
@@ -190,6 +208,12 @@ fn typed(values: &Map<String, Value>) -> Settings {
             show_output_tokens: toggle(values, CHAT_SHOW_OUTPUT_TOKENS),
             show_cache_hit: toggle(values, CHAT_SHOW_CACHE_HIT),
             show_timestamp: toggle(values, CHAT_SHOW_TIMESTAMP),
+            fold_thought: toggle(values, CHAT_FOLD_THOUGHT),
+            fold_read: toggle(values, CHAT_FOLD_READ),
+            fold_search: toggle(values, CHAT_FOLD_SEARCH),
+            fold_edit: toggle(values, CHAT_FOLD_EDIT),
+            fold_execute: toggle(values, CHAT_FOLD_EXECUTE),
+            fold_other: toggle(values, CHAT_FOLD_OTHER),
         },
         usage: UsageSettings {
             show_used: toggle(values, USAGE_SHOW_USED),
@@ -353,7 +377,7 @@ mod tests {
 
     #[test]
     fn defaults_when_missing_or_mistyped() {
-        assert_eq!(defaults().chat.history_lines, 5_000);
+        assert_eq!(defaults().chat.history_lines, 20_000);
         assert!(!defaults().usage.show_used);
         assert!(defaults().usage.auto_poll);
         assert_eq!(defaults().terminal, TerminalSettings { rows: 70, font_size: 14, line_height: 160 });
@@ -422,7 +446,7 @@ mod tests {
         let seen = Arc::new(AtomicU32::new(0));
         let sink = seen.clone();
         store.subscribe(move |s| sink.store(s.chat.history_lines, Ordering::SeqCst));
-        assert_eq!(seen.load(Ordering::SeqCst), 5_000);
+        assert_eq!(seen.load(Ordering::SeqCst), 20_000);
         store.edit(changes(json!({"chat.historyLines": 1234})), |_| Ok::<_, &str>(())).unwrap();
         assert_eq!(seen.load(Ordering::SeqCst), 1_234);
         store.load(Ok(json!({"chat": {"historyLines": 600}})), []);

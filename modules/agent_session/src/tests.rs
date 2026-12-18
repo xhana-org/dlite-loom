@@ -284,7 +284,7 @@ async fn a_new_session_applies_its_settings_then_sends_prompts_one_at_a_time() {
     assert_eq!(turns[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![], origin: Origin::User });
     assert_eq!(turns[0].entries[1], AgentEntry::Message { text: "re: a".into() });
     match &turns[0].entries[2] {
-        AgentEntry::Tool { id, call } => {
+        AgentEntry::Tool { id, call, .. } => {
             assert_eq!(id, "t1");
             assert_eq!((call["title"].as_str(), call["status"].as_str()), (Some("Read a.rs"), Some("completed")));
         }
