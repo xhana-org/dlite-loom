@@ -142,7 +142,7 @@ function Editor() {
     const project = w.capture().project;
     if (!project.nodes.some((n) => n.id === id)) return;
     try {
-      const next = await bake(project, id);
+      const next = await bake(project, w.state.lang, id);
       if (ticket !== revision || w.node?.id !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));

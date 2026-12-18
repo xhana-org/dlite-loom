@@ -17,6 +17,7 @@ function message(code: string) {
     case "BUSY": return "PC가 사용 중입니다. 잠시 후 다시 시도하세요.";
     case "VERSION": return "지원하지 않는 파일 버전입니다.";
     case "FORMAT": return "프로젝트 형식이 올바르지 않습니다.";
+    case "LANG": return "영어 문서에는 en 번역을 따로 둘 수 없습니다.";
     case "COMMENT": return "주석 줄과, 따옴표 없는 값의 맨 앞이나 공백·탭 뒤에 오는 '#'은 쓸 수 없습니다. 값을 큰따옴표로 감싸세요.";
     case "ID":
     case "REFERENCE": return "중복된 ID 또는 잘못된 참조가 있습니다.";

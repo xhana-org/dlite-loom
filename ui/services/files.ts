@@ -9,7 +9,7 @@ export const renameEntry = (path:string, newName:string) => call<string>("fs_ren
 export const deleteEntry = (path:string) => call<void>("fs_delete",{path});
 export const pasteEntry = (source:string, destDir:string, cut:boolean) => call<string>("fs_paste",{source,dest_dir:destDir,cut});
 
-/** A `.loom` document: `lang` is the user's language, the one `user_lang` words are written in. */
+/** A `.loom` document: `lang` is the user's language, the one every `text` is written in. */
 export type FileData = {
   lang: string;
   project: WireProject;

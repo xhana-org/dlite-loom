@@ -1,12 +1,12 @@
 use super::*;
 use serde_json::{Value, json};
 
-/// A fixture written with plain words, as a `.loom` holds them: every user-written field is `{en}`, and a
+/// A fixture written with plain words, as a `.loom` holds them: every user-written field is `{text}`, and a
 /// document is written in English.
 fn loom(mut v: Value) -> Value {
     fn wrap(v: &mut Value, key: &str) {
         if let Some(text) = v.get(key).and_then(Value::as_str).map(str::to_owned) {
-            v[key] = json!({"en": text});
+            v[key] = json!({"text": text});
         }
     }
     if v.get("project").is_some() && v.get("lang").is_none() {
@@ -60,7 +60,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
         "scripts": []
     })).unwrap();
 
-    let entry = bake(&project, "e");
+    let entry = bake(&project, "en", "e");
     assert!(entry.issues.is_empty());
     // Headings are keys; the document shows the locale's words for them.
     let word = |key: &str| locale().headings[key].clone();
@@ -74,7 +74,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
     assert_eq!(entry.slots["roles"].len(), 1);
     assert_eq!(entry.slots["references"].len(), 1);
 
-    let role = bake(&project, "r");
+    let role = bake(&project, "en", "r");
     assert!(role.issues.is_empty());
     assert!(role.text.starts_with("# 오케스트레이터\n\n## 역할\n\n요청을 수행한다."));
     assert!(!role.text.contains("## 사용 가능한 스킬"));
@@ -222,7 +222,7 @@ fn communication_carries_the_senders_own_language_and_format() {
     })).unwrap();
     let texts = |out: &Output, slot: &str| out.slots[slot].iter().map(|i| i.text.clone()).collect::<Vec<_>>().join("\n");
 
-    let worker = bake(&project, "worker");
+    let worker = bake(&project, "en", "worker");
     let talk = texts(&worker, "communication");
     let files = std::path::Path::new("messages").join("*.md").display().to_string();
     assert!(talk.contains(&format!("- Lead (lead)\n  - lang: Japanese\n  - format: `{files}`")), "{talk}");
@@ -232,9 +232,9 @@ fn communication_carries_the_senders_own_language_and_format() {
     assert!(!rules.contains("Japanese") && !rules.contains("messages"), "languages and formats live in communication only: {rules}");
 
     // One language for every peer; a node without one writes no language line.
-    let talk = texts(&bake(&project, "lead"), "communication");
+    let talk = texts(&bake(&project, "en", "lead"), "communication");
     assert!(talk.contains("- Worker\n  - lang: Korean") && talk.contains("- Other\n  - lang: Korean"), "{talk}");
-    let talk = texts(&bake(&project, "other"), "communication");
+    let talk = texts(&bake(&project, "en", "other"), "communication");
     assert!(talk.contains("- Lead (lead)\n  - format:") && !talk.contains("lang:"), "{talk}");
 }
 
@@ -256,7 +256,7 @@ fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
     })).unwrap();
     doc.validate().unwrap();
     for host in ["r", "s"] {
-        let out = bake(&doc.project, host);
+        let out = bake(&doc.project, "en", host);
         assert!(out.issues.is_empty(), "{host}");
         let refs: Vec<_> = out.slots["references"].iter().map(|i| i.text.clone()).collect();
         assert!(refs.iter().any(|t| t.contains("아키텍처") && t.contains("docs/architecture.md")), "{host}: {refs:?}");
@@ -268,7 +268,7 @@ fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
         let mut data = serde_json::to_value(&doc).unwrap();
         data["project"]["nodes"][3]["path"] = json!(path);
         let doc: Document = from(data).unwrap();
-        assert_eq!(bake(&doc.project, "r").issues.first().map(|i| i.code), Some("DOCS_PATH"), "{path:?}");
+        assert_eq!(bake(&doc.project, "en", "r").issues.first().map(|i| i.code), Some("DOCS_PATH"), "{path:?}");
     }
 }
 
@@ -346,22 +346,29 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
 }
 
 #[test]
-fn the_users_language_is_the_truth_and_english_is_what_bakes() {
+fn the_text_is_the_truth_and_english_is_what_bakes() {
     let doc = |lang: &str, name: Value| -> Document {
-        serde_json::from_value(json!({"lang": lang, "project": {"nodes": [{"id": "r", "kind": "Role", "key": "r", "path": "r.md", "name": name}]}, "serial": 0}))
+        serde_json::from_value(json!({"lang": lang, "project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": name}]}, "serial": 0}))
             .unwrap()
     };
-    assert!(doc("en", json!({"en": "Lead"})).validate().is_ok());
-    assert_eq!(doc("en", json!({"en": "Lead", "user_lang": "리드"})).check(), Err("LANG"), "an English file holds no second copy");
-    assert_eq!(doc("ko", json!({"en": "Lead"})).check(), Err("LANG"), "English never stands alone where the user writes another language");
-    assert!(doc("ko", json!({"en": "Lead", "user_lang": "리드"})).validate().is_ok());
-    assert_eq!(doc("xx", json!({"en": "Lead"})).check(), Err("FORMAT"), "a language with no locale");
-    let other_key = json!({"lang": "ko", "project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": {"ko": "리드"}}]}, "serial": 0});
-    assert!(serde_json::from_value::<Document>(other_key).is_err(), "the keys are en and user_lang only");
-    // Words the user changed wait for their English: the bake names the field and nothing publishes.
-    let waiting = doc("ko", json!({"user_lang": "리드"}));
+    let english = doc("en", json!({"text": "Lead"}));
+    english.validate().unwrap();
+    assert_eq!(bake(&english.project, "en", "r").issues.len(), 0);
+    assert_eq!(english.project.nodes[0].role_key(), "Lead", "an English file bakes its text");
+    assert_eq!(doc("en", json!({"text": "Lead", "en": "Lead"})).check(), Err("LANG"), "an English file holds no second copy");
+    let korean = doc("ko", json!({"text": "리드", "en": "Lead"}));
+    korean.validate().unwrap();
+    assert_eq!((korean.project.nodes[0].role_key(), korean.project.nodes[0].label().as_str()), ("Lead", "리드"));
+    assert_eq!(doc("ko", json!({"text": "", "en": "Lead"})).check(), Err("LANG"), "no English stands without its text");
+    assert_eq!(doc("xx", json!({"text": "Lead"})).check(), Err("FORMAT"), "a language with no locale");
+    for shape in [json!({"en": "Lead"}), json!({"text": "리드", "ko": "리드"})] {
+        let file = json!({"lang": "ko", "project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": shape}]}, "serial": 0});
+        assert!(serde_json::from_value::<Document>(file).is_err(), "text is always there, and the keys are text and en only");
+    }
+    // Text the user changed waits for its English: the bake names the field and nothing publishes, though it saves.
+    let waiting = doc("ko", json!({"text": "리드"}));
     waiting.validate().unwrap();
-    let baked = bake(&waiting.project, "r");
+    let baked = bake(&waiting.project, "ko", "r");
     assert_eq!((baked.issues[0].code, baked.issues[0].key.as_str()), ("EN", "name"));
     assert_eq!(publish_entries(&waiting).err(), Some("EN"));
 }

@@ -25,34 +25,29 @@ impl AutoSlot {
     }
 }
 
-/// Words a user writes, in two places: `en`, what bakes; `user_lang`, the same words in the file's `lang`,
-/// which is the truth when `lang` is not English. A missing `en` beside `user_lang` holds the bake back.
+/// Words a user writes: `text` in the file's `lang`, the truth, always there; `en`, its English bake,
+/// there only when `lang` is not English. A missing `en` in such a file holds the publish back.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Words {
+    pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub en: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user_lang: Option<String>,
 }
 
 impl Words {
-    /// What bakes: the English words, empty when there are none.
-    pub fn en(&self) -> &str {
-        self.en.as_deref().unwrap_or("")
+    /// What bakes: the English words where the file holds them, else the text itself.
+    pub fn baked(&self) -> &str {
+        self.en.as_deref().unwrap_or(&self.text)
     }
 
-    fn written(&self) -> bool {
-        self.user_lang.as_deref().is_some_and(|t| !t.trim().is_empty())
-    }
-
-    /// Words written in the user's language with no English yet: the bake has nothing to write.
-    pub fn untranslated(&self) -> bool {
-        self.written() && self.en.is_none()
+    /// Text with no English yet in a file not written in English: the publish waits for it.
+    pub fn untranslated(&self, english: bool) -> bool {
+        !english && !self.text.trim().is_empty() && self.en.as_deref().is_none_or(|t| t.trim().is_empty())
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.en.is_none() && self.user_lang.is_none()
+        self.text.is_empty() && self.en.is_none()
     }
 }
 
@@ -219,23 +214,18 @@ pub(crate) struct Node {
 impl Node {
     /// The key a role is addressed by: its own key, else its name.
     pub fn role_key(&self) -> &str {
-        if self.key.trim().is_empty() { self.name.en() } else { &self.key }
+        if self.key.trim().is_empty() { self.name.baked() } else { &self.key }
     }
 
-    /// The node as the user names it in messages: its name in their language, else in English, else its id.
+    /// The node as the user names it in messages: its name in their language, else its id.
     pub(crate) fn label(&self) -> String {
-        [self.name.user_lang.as_deref(), self.name.en.as_deref()]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .find(|t| !t.is_empty())
-            .unwrap_or(&self.id)
-            .to_owned()
+        let name = self.name.text.trim();
+        if name.is_empty() { self.id.clone() } else { name.to_owned() }
     }
 
     /// The node's name as it bakes, trimmed.
     pub(crate) fn title(&self) -> &str {
-        self.name.en().trim()
+        self.name.baked().trim()
     }
 
     /// Every field the user writes, by where it is, so a check can name the one that breaks.

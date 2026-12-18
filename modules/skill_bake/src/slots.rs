@@ -147,7 +147,7 @@ fn project_path(path: &Path) -> Option<String> {
 }
 
 fn document(target: &Node, path: String) -> Entry {
-    Entry::Document { name: target.title().to_owned(), description: target.description.en().to_owned(), path }
+    Entry::Document { name: target.title().to_owned(), description: target.description.baked().to_owned(), path }
 }
 
 /// A role entry, or `None` when its key is empty or already listed.
@@ -156,7 +156,7 @@ fn role(target: &Node, path: String, seen: &mut HashSet<String>) -> Option<Entry
     (!key.trim().is_empty() && seen.insert(key.to_owned())).then(|| Entry::Role {
         key: key.to_owned(),
         name: target.title().to_owned(),
-        description: target.description.en().to_owned(),
+        description: target.description.baked().to_owned(),
         path,
     })
 }
@@ -177,7 +177,7 @@ fn models(p: &Project, peer: &Node) -> Option<Listed> {
 
 fn talk(p: &Project, node: &Node, peer: &Node, outgoing: bool) -> Entry {
     // A peer this node sends work to is described.
-    let description = if outgoing { peer.description.en().trim() } else { "" };
+    let description = if outgoing { peer.description.baked().trim() } else { "" };
     Entry::Peer {
         peer: PeerName::of(peer),
         path: relative_path(&node.path, &peer.path),

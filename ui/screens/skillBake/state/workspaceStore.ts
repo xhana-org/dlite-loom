@@ -41,7 +41,7 @@ let stored: WireProject | undefined;
 let shipped: Promise<FileData> | undefined;
 /** The shipped pipeline, read once. */
 function shippedPreset() {
-  shipped ??= defaultPreset().then((data) => { setShippedProject(() => flatten(data.lang, data.project)); return data; },
+  shipped ??= defaultPreset().then((data) => { setShippedProject(() => flatten(data.project)); return data; },
     (failure) => { shipped = undefined; throw failure; });
   return shipped;
 }
@@ -53,7 +53,7 @@ function pickChoice(c: Pick<ModelChoice, "provider" | "model" | "effort">): Mode
   return { provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) };
 }
 const [state, update] = createStore({
-  /** The user's language: the one the editor shows and `user_lang` words are written in. */
+  /** The document's language: the one every `text` the editor shows is written in. */
   lang: "en",
   project: { nodes: [], edges: [], scripts: [] } as Project,
   serial: 0,
@@ -107,7 +107,7 @@ export const work = {
   capture(): FileData {
     return {
       lang: state.lang,
-      project: unflatten(state.lang, snapshot(state.project), stored),
+      project: unflatten(snapshot(state.project), stored),
       positions: snapshot(state.session.positions),
       serial: state.serial,
     };
@@ -117,7 +117,7 @@ export const work = {
     update((s) => {
       delete s.project.messageDirectory;
       delete s.project.catalog;
-      Object.assign(s.project, flatten(data.lang, data.project));
+      Object.assign(s.project, flatten(data.project));
       s.lang = data.lang;
       s.serial = data.serial;
       s.session.positions = data.positions;

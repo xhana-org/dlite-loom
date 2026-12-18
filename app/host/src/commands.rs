@@ -91,6 +91,7 @@ struct SavePreset {
 #[derive(Deserialize)]
 struct Bake {
     project: skill_bake::Project,
+    lang: String,
     id: String,
 }
 
@@ -456,7 +457,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "default_preset" => done(loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check)),
         "bake" => {
             let a: Bake = args(a)?;
-            ok(skill_bake::bake(&a.project, &a.id))
+            ok(skill_bake::bake(&a.project, &a.lang, &a.id))
         }
         "plan_export" => ok(skill_bake::plan_export(&args::<Data>(a)?.data)),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
@@ -888,7 +889,7 @@ mod tests {
         // The text the app saves is the text it ships, character for character.
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
         assert_eq!(text, skill_bake::DEFAULT_PRESET);
-        assert!(text.contains("\n  lang: \"en\"\n") && !text.contains("user_lang"), "the shipped pipeline is written in English only");
+        assert!(text.contains("\n  lang: \"ko\"\n"), "the shipped pipeline is written in Korean, with its English bake");
         assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
     }
 

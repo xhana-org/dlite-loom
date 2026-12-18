@@ -24,19 +24,19 @@ pub use output::{Output, SlotItem};
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
 pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, locales, templates};
 
-/// The preset the app ships: the pipeline a new user starts from, written in English.
+/// The preset the app ships: the pipeline a new user starts from, written in Korean with its English bake.
 pub const DEFAULT_PRESET: &str = include_str!("../default.loom");
 
-/// The document of node `id`, with the items each auto slot holds and the issues found on the way.
-pub fn bake(project: &Project, id: &str) -> Output {
+/// The document of node `id` in a file written in `lang`, with the items each auto slot holds and the issues found on the way.
+pub fn bake(project: &Project, lang: &str, id: &str) -> Output {
     let mut out = Output::default();
     let Some(node) = project.node(id) else {
         out.issue("NODE", id, 1, 1);
         return out;
     };
-    // Words still waiting for their English bake as nothing; the user sees which field before it publishes.
+    // Words still waiting for their English bake as their own text; the user sees which field before it publishes.
     for (field, words) in node.words() {
-        if words.untranslated() {
+        if words.untranslated(lang == "en") {
             out.issue("EN", field, 1, 1);
         }
     }

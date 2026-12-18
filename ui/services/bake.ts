@@ -89,14 +89,14 @@ export const graphRules = () => call<GraphRules>("graph_rules");
 /** skill_bake's words per language (locales/<lang>.json): heading key → text, auto slot → lead-in. */
 export type SeedWords = { headings: Record<string, string>; slotDescriptions: Partial<Record<AutoSlot, string>> };
 export const seedWords = () => call<Record<string, SeedWords>>("seed_words");
-export const bake = (project: WireProject, id: string) =>
-  call<Result>("bake", { project, id });
+export const bake = (project: WireProject, lang: string, id: string) =>
+  call<Result>("bake", { project, lang, id });
 
 /**
- * A translatable field as a `.loom` file holds it: `en` is what bakes, `user_lang` is the text in the
- * document's `lang` and the truth (absent when `lang` is `en`).
+ * A translatable field as a `.loom` file holds it: `text` is the truth in the document's `lang`; `en` is
+ * what bakes when `lang` is not `en`, and absent when it is.
  */
-export type Words = { en?: string; user_lang?: string };
+export type Words = { text: string; en?: string };
 export type WireBlock =
   | (Omit<TextBlock, "body"> & { body?: Words })
   | (Omit<AutoBlock, "description"> & { description?: Words });

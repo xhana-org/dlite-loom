@@ -7,7 +7,7 @@ pub const VERSION: u32 = 5;
 
 #[derive(Deserialize, Serialize)]
 pub struct Document {
-    /// The language the user writes in: every `user_lang` is in it, and when it is `en` there is none.
+    /// The language every `text` is written in; when it is not `en`, each field also holds its English bake.
     lang: String,
     pub(super) project: Project,
     #[serde(default)]
@@ -39,6 +39,11 @@ fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
 }
 
 impl Document {
+    /// The language the file's text is written in.
+    pub fn lang(&self) -> &str {
+        &self.lang
+    }
+
     pub fn validate(&self) -> Result<(), Invalid> {
         let p = &self.project;
         let mut ids = HashSet::new();
@@ -85,12 +90,9 @@ impl Document {
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
                 return Err(invalid("FORMAT", at()));
             }
-            // Words in the user's language are the truth: English alone never stands where they write in another.
-            for (field, words) in n.words() {
-                let english_only = words.en.as_deref().is_some_and(|t| !t.trim().is_empty()) && words.user_lang.is_none();
-                if (english && words.user_lang.is_some()) || (!english && english_only) {
-                    return Err(invalid("LANG", format!("{} · {field}", at())));
-                }
+            // `en` is the English of a text in another language: an English file holds none, and none stands without its text.
+            if let Some((field, _)) = n.words().find(|(_, w)| w.en.is_some() && (english || w.text.trim().is_empty())) {
+                return Err(invalid("LANG", format!("{} · {field}", at())));
             }
             // A node without a place is laid out by the editor.
             if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {

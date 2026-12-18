@@ -239,7 +239,7 @@ mod tests {
     fn a_hand_written_comment_is_refused_where_it_stands() {
         assert_eq!(comment("name: \"Deploy #now\"\nbody: |\n  keep # this\n  - x #y\nid: a"), None);
         assert_eq!(comment("nodes:\n- id: a\n  name: Deploy #now\n"), Some(3));
-        assert_eq!(comment("- en: |\n    text # fine\n  user_lang: x #y\n"), Some(3));
+        assert_eq!(comment("- text: |\n    text # fine\n  en: x #y\n"), Some(3));
         assert_eq!(comment("id: a\n# note\n"), Some(2));
         assert_eq!(comment("name: \"ok\" # note\n"), Some(1));
         assert_eq!(comment("- x #y\n"), Some(1));

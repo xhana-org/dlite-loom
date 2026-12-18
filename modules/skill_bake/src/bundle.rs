@@ -144,7 +144,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
     let mut emitted_skills = std::collections::HashSet::new();
     // Model, Script and Docs nodes do not have documents of their own; docked skills are isolated per host.
     for n in p.nodes.iter().filter(|n| !matches!(n.kind.as_str(), "Model" | "Script" | "Docs") && !is_skill(&n.kind)) {
-        let result = bake(p, &n.id);
+        let result = bake(p, data.lang(), &n.id);
         entries.push(Entry {
             id: n.id.clone(),
             path: n.path.clone(),
@@ -158,7 +158,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
                 continue;
             };
             emitted_skills.insert(skill.id.as_str());
-            let skill_res = bake(p, &skill.id);
+            let skill_res = bake(p, data.lang(), &skill.id);
             entries.push(Entry {
                 id: skill.id.clone(),
                 path: n.skill_path(skill),
@@ -170,7 +170,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
         }
     }
     for skill in p.nodes.iter().filter(|n| is_skill(&n.kind) && !emitted_skills.contains(n.id.as_str())) {
-        let result = bake(p, &skill.id);
+        let result = bake(p, data.lang(), &skill.id);
         entries.push(Entry {
             id: skill.id.clone(),
             path: skill.path.clone(),
@@ -212,7 +212,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
     }
     check_paths(&mut entries);
     // A node that writes no document of its own (a project document, a model) still bakes its name in English.
-    let untranslated = p.nodes.iter().any(|n| n.words().any(|(_, w)| w.untranslated()));
+    let untranslated = p.nodes.iter().any(|n| n.words().any(|(_, w)| w.untranslated(data.lang() == "en")));
     let error = if entries.is_empty() {
         Some("EMPTY")
     } else {

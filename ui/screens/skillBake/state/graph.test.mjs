@@ -118,7 +118,7 @@ const node = (id, kind, name, more = {}) => ({ id, kind, name, path: "", model: 
 /** A small pipeline in the shape the shipped one has: entry, two roles, skills and a model node. */
 const routing = {
   lang: "en",
-  project: unflatten("en", {
+  project: unflatten({
     nodes: [
       node("entry", "Entry", "Entry", { path: "SKILLs.yaml", yaml: true }),
       node("lead", "Role", "Lead", { key: "orchestrator", path: "roles/orchestrator.md", docked: ["delegate"] }),
@@ -141,25 +141,24 @@ const routing = {
   serial: 10,
 };
 
-test("the user's language is what the editor shows, and a changed text drops its English", () => {
+test("the text is what the editor shows, and a changed text drops its English", () => {
   const project = {
     nodes: [{ id: "s", kind: "Skill", path: "s.md", model: "", stack: [],
-      name: { en: "Open a worker", user_lang: "워커 열기" },
-      description: { en: "Starts one", user_lang: "하나 연다" },
-      blocks: [{ id: "rules", kind: "text", heading: "rules", body: { en: "Be brief", user_lang: "짧게" } }] }],
+      name: { text: "워커 열기", en: "Open a worker" },
+      description: { text: "하나 연다", en: "Starts one" },
+      blocks: [{ id: "rules", kind: "text", heading: "rules", body: { text: "짧게", en: "Be brief" } }] }],
   };
-  const flat = flatten("ko", project);
+  const flat = flatten(project);
   assert.equal(flat.nodes[0].name, "워커 열기");
   assert.equal(flat.nodes[0].blocks[0].body, "짧게");
   flat.nodes[0].blocks[0].body = "길게";
-  const back = unflatten("ko", flat, project);
-  assert.deepEqual(back.nodes[0].name, project.nodes[0].name, "untouched words keep their translation");
-  assert.deepEqual(back.nodes[0].blocks[0].body, { user_lang: "길게" }, "changed words wait for English again");
+  const back = unflatten(flat, project);
+  assert.deepEqual(back.nodes[0].name, project.nodes[0].name, "untouched text keeps its English");
+  assert.deepEqual(back.nodes[0].blocks[0].body, { text: "길게" }, "changed text waits for English again");
   flat.nodes[0].blocks[0].body = "짧게";
-  assert.deepEqual(unflatten("ko", flat, project).nodes[0].blocks[0].body, project.nodes[0].blocks[0].body);
-  assert.deepEqual(unflatten("en", flatten("en", project), project).nodes[0].name, project.nodes[0].name);
-  flat.nodes[0].name = "";
-  assert.deepEqual(unflatten("ko", flat, project).nodes[0].name, {});
+  assert.deepEqual(unflatten(flat, project).nodes[0].blocks[0].body, project.nodes[0].blocks[0].body);
+  flat.nodes[0].blocks[0].body = "";
+  assert.equal(unflatten(flat, project).nodes[0].blocks[0].body, undefined, "an emptied field leaves the file");
 });
 
 test("imported text wraps in a text block and duplicate paths are disambiguated", async () => {
@@ -187,7 +186,7 @@ test("dock and connect answers match the shared skill_bake cases", async () => {
 test("live preview tracks nested changes and keeps the original document", () => {
   createRoot((dispose) => {
     const {project,session,serial} = sample(rules);
-    work.load({lang:"en",project:unflatten("en",project),positions:session.positions,serial},session.document);
+    work.load({lang:"en",project:unflatten(project),positions:session.positions,serial},session.document);
     flush();
     const input = createMemo(() => deep(work.state.project));
     const before = input();
