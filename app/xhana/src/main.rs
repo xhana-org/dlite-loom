@@ -160,7 +160,10 @@ mod tests {
             Some(json!({"to": "apple", "text": "done, see above"})));
         assert_eq!(parse(verb("request"), &words("pear -"), &mut stdin), Some(json!({"to": "pear", "text": "from stdin"})));
         assert_eq!(parse(verb("request"), &[], &mut stdin), None, "the address is required");
-        assert_eq!(parse(verb("open"), &words("worker --agent claude"), &mut stdin), None, "--model is required");
+        assert_eq!(parse(verb("open"), &words("worker --branch x"), &mut stdin), None, "--model is required");
+        assert_eq!(parse(verb("open"), &words("worker --model claude/opus/high"), &mut stdin),
+            Some(json!({"role": "worker", "model": "claude/opus/high"})));
+        assert_eq!(parse(verb("open"), &words("worker --agent claude --model claude/opus"), &mut stdin), None, "one key names the agent");
         assert_eq!(parse(verb("peek"), &words("plum -n 30"), &mut stdin), Some(json!({"of": "plum", "lines": 30})));
     }
 }

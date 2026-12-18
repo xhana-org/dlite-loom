@@ -1,7 +1,7 @@
 //! How a `.loom` file writes a document: three sections read top to bottom. `definitions` says which nodes
 //! exist and where each free one sits, `edges` what joins them and what is stacked on what, and `nodes`
 //! what each holds. The editor and the bake work on [`Document`]; this is only its text form.
-use crate::model::{Edge, Node, Project, Provider, Script, Words};
+use crate::model::{Edge, Node, Project, Script, Words};
 use crate::project_file::{Document, Invalid, Point};
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeMap;
@@ -26,9 +26,6 @@ pub struct LoomFile {
     /// Scripts the nodes' stacks run, shared by the whole project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scripts: Vec<Script>,
-    /// Every model a model node may offer.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    catalog: Vec<Provider>,
 }
 
 /// A node that exists: what it is called and, when it stands free, where it sits. A stacked node sits
@@ -179,7 +176,6 @@ impl From<&Document> for LoomFile {
             edges: Edges { links: p.edges.clone(), stacked },
             nodes: Keyed(p.nodes.iter().map(|n| (n.id.clone(), body(n))).filter(|(_, b)| !b.is_empty()).collect()),
             scripts: p.scripts.clone(),
-            catalog: p.catalog.clone(),
         }
     }
 }
@@ -223,7 +219,6 @@ impl LoomFile {
             nodes,
             edges: self.edges.links,
             scripts: self.scripts,
-            catalog: self.catalog,
         };
         Ok(Document { project, positions, serial: self.serial })
     }

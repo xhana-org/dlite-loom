@@ -903,7 +903,7 @@ mod tests {
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset.file()).unwrap()).unwrap();
         assert_eq!(text, shipped);
         let sections: Vec<&str> = text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).map(|l| l.split(':').next().unwrap()).collect();
-        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes", "catalog"]);
+        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes"]);
         assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
     }
 

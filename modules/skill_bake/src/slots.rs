@@ -163,16 +163,16 @@ fn role(target: &Node, path: String, seen: &mut HashSet<String>) -> Option<Entry
     })
 }
 
-/// The models a role offers as one entry, opening the first model node; `None` when it offers none.
+/// The models checked for a role as one entry, opening the first model node; `None` when it has none.
 fn models(p: &Project, peer: &Node) -> Option<Listed> {
-    let offered: Vec<_> = p
-        .docked_models(peer)
-        .flat_map(|n| n.choices.iter().filter(|c| !c.off).map(move |c| (n, c)))
-        .collect();
-    let (first, _) = offered.first()?;
-    let picks = offered
+    let checked: Vec<_> = p.role_models(peer).collect();
+    let (first, _) = checked.first()?;
+    let picks = checked
         .iter()
-        .map(|(_, c)| ModelPick { name: c.name(), when: c.when(&p.catalog).map(str::to_owned) })
+        .map(|(_, m)| ModelPick {
+            name: m.key.trim().to_owned(),
+            when: Some(m.when.baked().trim()).filter(|w| !w.is_empty()).map(str::to_owned),
+        })
         .collect();
     Some(Listed { entry: Entry::Models { peer: PeerName::of(peer), picks }, target: Some(first.id.clone()), kind: None })
 }

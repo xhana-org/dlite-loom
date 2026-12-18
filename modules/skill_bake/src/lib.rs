@@ -18,7 +18,7 @@ mod seed;
 mod slots;
 mod wiring;
 
-pub use chat::{ChatRole, RoleModel, chat_roles};
+pub use chat::{ChatRole, chat_roles};
 pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};

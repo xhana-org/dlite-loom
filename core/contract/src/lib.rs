@@ -13,13 +13,28 @@ pub struct BundleFile<P, B> {
 /// [`WIRING_FILE`]. `Peers` maps each role key to the roles its seats may talk to, each with
 /// how many times two worker seats may turn the exchange around before a user writes again.
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
-/// keys whose seats notify the user when a turn ends (`notifyDone`). Owner: `skill_bake`.
+/// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
+/// the models checked for it, as [`RoleModel`]s. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Wiring<Peers, Roles> {
+pub struct Wiring<Peers, Roles, Models> {
     pub peers: Peers,
     #[cfg_attr(feature = "serde", serde(default))]
     pub notify: Roles,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub models: Models,
+}
+
+/// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or
+/// `agent/model` for a model with no effort), and the user's memo on when that role uses it. The
+/// memo is a preference to weigh, not a rule; a key no agent offers any more stays as written.
+/// Owner: `skill_bake`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RoleModel<S> {
+    pub key: S,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub when: Option<S>,
 }
 
 /// The version of the host's message protocol (owner: `web_host`): a client on another one is
@@ -658,13 +673,11 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_open",
         args: &[
             arg(ArgForm::Word, "role", true),
-            arg(ArgForm::Flag("--agent"), "agent", true),
             arg(ArgForm::Flag("--model"), "model", true),
-            arg(ArgForm::Flag("--effort"), "effort", false),
             arg(ArgForm::Flag("--branch"), "branch", false),
         ],
-        usage: "xhana open <role> --agent KEY --model ID [--effort ID] [--branch NAME]",
-        summary: "Starts a new seat of a role in your group, on a model listed for it; prints its address. With --branch it works in a worktree of that branch beside the repository (made if missing, from HEAD for a new branch).",
+        usage: "xhana open <role> --model AGENT/MODEL[/EFFORT] [--branch NAME]",
+        summary: "Starts a new seat of a role in your group on the model the key names (the agent, its model, and the effort when there is one); prints its address. With --branch it works in a worktree of that branch beside the repository (made if missing, from HEAD for a new branch).",
     },
     XhanaVerb {
         word: "close",
@@ -692,7 +705,7 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_ask_user",
         args: &[arg(ArgForm::Message, "text", true)],
         usage: "xhana askuser [JSON | -]",
-        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?). Does not wait; their answer comes later as a new message to you.",
+        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?), or `model`: {`role`, `pick`?} to have the user pick the model a role opens on, with your recommended key as `pick`; that step's answer is one model key. Does not wait; their answer comes later as a new message to you.",
     },
 ];
 

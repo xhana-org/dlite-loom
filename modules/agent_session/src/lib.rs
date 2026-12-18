@@ -22,7 +22,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
-pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, Questionnaire, Step, Suggestion};
+pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, ModelAsk, Questionnaire, Step, Suggestion};
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster};
 pub use store::{
@@ -59,6 +59,13 @@ pub const MAX_QUEUE: usize = 64;
 /// Readers hear of changes at most this often.
 const FLUSH: Duration = Duration::from_millis(33);
 /// How often the turn in progress is saved while it grows.
+/// The setting a seat's effort goes in, matched as any setting is: by an option's id or its category.
+const EFFORT: &str = "thought_level";
+
+fn is_effort(option: &OptionInfo) -> bool {
+    option.id == EFFORT || option.category.as_deref() == Some(EFFORT)
+}
+
 /// The option category of an agent's permission mode (ACP session config `mode`).
 const MODE: &str = "mode";
 const PENDING_EVERY: Duration = Duration::from_secs(1);
@@ -321,6 +328,26 @@ where
             let options = self.cache.with_custom(&agent, &options);
             (agent, options)
         }).collect()
+    }
+
+    /// A model key read as the agent, model and effort to start on: the agent is the first part and
+    /// must be one the app runs. The last part is the effort when the agent lists it among its
+    /// efforts, or when the agent has reported none yet; otherwise it belongs to the model, whose
+    /// own name may hold a `/`.
+    pub(crate) fn split_model_key(&self, key: &str) -> Option<(String, String, Option<String>)> {
+        let (agent, rest) = key.split_once('/')?;
+        if !self.runtime.knows(agent) || rest.trim().is_empty() {
+            return None;
+        }
+        let Some((model, effort)) = rest.rsplit_once('/') else { return Some((agent.into(), rest.into(), None)) };
+        let options = self.cached_options().remove(agent).unwrap_or_default();
+        let efforts = options.iter().find(|o| is_effort(o)).map(|o| &o.choices);
+        let is_effort = efforts.is_none_or(|choices| choices.iter().any(|c| c.value == effort));
+        Some(if is_effort && !model.is_empty() && !effort.is_empty() {
+            (agent.into(), model.into(), Some(effort.into()))
+        } else {
+            (agent.into(), rest.into(), None)
+        })
     }
 
     /// Stops offering a value the user typed in for an agent's option.
