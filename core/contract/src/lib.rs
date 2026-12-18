@@ -677,6 +677,13 @@ pub const XHANA: &[XhanaVerb] = &[
         usage: "xhana resume <address> [--in MINUTES]",
         summary: "Wakes a stopped seat to go on where it left off, at its usage reset or MINUTES from now. The group's root only."
     },
+    XhanaVerb {
+        word: "askuser",
+        command: "agent_ask_user",
+        args: &[arg(ArgForm::Message, "text", true)],
+        usage: "xhana askuser [YAML | -]",
+        summary: "Puts questions to the user: YAML `title?` and `steps:` (up to 8), each `question`, `direction?` and `suggestions?` (up to 8, each `label`, `detail?`). Does not wait; their answer comes later as a new message to you.",
+    },
 ];
 
 /// What an `xhana` command's refusal says, by its code: `{peer}` is the seat it is about, `{root}`

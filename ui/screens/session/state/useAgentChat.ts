@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import {
   answerPermission,
+  answerQuestions,
   attachFile,
   cancelTurn,
   onAgentChanged,
@@ -12,6 +13,8 @@ import {
   setOption,
   startAgent,
   type OptionValue,
+  type PermissionAsk,
+  type Questionnaire,
   type Status,
   type Turn,
   type Waiting,
@@ -91,8 +94,9 @@ export function useAgentChat(options: AgentChatOptions) {
   });
   /** Files dropped on the tab, for the composer to attach. */
   const [dropped, setDropped] = createSignal<string[]>([]);
-  /** A permission request the user put aside to read the conversation first. */
-  const [setAside, setSetAside] = createSignal<number | null>(null);
+  /** What waits on the user that they put aside to read the conversation first: a permission
+   * request (its number) or a questionnaire (its id). */
+  const [setAside, setSetAside] = createSignal<number | string | null>(null);
   const [resetAlertAt, setResetAlertAt] = createSignal<number | null>(null);
   let openingLink = false;
 
@@ -123,7 +127,7 @@ export function useAgentChat(options: AgentChatOptions) {
   let reported: Reported = null;
   let reportedAnswered: number | null | undefined;
   function report(next: Status | null) {
-    const dot: Reported = next?.state === "awaiting_permission" ? "choice"
+    const dot: Reported = next?.state === "awaiting_permission" || next?.questions.length ? "choice"
       : next && ["starting", "running", "cancelling"].includes(next.state) ? "busy" : null;
     if (dot !== reported) {
       reported = dot;
@@ -258,6 +262,29 @@ export function useAgentChat(options: AgentChatOptions) {
 
   function answer(request: number, choice: string | null) {
     void answerPermission(options.tab(), request, choice).catch(() => setError(() => "답을 보내지 못했습니다."));
+  }
+
+  /** The sheet over the conversation: a permission request first (the agent is stopped on it),
+   * then a questionnaire; never one the user put aside. */
+  const awaiting = createMemo((): { permission: PermissionAsk } | { question: Questionnaire } | null => {
+    const current = status();
+    if (!current || !options.active()) return null;
+    const permission = current.permissions.find(p => p.request !== setAside());
+    if (permission) return { permission };
+    const question = current.questions.find(q => q.id !== setAside());
+    return question ? { question } : null;
+  }, { name: "useAgentChat.awaiting" });
+
+  /** Sends the user's answers to a questionnaire (null declines it); false when it did not go. */
+  async function answerQuestion(question: string, answers: string[] | null): Promise<boolean> {
+    try {
+      await answerQuestions(options.tab(), question, answers);
+      void read();
+      return true;
+    } catch (e) {
+      setError(() => errors[String(e)] ?? "답을 보내지 못했습니다.");
+      return false;
+    }
   }
 
   /** Changes a running session's setting; the agent's refusal comes back as the message it gave. */
@@ -401,9 +428,11 @@ export function useAgentChat(options: AgentChatOptions) {
     previews,
     dropped,
     dropFiles: (paths: string[]) => setDropped(() => [...paths]),
+    awaiting,
+    answerQuestion,
     setAside,
-    putAside: (request: number) => setSetAside(() => request),
-    reviewPermission: () => setSetAside(() => null),
+    putAside: (key: number | string) => setSetAside(() => key),
+    review: () => setSetAside(() => null),
     openLink,
   };
 }

@@ -1155,7 +1155,50 @@ async fn a_finished_turn_and_a_wait_on_the_user_are_heard() {
 #[test]
 fn an_origins_kind_word_is_how_it_is_saved() {
     let from = || "kiwi".to_owned();
-    for origin in [Origin::User, Origin::Request { from: from() }, Origin::Response { from: from() }, Origin::Command { from: from() }, Origin::Resume, Origin::Notice { from: from() }] {
+    for origin in [Origin::User, Origin::Request { from: from() }, Origin::Response { from: from() }, Origin::Command { from: from() }, Origin::Resume, Origin::Notice { from: from() }, Origin::Answer { question: "q1".into() }] {
         assert_eq!(serde_json::to_value(&origin).unwrap()["kind"], origin.kind());
     }
+}
+
+#[tokio::test]
+async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
+    let data = folder("ask-user");
+    let (script, s) = team(&data).await;
+    let yaml = "title: Before merging\nsteps:\n  - question: Which branch?\n    direction: not main this week\n    suggestions:\n      - label: release/1.2\n        detail: being stabilised\n      - label: main\n  - question: Write the migration note too?\n";
+    // Seats only, and only what the schema allows.
+    assert_eq!(s.ask_user("solo", yaml), Err(refused("NO_SEAT")));
+    assert_eq!(s.ask_user("w1", "steps: []"), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", "steps:\n  - question: x\n    extra: y\n"), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", "not: yaml: at: all"), Err(refused("ARGS")));
+    let many = format!("steps:\n{}", "  - question: q\n".repeat(MAX_STEPS + 1));
+    assert_eq!(s.ask_user("w1", &many), Err(refused("ARGS")));
+
+    assert_eq!(s.ask_user("w1", yaml), Ok("q1".to_owned()));
+    assert_eq!(s.ask_user("w1", "steps:\n  - question: And this?\n"), Ok("q2".to_owned()));
+    // The wait starts once, with the first questionnaire.
+    assert_eq!(heard(&script, "w1"), [SessionFact::WaitingOnUser]);
+    until("shown", || s.status("w1").is_some_and(|st| st.questions.len() == 2)).await;
+    let shown = &s.status("w1").unwrap().questions[0];
+    assert_eq!(shown.title.as_deref(), Some("Before merging"));
+    assert_eq!(shown.steps[0].suggestions[0], Suggestion { label: "release/1.2".into(), detail: Some("being stabilised".into()) });
+
+    // Answers must match the steps; the right ones go to the agent framed with the question.
+    assert_eq!(s.answer_questions("w1", "q1", Some(vec!["main".into()])), Err("ARGS"));
+    assert_eq!(s.answer_questions("w1", "q9", None), Err("NO_QUESTION"));
+    s.answer_questions("w1", "q1", Some(vec!["release/1.2".into(), "  yes, short  ".into()])).unwrap();
+    let letter = "[xhana answer]\nYour address: pear\nQuestion: q1\n---\n1. Which branch? → release/1.2\n2. Write the migration note too? → yes, short";
+    until("answered", || script.log().iter().any(|l| l.ends_with(letter))).await;
+    until("one left", || s.status("w1").is_some_and(|st| st.questions.len() == 1)).await;
+    // An answer given twice goes once.
+    assert_eq!(s.answer_questions("w1", "q1", Some(vec!["main".into(), "no".into()])), Err("NO_QUESTION"));
+
+    // What still waits is kept with the session, and a declined one says so.
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("w1"));
+    until("restored", || s.status("w1").is_some_and(|st| st.questions.iter().map(|q| q.id.as_str()).eq(["q2"]))).await;
+    s.answer_questions("w1", "q2", None).unwrap();
+    until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer]\nYour address: pear\nQuestion: q2\n---\ndeclined"))).await;
+    // Ids go on from where they were.
+    assert_eq!(s.ask_user("w1", "steps:\n  - question: Next?\n"), Ok("q3".to_owned()));
 }

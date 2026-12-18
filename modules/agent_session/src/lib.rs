@@ -13,6 +13,7 @@
 //! Everything the app writes into an agent's prompts is made here, in one place: the seat's
 //! entry line ([`Inner::brief`]) and each letter's head ([`Inner::frame`], by [`Origin`]).
 
+mod ask;
 mod entry;
 mod saved;
 mod store;
@@ -21,6 +22,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
+pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, Questionnaire, Step, Suggestion};
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster};
 pub use store::{
@@ -370,7 +372,7 @@ where
                 Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
-        let meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false };
+        let meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -457,7 +459,7 @@ where
     /// Queues a prompt; it goes out when the ones before it are answered. One the user wrote starts
     /// the exchanges of the tab's group over.
     pub fn prompt(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
-        let user = prompt.origin.is_user();
+        let user = prompt.origin.by_user();
         self.enqueue(tab, prompt)?;
         if user {
             self.user_wrote(tab);
@@ -903,6 +905,7 @@ impl<H> Inner<H> {
             options: self.options.clone(),
             commands: self.commands.clone(),
             permissions: self.permissions.clone(),
+            questions: self.meta.questions.clone(),
             role: self.meta.seat.as_ref().map(|s| s.role.clone()),
             address: self.meta.seat.as_ref().map(|s| s.address.clone()),
             queued: self.queue.iter().map(|p| Waiting { text: p.text.clone(), origin: p.origin.clone() }).collect(),
@@ -1003,7 +1006,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             if inner.queue.len() >= MAX_QUEUE {
                 return Err("BUSY");
             }
-            if prompt.origin.is_user() {
+            if prompt.origin.by_user() {
                 if let Some(task) = inner.retry_task.take() {
                     task.abort();
                 }

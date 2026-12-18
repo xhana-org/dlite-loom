@@ -28,10 +28,14 @@ export const errors: Record<string, string> = {
   resize: "터미널 크기를 조정하지 못했습니다.",
 };
 
+/** The user wrote it: typed it, or answered the agent's questions. */
+export const byUser = (origin?: Origin) => !origin || origin.kind === "user" || origin.kind === "answer";
+
 /** Who an agent-to-agent prompt came from, for its badge; null for the user's own. */
 export function originLabel(origin?: Origin): string | null {
   if (!origin || origin.kind === "user") return null;
   if (origin.kind === "resume") return "자동 재개";
+  if (origin.kind === "answer") return "질문 답변";
   const what = { request: "요청", response: "응답", command: "명령", notice: "중단 알림" }[origin.kind];
   return `${origin.from}의 ${what}`;
 }

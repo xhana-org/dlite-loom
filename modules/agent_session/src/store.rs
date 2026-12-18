@@ -2,6 +2,7 @@
 //! clones the snapshot's `Arc` under a short lock and answers from it, so it never waits on the
 //! agent or the session, and sees a turn either frozen or live, never half of each.
 
+use crate::ask::Questionnaire;
 use crate::entry::{Origin, Turn};
 use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatUpdate, PermissionKind, TurnUsage};
 use serde::{Deserialize, Serialize};
@@ -142,6 +143,8 @@ pub struct Status {
     pub options: Vec<OptionInfo>,
     pub commands: Vec<CommandInfo>,
     pub permissions: Vec<PermissionAsk>,
+    /// Questionnaires its agent put to the user, waiting on an answer.
+    pub questions: Vec<Questionnaire>,
     /// Where the session sits among the agents that talk; None for a session on its own.
     pub role: Option<String>,
     pub address: Option<String>,

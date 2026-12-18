@@ -56,6 +56,12 @@ struct Open {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Ask {
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Seat {
     address: String,
 }
@@ -100,6 +106,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let address = args::<Seat>(a)?.address;
             agents.close_seat(tab, &address).map(|()| json!({ "closed": address })).map_err(refused)
         }
+        "agent_ask_user" => {
+            let a: Ask = args(a)?;
+            agents.ask_user(tab, &a.text).map(|id| json!({ "asked": id })).map_err(refused)
+        }
         _ => Err(code("ARGS")),
     }
 }
@@ -132,6 +142,7 @@ mod tests {
                 "agent_resume_seat" => args::<Resume>(a).is_ok(),
                 "agent_open" => args::<Open>(a).is_ok(),
                 "agent_compact" | "agent_close_seat" => args::<Seat>(a).is_ok(),
+                "agent_ask_user" => args::<Ask>(a).is_ok(),
                 other => panic!("{other} has no arguments to read into"),
             };
             assert!(read, "{} does not read the keys its table names", verb.command);

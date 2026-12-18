@@ -1,24 +1,8 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius, stroke, space, size, container } = vars;
-const border = stroke[1] + " solid " + color.border;
-
-export const permissionDialog = style({
-  background: color.surface,
-  color: color.text,
-  border,
-  borderRadius: radius["3xl"],
-  padding: space[2.5],
-  width: container["2xl"],
-  maxWidth: "94dvw",
-  maxHeight: "86dvh",
-  overflow: "auto",
-  selectors: {
-    "&[open]": { display: "grid", gap: space[3], gridTemplateColumns: "minmax(0,1fr)" },
-    "&::backdrop": { background: `rgb(from ${color.bg} r g b / .76)` },
-  },
-});
+const { color, font, radius, space, size } = vars;
 
 /** What the tool will do, as the agent sent it. */
 export const detail = style({
@@ -27,32 +11,35 @@ export const detail = style({
   minWidth: 0,
   overflow: "auto",
   maxHeight: "54dvh",
-  background: color.bg,
+  background: tint(color.bg, 60),
   padding: space[3],
   borderRadius: radius.xl,
   fontSize: font.size.sm,
 });
 
-export const title = style({ margin: 0, fontWeight: font.weight.medium });
-globalStyle(`${title} span`, { marginLeft: space[2], fontSize: font.size.xs, fontWeight: font.weight.normal, color: color.textMuted });
-
+/** The agent's other choices, side by side in equal widths under the detail. */
 export const choices = style({
-  gridColumn: "1 / -1",
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
+  display: "grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: "minmax(0,1fr)",
   gap: space[1.5],
-  minWidth: 0,
+  marginTop: space[2.5],
 });
 
-globalStyle(permissionDialog + " button", {
-  borderRadius: radius.full,
+globalStyle(`${choices} > button`, {
+  height: size[10],
   paddingInline: space[3],
-  minHeight: size[8],
+  border: 0,
+  borderRadius: radius.full,
+  background: tint(color.text, 6),
+  color: color.text,
+  fontSize: font.size.sm,
+  fontWeight: font.weight.medium,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  cursor: "pointer",
 });
-
-globalStyle(permissionDialog + " button:last-child", {
-  background: color.accent,
-  color: color.ink,
-  marginInlineStart: "auto",
-});
+globalStyle(`${choices} > button:hover`, { background: tint(color.text, 9) });
+globalStyle(`${choices} > button[data-kind^=reject]`, { color: color.textMuted });
+globalStyle(`${choices} > button[data-kind^=reject]:hover`, { color: color.text });

@@ -3,6 +3,7 @@
 //! turn in progress, rewritten as it grows). Written only under the session's lock.
 
 use crate::{Seat, Setting};
+use crate::ask::Questionnaire;
 use crate::entry::{AgentEntry, Turn};
 use loom_storage_io::{append_line, replace};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,16 @@ pub(crate) struct Meta {
     /// The agent's current session got the seat's brief with its first prompt.
     #[serde(default)]
     pub briefed: bool,
+    /// Questionnaires waiting on the user, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<Questionnaire>,
+    /// Questionnaires asked so far, for the next one's id.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub asked: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// A session id the agent gave, safe to keep and send back: plain characters, bounded length.

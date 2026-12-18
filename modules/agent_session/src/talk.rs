@@ -310,7 +310,7 @@ where
 
     /// The seat in `tab` is there to take a prompt: open as it is, or brought back (a saved one
     /// not reopened yet, or one whose agent ended). False when it cannot be.
-    fn awake(&self, tab: &str) -> bool {
+    pub(crate) fn awake(&self, tab: &str) -> bool {
         let open = self.get(tab).is_some_and(|s| s.lock().state != State::Ended);
         open || self.restore(tab)
     }

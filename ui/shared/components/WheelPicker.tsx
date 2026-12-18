@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
-import Check from "@lucide/solid/icons/check";
 import { createSignal, For, Show } from "solid-js";
+import { Sheet } from "./Sheet";
 import * as css from "./WheelPicker.css";
 
 export type WheelOption = { value: string; label: string };
@@ -13,7 +13,7 @@ export type WheelColumn = {
 const LOOPS = 3;
 
 /**
- * Shared glassmorphism wheel-roller dialog (1-column or 2-column), centered on screen.
+ * Wheel roller (1-column or 2-column) in the shared glass sheet.
  * Each column scrolls independently with scroll-snap (circular by default; set `loop={false}` to clamp).
  */
 export function WheelPicker(props: {
@@ -143,22 +143,8 @@ export function WheelPicker(props: {
     }>
       {render => render()(open)}
     </Show>
-    <dialog ref={sheet} class={css.sheet} aria-label={props.title} onClick={e => {
-      if (e.target !== sheet) return;
-      const r = sheet.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) sheet.close();
-    }}>
-      <div class={css.actions}>
-        <div class={css.heading}>
-          <Show when={props.icon}>
-            <span class={css.headerIcon} aria-hidden="true">{props.icon}</span>
-          </Show>
-          <strong class={css.title}>{props.title}</strong>
-        </div>
-        <button type="button" class={css.confirm} aria-label="완료" disabled={props.disabled} onClick={apply}>
-          <Check aria-hidden="true"/>
-        </button>
-      </div>
+    <Sheet ref={el => { sheet = el; }} title={props.title} icon={props.icon}
+      confirm={{ label: "완료", disabled: props.disabled, run: apply }}>
       <div class={css.track}>
         <div class={css.columns} data-dual={props.columns.length > 1 ? "yes" : undefined}>
           <For each={props.columns}>{(col, colIdx) => <>
@@ -180,6 +166,6 @@ export function WheelPicker(props: {
           </>}</For>
         </div>
       </div>
-    </dialog>
+    </Sheet>
   </>;
 }

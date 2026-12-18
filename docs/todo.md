@@ -73,33 +73,6 @@ json깨진것 바로잡기, 코드가 진실이고 json이 못따라온것
 | 알림 | — | — | `SessionFact` 변형 두 개 + push의 Note | — |
 | 브랜치 좌석 | `open`에 `--branch` 인자 하나 | — | — | `SeatPlaces::place(group, role, branch)` |
 
-##### 3.1 질문 — `xhana askuser`
-
-* 받는 쪽은 사용자뿐이다. 좌석끼리 묻는 것은 `request`·`respond`로 한다.
-* AI는 스키마에 맞춘 YAML을 명령의 메시지로 넣는다(`-`면 stdin, 기존 `ArgForm::Message`). CLI는 전달만 하고, 해석·검증·보관은 `agent_session`이 한다. 앱은 우리 스키마로 질문창을 조립해 보여줄 뿐 내용을 해석하지 않는다.
-* 질문지는 단계(`steps`)로 되어 있고, 단계마다 질문 · 방향 · 제안을 담는다. **직접 입력은 AI가 정하지 않는다:** 모든 단계에 우리 GUI가 "직접 쓰기"를 붙인다.
-
-```yaml
-title: 배포 전 확인              # 선택
-steps:
-  - question: 어느 브랜치에 병합할까요?
-    direction: 이번 주 릴리스라 main 직접 병합은 피하고 싶어요   # 선택. 묻는 이유, AI가 기우는 쪽
-    suggestions:                 # 선택. 없으면 직접 쓰기만
-      - label: release/1.2
-        detail: 지금 안정화 중인 브랜치   # 선택
-      - label: main
-  - question: 마이그레이션 노트를 같이 쓸까요?
-    suggestions:
-      - label: 예
-      - label: 아니요
-```
-
-* 답 편지: 머리말(`[xhana answer]`, `Your address`, `Question: q2`) 뒤에 단계마다 `1. <질문> → <고른 제안 또는 직접 쓴 글>`. 답하지 않고 닫으면 `declined` 한 줄. 머리말의 `Question: q2`는 `Origin::label`/`from`과 같은 모양으로 `frame`에 한 줄 더하면 된다.
-* 막고 기다리지 않는다. 에이전트 도구에는 실행 시간 한도가 있고, 사용자는 몇 시간 뒤에 답할 수 있다. 답은 편지로 다음 턴을 연다.
-* 한도를 둔다(6-9): 단계 수, 단계당 제안 수, 글자 수. 넘으면 `ARGS`.
-* 좌석 세션만 쓴다. 대기 질문지는 세션 저장에 포함한다.
-* 정할 것: YAML 파서 크레이트, 한도 값.
-
 ##### 3.2 알림
 
 * 2절의 `SessionFact` 표 그대로. `TurnDone`은 `Inner::finish`가 `EndTurn`을 볼 때, `WaitingOnUser`는 `AgentUpdate::Permission`(그리고 질문지)이 상태를 `AwaitingPermission`으로 바꿀 때 내보낸다. 내보내는 모양은 `Shared::report_stop`의 `Limited`와 같다.

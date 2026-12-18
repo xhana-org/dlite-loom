@@ -6,7 +6,7 @@ import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildChatFoldMenu, type ChatFoldSettingKey } from "../../../shared/interactions/menus";
 import { changeSetting, setting, shouldReduceMotion } from "../../../shared/state/settings";
 import { animation as timing } from "../../../shared/tokens/theme.css";
-import { originLabel } from "../labels";
+import { byUser, originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
 import { Composer } from "./Composer";
 import {
@@ -21,6 +21,7 @@ import {
 } from "./copySelection";
 import { ActivityGroup, Message, type AnsweredStamp, type CopyItemState, type TurnCopyActions } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
+import { QuestionSheet } from "./QuestionSheet";
 import { groupEntries, type DisplayItem, type ToolFoldPrefs } from "./toolFormat";
 import * as css from "./ChatView.css";
 
@@ -542,7 +543,7 @@ export function ChatView() {
           <div class={css.delivery}>
             <span>{originLabel(waiting().origin) ? `전달되지 않은 ${originLabel(waiting().origin)}` : "보내지 못한 메시지"}</span>
             {/* Another agent's message stays theirs: sending or editing it here would make it the user's. */}
-            <Show when={!originLabel(waiting().origin)}>
+            <Show when={byUser(waiting().origin)}>
               <button disabled={status()?.state === "ended"} onClick={() => {
                 const value = waiting().text;
                 void chat.submit(value, []).then(sent => { if (sent) chat.dismissUnsent(); });
@@ -559,7 +560,13 @@ export function ChatView() {
       <Show when={status()?.permissions.some(p => p.request === chat.setAside())}>
         <div class={css.delivery}>
           <span>도구 실행 허가를 기다리고 있습니다</span>
-          <button onClick={chat.reviewPermission}>허가 요청 다시 보기</button>
+          <button onClick={chat.review}>허가 요청 다시 보기</button>
+        </div>
+      </Show>
+      <Show when={!chat.awaiting() && status()?.questions.length}>
+        <div class={css.delivery}>
+          <span>에이전트가 답을 기다리고 있습니다</span>
+          <button onClick={chat.review}>질문 보기</button>
         </div>
       </Show>
       <Show when={problem() || status()?.state === "ended"}>
@@ -604,6 +611,7 @@ export function ChatView() {
       </div>
     </Show>
     <PermissionDialog />
+    <QuestionSheet />
     <Composer />
   </div>;
 }
