@@ -52,6 +52,13 @@ struct Open {
     agent: String,
     model: String,
     effort: Option<String>,
+    branch: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ask {
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +96,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_open" => {
             let a: Open = args(a)?;
-            let seat = loom_agent_session::OpenSeat { role: a.role, agent: a.agent, model: a.model, effort: a.effort };
+            let seat = loom_agent_session::OpenSeat { role: a.role, agent: a.agent, model: a.model, effort: a.effort, branch: a.branch };
             agents.open_seat(tab, seat).map(|opened| json!(opened)).map_err(refused)
         }
         "agent_compact" => {
@@ -99,6 +106,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_close_seat" => {
             let address = args::<Seat>(a)?.address;
             agents.close_seat(tab, &address).map(|()| json!({ "closed": address })).map_err(refused)
+        }
+        "agent_ask_user" => {
+            let a: Ask = args(a)?;
+            agents.ask_user(tab, &a.text).map(|id| json!({ "asked": id })).map_err(refused)
         }
         _ => Err(code("ARGS")),
     }
@@ -132,6 +143,7 @@ mod tests {
                 "agent_resume_seat" => args::<Resume>(a).is_ok(),
                 "agent_open" => args::<Open>(a).is_ok(),
                 "agent_compact" | "agent_close_seat" => args::<Seat>(a).is_ok(),
+                "agent_ask_user" => args::<Ask>(a).is_ok(),
                 other => panic!("{other} has no arguments to read into"),
             };
             assert!(read, "{} does not read the keys its table names", verb.command);

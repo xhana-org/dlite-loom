@@ -51,6 +51,9 @@ export type ConfigOption = { id:string; name:string; description?:string; catego
 export type Command = { name:string; description:string; hint?:string };
 export type PermissionKind = "allow_once"|"allow_always"|"reject_once"|"reject_always";
 export type PermissionAsk = { request:number; tool:ToolCall; choices:{ id:string; name:string; kind:PermissionKind }[] };
+/** Questions the agent put to the user (`xhana askuser`), in steps; the user may always write their own answer. */
+export type Questionnaire = { id:string; title?:string; steps:QuestionStep[] };
+export type QuestionStep = { question:string; direction?:string; suggestions?:{ label:string; detail?:string }[] };
 /** Why the session failed. `missing`: its adapter is not installed. */
 export type AgentProblem =
   | "missing"
@@ -71,13 +74,13 @@ export type Status = {
   /** Unix seconds when a rate-limited prompt is scheduled to auto-retry. */
   scheduled_at:number|null;
   title:string|null;
-  options:ConfigOption[]; commands:Command[]; permissions:PermissionAsk[];
+  options:ConfigOption[]; commands:Command[]; permissions:PermissionAsk[]; questions:Questionnaire[];
   /** Where the session sits among the agents that talk; null for a session on its own. */
   role:string|null; address:string|null;
   queued:Waiting[]; unsent:{ seq:number; prompts:Waiting[] }; metrics:Metrics;
 };
-/** Who sent a prompt: the user (no origin), or another agent's seat asking, answering, or running the agent's own command (`/compact`). */
-export type Origin = { kind:"user" } | { kind:"request"; from:string } | { kind:"response"; from:string } | { kind:"command"; from:string } | { kind:"notice"; from:string } | { kind:"resume" };
+/** Who sent a prompt: the user (no origin) or their answer to the agent's questions, or another agent's seat asking, answering, or running the agent's own command (`/compact`). */
+export type Origin = { kind:"user" } | { kind:"answer"; question:string } | { kind:"request"; from:string } | { kind:"response"; from:string } | { kind:"command"; from:string } | { kind:"notice"; from:string } | { kind:"resume" };
 /** A prompt waiting in the queue, or handed back unsent. */
 export type Waiting = { text:string; origin?:Origin };
 /** The role a session plays in a preset's group; `group` is the group's root agent tab. */
@@ -112,6 +115,8 @@ export const sendPrompt = (tab:string, prompt:Prompt) => call<void>("agent_promp
 export const cancelTurn = (tab:string) => call<void>("agent_cancel",{tab});
 /** Answers a permission request with a choice's id, or declines it (null). */
 export const answerPermission = (tab:string, request:number, choice:string|null) => call<void>("agent_permission",{tab,request,choice});
+/** Answers the agent's questionnaire, one answer per step, or declines it (null). */
+export const answerQuestions = (tab:string, question:string, answers:string[]|null) => call<void>("agent_answer",{tab,question,answers});
 export const setOption = (tab:string, id:string, value:OptionValue) => call<void>("agent_set_config",{tab,id,value});
 export const readAgent = (tab:string, cursor:ChatCursor) => call<Reading|null>("agent_chat",{tab,cursor});
 /** Saves a picked file (base64) into the project's `.loom/attachments`; resolves to its path, to send with a prompt. */

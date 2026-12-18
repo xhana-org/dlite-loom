@@ -7,11 +7,13 @@
 //! Each session has one worker task: it connects, opens the session, then sends queued prompts
 //! one at a time. Updates from the agent and calls from the host change the session under its
 //! lock; readers get snapshots published at most every 33 ms, each followed by `wake(tab)`.
-//! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`.
+//! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`: a usage
+//! limit, a turn that ended as meant, and the start of a wait on the user.
 //!
 //! Everything the app writes into an agent's prompts is made here, in one place: the seat's
 //! entry line ([`Inner::brief`]) and each letter's head ([`Inner::frame`], by [`Origin`]).
 
+mod ask;
 mod entry;
 mod saved;
 mod store;
@@ -20,6 +22,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
+pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, Questionnaire, Step, Suggestion};
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster};
 pub use store::{
@@ -30,7 +33,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    PromptBlock, SeatPlaces, SessionFact, TurnEnd,
+    BranchWorktrees, PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -221,6 +224,7 @@ impl Cache {
 type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
 type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
+type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
 
 /// Every tab's agent session.
 pub struct Sessions<R: AgentRuntime> {
@@ -233,6 +237,8 @@ pub struct Sessions<R: AgentRuntime> {
     rt: Handle,
     /// Where new seats go in the sidebar ([`Sessions::set_places`]).
     places: Mutex<Option<Places>>,
+    /// Where a seat opened on a branch works ([`Sessions::set_worktrees`]).
+    worktrees: Mutex<Option<Worktrees>>,
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
     /// When an agent (by key) can work again after a usage limit: read from its usage windows.
@@ -273,6 +279,7 @@ where
             hear: Arc::new(hear),
             rt: Handle::current(),
             places: Mutex::default(),
+            worktrees: Mutex::default(),
             exchanges: Mutex::default(),
             reset_of: Mutex::default(),
         }
@@ -295,6 +302,11 @@ where
     /// Where seats opened with `xhana open` go: their worker tab and folder.
     pub fn set_places(&self, places: impl SeatPlaces<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.places) = Some(Arc::new(places));
+    }
+
+    /// Where a seat opened with `xhana open --branch` works: its branch's worktree.
+    pub fn set_worktrees(&self, worktrees: impl BranchWorktrees<Text = String, Folder = PathBuf> + 'static) {
+        *lock(&self.worktrees) = Some(Arc::new(worktrees));
     }
 
     /// The runtime that starts the agents.
@@ -369,7 +381,7 @@ where
                 Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
-        let meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false };
+        let meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -456,7 +468,7 @@ where
     /// Queues a prompt; it goes out when the ones before it are answered. One the user wrote starts
     /// the exchanges of the tab's group over.
     pub fn prompt(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
-        let user = prompt.origin.is_user();
+        let user = prompt.origin.by_user();
         self.enqueue(tab, prompt)?;
         if user {
             self.user_wrote(tab);
@@ -902,6 +914,7 @@ impl<H> Inner<H> {
             options: self.options.clone(),
             commands: self.commands.clone(),
             permissions: self.permissions.clone(),
+            questions: self.meta.questions.clone(),
             role: self.meta.seat.as_ref().map(|s| s.role.clone()),
             address: self.meta.seat.as_ref().map(|s| s.address.clone()),
             queued: self.queue.iter().map(|p| Waiting { text: p.text.clone(), origin: p.origin.clone() }).collect(),
@@ -1002,7 +1015,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             if inner.queue.len() >= MAX_QUEUE {
                 return Err("BUSY");
             }
-            if prompt.origin.is_user() {
+            if prompt.origin.by_user() {
                 if let Some(task) = inner.retry_task.take() {
                     task.abort();
                 }
@@ -1053,6 +1066,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
     }
 
     fn update(self: &Arc<Self>, generation: u64, update: AgentUpdate<'_>) {
+        let mut waiting = false;
         let applied = self.with(generation, |inner| {
             let conversation = inner.replay != Replay::Skip;
             match update {
@@ -1098,6 +1112,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     });
                     if inner.state == State::Running {
                         inner.state = State::AwaitingPermission;
+                        waiting = true;
                     }
                 }
                 AgentUpdate::Ended { error } => {
@@ -1118,6 +1133,9 @@ impl<H: Send + Sync + 'static> Shared<H> {
             self.changed();
             if ended {
                 self.report_stop();
+            }
+            if waiting {
+                (self.hear)(&self.tab, SessionFact::WaitingOnUser);
             }
         }
     }
@@ -1315,8 +1333,14 @@ where
         let started = Instant::now();
         let result = handle.prompt(&blocks).await;
         let took = started.elapsed().as_millis() as u64;
-        let ended = shared.with(generation, |i| i.finish(result, took));
+        let done = matches!(&result, Ok(end) if end.stop == StopReason::EndTurn);
+        let finished = shared.with(generation, |i| (i.finish(result, took), done.then(|| (AppData(i.data.0.clone()), i.meta.seat.clone()))));
+        let ended = finished.as_ref().map(|(ended, _)| *ended);
         shared.changed();
+        if let Some((false, Some((data, seat)))) = finished {
+            let role_notify = seat.map(|seat| talk::notifies(&data, &seat));
+            (shared.hear)(&shared.tab, SessionFact::TurnDone { role_notify });
+        }
         shared.report_stop();
         if ended != Some(false) {
             return;

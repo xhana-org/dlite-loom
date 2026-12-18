@@ -33,7 +33,7 @@ fn main() -> ExitCode {
             // A command the host does not have: this xhana is newer or older than the host.
             let code = if code == "UNKNOWN" { "OUTDATED" } else { code }.to_owned();
             let named = |key| refusal.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-            refuse(&code, &[("{peer}", named("peer")), ("{root}", named("root"))], None)
+            refuse(&code, &[("{peer}", named("peer")), ("{root}", named("root")), ("{detail}", named("detail"))], None)
         }
         Err(web_host::client::Unanswered::Offline) => refuse("OFFLINE", &[], None),
         Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", &[], None),

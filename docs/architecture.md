@@ -37,11 +37,11 @@
 | --- | --- | --- |
 | `FileProbe` | `loom_file` | 로컬 파일 존재 여부 및 속성 조회 |
 | `BundleFile` | `skill_bake` | 내보내기 출력 상대 경로와 완성된 바이트 쌍 |
-| `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}. 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
+| `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): `peers` 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}, `notify` 턴이 끝나면 알리는 역할 키 목록(Role 노드 `notifyDone`). 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
 | `PublishedManifest` · `ToolTarget` | `skill_bake` · `agent_session` | 프리셋별 발행 문서 경로 인덱스(`manifests/<preset>.json`, 발행 폴더 외부 저장으로 에이전트 탐색 오염 차단: `docs`·`project_docs`·`message_dir`)와 ACP 도구 호출의 구조화 대상(`ToolTarget`: 영문 키+파라미터만 발행, 표시 문구는 UI 소유) |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
-| `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋 |
+| `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋, worktree 목록·추가·제거 |
 | `Settings` | `policy` | 사용자 설정의 정적 타입 표현 |
 | 채팅 기록 프로토콜 | `agent_session` | `ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. 항목 타입과 무관한 확정 턴 이어받기 형식(§6) |
 | 권한 판정 | `remote_access` | `Scope`(`view ⊂ manage`), `Principal`(anonymous·device·local·agent(탭)), `Access`(public·device(scope)·local·agent). 권한 판정은 `Principal::allows` 단일 함수로 수행. `agent`는 `Access::Agent`만 통과 |
@@ -68,10 +68,11 @@
 
 * **`modules/agent_session` (`loom_agent_session`):** 탭당 ACP 에이전트 세션 1개를 소유한다(`Sessions<R: AgentRuntime>`).
 * **실행:** 세션당 워커 태스크가 연결 → 세션 열기(새 세션은 `settings` 적용, 재개는 `session/load`, 실패 시 새 세션) → FIFO 큐(64건)의 프롬프트를 하나씩 전송. 상태 `starting·idle·running·awaiting_permission·cancelling·ended`. `cancel`은 대기 권한을 거절하고 큐를 `unsent`로 돌려준다. 종료된 에이전트는 `restore`로 재연결.
-* **대화:** 프롬프트 1개 = 턴 1개(`ChatTurn<AgentEntry>`: user·message·thought·content·tool·plan·end). 도구 호출은 ACP JSON 필드 병합. 읽기는 `ChatCursor` 델타(`read`)와 세션 상태(`status`: 옵션·명령·권한 요청·큐·`unsent`·`Metrics`), 33ms마다 스냅샷 게시 후 `wake(tab)`.
-* **저장:** `sessions/<tab>/`의 `meta.json`(에이전트·CWD·외부 세션 id·epoch)·`turns.jsonl`(확정 턴 추가, 보관 수 2배+8 초과 시 재작성)·`pending.json`(진행 중 턴, 1초 간격). 복원 시 중복·찢어진 줄 제거, 미완료 턴은 `end{stop: null}`로 확정. 로컬 턴이 있으면 `load` 리플레이는 무시, 없으면 리플레이로 채움. 외부 세션 id는 영숫자·`-_.:` 128자 이하만. `close(tab)`은 폴더 삭제, `close_all`은 보존. 보관 한도는 `chat.historyLines`(줄 수). 에이전트별 마지막 옵션은 `agent-options.json`.
-* **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 최신 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성, 파일 스테이지·언스테이지(경로 없음 = 전체), 커밋(빈 메시지는 `GIT_MESSAGE`) 요청을 관리한다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
-* **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)의 탭은 `kind`가 `agent`(기본, ACP 에이전트 세션) 또는 `terminal`(셸)이며 탭 ID가 세션 키다. 워커(`parent`)는 최상위 에이전트 탭 아래에만 붙고 터미널 탭은 부모·자식이 없다(정규화로 강제). 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다.
+* **질문지(`ask.rs`):** `xhana askuser`의 JSON을 읽어(모르는 키 거부) 단계·선택지·글자 수 한도를 검사하고 메타에 둔다. 사람의 답은 단계별 `N. 질문 → 답` 편지로 만들어 출처 `Origin::Answer { question }`으로 그 좌석 큐에 넣는다. 보내기 전에 질문지를 지우고, 보내지 못하면 제자리에 되돌린다. 답 편지는 사용자 입력처럼 왕복 한도를 0으로 돌린다(`Origin::by_user`).
+* **대화:** 프롬프트 1개 = 턴 1개(`ChatTurn<AgentEntry>`: user·message·thought·content·tool·plan·end). 도구 호출은 ACP JSON 필드 병합. 읽기는 `ChatCursor` 델타(`read`)와 세션 상태(`status`: 옵션·명령·권한 요청·질문지·큐·`unsent`·`Metrics`), 33ms마다 스냅샷 게시 후 `wake(tab)`.
+* **저장:** `sessions/<tab>/`의 `meta.json`(에이전트·CWD·외부 세션 id·epoch·답을 기다리는 질문지)·`turns.jsonl`(확정 턴 추가, 보관 수 2배+8 초과 시 재작성)·`pending.json`(진행 중 턴, 1초 간격). 복원 시 중복·찢어진 줄 제거, 미완료 턴은 `end{stop: null}`로 확정. 로컬 턴이 있으면 `load` 리플레이는 무시, 없으면 리플레이로 채움. 외부 세션 id는 영숫자·`-_.:` 128자 이하만. `close(tab)`은 폴더 삭제, `close_all`은 보존. 보관 한도는 `chat.historyLines`(줄 수). 에이전트별 마지막 옵션은 `agent-options.json`.
+* **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 최신 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성, 파일 스테이지·언스테이지(경로 없음 = 전체), 커밋(빈 메시지는 `GIT_MESSAGE`), 연결된 worktree 목록(메인 제외)과 제거(목록에 없는 폴더는 `GIT_WORKTREE`, 강제 없음), 브랜치 좌석의 worktree 마련(`BranchWorktrees`) 요청을 관리한다. 세 가지 모두 같은 worktree 목록 하나를 읽는다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
+* **`modules/workspace` (`loom_workspace`):** 사이드바 배치(`workspaces.json`)를 관리한다. 워크스페이스(작업 폴더 1개, 미지정 시 홈 + 탭 목록)의 탭은 `kind`가 `agent`(기본, ACP 에이전트 세션) 또는 `terminal`(셸)이며 탭 ID가 세션 키다. 워커(`parent`)는 최상위 에이전트 탭 아래에만 붙고 터미널 탭은 부모·자식이 없다(정규화로 강제). 워크스페이스 최대 64개, 워크스페이스당 탭 16개, 탭 ID는 전역 유일하다. 재시작 시 배치만 복원하고 셸은 탭을 처음 열 때 시작한다. `Seats`는 좌석의 워커 탭을 놓는다(`SeatPlaces`).
 * **`modules/bookmarks` (`loom_bookmarks`):** 미리보기 북마크(`bookmarks.json`)를 관리한다. 웹(`http(s)://`)과 로컬 경로 두 목록을 추가 순서대로 두며, 정규화로 공백 제거·빈 항목 제거·목록별 주소 중복 제거(앞이 우선)·다른 종류 주소 제거·목록당 최대 200개(최신 유지)·제목 120자(비면 주소)를 강제한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
@@ -100,17 +101,47 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 `antigravity`·`claude`·`codex` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
-| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소. 에이전트에게 가는 글(첫 요청 앞머리: 진입 경로·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
+| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소. 에이전트에게 가는 글(첫 요청 앞머리: 진입 경로·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 에이전트 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
 | 6-5 | `agent_session → Wiring(skill_bake)` | `published/<preset>/xhana.json`을 보낼 때마다 읽어 역할 관계와 왕복 한도 판정 |
 | 6-5 | `agent_session → PublishedManifest(skill_bake)` | `manifests/<preset>.json`을 mtime 캐시로 구독해 ACP 도구 호출 경로를 알려진 OS 루트(`published_root`·`message_dir`·`directory`)와 리터럴 prefix 매칭으로 `ToolTarget` 해석 |
-| 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
-| 6-1 | `modules/agent_session → SeatPlaces ← loom_workspace::Seats` | 앱 주입(`set_places`). `open_seat`이 워커 탭과 폴더를 받고(세션 시작 실패 시 되돌림), `close_seat`이 탭을 뺀다. 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
-| 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)를 push에 잇기만 한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`·방해 금지 적용, 같은 시각은 한 번) |
+| 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`·`ask_user`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
+| 6-1 | `modules/agent_session → SeatPlaces ← loom_workspace::Seats` | 앱 주입(`set_places`). `open_seat`이 워커 탭과 폴더를 받고, `close_seat`이 탭을 뺀다(worktree는 남김). 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
+| 6-1 | `modules/agent_session → BranchWorktrees ← loom_git::Workbench` | 앱 주입(`set_worktrees`). `--branch`면 `open_seat`이 탭을 놓은 뒤 그 폴더의 브랜치 worktree를 받는다: 체크아웃된 worktree가 있으면 그 폴더, 없으면 메인 worktree 옆 `<저장소>.worktrees/<브랜치, / → ->`에 추가(로컬이나 원격에 브랜치가 있으면 그 브랜치, 없으면 HEAD에서 새 브랜치). 폴더 없는 워크스페이스는 `NO_REPO`, git 실행 불가 `NO_GIT`, 거절은 `GIT` + git 원문. worktree나 세션 시작이 실패하면 `open_seat` 한 곳에서 탭을 되돌린다 |
+| 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)를 push에 잇기만 한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`), `TurnDone { role_notify }`(턴이 `EndTurn`으로 끝남, `role_notify` = 좌석 역할이 `xhana.json`의 `notify`에 있는지, 좌석 없으면 없음) → 역할이 끄지 않았으면 즉시 `TaskComplete`(토글 `notifications.taskComplete`, 기본 끔), `WaitingOnUser`(권한 요청으로 상태가 `awaiting_permission`이 될 때, 또는 기다리는 질문지가 없다가 생길 때 한 번) → 즉시 `Waiting`(토글 `notifications.waitingOnUser`, 기본 켬). 모두 방해 금지 적용, 같은 알림·같은 시각은 한 번 |
 | 6-6 | `app → AcpRuntime + AppData + loom_file` | `agent_registry`(에이전트별 설치 여부·설치 명령·사용자 추가 여부 + 마지막 옵션), `agent_add`(프로바이더 한 단어 = 어댑터 실행 파일, 저장 후 즉시 반영) |
 | 6-6 | `app → loom_file::save_attachment` | `agent_attach`: 기기에서 고른 파일을 프로젝트 `.loom/attachments`에 저장하고 경로 반환(프롬프트의 파일 블록) |
 | 6-6 | `app → Sessions::mentions + loom_file::terminal_link` | `agent_link`: 세션 대화에 나온 링크·경로만 웹 브라우저로 열거나 소스 미리보기(최대 2 MiB) |
+
+#### xhana 배선
+
+설계 방향:
+* **점진적 문서 공개.** AI의 컨텍스트를 아끼는 것이 이 앱의 존재 이유다. 스킬 베이크가 노드로 라우팅한 문서로 CLI 명령을 공개하고, 필요한 정보는 필요한 에이전트만 받는다.
+* **주입은 아주 작다.** 좌석 주소는 짧은 과일 이름이고, 시스템이 에이전트에게 넣는 글은 진입 머리말과 편지 머리말뿐이다.
+* **CLI 명령은 원소다.** 에이전트가 길게 할 일을 한 줄로 처리한다. 수직 계층이 없다: 워커든 오케스트레이터든 자기에게 공개된 스킬의 명령을 쓸 뿐이다.
+* **앱은 명령에 연결된 기능을 부르고, 보여주거나 예약한다.** 그 이상의 판단을 앱이 하지 않는다.
+* **미출시 앱이다.** 마이그레이션·호환 코드를 넣지 않는다.
+
+방향마다 타입 하나, 경로 하나다. 공통 배선은 한 번 만들고 모두가 지나며, 새 기능은 타입에 변형 하나·표에 행 하나로 얹는다.
+
+| 방향 | 유일한 타입 | 유일한 경로 | 새 기능이 더하는 것 |
+| --- | --- | --- | --- |
+| 에이전트 → 시스템 | `XhanaVerb`(명령 표 `XHANA`, 거절 표 `XHANA_ERRORS`, `core/contract`) | CLI 공통 파서 → 호스트 호출 → `app/host/src/xhana.rs`의 갈래 하나 → `Sessions` 메서드 하나 | 표에 행 하나, 갈래에 한 줄, 인자 구조체 하나(일치 테스트 `every_command_in_the_table_reads_into_its_arguments`에 한 줄) |
+| 시스템 → 에이전트(글) | `Origin`(`agent_session/src/entry.rs`) | `Inner::brief`(진입 머리말) + `Inner::frame`(편지 머리말), `agent_session/src/lib.rs` | `Origin` 변형 하나와 `kind`·`from`·`label`에 한 줄씩 |
+| 시스템 → 사용자 · 다른 모듈 | `SessionFact`(`core/contract`, 소유 `agent_session`) | `Sessions::new`의 `hear(tab, fact)` → app이 `Push::hear`에 잇는다(위 6-6) | 변형 하나, 내보내는 곳 한 곳, `Push::hear`의 match 한 줄 |
+| 좌석 자리·폴더(동기 질의) | 계약 `SeatPlaces`(구현 `loom_workspace::Seats`), `BranchWorktrees`(구현 `loom_git::Workbench`) | `Sessions::set_places`·`set_worktrees`로 한 번 주입(6-1), `open_seat`·`close_seat`만 쓴다 | 메서드 하나 |
+| 시스템 → 에이전트(설정) | ACP 세션 설정(`mode` 등, policy) | 세션이 열릴 때 `agent_session` | — |
+| 사용자 → 에이전트 | 프롬프트, 질문지 답, 권한 답 | UI 명령 → `agent_session` | — |
+
+규칙:
+* **갈래 하나 = 모듈 호출 하나.** `xhana.rs`·`commands.rs`의 갈래는 인자를 타입으로 읽고, 모듈 메서드 하나를 부르고, 답을 그대로 돌려준다. 여러 모듈을 차례로 부르거나, 실패하면 되돌리거나, 조건으로 고르는 일은 모듈의 것이다(5-2).
+* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + 게시된 진입 경로, `role`, `Your address`)과 편지 머리말(`[xhana <kind>]`, `Your address`, `<label>: <from>`)을 `agent_session`이 데이터로 만든다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
+* **사실과 변경 신호는 다르다.** `wake(tab)`은 "다시 읽어라"(33 ms마다 올 수 있는 고빈도 신호), `SessionFact`는 "이 일이 있었다"(저빈도, 6-8)다. 둘을 섞지 않는다.
+* **해석은 듣는 쪽이 한다.** `agent_session`은 사실만 내보내고, 어떤 알림을 언제 보낼지는 push가 정한다. 알림 페이로드는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다).
+* **동기로 답이 필요한 것은 계약, 일어난 일은 사실.** 좌석 탭이 생겨야 세션을 열 수 있으므로 자리는 계약으로 묻고, 실패하면 `open_seat` 안에서 되돌린다. 몰라도 진행되는 것만 사실로 보낸다.
+* **사람이 결정할 일은 사람 쪽으로만 간다.** 권한 요청과 질문지는 세션 상태(UI)와 `WaitingOnUser`(push)로만 나가고, 편지로 에이전트에게 보내지 않는다. 루트에게 가는 중단 보고(`[xhana notice]`)는 오류·종료만 알리며, 루트는 대기 상태를 `peers`·`peek`로 본다.
+* **권한 요청에는 사람만 답한다.** 앱이 자동으로 승인하지 않고, 에이전트가 다른 에이전트의 권한 요청에 답하는 명령도 없다. 덜 묻게 하는 것은 에이전트 자체의 `mode`(설정 `agents.permissionMode`)의 몫이다.
 
 #### 원격 접근 · 푸시 알림
 
@@ -133,8 +164,8 @@
 | 6-6 | `app → loom_quota::Meter` | `quota_snapshot`·`quota_refresh`. Claude·Codex는 마지막 조회 후 5분 경과 시 재조회, Antigravity는 요청 시에만 조회(호출마다 쿼터 갱신). 초기화 시각 경과 창은 0%. 에이전트별 5h·주간 최다 사용 창 1개씩 `summary`로 하단바 제공 |
 | 6-6 | `app → AppData + loom_file + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. 기동 시 `usage.showUsed`가 없으면 구 `quota-view.json` 값을 승계해 다음 저장 시 반영(구 파일 유지) |
 | 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
-| 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), NUL 구분 `log`·`for-each-ref`, 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
-| 6-6 | `app → AppData + loom_file + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
+| 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), NUL 구분 `log`·`for-each-ref`, 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
+| 6-6 | `app → AppData + loom_file + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
 
 #### 스킬 베이크 · 프로젝트 파일 · 창 상태
 
@@ -169,7 +200,7 @@
 
 
 * **애니메이션 감소:** 앱 설정 `appearance.reduceMotion`(기본 끔) 또는 OS `responsive.reducedMotion` 중 하나라도 켜지면 적용한다. CSS 전환·애니메이션은 `shell/MainShell.css.ts`에서 일괄 해제하며, JS 애니메이션·부드러운 스크롤은 시작 전 `shared/state/settings.ts`의 `shouldReduceMotion()`을 확인한다.
-* **공용 프리미티브 & CSS 배치:** 새 컴포넌트 작성 전 기존 구현(`ui/shared/components/`의 `SlideToggle`, `Dropdown`, `Snackbar`, `Firewall`, `ContextMenu`, `Dialog`, `FolderPicker`, `Tooltip`)을 우선 재사용한다. 스타일은 컴포넌트와 같은 폴더의 `<이름>.css.ts`에 두고, 스킬 베이크 공통 배치는 `screens/skillBake/workspaceParts.css.ts`, 인스펙터 공통 행은 `screens/skillBake/inspector/sections.css.ts`에 둔다.
+* **공용 프리미티브 & CSS 배치:** 새 컴포넌트 작성 전 기존 구현(`ui/shared/components/`의 `SlideToggle`, `Dropdown`, `Snackbar`, `Firewall`, `ContextMenu`, `Dialog`, `Sheet`, `FolderPicker`, `Tooltip`)을 우선 재사용한다. 스타일은 컴포넌트와 같은 폴더의 `<이름>.css.ts`에 두고, 스킬 베이크 공통 배치는 `screens/skillBake/workspaceParts.css.ts`, 인스펙터 공통 행은 `screens/skillBake/inspector/sections.css.ts`에 둔다.
 
 
 
@@ -201,6 +232,7 @@
 | `shell/footer/StatusBar.tsx` · `format.ts` | 하단 메인 푸터 섹션(에이전트별 5h·주간 사용량 요약 및 상세 다이얼로그) |
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
+| `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
 | `shared/interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
 | `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구·터치 길게 누르기, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
 | `shared/interactions/menus/index.ts` · `items.ts` | 전체 우클릭 메뉴 블루프린트(그래프·터미널·사이드바·워크스페이스·탭 칩, `|` 구분선)와 단일 조립기 `assemble`, 항목 사전(`null` 생략) 및 `GRAPH_KEYS` |
@@ -215,7 +247,7 @@
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기, 오류 문구 |
 | `state/useAgentChat.ts` · `agentContext.ts` · `agentRegistry.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`agent-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별), 앱 전역 에이전트 목록·옵션 저장소, 확정 턴 병합 `keep`, 역할·역할 모델 |
 | `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행(어댑터 설치), 입력 직렬화 큐 |
-| `chat/ChatView.tsx` · `Message.tsx` · `PermissionDialog.tsx` · `Composer.tsx` · `StartPanel.tsx` · `ModelPicker.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(턴·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청 대화상자, 입력창·설정 드롭다운·중단, 시작 패널(설치 안내), 3단 모델 시트(직접 입력), 마크다운·diff 순수 함수 |
+| `chat/ChatView.tsx` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `ModelPicker.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(턴·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나), 입력창·설정 드롭다운·중단, 시작 패널(설치 안내), 3단 모델 시트(직접 입력), 마크다운·diff 순수 함수 |
 | `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
 | `grid/Line.tsx` · `FitSheet.tsx` · `prose.ts` | 터미널 `Row`/`Run` 렌더러, 폭 맞춤 스케일링·원본 보기, 셀 좌표 계산 |
 | `services/terminal.ts` · `services/agents.ts` | 셸 시작·프레임·휴면·입력·종료·링크·드롭 인용, 에이전트 세션 명령·`agent-changed` 구독·엔트리 진입 |
@@ -235,7 +267,7 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `screens/git/Git.tsx` · `Stack.tsx` · `Diff.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki) |
+| `screens/git/Git.tsx` · `Stack.tsx` · `Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
 | `screens/settings/openSettings.ts` · `catalog.ts` · `shared/state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의, 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
 
 ---
@@ -252,7 +284,7 @@
 
 ### 모바일 원격 (PWA)
 
-데스크톱 앱과 원격 접근이 활성화된 상태에서 휴대폰 브라우저로 접속한다(별도 모바일 앱·네이티브 빌드 없음; 같은 tailnet 브라우저 접속 기준).
+데스크톱 앱과 원격 접근이 활성화된 상태에서 휴대폰 브라우저로 접속한다(별도 모바일 앱·네이티브 빌드 없음). 연결은 Private Connect(같은 tailnet) 또는 Easy Connect(WebRTC)다(§7)..
 
 | 브라우저 | 지원 수준 | 홈 화면 추가 |
 | --- | --- | --- |
@@ -298,20 +330,38 @@
 ```json
 {
   "version": 1,
-  "chat": { "historyLines": 5000 },
+  "chat": { "historyLines": 20000 },
   "usage": { "showUsed": false },
   "terminal": { "rows": 70 }
 }
-
 ```
+
+키·기본값·한도의 정본은 `loom_policy::KEYS`, 화면 문구는 `ui/shared/settingsCatalog.ts`다.
 
 | 키 | 타입 | 기본값 | 한도 | 적용 대상 |
 | --- | --- | --- | --- | --- |
-| `chat.historyLines` | 정수 | `5000` | `500~100000` | 세션별 채팅 기록 보관 줄 수(초과 시 오래된 턴부터 삭제) |
-| `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
-| `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
+| `appearance.textSize` | 정수 | `1` | `0~3` | 글자·아이콘 크기 단계 |
+| `appearance.highContrast` | 불리언 | `false` | — | 글자를 선명하게(고대비) |
+| `appearance.reduceMotion` | 불리언 | `false` | — | 화면 전환·버튼 효과 감소(OS의 동작 줄이기도 따름) |
+| `chat.historyLines` | 정수 | `20000` | `500~100000` | 세션별 채팅 기록 보관 줄 수(초과 시 오래된 턴부터 삭제) |
+| `chat.showInputTokens` · `chat.showOutputTokens` · `chat.showCacheHit` | 불리언 | `true` | — | 응답 아래 입력·출력 토큰 수, KV 캐시 적중률 |
+| `chat.showTimestamp` | 불리언 | `false` | — | 응답 아래 응답 시각 |
+| `chat.foldThought` · `chat.foldRead` · `chat.foldSearch` · `chat.foldEdit` · `chat.foldExecute` · `chat.foldOther` | 불리언 | `true`(접음) | — | 생각과 도구 종류별(읽기·검색·수정·실행·기타) 호출을 접어서 보일지 |
 | `links.webInBrowser` | 불리언 | `false` (미리보기) | — | 채팅·터미널 웹 주소 클릭 시 여는 곳. Ctrl+클릭은 반대 |
+| `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
+| `usage.autoPoll` | 불리언 | `true` | — | 에이전트 사용량 주기 조회 |
+| `usage.activePollMinutes` | 정수(분) | `2` | `2~60` | 활동 중 조회 간격 |
+| `usage.idlePollMinutes` | 정수(분) | `20` | `2~240` | 활동이 없을 때 조회 간격 |
 | `agents.permissionMode` | 에이전트별 낱말 `{ "<agent>": "<mode>" }` | `{ "antigravity": "auto" }` | 낱말 128바이트 | 세션이 열릴 때 들어갈 권한 모드(에이전트 자신의 `mode` 옵션 값). `""`·없음은 에이전트 자체 기본값. 파일 항목이 기본값 위에 하나씩 얹히고, 저장은 이름 붙인 에이전트만 바꾼다 |
+| `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
+| `terminal.fontSize` | 정수(px) | `14` | `10~32` | 터미널 글자 크기 |
+| `terminal.lineHeight` | 정수(%) | `160` | `100~250` | 글자 크기에 대한 줄 높이 비율 |
+| `notifications.quotaReset` | 불리언 | `true` | — | 사용 한도 해제 알림 |
+| `notifications.taskComplete` | 불리언 | `false` | — | 턴 완료 알림(좌석은 역할의 `notifyDone`이 켜진 것만, 좌석 없는 세션은 전부) |
+| `notifications.waitingOnUser` | 불리언 | `true` | — | 권한 요청·질문지로 답을 기다리기 시작할 때 알림(대기마다 한 번) |
+| `notifications.quietHours` | 불리언 | `false` | — | 방해 금지 시간 사용 |
+| `notifications.quietStart` · `notifications.quietEnd` | 정수(자정부터 분) | `1320` · `480` | `0~1439` | 방해 금지 시작·끝(기본 22:00~08:00, 자정을 넘을 수 있음) |
+| `notifications.tzOffset` | 정수(분 + 720) | `720` (UTC+0) | `0~1560` | 방해 금지 시간을 읽을 UTC 오프셋. UI가 기기 시간대로 채운다 |
 
 ### 화면 렌더링 및 상호작용 규칙
 
@@ -409,17 +459,3 @@
 * **비활성 정리:** Private Connect 해제 시 Tailscale 연결 종료, Easy Connect 해제 시 Peer 연결·티켓 제거, 둘 다 해제 시 코드·대기 요청 전체 삭제.
 * **홈 화면 추가 유도:** 등록 기기가 설치 앱 밖의 브라우저 탭으로 접속하면 설치 다이얼로그를 표시한다(Chromium은 설치 이벤트 존재 시 버튼, iOS는 수동 절차, 30일 재표시 억제, "나중에" 선택 시 설정→모바일 경로 안내). 설치 앱·데스크톱 창에서는 띄우지 않는다.
 * **Web Push 알림:** 설정의 "알림" 섹션에서 기기는 구독 활성화(권한 요청 및 데스크톱 VAPID 공개키 등록·교체)와 자기 기기 시험 전송을, 데스크톱은 전체 활성 기기 시험 전송을 제공한다. `public/sw.js`가 알림 코드를 문구로 렌더링하며(잠금 화면 민감 내용 미노출) 클릭 시 앱을 연다. iOS/iPadOS는 홈 화면 추가 앱(16.4+)에서만 수신한다.
-
-
-
----
-
-### 정리 과정에서 수정한 오타 및 확인 필요 항목
-
-원문의 기술적 사실·수치·제약은 누락 없이 유지하면서 문장 구조와 용어만 실무 문서 톤으로 다듬었습니다. 작업 중 명백한 마크다운 깨짐만 바로잡았고, 내용 판단이 필요한 항목은 원문 그대로 두었으니 확인해 보세요.
-
-* **바로잡은 마크다운 오타 (2건):** §1 `agent*catalog`·`. * - : /` → `agent_catalog`·`. _ - : /`, §2 `interactions/menus/index.ts` 행의 이스케이프 누락 파이프 ``|`` → `\|`.
-* **원문 유지(추후 확인 권장 3건):**
-1. §2에 언급된 `appearance.reduceMotion`이 §5 `settings.json` 예시와 키 표에 빠져 있습니다.
-2. §3 모바일 원격 설명이 아직 Tailscale(같은 tailnet) 기준만 적혀 있어 §7의 Easy Connect 경로와 톤을 맞추면 좋습니다.
-3. §5는 PTY 크기가 설정 변경 시에만 바뀐다고 되어 있는데, §7 입력 주도권 예외에는 `(크기 조절 제외)`가 남아 있습니다.

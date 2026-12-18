@@ -231,8 +231,8 @@ pub fn access(name: &str) -> Option<Access> {
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "save_usage_history"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
-        | "git_stage" | "git_unstage" | "git_commit"
-        | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_set_config"
+        | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
+        | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close"
         | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
@@ -432,6 +432,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // Seats opened with `xhana open` sit in the sidebar's saved layout.
     let weak = Arc::downgrade(&core);
     core.agents.set_places(loom_workspace::Seats::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
+    // A seat opened on a branch works in that branch's worktree.
+    core.agents.set_worktrees(Git::default());
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;

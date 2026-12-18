@@ -13,6 +13,8 @@ const divide = `${stroke[1]} solid ${tint(color.text, 8)}`;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const sunken = mix(color.surface, 45, color.bg);
 const compact = responsive.compact;
+/** What every modal dims the screen behind it with. */
+export const backdrop = `rgb(from ${color.bg} r g b / 0.76)`;
 
 const base = {
   padding: 0,
@@ -25,7 +27,7 @@ const base = {
   boxShadow: shadow.float,
   overflow: "hidden",
   selectors: {
-    "&::backdrop": { background: `rgb(from ${color.bg} r g b / 0.76)` },
+    "&::backdrop": { background: backdrop },
   },
 } as const;
 const rise = keyframes({ from: { transform: "translateY(100%)" } });

@@ -76,11 +76,19 @@ pub enum Origin {
     /// What the host saw of a worker seat: it stopped (failed, hit its usage limit, its agent
     /// ended). Goes to the group's root.
     Notice { from: String },
+    /// The user's answer to a questionnaire the agent put to them (`xhana askuser`), by its id.
+    Answer { question: String },
 }
 
 impl Origin {
     pub fn is_user(&self) -> bool {
         *self == Origin::User
+    }
+
+    /// The user wrote it: typed it, or answered the agent's questions. It starts the group's
+    /// exchanges over and sets aside a scheduled retry, as anything from the user does.
+    pub fn by_user(&self) -> bool {
+        matches!(self, Origin::User | Origin::Answer { .. })
     }
 
     /// Its kind word, as serialized.
@@ -92,23 +100,26 @@ impl Origin {
             Origin::Command { .. } => "command",
             Origin::Resume => "resume",
             Origin::Notice { .. } => "notice",
+            Origin::Answer { .. } => "answer",
         }
     }
 
-    /// The seat it names.
+    /// What it names in its head: the seat, or the questionnaire it answers.
     pub fn from(&self) -> Option<&str> {
         match self {
             Origin::Request { from } | Origin::Response { from } | Origin::Command { from } | Origin::Notice { from } => Some(from),
+            Origin::Answer { question } => Some(question),
             Origin::User | Origin::Resume => None,
         }
     }
 
-    /// A letter's label for the seat it names, in its head; None for a prompt that goes as it is
+    /// A letter's label for what it names, in its head; None for a prompt that goes as it is
     /// written (the user's, a command, a resume).
     pub fn label(&self) -> Option<&'static str> {
         match self {
             Origin::Request { .. } => Some("Reply to"),
             Origin::Response { .. } | Origin::Notice { .. } => Some("From"),
+            Origin::Answer { .. } => Some("Question"),
             Origin::User | Origin::Command { .. } | Origin::Resume => None,
         }
     }

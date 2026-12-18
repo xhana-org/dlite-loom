@@ -189,6 +189,12 @@ struct Paths {
 }
 
 #[derive(Deserialize)]
+struct WorktreeArgs {
+    root: PathBuf,
+    folder: PathBuf,
+}
+
+#[derive(Deserialize)]
 struct CommitArgs {
     root: PathBuf,
     message: String,
@@ -246,6 +252,14 @@ struct AgentAnswer {
     tab: String,
     request: u64,
     choice: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct QuestionAnswer {
+    tab: String,
+    question: String,
+    /// One answer per step, in order; null declines the questionnaire.
+    answers: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -570,6 +584,11 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.agents.answer(&a.tab, a.request, a.choice.as_deref());
             ok(())
         }
+        // The user's answers to a questionnaire the tab's agent put to them, or null to decline it.
+        "agent_answer" => {
+            let a: QuestionAnswer = args(a)?;
+            done(core.agents.answer_questions(&a.tab, &a.question, a.answers))
+        }
         "agent_set_config" => {
             let a: AgentSetting = args(a)?;
             done(core.runtime.block_on(core.agents.set_option(&a.tab, &a.id, a.value)))
@@ -756,6 +775,13 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 core.git.overview(&a.root, &git_view(core)?)
             })())
         }
+        "git_remove_worktree" => {
+            let a: WorktreeArgs = args(a)?;
+            done((|| {
+                core.git.remove_worktree(&a.root, &a.folder)?;
+                core.git.overview(&a.root, &git_view(core)?)
+            })())
+        }
 
         // Pairing, from a device not signed in yet.
         "pair_claim" => {
@@ -870,7 +896,7 @@ mod tests {
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_set_config", "agent_close", "agent_delete", "agent_refresh_options", "agent_schedule_retry"] {
+        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_close", "agent_delete", "agent_refresh_options", "agent_schedule_retry"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

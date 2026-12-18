@@ -495,6 +495,14 @@ export const work = {
       else (owner as Record<string, unknown>)[key] = turns;
     });
   },
+  /** Whether a role's seats notify the user when a turn ends; off is no key at all. */
+  notifyDone(on: boolean) {
+    edit(n => {
+      if (n.kind !== "Role") return;
+      if (on) n.notifyDone = true;
+      else delete n.notifyDone;
+    });
+  },
   messageDirectory(path?:string) {
     set(s => {
       if (path) s.project.messageDirectory = path;

@@ -8,17 +8,18 @@ import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-j
 import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { can } from "../../services/host";
 import {
-  commitStaged, createBranch, gitOverview, setGitBase, stageFiles, switchBranch, unstageFiles,
+  commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview, type GitProblem,
 } from "../../services/git";
 import { asProblem, problemText } from "../../shared/gitFormat";
 import { Stack } from "./Stack";
+import { Worktrees } from "./Worktrees";
 import * as css from "./Git.css";
 
 /** Refresh while the screen is shown, so agents' commits and edits appear as floors. */
 const POLL_MS = 5_000;
 const EMPTY:GitOverview = {
-  root:"", head:{branch:null,oid:null,upstream:null,ahead:0,behind:0}, branches:[],
+  root:"", head:{branch:null,oid:null,upstream:null,ahead:0,behind:0}, branches:[], worktrees:[],
   base:null, base_chosen:false, base_problem:null, layers:[], more_commits:false,
 };
 
@@ -118,6 +119,10 @@ export function Git(props:{active:boolean; folder:string|null}) {
     await act(()=>commitStaged(r,text));
     if(!problem())setMessage(()=>"");
   }
+  function removeTree(folder:string) {
+    const r = root();
+    if(r && manage())void act(()=>removeWorktree(r,folder));
+  }
   function openCreate(next:boolean) {
     setCreating(()=>next);
     if(next)queueMicrotask(()=>nameInput?.focus());
@@ -164,6 +169,8 @@ export function Git(props:{active:boolean; folder:string|null}) {
                   <GitBranchPlus aria-hidden="true"/>
                 </button>
               </Show>
+              <Worktrees class={css.tool} trees={overview()?.worktrees ?? []} busy={busy()}
+                remove={manage() ? removeTree : undefined}/>
               <button type="button" class={css.tool} aria-label="새로 고침" data-tip="새로 고침"
                 disabled={busy()} onClick={()=>void refresh()}>
                 <RotateCw aria-hidden="true" class={busy() ? css.spinning : undefined}/>

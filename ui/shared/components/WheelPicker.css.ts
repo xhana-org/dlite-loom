@@ -1,8 +1,9 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../tokens/color";
 import { vars } from "../tokens/theme.css";
+import { sheet } from "./Sheet.css";
 
-const { color, radius, font, icon, space, size, stroke, shadow, container } = vars;
+const { color, radius, font, space, size } = vars;
 const height = size[12];
 
 export const trigger = style({
@@ -24,95 +25,6 @@ export const trigger = style({
     "&:enabled:hover": { background: tint(color.text, 9) },
     "&:disabled": { opacity: 0.4, cursor: "default" },
   },
-});
-
-export const sheet = style({
-  position: "fixed",
-  inset: 0,
-  margin: "auto",
-  width: `min(calc(100vw - ${space[6]}), ${container.sm})`,
-  maxWidth: "100%",
-  maxHeight: "90dvh",
-  boxSizing: "border-box",
-  overflowY: "auto",
-  scrollbarWidth: "none",
-  background: `rgb(from ${color.surface} r g b / .72)`,
-  backdropFilter: "blur(20px) saturate(1.4)",
-  WebkitBackdropFilter: "blur(20px) saturate(1.4)",
-  color: color.text,
-  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
-  borderRadius: radius.xl,
-  boxShadow: `${shadow.float}, inset 0 1px 0 ${tint(color.text, 10)}`,
-  padding: `${space[2]} ${space[3]} ${space[3]}`,
-  selectors: {
-    "&::backdrop": { background: "rgb(0 0 0 / .42)" },
-    "&::-webkit-scrollbar": { display: "none", width: 0, height: 0 },
-  },
-});
-
-export const actions = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: space[2],
-  marginInline: `calc(-1 * ${space[3]})`,
-  marginBottom: space[2],
-  padding: `${space[0.5]} ${space[3]} ${space[2.5]}`,
-  borderBottom: `${stroke[1]} solid ${tint(color.text, 12)}`,
-});
-
-export const heading = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: space[2],
-  minWidth: 0,
-});
-
-export const headerIcon = style({
-  display: "inline-flex",
-  alignItems: "center",
-  flex: "none",
-  color: color.textMuted,
-});
-globalStyle(`${headerIcon} > svg.lucide`, { width: icon.md, height: icon.md });
-
-export const title = style({
-  fontSize: font.size.sm,
-  fontWeight: font.weight.semibold,
-  color: color.text,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-});
-
-export const confirm = style({});
-globalStyle(`${sheet} ${actions} button.${confirm}`, {
-  display: "grid",
-  placeItems: "center",
-  width: size[8],
-  height: size[8],
-  padding: 0,
-  border: 0,
-  borderRadius: radius.full,
-  background: color.accent,
-  color: color.ink,
-  cursor: "pointer",
-  flex: "none",
-  outline: "none",
-});
-globalStyle(`${sheet} ${actions} button.${confirm}:enabled:hover`, {
-  background: color.accent,
-  color: color.ink,
-  filter: "brightness(1.08)",
-});
-globalStyle(`${sheet} ${actions} button.${confirm}:disabled`, {
-  opacity: 0.4,
-  cursor: "default",
-});
-globalStyle(`${sheet} ${actions} button.${confirm} > svg.lucide`, {
-  width: icon.md,
-  height: icon.md,
-  strokeWidth: 2.5,
 });
 
 export const track = style({

@@ -36,13 +36,17 @@
 | `agent_prompt` | Manage | `{tab, prompt:{text, files}}` → — | 텍스트 + 파일 경로(리소스 링크). 진행 중이면 세션 큐에 대기 |
 | `agent_cancel` | Manage | `{tab}` → — | 진행 중 턴 취소(대기 중 권한 요청은 거절) |
 | `agent_permission` | Manage | `{tab, request, choice}` → — | 권한 요청에 선택지 id로 응답, `null`은 거절 |
+| `agent_answer` | Manage | `{tab, question, answers}` → `{sent}` | 좌석이 `xhana askuser`로 남긴 질문지에 단계마다 답 하나씩(`null`은 답하지 않기). 답은 그 좌석에 편지로 간다(§7). 없는 질문 `NO_QUESTION`, 단계 수와 다르거나 빈 답 `ARGS`, 되살릴 수 없으면 `ENDED`. 보내지 못하면 질문지는 제자리에 남는다 |
 | `agent_set_config` | Manage | `{tab, id, value}` → — | 실행 중 세션 옵션 변경. 거절 시 `{"refused": 에이전트 메시지}` |
 | `agent_chat` | View | `{tab, cursor}` → `{history, seq, tail, status}` \| null | 커서 이후 확정 턴, 바뀐 경우 진행 중 턴·세션 상태. `null`은 세션 없음 |
 | `agent_attach` | Manage | `{directory, name, data(base64)}` → path | 첨부를 프로젝트 `.loom/attachments`에 저장 |
 | `agent_link` | Manage | `{tab, target}` → 미리보기 \| null | 그 세션 대화에 나온 링크·경로만: 웹은 브라우저, 파일은 소스 미리보기(최대 2 MiB) |
 | `agent_close` | Manage | `{tab}` → — | 세션 종료 |
+| `agent_delete` | Manage | `{tab}` → — | 탭의 세션 기록을 지우고, 에이전트가 지원하면 에이전트 쪽 세션도 지운다(ACP `session/delete`) |
+| `agent_refresh_options` | Manage | `{agent?, directory?}` → registry | 세션을 열지 않고 에이전트 옵션(모델 등)을 다시 읽는다. `agent`가 없으면 설치된 모든 에이전트. `directory`가 없거나 잘못되면 홈. 끝나면 `agent-registry-changed` |
+| `agent_schedule_retry` | Manage | `{tab, at_s}` → — | `at_s`(Unix 초)에 세션을 깨워 `Continue where you left off.` 한 줄로 다음 턴을 연다(사용량 한도 해제 뒤 이어 하기). 한 번도 일한 적 없으면 `NO_PROMPT` |
 
-* **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·metrics`. `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, 사용자 입력은 생략).
+* **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·questions·metrics`. `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, `answer` + 질문 id, 사용자 입력은 생략). `questions`는 답을 기다리는 질문지 `{id, title?, steps:[{question, direction?, suggestions:[{label, detail?}]}]}`.
 * **대화 항목:** `user`·`message`·`thought`·`content`·`tool`·`plan`·`new_session`·`end`(멈춘 이유·토큰·소요 시간). ACP 데이터를 그대로 옮긴다.
 * **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`. 미설치 시 `install` 명령을 UI가 새 터미널 탭에서 실행(사용자가 누를 때만).
 
@@ -68,21 +72,24 @@
 | `bookmarks` | View | — → `[revision, {web, local}]` | 미리보기 북마크(항목: `title`·`address`) |
 | `save_bookmarks` | Manage | `{bookmarks, revision}` → revision | 리비전이 다르면 거절. 정규화 후 저장, 성공 시 `bookmarks-changed` |
 | `host_folders` | Manage | `{path, offset}` → 폴더 페이지 | 원격 기기용 PC 폴더 탐색(하위 최대 100개) |
+| `fs_rename` | Manage | `{path, new_name}` → 새 경로 | 같은 폴더 안에서 이름 바꾸기. 잘못된 이름 `PATH`, 이미 있으면 `EXISTS` |
+| `fs_delete` | Manage | `{path}` → — | 파일 또는 폴더(하위 포함) 삭제. 루트는 불가(`PATH`) |
+| `fs_paste` | Manage | `{source, dest_dir, cut}` → 새 경로 | 붙여넣기(복사, `cut`이면 이동). 같은 이름이 있으면 `이름 (2)`처럼 비어 있는 이름으로, 폴더를 자기 안으로는 `CYCLE` |
 | `file_preview` | Manage | `{path, base}` → 미리보기 | 폴더 탭·주소창·북마크에서 고른 경로 읽기. 대화·터미널 언급 여부를 묻지 않음(링크는 `agent_link`·`terminal_link`가 언급된 대상만). 상대 경로는 `base` 기준, `base`가 없으면 절대 경로만. 웹 주소는 거절 |
 
 ### 3.4 Git — `ui/services/git.ts`
 
-`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`·`git_stage {root, paths}`·`git_unstage {root, paths}`(paths 없음 = 전체)·`git_commit {root, message}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리, 스테이지·커밋.
+`git_overview {folder?}`·`git_files {root, layer}`·`git_patch {root, layer, file}`(View), `git_open {folder}`·`git_set_base {root, base}`·`git_switch {root, branch}`·`git_create_branch {root, branch, start}`·`git_stage {root, paths}`·`git_unstage {root, paths}`(paths 없음 = 전체)·`git_commit {root, message}`·`git_remove_worktree {root, folder}`(Manage). 층(커밋·스테이징·작업 트리) 단위 변경 파일과 hunk, 기준·브랜치 관리, 스테이지·커밋. 개요의 `worktrees`(연결된 worktree `{folder, branch}`, 메인·보이는 것 제외)는 헤더의 작업 트리 시트에 나오고, 지우기는 git이 변경·미추적 파일이 있는 worktree를 거절한다(강제 없음).
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
+`templates`·`graph_rules`·`seed_words`·`bake {project, id}`·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
 
 ### 3.6 사용량·설정
 
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
-| `quota_snapshot` · `quota_refresh {agent}` | View · Manage | 에이전트별 잔여 사용량 창 조회·재조회 |
+| `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
 | `usage_history` · `save_usage_history {history}` | View · Manage | 모델 사용 기록 |
 | `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
 
@@ -90,7 +97,7 @@
 
 * **페어링(Public):** `pair_claim {code, name}`, `pair_collect`.
 * **데스크톱 전용(Local):** `remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve {request, scope}`·`remote_deny {request}`·`remote_devices`·`remote_set_scope {device, scope}`·`remote_revoke {device}`·`remote_easy_enable`·`remote_easy_disable`·`remote_easy_link`·`remote_easy_site`.
-* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_schedule_reset {at_s}`: 사용자가 요청한 리셋 알림 한 번(자동 리셋 알림 토글이 꺼져 있어도 보냄). 자동 리셋 알림은 세션 사실(`Limited`)로 백엔드가 예약한다.
+* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_schedule_reset {at_s}`: 사용자가 요청한 리셋 알림 한 번(자동 리셋 알림 토글이 꺼져 있어도 보냄). 자동 알림은 세션 사실로 백엔드가 보낸다: `Limited` → 해제 시각에 한도 리셋, `TurnDone` → 작업 완료(`notifyDone` 역할만, 좌석 없는 세션은 항상), `WaitingOnUser` → 응답 대기. 각각 `notifications.quotaReset`·`taskComplete`·`waitingOnUser` 토글과 방해 금지 시간을 따르고, 페이로드는 코드(`quota_reset`·`task_complete`·`waiting`)뿐이다.
 
 ### 3.8 에이전트 간 통신 — `xhana` (Agent)
 
@@ -102,17 +109,19 @@
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request]`·`Your address`·`Reply to` 머리말 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response]`·`Your address`·`From`) |
 | `xhana peek <주소> [-n N]` | `agent_peek` | `{of, lines}` → 텍스트 | 상태 한 줄(`peers`와 같은 상태·대기 수·50% 이상이면 `context`) + 대화 마지막 N줄(기본 10, 최대 100). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
-| `xhana open <역할> --agent K --model M [--effort E]` | `agent_open` | `{role, agent, model, effort?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음 |
+| `xhana open <역할> --agent K --model M [--effort E] [--branch B]` | `agent_open` | `{role, agent, model, effort?, branch?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음. `--branch`면 그 브랜치의 worktree에서 일한다: 이미 체크아웃된 worktree가 있으면 그 폴더, 없으면 저장소 옆 `<저장소>.worktrees/<브랜치>`(`/`는 `-`)에 만들고, 브랜치가 없으면 HEAD에서 새로. 워크스페이스에 폴더가 없으면 `NO_REPO`, git을 못 돌리면 `NO_GIT`, git이 거절하면 `GIT`(git 원문). 좌석을 닫아도 worktree는 남고, 지우기는 Git 화면에서 사용자만. 병합은 하지 않음 |
 | `xhana compact <주소>` | `agent_compact` | `{address}` → `{to, queued}` | 그룹 루트만(`ROOT_ONLY`). 대상 에이전트가 광고한 `compact` 명령일 때만(`UNSUPPORTED`) `/compact`를 머리말·프레임 없이 큐에 넣는다(출처 `command`) |
 | `xhana resume <주소> [--in 분]` | `agent_resume_seat` | `{address, minutes?}` → `{to, in}` | 그룹 루트만. 사용량 한도가 풀리는 시각 또는 N분 뒤(최대 7일)에 대상을 깨운다. 풀리는 시각은 사용량을 한 번 새로 읽어 소진된 창(5시간·주간) 중 가장 늦은 해제 시각, 그게 없을 때만 에이전트가 오류에 실은 `resets_at`(둘 다 없으면 `NO_RESET`)(`schedule_retry`): 멈춘 프롬프트는 이미 대화에 있으므로 다시 보내지 않고 `Continue where you left off.` 한 줄(출처 `resume`)만 넣는다. 한 번도 일한 적 없으면 `NO_TASK` |
+| `xhana askuser [JSON\|-]` | `agent_ask_user` | `{text}` → `{asked}` | 사용자에게 질문지를 남긴다(답을 기다리지 않음). JSON 객체 `title?`·`steps`(1~8개, 각 `question`·`direction?`·`suggestions?`(최대 8개, 각 `label`·`detail?`)), 모르는 키는 `ARGS`. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 
 * **본문:** `request`·`respond`는 본문과 `--file` 중 하나면 된다(둘 다 없으면 `ARGS`). 본문 자리의 `-`만 stdin을 읽는다(에이전트 셸의 stdin은 열린 채 비어 있을 수 있음).
 * **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
 * **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`: 보낸 쪽에 지금까지의 내용을 그룹 루트(주소를 문구에 넣음)에게, 그게 안 되면 사용자에게 보고하라고 돌려준다. 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
-* **오류 응답:** `{code, peer?, root?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
+* **오류 응답:** `{code, peer?, root?, detail?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
 * **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice]`·`Your address`·`From` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
-* **미전송 편지:** 취소로 돌아온 편지는 UI에서 닫기만 가능(다시 보내거나 고치면 사용자 입력이 되어 출처가 사라지므로).
+* **질문지:** 글자 수는 제목 120·질문/안내 500·선택지 120·설명 300·답 4000자까지. 세션 메타에 저장돼 재시작 후에도 남고, 사람만 답한다(다른 좌석은 볼 수 없음). 첫 질문지가 생기면 `WaitingOnUser` 알림. UI는 권한 요청이 먼저, 그다음 질문지를 같은 시트로 하나씩 띄우고 단계마다 선택지 하나 또는 직접 쓰기로 답한다. "대화에서 보기"는 그때 기다리던 것을 모두 내려 두고 배너 하나("다시 보기")만 남기며, 그 뒤에 새로 온 요청만 다시 시트로 뜬다.
+* **미전송 편지:** 취소로 돌아온 다른 좌석의 편지는 UI에서 닫기만 가능(다시 보내거나 고치면 사용자 입력이 되어 출처가 사라지므로). 질문 답변은 사용자가 쓴 것이므로 다시 보내거나 고칠 수 있다.
 
 ## 4. 이벤트
 
@@ -141,4 +150,5 @@
 | `session/set_config_option` | 고른 모델·effort 등 | 시작 직후·사용자가 바꿀 때 |
 | `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 진입 줄(`published/<preset>/SKILLs.yaml`)·`role: <역할>`·`Your address: <주소>` 앞머리(대화 기록에는 남지 않음) | 보낼 때마다(그 외 덧붙임 없음) |
 | 다른 좌석의 편지 | 본문 앞 `[xhana request]`(또는 `response`)·`Your address`·`Reply to`(또는 `From`)·`---` (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
+| 질문 답변 | 본문 앞 `[xhana answer]`·`Your address`·`Question: <id>`·`---`, 본문은 단계마다 `N. 질문 → 답` 한 줄(답하지 않으면 `declined`) | 사용자가 보내면 그 좌석 큐로(멈춰 있으면 되살림) |
 | 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더 | 에이전트 연결 시 |

@@ -125,3 +125,50 @@ fn real_repository_layers_and_branches() {
     assert!(cli.switch(&root, "-x").is_err());
     assert!(matches!(cli.switch(&root, "nope"), Err(GitError::Refused(_))));
 }
+
+#[test]
+fn worktree_records_name_their_branch() {
+    let out = b"worktree /r\0HEAD a\0branch refs/heads/main\0\0worktree /r.worktrees/feat-x\0HEAD b\0branch refs/heads/feat/x\0locked\0\0worktree /d\0HEAD c\0detached\0\0";
+    let trees = parse_worktrees(out);
+    let got: Vec<_> = trees.iter().map(|t| (t.folder.to_str().unwrap(), t.branch.as_deref())).collect();
+    assert_eq!(got, [("/r", Some("main")), ("/r.worktrees/feat-x", Some("feat/x")), ("/d", None)]);
+}
+
+/// Adding, listing and removing worktrees through the installed git; skipped where git is missing.
+#[test]
+fn real_worktrees_are_added_listed_and_removed() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    fs::create_dir(&dir).unwrap();
+    sh(&dir, &["init", "-q", "-b", "main"]);
+    sh(&dir, &["config", "user.email", "t@example.com"]);
+    sh(&dir, &["config", "user.name", "t"]);
+    fs::write(dir.join("a.txt"), "one\n").unwrap();
+    sh(&dir, &["add", "."]);
+    sh(&dir, &["commit", "-qm", "init"]);
+    sh(&dir, &["branch", "old"]);
+    let cli = GitCli;
+    let root = cli.root(&dir).unwrap();
+    let fresh = tmp.path().join("repo.worktrees").join("feat-x");
+    cli.add_worktree(&root, &fresh, "feat/x", true).unwrap();
+    let existing = tmp.path().join("repo.worktrees").join("old");
+    cli.add_worktree(&root, &existing, "old", false).unwrap();
+    assert!(matches!(cli.add_worktree(&root, &tmp.path().join("again"), "old", false), Err(GitError::Refused(_))));
+    assert!(cli.add_worktree(&root, &tmp.path().join("bad"), "bad..name", true).is_err());
+    // A branch only a remote has: git makes the local one, tracking it.
+    sh(&dir, &["remote", "add", "origin", "https://example.invalid/r.git"]);
+    sh(&dir, &["update-ref", "refs/remotes/origin/far", "HEAD"]);
+    let far = tmp.path().join("repo.worktrees").join("far");
+    cli.add_worktree(&root, &far, "far", false).unwrap();
+    cli.remove_worktree(&root, &far).unwrap();
+    let branches: Vec<_> = cli.worktrees(&root).unwrap().into_iter().map(|t| t.branch).collect();
+    assert_eq!(branches, [Some("main".into()), Some("feat/x".into()), Some("old".into())]);
+    fs::write(existing.join("dirty.txt"), "x").unwrap();
+    assert!(matches!(cli.remove_worktree(&root, &existing), Err(GitError::Refused(_))));
+    cli.remove_worktree(&root, &fresh).unwrap();
+    assert!(!fresh.exists());
+    assert_eq!(cli.worktrees(&root).unwrap().len(), 2);
+}

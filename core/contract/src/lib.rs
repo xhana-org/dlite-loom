@@ -12,11 +12,14 @@ pub struct BundleFile<P, B> {
 /// Who may message whom among a preset's seated agents, published beside its skills as
 /// [`WIRING_FILE`]. `Peers` maps each role key to the roles its seats may talk to, each with
 /// how many times two worker seats may turn the exchange around before a user writes again.
-/// A role always lists itself: seats of one role may talk to each other. Owner: `skill_bake`.
+/// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
+/// keys whose seats notify the user when a turn ends (`notifyDone`). Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Wiring<Peers> {
+pub struct Wiring<Peers, Roles> {
     pub peers: Peers,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub notify: Roles,
 }
 
 /// The version of the host's message protocol (owner: `web_host`): a client on another one is
@@ -384,6 +387,15 @@ pub trait SeatPlaces: Send + Sync {
     fn remove(&self, tab: &str);
 }
 
+/// The folder a branch is worked on in, so a seat can open on its own branch. Owner: `loom_git`.
+pub trait BranchWorktrees: Send + Sync {
+    type Text;
+    type Folder;
+    /// The worktree of the repository holding `folder` that has `branch` checked out: the one it
+    /// is checked out in, else a new one beside the main worktree, from HEAD when the branch is new.
+    fn worktree_for(&self, folder: &Self::Folder, branch: &str) -> Result<Self::Folder, GitError<Self::Text>>;
+}
+
 /// A placed seat: its tab, and the folder it works in.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SeatPlace<T, F> {
@@ -398,6 +410,11 @@ pub struct SeatPlace<T, F> {
 pub enum SessionFact {
     /// It stopped on a usage limit that resets at `resets_at` (Unix seconds).
     Limited { resets_at: i64 },
+    /// A turn ended as the agent meant it to (`EndTurn`). `role_notify`: whether its seat's role
+    /// has `notifyDone` (None: it has no seat).
+    TurnDone { role_notify: Option<bool> },
+    /// It began waiting on the user: a permission request or a question came up. Once per wait.
+    WaitingOnUser,
 }
 
 /// One connected agent and its one session. Dropping it ends the agent's process.
@@ -613,7 +630,7 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_peers",
         args: &[],
         usage: "xhana peers",
-        summary: "Your address and role, and the seats you may talk to: address, role, state, turnarounds left.",
+        summary: "Your address and role, and the seats you may talk to: address, role, state, queued letters, context use from 50%.",
     },
     XhanaVerb {
         word: "request",
@@ -644,9 +661,10 @@ pub const XHANA: &[XhanaVerb] = &[
             arg(ArgForm::Flag("--agent"), "agent", true),
             arg(ArgForm::Flag("--model"), "model", true),
             arg(ArgForm::Flag("--effort"), "effort", false),
+            arg(ArgForm::Flag("--branch"), "branch", false),
         ],
-        usage: "xhana open <role> --agent KEY --model ID [--effort ID]",
-        summary: "Starts a new seat of a role in your group, on a model listed for it; prints its address.",
+        usage: "xhana open <role> --agent KEY --model ID [--effort ID] [--branch NAME]",
+        summary: "Starts a new seat of a role in your group, on a model listed for it; prints its address. With --branch it works in a worktree of that branch beside the repository (made if missing, from HEAD for a new branch).",
     },
     XhanaVerb {
         word: "close",
@@ -668,6 +686,13 @@ pub const XHANA: &[XhanaVerb] = &[
         args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
         usage: "xhana resume <address> [--in MINUTES]",
         summary: "Wakes a stopped seat to go on where it left off, at its usage reset or MINUTES from now. The group's root only."
+    },
+    XhanaVerb {
+        word: "askuser",
+        command: "agent_ask_user",
+        args: &[arg(ArgForm::Message, "text", true)],
+        usage: "xhana askuser [JSON | -]",
+        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?). Does not wait; their answer comes later as a new message to you.",
     },
 ];
 
@@ -694,6 +719,9 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("UNSUPPORTED", "That seat's agent does not offer this."),
     ("NO_RESET", "That seat reported no reset time. Give `--in MINUTES`."),
     ("NO_TASK", "That seat has not started any work to go on with."),
+    ("NO_REPO", "Your group's workspace has no folder for a branch worktree."),
+    ("NO_GIT", "Git could not be run there."),
+    ("GIT", "Git refused: {detail}"),
 ];
 
 #[cfg(test)]
@@ -832,6 +860,7 @@ pub trait Repository<P: ?Sized> {
     type Files: IntoIterator<Item = FileChange<Self::Text>>;
     type Lines: IntoIterator<Item = DiffLine<Self::Text>>;
     type Hunks: IntoIterator<Item = Hunk<Self::Text, Self::Lines>>;
+    type Worktrees: IntoIterator<Item = Worktree<Self::Text, Self::Root>>;
     fn root(&self, folder: &P) -> Result<Self::Root, GitError<Self::Text>>;
     fn head(&self, root: &P) -> Result<Head<Self::Text>, GitError<Self::Text>>;
     fn branches(&self, root: &P) -> Result<Self::Branches, GitError<Self::Text>>;
@@ -852,6 +881,19 @@ pub trait Repository<P: ?Sized> {
     fn unstage(&self, root: &P, paths: &[&str]) -> Result<(), GitError<Self::Text>>;
     /// Commits the index with `message`; git refuses an empty index or message.
     fn commit(&self, root: &P, message: &str) -> Result<(), GitError<Self::Text>>;
+    /// The repository's worktrees, the main one first.
+    fn worktrees(&self, root: &P) -> Result<Self::Worktrees, GitError<Self::Text>>;
+    /// Adds a worktree at `folder` with `branch` checked out; `create` makes `branch` at HEAD
+    /// first. Git refuses a folder that exists or a branch checked out elsewhere.
+    fn add_worktree(&self, root: &P, folder: &P, branch: &str, create: bool) -> Result<(), GitError<Self::Text>>;
+    /// Removes the linked worktree at `folder`; git refuses one with changes or untracked files.
+    fn remove_worktree(&self, root: &P, folder: &P) -> Result<(), GitError<Self::Text>>;
+}
+
+/// One worktree of a repository: its folder and the branch checked out there (None: detached).
+pub struct Worktree<S, F> {
+    pub folder: F,
+    pub branch: Option<S>,
 }
 
 /// User settings as typed values. core/policy owns their defaults, limits and file
@@ -880,6 +922,8 @@ pub struct NotificationSettings {
     pub quota_reset: bool,
     /// `notifications.taskComplete`: notify when an agent finishes a turn.
     pub task_complete: bool,
+    /// `notifications.waitingOnUser`: notify when an agent starts waiting on the user's answer.
+    pub waiting_on_user: bool,
     /// `notifications.quietHours`: suppress notifications during quiet hours.
     pub quiet_hours: bool,
     /// `notifications.quietStart`: quiet hours start hour (0..=23, local time).

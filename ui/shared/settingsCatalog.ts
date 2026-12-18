@@ -193,7 +193,13 @@ export const NOTIFICATION_ROWS: Row[] = [
     key: "notifications.taskComplete",
     label: "작업 완료 알림",
     choices: ["끔", "켬"],
-    hint: "에이전트 작업이 완료되면 알림 받기",
+    hint: "턴이 끝나면 알림 받기(역할은 작업 완료 알림을 켠 것만)",
+  },
+  {
+    key: "notifications.waitingOnUser",
+    label: "응답 대기 알림",
+    choices: ["끔", "켬"],
+    hint: "권한 요청이나 질문이 오면 알림 받기",
   },
   {
     key: "notifications.quietHours",

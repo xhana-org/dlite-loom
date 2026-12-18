@@ -137,3 +137,17 @@ async fn tests_are_rate_limited() {
     assert_eq!(push.test(None, 30_000, saver!(saved)).await, Err("PUSH_BUSY"));
     assert!(push.test(None, 60_000, saver!(saved)).await.is_ok());
 }
+
+#[tokio::test]
+async fn turns_and_waits_notify_by_the_users_settings() {
+    let (push, saved) = push(&[]);
+    push.public_key(saver!(saved)).unwrap();
+    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    // A wait on the user goes by default; a finished turn only when its role (if any) asks and the toggle is on (off by default).
+    assert_eq!(push.hear(SessionFact::WaitingOnUser, saver!(saved)).await.unwrap().delivered, 1);
+    assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"waiting"}"#);
+    for role_notify in [Some(false), Some(true), None] {
+        assert_eq!(push.hear(SessionFact::TurnDone { role_notify }, saver!(saved)).await.unwrap(), Report::default());
+    }
+    assert_eq!(lock(&push.transport.sent).len(), 1);
+}

@@ -36,6 +36,8 @@ export type DocumentNode = {
   choices?: ModelChoice[];
   /** Role only: turnarounds two worker seats of this role get before a user writes again (5 when unset). */
   peerRoundTrips?: number;
+  /** Role only: its seats notify the user when a turn ends (off when unset). */
+  notifyDone?: boolean;
 };
 /** `off` keeps a written note for a model that is not currently checked. */
 export type ModelChoice = { provider: string; model: string; effort?: string; when?: string; off?: boolean };

@@ -3,7 +3,7 @@
 //! unified diff grammar. The same git and config the user and the agents run, so hooks,
 //! worktrees, filters and `safe.directory` behave as they do in the terminal.
 
-use loom_contract::{Branch, Change, Commit, DiffLine, FileChange, GitError, Head, Hunk, Layer, LineKind, Repository};
+use loom_contract::{Branch, Change, Commit, DiffLine, FileChange, GitError, Head, Hunk, Layer, LineKind, Repository, Worktree};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -114,6 +114,7 @@ impl Repository<Path> for GitCli {
     type Files = Vec<FileChange<String>>;
     type Lines = Vec<DiffLine<String>>;
     type Hunks = Vec<Hunk<String, Vec<DiffLine<String>>>>;
+    type Worktrees = Vec<Worktree<String, PathBuf>>;
 
     fn root(&self, folder: &Path) -> Result<PathBuf> {
         if !folder.is_dir() {
@@ -227,6 +228,48 @@ impl Repository<Path> for GitCli {
         cmd.args(["commit", "-q", "-m", message]);
         listing(cmd).map(drop)
     }
+
+    fn worktrees(&self, root: &Path) -> Result<Vec<Worktree<String, PathBuf>>> {
+        let mut cmd = git(root);
+        cmd.args(["worktree", "list", "--porcelain", "-z"]);
+        Ok(parse_worktrees(&listing(cmd)?))
+    }
+
+    fn add_worktree(&self, root: &Path, folder: &Path, branch: &str, create: bool) -> Result<()> {
+        let mut check = git(root);
+        check.args(["check-ref-format", "--branch", guard(branch)?]);
+        listing(check)?;
+        // The folder goes in after `--`, so it is never read as an option.
+        let mut cmd = git(root);
+        cmd.args(["worktree", "add", "-q"]);
+        if create {
+            cmd.args(["-b", branch, "--"]).arg(folder);
+        } else {
+            cmd.arg("--").arg(folder).arg(branch);
+        }
+        listing(cmd).map(drop)
+    }
+
+    fn remove_worktree(&self, root: &Path, folder: &Path) -> Result<()> {
+        let mut cmd = git(root);
+        cmd.args(["worktree", "remove", "--"]).arg(folder);
+        listing(cmd).map(drop)
+    }
+}
+
+/// Records of `worktree list --porcelain -z`: a `worktree <path>` field opens each one, and
+/// `branch refs/heads/<name>` names its branch (absent when detached or bare).
+fn parse_worktrees(bytes: &[u8]) -> Vec<Worktree<String, PathBuf>> {
+    let mut trees: Vec<Worktree<String, PathBuf>> = Vec::new();
+    for field in fields(bytes) {
+        let field = text(field);
+        if let Some(path) = field.strip_prefix("worktree ") {
+            trees.push(Worktree { folder: PathBuf::from(path), branch: None });
+        } else if let (Some(tree), Some(branch)) = (trees.last_mut(), field.strip_prefix("branch refs/heads/")) {
+            tree.branch = Some(branch.to_owned());
+        }
+    }
+    trees
 }
 
 /// `# branch.*` headers of `status --porcelain=v2 --branch -z`.

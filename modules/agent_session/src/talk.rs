@@ -5,22 +5,33 @@
 use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Meta;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
-use loom_contract::AgentError;
+use loom_contract::{AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, WIRING_FILE, Wiring};
 use loom_storage_io::AppData;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
+type Roles = BTreeSet<String>;
+
+/// The wiring `preset` published, if it published one.
+fn published_wiring(data: &AppData, preset: &str) -> Option<Wiring<Peers, Roles>> {
+    serde_json::from_slice(&std::fs::read(data.preset_published(preset).join(WIRING_FILE)).ok()?).ok()
+}
+
+/// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its preset's wiring).
+pub(crate) fn notifies(data: &AppData, seat: &Seat) -> bool {
+    published_wiring(data, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
+}
 
 /// Lines `read` gives unless asked for another number, and the most it gives.
 pub const READ_LINES: usize = 10;
 pub const MAX_READ_LINES: usize = 100;
 
-/// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and the addresses
-/// its message names: the seat it is about, and the group's root to report to.
+/// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and what its
+/// message names: the seat it is about, the group's root to report to, or git's own words.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct Refusal {
     pub code: &'static str,
@@ -28,24 +39,27 @@ pub struct Refusal {
     pub peer: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl From<&'static str> for Refusal {
     fn from(code: &'static str) -> Self {
-        Refusal { code, peer: None, root: None }
+        Refusal { code, peer: None, root: None, detail: None }
     }
 }
 
 type Result<T> = std::result::Result<T, Refusal>;
 
 /// What `xhana open` asks for: a seat of `role`, its session on `agent` with `model` (and
-/// `effort`, when given).
+/// `effort`, when given), working on `branch` in its worktree when given.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct OpenSeat {
     pub role: String,
     pub agent: String,
     pub model: String,
     pub effort: Option<String>,
+    pub branch: Option<String>,
 }
 
 /// A seat `xhana open` opened.
@@ -149,8 +163,7 @@ where
 
     /// The turnarounds `me`'s role has with `role` in its preset's wiring, if they are wired.
     fn wired(&self, me: &Seat, role: &str) -> Option<u8> {
-        let path = AppData(self.root.clone()).preset_published(&me.preset).join(WIRING_FILE);
-        let wiring: Wiring<Peers> = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        let wiring = published_wiring(&AppData(self.root.clone()), &me.preset)?;
         wiring.peers.get(&me.role)?.get(role).map(|turns| (*turns).min(MAX_ROUND_TRIPS))
     }
 
@@ -184,7 +197,7 @@ where
         // The exchange stops here; the sender reports what it has to the group's root.
         if workers && turns > limit {
             let root = self.seats(&me.group).into_iter().find(|f| f.tab == me.group).map(|f| f.seat.address);
-            return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address), root });
+            return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address), root, detail: None });
         }
         if !self.awake(&other.tab) {
             return Err("ENDED".into());
@@ -300,14 +313,14 @@ where
 
     /// The seat in `tab` is there to take a prompt: open as it is, or brought back (a saved one
     /// not reopened yet, or one whose agent ended). False when it cannot be.
-    fn awake(&self, tab: &str) -> bool {
+    pub(crate) fn awake(&self, tab: &str) -> bool {
         let open = self.get(tab).is_some_and(|s| s.lock().state != State::Ended);
         open || self.restore(tab)
     }
 
     /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
-    /// places set), its session started on the agent and model asked for, in the tab's folder.
-    /// The tab is taken away again when the session cannot start.
+    /// places set), its session started on the agent and model asked for, in the tab's folder or,
+    /// with a branch, that branch's worktree. The tab is taken away again when either fails.
     pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<OpenedSeat> {
         let (preset, group) = self.may_open(from, &a.role)?;
         if !self.runtime.knows(&a.agent) || a.model.trim().is_empty() {
@@ -319,12 +332,27 @@ where
         let mut settings = vec![Setting { option: "model".into(), value: choice(a.model) }];
         settings.extend(a.effort.filter(|e| !e.trim().is_empty()).map(|e| Setting { option: "thought_level".into(), value: choice(e) }));
         let seating = Seating { preset, role: a.role.clone(), group };
-        if let Err(code) = self.start(&place.tab, &a.agent, place.folder.as_deref(), settings, Some(seating)) {
+        let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
+        let started = self.seat_folder(place.folder, branch)
+            .and_then(|folder| Ok(self.start(&place.tab, &a.agent, folder.as_deref(), settings, Some(seating))?));
+        if let Err(refusal) = started {
             places.remove(&place.tab);
-            return Err(code.into());
+            return Err(refusal);
         }
         let address = self.status(&place.tab).and_then(|s| s.address.clone());
         Ok(OpenedSeat { address, role: a.role })
+    }
+
+    /// Where a seat placed in `folder` works: there, or with `branch` that branch's worktree.
+    fn seat_folder(&self, folder: Option<PathBuf>, branch: Option<&str>) -> Result<Option<PathBuf>> {
+        let Some(branch) = branch else { return Ok(folder) };
+        let folder = folder.ok_or("NO_REPO")?;
+        let worktrees = lock(&self.worktrees).clone().ok_or("NO_GIT")?;
+        match worktrees.worktree_for(&folder, branch) {
+            Ok(worktree) => Ok(Some(worktree)),
+            Err(GitError::Refused(text)) => Err(Refusal { detail: Some(text), ..Refusal::from("GIT") }),
+            Err(GitError::Missing | GitError::Failed) => Err("NO_GIT".into()),
+        }
     }
 
     /// Ends the seat at `address` in the caller's group and takes its tab away. Never the group's

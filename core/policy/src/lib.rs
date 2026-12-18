@@ -92,6 +92,7 @@ pub const REDUCE_MOTION: &str = "appearance.reduceMotion";
 pub const LINKS_WEB_IN_BROWSER: &str = "links.webInBrowser";
 pub const NOTIFICATIONS_QUOTA_RESET: &str = "notifications.quotaReset";
 pub const NOTIFICATIONS_TASK_COMPLETE: &str = "notifications.taskComplete";
+pub const NOTIFICATIONS_WAITING_ON_USER: &str = "notifications.waitingOnUser";
 pub const NOTIFICATIONS_QUIET_HOURS: &str = "notifications.quietHours";
 pub const NOTIFICATIONS_QUIET_START: &str = "notifications.quietStart";
 pub const NOTIFICATIONS_QUIET_END: &str = "notifications.quietEnd";
@@ -124,6 +125,8 @@ pub const KEYS: &[Key] = &[
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
     Key { key: NOTIFICATIONS_QUOTA_RESET, kind: Kind::Toggle { default: true } },
     Key { key: NOTIFICATIONS_TASK_COMPLETE, kind: Kind::Toggle { default: false } },
+    // On: a pipeline stopped for a person is the one signal of it, and it goes once per wait.
+    Key { key: NOTIFICATIONS_WAITING_ON_USER, kind: Kind::Toggle { default: true } },
     Key { key: NOTIFICATIONS_QUIET_HOURS, kind: Kind::Toggle { default: false } },
     Key { key: NOTIFICATIONS_QUIET_START, kind: Kind::Count { min: 0, max: 1439, default: 1320 } },
     Key { key: NOTIFICATIONS_QUIET_END, kind: Kind::Count { min: 0, max: 1439, default: 480 } },
@@ -266,6 +269,7 @@ fn typed(values: &Map<String, Value>) -> Settings {
         notifications: NotificationSettings {
             quota_reset: toggle(values, NOTIFICATIONS_QUOTA_RESET),
             task_complete: toggle(values, NOTIFICATIONS_TASK_COMPLETE),
+            waiting_on_user: toggle(values, NOTIFICATIONS_WAITING_ON_USER),
             quiet_hours: toggle(values, NOTIFICATIONS_QUIET_HOURS),
             quiet_start: count(values, NOTIFICATIONS_QUIET_START),
             quiet_end: count(values, NOTIFICATIONS_QUIET_END),
