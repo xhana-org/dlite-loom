@@ -1,9 +1,36 @@
 use super::*;
 use serde_json::{Value, json};
 
+/// A fixture written with plain words, as a `.loom` holds them: every user-written field is `{en}`, and a
+/// document is written in English.
+fn loom(mut v: Value) -> Value {
+    fn wrap(v: &mut Value, key: &str) {
+        if let Some(text) = v.get(key).and_then(Value::as_str).map(str::to_owned) {
+            v[key] = json!({"en": text});
+        }
+    }
+    if v.get("project").is_some() && v.get("lang").is_none() {
+        v["lang"] = json!("en");
+    }
+    let project = if v.get("project").is_some() { &mut v["project"] } else { &mut v };
+    for node in project.get_mut("nodes").and_then(Value::as_array_mut).into_iter().flatten() {
+        wrap(node, "name");
+        wrap(node, "description");
+        for block in node.get_mut("blocks").and_then(Value::as_array_mut).into_iter().flatten() {
+            wrap(block, "body");
+            wrap(block, "description");
+        }
+    }
+    v
+}
+
+fn from<T: serde::de::DeserializeOwned>(v: Value) -> serde_json::Result<T> {
+    serde_json::from_value(loom(v))
+}
+
 #[test]
 fn bakes_markdown_and_yaml_from_blocks() {
-    let project: Project = serde_json::from_value(json!({
+    let project: Project = from(json!({
         "nodes": [
             {
                 "id": "e", "kind": "Entry", "name": "기본 파이프라인", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": [],
@@ -57,7 +84,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
 #[test]
 fn graph_rules_answer_the_shared_cases() {
     let cases: Value = serde_json::from_str(include_str!("../graph-cases.json")).unwrap();
-    let p: Project = serde_json::from_value(cases["project"].clone()).unwrap();
+    let p: Project = from(cases["project"].clone()).unwrap();
     let rules = graph_rules();
     for n in &p.nodes {
         let expected = cases["orchestrators"].as_array().unwrap().iter().any(|id| id == n.id.as_str());
@@ -82,22 +109,22 @@ fn shared_case_document() -> Value {
 
 #[test]
 fn saved_graphs_follow_the_same_rules() {
-    let valid: Document = serde_json::from_value(shared_case_document()).unwrap();
+    let valid: Document = from(shared_case_document()).unwrap();
     valid.validate().unwrap();
     let mut data = shared_case_document();
     data["project"]["nodes"][2]["docked"] = json!(["m", "m2"]);
-    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("REFERENCE"));
+    assert_eq!(from::<Document>(data).unwrap().check(), Err("REFERENCE"));
     let mut data = shared_case_document();
     data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead"}));
-    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("REFERENCE"));
+    assert_eq!(from::<Document>(data).unwrap().check(), Err("REFERENCE"));
     let mut data = shared_case_document();
     data["project"]["edges"][2]["targetPort"] = json!(12);
-    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("REFERENCE"));
+    assert_eq!(from::<Document>(data).unwrap().check(), Err("REFERENCE"));
 }
 
 #[test]
 fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
-    let doc: Document = serde_json::from_value(json!({
+    let doc: Document = from(json!({
         "project": {
             "nodes": [
                 {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
@@ -136,16 +163,18 @@ fn default_templates_produce_valid_blocks() {
     assert!(default_blocks("Role", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Models, .. })));
     assert!(default_blocks("Skill", false).iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Instructions, .. })));
     let raw: serde_json::Value = serde_json::from_str(include_str!("../block-templates.json")).unwrap();
-    let words = &seed::locale().headings;
     for key in raw["layouts"].as_object().unwrap().values().flat_map(|l| l.as_array().unwrap()).map(|b| b["heading"].as_str().unwrap()) {
         assert!(seed::is_heading_key(key), "layout heading {key:?} is not a declared key");
     }
-    for key in &templates().headings {
-        assert!(words.contains_key(key), "heading key {key:?} has no words in the locale");
-    }
-    for slot in [AutoSlot::Roles, AutoSlot::References, AutoSlot::Communication, AutoSlot::Models, AutoSlot::Instructions] {
-        assert!(words.contains_key(slot.as_str()), "slot {slot:?} has no heading in the locale");
-        assert!(seed::locale().slot_descriptions.contains_key(slot.as_str()), "slot {slot:?} has no lead-in in the locale");
+    for (lang, locale) in locales() {
+        let words = &locale.headings;
+        for key in &templates().headings {
+            assert!(words.contains_key(key), "heading key {key:?} has no words in {lang}");
+        }
+        for slot in [AutoSlot::Roles, AutoSlot::References, AutoSlot::Communication, AutoSlot::Models, AutoSlot::Instructions] {
+            assert!(words.contains_key(slot.as_str()), "slot {slot:?} has no heading in {lang}");
+            assert!(locale.slot_descriptions.contains_key(slot.as_str()), "slot {slot:?} has no lead-in in {lang}");
+        }
     }
     let Block::Text { heading, .. } = &default_blocks("Role", false)[0] else { panic!() };
     assert_eq!(heading, "role", "templates carry heading keys, not words");
@@ -154,7 +183,7 @@ fn default_templates_produce_valid_blocks() {
 #[test]
 fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
     let doc = |heading: &str, custom: bool| -> Document {
-        serde_json::from_value(json!({
+        from(json!({
             "project": {
                 "nodes": [{"id": "n", "kind": "Role", "name": "n", "path": "n.md", "model": "", "stack": [],
                     "blocks": [{"id": "b1", "kind": "text", "heading": heading, "body": "", "custom": custom}]}],
@@ -172,7 +201,7 @@ fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
 
 #[test]
 fn communication_carries_the_senders_own_language_and_format() {
-    let project: Project = serde_json::from_value(json!({
+    let project: Project = from(json!({
         "nodes": [
             {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "path": "lead.md", "model": "", "stack": [
                 {"id": "l", "kind": "MessageLang", "value": "Korean"}
@@ -211,7 +240,7 @@ fn communication_carries_the_senders_own_language_and_format() {
 
 #[test]
 fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
-    let doc: Document = serde_json::from_value(json!({
+    let doc: Document = from(json!({
         "project": {
             "nodes": [
                 {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
@@ -238,7 +267,7 @@ fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
     for path in ["", "/abs/a.md", "../out.md", "docs/../../x.md"] {
         let mut data = serde_json::to_value(&doc).unwrap();
         data["project"]["nodes"][3]["path"] = json!(path);
-        let doc: Document = serde_json::from_value(data).unwrap();
+        let doc: Document = from(data).unwrap();
         assert_eq!(bake(&doc.project, "r").issues.first().map(|i| i.code), Some("DOCS_PATH"), "{path:?}");
     }
 }
@@ -247,11 +276,11 @@ fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
 fn schema_errors_name_where_they_are() {
     let mut data = shared_case_document();
     data["project"]["edges"].as_array_mut().unwrap().push(json!({"id":"4","from":"worker","to":"lead"}));
-    let err = serde_json::from_value::<Document>(data).unwrap().validate().unwrap_err();
+    let err = from::<Document>(data).unwrap().validate().unwrap_err();
     assert_eq!((err.code, err.at.as_str()), ("REFERENCE", "Worker → Lead"));
     let mut data = shared_case_document();
     data["project"]["nodes"][2]["docked"] = json!(["m", "m2"]);
-    let err = serde_json::from_value::<Document>(data).unwrap().validate().unwrap_err();
+    let err = from::<Document>(data).unwrap().validate().unwrap_err();
     assert_eq!((err.code, err.at.as_str()), ("REFERENCE", "Worker · Model 2"));
 }
 
@@ -262,7 +291,7 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
         if !worker_turns.is_null() {
             worker["peerRoundTrips"] = worker_turns;
         }
-        serde_json::from_value(json!({
+        from(json!({
             "project": {
                 "nodes": [
                     {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
@@ -299,13 +328,13 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     // A role that notifies when a turn ends is listed under `notify`; no other kind may say so.
     let mut data = serde_json::to_value(doc(edges.clone(), serde_json::Value::Null)).unwrap();
     data["project"]["nodes"][2]["notifyDone"] = json!(true);
-    let notifying: Document = serde_json::from_value(data.clone()).unwrap();
+    let notifying: Document = from(data.clone()).unwrap();
     let files = publish_entries(&notifying).unwrap();
     let wiring = files.iter().find(|f| f.relative == std::path::Path::new("xhana.json")).unwrap();
     let wiring: serde_json::Value = serde_json::from_slice(&wiring.bytes).unwrap();
     assert_eq!(wiring["notify"], json!(["modeling"]));
     data["project"]["nodes"][4]["notifyDone"] = json!(true);
-    assert_eq!(serde_json::from_value::<Document>(data).unwrap().check(), Err("FORMAT"));
+    assert_eq!(from::<Document>(data).unwrap().check(), Err("FORMAT"));
 
     // Turnarounds are 1 to 100, and only between roles.
     for turns in [json!(0), json!(101)] {
@@ -314,4 +343,25 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let mut on_skill_edge = edges.clone();
     on_skill_edge[3]["roundTrips"] = json!(5);
     assert_eq!(doc(on_skill_edge, serde_json::Value::Null).check(), Err("FORMAT"));
+}
+
+#[test]
+fn the_users_language_is_the_truth_and_english_is_what_bakes() {
+    let doc = |lang: &str, name: Value| -> Document {
+        serde_json::from_value(json!({"lang": lang, "project": {"nodes": [{"id": "r", "kind": "Role", "key": "r", "path": "r.md", "name": name}]}, "serial": 0}))
+            .unwrap()
+    };
+    assert!(doc("en", json!({"en": "Lead"})).validate().is_ok());
+    assert_eq!(doc("en", json!({"en": "Lead", "user_lang": "리드"})).check(), Err("LANG"), "an English file holds no second copy");
+    assert_eq!(doc("ko", json!({"en": "Lead"})).check(), Err("LANG"), "English never stands alone where the user writes another language");
+    assert!(doc("ko", json!({"en": "Lead", "user_lang": "리드"})).validate().is_ok());
+    assert_eq!(doc("xx", json!({"en": "Lead"})).check(), Err("FORMAT"), "a language with no locale");
+    let other_key = json!({"lang": "ko", "project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": {"ko": "리드"}}]}, "serial": 0});
+    assert!(serde_json::from_value::<Document>(other_key).is_err(), "the keys are en and user_lang only");
+    // Words the user changed wait for their English: the bake names the field and nothing publishes.
+    let waiting = doc("ko", json!({"user_lang": "리드"}));
+    waiting.validate().unwrap();
+    let baked = bake(&waiting.project, "r");
+    assert_eq!((baked.issues[0].code, baked.issues[0].key.as_str()), ("EN", "name"));
+    assert_eq!(publish_entries(&waiting).err(), Some("EN"));
 }

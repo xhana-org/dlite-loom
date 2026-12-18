@@ -112,18 +112,54 @@ test("default blocks follow skill_bake's templates: entry and any YAML document 
   first[0].heading = "changed";
   assert.notEqual(defaultBlocksFor("Role")[0].heading, "changed", "each call returns a fresh copy");
 });
-const routing = structuredClone(work.capture());
+import { flatten, unflatten } from "./words.ts";
 
-test("Bundled graph preserves document structure", () => {
-  const { nodes, edges } = work.capture().project;
-  assert.deepEqual(nodes.filter(n => n.kind === "Role").map(n => n.key), ["orchestrator","worker"]);
-  assert.equal(nodes.length,10);
-  assert.equal(edges.length,3);
-  assert.deepEqual(nodes.find(n => n.id === "lead").docked, ["delegate","manage","compact","resume"]);
-  assert.equal(nodes.find(n => n.id === "delegate").name, "작업 위임");
-  const lead = nodes.find(n => n.id === "lead");
-  assert.ok(Array.isArray(lead.blocks) && lead.blocks.some(b => b.kind === "auto" && b.slot === "models"));
-  assert.equal(nodes.find(n => n.id === "models").choices.length, 7);
+const node = (id, kind, name, more = {}) => ({ id, kind, name, path: "", model: "", stack: [], ...more });
+/** A small pipeline in the shape the shipped one has: entry, two roles, skills and a model node. */
+const routing = {
+  lang: "en",
+  project: unflatten("en", {
+    nodes: [
+      node("entry", "Entry", "Entry", { path: "SKILLs.yaml", yaml: true }),
+      node("lead", "Role", "Lead", { key: "orchestrator", path: "roles/orchestrator.md", docked: ["delegate"] }),
+      node("worker", "Role", "Worker", { key: "worker", path: "roles/worker.md", docked: ["ask", "models"] }),
+      node("delegate", "Skill", "Delegate", { path: "skills/delegate.md" }),
+      node("ask", "Skill", "Ask", { path: "skills/ask.md" }),
+      node("models", "Model", "Models", { choices: [
+        { provider: "claude", model: "opus", effort: "high" },
+        { provider: "codex", model: "gpt-6.2-sol", effort: "medium" },
+      ] }),
+    ],
+    edges: [
+      { id: "1", from: "entry", to: "lead" },
+      { id: "2", from: "entry", to: "worker" },
+      { id: "3", from: "lead", to: "worker" },
+    ],
+    scripts: [],
+  }),
+  positions: { entry: { x: 0, y: 0 }, lead: { x: 300, y: 0 }, worker: { x: 300, y: 240 } },
+  serial: 10,
+};
+
+test("the user's language is what the editor shows, and a changed text drops its English", () => {
+  const project = {
+    nodes: [{ id: "s", kind: "Skill", path: "s.md", model: "", stack: [],
+      name: { en: "Open a worker", user_lang: "워커 열기" },
+      description: { en: "Starts one", user_lang: "하나 연다" },
+      blocks: [{ id: "rules", kind: "text", heading: "rules", body: { en: "Be brief", user_lang: "짧게" } }] }],
+  };
+  const flat = flatten("ko", project);
+  assert.equal(flat.nodes[0].name, "워커 열기");
+  assert.equal(flat.nodes[0].blocks[0].body, "짧게");
+  flat.nodes[0].blocks[0].body = "길게";
+  const back = unflatten("ko", flat, project);
+  assert.deepEqual(back.nodes[0].name, project.nodes[0].name, "untouched words keep their translation");
+  assert.deepEqual(back.nodes[0].blocks[0].body, { user_lang: "길게" }, "changed words wait for English again");
+  flat.nodes[0].blocks[0].body = "짧게";
+  assert.deepEqual(unflatten("ko", flat, project).nodes[0].blocks[0].body, project.nodes[0].blocks[0].body);
+  assert.deepEqual(unflatten("en", flatten("en", project), project).nodes[0].name, project.nodes[0].name);
+  flat.nodes[0].name = "";
+  assert.deepEqual(unflatten("ko", flat, project).nodes[0].name, {});
 });
 
 test("imported text wraps in a text block and duplicate paths are disambiguated", async () => {
@@ -151,7 +187,7 @@ test("dock and connect answers match the shared skill_bake cases", async () => {
 test("live preview tracks nested changes and keeps the original document", () => {
   createRoot((dispose) => {
     const {project,session,serial} = sample(rules);
-    work.load({project,positions:session.positions,serial},session.document);
+    work.load({lang:"en",project:unflatten("en",project),positions:session.positions,serial},session.document);
     flush();
     const input = createMemo(() => deep(work.state.project));
     const before = input();
@@ -329,7 +365,7 @@ test("area selection moves, cancels and removes nodes as one group", () => {
   assert.equal(s.project.nodes.length, 2);
 });
 
-import { parseCatalog, formatCatalog, catalogChoices, remember, defaultCatalog } from "./models.ts";
+import { parseCatalog, formatCatalog, catalogChoices, remember } from "./models.ts";
 
 test("model catalog round-trips tab hierarchy without repeated input", () => {
   const text = "claude\n\tclaude-opus-5-5\n\t\t? General\n\t\thigh\n\t\t\t? Hard bugs\n\t\tmax\ncodex\n  gpt-6.2-sol\nclaude\n\tclaude-opus-5-5\n\t\thigh";
@@ -340,7 +376,6 @@ test("model catalog round-trips tab hierarchy without repeated input", () => {
     { name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [] }] },
   ]);
   assert.deepEqual(parseCatalog(formatCatalog(catalog)), catalog);
-  assert.deepEqual(parseCatalog(formatCatalog(defaultCatalog)), defaultCatalog);
   assert.deepEqual(catalogChoices(catalog).map(c => [c.provider, c.model, c.effort, c.note]),
     [["claude","claude-opus-5-5","high","Hard bugs"],["claude","claude-opus-5-5","max","General"],
      ["codex","gpt-6.2-sol",undefined,undefined]]);

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { saveUsageHistory, usageHistory, type UsageHistory } from "../../../services/usage";
 import { hosts, isOrchestrator } from "../state/graph";
-import { catalogChoices, choiceKey, defaultCatalog, remember } from "../state/models";
+import { catalogChoices, choiceKey, remember } from "../state/models";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./Models.css";
 
@@ -23,7 +23,7 @@ function record(key: string, when: string) {
 
 export function Models() {
   onSettled(() => { load(); });
-  const options = createMemo(() => catalogChoices(w.state.project.catalog ?? defaultCatalog),
+  const options = createMemo(() => catalogChoices(w.state.project.catalog ?? []),
     { name: "Models.options" });
   const host = createMemo(() => {
     const id = w.node ? hosts(w.state.project, w.node.id)[0] : undefined;

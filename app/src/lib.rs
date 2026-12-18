@@ -84,7 +84,7 @@ fn save_size(app: &tauri::AppHandle, window: &tauri::Window) {
 }
 
 #[tauri::command]
-async fn import_project() -> Result<Option<skill_bake::Document>, &'static str> {
+async fn import_project() -> Result<Option<skill_bake::Document>, loom_file::Unreadable> {
     loom_file::import_project(skill_bake::VERSION, skill_bake::Document::check)
 }
 

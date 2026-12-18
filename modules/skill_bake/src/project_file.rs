@@ -3,11 +3,14 @@ use crate::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 #[derive(Deserialize, Serialize)]
 pub struct Document {
+    /// The language the user writes in: every `user_lang` is in it, and when it is `en` there is none.
+    lang: String,
     pub(super) project: Project,
+    #[serde(default)]
     positions: BTreeMap<String, Point>,
     serial: u64,
 }
@@ -46,7 +49,11 @@ impl Document {
                 && id.parse::<u64>().map_or(true, |n| n <= self.serial)
                 && ids.insert(id.clone())
         };
-        if self.serial >= 9_007_199_254_740_991 || self.positions.len() != p.nodes.len() {
+        if self.serial >= 9_007_199_254_740_991 || crate::seed::locales().get(&self.lang).is_none() {
+            return Err(invalid("FORMAT", ""));
+        }
+        let english = self.lang == "en";
+        if self.positions.keys().any(|id| p.node(id).is_none()) {
             return Err(invalid("FORMAT", ""));
         }
         let mut scripts = HashSet::new();
@@ -66,7 +73,7 @@ impl Document {
             scripts.insert(&s.id);
         }
         for n in &p.nodes {
-            let at = || if n.name.trim().is_empty() { n.id.clone() } else { n.name.clone() };
+            let at = || n.label();
             if !unique(&n.id) {
                 return Err(invalid("ID", at()));
             }
@@ -78,8 +85,15 @@ impl Document {
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
                 return Err(invalid("FORMAT", at()));
             }
-            let point = self.positions.get(&n.id).ok_or_else(|| invalid("REFERENCE", at()))?;
-            if !point.x.is_finite() || !point.y.is_finite() {
+            // Words in the user's language are the truth: English alone never stands where they write in another.
+            for (field, words) in n.words() {
+                let english_only = words.en.as_deref().is_some_and(|t| !t.trim().is_empty()) && words.user_lang.is_none();
+                if (english && words.user_lang.is_some()) || (!english && english_only) {
+                    return Err(invalid("LANG", format!("{} · {field}", at())));
+                }
+            }
+            // A node without a place is laid out by the editor.
+            if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {
                 return Err(invalid("FORMAT", at()));
             }
             let mut block_ids = HashSet::new();
@@ -117,13 +131,13 @@ impl Document {
         let rules = crate::graph_rules();
         let node = |id: &String| p.nodes.iter().find(|n| &n.id == id);
         let kind = |id: &String| node(id).map(|n| n.kind.as_str());
-        let name = |id: &String| node(id).map_or_else(|| id.clone(), |n| n.name.clone());
+        let name = |id: &String| node(id).map_or_else(|| id.clone(), |n| n.label());
         let mut owned = HashSet::new();
         for n in &p.nodes {
             let mut seen = HashSet::new();
             let mut held: BTreeMap<&str, usize> = BTreeMap::new();
             for id in &n.docked {
-                let at = || format!("{} · {}", n.name, name(id));
+                let at = || format!("{} · {}", n.label(), name(id));
                 let Some(child) = kind(id) else {
                     return Err(invalid("REFERENCE", at()));
                 };

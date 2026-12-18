@@ -3,7 +3,6 @@ import { exportProject, importProject, type FileData } from "../../../services/f
 import { can, watchRecord } from "../../../services/host";
 import { quitApp, quitCancelled } from "../../../services/native";
 import { layoutSession } from "./layout";
-import { routingSample } from "./routingSample";
 import { work as w } from "./workspaceStore";
 
 // The preset is saved when an edit is committed: a text field losing focus, or any other change
@@ -169,7 +168,7 @@ export const fileSession = {
   exitWindow,
   importLoom: () => openNew(importProject),
   exportLoom,
-  newPipeline: () => openNew(async () => routingSample()),
+  newPipeline: () => openNew(w.shippedPreset),
   fail(failure: unknown) { setError(() => problem(failure)); },
   clearError() { setError(() => undefined); },
   openExport() { setExportData(() => w.capture()); },

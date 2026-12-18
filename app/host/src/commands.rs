@@ -452,7 +452,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
-        "seed_words" => ok(skill_bake::locale()),
+        "seed_words" => ok(skill_bake::locales()),
+        "default_preset" => done(loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check)),
         "bake" => {
             let a: Bake = args(a)?;
             ok(skill_bake::bake(&a.project, &a.id))
@@ -495,7 +496,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "load_preset" => {
             let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
-            done(core.presets.read(|| loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::check)))
+            let read = core.presets.read(|| Ok(loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::check)));
+            done(read.map_err(loom_file::Unreadable::from).and_then(|(revision, file)| Ok((revision, file?))))
         }
         "save_preset" => {
             let a: SavePreset = args(a)?;
@@ -874,6 +876,33 @@ mod tests {
         for name in &listed {
             assert!(source.contains(&format!("\"{name}\" =>")), "{name} is not routed");
             assert!(crate::access(name).is_some());
+        }
+    }
+
+    #[test]
+    fn the_shipped_preset_reads_and_publishes_with_no_issue() {
+        let preset: skill_bake::Document =
+            loom_file::decode_project(skill_bake::DEFAULT_PRESET, skill_bake::VERSION, skill_bake::Document::check).unwrap();
+        let files = skill_bake::publish_entries(&preset).unwrap();
+        assert!(files.iter().any(|f| f.relative.ends_with(loom_contract::WIRING_FILE)));
+        // The text the app saves is the text it ships, character for character.
+        let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
+        assert_eq!(text, skill_bake::DEFAULT_PRESET);
+        assert!(text.contains("\n  lang: \"en\"\n") && !text.contains("user_lang"), "the shipped pipeline is written in English only");
+        assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
+    }
+
+    #[test]
+    fn the_shipped_preset_teaches_every_xhana_command_and_flag() {
+        use loom_contract::ArgForm;
+        let preset = skill_bake::DEFAULT_PRESET;
+        for verb in loom_contract::XHANA {
+            assert!(preset.contains(&format!("xhana {}", verb.word)), "xhana {} is not taught", verb.word);
+            for arg in verb.args {
+                if let ArgForm::Flag(flag) | ArgForm::Many(flag) | ArgForm::Count(flag) = arg.form {
+                    assert!(preset.contains(&format!(" {flag}: ")), "xhana {} {flag} is not taught", verb.word);
+                }
+            }
         }
     }
 

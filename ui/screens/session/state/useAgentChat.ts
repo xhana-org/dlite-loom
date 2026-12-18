@@ -74,11 +74,11 @@ export interface DraftEvent {
   seq: number;
 }
 
-/** One agent tab's session: its conversation as the host published it, its status, and what the
- * user does with it. Reads only when the host says the tab's session changed. */
 const permissionKey = (p: PermissionAsk) => `permission:${p.request}`;
 const questionKey = (q: Questionnaire) => `question:${q.id}`;
 
+/** One agent tab's session: its conversation as the host published it, its status, and what the
+ * user does with it. Reads only when the host says the tab's session changed. */
 export function useAgentChat(options: AgentChatOptions) {
   // What the reader holds; `holding` is the same value outside signals, for the next read (UI 4-2).
   const [held, setHeld] = createSignal<Held>(EMPTY);

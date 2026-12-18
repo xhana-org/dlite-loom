@@ -40,6 +40,8 @@ function reason(code: string) {
       return "값을 찾을 수 없습니다.";
     case "DOCS_PATH":
       return "문서 노드의 경로를 프로젝트 루트 기준 상대 경로로 입력하세요.";
+    case "EN":
+      return "영어 번역이 없습니다.";
     case "ROLE_KEY":
       return "역할 키가 비어 있거나 중복됩니다.";
     case "LIMIT":
@@ -178,7 +180,7 @@ function Manifest(props: {
           {reason(plan()?.error ?? "INVALID")}
         </p>
       </Show>
-      <Show when={props.data.project.scripts.some(s => s.body === undefined)}>
+      <Show when={work.state.project.scripts.some(s => s.body === undefined)}>
         <p class={css.issue}>로컬 경로로 연결된 파일은 경로만 저장됩니다. 다른 PC에서 사용할 스크립트는 스크립트 패널에서 배포본에 포함하세요.</p>
       </Show>
       <div class={css.list}>
@@ -190,12 +192,12 @@ function Manifest(props: {
                   {entry.dataset ? "데이터셋" : entry.script ? "스크립트" : "문서"} ·{" "}
                   {entry.dataset ? "노드 배치·연결·스크립트 정의" : entry.script
                     ? entry.id
-                    : props.data.project.nodes.find((n) => n.id === entry.id)
+                    : work.state.project.nodes.find((n) => n.id === entry.id)
                         ?.name || entry.id}
                 </span>
                 <span class={css.path}>{entry.path || "경로 없음"}</span>
                 <Show when={!entry.dataset && entry.issues.length &&
-                  (!entry.script || scriptHost(props.data.project, entry.id))}>
+                  (!entry.script || scriptHost(work.state.project, entry.id))}>
                   <button
                     disabled={props.busy}
                     onClick={() => props.inspect(entry)}

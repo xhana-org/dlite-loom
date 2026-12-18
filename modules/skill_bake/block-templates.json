@@ -1,25 +1,25 @@
 {
   "layouts": {
     "yaml": [
-      { "id": "b1", "kind": "text", "heading": "rules", "body": "" },
-      { "id": "b2", "kind": "auto", "slot": "roles", "heading": "roles", "description": "" },
-      { "id": "b3", "kind": "auto", "slot": "references", "heading": "references", "description": "" },
-      { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication", "description": "" },
-      { "id": "b5", "kind": "auto", "slot": "instructions", "heading": "instructions", "description": "" }
+      { "id": "b1", "kind": "text", "heading": "rules" },
+      { "id": "b2", "kind": "auto", "slot": "roles", "heading": "roles" },
+      { "id": "b3", "kind": "auto", "slot": "references", "heading": "references" },
+      { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication" },
+      { "id": "b5", "kind": "auto", "slot": "instructions", "heading": "instructions" }
     ],
     "role": [
-      { "id": "b1", "kind": "text", "heading": "role", "body": "" },
-      { "id": "b2", "kind": "text", "heading": "rules", "body": "" },
-      { "id": "b3", "kind": "auto", "slot": "references", "heading": "skills", "description": "" },
-      { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication", "description": "" },
-      { "id": "b5", "kind": "auto", "slot": "models", "heading": "models", "description": "" },
-      { "id": "b6", "kind": "auto", "slot": "instructions", "heading": "instructions", "description": "" }
+      { "id": "b1", "kind": "text", "heading": "role" },
+      { "id": "b2", "kind": "text", "heading": "rules" },
+      { "id": "b3", "kind": "auto", "slot": "references", "heading": "skills" },
+      { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication" },
+      { "id": "b5", "kind": "auto", "slot": "models", "heading": "models" },
+      { "id": "b6", "kind": "auto", "slot": "instructions", "heading": "instructions" }
     ],
     "document": [
-      { "id": "b1", "kind": "text", "heading": "", "body": "" },
-      { "id": "b2", "kind": "auto", "slot": "references", "heading": "references", "description": "" },
-      { "id": "b3", "kind": "auto", "slot": "communication", "heading": "communication", "description": "" },
-      { "id": "b4", "kind": "auto", "slot": "instructions", "heading": "instructions", "description": "" }
+      { "id": "b1", "kind": "text", "heading": "" },
+      { "id": "b2", "kind": "auto", "slot": "references", "heading": "references" },
+      { "id": "b3", "kind": "auto", "slot": "communication", "heading": "communication" },
+      { "id": "b4", "kind": "auto", "slot": "instructions", "heading": "instructions" }
     ]
   },
   "headings": ["rules", "role", "roles", "references", "skills", "communication", "models", "instructions", "report", "taskSpec", "commands"],

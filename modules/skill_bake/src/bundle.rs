@@ -211,10 +211,12 @@ pub fn plan_export(data: &Document) -> ExportPlan {
         });
     }
     check_paths(&mut entries);
+    // A node that writes no document of its own (a project document, a model) still bakes its name in English.
+    let untranslated = p.nodes.iter().any(|n| n.words().any(|(_, w)| w.untranslated()));
     let error = if entries.is_empty() {
         Some("EMPTY")
     } else {
-        data.check().err()
+        data.check().err().or(untranslated.then_some("EN"))
     };
     ExportPlan { entries, error }
 }
@@ -231,11 +233,7 @@ pub fn publish_manifest(data: &Document) -> Manifest {
         let doc = if entry.script {
             PublishedDoc { kind: DocKind::Script, name: file_label(&entry.path) }
         } else if let Some(node) = data.project.node(&entry.id) {
-            let name = if node.name.trim().is_empty() {
-                file_label(&entry.path)
-            } else {
-                node.name.trim().to_owned()
-            };
+            let name = if node.title().is_empty() { file_label(&entry.path) } else { node.title().to_owned() };
             PublishedDoc { kind: doc_kind(&node.kind), name }
         } else {
             continue;
@@ -253,11 +251,7 @@ pub fn publish_manifest(data: &Document) -> Manifest {
         if key.is_empty() {
             continue;
         }
-        let name = if node.name.trim().is_empty() {
-            file_label(&node.path)
-        } else {
-            node.name.trim().to_owned()
-        };
+        let name = if node.title().is_empty() { file_label(&node.path) } else { node.title().to_owned() };
         project_docs.insert(key, PublishedDoc { kind: DocKind::Docs, name });
     }
 
