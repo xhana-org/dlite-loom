@@ -29,7 +29,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
     let project: Project = from(json!({
         "nodes": [
             {
-                "id": "e", "kind": "Entry", "name": "기본 파이프라인", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": [],
+                "id": "e", "kind": "Entry", "name": "기본 파이프라인", "path": "SKILLs.yaml", "yaml": true, "stack": [],
                 "blocks": [
                     {"id": "b1", "kind": "text", "heading": "rules", "body": "- 단독 세션이면 하위 스킬을 읽지 않는다."},
                     {"id": "b2", "kind": "auto", "slot": "roles", "heading": "roles", "description": ""},
@@ -39,7 +39,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
                 "docked": ["s"]
             },
             {
-                "id": "r", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "description": "작업 총괄", "path": "role/RoleOrchestrator.md", "model": "", "stack": [],
+                "id": "r", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "description": "작업 총괄", "path": "role/RoleOrchestrator.md", "stack": [],
                 "blocks": [
                     {"id": "b1", "kind": "text", "heading": "역할", "body": "요청을 수행한다."},
                     {"id": "b2", "kind": "auto", "slot": "references", "heading": "사용 가능한 스킬", "description": "필요한 스킬을 사용한다."},
@@ -47,7 +47,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
                 ]
             },
             {
-                "id": "s", "kind": "Skill", "name": "작업 위임", "description": "위임 절차", "path": "skills/delegate.md", "model": "", "stack": []
+                "id": "s", "kind": "Skill", "name": "작업 위임", "description": "위임 절차", "path": "skills/delegate.md", "stack": []
             }
         ],
         "edges": [
@@ -122,11 +122,11 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
     let doc: Document = from(json!({
         "project": {
             "nodes": [
-                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
-                {"id": "r1", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "role/RoleOrchestrator.md", "model": "", "stack": [], "docked": ["s1"]},
-                {"id": "r2", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "model": "", "stack": [], "docked": ["s2"]},
-                {"id": "s1", "kind": "Skill", "name": "위임", "path": "skills/delegate.md", "model": "", "stack": []},
-                {"id": "s2", "kind": "Skill", "name": "보고", "path": "skills/report.yaml", "model": "", "stack": []}
+                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "stack": []},
+                {"id": "r1", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "role/RoleOrchestrator.md", "stack": [], "docked": ["s1"]},
+                {"id": "r2", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "stack": [], "docked": ["s2"]},
+                {"id": "s1", "kind": "Skill", "name": "위임", "path": "skills/delegate.md", "stack": []},
+                {"id": "s2", "kind": "Skill", "name": "보고", "path": "skills/report.yaml", "stack": []}
             ],
             "edges": [
                 {"id": "1", "from": "e", "to": "r1"},
@@ -180,7 +180,7 @@ fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
     let doc = |heading: &str, custom: bool| -> Document {
         from(json!({
             "project": {
-                "nodes": [{"id": "n", "kind": "Role", "name": "n", "path": "n.md", "model": "", "stack": [],
+                "nodes": [{"id": "n", "kind": "Role", "name": "n", "path": "n.md", "stack": [],
                     "blocks": [{"id": "b1", "kind": "text", "heading": heading, "body": "", "custom": custom}]}],
                 "edges": [], "scripts": []
             },
@@ -198,15 +198,15 @@ fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
 fn communication_carries_the_senders_own_language_and_format() {
     let project: Project = from(json!({
         "nodes": [
-            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "path": "lead.md", "model": "", "stack": [
+            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "path": "lead.md", "stack": [
                 {"id": "l", "kind": "MessageLang", "value": "Korean"}
             ]},
-            {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "model": "", "stack": [
+            {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "stack": [
                 {"id": "t", "kind": "Thinking", "value": "English"},
                 {"id": "w", "kind": "MessageLang", "value": "Japanese"},
                 {"id": "r", "kind": "MessageFormat", "value": "md"}
             ]},
-            {"id": "other", "kind": "Role", "name": "Other", "path": "o.md", "model": "", "stack": []}
+            {"id": "other", "kind": "Role", "name": "Other", "path": "o.md", "stack": []}
         ],
         "edges": [
             {"id": "1", "from": "lead", "to": "worker"},
@@ -238,10 +238,10 @@ fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
     let doc: Document = from(json!({
         "project": {
             "nodes": [
-                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
-                {"id": "r", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "model": "", "stack": [], "docked": ["s", "d"]},
-                {"id": "s", "kind": "Skill", "name": "보고", "path": "skills/report.md", "model": "", "stack": [], "docked": ["d"]},
-                {"id": "d", "kind": "Docs", "name": "아키텍처", "description": "구조를 바꿀 때 읽는다", "path": "docs\\architecture.md", "model": "", "stack": []}
+                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "stack": []},
+                {"id": "r", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "stack": [], "docked": ["s", "d"]},
+                {"id": "s", "kind": "Skill", "name": "보고", "path": "skills/report.md", "stack": [], "docked": ["d"]},
+                {"id": "d", "kind": "Docs", "name": "아키텍처", "description": "구조를 바꿀 때 읽는다", "path": "docs\\architecture.md", "stack": []}
             ],
             "edges": [{"id": "1", "from": "e", "to": "r"}],
             "scripts": []
@@ -282,19 +282,19 @@ fn schema_errors_name_where_they_are() {
 #[test]
 fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let doc = |edges: serde_json::Value, worker_turns: serde_json::Value| -> Document {
-        let mut worker = json!({"id": "w", "kind": "Role", "name": "모델링", "key": "modeling", "path": "w.md", "model": "", "stack": [], "docked": ["m"]});
+        let mut worker = json!({"id": "w", "kind": "Role", "name": "모델링", "key": "modeling", "path": "w.md", "stack": [], "docked": ["m"]});
         if !worker_turns.is_null() {
             worker["peerRoundTrips"] = worker_turns;
         }
         from(json!({
             "project": {
                 "nodes": [
-                    {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
-                    {"id": "o", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "o.md", "model": "", "stack": []},
+                    {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "yaml": true, "stack": []},
+                    {"id": "o", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "o.md", "stack": []},
                     worker,
-                    {"id": "v", "kind": "Role", "name": "영상편집", "key": "editing", "path": "v.md", "model": "", "stack": []},
-                    {"id": "s", "kind": "Skill", "name": "공용", "path": "s.md", "model": "", "stack": []},
-                    {"id": "m", "kind": "Model", "name": "", "path": "", "model": "", "stack": [],
+                    {"id": "v", "kind": "Role", "name": "영상편집", "key": "editing", "path": "v.md", "stack": []},
+                    {"id": "s", "kind": "Skill", "name": "공용", "path": "s.md", "stack": []},
+                    {"id": "m", "kind": "Model", "name": "", "path": "", "stack": [],
                      "models": [{"key": "claude/opus/high", "when": {"text": "모델링", "en": "modeling"}}, {"key": "codex/sol"}]}
                 ],
                 "edges": edges,
@@ -378,10 +378,10 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
         "project": {
             "messageDirectory": "msgs",
             "nodes": [
-                {"id": "entry", "kind": "Entry", "name": {"text": "시작", "en": "Start"}, "yaml": true, "path": "entry.yaml", "model": "",
+                {"id": "entry", "kind": "Entry", "name": {"text": "시작", "en": "Start"}, "yaml": true, "path": "entry.yaml",
                  "stack": [], "docked": ["s"]},
                 {"id": "lead", "kind": "Role", "name": {"text": "리드", "en": "Lead"}, "key": "lead",
-                 "description": {"text": "이끈다", "en": "Leads"}, "path": "lead.md", "model": "opus",
+                 "description": {"text": "이끈다", "en": "Leads"}, "path": "lead.md",
                  "blocks": [
                      {"kind": "text", "id": "b1", "heading": "Mine", "body": {"text": "본문", "en": "Body"}, "note": "memo", "custom": true},
                      {"kind": "auto", "id": "b2", "slot": "roles", "heading": "roles", "description": {"text": "역할"}}
@@ -391,9 +391,9 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
                      {"id": "i2", "kind": "Script", "value": "sc", "action": "a1"}
                  ],
                  "docked": ["s", "m"], "peerRoundTrips": 3, "notifyDone": true},
-                {"id": "worker", "kind": "Role", "name": {"text": "워커"}, "path": "worker.md", "model": "", "stack": [], "docked": ["s"]},
-                {"id": "s", "kind": "SharedSkill", "name": {"text": "공유"}, "path": "s.md", "model": "", "stack": []},
-                {"id": "m", "kind": "Model", "name": {"text": ""}, "path": "", "model": "", "stack": [],
+                {"id": "worker", "kind": "Role", "name": {"text": "워커"}, "path": "worker.md", "stack": [], "docked": ["s"]},
+                {"id": "s", "kind": "SharedSkill", "name": {"text": "공유"}, "path": "s.md", "stack": []},
+                {"id": "m", "kind": "Model", "name": {"text": ""}, "path": "", "stack": [],
                  "models": [{"key": "claude/opus/high", "when": {"text": "어려울 때", "en": "when hard"}}, {"key": "codex/sol"}]}
             ],
             "edges": [{"id": "e1", "from": "lead", "to": "worker", "roundTrips": 3, "sourcePort": 1, "targetPort": 2}],

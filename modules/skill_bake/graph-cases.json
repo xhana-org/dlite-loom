@@ -1,16 +1,16 @@
 {
   "project": {
     "nodes": [
-      {"id": "e", "kind": "Entry", "name": "Entry", "path": "SKILLs.yaml", "yaml": true, "model": "", "stack": []},
-      {"id": "lead", "kind": "Role", "name": "Lead", "path": "lead.md", "model": "", "stack": [], "docked": ["s"]},
-      {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "model": "", "stack": [], "docked": ["m", "x"]},
-      {"id": "a", "kind": "Agent", "name": "Agent", "path": "agent.md", "model": "", "stack": []},
-      {"id": "s", "kind": "Skill", "name": "Skill", "path": "skill.md", "model": "", "stack": []},
-      {"id": "ss", "kind": "SharedSkill", "name": "Shared", "path": "shared.md", "model": "", "stack": []},
-      {"id": "m", "kind": "Model", "name": "Model", "path": "", "model": "", "stack": []},
-      {"id": "m2", "kind": "Model", "name": "Model 2", "path": "", "model": "", "stack": []},
-      {"id": "x", "kind": "Script", "name": "Script", "path": "", "model": "", "stack": []},
-      {"id": "d", "kind": "Docs", "name": "Docs", "path": "docs/guide.md", "model": "", "stack": []}
+      {"id": "e", "kind": "Entry", "name": "Entry", "path": "SKILLs.yaml", "yaml": true, "stack": []},
+      {"id": "lead", "kind": "Role", "name": "Lead", "path": "lead.md", "stack": [], "docked": ["s"]},
+      {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "stack": [], "docked": ["m", "x"]},
+      {"id": "a", "kind": "Agent", "name": "Agent", "path": "agent.md", "stack": []},
+      {"id": "s", "kind": "Skill", "name": "Skill", "path": "skill.md", "stack": []},
+      {"id": "ss", "kind": "SharedSkill", "name": "Shared", "path": "shared.md", "stack": []},
+      {"id": "m", "kind": "Model", "name": "Model", "path": "", "stack": []},
+      {"id": "m2", "kind": "Model", "name": "Model 2", "path": "", "stack": []},
+      {"id": "x", "kind": "Script", "name": "Script", "path": "", "stack": []},
+      {"id": "d", "kind": "Docs", "name": "Docs", "path": "docs/guide.md", "stack": []}
     ],
     "edges": [
       {"id": "1", "from": "e", "to": "lead"},

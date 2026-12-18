@@ -143,8 +143,6 @@ pub(crate) struct Node {
     pub(crate) yaml: bool,
     #[serde(default)]
     pub(crate) path: PathBuf,
-    #[serde(default)]
-    pub(crate) model: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
     #[serde(default)]

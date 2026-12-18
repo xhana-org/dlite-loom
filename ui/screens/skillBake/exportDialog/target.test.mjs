@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scriptHost, scriptField } from "./target.ts";
 
-const node = (id, kind, stack = []) => ({ id, kind, name: id, path: "", model: "", stack });
+const node = (id, kind, stack = []) => ({ id, kind, name: id, path: "", stack });
 
 test("script edit opens the Script node that holds it, else any Script node", () => {
   const project = { nodes: [

@@ -32,7 +32,6 @@ export function sample(rules?: GraphRules): {
           name: { text: "Editorial" },
           path: "index.yaml",
           yaml: true,
-          model: "",
           stack: [],
         },
         {
@@ -41,7 +40,6 @@ export function sample(rules?: GraphRules): {
           name: { text: "Editor" },
           description: { text: "Review the draft and report concrete changes." },
           path: "editor.md",
-          model: "",
           stack: [
             { id: "1", kind: "Thinking", value: "English" },
             { id: "2", kind: "Rule", value: "Quote the source." },
@@ -53,7 +51,6 @@ export function sample(rules?: GraphRules): {
           kind: "Agent",
           name: { text: "Reader" },
           path: "reader.md",
-          model: "reader-01",
           stack: [],
         },
         {
@@ -62,7 +59,6 @@ export function sample(rules?: GraphRules): {
           name: { text: "Citations" },
           description: { text: "Keep source citations with each finding." },
           path: "sources.md",
-          model: "",
           stack: [],
         },
       ],
@@ -119,7 +115,6 @@ export function addNode(s: State, kind: Kind) {
     name: { text: kindLabel(kind) + " " + id },
     yaml: kind === "Entry",
     path: kind === "Script" || kind === "Model" ? "" : (kind === "Docs" ? "docs/" : "") + id + (kind === "Entry" ? ".yaml" : ".md"),
-    model: kind === "Agent" ? "gpt-6.2-sol" : "",
     blocks: kind === "Script" || kind === "Model" || kind === "Docs" ? undefined : defaultBlocksFor(kind, kind === "Entry"),
     stack: [],
   });

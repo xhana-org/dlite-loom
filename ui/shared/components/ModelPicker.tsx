@@ -1,10 +1,11 @@
+import Check from "@lucide/solid/icons/check";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import X from "@lucide/solid/icons/x";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import type { AgentInfo, Choice, ConfigOption } from "../../../services/agents";
-import { ProviderIcon } from "../../../shared/components/ProviderIcon";
-import { addProvider, plainWord } from "../state/agentRegistry";
+import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
+import { ProviderIcon } from "./ProviderIcon";
+import { addProvider, modelKey, optionOf, pickedOf, plainWord, type Picked } from "../state/agentRegistry";
 import * as css from "./ModelPicker.css";
 
 const problems:Record<string,string>={
@@ -13,21 +14,18 @@ const problems:Record<string,string>={
   busy:"목록이 가득 찼습니다.",
 };
 
-const OPTION_IDS:Record<string,readonly string[]>={
-  model:["model"],
-  thought_level:["thought_level","reasoning_effort","effort"],
-};
-/** The option a session offers for `category`, falling back to canonical id only if category is absent. */
-export const optionOf=(options:ConfigOption[], category:string)=>
-  options.find(o=>o.category===category)
-  ?? options.find(o=>!o.category && (OPTION_IDS[category]?.includes(o.id) ?? false));
-
-/** The agent, model and effort picked: model and effort by value, empty for the agent's own default. */
-export type Picked={ agent:string; model:string; effort:string };
-
 /** A value as its option names it. */
 export function choiceName(option:ConfigOption|undefined, value:string){
   return option?.choices?.find(c=>c.value===value)?.name??value;
+}
+
+/** A row's name, with its memo when it is marked and a checkbox in check mode. */
+function Leaf(props:{name:string; memo:string|undefined; box:boolean}){
+  return <>
+    <span class={css.name}>{props.name}</span>
+    <Show when={props.memo}><span class={css.memo}>{props.memo}</span></Show>
+    <Show when={props.box}><span class={css.box} aria-hidden="true"><Check/></span></Show>
+  </>;
 }
 
 /** One line that takes a name as soon as it is typed; Enter adds it. `blank` lets Enter go with
@@ -60,13 +58,21 @@ function AddLine(props:{label:string; disabled:boolean; step:string; blank?:bool
 /** The model for a session, as three panes that slide two at a time: providers and models
  * first; a model slides them over to models and efforts. Lists are each agent's own settings, and
  * anything it does not list can be typed in. Opens centred on `anchor`, and from the bottom on a
- * phone. With `provider` (a running agent, which cannot change) it opens on models and efforts only. */
+ * phone. With `provider` (a running agent, which cannot change) it opens on models and efforts only.
+ * A leaf is an effort, or a model of an agent that has no effort. `marks` points out leaves by key,
+ * each with its memo; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes. */
 export function ModelPicker(props:{
   agents:AgentInfo[]; options:(agent:string)=>ConfigOption[]; picked:Picked; disabled:boolean; anchor:()=>HTMLElement;
   provider?:string;
+  /** What the picker is for, when it is not a session's model. */
+  title?:string;
   bind:(open:()=>void)=>void;
   /** Applies a pick; resolves to the agent's refusal, or null. */
-  pick:(picked:Picked)=>Promise<string|null>;
+  pick?:(picked:Picked)=>Promise<string|null>;
+  /** Leaves to point out, by model key, with each one's memo ("" for none). */
+  marks?:ReadonlyMap<string,string>;
+  /** Checks or unchecks a leaf by its key in place of picking it. */
+  toggle?:(key:string)=>void;
   remove:(agent:string, category:string, value:string)=>void;
   /** Re-probes ACP adapters for model/effort options (manual reset button). */
   refresh?:(agent?:string)=>Promise<void>;
@@ -95,13 +101,26 @@ export function ModelPicker(props:{
       ?? choices.find(c=>c.name.toLowerCase()===lower)?.value
       ?? lower;
   };
-  /** A list's choices, with a value picked or typed in that it does not list yet. */
-  const listed=(option:ConfigOption|undefined, extra:string|undefined):Choice[]=>{
-    const choices=option?.choices??[];
-    return extra&&!choices.some(c=>c.value.toLowerCase()===extra.toLowerCase())?[...choices,{value:extra,name:extra,custom:true}]:choices;
+  /** A list's choices, with values picked, marked or typed in that it does not list yet. */
+  const listed=(option:ConfigOption|undefined, extras:(string|undefined)[]):Choice[]=>{
+    const choices=[...option?.choices??[]];
+    for(const extra of extras)
+      if(extra&&!choices.some(c=>c.value.toLowerCase()===extra.toLowerCase()))choices.push({value:extra,name:extra,custom:true});
+    return choices;
   };
-  const families=createMemo(()=>listed(modelOption(),family()||(props.picked.agent===provider()?props.picked.model:undefined)));
-  const efforts=createMemo(()=>listed(effortOption(),props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined));
+  /** The marked leaves as their parts. */
+  const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>{const p=pickedOf(key,props.options);return p?[p]:[]}));
+  const families=createMemo(()=>listed(modelOption(),[family()||(props.picked.agent===provider()?props.picked.model:undefined),
+    ...marked().filter(p=>p.agent===provider()).map(p=>p.model)]));
+  const efforts=createMemo(()=>listed(effortOption(),[props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined,
+    ...marked().filter(p=>p.agent===provider()&&p.model===family()).map(p=>p.effort)]));
+  /** A model is a leaf itself when its agent has no effort. */
+  const modelIsLeaf=()=>!effortOption();
+  const leaf=(model:string, effort="")=>modelKey({agent:provider()??"",model,effort});
+  const memo=(key:string)=>props.marks?.get(key);
+  const ticked=(key:string)=>props.toggle?(memo(key)===undefined?"false":"true"):undefined;
+  /** A model row is marked when it, or one of its efforts, is. */
+  const modelMarked=(model:string)=>marked().some(p=>p.agent===provider()&&p.model===model);
   const name=(key:string)=>props.agents.find(a=>a.key===key)?.name??key;
   const isPicked=(effort:string)=>props.picked.agent===provider()&&props.picked.model===family()&&props.picked.effort===effort;
   function openProvider(key:string){
@@ -110,6 +129,7 @@ export function ModelPicker(props:{
     setStage(()=>0);
   }
   function openModel(model:string){
+    if(props.toggle&&modelIsLeaf()){setFamily(()=>model);props.toggle(leaf(model));return}
     setFamily(()=>model);
     setRefused(()=>"");
     setStage(()=>1);
@@ -122,7 +142,8 @@ export function ModelPicker(props:{
   async function chooseEffort(effort:string){
     const agent=provider(), model=family();
     if(agent===undefined||model===undefined)return;
-    const problem=await props.pick({agent,model,effort});
+    if(props.toggle){props.toggle(leaf(model,effort));return}
+    const problem=await props.pick?.({agent,model,effort});
     if(problem)setRefused(()=>problem);
     else dialog.close();
   }
@@ -149,7 +170,7 @@ export function ModelPicker(props:{
     window.addEventListener("resize",resized);
     return ()=>window.removeEventListener("resize",resized);
   });
-  return <dialog ref={dialog} class={css.sheet} aria-label={props.provider?"실행 중인 모델":"새 세션 모델"}
+  return <dialog ref={dialog} class={css.sheet} aria-label={props.title??(props.provider?"실행 중인 모델":"새 세션 모델")}
     onClick={e=>{if(e.target===dialog)dialog.close()}}>
     <header class={css.bar}>
       <nav class={css.crumbs} aria-label="선택 경로">
@@ -210,9 +231,12 @@ export function ModelPicker(props:{
               <For each={families()} keyed={c=>c.value}>{m=>
                 <li class={css.item}>
                   <button class={css.row} disabled={props.disabled} data-tip={m().description}
-                    data-focused={family()===m().value?"yes":undefined}
+                    data-focused={!props.toggle&&family()===m().value?"yes":undefined}
+                    data-marked={modelMarked(m().value)?"yes":undefined}
+                    role={props.toggle&&modelIsLeaf()?"checkbox":undefined}
+                    aria-checked={modelIsLeaf()?ticked(leaf(m().value)):undefined}
                     onClick={()=>openModel(m().value)}>
-                    <span class={css.name}>{m().name}</span>
+                    <Leaf name={m().name} memo={modelIsLeaf()?memo(leaf(m().value)):undefined} box={!!props.toggle&&modelIsLeaf()}/>
                   </button>
                   <Show when={m().custom&&modelOption()?.choices?.some(c=>c.value===m().value)}>
                     <button class={css.icon} aria-label={m().name+" 빼기"} disabled={props.disabled}
@@ -233,8 +257,12 @@ export function ModelPicker(props:{
               <For each={efforts()} keyed={c=>c.value}>{e=>
                 <li class={css.item}>
                   <button class={css.row} disabled={props.disabled} data-tip={e().description}
-                    aria-current={isPicked(e().value)?"true":undefined} onClick={()=>void chooseEffort(e().value)}>
-                    <span class={css.name}>{e().name}</span>
+                    aria-current={!props.toggle&&isPicked(e().value)?"true":undefined}
+                    data-marked={memo(leaf(family()!,e().value))!==undefined?"yes":undefined}
+                    role={props.toggle?"checkbox":undefined}
+                    aria-checked={ticked(leaf(family()!,e().value))}
+                    onClick={()=>void chooseEffort(e().value)}>
+                    <Leaf name={e().name} memo={memo(leaf(family()!,e().value))} box={!!props.toggle}/>
                   </button>
                   <Show when={e().custom&&effortOption()?.choices?.some(c=>c.value===e().value)}>
                     <button class={css.icon} aria-label={e().name+" 빼기"} disabled={props.disabled}
