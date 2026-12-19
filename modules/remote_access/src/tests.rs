@@ -87,6 +87,7 @@ fn a_failed_write_does_not_turn_remote_on() {
     assert_eq!(status.problem, Some("WRITE"));
     assert_eq!(status.host, None);
     assert_eq!(remote.host(), None);
+    assert_eq!(remote.exposure.withdrawn.get(), 1, "the exposure is taken back");
 }
 
 #[test]

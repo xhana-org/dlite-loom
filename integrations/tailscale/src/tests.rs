@@ -102,6 +102,9 @@ fn asks_consent(args: &[&str]) -> std::io::Result<Output> {
 fn a_serve_that_asks_for_consent_returns_the_link() {
     assert_eq!(consent_link(ASKS).as_deref(), Some("https://login.tailscale.com/f/serve?node=nAbC123"));
     assert_eq!(consent_link("nothing here"), None);
+    // A running call is stopped only once the whole link is out, not mid-address.
+    assert!(consent_shown(ASKS));
+    assert!(!consent_shown("To enable, visit:\n\n         https://login.tailscale.com/f/se"));
     let tailscale = Tailscale { run: asks_consent };
     assert_eq!(tailscale.expose(8080), Err(ExposeError::Consent("https://login.tailscale.com/f/serve?node=nAbC123".into())));
 }

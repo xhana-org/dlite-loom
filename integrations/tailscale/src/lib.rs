@@ -36,7 +36,8 @@ const LIMIT: Duration = Duration::from_secs(20);
 /// shell's.
 fn installed() -> Vec<PathBuf> {
     if cfg!(windows) {
-        let base = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
+        // ProgramW6432 is the 64-bit folder even for a 32-bit build, which sees (x86) as ProgramFiles.
+        let base = std::env::var_os("ProgramW6432").or_else(|| std::env::var_os("ProgramFiles")).unwrap_or_else(|| r"C:\Program Files".into());
         vec![Path::new(&base).join("Tailscale").join("tailscale.exe")]
     } else if cfg!(target_os = "macos") {
         ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"].map(PathBuf::from).into()
@@ -50,6 +51,12 @@ fn may_ask_consent(args: &[&str]) -> bool {
     args.first() == Some(&"serve") && !args.contains(&"status")
 }
 
+/// Whether a running call has printed the whole consent link: something follows it, so the
+/// pipe did not cut it off mid-address.
+fn consent_shown(text: &str) -> bool {
+    text.find("https://login.tailscale.com/").is_some_and(|start| text[start..].contains(char::is_whitespace))
+}
+
 /// The page the CLI asks the user to open to allow serving, if its output has one.
 fn consent_link(text: &str) -> Option<String> {
     let start = text.find("https://login.tailscale.com/")?;
@@ -60,7 +67,7 @@ fn consent_link(text: &str) -> Option<String> {
 /// What a pipe has said so far, read on its own thread so the caller can look while it runs.
 struct Captured {
     bytes: Arc<Mutex<Vec<u8>>>,
-    reader: Option<std::thread::JoinHandle<()>>,
+    reader: std::thread::JoinHandle<()>,
 }
 
 impl Captured {
@@ -74,13 +81,14 @@ impl Captured {
                 sink.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(&chunk[..n]);
             }
         });
-        Captured { bytes, reader: Some(reader) }
+        Captured { bytes, reader }
     }
 
-    /// Waits until the pipe closes, so nothing it said is missed.
-    fn finish(&mut self) {
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
+    /// Waits until the pipe closes, so nothing it said is missed, but not past `deadline`: a
+    /// process the CLI started may hold the pipe open after the CLI itself is gone.
+    fn finish(&self, deadline: Instant) {
+        while !self.reader.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -115,17 +123,17 @@ fn run_cli(args: &[&str]) -> std::io::Result<Output> {
         }
         other => other?,
     };
-    let mut out = Captured::start(child.stdout.take());
-    let mut err = Captured::start(child.stderr.take());
+    let out = Captured::start(child.stdout.take());
+    let err = Captured::start(child.stderr.take());
     let deadline = Instant::now() + LIMIT;
     let watch = may_ask_consent(args);
     let status = loop {
         if let Some(status) = child.try_wait()? {
-            out.finish();
-            err.finish();
+            out.finish(deadline);
+            err.finish(deadline);
             break status;
         }
-        if watch && consent_link(&(out.text() + &err.text())).is_some() {
+        if watch && consent_shown(&(out.text() + &err.text())) {
             // What it printed is enough; a process it started may still hold the pipes open,
             // so the readers are left to finish on their own.
             let _ = child.kill();
