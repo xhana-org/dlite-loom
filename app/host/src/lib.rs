@@ -15,10 +15,8 @@ use std::{
 };
 use web_host::{Asset, Event, Host, Service, Versions};
 
+pub use loom_contract::HOST_PORT;
 pub use web_host::PROTOCOL_VERSION;
-
-/// The port the desktop and the remote proxy use; the next ones are tried when it is taken.
-pub const DEFAULT_PORT: u16 = 47831;
 /// Where the official web app is published (`wrangler.jsonc`, deployed by Cloudflare Workers
 /// Builds), the same address for every release.
 pub const OFFICIAL_SITE: &str = "https://app.dliteloom.com/";
@@ -54,12 +52,12 @@ impl loom_contract::QuotaSource for QuotaWire {
     type Label = String;
     type Windows = Vec<loom_contract::QuotaWindow<String>>;
 
-    fn fetch(&self, agent: loom_contract::Agent) -> Result<Self::Windows, loom_contract::QuotaError> {
+    fn fetch(&self, agent: loom_contract::Agent, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
         let key = agent.key();
-        match self.runtime.block_on(self.acp.fetch_quota(agent)) {
+        match self.runtime.block_on(self.acp.fetch_quota(agent, runtime)) {
             Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
             Ok(None) | Ok(Some(_)) => {
-                let res = self.fallback.fetch(agent);
+                let res = self.fallback.fetch(agent, runtime);
                 if let Err(err) = &res {
                     eprintln!("[quota] fallback({key}) failed: {err:?}");
                 }
@@ -71,7 +69,7 @@ impl loom_contract::QuotaSource for QuotaWire {
             }
             Err(err) => {
                 eprintln!("[quota] acp({key}) failed ({err:?}); trying fallback");
-                let res = self.fallback.fetch(agent);
+                let res = self.fallback.fetch(agent, runtime);
                 if let Err(fb_err) = &res {
                     eprintln!("[quota] fallback({key}) also failed: {fb_err:?}");
                 }
@@ -365,7 +363,8 @@ impl Running {
 }
 
 /// Loads settings.json (taking the usage view from quota-view.json, where it used to live,
-/// if settings.json has none) and tells every client about each change.
+/// if settings.json has none) and tells every client about each change. The agent registry reads
+/// where each agent runs from them, so it changes with them.
 fn wire_settings(core: &Arc<Core>) {
     let store = loom_policy::store();
     let data = core.data();
@@ -376,6 +375,7 @@ fn wire_settings(core: &Arc<Core>) {
     store.subscribe(move |_| {
         if let Some(core) = weak.upgrade() {
             core.publish("settings-changed", Access::Device(Scope::View), json!(loom_policy::store().view()));
+            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
         }
     });
 }
@@ -457,7 +457,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);
-    core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir });
+    core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir, shims: core.data().shims() });
     // Remote access left on: expose again (the CLI can be slow, so off the start path).
     let restore = core.clone();
     tokio::task::spawn_blocking(move || {

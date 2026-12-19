@@ -147,7 +147,7 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let data = app.path().app_data_dir()?;
-            let port = std::env::var("LOOM_HOST_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::DEFAULT_PORT);
+            let port = std::env::var("LOOM_HOST_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::HOST_PORT);
             let config = loom_host::Config {
                 data,
                 port,

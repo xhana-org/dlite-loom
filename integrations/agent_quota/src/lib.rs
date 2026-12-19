@@ -17,7 +17,8 @@ pub struct AgentQuota;
 impl QuotaSource for AgentQuota {
     type Label = String;
     type Windows = Vec<Window>;
-    fn fetch(&self, agent: Agent) -> Result<Vec<Window>, QuotaError> {
+    /// Reads this computer's own files: an adapter in another runtime keeps its sign-in elsewhere.
+    fn fetch(&self, agent: Agent, _: loom_contract::Runtime) -> Result<Vec<Window>, QuotaError> {
         let windows = match agent {
             Agent::Claude => claude()?,
             Agent::Codex => codex()?,

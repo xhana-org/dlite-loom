@@ -4,11 +4,13 @@
 
 mod adapters;
 mod quota;
+mod runtime;
 mod updates;
 #[cfg(test)]
 mod tests;
 
 pub use adapters::{Adapter, builtin, find};
+pub use runtime::offered;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
@@ -19,9 +21,9 @@ use agent_client_protocol::v1::schema::{
     SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest, TextContent,
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
-use loom_contract::{XHANA_BIN, XHANA_HOST, XHANA_SESSION, 
+use loom_contract::{
     Agent as ContractAgent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
-    ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, TurnEnd,
+    ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, Runtime, TurnEnd, XHANA_BIN, XHANA_HOST, XHANA_SESSION,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -58,6 +60,8 @@ pub struct Xhana {
     /// The folder `xhana` is in, put first on the adapter's PATH; None when it is not installed
     /// beside the app (the agent then finds none).
     pub bin: Option<PathBuf>,
+    /// A folder of the app's own where the WSL shim of `xhana` is kept.
+    pub shims: PathBuf,
 }
 
 impl Default for AcpRuntime {
@@ -87,7 +91,7 @@ impl AcpRuntime {
 
     /// Reads an agent's quota over ACP (`quota/status`). Returns `Ok(None)` when the adapter is
     /// not installed or does not advertise the ACP `quota` capability so callers can fall back.
-    pub async fn fetch_quota(&self, agent: ContractAgent) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
+    pub async fn fetch_quota(&self, agent: ContractAgent, runtime: Runtime) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
         let key = agent.key();
         // 1. Prefer an existing live connection for this agent that supports `quota/status`.
         let existing = lock(&self.quota_links).get(key).cloned();
@@ -125,7 +129,7 @@ impl AcpRuntime {
             return Ok(None);
         }
         // 3. Otherwise open a short-lived ACP connection and query `quota/status`.
-        let Ok(transport) = self.agent(key) else {
+        let Ok(transport) = self.agent_as(key, runtime, None) else {
             return Ok(None);
         };
         let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(key, transport)).await;
@@ -169,34 +173,54 @@ impl AcpRuntime {
         lock(&self.adapters).clone()
     }
 
-    /// Lets sessions started from now on reach the host with `xhana`.
+    /// Lets sessions started from now on reach the host with `xhana`, and keeps the shim a runtime
+    /// may call it through.
     pub fn set_xhana(&self, xhana: Xhana) {
+        let shim = xhana.shims.join("xhana");
+        if std::fs::read_to_string(&shim).ok().as_deref() != Some(runtime::SHIM) {
+            let _ = std::fs::create_dir_all(&xhana.shims).and_then(|()| std::fs::write(&shim, runtime::SHIM));
+        }
         *lock(&self.xhana) = Some(xhana);
     }
 
-    fn agent(&self, key: &str) -> Result<AcpAgent, Error> {
-        self.agent_as(key, None)
-    }
-
-    /// The adapter for `key`; with `caller`, its environment lets the agent's `xhana` act as that session.
-    fn agent_as(&self, key: &str, caller: Option<&str>) -> Result<AcpAgent, Error> {
-        let command = lock(&self.adapters).iter().find(|a| a.key == key).ok_or(AgentError::Missing)?.command.clone();
-        let (program, args) = command.split_first().ok_or(AgentError::Missing)?;
+    /// The adapter for `key`, started as `runtime` starts it; with `caller`, its environment lets
+    /// the agent's `xhana` act as that session.
+    fn agent_as(&self, key: &str, runtime: Runtime, caller: Option<&str>) -> Result<AcpAgent, Error> {
+        let adapter = lock(&self.adapters).iter().find(|a| a.key == key).cloned().ok_or(AgentError::Missing)?;
+        if !runtime::offered(runtime) {
+            return Err(AgentError::Missing);
+        }
+        let line = adapter.line(runtime);
+        let (program, args) = line.split_first().ok_or(AgentError::Missing)?;
         let program = find(program).ok_or(AgentError::Missing)?;
         let mut config = AcpAgentConfig::new(program).args(args);
         if let (Some(caller), Some(xhana)) = (caller, lock(&self.xhana).clone()) {
-            config = config.env(XHANA_SESSION, caller).env(XHANA_HOST, xhana.host);
-            if let Some(bin) = xhana.bin {
-                let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
-                config = config.env(XHANA_BIN, exe.display().to_string());
-                let path = std::env::var_os("PATH").unwrap_or_default();
-                if let Ok(path) = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path))) {
-                    config = config.env("PATH", path.to_string_lossy().into_owned());
-                }
+            for (name, value) in xhana_env(runtime, caller, xhana) {
+                config = config.env(name, value);
             }
         }
         Ok(AcpAgent::new(config))
     }
+}
+
+/// What a session's adapter in `runtime` gets so that its agent's `xhana` acts as `caller`.
+fn xhana_env(runtime: Runtime, caller: &str, xhana: Xhana) -> Vec<(String, String)> {
+    let row = runtime::row(runtime);
+    let mut env = vec![(XHANA_SESSION.to_owned(), caller.to_owned()), (XHANA_HOST.to_owned(), xhana.host)];
+    for (name, items) in row.env {
+        let value = std::env::var(name).ok().filter(|v| !v.is_empty()).map_or_else(|| (*items).to_owned(), |v| format!("{v}:{items}"));
+        env.push(((*name).to_owned(), value));
+    }
+    if let Some(bin) = xhana.bin {
+        let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
+        env.push((XHANA_BIN.to_owned(), exe.display().to_string()));
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let first = row.shim.then_some(xhana.shims).into_iter().chain([bin]);
+        if let Ok(path) = std::env::join_paths(first.chain(std::env::split_paths(&path))) {
+            env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+        }
+    }
+    env
 }
 
 impl AgentRuntime for AcpRuntime {
@@ -204,8 +228,8 @@ impl AgentRuntime for AcpRuntime {
     type Directory = Path;
     type Handle = AcpHandle;
 
-    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
-        let agent = self.agent_as(key, caller);
+    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
+        let agent = self.agent_as(key, runtime, caller);
         let key = key.to_owned();
         let quota_links = self.quota_links.clone();
         let pushed_quota = self.pushed_quota.clone();
@@ -216,8 +240,8 @@ impl AgentRuntime for AcpRuntime {
         lock(&self.adapters).iter().any(|a| a.key == key)
     }
 
-    fn installed<F: FnMut(&str)>(&self, mut each: F) {
-        lock(&self.adapters).iter().filter(|a| a.installed()).for_each(|a| each(&a.key));
+    fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, mut each: F) {
+        lock(&self.adapters).iter().filter(|a| a.installed(runtime(&a.key))).for_each(|a| each(&a.key));
     }
 }
 

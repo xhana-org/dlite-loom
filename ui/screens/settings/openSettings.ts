@@ -9,7 +9,7 @@ import {
   watchInstall,
   type InstallWay,
 } from "../../shared/platform/install";
-import type { AgentModes, AppInstallContext } from "../../shared/interactions/dialogs";
+import type { AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
 import { ensureRegistry, registry } from "../../shared/state/agentRegistry";
 import {
   pushSubscribed,
@@ -130,6 +130,12 @@ function agentModes(): AgentModes[] {
   }));
 }
 
+/** Every agent, and the runtimes this computer can start them in. */
+function agentRuntimes(): AgentRuntimes {
+  const known = registry();
+  return { agents: known?.agents ?? [], offered: known?.runtimes ?? [] };
+}
+
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
 export function openSettings() {
   setFailure(() => "");
@@ -158,6 +164,7 @@ export function openSettings() {
         );
       },
       agents: agentModes(),
+      runtimes: agentRuntimes(),
       notify: {
         desktop,
         support: support(),

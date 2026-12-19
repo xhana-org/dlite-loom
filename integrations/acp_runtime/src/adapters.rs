@@ -2,7 +2,7 @@
 //! Nothing is installed here: an adapter not on PATH is `Missing`, and its install command is
 //! for the user to run (the app runs it in a terminal tab when asked).
 
-use loom_contract::Agent;
+use loom_contract::{Agent, Runtime};
 use std::path::{Path, PathBuf};
 
 /// An agent: its key, its product name, the command line that starts its ACP adapter, and the
@@ -16,9 +16,14 @@ pub struct Adapter {
 }
 
 impl Adapter {
-    /// Whether its program is on this computer now.
-    pub fn installed(&self) -> bool {
-        self.command.first().and_then(|program| find(program)).is_some()
+    /// The command line this computer starts: the adapter's, wrapped as `runtime` starts it.
+    pub(crate) fn line(&self, runtime: Runtime) -> Vec<String> {
+        crate::runtime::row(runtime).wrap.iter().map(|w| (*w).to_owned()).chain(self.command.iter().cloned()).collect()
+    }
+
+    /// Whether the program that starts it in `runtime` is on this computer now.
+    pub fn installed(&self, runtime: Runtime) -> bool {
+        crate::runtime::offered(runtime) && self.line(runtime).first().and_then(|program| find(program)).is_some()
     }
 }
 

@@ -41,6 +41,7 @@
 | `ToolTarget` | `agent_session` | ACP 도구 호출의 구조화 대상: 좌석이 `xhana read`로 읽은 문서(`Doc`), 메시지 폴더, 워크스페이스. 영문 키+파라미터만 내고 표시 문구는 UI 소유 |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
+| `Runtime` | `acp_runtime` | 어댑터가 실행될 곳(`native`·`wsl`)의 단일 출처(`KEYS`). 설정 `agents.runtime`의 선택지, `connect`·`installed`·`QuotaSource::fetch`가 받는 값. 실행 위치마다 시작법은 `acp_runtime` 표 한 줄 |
 | `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋, worktree 목록·추가·제거 |
 | `Settings` | `policy` | 사용자 설정의 정적 타입 표현 |
 | 채팅 기록 프로토콜 | `agent_session` | `ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. 항목 타입과 무관한 확정 턴 이어받기 형식(§6) |
@@ -103,7 +104,7 @@
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 `antigravity`·`claude`·`codex` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
 | 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
-| 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
+| 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 어댑터가 도는 곳(`Runtime`)마다 다른 점은 `runtime.rs`의 표 한 줄(`here` 이 운영체제가 띄울 수 있는지, `wrap` 명령 앞 단어, `env` 늘릴 목록, `shim`): `native`는 빈 줄, `wsl`은 Windows에서만, `wsl.exe --`로 시작하고 `WSLENV`로 세 변수를 넘기며 앱 데이터 `shims/xhana`(`xhana.exe`를 부르는 셸 스크립트)를 `PATH` 맨 앞에. 어느 줄을 쓸지는 `connect`가 받는 `Runtime`(설정 `agents.runtime`, `agent_session`이 읽음). 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 에이전트 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
 | 6-1 | `agent_session → SeatLoom::wiring(skill_bake)` | 보낼 때마다 룸 통과본의 배선으로 역할 관계와 왕복 한도 판정. 새 대화 역할 목록(`Sessions::chat_roles`)·턴 완료 알림(`notify`)도 같은 배선에서 |
 | — | `agent_session/src/target.rs` | ACP 도구 호출을 `ToolTarget`으로: 제목의 `xhana read <id>`가 좌석 역할의 문서면 `Doc`, 아니면 메시지 폴더(룸의 것, 기본 폴더)·워크스페이스와 리터럴 prefix 매칭 |
@@ -354,6 +355,7 @@
 | `usage.activePollMinutes` | 정수(분) | `2` | `2~60` | 활동 중 조회 간격 |
 | `usage.idlePollMinutes` | 정수(분) | `20` | `2~240` | 활동이 없을 때 조회 간격 |
 | `agents.permissionMode` | 에이전트별 낱말 `{ "<agent>": "<mode>" }` | `{ "antigravity": "auto" }` | 낱말 128바이트 | 세션이 열릴 때 들어갈 권한 모드(에이전트 자신의 `mode` 옵션 값). `""`·없음은 에이전트 자체 기본값. 파일 항목이 기본값 위에 하나씩 얹히고, 저장은 이름 붙인 에이전트만 바꾼다 |
+| `agents.runtime` | 에이전트별 낱말 `{ "<agent>": "<runtime>" }` | `{}` | 계약 `Runtime::KEYS`(`native`·`wsl`) 중 하나 | 어댑터가 실행될 곳. `""`·없음은 `native`. 세션·옵션 확인·사용량 읽기가 연결할 때마다 읽어 넘기고, 에이전트 목록의 설치 여부도 이 값으로 본다. 설정 창은 이 컴퓨터가 띄울 수 있는 실행 위치가 둘 이상일 때만(Windows) 보인다 |
 | `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
 | `terminal.fontSize` | 정수(px) | `14` | `10~32` | 터미널 글자 크기 |
 | `terminal.lineHeight` | 정수(%) | `160` | `100~250` | 글자 크기에 대한 줄 높이 비율 |

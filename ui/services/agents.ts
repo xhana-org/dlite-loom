@@ -94,8 +94,9 @@ export type Reading = {
 
 /** An agent the app starts. `custom`: typed in by the user (an ACP adapter program). */
 export type AgentInfo = { key:string; name:string; installed:boolean; install:string|null; custom:boolean };
-/** The agents the app starts, and each one's settings as its last session reported them. */
-export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]> };
+/** The agents the app starts (`installed` where each runs), each one's settings as its last session reported them,
+ * and the runtimes this computer can start agents in. */
+export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; runtimes:string[] };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
