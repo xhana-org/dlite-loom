@@ -15,10 +15,8 @@ use std::{
 };
 use web_host::{Asset, Event, Host, Service, Versions};
 
+pub use loom_contract::HOST_PORT;
 pub use web_host::PROTOCOL_VERSION;
-
-/// The port the desktop and the remote proxy use; the next ones are tried when it is taken.
-pub const DEFAULT_PORT: u16 = 47831;
 /// Where the official web app is published (`wrangler.jsonc`, deployed by Cloudflare Workers
 /// Builds), the same address for every release.
 pub const OFFICIAL_SITE: &str = "https://app.dliteloom.com/";
@@ -457,7 +455,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
     let _ = core.host.set(host);
-    core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir });
+    core.agents.runtime().set_xhana(acp_runtime::Xhana { host: format!("127.0.0.1:{}", core.port()), bin: config.cli_dir, shims: core.data().shims() });
     // Remote access left on: expose again (the CLI can be slow, so off the start path).
     let restore = core.clone();
     tokio::task::spawn_blocking(move || {

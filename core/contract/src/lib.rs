@@ -653,6 +653,9 @@ pub struct XhanaVerb {
 /// The environment a seat's adapter gets and its `xhana` reads: the session it acts as, the host to call
 /// and the `xhana` program itself. None holds TOKEN, KEY or SECRET: agents' shells drop such names.
 pub const XHANA_SESSION: &str = "XHANA_SESSION";
+/// The host's loopback port: the desktop and the remote proxy use it, the next ones are tried when
+/// it is taken, and an `xhana` whose `XHANA_HOST` did not arrive tries it.
+pub const HOST_PORT: u16 = 47831;
 pub const XHANA_HOST: &str = "XHANA_HOST";
 pub const XHANA_BIN: &str = "XHANA_BIN";
 
@@ -765,6 +768,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
     ("UNKNOWN_ID", "Your role has no such skill or document. Run `xhana read` for the list."),
+    ("BLOCKED", "Your sandbox kept xhana from reaching DliteLoom on this computer. Ask the user to allow that connection."),
 ];
 
 #[cfg(test)]

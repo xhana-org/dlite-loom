@@ -4,11 +4,13 @@
 
 mod adapters;
 mod quota;
+mod runtime;
 mod updates;
 #[cfg(test)]
 mod tests;
 
 pub use adapters::{Adapter, builtin, find};
+pub use runtime::Runtime;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
@@ -58,6 +60,8 @@ pub struct Xhana {
     /// The folder `xhana` is in, put first on the adapter's PATH; None when it is not installed
     /// beside the app (the agent then finds none).
     pub bin: Option<PathBuf>,
+    /// A folder of the app's own where the WSL shim of `xhana` is kept.
+    pub shims: PathBuf,
 }
 
 impl Default for AcpRuntime {
@@ -169,8 +173,13 @@ impl AcpRuntime {
         lock(&self.adapters).clone()
     }
 
-    /// Lets sessions started from now on reach the host with `xhana`.
+    /// Lets sessions started from now on reach the host with `xhana`, and keeps the shim a runtime
+    /// may call it through.
     pub fn set_xhana(&self, xhana: Xhana) {
+        let shim = xhana.shims.join("xhana");
+        if std::fs::read_to_string(&shim).ok().as_deref() != Some(runtime::SHIM) {
+            let _ = std::fs::create_dir_all(&xhana.shims).and_then(|()| std::fs::write(&shim, runtime::SHIM));
+        }
         *lock(&self.xhana) = Some(xhana);
     }
 
@@ -178,25 +187,44 @@ impl AcpRuntime {
         self.agent_as(key, None)
     }
 
-    /// The adapter for `key`; with `caller`, its environment lets the agent's `xhana` act as that session.
+    /// The adapter for `key`, started as its runtime starts it; with `caller`, its environment lets
+    /// the agent's `xhana` act as that session.
     fn agent_as(&self, key: &str, caller: Option<&str>) -> Result<AcpAgent, Error> {
-        let command = lock(&self.adapters).iter().find(|a| a.key == key).ok_or(AgentError::Missing)?.command.clone();
-        let (program, args) = command.split_first().ok_or(AgentError::Missing)?;
+        let adapter = lock(&self.adapters).iter().find(|a| a.key == key).cloned().ok_or(AgentError::Missing)?;
+        let line = adapter.line();
+        let (program, args) = line.split_first().ok_or(AgentError::Missing)?;
         let program = find(program).ok_or(AgentError::Missing)?;
         let mut config = AcpAgentConfig::new(program).args(args);
         if let (Some(caller), Some(xhana)) = (caller, lock(&self.xhana).clone()) {
-            config = config.env(XHANA_SESSION, caller).env(XHANA_HOST, xhana.host);
-            if let Some(bin) = xhana.bin {
-                let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
-                config = config.env(XHANA_BIN, exe.display().to_string());
-                let path = std::env::var_os("PATH").unwrap_or_default();
-                if let Ok(path) = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path))) {
-                    config = config.env("PATH", path.to_string_lossy().into_owned());
-                }
+            for (name, value) in xhana_env(adapter.runtime, caller, xhana) {
+                config = config.env(name, value);
             }
         }
         Ok(AcpAgent::new(config))
     }
+}
+
+/// What a session's adapter in `runtime` gets so that its agent's `xhana` acts as `caller`.
+fn xhana_env(runtime: Runtime, caller: &str, xhana: Xhana) -> Vec<(String, String)> {
+    let row = runtime.row();
+    let host = match row.reach {
+        runtime::Reach::Loopback => xhana.host,
+    };
+    let mut env = vec![(XHANA_SESSION.to_owned(), caller.to_owned()), (XHANA_HOST.to_owned(), host)];
+    for (name, items) in row.env {
+        let value = std::env::var(name).ok().filter(|v| !v.is_empty()).map_or_else(|| (*items).to_owned(), |v| format!("{v}:{items}"));
+        env.push(((*name).to_owned(), value));
+    }
+    if let Some(bin) = xhana.bin {
+        let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
+        env.push((XHANA_BIN.to_owned(), exe.display().to_string()));
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let first = row.shim.then_some(xhana.shims).into_iter().chain([bin]);
+        if let Ok(path) = std::env::join_paths(first.chain(std::env::split_paths(&path))) {
+            env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+        }
+    }
+    env
 }
 
 impl AgentRuntime for AcpRuntime {

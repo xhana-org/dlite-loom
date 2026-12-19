@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 loom_contract = { path = "../../core/contract" }
 agent-client-protocol = { version = "=5.9.0", features = ["process", "unstable_end_turn_token_usage", "unstable_quota", "unstable_session_options"] }
+serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
 

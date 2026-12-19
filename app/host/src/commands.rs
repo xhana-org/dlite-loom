@@ -293,16 +293,23 @@ struct PushScheduleReset {
     at_s: i64,
 }
 
-/// An agent the user typed in: its key, and the ACP adapter program that starts it (one word).
+/// An agent the user typed in: its key, the ACP adapter program that starts it (one word), and
+/// where that program runs.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct CustomAdapter {
     key: String,
     command: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_native")]
+    runtime: acp_runtime::Runtime,
+}
+
+fn is_native(runtime: &acp_runtime::Runtime) -> bool {
+    *runtime == acp_runtime::Runtime::Native
 }
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new() }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), runtime: self.runtime }
     }
 }
 
@@ -596,7 +603,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             }
             core.data().access(Record::AgentAdapters, |path| loom_file::update_app_json(path, |saved: &mut Vec<CustomAdapter>| {
                 saved.retain(|c| c.key != key);
-                saved.push(CustomAdapter { key: key.clone(), command: vec![key.clone()] });
+                saved.push(CustomAdapter { key: key.clone(), command: vec![key.clone()], runtime: acp_runtime::Runtime::Native });
             })).map_err(|e| json!(e))?;
             load_custom_adapters(core);
             agent_registry(core)

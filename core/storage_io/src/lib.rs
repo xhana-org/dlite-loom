@@ -49,6 +49,11 @@ impl AppData {
         self.0.join("sources").join("presets").join(format!("{}.loom", Self::safe_name(key)))
     }
 
+    /// The folder of programs the app writes for its agents' runtimes (the WSL shim of `xhana`).
+    pub fn shims(&self) -> PathBuf {
+        self.0.join("shims")
+    }
+
     /// The folder a sidebar tab's agent session keeps its history in.
     pub fn session_dir(&self, tab: &str) -> PathBuf {
         self.0.join("sessions").join(Self::safe_name(tab))

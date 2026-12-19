@@ -263,7 +263,7 @@ async fn an_agent_that_exits_fails_the_connect() {
 }
 
 fn adapter(key: &str, command: &[&str]) -> Adapter {
-    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new() }
+    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new(), runtime: Runtime::Native }
 }
 
 #[test]
@@ -326,17 +326,41 @@ fn live_find_resolves_npm_launchers() {
 #[test]
 fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     let exe = std::env::current_exe().unwrap();
-    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![] }]);
+    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], runtime: Runtime::Native }]);
     let bin = exe.parent().unwrap().to_path_buf();
+    let shims = std::env::temp_dir().join(format!("loom-shims-{}", std::process::id()));
     // Before the host is up, nothing is handed out.
     assert!(runtime.agent_as("probe", Some("secret")).unwrap().config().environment().is_empty());
-    runtime.set_xhana(Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()) });
+    runtime.set_xhana(Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()), shims: shims.clone() });
     let agent = runtime.agent_as("probe", Some("secret")).unwrap();
     let env = agent.config().environment();
     assert_eq!(env.get(XHANA_SESSION).map(String::as_str), Some("secret"));
     assert_eq!(env.get(XHANA_HOST).map(String::as_str), Some("127.0.0.1:47831"));
     assert!(env.get(XHANA_BIN).is_some_and(|b| std::path::Path::new(b).parent() == Some(bin.as_path())));
     assert_eq!(std::env::split_paths(&env["PATH"]).next(), Some(bin));
+    assert!(!env.contains_key("WSLENV"), "a native adapter needs no bridge");
     // A session with no seat, or a short-lived probe, gets none of it.
     assert!(runtime.agent_as("probe", None).unwrap().config().environment().is_empty());
+    let _ = std::fs::remove_dir_all(&shims);
+}
+
+#[test]
+fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
+    let wsl = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: vec![], runtime: Runtime::Wsl };
+    assert_eq!(wsl.line(), ["wsl.exe", "--", "codex-acp"]);
+    let shims = std::env::temp_dir().join(format!("loom-shims-wsl-{}", std::process::id()));
+    let bin = std::env::temp_dir().join("loom-bin");
+    let runtime = AcpRuntime::default();
+    runtime.set_xhana(Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()), shims: shims.clone() });
+    assert_eq!(std::fs::read_to_string(shims.join("xhana")).unwrap(), "#!/bin/sh\nexec xhana.exe \"$@\"\n");
+    let env: std::collections::HashMap<String, String> =
+        xhana_env(Runtime::Wsl, "secret", Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()), shims: shims.clone() }).into_iter().collect();
+    // WSL hands back to `xhana.exe` exactly the variables `xhana` reads, its own path turned into WSL's.
+    for name in [XHANA_SESSION, XHANA_HOST] {
+        assert!(env["WSLENV"].split(':').any(|item| item == name), "{name} in {}", env["WSLENV"]);
+    }
+    assert!(env["WSLENV"].split(':').any(|item| item == format!("{XHANA_BIN}/p")));
+    assert_eq!(env[XHANA_HOST], "127.0.0.1:47831", "xhana.exe runs on Windows, so the loopback is the host's");
+    assert_eq!(std::env::split_paths(&env["PATH"]).take(2).collect::<Vec<_>>(), [shims.clone(), bin], "the shim answers to `xhana` there");
+    let _ = std::fs::remove_dir_all(&shims);
 }

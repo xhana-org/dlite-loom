@@ -11,6 +11,8 @@ use tungstenite::{Message, WebSocket};
 pub enum Unanswered {
     /// Nothing listens there, or the link broke.
     Offline,
+    /// This program may not open the connection: a sandbox keeps it from the network.
+    Blocked,
     /// The host speaks another protocol version.
     Outdated,
     /// The host did not take the credential.
@@ -22,7 +24,10 @@ const WAIT: Duration = Duration::from_secs(30);
 /// Calls command `name` with `args` on the host at `address` (`127.0.0.1:<port>`) as the holder
 /// of `credential`. `Ok` is the command's own answer: its value, or the refusal it gave.
 pub fn call(address: &str, credential: &str, name: &str, args: Value) -> Result<Result<Value, Value>, Unanswered> {
-    let stream = TcpStream::connect(address).map_err(|_| Unanswered::Offline)?;
+    let stream = TcpStream::connect(address).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => Unanswered::Blocked,
+        _ => Unanswered::Offline,
+    })?;
     stream.set_read_timeout(Some(WAIT)).map_err(|_| Unanswered::Offline)?;
     let (mut socket, _) = tungstenite::client(format!("ws://{address}/ws"), stream).map_err(|_| Unanswered::Offline)?;
     send(&mut socket, json!({"t": "hello", "protocol": loom_contract::HOST_PROTOCOL, "credential": credential}))?;
