@@ -7,8 +7,10 @@ export type PushReport = { delivered:number; gone:number; failed:number };
 /** Where this page stands: can subscribe, or why not. */
 export type PushSupport = "ok"|"unsupported"|"denied";
 
-/** The host's public key and whether `endpoint` is subscribed for this caller. */
-const pushState = (endpoint:string|null) => call<{ key:string; subscribed:boolean }>("push_state",{endpoint});
+/** The host's public key, made the first time: asked only to subscribe. */
+const pushKey = () => call<string>("push_key");
+/** Whether `endpoint` is subscribed for this caller. */
+const pushSubscribedAt = (endpoint:string) => call<boolean>("push_subscribed",{endpoint});
 /** A test notification: to this device's subscriptions, or from the desktop to every device. */
 export const pushTest = () => call<PushReport>("push_test");
 /** Quota resets (Unix seconds) the user asked to hear about. Each goes once at its time, even with the
@@ -32,7 +34,7 @@ async function worker(): Promise<ServiceWorkerRegistration|null> {
 /** Whether this device gets notifications from the host now. */
 export async function pushSubscribed(): Promise<boolean> {
   const subscription = await (await worker())?.pushManager.getSubscription();
-  return subscription ? (await pushState(subscription.endpoint)).subscribed : false;
+  return subscription ? await pushSubscribedAt(subscription.endpoint) : false;
 }
 
 function bytes(base64url:string): Uint8Array<ArrayBuffer> {
@@ -51,7 +53,7 @@ export async function subscribePush(): Promise<void> {
   if (permission !== "granted") throw permission === "denied" ? "DENIED" : "DISMISSED";
   const registration = await worker();
   if (!registration) throw "UNSUPPORTED";
-  const key = bytes((await pushState(null)).key);
+  const key = bytes(await pushKey());
   let subscription = await registration.pushManager.getSubscription();
   // Made for another computer's key (the same web app, another desktop): replace it.
   if (subscription && !same(subscription.options.applicationServerKey, key)) {

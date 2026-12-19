@@ -262,6 +262,7 @@ fn outcome(status: u16) -> PushSent {
     match status {
         200..=299 => PushSent::Delivered,
         404 | 410 => PushSent::Gone,
+        401 | 403 => PushSent::Rejected,
         _ => PushSent::Failed,
     }
 }

@@ -50,7 +50,7 @@
 | `RemoteExposure` | `remote_access` | 루프백 포트를 원격 HTTPS 주소로 노출·철회. 실패 시 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed) 반환 |
 | `Reach<K>` | `remote_access` | 연결 진입 경로 구분(`Local`·`Remote`·`Peer(키)`) |
 | `Link` | `web_host` | 텍스트 메시지 송수신·종료 연결 추상화. WebSocket과 WebRTC DataChannel이 동일 세션·핸드셰이크·권한 검사를 공유 |
-| `KeyStore` · `KeyProtection` | `remote_access`·`push` | 이 컴퓨터의 32바이트 서명 키를 이름으로 보관(`get`·`set`)하고 보호 수준(`os`·`file`)을 알림. 알고리즘은 프로토콜 그대로(Nostr secp256k1, VAPID P-256), 바뀌는 건 키가 놓이는 곳뿐. 읽지 못한 키는 오류이고 주인은 새로 만들지 않는다. 주인은 쓸 때마다 묻고 상태 잠금을 쥔 채로는 묻지 않는다(시스템 저장소가 사용자 확인을 기다릴 수 있음). 구현 `os_keystore::OsKeystore`(앱이 주입, 원격 접근 창이 `remote_status`의 `keys`로 보여 줌) |
+| `KeyStore` · `KeyProtection` | `remote_access`·`push` | 이 컴퓨터의 32바이트 서명 키를 이름으로 보관(`get`·`set`)하고 보호 수준(`os`·`file`)을 알림. 알고리즘은 프로토콜 그대로(Nostr secp256k1, VAPID P-256), 바뀌는 건 키가 놓이는 곳뿐. 읽지 못한 키는 오류이고 주인은 새로 만들지 않는다. 주인은 쓸 때만 묻고(Easy Connect 키는 켜져 있을 때, VAPID 키는 구독 하나 이상에 보낼 때, 만들기는 Easy Connect를 켤 때와 기기가 구독하려고 공개키를 달라고 할 때뿐) 상태 잠금을 쥔 채로는 묻지 않는다(시스템 저장소가 사용자 확인을 기다릴 수 있음). 구현 `os_keystore::OsKeystore`(앱이 주입, 원격 접근 창이 `remote_status`의 `keys`로 보여 줌) |
 | `PushTransport` | `push` | VAPID 키 생성·공개키 계산·구독 검증(`accepts`)·Web Push 전송. 대상 `PushTarget`(endpoint·p256dh·auth), 결과 `PushSent`(Delivered·Gone·Refused·Failed) |
 | `AgentRuntime` · `AgentHandle` · `AgentSink` | `agent_session` | ACP 에이전트 연결(`connect`: 키로 어댑터 시작·`AgentCapabilities`), 실행 위치별 설치 여부(`installed`)와 이 컴퓨터가 띄울 수 있는 실행 위치(`offers`), 세션 열기(`new_session`·`load_session`, 리플레이는 load 응답 전 업데이트로), `prompt`→`TurnEnd`(`StopReason`·`TurnUsage`), `cancel`(대기 권한 일괄 거절), `set_option`(`ConfigValue`), 권한 `answer`. 진행 상황은 모듈이 구현한 `AgentSink`가 `AgentUpdate`(Chunk·Tool·Plan·Usage·Options·Commands·Title·Permission·Ended)로 순서대로 수신. 값은 빌린 뷰이며 뷰만 렌더링하는 값(도구 호출 내용·plan·비텍스트 블록)은 ACP 원문 JSON. 설정 옵션은 `category`(`model`·`thought_level`·`mode`·`speed`)로 의미를 구분. 오류 `AgentError`(Missing·SignedOut·Refused·Ended·Failed) |
 
@@ -66,7 +66,7 @@
 * VAPID 비밀키(키 저장소의 `vapid`, 첫 사용 시 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않음) 및 구독 목록(소유자 = 기기 ID 또는 `desktop`, 동일 endpoint 교체, 소유자당 4개·전체 64개).
 * 사용자가 받기로 한 사용량 리셋 시각(`push.json`의 `resets`, Unix 초, 지금부터 8일 안만, 최대 32개, 범위 밖은 `PUSH_TIME`). 리셋 알림은 그 시각이 되어 판정한다: 목록에 있으면 자동 토글과 무관하게 한 번 보내고 목록에서 빼고, 없으면 그 시각까지 한도에 걸린 세션(`Limited`)이 있었고 `notifications.quotaReset`가 켜졌을 때만 보낸다. 목록이 바뀔 때마다(추가·삭제·보냄) push가 알리고(`watch_resets`) 앱은 `push-resets-changed`로 잇기만 한다. 앱이 시작할 때 지난 시각은 버리고 남은 시각마다 다시 기다린다. 사용량 창(`quota`)은 시각만 알리고, 받을지 여부는 이 목록 하나가 가진다.
 * 방해 금지 시간은 호스트 컴퓨터의 현지 시각(분)으로 판정한다.
-* 시험 알림은 분당 6회 제한(기기는 본인 구독만, 데스크톱은 전체). 푸시 서비스가 `404`·`410`을 반환한 구독은 자동 삭제한다.
+* 시험 알림은 분당 6회 제한(기기는 본인 구독만, 데스크톱은 전체). 푸시 서비스가 `404`·`410`(사라진 구독)이나 `401`·`403`(다른 VAPID 키로 만든 구독)을 반환한 구독은 자동 삭제한다. 기기는 알림이 꺼진 것으로 보고 다시 켜면 새 키로 구독한다.
 * 페이로드는 코드(`{"kind":"test"}`)만 담고 표시 문구는 서비스 워커가 생성한다. 명령은 싣지 않는다.
 
 
@@ -159,9 +159,9 @@
 | 6-6 | `app/host → nostr_signal + loom_remote + rtc_host + web_host` | Easy Connect 배선(`app/host/src/easy.rs`): 서명·암호화 검증 → 오퍼 해석 → `Remote::admit` → WebRTC 답 생성·서명 전송 → DataChannel을 `Host::serve(link, 발신 키)`에 연결. 거절 시 코드만 회신. 토글·복원·종료 시 재동기화 |
 | 6-6 | `app/host → web_host::Host + loom_remote::Remote` | 호스트 명령 표면(`loom_host::access` 권한 표 + `commands::run`). `web_host`가 권한 선검사(`DENIED`·`UNKNOWN`·`BUSY`) 후 실행. 이벤트는 권한 범위 내 연결에만 전송(`settings-changed`·`terminal-wake`: 조회 권한, `remote-changed`: 로컬 전용) |
 | 6-6 | `app/host → loom_remote::Remote` | 공개(`pair_claim`·`pair_collect`), 로컬 전용(`remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve`·`remote_deny`·`remote_devices`·`remote_set_scope`·`remote_revoke`). 비활성 시 전체 기기, 철회 시 해당 기기 즉시 단절(`4001`). 권한 변경 시 재로그인 유도(`4008`). 기동 시 저장된 활성 상태 복원 |
-| 6-1 | `modules/remote_access`·`modules/push → KeyStore ← os_keystore::OsKeystore` | 열 때 한 번 정하는 두 행: 운영체제 저장소(Windows 자격 증명 관리자·macOS 키체인·Linux Secret Service, `keyring` 한 줄, 서비스 이름 `xhana.dlightloom`)가 3초 안에 답하면 그것, 아니면 앱 데이터 `keys/<이름>` 파일(쓸 때마다 폴더 0700·파일 0600). 시스템 저장소일 때 거기 없는 키는 `keys/`에서 찾아 저장소로 옮기고 파일을 지운다(저장소가 없던 컴퓨터가 생긴 경우). 한 번 읽은 키는 메모리에 둔다 |
+| 6-1 | `modules/remote_access`·`modules/push → KeyStore ← os_keystore::OsKeystore` | 키마다 한 곳에만 산다. 어디인지는 실행에서 키를 처음 쓸 때 한 번, 키 폴더의 `.store` 표시와 운영체제 저장소의 답으로 정하고 그 전엔 아무것도 건드리지 않는다(보호 수준도 그때까지 없음). `os`면 운영체제 저장소(Windows 자격 증명 관리자·macOS 키체인·Linux Secret Service, `keyring` 한 줄, 서비스 이름 `xhana.dlightloom`)이고, 답하지 못하면 오류(`KEY_STORE`)다. `file`이거나 표시가 없으면 저장소에 묻고, 있다고 답하면 `keys/`의 키 파일을 저장소로 복사 → `os` 표시 → 파일 삭제, 아니면 앱 데이터 `keys/<이름>` 파일(쓸 때마다 폴더 0700·파일 0600, 처음이면 `file` 표시). 키는 파일에서 저장소로만 옮겨 가고 되돌아오지 않는다. 한 번 읽은 키는 메모리에 둔다 |
 | 6-1 | `modules/push → PushTransport ← web_push::WebPush` | RFC 8291(`aes128gcm` 단일 레코드) + RFC 8292 VAPID(`ES256`, 12시간, `sub`=`loom_host::OFFICIAL_SITE`), `aws-lc-rs` 사용. SSRF 차단: `https`·기본 포트·userinfo 없음·IP 리터럴 금지·FCM/Apple/Mozilla/Windows 푸시 도메인만 허용, DNS 해석 IP가 모두 공인 IP일 때 해당 IP로 직접 접속(TLS는 호스트명 검증), 프록시·리다이렉트 금지, 접속 5초·전체 15초, 응답 본문 미읽기 |
-| 6-6 | `app/host → loom_push::Push + loom_remote::Remote` | `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`(조회 권한, 호출 기기 구독만 대상), `push_resets`·`push_schedule_reset {at_s}`·`push_forget_reset {at_s}`(사용자가 고른 리셋 알림 목록 조회·추가·삭제, 답은 바뀐 목록. 추가는 `ask_reset` 후 `reset_at`을 기다림. `push-resets-changed`는 push의 `watch_resets`에 이은 것). 기기 철회 시 구독 즉시 삭제, 시험 전송 전 만료 기기 구독 정리 |
+| 6-6 | `app/host → loom_push::Push + loom_remote::Remote` | `push_key`(구독할 때만, 처음이면 VAPID 키를 만듦)·`push_subscribed {endpoint}`(키를 건드리지 않음)·`push_subscribe`·`push_unsubscribe`·`push_test`(조회 권한, 호출 기기 구독만 대상), `push_resets`·`push_schedule_reset {at_s}`·`push_forget_reset {at_s}`(사용자가 고른 리셋 알림 목록 조회·추가·삭제, 답은 바뀐 목록. 추가는 `ask_reset` 후 `reset_at`을 기다림. `push-resets-changed`는 push의 `watch_resets`에 이은 것). 기기 철회 시 구독 즉시 삭제, 시험 전송 전 만료 기기 구독 정리 |
 
 #### 워크스페이스 · 쿼터 · 설정 · Git
 

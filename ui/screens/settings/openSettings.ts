@@ -59,6 +59,7 @@ const PUSH_FAILURES: Record<string, string> = {
   PUSH_FULL:
     "알림을 받는 기기가 너무 많아요. 쓰지 않는 기기를 원격 접근 창에서 철회해 주세요.",
   PUSH_BUSY: "시험 알림을 너무 자주 보냈어요. 1분 뒤 다시 해 주세요.",
+  KEY_STORE: "데스크톱의 키 저장소(자격 증명 관리자·키체인·키링)를 읽지 못했어요. 데스크톱에서 잠금을 풀고 다시 해 주세요.",
 };
 const pushFailed = (reason: unknown) =>
   setResult(

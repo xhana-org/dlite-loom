@@ -5,9 +5,10 @@ import { call, listen, type Scope } from "./host";
 export type RemoteStatus = { enabled:boolean; host:string|null; problem:string|null; detail:string|null };
 /** Easy Connect: on or off, the site its links open (the user's own, else the build's) and relays connected. */
 export type EasyView = { enabled:boolean; site:string|null; custom_site:string|null; relays:number };
-/** Where this computer's signing keys rest: the system's key store, or a file only this user may read. */
+/** Where this computer's signing keys rest: the system's key store, or a file only this user may read.
+ * null until a key is first used in this run (the host touches no store before that). */
 export type KeyProtection = "os" | "file";
-export type RemoteView = { status:RemoteStatus; url:string|null; qr:string|null; port:number; easy:EasyView; keys:KeyProtection };
+export type RemoteView = { status:RemoteStatus; url:string|null; qr:string|null; port:number; easy:EasyView; keys:KeyProtection|null };
 /** A one-time Easy Connect link and its QR; it pairs one device and lets devices in until it expires. */
 export type EasyLink = { url:string; qr:string; expires_ms:number };
 export type RemoteCode = { code:string; expires_ms:number };

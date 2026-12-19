@@ -400,11 +400,6 @@ fn push_owner(caller: &Principal<String>) -> &str {
 const DESKTOP: &str = "desktop";
 
 #[derive(Deserialize)]
-struct PushState {
-    endpoint: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct PushSubscribe {
     endpoint: String,
     p256dh: String,
@@ -421,11 +416,11 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         return crate::xhana::run(core, caller, name, a);
     }
     match name {
-        "push_state" => {
-            let a: PushState = args(a)?;
-            let key = core.push.public_key().map_err(|e| json!(e))?;
-            let subscribed = a.endpoint.is_some_and(|e| core.push.subscribed(push_owner(caller), &e));
-            ok(json!({ "key": key, "subscribed": subscribed }))
+        // Only subscribing makes the VAPID key; asking whether this device is subscribed reads none.
+        "push_key" => done(core.push.public_key()),
+        "push_subscribed" => {
+            let a: PushEndpoint = args(a)?;
+            ok(core.push.subscribed(push_owner(caller), &a.endpoint))
         }
         "push_subscribe" => {
             let a: PushSubscribe = args(a)?;
