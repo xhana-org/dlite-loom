@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | `FileProbe` | `loom_file` | 로컬 파일 존재 여부 및 속성 조회 |
 | `BundleFile` | `skill_bake` | 내보내기 출력 상대 경로와 완성된 바이트 쌍 |
-| `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): `peers` 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}, `notify` 턴이 끝나면 알리는 역할 키 목록(Role 노드 `notifyDone`). 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
+| `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): `peers` 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}, `notify` 턴이 끝나면 알리는 역할 키 목록(Role 노드 `notifyDone`), `models` 역할 키 → 체크한 `RoleModel`, `seats` 새 대화가 앉을 수 있는 역할(진입점에 이어진 역할을 순서대로, `RoleSeat` 키·이름). 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
 | `PublishedManifest` · `ToolTarget` | `skill_bake` · `agent_session` | 프리셋별 발행 문서 경로 인덱스(`manifests/<preset>.json`, 발행 폴더 외부 저장으로 에이전트 탐색 오염 차단: `docs`·`project_docs`·`message_dir`)와 ACP 도구 호출의 구조화 대상(`ToolTarget`: 영문 키+파라미터만 발행, 표시 문구는 UI 소유) |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
@@ -68,7 +68,7 @@
 
 * **`modules/agent_session` (`loom_agent_session`):** 탭당 ACP 에이전트 세션 1개를 소유한다(`Sessions<R: AgentRuntime>`).
 * **실행:** 세션당 워커 태스크가 연결 → 세션 열기(새 세션은 `settings` 적용, 재개는 `session/load`, 실패 시 새 세션) → FIFO 큐(64건)의 프롬프트를 하나씩 전송. 상태 `starting·idle·running·awaiting_permission·cancelling·ended`. `cancel`은 대기 권한을 거절하고 큐를 `unsent`로 돌려준다. 종료된 에이전트는 `restore`로 재연결.
-* **질문지(`ask.rs`):** `xhana askuser`의 JSON을 읽어(모르는 키 거부) 단계·선택지·글자 수 한도를 검사하고 메타에 둔다. 사람의 답은 단계별 `N. 질문 → 답` 편지로 만들어 출처 `Origin::Answer { question }`으로 그 좌석 큐에 넣는다. 보내기 전에 질문지를 지우고, 보내지 못하면 제자리에 되돌린다. 답 편지는 사용자 입력처럼 왕복 한도를 0으로 돌린다(`Origin::by_user`).
+* **질문지(`ask.rs`):** `xhana askuser`의 JSON을 읽어(모르는 키 거부) 단계·선택지·글자 수 한도를 검사하고 메타에 둔다. 단계는 종류별 enum(`Step::Choice`·`Step::Model`, 직렬화 `kind`) 하나로 에이전트가 쓰는 모양, 저장, UI가 같다. UI `QuestionSheet`는 종류마다 시작 답과 답변칸을 둔 표(`KINDS`) 한 줄씩이다. 사람의 답은 단계별 `N. 질문 → 답` 편지로 만들어 출처 `Origin::Answer { question }`으로 그 좌석 큐에 넣는다. 보내기 전에 질문지를 지우고, 보내지 못하면 제자리에 되돌린다. 답 편지는 사용자 입력처럼 왕복 한도를 0으로 돌린다(`Origin::by_user`).
 * **대화:** 프롬프트 1개 = 턴 1개(`ChatTurn<AgentEntry>`: user·message·thought·content·tool·plan·end). 도구 호출은 ACP JSON 필드 병합. 읽기는 `ChatCursor` 델타(`read`)와 세션 상태(`status`: 옵션·명령·권한 요청·질문지·큐·`unsent`·`Metrics`), 33ms마다 스냅샷 게시 후 `wake(tab)`.
 * **저장:** `sessions/<tab>/`의 `meta.json`(에이전트·CWD·외부 세션 id·epoch·답을 기다리는 질문지)·`turns.jsonl`(확정 턴 추가, 보관 수 2배+8 초과 시 재작성)·`pending.json`(진행 중 턴, 1초 간격). 복원 시 중복·찢어진 줄 제거, 미완료 턴은 `end{stop: null}`로 확정. 로컬 턴이 있으면 `load` 리플레이는 무시, 없으면 리플레이로 채움. 외부 세션 id는 영숫자·`-_.:` 128자 이하만. `close(tab)`은 폴더 삭제, `close_all`은 보존. 보관 한도는 `chat.historyLines`(줄 수). 에이전트별 마지막 옵션은 `agent-options.json`.
 * **`modules/git` (`loom_git`):** 작업 폴더의 Git 상태를 층 스택(작업 트리 → 스테이징 → 기준 외 HEAD 커밋 최신 50개 → 기준)으로 조립한다. 작업 폴더·저장소별 기준(`git-view.json`)과 브랜치 전환·생성, 파일 스테이지·언스테이지(경로 없음 = 전체), 커밋(빈 메시지는 `GIT_MESSAGE`), 연결된 worktree 목록(메인 제외)과 제거(목록에 없는 폴더는 `GIT_WORKTREE`, 강제 없음), 브랜치 좌석의 worktree 마련(`BranchWorktrees`) 요청을 관리한다. 세 가지 모두 같은 worktree 목록 하나를 읽는다. 기준은 `사용자 선택 → 현재 브랜치 upstream → 없음(커밋 층 생략)` 순으로 결정한다.
@@ -76,7 +76,7 @@
 * **`modules/bookmarks` (`loom_bookmarks`):** 미리보기 북마크(`bookmarks.json`)를 관리한다. 웹(`http(s)://`)과 로컬 경로 두 목록을 추가 순서대로 두며, 정규화로 공백 제거·빈 항목 제거·목록별 주소 중복 제거(앞이 우선)·다른 종류 주소 제거·목록당 최대 200개(최신 유지)·제목 120자(비면 주소)를 강제한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
-* **규칙·템플릿 데이터:** `graph-rules.json`(하위 스택 호스트·역할당 모델 수·연결 금지(모델 노드는 간선 없음)·쌍 유일·연결 성격. 연결 성격은 양끝 노드 종류로 결정: 진입점에서 나가거나 스킬로 들어가는 연결은 문서 참조(이름·경로·설명), 그 밖은 통신), `block-templates.json`(노드 종류별 언어 무관 기본 블록과 제목 키 목록), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 생성 문서는 항상 `en`, UI는 사용자 언어의 것(없으면 `en`)을 쓴다. 블록 `description`이 비면 안내 문구 삽입), `default.<언어>.loom`(앱 기본 파이프라인: 역할·스킬·xhana 명령 공유 스킬. 명령의 플래그는 명령 아래 들여쓴 `--플래그: 설명` 줄. 사용자 언어와 파일명이 맞는 것, 없으면 첫 파일을 연다).
+* **규칙·템플릿 데이터:** `graph-rules.json`(노드 종류 표 `kinds`: 종류마다 경로 형식(`entry` 게시 진입 파일·`document` 굽는 문서·`project` 프로젝트 파일·`none` 없음)과 쌓이는 호스트·공유·호스트당 수. 호스트가 있는 종류는 간선이 없다. 간선 규칙: 들어갈 수 없는 종류·쌍 유일·참조 종류. 연결 성격은 나가는 끝으로 결정: 진입점에서 나가는 연결은 문서 참조(역할 이름·경로·설명), 그 밖은 `Role`↔`Role` 통신뿐. 스킬 폴더 여부는 Rust(`is_skill`)에만, 종류별 이름·아이콘·색은 UI `shared/nodeKinds.ts` 표 하나에), `block-templates.json`(노드 종류별 언어 무관 기본 블록과 제목 키 목록), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 생성 문서는 항상 `en`, UI는 사용자 언어의 것(없으면 `en`)을 쓴다. 블록 `description`이 비면 안내 문구 삽입), `default.<언어>.loom`(앱 기본 파이프라인: 역할·스킬·xhana 명령 공유 스킬. 명령의 플래그는 명령 아래 들여쓴 `--플래그: 설명` 줄. 사용자 언어와 파일명이 맞는 것, 없으면 첫 파일을 연다).
 * **문서(Docs) 노드:** 프로젝트 안 문서 하나를 프로젝트 루트 기준 상대경로로 가리키는 참조 전용 노드다. Role·Skill 아래에 공유 도킹되어 호스트 문서의 참조 슬롯에 이름·설명·경로를 넘길 뿐, 자기 파일·연결·스택은 없다. 경로가 비었거나 절대경로이거나 루트를 벗어나면 `DOCS_PATH` 진단으로 게시를 막는다.
 * **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·경로·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
 * **현지화 정책:** 생성 문서는 항상 영어로 굽는다. 사용자가 쓰고 읽는 원문은 `text`이며 그쪽이 진실이고, `en`이 있으면 그 번역이 bake된다(`Words::baked`가 bake 문구를 고르는 한 곳). `en`은 선택이라 없어도 아무것도 막지 않고, `text` 없이 `en`만 있으면 형식 오류(`FORMAT`)다. 파서·bake·저장·게시·문서는 사용자 언어를 모른다: 설정의 `language`(core/policy)는 앱이 처음 여는 기본 파이프라인 파일을 고를 때만 쓰인다(`default_preset`). 스킬빌더 AI의 편집 규칙은 `docs/loom-editing.md`. 앱 생성 블록 제목은 키로만 저장해 UI에서는 사용자 언어, 생성 문서에서는 영어 locale 문구로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장). Rust 소스에는 사용자 문구를 두지 않는다.
@@ -104,7 +104,7 @@
 | 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소. 에이전트에게 가는 글(첫 요청 앞머리: 진입 경로·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 에이전트 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
-| 6-5 | `agent_session → Wiring(skill_bake)` | `published/<preset>/xhana.json`을 보낼 때마다 읽어 역할 관계와 왕복 한도 판정 |
+| 6-5 | `agent_session → Wiring(skill_bake)` | `published/<preset>/xhana.json`을 보낼 때마다 읽어 역할 관계와 왕복 한도 판정. 새 대화 역할 목록(`chat_roles`)도 같은 파일의 `seats`·`models`에서 |
 | 6-5 | `agent_session → PublishedManifest(skill_bake)` | `manifests/<preset>.json`을 mtime 캐시로 구독해 ACP 도구 호출 경로를 알려진 OS 루트(`published_root`·`message_dir`·`directory`)와 리터럴 prefix 매칭으로 `ToolTarget` 해석 |
 | 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`·`ask_user`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
 | 6-1 | `modules/agent_session → SeatPlaces ← loom_workspace::Seats` | 앱 주입(`set_places`). `open_seat`이 워커 탭과 폴더를 받고, `close_seat`이 탭을 뺀다(worktree는 남김). 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
@@ -136,7 +136,7 @@
 
 규칙:
 * **갈래 하나 = 모듈 호출 하나.** `xhana.rs`·`commands.rs`의 갈래는 인자를 타입으로 읽고, 모듈 메서드 하나를 부르고, 답을 그대로 돌려준다. 여러 모듈을 차례로 부르거나, 실패하면 되돌리거나, 조건으로 고르는 일은 모듈의 것이다(5-2).
-* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + 게시된 진입 경로, `role`, `Your address`)과 편지 머리말(`[xhana <kind>]`, `Your address`, `<label>: <from>`)을 `agent_session`이 데이터로 만든다. 머리말 낱말은 `loom_contract::head`에 한 벌만 있고, 기본 룸이 인용한 머리말(`Reply to`, `[xhana notice]`, `role: `)이 그 낱말과 같은지 `skill_bake` 테스트가 확인한다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
+* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + 게시된 진입 경로, `role`, `Your address`)과 편지 머리말(한 줄 `[xhana <kind>] <label>: <from>`; 주소는 진입 머리말에서 한 번만)을 `agent_session`이 데이터로 만든다. 머리말 낱말은 `loom_contract::head`에 한 벌만 있고, 기본 룸이 인용한 머리말(`Reply to`, `[xhana notice]`, `role: `)이 그 낱말과 같은지 `skill_bake` 테스트가 확인한다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
 * **사실과 변경 신호는 다르다.** `wake(tab)`은 "다시 읽어라"(33 ms마다 올 수 있는 고빈도 신호), `SessionFact`는 "이 일이 있었다"(저빈도, 6-8)다. 둘을 섞지 않는다.
 * **해석은 듣는 쪽이 한다.** `agent_session`은 사실만 내보내고, 어떤 알림을 언제 보낼지는 push가 정한다. 알림 페이로드는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다).
 * **동기로 답이 필요한 것은 계약, 일어난 일은 사실.** 좌석 탭이 생겨야 세션을 열 수 있으므로 자리는 계약으로 묻고, 실패하면 `open_seat` 안에서 되돌린다. 몰라도 진행되는 것만 사실로 보낸다.
@@ -246,7 +246,7 @@
 | --- | --- |
 | `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기, 소스 미리보기) |
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기, 오류 문구 |
-| `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`agent-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 역할을 고르면 그 역할의 첫 모델 키), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 호스트에서 받고 단독 세션 키만 뺌) |
+| `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`agent-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 역할을 고르면 그 역할의 첫 모델 키), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
 | `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행(어댑터 설치), 입력 직렬화 큐 |
 | `chat/ChatView.tsx` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(턴·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 체크한 키와 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안내), 마크다운·diff 순수 함수 |
 | `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |

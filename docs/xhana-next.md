@@ -9,7 +9,7 @@
 | 영역 | 현재 | 위치 |
 |---|---|---|
 | 좌석 | 세션의 `preset`·`role`·`group`·과일 주소. 첫 요청에 진입 줄·`role`·`Your address` 한 번 | `modules/agent_session` (`saved.rs`, `lib.rs`) |
-| 편지 | 출처가 붙은 프롬프트(`Origin`: user·request·response·command·notice). 받는 쪽 머리말은 `[xhana …]`·`Your address`·`Reply to`/`From` | `entry.rs`, `lib.rs`의 `frame` |
+| 편지 | 출처가 붙은 프롬프트(`Origin`: user·request·response·command·notice). 받는 쪽 머리말은 한 줄 `[xhana <kind>] Reply to: <주소>`(또는 `From`) | `entry.rs`, `lib.rs`의 `frame` |
 | 명령 표 | `XHANA`·`XHANA_ERRORS` 하나를 CLI와 호스트가 공유 | `core/contract` |
 | 명령 | `peers`·`request`·`respond`·`peek`·`open`·`close`·`compact`·`resume` | `agent_session/src/talk.rs`, `app/host/src/xhana.rs` |
 | 재개 예약 | `xhana resume`(UI 자동 재개도 같음): 멈춘 좌석을 한도 해제 시각(또는 N분 뒤)에 **깨우기만** 한다. 멈춘 프롬프트는 이미 대화에 있으므로 `WAKE` 한 줄(출처 `resume`)만 넣는다. 메모리, 세션당 하나 | `Sessions::schedule_retry` |
@@ -58,10 +58,7 @@ xhana unschedule <job>
 
 * 출처 `Origin::Scheduled { job, run }`. 프레임:
   ```
-  [xhana scheduled]
-  Your address: pear
-  Job: j3 (run 4)
-  ---
+  [xhana scheduled] Job: j3 (run 4)
   오늘 분량 진행
   ```
 * 첫 요청이면 진입 머리말이 앞에 붙는다(기존 규칙 그대로).

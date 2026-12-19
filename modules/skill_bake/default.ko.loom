@@ -543,16 +543,16 @@ nodes:
         text: |
           xhana askuser [json | -]
           JSON 하나가 질문지 하나다:
-          {"title": "...", "steps": [{"question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
+          {"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
           `title`, `direction`, `suggestions`, `detail`은 생략할 수 있다. 단계는 8개까지, 단계마다 제안은 8개까지다.
-          역할이 쓸 모델을 묻는 단계는 `suggestions` 대신 `"model": {"role": "<역할 키>", "pick": "<추천 모델 키>"}`를 쓴다. 사용자는 모든 모델 중에서 고르고, 그 단계의 답은 모델 키 하나다.
+          역할이 쓸 모델을 묻는 단계는 `{"kind": "model", "question": "...", "role": "<역할 키>", "pick": "<추천 모델 키>"}`다. 사용자는 모든 모델 중에서 고르고, 그 단계의 답은 모델 키 하나다.
           답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
         en: |
           xhana askuser [json | -]
           The JSON is one questionnaire:
-          {"title": "...", "steps": [{"question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
+          {"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
           `title`, `direction`, `suggestions` and `detail` are optional; up to 8 steps, and up to 8 suggestions a step.
-          A step asking which model a role opens on writes `"model": {"role": "<role key>", "pick": "<recommended model key>"}` in place of `suggestions`. The user picks from every model, and that step's answer is one model key.
+          A step asking which model a role opens on is `{"kind": "model", "question": "...", "role": "<role key>", "pick": "<recommended model key>"}`. The user picks from every model, and that step's answer is one model key.
           It does not wait: the user's answer comes later as a new message.
     - kind: "text"
       id: "rules"

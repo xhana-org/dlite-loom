@@ -1,16 +1,17 @@
 {
   "ports": 12,
-  "children": {
-    "Skill": { "hosts": ["Entry", "Role"] },
-    "SharedSkill": { "hosts": ["Entry", "Role"], "shared": true },
-    "Model": { "hosts": ["Role"], "perHost": 1 },
-    "Docs": { "hosts": ["Role", "Skill", "SharedSkill"], "shared": true },
-    "Script": { "hosts": ["Entry", "Role", "Skill", "SharedSkill", "Model"], "shared": true }
+  "kinds": {
+    "Entry": { "path": "entry" },
+    "Role": { "path": "document" },
+    "Skill": { "path": "document", "hosts": ["Entry", "Role"] },
+    "SharedSkill": { "path": "document", "hosts": ["Entry", "Role"], "shared": true },
+    "Model": { "path": "none", "hosts": ["Role"], "perHost": 1 },
+    "Docs": { "path": "project", "hosts": ["Role", "Skill", "SharedSkill"], "shared": true },
+    "Script": { "path": "none", "hosts": ["Entry", "Role", "Skill", "SharedSkill", "Model"], "shared": true }
   },
   "edges": {
     "noTarget": ["Entry"],
-    "noEndpoint": ["Script", "Docs", "Model"],
     "pairs": [["Role", "Role"]],
-    "reference": { "from": ["Entry"], "to": ["Skill", "SharedSkill"] }
+    "referenceFrom": ["Entry"]
   }
 }

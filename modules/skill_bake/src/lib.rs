@@ -3,7 +3,6 @@
 //! Baking one node: `slots` gathers what its auto blocks list (connections, docked skills, its own
 //! instructions), then `render` writes the entries and the blocks as Markdown or YAML.
 mod bundle;
-mod chat;
 mod communication;
 mod external;
 mod graph;
@@ -18,7 +17,6 @@ mod seed;
 mod slots;
 mod wiring;
 
-pub use chat::{ChatRole, chat_roles};
 pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};

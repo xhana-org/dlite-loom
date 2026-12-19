@@ -3,6 +3,7 @@ import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import MessageCircleQuestionMark from "@lucide/solid/icons/message-circle-question-mark";
+import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import type { QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
@@ -12,35 +13,50 @@ import { ensureRegistry, forget, modelKey, pickedOf, readModelKeys, refreshOptio
 import { useAgent } from "../state/agentContext";
 import * as css from "./QuestionSheet.css";
 
-/** A step's pick: one of its suggestions, or what the user writes. */
-type Pick = number | "own";
+type Kind = QuestionStep["kind"];
+type StepOf<K extends Kind> = Extract<QuestionStep, { kind: K }>;
 
-const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
+/** What an answer area gets: its step, the answer so far and how to change it, whether the user writes
+ * their own, and the way to the next step. */
+type Answering<S> = {
+  step: S;
+  answer: string;
+  set: (answer: string) => void;
+  writing: boolean;
+  write: (on: boolean) => void;
+  next: () => void;
+};
 
-/** Questions the agent put to the user, one step at a time over the conversation: the question,
- * the way the agent leans, its suggestions and always a line to write one's own. A model step is the
- * model dialog alone: every model there, the role's checked ones pointed out with their notes and the
- * agent's recommendation picked. The check goes to the next step and sends on the last; Esc or a press
- * outside puts it aside. */
+/** Each kind of step: the answer it starts with, and its answer area. A new kind is one row here. */
+const KINDS: { [K in Kind]: { start: (s: StepOf<K>) => string; Answer: (p: Answering<StepOf<K>>) => JSX.Element } } = {
+  choice: { start: () => "", Answer: ChoiceAnswer },
+  model: { start: s => s.pick ?? "", Answer: ModelAnswer },
+};
+
+function kindOf<K extends Kind>(s: StepOf<K>) {
+  return KINDS[s.kind] as unknown as (typeof KINDS)[K];
+}
+
+/** Questions the agent put to the user, one step at a time over the conversation: the question, the way
+ * the agent leans, and the step's answer area. The check goes to the next step and sends on the last;
+ * Esc or a press outside puts it aside. */
 export function QuestionSheet() {
   const chat = useAgent();
   let dialog!: HTMLDialogElement;
   let group: HTMLDivElement | undefined;
   const asked = () => { const waiting = chat.awaiting(); return waiting && "question" in waiting ? waiting.question : undefined; };
   const [step, setStep] = createSignal(0);
-  const [picks, setPicks] = createSignal<(Pick | undefined)[]>([]);
-  const [own, setOwn] = createSignal<string[]>([]);
+  const [answers, setAnswers] = createSignal<string[]>([]);
+  const [writing, setWriting] = createSignal<boolean[]>([]);
   const [sending, setSending] = createSignal(false);
-  let other: HTMLButtonElement | undefined;
-  let openModels = () => {};
 
   createEffect(() => asked()?.id, id => {
     if (id === undefined) return;
     setStep(() => 0);
     const all = asked()?.steps ?? [];
-    setPicks(() => all.map(s => s.model?.pick ? "own" : undefined));
-    setOwn(() => all.map(s => s.model?.pick ?? ""));
-    if (all.some(s => s.model)) void ensureRegistry();
+    setAnswers(() => all.map(s => kindOf(s).start(s as never)));
+    setWriting(() => all.map(() => false));
+    if (all.some(s => s.kind === "model")) void ensureRegistry();
     setSending(() => false);
     dialog.showModal();
     focusPicked();
@@ -49,22 +65,10 @@ export function QuestionSheet() {
 
   const steps = () => asked()?.steps ?? [];
   const current = () => steps()[step()];
-  const picked = () => picks()[step()];
   const last = () => step() >= steps().length - 1;
-  const text = (s: QuestionStep, i: number) => {
-    const pick = picks()[i];
-    return pick === "own" ? (own()[i] ?? "").trim() : pick === undefined ? "" : s.suggestions?.[pick]?.label ?? "";
-  };
-  /** The model a model step has picked, as agent_session reads it. */
-  const pickedKey = () => current()?.model ? own()[step()] ?? "" : "";
-  const read = readModelKeys(() => pickedKey() ? [pickedKey()] : []);
-  const ready = () => !!current() && text(current()!, step()) !== "" && !sending() && can("manage");
+  const ready = () => !!current() && (answers()[step()] ?? "").trim() !== "" && !sending() && can("manage");
 
   const set = <T,>(list: T[], at: number, value: T) => { const next = [...list]; next[at] = value; return next; };
-  function pick(value: Pick) {
-    setPicks(list => set(list, step(), value));
-    if (value === "own") queueMicrotask(() => group?.querySelector("textarea")?.focus());
-  }
   /** Focus where the hand goes next: the pick of this step, or its first choice. */
   function focusPicked() {
     queueMicrotask(() => (group?.querySelector<HTMLElement>("textarea, [aria-checked=true]") ?? group?.querySelector<HTMLElement>("[role=radio]"))?.focus());
@@ -78,7 +82,7 @@ export function QuestionSheet() {
     if (!q || !ready()) return;
     if (!last()) return go(step() + 1);
     setSending(() => true);
-    if (!await chat.answerQuestion(q.id, q.steps.map((s, i) => text(s, i)))) setSending(() => false);
+    if (!await chat.answerQuestion(q.id, answers().map(a => a.trim()))) setSending(() => false);
   }
   async function decline() {
     const q = asked();
@@ -110,47 +114,78 @@ export function QuestionSheet() {
       disabled: !ready(),
       run: () => void next(),
     }}>
-    <Show when={current()}>{s =>
-      <div ref={group} class={css.step} role="radiogroup" aria-label={s().question} onKeyDown={arrows}>
-        <p class={css.question}>{s().question}</p>
-        <Show when={s().direction}><p class={css.direction}>{s().direction}</p></Show>
-        <Show when={!s().model} fallback={
-          <button ref={other} type="button" role="radio" class={`${option} ${css.ownLine}`}
-            aria-checked={own()[step()] ? "true" : "false"} onClick={() => openModels()}>
-            <span>{own()[step()] || "모델 고르기"}</span>
-            <Show when={own()[step()] && own()[step()] === s().model?.pick}><small>추천</small></Show>
-            <Show when={own()[step()]}><Check aria-hidden="true"/></Show>
-          </button>}>
-        <For each={s().suggestions ?? []}>{(suggestion, i) =>
-          <button type="button" role="radio" class={option} aria-checked={picked() === i() ? "true" : "false"}
-            onClick={() => pick(i())} onDblClick={() => { pick(i()); void next(); }}>
-            <span>{suggestion.label}</span>
-            <Show when={suggestion.detail}><small>{suggestion.detail}</small></Show>
-            <Show when={picked() === i()}><Check aria-hidden="true"/></Show>
-          </button>}
-        </For>
-        <Show when={picked() === "own"} fallback={
-          <button type="button" role="radio" class={`${option} ${css.ownLine}`} aria-checked="false" onClick={() => pick("own")}>
-            <span>직접 쓰기</span>
-          </button>}>
-          <textarea class={css.own} role="radio" aria-checked="true" aria-label="직접 쓰기" placeholder="직접 쓰기" rows={1}
-            value={own()[step()] ?? ""} onInput={e => setOwn(list => set(list, step(), e.currentTarget.value))}
-            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void next(); } }}/>
-        </Show>
-        </Show>
-      </div>}
-    </Show>
-    <ModelPicker title="모델 고르기" agents={registry()?.agents ?? []} options={optionsOf}
-      picked={pickedOf(read().get(pickedKey())) ?? { agent: "", model: "", effort: "" }}
-      disabled={!can("manage")} anchor={() => other ?? dialog} bind={show => { openModels = show; }}
-      marks={new Map((current()?.model?.checked ?? []).map(c => [c.key, c.when ?? ""]))}
-      pick={async picked => { setOwn(list => set(list, step(), modelKey(picked))); pick("own"); return null; }}
-      remove={(agent, category, value) => void forget(agent, category, value)}
-      refresh={agent => refreshOptions(agent)}/>
+    <div ref={group} class={css.step} role="radiogroup" aria-label={current()?.question} onKeyDown={arrows}>
+      {/* Keyed by the step, not by its object (each status read is a new one): a step brings its own answer area. */}
+      <Show when={current() && `${asked()?.id}:${step()}`} keyed>{_ => <>
+        <p class={css.question}>{current()?.question}</p>
+        <Show when={current()?.direction}><p class={css.direction}>{current()?.direction}</p></Show>
+        {kindOf(current()!).Answer({
+          get step() { return current() as never; },
+          get answer() { return answers()[step()] ?? ""; },
+          set: answer => setAnswers(list => set(list, step(), answer)),
+          get writing() { return writing()[step()] ?? false; },
+          write: on => {
+            setWriting(list => set(list, step(), on));
+            if (on) queueMicrotask(() => group?.querySelector("textarea")?.focus());
+          },
+          next: () => void next(),
+        })}
+      </>}
+      </Show>
+    </div>
     <Show when={can("manage")}>
       <div class={css.footer}>
         <button type="button" disabled={sending()} onClick={() => void decline()}>답하지 않기</button>
       </div>
     </Show>
   </Sheet>;
+}
+
+/** The agent's suggestions, and always a line to write one's own. */
+function ChoiceAnswer(p: Answering<StepOf<"choice">>) {
+  const pick = (label: string) => { p.write(false); p.set(label); };
+  return <>
+    <For each={p.step.suggestions ?? []}>{suggestion => {
+      const on = () => !p.writing && p.answer === suggestion.label;
+      return <button type="button" role="radio" class={option} aria-checked={on() ? "true" : "false"}
+        onClick={() => pick(suggestion.label)} onDblClick={() => { pick(suggestion.label); p.next(); }}>
+        <span>{suggestion.label}</span>
+        <Show when={suggestion.detail}><small>{suggestion.detail}</small></Show>
+        <Show when={on()}><Check aria-hidden="true"/></Show>
+      </button>;
+    }}
+    </For>
+    <Show when={p.writing} fallback={
+      <button type="button" role="radio" class={`${option} ${css.ownLine}`} aria-checked="false"
+        onClick={() => { p.set(""); p.write(true); }}>
+        <span>직접 쓰기</span>
+      </button>}>
+      <textarea class={css.own} role="radio" aria-checked="true" aria-label="직접 쓰기" placeholder="직접 쓰기" rows={1}
+        value={p.answer} onInput={e => p.set(e.currentTarget.value)}
+        onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); p.next(); } }}/>
+    </Show>
+  </>;
+}
+
+/** The model dialog alone: every model there, the role's checked ones pointed out with their notes, and
+ * the agent's recommendation picked to begin with. */
+function ModelAnswer(p: Answering<StepOf<"model">>) {
+  let line: HTMLButtonElement | undefined;
+  let open = () => {};
+  const read = readModelKeys(() => p.answer ? [p.answer] : []);
+  return <>
+    <button ref={line} type="button" role="radio" class={`${option} ${css.ownLine}`}
+      aria-checked={p.answer ? "true" : "false"} onClick={() => open()}>
+      <span>{p.answer || "모델 고르기"}</span>
+      <Show when={p.answer && p.answer === p.step.pick}><small>추천</small></Show>
+      <Show when={p.answer}><Check aria-hidden="true"/></Show>
+    </button>
+    <ModelPicker title="모델 고르기" agents={registry()?.agents ?? []} options={agent => registry()?.options[agent] ?? []}
+      picked={pickedOf(read().get(p.answer)) ?? { agent: "", model: "", effort: "" }}
+      disabled={!can("manage")} anchor={() => line!} bind={show => { open = show; }}
+      marks={new Map((p.step.checked ?? []).map(c => [c.key, c.when ?? ""]))}
+      pick={async picked => { p.set(modelKey(picked)); return null; }}
+      remove={(agent, category, value) => void forget(agent, category, value)}
+      refresh={agent => refreshOptions(agent)}/>
+  </>;
 }

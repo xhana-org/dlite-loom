@@ -65,12 +65,15 @@ export type Result = {
   slots: Record<string, SlotItem[]>;
   issues: { code: string; key: string; line: number; column: number }[];
 };
+/** What a node's path names: the published entry, a written document, a project file read in place, or nothing. */
+export type PathForm = "entry" | "document" | "project" | "none";
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  children: Partial<Record<Kind, { hosts: Kind[]; shared?: boolean; perHost?: number }>>;
-  /** `reference`: edges that list their target as a document to read; every other edge communicates. */
-  edges: { noTarget: Kind[]; noEndpoint: Kind[]; pairs: [Kind, Kind][]; reference: { from: Kind[]; to: Kind[] } };
+  /** A kind with `hosts` stacks under them and no edge touches it. */
+  kinds: Partial<Record<Kind, { path: PathForm; hosts?: Kind[]; shared?: boolean; perHost?: number }>>;
+  /** `referenceFrom`: kinds whose edges list their target as a document to read; every other edge communicates. */
+  edges: { noTarget: Kind[]; pairs: [Kind, Kind][]; referenceFrom: Kind[] };
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind names its layout. */
 export type BlockTemplates = {
@@ -86,10 +89,6 @@ export const bake = (project: Project, id: string) => call<Result>("bake", { pro
 
 /** A model a role's model node checked: its key, and the note as it bakes. */
 export type RoleModel = { key: string; when?: string };
-/** A role a new chat can take a seat as: `key` is what the published wiring calls it, `name` what the user wrote. */
-export type ChatRole = { key: string; name: string; models: RoleModel[] };
-/** The roles joined to the entry node, each with the models its model node offers. */
-export const chatRoles = (project: Project) => call<ChatRole[]>("chat_roles", { project });
 
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };

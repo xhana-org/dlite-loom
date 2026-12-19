@@ -1,5 +1,5 @@
 import type { Kind } from "../../../services/bake";
-import { kindLabel } from "../../nodeLabels.ts";
+import { kindLabel } from "../../nodeKinds.ts";
 import type { ContextMenuEntry } from "../contextMenu";
 import { chordLabel } from "../shortcuts.ts";
 

@@ -11,14 +11,12 @@ const base = style({
 export const card = recipe({
   base,
   variants: {
-    kind: {
-      Entry: { color: color.accent },
-      Role: { color: color.accent },
-      Skill: { color: color.gold },
-      SharedSkill: { color: color.accent },
-      Script: { color: color.gold },
-      Model: { color: color.violet },
-      Docs: { color: color.mint },
+    // The tone each kind takes is in shared/nodeKinds.
+    tone: {
+      accent: { color: color.accent },
+      gold: { color: color.gold },
+      violet: { color: color.violet },
+      mint: { color: color.mint },
     },
   },
 });

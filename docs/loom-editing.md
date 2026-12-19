@@ -98,8 +98,8 @@ nodes:
 
 - `sourcePort`(나가는 칸), `targetPort`(들어오는 칸), `roundTrips`(왕복 한도, `Role`↔`Role`만, 1~100)는 선택이다.
 
-- 연결의 성격은 양끝 종류로 정해진다. `Entry`에서 나가거나 스킬(`Skill`·`SharedSkill`)로 들어가는 연결은 문서 참조다. 그 밖의 연결은 `Role`↔`Role` 통신뿐이다.
-- `Entry`로 들어가는 연결은 없다. `Script`, `Docs`, `Model`은 연결의 어느 끝에도 오지 않는다.
+- 연결의 성격은 나가는 끝의 종류로 정해진다. `Entry`에서 `Role`로 가는 연결은 문서 참조다. 그 밖의 연결은 `Role`↔`Role` 통신뿐이다.
+- `Entry`로 들어가는 연결은 없다. 쌓이는 종류(`Skill`, `SharedSkill`, `Model`, `Docs`, `Script`)는 연결의 어느 끝에도 오지 않는다. 스킬을 붙이려면 `stacked`에 쓴다.
 - 자기 자신으로 가는 연결은 없다. 같은 방향 연결은 하나뿐이다. `Role`↔`Role`은 방향과 상관없이 쌍마다 하나뿐이다.
 - 역할 A와 B가 통신 연결로 이어져 있으면 서로를 열 수 있다. 역할은 자기 자신도 열 수 있다. 화살표 방향은 이 판정에 상관없다.
 - 위 규칙을 어기면 `REFERENCE`, `roundTrips`가 잘못되면 `FORMAT`.
@@ -125,7 +125,7 @@ nodes:
 |---|---|---|
 | `key` | `Role` | 역할을 부르는 이름(영문). 비면 `name`의 bake 문구 |
 | `description` | 모두 | 이 노드를 여는 쪽 문서에 실리는 설명. `{text, en}` |
-| `path` | 문서를 쓰는 노드 | 게시 폴더 안 상대 경로. 확장자가 `.yaml`·`.yml`이면 YAML로 굽는다. `Entry`는 항상 `SKILLs.yaml`(다르면 `FORMAT`), `Docs`는 프로젝트 루트 기준 상대 경로 |
+| `path` | 문서를 쓰는 노드 | 게시 폴더 안 상대 경로. 확장자가 `.yaml`·`.yml`이면 YAML로 굽는다. `Entry`는 항상 `SKILLs.yaml`, `Docs`는 프로젝트 루트 기준 상대 경로, `Model`·`Script`는 쓰지 않는다. 다르면 `FORMAT` |
 | `blocks` | 문서를 쓰는 노드 | 본문 블록 목록. 비우면 앱 기본 블록('블록') |
 | `stack` | 모두 | 노드의 설정 항목 |
 | `models` | `Model` | 붙은 역할에 체크한 모델 목록 |

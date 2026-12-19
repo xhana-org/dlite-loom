@@ -19,9 +19,10 @@ import {
   type Status,
   type Turn,
   type Waiting,
+  chatRoles,
+  type ChatRole,
 } from "../../../services/agents";
-import { chatRoles, type ChatRole, type Project } from "../../../services/bake";
-import { can, watchStatus } from "../../../services/host";
+import { can, watchRecord, watchStatus } from "../../../services/host";
 import { scheduleResetAlert } from "../../../services/push";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
@@ -57,8 +58,7 @@ export interface AgentChatOptions {
   /** The workspace's folder (the home folder when null). */
   directory: () => string | null;
   active: () => boolean;
-  project: () => Project;
-  /** The key of the preset `project` is, whose skills and wiring a seated session follows. */
+  /** The key of the preset whose published skills and wiring a seated session follows. */
   presetKey: () => string;
   /** The tab's group: its root agent tab (the tab itself, or a worker's parent). */
   group: () => string;
@@ -354,13 +354,14 @@ export function useAgentChat(options: AgentChatOptions) {
     if (active) requestAnimationFrame(requestFocus);
   });
 
-  // The roles to take a seat as follow the project as it is edited; the host names them as the wiring does.
-  createEffect(() => JSON.stringify(options.project()), project => {
+  // The roles to take a seat as are the ones the preset last published, since a seat follows the
+  // published skills and wiring; each save publishes again.
+  createEffect(options.presetKey, key => {
     let live = true;
-    const timer = window.setTimeout(() => {
-      chatRoles(JSON.parse(project) as Project).then(next => { if (live) setRoles(() => seatRoles(next)); }, () => {});
-    }, 100);
-    return () => { live = false; window.clearTimeout(timer); };
+    const read = () => chatRoles(key).then(next => { if (live) setRoles(() => seatRoles(next)); }, () => {});
+    const stop = watchRecord("presets-changed", read);
+    void read();
+    return () => { live = false; stop(); };
   });
 
   onSettled(() => {

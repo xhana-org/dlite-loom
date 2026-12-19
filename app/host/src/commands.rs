@@ -86,11 +86,6 @@ struct SavePreset {
 }
 
 #[derive(Deserialize)]
-struct ProjectOnly {
-    project: skill_bake::Project,
-}
-
-#[derive(Deserialize)]
 struct Bake {
     project: skill_bake::Project,
     id: String,
@@ -465,7 +460,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: Bake = args(a)?;
             ok(skill_bake::bake(&a.project, &a.id))
         }
-        "chat_roles" => ok(skill_bake::chat_roles(&args::<ProjectOnly>(a)?.project)),
+        "chat_roles" => ok(loom_agent_session::chat_roles(&core.data(), &args::<LayoutKey>(a)?.key)),
         "plan_export" => {
             let a: Data = args(a)?;
             ok(skill_bake::plan_export(&a.data))

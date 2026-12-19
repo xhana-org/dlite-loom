@@ -320,8 +320,7 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let edges = json!([
         {"id": "1", "from": "e", "to": "o"},
         {"id": "2", "from": "o", "to": "w"},
-        {"id": "3", "from": "w", "to": "v", "roundTrips": 8},
-        {"id": "4", "from": "e", "to": "s"}
+        {"id": "3", "from": "w", "to": "v", "roundTrips": 8}
     ]);
     let data = doc(edges.clone(), json!(3));
     data.validate().unwrap();
@@ -336,7 +335,7 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     }, "notify": [], "models": {
         // The models checked for a role, with the memo as the user wrote it: the user picks from them.
         "modeling": [{"key": "claude/opus/high", "when": "모델링"}, {"key": "codex/sol"}]
-    }}));
+    }, "seats": [{"key": "orchestrator", "name": "오케스트레이터"}]}));
 
     // A role that notifies when a turn ends is listed under `notify`; no other kind may say so.
     let mut data = serde_json::to_value(doc(edges.clone(), serde_json::Value::Null)).unwrap();
@@ -353,9 +352,9 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     for turns in [json!(0), json!(101)] {
         assert_eq!(doc(edges.clone(), turns).check(), Err("FORMAT"));
     }
-    let mut on_skill_edge = edges.clone();
-    on_skill_edge[3]["roundTrips"] = json!(5);
-    assert_eq!(doc(on_skill_edge, serde_json::Value::Null).check(), Err("FORMAT"));
+    let mut on_entry_edge = edges.clone();
+    on_entry_edge[0]["roundTrips"] = json!(5);
+    assert_eq!(doc(on_entry_edge, serde_json::Value::Null).check(), Err("FORMAT"));
 }
 
 #[test]
@@ -489,7 +488,7 @@ fn a_role_document_lists_the_models_of_every_role_it_can_open() {
 }
 
 #[test]
-fn a_new_chat_offers_the_roles_joined_to_the_entry_with_their_checked_models() {
+fn the_wiring_seats_a_new_chat_as_the_roles_the_entry_opens() {
     let project: Project = from(json!({
         "nodes": [
             {"id": "1", "kind": "Role", "name": "Orchestrator", "key": "orchestrator", "docked": ["2", "5"]},
@@ -503,16 +502,39 @@ fn a_new_chat_offers_the_roles_joined_to_the_entry_with_their_checked_models() {
             {"id": "7", "kind": "Entry", "name": "Entry"},
             {"id": "8", "kind": "Role", "name": "Unlinked", "key": "unlinked"}
         ],
-        "edges": [{"id": "a", "from": "7", "to": "1"}, {"id": "b", "from": "3", "to": "7"}, {"id": "c", "from": "7", "to": "4"}, {"id": "d", "from": "1", "to": "8"}]
+        "edges": [{"id": "a", "from": "7", "to": "1"}, {"id": "b", "from": "7", "to": "3"}, {"id": "c", "from": "7", "to": "4"}, {"id": "d", "from": "1", "to": "8"}]
     }))
     .unwrap();
-    let roles = chat_roles(&project);
-    let named: Vec<(&str, &str)> = roles.iter().map(|r| (r.key.as_str(), r.name.as_str())).collect();
-    assert_eq!(named, [("orchestrator", "Orchestrator"), ("reviewer", "검토")], "the key the wiring uses, the name the user wrote");
+    let wiring = serde_json::to_value(crate::wiring::wiring(&project)).unwrap();
     assert_eq!(
-        serde_json::to_value(&roles[0].models).unwrap(),
+        wiring["seats"],
+        json!([{"key": "orchestrator", "name": "Orchestrator"}, {"key": "reviewer", "name": "검토"}]),
+        "the key the wiring uses, the name the user wrote"
+    );
+    assert_eq!(
+        wiring["models"]["orchestrator"],
         json!([{"key": "claude/claude-opus-5-5/high", "when": "주력"}, {"key": "codex/gpt-6.2-sol"}]),
         "the memo as the user wrote it, for the user to read"
     );
-    assert!(roles[1].models.is_empty());
+}
+
+#[test]
+fn each_kind_names_its_path_in_the_form_the_rules_give() {
+    let doc = |kind: &str, path: &str| -> Document {
+        serde_json::from_value(json!({"project": {"nodes": [{"id": "n", "kind": kind, "path": path, "name": {"text": "n"}}]}, "serial": 0}))
+            .unwrap()
+    };
+    for (kind, path, fits) in [
+        ("Entry", loom_contract::ENTRY_FILE, true),
+        ("Entry", "entry.yaml", false),
+        ("Role", "r.md", true),
+        ("Role", "", false),
+        ("Docs", "docs/guide.md", true),
+        ("Model", "", true),
+        ("Model", "m.md", false),
+        ("Script", "run.sh", false),
+        ("Agent", "a.md", false),
+    ] {
+        assert_eq!(doc(kind, path).check().is_ok(), fits, "{kind} at {path:?}");
+    }
 }

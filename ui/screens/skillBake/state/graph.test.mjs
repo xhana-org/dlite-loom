@@ -428,15 +428,21 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
 
 import { formatOf, setFormat } from "./graph.ts";
 
-test("format chip swaps the extension, and the entry keeps its one name", () => {
+test("format chip swaps the extension of a written document, and the entry keeps its one name", () => {
   const role = { kind: "Role", path: "roles/editor.md" };
   setFormat(role, "yaml");
   assert.deepEqual([role.path, formatOf(role.path)], ["roles/editor.yaml", "yaml"]);
   setFormat(role, "txt");
   assert.equal(role.path, "roles/editor.txt");
-  const entry = { kind: "Entry", path: "SKILLs.yaml" };
-  setFormat(entry, "markdown");
-  assert.equal(entry.path, "SKILLs.yaml");
+  createRoot((dispose) => {
+    work.load(JSON.parse(JSON.stringify(routing)), "entry");
+    flush();
+    assert.equal(work.pathForm, "entry");
+    work.format("markdown");
+    flush();
+    assert.equal(work.capture().project.nodes[0].path, "SKILLs.yaml");
+    dispose();
+  });
 });
 
 test("an existing edge takes the ports the user drew from and to", () => {

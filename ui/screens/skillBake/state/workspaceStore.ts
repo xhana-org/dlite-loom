@@ -8,6 +8,7 @@ import {
   dock,
   detach,
   rewire,
+  pathForm,
   setFormat,
   type Format,
   removeScript,
@@ -113,6 +114,11 @@ export const work = {
   },
   get edge() {
     return state.project.edges.find((e) => e.id === state.session.edge);
+  },
+  /** What the selected node's path names. */
+  get pathForm() {
+    const n = this.node;
+    return n ? pathForm(state.rules, n.kind) : "none";
   },
   send(e: Event) {
     update((s) => {
@@ -293,7 +299,8 @@ export const work = {
     });
   },
   format(format: Format) {
-    edit((n) => { if (n.kind !== "Model" && n.kind !== "Script" && n.kind !== "Docs") setFormat(n, format); });
+    // Only a written document picks its format; the entry keeps its one published name.
+    edit((n) => { if (pathForm(state.rules, n.kind) === "document") setFormat(n, format); });
   },
   rename(name: string) {
     const trimmed = name.trim();

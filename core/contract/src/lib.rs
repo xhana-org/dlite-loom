@@ -14,15 +14,27 @@ pub struct BundleFile<P, B> {
 /// how many times two worker seats may turn the exchange around before a user writes again.
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
 /// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
-/// the models checked for it, as [`RoleModel`]s. Owner: `skill_bake`.
+/// the models checked for it, as [`RoleModel`]s. `Seats` lists the roles a new chat may take a
+/// seat as, the entry's roles in order, as [`RoleSeat`]s. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Wiring<Peers, Roles, Models> {
+pub struct Wiring<Peers, Roles, Models, Seats> {
     pub peers: Peers,
     #[cfg_attr(feature = "serde", serde(default))]
     pub notify: Roles,
     #[cfg_attr(feature = "serde", serde(default))]
     pub models: Models,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub seats: Seats,
+}
+
+/// A role a new chat may take a seat as: the key the wiring calls it, and the name the user gave
+/// it (its key when the user gave none). Owner: `skill_bake`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RoleSeat<S> {
+    pub key: S,
+    pub name: S,
 }
 
 /// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or
@@ -50,12 +62,12 @@ pub const ENTRY_FILE: &str = "SKILLs.yaml";
 pub mod head {
     /// Opens the first prompt of each agent-side session of a seat, before the path of its
     /// preset's entry.
-    pub const ENTRY_MARK: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
+    pub const ENTRY_MARK: &str = "**MUST READ BEFORE ACTING:**";
     /// The brief's line with the seat's role key: `role: <key>`.
     pub const ROLE: &str = "role";
-    /// The line with the seat's own address, in the brief and at the head of every letter.
+    /// The brief's line with the seat's own address.
     pub const ADDRESS: &str = "Your address";
-    /// A letter's first line, `[xhana <kind>]`, names its kind.
+    /// A letter's head is one line before its body: `[xhana <kind>] <label>: <name>`.
     pub const LETTER: &str = "xhana";
     /// The kind of the host's letter that a worker seat stopped.
     pub const NOTICE: &str = "notice";
@@ -65,8 +77,6 @@ pub mod head {
     pub const FROM: &str = "From";
     /// An answer's label for the questionnaire it answers.
     pub const QUESTION: &str = "Question";
-    /// The line that ends a letter's head.
-    pub const END: &str = "---";
 }
 
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
@@ -738,7 +748,7 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_ask_user",
         args: &[arg(ArgForm::Message, "text", true)],
         usage: "xhana askuser [JSON | -]",
-        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?), or `model`: {`role`, `pick`?} to have the user pick the model a role opens on, with your recommended key as `pick`; that step's answer is one model key. Does not wait; their answer comes later as a new message to you.",
+        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `kind`, `question` and `direction`?. A `choice` step has `suggestions`? (up to 8, each `label`, `detail`?). A `model` step has `role` and your recommended key as `pick`?; the user picks the model that role opens on, and its answer is one model key. Does not wait; their answer comes later as a new message to you.",
     },
 ];
 

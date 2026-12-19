@@ -6,7 +6,7 @@ use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Meta;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
-use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, WIRING_FILE, Wiring};
+use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, RoleSeat, WIRING_FILE, Wiring};
 use loom_storage_io::AppData;
 use serde::Serialize;
 use serde_json::Value;
@@ -16,15 +16,36 @@ use std::path::{Path, PathBuf};
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
 pub(crate) type Models = BTreeMap<String, Vec<RoleModel<String>>>;
+type Seats = Vec<RoleSeat<String>>;
 
 /// The wiring `preset` published, if it published one.
-fn published_wiring(data: &AppData, preset: &str) -> Option<Wiring<Peers, Roles, Models>> {
+fn published_wiring(data: &AppData, preset: &str) -> Option<Wiring<Peers, Roles, Models, Seats>> {
     serde_json::from_slice(&std::fs::read(data.preset_published(preset).join(WIRING_FILE)).ok()?).ok()
 }
 
 /// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its preset's wiring).
 pub(crate) fn notifies(data: &AppData, seat: &Seat) -> bool {
     published_wiring(data, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
+}
+
+/// A role a new chat can take a seat as: the key the wiring calls it, the name the user gave it, and the
+/// models checked for it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct ChatRole {
+    pub key: String,
+    pub name: String,
+    pub models: Vec<RoleModel<String>>,
+}
+
+/// The roles a new chat can take a seat as in `preset`, as it last published them: what a seat follows
+/// is the published skills and wiring, not an edit still unsaved.
+pub fn chat_roles(data: &AppData, preset: &str) -> Vec<ChatRole> {
+    let Some(mut wiring) = published_wiring(data, preset) else { return Vec::new() };
+    wiring
+        .seats
+        .into_iter()
+        .map(|s| ChatRole { models: wiring.models.remove(&s.key).unwrap_or_default(), key: s.key, name: s.name })
+        .collect()
 }
 
 /// Lines `read` gives unless asked for another number, and the most it gives.

@@ -1,5 +1,6 @@
 import { call, listen } from "./host";
 import type { SourcePreview } from "./terminal";
+import type { RoleModel } from "./bake";
 
 // Agent sessions (ACP), one per agent tab. Shapes mirror modules/agent_session; tool calls,
 // plans and non-text blocks are the Agent Client Protocol's own JSON.
@@ -53,10 +54,12 @@ export type PermissionKind = "allow_once"|"allow_always"|"reject_once"|"reject_a
 export type PermissionAsk = { request:number; tool:ToolCall; choices:{ id:string; name:string; kind:PermissionKind }[] };
 /** Questions the agent put to the user (`xhana askuser`), in steps; the user may always write their own answer. */
 export type Questionnaire = { id:string; title?:string; steps:QuestionStep[] };
-export type QuestionStep = { question:string; direction?:string; suggestions?:{ label:string; detail?:string }[]; model?:ModelAsk };
-/** A step that asks the model a role opens on: the agent's recommended key, and the keys the role checked with their notes.
- * The answer is one model key, any the user picks. */
-export type ModelAsk = { role:string; pick?:string; checked?:{ key:string; when?:string }[] };
+/** A step by its kind. `choice`: answers it offers. `model`: the model a role opens on, with the agent's recommended key
+ * and the keys the role checked with their notes; the answer is one model key, any the user picks. */
+export type QuestionStep = { question:string; direction?:string } & (
+  | { kind:"choice"; suggestions?:{ label:string; detail?:string }[] }
+  | { kind:"model"; role:string; pick?:string; checked?:{ key:string; when?:string }[] }
+);
 /** Why the session failed. `missing`: its adapter is not installed. */
 export type AgentProblem =
   | "missing"
@@ -138,3 +141,8 @@ export const deleteAgent = (tab:string) => call<void>("agent_delete",{tab});
 export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
 /** Calls `changed` with a tab's id when its agent session published something new. */
 export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("agent-changed",changed);
+
+/** A role a new chat can take a seat as: `key` is what the published wiring calls it, `name` what the user wrote. */
+export type ChatRole = { key: string; name: string; models: RoleModel[] };
+/** The roles preset `key` last published for a new chat, each with the models checked for it. */
+export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });

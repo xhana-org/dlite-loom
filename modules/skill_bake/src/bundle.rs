@@ -1,3 +1,4 @@
+use crate::graph::PathForm;
 use crate::model::is_skill;
 use crate::output::Issue;
 use crate::{Document, bake};
@@ -142,8 +143,10 @@ pub fn plan_export(data: &Document) -> ExportPlan {
     let p = &data.project;
     let mut entries = Vec::new();
     let mut emitted_skills = std::collections::HashSet::new();
-    // Model, Script and Docs nodes do not have documents of their own; docked skills are isolated per host.
-    for n in p.nodes.iter().filter(|n| !matches!(n.kind.as_str(), "Model" | "Script" | "Docs") && !is_skill(&n.kind)) {
+    // Only kinds whose path names a written document get one; docked skills are isolated per host.
+    let rules = crate::graph_rules();
+    let written = |kind: &str| matches!(rules.path(kind), Some(PathForm::Entry | PathForm::Document));
+    for n in p.nodes.iter().filter(|n| written(&n.kind) && !is_skill(&n.kind)) {
         let result = bake(p, &n.id);
         entries.push(Entry {
             id: n.id.clone(),

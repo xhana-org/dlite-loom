@@ -1,3 +1,4 @@
+use crate::graph::PathForm;
 use crate::loom_sections::LoomFile;
 use crate::model::{Block, Feature, Project};
 use crate::seed::is_heading_key;
@@ -89,9 +90,13 @@ impl Document {
             if !unique(&n.id) {
                 return Err(invalid("ID", at()));
             }
-            if (n.kind == "Entry" && n.path != std::path::Path::new(loom_contract::ENTRY_FILE))
-                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs")
-            {
+            let path_fits = match crate::graph_rules().path(&n.kind) {
+                Some(PathForm::Entry) => n.path == std::path::Path::new(loom_contract::ENTRY_FILE),
+                Some(PathForm::None) => n.path.as_os_str().is_empty(),
+                Some(PathForm::Document | PathForm::Project) => !n.path.as_os_str().is_empty(),
+                None => false,
+            };
+            if !path_fits {
                 return Err(invalid("FORMAT", at()));
             }
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
