@@ -109,6 +109,13 @@ impl loom_contract::RemoteExposure for Exposure {
             Exposure::Fixed(_) => Ok(()),
         }
     }
+    fn served(&self, port: u16) -> Result<String, loom_contract::ExposeError<String>> {
+        match self {
+            Exposure::Tailscale(t) => t.served(port),
+            #[cfg(feature = "dev")]
+            Exposure::Fixed(_) => self.expose(port),
+        }
+    }
 }
 
 pub struct Config {
@@ -250,7 +257,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
-        | "remote_easy_link" | "remote_easy_site" => Access::Local,
+        | "remote_easy_link" | "remote_easy_site" | "remote_check" => Access::Local,
         _ => return None,
     })
 }
@@ -268,11 +275,7 @@ impl Service for Hub {
         {
             return Principal::Agent { tab };
         }
-        let peer = match reach {
-            Reach::Peer(key) => Some(key),
-            Reach::Local | Reach::Remote => None,
-        };
-        match self.0.remote.authenticate(credential, challenge, peer, now_ms(), self.0.save_remote()) {
+        match self.0.remote.authenticate(credential, challenge, reach, now_ms(), self.0.save_remote()) {
             Some((id, scope)) => Principal::Device { id, scope },
             None => Principal::Anonymous,
         }

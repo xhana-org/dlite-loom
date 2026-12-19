@@ -1,6 +1,9 @@
+import type { Scope } from "../../../services/host";
+import type { RemoteWay } from "../../../services/remote";
 import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
-import type { DialogItem, DialogSection } from "../dialog";
+import type { DialogIcon, DialogItem, DialogSection } from "../dialog";
+import { SCOPES } from "./remote.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 설정 ──────────────────────────────────────────────────────────────────────
@@ -73,14 +76,22 @@ function appItems(app: AppInstallContext): DialogItem[] {
 export type SettingsDialogItemId = "close" | "problem";
 export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile" | "devices";
 
-/** 연결된 기기 칸 문맥. 데스크톱 창은 등록된 기기 모두, 기기는 자기 자신만 본다. */
+/** 연결된 기기 칸 문맥. 등록된 기기를 보는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
   desktop: boolean;
   /** 데스크톱: 등록된 기기들. 기기: 자기 하나(아직 모르면 빈 목록). */
-  list: readonly { id: string; name: string; created_ms: number; last_seen_ms: number }[];
+  list: readonly { id: string; name: string; scope: Scope; created_ms: number; last_seen_ms: number; way: RemoteWay | null }[];
+  /** 데스크톱이 그 기기의 권한을 바꾼다(연결돼 있으면 바로 다시 로그인). */
+  setScope: (id: string, scope: Scope) => void;
   /** 데스크톱이 그 기기를, 기기가 자기를 해제한다. */
   release: (id: string) => void;
 }
+
+/** 기기가 마지막으로 들어온 길: 그림과 이름. 원격 접근 창의 두 길 이름 그대로. */
+const WAYS: Record<RemoteWay, { icon: DialogIcon; label: string }> = {
+  private: { icon: "tailnet", label: "Private Connect (Tailscale)" },
+  easy: { icon: "direct", label: "Fast Connect" },
+};
 
 /** 이 컴퓨터 시계로 그날(YYYY-MM-DD). */
 const day = (ms: number) => {
@@ -88,7 +99,7 @@ const day = (ms: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** 기기마다 이름 한 줄과 해제 버튼: 데스크톱은 처음 연결·마지막 접속(로그인) 날짜를 함께, 기기는 연결 해제만. */
+/** 기기마다 이름 한 줄과 해제 버튼: 데스크톱은 처음 연결·마지막 접속(로그인) 날짜와 권한을 함께, 기기는 연결 해제만. */
 function deviceItems(d: DevicesContext): DialogItem[] {
   return d.list.flatMap((device): DialogItem[] => [
     {
@@ -96,7 +107,21 @@ function deviceItems(d: DevicesContext): DialogItem[] {
       id: `device:${device.id}`,
       label: device.name || "이름 없는 기기",
       text: d.desktop ? `처음 연결 ${day(device.created_ms)} · 마지막 접속 ${day(device.last_seen_ms)}` : "이 기기",
+      hint: d.desktop ? "30일 동안 쓰지 않으면 해제돼요." : undefined,
+      badge: d.desktop && device.way ? WAYS[device.way] : undefined,
     },
+    ...(d.desktop
+      ? [
+          {
+            kind: "select" as const,
+            id: `scope:${device.id}`,
+            label: `${device.name || "이름 없는 기기"} 권한`,
+            options: SCOPES,
+            value: device.scope,
+            pick: (value: string) => d.setScope(device.id, value as Scope),
+          },
+        ]
+      : []),
     {
       kind: "button",
       id: `release:${device.id}`,

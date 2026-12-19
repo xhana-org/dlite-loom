@@ -17,7 +17,7 @@
 //! Every change that is saved is written first and takes effect only once the write succeeds.
 //! Times are Unix milliseconds passed in by the caller.
 
-use loom_contract::{ExposeError, KeyStore, RemoteExposure, Scope};
+use loom_contract::{ExposeError, KeyStore, Reach, RemoteExposure, Scope};
 use ring::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -84,6 +84,17 @@ pub struct Device {
     /// peer link.
     #[serde(default)]
     pub peer: Option<String>,
+    /// The way in it last signed in by.
+    #[serde(default)]
+    pub way: Option<Way>,
+}
+
+/// A way in: Private Connect (the private network's HTTPS address) or Easy Connect (a peer link).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    Private,
+    Easy,
 }
 
 /// A device's public key. The private key stays in the device's own store, which can only sign
@@ -131,6 +142,7 @@ pub struct DeviceView {
     pub scope: Scope,
     pub created_ms: u64,
     pub last_seen_ms: u64,
+    pub way: Option<Way>,
 }
 
 /// The code the desktop shows.
@@ -166,7 +178,8 @@ pub struct Status {
     pub enabled: bool,
     /// Host name devices reach it at, once exposed.
     pub host: Option<String>,
-    /// Why exposing failed (stable code; `detail` carries the tool's own words for `FAILED`).
+    /// Why exposing failed (stable code; `detail` carries the tool's own words for `FAILED`), or
+    /// `WITHDRAW` when turning off could not take the exposure back.
     pub problem: Option<&'static str>,
     pub detail: Option<String>,
 }
@@ -375,6 +388,7 @@ fn expose_code<S: AsRef<str>>(error: &ExposeError<S>) -> (&'static str, Option<S
         ExposeError::NoHttps => ("NO_HTTPS", None),
         ExposeError::Taken => ("TAKEN", None),
         ExposeError::Public => ("PUBLIC", None),
+        ExposeError::Gone => ("GONE", None),
         ExposeError::Consent(link) => ("CONSENT", Some(link.as_ref().to_owned())),
         ExposeError::Failed(detail) => ("FAILED", Some(detail.as_ref().to_owned())),
     }
@@ -477,7 +491,8 @@ impl<E: RemoteExposure> Remote<E> {
         {
             let mut state = self.lock();
             state.problem = match (withdrawn, saved) {
-                (Err(error), _) => Some(expose_code(&error)),
+                // Its own code: what is left is to take the exposure off, not to set it up.
+                (Err(error), _) => Some(("WITHDRAW", expose_code(&error).1)),
                 (Ok(()), Err(code)) => Some((code, None)),
                 (Ok(()), Ok(())) => None,
             };
@@ -491,6 +506,23 @@ impl<E: RemoteExposure> Remote<E> {
         if self.lock().saved.enabled {
             let result = self.exposure.expose(port);
             Self::exposed(&mut self.lock(), result);
+        }
+        self.status()
+    }
+
+    /// When the desktop looks: while remote access is on, reads what is served now and changes
+    /// nothing there, so the status never shows an address that stopped working and nothing the
+    /// user turned off comes back by looking. A read that fails without saying the address is
+    /// gone keeps the address (devices keep working) and shows the problem.
+    pub fn check(&self, port: u16) -> Status {
+        let _one = self.changing();
+        if self.lock().saved.enabled {
+            match self.exposure.served(port) {
+                Err(error @ ExposeError::Failed(_)) => self.lock().problem = Some(expose_code(&error)),
+                result => {
+                    Self::exposed(&mut self.lock(), result);
+                }
+            }
         }
         self.status()
     }
@@ -607,6 +639,7 @@ impl<E: RemoteExposure> Remote<E> {
             created_ms: now,
             last_seen_ms: now,
             peer: None,
+            way: None,
         };
         let view = Self::view(&device);
         next.paired.push(device);
@@ -645,12 +678,18 @@ impl<E: RemoteExposure> Remote<E> {
     }
 
     /// The device whose key signed this connection's `challenge`: `credential` is
-    /// `<device id>:<signature hex>`, accepted while the way it came in is on (`peer` is the key
-    /// of an Easy Connect link, `None` for Private Connect). Over a peer link a device signs in
-    /// only with its peer key, which is bound the first time. A device past its idle expiry is
-    /// dropped; `last_seen` moves forward.
-    pub fn authenticate(&self, credential: &str, challenge: &str, peer: Option<&str>, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
+    /// `<device id>:<signature hex>`, accepted while the way it came in is on (a peer link is Easy
+    /// Connect; the private address, or loopback on this computer, is Private Connect). Over a
+    /// peer link a device signs in only with its peer key, which is bound the first time. A device
+    /// past its idle expiry is dropped; `last_seen` moves forward, and the way it came in is kept
+    /// (loopback is no way in for a device and changes nothing).
+    pub fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
         let (id, signature) = credential.split_once(':')?;
+        let (peer, way) = match reach {
+            Reach::Peer(key) => (Some(key), Some(Way::Easy)),
+            Reach::Remote => (None, Some(Way::Private)),
+            Reach::Local => (None, None),
+        };
         let mut state = self.lock();
         let on = if peer.is_some() { state.saved.easy } else { state.saved.enabled };
         if !on {
@@ -670,7 +709,11 @@ impl<E: RemoteExposure> Remote<E> {
                     }
                     let stale = now >= device.last_seen_ms + SEEN_SAVE_MS;
                     device.last_seen_ms = device.last_seen_ms.max(now);
-                    (Some((device.id.clone(), device.scope)), stale || binding)
+                    let moved = way.is_some_and(|way| device.way != Some(way));
+                    if moved {
+                        device.way = way;
+                    }
+                    (Some((device.id.clone(), device.scope)), stale || binding || moved)
                 }
             },
             None => (None, false),
@@ -806,6 +849,7 @@ impl<E: RemoteExposure> Remote<E> {
             scope: device.scope,
             created_ms: device.created_ms,
             last_seen_ms: device.last_seen_ms,
+            way: device.way,
         }
     }
 

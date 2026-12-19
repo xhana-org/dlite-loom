@@ -47,7 +47,7 @@
 | 채팅 기록 프로토콜 | `agent_session` | `ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. 항목 타입과 무관한 확정 턴 이어받기 형식(§6) |
 | 권한 판정 | `remote_access` | `Scope`(`view ⊂ manage`), `Principal`(anonymous·device·local·agent(탭)), `Access`(public·device(scope)·local·agent). 권한 판정은 `Principal::allows` 단일 함수로 수행. `agent`는 `Access::Agent`만 통과 |
 | `xhana` 명령 표 | `agent_session` | `XHANA`(동사 → 호스트 명령·인자 형태 `ArgForm`·사용법·요약), `XHANA_ERRORS`(코드 → 문구, 순서 = 종료 코드), `HOST_PROTOCOL`(호스트 메시지 프로토콜 버전, 소유 `web_host`) |
-| `RemoteExposure` | `remote_access` | 루프백 포트를 원격 HTTPS 주소로 노출·철회. 실패 시 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed) 반환 |
+| `RemoteExposure` | `remote_access` | 루프백 포트를 원격 HTTPS 주소로 노출·철회, 바꾸지 않고 지금 서빙 중인지 읽기(`served`). 실패 시 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Gone·Consent·Failed) 반환 |
 | `Reach<K>` | `remote_access` | 연결 진입 경로 구분(`Local`·`Remote`·`Peer(키)`) |
 | `Link` | `web_host` | 텍스트 메시지 송수신·종료 연결 추상화. WebSocket과 WebRTC DataChannel이 동일 세션·핸드셰이크·권한 검사를 공유 |
 | `KeyStore` · `KeyProtection` | `remote_access`·`push` | 이 컴퓨터의 32바이트 서명 키를 이름으로 보관(`get`·`set`)하고 보호 수준(`os`·`file`)을 알림. 알고리즘은 프로토콜 그대로(Nostr secp256k1, VAPID P-256), 바뀌는 건 키가 놓이는 곳뿐. 읽지 못한 키는 오류이고 주인은 새로 만들지 않는다. 주인은 쓸 때만 묻고(Easy Connect 키는 켜져 있을 때, VAPID 키는 구독 하나 이상에 보낼 때, 만들기는 Easy Connect를 켤 때와 기기가 구독하려고 공개키를 달라고 할 때뿐) 상태 잠금을 쥔 채로는 묻지 않는다(시스템 저장소가 사용자 확인을 기다릴 수 있음). 구현 `os_keystore::OsKeystore`(앱이 주입, 원격 접근 창이 `remote_status`의 `keys`로 보여 줌) |
@@ -155,7 +155,7 @@
 
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
-| 6-1 | `modules/remote_access → RemoteExposure ← tailscale::Tailscale` | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 본인 설정이면 유지, 타 대상이면 `Taken`, Funnel이면 `Public`으로 미변경. 철회는 본인 설정일 때만 `serve --https=443 off`. 호스트명은 소문자·끝 점 없음으로 한 번만 정규화해 넘김(소비자는 그대로 비교). PATH에 CLI가 없으면 설치 경로(Windows `Program Files`, macOS 앱 번들·Homebrew)에서 찾음. Windows 콘솔 창 숨김 |
+| 6-1 | `modules/remote_access → RemoteExposure ← tailscale::Tailscale` | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 본인 설정이면 유지, 타 대상·포그라운드 serve면 `Taken`, Funnel이면 `Public`으로 미변경. 철회는 Tailscale이 꺼져 있어도 serve 설정에서 본인 설정(`127.0.0.1:PORT` 프록시)을 찾아 `serve --https=443 off`(백그라운드 serve는 재시작·재부팅 후에도 되살아남). 철회 실패는 `WITHDRAW`로 알림. 원격 접근 창을 열 때(`remote_check`)는 읽기만 해서 사라졌으면 `Gone`(다시 켜야 복구, 보는 것만으로 되살리지 않음), 읽기만 실패하면 주소 유지. tailscaled에 닿지 못하면(`failed to connect to local tailscale…`) `Stopped`. 기기마다 마지막으로 들어온 길(Private·Easy)을 기록해 설정 목록 아이콘으로 보임. 호스트명은 소문자·끝 점 없음으로 한 번만 정규화해 넘김(소비자는 그대로 비교). PATH에 CLI가 없으면 설치 경로(Windows `Program Files`, macOS 앱 번들·Homebrew)에서 찾음. Windows 콘솔 창 숨김 |
 | 6-6 | `app/host → nostr_signal + loom_remote + rtc_host + web_host` | Easy Connect 배선(`app/host/src/easy.rs`): 서명·암호화 검증 → 오퍼 해석 → `Remote::admit` → WebRTC 답 생성·서명 전송 → DataChannel을 `Host::serve(link, 발신 키)`에 연결. 거절 시 코드만 회신. 토글·복원·종료 시 재동기화 |
 | 6-6 | `app/host → web_host::Host + loom_remote::Remote` | 호스트 명령 표면(`loom_host::access` 권한 표 + `commands::run`). `web_host`가 권한 선검사(`DENIED`·`UNKNOWN`·`BUSY`) 후 실행. 이벤트는 권한 범위 내 연결에만 전송(`settings-changed`·`terminal-wake`: 조회 권한, `remote-changed`: 로컬 전용) |
 | 6-6 | `app/host → loom_remote::Remote` | 공개(`pair_claim`·`pair_collect`), 로컬 전용(`remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve`·`remote_deny`·`remote_devices`·`remote_set_scope`·`remote_revoke`), 등록 기기 자신(조회 권한: `remote_device` 자기 정보, `remote_leave` 자기 해제, 해제는 `remote_revoke`와 같은 한 경로). 비활성 시 전체 기기, 철회 시 해당 기기 즉시 단절(`4001`). 권한 변경 시 재로그인 유도(`4008`). 기동 시 저장된 활성 상태 복원 |
@@ -226,10 +226,10 @@
 | `services/window.ts` | 창 최소화·최대화·트레이 닫기 요청 |
 | `services/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…`)·붙여넣기 링크 파싱, 데스크톱 키·릴레이·티켓·기기 Nostr 키 보관 및 URL 정리, 홈 화면 앱용 링크 생성 |
 | `services/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel, 메시지 분할 및 종료 패킷 처리 |
-| `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 철회, `remote-changed` 구독 |
+| `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 목록·권한·철회(설정 창이 씀), 이 기기 정보·해제, `remote-changed` 구독 |
 | `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명·공개키 전송, 2초 간격 승인 폴링, 승인 시 기기 id 기록 및 영속 저장소 요청) |
 | `screens/devicePairing/EasyLink.tsx` | Easy Connect 링크 수동 붙여넣기(대상 없음·거절·티켓 없는 홈 화면 앱 대응) |
-| `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, 기기 철회, `remote-changed` 재조회) |
+| `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, `remote-changed` 재조회). 등록된 기기는 설정 창 "연결된 기기"에서 |
 
 #### 메인 프레임 · 섹션 · 공용 인터랙션
 
@@ -444,7 +444,7 @@
 
 ### 보안 및 리소스 한도
 
-* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
+* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), 프록시 헤더가 붙은 루프백 Host 요청 거절(`421`: Tailscale Serve는 TLS SNI로 경로를 고르고 클라이언트 Host를 그대로 넘기므로 tailnet 기기가 `Host: 127.0.0.1:PORT`를 보낼 수 있다. Serve가 늘 붙이는 `X-Forwarded-Host`와, 들어온 것은 지우고 다시 붙이는 신원 헤더로 가려낸다), WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
 * **Peer 방어:** HTTP를 거치지 않으므로 서명된 Nostr 키와 SDP 내 DTLS 지문으로 상대를 검증한다.
 * **연결 한도:** 동시 연결 64개, 최대 메시지 16 MiB, 연결당 동시 명령 32개, 송신 대기열 256건(초과 시 `4008` 종료 후 클라이언트 재연결·재조회).
 

@@ -286,6 +286,14 @@ export const sectionIcon = style({
   "@media": { [compact]: { width: size[8], height: size[8] } },
 });
 globalStyle(`${sectionIcon} > svg`, { width: icon.md, height: icon.md });
+/** 글 앞의 작은 그림(기기가 들어온 길 등). */
+export const noteBadge = style({
+  display: "inline-flex",
+  verticalAlign: "-0.15em",
+  marginRight: space[1.5],
+  color: color.accent,
+});
+globalStyle(`${noteBadge} > svg`, { width: "1em", height: "1em" });
 export const providerIcon = style({
   width: icon.md,
   height: icon.md,

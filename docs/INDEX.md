@@ -8,7 +8,7 @@
 /core/contract : FileProbe 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 좌석 자리 SeatPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
 /core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전
-/modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 공개키 등록부와 챌린지 서명 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
+/modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 공개키 등록부와 챌린지 서명 인증·철회·마지막으로 들어온 길(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
 /modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구와 좌석(역할·그룹·과일 주소)(src/saved.rs), 좌석 간 요청·응답·조회(peek)·좌석 열기·닫기·압축·재개 예약·워커 왕복 한도·중단 이유·자격 정보(src/talk.rs), 사용자에게 묻는 질문지와 답 편지(src/ask.rs), 도구 호출 대상 경로 해석(src/target.rs), 가짜 런타임 테스트(src/tests.rs)
 /modules/push : 알림의 VAPID 키·기기별 구독(push.json), 세션 사실(SessionFact) → 알림(한도 해제·작업 완료·응답 대기), 방해 금지 시간, 시험 알림 전송과 사라진 구독 정리
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
@@ -46,8 +46,8 @@
         /document : 문서·코드·모델 노드 편집(Document.tsx, Code.tsx, RoleModels.tsx)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, words.ts). words.ts는 `{text, en}` 필드의 표시 글과, 글이 바뀌면 `en`을 지우는 `rewrite`
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)
-    /screens/settings : 설정 다이얼로그 진입(openSettings.ts)
-    /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인·기기 관리 다이얼로그(openRemote.ts)
+    /screens/settings : 설정 다이얼로그 진입(openSettings.ts), 등록된 기기 목록·권한·해제
+    /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인 다이얼로그(openRemote.ts). 등록된 기기는 설정 창에서
     /shared : 2개 이상 화면·섹션이 공유하는 자산
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip, ModelPicker)
         /state : 앱 전역 설정 스토어(settings.ts), 에이전트 목록·옵션 저장소와 모델 키 읽기(agentRegistry.ts)

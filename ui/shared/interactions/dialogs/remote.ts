@@ -1,5 +1,5 @@
 import type { Scope } from "../../../services/host";
-import type { EasyLink, KeyProtection, RemoteCode, RemoteDevice, RemoteRequest, RemoteView } from "../../../services/remote";
+import type { EasyLink, KeyProtection, RemoteCode, RemoteRequest, RemoteView } from "../../../services/remote";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 원격 접근 ─────────────────────────────────────────────────────────────────
@@ -9,7 +9,6 @@ export interface RemoteDialogContext {
   view: RemoteView | null;
   code: RemoteCode | null;
   requests: RemoteRequest[];
-  devices: RemoteDevice[];
   /** 요청마다 고른 권한(고르기 전엔 view). */
   chosen: Record<string, Scope>;
   /** 켜고 끄는 중. */
@@ -29,9 +28,6 @@ export interface RemoteDialogContext {
   choose: (request: string, scope: Scope) => void;
   approve: (request: string) => void;
   deny: (request: string) => void;
-  /** 등록된 기기의 권한을 바꾼다(연결돼 있으면 바로 다시 로그인). */
-  setScope: (device: string, scope: Scope) => void;
-  revoke: (device: string) => void;
   close: () => void;
 }
 export type RemoteDialogItemId = "close" | "problem" | "copy-link";
@@ -41,7 +37,6 @@ export type RemoteDialogSectionId =
   | "address"
   | "code"
   | "requests"
-  | "devices"
   | "keys";
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
@@ -53,8 +48,6 @@ export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
       hint: "PC 폴더 탐색, 터미널 입력, 저장 및 설정 변경을 허용합니다. 기기 관리는 PC에서만 가능합니다.",
     },
   ];
-const scopeName = (scope: Scope) =>
-  SCOPES.find((s) => s.value === scope)?.label ?? scope;
 
 const SERVE = (port: number) =>
   `tailscale serve --bg --https=443 http://127.0.0.1:${port}`;
@@ -75,6 +68,10 @@ export function exposeProblem(
       return `이 컴퓨터의 Tailscale Serve 443 포트를 다른 설정이 쓰고 있어 그대로 두었어요. 정리한 뒤 다시 켜거나 직접 실행하세요: ${SERVE(port)}`;
     case "CONSENT":
       return `tailnet에서 이 컴퓨터의 Serve(HTTPS) 사용을 아직 허용하지 않았어요. 아래 링크를 브라우저로 열어 허용한 뒤 다시 켜 주세요: ${detail ?? ""}`;
+    case "GONE":
+      return "Tailscale Serve가 더 이상 이 앱을 서빙하지 않아요(직접 끈 경우 등). 다시 쓰려면 끄고 다시 켜 주세요.";
+    case "WITHDRAW":
+      return `원격 접근은 껐지만 Tailscale Serve 설정을 거두지 못했어요${detail ? `(${detail})` : ""}. 남은 설정으로는 이 앱이 응답하지 않지만, 지우려면 직접 실행하세요: tailscale serve --https=443 off`;
     case "PUBLIC":
       return "443 포트가 Funnel(공개 인터넷)로 열려 있어 그대로 두었어요. 공개 노출은 지원하지 않아요. Funnel을 끈 뒤 다시 켜 주세요.";
     default:
@@ -289,7 +286,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
                     },
                   ]
                 : [],
-            empty: "코드를 받아 휴대폰의 홈 화면 앱에 입력하세요.",
+            empty: "코드를 받아 휴대폰의 홈 화면 앱에 입력하세요. 등록된 기기는 설정 → 연결된 기기에서 관리해요.",
           }
         : null,
     requests: (ctx) =>
@@ -323,44 +320,6 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
           },
         ],
       })),
-    devices: (ctx) =>
-      ctx.view?.status.enabled || ctx.view?.easy.enabled || ctx.devices.length
-        ? ctx.devices.length
-          ? ctx.devices.map((d) => ({
-              id: `device:${d.id}`,
-              title: d.name || "이름 없는 기기",
-              aside: scopeName(d.scope),
-              actions: [
-                {
-                  kind: "button",
-                  id: "revoke",
-                  label: "등록 해제",
-                  run: () => ctx.revoke(d.id),
-                },
-              ],
-              items: [
-                {
-                  kind: "select",
-                  id: "scope",
-                  label: "권한",
-                  options: SCOPES,
-                  value: d.scope,
-                  pick: (value) => ctx.setScope(d.id, value as Scope),
-                },
-                {
-                  kind: "note",
-                  id: "seen",
-                  text: `마지막 접속 ${ago(d.last_seen_ms, ctx.now)} · 30일 동안 쓰지 않으면 해제돼요.`,
-                },
-              ],
-            }))
-          : {
-              id: "devices",
-              title: "등록된 기기",
-              items: [],
-              empty: "아직 등록된 기기가 없어요.",
-            }
-        : null,
     keys: (ctx) =>
       ctx.view?.keys
         ? {

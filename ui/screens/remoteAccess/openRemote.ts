@@ -2,8 +2,8 @@ import { createSignal } from "solid-js";
 import type { Scope } from "../../services/host";
 import {
   approveDevice, denyDevice, disableEasy, disableRemote, enableEasy, enableRemote, newEasyLink, newPairingCode,
-  pairingRequests, remoteDevices, remoteStatus, revokeDevice, setDeviceScope, setEasySite, watchRemote,
-  type EasyLink, type RemoteCode, type RemoteDevice, type RemoteRequest, type RemoteView,
+  checkRemote, pairingRequests, remoteStatus, setEasySite, watchRemote,
+  type EasyLink, type RemoteCode, type RemoteRequest, type RemoteView,
 } from "../../services/remote";
 import { closeDialog, openDialog, openedDialog } from "../../shared/interactions/dialog";
 import { buildRemoteDialog } from "../../shared/interactions/dialogs";
@@ -13,7 +13,6 @@ const [view,setView] = createSignal<RemoteView|null>(null);
 const [code,setCode] = createSignal<RemoteCode|null>(null);
 const [easyLink,setEasyLink] = createSignal<EasyLink|null>(null);
 const [requests,setRequests] = createSignal<RemoteRequest[]>([]);
-const [devices,setDevices] = createSignal<RemoteDevice[]>([]);
 const [chosen,setChosen] = createSignal<Record<string,Scope>>({});
 const [busy,setBusy] = createSignal(false);
 const [failure,setFailure] = createSignal("");
@@ -31,10 +30,9 @@ const fail = (reason?:unknown) => setFailure(()=>FAILURES[String(reason)] ?? FAI
 
 async function refresh() {
   try {
-    const [nextView,nextRequests,nextDevices] = await Promise.all([remoteStatus(),pairingRequests(),remoteDevices()]);
+    const [nextView,nextRequests] = await Promise.all([remoteStatus(),pairingRequests()]);
     setView(()=>nextView);
     setRequests(()=>nextRequests);
-    setDevices(()=>nextDevices);
     if(!nextView.status.enabled)setCode(()=>null);
     if(!nextView.easy.enabled)setEasyLink(()=>null);
   } catch { fail(); }
@@ -58,6 +56,9 @@ async function toggleEasy(on:boolean) {
 export function openRemote() {
   setFailure(()=>"");
   void refresh();
+  // The address shown is checked against Tailscale each time the window opens; the host's
+  // "remote-changed" brings the answer, so a toggle made meanwhile is never overwritten.
+  void checkRemote().catch(()=>{});
   clearInterval(clock);
   stop?.();
   void watchRemote(()=>void refresh()).then(unsubscribe=>{ stop = unsubscribe; });
@@ -71,7 +72,7 @@ export function openRemote() {
     if(ticks%15===0)setNow(()=>Date.now());
   },1000);
   openDialog(ID,()=>buildRemoteDialog({
-    view:view(), code:code(), requests:requests(), devices:devices(), chosen:chosen(),
+    view:view(), code:code(), requests:requests(), chosen:chosen(),
     busy:busy(), failure:failure(), now:now(),
     toggle:on=>void toggle(on),
     easyLink:easyLink(),
@@ -83,8 +84,6 @@ export function openRemote() {
     choose:(request,scope)=>setChosen(current=>({...current,[request]:scope})),
     approve:request=>void approveDevice(request,chosen()[request] ?? "view").then(()=>setCode(()=>null),fail),
     deny:request=>void denyDevice(request).catch(fail),
-    setScope:(device,scope)=>void setDeviceScope(device,scope).catch(fail),
-    revoke:device=>void revokeDevice(device).catch(fail),
     close:()=>closeDialog(ID),
   }));
 }

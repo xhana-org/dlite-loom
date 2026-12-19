@@ -774,6 +774,12 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
 
         // Remote access, from the desktop only.
         "remote_status" => remote_status(core),
+        // The window opening: what Tailscale serves now, not what it served when turned on.
+        "remote_check" => {
+            core.remote.check(core.port());
+            remote_changed(core);
+            remote_status(core)
+        }
         "remote_enable" => {
             core.remote.enable(core.port(), core.save_remote());
             remote_changed(core);

@@ -3,21 +3,25 @@ use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
 struct FakeExposure {
-    refuse: Option<ExposeError<String>>,
+    refuse: RefCell<Option<ExposeError<String>>>,
+    refuse_withdraw: Option<ExposeError<String>>,
     withdrawn: Cell<u32>,
 }
 
 impl RemoteExposure for FakeExposure {
     type Text = String;
     fn expose(&self, _port: u16) -> std::result::Result<String, ExposeError<String>> {
-        match &self.refuse {
+        match &*self.refuse.borrow() {
             Some(error) => Err(error.clone()),
             None => Ok("pc.example.ts.net".into()),
         }
     }
+    fn served(&self, port: u16) -> std::result::Result<String, ExposeError<String>> {
+        self.expose(port)
+    }
     fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
         self.withdrawn.set(self.withdrawn.get() + 1);
-        Ok(())
+        self.refuse_withdraw.clone().map_or(Ok(()), Err)
     }
 }
 
@@ -86,7 +90,7 @@ fn key() -> DeviceKey {
 }
 
 fn signs_in<E: RemoteExposure>(remote: &Remote<E>, phone: &Phone, peer: Option<&str>, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
-    remote.authenticate(&phone.signed(CHALLENGE), CHALLENGE, peer, now, save)
+    remote.authenticate(&phone.signed(CHALLENGE), CHALLENGE, peer.map_or(Reach::Remote, Reach::Peer), now, save)
 }
 
 fn claim_and_collect(remote: &Remote<FakeExposure>, code: &str, scope: Scope, now: u64) -> Phone {
@@ -109,7 +113,7 @@ fn pair(remote: &Remote<FakeExposure>, scope: Scope, now: u64) -> (String, Phone
 #[test]
 fn enabling_exposes_and_saves_only_on_success() {
     let saved = RefCell::new(None);
-    let remote = Remote::new(FakeExposure { refuse: Some(ExposeError::Public), ..Default::default() }, Saved::default(), keys());
+    let remote = Remote::new(FakeExposure { refuse: RefCell::new(Some(ExposeError::Public)), ..Default::default() }, Saved::default(), keys());
     let status = remote.enable(1, |s| { *saved.borrow_mut() = Some(s.clone()); Ok(()) });
     assert!(!status.enabled);
     assert_eq!(status.problem, Some("PUBLIC"));
@@ -200,14 +204,14 @@ fn a_device_signs_in_with_its_key_on_each_challenge() {
     assert_eq!(saved.borrow().paired[0].key, phone.key());
     assert_eq!(signs_in(&remote, &phone, None, 2, ok), Some((device.id.clone(), Scope::Manage)));
     // A signature is good for its own challenge only, and only for its own device id.
-    assert_eq!(remote.authenticate(&phone.signed(CHALLENGE), "another", None, 2, ok), None);
+    assert_eq!(remote.authenticate(&phone.signed(CHALLENGE), "another", Reach::Remote, 2, ok), None);
     let other = pair(&remote, Scope::View, 3).1;
     let borrowed = phone.signed(CHALLENGE).replacen(&phone.device, &other.device, 1);
-    assert_eq!(remote.authenticate(&borrowed, CHALLENGE, None, 3, ok), None);
+    assert_eq!(remote.authenticate(&borrowed, CHALLENGE, Reach::Remote, 3, ok), None);
     let stranger = Phone { device: device.id, ..Phone::new() };
     assert_eq!(signs_in(&remote, &stranger, None, 3, ok), None);
     for guess in ["", "guess", ":", &format!("{}:zz", phone.device)] {
-        assert_eq!(remote.authenticate(guess, CHALLENGE, None, 3, ok), None);
+        assert_eq!(remote.authenticate(guess, CHALLENGE, Reach::Remote, 3, ok), None);
     }
 }
 
@@ -308,6 +312,9 @@ impl RemoteExposure for Held {
         let _ = self.0.lock().unwrap().recv();
         Err(ExposeError::Consent("https://login.tailscale.com/f/serve?node=n".into()))
     }
+    fn served(&self, port: u16) -> std::result::Result<String, ExposeError<String>> {
+        self.expose(port)
+    }
     fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
         Ok(())
     }
@@ -321,7 +328,7 @@ fn a_slow_exposure_does_not_stop_status_or_sign_in() {
     std::thread::sleep(std::time::Duration::from_millis(50));
     // Meanwhile everything else answers at once.
     assert!(!remote.status().enabled);
-    assert_eq!(remote.authenticate("any:00", CHALLENGE, None, 0, ok), None);
+    assert_eq!(remote.authenticate("any:00", CHALLENGE, Reach::Remote, 0, ok), None);
     assert!(remote.devices(0).is_empty());
     release.send(()).unwrap();
     let status = turning_on.join().unwrap();
@@ -503,4 +510,53 @@ fn easy_connect_picks_up_its_key_once_the_store_answers() {
     assert_eq!(remote.easy(), None);
     store.0.store(true, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(remote.easy().unwrap().key, "05".repeat(32));
+}
+
+#[test]
+fn turning_off_says_when_the_exposure_could_not_be_taken_back() {
+    let remote = Remote::new(FakeExposure { refuse_withdraw: Some(ExposeError::Failed("no daemon".into())), ..Default::default() }, Saved::default(), keys());
+    remote.enable(8080, ok);
+    let status = remote.disable(8080, ok);
+    assert!(!status.enabled);
+    assert_eq!(status.host, None);
+    assert_eq!((status.problem, status.detail.as_deref()), (Some("WITHDRAW"), Some("no daemon")));
+}
+
+#[test]
+fn a_check_shows_what_is_served_now() {
+    let remote = on();
+    assert_eq!(remote.host().as_deref(), Some("pc.example.ts.net"));
+    // Tailscale went away after turning on: the address goes, remote access stays on.
+    *remote.exposure.refuse.borrow_mut() = Some(ExposeError::Stopped);
+    let status = remote.check(8080);
+    assert!(status.enabled);
+    assert_eq!((status.host, status.problem), (None, Some("STOPPED")));
+    assert_eq!(remote.host(), None);
+    // Back again: the address returns.
+    *remote.exposure.refuse.borrow_mut() = None;
+    assert_eq!(remote.check(8080).host.as_deref(), Some("pc.example.ts.net"));
+    // A read that only failed (a timeout, say) keeps the address and shows why.
+    *remote.exposure.refuse.borrow_mut() = Some(ExposeError::Failed("slow".into()));
+    let status = remote.check(8080);
+    assert_eq!((status.host.as_deref(), status.problem), (Some("pc.example.ts.net"), Some("FAILED")));
+    assert_eq!(remote.host().as_deref(), Some("pc.example.ts.net"));
+}
+
+#[test]
+fn a_device_shows_the_way_it_last_came_in() {
+    let remote = on();
+    remote.easy_enable(ok).unwrap();
+    let (id, phone) = pair(&remote, Scope::View, 0);
+    let way = |remote: &Remote<FakeExposure>| remote.devices(1).into_iter().find(|d| d.id == id).unwrap().way;
+    assert_eq!(way(&remote), None);
+    signs_in(&remote, &phone, None, 1, ok).unwrap();
+    assert_eq!(way(&remote), Some(Way::Private));
+    // A change of way is saved at once, not only with the hourly last-seen.
+    let saved = RefCell::new(None);
+    signs_in(&remote, &phone, Some("peer-key"), 2, |s| { *saved.borrow_mut() = Some(s.clone()); Ok(()) }).unwrap();
+    assert_eq!(way(&remote), Some(Way::Easy));
+    assert_eq!(saved.borrow().as_ref().unwrap().paired[0].way, Some(Way::Easy));
+    // Loopback on this computer is no way in for a device: the last way stays.
+    remote.authenticate(&phone.signed(CHALLENGE), CHALLENGE, Reach::Local, 3, ok).unwrap();
+    assert_eq!(way(&remote), Some(Way::Easy));
 }
