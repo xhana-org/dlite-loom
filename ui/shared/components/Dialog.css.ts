@@ -306,31 +306,11 @@ export const section = style({
   position: "relative",
   paddingBlock: space[2],
   borderRadius: radius.xl,
-  transform: "translateY(var(--shift-y, 0px))",
   selectors: {
     "& + &": { marginTop: space[2] },
-    "&[data-dragging]": {
-      zIndex: vars.zIndex.above,
-      background: sunken,
-      boxShadow: shadow.float,
-      outline: `${stroke[1]} solid ${color.accent}`,
-      outlineOffset: space[1],
-      transform: "translateY(var(--drag-y, 0px)) scale(1.015)",
-      pointerEvents: "none",
-    },
+    /** 끌리는 모양은 drag.css 한 벌이고, 여기는 떠오른 박스의 바탕만. */
+    "&[data-dragging]": { background: sunken },
   },
-});
-globalStyle(`${sections}[data-reordering] > ${section}:not([data-dragging])`, {
-  transition: `transform ${motion.duration.base} ${motion.ease.out}`,
-  "@media": { [responsive.reducedMotion]: { transition: "none" } },
-});
-globalStyle(`${sections}[data-reordering], ${sections}[data-reordering] *`, {
-  userSelect: "none",
-  WebkitUserSelect: "none",
-  WebkitTouchCallout: "none",
-});
-globalStyle(`${sections}[data-reordering]`, {
-  touchAction: "none",
 });
 export const sectionHead = style({
   display: "flex",
@@ -346,10 +326,6 @@ export const sectionHead = style({
       WebkitTouchCallout: "none",
     },
   },
-});
-globalStyle(`${section}[data-dragging] ${sectionHead}[data-reorderable]`, {
-  cursor: "grabbing",
-  touchAction: "none",
 });
 globalStyle(`${sectionHead}[data-reorderable] *`, {
   userSelect: "none",

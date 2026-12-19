@@ -22,6 +22,7 @@ import { WheelPicker } from "./WheelPicker";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, type Accessor, type Component } from "solid-js";
 import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
+import { dragSource, dropZone } from "../interactions/drag";
 import { moveId } from "../quotaFormat";
 import * as css from "./Dialog.css";
 
@@ -101,130 +102,6 @@ function Panel(props:{open:OpenDialog}) {
     const section = current();
     return section ? [section] : [];
   };
-  const [dragging, setDragging] = createSignal<string | null>(null);
-  let dragCleanup: (() => void) | undefined;
-  onSettled(() => () => dragCleanup?.());
-  function beginReorder(sectionId: string, event: PointerEvent) {
-    const reorder = view().reorderSections;
-    if (!reorder || !list || visible().length < 2) return;
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    if ((event.target as Element | null)?.closest("button")) return;
-    dragCleanup?.();
-    const container = list;
-    const pointerId = event.pointerId;
-    const isTouch = event.pointerType === "touch";
-    const startX = event.clientX;
-    const startY = event.clientY;
-    let active = false;
-    let pressTimer: number | undefined;
-    let dragStartY = startY;
-    let startScrollTop = container.scrollTop;
-    let nodes: HTMLElement[] = [];
-    let ids: string[] = [];
-    let rects: DOMRect[] = [];
-    let fromIndex = -1;
-    let targetIndex = -1;
-    let shift = 0;
-
-    const clearStyles = () => {
-      for (const node of nodes) {
-        node.style.removeProperty("--drag-y");
-        node.style.removeProperty("--shift-y");
-      }
-    };
-
-    const activate = (clientY: number) => {
-      if (active) return;
-      nodes = [...container.querySelectorAll<HTMLElement>(":scope > section[data-section]")];
-      ids = nodes.map(n => n.dataset.section ?? "");
-      fromIndex = ids.indexOf(sectionId);
-      if (fromIndex < 0 || nodes.length < 2) { stop(false); return; }
-      rects = nodes.map(n => n.getBoundingClientRect());
-      const gap = Math.max(0, rects[1]!.top - rects[0]!.bottom);
-      shift = rects[fromIndex]!.height + gap;
-      targetIndex = fromIndex;
-      dragStartY = clientY;
-      startScrollTop = container.scrollTop;
-      active = true;
-      container.dataset.reordering = "";
-      window.getSelection()?.removeAllRanges();
-      setDragging(() => sectionId);
-      if (isTouch) navigator.vibrate?.(10);
-    };
-
-    const updateDrag = (clientY: number) => {
-      const dy = (clientY - dragStartY) + (container.scrollTop - startScrollTop);
-      nodes[fromIndex]!.style.setProperty("--drag-y", `${dy}px`);
-      const dragRect = rects[fromIndex]!;
-      const dragCenterY = dragRect.top + dragRect.height / 2 + dy;
-      let nextTarget = 0;
-      for (let i = 0; i < rects.length; i++) {
-        if (i === fromIndex) continue;
-        const mid = rects[i]!.top + rects[i]!.height / 2;
-        if (dragCenterY > mid) nextTarget++;
-      }
-      if (nextTarget !== targetIndex) {
-        targetIndex = nextTarget;
-        for (let i = 0; i < nodes.length; i++) {
-          if (i === fromIndex) continue;
-          let offset = 0;
-          if (fromIndex < targetIndex && i > fromIndex && i <= targetIndex) offset = -shift;
-          else if (targetIndex < fromIndex && i >= targetIndex && i < fromIndex) offset = shift;
-          if (offset === 0) nodes[i]!.style.removeProperty("--shift-y");
-          else nodes[i]!.style.setProperty("--shift-y", `${offset}px`);
-        }
-      }
-    };
-
-    const stop = (commit: boolean) => {
-      if (pressTimer !== undefined) { clearTimeout(pressTimer); pressTimer = undefined; }
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-      window.removeEventListener("touchmove", onTouchMove);
-      window.removeEventListener("selectstart", onSelect);
-      const shouldMove = commit && active && fromIndex >= 0 && targetIndex >= 0 && targetIndex !== fromIndex;
-      const nextOrder = shouldMove ? moveId(ids, sectionId, targetIndex) : null;
-      delete container.dataset.reordering;
-      clearStyles();
-      setDragging(() => null);
-      dragCleanup = undefined;
-      if (nextOrder) reorder(nextOrder);
-    };
-
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      if (!active) {
-        const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
-        if (isTouch) { if (dist > 8) stop(false); return; }
-        if (dist < 4) return;
-        activate(ev.clientY);
-      }
-      ev.preventDefault();
-      updateDrag(ev.clientY);
-    };
-    const onTouchMove = (ev: TouchEvent) => {
-      if (active) ev.preventDefault();
-    };
-    const onSelect = (ev: Event) => {
-      ev.preventDefault();
-    };
-    const onUp = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      stop(true);
-    };
-    const onCancel = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      stop(false);
-    };
-    dragCleanup = () => stop(false);
-    if (isTouch) pressTimer = window.setTimeout(() => activate(startY), 250);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-    window.addEventListener("touchmove", onTouchMove, { passive: false });
-    window.addEventListener("selectstart", onSelect);
-  }
   const meterLabels = () =>
     visible()
       .flatMap(s => s.items.filter((i): i is MeterField => i.kind === "meter").map(i => `${i.label}\u0001${i.aside ?? ""}`))
@@ -271,13 +148,17 @@ function Panel(props:{open:OpenDialog}) {
           </nav>
         </Show>
         <Show when={!onList()}>
-          <div class={css.sections} data-scroll ref={list}>
+          <div class={css.sections} data-scroll ref={el => {
+            list = el;
+            dropZone(el, "dialogSections", {
+              onDrop: (item, at, ids) => view().reorderSections?.(moveId(ids, item.id, at)),
+            });
+          }}>
             <Items items={view().banner}/>
             <For each={visible()} keyed={section=>section.id}
               fallback={<Show when={view().empty}>{empty=><p class={css.muted}>{empty()}</p>}</Show>}>
               {section=>(
-                <Section section={section} reorderable={Boolean(view().reorderSections) && visible().length > 1}
-                  dragging={dragging() === section().id} onReorderStart={beginReorder}/>
+                <Section section={section} reorderable={Boolean(view().reorderSections) && visible().length > 1}/>
               )}
             </For>
           </div>
@@ -343,15 +224,15 @@ function pullDown(element:HTMLElement, enabled:()=>boolean, dismiss:()=>void) {
 function Section(props:{
   section:Accessor<DialogSection>;
   reorderable?:boolean;
-  dragging?:boolean;
-  onReorderStart?:(sectionId:string, event:PointerEvent)=>void;
 }) {
   return (
-    <section class={css.section} data-section={props.section().id}
-      data-dragging={props.dragging?"":undefined}
+    <section class={css.section} data-drag-id={props.section().id}
       aria-label={props.section().title}>
       <div class={css.sectionHead} data-reorderable={props.reorderable?"":undefined}
-        onPointerDown={e => { if (props.reorderable) props.onReorderStart?.(props.section().id, e); }}
+        onPointerDown={e => {
+          if (props.reorderable && !(e.target as Element | null)?.closest("button"))
+            dragSource(e, { kind: "dialogSection", id: props.section().id });
+        }}
         onContextMenu={e => { if (props.reorderable) e.preventDefault(); }}>
         <Show when={props.reorderable}>
           <span class={css.dragHandle} aria-hidden="true"><GripVertical/></span>
