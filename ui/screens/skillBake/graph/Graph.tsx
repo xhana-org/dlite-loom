@@ -374,8 +374,7 @@ export function Graph(props: { edit: (id: string) => void }) {
         return;
       }
       const target = hit.closest("[data-node]")?.getAttribute("data-node");
-      const registry = () => project.scripts.filter((s) => s.body === undefined)
-        .map((s): [string, string] => [s.id, s.path]);
+      const registry = () => project.scripts.map((s): [string, string] => [s.id, s.path]);
       const before = registry();
       checking = true;
       setNotice(() => "파일 확인 중…");

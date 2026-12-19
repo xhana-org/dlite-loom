@@ -245,6 +245,7 @@ pub(crate) enum Feature {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ScriptAction {
     pub(crate) id: String,
     pub(crate) name: String,
@@ -256,16 +257,20 @@ pub(crate) struct ScriptAction {
     pub(crate) args: String,
 }
 
+/// A script on disk the agents are told to run or read. Only its path is held, never its content, so a
+/// shared `.loom` cannot carry code.
 #[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Script {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) actions: Vec<ScriptAction>,
     #[serde(default)]
     pub(crate) reference: bool,
     pub(crate) id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) body: Option<String>,
     pub(crate) path: PathBuf,
+    /// Read only to be refused (`SCRIPT_BODY`) and never written, so content can't ride in a shared loom.
+    #[serde(default, skip_serializing)]
+    pub(crate) body: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

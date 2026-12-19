@@ -95,11 +95,6 @@ async fn export_project(data: skill_bake::Document) -> Result<Option<std::path::
 }
 
 #[tauri::command]
-async fn import_script() -> Result<Option<(String, String, String)>, &'static str> {
-    tauri::async_runtime::spawn_blocking(loom_file::import_script).await.map_err(|_| "PICK")?
-}
-
-#[tauri::command]
 async fn pick_script() -> Result<Option<std::path::PathBuf>, &'static str> {
     tauri::async_runtime::spawn_blocking(loom_file::pick_script).await.map_err(|_| "PICK")
 }
@@ -224,7 +219,6 @@ pub fn run() {
             quit_cancelled,
             import_project,
             export_project,
-            import_script,
             pick_script,
             run_script,
             import_documents,

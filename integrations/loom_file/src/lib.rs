@@ -3,7 +3,7 @@ mod terminal_link;
 pub use terminal_link::{terminal_link, terminal_link_in, SourcePreview};
 mod loom_text;
 mod script;
-pub use script::{import_script, pick_script, confirm_and_run};
+pub use script::{pick_script, confirm_and_run};
 
 pub struct NativeFiles;
 

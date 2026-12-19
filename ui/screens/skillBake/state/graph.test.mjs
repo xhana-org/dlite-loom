@@ -453,14 +453,6 @@ test("docs nodes hold their own words, are read by id and dock under roles and s
   assert.deepEqual(hostsOf().sort(), ["ask", "worker"]);
 });
 
-import { uniquePath } from "./blocks.ts";
-
-test("script copies always find a free path, including empty and extensionless names", () => {
-  assert.equal(uniquePath("", [""]), "-2");
-  assert.equal(uniquePath("tool", ["tool", "tool-2"]), "tool-3");
-  assert.equal(uniquePath("a/guide.md", ["a/guide.md"]), "a/guide-2.md");
-});
-
 test("arrow ends reconnect to other nodes or detach, rejecting invalid results", () => {
   const s = sample(rules);
   addNode(s, "Role");

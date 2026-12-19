@@ -139,7 +139,7 @@
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기), `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기), `pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 

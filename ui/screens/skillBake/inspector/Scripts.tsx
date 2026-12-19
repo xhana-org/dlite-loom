@@ -1,5 +1,5 @@
 import { createSignal, createEffect, For, Show } from "solid-js";
-import { inspectFiles, importScript, pickScript, runScript, native } from "../../../services/external";
+import { inspectFiles, pickScript, runScript, native } from "../../../services/external";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./Scripts.css";
 
@@ -54,18 +54,6 @@ export function Scripts() {
       if (target && w.node?.kind === "Script") w.attachFiles(ids,target);
     } catch { report("스크립트를 가져올 수 없습니다."); }
   }
-  async function embed(id:string, source:string) {
-    const generation = w.state.generation;
-    report("배포할 원본 스크립트를 선택하세요.");
-    try {
-      const selected = await importScript();
-      if (!selected || generation !== w.state.generation) return report("");
-      const [path,name,body] = selected;
-      if (path !== source) return report("등록된 원본과 같은 파일을 선택하세요.");
-      w.embedScript(id,source,name,body);
-      report("프로젝트에 본문을 포함했습니다. 내보내면 scripts 폴더에 저장됩니다.");
-    } catch { report("2MB 이하의 UTF-8 스크립트를 선택하세요."); }
-  }
   async function run(path:string, args:string[]) {
     running(true);
     report("실행 대기 중");
@@ -95,9 +83,7 @@ export function Scripts() {
               <div class={css.row}>
                 <ScriptChoice script={s().id}/>
                 <span class={css.muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
-                <Show when={s().body !== undefined} fallback={<span class={css.grow} data-tip={s().path}>{s().path}</span>}>
-                  <input class={css.grow} data-field="path" aria-label="스크립트 출력 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
-                </Show>
+                <input class={css.grow} data-field="path" aria-label="스크립트 경로" placeholder="디스크의 절대 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
                 <button
                   aria-label="공용 등록 삭제"
                   onClick={() => w.script(s().id)}
@@ -105,29 +91,10 @@ export function Scripts() {
                   ×
                 </button>
               </div>
-              <Show
-                when={s().body !== undefined}
-                fallback={
-                  <div class={css.row}>
-                    <PathStatus path={s().path} />
-                    <Show when={!s().reference && native}>
-                      <button onClick={() => void embed(s().id,s().path)}>배포본에 포함</button>
-                    </Show>
-                    <Show when={!s().reference && native}><button disabled={busy()} onClick={() => void run(s().path,[])}>실행</button></Show>
-
-                  </div>
-                }
-              >
-                <textarea
-                  data-field="body"
-                  aria-label="공용 스크립트 본문"
-                  class={css.script}
-                  spellcheck={false}
-                  value={s().body ?? ""}
-                  onInput={(e) => w.scriptBody(s().id, e.currentTarget.value)}
-                />
-
-              </Show>
+              <div class={css.row}>
+                <PathStatus path={s().path} />
+                <Show when={!s().reference && native}><button disabled={busy()} onClick={() => void run(s().path,[])}>실행</button></Show>
+              </div>
               <Show when={!s().reference}>
                 <For each={s().actions ?? []} keyed={a => a.id}>
                   {a => <div class={css.action}>
@@ -137,7 +104,7 @@ export function Scripts() {
                     <label>플래그 · 인자 설명<textarea value={a().notes ?? ""} onInput={e => w.updateAction(s().id,a().id,{notes:e.currentTarget.value})}/></label>
                     <label>인자<input placeholder="input.md" value={a().args} onInput={e => w.updateAction(s().id,a().id,{args:e.currentTarget.value})}/></label>
                     <div class={css.row}>
-                      <Show when={native && s().body === undefined}>
+                      <Show when={native}>
                         <button disabled={busy()} onClick={() => void run(s().path,[a().command ?? "",a().flags,a().args])}>기능 실행</button>
                       </Show>
                       <ScriptChoice script={s().id} action={a().id}/>

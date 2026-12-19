@@ -1,5 +1,5 @@
 import { defaultBlocksFor, useTemplates } from "./blockTemplates";
-import { isCommunication, uniquePath, properties, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "./blocks";
+import { isCommunication, properties, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "./blocks";
 import { createSignal, createStore, snapshot } from "solid-js";
 import {
   sample,
@@ -445,7 +445,7 @@ export const work = {
   register() {
     set((s) => {
       const id = String(++s.serial);
-      s.project.scripts.push({ id, path: "scripts/tool-" + id + ".ps1", body: "", actions: [] });
+      s.project.scripts.push({ id, path: "", actions: [] });
       const library = s.project.nodes.find(n => n.id === s.session.document && n.kind === "Script");
       if (library) library.stack.push({id:String(++s.serial),kind:"Script",value:id});
     });
@@ -493,21 +493,6 @@ export const work = {
     edit(n => {
       const item = n.stack.find(i => i.id === itemId);
       if (item) item.action = action || undefined;
-    });
-  },
-  embedScript(id:string, source:string, name:string, body:string) {
-    set(s => {
-      const script = s.project.scripts.find(f => f.id === id && f.path === source && !f.reference);
-      if (!script || script.body !== undefined) return;
-      const used = s.project.scripts.map(f => f.path);
-      script.path = uniquePath("scripts/"+name,used);
-      script.body = body;
-    });
-  },
-  scriptBody(id: string, body?: string) {
-    set((s) => {
-      const script = s.project.scripts.find((script) => script.id === id);
-      if (script) script.body = body;
     });
   },
   script(id: string, path?: string) {

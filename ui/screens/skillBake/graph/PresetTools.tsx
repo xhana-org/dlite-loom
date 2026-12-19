@@ -22,6 +22,7 @@ function message(code: string) {
     case "COMMENT": return "주석 줄과, 따옴표 없는 값의 맨 앞이나 공백·탭 뒤에 오는 '#'은 쓸 수 없습니다. 값을 큰따옴표로 감싸세요.";
     case "ID":
     case "REFERENCE": return "중복된 ID 또는 잘못된 참조가 있습니다.";
+    case "SCRIPT_BODY": return "스크립트에는 본문을 담을 수 없습니다. 디스크의 스크립트 경로만 씁니다.";
     case "CONFLICT": return "같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.";
     case "EXTENSION": return ".loom 확장자로 저장하세요.";
     case "FIXED_DOC": return "앱이 기본으로 주는 공용 스킬 문서는 지울 수 없습니다.";
