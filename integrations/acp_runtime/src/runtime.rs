@@ -4,13 +4,6 @@
 
 use loom_contract::Runtime;
 
-/// How `xhana` in a runtime reaches the host. A runtime whose processes cannot reach this
-/// computer's loopback (a container) names its own way here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Reach {
-    Loopback,
-}
-
 /// One runtime's differences.
 pub(crate) struct Row {
     /// Whether this computer can start it.
@@ -21,7 +14,6 @@ pub(crate) struct Row {
     pub(crate) env: &'static [(&'static str, &'static str)],
     /// Whether `xhana` there is the shim that calls `xhana.exe`.
     pub(crate) shim: bool,
-    pub(crate) reach: Reach,
 }
 
 /// WSL passes on only the Windows variables `WSLENV` names, both ways, so `xhana.exe` started from
@@ -31,10 +23,10 @@ pub(crate) const WSLENV: &str = "XHANA_SESSION:XHANA_HOST:XHANA_BIN/p";
 /// The runtime table.
 pub(crate) const fn row(runtime: Runtime) -> Row {
     match runtime {
-        Runtime::Native => Row { here: true, wrap: &[], env: &[], shim: false, reach: Reach::Loopback },
+        Runtime::Native => Row { here: true, wrap: &[], env: &[], shim: false },
         // Its `xhana` hands every call to `xhana.exe`, a Windows process, so it reaches the host as
         // a native one does (WSL interop must be on, and WSL puts Windows' PATH after its own).
-        Runtime::Wsl => Row { here: cfg!(windows), wrap: &["wsl.exe", "--"], env: &[("WSLENV", WSLENV)], shim: true, reach: Reach::Loopback },
+        Runtime::Wsl => Row { here: cfg!(windows), wrap: &["wsl.exe", "--"], env: &[("WSLENV", WSLENV)], shim: true },
     }
 }
 

@@ -206,10 +206,7 @@ impl AcpRuntime {
 /// What a session's adapter in `runtime` gets so that its agent's `xhana` acts as `caller`.
 fn xhana_env(runtime: Runtime, caller: &str, xhana: Xhana) -> Vec<(String, String)> {
     let row = runtime::row(runtime);
-    let host = match row.reach {
-        runtime::Reach::Loopback => xhana.host,
-    };
-    let mut env = vec![(XHANA_SESSION.to_owned(), caller.to_owned()), (XHANA_HOST.to_owned(), host)];
+    let mut env = vec![(XHANA_SESSION.to_owned(), caller.to_owned()), (XHANA_HOST.to_owned(), xhana.host)];
     for (name, items) in row.env {
         let value = std::env::var(name).ok().filter(|v| !v.is_empty()).map_or_else(|| (*items).to_owned(), |v| format!("{v}:{items}"));
         env.push(((*name).to_owned(), value));
