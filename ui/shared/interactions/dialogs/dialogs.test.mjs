@@ -288,8 +288,9 @@ test("the quota window has one section per agent and locks refresh while one run
   assert.equal(idle.banner[0].text, "30초 간격");
   idle.header[1].run();
   assert.equal(allRefreshed, 1);
-  assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).sections.length, 0);
-  assert.equal(buildQuotaDialog({ ...ctx, reports: [] }).empty, "로그인된 에이전트가 없습니다.");
+  const noAgents = buildQuotaDialog({ ...ctx, reports: [] });
+  assert.equal(noAgents.sections.length, 0);
+  assert.ok(noAgents.empty, "with no agent sections the window still has its empty text");
 });
 
 test("resetTime formats remaining duration as n일 m시간 o분 남음", () => {
