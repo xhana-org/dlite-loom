@@ -4,7 +4,8 @@ import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
 import { bind, register } from "../../../shared/interactions/shortcuts";
-import { holdPress, openMenu } from "../../../shared/interactions/contextMenu";
+import { openMenu } from "../../../shared/interactions/contextMenu";
+import { press } from "../../../shared/interactions/press";
 import { GRAPH_KEYS, buildGraphCanvasMenu, buildGraphEdgeMenu, buildGraphNodeMenu, type GraphMenuHandlers } from "../../../shared/interactions/menus";
 import { work as w } from "../state/workspaceStore";
 import type { Point } from "../state/session";
@@ -47,7 +48,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [carry, setCarry] = createSignal<Placement | null>(null);
   const [hovered, setHovered] = createSignal<string | null>(null);
   const [adding, setAdding] = createSignal(false);
-  let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; button?:number; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
+  let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; tap?:string; button?:number; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
   const cards = createMemo(() => {
     const list:Placement[] = [];
@@ -150,43 +151,69 @@ export function Graph(props: { edit: (id: string) => void }) {
       }
     }
     if (drag || pinch) return;
-    // 터치 길게 누르기 = 우클릭. 손가락을 떼거나 움직이면 holdPress가 알아서 취소한다.
-    holdPress(e, (x, y) => {
+    const start = point(e);
+    const menuAt = (x: number, y: number) => {
       abort();
       if (id) w.send({ type: "select", id });
       showMenu(x, y, id);
-    });
-    const start = point(e);
+    };
+    // 터치로 카드를 누르면 처음엔 화면 이동이다. 길게 눌러 진동이 오면 카드가 잡히고, 잡은 채 그냥 떼면 메뉴.
+    if (e.pointerType === "touch" && id && !link) {
+      const target = e.currentTarget as Element;
+      target.setPointerCapture(e.pointerId);
+      const pan = { mode: "pan" as const, pointer: e.pointerId, tap: id, host, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+      drag = pan;
+      press(e, {
+        start: () => {
+          if (drag !== pan) return false;
+          setCamera(() => pan.view);
+          drag = undefined;
+          takeCard(target, pan.pointer, pan.client, start, id, host, 0, false, false);
+        },
+        end: commit => { if (!commit) abort(); },
+        hold: menuAt,
+      });
+      return;
+    }
+    // 터치 길게 누르기 = 우클릭(빈 곳). 마우스는 오른쪽 버튼이 end에서 연다.
+    press(e, { hold: menuAt });
     const mod = e.ctrlKey || e.metaKey;
     // Empty canvas: plain drag pans, Ctrl/Cmd+drag selects an area (Shift adds to it).
     // On a card, Ctrl never starts an area: plain nodes move, stackable cards copy.
     const additive = e.shiftKey;
     const mode = !id ? (e.button === 0 && mod ? "area" : "pan") : e.button === 2 || link ? "connect" : "move";
     if (id && e.button !== 0 && e.button !== 2) return;
-    const card = cards().find(c => c.id === id && c.host === host);
-    // Stackable cards are carried: dropped on a role they stack, Ctrl copies them.
-    if (id && card && !link && e.button === 0 && !e.shiftKey && stackable(w.state.rules,node(id)?.kind) &&
-        !(session.selected.length > 1 && session.selected.includes(id))) {
-      const copy = e.ctrlKey || e.metaKey;
-      if (!copy) w.pick(id, undefined, false, host);
-      (e.currentTarget as Element).setPointerCapture(e.pointerId);
-      drag = { mode: "carry", pointer: e.pointerId, id, host, copy, offset: { x: start.x - card.x, y: start.y - card.y },
-        button: e.button, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+    if (id && mode === "move") {
+      takeCard(e.currentTarget as Element, e.pointerId, { x: e.clientX, y: e.clientY }, start, id, host, e.button, mod, additive);
       return;
     }
     if (id && mode === "connect") {
       e.preventDefault();
       w.send({ type: "select", id });
-    } else if (id && additive) {
-      w.pick(id, undefined, true);
-      return;
-    } else if (id) w.pick(id, start, false, host);
+    }
     if (e.button === 1) e.preventDefault();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     // A press on the connection ring starts from the port nearest to it.
     const port = link && id ? nearest(box(id), start) : undefined;
     drag = { mode, pointer: e.pointerId, id, port, additive, clear: !id && e.button === 0 && mode === "pan",
       button: e.button, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+  }
+  /** 카드를 잡는다 — 마우스는 누르자마자, 터치는 길게 누른 뒤. 쌓이는 카드는 들어 옮기고(Ctrl이면 복사), 나머지는 제자리에서 끈다. */
+  function takeCard(target: Element, pointer: number, client: Point, start: Point, id: string, host: string | undefined,
+    button: number, copy: boolean, additive: boolean) {
+    const card = cards().find(c => c.id === id && c.host === host);
+    if (card && !additive && stackable(w.state.rules, node(id)?.kind) &&
+        !(session.selected.length > 1 && session.selected.includes(id))) {
+      if (!copy) w.pick(id, undefined, false, host);
+      target.setPointerCapture(pointer);
+      drag = { mode: "carry", pointer, id, host, copy, offset: { x: start.x - card.x, y: start.y - card.y },
+        button, start, client, view: camera() };
+      return;
+    }
+    if (additive) { w.pick(id, undefined, true); return; }
+    w.pick(id, start, false, host);
+    target.setPointerCapture(pointer);
+    drag = { mode: "move", pointer, id, button, start, client, view: camera() };
   }
   // Grabbing an arrow end lifts it: drop on a node to reconnect, on empty canvas to detach.
   function grab(e: PointerEvent, edge: Edge, end: "from" | "to") {
@@ -231,6 +258,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     if (!drag || drag.pointer !== e.pointerId) return;
     const dx = e.clientX - drag.client.x, dy = e.clientY - drag.client.y;
     if (drag.mode === "pan") {
+      if (drag.tap && Math.hypot(dx, dy) > 4) drag.tap = undefined;
       const v = drag.view, scale = svg.getScreenCTM()!.a;
       setCamera({ ...v, x: v.x - dx / scale, y: v.y - dy / scale });
     } else if (drag.mode === "area") {
@@ -272,6 +300,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       else if (moved) drop(e, drag.id, drag.host, !!drag.copy, drag.offset ?? { x: 0, y: 0 });
     }
     if (drag.clear && !moved && !cancel) w.send({ type: "clear" });
+    if (drag.tap && !moved && !cancel) w.pick(drag.tap, undefined, false, drag.host);
     if (drag.mode === "rewire" && drag.edge && drag.end && drag.id && moved && !cancel) {
       const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-node]");
       const { target, port } = destination(e, drag.id);
@@ -446,7 +475,7 @@ export function Graph(props: { edit: (id: string) => void }) {
                 onPointerLeave={() => setHovered(h => h === edge().id ? null : h)}
                 onClick={() => w.selectEdge(edge())}
                 onContextMenu={e => { e.preventDefault(); edgeMenu(e.clientX, e.clientY, edge()); }}
-                onPointerDown={e => holdPress(e, (x, y) => edgeMenu(x, y, edge()))}
+                onPointerDown={e => press(e, { hold: (x, y) => edgeMenu(x, y, edge()) })}
               >
                 <For each={paths(edge())} keyed={false}>
                   {line => <>
