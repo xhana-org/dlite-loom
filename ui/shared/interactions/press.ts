@@ -4,7 +4,7 @@
 // - 마우스·펜: THRESHOLD만큼 움직이면 start.
 // - 터치: HOLD_MS 동안 SLOP 안에 머물면 진동 뒤 start(잡힘). 그 전에 움직이면 손을 떼고 페이지 스크롤에 넘긴다.
 //   잡은 뒤 움직이지 않고 떼면 hold(길게 누르기 = 우클릭), 움직였다 떼면 놓기.
-// - Esc, 두 번째 손가락, pointercancel은 모두 취소.
+// - Esc, 두 번째 손가락, pointercancel은 모두 취소. 터치로 누르는 동안 브라우저의 contextmenu는 묻는다.
 
 export const PRESS = {
   holdMs: 380,
@@ -64,11 +64,11 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   }
   function onUp(ev: PointerEvent) {
     if (ev.pointerId !== pointerId) return;
-    const held = phase === "held";
-    finish(phase === "dragging");
-    if (!held || !h.hold) return;
-    swallowClick();
-    h.hold(x, y);
+    const held = phase === "held", dragged = phase === "dragging";
+    finish(dragged);
+    // 끌었거나 길게 누른 손은 탭이 아니다 — 뒤따르는 click이 행을 열거나 막 뜬 메뉴 항목을 누르지 않게 삼킨다.
+    if (dragged || held) swallowClick();
+    if (held) h.hold?.(x, y);
   }
   function onCancel(ev: PointerEvent) {
     if (ev.pointerId === pointerId) finish(false);
@@ -89,6 +89,11 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   function onSelect(ev: Event) {
     if (started) ev.preventDefault();
   }
+  function onMenu(ev: Event) {
+    // 터치 길게 누르기는 이 누르기의 것 — 브라우저가 같은 손가락으로 내는 contextmenu는 묻는다.
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
   function finish(commit: boolean) {
     if (phase === "done") return;
     phase = "done";
@@ -100,6 +105,7 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("touchmove", onTouchMove);
     window.removeEventListener("selectstart", onSelect, true);
+    if (touch) window.removeEventListener("contextmenu", onMenu, true);
     if (started) h.end?.(commit);
   }
 
@@ -110,10 +116,11 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("touchmove", onTouchMove, { passive: false });
   window.addEventListener("selectstart", onSelect, true);
+  if (touch) window.addEventListener("contextmenu", onMenu, true);
   return () => finish(false);
 }
 
-/** 길게 누른 뒤 뗀 손가락은 탭이 아니다 — 브라우저가 뒤이어 만드는 click 하나를 삼켜, 그 자리에 막 뜬 메뉴 항목이 눌리지 않게 한다. */
+/** 브라우저가 손을 뗀 뒤 만드는 click 하나를 삼킨다. 오지 않으면 잠시 뒤 거둔다. */
 function swallowClick() {
   const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); done(); };
   const done = () => { window.clearTimeout(timer); window.removeEventListener("click", swallow, true); };

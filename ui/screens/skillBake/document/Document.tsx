@@ -17,6 +17,7 @@ import { defaultBlocksFor } from "../state/blockTemplates";
 import { shown } from "../state/words";
 import { setting } from "../../../shared/state/settings";
 import { instructionLabel } from "../state/blocks";
+import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import * as css from "./Document.css";
 import { RoleModels } from "./RoleModels";
 
@@ -52,8 +53,6 @@ function Editor() {
   const entry = () => w.page?.kind === "Entry";
   const [result, setResult] = createSignal<Result | undefined>();
   const [error, setError] = createSignal("");
-  const [dragFrom, setDragFrom] = createSignal<number | undefined>();
-  const [dropAt, setDropAt] = createSignal<number | undefined>();
   let revision = 0;
 
   askWords();
@@ -74,51 +73,24 @@ function Editor() {
     return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind);
   });
 
-  /** Moves the block at `from` so it lands before the block now at `insertAt` (0…length). */
-  function moveTo(from: number, insertAt: number) {
-    const to = insertAt > from ? insertAt - 1 : insertAt;
-    if (to === from) return;
+  /** Moves the block at `from` to `to` (its index after the move) and keeps the handle focused. */
+  function place(from: number, to: number) {
+    if (from < 0 || to === from) return;
     const id = blocks()[from]?.id;
     w.moveBlock(from, to);
     queueMicrotask(() => document.querySelector<HTMLElement>(`[data-handle="${id}"]`)?.focus());
   }
 
-  function endDrag() {
-    setDragFrom(() => undefined);
-    setDropAt(() => undefined);
-  }
-
   /** A Notion-style block row: a six-dot handle to drag (or arrow-key) it, its fixed heading with a muted note, and its tools. */
   function Shell(props: { block: Block; index: number; label: string; icon: JSX.Element; head: JSX.Element; tools?: JSX.Element; children: JSX.Element }) {
-    let row: HTMLDivElement | undefined;
     return (
-      <div ref={row} class={css.block} role="group" aria-label={props.label}
-        data-dragging={dragFrom() === props.index ? "true" : undefined}
-        data-drop={dropAt() === props.index ? "before" : dropAt() === props.index + 1 && props.index === blocks().length - 1 ? "after" : undefined}
-        onDragOver={(e) => {
-          if (dragFrom() === undefined) return;
-          e.preventDefault();
-          const box = e.currentTarget.getBoundingClientRect();
-          setDropAt(() => props.index + (e.clientY > box.top + box.height / 2 ? 1 : 0));
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const from = dragFrom(), at = dropAt();
-          endDrag();
-          if (from !== undefined && at !== undefined) moveTo(from, at);
-        }}>
-        <button type="button" class={css.handle} draggable="true" data-handle={props.block.id}
+      <div class={css.block} role="group" aria-label={props.label} data-drag-id={props.block.id}>
+        <button type="button" class={css.handle} data-handle={props.block.id}
           aria-label={`${props.label} 블록 이동 (위·아래 화살표)`}
-          onDragStart={(e) => {
-            setDragFrom(() => props.index);
-            e.dataTransfer?.setData("text/plain", props.block.id);
-            if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-            if (row) e.dataTransfer?.setDragImage(row, 16, 16);
-          }}
-          onDragEnd={endDrag}
+          onPointerDown={(e) => dragSource(e, { kind: "docBlock", id: props.block.id })}
           onKeyDown={(e) => {
-            if (e.key === "ArrowUp" && props.index > 0) { e.preventDefault(); moveTo(props.index, props.index - 1); }
-            if (e.key === "ArrowDown" && props.index < blocks().length - 1) { e.preventDefault(); moveTo(props.index, props.index + 2); }
+            if (e.key === "ArrowUp" && props.index > 0) { e.preventDefault(); place(props.index, props.index - 1); }
+            if (e.key === "ArrowDown" && props.index < blocks().length - 1) { e.preventDefault(); place(props.index, props.index + 1); }
           }}>
           <GripVertical />
         </button>
@@ -186,7 +158,9 @@ function Editor() {
     </Show>
 
     <div hidden={preview()} class={css.paper}>
-      <div class={css.stack}>
+      <div class={css.stack} ref={(el) => dropZone(el, "docBlocks", {
+        onDrop: (item, at, ids) => place(ids.indexOf(item.id), at),
+      })}>
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>
             <input class={css.titleInput} aria-label="문서 제목" placeholder={hint("문서 제목")}

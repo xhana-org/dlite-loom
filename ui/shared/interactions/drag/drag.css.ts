@@ -19,12 +19,15 @@ globalStyle(`${reordering} > [data-drag-id][data-dragging]`, {
   position: "relative",
   zIndex: zIndex.above,
   opacity: 0.86,
-  boxShadow: shadow.float,
-  outline: `${stroke[1]} solid ${color.accent}`,
-  outlineOffset: space[1],
   transform: "translate3d(0, var(--drag-y, 0px), 0) scale(1.015)",
   transition: "none",
   pointerEvents: "none",
+});
+/** 묶음으로 끌릴 때 테두리·그림자는 첫 줄만(나머지 줄은 data-dragging="follow"). */
+globalStyle(`${reordering} > [data-drag-id][data-dragging=""]`, {
+  boxShadow: shadow.float,
+  outline: `${stroke[1]} solid ${color.accent}`,
+  outlineOffset: space[1],
 });
 globalStyle(`${reordering}, ${reordering} *`, {
   userSelect: "none",
