@@ -362,7 +362,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
             }
         : null,
     keys: (ctx) =>
-      ctx.view
+      ctx.view?.keys
         ? {
             id: "keys",
             title: "서명 키 보관",

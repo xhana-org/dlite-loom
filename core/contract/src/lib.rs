@@ -596,6 +596,9 @@ pub enum PushSent {
     Delivered,
     /// The push service says the subscription is gone (unsubscribed or expired); drop it.
     Gone,
+    /// The push service refused the signature (401, 403): the subscription was made for another
+    /// VAPID key, or the token itself was refused (a clock far off). Only the owner knows which.
+    Rejected,
     /// Never sent: the endpoint or its address is not one pushes may go to.
     Refused,
     /// Sent but not accepted, or the service could not be reached.
@@ -634,7 +637,9 @@ pub trait KeyStore {
     /// The key kept under `name`; `None` when none is kept yet.
     fn get(&self, name: &str) -> Result<Option<[u8; 32]>, &'static str>;
     fn set(&self, name: &str, key: &[u8; 32]) -> Result<(), &'static str>;
-    fn protection(&self) -> KeyProtection;
+    /// Where keys live, once a key was first used in this run; `None` before that (the store is
+    /// not touched until a key is needed).
+    fn protection(&self) -> Option<KeyProtection>;
 }
 
 /// How a client reached the host.

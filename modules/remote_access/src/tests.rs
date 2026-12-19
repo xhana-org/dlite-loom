@@ -40,8 +40,8 @@ impl KeyStore for Keys {
         self.0.lock().unwrap().insert(name.to_owned(), *key);
         Ok(())
     }
-    fn protection(&self) -> loom_contract::KeyProtection {
-        loom_contract::KeyProtection::File
+    fn protection(&self) -> Option<loom_contract::KeyProtection> {
+        Some(loom_contract::KeyProtection::File)
     }
 }
 
@@ -477,7 +477,7 @@ fn easy_connect_key_survives_a_restart_and_a_store_that_cannot_read_is_never_ove
     impl KeyStore for Locked {
         fn get(&self, _: &str) -> Result<Option<[u8; 32]>> { Err("KEY_STORE") }
         fn set(&self, _: &str, _: &[u8; 32]) -> Result<()> { panic!("a key that could not be read is replaced") }
-        fn protection(&self) -> loom_contract::KeyProtection { loom_contract::KeyProtection::Os }
+        fn protection(&self) -> Option<loom_contract::KeyProtection> { Some(loom_contract::KeyProtection::Os) }
     }
     let locked = Remote::new(FakeExposure::default(), Saved { easy: true, ..Saved::default() }, Arc::new(Locked));
     assert_eq!(locked.easy(), None);
@@ -493,7 +493,7 @@ fn easy_connect_picks_up_its_key_once_the_store_answers() {
             if self.0.load(std::sync::atomic::Ordering::SeqCst) { self.1.get(name) } else { Err("KEY_STORE") }
         }
         fn set(&self, name: &str, key: &[u8; 32]) -> Result<()> { self.1.set(name, key) }
-        fn protection(&self) -> loom_contract::KeyProtection { loom_contract::KeyProtection::Os }
+        fn protection(&self) -> Option<loom_contract::KeyProtection> { Some(loom_contract::KeyProtection::Os) }
     }
     let store = Arc::new(Later(false.into(), Keys::default()));
     store.1.set(EASY_KEY, &[5; 32]).unwrap();

@@ -23,6 +23,7 @@ const FAILED = "처리하지 못했어요. 잠시 뒤 다시 해 주세요.";
 const FAILURES: Record<string,string> = {
   NO_SITE: "웹 앱 주소가 없어요. Easy Connect의 웹 앱 주소를 적어 주세요.",
   SITE: "웹 앱 주소는 https://로 시작해야 해요.",
+  KEY_STORE: "이 컴퓨터의 키 저장소(자격 증명 관리자·키체인·키링)를 읽지 못했어요. 잠겨 있으면 풀고 다시 해 주세요.",
 };
 let clock: number|undefined;
 let stop: (()=>void)|undefined;

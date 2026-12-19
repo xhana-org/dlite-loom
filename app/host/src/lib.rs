@@ -237,7 +237,9 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_registry" | "model_keys" | "agent_chat"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
-        "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
+        "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
+        // A paired device about itself: what the desktop knows of it, and unpairing itself.
+        "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset"
@@ -411,7 +413,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
     let pushes: loom_push::Saved = data.access(Record::Push, loom_file::read_app_json).unwrap_or_default();
-    let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = Arc::new(os_keystore::OsKeystore::open(KEY_SERVICE, data.keys()));
+    let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = Arc::new(os_keystore::OsKeystore::new(KEY_SERVICE, data.keys()));
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();

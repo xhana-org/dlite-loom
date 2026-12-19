@@ -43,6 +43,10 @@ pub struct Subscription {
     pub p256dh: String,
     pub auth: String,
     pub added_ms: u64,
+    /// The public key (unpadded base64url) it was made for. A push service that refuses this
+    /// computer's signature for a subscription made for another key never takes it again.
+    #[serde(default)]
+    pub key: String,
 }
 
 impl Subscription {
@@ -139,7 +143,8 @@ impl<T: PushTransport> Push<T> {
     }
 
     /// The public key devices subscribe with (unpadded base64url). Makes the key the first time.
-    /// A key that cannot be read is an error, never a reason to make another.
+    /// A device asks for it only to subscribe, so this is the one place the key is made. A key
+    /// that cannot be read is an error, never a reason to make another.
     pub fn public_key(&self) -> Result<String> {
         let _one = lock(&self.making);
         let key = match self.keys.get(VAPID_KEY)? {
@@ -150,8 +155,11 @@ impl<T: PushTransport> Push<T> {
                 key
             }
         };
-        let public = self.transport.public_key(&key).ok_or("PUSH_KEY")?;
-        Ok(B64.encode(public))
+        self.public_of(&key)
+    }
+
+    fn public_of(&self, key: &[u8; 32]) -> Result<String> {
+        Ok(B64.encode(self.transport.public_key(key).ok_or("PUSH_KEY")?))
     }
 
     /// Keeps `owner`'s subscription (the same endpoint again replaces it). The newest
@@ -160,9 +168,8 @@ impl<T: PushTransport> Push<T> {
         if target.p256dh.len() > KEY_CHARS || target.auth.len() > KEY_CHARS || !self.transport.accepts(target) {
             return Err("PUSH_ENDPOINT");
         }
-        if !matches!(self.keys.get(VAPID_KEY), Ok(Some(_))) {
-            return Err("PUSH_KEY");
-        }
+        let key = self.keys.get(VAPID_KEY)?.ok_or("PUSH_KEY")?;
+        let public = self.public_of(&key)?;
         let mut saved = lock(&self.saved);
         let mut next = saved.clone();
         next.subscriptions.retain(|s| s.endpoint != target.endpoint);
@@ -172,6 +179,7 @@ impl<T: PushTransport> Push<T> {
             p256dh: target.p256dh.to_owned(),
             auth: target.auth.to_owned(),
             added_ms: now_ms,
+            key: public,
         });
         while next.subscriptions.iter().filter(|s| s.owner == owner).count() > PER_OWNER {
             let oldest = next.subscriptions.iter().position(|s| s.owner == owner).unwrap_or(0);
@@ -329,8 +337,15 @@ impl<T: PushTransport> Push<T> {
             let saved = lock(&self.saved);
             saved.subscriptions.iter().filter(|s| owner.is_none_or(|o| s.owner == o)).cloned().collect()
         };
+        // The key is read only to send, and off the async workers: a system store can wait on the user.
+        if targets.is_empty() {
+            return Ok(Report::default());
+        }
+        let keys = self.keys.clone();
+        let read = tokio::task::spawn_blocking(move || keys.get(VAPID_KEY)).await.map_err(|_| "KEY_STORE")?;
         // No key yet means nobody could subscribe; one that cannot be read is said, not skipped.
-        let Some(key) = self.keys.get(VAPID_KEY)? else { return Ok(Report::default()) };
+        let Some(key) = read? else { return Ok(Report::default()) };
+        let public = self.public_of(&key)?;
         let payload = serde_json::json!({ "kind": note.code() }).to_string();
         let mut report = Report::default();
         let mut gone = Vec::new();
@@ -341,6 +356,13 @@ impl<T: PushTransport> Push<T> {
                     report.gone += 1;
                     gone.push(target.endpoint.clone());
                 }
+                // Made for another key: it never works again. Made for this one: the refusal is
+                // about the signature, so the subscription stays.
+                PushSent::Rejected if target.key != public => {
+                    report.gone += 1;
+                    gone.push(target.endpoint.clone());
+                }
+                PushSent::Rejected => report.failed += 1,
                 PushSent::Refused | PushSent::Failed => report.failed += 1,
             }
         }

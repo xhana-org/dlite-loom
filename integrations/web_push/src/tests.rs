@@ -94,6 +94,8 @@ fn a_subscription_needs_real_keys() {
     assert_eq!(outcome(201), PushSent::Delivered);
     assert_eq!(outcome(410), PushSent::Gone);
     assert_eq!(outcome(404), PushSent::Gone);
+    assert_eq!(outcome(401), PushSent::Rejected);
+    assert_eq!(outcome(403), PushSent::Rejected);
     assert_eq!(outcome(301), PushSent::Failed);
     assert_eq!(outcome(429), PushSent::Failed);
 }

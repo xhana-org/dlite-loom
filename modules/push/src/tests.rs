@@ -51,8 +51,8 @@ impl KeyStore for Keys {
         lock(&self.kept).insert(name.to_owned(), *key);
         Ok(())
     }
-    fn protection(&self) -> loom_contract::KeyProtection {
-        loom_contract::KeyProtection::File
+    fn protection(&self) -> Option<loom_contract::KeyProtection> {
+        Some(loom_contract::KeyProtection::File)
     }
 }
 
@@ -233,4 +233,32 @@ async fn turns_and_waits_notify_by_the_users_settings() {
         assert_eq!(push.hear(SessionFact::TurnDone { role_notify }, saver!(saved)).await.unwrap(), Report::default());
     }
     assert_eq!(lock(&push.transport.sent).len(), 1);
+}
+
+#[tokio::test]
+async fn a_refused_signature_drops_only_subscriptions_made_for_another_key() {
+    let fake = Fake { answers: [("https://push.example/old", PushSent::Rejected), ("https://push.example/now", PushSent::Rejected)].into_iter().collect(), ..Fake::default() };
+    let old = Subscription { owner: "d1".into(), endpoint: "https://push.example/old".into(), p256dh: "p".into(), auth: "a".into(), added_ms: 0, key: "an older key".into() };
+    let push = Push::new(fake, "https://app.example/".into(), Saved { subscriptions: vec![old], ..Saved::default() }, Arc::new(Keys::default()));
+    let saved = RefCell::new(Saved::default());
+    push.public_key().unwrap();
+    push.subscribe("d1", target("https://push.example/now"), 0, saver!(saved)).unwrap();
+    let report = push.test(None, 0, saver!(saved)).await.unwrap();
+    assert_eq!(report, Report { delivered: 0, gone: 1, failed: 1 });
+    assert!(!push.subscribed("d1", "https://push.example/old"));
+    // Made for this key: the refusal is about the signature, and the subscription stays.
+    assert!(push.subscribed("d1", "https://push.example/now"));
+}
+
+#[tokio::test]
+async fn nothing_to_send_never_reads_the_key() {
+    struct Untouched;
+    impl KeyStore for Untouched {
+        fn get(&self, _: &str) -> Result<Option<[u8; 32]>> { panic!("read with nobody to send to") }
+        fn set(&self, _: &str, _: &[u8; 32]) -> Result<()> { panic!("made with nobody to send to") }
+        fn protection(&self) -> Option<loom_contract::KeyProtection> { None }
+    }
+    let push = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), Arc::new(Untouched));
+    assert_eq!(push.test(None, 0, |_| Ok(())).await.unwrap(), Report::default());
+    assert!(!push.subscribed("d1", "https://push.example/1"));
 }
