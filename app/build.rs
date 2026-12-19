@@ -2,9 +2,13 @@
 //! so the copy seated agents run is always the one this build made.
 use std::{env, fs, path::Path, process::Command};
 
+include!("src/commands.rs");
+
 fn main() {
     sidecar();
-    tauri_build::build()
+    let commands: &'static [&'static str] = &app_commands!(command_names);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands)))
+        .expect("tauri builds");
 }
 
 fn sidecar() {
