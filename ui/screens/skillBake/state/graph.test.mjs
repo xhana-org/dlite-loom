@@ -325,9 +325,8 @@ test("one shared skill node holds the documents, and each host reads the ones it
 
 test("independent script features can be attached and removed without losing siblings", () => {
   work.add("Skill");
-  work.register();
+  const [id] = work.registerFiles([{ path: "/tools/build.sh", exists: true, reference: false, reuse: null }]);
   flush();
-  const id = work.state.project.scripts.at(-1).id;
   work.addAction(id);
   work.addAction(id);
   flush();

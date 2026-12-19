@@ -183,10 +183,10 @@ scripts:
     args: "<버전>"
   reference: false
   id: "deploy"
-  path: "scripts/deploy.sh"
+  path: "/home/me/scripts/deploy.sh"
 ```
 
-- `id`, `path`는 필수다. `path`는 에이전트가 스크립트를 부르는 디스크 경로다. 룸은 스크립트 내용을 담지 않는다: 룸 파일은 공유되므로 코드는 각자의 디스크에만 있다. 앱은 위 순서대로 쓰고, `reference`는 `false`여도 쓴다.
+- `id`, `path`는 필수다. `path`는 에이전트가 스크립트를 부르는 디스크의 절대 경로다. 룸은 스크립트 내용을 담지 않는다: 룸 파일은 공유되므로 코드는 각자의 디스크에만 있다. 앱은 위 순서대로 쓰고, `reference`는 `false`여도 쓴다.
 - `actions`는 동작 목록이다. 동작마다 `id`, `name`, `flags`, `args`를 쓰고(비면 `""`), `command`, `notes`는 선택이다. 에이전트는 `path command flags args`로 부르라는 안내를 받는다.
 - `reference: true`면 실행하지 않고 읽기만 하는 참고 스크립트다. 이때는 `actions`를 쓰지 않는다.
 - 스크립트에 내용(`body`)을 쓰면 `SCRIPT_BODY`로 거부한다. 스크립트와 동작에 위에 없는 다른 필드를 쓰면 `FORMAT`.

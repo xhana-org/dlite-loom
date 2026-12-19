@@ -442,14 +442,6 @@ export const work = {
       }
     });
   },
-  register() {
-    set((s) => {
-      const id = String(++s.serial);
-      s.project.scripts.push({ id, path: "", actions: [] });
-      const library = s.project.nodes.find(n => n.id === s.session.document && n.kind === "Script");
-      if (library) library.stack.push({id:String(++s.serial),kind:"Script",value:id});
-    });
-  },
   addAction(scriptId: string) {
     set(s => {
       const script = s.project.scripts.find(x => x.id === scriptId);
@@ -495,12 +487,8 @@ export const work = {
       if (item) item.action = action || undefined;
     });
   },
-  script(id: string, path?: string) {
-    set((s) => {
-      if (path === undefined) return removeScript(s.project, id);
-      const item = s.project.scripts.find((x) => x.id === id);
-      if (item) item.path = path;
-    });
+  dropScript(id: string) {
+    set((s) => removeScript(s.project, id));
   },
   /** Sets the turnarounds worker seats get on a role-to-role edge, or of one role among themselves. */
   roundTrips(target: { edge: string } | { node: string }, turns: number) {

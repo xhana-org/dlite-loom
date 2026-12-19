@@ -68,7 +68,6 @@ export function Scripts() {
         <div class={css.row}>
           <strong class={css.grow}>스크립트 · 참조</strong>
           <Show when={native}><button onClick={() => void load()}>로컬 불러오기</button></Show>
-          <button onClick={() => w.register()}>＋ 사용자 스크립트</button>
         </div>
         <Show when={w.node?.kind === "Script"}>
           <span class={css.muted}>파일이나 기능을 선택한 뒤 대상 노드 위로 스크립트를 끌어 놓으세요.</span>
@@ -83,10 +82,10 @@ export function Scripts() {
               <div class={css.row}>
                 <ScriptChoice script={s().id}/>
                 <span class={css.muted}>{s().reference ? "참조" : "스크립트"} · {s().id}</span>
-                <input class={css.grow} data-field="path" aria-label="스크립트 경로" placeholder="디스크의 절대 경로" value={s().path} onInput={e => w.script(s().id,e.currentTarget.value)}/>
+                <span class={css.grow} data-tip={s().path}>{s().path}</span>
                 <button
                   aria-label="공용 등록 삭제"
-                  onClick={() => w.script(s().id)}
+                  onClick={() => w.dropScript(s().id)}
                 >
                   ×
                 </button>
