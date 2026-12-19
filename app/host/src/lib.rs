@@ -363,7 +363,8 @@ impl Running {
 }
 
 /// Loads settings.json (taking the usage view from quota-view.json, where it used to live,
-/// if settings.json has none) and tells every client about each change.
+/// if settings.json has none) and tells every client about each change. The agent registry reads
+/// where each agent runs from them, so it changes with them.
 fn wire_settings(core: &Arc<Core>) {
     let store = loom_policy::store();
     let data = core.data();
@@ -374,6 +375,7 @@ fn wire_settings(core: &Arc<Core>) {
     store.subscribe(move |_| {
         if let Some(core) = weak.upgrade() {
             core.publish("settings-changed", Access::Device(Scope::View), json!(loom_policy::store().view()));
+            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
         }
     });
 }

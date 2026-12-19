@@ -28,9 +28,9 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options}` | 시작 가능한 에이전트(`key·name·installed·install·custom`)와 에이전트별 마지막 설정 옵션(직접 입력 값 포함) |
+| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·installed·install·custom`, `installed`는 그 에이전트의 실행 위치 기준), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana open`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
-| `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영. 저장된 항목의 `runtime`(생략 = `native`, `wsl`)이 어댑터가 도는 곳 |
+| `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
 | `agent_start` | Manage | `{tab, agent, directory, settings:[{option, value}], seat:{preset, role, group}\|null}` → — | 탭에 새 세션. `directory`가 없거나 잘못되면 홈. `option`은 옵션 id 또는 종류(`model`·`thought_level`), 세션이 열린 직후 첫 프롬프트 전에 적용. `seat`(역할을 고른 경우)은 그룹(루트 에이전트 탭) 안에서 비어 있는 과일 이름 주소를 받는다(없으면 `FULL`) |
 | `agent_resume` | Manage | `{tab}` → bool | 재시작 후 저장된 세션 복원·종료된 에이전트 재연결. 외부 세션 재개 실패 시 `new_session` 표시 턴을 남기고 새 세션 |
@@ -91,7 +91,7 @@
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식). 설정이 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
 
 ### 3.7 원격 접근·푸시
 

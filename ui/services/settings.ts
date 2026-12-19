@@ -35,13 +35,15 @@ export type SettingValues = {
   "notifications.tzOffset": number;
   /** The permission mode each agent's sessions open in, by agent key: a value of that agent's own `mode` option; "" is the agent's own. */
   "agents.permissionMode": Record<string, string>;
+  /** Where each agent's adapter runs, by agent key: a runtime key (`native`, `wsl`); "" is native. */
+  "agents.runtime": Record<string, string>;
 };
 export type SettingKey = keyof SettingValues;
 export type CountRule = { key:SettingKey; kind:"count"; min:number; max:number; default:number };
 export type ToggleRule = { key:SettingKey; kind:"toggle"; default:boolean };
 export type ChoiceRule = { key:SettingKey; kind:"choice"; choices:string[]; default:string };
-/** A word per agent key. A save names only the agents it changes; the backend keeps the rest. */
-export type PerAgentRule = { key:SettingKey; kind:"perAgent"; default:Record<string, string> };
+/** A word per agent key: one of `choices`, any word when it is empty. A save names only the agents it changes; the backend keeps the rest. */
+export type PerAgentRule = { key:SettingKey; kind:"perAgent"; choices:string[]; default:Record<string, string> };
 export type SettingRule = CountRule|ToggleRule|ChoiceRule|PerAgentRule;
 export type SettingsView = {
   values:SettingValues;

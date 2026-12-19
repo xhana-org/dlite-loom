@@ -47,7 +47,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], notify: notify(), app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], runtimes: { agents: [], offered: ["native"] }, notify: notify(), app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -154,6 +154,27 @@ test("each installed agent picks the permission mode its sessions open in, from 
   // Modes not known yet: the value it has is still shown.
   assert.deepEqual(codex.options.map((o) => o.value), ["", "agent"]);
   // Before the backend's rules arrive there is no section.
+  assert.equal(section({ rules: [] }), undefined);
+});
+
+test("where each agent runs is picked from the runtimes this computer offers, native saved as empty", () => {
+  const saved = [];
+  const rule = { key: "agents.runtime", kind: "perAgent", choices: ["native", "wsl"], default: {} };
+  const agents = [{ key: "claude", name: "Claude" }, { key: "codex", name: "Codex" }];
+  const section = (over) => buildSettingsDialog(settings({
+    rules: [rule], runtimes: { agents, offered: ["native", "wsl"] }, values: { "agents.runtime": { codex: "wsl" } },
+    save: (key, value) => saved.push([key, value]), ...over,
+  })).sections.find((s) => s.id === "runtimes");
+  const [claude, codex] = section().items;
+  assert.equal(claude.kind, "choice");
+  assert.deepEqual(claude.options.map((o) => o.label), ["이 컴퓨터", "WSL"]);
+  assert.equal(claude.value, "native");
+  assert.equal(codex.value, "wsl");
+  claude.pick("wsl");
+  codex.pick("native");
+  assert.deepEqual(saved, [["agents.runtime", { claude: "wsl" }], ["agents.runtime", { codex: "" }]]);
+  // One runtime here, or no rules yet: nothing to pick.
+  assert.equal(section({ runtimes: { agents, offered: ["native"] } }), undefined);
   assert.equal(section({ rules: [] }), undefined);
 });
 
