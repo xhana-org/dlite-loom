@@ -10,6 +10,7 @@ import {
   type InstallWay,
 } from "../../shared/platform/install";
 import type { AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
+import { leave, remoteDevices, revokeDevice, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
 import { ensureRegistry, registry } from "../../shared/state/agentRegistry";
 import {
   pushSubscribed,
@@ -26,6 +27,10 @@ const [support, setSupport] = createSignal(pushSupport());
 const [busy, setBusy] = createSignal(false);
 const [result, setResult] = createSignal("");
 const [install, setInstall] = createSignal<InstallWay>({ kind: "none" });
+const [devices, setDevices] = createSignal<RemoteDevice[]>([]);
+let watchingDevices = false;
+/** Only the newest read lands: answers can come back in any order. */
+let deviceReads = 0;
 let watchingInstall = false;
 
 /** The mobile section's install row: the browser's own prompt, or steps to follow. */
@@ -121,6 +126,25 @@ async function testPush(desktop: boolean) {
   }
 }
 
+/** The desktop sees every paired device; a device sees itself. */
+async function readDevices(desktop: boolean) {
+  const read = ++deviceReads;
+  const list = await (desktop ? remoteDevices() : thisDevice().then((d) => (d ? [d] : []))).catch(() => []);
+  if (read === deviceReads) setDevices(() => list);
+}
+
+/** The desktop unpairs a device; a device unpairs itself and the host's close sends it back to pairing. */
+async function releaseDevice(desktop: boolean, id: string) {
+  setFailure(() => "");
+  try {
+    await (desktop ? revokeDevice(id) : leave());
+    if (desktop) void readDevices(true);
+  } catch {
+    // A device that left loses its link before the answer comes: that is the leave working.
+    if (currentStatus().link !== "revoked") setFailure(() => "기기를 해제하지 못했어요. 잠시 뒤 다시 해 주세요.");
+  }
+}
+
 /** Installed agents with the `mode` choices each one's sessions last reported. */
 function agentModes(): AgentModes[] {
   const known = registry();
@@ -151,6 +175,12 @@ export function openSettings() {
     }
   }
   const desktop = currentStatus().principal.kind === "local";
+  setDevices(() => []);
+  void readDevices(desktop);
+  if (desktop && !watchingDevices) {
+    watchingDevices = true;
+    watchRemote(() => void readDevices(true));
+  }
   openDialog("settings", () =>
     buildSettingsDialog({
       values: settingsView().values,
@@ -175,6 +205,7 @@ export function openSettings() {
         toggle: (on) => void togglePush(on),
         test: () => void testPush(desktop),
       },
+      devices: { desktop, list: devices(), release: (id) => void releaseDevice(desktop, id) },
       app: native ? null : appInstall(install()),
       close: () => closeDialog("settings"),
     }),

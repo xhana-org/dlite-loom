@@ -381,6 +381,16 @@ fn easy_link(core: &Core) -> Answer {
     ok(json!({ "url": url, "qr": qr, "expires_ms": ticket.expires_ms }))
 }
 
+/// Unpairs `device`, from the desktop or by itself: its connections end and its notifications stop.
+fn forget_device(core: &Core, device: &str) -> Answer {
+    core.remote.revoke(device, core.save_remote()).map_err(|e| json!(e))?;
+    core.disconnect(|_, principal| matches!(principal, Principal::Device { id, .. } if id == device));
+    // Not saved now is dropped at the next send, which keeps only devices still paired.
+    let _ = core.push.retain_owners(|owner| owner != device, core.save_push());
+    remote_changed(core);
+    ok(())
+}
+
 fn remote_changed(core: &Core) {
     core.publish("remote-changed", Access::Local, Value::Null);
 }
@@ -795,14 +805,15 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             remote_changed(core);
             ok(())
         }
-        "remote_revoke" => {
-            let device = args::<Revoke>(a)?.device;
-            core.remote.revoke(&device, core.save_remote()).map_err(|e| json!(e))?;
-            core.disconnect(|_, principal| matches!(principal, Principal::Device { id, .. } if *id == device));
-            // Not saved now is dropped at the next send, which keeps only devices still paired.
-            let _ = core.push.retain_owners(|owner| owner != device, core.save_push());
-            remote_changed(core);
-            ok(())
+        "remote_revoke" => forget_device(core, &args::<Revoke>(a)?.device),
+        // A paired device, about itself: what the desktop knows of it, and leaving.
+        "remote_device" => {
+            let Principal::Device { id, .. } = caller else { return Err(json!("UNKNOWN")) };
+            ok(core.remote.devices(now_ms()).into_iter().find(|d| d.id == *id))
+        }
+        "remote_leave" => {
+            let Principal::Device { id, .. } = caller else { return Err(json!("UNKNOWN")) };
+            forget_device(core, &id.clone())
         }
         "remote_easy_enable" => {
             core.remote.easy_enable(core.save_remote()).map_err(|e| json!(e))?;
@@ -911,6 +922,8 @@ mod tests {
         assert_eq!(crate::access("remote_set_scope"), Some(Access::Local));
         assert_eq!(crate::access("pair_claim"), Some(Access::Public));
         assert_eq!(crate::access("push_test"), Some(Access::Device(Scope::View)));
+        // A view-only device may still see itself and unpair itself.
+        assert_eq!(crate::access("remote_leave"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
         for native in ["import_project", "export_project", "run_script", "pick_script", "import_script",
             "import_documents", "inspect_files", "workspace_pick_folder", "save_window"] {

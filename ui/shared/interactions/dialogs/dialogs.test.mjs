@@ -48,9 +48,28 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], runtimes: { agents: [], offered: ["native"] }, notify: notify(), app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], runtimes: { agents: [], offered: ["native"] }, notify: notify(), devices: { desktop: false, list: [], release() {} }, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
+
+test("the desktop lists paired devices with their dates; a device sees and releases only itself", () => {
+  const released = [];
+  const phone = { id: "d1", name: "폰", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
+  const view = (desktop, list) => buildSettingsDialog(settings({ devices: { desktop, list, release: (id) => released.push(id) } }))
+    .sections.find((s) => s.id === "devices");
+  const desktop = view(true, [phone]);
+  assert.equal(desktop.title, "연결된 기기");
+  assert.equal(desktop.items[0].text, "처음 연결 2026-12-01 · 마지막 접속 2026-12-19");
+  assert.equal(desktop.items[1].label, "해제");
+  assert.equal(view(true, []).empty, "아직 등록된 기기가 없어요.");
+  const self = view(false, [phone]);
+  assert.equal(self.title, "이 기기");
+  assert.deepEqual(self.items.map((i) => i.label), ["폰", "연결 해제"]);
+  self.items[1].run();
+  assert.deepEqual(released, ["d1"]);
+  // A device that is no longer paired shows no section at all.
+  assert.equal(view(false, []), undefined);
+});
 
 test("the screen's table and the backend's KEYS name the same keys with the same kinds", () => {
   const source = readFileSync(new URL("../../../../core/policy/src/lib.rs", import.meta.url), "utf8");

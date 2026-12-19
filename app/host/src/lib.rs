@@ -238,6 +238,8 @@ pub fn access(name: &str) -> Option<Access> {
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
+        // A paired device about itself: what the desktop knows of it, and unpairing itself.
+        "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset"

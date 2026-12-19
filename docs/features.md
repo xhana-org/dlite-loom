@@ -97,6 +97,7 @@
 
 * **페어링(Public):** `pair_claim {code, name}`, `pair_collect`.
 * **데스크톱 전용(Local):** `remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve {request, scope}`·`remote_deny {request}`·`remote_devices`·`remote_set_scope {device, scope}`·`remote_revoke {device}`·`remote_easy_enable`·`remote_easy_disable`·`remote_easy_link`·`remote_easy_site`.
+* **등록 기기 자신(View):** `remote_device`(데스크톱이 아는 이 기기: 이름·처음 연결·마지막 접속), `remote_leave`(이 기기 등록 해제, 끊기면 등록 화면으로). 설정 창 "연결된 기기"(데스크톱: 기기마다 이름·처음 연결·마지막 접속 날짜와 해제)·"이 기기"(기기: 이름과 연결 해제)가 이 둘과 `remote_devices`·`remote_revoke`를 쓴다.
 * **푸시(View, 본인 기기):** `push_key`(구독할 때만, 처음이면 VAPID 키를 만듦)·`push_subscribed {endpoint}`(키를 건드리지 않음)·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_resets`·`push_schedule_reset {at_s}`·`push_forget_reset {at_s}`: 사용자가 받기로 한 리셋 알림 시각 목록(사용량 창의 "초기화 알림 받기", 한도에 걸린 채팅의 "리셋 알림 받기"가 같은 목록). 그 시각에 한 번, 자동 리셋 알림 토글이 꺼져 있어도 보내며, 재시작해도 남는다(앱이 꺼진 동안 지난 시각은 버림). 시각은 지금부터 8일 안만(`PUSH_TIME`). 자동 알림은 세션 사실로 백엔드가 보낸다: `Limited` → 해제 시각에 한도 리셋, `TurnDone` → 작업 완료(`notifyDone` 역할만, 좌석 없는 세션은 항상), `WaitingOnUser` → 응답 대기. 각각 `notifications.quotaReset`·`taskComplete`·`waitingOnUser` 토글과 방해 금지 시간을 따르고, 페이로드는 코드(`quota_reset`·`task_complete`·`waiting`)뿐이다.
 
 ### 3.8 에이전트 간 통신 — `xhana` (Agent)

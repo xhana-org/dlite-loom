@@ -1,6 +1,7 @@
 import { call, listen, type Scope } from "./host";
 
-// Remote access, from the desktop window only (the host refuses these to devices).
+// Remote access, from the desktop window only (the host refuses these to devices), except
+// `thisDevice` and `leave`, which a paired device asks about itself.
 
 export type RemoteStatus = { enabled:boolean; host:string|null; problem:string|null; detail:string|null };
 /** Easy Connect: on or off, the site its links open (the user's own, else the build's) and relays connected. */
@@ -28,6 +29,10 @@ export const approveDevice = (request:string, scope:Scope) => call<RemoteDevice>
 export const denyDevice = (request:string) => call<null>("remote_deny",{request});
 export const remoteDevices = () => call<RemoteDevice[]>("remote_devices");
 export const revokeDevice = (device:string) => call<null>("remote_revoke",{device});
+/** This paired device as the desktop knows it (null when it is no longer paired). */
+export const thisDevice = () => call<RemoteDevice|null>("remote_device");
+/** Unpairs this device: the desktop ends its connections, and it goes back to pairing. */
+export const leave = () => call<null>("remote_leave");
 /** Changes what a paired device may do; its open connections sign in again with it. */
 export const setDeviceScope = (device:string, scope:Scope) => call<null>("remote_set_scope",{device,scope});
 /** Anything about remote access changed (toggle, a claim, an approval, a revoke). */

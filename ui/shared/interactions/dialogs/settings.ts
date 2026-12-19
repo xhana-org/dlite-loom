@@ -20,6 +20,7 @@ export interface SettingsDialogContext {
   /** 실행 위치를 고를 에이전트들(전부)과 이 컴퓨터가 띄울 수 있는 실행 위치 키. */
   runtimes: AgentRuntimes;
   notify: NotifyContext;
+  devices: DevicesContext;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
   app: AppInstallContext | null;
   close: () => void;
@@ -70,7 +71,43 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile";
+export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile" | "devices";
+
+/** 연결된 기기 칸 문맥. 데스크톱 창은 등록된 기기 모두, 기기는 자기 자신만 본다. */
+export interface DevicesContext {
+  desktop: boolean;
+  /** 데스크톱: 등록된 기기들. 기기: 자기 하나(아직 모르면 빈 목록). */
+  list: readonly { id: string; name: string; created_ms: number; last_seen_ms: number }[];
+  /** 데스크톱이 그 기기를, 기기가 자기를 해제한다. */
+  release: (id: string) => void;
+}
+
+/** 이 컴퓨터 시계로 그날(YYYY-MM-DD). */
+const day = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** 기기마다 이름 한 줄과 해제 버튼: 데스크톱은 처음 연결·마지막 접속(로그인) 날짜를 함께, 기기는 연결 해제만. */
+function deviceItems(d: DevicesContext): DialogItem[] {
+  return d.list.flatMap((device): DialogItem[] => [
+    {
+      kind: "note",
+      id: `device:${device.id}`,
+      label: device.name || "이름 없는 기기",
+      text: d.desktop ? `처음 연결 ${day(device.created_ms)} · 마지막 접속 ${day(device.last_seen_ms)}` : "이 기기",
+    },
+    {
+      kind: "button",
+      id: `release:${device.id}`,
+      label: d.desktop ? "해제" : "연결 해제",
+      run: () => d.release(device.id),
+      title: d.desktop
+        ? "이 기기의 등록을 해제해요. 다시 쓰려면 새로 등록해야 해요."
+        : "이 기기의 등록을 해제하고 등록 화면으로 돌아가요.",
+    },
+  ]);
+}
 
 /** 에이전트들(각자 지금 실행 위치)과, 이 컴퓨터가 에이전트를 띄울 수 있는 실행 위치(계약의 키, 하나뿐이면 고를 것이 없다). */
 export interface AgentRuntimes {
@@ -268,6 +305,13 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
         ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }
         : null,
     notify: (ctx) => groupSection("notify", ctx, notifyItems(ctx.notify)),
+    devices: (ctx) => ({
+      id: "devices",
+      title: ctx.devices.desktop ? "연결된 기기" : "이 기기",
+      icon: "mobile",
+      items: deviceItems(ctx.devices),
+      empty: ctx.devices.desktop ? "아직 등록된 기기가 없어요." : undefined,
+    }),
   },
   status: (ctx) => ctx.failure || undefined,
 };
