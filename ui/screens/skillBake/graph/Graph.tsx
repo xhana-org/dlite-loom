@@ -168,7 +168,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     if (id && card && !link && e.button === 0 && !e.shiftKey && stackable(w.state.rules,node(id)?.kind) &&
         !(session.selected.length > 1 && session.selected.includes(id))) {
       const copy = e.ctrlKey || e.metaKey;
-      if (!copy) w.pick(id);
+      if (!copy) w.pick(id, undefined, false, host);
       (e.currentTarget as Element).setPointerCapture(e.pointerId);
       drag = { mode: "carry", pointer: e.pointerId, id, host, copy, offset: { x: start.x - card.x, y: start.y - card.y },
         button: e.button, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
@@ -180,7 +180,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     } else if (id && additive) {
       w.pick(id, undefined, true);
       return;
-    } else if (id) w.pick(id, start);
+    } else if (id) w.pick(id, start, false, host);
     if (e.button === 1) e.preventDefault();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     // A press on the connection ring starts from the port nearest to it.

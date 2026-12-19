@@ -297,6 +297,12 @@ test("one shared skill node holds the documents, and each host reads the ones it
   assert.ok(work.dock(skill, undefined, "lead", false, { x: 0, y: 0 }));
   flush();
   assert.deepEqual(host("lead").picks, [first], "a new host reads every document");
+  work.pick(skill, undefined, false, "lead");
+  flush();
+  assert.equal(work.state.session.host, "lead", "a card picked under a host opens that host's picks");
+  work.send({ type: "select", id: "worker" });
+  flush();
+  assert.equal(work.state.session.host, undefined);
   work.send({ type: "select", id: skill });
   work.addDoc();
   flush();

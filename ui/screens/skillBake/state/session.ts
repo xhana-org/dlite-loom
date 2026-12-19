@@ -4,6 +4,8 @@ export type Session = {
   document: string;
   /** The shared skill document open in the editor; it counts only while that shared skill is the document. */
   page?: string;
+  /** The host whose card of the document was picked, for a node stacked on several. */
+  host?: string;
   selected: string[];
   edge?: string;
   mode: "edit" | "preview";
@@ -14,7 +16,7 @@ export type Session = {
 };
 
 export type Event =
-  | { type: "select"; id: string }
+  | { type: "select"; id: string; host?: string }
   | { type: "page"; id: string }
   | { type: "edge"; id: string; source: string }
   | { type: "area"; ids: string[] }
@@ -31,6 +33,7 @@ export function transition(s: Session, e: Event) {
       break;
     case "select":
     case "edge":
+      s.host = e.type === "select" ? e.host : undefined;
       s.document = e.type === "edge" ? e.source : e.id;
       s.selected = e.type === "edge" || !e.id ? [] : [e.id];
       s.edge = e.type === "edge" ? e.id : undefined;

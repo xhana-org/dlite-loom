@@ -260,7 +260,7 @@
 | --- | --- |
 | `SkillBake.tsx` · `Divider.tsx` | 스킬 베이크 편집 화면 조립(그래프·속성·문서 분할), 패널 크기 조절. 프리셋 저장 상태·스킬 내보내기·새 파이프라인·`.loom` 사본은 그래프 툴바의 `graph/PresetTools.tsx`. 새 파이프라인·`.loom` 가져오기는 현재 프리셋을 먼저 저장한 뒤 항상 새 프리셋(새 키)으로 열고, 열린 키는 기기별로 기억한다. 저장이 스키마 검증에 걸리면 위치와 함께 알리고 열지 않는다 |
 | `graph/Graph.tsx` · `Card.tsx` · `ports.ts` | 휠·핀치 확대, 다중 선택·이동, 스킬·모델·스크립트 쌓기/복사/공유 및 하위 스택 배치, 포트·곡선 연결·역할 간 평행 양방향 화살표·재연결, 네이티브 드롭 대상 선택 |
-| `inspector/Inspector.tsx` · `MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` · `Scripts.tsx` · `SharedDocs.tsx` | 노드 이름·형식, 역할 통신 언어·포맷·경로, 속성, 스크립트 등록·로컬 실행, 공용 스킬 문서 목록과 호스트별 읽기 체크(이름을 누르면 편집기에 열림) |
+| `inspector/Inspector.tsx` · `MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` · `Scripts.tsx` · `SharedDocs.tsx` | 노드 이름·형식, 역할 통신 언어·포맷·경로, 속성, 스크립트 등록·로컬 실행, 공용 스킬 문서 목록(역할 밑 카드에서 열면 그 역할이 읽을지만 켜고 끔, 이름을 누르면 편집기에 열림, 앱이 싣고 온 문서는 지울 수 없음) |
 | `document/Document.tsx` · `Code.tsx` · `RoleModels.tsx` | 제목·설명·단락 편집(노드, 또는 공용 스킬에서 연 문서), 블록뷰/미리보기, 원문·EN 보기 전환(EN에서는 번역을 씀), 코드 강조, 모델 노드(모델 창 체크로 키 추가, 키별 메모, 제공하는 에이전트가 없는 키는 흐리게) |
 | `state/workspaceStore.ts` · `graph.ts` · `session.ts` · `blocks.ts` · `words.ts` · `layout.ts` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, `.loom` 번역 맵 ↔ 편집기 문구 변환, 프리셋·좌표 복원. 기본 파이프라인은 `default_preset`으로 한 번 읽는다 |
 | `exportDialog/ExportDialog.tsx` · `target.ts` | 내보내기 사전 진단, 편집 대상 이동, 내보내기 결과 표시 |
