@@ -2,24 +2,19 @@ import { responsive } from "../tokens/responsive";
 import { createSignal } from "solid-js";
 import { loadSettings, onSettingsChanged, saveSettings, type SettingKey, type SettingValues, type SettingsView } from "../../services/settings";
 
-const localTzOffset = () => Math.max(0, Math.min(1560, -new Date().getTimezoneOffset() + 720));
-/** Values until the host answers. No limits: those come only from the host. */
-const PREVIEW:SettingsView = { values:{"language":"ko","appearance.textSize":1,"appearance.highContrast":false,"appearance.reduceMotion":false,"chat.historyLines":20000,"chat.showInputTokens":true,"chat.showOutputTokens":true,"chat.showCacheHit":true,"chat.showTimestamp":false,"chat.foldThought":true,"chat.foldRead":true,"chat.foldSearch":true,"chat.foldEdit":true,"chat.foldExecute":true,"chat.foldOther":true,"links.webInBrowser":false,"usage.showUsed":false,"usage.autoPoll":true,"usage.activePollMinutes":2,"usage.idlePollMinutes":20,"terminal.rows":70,"terminal.fontSize":14,"terminal.lineHeight":160,"notifications.quotaReset":true,"notifications.taskComplete":false,"notifications.waitingOnUser":true,"notifications.quietHours":false,"notifications.quietStart":1320,"notifications.quietEnd":480,"notifications.tzOffset":localTzOffset(),"agents.permissionMode":{antigravity:"auto"},"agents.runtime":{}}, keys:[], problem:null };
-const [view,setView] = createSignal<SettingsView>(PREVIEW);
-let started = false;
+/** Set before the main shell mounts: the app waits for `startSettings`, so every reader sees the host's values. */
+const [view,setView] = createSignal<SettingsView>(undefined as never);
+let ready: Promise<void> | null = null;
 
-/** Reads settings once and follows every later change (from this window's saves or the backend). */
-export function startSettings() {
-  if(started)return;
-  started = true;
-  loadSettings().then(next=>{
-    setView(()=>next);
-    const tz = localTzOffset();
-    if(next.values["notifications.tzOffset"] !== tz){
-      saveSettings({"notifications.tzOffset":tz}).then(saved=>setView(()=>saved)).catch(()=>{});
-    }
-  }).catch(console.error);
-  void onSettingsChanged(next=>setView(()=>next));
+/** Reads settings once (again while the host is unreachable) and follows every later change;
+ * resolves once the host's values are in. */
+export function startSettings(): Promise<void> {
+  ready ??= new Promise(resolve => {
+    void onSettingsChanged(next=>{ setView(()=>next); resolve(); });
+    const load = () => loadSettings().then(next=>{ setView(()=>next); resolve(); }, ()=>setTimeout(load, 1000));
+    load();
+  });
+  return ready;
 }
 
 export const settingsView = view;

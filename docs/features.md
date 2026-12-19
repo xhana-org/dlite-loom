@@ -97,7 +97,7 @@
 
 * **페어링(Public):** `pair_claim {code, name}`, `pair_collect`.
 * **데스크톱 전용(Local):** `remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve {request, scope}`·`remote_deny {request}`·`remote_devices`·`remote_set_scope {device, scope}`·`remote_revoke {device}`·`remote_easy_enable`·`remote_easy_disable`·`remote_easy_link`·`remote_easy_site`.
-* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_schedule_reset {at_s}`: 사용자가 요청한 리셋 알림 한 번(자동 리셋 알림 토글이 꺼져 있어도 보냄). 자동 알림은 세션 사실로 백엔드가 보낸다: `Limited` → 해제 시각에 한도 리셋, `TurnDone` → 작업 완료(`notifyDone` 역할만, 좌석 없는 세션은 항상), `WaitingOnUser` → 응답 대기. 각각 `notifications.quotaReset`·`taskComplete`·`waitingOnUser` 토글과 방해 금지 시간을 따르고, 페이로드는 코드(`quota_reset`·`task_complete`·`waiting`)뿐이다.
+* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_resets`·`push_schedule_reset {at_s}`·`push_forget_reset {at_s}`: 사용자가 받기로 한 리셋 알림 시각 목록(사용량 창의 "초기화 알림 받기", 한도에 걸린 채팅의 "리셋 알림 받기"가 같은 목록). 그 시각에 한 번, 자동 리셋 알림 토글이 꺼져 있어도 보내며, 재시작해도 남는다. 자동 알림은 세션 사실로 백엔드가 보낸다: `Limited` → 해제 시각에 한도 리셋, `TurnDone` → 작업 완료(`notifyDone` 역할만, 좌석 없는 세션은 항상), `WaitingOnUser` → 응답 대기. 각각 `notifications.quotaReset`·`taskComplete`·`waitingOnUser` 토글과 방해 금지 시간을 따르고, 페이로드는 코드(`quota_reset`·`task_complete`·`waiting`)뿐이다.
 
 ### 3.8 에이전트 간 통신 — `xhana` (Agent)
 
@@ -132,6 +132,7 @@
 | `terminal-wake` | 탭 | View | 휴면 중인 터미널 탭에 새 출력 |
 | `workspaces-changed` · `layouts-changed` · `presets-changed` | 리비전 | View | 저장된 배치·레이아웃·프리셋 변경 |
 | `settings-changed` | 설정 뷰 | View | 설정 변경 |
+| `push-resets-changed` | 리셋 알림 시각 목록 | View | 받기로 한 리셋 알림이 추가·삭제되거나 보내짐 |
 | `agent-registry-changed` | — | View | 에이전트 목록이 바뀜(시작 시 옵션 확인, 사용자 어댑터, 설정의 실행 위치) |
 | `remote-changed` | — | Local | 원격 접근 상태 변경 |
 
@@ -141,7 +142,7 @@
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `quota-view.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(VAPID 키·구독·받기로 한 리셋 알림 시각). 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 

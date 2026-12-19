@@ -104,7 +104,6 @@ pub const NOTIFICATIONS_WAITING_ON_USER: &str = "notifications.waitingOnUser";
 pub const NOTIFICATIONS_QUIET_HOURS: &str = "notifications.quietHours";
 pub const NOTIFICATIONS_QUIET_START: &str = "notifications.quietStart";
 pub const NOTIFICATIONS_QUIET_END: &str = "notifications.quietEnd";
-pub const NOTIFICATIONS_TZ_OFFSET: &str = "notifications.tzOffset";
 
 pub const KEYS: &[Key] = &[
     Key { key: LANGUAGE, kind: Kind::Choice { choices: &["ko", "en"], default: "ko" } },
@@ -140,16 +139,13 @@ pub const KEYS: &[Key] = &[
     Key { key: NOTIFICATIONS_QUIET_HOURS, kind: Kind::Toggle { default: false } },
     Key { key: NOTIFICATIONS_QUIET_START, kind: Kind::Count { min: 0, max: 1439, default: 1320 } },
     Key { key: NOTIFICATIONS_QUIET_END, kind: Kind::Count { min: 0, max: 1439, default: 480 } },
-    Key { key: NOTIFICATIONS_TZ_OFFSET, kind: Kind::Count { min: 0, max: 1560, default: 720 } },
 ];
 
-/// True when `unix_secs` falls inside the user's configured quiet hours (local time, minute precision).
-pub fn is_quiet(settings: NotificationSettings, unix_secs: i64) -> bool {
+/// True when `minute` (from midnight on the host's clock) falls inside the user's quiet hours.
+pub fn is_quiet(settings: NotificationSettings, minute: u32) -> bool {
     if !settings.quiet_hours || settings.quiet_start == settings.quiet_end {
         return false;
     }
-    let offset_s = (settings.tz_offset as i64 - 720) * 60;
-    let minute = ((unix_secs + offset_s).rem_euclid(86_400) / 60) as u32;
     if settings.quiet_start < settings.quiet_end {
         minute >= settings.quiet_start && minute < settings.quiet_end
     } else {
@@ -294,7 +290,6 @@ fn typed(values: &Map<String, Value>) -> Settings {
             quiet_hours: toggle(values, NOTIFICATIONS_QUIET_HOURS),
             quiet_start: count(values, NOTIFICATIONS_QUIET_START),
             quiet_end: count(values, NOTIFICATIONS_QUIET_END),
-            tz_offset: count(values, NOTIFICATIONS_TZ_OFFSET),
         },
     }
 }
@@ -356,21 +351,13 @@ impl Default for Store {
 }
 
 impl Store {
-    /// Takes the file's content (`Value::Null` when there is no file yet). `older` fills keys the
-    /// file doesn't have from preferences that used to live in their own files; they are written
-    /// on the next save. Notifies subscribers.
-    pub fn load(&self, file: Result<Value, &'static str>, older: impl IntoIterator<Item = (&'static str, Value)>) {
+    /// Takes the file's content (`Value::Null` when there is no file yet). Notifies subscribers.
+    pub fn load(&self, file: Result<Value, &'static str>) {
         let (mut document, problem) = match file {
             Ok(document) => (document, None),
             Err(problem) => (Value::Null, Some(problem)),
         };
         migrate(&mut document);
-        for (key, value) in older {
-            let known = find(key).and_then(|k| check(k, &value));
-            if let Some(value) = known.filter(|_| document.pointer(&pointer(key)).is_none()) {
-                place(&mut document, key, value);
-            }
-        }
         let settings = read(&document);
         *self.state.lock().unwrap() = State { document, settings, problem };
         self.notify(settings);
@@ -501,7 +488,7 @@ mod tests {
     #[test]
     fn edit_keeps_unknown_keys_and_writes_nested() {
         let store = Store::default();
-        store.load(Ok(json!({"version": 1, "chat": {"historyLines": 800, "later": true}, "theme": "x"})), []);
+        store.load(Ok(json!({"version": 1, "chat": {"historyLines": 800, "later": true}, "theme": "x"})));
         let mut written = Value::Null;
         let view = store
             .edit(changes(json!({"chat.historyLines": 9000, "usage.showUsed": true})), |doc| {
@@ -541,23 +528,15 @@ mod tests {
         assert_eq!(seen.load(Ordering::SeqCst), 20_000);
         store.edit(changes(json!({"chat.historyLines": 1234})), |_| Ok::<_, &str>(())).unwrap();
         assert_eq!(seen.load(Ordering::SeqCst), 1_234);
-        store.load(Ok(json!({"chat": {"historyLines": 600}})), []);
+        store.load(Ok(json!({"chat": {"historyLines": 600}})));
         assert_eq!(seen.load(Ordering::SeqCst), 600);
     }
 
-    #[test]
-    fn older_files_fill_only_missing_keys() {
-        let store = Store::default();
-        store.load(Ok(Value::Null), [(USAGE_SHOW_USED, Value::Bool(true))]);
-        assert!(store.current().usage.show_used);
-        store.load(Ok(json!({"usage": {"showUsed": false}})), [(USAGE_SHOW_USED, Value::Bool(true))]);
-        assert!(!store.current().usage.show_used);
-    }
 
     #[test]
     fn broken_file_reports_and_uses_defaults() {
         let store = Store::default();
-        store.load(Err("FORMAT"), []);
+        store.load(Err("FORMAT"));
         assert_eq!(store.view().problem, Some("FORMAT"));
         assert_eq!(store.current(), defaults());
         store.edit(changes(json!({"usage.showUsed": true})), |_| Ok::<_, &str>(())).unwrap();
@@ -569,7 +548,7 @@ mod tests {
         let store = Store::default();
         assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
         assert_eq!(store.permission_mode("claude"), None);
-        store.load(Ok(json!({"agents": {"permissionMode": {"codex": "agent-full-access"}}})), []);
+        store.load(Ok(json!({"agents": {"permissionMode": {"codex": "agent-full-access"}}})));
         assert_eq!(store.permission_mode("antigravity").as_deref(), Some("auto"));
         assert_eq!(store.permission_mode("codex").as_deref(), Some("agent-full-access"));
         let mut written = Value::Null;
@@ -595,9 +574,19 @@ mod tests {
     }
 
     #[test]
+    fn quiet_hours_are_minutes_on_the_host_clock_and_may_cross_midnight() {
+        let night = NotificationSettings { quiet_hours: true, ..defaults().notifications };
+        assert!(is_quiet(night, 23 * 60) && is_quiet(night, 7 * 60 + 59));
+        assert!(!is_quiet(night, 8 * 60) && !is_quiet(night, 21 * 60 + 59));
+        let day = NotificationSettings { quiet_start: 9 * 60, quiet_end: 17 * 60, ..night };
+        assert!(is_quiet(day, 12 * 60) && !is_quiet(day, 17 * 60));
+        assert!(!is_quiet(NotificationSettings { quiet_hours: false, ..day }, 12 * 60));
+    }
+
+    #[test]
     fn newer_version_is_kept() {
         let store = Store::default();
-        store.load(Ok(json!({"version": 7})), []);
+        store.load(Ok(json!({"version": 7})));
         let mut written = Value::Null;
         store.edit(changes(json!({"usage.showUsed": true})), |doc| { written = doc.clone(); Ok::<_, &str>(()) }).unwrap();
         assert_eq!(written["version"], 7);

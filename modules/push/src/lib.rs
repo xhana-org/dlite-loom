@@ -15,6 +15,8 @@ pub const PER_OWNER: usize = 4;
 pub const TESTS_PER_MINUTE: usize = 6;
 /// How long a push service may hold a notification for a device that is offline.
 pub const TTL_S: u32 = 60 * 60;
+/// Quota resets the user can ask to hear about at once.
+pub const MAX_RESETS: usize = 32;
 const KEY_CHARS: usize = 128;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -26,6 +28,8 @@ pub struct Saved {
     /// This computer's VAPID signing key (unpadded base64url), made on first use.
     pub vapid: String,
     pub subscriptions: Vec<Subscription>,
+    /// Quota resets the user asked to hear about (Unix seconds, ascending), each until it goes.
+    pub resets: Vec<i64>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -65,13 +69,6 @@ impl Note {
     }
 }
 
-/// Why a notification goes: the user's settings want such notes, or the user asked for this one.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Wanted {
-    BySetting,
-    Asked,
-}
-
 /// How a send went, per subscription.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize)]
 pub struct Report {
@@ -88,11 +85,18 @@ pub struct Push<T> {
     saved: Mutex<Saved>,
     tests: Mutex<VecDeque<u64>>,
     /// Notifications waiting for their time: one per note and time, however often it was asked.
+    /// Whether the user asked for a quota reset is read from [`Saved::resets`] when its time comes.
     waiting: Mutex<HashSet<(Note, i64)>>,
 }
 
 fn now_s() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Minutes from midnight on this computer's clock: what quiet hours are set in.
+fn local_minute() -> u32 {
+    use chrono::Timelike;
+    chrono::Local::now().num_seconds_from_midnight() / 60
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -203,23 +207,56 @@ impl<T: PushTransport> Push<T> {
     /// task-complete one now, and a wait on the user a waiting one now.
     pub async fn hear(&self, fact: SessionFact, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
         match fact {
-            SessionFact::Limited { resets_at } => self.at(Note::QuotaReset, resets_at, Wanted::BySetting, save).await,
+            SessionFact::Limited { resets_at } => self.at(Note::QuotaReset, resets_at, save).await,
             // A seat's role decides with its `notifyDone`; a seatless session leaves it to the setting.
             SessionFact::TurnDone { role_notify: Some(false) } => Ok(Report::default()),
-            SessionFact::TurnDone { .. } => self.at(Note::TaskComplete, now_s(), Wanted::BySetting, save).await,
-            SessionFact::WaitingOnUser => self.at(Note::Waiting, now_s(), Wanted::BySetting, save).await,
+            SessionFact::TurnDone { .. } => self.at(Note::TaskComplete, now_s(), save).await,
+            SessionFact::WaitingOnUser => self.at(Note::Waiting, now_s(), save).await,
         }
     }
 
-    /// `note` at `at_s`, because the user asked for this one: its toggle does not stop it.
-    pub async fn remind_at(&self, note: Note, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
-        self.at(note, at_s, Wanted::Asked, save).await
+    /// The quota resets the user asked to hear about.
+    pub fn resets(&self) -> Vec<i64> {
+        lock(&self.saved).resets.clone()
+    }
+
+    /// Keeps the user's ask to hear about the quota reset at `at_s`, which its toggle does not stop.
+    /// [`Push::reset_at`] then waits for it.
+    pub fn ask_reset(&self, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<()> {
+        let mut saved = lock(&self.saved);
+        let Err(i) = saved.resets.binary_search(&at_s) else { return Ok(()) };
+        if saved.resets.len() >= MAX_RESETS {
+            return Err("PUSH_FULL");
+        }
+        let mut next = saved.clone();
+        next.resets.insert(i, at_s);
+        save(&next)?;
+        *saved = next;
+        Ok(())
+    }
+
+    /// Waits for the quota reset at `at_s` and sends it if the user asked for it or the settings
+    /// want it. The app waits again for each saved ask when it starts.
+    pub async fn reset_at(&self, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+        self.at(Note::QuotaReset, at_s, save).await
+    }
+
+    /// Drops the user's ask for the quota reset at `at_s`; whether there was one. A reset the
+    /// settings want still goes.
+    pub fn forget_reset(&self, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<bool> {
+        let mut saved = lock(&self.saved);
+        let Ok(i) = saved.resets.binary_search(&at_s) else { return Ok(false) };
+        let mut next = saved.clone();
+        next.resets.remove(i);
+        save(&next)?;
+        *saved = next;
+        Ok(true)
     }
 
     /// Sends `note` at `at_s` (Unix seconds; at once when it has passed) to every device, by the
-    /// rules that hold then: a toggle switched off (unless asked for) or quiet hours stop it. The
-    /// same note for the same time goes once.
-    async fn at(&self, note: Note, at_s: i64, wanted: Wanted, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
+    /// rules that hold then: its toggle switched off (a quota reset the user asked for goes anyway)
+    /// or quiet hours stop it. The same note for the same time goes once.
+    async fn at(&self, note: Note, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
         if !lock(&self.waiting).insert((note, at_s)) {
             return Ok(Report::default());
         }
@@ -229,11 +266,11 @@ impl<T: PushTransport> Push<T> {
         let prefs = loom_policy::store().current().notifications;
         let switched_on = match note {
             Note::Test => true,
-            Note::QuotaReset => prefs.quota_reset,
+            Note::QuotaReset => self.forget_reset(at_s, &save)? || prefs.quota_reset,
             Note::TaskComplete => prefs.task_complete,
             Note::Waiting => prefs.waiting_on_user,
         };
-        if wanted == Wanted::BySetting && !switched_on || loom_policy::is_quiet(prefs, now_s()) {
+        if !switched_on || loom_policy::is_quiet(prefs, local_minute()) {
             return Ok(Report::default());
         }
         self.send(None, note, save).await

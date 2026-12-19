@@ -49,7 +49,7 @@ xhana unschedule <job>
 | `--then PROMPT` | 두 번째부터 보내는 짧은 프롬프트(예: "오늘 분량 진행"). 없으면 `--first`를 다시 보낸다 |
 | `--notify` | 실행이 끝날 때마다 완료 알림 1회(턴 종료 사실로 push가 보내는 시스템 알림. 역할 설정과 무관하고, 사용자의 전역 설정·방해 금지 시간은 그대로 적용) |
 
-* 시각은 사용자 설정 `notifications.tzOffset`의 현지 시각으로 해석한다.
+* 시각은 호스트 컴퓨터의 현지 시각으로 해석한다.
 * 결과: `job: j3`, `next: 2026-12-18 09:00 (in 14 h 20 min)`.
 * `jobs`: 내 그룹의 예약(`job`·대상 주소·규칙·다음 실행·`notify`). `unschedule`: 취소.
 * 명령 표에 필요한 것: 값 없는 스위치(`--notify`)를 위한 `ArgForm::Switch`. 나머지는 기존 `Flag`·`Word`로 된다.

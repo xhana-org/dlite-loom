@@ -20,7 +20,7 @@ import { Firewall } from "../shared/components/Firewall";
 import { FolderPicker } from "../shared/components/FolderPicker";
 import { Tooltip } from "../shared/components/Tooltip";
 import { followDrawerDrag, type DrawerPull } from "../shared/interactions/drawerPull";
-import { setting, startSettings } from "../shared/state/settings";
+import { setting } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
 import { responsive } from "../shared/tokens/responsive";
 import Menu from "@lucide/solid/icons/text-align-start";
@@ -265,7 +265,6 @@ export function MainShell() {
   const editing = () => screen() === "bake";
   startFileSession();
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
-  onSettled(() => startSettings());
   onSettled(() => startUserActivity());
   onSettled(() => offerInstall());
 

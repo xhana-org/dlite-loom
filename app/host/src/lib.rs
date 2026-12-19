@@ -183,6 +183,21 @@ impl Core {
         move |saved| self.data().access(Record::Push, |path| loom_file::write_app_json(path, saved))
     }
 
+    /// Tells every client which quota resets the user asked to hear about.
+    pub(crate) fn publish_resets(&self) {
+        self.publish("push-resets-changed", Access::Device(Scope::View), json!(self.push.resets()));
+    }
+
+    /// Waits for the quota reset at `at_s` in the background; clients hear the asked list again
+    /// once it has gone.
+    pub(crate) fn wait_reset(self: &Arc<Self>, at_s: i64) {
+        let core = self.clone();
+        self.runtime.spawn(async move {
+            let _ = core.push.reset_at(at_s, core.save_push()).await;
+            core.publish_resets();
+        });
+    }
+
     pub(crate) fn save_remote(&self) -> impl Fn(&loom_remote::Saved) -> loom_remote::Result<()> + '_ {
         move |saved| self.data().access(Record::Remote, |path| loom_file::write_app_json(path, saved))
     }
@@ -225,7 +240,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_registry" | "model_keys" | "agent_chat"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
-        "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_schedule_reset" => Access::Device(View),
+        "push_state" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset"
@@ -361,15 +376,12 @@ impl Running {
     }
 }
 
-/// Loads settings.json (taking the usage view from quota-view.json, where it used to live,
-/// if settings.json has none) and tells every client about each change, and about the agent
-/// registry when the agents say it changed with them.
+/// Loads settings.json and tells every client about each change, and about the agent registry
+/// when the agents say it changed with them.
 fn wire_settings(core: &Arc<Core>) {
     let store = loom_policy::store();
     let data = core.data();
-    let file = data.access(Record::Settings, loom_file::read_app_json::<Value>);
-    let older = data.access(Record::QuotaView, loom_file::read_app_json::<Option<bool>>).ok().flatten();
-    store.load(file, older.map(|used| (loom_policy::USAGE_SHOW_USED, used.into())));
+    store.load(data.access(Record::Settings, loom_file::read_app_json::<Value>));
     let weak = Arc::downgrade(core);
     store.subscribe(move |_| {
         if let Some(core) = weak.upgrade() {
@@ -454,6 +466,10 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         runtime: rt_handle,
     });
     wire_settings(&core);
+    // The quota resets the user asked to hear about wait again across a restart.
+    for at_s in core.push.resets() {
+        core.wait_reset(at_s);
+    }
     // A session stopped on its usage limit without saying until when: its used-up window tells.
     let weak = Arc::downgrade(&core);
     core.agents.set_reset_lookup(move |agent| weak.upgrade()?.quota.exhausted_until(agent));

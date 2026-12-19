@@ -114,7 +114,10 @@ async fn a_notification_due_already_goes_out_at_once() {
     let report = push.hear(SessionFact::Limited { resets_at: 0 }, saver!(saved)).await.unwrap();
     assert_eq!(report, Report { delivered: 1, gone: 0, failed: 0 });
     assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"quota_reset"}"#);
-    assert_eq!(push.remind_at(Note::QuotaReset, 0, saver!(saved)).await.unwrap().delivered, 1);
+    push.ask_reset(0, saver!(saved)).unwrap();
+    assert_eq!(push.reset_at(0, saver!(saved)).await.unwrap().delivered, 1);
+    // Sent, the ask is gone.
+    assert!(push.resets().is_empty() && saved.borrow().resets.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -123,9 +126,38 @@ async fn one_note_for_one_time_goes_once_however_often_it_is_asked() {
     push.public_key(saver!(saved)).unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     let at = now_s() + 60;
-    let (first, again) = tokio::join!(push.remind_at(Note::QuotaReset, at, saver!(saved)), push.remind_at(Note::QuotaReset, at, saver!(saved)));
+    push.ask_reset(at, saver!(saved)).unwrap();
+    push.ask_reset(at, saver!(saved)).unwrap();
+    assert_eq!(push.resets(), vec![at]);
+    let (first, again) = tokio::join!(push.reset_at(at, saver!(saved)), push.reset_at(at, saver!(saved)));
     assert_eq!((first.unwrap().delivered, again.unwrap().delivered), (1, 0));
     assert_eq!(lock(&push.transport.sent).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn asked_resets_are_kept_until_sent_or_forgotten() {
+    let (push, saved) = push(&[]);
+    push.public_key(saver!(saved)).unwrap();
+    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    let at = now_s() + 60;
+    push.ask_reset(at, saver!(saved)).unwrap();
+    let waiting = push.reset_at(at, saver!(saved));
+    let forget = async {
+        tokio::task::yield_now().await;
+        assert_eq!(push.resets(), vec![at]);
+        assert_eq!(saved.borrow().resets, vec![at]);
+        assert!(push.forget_reset(at, saver!(saved)).unwrap());
+        assert!(!push.forget_reset(at, saver!(saved)).unwrap());
+    };
+    let (report, ()) = tokio::join!(waiting, forget);
+    // Forgotten: only the setting could send it, and it goes since the default is on.
+    assert_eq!(report.unwrap().delivered, 1);
+    assert!(saved.borrow().resets.is_empty());
+    // Asks are bounded.
+    for n in 0..MAX_RESETS as i64 {
+        lock(&push.saved).resets.push(at + n);
+    }
+    assert_eq!(push.ask_reset(at + 1_000, saver!(saved)), Err("PUSH_FULL"));
 }
 
 #[tokio::test]

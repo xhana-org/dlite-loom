@@ -1,4 +1,4 @@
-import { call } from "./host";
+import { call, listen } from "./host";
 
 // Notifications (Web Push) on this device: the browser's subscription, kept by the host under
 // the caller's device. The service worker (public/sw.js) shows what arrives.
@@ -11,8 +11,12 @@ export type PushSupport = "ok"|"unsupported"|"denied";
 const pushState = (endpoint:string|null) => call<{ key:string; subscribed:boolean }>("push_state",{endpoint});
 /** A test notification: to this device's subscriptions, or from the desktop to every device. */
 export const pushTest = () => call<PushReport>("push_test");
-/** A quota-reset notification at `at_s` (Unix seconds) the user asked for: it goes even with the automatic ones (`notifications.quotaReset`) off. */
-export const scheduleResetAlert = (at_s:number) => call<void>("push_schedule_reset",{at_s});
+/** Quota resets (Unix seconds) the user asked to hear about. Each goes once at its time, even with the
+ * automatic ones (`notifications.quotaReset`) off; the host keeps them across restarts. */
+export const readResetAlerts = () => call<number[]>("push_resets");
+export const askResetAlert = (at_s:number) => call<number[]>("push_schedule_reset",{at_s});
+export const forgetResetAlert = (at_s:number) => call<number[]>("push_forget_reset",{at_s});
+export const onResetAlertsChanged = (heard:(resets:number[])=>void) => listen<number[]>("push-resets-changed",heard);
 
 export function pushSupport(): PushSupport {
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";

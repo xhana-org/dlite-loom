@@ -2,12 +2,13 @@ import { createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { themeClass } from "../shared/tokens/theme.css";
 import { currentStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
 import { Pairing } from "../screens/devicePairing/Pairing";
+import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
 import * as css from "./App.css";
 
 // The main shell loads only once the host has let this page in: its screens call the host as they
-// start, which a device that is not paired yet may not do.
-const MainShell = lazy(() => import("./MainShell"), { export: "MainShell" });
+// start, which a device that is not paired yet may not do. It mounts with the host's settings in.
+const MainShell = lazy(() => Promise.all([import("./MainShell"), startSettings()]).then(([shell]) => shell), { export: "MainShell" });
 
 // The connection state lives outside any component: the host reports it from its own callbacks,
 // and a component may not write signals while it is being created.

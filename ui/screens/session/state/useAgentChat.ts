@@ -23,7 +23,7 @@ import {
   type ChatRole,
 } from "../../../services/agents";
 import { can, watchRecord, watchStatus } from "../../../services/host";
-import { scheduleResetAlert } from "../../../services/push";
+import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
@@ -101,7 +101,6 @@ export function useAgentChat(options: AgentChatOptions) {
   /** What waited on the user when they put it aside to read the conversation: permission requests
    * and questionnaires, by key. Only something new comes up over the conversation again. */
   const [aside, setAside] = createSignal<ReadonlySet<string>>(new Set());
-  const [resetAlertAt, setResetAlertAt] = createSignal<number | null>(null);
   let openingLink = false;
 
   // The start panel's picks.
@@ -429,11 +428,11 @@ export function useAgentChat(options: AgentChatOptions) {
     cancel,
     answer,
     changeOption,
-    resetAlertAt,
+    resetAsked,
     requestResetAlert: async (at_s: number) => {
+      if (resetAsked(at_s)) return;
       try {
-        await scheduleResetAlert(at_s);
-        setResetAlertAt(() => at_s);
+        await toggleResetAlert(at_s);
       } catch {
         setError(() => "리셋 알림을 예약하지 못했습니다.");
       }

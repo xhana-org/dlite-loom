@@ -63,6 +63,8 @@
 
 * **`modules/push` (`loom_push`):** Web Push 알림을 관리한다.
 * VAPID 비밀키(`push.json`의 `vapid`, 첫 사용 시 생성) 및 구독 목록(소유자 = 기기 ID 또는 `desktop`, 동일 endpoint 교체, 소유자당 4개·전체 64개).
+* 사용자가 받기로 한 사용량 리셋 시각(`push.json`의 `resets`, Unix 초, 최대 32개). 그 시각이 되면 자동 리셋 알림 토글과 무관하게 한 번 보내고 목록에서 뺀다. 앱이 시작할 때 남은 시각마다 다시 기다린다. 사용량 창(`quota`)은 시각만 알리고, 받을지 여부는 이 목록 하나가 가진다.
+* 방해 금지 시간은 호스트 컴퓨터의 현지 시각(분)으로 판정한다.
 * 시험 알림은 분당 6회 제한(기기는 본인 구독만, 데스크톱은 전체). 푸시 서비스가 `404`·`410`을 반환한 구독은 자동 삭제한다.
 * 페이로드는 코드(`{"kind":"test"}`)만 담고 표시 문구는 서비스 워커가 생성한다. 명령은 싣지 않는다.
 
@@ -157,7 +159,7 @@
 | 6-6 | `app/host → web_host::Host + loom_remote::Remote` | 호스트 명령 표면(`loom_host::access` 권한 표 + `commands::run`). `web_host`가 권한 선검사(`DENIED`·`UNKNOWN`·`BUSY`) 후 실행. 이벤트는 권한 범위 내 연결에만 전송(`settings-changed`·`terminal-wake`: 조회 권한, `remote-changed`: 로컬 전용) |
 | 6-6 | `app/host → loom_remote::Remote` | 공개(`pair_claim`·`pair_collect`), 로컬 전용(`remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve`·`remote_deny`·`remote_devices`·`remote_set_scope`·`remote_revoke`). 비활성 시 전체 기기, 철회 시 해당 기기 즉시 단절(`4001`). 권한 변경 시 재로그인 유도(`4008`). 기동 시 저장된 활성 상태 복원 |
 | 6-1 | `modules/push → PushTransport ← web_push::WebPush` | RFC 8291(`aes128gcm` 단일 레코드) + RFC 8292 VAPID(`ES256`, 12시간, `sub`=`loom_host::OFFICIAL_SITE`), `aws-lc-rs` 사용. SSRF 차단: `https`·기본 포트·userinfo 없음·IP 리터럴 금지·FCM/Apple/Mozilla/Windows 푸시 도메인만 허용, DNS 해석 IP가 모두 공인 IP일 때 해당 IP로 직접 접속(TLS는 호스트명 검증), 프록시·리다이렉트 금지, 접속 5초·전체 15초, 응답 본문 미읽기 |
-| 6-6 | `app/host → loom_push::Push + loom_remote::Remote` | `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`(조회 권한, 호출 기기 구독만 대상), `push_schedule_reset`(사용자가 고른 리셋 알림 한 번: `remind_at`, 토글과 무관). 기기 철회 시 구독 즉시 삭제, 시험 전송 전 만료 기기 구독 정리 |
+| 6-6 | `app/host → loom_push::Push + loom_remote::Remote` | `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`(조회 권한, 호출 기기 구독만 대상), `push_resets`·`push_schedule_reset {at_s}`·`push_forget_reset {at_s}`(사용자가 고른 리셋 알림 목록 조회·추가·삭제, 답은 바뀐 목록, 바뀌거나 보낼 때마다 `push-resets-changed`(목록). 추가는 `ask_reset` 후 `reset_at`을 기다림). 기기 철회 시 구독 즉시 삭제, 시험 전송 전 만료 기기 구독 정리 |
 
 #### 워크스페이스 · 쿼터 · 설정 · Git
 
@@ -167,7 +169,7 @@
 | 6-6 | `app → AppData + loom_file + loom_bookmarks::Bookmarks` | `bookmarks`·`save_bookmarks`. `bookmarks.json` 읽기·저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `bookmarks-changed` |
 | 6-1 | `modules/quota → QuotaSource ← agent_quota::AgentQuota` | Claude Code(`.credentials.json` → OAuth usage), Codex(최근 세션 로그 끝에서 역순으로 `rate_limits` 탐색, 모든 창 경과 시 `auth.json` → wham usage), Antigravity(`agy -p /usage --output-format json`). 토큰은 읽기 전용(미갱신) |
 | 6-6 | `app → loom_quota::Meter` | `quota_snapshot`·`quota_refresh`. Claude·Codex는 마지막 조회 후 5분 경과 시 재조회, Antigravity는 요청 시에만 조회(호출마다 쿼터 갱신). 초기화 시각 경과 창은 0%. 에이전트별 5h·주간 최다 사용 창 1개씩 `summary`로 하단바 제공 |
-| 6-6 | `app → AppData + loom_file + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. 기동 시 `usage.showUsed`가 없으면 구 `quota-view.json` 값을 승계해 다음 저장 시 반영(구 파일 유지) |
+| 6-6 | `app → AppData + loom_file + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. UI는 첫 View를 받은 뒤에 메인 화면을 띄우며 기본값을 따로 두지 않는다 |
 | 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
 | 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), NUL 구분 `log`·`for-each-ref`, 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
 | 6-6 | `app → AppData + loom_file + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
@@ -364,8 +366,7 @@
 | `notifications.taskComplete` | 불리언 | `false` | — | 턴 완료 알림(좌석은 역할의 `notifyDone`이 켜진 것만, 좌석 없는 세션은 전부) |
 | `notifications.waitingOnUser` | 불리언 | `true` | — | 권한 요청·질문지로 답을 기다리기 시작할 때 알림(대기마다 한 번) |
 | `notifications.quietHours` | 불리언 | `false` | — | 방해 금지 시간 사용 |
-| `notifications.quietStart` · `notifications.quietEnd` | 정수(자정부터 분) | `1320` · `480` | `0~1439` | 방해 금지 시작·끝(기본 22:00~08:00, 자정을 넘을 수 있음) |
-| `notifications.tzOffset` | 정수(분 + 720) | `720` (UTC+0) | `0~1560` | 방해 금지 시간을 읽을 UTC 오프셋. UI가 기기 시간대로 채운다 |
+| `notifications.quietStart` · `notifications.quietEnd` | 정수(자정부터 분) | `1320` · `480` | `0~1439` | 방해 금지 시작·끝(호스트 현지 시각, 기본 22:00~08:00, 자정을 넘을 수 있음) |
 
 ### 화면 렌더링 및 상호작용 규칙
 

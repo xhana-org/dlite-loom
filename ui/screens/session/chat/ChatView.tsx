@@ -568,7 +568,7 @@ export function ChatView() {
           <span>{problem() ?? "에이전트가 종료되었습니다."}</span>
           <Show when={rateLimited()}>{rl => {
             const at = () => rl().resets_at;
-            const alertSet = () => at() !== null && chat.resetAlertAt() === at();
+            const alertSet = () => chat.resetAsked(at());
             const retrySet = () => at() !== null && status()?.scheduled_at === at();
             const showAlertBtn = () => !setting("notifications.quotaReset");
             return <>

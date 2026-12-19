@@ -32,7 +32,6 @@ export type SettingValues = {
   "notifications.quietHours": boolean;
   "notifications.quietStart": number;
   "notifications.quietEnd": number;
-  "notifications.tzOffset": number;
   /** The permission mode each agent's sessions open in, by agent key: a value of that agent's own `mode` option; "" is the agent's own. */
   "agents.permissionMode": Record<string, string>;
   /** Where each agent's adapter runs, by agent key: a runtime key (`native`, `wsl`); "" is native. */

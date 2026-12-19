@@ -214,7 +214,7 @@ test("the quota window has one section per agent and locks refresh while one run
     reports: [report("claude", { windows }), report("agy", { manual: true })],
     used: false,
     busy: "claude",
-    alerts: new Set(["claude::seven_day"]),
+    alerts: new Set([nowSec + 7200]),
     choose: (used) => chosen.push(used),
     refresh() {},
     refreshAll: () => { allRefreshed += 1; },
@@ -242,9 +242,9 @@ test("the quota window has one section per agent and locks refresh while one run
   assert.equal(claude.items[1].action.pressed, true);
   assert.equal(claude.items[1].action.tone, "emphasis");
   assert.equal(claude.items[2].aside, "사용 가능");
-  assert.equal(claude.items[2].action.icon, "notify");
+  assert.equal(claude.items[2].action, undefined);
   claude.items[0].action.run();
-  assert.deepEqual(toggled, ["claude::five_hour"]);
+  assert.deepEqual(toggled, [nowSec + 3720]);
   assert.equal(claude.actions[0].icon, "refresh");
   assert.equal(claude.actions[0].label, "조회 중…");
   assert.equal(claude.actions[0].spinning, true);
