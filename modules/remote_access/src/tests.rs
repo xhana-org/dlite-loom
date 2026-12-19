@@ -195,7 +195,7 @@ fn a_device_signs_in_with_its_key_on_each_challenge() {
     }
     assert_eq!(remote.collect(&request, 1), Collected::Gone);
     // Only the public key is saved.
-    assert_eq!(saved.borrow().devices[0].key, phone.key());
+    assert_eq!(saved.borrow().paired[0].key, phone.key());
     assert_eq!(signs_in(&remote, &phone, None, 2, ok), Some((device.id.clone(), Scope::Manage)));
     // A signature is good for its own challenge only, and only for its own device id.
     assert_eq!(remote.authenticate(&phone.signed(CHALLENGE), "another", None, 2, ok), None);

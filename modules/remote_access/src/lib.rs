@@ -67,7 +67,8 @@ pub struct Saved {
     pub easy_site: Option<String>,
     /// Relays Easy Connect negotiates over; empty means [`DEFAULT_RELAYS`].
     pub relays: Vec<String>,
-    pub devices: Vec<Device>,
+    /// Paired devices, each with the public key it signs in with.
+    pub paired: Vec<Device>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -111,13 +112,13 @@ impl KeyKind {
 }
 
 impl DeviceKey {
-    fn public(&self) -> Option<Vec<u8>> {
+    fn public_bytes(&self) -> Option<Vec<u8>> {
         unhex(&self.public).filter(|bytes| bytes.len() == self.kind.spec().1)
     }
 
     /// Whether `signature` (hex) signs `message` with this key.
     pub fn verifies(&self, message: &[u8], signature: &str) -> bool {
-        let (Some(public), Some(signature)) = (self.public(), unhex(signature)) else { return false };
+        let (Some(public), Some(signature)) = (self.public_bytes(), unhex(signature)) else { return false };
         UnparsedPublicKey::new(self.kind.spec().0, public).verify(message, &signature).is_ok()
     }
 }
@@ -341,7 +342,7 @@ pub fn secret<const N: usize>() -> Result<String> {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
@@ -520,7 +521,7 @@ impl<E: RemoteExposure> Remote<E> {
     /// is used up at once; a wrong one costs a try, and the code is burned when the tries run
     /// out. Returns the request id the device keeps to collect its answer.
     pub fn claim(&self, code: &str, name: &str, key: DeviceKey, now: u64) -> Result<String> {
-        if key.public().is_none() {
+        if key.public_bytes().is_none() {
             return Err("KEY");
         }
         let mut state = self.lock();
@@ -587,7 +588,7 @@ impl<E: RemoteExposure> Remote<E> {
         let index = state.requests.iter().position(|p| p.request.id == request && p.answer.is_none()).ok_or("UNKNOWN")?;
         let mut next = state.saved.clone();
         Self::forget_idle(&mut next, now);
-        if next.devices.len() >= MAX_DEVICES {
+        if next.paired.len() >= MAX_DEVICES {
             return Err("FULL");
         }
         let device = Device {
@@ -600,7 +601,7 @@ impl<E: RemoteExposure> Remote<E> {
             peer: None,
         };
         let view = Self::view(&device);
-        next.devices.push(device);
+        next.paired.push(device);
         Self::commit(&mut state, next, save)?;
         state.requests[index].answer = Some(Ok((view.id.clone(), scope)));
         Ok(view)
@@ -630,9 +631,9 @@ impl<E: RemoteExposure> Remote<E> {
     }
 
     fn forget_idle(saved: &mut Saved, now: u64) -> bool {
-        let before = saved.devices.len();
-        saved.devices.retain(|d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
-        saved.devices.len() != before
+        let before = saved.paired.len();
+        saved.paired.retain(|d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
+        saved.paired.len() != before
     }
 
     /// The device whose key signed this connection's `challenge`: `credential` is
@@ -649,7 +650,7 @@ impl<E: RemoteExposure> Remote<E> {
         }
         let mut next = state.saved.clone();
         let dropped = Self::forget_idle(&mut next, now);
-        let found = next.devices.iter_mut().find(|d| d.id == id && d.key.verifies(challenge.as_bytes(), signature));
+        let found = next.paired.iter_mut().find(|d| d.id == id && d.key.verifies(challenge.as_bytes(), signature));
         let mut binding = false;
         let (answer, seen) = match found {
             Some(device) => match (peer, device.peer.as_deref()) {
@@ -764,7 +765,7 @@ impl<E: RemoteExposure> Remote<E> {
         if !state.saved.easy {
             return Err("REMOTE_OFF");
         }
-        let paired = state.saved.devices.iter()
+        let paired = state.saved.paired.iter()
             .any(|d| d.peer.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
         let ticketed = matches!((ticket, &state.ticket), (Some(given), Some(live)) if same(&live.value, given));
         if !paired && !ticketed {
@@ -802,7 +803,7 @@ impl<E: RemoteExposure> Remote<E> {
 
     pub fn devices(&self, now: u64) -> Vec<DeviceView> {
         let state = self.lock();
-        state.saved.devices.iter()
+        state.saved.paired.iter()
             .filter(|d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS))
             .map(Self::view).collect()
     }
@@ -812,7 +813,7 @@ impl<E: RemoteExposure> Remote<E> {
     pub fn set_scope(&self, id: &str, scope: Scope, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
         let mut state = self.lock();
         let mut next = state.saved.clone();
-        let device = next.devices.iter_mut().find(|d| d.id == id).ok_or("UNKNOWN")?;
+        let device = next.paired.iter_mut().find(|d| d.id == id).ok_or("UNKNOWN")?;
         device.scope = scope;
         Self::commit(&mut state, next, save)
     }
@@ -821,9 +822,9 @@ impl<E: RemoteExposure> Remote<E> {
     pub fn revoke(&self, id: &str, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
         let mut state = self.lock();
         let mut next = state.saved.clone();
-        let before = next.devices.len();
-        next.devices.retain(|d| d.id != id);
-        if next.devices.len() == before {
+        let before = next.paired.len();
+        next.paired.retain(|d| d.id != id);
+        if next.paired.len() == before {
             return Err("UNKNOWN");
         }
         Self::commit(&mut state, next, save)
