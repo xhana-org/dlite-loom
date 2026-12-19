@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "../../services/quota";
 import { changeSetting, setting } from "../../shared/state/settings";
+import { resetAsked, toggleResetAlert } from "../../shared/state/resetAlerts";
 import { everyWithActivity, MIN_POLL_INTERVAL_MS } from "../../shared/state/userActivity";
 import { ERRORS, level, percent, sortReports, span, visible } from "../../shared/quotaFormat";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
@@ -35,7 +36,6 @@ export function StatusBar() {
   const [reports,setReports] = createSignal<QuotaReport[]>([]);
   const used = () => setting("usage.showUsed");
   const [busy,setBusy] = createSignal<string|null>(null);
-  const [alerts,setAlerts] = createSignal<ReadonlySet<string>>(new Set());
   const [order,setOrder] = createSignal<string[]>(readOrder());
   const [notice,setNotice] = createSignal("");
   let lastLoadAt = 0;
@@ -125,14 +125,10 @@ export function StatusBar() {
     }catch(error){console.error(error)}
     setBusy(()=>null);
   }
-  function toggleAlert(key:string) {
-    setAlerts(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  function toggleAlert(at:number) {
+    toggleResetAlert(at).catch(() => showNotice("초기화 알림을 바꾸지 못했어요. 잠시 뒤 다시 해 주세요."));
   }
+  const alerts = () => new Set(shown().flatMap(r => r.windows.map(w => w.resets_at)).filter((at): at is number => resetAsked(at)));
   function reorder(nextOrder:string[]) {
     setOrder(prev => {
       const merged = [...nextOrder, ...prev.filter(id => !nextOrder.includes(id))];

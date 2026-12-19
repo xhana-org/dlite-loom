@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub enum Record {
     Layouts,
     Window,
-    QuotaView,
     AgentOptions,
     AgentAdapters,
     GitView,
@@ -23,7 +22,6 @@ impl AppData {
         let name = match record {
             Record::Layouts => "layouts.json",
             Record::Window => "window.json",
-            Record::QuotaView => "quota-view.json",
             Record::AgentOptions => "agent-options.json",
             Record::AgentAdapters => "agent-adapters.json",
             Record::GitView => "git-view.json",

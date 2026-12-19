@@ -289,7 +289,7 @@ struct AgentScheduleRetry {
 }
 
 #[derive(Deserialize)]
-struct PushScheduleReset {
+struct PushReset {
     at_s: i64,
 }
 
@@ -629,13 +629,17 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: AgentScheduleRetry = args(a)?;
             done(core.agents.schedule_retry(&a.tab, a.at_s))
         }
+        // Quota resets the user asked to hear about, whatever the automatic toggle says.
+        "push_resets" => ok(core.push.resets()),
         "push_schedule_reset" => {
-            let at_s = args::<PushScheduleReset>(a)?.at_s;
-            let host = core.clone();
-            core.runtime.spawn(async move {
-                let _ = host.push.remind_at(loom_push::Note::QuotaReset, at_s, host.save_push()).await;
-            });
-            ok(())
+            let at_s = args::<PushReset>(a)?.at_s;
+            core.push.ask_reset(at_s, core.save_push())?;
+            core.wait_reset(at_s);
+            ok(core.push.resets())
+        }
+        "push_forget_reset" => {
+            core.push.forget_reset(args::<PushReset>(a)?.at_s, core.save_push())?;
+            ok(core.push.resets())
         }
 
         "workspace_layout" => done(core.workspaces.read(|| {

@@ -11,14 +11,14 @@ export interface QuotaDialogContext {
   used: boolean;
   /** 다시 조회 중인 에이전트("*"는 전체). 하나가 도는 동안 다른 조회 버튼은 잠긴다. */
   busy: string | null;
-  /** 초기화 알림이 켜진 창 키 집합(`${agent}:${scope}:${label}`). */
-  alerts?: ReadonlySet<string>;
+  /** 초기화 알림을 받기로 한 시각(Unix 초) 집합. 호스트(push)가 가진 목록. */
+  alerts?: ReadonlySet<number>;
   /** 디바운스 안내 등 상단 경고 배너 글. */
   notice?: string;
   choose: (used: boolean) => void;
   refresh: (agent: string) => void;
   refreshAll: () => void;
-  toggleAlert?: (key: string) => void;
+  toggleAlert?: (resetsAt: number) => void;
   reorder?: (order: string[]) => void;
   close: () => void;
 }
@@ -67,8 +67,8 @@ function agentSection(r: QuotaReport, ctx: QuotaDialogContext): DialogSection {
     items: r.windows.map((w) => {
       const remaining = Math.round(100 - w.used_pct);
       const aside = resetTime(w) ?? (remaining >= 100 ? "사용 가능" : undefined);
-      const alertKey = `${r.agent}:${w.scope ?? ""}:${w.label}`;
-      const alertOn = ctx.alerts?.has(alertKey) ?? false;
+      const resetsAt = w.resets_at;
+      const alertOn = resetsAt !== null && (ctx.alerts?.has(resetsAt) ?? false);
       const lowQuota = 100 - w.used_pct < 15;
       return {
         kind: "meter",
@@ -77,14 +77,15 @@ function agentSection(r: QuotaReport, ctx: QuotaDialogContext): DialogSection {
         percent: percent(w, ctx.used),
         level: level(w),
         aside,
-        action: {
+        // 초기화 시각을 모르는 창은 알릴 때가 없다.
+        action: resetsAt === null ? undefined : {
           kind: "button",
           id: `notify:${w.scope ?? ""}:${w.label}`,
           icon: "notify",
           label: alertOn ? "초기화 알림 끄기" : "초기화 알림 받기",
           pressed: alertOn,
           tone: lowQuota ? "emphasis" : undefined,
-          run: () => ctx.toggleAlert?.(alertKey),
+          run: () => ctx.toggleAlert?.(resetsAt),
         },
       };
     }),

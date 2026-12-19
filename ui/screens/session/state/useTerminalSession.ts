@@ -1,6 +1,5 @@
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { can, watchStatus } from "../../../services/host";
-import { loadSettings, onSettingsChanged } from "../../../services/settings";
 import {
   dropText,
   onWake,
@@ -135,11 +134,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     requestFocus();
   }
 
-  async function configuredRows() {
-    const values = await loadSettings().then(view => view.values, () => null);
-    return values ? values["terminal.rows"] : size().rows;
-  }
-
   /** The shell's size follows the view: the width in columns, the rows from settings. */
   function resize(next: { cols: number; rows: number }) {
     const cur = size();
@@ -226,7 +220,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     setError(() => "");
     setStatus(() => "연결 중");
     try {
-      const nextSize = { cols: fitted ?? size().cols, rows: await configuredRows() };
+      const nextSize = { cols: fitted ?? size().cols, rows: setting("terminal.rows") };
       setSize(() => nextSize);
       options.onResizeCols(nextSize.cols);
       revision = 0;
@@ -243,6 +237,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     }
   }
 
+  // The rows setting changed: the running shell follows.
+  createEffect(() => setting("terminal.rows"), rows => resize({ cols: size().cols, rows }));
+
   // Shown again: take the keyboard and read at once.
   createEffect(options.active, active => {
     if (!active) return;
@@ -255,7 +252,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   });
 
   onSettled(() => {
-    const stopSettings = onSettingsChanged(view => resize({ cols: size().cols, rows: view.values["terminal.rows"] }));
     let link = "";
     const stopLink = watchStatus(next => {
       const was = link;
@@ -273,7 +269,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       disposed = true;
       stopLink();
       void stopWake.then(stop => stop(), () => {});
-      void stopSettings.then(stop => stop(), () => {});
       clearTimeout(timer);
     };
   });

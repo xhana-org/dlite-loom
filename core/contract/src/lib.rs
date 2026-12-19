@@ -1004,12 +1004,10 @@ pub struct NotificationSettings {
     pub waiting_on_user: bool,
     /// `notifications.quietHours`: suppress notifications during quiet hours.
     pub quiet_hours: bool,
-    /// `notifications.quietStart`: quiet hours start hour (0..=23, local time).
+    /// `notifications.quietStart`: quiet hours start, minutes from midnight (0..=1439) on the host's clock.
     pub quiet_start: u32,
-    /// `notifications.quietEnd`: quiet hours end hour (0..=23, local time).
+    /// `notifications.quietEnd`: quiet hours end, minutes from midnight (0..=1439) on the host's clock.
     pub quiet_end: u32,
-    /// `notifications.tzOffset`: UTC offset in minutes shifted by +720 (0..=1560, 720 = UTC+0).
-    pub tz_offset: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
