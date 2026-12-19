@@ -6,7 +6,7 @@ edition.workspace = true
 [features]
 default = ["server"]
 # The loopback HTTP/WebSocket server the app runs.
-server = ["dep:axum", "dep:tokio"]
+server = ["dep:axum", "dep:tokio", "dep:getrandom"]
 # A blocking client for programs on this computer (`xhana`), without the server's runtime.
 client = ["dep:tungstenite"]
 
@@ -14,6 +14,7 @@ client = ["dep:tungstenite"]
 loom_contract = { path = "../../core/contract", features = ["serde"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws", "json"], optional = true }
 tokio = { version = "1", features = ["net", "sync", "time", "macros", "rt"], optional = true }
+getrandom = { version = "0.3", optional = true }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"], optional = true }
 serde.workspace = true
 serde_json.workspace = true

@@ -53,14 +53,57 @@ fn ok(_: &Saved) -> Result<()> {
     Ok(())
 }
 
-fn pair(remote: &Remote<FakeExposure>, scope: Scope, now: u64) -> (String, String) {
-    let code = remote.new_code(now).unwrap();
-    let request = remote.claim(&code.code, "iPhone", now).unwrap();
+/// A phone: a P-256 key that only signs, as WebCrypto keeps it, and the device id it paired as.
+struct Phone {
+    pair: signature::EcdsaKeyPair,
+    device: String,
+}
+
+const CHALLENGE: &str = "5eed";
+
+impl Phone {
+    fn new() -> Phone {
+        let random = ring::rand::SystemRandom::new();
+        let alg = &signature::ECDSA_P256_SHA256_FIXED_SIGNING;
+        let pkcs8 = signature::EcdsaKeyPair::generate_pkcs8(alg, &random).unwrap();
+        Phone { pair: signature::EcdsaKeyPair::from_pkcs8(alg, pkcs8.as_ref(), &random).unwrap(), device: String::new() }
+    }
+
+    fn key(&self) -> DeviceKey {
+        use signature::KeyPair;
+        DeviceKey { kind: KeyKind::P256, public: hex(self.pair.public_key().as_ref()) }
+    }
+
+    /// The credential for a connection whose challenge is `challenge`.
+    fn signed(&self, challenge: &str) -> String {
+        let signature = self.pair.sign(&ring::rand::SystemRandom::new(), challenge.as_bytes()).unwrap();
+        format!("{}:{}", self.device, hex(signature.as_ref()))
+    }
+}
+
+fn key() -> DeviceKey {
+    Phone::new().key()
+}
+
+fn signs_in<E: RemoteExposure>(remote: &Remote<E>, phone: &Phone, peer: Option<&str>, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
+    remote.authenticate(&phone.signed(CHALLENGE), CHALLENGE, peer, now, save)
+}
+
+fn claim_and_collect(remote: &Remote<FakeExposure>, code: &str, scope: Scope, now: u64) -> Phone {
+    let mut phone = Phone::new();
+    let request = remote.claim(code, "iPhone", phone.key(), now).unwrap();
     remote.approve(&request, scope, now, ok).unwrap();
     match remote.collect(&request, now) {
-        Collected::Approved { device, token, .. } => (device, token),
+        Collected::Approved { device, .. } => phone.device = device,
         other => panic!("{other:?}"),
     }
+    phone
+}
+
+fn pair(remote: &Remote<FakeExposure>, scope: Scope, now: u64) -> (String, Phone) {
+    let code = remote.new_code(now).unwrap();
+    let phone = claim_and_collect(remote, &code.code, scope, now);
+    (phone.device.clone(), phone)
 }
 
 #[test]
@@ -92,7 +135,7 @@ fn a_failed_write_does_not_turn_remote_on() {
 fn codes_need_remote_on() {
     let remote = Remote::new(FakeExposure::default(), Saved::default(), keys());
     assert_eq!(remote.new_code(0), Err("REMOTE_OFF"));
-    assert_eq!(remote.claim("000000", "x", 0), Err("REMOTE_OFF"));
+    assert_eq!(remote.claim("000000", "x", key(), 0), Err("REMOTE_OFF"));
 }
 
 #[test]
@@ -102,15 +145,15 @@ fn a_code_has_six_digits_and_is_used_once() {
     assert_eq!(code.code.len(), 6);
     assert!(code.code.bytes().all(|b| b.is_ascii_digit()));
     assert_eq!(code.expires_ms, CODE_TTL_MS);
-    assert!(remote.claim(&code.code, "phone", 1).is_ok());
-    assert_eq!(remote.claim(&code.code, "phone", 2), Err("CODE_INVALID"));
+    assert!(remote.claim(&code.code, "phone", key(), 1).is_ok());
+    assert_eq!(remote.claim(&code.code, "phone", key(), 2), Err("CODE_INVALID"));
 }
 
 #[test]
 fn a_code_expires() {
     let remote = on();
     let code = remote.new_code(0).unwrap();
-    assert_eq!(remote.claim(&code.code, "phone", CODE_TTL_MS), Err("CODE_INVALID"));
+    assert_eq!(remote.claim(&code.code, "phone", key(), CODE_TTL_MS), Err("CODE_INVALID"));
 }
 
 #[test]
@@ -119,55 +162,75 @@ fn wrong_tries_burn_the_code() {
     let code = remote.new_code(0).unwrap();
     let wrong = if code.code == "000000" { "000001" } else { "000000" };
     for _ in 0..CODE_TRIES {
-        assert_eq!(remote.claim(wrong, "x", 1), Err("CODE_INVALID"));
+        assert_eq!(remote.claim(wrong, "x", key(), 1), Err("CODE_INVALID"));
     }
-    assert_eq!(remote.claim(&code.code, "x", 1), Err("CODE_INVALID"));
+    assert_eq!(remote.claim(&code.code, "x", key(), 1), Err("CODE_INVALID"));
 }
 
 #[test]
 fn claims_are_limited_per_minute() {
     let remote = on();
     for _ in 0..CLAIMS_PER_MINUTE {
-        let _ = remote.claim("nope", "x", 10);
+        let _ = remote.claim("nope", "x", key(), 10);
     }
     let code = remote.new_code(10).unwrap();
-    assert_eq!(remote.claim(&code.code, "x", 20), Err("BUSY"));
-    assert!(remote.claim(&code.code, "x", 60_011).is_ok());
+    assert_eq!(remote.claim(&code.code, "x", key(), 20), Err("BUSY"));
+    assert!(remote.claim(&code.code, "x", key(), 60_011).is_ok());
 }
 
 #[test]
-fn the_token_is_given_once_and_only_its_hash_is_saved() {
+fn a_device_signs_in_with_its_key_on_each_challenge() {
     let remote = on();
     let saved = RefCell::new(Saved::default());
     let code = remote.new_code(0).unwrap();
-    let request = remote.claim(&code.code, "Pixel\n\u{7}  Chrome", 0).unwrap();
+    let mut phone = Phone::new();
+    let request = remote.claim(&code.code, "Pixel\n\u{7}  Chrome", phone.key(), 0).unwrap();
     assert_eq!(remote.collect(&request, 0), Collected::Waiting);
     assert_eq!(remote.requests(0).len(), 1);
     let device = remote.approve(&request, Scope::Manage, 0, |s| { *saved.borrow_mut() = s.clone(); Ok(()) }).unwrap();
     assert_eq!(device.name, "Pixel  Chrome");
-    let token = match remote.collect(&request, 1) {
-        Collected::Approved { token, scope, .. } => { assert_eq!(scope, Scope::Manage); token }
+    match remote.collect(&request, 1) {
+        Collected::Approved { device, scope } => { assert_eq!(scope, Scope::Manage); phone.device = device }
         other => panic!("{other:?}"),
-    };
+    }
     assert_eq!(remote.collect(&request, 1), Collected::Gone);
-    let saved = saved.borrow();
-    assert_eq!(saved.devices.len(), 1);
-    assert!(!saved.devices[0].token_hash.contains(&token));
-    assert_ne!(saved.devices[0].token_hash, token);
-    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((device.id, Scope::Manage)));
-    assert_eq!(remote.authenticate("guess", None, 2, ok), None);
+    // Only the public key is saved.
+    assert_eq!(saved.borrow().devices[0].key, phone.key());
+    assert_eq!(signs_in(&remote, &phone, None, 2, ok), Some((device.id.clone(), Scope::Manage)));
+    // A signature is good for its own challenge only, and only for its own device id.
+    assert_eq!(remote.authenticate(&phone.signed(CHALLENGE), "another", None, 2, ok), None);
+    let other = pair(&remote, Scope::View, 3).1;
+    let borrowed = phone.signed(CHALLENGE).replacen(&phone.device, &other.device, 1);
+    assert_eq!(remote.authenticate(&borrowed, CHALLENGE, None, 3, ok), None);
+    let stranger = Phone { device: device.id, ..Phone::new() };
+    assert_eq!(signs_in(&remote, &stranger, None, 3, ok), None);
+    for guess in ["", "guess", ":", &format!("{}:zz", phone.device)] {
+        assert_eq!(remote.authenticate(guess, CHALLENGE, None, 3, ok), None);
+    }
+}
+
+#[test]
+fn a_claim_needs_a_usable_public_key() {
+    let remote = on();
+    let code = remote.new_code(0).unwrap();
+    for public in ["", "04", "zz", &"00".repeat(65)[..129]] {
+        let key = DeviceKey { kind: KeyKind::P256, public: public.into() };
+        assert_eq!(remote.claim(&code.code, "x", key, 0), Err("KEY"));
+    }
+    // A refused key costs no try.
+    assert!(remote.claim(&code.code, "x", key(), 0).is_ok());
 }
 
 #[test]
 fn the_desktop_changes_what_a_device_may_do() {
     let remote = on();
-    let (id, token) = pair(&remote, Scope::View, 0);
+    let (id, phone) = pair(&remote, Scope::View, 0);
     assert_eq!(remote.set_scope(&id, Scope::Manage, |_| Err("DISK")), Err("DISK"));
-    assert_eq!(remote.authenticate(&token, None, 1, ok), Some((id.clone(), Scope::View)));
+    assert_eq!(signs_in(&remote, &phone, None, 1, ok), Some((id.clone(), Scope::View)));
     remote.set_scope(&id, Scope::Manage, ok).unwrap();
-    assert_eq!(remote.authenticate(&token, None, 2, ok), Some((id.clone(), Scope::Manage)));
+    assert_eq!(signs_in(&remote, &phone, None, 2, ok), Some((id.clone(), Scope::Manage)));
     remote.set_scope(&id, Scope::View, ok).unwrap();
-    assert_eq!(remote.authenticate(&token, None, 3, ok), Some((id.clone(), Scope::View)));
+    assert_eq!(signs_in(&remote, &phone, None, 3, ok), Some((id.clone(), Scope::View)));
     assert_eq!(remote.set_scope("nobody", Scope::Manage, ok), Err("UNKNOWN"));
 }
 
@@ -175,8 +238,8 @@ fn the_desktop_changes_what_a_device_may_do() {
 fn devices_act_with_the_scope_they_were_approved_for() {
     let remote = on();
     for (scope, now) in [(Scope::View, 0), (Scope::Manage, 70_000)] {
-        let (id, token) = pair(&remote, scope, now);
-        assert_eq!(remote.authenticate(&token, None, now, ok), Some((id.clone(), scope)));
+        let (id, phone) = pair(&remote, scope, now);
+        assert_eq!(signs_in(&remote, &phone, None, now, ok), Some((id.clone(), scope)));
         assert_eq!(remote.devices(now).iter().find(|d| d.id == id).unwrap().scope, scope);
     }
 }
@@ -185,47 +248,47 @@ fn devices_act_with_the_scope_they_were_approved_for() {
 fn denied_and_stale_requests() {
     let remote = on();
     let code = remote.new_code(0).unwrap();
-    let request = remote.claim(&code.code, "x", 0).unwrap();
+    let request = remote.claim(&code.code, "x", key(), 0).unwrap();
     remote.deny(&request).unwrap();
     assert_eq!(remote.collect(&request, 1), Collected::Denied);
     assert_eq!(remote.approve(&request, Scope::View, 1, ok).unwrap_err(), "UNKNOWN");
 
     let code = remote.new_code(0).unwrap();
-    let request = remote.claim(&code.code, "x", 0).unwrap();
+    let request = remote.claim(&code.code, "x", key(), 0).unwrap();
     assert_eq!(remote.collect(&request, REQUEST_TTL_MS), Collected::Gone);
 }
 
 #[test]
-fn revoking_stops_the_token() {
+fn revoking_stops_the_device() {
     let remote = on();
-    let (device, token) = pair(&remote, Scope::Manage, 0);
+    let (device, phone) = pair(&remote, Scope::Manage, 0);
     remote.revoke(&device, ok).unwrap();
-    assert_eq!(remote.authenticate(&token, None, 1, ok), None);
+    assert_eq!(signs_in(&remote, &phone, None, 1, ok), None);
     assert!(remote.devices(1).is_empty());
 }
 
 #[test]
-fn turning_remote_off_stops_every_token_and_pending_pairing() {
+fn turning_remote_off_stops_every_device_and_pending_pairing() {
     let remote = on();
-    let (_, token) = pair(&remote, Scope::View, 0);
+    let (_, phone) = pair(&remote, Scope::View, 0);
     let code = remote.new_code(0).unwrap();
     remote.disable(8080, ok);
     assert_eq!(remote.exposure.withdrawn.get(), 1);
-    assert_eq!(remote.authenticate(&token, None, 1, ok), None);
-    assert_eq!(remote.claim(&code.code, "x", 1), Err("REMOTE_OFF"));
+    assert_eq!(signs_in(&remote, &phone, None, 1, ok), None);
+    assert_eq!(remote.claim(&code.code, "x", key(), 1), Err("REMOTE_OFF"));
     // Devices stay paired for when it is turned on again.
     remote.enable(8080, ok);
-    assert!(remote.authenticate(&token, None, 2, ok).is_some());
+    assert!(signs_in(&remote, &phone, None, 2, ok).is_some());
 }
 
 #[test]
 fn idle_devices_expire_and_use_keeps_them() {
     let remote = on();
-    let (_, token) = pair(&remote, Scope::View, 0);
+    let (_, phone) = pair(&remote, Scope::View, 0);
     let later = IDLE_EXPIRY_MS - 1;
-    assert!(remote.authenticate(&token, None, later, ok).is_some());
-    assert!(remote.authenticate(&token, None, later + IDLE_EXPIRY_MS - 1, ok).is_some());
-    assert_eq!(remote.authenticate(&token, None, later + 2 * IDLE_EXPIRY_MS, ok), None);
+    assert!(signs_in(&remote, &phone, None, later, ok).is_some());
+    assert!(signs_in(&remote, &phone, None, later + IDLE_EXPIRY_MS - 1, ok).is_some());
+    assert_eq!(signs_in(&remote, &phone, None, later + 2 * IDLE_EXPIRY_MS, ok), None);
 }
 
 #[test]
@@ -256,7 +319,7 @@ fn a_slow_exposure_does_not_stop_status_or_sign_in() {
     std::thread::sleep(std::time::Duration::from_millis(50));
     // Meanwhile everything else answers at once.
     assert!(!remote.status().enabled);
-    assert_eq!(remote.authenticate("any", None, 0, ok), None);
+    assert_eq!(remote.authenticate("any:00", CHALLENGE, None, 0, ok), None);
     assert!(remote.devices(0).is_empty());
     release.send(()).unwrap();
     let status = turning_on.join().unwrap();
@@ -294,7 +357,7 @@ fn pending_pairing_lasts_while_either_method_is_on() {
     let remote = easy();
     remote.enable(8080, ok);
     let code = remote.new_code(0).unwrap();
-    remote.claim(&code.code, "phone", 1).unwrap();
+    remote.claim(&code.code, "phone", key(), 1).unwrap();
     remote.disable(8080, ok);
     assert_eq!(remote.requests(2).len(), 1);
     remote.easy_disable(ok).unwrap();
@@ -309,20 +372,22 @@ fn only_a_ticket_or_a_paired_key_is_let_in() {
     let ticket = remote.ticket(0).unwrap();
     assert_eq!(remote.admit("phone", Some(&ticket.ticket), 1), Ok(()));
     // The ticket pairs one device, by standing in for the code.
-    let request = remote.claim(&ticket.ticket, "Android", 2).unwrap();
-    assert_eq!(remote.claim(&ticket.ticket, "Other", 3), Err("CODE_INVALID"));
+    let phone = Phone::new();
+    let request = remote.claim(&ticket.ticket, "Android", phone.key(), 2).unwrap();
+    assert_eq!(remote.claim(&ticket.ticket, "Other", key(), 3), Err("CODE_INVALID"));
     // Until it expires it still lets its device back in (a dropped link while waiting).
     assert_eq!(remote.admit("phone", Some(&ticket.ticket), 4), Ok(()));
     // Claimed at 2: it lets its device back in while the request waits (until 2 + REQUEST_TTL_MS).
     assert_eq!(remote.admit("phone", Some(&ticket.ticket), TICKET_TTL_MS), Ok(()));
     remote.approve(&request, Scope::View, 5, ok).unwrap();
-    let Collected::Approved { token, device, .. } = remote.collect(&request, 6) else { panic!() };
-    // The first peer sign-in binds the key; then only that key can use the token over a peer link.
-    assert_eq!(remote.authenticate(&token, Some("phone"), 7, ok), Some((device.clone(), Scope::View)));
-    assert_eq!(remote.authenticate(&token, Some("thief"), 8, ok), None);
+    let Collected::Approved { device, .. } = remote.collect(&request, 6) else { panic!() };
+    let phone = Phone { device: device.clone(), ..phone };
+    // The first peer sign-in binds the peer key; then the device signs in over a peer link only with it.
+    assert_eq!(signs_in(&remote, &phone, Some("phone"), 7, ok), Some((device.clone(), Scope::View)));
+    assert_eq!(signs_in(&remote, &phone, Some("thief"), 8, ok), None);
     assert_eq!(remote.admit("phone", None, TICKET_TTL_MS + 1), Ok(()));
-    // Private Connect is off, so the token is nothing over the private address.
-    assert_eq!(remote.authenticate(&token, None, 9, ok), None);
+    // Private Connect is off, so the device is not let in over the private address.
+    assert_eq!(signs_in(&remote, &phone, None, 9, ok), None);
     // Revoked: the key is no longer let in.
     remote.revoke(&device, ok).unwrap();
     assert_eq!(remote.admit("phone", None, 10), Err("DENIED"));
@@ -333,11 +398,9 @@ fn only_a_ticket_or_a_paired_key_is_let_in() {
 fn a_key_binding_that_cannot_be_saved_signs_nobody_in() {
     let remote = easy();
     let ticket = remote.ticket(0).unwrap();
-    let request = remote.claim(&ticket.ticket, "Android", 1).unwrap();
-    remote.approve(&request, Scope::View, 1, ok).unwrap();
-    let Collected::Approved { token, .. } = remote.collect(&request, 1) else { panic!() };
-    assert_eq!(remote.authenticate(&token, Some("phone"), 2, |_| Err("WRITE")), None);
-    assert!(remote.authenticate(&token, Some("phone"), 3, ok).is_some());
+    let phone = claim_and_collect(&remote, &ticket.ticket, Scope::View, 1);
+    assert_eq!(signs_in(&remote, &phone, Some("phone"), 2, |_| Err("WRITE")), None);
+    assert!(signs_in(&remote, &phone, Some("phone"), 3, ok).is_some());
 }
 
 #[test]

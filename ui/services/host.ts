@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { localSession, native } from "./native";
 import { adoptLink, dropTicket, easyTarget, shareLink, type EasyProblem, type Wire } from "./easyTarget";
+import * as deviceKey from "./deviceKey";
 
 // The one connection to the host, for the desktop window and paired devices alike: commands
 // and events over a WebSocket to the page's own origin, or over Easy Connect's WebRTC link when
@@ -9,7 +10,7 @@ import { adoptLink, dropTicket, easyTarget, shareLink, type EasyProblem, type Wi
 // host would refuse.
 
 /** Must match web_host::PROTOCOL_VERSION. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export type Scope = "view"|"manage";
 export type Principal = { kind:"local" } | { kind:"device"; device:string; scope:Scope } | { kind:"anonymous" };
@@ -45,12 +46,13 @@ export function openEasyLink(text:string): boolean {
   return true;
 }
 
-/** The ticket is spent: this device signed in with the token it paired for, or the desktop refused it. */
+/** The ticket is spent: this device signed in with the key it paired, or the desktop refused it. */
 function spendTicket() {
   dropTicket();
   if (easy) easy.ticket = null;
 }
-const TOKEN_KEY = easy ? `loom.device.${easy.host}` : "loom.device";
+/** Which desktop this device's key is for. */
+const KEY_NAME = easy ? `loom.device.${easy.host}` : "loom.device";
 const RELOAD_KEY = "loom.reloadedFor";
 const RANK: Record<Scope,number> = { view:0, manage:1 };
 
@@ -89,20 +91,25 @@ export function can(scope: Scope) {
   return p.kind === "local" || (p.kind === "device" && RANK[p.scope] >= RANK[scope]);
 }
 
-type Saved = { token:string; device:string };
-function savedToken(): Saved|null {
-  try { return JSON.parse(localStorage.getItem(TOKEN_KEY) ?? "null"); } catch { return null; }
-}
-/** Keeps the token this device got from pairing, then signs in with it. */
-export function signIn(saved: Saved) {
-  localStorage.setItem(TOKEN_KEY, JSON.stringify(saved));
+/** The public key this device pairs with. */
+export const pairingKey = () => deviceKey.pairingKey(KEY_NAME);
+/** Keeps the device id the desktop approved this device's key as, then signs in with it. */
+export async function signIn(device: string) {
+  await deviceKey.approved(KEY_NAME, device);
   reconnect();
 }
-function forget() { localStorage.removeItem(TOKEN_KEY); }
+function forget() { void deviceKey.forgetKey(KEY_NAME); }
 
-async function credential(): Promise<string|null> {
+async function credential(challenge: string): Promise<string|null> {
   if (native) return (await localSession()).secret;
-  return savedToken()?.token ?? null;
+  return deviceKey.signedHello(KEY_NAME, challenge);
+}
+
+/** Answers the connection's challenge with this client's credential. */
+async function hello(wire: Wire, challenge: string) {
+  let secret: string|null;
+  try { secret = await credential(challenge); } catch { wire.close(); return; }
+  if (socket === wire) wire.send(JSON.stringify({ t:"hello", protocol:PROTOCOL, credential:secret }));
 }
 
 /** Called before the page reloads for a new host version, to keep what is being typed. */
@@ -128,8 +135,11 @@ function fail(reason: unknown) {
   pending.clear();
 }
 
-function receive(message: any) {
+function receive(message: any, wire: Wire) {
   switch (message?.t) {
+    case "challenge":
+      void hello(wire, String(message.nonce));
+      return;
     case "welcome": {
       const versions: Versions = message.versions;
       // The Easy Connect web app is its own build: only the protocol has to match.
@@ -162,10 +172,9 @@ function receive(message: any) {
   }
 }
 
-/** A WebSocket to the page's own host, saying `hello` once open. */
-function socketWire(hello: string): Wire {
+/** A WebSocket to the page's own host. */
+function socketWire(): Wire {
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.onopen = () => ws.send(hello);
   const wire: Wire = {
     send: (text) => ws.send(text),
     close: () => ws.close(),
@@ -184,11 +193,11 @@ async function hostless() {
 }
 
 /** Easy Connect's answer to a failed attempt: what the screen shows and whether to retry. */
-function missed(problem: EasyProblem) {
+async function missed(problem: EasyProblem) {
   socket = null;
   if (problem === "OUTDATED") { set({ link:"outdated", problem }); return; }
   if (problem === "DENIED") spendTicket();
-  if (problem === "DENIED" && savedToken()) { forget(); set({ link:"revoked", principal:{ kind:"anonymous" }, problem }); return; }
+  if (problem === "DENIED" && await deviceKey.paired(KEY_NAME)) { forget(); set({ link:"revoked", principal:{ kind:"anonymous" }, problem }); return; }
   set({ link: signedIn ? "offline" : status.link === "revoked" ? "revoked" : "offline", problem });
   // Not let in without a fresh QR link: retrying only spends the desktop's offer budget. Other
   // misses are retried a few times, then left to the user or the app's return to the front.
@@ -199,9 +208,6 @@ async function connect() {
   // One attempt at a time: a second offer from this device would replace the first at the desktop.
   if (socket) return;
   set({ link: signedIn ? "offline" : status.link === "revoked" ? "revoked" : "connecting" });
-  let secret: string|null;
-  try { secret = await credential(); } catch { schedule(); return; }
-  const hello = JSON.stringify({ t:"hello", protocol:PROTOCOL, credential:secret });
   let wire: Wire;
   if (easy) {
     const attempt: Wire = { send() {}, close() {}, onmessage() {}, onclose() {} };
@@ -209,15 +215,15 @@ async function connect() {
     try {
       wire = await (await import("./easy")).openEasy(easy);
     } catch (problem) {
-      if (socket === attempt) missed(problem as EasyProblem);
+      if (socket === attempt) void missed(problem as EasyProblem);
       return;
     }
     if (socket !== attempt) { wire.close(); return; }
   } else {
-    wire = socketWire(hello);
+    wire = socketWire();
   }
   socket = wire;
-  wire.onmessage = (text) => { try { receive(JSON.parse(text)); } catch { /* not ours */ } };
+  wire.onmessage = (text) => { try { receive(JSON.parse(text), wire); } catch { /* not ours */ } };
   wire.onclose = (code) => {
     if (socket !== wire) return;
     socket = null;
@@ -233,7 +239,6 @@ async function connect() {
     }
     schedule();
   };
-  if (easy) wire.send(hello);
 }
 
 let timer: number|undefined;

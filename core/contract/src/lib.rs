@@ -44,7 +44,7 @@ pub struct RoleModel<S> {
 
 /// The version of the host's message protocol (owner: `web_host`): a client on another one is
 /// told to reload, or, for `xhana`, that it is out of date.
-pub const HOST_PROTOCOL: u32 = 2;
+pub const HOST_PROTOCOL: u32 = 3;
 
 /// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
 /// default loom's documents quote them, and a test in `skill_bake` holds the two together.

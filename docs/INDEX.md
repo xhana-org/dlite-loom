@@ -8,7 +8,7 @@
 /core/contract : FileProbe 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 좌석 자리 SeatPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
 /core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전
-/modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
+/modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 공개키 등록부와 챌린지 서명 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
 /modules/agent_session : 탭별 ACP 에이전트 세션(src/lib.rs 세션·워커·큐·권한·취소·생명주기), 대화 턴과 업데이트 투영(src/entry.rs), 리더용 스냅샷·세션 상태 타입(src/store.rs), 세션 폴더 저장·복구와 좌석(역할·그룹·과일 주소)(src/saved.rs), 좌석 간 요청·응답·조회(peek)·좌석 열기·닫기·압축·재개 예약·워커 왕복 한도·중단 이유·자격 정보(src/talk.rs), 사용자에게 묻는 질문지와 답 편지(src/ask.rs), 도구 호출 대상 경로 해석(src/target.rs), 가짜 런타임 테스트(src/tests.rs)
 /modules/push : 알림의 VAPID 키·기기별 구독(push.json), 세션 사실(SessionFact) → 알림(한도 해제·작업 완료·응답 대기), 방해 금지 시간, 시험 알림 전송과 사라진 구독 정리
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
@@ -55,7 +55,7 @@
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
-    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
+    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, deviceKey.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)

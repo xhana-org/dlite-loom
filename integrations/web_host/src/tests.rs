@@ -12,8 +12,9 @@ struct Fake {
 
 impl Service for Fake {
     type Id = u32;
-    fn authenticate(&self, credential: &str, reach: Reach<&str>) -> Principal<u32> {
+    fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>) -> Principal<u32> {
         match credential {
+            signed if signed == format!("signed:{challenge}") => Principal::Device { id: 4, scope: Scope::View },
             "local-secret" if reach == Reach::Local => Principal::Local,
             "peer-token" if reach == Reach::Peer("device-key") => Principal::Device { id: 3, scope: Scope::View },
             "view-token" => Principal::Device { id: 1, scope: Scope::View },
@@ -91,9 +92,19 @@ async fn say(ws: &mut Ws, value: Value) {
     ws.send(tungstenite::Message::Text(value.to_string().into())).await.unwrap();
 }
 
+/// The challenge a connection opens with.
+async fn challenge(ws: &mut Ws) -> String {
+    let first = next(ws).await;
+    assert_eq!(first["t"], "challenge");
+    first["nonce"].as_str().unwrap().to_owned()
+}
+
+/// Signs in with `credential`, where `{nonce}` stands for this connection's challenge.
 async fn signed_in(port: u16, credential: Option<&str>, extra: &[(&str, &str)]) -> (Ws, Value) {
     let host = format!("127.0.0.1:{port}");
     let mut ws = open(port, &host, Some(&format!("http://{host}")), extra).await.unwrap();
+    let nonce = challenge(&mut ws).await;
+    let credential = credential.map(|c| c.replace("{nonce}", &nonce));
     say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":credential})).await;
     let welcome = next(&mut ws).await;
     (ws, welcome)
@@ -123,7 +134,7 @@ async fn only_allowed_hosts_are_served() {
     assert!(get(port, "/.env", REMOTE).await.starts_with("HTTP/1.1 404"));
     assert!(get(port, "/missing.js", REMOTE).await.starts_with("HTTP/1.1 404"));
     let version = get(port, "/api/version", REMOTE).await;
-    assert!(version.contains("\"protocol\":2"), "{version}");
+    assert!(version.contains(&format!("\"protocol\":{PROTOCOL_VERSION}")), "{version}");
 }
 
 #[tokio::test]
@@ -147,6 +158,7 @@ async fn another_protocol_is_told_to_reload() {
     let port = host.port();
     let local = format!("127.0.0.1:{port}");
     let mut ws = open(port, &local, Some(&format!("http://{local}")), &[]).await.unwrap();
+    challenge(&mut ws).await;
     say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION + 1,"credential":"local-secret"})).await;
     assert_eq!(next(&mut ws).await["t"], "incompatible");
     assert_eq!(next(&mut ws).await["code"], CLOSE_INCOMPATIBLE);
@@ -173,6 +185,22 @@ async fn local_needs_the_secret_and_no_proxy() {
         assert_eq!(welcome["principal"]["kind"], "anonymous");
         assert_eq!(call(&mut ws, 1, "admin").await["err"], "DENIED");
     }
+}
+
+#[tokio::test]
+async fn a_signature_is_good_for_its_own_connection_only() {
+    let host = start().await;
+    let port = host.port();
+    let (_, welcome) = signed_in(port, Some("signed:{nonce}"), &[]).await;
+    assert_eq!(welcome["principal"]["device"], 4);
+    // Each connection opens with a fresh challenge; one signed for another is refused.
+    let local = format!("127.0.0.1:{port}");
+    let mut first = open(port, &local, Some(&format!("http://{local}")), &[]).await.unwrap();
+    let mut second = open(port, &local, Some(&format!("http://{local}")), &[]).await.unwrap();
+    let (old, new) = (challenge(&mut first).await, challenge(&mut second).await);
+    assert_ne!(old, new);
+    say(&mut second, json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":format!("signed:{old}")})).await;
+    assert_eq!(next(&mut second).await["rejected"], true);
 }
 
 #[tokio::test]
@@ -269,6 +297,8 @@ async fn peer(host: &Host<Fake>, key: &str) -> (mpsc::Sender<String>, mpsc::Rece
     let host = host.clone();
     let key = key.to_owned();
     tokio::spawn(async move { host.serve(Pipe { from, to }, key).await });
+    let mut rx = rx;
+    assert_eq!(heard(&mut rx).await["t"], "challenge");
     (tx, rx)
 }
 

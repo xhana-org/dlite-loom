@@ -256,7 +256,7 @@ pub fn access(name: &str) -> Option<Access> {
 impl Service for Hub {
     type Id = String;
 
-    fn authenticate(&self, credential: &str, reach: Reach<&str>) -> Principal<String> {
+    fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>) -> Principal<String> {
         if is_local(credential, &self.0.secret, reach == Reach::Local) {
             return Principal::Local;
         }
@@ -270,7 +270,7 @@ impl Service for Hub {
             Reach::Peer(key) => Some(key),
             Reach::Local | Reach::Remote => None,
         };
-        match self.0.remote.authenticate(credential, peer, now_ms(), self.0.save_remote()) {
+        match self.0.remote.authenticate(credential, challenge, peer, now_ms(), self.0.save_remote()) {
             Some((id, scope)) => Principal::Device { id, scope },
             None => Principal::Anonymous,
         }

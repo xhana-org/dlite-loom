@@ -197,6 +197,7 @@ struct Claim {
     code: String,
     #[serde(default)]
     name: String,
+    key: loom_remote::DeviceKey,
 }
 
 #[derive(Deserialize)]
@@ -760,7 +761,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         // Pairing, from a device not signed in yet.
         "pair_claim" => {
             let a: Claim = args(a)?;
-            let request = core.remote.claim(&a.code, &a.name, now_ms()).map_err(|e| json!(e))?;
+            let request = core.remote.claim(&a.code, &a.name, a.key, now_ms()).map_err(|e| json!(e))?;
             remote_changed(core);
             ok(json!({ "request": request }))
         }
