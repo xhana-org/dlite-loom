@@ -429,7 +429,7 @@
 
 | 주체 (`Principal`) | 인증 근거 및 조건 | 허용 범위 |
 | --- | --- | --- |
-| `local` | 프로세스 기동 시 메모리 생성 시크릿(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크 미노출). 루프백 Host(`127.0.0.1:PORT`, `localhost:PORT`, 개발 시 `localhost:1420`) 및 프록시 헤더(`Forwarded`, `X-Forwarded-*`, `Tailscale-User-*`) 부재는 허용 진입점만 좁히며 시크릿 없이 `local` 불가 | 전체 권한 + 원격 설정·승인·철회·권한 변경 |
+| `local` | 프로세스 기동 시 메모리 생성 시크릿(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크 미노출). 루프백 Host(`127.0.0.1:PORT`, `localhost:PORT`, 개발 시 `localhost:1420`) 및 프록시 헤더(`Forwarded`, `X-Forwarded-*`, `Tailscale-User-*`, `X-Real-IP`, `Via`) 부재는 허용 진입점만 좁히며 시크릿 없이 `local` 불가 | 전체 권한 + 원격 설정·승인·철회·권한 변경 |
 | `device` | 등록된 공개키로 검증되는 이 연결의 챌린지 서명. Private Connect 활성 + 노출 Host 일치, 또는 Easy Connect 활성 + 기기에 바인딩된 Peer 키 일치 | 승인 시 부여된 `Scope` (`view ⊂ manage`) |
 | `anonymous` | 미인증 | 공개 명령(`pair_claim`, `pair_collect`)만 |
 | `agent` | 루프백(프록시 헤더 없음) + 좌석 세션이 자기 에이전트 프로세스에만 넘긴 자격 정보(연결마다 새로 발급, 메모리만, 상수 시간 비교). Origin 없는 연결은 이 경로에서만 허용(브라우저는 항상 Origin을 보냄) | `xhana` 명령(`Access::Agent`)만. 이벤트·공개 명령도 받지 않음 |
@@ -444,7 +444,7 @@
 
 ### 보안 및 리소스 한도
 
-* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), 프록시 헤더가 붙은 루프백 Host 요청 거절(`421`: Tailscale Serve는 TLS SNI로 경로를 고르고 클라이언트 Host를 그대로 넘기므로 tailnet 기기가 `Host: 127.0.0.1:PORT`를 보낼 수 있다. Serve가 늘 붙이는 `X-Forwarded-Host`와, 들어온 것은 지우고 다시 붙이는 신원 헤더로 가려낸다), WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
+* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), 프록시 헤더가 붙은 루프백 Host 요청 거절(`421`: Tailscale Serve는 TLS SNI로 경로를 고르고 클라이언트 Host를 그대로 넘기므로 tailnet 기기가 `Host: 127.0.0.1:PORT`를 보낼 수 있다. Serve가 늘 붙이는 `X-Forwarded-Host`와, 들어온 것은 지우고 다시 붙이는 신원 헤더로 가려낸다. 헤더를 붙이지 않는 전달자(TCP 포워드, Host를 바꾸고 아무것도 안 붙이는 프록시)는 서버가 구분할 수 없으므로 루프백 판정은 시크릿을 받는 자리만 좁힐 뿐 권한이 아니다), `Host`가 둘 이상인 요청 거절, WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
 * **Peer 방어:** HTTP를 거치지 않으므로 서명된 Nostr 키와 SDP 내 DTLS 지문으로 상대를 검증한다.
 * **연결 한도:** 동시 연결 64개, 최대 메시지 16 MiB, 연결당 동시 명령 32개, 송신 대기열 256건(초과 시 `4008` 종료 후 클라이언트 재연결·재조회).
 

@@ -12,7 +12,9 @@
 //!   headers is refused. Tailscale Serve keeps the client's `Host` and picks its route by TLS SNI,
 //!   so a tailnet peer can send `Host: 127.0.0.1:<port>` through the private address; the headers
 //!   Serve always adds (`X-Forwarded-Host`, and its identity headers, which it strips from what
-//!   clients send) are how such a request is told apart.
+//!   clients send) are how such a request is told apart. A forwarder that adds nothing (a TCP
+//!   forward, a proxy that rewrites `Host`) cannot be told apart from a program on this computer,
+//!   which is why reaching as `Local` only narrows where secrets are taken.
 //! - `Local` is granted only to a request that came straight to a loopback name *and* holds the
 //!   local secret; coming in over loopback alone grants nothing.
 //! - A peer link was admitted before it got here; it signs in with `hello` like a socket.
@@ -241,12 +243,21 @@ fn send<Id>(conn: &Conn<Id>, text: String) {
     }
 }
 
-const PROXY_HEADERS: [&str; 5] = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "tailscale-user-login"];
+/// What a proxy in front of the host says about itself. Tailscale Serve and Funnel always add the
+/// `X-Forwarded-*` three (and their identity headers for a signed-in user); the rest are what
+/// common reverse proxies add (RFC 7239, nginx's usual `X-Real-IP`, Apache, `Via`).
+const PROXY_HEADERS: [&str; 8] = [
+    "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "tailscale-user-login",
+    "x-real-ip", "x-forwarded-server", "via",
+];
 
 impl<S: Service> Inner<S> {
-    /// Which allowed name the request is for, or None to refuse it.
+    /// Which allowed name the request is for, or None to refuse it. This is the one place a
+    /// request is judged local; a request with more than one `Host` names no one name.
     fn reach(&self, headers: &HeaderMap) -> Option<(Reach<String>, String)> {
-        let host = headers.get(header::HOST)?.to_str().ok()?.to_ascii_lowercase();
+        let mut hosts = headers.get_all(header::HOST).iter();
+        let (Some(host), None) = (hosts.next(), hosts.next()) else { return None };
+        let host = host.to_str().ok()?.to_ascii_lowercase();
         if self.local_hosts.contains(&host) {
             let proxied = PROXY_HEADERS.iter().any(|name| headers.contains_key(*name));
             return (!proxied).then_some((Reach::Local, host));
