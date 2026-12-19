@@ -51,5 +51,3 @@ export { native } from "./native";
 
 export const pickScript = () => invoke<string | null>("pick_script");
 export const runScript = (path:string, args:string[]) => invoke<number | null>("run_script",{path,args});
-
-export const importScript = () => invoke<[string,string,string] | null>("import_script");

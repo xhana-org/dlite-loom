@@ -10,7 +10,7 @@
 
 * **세그먼트 계층 (3-2, 3-5):** 백엔드는 Rust 단일 언어이므로 세그먼트 계층을 전역 생략한다. `ui/`는 TypeScript 별도 트리로 관리한다(3-1 면제).
 * **컴포지션 루트:** `app/host`(`loom_host`, Tauri 비의존)가 코어·모듈·HTTP/WS 호스트를 조립하고 전체 명령 표면을 관리한다. `app/`(Tauri 실행 크레이트)은 `loom_host`를 구동하고 창·트레이·OS 네이티브 기능만 연결한다. 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록한다.
-* **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`import_project`·`export_project`·`import_script`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
+* **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`import_project`·`export_project`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
 * **웹 탭 (데스크톱):** 미리보기 패널의 웹 탭마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 두고, 화면이 패널 본문 영역의 위치·표시 여부를 맞춘다. 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)에만 주어 웹 페이지는 앱 명령을 호출할 수 없다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
 * **생명주기:** 앱은 시스템 트레이에 상주한다.
 * 창 닫기: 창 크기를 저장하고 숨김 처리(코어·서버 유지).
@@ -186,7 +186,7 @@
 | 6-6 | `app → loom_file::dropped_documents` | `import_documents`: 터미널 외 영역(편집 화면·타이틀바) 드롭 Markdown/YAML 읽기(최대 32개·2 MiB) |
 | 6-6 | `app → AppData + loom_file` (부가 JSON) | `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |
 | 6-6 / 6-3 | `app / skill_bake → loom_file + storage_io::default_message_directory` | 프로젝트 공용 `messageDirectory` 선택(미지정 시 `TEMP/xhana.dliteloom/`). 통신 항목의 파일 포맷에 경로 주입(`inline`이면 경로 생략) |
-| 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`·`import_script`(로컬 스크립트 선택·UTF-8 본문 가져오기), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
+| 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`(로컬 스크립트 경로 선택), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
 
 ---
 
