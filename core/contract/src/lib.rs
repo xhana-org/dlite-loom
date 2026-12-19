@@ -648,7 +648,7 @@ pub trait KeyStore {
 pub enum Reach<K> {
     /// Straight to a loopback name, no proxy in between.
     Local,
-    /// Through a proxy: the private network's HTTPS address, or a loopback name behind a proxy.
+    /// To the private network's HTTPS address, through its proxy.
     Remote,
     /// A direct peer link (Easy Connect); `K` is the device key that signed its offer.
     Peer(K),

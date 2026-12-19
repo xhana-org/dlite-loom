@@ -155,7 +155,7 @@
 
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
-| 6-1 | `modules/remote_access → RemoteExposure ← tailscale::Tailscale` | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 본인 설정이면 유지, 타 대상이면 `Taken`, Funnel이면 `Public`으로 미변경. 철회는 본인 설정일 때만 `serve --https=443 off`. 호스트명은 소문자·끝 점 없음으로 한 번만 정규화해 넘김(소비자는 그대로 비교). PATH에 CLI가 없으면 설치 경로(Windows `Program Files`, macOS 앱 번들·Homebrew)에서 찾음. Windows 콘솔 창 숨김 |
+| 6-1 | `modules/remote_access → RemoteExposure ← tailscale::Tailscale` | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 본인 설정이면 유지, 타 대상·포그라운드 serve면 `Taken`, Funnel이면 `Public`으로 미변경. 철회는 Tailscale이 꺼져 있어도 serve 설정에서 본인 설정(`127.0.0.1:PORT` 프록시)을 찾아 `serve --https=443 off`(백그라운드 serve는 재시작·재부팅 후에도 되살아남). 철회 실패는 `WITHDRAW`로 알림. 호스트명은 소문자·끝 점 없음으로 한 번만 정규화해 넘김(소비자는 그대로 비교). PATH에 CLI가 없으면 설치 경로(Windows `Program Files`, macOS 앱 번들·Homebrew)에서 찾음. Windows 콘솔 창 숨김 |
 | 6-6 | `app/host → nostr_signal + loom_remote + rtc_host + web_host` | Easy Connect 배선(`app/host/src/easy.rs`): 서명·암호화 검증 → 오퍼 해석 → `Remote::admit` → WebRTC 답 생성·서명 전송 → DataChannel을 `Host::serve(link, 발신 키)`에 연결. 거절 시 코드만 회신. 토글·복원·종료 시 재동기화 |
 | 6-6 | `app/host → web_host::Host + loom_remote::Remote` | 호스트 명령 표면(`loom_host::access` 권한 표 + `commands::run`). `web_host`가 권한 선검사(`DENIED`·`UNKNOWN`·`BUSY`) 후 실행. 이벤트는 권한 범위 내 연결에만 전송(`settings-changed`·`terminal-wake`: 조회 권한, `remote-changed`: 로컬 전용) |
 | 6-6 | `app/host → loom_remote::Remote` | 공개(`pair_claim`·`pair_collect`), 로컬 전용(`remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve`·`remote_deny`·`remote_devices`·`remote_set_scope`·`remote_revoke`), 등록 기기 자신(조회 권한: `remote_device` 자기 정보, `remote_leave` 자기 해제, 해제는 `remote_revoke`와 같은 한 경로). 비활성 시 전체 기기, 철회 시 해당 기기 즉시 단절(`4001`). 권한 변경 시 재로그인 유도(`4008`). 기동 시 저장된 활성 상태 복원 |
@@ -444,7 +444,7 @@
 
 ### 보안 및 리소스 한도
 
-* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
+* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), 프록시 헤더가 붙은 루프백 Host 요청 거절(`421`: Tailscale Serve는 TLS SNI로 경로를 고르고 클라이언트 Host를 그대로 넘기므로 tailnet 기기가 `Host: 127.0.0.1:PORT`를 보낼 수 있다. Serve가 늘 붙이는 `X-Forwarded-Host`와, 들어온 것은 지우고 다시 붙이는 신원 헤더로 가려낸다), WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
 * **Peer 방어:** HTTP를 거치지 않으므로 서명된 Nostr 키와 SDP 내 DTLS 지문으로 상대를 검증한다.
 * **연결 한도:** 동시 연결 64개, 최대 메시지 16 MiB, 연결당 동시 명령 32개, 송신 대기열 256건(초과 시 `4008` 종료 후 클라이언트 재연결·재조회).
 

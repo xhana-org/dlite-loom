@@ -166,7 +166,8 @@ pub struct Status {
     pub enabled: bool,
     /// Host name devices reach it at, once exposed.
     pub host: Option<String>,
-    /// Why exposing failed (stable code; `detail` carries the tool's own words for `FAILED`).
+    /// Why exposing failed (stable code; `detail` carries the tool's own words for `FAILED`), or
+    /// `WITHDRAW` when turning off could not take the exposure back.
     pub problem: Option<&'static str>,
     pub detail: Option<String>,
 }
@@ -477,7 +478,8 @@ impl<E: RemoteExposure> Remote<E> {
         {
             let mut state = self.lock();
             state.problem = match (withdrawn, saved) {
-                (Err(error), _) => Some(expose_code(&error)),
+                // Its own code: what is left is to take the exposure off, not to set it up.
+                (Err(error), _) => Some(("WITHDRAW", expose_code(&error).1)),
                 (Ok(()), Err(code)) => Some((code, None)),
                 (Ok(()), Ok(())) => None,
             };

@@ -209,8 +209,9 @@ enum Slot {
     Public,
 }
 
-fn target(port: u16) -> [String; 2] {
-    [format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}")]
+/// What `expose` proxies to. Serve takes only `http://127.0.0.1` targets for proxies.
+fn target(port: u16) -> String {
+    format!("http://127.0.0.1:{port}")
 }
 
 /// Reads `tailscale serve status --json` for `host:443`.
@@ -222,6 +223,13 @@ fn slot(config: &Value, host: &str, port: u16) -> Slot {
     if funnel == Some(true) {
         return Slot::Public;
     }
+    // A `tailscale serve` running in someone's terminal holds its port under `Foreground`; Serve
+    // refuses a background listener on that port.
+    let foreground = config.get("Foreground").and_then(Value::as_object)
+        .is_some_and(|sessions| sessions.values().any(|session| session.pointer("/TCP/443").is_some()));
+    if foreground {
+        return Slot::Taken;
+    }
     let tcp = config.pointer("/TCP/443");
     let web = config.get("Web").and_then(Value::as_object)
         .and_then(|w| w.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).map(|(_, v)| v));
@@ -231,7 +239,7 @@ fn slot(config: &Value, host: &str, port: u16) -> Slot {
             let handlers = web.get("Handlers").and_then(Value::as_object);
             let ours = handlers.is_some_and(|h| {
                 h.len() == 1 && h.get("/").and_then(|r| r.get("Proxy")).and_then(Value::as_str)
-                    .is_some_and(|p| target(port).iter().any(|t| p.trim_end_matches('/') == t))
+                    .is_some_and(|p| p.trim_end_matches('/') == target(port))
             });
             let plain_https = tcp.is_none_or(|t| t.get("HTTPS").and_then(Value::as_bool) == Some(true) && t.get("TCPForward").is_none());
             if ours && plain_https { Slot::Ours } else { Slot::Taken }
@@ -251,8 +259,7 @@ impl RemoteExposure for Tailscale {
             Slot::Public => return Err(ExposeError::Public),
             Slot::Free => {}
         }
-        let proxy = format!("http://127.0.0.1:{port}");
-        self.call(&["serve", "--bg", "--https=443", &proxy])?;
+        self.call(&["serve", "--bg", "--https=443", &target(port)])?;
         // Check what is there now rather than trusting the command.
         match slot(&self.json(&["serve", "status", "--json"])?, &host, port) {
             Slot::Ours => Ok(host),
@@ -264,18 +271,14 @@ impl RemoteExposure for Tailscale {
         }
     }
 
+    /// A background serve comes back after `tailscale down`, a restart or a reboot, so it is looked
+    /// for whether or not Tailscale runs now, under whatever host name it was set for.
     fn withdraw(&self, port: u16) -> Result<(), Error> {
-        let host = match self.host() {
-            Ok(host) => host,
-            // Nothing of ours can be served while Tailscale is stopped.
-            Err(ExposeError::Stopped | ExposeError::NoHttps) => return Ok(()),
-            Err(e) => return Err(e),
-        };
-        match slot(&self.json(&["serve", "status", "--json"])?, &host, port) {
-            Slot::Ours => self.call(&["serve", "--https=443", "off"]).map(|_| ()),
-            // Not ours: leave it.
-            _ => Ok(()),
-        }
+        let config = self.json(&["serve", "status", "--json"])?;
+        let ours = config.get("Web").and_then(Value::as_object).is_some_and(|web| {
+            web.keys().filter_map(|key| key.strip_suffix(":443")).any(|host| slot(&config, host, port) == Slot::Ours)
+        });
+        if ours { self.call(&["serve", "--https=443", "off"]).map(|_| ()) } else { Ok(()) }
     }
 }
 

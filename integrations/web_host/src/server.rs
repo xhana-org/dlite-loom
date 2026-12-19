@@ -8,8 +8,13 @@
 //!   this computer, never a browser), and signs in with its first message (`hello`): no cookies,
 //!   so no cross-site request can act as a signed-in client. The host opens every connection with
 //!   a fresh challenge, so a credential signed over it is good for that connection only.
-//! - `Local` is granted only to a request that came straight to a loopback name with no proxy
-//!   headers *and* holds the local secret; coming in over loopback alone grants nothing.
+//! - A loopback name is served only to a request that came straight to it: one carrying proxy
+//!   headers is refused. Tailscale Serve keeps the client's `Host` and picks its route by TLS SNI,
+//!   so a tailnet peer can send `Host: 127.0.0.1:<port>` through the private address; the headers
+//!   Serve always adds (`X-Forwarded-Host`, and its identity headers, which it strips from what
+//!   clients send) are how such a request is told apart.
+//! - `Local` is granted only to a request that came straight to a loopback name *and* holds the
+//!   local secret; coming in over loopback alone grants nothing.
 //! - A peer link was admitted before it got here; it signs in with `hello` like a socket.
 //! - Every command and event names what it needs ([`Access`]); the host checks it here,
 //!   whatever the screen shows.
@@ -244,7 +249,7 @@ impl<S: Service> Inner<S> {
         let host = headers.get(header::HOST)?.to_str().ok()?.to_ascii_lowercase();
         if self.local_hosts.contains(&host) {
             let proxied = PROXY_HEADERS.iter().any(|name| headers.contains_key(*name));
-            return Some((if proxied { Reach::Remote } else { Reach::Local }, host));
+            return (!proxied).then_some((Reach::Local, host));
         }
         let remote = self.service.remote_host()?;
         (host == remote || host == format!("{remote}:443")).then_some((Reach::Remote, remote))

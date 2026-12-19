@@ -55,8 +55,13 @@ async fn start() -> Host<Fake> {
 }
 
 async fn get(port: u16, path: &str, host: &str) -> String {
+    get_with(port, path, host, &[]).await
+}
+
+async fn get_with(port: u16, path: &str, host: &str, extra: &[(&str, &str)]) -> String {
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let extra: String = extra.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{extra}Connection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut text = String::new();
     stream.read_to_string(&mut text).await.unwrap();
@@ -172,12 +177,16 @@ async fn local_needs_the_secret_and_no_proxy() {
     assert_eq!(welcome["principal"]["kind"], "local");
     assert_eq!(call(&mut ws, 1, "admin").await["ok"]["name"], "admin");
 
-    let (mut ws, welcome) = signed_in(port, Some("local-secret"), &[("x-forwarded-for", "100.64.0.2")]).await;
-    assert_eq!(welcome["principal"]["kind"], "anonymous");
-    assert_eq!(welcome["rejected"], true);
-    assert_eq!(call(&mut ws, 1, "admin").await["err"], "DENIED");
-    let (_, welcome) = signed_in(port, Some("local-secret"), &[("tailscale-user-login", "a@b")]).await;
-    assert_eq!(welcome["principal"]["kind"], "anonymous");
+    // A loopback name reached through a proxy (Tailscale Serve passes on the client's Host) is
+    // refused outright, with remote access on or off.
+    let local = format!("127.0.0.1:{port}");
+    for remote in [None, Some(REMOTE)] {
+        *lock(&host.service().remote) = remote.map(Into::into);
+        for proxy in [("x-forwarded-host", REMOTE), ("x-forwarded-for", "100.64.0.2"), ("tailscale-user-login", "a@b")] {
+            assert!(open(port, &local, Some(&format!("http://{local}")), &[proxy]).await.is_err(), "{proxy:?}");
+            assert!(get_with(port, "/", &local, &[proxy]).await.starts_with("HTTP/1.1 421"), "{proxy:?}");
+        }
+    }
 
     // Straight to loopback without the secret, or with a wrong one, gets nothing local.
     for credential in [None, Some(""), Some("guess")] {

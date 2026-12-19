@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 #[derive(Default)]
 struct FakeExposure {
     refuse: Option<ExposeError<String>>,
+    refuse_withdraw: Option<ExposeError<String>>,
     withdrawn: Cell<u32>,
 }
 
@@ -17,7 +18,7 @@ impl RemoteExposure for FakeExposure {
     }
     fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
         self.withdrawn.set(self.withdrawn.get() + 1);
-        Ok(())
+        self.refuse_withdraw.clone().map_or(Ok(()), Err)
     }
 }
 
@@ -503,4 +504,14 @@ fn easy_connect_picks_up_its_key_once_the_store_answers() {
     assert_eq!(remote.easy(), None);
     store.0.store(true, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(remote.easy().unwrap().key, "05".repeat(32));
+}
+
+#[test]
+fn turning_off_says_when_the_exposure_could_not_be_taken_back() {
+    let remote = Remote::new(FakeExposure { refuse_withdraw: Some(ExposeError::Failed("no daemon".into())), ..Default::default() }, Saved::default(), keys());
+    remote.enable(8080, ok);
+    let status = remote.disable(8080, ok);
+    assert!(!status.enabled);
+    assert_eq!(status.host, None);
+    assert_eq!((status.problem, status.detail.as_deref()), (Some("WITHDRAW"), Some("no daemon")));
 }

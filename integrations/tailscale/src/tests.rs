@@ -29,6 +29,13 @@ fn slots() {
     let mut public = ours.clone();
     public["AllowFunnel"] = json!({"pc.tail1.ts.net:443": true});
     assert_eq!(slot(&public, HOST, 8080), Slot::Public);
+    // A foreground `tailscale serve` on 443 is the user's, whatever it serves.
+    let mut foreground = json!({});
+    foreground["Foreground"] = json!({"session1": {"TCP":{"443":{"HTTPS":true}}}});
+    assert_eq!(slot(&foreground, HOST, 8080), Slot::Taken);
+    // Only 127.0.0.1 is a Serve proxy target; a localhost one is not what expose sets.
+    let localhost = json!({"TCP":{"443":{"HTTPS":true}},"Web":{"pc.tail1.ts.net:443":{"Handlers":{"/":{"Proxy":"http://localhost:8080"}}}}});
+    assert_eq!(slot(&localhost, HOST, 8080), Slot::Taken);
     // Another port on the same host is not ours to judge.
     assert_eq!(slot(&json!({"TCP":{"8443":{"HTTPS":true}}}), HOST, 8080), Slot::Free);
 }
@@ -137,4 +144,25 @@ fn the_cli_runner_stops_a_call_that_waits_for_consent() {
     assert!(!output.status.success());
     assert!(consent_link(&String::from_utf8_lossy(&output.stdout)).is_some());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Tailscale stopped (or signed out) still keeps a background serve, which comes back with it.
+fn stopped_with_ours(args: &[&str]) -> std::io::Result<Output> {
+    STOPPED_CALLS.lock().unwrap().push(args.join(" "));
+    match args.join(" ").as_str() {
+        "status --json" => ok(r#"{"BackendState":"Stopped"}"#),
+        "serve status --json" => ok(&json!({"TCP":{"443":{"HTTPS":true}},"Web":{"pc.tail1.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}).to_string()),
+        "serve --https=443 off" => ok(""),
+        other => panic!("unexpected {other}"),
+    }
+}
+static STOPPED_CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[test]
+fn withdraw_removes_ours_while_tailscale_is_stopped() {
+    Tailscale { run: stopped_with_ours }.withdraw(8080).unwrap();
+    assert!(STOPPED_CALLS.lock().unwrap().iter().any(|c| c == "serve --https=443 off"));
+    // A CLI that cannot answer is told, not taken for "nothing to remove".
+    let broken = Tailscale { run: |_| Err(std::io::Error::other("failed to connect to local tailscaled")) };
+    assert!(matches!(broken.withdraw(8080), Err(ExposeError::Failed(_))));
 }
