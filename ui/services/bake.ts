@@ -22,14 +22,19 @@ export type DocumentNode = {
   id: string;
   kind: Kind;
   name: Words;
-  /** Docs: a document in the project, from its root; a docs node writes no file of its own. */
-  path: string;
+  /** The format it is written in, where its kind lets it pick one; Markdown when unset. Where it is written
+   * follows from its kind, its id and where it stacks (graph rules). */
+  format?: Format;
   key?: string;
   description?: Words;
   blocks?: Block[];
   stack: Item[];
   /** Child node IDs in display order. */
   docked?: string[];
+  /** Shared skill only: its documents, each baked as `<id>.md` into the skills of each host that picks it. */
+  docs?: DocumentNode[];
+  /** A host of the shared skill: the ids of its documents this host reads, in order. */
+  picks?: string[];
   /** Model only: the models checked for the role it is stacked on. */
   models?: ModelEntry[];
   /** Role only: turnarounds two worker seats of this role get before a user writes again (5 when unset). */
@@ -65,13 +70,17 @@ export type Result = {
   slots: Record<string, SlotItem[]>;
   issues: { code: string; key: string; line: number; column: number }[];
 };
-/** What a node's path names: the published entry, a written document, a project file read in place, or nothing. */
-export type PathForm = "entry" | "document" | "project" | "none";
+export type Format = "markdown" | "yaml" | "txt";
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  /** A kind with `hosts` stacks under them and no edge touches it. */
-  kinds: Partial<Record<Kind, { path: PathForm; hosts?: Kind[]; shared?: boolean; perHost?: number }>>;
+  /** A kind with `hosts` stacks under them and no edge touches it. `file` is where a node standing free is
+   * written and `stacked` where it is written for each host, `{id}`, `{key}` and `{host}` filled in; `format`
+   * fixes the format, `formats` lets a node pick its own. */
+  kinds: Partial<Record<Kind, {
+    file?: string; stacked?: string; format?: Format; formats?: boolean;
+    hosts?: Kind[]; shared?: boolean; perHost?: number;
+  }>>;
   /** `referenceFrom`: kinds whose edges list their target as a document to read; every other edge communicates. */
   edges: { noTarget: Kind[]; pairs: [Kind, Kind][]; referenceFrom: Kind[] };
 };

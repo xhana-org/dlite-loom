@@ -31,7 +31,6 @@ export type ToolTarget =
   | { scope:"published_doc"; preset:string; doc_kind:DocKind; name:string; rel:string }
   | { scope:"published_path"; preset:string; rel:string }
   | { scope:"message"; rel:string }
-  | { scope:"workspace_doc"; name:string; rel:string }
   | { scope:"workspace_path"; rel:string };
 export type ToolCall = {
   title?:string; kind?:string; status?:ToolStatus; name?:string;

@@ -32,8 +32,9 @@ function rolePair(from: string, to: string) {
 function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
-/** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. 진입점은 하나뿐이라 더하지 않는다. */
-const addable = (Object.keys(NODE_KINDS) as Kind[]).filter((kind) => kind !== "Entry");
+/** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. 진입점과 공용 스킬은 하나뿐이라 있으면 더하지 않는다. */
+const addable = () => (Object.keys(NODE_KINDS) as Kind[]).filter((kind) =>
+  kind !== "Entry" && !(kind === "SharedSkill" && project.nodes.some((n) => n.kind === kind)));
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
@@ -324,7 +325,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   function showMenu(x: number, y: number, id?: string) {
     openMenu(x, y, id
       ? buildGraphNodeMenu({ id, fixed: w.state.project.nodes.some((n) => n.id === id && !deletable(n)), handlers: menuHandlers })
-      : buildGraphCanvasMenu({ kinds: addable, handlers: menuHandlers }));
+      : buildGraphCanvasMenu({ kinds: addable(), handlers: menuHandlers }));
   }
   function edgeMenu(x: number, y: number, edge: Edge) {
     w.selectEdge(edge);
@@ -409,7 +410,7 @@ export function Graph(props: { edit: (id: string) => void }) {
         <PresetTools tool={css.tool} />
       </div>
       <Show when={adding()}>
-        <AddNodeDialog kinds={addable} add={menuHandlers.add} close={() => setAdding(false)} />
+        <AddNodeDialog kinds={addable()} add={menuHandlers.add} close={() => setAdding(false)} />
       </Show>
       <div class={css.canvas} ref={viewport} tabindex={-1}
         onFocusIn={() => setFocused(true)}

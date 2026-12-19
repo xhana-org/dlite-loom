@@ -90,14 +90,11 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
     for (i, id) in node.docked.iter().enumerate() {
         match p.node(id) {
             Some(skill) if is_skill(&skill.kind) => {
-                let path = relative_path(&node.path, &node.skill_path(skill));
+                let path = relative_path(&node.path, &crate::graph_rules().file(skill, Some(node)).unwrap_or_default());
                 slots.references.push(Listed::of(document(skill, path), skill));
             }
-            // A project document, listed by its path from the project root; nothing is written for it.
-            Some(doc) if doc.kind == "Docs" => match project_path(&doc.path) {
-                Some(path) => slots.references.push(Listed::of(document(doc, path), doc)),
-                None => out.issue("DOCS_PATH", doc.title(), i + 1, 1),
-            },
+            // A docs node is written once, wherever it stacks.
+            Some(doc) if doc.kind == "Docs" => slots.references.push(Listed::of(document(doc, relative_path(&node.path, &doc.path)), doc)),
             Some(_) => {}
             None => out.issue("DOCK", id, i + 1, 1),
         }
@@ -135,11 +132,6 @@ fn relative_path(from_file: &Path, to_file: &Path) -> String {
 }
 
 /// A path inside the project, written with `/`: relative, not empty, never leaving the project root.
-fn project_path(path: &Path) -> Option<String> {
-    let inside = !path.as_os_str().is_empty() && path.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-    inside.then(|| path.display().to_string().replace('\\', "/"))
-}
-
 fn document(target: &Node, path: String) -> Entry {
     Entry::Document { name: target.title().to_owned(), description: target.description.baked().to_owned(), path }
 }

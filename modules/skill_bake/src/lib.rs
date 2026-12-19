@@ -20,7 +20,7 @@ mod wiring;
 pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
-pub use model::{AutoSlot, Block, Project};
+pub use model::{AutoSlot, Block, Format, Project};
 pub use output::{Output, SlotItem};
 pub use loom_sections::LoomFile;
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
@@ -36,6 +36,11 @@ pub fn default_preset(lang: &str) -> &'static str {
 
 /// The document of node `id`, with the items each auto slot holds and the issues found on the way.
 pub fn bake(project: &Project, id: &str) -> Output {
+    bake_node(&project.expanded(), id)
+}
+
+/// [`bake`] on a project already [`Project::expanded`].
+pub(crate) fn bake_node(project: &Project, id: &str) -> Output {
     let mut out = Output::default();
     let Some(node) = project.node(id) else {
         out.issue("NODE", id, 1, 1);

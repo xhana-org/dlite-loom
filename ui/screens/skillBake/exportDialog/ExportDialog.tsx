@@ -34,8 +34,6 @@ function reason(code: string) {
       return "참조한 파일의 경로가 비어 있습니다.";
     case "EMPTY_SCRIPT":
       return "본문을 입력하거나 외부 참조로 전환하세요.";
-    case "DOCS_PATH":
-      return "문서 노드의 경로를 프로젝트 루트 기준 상대 경로로 입력하세요.";
     case "ROLE_KEY":
       return "역할 키가 비어 있거나 중복됩니다.";
     case "FOLDER":

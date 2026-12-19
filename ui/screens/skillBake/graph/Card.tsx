@@ -82,6 +82,11 @@ export function Card(props: {
                 {kindLabel(node()?.kind ?? "Skill")}
               </text>
               {title(76,dockHeight/2+4,12)}
+              <Show when={node()?.kind === "SharedSkill" && props.card.host}>
+                <text x={width - dockIndent * (props.card.depth ?? 1) - 12} y={dockHeight / 2 + 4} text-anchor="end" class={css.kind}>
+                  {project.nodes.find((n) => n.id === props.card.host)?.picks?.length ?? 0}
+                </text>
+              </Show>
             </>
           }
         >

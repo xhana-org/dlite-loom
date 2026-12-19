@@ -2,6 +2,8 @@ export type Point = { x: number; y: number };
 export type Session = {
   positions: Record<string, Point>;
   document: string;
+  /** The shared skill document open in the editor; it counts only while that shared skill is the document. */
+  page?: string;
   selected: string[];
   edge?: string;
   mode: "edit" | "preview";
@@ -13,6 +15,7 @@ export type Session = {
 
 export type Event =
   | { type: "select"; id: string }
+  | { type: "page"; id: string }
   | { type: "edge"; id: string; source: string }
   | { type: "area"; ids: string[] }
   | { type: "toggle"; id: string }
@@ -23,6 +26,9 @@ export type Event =
 export function transition(s: Session, e: Event) {
   const g = s.gesture;
   switch (e.type) {
+    case "page":
+      s.page = e.id;
+      break;
     case "select":
     case "edge":
       s.document = e.type === "edge" ? e.source : e.id;

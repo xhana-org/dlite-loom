@@ -1,7 +1,6 @@
-use crate::graph::PathForm;
 use crate::model::is_skill;
 use crate::output::Issue;
-use crate::{Document, bake};
+use crate::{Document, bake_node};
 use icu_normalizer::ComposingNormalizerBorrowed;
 use loom_contract::{DocKind, PublishedDoc, PublishedManifest};
 use serde::Serialize;
@@ -140,14 +139,13 @@ fn check_paths(entries: &mut [Entry]) {
 
 /// What exporting writes, and what holds it back.
 pub fn plan_export(data: &Document) -> ExportPlan {
-    let p = &data.project;
+    let expanded = data.project.expanded();
+    let p = &expanded;
     let mut entries = Vec::new();
     let mut emitted_skills = std::collections::HashSet::new();
-    // Only kinds whose path names a written document get one; docked skills are isolated per host.
-    let rules = crate::graph_rules();
-    let written = |kind: &str| matches!(rules.path(kind), Some(PathForm::Entry | PathForm::Document));
-    for n in p.nodes.iter().filter(|n| written(&n.kind) && !is_skill(&n.kind)) {
-        let result = bake(p, &n.id);
+    // Every node with a path writes its document there; skills are written per host that stacks them.
+    for n in p.nodes.iter().filter(|n| !n.path.as_os_str().is_empty() && !is_skill(&n.kind)) {
+        let result = bake_node(p, &n.id);
         entries.push(Entry {
             id: n.id.clone(),
             path: n.path.clone(),
@@ -161,10 +159,10 @@ pub fn plan_export(data: &Document) -> ExportPlan {
                 continue;
             };
             emitted_skills.insert(skill.id.as_str());
-            let skill_res = bake(p, &skill.id);
+            let skill_res = bake_node(p, &skill.id);
             entries.push(Entry {
                 id: skill.id.clone(),
-                path: n.skill_path(skill),
+                path: crate::graph_rules().file(skill, Some(n)).unwrap_or_default(),
                 script: false,
                 dataset: false,
                 issues: skill_res.issues,
@@ -172,8 +170,9 @@ pub fn plan_export(data: &Document) -> ExportPlan {
             });
         }
     }
-    for skill in p.nodes.iter().filter(|n| is_skill(&n.kind) && !emitted_skills.contains(n.id.as_str())) {
-        let result = bake(p, &skill.id);
+    // A free skill is written where its path says; a shared skill document no host picked is read by no one.
+    for skill in p.nodes.iter().filter(|n| n.kind == "Skill" && !emitted_skills.contains(n.id.as_str())) {
+        let result = bake_node(p, &skill.id);
         entries.push(Entry {
             id: skill.id.clone(),
             path: skill.path.clone(),
@@ -221,6 +220,7 @@ pub fn plan_export(data: &Document) -> ExportPlan {
 /// Builds the path-to-document manifest for a preset from the exact same export plan.
 pub fn publish_manifest(data: &Document) -> Manifest {
     let plan = plan_export(data);
+    let expanded = data.project.expanded();
     let mut docs = BTreeMap::new();
     for entry in plan.entries.iter().filter(|e| !e.dataset) {
         let key = norm_rel_key(&entry.path);
@@ -229,7 +229,7 @@ pub fn publish_manifest(data: &Document) -> Manifest {
         }
         let doc = if entry.script {
             PublishedDoc { kind: DocKind::Script, name: file_label(&entry.path) }
-        } else if let Some(node) = data.project.node(&entry.id) {
+        } else if let Some(node) = expanded.node(&entry.id) {
             let name = if node.title().is_empty() { file_label(&entry.path) } else { node.title().to_owned() };
             PublishedDoc { kind: doc_kind(&node.kind), name }
         } else {
@@ -242,19 +242,8 @@ pub fn publish_manifest(data: &Document) -> Manifest {
         PublishedDoc { kind: DocKind::Wiring, name: loom_contract::WIRING_FILE.to_owned() },
     );
 
-    let mut project_docs = BTreeMap::new();
-    for node in data.project.nodes.iter().filter(|n| n.kind == "Docs") {
-        let key = norm_rel_key(&node.path);
-        if key.is_empty() {
-            continue;
-        }
-        let name = if node.title().is_empty() { file_label(&node.path) } else { node.title().to_owned() };
-        project_docs.insert(key, PublishedDoc { kind: DocKind::Docs, name });
-    }
-
     PublishedManifest {
         docs,
-        project_docs,
         message_dir: data.project.message_directory.clone(),
     }
 }

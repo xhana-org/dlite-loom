@@ -38,7 +38,7 @@ test("formatToolEntry renders backend ToolTarget keys into localized display tit
 
   const doc = formatToolEntry(
     { title: "Read E:\\...\\architecture.md", kind: "read" },
-    { scope: "workspace_doc", name: "아키텍처", rel: "docs/architecture.md" },
+    { scope: "published_doc", preset: "p-1", doc_kind: "docs", name: "아키텍처", rel: "docs/architecture.md" },
   );
   assert.equal(doc.title, "읽기 · 아키텍처 문서");
 

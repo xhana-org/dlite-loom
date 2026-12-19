@@ -112,9 +112,6 @@ pub struct PublishedManifest<Map, P> {
     /// Relative path inside `published/<preset>/` (forward slashes, lowercase key) → document info.
     #[cfg_attr(feature = "serde", serde(default))]
     pub docs: Map,
-    /// Relative path inside the workspace root (for `Docs` nodes) → document info.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub project_docs: Map,
     /// Custom inter-agent message folder configured by the project, if any.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub message_dir: Option<P>,
@@ -134,8 +131,6 @@ pub enum ToolTarget<S> {
     PublishedPath { preset: S, rel: S },
     /// An inter-agent message file in the message folder.
     Message { rel: S },
-    /// A `Docs` node referenced from the workspace project.
-    WorkspaceDoc { name: S, rel: S },
     /// Any other file or folder inside the session's workspace.
     WorkspacePath { rel: S },
 }

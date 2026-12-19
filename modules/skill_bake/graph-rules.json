@@ -1,13 +1,13 @@
 {
   "ports": 12,
   "kinds": {
-    "Entry": { "path": "entry" },
-    "Role": { "path": "document" },
-    "Skill": { "path": "document", "hosts": ["Entry", "Role"] },
-    "SharedSkill": { "path": "document", "hosts": ["Entry", "Role"], "shared": true },
-    "Model": { "path": "none", "hosts": ["Role"], "perHost": 1 },
-    "Docs": { "path": "project", "hosts": ["Role", "Skill", "SharedSkill"], "shared": true },
-    "Script": { "path": "none", "hosts": ["Entry", "Role", "Skill", "SharedSkill", "Model"], "shared": true }
+    "Entry": { "file": "SKILLs", "format": "yaml" },
+    "Role": { "file": "roles/{key}", "formats": true },
+    "Skill": { "file": "skills/{id}", "stacked": "{host}-skills/{id}", "formats": true, "hosts": ["Entry", "Role"] },
+    "SharedSkill": { "stacked": "{host}-skills/{id}", "hosts": ["Entry", "Role"], "shared": true },
+    "Model": { "hosts": ["Role"], "perHost": 1 },
+    "Docs": { "file": "docs/{id}", "hosts": ["Role", "Skill"], "shared": true },
+    "Script": { "hosts": ["Entry", "Role", "Skill", "Model"], "shared": true }
   },
   "edges": {
     "noTarget": ["Entry"],

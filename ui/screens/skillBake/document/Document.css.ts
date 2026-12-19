@@ -46,7 +46,6 @@ globalStyle(toggle + "::before", { "@media": { [responsive.reducedMotion]: { tra
 const gutter = space[8];
 
 export const stack = style({
-  /** A fieldset, disabled while the English translation is shown. */
   margin: 0,
   padding: 0,
   border: 0,
@@ -338,8 +337,8 @@ export const language = style({
   fontWeight: font.weight.medium,
 });
 
-/** The translation stays readable while its fields are locked. */
-globalStyle(`${stack}:disabled :is(input, textarea)`, { color: neutral.text, cursor: "default" });
+/** A field with no text to translate stays readable in the English view. */
+globalStyle(`${stack} :is(input, textarea):read-only`, { cursor: "default" });
 
 export const errorText = style({
   color: color.danger,

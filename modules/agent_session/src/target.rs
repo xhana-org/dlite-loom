@@ -115,18 +115,12 @@ impl Resolver {
             return Some(ToolTarget::Message { rel });
         }
 
-        // 3. Session workspace root (Docs nodes first, then general workspace relative paths).
+        // 3. Session workspace root.
         let ws_norm = norm_slashes(&workspace.to_string_lossy());
         if !ws_norm.is_empty()
             && let Some(rel) = strip_root(&norm, &ws_norm)
             && !rel.is_empty()
         {
-            if let Some(preset) = seat_preset
-                && let Some(manifest) = self.manifest(preset)
-                && let Some(doc) = manifest.project_docs.get(&rel.to_lowercase())
-            {
-                return Some(ToolTarget::WorkspaceDoc { name: doc.name.clone(), rel });
-            }
             return Some(ToolTarget::WorkspacePath { rel });
         }
 
@@ -243,10 +237,9 @@ mod tests {
         docs.insert("skills.yaml".into(), PublishedDoc { kind: DocKind::Entry, name: "기본 파이프라인".into() });
         docs.insert("role/roleorchestrator.md".into(), PublishedDoc { kind: DocKind::Role, name: "오케스트레이터".into() });
         docs.insert("orchestrator-skills/delegate.md".into(), PublishedDoc { kind: DocKind::Skill, name: "작업 위임".into() });
-        let mut project_docs: BTreeMap<String, PublishedDoc<String>> = BTreeMap::new();
-        project_docs.insert("docs/architecture.md".into(), PublishedDoc { kind: DocKind::Docs, name: "아키텍처".into() });
+        docs.insert("docs/architecture.md".into(), PublishedDoc { kind: DocKind::Docs, name: "아키텍처".into() });
         let custom_msg = tmp.join("my messages");
-        let manifest = PublishedManifest { docs, project_docs, message_dir: Some(custom_msg.clone()) };
+        let manifest = PublishedManifest { docs, message_dir: Some(custom_msg.clone()) };
         let manifest_path = data.preset_manifest("p-1");
         loom_storage_io::replace(&manifest_path, &serde_json::to_vec(&manifest).unwrap()).unwrap();
 
@@ -290,12 +283,17 @@ mod tests {
             Some(ToolTarget::Message { rel: "pear-report.md".into() })
         );
 
-        // 5. Workspace Docs node via locations
-        let arch_path = ws.join("docs").join("architecture.md");
+        // 5. A docs node is a published document like any other.
+        let arch_path = data.preset_published("p-1").join("docs").join("architecture.md");
         let doc_call = json!({ "title": "Read", "locations": [{ "path": arch_path.to_string_lossy() }] });
         assert_eq!(
             resolver.resolve(&doc_call, &ws, Some("p-1")),
-            Some(ToolTarget::WorkspaceDoc { name: "아키텍처".into(), rel: "docs/architecture.md".into() })
+            Some(ToolTarget::PublishedDoc {
+                preset: "p-1".into(),
+                doc_kind: DocKind::Docs,
+                name: "아키텍처".into(),
+                rel: "docs/architecture.md".into()
+            })
         );
 
         // 6. Regular workspace file (with space in workspace folder name!)
