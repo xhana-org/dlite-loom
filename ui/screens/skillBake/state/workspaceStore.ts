@@ -162,7 +162,8 @@ export const work = {
       addNode(s, kind);
     });
   },
-  pick(id: string, point?: Point, additive = false) {
+  /** Picks a node, under `host` when its card stacks there. */
+  pick(id: string, point?: Point, additive = false, host?: string) {
     update((s) => {
       const previous = s.serial;
       if (additive) return transition(s.session, { type: "toggle", id });
@@ -172,6 +173,7 @@ export const work = {
         const stacked = choose(s,id);
         if (stacked || previous !== s.serial) s.revision++;
       }
+      if (s.session.document === id) s.session.host = host;
       if (point)
         transition(s.session, { type: "start", id, point });
     });
@@ -370,11 +372,17 @@ export const work = {
       transition(s.session, { type: "page", id: doc.id });
     });
   },
-  /** Deletes a shared skill document; a host left reading none lets the shared skill go. */
+  /** Whether shared skill document `id` ships with the app: those stay, so only a user's own can go. */
+  shipped(id: string) {
+    void shippedPreset().catch(() => {});
+    const project = shippedProject();
+    return !!project && !!sharedSkill(project)?.docs?.some((d) => d.id === id);
+  },
+  /** Deletes a user's own shared skill document; a host left reading none lets the shared skill go. */
   removeDoc(id: string) {
     set((s) => {
       const shared = sharedSkill(s.project);
-      if (!shared) return;
+      if (!shared || work.shipped(id)) return;
       shared.docs = (shared.docs ?? []).filter((d) => d.id !== id);
       syncPicks(s.project);
     });
