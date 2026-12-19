@@ -99,7 +99,7 @@ impl loom_contract::RemoteExposure for Exposure {
         match self {
             Exposure::Tailscale(t) => t.expose(port),
             #[cfg(feature = "dev")]
-            Exposure::Fixed(host) => Ok(host.clone()),
+            Exposure::Fixed(host) => Ok(host.trim_end_matches('.').to_ascii_lowercase()),
         }
     }
     fn withdraw(&self, port: u16) -> Result<(), loom_contract::ExposeError<String>> {

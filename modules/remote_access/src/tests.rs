@@ -12,7 +12,7 @@ impl RemoteExposure for FakeExposure {
     fn expose(&self, _port: u16) -> std::result::Result<String, ExposeError<String>> {
         match &self.refuse {
             Some(error) => Err(error.clone()),
-            None => Ok("PC.Example.ts.net.".into()),
+            None => Ok("pc.example.ts.net".into()),
         }
     }
     fn withdraw(&self, _port: u16) -> std::result::Result<(), ExposeError<String>> {
@@ -128,7 +128,9 @@ fn a_failed_write_does_not_turn_remote_on() {
     let status = remote.enable(1, |_| Err("WRITE"));
     assert!(!status.enabled);
     assert_eq!(status.problem, Some("WRITE"));
+    assert_eq!(status.host, None);
     assert_eq!(remote.host(), None);
+    assert_eq!(remote.exposure.withdrawn.get(), 1, "the exposure is taken back");
 }
 
 #[test]

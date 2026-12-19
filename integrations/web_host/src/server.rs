@@ -83,7 +83,7 @@ pub trait Service: Send + Sync + 'static {
     fn access(&self, name: &str) -> Option<Access>;
     /// Runs a command whose access was already checked. Errors are data the client shows.
     fn call(&self, caller: &Principal<Self::Id>, name: &str, args: Value) -> impl Future<Output = Result<Value, Value>> + Send;
-    /// The remote host name while remote access is on.
+    /// The remote host name while remote access is on, lowercase as `Host` headers are compared.
     fn remote_host(&self) -> Option<String>;
     fn asset(&self, path: &str) -> Option<Asset>;
     fn versions(&self) -> Versions;
@@ -246,7 +246,7 @@ impl<S: Service> Inner<S> {
             let proxied = PROXY_HEADERS.iter().any(|name| headers.contains_key(*name));
             return Some((if proxied { Reach::Remote } else { Reach::Local }, host));
         }
-        let remote = self.service.remote_host()?.to_ascii_lowercase();
+        let remote = self.service.remote_host()?;
         (host == remote || host == format!("{remote}:443")).then_some((Reach::Remote, remote))
     }
 

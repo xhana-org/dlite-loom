@@ -232,7 +232,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
               {
                 kind: "note" as const,
                 id: "busy",
-                text: "Tailscale을 설정하는 중… (최대 20초)",
+                text: "Tailscale을 설정하는 중…",
               },
             ]
           : []),
