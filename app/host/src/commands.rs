@@ -311,7 +311,6 @@ impl CustomAdapter {
     }
 }
 
-/// The user's adapters, as saved; the runtime starts them next to the built-in ones.
 /// The pipeline a new user starts from, in the language they read.
 fn shipped_preset() -> Result<skill_bake::Document, loom_file::Unreadable> {
     loom_file::decode_project(skill_bake::default_preset(loom_policy::store().current().language), skill_bake::VERSION, skill_bake::Document::open)
@@ -326,6 +325,7 @@ pub(crate) fn saved_preset(data: &AppData, key: &str) -> Option<skill_bake::Docu
     }
 }
 
+/// The user's adapters, as saved; the runtime starts them next to the built-in ones.
 pub(crate) fn load_custom_adapters(core: &Core) {
     let saved: Vec<CustomAdapter> = core.data().access(Record::AgentAdapters, loom_file::read_app_json).unwrap_or_default();
     core.agents.runtime().set_custom(saved.iter().map(CustomAdapter::adapter));
