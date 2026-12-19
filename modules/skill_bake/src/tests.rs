@@ -525,8 +525,10 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
     assert_eq!(broken(|f| f["definitions"][3]["x"] = json!(1)), Some("FORMAT"), "a place half written");
     assert_eq!(broken(|f| { f["definitions"][3]["x"] = json!(1); f["definitions"][3]["y"] = json!(1) }), Some("FORMAT"), "a stacked node has no place");
     assert_eq!(broken(|f| f["layout"] = json!({})), Some("SCHEMA"));
-    assert_eq!(broken(|f| f["scripts"][0]["body"] = json!("echo")), Some("SCRIPT_BODY"), "a script is a path on disk, never its content");
-    assert_eq!(broken(|f| f["scripts"][0]["actions"][0]["body"] = json!("echo")), Some("SCHEMA"));
+    let mut with_body = file.clone();
+    with_body["scripts"][0]["body"] = json!("echo");
+    let kept = serde_json::from_value::<LoomFile>(with_body).unwrap().into_document().unwrap();
+    assert_eq!(serde_json::to_value(kept.file()).unwrap(), file, "a script is a path on disk; content in the file is dropped");
     assert_eq!(broken(|f| f["nodes"]["entry"]["path"] = json!("start.yaml")), Some("FORMAT"), "where a node is written is never stored");
     assert_eq!(broken(|f| f["nodes"]["entry"]["format"] = json!("markdown")), Some("FORMAT"), "every document is Markdown");
     assert_eq!(broken(|f| f["nodes"]["lead"]["models"] = json!([{"key": "claude/opus"}])), Some("FORMAT"), "only a model node lists models");

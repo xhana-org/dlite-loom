@@ -74,9 +74,6 @@ impl Document {
             if !unique(&s.id) {
                 return Err(invalid("ID", at()));
             }
-            if s.body.is_some() {
-                return Err(invalid("SCRIPT_BODY", at()));
-            }
             for action in &s.actions {
                 if !unique(&action.id) || s.reference {
                     return Err(invalid("FORMAT", format!("{} · {}", at(), action.name)));
