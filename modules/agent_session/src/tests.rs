@@ -250,9 +250,32 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
+/// Every role reads its role document and `guide`, except a role named `unready`, whose loom has
+/// no save that passed.
+struct Docs;
+
+impl SeatDocs for Docs {
+    type Text = String;
+    type Docs = Vec<SeatDoc<String>>;
+
+    fn list(&self, _: &str, role: &str) -> std::result::Result<Self::Docs, &'static str> {
+        if role == "unready" {
+            return Err("UNAVAILABLE");
+        }
+        Ok([role, "guide"].map(|id| SeatDoc { id: id.to_owned(), name: id.to_uppercase() }).into())
+    }
+
+    fn read(&self, preset: &str, role: &str, id: &str) -> std::result::Result<String, &'static str> {
+        let listed = self.list(preset, role)?;
+        listed.iter().any(|d| d.id == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
+    }
+}
+
 fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
     let heard = script.clone();
-    Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)))
+    let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
+    s.set_docs(Docs);
+    s
 }
 
 fn script(load: bool) -> Arc<Script> {
@@ -759,8 +782,7 @@ async fn the_brief_goes_once_with_the_first_prompt_of_each_agent_session() {
     }
     idle_with(&s, 2).await;
     let sent: Vec<String> = script.log().into_iter().filter(|l| l.starts_with("prompt")).collect();
-    let entry = AppData(data.clone()).published_entry("default");
-    let brief = |text: &str| format!("prompt {ENTRY_MARK} {}\nrole: worker\nYour address: apple\n\n{text}", entry.display());
+    let brief = |text: &str| format!("prompt {ENTRY_MARK} `xhana read`\nYour role: worker\nYour address: apple\n\n{text}");
     assert_eq!(sent, [brief("a"), "prompt b".to_owned()]);
     // The conversation keeps what the user wrote, not the brief.
     assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![], origin: Origin::User });
@@ -833,13 +855,24 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
 }
 
 /// What a seat's first prompt in an agent session starts with.
-fn entry_line(data: &Path, role: &str, address: &str) -> String {
-    let entry = AppData(data.to_path_buf()).published_entry("default");
-    format!("{ENTRY_MARK} {}\nrole: {role}\nYour address: {address}\n\n", entry.display())
+fn entry_line(role: &str, address: &str) -> String {
+    format!("{ENTRY_MARK} `xhana read`\nYour role: {role}\nYour address: {address}\n\n")
 }
 
 fn refused(code: &'static str) -> Refusal {
     Refusal::from(code)
+}
+
+#[tokio::test]
+async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
+    let data = folder("talk-read");
+    let (_, s) = team(&data).await;
+    assert_eq!(s.read_doc("w1", None), Ok(serde_json::json!([{"id": "worker", "name": "WORKER"}, {"id": "guide", "name": "GUIDE"}])));
+    assert_eq!(s.read_doc("w1", Some("guide")), Ok(serde_json::Value::String("# guide\n".into())));
+    assert_eq!(s.read_doc("w1", Some("orchestrator")), Err(refused("UNKNOWN_ID")));
+    assert_eq!(s.read_doc("solo", None), Err(refused("NO_SEAT")));
+    let seat = Some(Seating { preset: "default".into(), role: "unready".into(), group: "g".into() });
+    assert_eq!(s.start("late", "claude", Some(Path::new("/work")), vec![], seat), Err("UNAVAILABLE"));
 }
 
 #[tokio::test]
@@ -851,7 +884,7 @@ async fn a_request_reaches_the_seat_framed_with_who_to_answer() {
     until("delivered", || s.read("w2", ChatCursor::default()).is_some_and(|r| !r.chat.history.turns.is_empty())).await;
     let turn = &s.read("w2", ChatCursor::default()).unwrap().chat.history.turns[0];
     assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: "pear".into() } });
-    let sent = format!("prompt {}[xhana request] Reply to: pear\ncheck this", entry_line(&data, "worker", "plum"));
+    let sent = format!("prompt {}[xhana request] Reply to: pear\ncheck this", entry_line("worker", "plum"));
     assert!(script.log().contains(&sent), "{:?}", script.log());
     s.respond("w2", "pear", "looks fine".into(), vec![]).unwrap();
     until("answered", || script.log().iter().any(|l| l.ends_with("[xhana response] From: plum\nlooks fine"))).await;
@@ -954,7 +987,7 @@ async fn the_root_has_a_seat_compact_with_its_agents_own_command() {
     assert_eq!(turn.entries[0], AgentEntry::User { text: "/compact".into(), files: vec![], origin: Origin::Command { from: "apple".into() } });
     s.prompt("w1", Prompt { text: "next".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with_tab(&s, "w1", 2).await;
-    assert_eq!(script.log().last(), Some(&format!("prompt {}next", entry_line(&data, "worker", "pear"))));
+    assert_eq!(script.log().last(), Some(&format!("prompt {}next", entry_line("worker", "pear"))));
 }
 
 fn logged(script: &Script, start: &str) -> Vec<String> {

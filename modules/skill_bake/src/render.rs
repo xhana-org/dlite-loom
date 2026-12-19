@@ -30,31 +30,31 @@ pub(crate) fn slot_items(slots: Slots, yaml: bool) -> SlotItems {
 
 fn entry_text(entry: &Entry, yaml: bool) -> String {
     match entry {
-        Entry::Role { key, name, description, path } if yaml => format!(
-            "  {}:\n    name: {}\n    description: {}\n    path: {}",
+        Entry::Role { key, name, description } if yaml => format!(
+            "  {}:\n    name: {}\n    description: {}",
             scalar(key),
             scalar(name),
-            scalar(description),
-            scalar(path)
+            scalar(description)
         ),
-        Entry::Document { name, description, path } if yaml => format!(
-            "  - name: {}\n    description: {}\n    path: {}",
+        Entry::Document { id, name, description } if yaml => format!(
+            "  - name: {}\n    description: {}\n    read: {}",
             scalar(name),
             scalar(description),
-            scalar(path)
+            scalar(&read(id))
         ),
-        Entry::Role { name, description, path, .. } | Entry::Document { name, description, path } => {
-            match description.trim() {
-                "" => format!("- {name} ({path})"),
-                description => format!("- {name} ({path}): {description}"),
-            }
-        }
-        Entry::Peer { peer, path, description, lang, format } if yaml => {
+        Entry::Role { name, description, .. } => match description.trim() {
+            "" => format!("- {name}"),
+            description => format!("- {name}: {description}"),
+        },
+        Entry::Document { id, name, description } => match description.trim() {
+            "" => format!("- {name} (`{}`)", read(id)),
+            description => format!("- {name} (`{}`): {description}", read(id)),
+        },
+        Entry::Peer { peer, description, lang, format } if yaml => {
             let key = peer.key.as_deref().map(|k| format!("\n    key: {}", scalar(k))).unwrap_or_default();
             format!(
-                "  - name: {}{key}\n    path: {}\n    description: {}\n    lang: {}\n    format: {}",
+                "  - name: {}{key}\n    description: {}\n    lang: {}\n    format: {}",
                 scalar(&peer.name),
-                scalar(path),
                 scalar(description),
                 scalar(lang),
                 scalar(format)
@@ -85,6 +85,11 @@ fn entry_text(entry: &Entry, yaml: bool) -> String {
         Entry::Instruction(text) if yaml => format!("  - {}", scalar(text)),
         Entry::Instruction(text) => format!("- {text}"),
     }
+}
+
+/// The command that reads document `id`.
+fn read(id: &str) -> String {
+    format!("xhana read {id}")
 }
 
 fn peer_head(peer: &PeerName) -> String {

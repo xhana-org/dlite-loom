@@ -5,7 +5,6 @@ use crate::instructions::{Instruction, instructions};
 use crate::model::{Node, Project, Words, is_skill};
 use crate::output::Output;
 use std::collections::HashSet;
-use std::path::{Component, Path};
 
 /// A peer as its entries head it: its name, and its role key when it has one.
 pub(crate) struct PeerName {
@@ -23,11 +22,11 @@ impl PeerName {
 
 pub(crate) enum Entry {
     /// A role this node can hand work to, listed under the key it is addressed by.
-    Role { key: String, name: String, description: String, path: String },
-    /// A document to read when needed.
-    Document { name: String, description: String, path: String },
+    Role { key: String, name: String, description: String },
+    /// A document to read when needed, by the id `xhana read` takes.
+    Document { id: String, name: String, description: String },
     /// A peer this node talks to, with the language and format it writes to that peer in.
-    Peer { peer: PeerName, path: String, description: String, lang: String, format: String },
+    Peer { peer: PeerName, description: String, lang: String, format: String },
     /// The models a role this node can open runs on.
     Models { peer: PeerName, picks: Vec<loom_contract::RoleModel<String>> },
     Instruction(String),
@@ -71,7 +70,7 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         let reference = crate::graph_rules().references(p, e);
         // A reference edge leaves the entry for a role, so the entry lists the role to open.
         if outgoing && reference {
-            match role(peer, relative_path(&node.path, &peer.path), &mut role_keys) {
+            match role(peer, &mut role_keys) {
                 Some(role) => slots.roles.push(Listed::of(role, peer)),
                 None => out.issue("ROLE_KEY", peer.role_key(), i + 1, 1),
             }
@@ -89,12 +88,7 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
 
     for (i, id) in node.docked.iter().enumerate() {
         match p.node(id) {
-            Some(skill) if is_skill(&skill.kind) => {
-                let path = relative_path(&node.path, &crate::graph_rules().file(skill, Some(node)).unwrap_or_default());
-                slots.references.push(Listed::of(document(skill, path), skill));
-            }
-            // A docs node is written once, wherever it stacks.
-            Some(doc) if doc.kind == "Docs" => slots.references.push(Listed::of(document(doc, relative_path(&node.path, &doc.path)), doc)),
+            Some(doc) if is_skill(&doc.kind) || doc.kind == "Docs" => slots.references.push(Listed::of(document(doc), doc)),
             Some(_) => {}
             None => out.issue("DOCK", id, i + 1, 1),
         }
@@ -107,43 +101,18 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
     slots
 }
 
-/// Relative path from `from_file`'s folder to `to_file` (forward slashes), so an agent reading
-/// `from_file` resolves references inside the published bundle without guessing parent folders.
-fn relative_path(from_file: &Path, to_file: &Path) -> String {
-    let from_dir: Vec<_> = from_file
-        .parent()
-        .into_iter()
-        .flat_map(Path::components)
-        .filter_map(|c| match c { Component::Normal(s) => Some(s), _ => None })
-        .collect();
-    let to_parts: Vec<_> = to_file
-        .components()
-        .filter_map(|c| match c { Component::Normal(s) => Some(s), _ => None })
-        .collect();
-    let common = from_dir.iter().zip(to_parts.iter()).take_while(|(a, b)| a == b).count();
-    let mut out = Vec::with_capacity(from_dir.len() - common + to_parts.len() - common);
-    for _ in common..from_dir.len() {
-        out.push("..".to_owned());
-    }
-    for part in &to_parts[common..] {
-        out.push(part.to_string_lossy().into_owned());
-    }
-    out.join("/")
-}
-
-/// A path inside the project, written with `/`: relative, not empty, never leaving the project root.
-fn document(target: &Node, path: String) -> Entry {
-    Entry::Document { name: target.title().to_owned(), description: target.description.baked().to_owned(), path }
+/// A document listed by its id, name and description.
+fn document(target: &Node) -> Entry {
+    Entry::Document { id: target.id.clone(), name: target.title().to_owned(), description: target.description.baked().to_owned() }
 }
 
 /// A role entry, or `None` when its key is empty or already listed.
-fn role(target: &Node, path: String, seen: &mut HashSet<String>) -> Option<Entry> {
+fn role(target: &Node, seen: &mut HashSet<String>) -> Option<Entry> {
     let key = target.role_key();
     (!key.trim().is_empty() && seen.insert(key.to_owned())).then(|| Entry::Role {
         key: key.to_owned(),
         name: target.title().to_owned(),
         description: target.description.baked().to_owned(),
-        path,
     })
 }
 
@@ -159,7 +128,6 @@ fn talk(p: &Project, node: &Node, peer: &Node, outgoing: bool) -> Entry {
     let description = if outgoing { peer.description.baked().trim() } else { "" };
     Entry::Peer {
         peer: PeerName::of(peer),
-        path: relative_path(&node.path, &peer.path),
         description: description.to_owned(),
         lang: message_language(node).to_owned(),
         format: message_format(p, node),

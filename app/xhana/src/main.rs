@@ -1,6 +1,6 @@
-//! `xhana`: what an agent runs in its own shell to reach the agents it is wired to. It parses its
-//! words by the command table in `loom_contract::XHANA`, makes one call to the running DliteLoom
-//! as the session that started it (`XHANA_HOST`, `XHANA_SESSION`), and prints the answer.
+//! `xhana`: what an agent runs in its own shell to read its role's skills and reach the agents it is
+//! wired to. It parses its words by the command table in `loom_contract::XHANA`, makes one call to
+//! the running DliteLoom as the session that started it (`XHANA_HOST`, `XHANA_SESSION`), and prints the answer.
 //! It holds no state and decides nothing: the host does.
 
 use loom_contract::{ArgForm, XHANA, XHANA_ERRORS, XHANA_HOST, XHANA_SESSION, XhanaVerb};
@@ -130,7 +130,7 @@ fn usage(_: Option<&XhanaVerb>) -> ExitCode {
 }
 
 fn help() -> String {
-    let mut text = String::from("xhana: talk to the agents your role is wired to, from an agent DliteLoom started.\n\n");
+    let mut text = String::from("xhana: read your role's skills and talk to the agents it is wired to, from an agent DliteLoom started.\n\n");
     for verb in XHANA {
         text.push_str(&format!("  {}\n      {}\n", verb.usage, verb.summary));
     }

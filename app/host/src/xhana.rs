@@ -61,6 +61,12 @@ struct Ask {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Read {
+    id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Seat {
     address: String,
 }
@@ -75,6 +81,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
     let Principal::Agent { tab } = caller else { return Err(code("NO_SEAT")) };
     let agents = &core.agents;
     match name {
+        "agent_read" => agents.read_doc(tab, args::<Read>(a)?.id.as_deref()).map_err(refused),
         "agent_peers" => agents.peers(tab).map(|roster| json!(roster)).map_err(refused),
         "agent_request" => {
             let a: Send = args(a)?;
@@ -136,6 +143,7 @@ mod tests {
             let a = sample(verb);
             let read = match verb.command {
                 "agent_peers" => true,
+                "agent_read" => args::<Read>(a).is_ok(),
                 "agent_request" | "agent_respond" => args::<Send>(a).is_ok(),
                 "agent_peek" => args::<Peek>(a).is_ok(),
                 "agent_resume_seat" => args::<Resume>(a).is_ok(),
