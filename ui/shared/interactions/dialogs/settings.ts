@@ -107,7 +107,7 @@ function deviceItems(d: DevicesContext): DialogItem[] {
           {
             kind: "select" as const,
             id: `scope:${device.id}`,
-            label: "권한",
+            label: `${device.name || "이름 없는 기기"} 권한`,
             options: SCOPES,
             value: device.scope,
             pick: (value: string) => d.setScope(device.id, value as Scope),

@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
 import { changeSetting, settingsView } from "../../shared/state/settings";
-import { can, currentStatus } from "../../services/host";
+import { can, currentStatus, type Scope } from "../../services/host";
 import { native } from "../../services/native";
 import {
   installWay,
@@ -62,7 +62,7 @@ const PUSH_FAILURES: Record<string, string> = {
   UNSUPPORTED: "이 브라우저에서는 알림을 받을 수 없어요.",
   PUSH_ENDPOINT: "이 브라우저의 알림 서버는 쓸 수 없어요.",
   PUSH_FULL:
-    "알림을 받는 기기가 너무 많아요. 쓰지 않는 기기를 원격 접근 창에서 철회해 주세요.",
+    "알림을 받는 기기가 너무 많아요. 쓰지 않는 기기를 데스크톱 설정 → 연결된 기기에서 해제해 주세요.",
   PUSH_BUSY: "시험 알림을 너무 자주 보냈어요. 1분 뒤 다시 해 주세요.",
   KEY_STORE: "데스크톱의 키 저장소(자격 증명 관리자·키체인·키링)를 읽지 못했어요. 데스크톱에서 잠금을 풀고 다시 해 주세요.",
 };
@@ -126,11 +126,27 @@ async function testPush(desktop: boolean) {
   }
 }
 
-/** The desktop sees every paired device; a device sees itself. */
+/** The desktop sees every paired device; a device sees itself. A failed read keeps the last list
+ * and says so: this is the only place devices are listed, so an empty one must mean none. */
 async function readDevices(desktop: boolean) {
   const read = ++deviceReads;
-  const list = await (desktop ? remoteDevices() : thisDevice().then((d) => (d ? [d] : []))).catch(() => []);
-  if (read === deviceReads) setDevices(() => list);
+  try {
+    const list = await (desktop ? remoteDevices() : thisDevice().then((d) => (d ? [d] : [])));
+    if (read === deviceReads) setDevices(() => list);
+  } catch {
+    if (read === deviceReads) setFailure(() => "기기 목록을 읽지 못했어요. 잠시 뒤 다시 열어 주세요.");
+  }
+}
+
+/** A failed change re-reads, so the choice shows what the host kept. */
+async function changeScope(id: string, scope: Scope) {
+  setFailure(() => "");
+  try {
+    await setDeviceScope(id, scope);
+  } catch {
+    setFailure(() => "권한을 바꾸지 못했어요. 잠시 뒤 다시 해 주세요.");
+    void readDevices(true);
+  }
 }
 
 /** The desktop unpairs a device; a device unpairs itself and the host's close sends it back to pairing. */
@@ -208,8 +224,8 @@ export function openSettings() {
       devices: {
         desktop,
         list: devices(),
-        // The host's "remote-changed" brings the new list.
-        setScope: (id, scope) => void setDeviceScope(id, scope).catch(() => setFailure(() => "권한을 바꾸지 못했어요. 잠시 뒤 다시 해 주세요.")),
+        // On success the host's "remote-changed" brings the new list.
+        setScope: (id, scope) => void changeScope(id, scope),
         release: (id) => void releaseDevice(desktop, id),
       },
       app: native ? null : appInstall(install()),
