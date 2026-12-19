@@ -56,8 +56,9 @@ async function toggleEasy(on:boolean) {
 export function openRemote() {
   setFailure(()=>"");
   void refresh();
-  // The address shown is checked against Tailscale each time the window opens.
-  void checkRemote().then(next=>setView(()=>next),()=>{});
+  // The address shown is checked against Tailscale each time the window opens; the host's
+  // "remote-changed" brings the answer, so a toggle made meanwhile is never overwritten.
+  void checkRemote().catch(()=>{});
   clearInterval(clock);
   stop?.();
   void watchRemote(()=>void refresh()).then(unsubscribe=>{ stop = unsubscribe; });

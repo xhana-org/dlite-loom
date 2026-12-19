@@ -109,6 +109,13 @@ impl loom_contract::RemoteExposure for Exposure {
             Exposure::Fixed(_) => Ok(()),
         }
     }
+    fn served(&self, port: u16) -> Result<String, loom_contract::ExposeError<String>> {
+        match self {
+            Exposure::Tailscale(t) => t.served(port),
+            #[cfg(feature = "dev")]
+            Exposure::Fixed(_) => self.expose(port),
+        }
+    }
 }
 
 pub struct Config {
@@ -268,11 +275,7 @@ impl Service for Hub {
         {
             return Principal::Agent { tab };
         }
-        let peer = match reach {
-            Reach::Peer(key) => Some(key),
-            Reach::Local | Reach::Remote => None,
-        };
-        match self.0.remote.authenticate(credential, challenge, peer, now_ms(), self.0.save_remote()) {
+        match self.0.remote.authenticate(credential, challenge, reach, now_ms(), self.0.save_remote()) {
             Some((id, scope)) => Principal::Device { id, scope },
             None => Principal::Anonymous,
         }
@@ -496,7 +499,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // Remote access left on: expose again (the CLI can be slow, so off the start path).
     let restore = core.clone();
     tokio::task::spawn_blocking(move || {
-        restore.remote.check(restore.port());
+        restore.remote.restore(restore.port());
         easy::sync(&restore);
         restore.publish("remote-changed", Access::Local, Value::Null);
     });

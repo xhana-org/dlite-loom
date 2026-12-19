@@ -564,6 +564,9 @@ pub enum ExposeError<S> {
     Taken,
     /// The address is open to the public internet; remote access refuses to run there.
     Public,
+    /// The address no longer serves the port (the user turned it off, say). It is set up again only
+    /// when remote access is turned on again.
+    Gone,
     /// The private network has to allow this first; the text is the page where the user allows it.
     Consent(S),
     /// Anything else, with the tool's own message.
@@ -580,6 +583,8 @@ pub trait RemoteExposure {
     fn expose(&self, port: u16) -> Result<Self::Text, ExposeError<Self::Text>>;
     /// Removes only what `expose` set up for `port`.
     fn withdraw(&self, port: u16) -> Result<(), ExposeError<Self::Text>>;
+    /// Reads and changes nothing: the host name while `port` is served as `expose` set it up.
+    fn served(&self, port: u16) -> Result<Self::Text, ExposeError<Self::Text>>;
 }
 
 /// A browser's Web Push subscription, as the browser reported it: the push service URL and its

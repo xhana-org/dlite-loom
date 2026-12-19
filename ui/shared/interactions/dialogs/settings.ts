@@ -108,7 +108,7 @@ function deviceItems(d: DevicesContext): DialogItem[] {
       label: device.name || "이름 없는 기기",
       text: d.desktop ? `처음 연결 ${day(device.created_ms)} · 마지막 접속 ${day(device.last_seen_ms)}` : "이 기기",
       hint: d.desktop ? "30일 동안 쓰지 않으면 해제돼요." : undefined,
-      badge: device.way ? WAYS[device.way] : undefined,
+      badge: d.desktop && device.way ? WAYS[device.way] : undefined,
     },
     ...(d.desktop
       ? [

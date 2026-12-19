@@ -68,6 +68,8 @@ export function exposeProblem(
       return `이 컴퓨터의 Tailscale Serve 443 포트를 다른 설정이 쓰고 있어 그대로 두었어요. 정리한 뒤 다시 켜거나 직접 실행하세요: ${SERVE(port)}`;
     case "CONSENT":
       return `tailnet에서 이 컴퓨터의 Serve(HTTPS) 사용을 아직 허용하지 않았어요. 아래 링크를 브라우저로 열어 허용한 뒤 다시 켜 주세요: ${detail ?? ""}`;
+    case "GONE":
+      return "Tailscale Serve가 더 이상 이 앱을 서빙하지 않아요(직접 끈 경우 등). 다시 쓰려면 끄고 다시 켜 주세요.";
     case "WITHDRAW":
       return `원격 접근은 껐지만 Tailscale Serve 설정을 거두지 못했어요${detail ? `(${detail})` : ""}. 남은 설정으로는 이 앱이 응답하지 않지만, 지우려면 직접 실행하세요: tailscale serve --https=443 off`;
     case "PUBLIC":

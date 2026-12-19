@@ -19,7 +19,7 @@ export type RemoteWay = "private" | "easy";
 export type RemoteDevice = { id:string; name:string; scope:Scope; created_ms:number; last_seen_ms:number; way:RemoteWay|null };
 
 export const remoteStatus = () => call<RemoteView>("remote_status");
-/** Asks the exposure tool what it serves now (it can take seconds); the answer is the new view. */
+/** Asks the exposure tool what it serves now, changing nothing (it can take seconds); "remote-changed" follows. */
 export const checkRemote = () => call<RemoteView>("remote_check");
 export const enableRemote = () => call<RemoteView>("remote_enable");
 export const disableRemote = () => call<RemoteView>("remote_disable");

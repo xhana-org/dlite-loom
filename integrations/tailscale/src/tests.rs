@@ -198,7 +198,21 @@ fn withdraw_removes_ours_while_tailscale_is_stopped() {
 }
 
 #[test]
-fn a_status_read_that_fails_means_tailscale_is_not_running() {
-    let unreachable = Tailscale { run: |_| Ok(Output { status: failure(), stdout: vec![], stderr: b"failed to connect to local tailscaled".to_vec() }) };
+fn a_daemon_that_cannot_be_reached_is_stopped_and_other_failures_keep_their_words() {
+    let unreachable = Tailscale { run: |_| Ok(Output { status: failure(), stdout: vec![], stderr: b"failed to connect to local tailscaled; it doesn't appear to be running".to_vec() }) };
     assert_eq!(unreachable.expose(8080), Err(ExposeError::Stopped));
+    let denied = Tailscale { run: |_| Ok(Output { status: failure(), stdout: vec![], stderr: b"access denied".to_vec() }) };
+    assert_eq!(denied.expose(8080), Err(ExposeError::Failed("access denied".into())));
+}
+
+#[test]
+fn served_reads_without_setting_anything() {
+    fn read_only(args: &[&str]) -> std::io::Result<Output> {
+        match args.join(" ").as_str() {
+            "status --json" => ok(&status().to_string()),
+            "serve status --json" => ok("{}"),
+            other => panic!("served must not run {other}"),
+        }
+    }
+    assert_eq!(Tailscale { run: read_only }.served(8080), Err(ExposeError::Gone));
 }

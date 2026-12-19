@@ -178,14 +178,13 @@ impl Tailscale {
         serde_json::from_str(&text).map_err(|_| ExposeError::Failed("unreadable tailscale output".into()))
     }
 
-    /// `status --json` answers in every backend state, signed out included; when it cannot, the
-    /// CLI did not reach tailscaled ("failed to connect to local tailscaled"), so Tailscale is not
-    /// running. Only a missing CLI stays `Missing`.
+    /// `status --json` answers in every backend state, signed out included. The CLI says "failed
+    /// to connect to local tailscaled" (or "local Tailscale service") when the daemon is not
+    /// running: that is `Stopped`. Any other failure keeps its own words.
     fn host(&self) -> Result<String, Error> {
         match self.json(&["status", "--json"]) {
-            Ok(status) => host_of(&status),
-            Err(ExposeError::Missing) => Err(ExposeError::Missing),
-            Err(_) => Err(ExposeError::Stopped),
+            Err(ExposeError::Failed(said)) if said.to_ascii_lowercase().contains("failed to connect to local tailscale") => Err(ExposeError::Stopped),
+            other => host_of(&other?),
         }
     }
 }
@@ -286,6 +285,16 @@ impl RemoteExposure for Tailscale {
 
     /// A background serve comes back after `tailscale down`, a restart or a reboot, so it is looked
     /// for whether or not Tailscale runs now, under whatever host name it was set for.
+    fn served(&self, port: u16) -> Result<String, Error> {
+        let host = self.host()?;
+        match slot(&self.json(&["serve", "status", "--json"])?, &host, port) {
+            Slot::Ours => Ok(host),
+            Slot::Free => Err(ExposeError::Gone),
+            Slot::Taken => Err(ExposeError::Taken),
+            Slot::Public => Err(ExposeError::Public),
+        }
+    }
+
     fn withdraw(&self, port: u16) -> Result<(), Error> {
         let served = |config: &Value| {
             config.get("Web").and_then(Value::as_object).is_some_and(|web| {
