@@ -222,7 +222,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "seed_words" | "default_preset" | "bake" | "chat_roles" | "plan_export" | "default_message_directory"
+        "templates" | "graph_rules" | "seed_words" | "default_preset" | "bake" | "chat_roles" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "model_keys" | "agent_chat"
@@ -414,10 +414,21 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         bookmarks: Default::default(),
         layouts: Default::default(),
         presets: Default::default(),
-        looms: skill_bake::ServedLooms::new({
-            let data = AppData(data.0.clone());
-            move |key| commands::saved_preset(&data, key)
-        }),
+        looms: skill_bake::ServedLooms::new(
+            {
+                let data = AppData(data.0.clone());
+                move |key| commands::saved_preset(&data, key)
+            },
+            // Seats whose role reads a document a save changed are told in their next prompt.
+            {
+                let weak = weak.clone();
+                move |key, changed| {
+                    if let Some(core) = weak.upgrade() {
+                        core.agents.reread(key, changed);
+                    }
+                }
+            },
+        ),
         terminal: Terminal::default(),
         quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone() }),
         git: Git::default(),
@@ -440,8 +451,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     core.agents.set_places(loom_workspace::Seats::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
     // A seat opened on a branch works in that branch's worktree.
     core.agents.set_worktrees(Git::default());
-    // Seats read their workspace's loom as it last passed.
-    core.agents.set_docs(core.looms.clone());
+    // Seats read and are wired by their workspace's loom as it last passed.
+    core.agents.set_loom(core.looms.clone());
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;
