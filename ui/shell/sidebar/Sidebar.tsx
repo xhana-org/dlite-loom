@@ -237,7 +237,7 @@ export function Sidebar(props:{
       onDrop: (item, at) => props.change(l => ops.moveWorkspace(l, item.id, at)),
     })}>
       <For each={props.layout.workspaces} keyed={w => w.id}>{w =>
-        <li class={css.workspace} data-ws-id={w().id} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
+        <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
           <div class={css.row} data-kind="workspace" data-active={w().id === props.layout.active ? "" : undefined} data-gesture=""
             onPointerDown={e => { beginGesture(e); beginDrag(e, { kind: "workspace", id: w().id }, "workspace"); }}
             onPointerCancel={() => { start = undefined; }}
@@ -266,7 +266,7 @@ export function Sidebar(props:{
                 const terminal = () => ops.kindOf(t()) === "terminal";
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 return <li ref={staggerRow} class={css.row} data-kind={t().parent ? "worker" : "tab"}
-                  data-tab-id={t().id} data-drag-id={t().id} data-parent-id={t().parent ?? ""} data-gesture=""
+                  data-drag-id={t().id} data-parent-id={t().parent ?? ""} data-gesture=""
                   data-shown={shown() ? "" : undefined}
                   data-branch={foldedActive() && w().id === props.layout.active ? "" : undefined}
                   onPointerDown={e => {

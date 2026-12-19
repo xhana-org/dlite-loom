@@ -159,7 +159,14 @@ function Editor() {
 
     <div hidden={preview()} class={css.paper}>
       <div class={css.stack} ref={(el) => dropZone(el, "docBlocks", {
-        onDrop: (item, at, ids) => place(ids.indexOf(item.id), at),
+        // 화면의 자리(at)를 데이터의 자리로 — 비어서 그리지 않는 자동 블록이 사이에 있을 수 있다.
+        onDrop: (item, at, ids) => {
+          const order = blocks().map((b) => b.id);
+          const others = ids.filter((id) => id !== item.id);
+          const without = order.filter((id) => id !== item.id);
+          const to = at < others.length ? without.indexOf(others[at]!) : without.indexOf(others.at(-1)!) + 1;
+          place(order.indexOf(item.id), to);
+        },
       })}>
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>

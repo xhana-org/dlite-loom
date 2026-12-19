@@ -67,7 +67,7 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
     const held = phase === "held", dragged = phase === "dragging";
     finish(dragged);
     // 끌었거나 길게 누른 손은 탭이 아니다 — 뒤따르는 click이 행을 열거나 막 뜬 메뉴 항목을 누르지 않게 삼킨다.
-    if (dragged || held) swallowClick();
+    if (dragged || held) swallowClick(touch ? 400 : 0);
     if (held) h.hold?.(x, y);
   }
   function onCancel(ev: PointerEvent) {
@@ -120,10 +120,10 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   return () => finish(false);
 }
 
-/** 브라우저가 손을 뗀 뒤 만드는 click 하나를 삼킨다. 오지 않으면 잠시 뒤 거둔다. */
-function swallowClick() {
+/** 브라우저가 손을 뗀 뒤 만드는 click 하나를 삼킨다. 마우스의 click은 같은 차례에 오고 터치의 click은 조금 늦게 오니, 그만큼만 기다린다. */
+function swallowClick(wait: number) {
   const swallow = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); done(); };
   const done = () => { window.clearTimeout(timer); window.removeEventListener("click", swallow, true); };
-  const timer = window.setTimeout(done, 400);
+  const timer = window.setTimeout(done, wait);
   window.addEventListener("click", swallow, true);
 }

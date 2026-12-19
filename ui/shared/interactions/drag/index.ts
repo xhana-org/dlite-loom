@@ -130,6 +130,7 @@ function lift(home: Zone, item: DragItem) {
       }
     },
     end(commit: boolean) {
+      const dest = target;
       shift(from);
       aim(home);
       for (const el of dragged) {
@@ -137,8 +138,8 @@ function lift(home: Zone, item: DragItem) {
         delete el.dataset.dragging;
       }
       delete home.el.dataset.reordering;
-      if (!commit || !target.el.isConnected) return;
-      if (target !== home) target.binding.onDrop(item, at, blocksOf(target, item).map(idOf));
+      if (!commit || !dest.el.isConnected) return;
+      if (dest !== home) dest.binding.onDrop(item, at, blocksOf(dest, item).map(idOf));
       else if (at !== from && (home.binding.accept?.(item, true) ?? true)) home.binding.onDrop(item, at, ids);
     },
   };
