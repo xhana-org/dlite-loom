@@ -164,8 +164,9 @@ impl Tailscale {
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
-            let message = String::from_utf8_lossy(&output.stderr).trim().chars().take(400).collect::<String>();
-            Err(ExposeError::Failed(message))
+            // Its own words, wherever it wrote them.
+            let said = [&output.stderr, &output.stdout].into_iter().map(|b| String::from_utf8_lossy(b).trim().to_owned()).find(|t| !t.is_empty()).unwrap_or_default();
+            Err(ExposeError::Failed(said.chars().take(400).collect()))
         }
     }
 
