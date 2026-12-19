@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { assemble, buildInstallDialog, buildQuotaDialog, buildSettingsDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -48,19 +48,25 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], runtimes: { agents: [], offered: ["native"] }, notify: notify(), devices: { desktop: false, list: [], release() {} }, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], runtimes: { agents: [], offered: ["native"] }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
-test("the desktop lists paired devices with their dates; a device sees and releases only itself", () => {
+test("the desktop lists paired devices with their dates and scope; a device sees and releases only itself", () => {
   const released = [];
-  const phone = { id: "d1", name: "폰", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
-  const view = (desktop, list) => buildSettingsDialog(settings({ devices: { desktop, list, release: (id) => released.push(id) } }))
-    .sections.find((s) => s.id === "devices");
+  const changed = [];
+  const phone = { id: "d1", name: "폰", scope: "view", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
+  const devices = (desktop, list) => ({ desktop, list, setScope: (id, scope) => changed.push([id, scope]), release: (id) => released.push(id) });
+  const view = (desktop, list) => buildSettingsDialog(settings({ devices: devices(desktop, list) })).sections.find((s) => s.id === "devices");
   const desktop = view(true, [phone]);
   assert.equal(desktop.title, "연결된 기기");
   assert.equal(desktop.items[0].text, "처음 연결 2026-12-01 · 마지막 접속 2026-12-19");
-  assert.equal(desktop.items[1].label, "해제");
+  const scope = desktop.items[1];
+  assert.equal(scope.value, "view");
+  assert.deepEqual(scope.options.map((o) => o.value), ["view", "manage"]);
+  scope.pick("manage");
+  assert.deepEqual(changed, [["d1", "manage"]]);
+  assert.equal(desktop.items[2].label, "해제");
   assert.equal(view(true, []).empty, "아직 등록된 기기가 없어요.");
   const self = view(false, [phone]);
   assert.equal(self.title, "이 기기");
@@ -308,23 +314,6 @@ test("sortReports and moveId keep agent order consistent across dialog and foote
   assert.deepEqual(sortReports(reports, ["codex", "antigravity"]).map((r) => r.agent), ["codex", "antigravity", "claude"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "antigravity", 0), ["antigravity", "claude", "codex"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "claude", 2), ["codex", "antigravity", "claude"]);
-});
-
-test("a paired device's scope is changed from its row", () => {
-  const changed = [];
-  const view = buildRemoteDialog({
-    view: null, code: null, requests: [], chosen: {}, busy: false, easyLink: null, failure: "", now: 0,
-    devices: [{ id: "d1", name: "Pixel", scope: "view", created_ms: 0, last_seen_ms: 0 }],
-    toggle() {}, toggleEasy() {}, newEasyLink() {}, saveSite() {}, copy() {}, newCode() {}, choose() {}, approve() {}, deny() {},
-    setScope: (device, scope) => changed.push([device, scope]), revoke() {}, close() {},
-  });
-  const row = view.sections.find((s) => s.id === "device:d1");
-  assert.equal(row.aside, "조회 전용");
-  const scope = row.items.find((i) => i.id === "scope");
-  assert.equal(scope.value, "view");
-  assert.deepEqual(scope.options.map(o => o.value), ["view","manage"]);
-  scope.pick("manage");
-  assert.deepEqual(changed, [["d1", "manage"]]);
 });
 
 test("the install offer asks the browser, or lists the steps where it cannot", () => {

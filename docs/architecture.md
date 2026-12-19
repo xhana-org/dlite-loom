@@ -226,10 +226,10 @@
 | `services/window.ts` | 창 최소화·최대화·트레이 닫기 요청 |
 | `services/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…`)·붙여넣기 링크 파싱, 데스크톱 키·릴레이·티켓·기기 Nostr 키 보관 및 URL 정리, 홈 화면 앱용 링크 생성 |
 | `services/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel, 메시지 분할 및 종료 패킷 처리 |
-| `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 철회, `remote-changed` 구독 |
+| `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 목록·권한·철회(설정 창이 씀), 이 기기 정보·해제, `remote-changed` 구독 |
 | `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명·공개키 전송, 2초 간격 승인 폴링, 승인 시 기기 id 기록 및 영속 저장소 요청) |
 | `screens/devicePairing/EasyLink.tsx` | Easy Connect 링크 수동 붙여넣기(대상 없음·거절·티켓 없는 홈 화면 앱 대응) |
-| `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, 기기 철회, `remote-changed` 재조회) |
+| `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, `remote-changed` 재조회). 등록된 기기는 설정 창 "연결된 기기"에서 |
 
 #### 메인 프레임 · 섹션 · 공용 인터랙션
 

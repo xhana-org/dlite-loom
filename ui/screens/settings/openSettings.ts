@@ -10,7 +10,7 @@ import {
   type InstallWay,
 } from "../../shared/platform/install";
 import type { AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
-import { leave, remoteDevices, revokeDevice, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
+import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
 import { ensureRegistry, registry } from "../../shared/state/agentRegistry";
 import {
   pushSubscribed,
@@ -205,7 +205,13 @@ export function openSettings() {
         toggle: (on) => void togglePush(on),
         test: () => void testPush(desktop),
       },
-      devices: { desktop, list: devices(), release: (id) => void releaseDevice(desktop, id) },
+      devices: {
+        desktop,
+        list: devices(),
+        // The host's "remote-changed" brings the new list.
+        setScope: (id, scope) => void setDeviceScope(id, scope).catch(() => setFailure(() => "권한을 바꾸지 못했어요. 잠시 뒤 다시 해 주세요.")),
+        release: (id) => void releaseDevice(desktop, id),
+      },
       app: native ? null : appInstall(install()),
       close: () => closeDialog("settings"),
     }),

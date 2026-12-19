@@ -1,5 +1,5 @@
 import type { Scope } from "../../../services/host";
-import type { EasyLink, KeyProtection, RemoteCode, RemoteDevice, RemoteRequest, RemoteView } from "../../../services/remote";
+import type { EasyLink, KeyProtection, RemoteCode, RemoteRequest, RemoteView } from "../../../services/remote";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 원격 접근 ─────────────────────────────────────────────────────────────────
@@ -9,7 +9,6 @@ export interface RemoteDialogContext {
   view: RemoteView | null;
   code: RemoteCode | null;
   requests: RemoteRequest[];
-  devices: RemoteDevice[];
   /** 요청마다 고른 권한(고르기 전엔 view). */
   chosen: Record<string, Scope>;
   /** 켜고 끄는 중. */
@@ -29,9 +28,6 @@ export interface RemoteDialogContext {
   choose: (request: string, scope: Scope) => void;
   approve: (request: string) => void;
   deny: (request: string) => void;
-  /** 등록된 기기의 권한을 바꾼다(연결돼 있으면 바로 다시 로그인). */
-  setScope: (device: string, scope: Scope) => void;
-  revoke: (device: string) => void;
   close: () => void;
 }
 export type RemoteDialogItemId = "close" | "problem" | "copy-link";
@@ -41,7 +37,6 @@ export type RemoteDialogSectionId =
   | "address"
   | "code"
   | "requests"
-  | "devices"
   | "keys";
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
@@ -53,8 +48,6 @@ export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
       hint: "PC 폴더 탐색, 터미널 입력, 저장 및 설정 변경을 허용합니다. 기기 관리는 PC에서만 가능합니다.",
     },
   ];
-const scopeName = (scope: Scope) =>
-  SCOPES.find((s) => s.value === scope)?.label ?? scope;
 
 const SERVE = (port: number) =>
   `tailscale serve --bg --https=443 http://127.0.0.1:${port}`;
@@ -289,7 +282,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
                     },
                   ]
                 : [],
-            empty: "코드를 받아 휴대폰의 홈 화면 앱에 입력하세요.",
+            empty: "코드를 받아 휴대폰의 홈 화면 앱에 입력하세요. 등록된 기기는 설정 → 연결된 기기에서 관리해요.",
           }
         : null,
     requests: (ctx) =>
@@ -323,44 +316,6 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
           },
         ],
       })),
-    devices: (ctx) =>
-      ctx.view?.status.enabled || ctx.view?.easy.enabled || ctx.devices.length
-        ? ctx.devices.length
-          ? ctx.devices.map((d) => ({
-              id: `device:${d.id}`,
-              title: d.name || "이름 없는 기기",
-              aside: scopeName(d.scope),
-              actions: [
-                {
-                  kind: "button",
-                  id: "revoke",
-                  label: "등록 해제",
-                  run: () => ctx.revoke(d.id),
-                },
-              ],
-              items: [
-                {
-                  kind: "select",
-                  id: "scope",
-                  label: "권한",
-                  options: SCOPES,
-                  value: d.scope,
-                  pick: (value) => ctx.setScope(d.id, value as Scope),
-                },
-                {
-                  kind: "note",
-                  id: "seen",
-                  text: `마지막 접속 ${ago(d.last_seen_ms, ctx.now)} · 30일 동안 쓰지 않으면 해제돼요.`,
-                },
-              ],
-            }))
-          : {
-              id: "devices",
-              title: "등록된 기기",
-              items: [],
-              empty: "아직 등록된 기기가 없어요.",
-            }
-        : null,
     keys: (ctx) =>
       ctx.view?.keys
         ? {
