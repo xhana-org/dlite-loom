@@ -14,6 +14,8 @@ import MessagesSquare from "@lucide/solid/icons/messages-square";
 import Smartphone from "@lucide/solid/icons/smartphone";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Type from "@lucide/solid/icons/type";
+import Network from "@lucide/solid/icons/network";
+import Zap from "@lucide/solid/icons/zap";
 import { responsive } from "../tokens/responsive";
 import { Dropdown } from "./Dropdown";
 import { ProviderIcon } from "./ProviderIcon";
@@ -34,6 +36,7 @@ export function Dialog() {
 
 const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
   settings: Settings, close: X, refresh: RotateCw, chart: ChartColumn, "text-size": Type, chat: MessagesSquare, usage: Gauge, terminal: SquareTerminal, mobile: Smartphone, notify: Bell, agent: Bot,
+  tailnet: Network, direct: Zap,
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
@@ -563,10 +566,11 @@ function Text(props:{item:Accessor<TextField>}) {
 
 function Note(props:{item:Accessor<NoteField>}) {
   const tone = () => ({warn:css.warn, danger:css.danger, muted:css.muted})[props.item().tone ?? "muted"];
+  const badge = () => <Show when={props.item().badge}>{badge=>{ const Icon = ICONS[badge().icon]; return <span class={css.noteBadge} title={badge().label} role="img" aria-label={badge().label}><Icon aria-hidden="true"/></span>; }}</Show>;
   return (
-    <Show when={props.item().label} fallback={<p class={tone()}>{props.item().text}</p>}>{label=>(
+    <Show when={props.item().label} fallback={<p class={tone()}>{badge()}{props.item().text}</p>}>{label=>(
       <Labeled id={props.item().id} label={label()} hint={props.item().hint}>
-        <span class={tone()}>{props.item().text}</span>
+        <span class={tone()}>{badge()}{props.item().text}</span>
       </Labeled>
     )}</Show>
   );

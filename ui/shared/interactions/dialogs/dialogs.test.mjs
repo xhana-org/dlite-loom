@@ -55,12 +55,15 @@ const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, bu
 test("the desktop lists paired devices with their dates and scope; a device sees and releases only itself", () => {
   const released = [];
   const changed = [];
-  const phone = { id: "d1", name: "폰", scope: "view", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
+  const phone = { id: "d1", name: "폰", scope: "view", way: "easy", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
   const devices = (desktop, list) => ({ desktop, list, setScope: (id, scope) => changed.push([id, scope]), release: (id) => released.push(id) });
   const view = (desktop, list) => buildSettingsDialog(settings({ devices: devices(desktop, list) })).sections.find((s) => s.id === "devices");
   const desktop = view(true, [phone]);
   assert.equal(desktop.title, "연결된 기기");
   assert.equal(desktop.items[0].text, "처음 연결 2026-12-01 · 마지막 접속 2026-12-19");
+  // The way it last came in, from the one table of ways.
+  assert.deepEqual(desktop.items[0].badge, { icon: "direct", label: "Fast Connect" });
+  assert.equal(view(true, [{ ...phone, way: null }]).items[0].badge, undefined);
   const scope = desktop.items[1];
   assert.equal(scope.value, "view");
   assert.deepEqual(scope.options.map((o) => o.value), ["view", "manage"]);

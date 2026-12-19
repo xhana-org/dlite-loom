@@ -1,7 +1,8 @@
 import type { Scope } from "../../../services/host";
+import type { RemoteWay } from "../../../services/remote";
 import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
-import type { DialogItem, DialogSection } from "../dialog";
+import type { DialogIcon, DialogItem, DialogSection } from "../dialog";
 import { SCOPES } from "./remote.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
@@ -79,12 +80,18 @@ export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile"
 export interface DevicesContext {
   desktop: boolean;
   /** 데스크톱: 등록된 기기들. 기기: 자기 하나(아직 모르면 빈 목록). */
-  list: readonly { id: string; name: string; scope: Scope; created_ms: number; last_seen_ms: number }[];
+  list: readonly { id: string; name: string; scope: Scope; created_ms: number; last_seen_ms: number; way: RemoteWay | null }[];
   /** 데스크톱이 그 기기의 권한을 바꾼다(연결돼 있으면 바로 다시 로그인). */
   setScope: (id: string, scope: Scope) => void;
   /** 데스크톱이 그 기기를, 기기가 자기를 해제한다. */
   release: (id: string) => void;
 }
+
+/** 기기가 마지막으로 들어온 길: 그림과 이름. 원격 접근 창의 두 길 이름 그대로. */
+const WAYS: Record<RemoteWay, { icon: DialogIcon; label: string }> = {
+  private: { icon: "tailnet", label: "Private Connect (Tailscale)" },
+  easy: { icon: "direct", label: "Fast Connect" },
+};
 
 /** 이 컴퓨터 시계로 그날(YYYY-MM-DD). */
 const day = (ms: number) => {
@@ -101,6 +108,7 @@ function deviceItems(d: DevicesContext): DialogItem[] {
       label: device.name || "이름 없는 기기",
       text: d.desktop ? `처음 연결 ${day(device.created_ms)} · 마지막 접속 ${day(device.last_seen_ms)}` : "이 기기",
       hint: d.desktop ? "30일 동안 쓰지 않으면 해제돼요." : undefined,
+      badge: device.way ? WAYS[device.way] : undefined,
     },
     ...(d.desktop
       ? [

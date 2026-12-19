@@ -84,6 +84,17 @@ pub struct Device {
     /// peer link.
     #[serde(default)]
     pub peer: Option<String>,
+    /// The way in it last signed in by.
+    #[serde(default)]
+    pub way: Option<Way>,
+}
+
+/// A way in: Private Connect (the private network's HTTPS address) or Easy Connect (a peer link).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    Private,
+    Easy,
 }
 
 /// A device's public key. The private key stays in the device's own store, which can only sign
@@ -131,6 +142,7 @@ pub struct DeviceView {
     pub scope: Scope,
     pub created_ms: u64,
     pub last_seen_ms: u64,
+    pub way: Option<Way>,
 }
 
 /// The code the desktop shows.
@@ -611,6 +623,7 @@ impl<E: RemoteExposure> Remote<E> {
             created_ms: now,
             last_seen_ms: now,
             peer: None,
+            way: None,
         };
         let view = Self::view(&device);
         next.paired.push(device);
@@ -674,7 +687,10 @@ impl<E: RemoteExposure> Remote<E> {
                     }
                     let stale = now >= device.last_seen_ms + SEEN_SAVE_MS;
                     device.last_seen_ms = device.last_seen_ms.max(now);
-                    (Some((device.id.clone(), device.scope)), stale || binding)
+                    let way = Some(if peer.is_some() { Way::Easy } else { Way::Private });
+                    let moved = device.way != way;
+                    device.way = way;
+                    (Some((device.id.clone(), device.scope)), stale || binding || moved)
                 }
             },
             None => (None, false),
@@ -810,6 +826,7 @@ impl<E: RemoteExposure> Remote<E> {
             scope: device.scope,
             created_ms: device.created_ms,
             last_seen_ms: device.last_seen_ms,
+            way: device.way,
         }
     }
 

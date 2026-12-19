@@ -94,6 +94,8 @@ export interface NoteField {
   tone?: "muted" | "warn" | "danger";
   label?: string;
   hint?: string;
+  /** 글 앞의 작은 그림과 그 뜻(읽어 주는 이름이자 말풍선). */
+  badge?: { icon: DialogIcon; label: string };
 }
 
 /** 0~100 막대. */
@@ -120,7 +122,7 @@ export interface PictureField {
 export type DialogItem = DialogButton | ChoiceField | SelectField | CountField | TimeField | TextField | NoteField | MeterField | PictureField;
 
 /** 섹션 머리·목차에 서는 그림 이름 — 그림 자체는 껍데기(dialog/Dialog.tsx)가 고른다. */
-export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent";
+export type DialogIcon = "settings" | "close" | "refresh" | "chart" | "text-size" | "chat" | "usage" | "terminal" | "mobile" | "notify" | "agent" | "tailnet" | "direct";
 
 export interface DialogSection {
   id: string;

@@ -530,3 +530,19 @@ fn a_check_shows_what_is_served_now() {
     *remote.exposure.refuse.borrow_mut() = None;
     assert_eq!(remote.check(8080).host.as_deref(), Some("pc.example.ts.net"));
 }
+
+#[test]
+fn a_device_shows_the_way_it_last_came_in() {
+    let remote = on();
+    remote.easy_enable(ok).unwrap();
+    let (id, phone) = pair(&remote, Scope::View, 0);
+    let way = |remote: &Remote<FakeExposure>| remote.devices(1).into_iter().find(|d| d.id == id).unwrap().way;
+    assert_eq!(way(&remote), None);
+    signs_in(&remote, &phone, None, 1, ok).unwrap();
+    assert_eq!(way(&remote), Some(Way::Private));
+    // A change of way is saved at once, not only with the hourly last-seen.
+    let saved = RefCell::new(None);
+    signs_in(&remote, &phone, Some("peer-key"), 2, |s| { *saved.borrow_mut() = Some(s.clone()); Ok(()) }).unwrap();
+    assert_eq!(way(&remote), Some(Way::Easy));
+    assert_eq!(saved.borrow().as_ref().unwrap().paired[0].way, Some(Way::Easy));
+}
