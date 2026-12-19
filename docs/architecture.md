@@ -77,8 +77,8 @@
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
 * **규칙·템플릿 데이터:** `graph-rules.json`(노드 종류 표 `kinds`: 좌석이 읽는 문서인지(`document`, 문서는 모두 Markdown)와 쌓이는 호스트·공유·호스트당 수. 호스트가 있는 종류는 간선이 없다. 간선 규칙: 들어갈 수 없는 종류·쌍 유일·참조 종류. 연결 성격은 나가는 끝으로 결정: 진입점에서 나가는 연결은 문서 참조(역할 이름·설명), 그 밖은 `Role`↔`Role` 통신뿐. 종류별 이름·아이콘·색은 UI `shared/nodeKinds.ts` 표 하나에), `block-templates.json`(노드 종류별 언어 무관 기본 블록과 제목 키 목록), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 생성 문서는 항상 `en`, UI는 사용자 언어의 것(없으면 `en`)을 쓴다. 블록 `description`이 비면 안내 문구 삽입), `default.<언어>.loom`(앱 기본 파이프라인: 역할·스킬·xhana 명령 공유 스킬. 명령의 플래그는 명령 아래 들여쓴 `--플래그: 설명` 줄. 사용자 언어와 파일명이 맞는 것, 없으면 첫 파일을 연다).
-* **문서(Docs) 노드:** 룸이 내용(블록)을 갖는 참고 문서다. `docs/<id>.md`로 한 번 발행되고, Role·Skill 아래에 공유 도킹되면 붙은 문서마다 참조 슬롯에 그 문서를 읽는 명령(`xhana read <id>`)이 들어간다.
-* **공용 스킬(SharedSkill):** 프로젝트에 노드 하나. 그 노드의 `docs`가 명령 문서들이고, 노드가 쌓인 호스트마다 `picks`(룸 파일에선 `stacked`의 `sharedskill:` 칸)로 읽을 문서를 고른다. bake는 `Project::expanded`에서 각 문서를 노드로 펼쳐 고른 호스트에만 쌓고, 고른 문서마다 `<호스트>-skills/<id>.md`로 쓴다. 아무도 안 고른 문서는 쓰지 않는다.
+* **문서(Docs) 노드:** 룸이 내용(블록)을 갖는 참고 문서다. Role·Skill 아래에 공유 도킹되면 붙은 문서마다 참조 슬롯에 그 문서를 읽는 명령(`xhana read <id>`)이 들어간다.
+* **공용 스킬(SharedSkill):** 프로젝트에 노드 하나. 그 노드의 `docs`가 명령 문서들이고, 노드가 쌓인 호스트마다 `picks`(룸 파일에선 `stacked`의 `sharedskill:` 칸)로 읽을 문서를 고른다. bake는 `Project::expanded`에서 각 문서를 노드로 펼쳐 고른 호스트에만 쌓고, 그 호스트를 쓰는 좌석만 그 문서를 읽는다(`xhana read <id>`). 아무도 안 고른 문서는 어느 좌석에도 나가지 않는다.
 * **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
 * **현지화 정책:** 생성 문서는 항상 영어로 굽는다. 사용자가 쓰고 읽는 원문은 `text`이며 그쪽이 진실이고, `en`이 있으면 그 번역이 bake된다(`Words::baked`가 bake 문구를 고르는 한 곳). `en`은 선택이라 없어도 아무것도 막지 않고, `text` 없이 `en`만 있으면 형식 오류(`FORMAT`)다. 파서·bake·저장·게시·문서는 사용자 언어를 모른다: 설정의 `language`(core/policy)는 앱이 처음 여는 기본 파이프라인 파일을 고를 때만 쓰인다(`default_preset`). 스킬빌더 AI의 편집 규칙은 `docs/loom-editing.md`. 앱 생성 블록 제목은 키로만 저장해 UI에서는 사용자 언어, 생성 문서에서는 영어 locale 문구로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장). Rust 소스에는 사용자 문구를 두지 않는다.
 * **관계표:** 통과본에서 `wiring.rs`가 만든다(`Wiring`). 왕복 한도는 Role↔Role 통신 엣지의 `roundTrips`와 Role 노드의 `peerRoundTrips`(같은 역할끼리)에서 오며 1~100 밖이거나 다른 종류에 있으면 `FORMAT`으로 거부한다.
@@ -181,7 +181,6 @@
 | 6-6 | `app → AppData + loom_file` (부가 JSON) | `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |
 | 6-6 / 6-3 | `app / skill_bake → loom_file + storage_io::default_message_directory` | 프로젝트 공용 `messageDirectory` 선택(미지정 시 `TEMP/xhana.dliteloom/`). 통신 항목의 파일 포맷에 경로 주입(`inline`이면 경로 생략) |
 | 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`·`import_script`(로컬 스크립트 선택·UTF-8 본문 가져오기), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
-| 6-6 | `app → skill_bake` (`plan_export`·`export_bundle`) `+ loom_file` | `plan_export`(모델·스크립트 노드 제외 문서 + 본문 있는 공용 스크립트 + `pipeline.loom` 경로·진단), `export_bundle`(동일 스냅샷 재검증 후 새 하위 폴더에 일괄 쓰기) |
 
 ---
 
