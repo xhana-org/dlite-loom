@@ -420,3 +420,22 @@ fn easy_connect_key_survives_a_restart_and_a_store_that_cannot_read_is_never_ove
     assert_eq!(locked.easy(), None);
     assert_eq!(locked.easy_enable(ok), Err("KEY_STORE"));
 }
+
+#[test]
+fn easy_connect_picks_up_its_key_once_the_store_answers() {
+    /// A store that cannot answer until it is unlocked, then keeps one key.
+    struct Later(std::sync::atomic::AtomicBool, Keys);
+    impl KeyStore for Later {
+        fn get(&self, name: &str) -> Result<Option<[u8; 32]>> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) { self.1.get(name) } else { Err("KEY_STORE") }
+        }
+        fn set(&self, name: &str, key: &[u8; 32]) -> Result<()> { self.1.set(name, key) }
+        fn protection(&self) -> loom_contract::KeyProtection { loom_contract::KeyProtection::Os }
+    }
+    let store = Arc::new(Later(false.into(), Keys::default()));
+    store.1.set(EASY_KEY, &[5; 32]).unwrap();
+    let remote = Remote::new(FakeExposure::default(), Saved { easy: true, ..Saved::default() }, store.clone());
+    assert_eq!(remote.easy(), None);
+    store.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(remote.easy().unwrap().key, "05".repeat(32));
+}

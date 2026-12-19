@@ -82,7 +82,7 @@ export function exposeProblem(
   }
 }
 
-/** 서명 키(Fast Connect 키·알림 키)가 있는 곳. 호스트가 키로 알려 준다. */
+/** 서명 키(Easy Connect 키·VAPID 알림 키)가 있는 곳. 호스트가 키로 알려 준다. */
 const KEY_PROTECTION: Record<KeyProtection, { text: string; tone?: "muted" | "warn" }> = {
   os: { text: "운영체제 키 저장소에 보관 중이에요(Windows 자격 증명 관리자·macOS 키체인·Linux Secret Service).", tone: "muted" },
   file: { text: "이 컴퓨터에 키 저장소가 없어 나만 읽을 수 있는 파일에 보관 중이에요. Linux라면 GNOME 키링이나 KWallet을 켜면 다음부터 키 저장소를 써요.", tone: "warn" },

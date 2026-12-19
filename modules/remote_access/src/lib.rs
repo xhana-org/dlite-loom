@@ -273,12 +273,12 @@ struct State {
     refusals: Vec<u64>,
     host: Option<String>,
     problem: Option<(&'static str, Option<String>)>,
-    /// This computer's Easy Connect signing key (hex), read once from the key store.
-    easy_key: Option<String>,
 }
 
 pub struct Remote<E> {
     exposure: E,
+    /// Keeps the Easy Connect key ([`EASY_KEY`]); asked on every use, never while `state` is held,
+    /// since a system store can wait on the user.
     keys: Arc<dyn KeyStore + Send + Sync>,
     state: Mutex<State>,
     /// Turning on, off and restoring run one at a time. The exposure tool can take seconds, so
@@ -338,11 +338,8 @@ fn expose_code<S: AsRef<str>>(error: &ExposeError<S>) -> (&'static str, Option<S
 }
 
 impl<E: RemoteExposure> Remote<E> {
-    /// Reads the Easy Connect key from `keys` now; one that cannot be read yet is read again when
-    /// Easy Connect is turned on, never replaced.
     pub fn new(exposure: E, saved: Saved, keys: Arc<dyn KeyStore + Send + Sync>) -> Self {
-        let easy_key = keys.get(EASY_KEY).ok().flatten().map(|key| hex(&key));
-        Remote { exposure, keys, state: Mutex::new(State { saved, easy_key, ..State::default() }), changing: Mutex::new(()) }
+        Remote { exposure, keys, state: Mutex::new(State { saved, ..State::default() }), changing: Mutex::new(()) }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -642,30 +639,30 @@ impl<E: RemoteExposure> Remote<E> {
         EasyStatus { enabled: state.saved.easy, site: state.saved.easy_site.clone() }
     }
 
-    /// Key and relays for the signaling, while Easy Connect is on.
+    /// Key and relays for the signaling, while Easy Connect is on and its key can be read (a key
+    /// store that cannot answer yet is asked again next time).
     pub fn easy(&self) -> Option<EasySetup> {
-        let state = self.lock();
-        let saved = &state.saved;
-        let relays = if saved.relays.is_empty() { DEFAULT_RELAYS.iter().map(|r| (*r).to_owned()).collect() } else { saved.relays.clone() };
-        saved.easy.then(|| state.easy_key.clone().map(|key| EasySetup { key, relays })).flatten()
+        let relays = {
+            let state = self.lock();
+            let saved = &state.saved;
+            if !saved.easy {
+                return None;
+            }
+            if saved.relays.is_empty() { DEFAULT_RELAYS.iter().map(|r| (*r).to_owned()).collect() } else { saved.relays.clone() }
+        };
+        let key = self.keys.get(EASY_KEY).ok().flatten()?;
+        Some(EasySetup { key: hex(&key), relays })
     }
 
     /// Turns Easy Connect on, making this computer's key the first time.
     pub fn easy_enable(&self, save: impl FnOnce(&Saved) -> Result<()>) -> Result<EasySetup> {
         let _one = self.changing();
+        // A key that cannot be read is an error, never a reason to make another.
+        if self.keys.get(EASY_KEY)?.is_none() {
+            self.keys.set(EASY_KEY, &random_bytes::<32>()?)?;
+        }
         {
             let mut state = self.lock();
-            if state.easy_key.is_none() {
-                let key = match self.keys.get(EASY_KEY)? {
-                    Some(key) => key,
-                    None => {
-                        let key = random_bytes::<32>()?;
-                        self.keys.set(EASY_KEY, &key)?;
-                        key
-                    }
-                };
-                state.easy_key = Some(hex(&key));
-            }
             let next = Saved { easy: true, ..state.saved.clone() };
             Self::commit(&mut state, next, save)?;
         }
