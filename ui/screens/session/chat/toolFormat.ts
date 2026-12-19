@@ -101,8 +101,6 @@ function targetText(target: ToolTarget): { label: string; docLabel: string | nul
       return { label: target.rel, docLabel: null, isDoc: true };
     case "message":
       return { label: `메시지/${target.rel}`, docLabel: null, isDoc: false };
-    case "workspace_doc":
-      return { label: `${target.name} ${DOC_KIND_LABEL.docs}`, docLabel: target.name, isDoc: true };
     case "workspace_path":
       return { label: target.rel, docLabel: null, isDoc: false };
   }

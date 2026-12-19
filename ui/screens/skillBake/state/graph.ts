@@ -1,6 +1,5 @@
-import type { DocumentNode, Edge, GraphRules, Kind, PathForm, Project } from "../../../services/bake";
+import type { DocumentNode, Edge, Format, GraphRules, Kind, Project } from "../../../services/bake";
 import { transition, type Point, type Session } from "./session.ts";
-import { uniquePath } from "./blocks.ts";
 import { defaultBlocksFor } from "./blockTemplates.ts";
 
 export function sample(rules?: GraphRules): {
@@ -30,7 +29,6 @@ export function sample(rules?: GraphRules): {
           id: "e",
           kind: "Entry",
           name: { text: "Editorial" },
-          path: "SKILLs.yaml",
           stack: [],
         },
         {
@@ -38,7 +36,6 @@ export function sample(rules?: GraphRules): {
           kind: "Role",
           name: { text: "Editor" },
           description: { text: "Review the draft and report concrete changes." },
-          path: "editor.md",
           stack: [
             { id: "1", kind: "Thinking", value: "English" },
             { id: "2", kind: "Rule", value: "Quote the source." },
@@ -49,7 +46,6 @@ export function sample(rules?: GraphRules): {
           id: "a",
           kind: "Role",
           name: { text: "Reader" },
-          path: "reader.md",
           stack: [],
         },
         {
@@ -57,7 +53,6 @@ export function sample(rules?: GraphRules): {
           kind: "Skill",
           name: { text: "Citations" },
           description: { text: "Keep source citations with each finding." },
-          path: "sources.md",
           stack: [],
         },
       ],
@@ -87,13 +82,32 @@ export function cardItems(node?:DocumentNode) {
   return node?.stack.filter(item => item.kind === "Script" || item.kind === "Rule") ?? [];
 }
 
-/** A new node's path, by the form its kind names. The entry is never added, so it keeps its one published name. */
-const freshPath: Record<PathForm, (id: string) => string> = {
-  entry: () => "",
-  document: (id) => id + ".md",
-  project: (id) => "docs/" + id + ".md",
-  none: () => "",
-};
+/** A new document of the shared skill. */
+export function newDoc(s: State): DocumentNode {
+  const id = String(++s.serial);
+  return { id, kind: "SharedSkill", name: { text: kindLabel("Skill") + " " + id }, stack: [], blocks: defaultBlocksFor("SharedSkill") };
+}
+
+/** The project's one shared skill node. */
+export const sharedSkill = (p: Project) => p.nodes.find((n) => n.kind === "SharedSkill");
+
+/** The node or shared skill document `id` names. */
+export const findPage = (p: Project, id: string) =>
+  p.nodes.find((n) => n.id === id) ?? sharedSkill(p)?.docs?.find((d) => d.id === id);
+
+/** Keeps each host's picks in step with where the shared skill stacks: a new host reads every document, a
+ * host reads only documents that exist, and a host left reading none lets the shared skill go. */
+export function syncPicks(p: Project) {
+  const shared = sharedSkill(p);
+  const ids = shared?.docs?.map((d) => d.id) ?? [];
+  for (const host of p.nodes) {
+    if (!shared || !host.docked?.includes(shared.id)) { delete host.picks; continue; }
+    const kept = (host.picks ?? []).filter((id) => ids.includes(id));
+    const picks = host.picks === undefined ? ids : kept;
+    if (picks.length) host.picks = [...picks];
+    else { delete host.picks; host.docked = host.docked.filter((d) => d !== shared.id); }
+  }
+}
 
 export function addNode(s: State, kind: Kind) {
   const id = String(++s.serial);
@@ -120,9 +134,10 @@ export function addNode(s: State, kind: Kind) {
     id,
     kind,
     name: { text: kindLabel(kind) + " " + id },
-    path: freshPath[pathForm(s.rules, kind)](id),
-    blocks: pathForm(s.rules, kind) === "document" ? defaultBlocksFor(kind) : undefined,
+    // A kind written as a document of its own starts from its kind's blocks.
+    blocks: s.rules?.kinds[kind]?.file ? defaultBlocksFor(kind) : undefined,
     stack: [],
+    docs: kind === "SharedSkill" ? [newDoc(s)] : undefined,
   });
   s.session.positions[id] = { x, y };
   const role = s.session.selected.length === 1 ? s.session.document : "";
@@ -179,6 +194,7 @@ export function removeSelected(s: State) {
   p.edges = p.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
   for (const n of p.nodes)
     if (n.docked?.some((d) => ids.has(d))) n.docked = n.docked.filter((d) => !ids.has(d));
+  syncPicks(p);
   for (const id of ids) delete s.session.positions[id];
   transition(s.session, { type: "select", id: p.nodes[0]?.id ?? "" });
 }
@@ -203,8 +219,21 @@ import { kindLabel } from "../../../shared/nodeKinds.ts";
 export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
   kind !== undefined && !!rules?.kinds[kind]?.hosts?.length;
 
-/** What a kind's path names; a kind the rules do not know has none. */
-export const pathForm = (rules: GraphRules | undefined, kind: Kind): PathForm => rules?.kinds[kind]?.path ?? "none";
+/** Where `n` is written, as the bake does it from the graph rules: for the first host it stacks on, else standing
+ * free; empty for a node that writes no file. */
+export function writtenAt(rules: GraphRules | undefined, p: Project, n: DocumentNode | undefined) {
+  const kind = n && rules?.kinds[n.kind];
+  if (!n || !kind) return "";
+  const shared = sharedSkill(p)?.docs?.some((d) => d.id === n.id);
+  const host = p.nodes.find((h) => shared ? h.picks?.includes(n.id) : h.docked?.includes(n.id));
+  const template = host ? kind.stacked ?? kind.file : kind.file;
+  if (!template) return "";
+  const folder = (name: string) => name.trim().replace(/[^\p{L}\p{N}_-]/gu, "-") || "role";
+  const key = (r: DocumentNode) => r.key?.trim() || (r.name.en?.trim() || r.name.text).trim();
+  const file = template.replace("{id}", n.id).replace("{key}", folder(key(n)))
+    .replace("{host}", host ? folder(host.kind === "Role" ? key(host) : "entry") : "");
+  return file + extensions[kind.format ?? (kind.formats ? n.format : undefined) ?? "markdown"];
+}
 
 export function hosts(p: Project, id: string) {
   return p.nodes.filter((n) => n.docked?.includes(id)).map((n) => n.id);
@@ -257,7 +286,6 @@ export function dock(
     const clone: DocumentNode = JSON.parse(JSON.stringify(node));
     clone.id = String(++s.serial);
     for (const item of clone.stack) item.id = String(++s.serial);
-    if (pathForm(s.rules, node.kind) !== "none") clone.path = uniquePath(node.path, p.nodes.map((n) => n.path));
     if (node.kind === "Script") delete clone.docked;
     p.nodes.push(clone);
     node = p.nodes[p.nodes.length - 1]!;
@@ -279,6 +307,7 @@ export function dock(
     list.splice(at < 0 ? list.length : at, 0, key);
     host.docked = list;
   }
+  syncPicks(p);
   if (!hosts(p, key).length || !s.session.positions[key])
     s.session.positions[key] = { x: point.x, y: point.y };
   transition(s.session, { type: "select", id: key });
@@ -315,20 +344,18 @@ export function detach(s: State, id: string) {
   transition(s.session, { type: "select", id: edge.from });
 }
 
-export const formats = ["yaml", "markdown", "txt"] as const;
-export type Format = (typeof formats)[number];
+export type { Format } from "../../../services/bake";
+export const formats: readonly Format[] = ["yaml", "markdown", "txt"];
 const extensions: Record<Format, string> = { yaml: ".yaml", markdown: ".md", txt: ".txt" };
 
 export function formatExtension(format: Format) {
   return extensions[format];
 }
 
-export function formatOf(path: string): Format {
-  return /\.ya?ml$/i.test(path) ? "yaml" : /\.txt$/i.test(path) ? "txt" : "markdown";
-}
+export const formatOf = (n: DocumentNode | undefined): Format => n?.format ?? "markdown";
 
-/** Swaps the output extension of a written document. */
+/** Sets the format a node is written in; Markdown is the default, so it is left unset. */
 export function setFormat(n: DocumentNode, format: Format) {
-  if (formatOf(n.path) === format && /\.[^./\\]+$/.test(n.path)) return;
-  n.path = n.path.replace(/\.[^./\\]+$/, "") + extensions[format];
+  if (format === "markdown") delete n.format;
+  else n.format = format;
 }

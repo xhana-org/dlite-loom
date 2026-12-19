@@ -12,6 +12,7 @@ import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
 import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result, type SeedWords, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
+import { findPage } from "../state/graph";
 import { defaultBlocksFor } from "../state/blockTemplates";
 import { shown } from "../state/words";
 import { setting } from "../../../shared/state/settings";
@@ -43,14 +44,12 @@ function askWords() {
   wordsAsked = true;
   seedWords().then((d) => setLocales(() => d), () => { wordsAsked = false; });
 }
-/** Whether the editor shows the English translation in place of the text as written: a view only, never an edit. */
-const [english, setEnglish] = createSignal(false);
 
 function Editor() {
-  const id = w.state.session.document;
+  const id = w.page?.id ?? "";
   const preview = () => w.state.session.mode === "preview";
   /** The entry node is the starting point: no parent document reads its description. */
-  const entry = () => w.node?.kind === "Entry";
+  const entry = () => w.page?.kind === "Entry";
   const [result, setResult] = createSignal<Result | undefined>();
   const [error, setError] = createSignal("");
   const [dragFrom, setDragFrom] = createSignal<number | undefined>();
@@ -58,13 +57,10 @@ function Editor() {
   let revision = 0;
 
   askWords();
-  /** The translation can be shown once any field of the node holds English. */
-  const translated = createMemo(() => {
-    const n = w.node;
-    const fields = [n?.name, n?.description, ...(n?.blocks ?? []).map((b) => (b.kind === "text" ? b.body : b.description))];
-    return fields.some((f) => !!f?.en?.trim());
-  });
-  const showingEnglish = () => english() && translated();
+  /** The English view writes each field's translation; the text stays the truth, so a field with no text has
+   * nothing to translate, and the blocks' order and headings are set in the text view. */
+  const showingEnglish = () => w.english;
+  const untranslatable = (field: Words | undefined) => showingEnglish() && !field?.text.trim();
   /** The words in the language shown: English, or the one set in settings, else English. */
   const words = (): SeedWords => (showingEnglish() ? undefined : locales()[setting("language")]) ?? locales().en ?? { headings: {}, slotDescriptions: {} };
   /** The words an app-made heading key shows; anything else (a custom heading) shows as written. */
@@ -73,7 +69,7 @@ function Editor() {
   const text = (field: Words | undefined) => (showingEnglish() ? field?.en ?? "" : shown(field));
   const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
   const blocks = createMemo<Block[]>(() => {
-    const n = w.node;
+    const n = w.page;
     if (!n) return [];
     return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind);
   });
@@ -145,10 +141,10 @@ function Editor() {
   async function refresh() {
     const ticket = ++revision;
     const project = w.capture().project;
-    if (!project.nodes.some((n) => n.id === id)) return;
+    if (!findPage(project, id)) return;
     try {
       const next = await bake(project, id);
-      if (ticket !== revision || w.node?.id !== id) return;
+      if (ticket !== revision || w.page?.id !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));
     } catch {
@@ -167,18 +163,16 @@ function Editor() {
 
   return <>
     <div class={css.bar}>
-      <strong class={css.grow}>{w.node?.path}</strong>
+      <strong class={css.grow}>{w.writtenAt}</strong>
       <Show when={error()}><span role="alert" class={css.errorText}>{error()}</span></Show>
       <Show when={!preview()}>
         <Show when={!showingEnglish()}>
           <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
         </Show>
-        <Show when={translated()}>
-          <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
-            <button aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => setEnglish(false)}>원문</button>
-            <button aria-pressed={showingEnglish() ? "true" : "false"} onClick={() => setEnglish(true)}>EN</button>
-          </div>
-        </Show>
+        <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
+          <button aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => w.showEnglish(false)}>원문</button>
+          <button aria-pressed={showingEnglish() ? "true" : "false"} onClick={() => w.showEnglish(true)}>EN</button>
+        </div>
       </Show>
       <div role="group" aria-label="문서 보기" class={css.toggle} data-second={preview() ? "true" : "false"}>
         <button aria-pressed={preview() ? "false" : "true"} onClick={() => w.send({ type: "edit" })}>블록뷰</button>
@@ -192,17 +186,18 @@ function Editor() {
     </Show>
 
     <div hidden={preview()} class={css.paper}>
-      <fieldset class={css.stack} disabled={showingEnglish()}>
+      <div class={css.stack}>
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>
             <input class={css.titleInput} aria-label="문서 제목" placeholder={hint("문서 제목")}
-              value={text(w.node?.name)}
-              onInput={(e) => w.rename(e.currentTarget.value)} />
+              value={text(w.page?.name)}
+              onInput={(e) => w.retitle(e.currentTarget.value)} />
             <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "상위 문서에 주입되는 제목과 설명"}</span>
           </div>
           <Show when={!entry()}>
             <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("상위 문서에 표시될 한 줄 설명")}
-              value={text(w.node?.description)}
+              readonly={untranslatable(w.page?.description)}
+              value={text(w.page?.description)}
               onInput={(e) => w.patch({ description: e.currentTarget.value })} />
           </Show>
         </div>
@@ -211,7 +206,9 @@ function Editor() {
           {(block, index) => {
             if (block.kind === "text") {
               const body = () => text(block.body);
-              const remove = <button type="button" class={css.tool} onClick={() => w.removeBlock(block.id)}>삭제</button>;
+              const remove = <Show when={!showingEnglish()}>
+                <button type="button" class={css.tool} onClick={() => w.removeBlock(block.id)}>삭제</button>
+              </Show>;
               return (
                 <Show when={block.custom} fallback={
                   <Shell block={block} index={index()} label={headingText(block.heading) || "본문"} icon={<AlignLeft />} tools={remove}
@@ -219,21 +216,21 @@ function Editor() {
                       <span class={css.heading}>{headingText(block.heading) || "본문"}</span>
                     </>}>
                     <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
-                      value={body()}
+                      readonly={untranslatable(block.body)} value={body()}
                       onInput={(e) => w.updateBlock(block.id, { body: e.currentTarget.value })} />
                   </Shell>
                 }>
                   <Shell block={block} index={index()} label={block.heading || "새 블록"} icon={<LetterText />} tools={remove}
                     head={<>
                       <input class={css.headingInput} aria-label="블록 제목" placeholder="제목"
-                        value={block.heading}
+                        readonly={showingEnglish()} value={block.heading}
                         onInput={(e) => w.updateBlock(block.id, { heading: e.currentTarget.value })} />
                       <input class={css.noteInput} aria-label="블록 메모 (편집기에만 표시)" placeholder="메모 (문서에 들어가지 않음)"
-                        value={block.note ?? ""}
+                        readonly={showingEnglish()} value={block.note ?? ""}
                         onInput={(e) => w.updateBlock(block.id, { note: e.currentTarget.value })} />
                     </>}>
                     <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
-                      value={body()}
+                      readonly={untranslatable(block.body)} value={body()}
                       onInput={(e) => w.updateBlock(block.id, { body: e.currentTarget.value })} />
                   </Shell>
                 </Show>
@@ -241,7 +238,7 @@ function Editor() {
             }
             const items = () => result()?.slots[block.slot] ?? [];
             const def = () => {
-              const n = w.node;
+              const n = w.page;
               if (!n) return undefined;
               const d = w.shippedBlock(n.id, block.id, n.kind);
               return d?.kind === "auto" ? d : undefined;
@@ -279,12 +276,12 @@ function Editor() {
                       <div class={css.guideHead}>
                         <span class={css.hint}>항목 앞에 들어가는 안내 설명 · 자동 저장 · 비우면 기본 설명</span>
                         <div class={css.guideActions}>
-                          <button type="button" class={css.tool} disabled={shown(block.description) === bundled()}
+                          <button type="button" class={css.tool} disabled={showingEnglish() || shown(block.description) === bundled()}
                             onClick={resetGuide}><RotateCcw /> 리셋</button>
                         </div>
                       </div>
                       <textarea ref={guideField} class={css.textarea} aria-label="안내 설명" spellcheck={false}
-                        placeholder={lead()}
+                        placeholder={lead()} readonly={untranslatable(block.description)}
                         value={showingEnglish() ? guide() : draft()}
                         onInput={(e) => {
                           setDraft(() => e.currentTarget.value);
@@ -312,39 +309,16 @@ function Editor() {
             );
           }}
         </For>
-      </fieldset>
+      </div>
     </div>
   </>;
 }
 
-/** A docs node only hands its host a reference: a title, a line on when to read it, and its path in the project. */
-function DocsReference() {
-  return (
-    <div class={css.paper}>
-      <div class={css.stack}>
-        <div class={css.pageInfo} role="group" aria-label="문서 참조">
-          <div class={css.titleRow}>
-            <input class={css.titleInput} aria-label="문서 제목" placeholder="문서 제목"
-              value={shown(w.node?.name)}
-              onInput={(e) => w.rename(e.currentTarget.value)} />
-            <span class={css.hint}>붙은 문서의 참조 목록에 주입되는 프로젝트 문서</span>
-          </div>
-          <input class={css.descriptionInput} aria-label="문서 설명" placeholder="상위 문서에 표시될 한 줄 설명"
-            value={shown(w.node?.description)}
-            onInput={(e) => w.patch({ description: e.currentTarget.value })} />
-          <input class={css.descriptionInput} aria-label="문서 경로" placeholder="프로젝트 루트 기준 경로 (예: docs/architecture.md)"
-            spellcheck={false}
-            value={w.node?.path ?? ""}
-            onInput={(e) => w.patch({ path: e.currentTarget.value })} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function Document() {
-  return <Show when={w.node?.id} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
-    {(_id) => <Show when={w.node?.kind === "Model"} fallback={
-      <Show when={w.node?.kind === "Docs"} fallback={<Editor />}><DocsReference /></Show>}><RoleModels /></Show>}
+  return <Show when={w.page?.id} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
+    {(_id) => <Show when={w.page?.kind === "Model"} fallback={
+      <Show when={w.page !== w.node || w.node?.kind !== "SharedSkill"} fallback={<p class={css.hint}>속성에서 편집할 문서를 고르세요.</p>}>
+        <Editor />
+      </Show>}><RoleModels /></Show>}
   </Show>;
 }

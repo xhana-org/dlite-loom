@@ -1,15 +1,15 @@
 {
   "project": {
     "nodes": [
-      {"id": "e", "kind": "Entry", "name": "Entry", "path": "SKILLs.yaml", "stack": []},
-      {"id": "lead", "kind": "Role", "name": "Lead", "path": "lead.md", "stack": [], "docked": ["s"]},
-      {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "stack": [], "docked": ["m", "x"]},
-      {"id": "s", "kind": "Skill", "name": "Skill", "path": "skill.md", "stack": []},
-      {"id": "ss", "kind": "SharedSkill", "name": "Shared", "path": "shared.md", "stack": []},
-      {"id": "m", "kind": "Model", "name": "Model", "path": "", "stack": []},
-      {"id": "m2", "kind": "Model", "name": "Model 2", "path": "", "stack": []},
-      {"id": "x", "kind": "Script", "name": "Script", "path": "", "stack": []},
-      {"id": "d", "kind": "Docs", "name": "Docs", "path": "docs/guide.md", "stack": []}
+      {"id": "e", "kind": "Entry", "name": "Entry", "stack": []},
+      {"id": "lead", "kind": "Role", "name": "Lead", "stack": [], "docked": ["s"]},
+      {"id": "worker", "kind": "Role", "name": "Worker", "stack": [], "docked": ["m", "x"]},
+      {"id": "s", "kind": "Skill", "name": "Skill", "stack": []},
+      {"id": "ss", "kind": "SharedSkill", "name": "Shared", "stack": []},
+      {"id": "m", "kind": "Model", "name": "Model", "stack": []},
+      {"id": "m2", "kind": "Model", "name": "Model 2", "stack": []},
+      {"id": "x", "kind": "Script", "name": "Script", "stack": []},
+      {"id": "d", "kind": "Docs", "name": "Docs", "stack": []}
     ],
     "edges": [
       {"id": "1", "from": "e", "to": "lead"},
@@ -32,7 +32,7 @@
     {"kind": "Skill", "host": "missing", "expect": false},
     {"kind": "Docs", "host": "worker", "expect": true},
     {"kind": "Docs", "host": "s", "expect": true},
-    {"kind": "Docs", "host": "ss", "expect": true},
+    {"kind": "Docs", "host": "ss", "expect": false},
     {"kind": "Docs", "host": "e", "expect": false},
     {"kind": "Docs", "host": "m", "expect": false},
     {"kind": "Script", "host": "d", "expect": false}

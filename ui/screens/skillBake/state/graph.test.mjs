@@ -115,16 +115,16 @@ test("default blocks follow skill_bake's templates, one layout per kind", () => 
 });
 import { rewrite } from "./words.ts";
 
-const node = (id, kind, name, more = {}) => ({ id, kind, name: { text: name }, path: "", stack: [], ...more });
+const node = (id, kind, name, more = {}) => ({ id, kind, name: { text: name }, stack: [], ...more });
 /** A small pipeline in the shape the shipped one has: entry, two roles, skills and a model node. */
 const routing = {
   project: {
     nodes: [
-      node("entry", "Entry", "Entry", { path: "SKILLs.yaml", yaml: true }),
-      node("lead", "Role", "Lead", { key: "orchestrator", path: "roles/orchestrator.md", docked: ["delegate"] }),
-      node("worker", "Role", "Worker", { key: "worker", path: "roles/worker.md", docked: ["ask", "models"] }),
-      node("delegate", "Skill", "Delegate", { path: "skills/delegate.md" }),
-      node("ask", "Skill", "Ask", { path: "skills/ask.md" }),
+      node("entry", "Entry", "Entry"),
+      node("lead", "Role", "Lead", { key: "orchestrator", docked: ["delegate"] }),
+      node("worker", "Role", "Worker", { key: "worker", docked: ["ask", "models"] }),
+      node("delegate", "Skill", "Delegate"),
+      node("ask", "Skill", "Ask"),
       node("models", "Model", "Models", { models: [{ key: "claude/opus/high" }, { key: "codex/gpt-6.2-sol/medium" }] }),
     ],
     edges: [
@@ -144,7 +144,7 @@ test("a changed text drops its English, an unchanged one keeps it", () => {
   assert.deepEqual(rewrite(words, "워커 하나 열기"), { text: "워커 하나 열기" });
   assert.deepEqual(rewrite(undefined, "새 글"), { text: "새 글" });
   createRoot((dispose) => {
-    work.load({ project: { nodes: [{ id: "s", kind: "Skill", path: "s.md", stack: [], name: words,
+    work.load({ project: { nodes: [{ id: "s", kind: "Skill", stack: [], name: words,
       blocks: [{ id: "rules", kind: "text", heading: "rules", body: { text: "짧게", en: "Be brief" } }] }], edges: [], scripts: [] },
       positions: {}, serial: 0 }, "s");
     flush();
@@ -158,11 +158,42 @@ test("a changed text drops its English, an unchanged one keeps it", () => {
   });
 });
 
-test("imported text wraps in a text block and duplicate paths are disambiguated", async () => {
+test("the English view writes only the translation, and a field with no text has none to write", () => {
+  createRoot((dispose) => {
+    work.load({ project: { nodes: [{ id: "s", kind: "Skill", stack: [], name: { text: "워커 열기" }, blocks: [
+      { id: "b", kind: "text", heading: "rules", body: { text: "짧게" } },
+      { id: "e", kind: "text", heading: "report", body: { text: "" } },
+    ] }], edges: [], scripts: [] }, positions: {}, serial: 0 }, "s");
+    flush();
+    work.showEnglish(true);
+    flush();
+    work.retitle("Open a worker");
+    work.updateBlock("b", { body: "Be brief" });
+    work.updateBlock("e", { body: "Orphan" });
+    flush();
+    let saved = work.capture().project.nodes[0];
+    assert.deepEqual(saved.name, { text: "워커 열기", en: "Open a worker" });
+    assert.deepEqual(saved.blocks.map((b) => b.body), [{ text: "짧게", en: "Be brief" }, { text: "" }]);
+    work.updateBlock("b", { body: "" });
+    flush();
+    saved = work.capture().project.nodes[0];
+    assert.deepEqual(saved.blocks[0].body, { text: "짧게" }, "an emptied translation is dropped");
+    work.showEnglish(false);
+    flush();
+    work.updateBlock("b", { body: "길게" });
+    flush();
+    assert.deepEqual(work.capture().project.nodes[0].blocks[0].body, { text: "길게" });
+    dispose();
+  });
+});
+
+test("imported text wraps in a text block, named by its file and written in its format", async () => {
   const text = "Custom guide text";
-  await work.importDocuments([["guide.md",text],["guide.md",text]]);
+  await work.importDocuments([["docs/guide.md",text],["notes.yaml",text]]);
   flush();
-  assert.equal(work.node.path,"guide-2.md");
+  const [guide, notes] = work.capture().project.nodes.slice(-2);
+  assert.deepEqual([guide.name.text, guide.format, notes.name.text, notes.format], ["guide", undefined, "notes", "yaml"]);
+  assert.notEqual(guide.id, notes.id, "two files are two nodes, written apart by their ids");
   assert.deepEqual(work.node.blocks.find(b => b.kind === "text")?.body, { text });
 });
 
@@ -244,7 +275,7 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   flush();
   const copy = nodes().at(-1);
   assert.equal(nodes().length, count + 1);
-  assert.equal(copy.path, "skills/delegate-2.md");
+  assert.equal(writtenAt(rules, work.capture().project, copy), `worker-skills/${copy.id}.md`, "a copy is written by its own id");
   assert.ok(docked("worker").includes(copy.id) && docked("lead").includes("delegate"));
   assert.ok(work.dock("delegate", "lead", "worker", false, { x: 0, y: 0 }));
   flush();
@@ -252,6 +283,41 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   work.rename("Custom");
   flush();
   assert.deepEqual(work.node.name, { text: "Custom" });
+});
+
+test("one shared skill node holds the documents, and each host reads the ones it picks", () => {
+  work.load(structuredClone(routing), "worker");
+  work.send({ type: "clear" });
+  work.add("SharedSkill");
+  flush();
+  const skill = work.node.id;
+  const project = () => work.capture().project;
+  const host = (id) => project().nodes.find(n => n.id === id);
+  const first = host(skill).docs[0].id;
+  assert.ok(work.dock(skill, undefined, "lead", false, { x: 0, y: 0 }));
+  flush();
+  assert.deepEqual(host("lead").picks, [first], "a new host reads every document");
+  work.send({ type: "select", id: skill });
+  work.addDoc();
+  flush();
+  const second = host(skill).docs[1].id;
+  assert.equal(work.page.id, second, "a new document opens in the editor");
+  assert.equal(work.writtenAt, "", "a document no host reads is written nowhere");
+  work.read("lead", second, true);
+  flush();
+  assert.deepEqual(host("lead").picks, [first, second], "picks follow the shared skill's order");
+  assert.equal(work.writtenAt, `orchestrator-skills/${second}.md`);
+  work.read("lead", first, false);
+  work.read("lead", second, false);
+  flush();
+  assert.deepEqual(host("lead").picks, [second], "a host keeps one document");
+  work.retitle("Open a worker");
+  flush();
+  assert.equal(host(skill).docs[1].name.text, "Open a worker", "the editor names the document, not the node");
+  work.removeDoc(second);
+  flush();
+  assert.equal(host("lead").picks, undefined, "a host left reading none lets the shared skill go");
+  assert.ok(!host("lead").docked.includes(skill));
 });
 
 test("independent script features can be attached and removed without losing siblings", () => {
@@ -354,7 +420,7 @@ test("a role holds one model node, any role, and a model's note goes with its ch
   work.send({ type: "clear" });
   work.add("Model");
   flush();
-  assert.equal(work.node.path, "");
+  assert.equal(work.writtenAt, "", "a model node writes no file");
   assert.ok(!work.dock(work.node.id, undefined, "worker", false, { x: 0, y: 0 }));
   work.pick("models");
   const models = () => work.capture().project.nodes.find(n => n.id === "models").models;
@@ -370,14 +436,14 @@ test("a role holds one model node, any role, and a model's note goes with its ch
   assert.deepEqual(models(), [{ key: "claude/opus/high" }]);
 });
 
-test("docs nodes carry only a project path and dock under roles and skills, shared", () => {
+test("docs nodes hold their own words, are written once by id and dock under roles and skills, shared", () => {
   work.load(structuredClone(routing), "worker");
   work.send({ type: "clear" });
   work.add("Docs");
   flush();
   const id = work.node.id;
-  assert.equal(work.node.path, `docs/${id}.md`);
-  assert.equal(work.node.blocks, undefined);
+  assert.equal(work.writtenAt, `docs/${id}.md`);
+  assert.ok(work.node.blocks?.length, "a docs node starts from the document blocks");
   assert.ok(work.dock(id, undefined, "worker", false, { x: 0, y: 0 }));
   assert.ok(work.dock(id, undefined, "ask", false, { x: 0, y: 0 }));
   assert.ok(!work.dock(id, undefined, "entry", false, { x: 0, y: 0 }));
@@ -388,20 +454,10 @@ test("docs nodes carry only a project path and dock under roles and skills, shar
 
 import { uniquePath } from "./blocks.ts";
 
-test("copies always find a free path, including empty and extensionless names", () => {
+test("script copies always find a free path, including empty and extensionless names", () => {
   assert.equal(uniquePath("", [""]), "-2");
   assert.equal(uniquePath("tool", ["tool", "tool-2"]), "tool-3");
   assert.equal(uniquePath("a/guide.md", ["a/guide.md"]), "a/guide-2.md");
-  work.load(structuredClone(routing), "worker");
-  work.add("Model");
-  work.add("Model");
-  flush();
-  const count = work.capture().project.nodes.length;
-  assert.ok(work.dock(work.node.id, undefined, undefined, true, { x: 9, y: 9 }));
-  flush();
-  const nodes = work.capture().project.nodes;
-  assert.equal(nodes.length, count + 1);
-  assert.equal(nodes.at(-1).path, "");
 });
 
 test("arrow ends reconnect to other nodes or detach, rejecting invalid results", () => {
@@ -426,21 +482,22 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   assert.equal(s.session.document, "r");
 });
 
-import { formatOf, setFormat } from "./graph.ts";
+import { formatOf, setFormat, writtenAt } from "./graph.ts";
 
-test("format chip swaps the extension of a written document, and the entry keeps its one name", () => {
-  const role = { kind: "Role", path: "roles/editor.md" };
+test("format chip sets the format a document is written in, and the entry is always YAML", () => {
+  const role = { kind: "Role", name: { text: "Editor" }, key: "editor", stack: [] };
   setFormat(role, "yaml");
-  assert.deepEqual([role.path, formatOf(role.path)], ["roles/editor.yaml", "yaml"]);
-  setFormat(role, "txt");
-  assert.equal(role.path, "roles/editor.txt");
+  assert.deepEqual([role.format, formatOf(role), writtenAt(rules, { nodes: [role] }, role)], ["yaml", "yaml", "roles/editor.yaml"]);
+  setFormat(role, "markdown");
+  assert.equal(role.format, undefined, "Markdown is the default, so it is left unset");
   createRoot((dispose) => {
     work.load(JSON.parse(JSON.stringify(routing)), "entry");
     flush();
-    assert.equal(work.pathForm, "entry");
+    assert.equal(work.formats, false);
     work.format("markdown");
     flush();
-    assert.equal(work.capture().project.nodes[0].path, "SKILLs.yaml");
+    assert.equal(work.capture().project.nodes[0].format, undefined);
+    assert.equal(work.writtenAt, "SKILLs.yaml");
     dispose();
   });
 });

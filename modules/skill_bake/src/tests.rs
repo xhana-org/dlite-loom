@@ -29,7 +29,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
     let project: Project = from(json!({
         "nodes": [
             {
-                "id": "e", "kind": "Entry", "name": "기본 파이프라인", "path": "SKILLs.yaml", "stack": [],
+                "id": "e", "kind": "Entry", "name": "기본 파이프라인", "stack": [],
                 "blocks": [
                     {"id": "b1", "kind": "text", "heading": "rules", "body": "- 단독 세션이면 하위 스킬을 읽지 않는다."},
                     {"id": "b2", "kind": "auto", "slot": "roles", "heading": "roles", "description": ""},
@@ -39,7 +39,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
                 "docked": ["s"]
             },
             {
-                "id": "r", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "description": "작업 총괄", "path": "role/RoleOrchestrator.md", "stack": [],
+                "id": "r", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "description": "작업 총괄", "stack": [],
                 "blocks": [
                     {"id": "b1", "kind": "text", "heading": "역할", "body": "요청을 수행한다."},
                     {"id": "b2", "kind": "auto", "slot": "references", "heading": "사용 가능한 스킬", "description": "필요한 스킬을 사용한다."},
@@ -47,7 +47,7 @@ fn bakes_markdown_and_yaml_from_blocks() {
                 ]
             },
             {
-                "id": "s", "kind": "Skill", "name": "작업 위임", "description": "위임 절차", "path": "skills/delegate.md", "stack": []
+                "id": "s", "kind": "Skill", "name": "작업 위임", "description": "위임 절차", "stack": []
             }
         ],
         "edges": [
@@ -122,11 +122,11 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
     let doc: Document = from(json!({
         "project": {
             "nodes": [
-                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "stack": []},
-                {"id": "r1", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "role/RoleOrchestrator.md", "stack": [], "docked": ["s1"]},
-                {"id": "r2", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "stack": [], "docked": ["s2"]},
-                {"id": "s1", "kind": "Skill", "name": "위임", "path": "skills/delegate.md", "stack": []},
-                {"id": "s2", "kind": "Skill", "name": "보고", "path": "skills/report.yaml", "stack": []}
+                {"id": "e", "kind": "Entry", "name": "기본", "stack": []},
+                {"id": "r1", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "stack": [], "docked": ["delegate"]},
+                {"id": "r2", "kind": "Role", "name": "워커", "key": "worker", "stack": [], "docked": ["report"]},
+                {"id": "delegate", "kind": "Skill", "name": "위임", "stack": []},
+                {"id": "report", "kind": "Skill", "name": "보고", "format": "yaml", "stack": []}
             ],
             "edges": [
                 {"id": "1", "from": "e", "to": "r1"},
@@ -136,7 +136,7 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
         },
         "positions": {
             "e": {"x": 0, "y": 0}, "r1": {"x": 0, "y": 0}, "r2": {"x": 0, "y": 0},
-            "s1": {"x": 0, "y": 0}, "s2": {"x": 0, "y": 0}
+            "delegate": {"x": 0, "y": 0}, "report": {"x": 0, "y": 0}
         },
         "serial": 10
     })).unwrap();
@@ -147,8 +147,11 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
     assert!(paths.contains(&"worker-skills/report.yaml".to_owned()));
     assert!(!paths.iter().any(|p| p.ends_with(".loom")));
     assert_eq!(paths.iter().filter(|p| p.ends_with(".json")).collect::<Vec<_>>(), ["xhana.json"]);
-    let r1 = String::from_utf8(files.iter().find(|f| f.relative.ends_with("RoleOrchestrator.md")).unwrap().bytes.clone()).unwrap();
+    assert!(paths.contains(&"SKILLs.yaml".to_owned()), "the entry under its one name");
+    let r1 = String::from_utf8(files.iter().find(|f| f.relative.ends_with("roles/orchestrator.md")).unwrap().bytes.clone()).unwrap();
     assert!(r1.contains("orchestrator-skills/delegate.md"));
+    let role_ref = bake(&doc.project, "e").slots["roles"].iter().map(|i| i.text.clone()).collect::<Vec<_>>().join("\n");
+    assert!(role_ref.contains("roles/orchestrator.md"), "the entry points at each role where it is written: {role_ref}");
 }
 
 #[test]
@@ -193,7 +196,7 @@ fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
     let doc = |heading: &str, custom: bool| -> Document {
         from(json!({
             "project": {
-                "nodes": [{"id": "n", "kind": "Role", "name": "n", "path": "n.md", "stack": [],
+                "nodes": [{"id": "n", "kind": "Role", "name": "n", "stack": [],
                     "blocks": [{"id": "b1", "kind": "text", "heading": heading, "body": "", "custom": custom}]}],
                 "edges": [], "scripts": []
             },
@@ -211,15 +214,15 @@ fn app_made_headings_must_be_keys_while_custom_headings_hold_words() {
 fn communication_carries_the_senders_own_language_and_format() {
     let project: Project = from(json!({
         "nodes": [
-            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "path": "lead.md", "stack": [
+            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "stack": [
                 {"id": "l", "kind": "MessageLang", "value": "Korean"}
             ]},
-            {"id": "worker", "kind": "Role", "name": "Worker", "path": "worker.md", "stack": [
+            {"id": "worker", "kind": "Role", "name": "Worker", "stack": [
                 {"id": "t", "kind": "Thinking", "value": "English"},
                 {"id": "w", "kind": "MessageLang", "value": "Japanese"},
                 {"id": "r", "kind": "MessageFormat", "value": "md"}
             ]},
-            {"id": "other", "kind": "Role", "name": "Other", "path": "o.md", "stack": []}
+            {"id": "other", "kind": "Role", "name": "Other", "stack": []}
         ],
         "edges": [
             {"id": "1", "from": "lead", "to": "worker"},
@@ -247,19 +250,20 @@ fn communication_carries_the_senders_own_language_and_format() {
 }
 
 #[test]
-fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
+fn a_docs_node_holds_its_words_and_is_written_once_as_docs_id() {
     let doc: Document = from(json!({
         "project": {
             "nodes": [
-                {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "stack": []},
-                {"id": "r", "kind": "Role", "name": "워커", "key": "worker", "path": "role/RoleWorker.md", "stack": [], "docked": ["s", "d"]},
-                {"id": "s", "kind": "Skill", "name": "보고", "path": "skills/report.md", "stack": [], "docked": ["d"]},
-                {"id": "d", "kind": "Docs", "name": "아키텍처", "description": "구조를 바꿀 때 읽는다", "path": "docs\\architecture.md", "stack": []}
+                {"id": "e", "kind": "Entry", "name": "기본", "stack": []},
+                {"id": "r", "kind": "Role", "name": "워커", "key": "worker", "stack": [], "docked": ["s", "arch"]},
+                {"id": "s", "kind": "Skill", "name": "보고", "stack": [], "docked": ["arch"]},
+                {"id": "arch", "kind": "Docs", "name": "아키텍처", "description": "구조를 바꿀 때 읽는다", "stack": [],
+                 "blocks": [{"kind": "text", "id": "b", "heading": "", "body": {"text": "모듈은 core만 본다"}}]}
             ],
             "edges": [{"id": "1", "from": "e", "to": "r"}],
             "scripts": []
         },
-        "positions": {"e": {"x": 0, "y": 0}, "r": {"x": 0, "y": 0}, "s": {"x": 0, "y": 0}, "d": {"x": 0, "y": 0}},
+        "positions": {"e": {"x": 0, "y": 0}, "r": {"x": 0, "y": 0}, "s": {"x": 0, "y": 0}, "arch": {"x": 0, "y": 0}},
         "serial": 1
     })).unwrap();
     doc.validate().unwrap();
@@ -267,17 +271,17 @@ fn docked_docs_pass_their_project_path_to_the_host_and_write_nothing() {
         let out = bake(&doc.project, host);
         assert!(out.issues.is_empty(), "{host}");
         let refs: Vec<_> = out.slots["references"].iter().map(|i| i.text.clone()).collect();
-        assert!(refs.iter().any(|t| t.contains("아키텍처") && t.contains("docs/architecture.md")), "{host}: {refs:?}");
+        assert!(refs.iter().any(|t| t.contains("아키텍처") && t.contains("docs/arch.md")), "{host}: {refs:?}");
     }
     let files = publish_entries(&doc).unwrap();
-    assert!(!files.iter().any(|f| f.relative.ends_with("architecture.md")), "a docs node has no file of its own");
+    let written: Vec<_> = files.iter().filter(|f| f.relative.ends_with("arch.md")).collect();
+    assert_eq!(written.len(), 1, "one file, however many hosts stack it");
+    assert_eq!(written[0].relative, std::path::Path::new("docs/arch.md"));
+    assert!(String::from_utf8_lossy(&written[0].bytes).contains("모듈은 core만 본다"));
 
-    for path in ["", "/abs/a.md", "../out.md", "docs/../../x.md"] {
-        let mut data = serde_json::to_value(&doc).unwrap();
-        data["project"]["nodes"][3]["path"] = json!(path);
-        let doc: Document = from(data).unwrap();
-        assert_eq!(bake(&doc.project, "r").issues.first().map(|i| i.code), Some("DOCS_PATH"), "{path:?}");
-    }
+    let mut data = serde_json::to_value(&doc).unwrap();
+    data["project"]["nodes"][3]["format"] = json!("yaml");
+    assert_eq!(from::<Document>(data).unwrap().check(), Err("FORMAT"), "a docs node is always Markdown");
 }
 
 #[test]
@@ -295,19 +299,19 @@ fn schema_errors_name_where_they_are() {
 #[test]
 fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
     let doc = |edges: serde_json::Value, worker_turns: serde_json::Value| -> Document {
-        let mut worker = json!({"id": "w", "kind": "Role", "name": "모델링", "key": "modeling", "path": "w.md", "stack": [], "docked": ["m"]});
+        let mut worker = json!({"id": "w", "kind": "Role", "name": "모델링", "key": "modeling", "stack": [], "docked": ["m"]});
         if !worker_turns.is_null() {
             worker["peerRoundTrips"] = worker_turns;
         }
         from(json!({
             "project": {
                 "nodes": [
-                    {"id": "e", "kind": "Entry", "name": "기본", "path": "SKILLs.yaml", "stack": []},
-                    {"id": "o", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "path": "o.md", "stack": []},
+                    {"id": "e", "kind": "Entry", "name": "기본", "stack": []},
+                    {"id": "o", "kind": "Role", "name": "오케스트레이터", "key": "orchestrator", "stack": []},
                     worker,
-                    {"id": "v", "kind": "Role", "name": "영상편집", "key": "editing", "path": "v.md", "stack": []},
-                    {"id": "s", "kind": "Skill", "name": "공용", "path": "s.md", "stack": []},
-                    {"id": "m", "kind": "Model", "name": "", "path": "", "stack": [],
+                    {"id": "v", "kind": "Role", "name": "영상편집", "key": "editing", "stack": []},
+                    {"id": "s", "kind": "Skill", "name": "공용", "stack": []},
+                    {"id": "m", "kind": "Model", "name": "", "stack": [],
                      "models": [{"key": "claude/opus/high", "when": {"text": "모델링", "en": "modeling"}}, {"key": "codex/sol"}]}
                 ],
                 "edges": edges,
@@ -360,7 +364,7 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
 #[test]
 fn the_text_is_the_truth_and_english_is_what_bakes() {
     let doc = |name: Value| -> Document {
-        serde_json::from_value(json!({"project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": name}]}, "serial": 0}))
+        serde_json::from_value(json!({"project": {"nodes": [{"id": "r", "kind": "Role", "name": name}]}, "serial": 0}))
             .unwrap()
     };
     let plain = doc(json!({"text": "Lead"}));
@@ -371,7 +375,7 @@ fn the_text_is_the_truth_and_english_is_what_bakes() {
     korean.validate().unwrap();
     assert_eq!((korean.project.nodes[0].role_key(), korean.project.nodes[0].label().as_str()), ("Lead", "리드"));
     for shape in [json!({"en": "Lead"}), json!({"text": "리드", "ko": "리드"})] {
-        let file = json!({"project": {"nodes": [{"id": "r", "kind": "Role", "path": "r.md", "name": shape}]}, "serial": 0});
+        let file = json!({"project": {"nodes": [{"id": "r", "kind": "Role", "name": shape}]}, "serial": 0});
         assert!(serde_json::from_value::<Document>(file).is_err(), "text is always there, and the keys are text and en only");
     }
     // An English translation needs a text to translate.
@@ -390,10 +394,10 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
         "project": {
             "messageDirectory": "msgs",
             "nodes": [
-                {"id": "entry", "kind": "Entry", "name": {"text": "시작", "en": "Start"}, "path": "SKILLs.yaml",
-                 "stack": [], "docked": ["s"]},
+                {"id": "entry", "kind": "Entry", "name": {"text": "시작", "en": "Start"}, 
+                 "stack": [], "docked": ["s"], "picks": ["d1"]},
                 {"id": "lead", "kind": "Role", "name": {"text": "리드", "en": "Lead"}, "key": "lead",
-                 "description": {"text": "이끈다", "en": "Leads"}, "path": "lead.md",
+                 "description": {"text": "이끈다", "en": "Leads"}, "format": "txt",
                  "blocks": [
                      {"kind": "text", "id": "b1", "heading": "Mine", "body": {"text": "본문", "en": "Body"}, "note": "memo", "custom": true},
                      {"kind": "auto", "id": "b2", "slot": "roles", "heading": "roles", "description": {"text": "역할"}}
@@ -402,10 +406,14 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
                      {"id": "i1", "kind": "MessageLang", "value": "Korean"},
                      {"id": "i2", "kind": "Script", "value": "sc", "action": "a1"}
                  ],
-                 "docked": ["s", "m"], "peerRoundTrips": 3, "notifyDone": true},
-                {"id": "worker", "kind": "Role", "name": {"text": "워커"}, "path": "worker.md", "stack": [], "docked": ["s"]},
-                {"id": "s", "kind": "SharedSkill", "name": {"text": "공유"}, "path": "s.md", "stack": []},
-                {"id": "m", "kind": "Model", "name": {"text": ""}, "path": "", "stack": [],
+                 "docked": ["s", "m"], "picks": ["d2", "d1"], "peerRoundTrips": 3, "notifyDone": true},
+                {"id": "worker", "kind": "Role", "name": {"text": "워커"}, "stack": [], "docked": ["s"], "picks": ["d2"]},
+                {"id": "s", "kind": "SharedSkill", "name": {"text": "공유"}, "stack": [], "docs": [
+                    {"id": "d1", "kind": "SharedSkill", "name": {"text": "열기", "en": "Open"}, "description": {"text": "여는 법"}, "stack": [],
+                     "blocks": [{"kind": "text", "id": "c", "heading": "commands", "body": {"text": "xhana open"}}]},
+                    {"id": "d2", "kind": "SharedSkill", "name": {"text": "보내기"}, "stack": []}
+                ]},
+                {"id": "m", "kind": "Model", "name": {"text": ""}, "stack": [],
                  "models": [{"key": "claude/opus/high", "when": {"text": "어려울 때", "en": "when hard"}}, {"key": "codex/sol"}]}
             ],
             "edges": [{"id": "e1", "from": "lead", "to": "worker", "roundTrips": 3, "sourcePort": 1, "targetPort": 2}],
@@ -425,10 +433,19 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
     assert_eq!(file["definitions"][4], json!({"id": "m", "kind": "Model"}));
     assert_eq!(
         file["edges"]["stacked"],
-        json!([{"node": "s", "host": "entry"}, {"node": "s", "host": "lead"}, {"node": "m", "host": "lead"}, {"node": "s", "host": "worker"}]),
-        "a line for each host a node is stacked on"
+        json!({"entry": [{"sharedskill": ["d1"]}], "lead": [{"sharedskill": ["d2", "d1"]}, "m"], "worker": [{"sharedskill": ["d2"]}]}),
+        "a list for each host, in stack order; the shared skill with the documents that host reads"
     );
-    assert_eq!(file["nodes"]["worker"], json!({"path": "worker.md"}), "an empty field is left out");
+    assert_eq!(
+        file["nodes"]["s"],
+        json!({"docs": [
+            {"id": "d1", "name": {"text": "열기", "en": "Open"}, "description": {"text": "여는 법"},
+             "blocks": [{"kind": "text", "id": "c", "heading": "commands", "body": {"text": "xhana open"}}]},
+            {"id": "d2", "name": {"text": "보내기"}}
+        ]}),
+        "a document keeps its id and its words"
+    );
+    assert!(file["nodes"].get("worker").is_none(), "an empty field is left out, and a node with none has no body");
     assert_eq!(file["nodes"]["m"], json!({"models": [{"key": "claude/opus/high", "when": {"text": "어려울 때", "en": "when hard"}}, {"key": "codex/sol"}]}));
     let back = serde_json::from_value::<LoomFile>(file.clone()).unwrap().into_document().unwrap();
     assert_eq!(serde_json::to_value(back.file()).unwrap(), file);
@@ -446,14 +463,26 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
             .err()
     };
     assert_eq!(broken(|f| f["nodes"]["ghost"] = json!({"key": "x"})), Some("REFERENCE"), "content for a node no definition names");
-    assert_eq!(broken(|f| f["edges"]["stacked"][0]["host"] = json!("ghost")), Some("REFERENCE"));
+    assert_eq!(broken(|f| f["edges"]["stacked"]["ghost"] = json!(["m"])), Some("REFERENCE"));
+    assert_eq!(broken(|f| f["edges"]["stacked"]["worker"] = json!(["s"])), Some("FORMAT"), "the shared skill stacks with what its host reads");
+    assert_eq!(broken(|f| f["edges"]["stacked"]["worker"] = json!([{"sharedskill": []}])), Some("REFERENCE"), "a host reads at least one");
+    assert_eq!(broken(|f| f["edges"]["stacked"]["worker"] = json!([{"sharedskill": ["ghost"]}])), Some("REFERENCE"));
+    assert_eq!(broken(|f| f["nodes"]["s"]["docs"][0]["kind"] = json!("Skill")), Some("FORMAT"), "a document's kind is never written");
+    assert_eq!(broken(|f| f["nodes"]["s"]["docs"][1]["id"] = json!("d1")), Some("ID"));
+    assert_eq!(broken(|f| f["nodes"]["lead"]["docs"] = json!([{"id": "x"}])), Some("FORMAT"), "only the shared skill holds documents");
+    assert_eq!(
+        broken(|f| f["definitions"].as_array_mut().unwrap().push(json!({"id": "s2", "kind": "SharedSkill"}))),
+        Some("FORMAT"),
+        "one shared skill node"
+    );
     assert_eq!(broken(|f| f["nodes"]["lead"]["docked"] = json!(["s"])), Some("FORMAT"), "stacking is written in edges, never in a node");
     assert_eq!(broken(|f| f["nodes"]["lead"]["kind"] = json!("Ghost")), Some("FORMAT"), "the definition says what a node is");
     assert_eq!(broken(|f| f["nodes"]["lead"]["colour"] = json!("red")), Some("FORMAT"), "a field no node has");
     assert_eq!(broken(|f| f["definitions"][3]["x"] = json!(1)), Some("FORMAT"), "a place half written");
     assert_eq!(broken(|f| { f["definitions"][3]["x"] = json!(1); f["definitions"][3]["y"] = json!(1) }), Some("FORMAT"), "a stacked node has no place");
     assert_eq!(broken(|f| f["layout"] = json!({})), Some("SCHEMA"));
-    assert_eq!(broken(|f| f["nodes"]["entry"]["path"] = json!("start.yaml")), Some("FORMAT"), "the entry is published under one name");
+    assert_eq!(broken(|f| f["nodes"]["entry"]["path"] = json!("start.yaml")), Some("FORMAT"), "where a node is written is never stored");
+    assert_eq!(broken(|f| f["nodes"]["entry"]["format"] = json!("markdown")), Some("FORMAT"), "the entry is always YAML");
     assert_eq!(broken(|f| f["nodes"]["lead"]["models"] = json!([{"key": "claude/opus"}])), Some("FORMAT"), "only a model node lists models");
     assert_eq!(broken(|f| f["nodes"]["m"]["models"][1]["key"] = json!("claude/opus/high")), Some("FORMAT"), "a key once");
     assert_eq!(broken(|f| f["nodes"]["m"]["models"][1]["key"] = json!("opus")), Some("FORMAT"), "a key names its agent");
@@ -464,11 +493,11 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
 fn a_role_document_lists_the_models_of_every_role_it_can_open() {
     let project: Project = from(json!({
         "nodes": [
-            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "path": "lead.md", "docked": ["lm"],
+            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "docked": ["lm"],
              "blocks": [{"id": "m", "kind": "auto", "slot": "models", "heading": "models"}]},
-            {"id": "worker", "kind": "Role", "name": "Worker", "key": "worker", "path": "worker.md", "docked": ["wm"],
+            {"id": "worker", "kind": "Role", "name": "Worker", "key": "worker", "docked": ["wm"],
              "blocks": [{"id": "m", "kind": "auto", "slot": "models", "heading": "models"}]},
-            {"id": "alone", "kind": "Role", "name": "Alone", "key": "alone", "path": "alone.md",
+            {"id": "alone", "kind": "Role", "name": "Alone", "key": "alone", 
              "blocks": [{"id": "m", "kind": "auto", "slot": "models", "heading": "models"}]},
             {"id": "lm", "kind": "Model", "models": [{"key": "claude/opus", "when": {"text": "큰 작업", "en": "big work"}}]},
             {"id": "wm", "kind": "Model", "models": [{"key": "codex/sol/high"}]}
@@ -519,22 +548,59 @@ fn the_wiring_seats_a_new_chat_as_the_roles_the_entry_opens() {
 }
 
 #[test]
-fn each_kind_names_its_path_in_the_form_the_rules_give() {
-    let doc = |kind: &str, path: &str| -> Document {
-        serde_json::from_value(json!({"project": {"nodes": [{"id": "n", "kind": kind, "path": path, "name": {"text": "n"}}]}, "serial": 0}))
-            .unwrap()
-    };
-    for (kind, path, fits) in [
-        ("Entry", loom_contract::ENTRY_FILE, true),
-        ("Entry", "entry.yaml", false),
-        ("Role", "r.md", true),
-        ("Role", "", false),
-        ("Docs", "docs/guide.md", true),
-        ("Model", "", true),
-        ("Model", "m.md", false),
-        ("Script", "run.sh", false),
-        ("Agent", "a.md", false),
-    ] {
-        assert_eq!(doc(kind, path).check().is_ok(), fits, "{kind} at {path:?}");
+fn each_kind_is_written_where_the_rules_say() {
+    let p: Project = from(json!({"nodes": [
+        {"id": "e", "kind": "Entry", "name": "e", "docked": ["s"]},
+        {"id": "lead", "kind": "Role", "name": "Lead", "key": "orchestrator", "format": "yaml", "docked": ["s", "d"]},
+        {"id": "s", "kind": "Skill", "name": "s", "format": "txt"},
+        {"id": "free", "kind": "Skill", "name": "free"},
+        {"id": "d", "kind": "Docs", "name": "d"},
+        {"id": "m", "kind": "Model", "name": "m"}
+    ]}))
+    .unwrap();
+    let rules = graph_rules();
+    let node = |id: &str| p.node(id).unwrap();
+    let at = |id: &str, host: Option<&str>| rules.file(node(id), host.map(node)).map(|f| f.display().to_string().replace('\\', "/"));
+    assert_eq!(at("e", None).as_deref(), Some(loom_contract::ENTRY_FILE), "the entry is the file every seat starts from");
+    assert_eq!(at("lead", None).as_deref(), Some("roles/orchestrator.yaml"));
+    assert_eq!(at("free", None).as_deref(), Some("skills/free.md"));
+    assert_eq!(at("s", Some("lead")).as_deref(), Some("orchestrator-skills/s.txt"));
+    assert_eq!(at("s", Some("e")).as_deref(), Some("entry-skills/s.txt"));
+    assert_eq!(at("d", Some("lead")).as_deref(), Some("docs/d.md"), "a docs node is written once, wherever it stacks");
+    assert_eq!(at("m", None), None, "a model node writes no file");
+}
+
+#[test]
+fn each_shared_document_a_host_picks_bakes_into_that_hosts_skills() {
+    let doc: Document = from(json!({
+        "project": {
+            "nodes": [
+                {"id": "e", "kind": "Entry", "name": "Entry", "stack": []},
+                {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "stack": [],
+                 "docked": ["s"], "picks": ["open", "send"]},
+                {"id": "worker", "kind": "Role", "name": "Worker", "key": "worker", "stack": [],
+                 "docked": ["s"], "picks": ["send"]},
+                {"id": "s", "kind": "SharedSkill", "name": "Shared", "stack": [], "docs": [
+                    {"id": "open", "kind": "SharedSkill", "name": {"text": "Open a worker"}, "description": {"text": "How to open"}, "stack": []},
+                    {"id": "send", "kind": "SharedSkill", "name": {"text": "Send"}, "stack": []},
+                    {"id": "unused", "kind": "SharedSkill", "name": {"text": "Unused"}, "stack": []}
+                ]}
+            ],
+            "edges": [{"id": "1", "from": "e", "to": "lead"}],
+            "scripts": []
+        },
+        "positions": {"e": {"x": 0, "y": 0}, "lead": {"x": 0, "y": 0}, "worker": {"x": 0, "y": 0}},
+        "serial": 1
+    }))
+    .unwrap();
+    doc.validate().unwrap();
+    let files: Vec<String> = publish_entries(&doc).unwrap().iter().map(|f| f.relative.display().to_string().replace('\\', "/")).collect();
+    for path in ["lead-skills/open.md", "lead-skills/send.md", "worker-skills/send.md"] {
+        assert!(files.iter().any(|f| f == path), "{path} in {files:?}");
     }
+    assert!(!files.iter().any(|f| f.contains("unused")), "a document no host picked is read by no one");
+    let lead = bake(&doc.project, "lead");
+    let listed: Vec<Option<&str>> = lead.slots["references"].iter().map(|i| i.target.as_deref()).collect();
+    assert_eq!(listed, [Some("open"), Some("send")], "the lead lists what it picked, in its order");
+    assert!(bake(&doc.project, "unused").issues.is_empty(), "an unpicked document still previews");
 }

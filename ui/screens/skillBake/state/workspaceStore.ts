@@ -8,8 +8,12 @@ import {
   dock,
   detach,
   rewire,
-  pathForm,
+  findPage,
+  newDoc,
   setFormat,
+  sharedSkill,
+  syncPicks,
+  writtenAt,
   type Format,
   removeScript,
   removeSelected,
@@ -24,12 +28,13 @@ import type {
   Kind,
   Project,
   ScriptAction,
+  Words,
 } from "../../../services/bake";
 
 import type { External } from "../../../services/external";
 import { graphRules, templates, type GraphRules } from "../../../services/bake";
 import { defaultPreset, loadPreset, savePreset, type FileData } from "../../../services/files";
-import { rewrite } from "./words";
+import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset";
 const DEFAULT_PRESET = "default";
 /** The preset this editor has open (remembered per device); the shipped pipeline's key until another is opened. */
@@ -42,6 +47,10 @@ function shippedPreset() {
   return shipped;
 }
 const [shippedProject, setShippedProject] = createSignal<Project | undefined>();
+/** Whether the editor shows and writes the English translation instead of the text as written. */
+const [english, setEnglish] = createSignal(false);
+/** Writes a field in the language the editor shows: the text (dropping a stale translation), or its English. */
+const put = (w: Words | undefined, value: string) => english() ? translate(w, value) : rewrite(w, value);
 let presetRevision:number|undefined;
 let publishing = false;
 let presetRead = 0;
@@ -66,7 +75,7 @@ function set(fn: (s: ReturnType<typeof sample>) => void) {
     s.revision++;
   });
 }
-type Patch = Partial<Pick<DocumentNode, "path" | "key"> & { description: string }>;
+type Patch = Partial<Pick<DocumentNode, "key"> & { description: string }>;
 function ensureBlocks(n: DocumentNode): Block[] {
   if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind);
   return n.blocks;
@@ -74,6 +83,19 @@ function ensureBlocks(n: DocumentNode): Block[] {
 function edit(fn: (n: DocumentNode) => void) {
   set((s) => {
     const n = s.project.nodes.find((n) => n.id === s.session.document);
+    if (n) fn(n);
+  });
+}
+/** The document the editor shows: the shared skill's open document while the shared skill is the document,
+ * else the node itself. */
+function pageOf(s: { project: Project; session: import("./session").Session }) {
+  const n = s.project.nodes.find((n) => n.id === s.session.document);
+  return n?.docs?.find((d) => d.id === s.session.page) ?? n;
+}
+/** Edits the document the editor shows. */
+function write(fn: (n: DocumentNode) => void) {
+  set((s) => {
+    const n = pageOf(s);
     if (n) fn(n);
   });
 }
@@ -112,13 +134,20 @@ export const work = {
   get node() {
     return state.project.nodes.find((n) => n.id === state.session.document);
   },
+  /** The document the editor shows: a shared skill document, or the node itself. */
+  get page() {
+    return pageOf(state);
+  },
   get edge() {
     return state.project.edges.find((e) => e.id === state.session.edge);
   },
-  /** What the selected node's path names. */
-  get pathForm() {
-    const n = this.node;
-    return n ? pathForm(state.rules, n.kind) : "none";
+  /** Whether the selected node picks the format it is written in. */
+  get formats() {
+    return !!this.node && !!state.rules?.kinds[this.node.kind]?.formats;
+  },
+  /** Where the document the editor shows is written. */
+  get writtenAt() {
+    return writtenAt(state.rules, state.project, pageOf(state));
   },
   send(e: Event) {
     update((s) => {
@@ -194,13 +223,15 @@ export const work = {
     if (!files.length || state.opening) return;
     set((s) => {
       for (const [name, text] of files) {
-        const path = uniquePath(name, s.project.nodes.map(n => n.path));
         addNode(s, "Skill");
         const n = s.project.nodes.at(-1)!;
         const blocks = defaultBlocksFor("Skill");
         const first = blocks.find((b) => b.kind === "text");
         if (first && first.kind === "text") first.body = { text };
-        Object.assign(n, { name: { text: path.replace(/\.[^.]+$/, "") }, path, blocks });
+        const file = name.split(/[\\/]/).pop() ?? name;
+        Object.assign(n, { name: { text: file.replace(/\.[^.]+$/, "") }, blocks });
+        if (/\.ya?ml$/i.test(file)) setFormat(n, "yaml");
+        else if (/\.txt$/i.test(file)) setFormat(n, "txt");
       }
     });
   },
@@ -208,7 +239,7 @@ export const work = {
     update((s) => { s.rules = rules; });
   },
   addBlock() {
-    edit((n) => {
+    write((n) => {
       const blocks = ensureBlocks(n);
       let idx = blocks.length + 1;
       while (blocks.some((b) => b.id === "b" + idx)) idx++;
@@ -219,18 +250,18 @@ export const work = {
     });
   },
   updateBlock(blockId: string, patch: Partial<{ heading: string; body: string; note: string; description: string }>) {
-    edit((n) => {
+    write((n) => {
       const block = ensureBlocks(n).find((b) => b.id === blockId);
       if (!block) return;
       if (patch.heading !== undefined) block.heading = patch.heading;
-      if (block.kind === "text" && patch.body !== undefined) block.body = rewrite(block.body, patch.body);
+      if (block.kind === "text" && patch.body !== undefined) block.body = put(block.body, patch.body);
       if (block.kind === "text" && patch.note !== undefined) block.note = patch.note;
-      if (block.kind === "auto" && patch.description !== undefined) block.description = rewrite(block.description, patch.description);
+      if (block.kind === "auto" && patch.description !== undefined) block.description = put(block.description, patch.description);
     });
   },
   /** Puts an auto block's lead-in back as the shipped pipeline has it, its English included. */
   resetGuide(blockId: string) {
-    edit((n) => {
+    write((n) => {
       const block = ensureBlocks(n).find((b) => b.id === blockId);
       if (block?.kind !== "auto") return;
       const shipped = work.shippedBlock(n.id, blockId, n.kind);
@@ -238,7 +269,7 @@ export const work = {
     });
   },
   removeBlock(blockId: string) {
-    edit((n) => {
+    write((n) => {
       const blocks = ensureBlocks(n);
       const target = blocks.find((b) => b.id === blockId);
       if (!target || target.kind !== "text") return;
@@ -246,7 +277,7 @@ export const work = {
     });
   },
   moveBlock(fromIndex: number, toIndex: number) {
-    edit((n) => {
+    write((n) => {
       const blocks = ensureBlocks(n);
       if (fromIndex < 0 || toIndex < 0 || fromIndex >= blocks.length || toIndex >= blocks.length || fromIndex === toIndex) return;
       const [moved] = blocks.splice(fromIndex, 1);
@@ -269,7 +300,8 @@ export const work = {
   /** A block as the shipped pipeline has it, else the kind's default layout. */
   shippedBlock(nodeId: string, blockId: string, kind: Kind): Block | undefined {
     void shippedPreset().catch(() => {});
-    const block = shippedProject()?.nodes.find((n) => n.id === nodeId)?.blocks?.find((b) => b.id === blockId);
+    const shippedProj = shippedProject();
+    const block = shippedProj && findPage(shippedProj, nodeId)?.blocks?.find((b) => b.id === blockId);
     return block ? structuredClone(block) : defaultBlocksFor(kind).find((b) => b.id === blockId);
   },
   presetKey: () => presetKey,
@@ -293,20 +325,69 @@ export const work = {
     finally { publishing = false; }
   },
   patch({ description, ...p }: Patch) {
-    edit((n) => {
+    write((n) => {
       Object.assign(n, p);
-      if (description !== undefined) n.description = rewrite(n.description, description);
+      if (description !== undefined) n.description = put(n.description, description);
     });
   },
   format(format: Format) {
-    // Only a written document picks its format; the entry keeps its one published name.
-    edit((n) => { if (pathForm(state.rules, n.kind) === "document") setFormat(n, format); });
+    // Only a kind that lets a node pick its format; the entry is always YAML.
+    edit((n) => { if (state.rules?.kinds[n.kind]?.formats) setFormat(n, format); });
   },
   rename(name: string) {
     const trimmed = name.trim();
     if (!trimmed) return;
     edit((n) => {
       n.name = rewrite(n.name, trimmed);
+    });
+  },
+  /** Renames the document the editor shows, in the language it shows. */
+  retitle(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed && !english()) return;
+    write((n) => {
+      n.name = put(n.name, trimmed);
+    });
+  },
+  /** Whether the editor shows and writes the English translation. */
+  get english() {
+    return english();
+  },
+  showEnglish(on: boolean) {
+    setEnglish(on);
+  },
+  /** Opens one of the shared skill's documents in the editor. */
+  openDoc(id: string) {
+    update((s) => { transition(s.session, { type: "page", id }); });
+  },
+  /** Adds a document to the shared skill and opens it. */
+  addDoc() {
+    set((s) => {
+      const shared = sharedSkill(s.project);
+      if (!shared) return;
+      const doc = newDoc(s);
+      shared.docs = [...(shared.docs ?? []), doc];
+      transition(s.session, { type: "page", id: doc.id });
+    });
+  },
+  /** Deletes a shared skill document; a host left reading none lets the shared skill go. */
+  removeDoc(id: string) {
+    set((s) => {
+      const shared = sharedSkill(s.project);
+      if (!shared) return;
+      shared.docs = (shared.docs ?? []).filter((d) => d.id !== id);
+      syncPicks(s.project);
+    });
+  },
+  /** Whether `host` reads document `id`; a host keeps at least one. */
+  read(host: string, id: string, read: boolean) {
+    set((s) => {
+      const n = s.project.nodes.find((n) => n.id === host);
+      const docs = sharedSkill(s.project)?.docs ?? [];
+      const picks = n?.picks ?? [];
+      if (!n || picks.includes(id) === read || (!read && picks.length === 1)) return;
+      // Picks follow the shared skill's own order, so each host lists them the same way.
+      n.picks = docs.map((d) => d.id).filter((d) => d === id ? read : picks.includes(d));
     });
   },
   /** Checks or unchecks a model by its key; unchecking drops its note with it. */
@@ -424,7 +505,7 @@ export const work = {
     set(s => {
       const script = s.project.scripts.find(f => f.id === id && f.path === source && !f.reference);
       if (!script || script.body !== undefined) return;
-      const used = [...s.project.nodes.map(n => n.path),...s.project.scripts.map(f => f.path)];
+      const used = s.project.scripts.map(f => f.path);
       script.path = uniquePath("scripts/"+name,used);
       script.body = body;
     });

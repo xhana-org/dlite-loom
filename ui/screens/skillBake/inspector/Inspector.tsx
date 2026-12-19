@@ -5,6 +5,7 @@ import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
 import { isCommunication, parseRoundTrips, properties, property, roundTripsField, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "../state/blocks";
 import { Scripts } from "./Scripts";
+import { SharedDocs } from "./SharedDocs";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
@@ -131,12 +132,12 @@ export function Inspector(props:{collapse:()=>void}) {
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key === "Escape") { e.currentTarget.value = w.node?.name.text ?? ""; e.currentTarget.blur(); }
             }}/>
-          <Show when={w.pathForm === "document"}>
+          <Show when={w.formats}>
             <span class={css.formatPicker}>
             <Dropdown data-dropdown="inline" aria-label="파일 형식"
               onChange={e => w.format(e.currentTarget.value as Format)}>
               <For each={formats}>{format =>
-                <option value={format} selected={formatOf(w.node?.path ?? "") === format}>{formatExtension(format)}</option>}
+                <option value={format} selected={formatOf(w.node) === format}>{formatExtension(format)}</option>}
               </For>
             </Dropdown>
             </span>
@@ -169,7 +170,8 @@ export function Inspector(props:{collapse:()=>void}) {
                   </label>
                 </div>
               </Show>
-              <Show when={w.node?.kind !== "Docs"}><Stack/></Show>
+              <Show when={w.node?.kind === "SharedSkill"}><SharedDocs/></Show>
+              <Show when={w.node?.kind !== "Docs" && w.node?.kind !== "SharedSkill"}><Stack/></Show>
             </>
           }
         >

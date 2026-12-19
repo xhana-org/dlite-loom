@@ -1,6 +1,6 @@
 # `.loom` 편집 규칙
 
-스킬빌더 AI가 `.loom` 파일을 직접 고칠 때 따르는 규칙이다. 앱은 이 규칙을 벗어난 파일을 열지 않고 오류 코드를 낸다. 현재 파일 버전은 `7`이다.
+스킬빌더 AI가 `.loom` 파일을 직접 고칠 때 따르는 규칙이다. 앱은 이 규칙을 벗어난 파일을 열지 않고 오류 코드를 낸다. 현재 파일 버전은 `8`이다.
 
 ## 파일 모양
 
@@ -8,7 +8,7 @@
 
 | 키 | 필수 | 내용 |
 |---|---|---|
-| `version` | 예 | 파일 버전. 지금은 `7` |
+| `version` | 예 | 파일 버전. 지금은 `8` |
 | `serial` | 예 | 숫자 id의 최댓값. 숫자 id를 새로 만들면 이 값도 올린다 |
 | `messageDirectory` | 아니오 | 파일로 주고받는 메시지를 쓸 폴더 |
 | `definitions` | 예 | 정의부: 어떤 노드가 있고, 캔버스에 선 노드는 어디에 있는가 |
@@ -19,7 +19,7 @@
 짧은 예:
 
 ```yaml
-version: 7
+version: 8
 serial: 0
 definitions:
 - id: "lead"
@@ -35,6 +35,8 @@ definitions:
     text: "워커"
   x: 320
   "y": 184
+- id: "sharedskill"
+  kind: "SharedSkill"
 - id: "models"
   kind: "Model"
 edges:
@@ -43,15 +45,27 @@ edges:
     from: "lead"
     to: "worker"
   stacked:
-  - node: "models"
-    host: "worker"
+    lead:
+    - sharedskill:
+      - "request"
+    worker:
+    - sharedskill:
+      - "request"
+      - "respond"
+    - "models"
 nodes:
   lead:
     key: "orchestrator"
-    path: "role/RoleOrchestrator.md"
   worker:
     key: "worker"
-    path: "role/RoleWorker.md"
+  sharedskill:
+    docs:
+    - id: "request"
+      name:
+        text: "요청 보내기"
+    - id: "respond"
+      name:
+        text: "응답하기"
   models:
     models:
     - key: "claude/opus/high"
@@ -76,9 +90,9 @@ nodes:
 | `Entry` | 진입점 문서(YAML) | 캔버스. 들어오는 연결 없음 |
 | `Role` | 역할. 좌석 에이전트가 읽는 역할 문서 | 캔버스 |
 | `Skill` | 스킬 문서 | `Entry`·`Role` 위에 쌓임 |
-| `SharedSkill` | 여러 호스트가 함께 쓰는 스킬 | `Entry`·`Role` 위, 여러 곳에 동시에 |
+| `SharedSkill` | 여러 호스트가 함께 쓰는 스킬 문서들. 프로젝트에 하나 | `Entry`·`Role` 위, 여러 곳에 동시에 |
 | `Model` | 그 역할이 쓰는 모델 목록 | `Role` 위에만, 역할마다 하나 |
-| `Docs` | 프로젝트 안의 기존 문서 | `Role`·스킬 위, 여러 곳에 동시에 |
+| `Docs` | 프로젝트 성격에 맞는 참고 문서. 내용을 룸이 갖는다 | `Role`·`Skill` 위, 여러 곳에 동시에 |
 | `Script` | 사용자가 만든 스크립트를 에이전트에게 알려 주는 노드('4. scripts') | `Entry`·`Role`·스킬·`Model` 위, 여러 곳에 동시에 |
 
 오케스트레이터는 따로 있는 종류가 아니다. 이름과 설명이 그 역할을 오케스트레이터로 만들 뿐, 구조는 다른 `Role`과 같다.
@@ -99,7 +113,7 @@ nodes:
 - `sourcePort`(나가는 칸), `targetPort`(들어오는 칸), `roundTrips`(왕복 한도, `Role`↔`Role`만, 1~100)는 선택이다.
 
 - 연결의 성격은 나가는 끝의 종류로 정해진다. `Entry`에서 `Role`로 가는 연결은 문서 참조다. 그 밖의 연결은 `Role`↔`Role` 통신뿐이다.
-- `Entry`로 들어가는 연결은 없다. 쌓이는 종류(`Skill`, `SharedSkill`, `Model`, `Docs`, `Script`)는 연결의 어느 끝에도 오지 않는다. 스킬을 붙이려면 `stacked`에 쓴다.
+- `Entry`로 들어가는 연결은 없다. 쌓이는 종류(`Skill`, `SharedSkill`, `Model`, `Docs`, `Script`)는 연결의 어느 끝에도 오지 않는다. 이런 노드를 붙이려면 `stacked`에 쓴다.
 - 자기 자신으로 가는 연결은 없다. 같은 방향 연결은 하나뿐이다. `Role`↔`Role`은 방향과 상관없이 쌍마다 하나뿐이다.
 - 역할 A와 B가 통신 연결로 이어져 있으면 서로를 열 수 있다. 역할은 자기 자신도 열 수 있다. 화살표 방향은 이 판정에 상관없다.
 - 위 규칙을 어기면 `REFERENCE`, `roundTrips`가 잘못되면 `FORMAT`.
@@ -107,25 +121,31 @@ nodes:
 ### `stacked`: 쌓기
 
 ```yaml
-- node: "models"
-  host: "worker"
+worker:
+- "ask"
+- sharedskill:
+  - "request"
+  - "respond"
+- "models"
 ```
 
+- 호스트 id마다 목록 하나. 목록 순서가 카드가 쌓이는 순서이자 그 호스트 문서 `references`에 실리는 순서다. 호스트끼리의 순서는 의미가 없다.
 - 쌓기는 여기에만 쓴다. 호스트 쪽(`nodes`)에 역방향 정의를 두지 않는다.
-- 한 호스트 위 노드들은 목록에 나온 순서대로 쌓인다.
-- `SharedSkill`, `Docs`, `Script`는 여러 호스트에 쌓일 수 있다. 그때는 붙은 호스트마다 한 줄씩 쓴다. 나머지 종류는 한 호스트에만 쌓인다.
+- 공용 스킬은 `sharedskill:` 칸 하나로 쓰고, 그 호스트가 읽을 문서 id를 순서대로 적는다. 하나 이상이어야 하고(비면 `REFERENCE`), 공용 스킬 노드 id를 그냥 쓰면 `FORMAT`.
+- `SharedSkill`, `Docs`, `Script`는 여러 호스트에 쌓일 수 있다. 그때는 붙은 호스트마다 그 목록에 쓴다. 나머지 종류는 한 호스트에만 쌓인다.
 - 모델 노드는 쌓기로만 역할에 붙는다. 모델로 가는 연결은 없다. 역할 A가 열 수 있는 역할 B마다 B의 모델 목록이 A의 문서에 들어간다.
-- `host`가 정의에 없으면 `REFERENCE`.
+- 호스트가 정의에 없으면 `REFERENCE`.
 
 ## 3. nodes: 노드부
 
-`id: { 내용 }` 맵이다. 정의에 없는 id를 쓰면 `REFERENCE`. 내용이 하나도 없는 노드는 항목을 생략한다. 빈 필드(빈 문자열, 빈 목록, `false`)는 쓰지 않는다. 아래 표에 없는 필드나 정의부·연결부가 쓰는 `id`, `kind`, `name`, `docked`를 여기에 쓰면 `FORMAT`.
+`id: { 내용 }` 맵이다. 정의에 없는 id를 쓰면 `REFERENCE`. 내용이 하나도 없는 노드는 항목을 생략한다. 빈 필드(빈 문자열, 빈 목록, `false`)는 쓰지 않는다. 아래 표에 없는 필드나 정의부·연결부가 쓰는 `id`, `kind`, `name`, `docked`, `picks`를 여기에 쓰면 `FORMAT`.
 
 | 필드 | 쓰는 노드 | 내용 |
 |---|---|---|
 | `key` | `Role` | 역할을 부르는 이름(영문). 비면 `name`의 bake 문구 |
 | `description` | 모두 | 이 노드를 여는 쪽 문서에 실리는 설명. `{text, en}` |
-| `path` | 문서를 쓰는 노드 | 게시 폴더 안 상대 경로. 확장자가 `.yaml`·`.yml`이면 YAML로 굽는다. `Entry`는 항상 `SKILLs.yaml`, `Docs`는 프로젝트 루트 기준 상대 경로, `Model`·`Script`는 쓰지 않는다. 다르면 `FORMAT` |
+| `format` | `Role`, `Skill` | `yaml` 또는 `txt`. 없으면 Markdown. 다른 노드에 쓰면 `FORMAT` |
+| `docs` | `SharedSkill` | 공용 스킬 문서 목록. 항목마다 `id`, `name`, `description`, `blocks`. 다른 노드에 쓰면 `FORMAT` |
 | `blocks` | 문서를 쓰는 노드 | 본문 블록 목록. 비우면 앱 기본 블록('블록') |
 | `stack` | 모두 | 노드의 설정 항목 |
 | `models` | `Model` | 붙은 역할에 체크한 모델 목록 |
@@ -194,9 +214,25 @@ scripts:
 1. `definitions`에 `id`, `kind`와 필요하면 `name`을 넣는다. 캔버스에 서는 노드면 `x`, `y`도 넣는다.
 2. 필요한 내용을 `nodes`에 넣는다.
 3. 다른 노드와 이어지면 `edges.links`에 연결을 넣는다.
-4. 다른 노드 위에 쌓이면 `edges.stacked`에 `node`와 `host`를 넣는다. 이때 좌표는 넣지 않는다.
+4. 다른 노드 위에 쌓이면 `edges.stacked`의 그 호스트 목록에 id를 넣는다. 이때 좌표는 넣지 않는다.
+5. 공용 스킬 문서는 노드가 아니다. `sharedskill`의 `docs`에 항목을 넣고, 읽을 호스트의 `sharedskill:` 칸에 그 id를 적는다.
 
-삭제는 그 id가 나오는 곳을 모두 지운다: `definitions`, `nodes`, 그 id가 `from`·`to`인 연결, 그 id가 `node`·`host`인 쌓기 줄. 그 노드 위에 쌓여 있던 노드가 다른 곳에 쌓이지 않았다면 그것도 함께 지우거나 다른 호스트로 옮긴다.
+삭제는 그 id가 나오는 곳을 모두 지운다: `definitions`, `nodes`, 그 id가 `from`·`to`인 연결, 쌓기 목록의 그 id와 그 id를 키로 한 목록. 그 노드 위에 쌓여 있던 노드가 다른 곳에 쌓이지 않았다면 그것도 함께 지우거나 다른 호스트로 옮긴다. 공용 스킬 문서를 지우면 `sharedskill:` 칸에서도 지우고, 칸이 비면 칸을 지운다.
+
+## 발행 위치
+
+노드는 경로를 갖지 않는다. 어디에 쓰이는지는 `graph-rules.json`의 종류 표(`file`, `stacked`)가 id, 역할 키, 쌓인 호스트에서 정한다.
+
+| kind | 쓰이는 곳 |
+|---|---|
+| `Entry` | `SKILLs.yaml` |
+| `Role` | `roles/<역할 키>.<형식>` |
+| `Skill` | 쌓인 호스트마다 `<호스트 역할 키>-skills/<id>.<형식>`(진입점이면 `entry-skills`), 아무 데도 안 쌓이면 `skills/<id>.<형식>` |
+| `SharedSkill` 문서 | 그 문서를 고른 호스트마다 `<호스트 역할 키>-skills/<id>.md`. 아무도 안 고른 문서는 쓰지 않는다 |
+| `Docs` | `docs/<id>.md` 한 번 |
+| `Model`, `Script` 노드 | 파일 없음 |
+
+그래서 id는 그대로 파일 이름이 된다. 파일 이름을 바꾸려면 id를 바꾼다.
 
 ## 블록
 

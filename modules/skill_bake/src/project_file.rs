@@ -1,11 +1,10 @@
-use crate::graph::PathForm;
 use crate::loom_sections::LoomFile;
 use crate::model::{Block, Feature, Project};
 use crate::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// A project as the editor holds it. A `.loom` file writes it as [`LoomFile`]'s three sections.
 #[derive(Deserialize, Serialize)]
@@ -85,18 +84,14 @@ impl Document {
             }
             scripts.insert(&s.id);
         }
-        for n in &p.nodes {
+        // A shared skill document is checked as the node it bakes as, beside the nodes themselves.
+        for n in p.nodes.iter().chain(p.nodes.iter().flat_map(|n| &n.docs)) {
             let at = || n.label();
             if !unique(&n.id) {
                 return Err(invalid("ID", at()));
             }
-            let path_fits = match crate::graph_rules().path(&n.kind) {
-                Some(PathForm::Entry) => n.path == std::path::Path::new(loom_contract::ENTRY_FILE),
-                Some(PathForm::None) => n.path.as_os_str().is_empty(),
-                Some(PathForm::Document | PathForm::Project) => !n.path.as_os_str().is_empty(),
-                None => false,
-            };
-            if !path_fits {
+            let rules = crate::graph_rules();
+            if !rules.knows(&n.kind) || (n.format.is_some() && !rules.formats(&n.kind)) {
                 return Err(invalid("FORMAT", at()));
             }
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
@@ -147,6 +142,29 @@ impl Document {
                 {
                     return Err(invalid("REFERENCE", at()));
                 }
+            }
+        }
+        // One shared skill node holds every shared document; each host lists the ones it reads.
+        let mut shared = p.nodes.iter().filter(|n| n.kind == "SharedSkill");
+        let skill = shared.next();
+        if let Some(extra) = shared.next() {
+            return Err(invalid("FORMAT", extra.label()));
+        }
+        for n in &p.nodes {
+            let at = || n.label();
+            // A document holds only its own words: no stack, children or picks of its own.
+            let a_doc = |d: &crate::model::Node| {
+                d.kind == "SharedSkill" && d.docs.is_empty() && d.docked.is_empty() && d.picks.is_empty() && d.stack.is_empty() && d.key.is_empty()
+            };
+            if (n.kind != "SharedSkill" && !n.docs.is_empty()) || !n.docs.iter().all(a_doc) {
+                return Err(invalid("FORMAT", at()));
+            }
+            let docks = skill.is_some_and(|s| n.docked.contains(&s.id));
+            let mut picked = HashSet::new();
+            if docks == n.picks.is_empty()
+                || !n.picks.iter().all(|id| picked.insert(id) && skill.is_some_and(|s| s.docs.iter().any(|d| &d.id == id)))
+            {
+                return Err(invalid("REFERENCE", at()));
             }
         }
         let rules = crate::graph_rules();

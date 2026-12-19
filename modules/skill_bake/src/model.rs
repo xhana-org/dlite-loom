@@ -26,6 +26,26 @@ impl AutoSlot {
     }
 }
 
+/// The format a document is written in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    #[default]
+    Markdown,
+    Yaml,
+    Txt,
+}
+
+impl Format {
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Self::Markdown => "md",
+            Self::Yaml => "yaml",
+            Self::Txt => "txt",
+        }
+    }
+}
+
 /// Words a user writes: `text`, the truth, in whatever language the user wrote it; `en`, an English
 /// translation the user may add, which bakes in place of the text.
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -89,7 +109,7 @@ impl Block {
 
 /// The project as the editor and the host pass it. Names, paths, stacks, edges and scripts are always sent,
 /// so the editor reads them with no defaults of its own; the `.loom` file leaves empty ones out (`LoomFile`).
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Project {
     /// Where file-delivered messages are written.
     #[serde(default, rename = "messageDirectory", skip_serializing_if = "Option::is_none")]
@@ -109,6 +129,28 @@ impl Project {
     /// The nodes of `kind` docked under `host`, in display order.
     pub(crate) fn children<'a>(&'a self, host: &'a Node, kind: &'static str) -> impl Iterator<Item = &'a Node> + 'a {
         host.docked.iter().filter_map(move |id| self.node(id).filter(|n| n.kind == kind))
+    }
+
+    /// The project as the bake reads it: each document of the shared skill node stands as a node of its own,
+    /// stacked where a host picked it in the shared skill's place, and every node has the path the graph
+    /// rules write it at when it stands free (empty for one that writes no file of its own).
+    pub(crate) fn expanded(&self) -> Project {
+        let rules = crate::graph_rules();
+        let mut p = self.clone();
+        if let Some(shared) = self.nodes.iter().find(|n| n.kind == "SharedSkill") {
+            p.nodes.retain(|n| n.id != shared.id);
+            for host in &mut p.nodes {
+                host.docked = std::mem::take(&mut host.docked)
+                    .into_iter()
+                    .flat_map(|id| if id == shared.id { std::mem::take(&mut host.picks) } else { vec![id] })
+                    .collect();
+            }
+            p.nodes.extend(shared.docs.iter().cloned());
+        }
+        for n in &mut p.nodes {
+            n.path = rules.file(n, None).unwrap_or_default();
+        }
+        p
     }
 
     /// The model nodes docked under a role; other kinds hold none.
@@ -141,7 +183,7 @@ pub(crate) struct ModelEntry {
 
 /// A node as the editor and the host pass it, and the one list of its fields: the `.loom` file writes
 /// these too, split between its definition and its body (`LoomFile`).
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Node {
     pub(crate) id: String,
@@ -152,8 +194,12 @@ pub(crate) struct Node {
     pub(crate) key: String,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub(crate) description: Words,
-    #[serde(default)]
+    /// Where the bake writes it standing free; never stored, set by `Project::expanded` from the graph rules.
+    #[serde(skip)]
     pub(crate) path: PathBuf,
+    /// The format it is written in, where its kind lets it pick one; Markdown when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) format: Option<Format>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
     #[serde(default)]
@@ -161,6 +207,12 @@ pub(crate) struct Node {
     /// Child node IDs in display order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) docked: Vec<String>,
+    /// Shared skill only: its documents, each a `SharedSkill` node of its own with no path, stack or children.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) docs: Vec<Node>,
+    /// A host of the shared skill: the ids of its documents this host reads, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) picks: Vec<String>,
     /// Model only: the models checked for the role it is stacked on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) models: Vec<ModelEntry>,
@@ -201,26 +253,9 @@ impl Node {
             .chain(self.models.iter().map(|m| (m.key.as_str(), &m.when)))
     }
 
-    /// Whether the node bakes as YAML: the entry always does, any other node when its path says so.
+    /// Whether the node bakes as YAML.
     pub(crate) fn is_yaml(&self) -> bool {
-        self.kind == "Entry"
-            || self
-                .path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml"))
-    }
-
-    /// Where a skill docked under this node is installed: `<role key>-skills/<file>`, `entry-skills` for a non-role.
-    pub(crate) fn skill_path(&self, skill: &Node) -> PathBuf {
-        let raw = if self.kind == "Role" { self.role_key() } else { "entry" };
-        let slug: String = raw
-            .trim()
-            .chars()
-            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-            .collect();
-        let folder = if slug.is_empty() { "role".to_owned() } else { slug };
-        let file = skill.path.file_name().map(PathBuf::from).unwrap_or_else(|| skill.path.clone());
-        PathBuf::from(format!("{folder}-skills")).join(file)
+        crate::graph_rules().format(self) == Format::Yaml
     }
 }
 

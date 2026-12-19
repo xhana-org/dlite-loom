@@ -27,6 +27,7 @@
     "Entry": "yaml",
     "Role": "role",
     "Skill": "document",
-    "SharedSkill": "document"
+    "SharedSkill": "document",
+    "Docs": "document"
   }
 }
