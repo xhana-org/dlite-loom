@@ -22,7 +22,6 @@ export const title = style({
   },
 });
 export const nodeHeading = style({display:"flex",alignItems:"center",gap:space[1],minWidth:0,maxWidth:"100%"});
-export const formatPicker = style({display:"inline-flex",flexShrink:0,alignItems:"center"});
 
 export const heading = style({position:"sticky",top:0,zIndex:zIndex.raised});
 export const collapse = style({

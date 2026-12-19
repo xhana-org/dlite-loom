@@ -17,6 +17,8 @@ export interface SettingsDialogContext {
   save: (key: SettingKey, value: number | boolean | string | Record<string, string>) => void;
   /** 권한 모드를 고를 에이전트들(설치된 것). */
   agents: AgentModes[];
+  /** 실행 위치를 고를 에이전트들(전부)과 이 컴퓨터가 띄울 수 있는 실행 위치 키. */
+  runtimes: AgentRuntimes;
   notify: NotifyContext;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
   app: AppInstallContext | null;
@@ -68,7 +70,30 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "groups" | "agents" | "mobile" | "notify";
+export type SettingsDialogSectionId = "groups" | "runtimes" | "agents" | "mobile" | "notify";
+
+/** 에이전트들(각자 지금 실행 위치)과, 이 컴퓨터가 에이전트를 띄울 수 있는 실행 위치(계약의 키, 하나뿐이면 고를 것이 없다). */
+export interface AgentRuntimes {
+  agents: readonly { key: string; name: string; runtime: string }[];
+  offered: readonly string[];
+}
+
+const RUNTIME = "agents.runtime";
+/** 실행 위치 키의 이름. 모르는 키는 키 그대로. */
+const RUNTIME_LABELS: Record<string, string> = { native: "이 컴퓨터", wsl: "WSL" };
+
+/** 에이전트마다 어댑터가 실행될 곳. 선택지는 이 컴퓨터가 띄울 수 있는 것만. */
+function runtimeItems(ctx: SettingsDialogContext): DialogItem[] {
+  if (ctx.runtimes.offered.length < 2 || !ctx.rules.some((r) => r.key === RUNTIME)) return [];
+  return ctx.runtimes.agents.map((agent): DialogItem => ({
+    kind: "choice",
+    id: `${RUNTIME}.${agent.key}`,
+    label: agent.name,
+    options: ctx.runtimes.offered.map((value) => ({ value, label: RUNTIME_LABELS[value] ?? value })),
+    value: agent.runtime,
+    pick: (next) => ctx.save(RUNTIME, { [agent.key]: next }),
+  }));
+}
 
 /** 한 에이전트와, 그 세션이 마지막으로 알려 준 `mode` 옵션의 선택지(아직 모르면 빈 목록). */
 export interface AgentModes {
@@ -268,6 +293,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
           })
           .map((row) => settingItem(row, ctx)),
       })),
+    runtimes: (ctx) => ({ id: "runtimes", title: "에이전트 실행 위치", icon: "agent", items: runtimeItems(ctx) }),
     agents: (ctx) => ({ id: "agents", title: "에이전트 권한", icon: "agent", items: agentModeItems(ctx) }),
     mobile: (ctx) =>
       ctx.app

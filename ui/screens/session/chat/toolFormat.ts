@@ -1,4 +1,4 @@
-import type { AgentEntry, DocKind, ToolCall, ToolStatus, ToolTarget } from "../../../services/agents";
+import type { AgentEntry, ToolCall, ToolStatus, ToolTarget } from "../../../services/agents";
 import type { ChatFoldSettingKey } from "../../../shared/interactions/menus";
 
 export type ToolEntry = Extract<AgentEntry, { kind: "tool" }>;
@@ -48,15 +48,6 @@ const TOOL_KIND_LABEL: Record<string, string> = {
   think: "생각",
 };
 
-const DOC_KIND_LABEL: Record<DocKind, string> = {
-  entry: "엔트리",
-  role: "역할",
-  skill: "스킬",
-  docs: "문서",
-  script: "스크립트",
-  wiring: "배선",
-};
-
 /** Maps a tool call `kind` to its `settingsCatalog` fold setting key. */
 export function foldSettingKeyForToolKind(kind: string | undefined): ChatFoldSettingKey {
   switch (kind?.toLowerCase()) {
@@ -91,14 +82,8 @@ export function isToolFolded(kind: string | undefined, prefs: ToolFoldPrefs = DE
 
 function targetText(target: ToolTarget): { label: string; docLabel: string | null; isDoc: boolean } {
   switch (target.scope) {
-    case "published_root":
-      return { label: "스킬 폴더", docLabel: null, isDoc: true };
-    case "published_doc": {
-      const kindLabel = DOC_KIND_LABEL[target.doc_kind];
-      return { label: `${target.name} ${kindLabel}`, docLabel: target.name, isDoc: true };
-    }
-    case "published_path":
-      return { label: target.rel, docLabel: null, isDoc: true };
+    case "doc":
+      return { label: target.name, docLabel: target.name, isDoc: true };
     case "message":
       return { label: `메시지/${target.rel}`, docLabel: null, isDoc: false };
     case "workspace_path":
@@ -113,7 +98,9 @@ export function formatToolEntry(call: ToolCall, target?: ToolTarget): FormattedT
     return { title: rawTitle, rawTitle, docLabel: null, isDoc: false };
   }
   const { label, docLabel, isDoc } = targetText(target);
-  const verb = call.kind ? TOOL_KIND_LABEL[call.kind.toLowerCase()] : undefined;
+  // A document read with `xhana read` is a read, whatever tool ran the command.
+  const kind = target.scope === "doc" ? "read" : call.kind?.toLowerCase();
+  const verb = kind ? TOOL_KIND_LABEL[kind] : undefined;
   const title = verb ? `${verb} · ${label}` : label;
   return { title, rawTitle, docLabel, isDoc };
 }

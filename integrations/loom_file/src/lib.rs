@@ -1,7 +1,6 @@
 mod preview;
 mod terminal_link;
 pub use terminal_link::{terminal_link, terminal_link_in, SourcePreview};
-mod bundle;
 mod loom_text;
 mod script;
 pub use script::{import_script, pick_script, confirm_and_run};
@@ -18,8 +17,6 @@ mod folders;
 mod attachment;
 pub use attachment::save_attachment;
 pub use folders::{delete_entry, folders, paste_entry, rename_entry, DeleteArgs, FolderPage, FolderQuery, PasteArgs, RenameArgs};
-
-pub use bundle::{write_bundle, write_published};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{

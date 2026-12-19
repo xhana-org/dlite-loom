@@ -4,28 +4,21 @@ pub trait FileProbe<P: ?Sized> {
     fn is_file(&self, path: &P) -> bool;
 }
 
-pub struct BundleFile<P, B> {
-    pub relative: P,
-    pub bytes: B,
-}
-
-/// Who may message whom among a preset's seated agents, published beside its skills as
-/// [`WIRING_FILE`]. `Peers` maps each role key to the roles its seats may talk to, each with
+/// Who may message whom among a loom's seated agents, from its save that passed ([`SeatLoom`]).
+/// `Peers` maps each role key to the roles its seats may talk to, each with
 /// how many times two worker seats may turn the exchange around before a user writes again.
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
 /// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
 /// the models checked for it, as [`RoleModel`]s. `Seats` lists the roles a new chat may take a
-/// seat as, the entry's roles in order, as [`RoleSeat`]s. Owner: `skill_bake`.
+/// seat as, the entry's roles in order, as [`RoleSeat`]s. `messages` is the folder seats write
+/// file messages in, when the loom names one. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Wiring<Peers, Roles, Models, Seats> {
+pub struct Wiring<Peers, Roles, Models, Seats, Folder> {
     pub peers: Peers,
-    #[cfg_attr(feature = "serde", serde(default))]
     pub notify: Roles,
-    #[cfg_attr(feature = "serde", serde(default))]
     pub models: Models,
-    #[cfg_attr(feature = "serde", serde(default))]
     pub seats: Seats,
+    pub messages: Option<Folder>,
 }
 
 /// A role a new chat may take a seat as: the key the wiring calls it, and the name the user gave
@@ -53,10 +46,6 @@ pub struct RoleModel<S> {
 /// told to reload, or, for `xhana`, that it is out of date.
 pub const HOST_PROTOCOL: u32 = 2;
 
-/// The file a preset's wiring is published as, in the folder of its skills.
-pub const WIRING_FILE: &str = "xhana.json";
-/// The file the entry node is published as, at the top of the folder of its skills. Owner: `skill_bake`.
-pub const ENTRY_FILE: &str = "SKILLs.yaml";
 /// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
 /// default loom's documents quote them, and a test in `skill_bake` holds the two together.
 pub mod head {
@@ -67,6 +56,11 @@ pub mod head {
     pub const ROLE: &str = "Your role";
     /// The brief's line with the seat's own address.
     pub const ADDRESS: &str = "Your address";
+    /// The command a seat reads its role's documents with; a document's id follows it.
+    pub const READ: &str = "xhana read";
+    /// Heads a seat's next prompt after a save changed documents its role reads:
+    /// ``Updated, read again: `xhana read <id>`, …``.
+    pub const UPDATED: &str = "Updated, read again";
     /// A letter's head is one line before its body: `[xhana <kind>] <label>: <name>`.
     pub const LETTER: &str = "xhana";
     /// The kind of the host's letter that a worker seat stopped.
@@ -83,52 +77,14 @@ pub mod head {
 pub const ROUND_TRIPS: u8 = 5;
 pub const MAX_ROUND_TRIPS: u8 = 100;
 
-/// Kind of a document in a preset's published manifest. Owner: `skill_bake`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum DocKind {
-    Entry,
-    Role,
-    Skill,
-    Docs,
-    Script,
-    Wiring,
-}
-
-/// One baked or referenced document in a preset's published manifest. Owner: `skill_bake`.
-#[derive(Clone, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct PublishedDoc<S> {
-    pub kind: DocKind,
-    pub name: S,
-}
-
-/// Published path-to-document index for a preset, stored outside its published folder so agents
-/// scanning skills never ingest it. Owner: `skill_bake`.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct PublishedManifest<Map, P> {
-    /// Relative path inside `published/<preset>/` (forward slashes, lowercase key) → document info.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub docs: Map,
-    /// Custom inter-agent message folder configured by the project, if any.
-    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
-    pub message_dir: Option<P>,
-}
-
-/// Structured target of an ACP tool call, resolved once by `agent_session` from known OS roots
-/// and the preset's [`PublishedManifest`]. Emits stable keys + parameters only; UI owns copy.
+/// Structured target of an ACP tool call, resolved once by `agent_session` from known OS roots.
+/// Emits stable keys + parameters only; UI owns copy.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "scope", rename_all = "snake_case"))]
 pub enum ToolTarget<S> {
-    /// The preset's published skills folder itself.
-    PublishedRoot { preset: S },
-    /// A baked document matched in the preset's manifest.
-    PublishedDoc { preset: S, doc_kind: DocKind, name: S, rel: S },
-    /// A path under a preset's published folder not listed in its manifest.
-    PublishedPath { preset: S, rel: S },
+    /// A document of the seat's role, read with `xhana read <id>`.
+    Doc { id: S, name: S },
     /// An inter-agent message file in the message folder.
     Message { rel: S },
     /// Any other file or folder inside the session's workspace.
@@ -207,7 +163,8 @@ pub enum QuotaError {
 pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
-    fn fetch(&self, agent: Agent) -> Result<Self::Windows, QuotaError>;
+    /// `runtime` is where the agent's adapter runs, when reading starts one.
+    fn fetch(&self, agent: Agent, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
     /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the
     /// provider's side), so it is read only when the user asks.
     fn on_request(&self, _agent: Agent) -> bool {
@@ -406,20 +363,47 @@ pub trait AgentSink: Send + Sync + 'static {
     fn update(&self, update: AgentUpdate<'_>);
 }
 
+/// Where an agent's adapter runs, chosen per agent in the settings (`loom_policy`). How each one
+/// starts and reaches the host is a row of `acp_runtime`'s runtime table, its owner.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Runtime {
+    /// On this computer, as any other program.
+    #[default]
+    Native,
+    /// In WSL, started from Windows.
+    Wsl,
+}
+
+impl Runtime {
+    pub const ALL: [Runtime; 2] = [Runtime::Native, Runtime::Wsl];
+    /// Stable keys the settings keep, in [`Runtime::ALL`]'s order.
+    pub const KEYS: &'static [&'static str] = &["native", "wsl"];
+
+    pub const fn key(self) -> &'static str {
+        Self::KEYS[self as usize]
+    }
+
+    pub fn from_key(key: &str) -> Option<Runtime> {
+        Runtime::ALL.into_iter().find(|r| r.key() == key)
+    }
+}
+
 /// Starts agents by key.
 pub trait AgentRuntime {
     type Text: AsRef<str>;
     type Directory: ?Sized;
     type Handle: AgentHandle<Text = Self::Text, Directory = Self::Directory>;
-    /// Starts the agent `key`'s adapter and connects to it. Every update goes to `sink` until
-    /// the process ends. `caller`, when given, is what the agent's own commands present to the
-    /// host to be known as this session; it reaches them and nothing else.
-    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K)
+    /// Starts the agent `key`'s adapter where `runtime` says and connects to it. Every update goes
+    /// to `sink` until the process ends. `caller`, when given, is what the agent's own commands
+    /// present to the host to be known as this session; it reaches them and nothing else.
+    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, sink: K)
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
-    /// Each agent whose adapter is installed on this computer, by key.
-    fn installed<F: FnMut(&str)>(&self, each: F);
+    /// Each agent whose adapter can start where `runtime` says it runs, by key.
+    fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, each: F);
+    /// Whether this computer can start adapters in `runtime`.
+    fn offers(&self, runtime: Runtime) -> bool;
 }
 
 /// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root
@@ -450,18 +434,23 @@ pub struct SeatPlace<T, F> {
     pub folder: Option<F>,
 }
 
-/// What a seat reads, from the last save of its workspace's loom that passed the app's checks
-/// (owner: `skill_bake`). `agent_session` asks when a seat opens and at `xhana read`. Only what
-/// is attached to the seat's role is there; nothing else is named.
-pub trait SeatDocs: Send + Sync {
+/// What seats get from their workspace's loom, as its last save that passed the app's checks
+/// (owner: `skill_bake`): what each role reads, and how its seats are wired. `agent_session` asks
+/// when a seat opens, at `xhana read` and whenever it needs the wiring. Only what is attached to
+/// a seat's role is there for it; nothing else is named.
+pub trait SeatLoom: Send + Sync {
     type Text;
     /// The documents a seat reads, each a [`SeatDoc`].
     type Docs;
+    /// The loom's [`Wiring`].
+    type Wiring;
     /// What seats of role `role` in loom `preset` read, the entry first. `UNAVAILABLE` when the
     /// loom has no save that passed, or no such role.
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str>;
     /// Document `id` as those seats read it. `UNAVAILABLE`, or `UNKNOWN_ID` when it is not theirs.
     fn read(&self, preset: &str, role: &str, id: &str) -> Result<Self::Text, &'static str>;
+    /// How seats of loom `preset` are wired; `None` when it has no save that passed.
+    fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }
 
 /// One document a seat reads: the id `xhana read` takes, and its name.
@@ -692,6 +681,9 @@ pub struct XhanaVerb {
 /// The environment a seat's adapter gets and its `xhana` reads: the session it acts as, the host to call
 /// and the `xhana` program itself. None holds TOKEN, KEY or SECRET: agents' shells drop such names.
 pub const XHANA_SESSION: &str = "XHANA_SESSION";
+/// The host's loopback port: the desktop and the remote proxy use it, the next ones are tried when
+/// it is taken, and an `xhana` whose `XHANA_HOST` did not arrive tries it.
+pub const HOST_PORT: u16 = 47831;
 pub const XHANA_HOST: &str = "XHANA_HOST";
 pub const XHANA_BIN: &str = "XHANA_BIN";
 
@@ -804,6 +796,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
     ("UNKNOWN_ID", "Your role has no such skill or document. Run `xhana read` for the list."),
+    ("BLOCKED", "Your sandbox kept xhana from reaching DliteLoom on this computer. Ask the user to allow that connection."),
 ];
 
 #[cfg(test)]

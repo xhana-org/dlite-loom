@@ -71,11 +71,6 @@ pub(crate) fn heading_text(heading: &str) -> &str {
     locale().headings.get(heading).map_or(heading, |t| t.trim())
 }
 
-/// The key a YAML auto section takes when its block has no heading: the slot's own heading.
-pub(crate) fn slot_heading(slot: AutoSlot) -> &'static str {
-    heading_text(slot.as_str())
-}
-
 /// Whether an app-made block's heading follows the schema: empty or one of the heading keys.
 pub(crate) fn is_heading_key(heading: &str) -> bool {
     heading.is_empty() || templates().headings.iter().any(|k| k == heading)

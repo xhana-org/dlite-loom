@@ -95,11 +95,6 @@ async fn export_project(data: skill_bake::Document) -> Result<Option<std::path::
 }
 
 #[tauri::command]
-async fn export_bundle(data: skill_bake::Document) -> Result<Option<std::path::PathBuf>, &'static str> {
-    skill_bake::export_bundle(&data, loom_file::encode_project, loom_file::write_bundle)
-}
-
-#[tauri::command]
 async fn import_script() -> Result<Option<(String, String, String)>, &'static str> {
     tauri::async_runtime::spawn_blocking(loom_file::import_script).await.map_err(|_| "PICK")?
 }
@@ -152,7 +147,7 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let data = app.path().app_data_dir()?;
-            let port = std::env::var("LOOM_HOST_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::DEFAULT_PORT);
+            let port = std::env::var("LOOM_HOST_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::HOST_PORT);
             let config = loom_host::Config {
                 data,
                 port,
@@ -229,7 +224,6 @@ pub fn run() {
             quit_cancelled,
             import_project,
             export_project,
-            export_bundle,
             import_script,
             pick_script,
             run_script,

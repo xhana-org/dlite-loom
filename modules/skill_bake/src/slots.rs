@@ -2,7 +2,7 @@
 //! own settings. Nothing here decides how an entry is written; `render` does.
 use crate::communication::{message_format, message_language};
 use crate::instructions::{Instruction, instructions};
-use crate::model::{Node, Project, Words, is_skill};
+use crate::model::{Node, Project, Words};
 use crate::output::Output;
 use std::collections::HashSet;
 
@@ -21,8 +21,8 @@ impl PeerName {
 }
 
 pub(crate) enum Entry {
-    /// A role this node can hand work to, listed under the key it is addressed by.
-    Role { key: String, name: String, description: String },
+    /// A role this node can hand work to, once for each key it is addressed by.
+    Role { name: String, description: String },
     /// A document to read when needed, by the id `xhana read` takes.
     Document { id: String, name: String, description: String },
     /// A peer this node talks to, with the language and format it writes to that peer in.
@@ -88,7 +88,7 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
 
     for (i, id) in node.docked.iter().enumerate() {
         match p.node(id) {
-            Some(doc) if is_skill(&doc.kind) || doc.kind == "Docs" => slots.references.push(Listed::of(document(doc), doc)),
+            Some(doc) if crate::graph_rules().is_document(&doc.kind) => slots.references.push(Listed::of(document(doc), doc)),
             Some(_) => {}
             None => out.issue("DOCK", id, i + 1, 1),
         }
@@ -110,7 +110,6 @@ fn document(target: &Node) -> Entry {
 fn role(target: &Node, seen: &mut HashSet<String>) -> Option<Entry> {
     let key = target.role_key();
     (!key.trim().is_empty() && seen.insert(key.to_owned())).then(|| Entry::Role {
-        key: key.to_owned(),
         name: target.title().to_owned(),
         description: target.description.baked().to_owned(),
     })

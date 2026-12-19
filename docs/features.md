@@ -28,7 +28,7 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options}` | 시작 가능한 에이전트(`key·name·installed·install·custom`)와 에이전트별 마지막 설정 옵션(직접 입력 값 포함) |
+| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom`, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana open`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
 | `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
@@ -84,14 +84,14 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`bake {project, id}`·`chat_roles {key}`(그 프리셋이 마지막으로 출판한 `xhana.json`의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 출판 전 편집은 반영하지 않는다)·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`)을 `published/<key>/`에 출판하며. 좌석이 읽는 문서는 출판본이 아니라 통과한 저장에서 `xhana read`로 굽는다.
+`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`fixed_docs`(지울 수 없는 공용 문서 id: 기본본의 공용 스킬 문서)·`bake {project, id}`(`{text, slots, issues, read?}`, `read`는 좌석이 그 노드를 읽는 명령 `xhana read <id>`이며 어느 역할도 안 읽으면 없음)·`chat_roles {key}`(그 룸의 통과본 배선의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 통과하지 못한 편집은 반영하지 않는다)·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View, `[버전, 데이터]`: 저장본, 없으면 기본본), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로, 지난 저장에 있던 기본본 공용 문서를 빼면 `{code: "FIXED_DOC"}`로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 그 저장이 좌석에 제공된다: 좌석이 `xhana read`로 읽는 문서와 관계표(`Wiring`: 역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`, 파일 메시지 폴더). 디스크에 쓰는 문서는 없다. 새 통과본이 다르게 굽는 문서는 그 문서를 읽는 역할의 좌석(이미 첫 요청을 받은 좌석)에게 다음 요청 맨 앞 한 줄로 알린다(`` Updated, read again: `xhana read <id>`, … ``).
 
 ### 3.6 사용량·설정
 
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식). 실행 위치가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
 
 ### 3.7 원격 접근·푸시
 
@@ -117,9 +117,9 @@
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 
 * **본문:** `request`·`respond`는 본문과 `--file` 중 하나면 된다(둘 다 없으면 `ARGS`). 본문 자리의 `-`만 stdin을 읽는다(에이전트 셸의 stdin은 열린 채 비어 있을 수 있음).
-* **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
+* **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 룸 통과본의 배선에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
 * **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`: 보낸 쪽에 지금까지의 내용을 그룹 루트(주소를 문구에 넣음)에게, 그게 안 되면 사용자에게 보고하라고 돌려준다. 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
-* **오류 응답:** `{code, peer?, root?, detail?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
+* **오류 응답:** `{code, peer?, root?, detail?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다. `XHANA_SESSION`이 없으면 호출 없이 `NO_SEAT`, `XHANA_HOST`가 없으면 기본 주소(`127.0.0.1:47831`, `HOST_PORT`). 연결이 거부되면 앱 꺼짐(`OFFLINE`), 운영체제가 연결 자체를 막으면 샌드박스 차단(`BLOCKED`, 사용자에게 연결 허용 요청).
 * **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice] From: <주소>` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
 * **질문지:** 글자 수는 제목 120·질문/안내 500·선택지 120·설명 300·답 4000자까지. 세션 메타에 저장돼 재시작 후에도 남고, 사람만 답한다(다른 좌석은 볼 수 없음). 첫 질문지가 생기면 `WaitingOnUser` 알림. UI는 권한 요청이 먼저, 그다음 질문지를 같은 시트로 하나씩 띄우고 단계마다 선택지 하나 또는 직접 쓰기로 답한다. "대화에서 보기"는 그때 기다리던 것을 모두 내려 두고 배너 하나("다시 보기")만 남기며, 그 뒤에 새로 온 요청만 다시 시트로 뜬다.
 * **미전송 편지:** 취소로 돌아온 다른 좌석의 편지는 UI에서 닫기만 가능(다시 보내거나 고치면 사용자 입력이 되어 출처가 사라지므로). 질문 답변은 사용자가 쓴 것이므로 다시 보내거나 고칠 수 있다.
@@ -132,15 +132,16 @@
 | `terminal-wake` | 탭 | View | 휴면 중인 터미널 탭에 새 출력 |
 | `workspaces-changed` · `layouts-changed` · `presets-changed` | 리비전 | View | 저장된 배치·레이아웃·프리셋 변경 |
 | `settings-changed` | 설정 뷰 | View | 설정 변경 |
+| `agent-registry-changed` | — | View | 에이전트 목록이 바뀜(시작 시 옵션 확인, 사용자 어댑터, 설정의 실행 위치) |
 | `remote-changed` | — | Local | 원격 접근 상태 변경 |
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기)·`export_bundle`, `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기), `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `quota-view.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`, 출판된 스킬은 `published/<key>/`.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `quota-view.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 
@@ -152,4 +153,4 @@
 | `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 진입 줄(`` **MUST READ BEFORE ACTING:** `xhana read` ``)·`Your role: <역할>`·`Your address: <주소>` 앞머리(대화 기록에는 남지 않음) | 보낼 때마다(그 외 덧붙임 없음) |
 | 다른 좌석의 편지 | 본문 앞 한 줄 `[xhana request] Reply to: <주소>`(또는 `[xhana response] From: <주소>`) (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
 | 질문 답변 | 본문 앞 한 줄 `[xhana answer] Question: <id>`, 본문은 단계마다 `N. 질문 → 답` 한 줄(답하지 않으면 `declined`) | 사용자가 보내면 그 좌석 큐로(멈춰 있으면 되살림) |
-| 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더 | 에이전트 연결 시 |
+| 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더. `wsl` 어댑터는 `WSLENV`에 그 셋, `PATH` 맨 앞에 `shims/` | 에이전트 연결 시 |

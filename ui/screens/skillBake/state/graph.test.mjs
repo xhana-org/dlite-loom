@@ -187,13 +187,13 @@ test("the English view writes only the translation, and a field with no text has
   });
 });
 
-test("imported text wraps in a text block, named by its file and written in its format", async () => {
+test("imported text wraps in a text block, named by its file", async () => {
   const text = "Custom guide text";
   await work.importDocuments([["docs/guide.md",text],["notes.yaml",text]]);
   flush();
   const [guide, notes] = work.capture().project.nodes.slice(-2);
-  assert.deepEqual([guide.name.text, guide.format, notes.name.text, notes.format], ["guide", undefined, "notes", "yaml"]);
-  assert.notEqual(guide.id, notes.id, "two files are two nodes, written apart by their ids");
+  assert.deepEqual([guide.name.text, notes.name.text], ["guide", "notes"]);
+  assert.notEqual(guide.id, notes.id, "two files are two nodes, read apart by their ids");
   assert.deepEqual(work.node.blocks.find(b => b.kind === "text")?.body, { text });
 });
 
@@ -275,7 +275,6 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   flush();
   const copy = nodes().at(-1);
   assert.equal(nodes().length, count + 1);
-  assert.equal(writtenAt(rules, work.capture().project, copy), `worker-skills/${copy.id}.md`, "a copy is written by its own id");
   assert.ok(docked("worker").includes(copy.id) && docked("lead").includes("delegate"));
   assert.ok(work.dock("delegate", "lead", "worker", false, { x: 0, y: 0 }));
   flush();
@@ -308,11 +307,9 @@ test("one shared skill node holds the documents, and each host reads the ones it
   flush();
   const second = host(skill).docs[1].id;
   assert.equal(work.page.id, second, "a new document opens in the editor");
-  assert.equal(work.writtenAt, "", "a document no host reads is written nowhere");
   work.read("lead", second, true);
   flush();
   assert.deepEqual(host("lead").picks, [first, second], "picks follow the shared skill's order");
-  assert.equal(work.writtenAt, `orchestrator-skills/${second}.md`);
   work.read("lead", first, false);
   work.read("lead", second, false);
   flush();
@@ -426,7 +423,6 @@ test("a role holds one model node, any role, and a model's note goes with its ch
   work.send({ type: "clear" });
   work.add("Model");
   flush();
-  assert.equal(work.writtenAt, "", "a model node writes no file");
   assert.ok(!work.dock(work.node.id, undefined, "worker", false, { x: 0, y: 0 }));
   work.pick("models");
   const models = () => work.capture().project.nodes.find(n => n.id === "models").models;
@@ -442,13 +438,12 @@ test("a role holds one model node, any role, and a model's note goes with its ch
   assert.deepEqual(models(), [{ key: "claude/opus/high" }]);
 });
 
-test("docs nodes hold their own words, are written once by id and dock under roles and skills, shared", () => {
+test("docs nodes hold their own words, are read by id and dock under roles and skills, shared", () => {
   work.load(structuredClone(routing), "worker");
   work.send({ type: "clear" });
   work.add("Docs");
   flush();
   const id = work.node.id;
-  assert.equal(work.writtenAt, `docs/${id}.md`);
   assert.ok(work.node.blocks?.length, "a docs node starts from the document blocks");
   assert.ok(work.dock(id, undefined, "worker", false, { x: 0, y: 0 }));
   assert.ok(work.dock(id, undefined, "ask", false, { x: 0, y: 0 }));
@@ -486,26 +481,6 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   detach(s, "5");
   assert.equal(s.project.edges.some((e) => e.id === "5"), false);
   assert.equal(s.session.document, "r");
-});
-
-import { formatOf, setFormat, writtenAt } from "./graph.ts";
-
-test("format chip sets the format a document is written in, and the entry is always YAML", () => {
-  const role = { kind: "Role", name: { text: "Editor" }, key: "editor", stack: [] };
-  setFormat(role, "yaml");
-  assert.deepEqual([role.format, formatOf(role), writtenAt(rules, { nodes: [role] }, role)], ["yaml", "yaml", "roles/editor.yaml"]);
-  setFormat(role, "markdown");
-  assert.equal(role.format, undefined, "Markdown is the default, so it is left unset");
-  createRoot((dispose) => {
-    work.load(JSON.parse(JSON.stringify(routing)), "entry");
-    flush();
-    assert.equal(work.formats, false);
-    work.format("markdown");
-    flush();
-    assert.equal(work.capture().project.nodes[0].format, undefined);
-    assert.equal(work.writtenAt, "SKILLs.yaml");
-    dispose();
-  });
 });
 
 test("an existing edge takes the ports the user drew from and to", () => {

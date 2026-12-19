@@ -1,8 +1,7 @@
-//! Bakes a pipeline graph into the documents agents read, and keeps the graph's file, rules and export.
+//! Bakes a pipeline graph into the documents seats read, and keeps the graph's file and rules.
 //!
 //! Baking one node: `slots` gathers what its auto blocks list (connections, docked skills, its own
-//! instructions), then `render` writes the entries and the blocks as Markdown or YAML.
-mod bundle;
+//! instructions), then `render` writes the entries and the blocks as Markdown.
 mod communication;
 mod external;
 mod graph;
@@ -18,14 +17,13 @@ mod serve;
 mod slots;
 mod wiring;
 
-pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
-pub use model::{AutoSlot, Block, Format, Project};
+pub use model::{AutoSlot, Block, Project};
 pub use output::{Output, SlotItem};
 pub use loom_sections::LoomFile;
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
-pub use serve::ServedLooms;
+pub use serve::{LoomFiles, Refused, ServedLooms};
 pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, locales, templates};
 
 /// The presets the app ships, by the language their text is written in: `default.<lang>.loom`.
@@ -36,9 +34,11 @@ pub fn default_preset(lang: &str) -> &'static str {
     PRESETS.iter().find(|(l, _)| *l == lang).unwrap_or(&PRESETS[0]).1
 }
 
-/// The document of node `id`, with the items each auto slot holds and the issues found on the way.
+/// The document of node `id`, with the items each auto slot holds, the issues found on the way and
+/// the command seats read it by, when some role's seats read it.
 pub fn bake(project: &Project, id: &str) -> Output {
-    bake_node(&project.expanded(), id)
+    let project = project.expanded();
+    Output { read: serve::read_command(&project, id), ..bake_node(&project, id) }
 }
 
 /// [`bake`] on a project already [`Project::expanded`].
@@ -48,7 +48,6 @@ pub(crate) fn bake_node(project: &Project, id: &str) -> Output {
         out.issue("NODE", id, 1, 1);
         return out;
     };
-    let yaml = node.is_yaml();
     let defaults;
     let blocks = if node.blocks.is_empty() {
         defaults = default_blocks(&node.kind);
@@ -56,8 +55,8 @@ pub(crate) fn bake_node(project: &Project, id: &str) -> Output {
     } else {
         &node.blocks
     };
-    let slots = render::slot_items(slots::collect(project, node, &mut out), yaml);
-    out.text = render::document(node, blocks, &slots, yaml);
+    let slots = render::slot_items(slots::collect(project, node, &mut out));
+    out.text = render::document(node, blocks, &slots);
     out.slots = slots;
     out
 }

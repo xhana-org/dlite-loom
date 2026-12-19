@@ -87,7 +87,7 @@ nodes:
 
 | kind | 뜻 | 서 있는 곳 |
 |---|---|---|
-| `Entry` | 진입점 문서(YAML) | 캔버스. 들어오는 연결 없음 |
+| `Entry` | 진입점 문서 | 캔버스. 들어오는 연결 없음 |
 | `Role` | 역할. 좌석 에이전트가 읽는 역할 문서 | 캔버스 |
 | `Skill` | 스킬 문서 | `Entry`·`Role` 위에 쌓임 |
 | `SharedSkill` | 여러 호스트가 함께 쓰는 스킬 문서들. 프로젝트에 하나 | `Entry`·`Role` 위, 여러 곳에 동시에 |
@@ -144,7 +144,6 @@ worker:
 |---|---|---|
 | `key` | `Role` | 역할을 부르는 이름(영문). 비면 `name`의 bake 문구 |
 | `description` | 모두 | 이 노드를 여는 쪽 문서에 실리는 설명. `{text, en}` |
-| `format` | `Role`, `Skill` | `yaml` 또는 `txt`. 없으면 Markdown. 다른 노드에 쓰면 `FORMAT` |
 | `docs` | `SharedSkill` | 공용 스킬 문서 목록. 항목마다 `id`, `name`, `description`, `blocks`. 다른 노드에 쓰면 `FORMAT` |
 | `blocks` | 문서를 쓰는 노드 | 본문 블록 목록. 비우면 앱 기본 블록('블록') |
 | `stack` | 모두 | 노드의 설정 항목 |
@@ -190,7 +189,7 @@ scripts:
 - `id`, `path`는 필수다. `path`는 에이전트가 스크립트를 부르는 경로다. 앱은 위 순서대로 쓰고, `reference`는 `false`여도 쓴다.
 - `actions`는 동작 목록이다. 동작마다 `id`, `name`, `flags`, `args`를 쓰고(비면 `""`), `command`, `notes`는 선택이다. 에이전트는 `path command flags args`로 부르라는 안내를 받는다.
 - `reference: true`면 실행하지 않고 읽기만 하는 참고 스크립트다. 이때는 `actions`와 `body`를 쓰지 않는다.
-- `body`가 있으면 게시할 때 그 내용이 `path` 파일로 함께 나간다.
+- `body`는 스크립트 내용을 룸에 담아 둔다.
 - 노드와의 관계: 스택의 `Script` 항목이 `value`로 스크립트 id를, 선택 `action`으로 동작 id 하나를 가리킨다. `Script` 노드는 이런 항목을 담아 호스트 위에 쌓이고, 그 항목들이 호스트 문서의 안내(`instructions`)에 들어간다. `Role` 같은 노드가 자기 스택에 직접 둘 수도 있다.
 - 없는 스크립트나 동작을 가리키면 `REFERENCE`.
 
@@ -219,20 +218,11 @@ scripts:
 
 삭제는 그 id가 나오는 곳을 모두 지운다: `definitions`, `nodes`, 그 id가 `from`·`to`인 연결, 쌓기 목록의 그 id와 그 id를 키로 한 목록. 그 노드 위에 쌓여 있던 노드가 다른 곳에 쌓이지 않았다면 그것도 함께 지우거나 다른 호스트로 옮긴다. 공용 스킬 문서를 지우면 `sharedskill:` 칸에서도 지우고, 칸이 비면 칸을 지운다.
 
-## 발행 위치
+## 좌석이 읽는 법
 
-노드는 경로를 갖지 않는다. 어디에 쓰이는지는 `graph-rules.json`의 종류 표(`file`, `stacked`)가 id, 역할 키, 쌓인 호스트에서 정한다.
+파일로 쓰이는 문서는 없다. 좌석은 `xhana read <id>`로 문서를 읽고, 문서는 모두 Markdown으로 구워진다. 문서인 종류는 `graph-rules.json`의 종류 표(`document`)가 정한다: `Entry`, `Role`, `Skill`, `SharedSkill` 문서, `Docs`. `Model`, `Script` 노드는 문서가 아니다.
 
-| kind | 쓰이는 곳 |
-|---|---|
-| `Entry` | `SKILLs.yaml` |
-| `Role` | `roles/<역할 키>.<형식>` |
-| `Skill` | 쌓인 호스트마다 `<호스트 역할 키>-skills/<id>.<형식>`(진입점이면 `entry-skills`), 아무 데도 안 쌓이면 `skills/<id>.<형식>` |
-| `SharedSkill` 문서 | 그 문서를 고른 호스트마다 `<호스트 역할 키>-skills/<id>.md`. 아무도 안 고른 문서는 쓰지 않는다 |
-| `Docs` | `docs/<id>.md` 한 번 |
-| `Model`, `Script` 노드 | 파일 없음 |
-
-그래서 id는 그대로 파일 이름이 된다. 파일 이름을 바꾸려면 id를 바꾼다.
+한 역할의 좌석이 읽는 것은 그 역할을 참조하는 진입점, 그 역할, 그 둘에 쌓인 문서(공용 스킬은 그 호스트가 고른 문서), 그 아래 쌓인 문서뿐이다. 그래서 id는 그대로 읽는 이름이 된다. 다른 이름으로 읽히게 하려면 id를 바꾼다.
 
 ## 블록
 

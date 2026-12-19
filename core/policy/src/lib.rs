@@ -5,7 +5,7 @@
 //! [`typed`], and a row in the screen's list (`ui/shared/settingsCatalog.ts`). A per-agent
 //! setting ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
 
-use loom_contract::{Agent, AppearanceSettings, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{Agent, AppearanceSettings, Runtime, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -48,6 +48,8 @@ pub const USAGE_IDLE_POLL_MINUTES: &str = "usage.idlePollMinutes";
 /// The mode each agent's sessions open in, by agent key: a value of the agent's own `mode`
 /// option (its permission mode). Missing or empty: the mode the agent starts in by itself.
 pub const AGENTS_PERMISSION_MODE: &str = "agents.permissionMode";
+/// Where each agent's adapter runs, by agent key: a [`Runtime`] key. Missing or empty: native.
+pub const AGENTS_RUNTIME: &str = "agents.runtime";
 /// Rows every terminal runs at, whatever the window's height.
 pub const TERMINAL_ROWS: &str = "terminal.rows";
 /// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
@@ -65,9 +67,11 @@ pub enum Kind {
     /// One of a fixed list of words.
     Choice { choices: &'static [&'static str], default: &'static str },
     /// A word per agent key: an object `{ "<agent>": "<word>" }`. The file's entries go over the
-    /// defaults one by one, and an edit changes only the entries it names. A word is at most
-    /// [`WORD_MAX`] bytes; empty clears what the default sets.
+    /// defaults one by one, and an edit changes only the entries it names. A word is one of
+    /// `choices`, or any of at most [`WORD_MAX`] bytes when `choices` is empty; empty clears what
+    /// the default sets.
     PerAgent {
+        choices: &'static [&'static str],
         #[serde(serialize_with = "as_object")]
         default: &'static [(&'static str, &'static str)],
     },
@@ -124,7 +128,8 @@ pub const KEYS: &[Key] = &[
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
     Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
     // Antigravity opens in `default`, which asks before every edit outside its trusted folders.
-    Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { default: &[(Agent::Antigravity.key(), "auto")] } },
+    Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { choices: &[], default: &[(Agent::Antigravity.key(), "auto")] } },
+    Key { key: AGENTS_RUNTIME, kind: Kind::PerAgent { choices: Runtime::KEYS, default: &[] } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
@@ -161,7 +166,7 @@ fn default_value(key: &Key) -> Value {
         Kind::Count { default, .. } => default.into(),
         Kind::Toggle { default } => default.into(),
         Kind::Choice { default, .. } => default.into(),
-        Kind::PerAgent { default } => default.iter().map(|&(agent, word)| (agent.to_owned(), Value::from(word))).collect::<Map<_, _>>().into(),
+        Kind::PerAgent { default, .. } => default.iter().map(|&(agent, word)| (agent.to_owned(), Value::from(word))).collect::<Map<_, _>>().into(),
     }
 }
 
@@ -175,9 +180,10 @@ fn check(key: &Key, value: &Value) -> Option<Value> {
         }
         Kind::Toggle { .. } => value.as_bool().map(Value::from),
         Kind::Choice { choices, .. } => value.as_str().filter(|w| choices.contains(w)).map(Value::from),
-        Kind::PerAgent { .. } => {
+        Kind::PerAgent { choices, .. } => {
             let entries = value.as_object()?;
-            let word = |v: &Value| v.as_str().filter(|w| w.len() <= WORD_MAX).map(Value::from);
+            let fits = |w: &str| w.is_empty() || if choices.is_empty() { w.len() <= WORD_MAX } else { choices.contains(&w) };
+            let word = |v: &Value| v.as_str().filter(|w| fits(w)).map(Value::from);
             entries.iter().map(|(agent, v)| Some((agent.clone(), word(v)?))).collect::<Option<Map<_, _>>>().map(Value::from)
         }
     }
@@ -381,6 +387,13 @@ impl Store {
         modes.get(agent).and_then(Value::as_str).filter(|w| !w.is_empty()).map(str::to_owned)
     }
 
+    /// Where `agent`'s adapter runs ([`AGENTS_RUNTIME`]).
+    pub fn runtime(&self, agent: &str) -> Runtime {
+        let state = self.state.lock().unwrap();
+        let runtimes = resolve(find(AGENTS_RUNTIME).unwrap(), &state.document);
+        runtimes.get(agent).and_then(Value::as_str).and_then(Runtime::from_key).unwrap_or_default()
+    }
+
     pub fn view(&self) -> View {
         let state = self.state.lock().unwrap();
         View { values: values(&state.document), keys: KEYS, problem: state.problem }
@@ -567,6 +580,18 @@ mod tests {
         let ok = |_: &Value| Ok::<_, &str>(());
         assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: {"claude": 3}})), ok).unwrap_err(), "VALUE");
         assert_eq!(store.edit(changes(json!({AGENTS_PERMISSION_MODE: "auto"})), ok).unwrap_err(), "VALUE");
+    }
+
+    #[test]
+    fn a_runtime_is_one_of_the_contracts_and_native_unless_set() {
+        let store = Store::default();
+        assert_eq!(store.runtime("claude"), Runtime::Native);
+        let ok = |_: &Value| Ok::<_, &str>(());
+        store.edit(changes(json!({AGENTS_RUNTIME: {"claude": "wsl"}})), ok).unwrap();
+        assert_eq!(store.runtime("claude"), Runtime::Wsl);
+        assert_eq!(store.edit(changes(json!({AGENTS_RUNTIME: {"codex": "docker"}})), ok).unwrap_err(), "VALUE");
+        store.edit(changes(json!({AGENTS_RUNTIME: {"claude": ""}})), ok).unwrap();
+        assert_eq!(store.runtime("claude"), Runtime::Native);
     }
 
     #[test]

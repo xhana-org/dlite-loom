@@ -3,11 +3,9 @@ import { can } from "../../services/host";
 import { Firewall } from "../../shared/components/Firewall";
 import { createDivider, Divider } from "./Divider";
 import { Document } from "./document/Document";
-import { ExportDialog } from "./exportDialog/ExportDialog";
 import { Graph } from "./graph/Graph";
 import { Inspector } from "./inspector/Inspector";
 import { Scripts } from "./inspector/Scripts";
-import { fileSession } from "./state/fileSession";
 import { work as w } from "./state/workspaceStore";
 import * as css from "./SkillBake.css";
 
@@ -36,9 +34,6 @@ export function SkillBake() {
     });
   }
   return <div class={css.screen} inert={w.state.opening}>
-    <Show when={fileSession.exportData()} keyed>{data =>
-      <Firewall label="내보내기"><ExportDialog data={data} close={() => fileSession.closeExport()} /></Firewall>}
-    </Show>
     <Show when={w.state.generation + 1} keyed>{(_generation) =>
       <div ref={studio} class={css.studio} inert={!can("manage")}>
         <Board edit={editDocument} />

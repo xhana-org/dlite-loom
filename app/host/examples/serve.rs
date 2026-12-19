@@ -13,7 +13,7 @@ async fn main() -> std::io::Result<()> {
         Ok(host) => loom_host::Exposure::Fixed(host),
         Err(_) => loom_host::Exposure::Tailscale(Default::default()),
     };
-    let port = std::env::var("LOOM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::DEFAULT_PORT);
+    let port = std::env::var("LOOM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::HOST_PORT);
     let config = loom_host::Config { data, port, extra_local: std::env::var("LOOM_EXTRA_LOCAL").map(|v| v.split(',').map(str::to_owned).collect()).unwrap_or_default(), app_version: env!("CARGO_PKG_VERSION").into(), exposure,
         easy_site: std::env::var("LOOM_EASY_SITE").ok().or(loom_host::EASY_SITE.map(Into::into)),
         stun: std::env::var("LOOM_STUN").map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect()).unwrap_or_else(|_| loom_host::default_stun()),

@@ -25,11 +25,8 @@ export type ToolContent =
   | { type:"content"; content:{ type:string; text?:string; [key:string]:unknown } }
   | { type:"diff"; path:string; oldText?:string|null; newText:string }
   | { type:"terminal"; terminalId:string };
-export type DocKind = "entry"|"role"|"skill"|"docs"|"script"|"wiring";
 export type ToolTarget =
-  | { scope:"published_root"; preset:string }
-  | { scope:"published_doc"; preset:string; doc_kind:DocKind; name:string; rel:string }
-  | { scope:"published_path"; preset:string; rel:string }
+  | { scope:"doc"; id:string; name:string }
   | { scope:"message"; rel:string }
   | { scope:"workspace_path"; rel:string };
 export type ToolCall = {
@@ -95,10 +92,12 @@ export type Reading = {
   history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Turn|null; status:Status|null;
 };
 
-/** An agent the app starts. `custom`: typed in by the user (an ACP adapter program). */
-export type AgentInfo = { key:string; name:string; installed:boolean; install:string|null; custom:boolean };
-/** The agents the app starts, and each one's settings as its last session reported them. */
-export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]> };
+/** An agent the app starts. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
+ * `custom`: typed in by the user (an ACP adapter program). */
+export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean };
+/** The agents the app starts (`installed` where each runs), each one's settings as its last session reported them,
+ * and the runtimes this computer can start agents in. */
+export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; runtimes:string[] };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
@@ -141,7 +140,7 @@ export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_sche
 /** Calls `changed` with a tab's id when its agent session published something new. */
 export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("agent-changed",changed);
 
-/** A role a new chat can take a seat as: `key` is what the published wiring calls it, `name` what the user wrote. */
+/** A role a new chat can take a seat as: `key` is what the loom's wiring calls it, `name` what the user wrote. */
 export type ChatRole = { key: string; name: string; models: RoleModel[] };
-/** The roles preset `key` last published for a new chat, each with the models checked for it. */
+/** The roles a new chat can take a seat as in loom `key`, by its save that passed, each with the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });

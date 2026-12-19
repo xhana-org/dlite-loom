@@ -4,31 +4,12 @@ import { formatToolEntry, groupEntries, summarizeGroup } from "./toolFormat.ts";
 
 test("formatToolEntry renders backend ToolTarget keys into localized display titles", () => {
   const entry = formatToolEntry(
-    { title: "Read C:\\...\\SKILLs.yaml", kind: "read" },
-    { scope: "published_doc", preset: "p-1", doc_kind: "entry", name: "기본 파이프라인", rel: "SKILLs.yaml" },
+    { title: "xhana read entry", kind: "execute" },
+    { scope: "doc", id: "entry", name: "기본 파이프라인" },
   );
-  assert.equal(entry.title, "읽기 · 기본 파이프라인 엔트리");
+  assert.equal(entry.title, "읽기 · 기본 파이프라인", "a document read with xhana read is a read");
   assert.equal(entry.docLabel, "기본 파이프라인");
   assert.equal(entry.isDoc, true);
-
-  const skill = formatToolEntry(
-    { title: "Read C:\\...\\delegate.md", kind: "read" },
-    { scope: "published_doc", preset: "p-1", doc_kind: "skill", name: "작업 위임", rel: "orchestrator-skills/delegate.md" },
-  );
-  assert.equal(skill.title, "읽기 · 작업 위임 스킬");
-
-  const missingPublished = formatToolEntry(
-    { title: "Read C:\\...\\role\\orchestrator-skills\\delegate.md", kind: "read" },
-    { scope: "published_path", preset: "p-1", rel: "role/orchestrator-skills/delegate.md" },
-  );
-  assert.equal(missingPublished.title, "읽기 · role/orchestrator-skills/delegate.md");
-  assert.equal(missingPublished.isDoc, true);
-
-  const findDir = formatToolEntry(
-    { title: "Find `C:\\...\\p-1` `**/*`", kind: "search" },
-    { scope: "published_root", preset: "p-1" },
-  );
-  assert.equal(findDir.title, "검색 · 스킬 폴더");
 
   const msg = formatToolEntry(
     { title: "Read C:\\...\\pear-report-test-md.md", kind: "read" },
@@ -36,11 +17,6 @@ test("formatToolEntry renders backend ToolTarget keys into localized display tit
   );
   assert.equal(msg.title, "읽기 · 메시지/pear-report-test-md.md");
 
-  const doc = formatToolEntry(
-    { title: "Read E:\\...\\architecture.md", kind: "read" },
-    { scope: "published_doc", preset: "p-1", doc_kind: "docs", name: "아키텍처", rel: "docs/architecture.md" },
-  );
-  assert.equal(doc.title, "읽기 · 아키텍처 문서");
 
   const wsFile = formatToolEntry(
     { title: "Read E:\\...\\Message.tsx", kind: "read" },
@@ -92,14 +68,14 @@ test("summarizeGroup reflects pure doc reads, partial failures, and live running
     {
       kind: "tool",
       id: "1",
-      call: { kind: "read", status: "completed", title: "Read SKILLs.yaml" },
-      target: { scope: "published_doc", preset: "p-1", doc_kind: "entry", name: "기본 파이프라인", rel: "SKILLs.yaml" },
+      call: { kind: "read", status: "completed", title: "xhana read entry" },
+      target: { scope: "doc", id: "entry", name: "기본 파이프라인" },
     },
     {
       kind: "tool",
       id: "2",
-      call: { kind: "read", status: "completed", title: "Read RoleOrchestrator.md" },
-      target: { scope: "published_doc", preset: "p-1", doc_kind: "role", name: "오케스트레이터", rel: "role/RoleOrchestrator.md" },
+      call: { kind: "read", status: "completed", title: "xhana read lead" },
+      target: { scope: "doc", id: "lead", name: "오케스트레이터" },
     },
   ];
   const docSummary = summarizeGroup(docRun);
@@ -122,12 +98,12 @@ test("summarizeGroup reflects pure doc reads, partial failures, and live running
     {
       kind: "tool",
       id: "4",
-      call: { kind: "read", status: "in_progress", title: "Read delegate.md" },
-      target: { scope: "published_doc", preset: "p-1", doc_kind: "skill", name: "작업 위임", rel: "orchestrator-skills/delegate.md" },
+      call: { kind: "read", status: "in_progress", title: "xhana read delegate" },
+      target: { scope: "doc", id: "delegate", name: "작업 위임" },
     },
   ];
   const liveSummary = summarizeGroup(liveRun);
   assert.equal(liveSummary.status, "in_progress");
   assert.equal(liveSummary.statusLabel, "실행 중");
-  assert.equal(liveSummary.title, "읽기 · 작업 위임 스킬");
+  assert.equal(liveSummary.title, "읽기 · 작업 위임");
 });
