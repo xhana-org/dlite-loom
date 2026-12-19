@@ -364,8 +364,7 @@ impl<E: RemoteExposure> Remote<E> {
 
     /// The host name devices reach this computer at, while remote access is on and exposed.
     pub fn host(&self) -> Option<String> {
-        let state = self.lock();
-        state.saved.enabled.then(|| state.host.clone()).flatten()
+        self.lock().host.clone()
     }
 
     fn changing(&self) -> std::sync::MutexGuard<'_, ()> {
@@ -376,7 +375,7 @@ impl<E: RemoteExposure> Remote<E> {
     fn exposed(state: &mut State, result: std::result::Result<E::Text, ExposeError<E::Text>>) -> bool {
         match result {
             Ok(host) => {
-                state.host = Some(host.as_ref().trim_end_matches('.').to_ascii_lowercase());
+                state.host = Some(host.as_ref().to_owned());
                 state.problem = None;
                 true
             }
@@ -389,7 +388,8 @@ impl<E: RemoteExposure> Remote<E> {
     }
 
     /// Turns remote access on: exposes `port`, then saves. Nothing is saved when exposing fails,
-    /// and the status tells why.
+    /// and the status tells why. A host is kept only while remote access is on, so a write that
+    /// fails leaves none.
     pub fn enable(&self, port: u16, save: impl FnOnce(&Saved) -> Result<()>) -> Status {
         let _one = self.changing();
         let result = self.exposure.expose(port);
@@ -398,6 +398,7 @@ impl<E: RemoteExposure> Remote<E> {
             if Self::exposed(&mut state, result) && !state.saved.enabled {
                 let next = Saved { enabled: true, ..state.saved.clone() };
                 if let Err(code) = Self::commit(&mut state, next, save) {
+                    state.host = None;
                     state.problem = Some((code, None));
                 }
             }

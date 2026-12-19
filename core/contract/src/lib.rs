@@ -574,8 +574,9 @@ pub enum ExposeError<S> {
 /// the public internet), without touching what the user set up for other addresses.
 pub trait RemoteExposure {
     type Text: AsRef<str>;
-    /// Exposes `port` and returns the host name it is reachable at (`pc.example.ts.net`).
-    /// Calling it again for the same port keeps what is there.
+    /// Exposes `port` and returns the host name it is reachable at, as a `Host` header names it:
+    /// lowercase, no trailing dot (`pc.example.ts.net`). Calling it again for the same port keeps
+    /// what is there.
     fn expose(&self, port: u16) -> Result<Self::Text, ExposeError<Self::Text>>;
     /// Removes only what `expose` set up for `port`.
     fn withdraw(&self, port: u16) -> Result<(), ExposeError<Self::Text>>;

@@ -10,7 +10,7 @@
 async fn main() -> std::io::Result<()> {
     let data = std::env::var_os("LOOM_DATA").expect("LOOM_DATA").into();
     let exposure = match std::env::var("LOOM_FAKE_REMOTE") {
-        Ok(host) => loom_host::Exposure::Fixed(host),
+        Ok(host) => loom_host::Exposure::Fixed(host.trim_end_matches('.').to_ascii_lowercase()),
         Err(_) => loom_host::Exposure::Tailscale(Default::default()),
     };
     let port = std::env::var("LOOM_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(loom_host::HOST_PORT);

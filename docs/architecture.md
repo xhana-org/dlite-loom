@@ -155,7 +155,7 @@
 
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
-| 6-1 | `modules/remote_access → RemoteExposure ← tailscale::Tailscale` | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 확인: 비었으면 `serve --bg --https=443 [http://127.0.0.1](http://127.0.0.1):PORT`, 본인 설정이면 유지, 타 대상이면 `Taken`, Funnel이면 `Public`으로 미변경. 철회는 본인 설정일 때만 `serve --https=443 off`. Windows 콘솔 창 숨김 |
+| 6-1 | `modules/remote_access → RemoteExposure ← tailscale::Tailscale` | `tailscale status --json`(Running·DNSName·CertDomains)과 `serve status --json`으로 443 확인: 비었으면 `serve --bg --https=443 http://127.0.0.1:PORT`, 본인 설정이면 유지, 타 대상이면 `Taken`, Funnel이면 `Public`으로 미변경. 철회는 본인 설정일 때만 `serve --https=443 off`. 호스트명은 소문자·끝 점 없음으로 한 번만 정규화해 넘김(소비자는 그대로 비교). PATH에 CLI가 없으면 설치 경로(Windows `Program Files`, macOS 앱 번들·Homebrew)에서 찾음. Windows 콘솔 창 숨김 |
 | 6-6 | `app/host → nostr_signal + loom_remote + rtc_host + web_host` | Easy Connect 배선(`app/host/src/easy.rs`): 서명·암호화 검증 → 오퍼 해석 → `Remote::admit` → WebRTC 답 생성·서명 전송 → DataChannel을 `Host::serve(link, 발신 키)`에 연결. 거절 시 코드만 회신. 토글·복원·종료 시 재동기화 |
 | 6-6 | `app/host → web_host::Host + loom_remote::Remote` | 호스트 명령 표면(`loom_host::access` 권한 표 + `commands::run`). `web_host`가 권한 선검사(`DENIED`·`UNKNOWN`·`BUSY`) 후 실행. 이벤트는 권한 범위 내 연결에만 전송(`settings-changed`·`terminal-wake`: 조회 권한, `remote-changed`: 로컬 전용) |
 | 6-6 | `app/host → loom_remote::Remote` | 공개(`pair_claim`·`pair_collect`), 로컬 전용(`remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve`·`remote_deny`·`remote_devices`·`remote_set_scope`·`remote_revoke`). 비활성 시 전체 기기, 철회 시 해당 기기 즉시 단절(`4001`). 권한 변경 시 재로그인 유도(`4008`). 기동 시 저장된 활성 상태 복원 |

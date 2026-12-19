@@ -8,14 +8,15 @@
 use loom_contract::{ExposeError, RemoteExposure};
 use serde_json::Value;
 use std::io::Read;
-use std::process::{Command, Output, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type Error = ExposeError<String>;
 
 /// Runs the `tailscale` CLI. Replaced in tests.
-pub type Runner = fn(&[&str]) -> std::io::Result<Output>;
+type Runner = fn(&[&str]) -> std::io::Result<Output>;
 
 pub struct Tailscale {
     run: Runner,
@@ -30,55 +31,42 @@ impl Default for Tailscale {
 /// How long one CLI call may take before it is stopped.
 const LIMIT: Duration = Duration::from_secs(20);
 
+/// Where the installers put the CLI, tried when PATH has none: an app started before Tailscale
+/// was installed keeps its old PATH, and an app opened from the macOS Finder never gets the
+/// shell's.
+fn installed() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        let base = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
+        vec![Path::new(&base).join("Tailscale").join("tailscale.exe")]
+    } else if cfg!(target_os = "macos") {
+        ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"].map(PathBuf::from).into()
+    } else {
+        Vec::new()
+    }
+}
+
 /// Setting serve up can stop and wait for the tailnet's admin to allow it; status reads never do.
 fn may_ask_consent(args: &[&str]) -> bool {
     args.first() == Some(&"serve") && !args.contains(&"status")
 }
 
 /// The page the CLI asks the user to open to allow serving, if its output has one.
-pub fn consent_link(text: &str) -> Option<String> {
+fn consent_link(text: &str) -> Option<String> {
     let start = text.find("https://login.tailscale.com/")?;
     let link: String = text[start..].chars().take_while(|c| !c.is_whitespace()).collect();
     Some(link.trim_end_matches(['.', ',', ')']).to_owned())
 }
 
-/// Where the installer puts the CLI, for when PATH does not have it yet (an app started before
-/// Tailscale was installed keeps its old PATH).
-fn installed_cli() -> Option<std::path::PathBuf> {
-    #[cfg(windows)]
-    {
-        let base = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
-        let path = std::path::Path::new(&base).join("Tailscale").join("tailscale.exe");
-        return path.is_file().then_some(path);
-    }
-    #[allow(unreachable_code)]
-    None
+/// What a pipe has said so far, read on its own thread so the caller can look while it runs.
+struct Captured {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    reader: Option<std::thread::JoinHandle<()>>,
 }
 
-/// Runs the CLI with a time limit. A call that stops to ask for consent is ended as soon as its
-/// link shows: it would otherwise wait until someone allows it in a browser.
-fn run_cli(args: &[&str]) -> std::io::Result<Output> {
-    let start = |program: &std::ffi::OsStr| {
-        let mut cmd = Command::new(program);
-        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        cmd.spawn()
-    };
-    let mut child = match start("tailscale".as_ref()) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match installed_cli() {
-            Some(path) => start(path.as_os_str())?,
-            None => return Err(e),
-        },
-        other => other?,
-    };
-    let collect = |pipe: Option<Box<dyn Read + Send>>| {
-        let buffer = Arc::new(Mutex::new(Vec::new()));
-        let sink = buffer.clone();
+impl Captured {
+    fn start(pipe: Option<impl Read + Send + 'static>) -> Self {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let sink = bytes.clone();
         let reader = std::thread::spawn(move || {
             let Some(mut pipe) = pipe else { return };
             let mut chunk = [0u8; 4096];
@@ -86,20 +74,58 @@ fn run_cli(args: &[&str]) -> std::io::Result<Output> {
                 sink.lock().unwrap_or_else(|p| p.into_inner()).extend_from_slice(&chunk[..n]);
             }
         });
-        (buffer, reader)
+        Captured { bytes, reader: Some(reader) }
+    }
+
+    /// Waits until the pipe closes, so nothing it said is missed.
+    fn finish(&mut self) {
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes.lock().unwrap_or_else(|p| p.into_inner())).into_owned()
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut *self.bytes.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+}
+
+fn spawn(program: &std::ffi::OsStr, args: &[&str]) -> std::io::Result<Child> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.spawn()
+}
+
+/// Runs the CLI with a time limit. A call that stops to ask for consent is ended as soon as its
+/// link shows: it would otherwise wait until someone allows it in a browser.
+fn run_cli(args: &[&str]) -> std::io::Result<Output> {
+    let mut child = match spawn("tailscale".as_ref(), args) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let installed = installed().into_iter().find(|path| path.is_file()).ok_or(e)?;
+            spawn(installed.as_os_str(), args)?
+        }
+        other => other?,
     };
-    let (out, out_reader) = collect(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let (err, err_reader) = collect(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let text = |b: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&b.lock().unwrap_or_else(|p| p.into_inner())).into_owned();
+    let mut out = Captured::start(child.stdout.take());
+    let mut err = Captured::start(child.stderr.take());
     let deadline = Instant::now() + LIMIT;
     let watch = may_ask_consent(args);
-    let take = |b: &Arc<Mutex<Vec<u8>>>| std::mem::take(&mut *b.lock().unwrap_or_else(|p| p.into_inner()));
     let status = loop {
         if let Some(status) = child.try_wait()? {
-            let _ = (out_reader.join(), err_reader.join());
+            out.finish();
+            err.finish();
             break status;
         }
-        if watch && consent_link(&(text(&out) + &text(&err))).is_some() {
+        if watch && consent_link(&(out.text() + &err.text())).is_some() {
             // What it printed is enough; a process it started may still hold the pipes open,
             // so the readers are left to finish on their own.
             let _ = child.kill();
@@ -112,14 +138,10 @@ fn run_cli(args: &[&str]) -> std::io::Result<Output> {
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    Ok(Output { status, stdout: take(&out), stderr: take(&err) })
+    Ok(Output { status, stdout: out.take(), stderr: err.take() })
 }
 
 impl Tailscale {
-    pub fn with_runner(run: Runner) -> Self {
-        Tailscale { run }
-    }
-
     fn call(&self, args: &[&str]) -> Result<String, Error> {
         let output = (self.run)(args).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => ExposeError::Missing,
@@ -152,8 +174,9 @@ impl Tailscale {
     }
 }
 
-/// This computer's tailnet host name, when Tailscale runs and the tailnet has HTTPS.
-pub fn host_of(status: &Value) -> Result<String, Error> {
+/// This computer's tailnet host name, when Tailscale runs and the tailnet has HTTPS: MagicDNS
+/// names it with a trailing dot and any case; the contract's form is lowercase without the dot.
+fn host_of(status: &Value) -> Result<String, Error> {
     if status.get("BackendState").and_then(Value::as_str) != Some("Running") {
         return Err(ExposeError::Stopped);
     }
@@ -170,7 +193,7 @@ pub fn host_of(status: &Value) -> Result<String, Error> {
 
 /// What is on HTTPS 443 of this host now.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Slot {
+enum Slot {
     Free,
     /// Exactly our proxy to `port` at `/`.
     Ours,
@@ -183,7 +206,7 @@ fn target(port: u16) -> [String; 2] {
 }
 
 /// Reads `tailscale serve status --json` for `host:443`.
-pub fn slot(config: &Value, host: &str, port: u16) -> Slot {
+fn slot(config: &Value, host: &str, port: u16) -> Slot {
     let key = format!("{host}:443");
     let funnel = config.get("AllowFunnel").and_then(|f| {
         f.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).map(|(_, v)| v.as_bool() == Some(true))

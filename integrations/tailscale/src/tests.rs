@@ -68,7 +68,7 @@ fn fake(args: &[&str]) -> std::io::Result<Output> {
 
 #[test]
 fn expose_sets_once_and_withdraw_removes_only_ours() {
-    let ts = Tailscale::with_runner(fake);
+    let ts = Tailscale { run: fake };
     *SERVE.lock().unwrap() = String::new();
     assert_eq!(ts.expose(8080).unwrap(), HOST);
     assert_eq!(ts.expose(8080).unwrap(), HOST);
@@ -84,7 +84,7 @@ fn expose_sets_once_and_withdraw_removes_only_ours() {
 
 #[test]
 fn missing_cli() {
-    let ts = Tailscale::with_runner(|_| Err(std::io::Error::from(std::io::ErrorKind::NotFound)));
+    let ts = Tailscale { run: |_| Err(std::io::Error::from(std::io::ErrorKind::NotFound)) };
     assert_eq!(ts.expose(1), Err(ExposeError::Missing));
 }
 
@@ -102,7 +102,7 @@ fn asks_consent(args: &[&str]) -> std::io::Result<Output> {
 fn a_serve_that_asks_for_consent_returns_the_link() {
     assert_eq!(consent_link(ASKS).as_deref(), Some("https://login.tailscale.com/f/serve?node=nAbC123"));
     assert_eq!(consent_link("nothing here"), None);
-    let tailscale = Tailscale::with_runner(asks_consent);
+    let tailscale = Tailscale { run: asks_consent };
     assert_eq!(tailscale.expose(8080), Err(ExposeError::Consent("https://login.tailscale.com/f/serve?node=nAbC123".into())));
 }
 
@@ -112,7 +112,7 @@ fn status_reads_are_not_taken_for_consent() {
     fn signed_out(_: &[&str]) -> std::io::Result<Output> {
         ok(r#"{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/xyz"}"#)
     }
-    assert_eq!(Tailscale::with_runner(signed_out).expose(8080), Err(ExposeError::Stopped));
+    assert_eq!(Tailscale { run: signed_out }.expose(8080), Err(ExposeError::Stopped));
 }
 
 /// The real runner against a stand-in `tailscale` that prints a consent link and then hangs.
