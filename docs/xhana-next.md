@@ -14,7 +14,7 @@
 | 명령 | `peers`·`request`·`respond`·`peek`·`open`·`close`·`compact`·`resume` | `agent_session/src/talk.rs`, `app/host/src/xhana.rs` |
 | 재개 예약 | `xhana resume`(UI 자동 재개도 같음): 멈춘 좌석을 한도 해제 시각(또는 N분 뒤)에 **깨우기만** 한다. 멈춘 프롬프트는 이미 대화에 있으므로 `WAKE` 한 줄(출처 `resume`)만 넣는다. 메모리, 세션당 하나 | `Sessions::schedule_retry` |
 | 중단 보고 | 워커 좌석이 멈추면 루트 큐에 `[xhana notice]` 즉시 | `Shared::report_stop` |
-| 관계표 | `published/<key>/xhana.json`: 역할 → {상대 역할: 워커 쌍 왕복 한도} | `skill_bake/src/wiring.rs`, 계약 `Wiring` |
+| 관계표 | 룸 통과본에서 굽는 배선(`SeatLoom::wiring`): 역할 → {상대 역할: 워커 쌍 왕복 한도} | `skill_bake/src/wiring.rs`, 계약 `Wiring` |
 | 알림 | Web Push 파이프라인. `Note::{Test, QuotaReset, TaskComplete, Waiting}`, 페이로드는 코드만(`{"kind": …}`), 문구는 `public/sw.js`. 턴 종료는 세션 사실 `TurnDone{role_notify}`(좌석 역할의 `notifyDone`, 좌석 없으면 없음)로 app이 `push`에 잇고 push가 판단한다 | `modules/push`, `core/policy`, `SessionFact` |
 
 ---

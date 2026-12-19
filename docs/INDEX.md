@@ -5,7 +5,7 @@
 /app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, capabilities, icons), build.rs가 `xhana`를 소스에서 빌드해 `app/binaries/xhana-<타깃 트리플>`로 넘김(`bundle.externalBin`)
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, src/xhana.rs 에이전트용 `xhana` 명령 배선, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /app/xhana : 에이전트가 셸에서 실행하는 `xhana` CLI(계약 명령 표로 인자 해석 → 호스트 호출 1회 → 출력). Tauri 사이드카로 번들
-/core/contract : FileProbe와 BundleFile 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 좌석 자리 SeatPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
+/core/contract : FileProbe 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 좌석 자리 SeatPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
 /core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 토큰 인증·철회(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
@@ -25,7 +25,7 @@
 /modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
-/integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, `.loom` YAML 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체, src/bundle.rs의 폴더 선택과 새 파일 쓰기
+/integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, `.loom` YAML 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
 /modules/skill_bake : 문서 굽기(lib.rs 진입 → src/slots.rs 슬롯 항목 수집 → src/render.rs Markdown 작성), src/model.rs 그래프 데이터, src/communication.rs 연결별 언어·포맷·보내는 메시지, src/instructions.rs 지시 사항, src/phrases.rs 지시 문구, src/seed.rs 블록 시드·로케일, src/output.rs 결과·이슈, src/project_file.rs 프로젝트 파일 데이터 및 참조 검사, src/loom_sections.rs `.loom` 세 구역(정의·좌표, 연결·쌓기, 노드) 변환, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 좌석이 읽는 통과본·역할별 읽기 범위·배선·바뀐 문서, default.<언어>.loom 기본 파이프라인, src/graph.rs 그래프 규칙, src/external.rs 드롭 분류와 경로 재사용, src/tests.rs 변환 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
@@ -55,7 +55,7 @@
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
-    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, bundle.ts, external.ts, files.ts)
+    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)
