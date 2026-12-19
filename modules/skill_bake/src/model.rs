@@ -1,5 +1,6 @@
-//! The pipeline graph as the editor sends it: nodes, edges, scripts and the model catalog, and the
-//! lookups every part of baking shares.
+//! The pipeline graph as the editor sends it: nodes, edges and scripts, and the lookups every part
+//! of baking shares.
+use loom_contract::RoleModel;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -39,6 +40,11 @@ impl Words {
     /// What bakes: the English translation where there is one, else the text itself.
     pub fn baked(&self) -> &str {
         self.en.as_deref().filter(|en| !en.trim().is_empty()).unwrap_or(&self.text)
+    }
+
+    /// What the user reads: the text as they wrote it.
+    pub(crate) fn written(&self) -> &str {
+        &self.text
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -93,8 +99,6 @@ pub struct Project {
     pub(crate) edges: Vec<Edge>,
     #[serde(default)]
     pub(crate) scripts: Vec<Script>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) catalog: Vec<Provider>,
 }
 
 impl Project {
@@ -111,78 +115,28 @@ impl Project {
     pub(crate) fn docked_models<'a>(&'a self, role: &'a Node) -> impl Iterator<Item = &'a Node> + 'a {
         self.children(role, "Model").filter(move |_| role.kind == "Role")
     }
-}
 
-#[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct Provider {
-    name: String,
-    models: Vec<CatalogModel>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-struct CatalogModel {
-    name: String,
-    #[serde(default)]
-    efforts: Vec<Effort>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    when: Option<String>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-struct Effort {
-    name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    when: Option<String>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct Choice {
-    provider: String,
-    model: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    effort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    when: Option<String>,
-    /// Unchecked: the note is kept but the model is not offered.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) off: bool,
-}
-
-impl Choice {
-    /// The model a new chat may start with: checked, and naming both its agent and its model.
-    pub(crate) fn offered(&self) -> Option<crate::chat::RoleModel> {
-        (!self.off && !self.provider.is_empty() && !self.model.is_empty()).then(|| crate::chat::RoleModel {
-            provider: self.provider.clone(),
-            model: self.model.clone(),
-            effort: self.effort.clone().unwrap_or_default(),
-            when: self.when.clone(),
-        })
+    /// The models checked for a role, each with its memo as `face` reads it: the user's text where the
+    /// user reads it, `Words::baked` in the documents an agent reads.
+    pub(crate) fn checked(&self, role: &Node, face: fn(&Words) -> &str) -> Vec<RoleModel<String>> {
+        self.docked_models(role)
+            .flat_map(|n| &n.models)
+            .map(|m| RoleModel {
+                key: m.key.trim().to_owned(),
+                when: Some(face(&m.when).trim()).filter(|w| !w.is_empty()).map(str::to_owned),
+            })
+            .collect()
     }
+}
 
-    pub(crate) fn name(&self) -> String {
-        [Some(&self.provider), Some(&self.model), self.effort.as_ref()]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join("/")
-    }
-
-    /// A note written on the choice wins; otherwise the catalog's note for that effort or model.
-    pub(crate) fn when<'a>(&'a self, catalog: &'a [Provider]) -> Option<&'a str> {
-        let note = |s: &'a Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        note(&self.when).or_else(|| {
-            let model = catalog
-                .iter()
-                .find(|p| p.name == self.provider)?
-                .models
-                .iter()
-                .find(|m| m.name == self.model)?;
-            let effort = self.effort.as_ref().and_then(|e| model.efforts.iter().find(|x| &x.name == e));
-            effort.and_then(|e| note(&e.when)).or_else(|| note(&model.when))
-        })
-    }
+/// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or
+/// `agent/model`), and the user's memo on when that role uses it.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ModelEntry {
+    pub(crate) key: String,
+    #[serde(default, skip_serializing_if = "Words::is_empty")]
+    pub(crate) when: Words,
 }
 
 /// A node as the editor and the host pass it, and the one list of its fields: the `.loom` file writes
@@ -198,12 +152,8 @@ pub(crate) struct Node {
     pub(crate) key: String,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub(crate) description: Words,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) yaml: bool,
     #[serde(default)]
     pub(crate) path: PathBuf,
-    #[serde(default)]
-    pub(crate) model: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
     #[serde(default)]
@@ -211,8 +161,9 @@ pub(crate) struct Node {
     /// Child node IDs in display order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) docked: Vec<String>,
+    /// Model only: the models checked for the role it is stacked on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) choices: Vec<Choice>,
+    pub(crate) models: Vec<ModelEntry>,
     /// Role only: turnarounds two worker seats of this role get (`ROUND_TRIPS` when unset).
     #[serde(rename = "peerRoundTrips", default, skip_serializing_if = "Option::is_none")]
     pub(crate) peer_round_trips: Option<u8>,
@@ -241,15 +192,18 @@ impl Node {
 
     /// Every field the user writes, by where it is, so a check can name the one that breaks.
     pub(crate) fn words(&self) -> impl Iterator<Item = (&str, &Words)> {
-        [("name", &self.name), ("description", &self.description)].into_iter().chain(self.blocks.iter().map(|b| match b {
-            Block::Text { id, body, .. } => (id.as_str(), body),
-            Block::Auto { id, description, .. } => (id.as_str(), description),
-        }))
+        [("name", &self.name), ("description", &self.description)]
+            .into_iter()
+            .chain(self.blocks.iter().map(|b| match b {
+                Block::Text { id, body, .. } => (id.as_str(), body),
+                Block::Auto { id, description, .. } => (id.as_str(), description),
+            }))
+            .chain(self.models.iter().map(|m| (m.key.as_str(), &m.when)))
     }
 
-    /// Whether the node bakes as YAML: marked so, or its path says so.
+    /// Whether the node bakes as YAML: the entry always does, any other node when its path says so.
     pub(crate) fn is_yaml(&self) -> bool {
-        self.yaml
+        self.kind == "Entry"
             || self
                 .path
                 .extension()
@@ -271,7 +225,7 @@ impl Node {
 }
 
 pub(crate) fn is_skill(kind: &str) -> bool {
-    matches!(kind, "Shared" | "Skill" | "SharedSkill")
+    matches!(kind, "Skill" | "SharedSkill")
 }
 
 #[derive(Clone, Deserialize, Serialize)]

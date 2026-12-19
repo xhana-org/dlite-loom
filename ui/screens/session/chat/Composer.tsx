@@ -9,10 +9,10 @@ import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
-import { forget, refreshOptions, registry } from "../state/agentRegistry";
+import { forget, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
 import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
-import { choiceName, ModelPicker, optionOf, type Picked } from "./ModelPicker";
+import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
 import { StartPanel } from "./StartPanel";
 import * as css from "./Composer.css";
 
@@ -200,6 +200,7 @@ export function Composer() {
   return <>
     <ModelPicker agents={chat.agents()} options={optionsOf} picked={starting()}
       disabled={chat.starting()} anchor={chat.anchor} bind={open => { openStart = open; }}
+      marks={new Map(chat.roles().find(r => r.key === chat.role())?.models.map(m => [m.key, m.when ?? ""]))}
       pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }}
       remove={forgetChoice}
       refresh={agent => refreshOptions(agent, chat.directory())} />

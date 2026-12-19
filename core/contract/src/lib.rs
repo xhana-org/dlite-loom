@@ -13,13 +13,28 @@ pub struct BundleFile<P, B> {
 /// [`WIRING_FILE`]. `Peers` maps each role key to the roles its seats may talk to, each with
 /// how many times two worker seats may turn the exchange around before a user writes again.
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
-/// keys whose seats notify the user when a turn ends (`notifyDone`). Owner: `skill_bake`.
+/// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
+/// the models checked for it, as [`RoleModel`]s. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Wiring<Peers, Roles> {
+pub struct Wiring<Peers, Roles, Models> {
     pub peers: Peers,
     #[cfg_attr(feature = "serde", serde(default))]
     pub notify: Roles,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub models: Models,
+}
+
+/// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or
+/// `agent/model` for a model with no effort), and the user's memo on when that role uses it. The
+/// memo is a preference to weigh, not a rule; a key no agent offers any more stays as written.
+/// Owner: `skill_bake`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RoleModel<S> {
+    pub key: S,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub when: Option<S>,
 }
 
 /// The version of the host's message protocol (owner: `web_host`): a client on another one is
@@ -28,6 +43,32 @@ pub const HOST_PROTOCOL: u32 = 2;
 
 /// The file a preset's wiring is published as, in the folder of its skills.
 pub const WIRING_FILE: &str = "xhana.json";
+/// The file the entry node is published as, at the top of the folder of its skills. Owner: `skill_bake`.
+pub const ENTRY_FILE: &str = "SKILLs.yaml";
+/// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
+/// default loom's documents quote them, and a test in `skill_bake` holds the two together.
+pub mod head {
+    /// Opens the first prompt of each agent-side session of a seat, before the path of its
+    /// preset's entry.
+    pub const ENTRY_MARK: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
+    /// The brief's line with the seat's role key: `role: <key>`.
+    pub const ROLE: &str = "role";
+    /// The line with the seat's own address, in the brief and at the head of every letter.
+    pub const ADDRESS: &str = "Your address";
+    /// A letter's first line, `[xhana <kind>]`, names its kind.
+    pub const LETTER: &str = "xhana";
+    /// The kind of the host's letter that a worker seat stopped.
+    pub const NOTICE: &str = "notice";
+    /// A request's label for the seat that asked: answers go there.
+    pub const REPLY_TO: &str = "Reply to";
+    /// The label for the seat a response or a notice comes from.
+    pub const FROM: &str = "From";
+    /// An answer's label for the questionnaire it answers.
+    pub const QUESTION: &str = "Question";
+    /// The line that ends a letter's head.
+    pub const END: &str = "---";
+}
+
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
 pub const ROUND_TRIPS: u8 = 5;
 pub const MAX_ROUND_TRIPS: u8 = 100;
@@ -39,7 +80,6 @@ pub const MAX_ROUND_TRIPS: u8 = 100;
 pub enum DocKind {
     Entry,
     Role,
-    Agent,
     Skill,
     Docs,
     Script,
@@ -373,6 +413,8 @@ pub trait AgentRuntime {
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
+    /// Each agent whose adapter is installed on this computer, by key.
+    fn installed<F: FnMut(&str)>(&self, each: F);
 }
 
 /// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root
@@ -620,6 +662,12 @@ pub struct XhanaVerb {
     pub summary: &'static str,
 }
 
+/// The environment a seat's adapter gets and its `xhana` reads: the session it acts as, the host to call
+/// and the `xhana` program itself. None holds TOKEN, KEY or SECRET: agents' shells drop such names.
+pub const XHANA_SESSION: &str = "XHANA_SESSION";
+pub const XHANA_HOST: &str = "XHANA_HOST";
+pub const XHANA_BIN: &str = "XHANA_BIN";
+
 const fn arg(form: ArgForm, key: &'static str, required: bool) -> XhanaArg {
     XhanaArg { form, key, required }
 }
@@ -658,13 +706,11 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_open",
         args: &[
             arg(ArgForm::Word, "role", true),
-            arg(ArgForm::Flag("--agent"), "agent", true),
             arg(ArgForm::Flag("--model"), "model", true),
-            arg(ArgForm::Flag("--effort"), "effort", false),
             arg(ArgForm::Flag("--branch"), "branch", false),
         ],
-        usage: "xhana open <role> --agent KEY --model ID [--effort ID] [--branch NAME]",
-        summary: "Starts a new seat of a role in your group, on a model listed for it; prints its address. With --branch it works in a worktree of that branch beside the repository (made if missing, from HEAD for a new branch).",
+        usage: "xhana open <role> --model AGENT/MODEL[/EFFORT] [--branch NAME]",
+        summary: "Starts a new seat of a role in your group on the model the key names (the agent, its model, and the effort when there is one); prints its address. With --branch it works in a worktree of that branch beside the repository (made if missing, from HEAD for a new branch).",
     },
     XhanaVerb {
         word: "close",
@@ -692,7 +738,7 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_ask_user",
         args: &[arg(ArgForm::Message, "text", true)],
         usage: "xhana askuser [JSON | -]",
-        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?). Does not wait; their answer comes later as a new message to you.",
+        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `question`, `direction`? and `suggestions`? (up to 8, each `label`, `detail`?), or `model`: {`role`, `pick`?} to have the user pick the model a role opens on, with your recommended key as `pick`; that step's answer is one model key. Does not wait; their answer comes later as a new message to you.",
     },
 ];
 

@@ -17,7 +17,7 @@ import { shown } from "../state/words";
 import { setting } from "../../../shared/state/settings";
 import { instructionLabel } from "../state/blocks";
 import * as css from "./Document.css";
-import { Catalog } from "./Catalog";
+import { RoleModels } from "./RoleModels";
 
 const slotLabels: Record<AutoSlot, string> = {
   roles: "역할 목록",
@@ -75,7 +75,7 @@ function Editor() {
   const blocks = createMemo<Block[]>(() => {
     const n = w.node;
     if (!n) return [];
-    return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind, !!n.yaml);
+    return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind);
   });
 
   /** Moves the block at `from` so it lands before the block now at `insertAt` (0…length). */
@@ -243,7 +243,7 @@ function Editor() {
             const def = () => {
               const n = w.node;
               if (!n) return undefined;
-              const d = w.shippedBlock(n.id, block.id, n.kind, !!n.yaml);
+              const d = w.shippedBlock(n.id, block.id, n.kind);
               return d?.kind === "auto" ? d : undefined;
             };
             const lead = () => words().slotDescriptions[block.slot] ?? "";
@@ -345,6 +345,6 @@ function DocsReference() {
 export function Document() {
   return <Show when={w.node?.id} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
     {(_id) => <Show when={w.node?.kind === "Model"} fallback={
-      <Show when={w.node?.kind === "Docs"} fallback={<Editor />}><DocsReference /></Show>}><Catalog /></Show>}
+      <Show when={w.node?.kind === "Docs"} fallback={<Editor />}><DocsReference /></Show>}><RoleModels /></Show>}
   </Show>;
 }

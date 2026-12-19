@@ -128,7 +128,6 @@ edges:
     host: "worker"
 nodes:
   entry:
-    yaml: true
     path: "SKILLs.yaml"
     blocks:
     - kind: "text"
@@ -457,18 +456,14 @@ nodes:
       body:
         text: |
           xhana open <role>
-            --agent: 에이전트 키 (필수)
-            --model: 모델 id (필수)
-            --effort: 추론 강도
+            --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
             --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
-          새 워커의 주소를 출력한다. 에이전트·모델·강도는 사용자가 승인한 것만 쓴다.
+          새 워커의 주소를 출력한다. 모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
         en: |
           xhana open <role>
-            --agent: agent key (required)
-            --model: model id (required)
-            --effort: reasoning effort
+            --model: model key `agent/model/effort`, or `agent/model` for a model with no effort (required)
             --branch: work in a worktree of this branch beside the repository; made if missing, from HEAD for a new branch
-          Prints the new worker's address. Use only the agent, model and effort the user approved.
+          Prints the new worker's address. Use only a model key the user gave as the answer to an askuser model question.
   xhana-request:
     description:
       text: "xhana로 작업이나 질문을 보내는 방법입니다."
@@ -550,12 +545,14 @@ nodes:
           JSON 하나가 질문지 하나다:
           {"title": "...", "steps": [{"question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
           `title`, `direction`, `suggestions`, `detail`은 생략할 수 있다. 단계는 8개까지, 단계마다 제안은 8개까지다.
+          역할이 쓸 모델을 묻는 단계는 `suggestions` 대신 `"model": {"role": "<역할 키>", "pick": "<추천 모델 키>"}`를 쓴다. 사용자는 모든 모델 중에서 고르고, 그 단계의 답은 모델 키 하나다.
           답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
         en: |
           xhana askuser [json | -]
           The JSON is one questionnaire:
           {"title": "...", "steps": [{"question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
           `title`, `direction`, `suggestions` and `detail` are optional; up to 8 steps, and up to 8 suggestions a step.
+          A step asking which model a role opens on writes `"model": {"role": "<role key>", "pick": "<recommended model key>"}` in place of `suggestions`. The user picks from every model, and that step's answer is one model key.
           It does not wait: the user's answer comes later as a new message.
     - kind: "text"
       id: "rules"
@@ -622,56 +619,32 @@ nodes:
           - When it stopped at a usage limit, schedule the resume and tell the user when it resumes.
           - When it stopped for another reason, do not schedule; report the notice and what you saw to the user.
   models:
-    choices:
-    - provider: "antigravity"
-      model: "gemini-4-neon"
-      effort: "high"
-    - provider: "antigravity"
-      model: "gemini-4-hydrogen"
-      effort: "high"
-    - provider: "antigravity"
-      model: "gemini-4-carbon"
-      effort: "high"
-    - provider: "claude"
-      model: "opus"
-      effort: "high"
-    - provider: "claude"
-      model: "opus"
-      effort: "medium"
-    - provider: "codex"
-      model: "gpt-6.2-sol"
-      effort: "high"
-    - provider: "codex"
-      model: "gpt-6.2-sol"
-      effort: "medium"
-catalog:
-- name: "antigravity"
-  models:
-  - name: "gemini-4-neon"
-    efforts:
-    - name: "high"
-      when: "Wide exploration, investigating agent drift and correcting it when the path is short, finding needless complexity"
-  - name: "gemini-4-hydrogen"
-    efforts:
-    - name: "high"
-      when: "Simple research, local fixes with no ripple, tidying and compressing documents, summing up measurements and what is left"
-  - name: "gemini-4-carbon"
-    efforts:
-    - name: "high"
-      when: "Local direct implementation and debugging that need no continuous knowledge across the context window"
-- name: "claude"
-  models:
-  - name: "opus"
-    efforts:
-    - name: "high"
-      when: "Main coder: mathematical model design, general implementation, refining the whole architecture and structure, large code changes such as refactoring"
-    - name: "medium"
-      when: "Wide exploration, investigating and refining agent drift, finding and removing needless complexity"
-- name: "codex"
-  models:
-  - name: "gpt-6.2-sol"
-    efforts:
-    - name: "high"
-      when: "Sharp pinpoint search, ideas and review, research into concise general mathematical methods, finding latent defects and counterexamples, mathematical refinement"
-    - name: "medium"
-      when: "Wide exploration, finding mathematical contradictions between agents, finding needless complexity"
+    models:
+    - key: "antigravity/gemini-4-neon/high"
+      when:
+        text: "넓은 탐색, 에이전트가 빗나간 지점을 조사하고 경로가 짧으면 바로잡기, 불필요한 복잡도 찾기"
+        en: "Wide exploration, investigating agent drift and correcting it when the path is short, finding needless complexity"
+    - key: "antigravity/gemini-4-hydrogen/high"
+      when:
+        text: "간단한 조사, 파급 없는 국소 수정, 문서 정리와 압축, 측정값과 남은 일 정리"
+        en: "Simple research, local fixes with no ripple, tidying and compressing documents, summing up measurements and what is left"
+    - key: "antigravity/gemini-4-carbon/high"
+      when:
+        text: "컨텍스트 창을 넘는 연속 지식이 필요 없는 국소 직접 구현과 디버깅"
+        en: "Local direct implementation and debugging that need no continuous knowledge across the context window"
+    - key: "claude/opus/high"
+      when:
+        text: "주력 코더: 수학 모델 설계, 일반 구현, 전체 아키텍처와 구조 정련, 리팩터링 같은 큰 코드 변경"
+        en: "Main coder: mathematical model design, general implementation, refining the whole architecture and structure, large code changes such as refactoring"
+    - key: "claude/opus/medium"
+      when:
+        text: "넓은 탐색, 에이전트가 빗나간 지점의 조사와 정련, 불필요한 복잡도를 찾아 없애기"
+        en: "Wide exploration, investigating and refining agent drift, finding and removing needless complexity"
+    - key: "codex/gpt-6.2-sol/high"
+      when:
+        text: "날카로운 핀포인트 탐색, 아이디어와 리뷰, 간결하고 일반적인 수학적 방법 연구, 잠재 결함과 반례 찾기, 수학적 정련"
+        en: "Sharp pinpoint search, ideas and review, research into concise general mathematical methods, finding latent defects and counterexamples, mathematical refinement"
+    - key: "codex/gpt-6.2-sol/medium"
+      when:
+        text: "넓은 탐색, 에이전트 사이의 수학적 모순 찾기, 불필요한 복잡도 찾기"
+        en: "Wide exploration, finding mathematical contradictions between agents, finding needless complexity"

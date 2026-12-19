@@ -83,10 +83,8 @@ export const tile = recipe({
     kind: {
       Entry: { selectors: { [`${grid} > &`]: { color: color.accent } } },
       Role: { selectors: { [`${grid} > &`]: { color: color.accent } } },
-      Agent: { selectors: { [`${grid} > &`]: { color: color.violet } } },
       Skill: { selectors: { [`${grid} > &`]: { color: color.gold } } },
       SharedSkill: { selectors: { [`${grid} > &`]: { color: color.accent } } },
-      Shared: { selectors: { [`${grid} > &`]: { color: color.gold } } },
       Script: { selectors: { [`${grid} > &`]: { color: color.gold } } },
       Model: { selectors: { [`${grid} > &`]: { color: color.violet } } },
       Docs: { selectors: { [`${grid} > &`]: { color: color.mint } } },

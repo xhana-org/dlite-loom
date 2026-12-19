@@ -1,12 +1,14 @@
 //! Questions a seat's agent puts to the user (`xhana askuser`): a questionnaire in steps, each a
 //! question with the way the agent leans and choices it suggests. It is kept with the session
 //! until the user answers or declines it; the answer goes back as a letter that starts the
-//! agent's next turn. The agent never waits on it.
+//! agent's next turn. The agent never waits on it. A step may instead ask which model a role
+//! opens on: the user picks from every model the agents offer, with the role's checked models
+//! and the agent's recommendation marked, and the answer is one model key.
 
 use crate::entry::Origin;
 use crate::talk::Refusal;
 use crate::{Prompt, Sessions};
-use loom_contract::{AgentRuntime, SessionFact};
+use loom_contract::{AgentRuntime, RoleModel, SessionFact};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -42,6 +44,21 @@ pub struct Step {
     /// Answers it offers; the user may always write their own instead.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<Suggestion>,
+    /// The role whose model the user picks, in place of suggestions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelAsk>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelAsk {
+    pub role: String,
+    /// The key the agent recommends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<String>,
+    /// The models checked for the role, from its preset's wiring; filled by the session, never by the agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checked: Vec<RoleModel<String>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -52,13 +69,33 @@ pub struct Suggestion {
     pub detail: Option<String>,
 }
 
-/// What the agent writes: the questionnaire without its id.
+/// What the agent writes: the questionnaire without its id, and a model step without the checked models.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Written {
     #[serde(default)]
     title: Option<String>,
-    steps: Vec<Step>,
+    steps: Vec<WrittenStep>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenStep {
+    question: String,
+    #[serde(default)]
+    direction: Option<String>,
+    #[serde(default)]
+    suggestions: Vec<Suggestion>,
+    #[serde(default)]
+    model: Option<WrittenModel>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenModel {
+    role: String,
+    #[serde(default)]
+    pick: Option<String>,
 }
 
 fn fits(text: &str, max: usize) -> bool {
@@ -79,6 +116,7 @@ pub(crate) fn read(text: &str) -> Option<(Option<String>, Vec<Step>)> {
         question: s.question.trim().to_owned(),
         direction: trim(s.direction),
         suggestions: s.suggestions.into_iter().map(|c| Suggestion { label: c.label.trim().to_owned(), detail: trim(c.detail) }).collect(),
+        model: s.model.map(|m| ModelAsk { role: m.role.trim().to_owned(), pick: trim(m.pick), checked: Vec::new() }),
     }).collect();
     let ok = fits_opt(&title, TITLE)
         && (1..=MAX_STEPS).contains(&steps.len())
@@ -87,6 +125,7 @@ pub(crate) fn read(text: &str) -> Option<(Option<String>, Vec<Step>)> {
                 && fits_opt(&s.direction, QUESTION)
                 && s.suggestions.len() <= MAX_SUGGESTIONS
                 && s.suggestions.iter().all(|c| fits(&c.label, LABEL) && fits_opt(&c.detail, DETAIL))
+                && s.model.as_ref().is_none_or(|m| s.suggestions.is_empty() && fits(&m.role, LABEL) && fits_opt(&m.pick, LABEL))
         });
     ok.then_some((title, steps))
 }
@@ -109,7 +148,10 @@ where
     /// first one waiting is heard as [`SessionFact::WaitingOnUser`].
     pub fn ask_user(&self, tab: &str, text: &str) -> Result<String, Refusal> {
         let shared = self.get(tab).ok_or("NO_SEAT")?;
-        let (title, steps) = read(text).ok_or("ARGS")?;
+        let (title, mut steps) = read(text).ok_or("ARGS")?;
+        for ask in steps.iter_mut().filter_map(|s| s.model.as_mut()) {
+            ask.checked = self.role_models(tab, &ask.role)?;
+        }
         let (id, first) = {
             let mut inner = shared.lock();
             if inner.meta.seat.is_none() {

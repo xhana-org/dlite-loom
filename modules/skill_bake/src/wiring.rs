@@ -1,12 +1,14 @@
 //! The wiring a preset publishes for its seated agents: each role, the roles it talks to over the
 //! graph's communicating edges and itself, the turnarounds worker seats get on each pair, and the
-//! roles whose seats notify the user when a turn ends. A role can open exactly the roles it is wired to.
-use crate::model::{Edge, Node, Project};
-use loom_contract::{ROUND_TRIPS, Wiring};
+//! roles whose seats notify the user when a turn ends, and the models checked for each role. A role
+//! can open exactly the roles it is wired to.
+use crate::model::{Edge, Node, Project, Words};
+use loom_contract::{ROUND_TRIPS, RoleModel, Wiring};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 pub type Roles = BTreeSet<String>;
+pub type Models = BTreeMap<String, Vec<RoleModel<String>>>;
 
 /// Each communicating edge between two roles, with its two ends.
 fn role_pairs(p: &Project) -> impl Iterator<Item = (&Edge, &Node, &Node)> {
@@ -29,11 +31,16 @@ pub(crate) fn openable<'a>(p: &'a Project, role: &'a Node) -> Vec<&'a Node> {
     open
 }
 
-pub(crate) fn wiring(p: &Project) -> Wiring<Peers, Roles> {
+pub(crate) fn wiring(p: &Project) -> Wiring<Peers, Roles, Models> {
     let mut peers = Peers::new();
     let mut notify = Roles::new();
+    let mut models = Models::new();
     for role in p.nodes.iter().filter(|n| n.kind == "Role") {
         let key = role.role_key().to_owned();
+        let checked = p.checked(role, Words::written);
+        if !checked.is_empty() {
+            models.entry(key.clone()).or_insert(checked);
+        }
         if role.notify_done {
             notify.insert(key.clone());
         }
@@ -44,5 +51,5 @@ pub(crate) fn wiring(p: &Project) -> Wiring<Peers, Roles> {
         peers.entry(a.role_key().to_owned()).or_default().insert(b.role_key().to_owned(), turns);
         peers.entry(b.role_key().to_owned()).or_default().insert(a.role_key().to_owned(), turns);
     }
-    Wiring { peers, notify }
+    Wiring { peers, notify, models }
 }

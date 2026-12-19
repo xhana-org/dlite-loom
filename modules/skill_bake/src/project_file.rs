@@ -89,8 +89,8 @@ impl Document {
             if !unique(&n.id) {
                 return Err(invalid("ID", at()));
             }
-            if (n.yaml && n.kind != "Entry")
-                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Agent" | "Shared" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs")
+            if (n.kind == "Entry" && n.path != std::path::Path::new(loom_contract::ENTRY_FILE))
+                || !matches!(n.kind.as_str(), "Entry" | "Role" | "Skill" | "SharedSkill" | "Model" | "Script" | "Docs")
             {
                 return Err(invalid("FORMAT", at()));
             }
@@ -100,6 +100,13 @@ impl Document {
             // The text is the truth; an English translation of nothing has nothing to translate.
             if let Some((field, _)) = n.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
                 return Err(invalid("FORMAT", format!("{} · {field}", at())));
+            }
+            // Only a model node lists models, each once, by a key the model dialog could show.
+            let mut keys = HashSet::new();
+            if let Some(m) = n.models.iter().find(|m| {
+                n.kind != "Model" || !m.key.contains('/') || m.key.contains(char::is_whitespace) || !keys.insert(m.key.as_str())
+            }) {
+                return Err(invalid("FORMAT", format!("{} · {}", at(), m.key)));
             }
             // A node without a place is laid out by the editor.
             if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {

@@ -2,7 +2,7 @@
 //! own settings. Nothing here decides how an entry is written; `render` does.
 use crate::communication::{message_format, message_language};
 use crate::instructions::{Instruction, instructions};
-use crate::model::{Node, Project, is_skill};
+use crate::model::{Node, Project, Words, is_skill};
 use crate::output::Output;
 use std::collections::HashSet;
 use std::path::{Component, Path};
@@ -21,11 +21,6 @@ impl PeerName {
     }
 }
 
-pub(crate) struct ModelPick {
-    pub(crate) name: String,
-    pub(crate) when: Option<String>,
-}
-
 pub(crate) enum Entry {
     /// A role this node can hand work to, listed under the key it is addressed by.
     Role { key: String, name: String, description: String, path: String },
@@ -34,7 +29,7 @@ pub(crate) enum Entry {
     /// A peer this node talks to, with the language and format it writes to that peer in.
     Peer { peer: PeerName, path: String, description: String, lang: String, format: String },
     /// The models a role this node can open runs on.
-    Models { peer: PeerName, picks: Vec<ModelPick> },
+    Models { peer: PeerName, picks: Vec<loom_contract::RoleModel<String>> },
     Instruction(String),
 }
 
@@ -163,17 +158,10 @@ fn role(target: &Node, path: String, seen: &mut HashSet<String>) -> Option<Entry
     })
 }
 
-/// The models a role offers as one entry, opening the first model node; `None` when it offers none.
+/// The models checked for a role as one entry, opening the first model node; `None` when it has none.
 fn models(p: &Project, peer: &Node) -> Option<Listed> {
-    let offered: Vec<_> = p
-        .docked_models(peer)
-        .flat_map(|n| n.choices.iter().filter(|c| !c.off).map(move |c| (n, c)))
-        .collect();
-    let (first, _) = offered.first()?;
-    let picks = offered
-        .iter()
-        .map(|(_, c)| ModelPick { name: c.name(), when: c.when(&p.catalog).map(str::to_owned) })
-        .collect();
+    let first = p.docked_models(peer).find(|n| !n.models.is_empty())?;
+    let picks = p.checked(peer, Words::baked);
     Some(Listed { entry: Entry::Models { peer: PeerName::of(peer), picks }, target: Some(first.id.clone()), kind: None })
 }
 

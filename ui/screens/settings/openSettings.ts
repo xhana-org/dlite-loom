@@ -10,7 +10,7 @@ import {
   type InstallWay,
 } from "../../shared/platform/install";
 import type { AgentModes, AppInstallContext } from "../../shared/interactions/dialogs";
-import { ensureRegistry, registry } from "../session/state/agentRegistry";
+import { ensureRegistry, registry } from "../../shared/state/agentRegistry";
 import {
   pushSubscribed,
   pushSupport,

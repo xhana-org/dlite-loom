@@ -8,7 +8,6 @@ import { Scripts } from "./Scripts";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
-import { Models } from "./Models";
 import * as css from "./Inspector.css";
 
 const p = w.state.project;
@@ -132,7 +131,7 @@ export function Inspector(props:{collapse:()=>void}) {
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key === "Escape") { e.currentTarget.value = w.node?.name.text ?? ""; e.currentTarget.blur(); }
             }}/>
-          <Show when={w.node?.kind !== "Model" && w.node?.kind !== "Script" && w.node?.kind !== "Docs"}>
+          <Show when={w.node?.kind !== "Entry" && w.node?.kind !== "Model" && w.node?.kind !== "Script" && w.node?.kind !== "Docs"}>
             <span class={css.formatPicker}>
             <Dropdown data-dropdown="inline" aria-label="파일 형식"
               onChange={e => w.format(e.currentTarget.value as Format)}>
@@ -159,9 +158,8 @@ export function Inspector(props:{collapse:()=>void}) {
           when={w.edge}
           fallback={
             <>
-              <Show when={roleSelected() || w.node?.kind === "Agent"}>
-              <div class={css.section}>
-                <Show when={roleSelected()}>
+              <Show when={roleSelected()}>
+                <div class={css.section}>
                   <MessageSettings owner={w.node?.id ?? ""}/>
                   <PropertyField field={roundTripsField} hint="같은 역할끼리" value={String(w.node?.peerRoundTrips ?? ROUND_TRIPS)}
                     onChange={text => { const turns = parseRoundTrips(text); if (turns && w.node) w.roundTrips({ node: w.node.id }, turns); }}/>
@@ -169,19 +167,8 @@ export function Inspector(props:{collapse:()=>void}) {
                     <SlideToggle label="작업 완료 알림" options={NOTIFY_OPTIONS} value={w.node?.notifyDone ? "on" : "off"}
                       pick={value => w.notifyDone(value === "on")}/>
                   </label>
-                </Show>
-                <Show when={w.node?.kind === "Agent"}>
-                  <label>모델
-                    <Dropdown onChange={e => w.patch({model:e.currentTarget.value})}>
-                      <For each={p.catalog?.flatMap(provider => provider.models.map(model => model.name))}>
-                        {model => <option selected={model === w.node?.model}>{model}</option>}
-                      </For>
-                    </Dropdown>
-                  </label>
-                </Show>
-              </div>
+                </div>
               </Show>
-              <Show when={w.node?.kind === "Model"}><Models /></Show>
               <Show when={w.node?.kind !== "Docs"}><Stack/></Show>
             </>
           }

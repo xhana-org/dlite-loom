@@ -24,7 +24,7 @@ export type ToolContent =
   | { type:"content"; content:{ type:string; text?:string; [key:string]:unknown } }
   | { type:"diff"; path:string; oldText?:string|null; newText:string }
   | { type:"terminal"; terminalId:string };
-export type DocKind = "entry"|"role"|"agent"|"skill"|"docs"|"script"|"wiring";
+export type DocKind = "entry"|"role"|"skill"|"docs"|"script"|"wiring";
 export type ToolTarget =
   | { scope:"published_root"; preset:string }
   | { scope:"published_doc"; preset:string; doc_kind:DocKind; name:string; rel:string }
@@ -53,7 +53,10 @@ export type PermissionKind = "allow_once"|"allow_always"|"reject_once"|"reject_a
 export type PermissionAsk = { request:number; tool:ToolCall; choices:{ id:string; name:string; kind:PermissionKind }[] };
 /** Questions the agent put to the user (`xhana askuser`), in steps; the user may always write their own answer. */
 export type Questionnaire = { id:string; title?:string; steps:QuestionStep[] };
-export type QuestionStep = { question:string; direction?:string; suggestions?:{ label:string; detail?:string }[] };
+export type QuestionStep = { question:string; direction?:string; suggestions?:{ label:string; detail?:string }[]; model?:ModelAsk };
+/** A step that asks the model a role opens on: the agent's recommended key, and the keys the role checked with their notes.
+ * The answer is one model key, any the user picks. */
+export type ModelAsk = { role:string; pick?:string; checked?:{ key:string; when?:string }[] };
 /** Why the session failed. `missing`: its adapter is not installed. */
 export type AgentProblem =
   | "missing"
@@ -99,6 +102,10 @@ export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
 
 export const loadRegistry = () => call<Registry>("agent_registry");
+/** A model key as a seat would open on it, read by agent_session: no parts when the app does not run
+ * the agent or the model is empty; `offered` when the agent lists them as it last reported. */
+export type ModelKey = { key:string; agent?:string; model?:string; effort?:string; offered:boolean };
+export const modelKeys = (keys:string[]) => call<ModelKey[]>("model_keys",{keys});
 export const refreshAgentOptions = (agent?:string, directory?:string|null) =>
   call<Registry>("agent_refresh_options",{agent:agent||undefined,directory:directory??undefined});
 export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-registry-changed",changed);

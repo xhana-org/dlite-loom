@@ -1,7 +1,7 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { tint } from "../../../shared/tokens/color";
-import { responsive } from "../../../shared/tokens/responsive";
-import { vars } from "../../../shared/tokens/theme.css";
+import { tint } from "../tokens/color";
+import { responsive } from "../tokens/responsive";
+import { vars } from "../tokens/theme.css";
 
 const { color, font, radius, space, stroke, shadow, size, icon: iconSize, motion, container } = vars;
 /** The centre of the pane the picker opens over, set when it opens (ModelPicker.tsx). */
@@ -241,3 +241,42 @@ globalStyle(`${pane} [data-enter]`, {
   animation: `${enter} ${slide}`,
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
 });
+
+/** A leaf's memo, after its name. */
+export const memo = style({
+  flex: "0 1 auto",
+  maxWidth: "55%",
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  color: color.textMuted,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.normal,
+});
+/** A marked row (a pointed-out leaf, or a model with one) leads with an accent dot. */
+globalStyle(`${sheet} ${row}[data-marked] ${name}::before`, {
+  content: '""',
+  display: "inline-block",
+  width: size[1.5],
+  height: size[1.5],
+  marginInlineEnd: space[1.5],
+  verticalAlign: "middle",
+  borderRadius: radius.full,
+  background: color.accent,
+});
+/** A leaf's checkbox in check mode. */
+export const box = style({
+  flex: "none",
+  display: "grid",
+  placeItems: "center",
+  width: size[3.5],
+  height: size[3.5],
+  borderRadius: radius.sm,
+  border: `${stroke[1]} solid ${color.border}`,
+  color: color.bg,
+  selectors: { "[aria-checked=true] &": { background: color.accent, borderColor: color.accent } },
+});
+globalStyle(`${row}:not([role=checkbox]) ${box}`, { display: "none" });
+globalStyle(`${box} svg`, { width: "100%", height: "100%", strokeWidth: 3 });
+globalStyle(`${box}:not([aria-checked=true] *) svg`, { visibility: "hidden" });

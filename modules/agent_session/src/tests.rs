@@ -90,6 +90,8 @@ impl AgentRuntime for Fake {
     fn knows(&self, key: &str) -> bool {
         key != "unknown"
     }
+
+    fn installed<F: FnMut(&str)>(&self, _: F) {}
 }
 
 impl AgentHandle for FakeHandle {
@@ -811,7 +813,7 @@ async fn who_sent_a_prompt_stays_with_it_queued_sent_or_handed_back() {
 async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     let wiring = AppData(data.to_path_buf()).preset_published("default").join(loom_contract::WIRING_FILE);
     std::fs::create_dir_all(wiring.parent().unwrap()).unwrap();
-    std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5},"stray":{"stray":5}}}"#).unwrap();
+    std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5},"stray":{"stray":5}},"models":{"worker":[{"key":"claude/smart/high","when":"long work"},{"key":"claude/quick"}]}}"#).unwrap();
     let script = script(false);
     let s = sessions(&script, data);
     let seat = |role: &str, group: &str| Some(Seating { preset: "default".into(), role: role.into(), group: group.into() });
@@ -1087,25 +1089,39 @@ impl loom_contract::BranchWorktrees for Trees {
 async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     let data = folder("open-seat");
     let (script, s) = team(&data).await;
-    let ask = |role: &str, agent: &str, model: &str| OpenSeat { role: role.into(), agent: agent.into(), model: model.into(), effort: None, branch: None };
+    let ask = |role: &str, key: &str| OpenSeat { role: role.into(), model: key.into(), branch: None };
     // No places set: nowhere to put it.
-    assert_eq!(s.open_seat("w1", ask("worker", "claude", "smart")), Err(refused("FULL")));
+    assert_eq!(s.open_seat("w1", ask("worker", "claude/smart")), Err(refused("FULL")));
     let removed = Arc::default();
     s.set_places(Places { removed: Arc::clone(&removed), folder: Some(data.clone()), ..Places::default() });
-    assert_eq!(s.open_seat("w1", ask("stray", "claude", "smart")), Err(refused("UNWIRED")));
-    assert_eq!(s.open_seat("w1", ask("worker", "unknown", "smart")), Err(refused("ARGS")));
-    assert_eq!(s.open_seat("w1", ask("worker", "claude", " ")), Err(refused("ARGS")));
+    assert_eq!(s.open_seat("w1", ask("stray", "claude/smart")), Err(refused("UNWIRED")));
+    assert_eq!(s.open_seat("w1", ask("worker", "unknown/smart")), Err(refused("ARGS")));
+    assert_eq!(s.open_seat("w1", ask("worker", "claude/ ")), Err(refused("ARGS")));
+    assert_eq!(s.open_seat("w1", ask("worker", "claude")), Err(refused("ARGS")));
     // A branch's worktree that cannot be had takes the placed tab away again.
-    let on = |branch: &str| OpenSeat { branch: Some(branch.into()), ..ask("worker", "claude", "smart") };
+    let on = |branch: &str| OpenSeat { branch: Some(branch.into()), ..ask("worker", "claude/smart") };
     assert_eq!(s.open_seat("w1", on("x")), Err(refused("NO_GIT")));
     s.set_worktrees(Trees);
     assert_eq!(s.open_seat("w1", on("taken")), Err(Refusal { detail: Some("already checked out".into()), ..refused("GIT") }));
     assert_eq!(*lock(&removed), ["t1", "t2"]);
-    let opened = s.open_seat("w1", ask("worker", "claude", "smart")).unwrap();
+    // An agent that has reported no efforts yet takes the key's third part as the effort.
+    let opened = s.open_seat("w1", ask("worker", "claude/smart/high")).unwrap();
     assert_eq!(opened.role, "worker");
     assert_eq!(opened.address, address(&s, "t3"));
     assert_eq!(s.status("t3").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
     until("model", || script.log().iter().any(|l| l == "set model=smart")).await;
+    until("effort", || script.log().iter().any(|l| l.starts_with("set ") && l.ends_with("=high"))).await;
+    // The model dialog reads keys by the same rule, with whether the agent lists them as last reported.
+    let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "unknown/fast", "claude"].map(String::from).into();
+    let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.agent, k.model, k.effort, k.offered)).collect();
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(read, [
+        (some("claude"), some("smart"), some("high"), true),
+        (some("claude"), some("fast"), None, true),
+        (some("claude"), some("huge"), None, false),
+        (None, None, None, false),
+        (None, None, None, false),
+    ]);
     // Closing takes the tab away and ends the session; never the root or the caller itself.
     let at = opened.address.unwrap();
     assert_eq!(s.close_seat("w1", "apple"), Err(refused("ROOT")));
@@ -1222,4 +1238,20 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer]\nYour address: pear\nQuestion: q2\n---\ndeclined"))).await;
     // Ids go on from where they were.
     assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"Next?"}]}"#), Ok("q3".to_owned()));
+}
+
+#[tokio::test]
+async fn a_model_question_carries_the_checked_models_of_a_role_the_seat_may_open() {
+    let data = folder("ask-model");
+    let (_, s) = team(&data).await;
+    let ask = |role: &str| format!(r#"{{"steps":[{{"question":"Which model?","model":{{"role":"{role}","pick":" claude/smart/high "}}}}]}}"#);
+    assert_eq!(s.ask_user("g", &ask("stray")), Err(refused("UNWIRED")));
+    assert_eq!(s.ask_user("g", r#"{"steps":[{"question":"q","model":{"role":"worker"},"suggestions":[{"label":"a"}]}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("g", r#"{"steps":[{"question":"q","model":{"role":"worker","checked":[]}}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("g", &ask("worker")), Ok("q1".to_owned()));
+    until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
+    let model = s.status("g").unwrap().questions[0].steps[0].model.clone().unwrap();
+    assert_eq!(model.pick.as_deref(), Some("claude/smart/high"));
+    let checked: Vec<_> = model.checked.iter().map(|m| (m.key.as_str(), m.when.as_deref())).collect();
+    assert_eq!(checked, [("claude/smart/high", Some("long work")), ("claude/quick", None)]);
 }

@@ -74,7 +74,7 @@ test("move cancellation and stack ownership", () => {
     removeSelected(s);
   }
   assert.deepEqual(s.project.nodes.map((n) => n.kind), ["Entry"]);
-  for (const kind of ["Agent", "Shared", "Entry", "Role"]) {
+  for (const kind of ["Skill", "Entry", "Role"]) {
     addNode(s, kind);
     assert.equal(s.project.nodes.at(-1).kind, kind);
   }
@@ -104,8 +104,9 @@ const { useTemplates, defaultBlocksFor } = await import("./blockTemplates.ts");
 useTemplates(blockTemplates);
 flush();
 
-test("default blocks follow skill_bake's templates: entry and any YAML document share a layout", () => {
-  assert.deepEqual(defaultBlocksFor("Entry"), defaultBlocksFor("Skill", true));
+test("default blocks follow skill_bake's templates, one layout per kind", () => {
+  assert.ok(defaultBlocksFor("Entry").some((b) => b.kind === "auto" && b.slot === "roles"));
+  assert.ok(!defaultBlocksFor("Skill").some((b) => b.kind === "auto" && b.slot === "roles"));
   assert.ok(defaultBlocksFor("Role").some((b) => b.kind === "auto" && b.slot === "models"));
   assert.deepEqual(defaultBlocksFor("Model"), []);
   const first = defaultBlocksFor("Role");
@@ -114,7 +115,7 @@ test("default blocks follow skill_bake's templates: entry and any YAML document 
 });
 import { rewrite } from "./words.ts";
 
-const node = (id, kind, name, more = {}) => ({ id, kind, name: { text: name }, path: "", model: "", stack: [], ...more });
+const node = (id, kind, name, more = {}) => ({ id, kind, name: { text: name }, path: "", stack: [], ...more });
 /** A small pipeline in the shape the shipped one has: entry, two roles, skills and a model node. */
 const routing = {
   project: {
@@ -124,10 +125,7 @@ const routing = {
       node("worker", "Role", "Worker", { key: "worker", path: "roles/worker.md", docked: ["ask", "models"] }),
       node("delegate", "Skill", "Delegate", { path: "skills/delegate.md" }),
       node("ask", "Skill", "Ask", { path: "skills/ask.md" }),
-      node("models", "Model", "Models", { choices: [
-        { provider: "claude", model: "opus", effort: "high" },
-        { provider: "codex", model: "gpt-6.2-sol", effort: "medium" },
-      ] }),
+      node("models", "Model", "Models", { models: [{ key: "claude/opus/high" }, { key: "codex/gpt-6.2-sol/medium" }] }),
     ],
     edges: [
       { id: "1", from: "entry", to: "lead" },
@@ -146,7 +144,7 @@ test("a changed text drops its English, an unchanged one keeps it", () => {
   assert.deepEqual(rewrite(words, "워커 하나 열기"), { text: "워커 하나 열기" });
   assert.deepEqual(rewrite(undefined, "새 글"), { text: "새 글" });
   createRoot((dispose) => {
-    work.load({ project: { nodes: [{ id: "s", kind: "Skill", path: "s.md", model: "", stack: [], name: words,
+    work.load({ project: { nodes: [{ id: "s", kind: "Skill", path: "s.md", stack: [], name: words,
       blocks: [{ id: "rules", kind: "text", heading: "rules", body: { text: "짧게", en: "Be brief" } }] }], edges: [], scripts: [] },
       positions: {}, serial: 0 }, "s");
     flush();
@@ -349,28 +347,7 @@ test("area selection moves, cancels and removes nodes as one group", () => {
   assert.equal(s.project.nodes.length, 2);
 });
 
-import { parseCatalog, formatCatalog, catalogChoices, remember } from "./models.ts";
-
-test("model catalog round-trips tab hierarchy without repeated input", () => {
-  const text = "claude\n\tclaude-opus-5-5\n\t\t? General\n\t\thigh\n\t\t\t? Hard bugs\n\t\tmax\ncodex\n  gpt-6.2-sol\nclaude\n\tclaude-opus-5-5\n\t\thigh";
-  const catalog = parseCatalog(text);
-  assert.deepEqual(catalog, [
-    { name: "claude", models: [{ name: "claude-opus-5-5", when: "General",
-      efforts: [{ name: "high", when: "Hard bugs" }, { name: "max" }] }] },
-    { name: "codex", models: [{ name: "gpt-6.2-sol", efforts: [] }] },
-  ]);
-  assert.deepEqual(parseCatalog(formatCatalog(catalog)), catalog);
-  assert.deepEqual(catalogChoices(catalog).map(c => [c.provider, c.model, c.effort, c.note]),
-    [["claude","claude-opus-5-5","high","Hard bugs"],["claude","claude-opus-5-5","max","General"],
-     ["codex","gpt-6.2-sol",undefined,undefined]]);
-  let history = remember({}, "a", "one");
-  history = remember(history, "a", "two");
-  history = remember(history, "a", " one ");
-  assert.deepEqual(history.a, ["one", "two"]);
-  assert.equal(remember(history, "a", "  "), history);
-});
-
-test("a role holds one model node, any role, and unchecked models keep their notes", () => {
+test("a role holds one model node, any role, and a model's note goes with its check", () => {
   work.load(structuredClone(routing), "worker");
   assert.ok(work.dock("models", "worker", "lead", false, { x: 0, y: 0 }));
   assert.ok(work.dock("models", "lead", "worker", false, { x: 0, y: 0 }));
@@ -380,22 +357,17 @@ test("a role holds one model node, any role, and unchecked models keep their not
   assert.equal(work.node.path, "");
   assert.ok(!work.dock(work.node.id, undefined, "worker", false, { x: 0, y: 0 }));
   work.pick("models");
-  const opus = { provider: "claude", model: "opus", effort: "high" };
-  const sol = { provider: "codex", model: "gpt-6.2-sol", effort: "medium" };
-  work.choiceWhen(opus, "Hard bugs");
-  work.toggleChoice(opus);
-  work.toggleChoice(sol);
+  const models = () => work.capture().project.nodes.find(n => n.id === "models").models;
+  work.modelWhen("claude/opus/high", " Hard bugs ");
+  work.modelWhen("x/y", "nowhere");
+  work.toggleModel("codex/gpt-6.2-sol/medium");
+  work.toggleModel("x/y");
   flush();
-  const choices = () => work.capture().project.nodes.find(n => n.id === "models").choices;
-  assert.deepEqual(choices().find(c => c.model === "opus" && c.effort === "high"),
-    { ...opus, when: "Hard bugs", off: true });
-  assert.equal(choices().some(c => c.model === "gpt-6.2-sol" && c.effort === "medium"), false);
-  work.toggleChoice(opus);
-  const fresh = { provider: "x", model: "y" };
-  work.choiceWhen(fresh, "Later");
+  assert.deepEqual(models(), [{ key: "claude/opus/high", when: { text: "Hard bugs" } }, { key: "x/y" }]);
+  work.modelWhen("claude/opus/high", "");
+  work.toggleModel("x/y");
   flush();
-  assert.equal(choices().find(c => c.effort === "high" && c.model === "opus").off, undefined);
-  assert.deepEqual(choices().at(-1), { ...fresh, when: "Later", off: true });
+  assert.deepEqual(models(), [{ key: "claude/opus/high" }]);
 });
 
 test("docs nodes carry only a project path and dock under roles and skills, shared", () => {
@@ -437,10 +409,10 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   addNode(s, "Role");
   const role = s.session.document;
   assert.ok(!rewire(s, "5", "to", "e", 4));
-  assert.ok(rewire(s, "5", "to", "a", 4));
-  let edge = s.project.edges.find((e) => e.id === "5");
-  assert.deepEqual([edge.from, edge.to, edge.targetPort], ["r", "a", 4]);
-  assert.equal(s.session.edge, "5");
+  assert.ok(rewire(s, "4", "to", "a", 4));
+  let edge = s.project.edges.find((e) => e.id === "4");
+  assert.deepEqual([edge.from, edge.to, edge.targetPort], ["e", "a", 4]);
+  assert.equal(s.session.edge, "4");
   assert.ok(!rewire(s, "5", "to", "r"));
   assert.ok(!rewire(s, "5", "from", "a"));
   assert.ok(!rewire(s, "5", "to", "s"));
@@ -456,17 +428,15 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
 
 import { formatOf, setFormat } from "./graph.ts";
 
-test("format chip swaps the extension and keeps YAML rendering to the entry", () => {
+test("format chip swaps the extension, and the entry keeps its one name", () => {
   const role = { kind: "Role", path: "roles/editor.md" };
   setFormat(role, "yaml");
-  assert.deepEqual([role.path, role.yaml, formatOf(role.path)], ["roles/editor.yaml", false, "yaml"]);
+  assert.deepEqual([role.path, formatOf(role.path)], ["roles/editor.yaml", "yaml"]);
   setFormat(role, "txt");
   assert.equal(role.path, "roles/editor.txt");
-  const entry = { kind: "Entry", path: "SKILLs", yaml: false };
-  setFormat(entry, "yaml");
-  assert.deepEqual([entry.path, entry.yaml], ["SKILLs.yaml", true]);
+  const entry = { kind: "Entry", path: "SKILLs.yaml" };
   setFormat(entry, "markdown");
-  assert.deepEqual([entry.path, entry.yaml], ["SKILLs.md", false]);
+  assert.equal(entry.path, "SKILLs.yaml");
 });
 
 test("an existing edge takes the ports the user drew from and to", () => {
@@ -482,7 +452,7 @@ test("an existing edge takes the ports the user drew from and to", () => {
   // Worker ↔ Orchestrator already communicate, so this would duplicate the role pair.
   assert.ok(!work.rewire(edge().id, "from", "worker", 7));
   const s = sample(rules);
-  assert.ok(rewire(s, "4", "from", "a", 7));
+  assert.ok(rewire(s, "4", "from", "e", 7));
   assert.equal(s.project.edges.find(e => e.id === "4").sourcePort, 7);
   const a = { x: 0, y: 0, height: 68 }, b = { x: 300, y: 0, height: 68 };
   assert.ok(routes(a, b, false, undefined, 0)[0].startsWith("M " + ports(a)[0].x + " " + ports(a)[0].y));

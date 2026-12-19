@@ -3559,6 +3559,9 @@ dependencies = [
 [[package]]
 name = "loom_storage_io"
 version = "0.1.0"
+dependencies = [
+ "loom_contract",
+]
 
 [[package]]
 name = "loom_terminal"

@@ -6,16 +6,22 @@ import MessageCircleQuestionMark from "@lucide/solid/icons/message-circle-questi
 import { createEffect, createSignal, For, Show } from "solid-js";
 import type { QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
+import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { option, Sheet, SheetButton } from "../../../shared/components/Sheet";
+import { ensureRegistry, forget, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { useAgent } from "../state/agentContext";
 import * as css from "./QuestionSheet.css";
 
 /** A step's pick: one of its suggestions, or what the user writes. */
 type Pick = number | "own";
 
+const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
+
 /** Questions the agent put to the user, one step at a time over the conversation: the question,
- * the way the agent leans, its suggestions and always a line to write one's own. The check goes
- * to the next step and sends on the last; Esc or a press outside puts it aside. */
+ * the way the agent leans, its suggestions and always a line to write one's own. A model step is the
+ * model dialog alone: every model there, the role's checked ones pointed out with their notes and the
+ * agent's recommendation picked. The check goes to the next step and sends on the last; Esc or a press
+ * outside puts it aside. */
 export function QuestionSheet() {
   const chat = useAgent();
   let dialog!: HTMLDialogElement;
@@ -25,12 +31,16 @@ export function QuestionSheet() {
   const [picks, setPicks] = createSignal<(Pick | undefined)[]>([]);
   const [own, setOwn] = createSignal<string[]>([]);
   const [sending, setSending] = createSignal(false);
+  let other: HTMLButtonElement | undefined;
+  let openModels = () => {};
 
   createEffect(() => asked()?.id, id => {
     if (id === undefined) return;
     setStep(() => 0);
-    setPicks(() => []);
-    setOwn(() => []);
+    const all = asked()?.steps ?? [];
+    setPicks(() => all.map(s => s.model?.pick ? "own" : undefined));
+    setOwn(() => all.map(s => s.model?.pick ?? ""));
+    if (all.some(s => s.model)) void ensureRegistry();
     setSending(() => false);
     dialog.showModal();
     focusPicked();
@@ -45,6 +55,9 @@ export function QuestionSheet() {
     const pick = picks()[i];
     return pick === "own" ? (own()[i] ?? "").trim() : pick === undefined ? "" : s.suggestions?.[pick]?.label ?? "";
   };
+  /** The model a model step has picked, as agent_session reads it. */
+  const pickedKey = () => current()?.model ? own()[step()] ?? "" : "";
+  const read = readModelKeys(() => pickedKey() ? [pickedKey()] : []);
   const ready = () => !!current() && text(current()!, step()) !== "" && !sending() && can("manage");
 
   const set = <T,>(list: T[], at: number, value: T) => { const next = [...list]; next[at] = value; return next; };
@@ -101,6 +114,13 @@ export function QuestionSheet() {
       <div ref={group} class={css.step} role="radiogroup" aria-label={s().question} onKeyDown={arrows}>
         <p class={css.question}>{s().question}</p>
         <Show when={s().direction}><p class={css.direction}>{s().direction}</p></Show>
+        <Show when={!s().model} fallback={
+          <button ref={other} type="button" role="radio" class={`${option} ${css.ownLine}`}
+            aria-checked={own()[step()] ? "true" : "false"} onClick={() => openModels()}>
+            <span>{own()[step()] || "모델 고르기"}</span>
+            <Show when={own()[step()] && own()[step()] === s().model?.pick}><small>추천</small></Show>
+            <Show when={own()[step()]}><Check aria-hidden="true"/></Show>
+          </button>}>
         <For each={s().suggestions ?? []}>{(suggestion, i) =>
           <button type="button" role="radio" class={option} aria-checked={picked() === i() ? "true" : "false"}
             onClick={() => pick(i())} onDblClick={() => { pick(i()); void next(); }}>
@@ -117,8 +137,16 @@ export function QuestionSheet() {
             value={own()[step()] ?? ""} onInput={e => setOwn(list => set(list, step(), e.currentTarget.value))}
             onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void next(); } }}/>
         </Show>
+        </Show>
       </div>}
     </Show>
+    <ModelPicker title="모델 고르기" agents={registry()?.agents ?? []} options={optionsOf}
+      picked={pickedOf(read().get(pickedKey())) ?? { agent: "", model: "", effort: "" }}
+      disabled={!can("manage")} anchor={() => other ?? dialog} bind={show => { openModels = show; }}
+      marks={new Map((current()?.model?.checked ?? []).map(c => [c.key, c.when ?? ""]))}
+      pick={async picked => { setOwn(list => set(list, step(), modelKey(picked))); pick("own"); return null; }}
+      remove={(agent, category, value) => void forget(agent, category, value)}
+      refresh={agent => refreshOptions(agent)}/>
     <Show when={can("manage")}>
       <div class={css.footer}>
         <button type="button" disabled={sending()} onClick={() => void decline()}>답하지 않기</button>

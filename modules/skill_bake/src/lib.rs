@@ -18,7 +18,7 @@ mod seed;
 mod slots;
 mod wiring;
 
-pub use chat::{ChatRole, RoleModel, chat_roles};
+pub use chat::{ChatRole, chat_roles};
 pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
@@ -46,7 +46,7 @@ pub fn bake(project: &Project, id: &str) -> Output {
     let yaml = node.is_yaml();
     let defaults;
     let blocks = if node.blocks.is_empty() {
-        defaults = default_blocks(&node.kind, yaml);
+        defaults = default_blocks(&node.kind);
         &defaults
     } else {
         &node.blocks

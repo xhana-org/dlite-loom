@@ -29,6 +29,7 @@
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
 | `agent_registry` | View | — → `{agents, options}` | 시작 가능한 에이전트(`key·name·installed·install·custom`)와 에이전트별 마지막 설정 옵션(직접 입력 값 포함) |
+| `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana open`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
 | `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
 | `agent_start` | Manage | `{tab, agent, directory, settings:[{option, value}], seat:{preset, role, group}\|null}` → — | 탭에 새 세션. `directory`가 없거나 잘못되면 홈. `option`은 옵션 id 또는 종류(`model`·`thought_level`), 세션이 열린 직후 첫 프롬프트 전에 적용. `seat`(역할을 고른 경우)은 그룹(루트 에이전트 탭) 안에서 비어 있는 과일 이름 주소를 받는다(없으면 `FULL`) |
@@ -83,14 +84,13 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`bake {project, id}`·`chat_roles {project}`(진입점에 이어진 역할: 배선과 같은 키, 이름, 모델 노드의 켠 모델)·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대와 워커 쌍 왕복 한도)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
+`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`bake {project, id}`·`chat_roles {project}`(진입점에 이어진 역할: 배선과 같은 키, 이름, 모델 노드에 체크한 모델 키와 메모)·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 게시 여부]`를 반환하고, 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모)을 `published/<key>/`에 출판하며, 그 `SKILLs.yaml`이 역할을 가진 세션의 첫 요청이 가리키는 엔트리다.
 
 ### 3.6 사용량·설정
 
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
-| `usage_history` · `save_usage_history {history}` | View · Manage | 모델 사용 기록 |
 | `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송) |
 
 ### 3.7 원격 접근·푸시
@@ -109,10 +109,10 @@
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request]`·`Your address`·`Reply to` 머리말 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response]`·`Your address`·`From`) |
 | `xhana peek <주소> [-n N]` | `agent_peek` | `{of, lines}` → 텍스트 | 상태 한 줄(`peers`와 같은 상태·대기 수·50% 이상이면 `context`) + 대화 마지막 N줄(기본 10, 최대 100). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
-| `xhana open <역할> --agent K --model M [--effort E] [--branch B]` | `agent_open` | `{role, agent, model, effort?, branch?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 에이전트·모델은 필수이며 시스템이 대신 고르지 않음. `--branch`면 그 브랜치의 worktree에서 일한다: 이미 체크아웃된 worktree가 있으면 그 폴더, 없으면 저장소 옆 `<저장소>.worktrees/<브랜치>`(`/`는 `-`)에 만들고, 브랜치가 없으면 HEAD에서 새로. 워크스페이스에 폴더가 없으면 `NO_REPO`, git을 못 돌리면 `NO_GIT`, git이 거절하면 `GIT`(git 원문). 좌석을 닫아도 worktree는 남고, 지우기는 Git 화면에서 사용자만. 병합은 하지 않음 |
+| `xhana open <역할> --model 에이전트/모델[/강도] [--branch B]` | `agent_open` | `{role, model, branch?}` → `{address, role}` | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 모델 키는 필수이며 시스템이 대신 고르지 않음. 키의 첫 칸은 앱이 아는 에이전트, 마지막 칸은 그 에이전트가 강도로 알리는 값(강도 목록을 알리지 않은 에이전트면 그대로 강도)일 때만 강도, 아니면 나머지 전체가 모델. 에이전트를 모르거나 모델이 비면 `ARGS`. `--branch`면 그 브랜치의 worktree에서 일한다: 이미 체크아웃된 worktree가 있으면 그 폴더, 없으면 저장소 옆 `<저장소>.worktrees/<브랜치>`(`/`는 `-`)에 만들고, 브랜치가 없으면 HEAD에서 새로. 워크스페이스에 폴더가 없으면 `NO_REPO`, git을 못 돌리면 `NO_GIT`, git이 거절하면 `GIT`(git 원문). 좌석을 닫아도 worktree는 남고, 지우기는 Git 화면에서 사용자만. 병합은 하지 않음 |
 | `xhana compact <주소>` | `agent_compact` | `{address}` → `{to, queued}` | 그룹 루트만(`ROOT_ONLY`). 대상 에이전트가 광고한 `compact` 명령일 때만(`UNSUPPORTED`) `/compact`를 머리말·프레임 없이 큐에 넣는다(출처 `command`) |
 | `xhana resume <주소> [--in 분]` | `agent_resume_seat` | `{address, minutes?}` → `{to, in}` | 그룹 루트만. 사용량 한도가 풀리는 시각 또는 N분 뒤(최대 7일)에 대상을 깨운다. 풀리는 시각은 사용량을 한 번 새로 읽어 소진된 창(5시간·주간) 중 가장 늦은 해제 시각, 그게 없을 때만 에이전트가 오류에 실은 `resets_at`(둘 다 없으면 `NO_RESET`)(`schedule_retry`): 멈춘 프롬프트는 이미 대화에 있으므로 다시 보내지 않고 `Continue where you left off.` 한 줄(출처 `resume`)만 넣는다. 한 번도 일한 적 없으면 `NO_TASK` |
-| `xhana askuser [JSON\|-]` | `agent_ask_user` | `{text}` → `{asked}` | 사용자에게 질문지를 남긴다(답을 기다리지 않음). JSON 객체 `title?`·`steps`(1~8개, 각 `question`·`direction?`·`suggestions?`(최대 8개, 각 `label`·`detail?`)), 모르는 키는 `ARGS`. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
+| `xhana askuser [JSON\|-]` | `agent_ask_user` | `{text}` → `{asked}` | 사용자에게 질문지를 남긴다(답을 기다리지 않음). JSON 객체 `title?`·`steps`(1~8개, 각 `question`·`direction?`·`suggestions?`(최대 8개, 각 `label`·`detail?`) 또는 `suggestions` 대신 `model: {role, pick?}`), 모르는 키는 `ARGS`. `model` 단계는 이 좌석이 열 수 있는 역할만(`UNWIRED`) 묻고, 세션이 관계표에서 그 역할의 체크한 모델 키와 메모를 채운다. 앱은 그 단계를 모델 창 하나로 보여 주고(모든 모델, 체크한 키와 메모 표시, 추천 `pick` 미리 선택), 답은 모델 키 하나. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 
 * **본문:** `request`·`respond`는 본문과 `--file` 중 하나면 된다(둘 다 없으면 `ARGS`). 본문 자리의 `-`만 stdin을 읽는다(에이전트 셸의 stdin은 열린 채 비어 있을 수 있음).
@@ -139,7 +139,7 @@
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `model-usage.json`, `quota-view.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`, 출판된 스킬은 `published/<key>/`.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `quota-view.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`, 출판된 스킬은 `published/<key>/`.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 

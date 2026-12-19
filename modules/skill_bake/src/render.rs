@@ -76,8 +76,8 @@ fn entry_text(entry: &Entry, yaml: bool) -> String {
             let mut text = peer_head(peer);
             for pick in picks {
                 match &pick.when {
-                    Some(when) => text.push_str(&format!("\n  - `{}`: {when}", pick.name)),
-                    None => text.push_str(&format!("\n  - `{}`", pick.name)),
+                    Some(when) => text.push_str(&format!("\n  - `{}`: {when}", pick.key)),
+                    None => text.push_str(&format!("\n  - `{}`", pick.key)),
                 }
             }
             text

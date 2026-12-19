@@ -6,7 +6,7 @@ use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Meta;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
-use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, WIRING_FILE, Wiring};
+use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, WIRING_FILE, Wiring};
 use loom_storage_io::AppData;
 use serde::Serialize;
 use serde_json::Value;
@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
+pub(crate) type Models = BTreeMap<String, Vec<RoleModel<String>>>;
 
 /// The wiring `preset` published, if it published one.
-fn published_wiring(data: &AppData, preset: &str) -> Option<Wiring<Peers, Roles>> {
+fn published_wiring(data: &AppData, preset: &str) -> Option<Wiring<Peers, Roles, Models>> {
     serde_json::from_slice(&std::fs::read(data.preset_published(preset).join(WIRING_FILE)).ok()?).ok()
 }
 
@@ -56,9 +57,8 @@ type Result<T> = std::result::Result<T, Refusal>;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct OpenSeat {
     pub role: String,
-    pub agent: String,
+    /// The model key: `agent/model/effort`, or `agent/model` for the agent's own effort.
     pub model: String,
-    pub effort: Option<String>,
     pub branch: Option<String>,
 }
 
@@ -323,18 +323,16 @@ where
     /// with a branch, that branch's worktree. The tab is taken away again when either fails.
     pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<OpenedSeat> {
         let (preset, group) = self.may_open(from, &a.role)?;
-        if !self.runtime.knows(&a.agent) || a.model.trim().is_empty() {
-            return Err("ARGS".into());
-        }
+        let (agent, model, effort) = self.split_model_key(a.model.trim()).ok_or("ARGS")?;
         let places = lock(&self.places).clone().ok_or("FULL")?;
         let place = places.place(&group, &a.role)?;
         let choice = |value: String| OptionValue::Choice(value);
-        let mut settings = vec![Setting { option: "model".into(), value: choice(a.model) }];
-        settings.extend(a.effort.filter(|e| !e.trim().is_empty()).map(|e| Setting { option: "thought_level".into(), value: choice(e) }));
+        let mut settings = vec![Setting { option: crate::MODEL.into(), value: choice(model) }];
+        settings.extend(effort.map(|e| Setting { option: crate::EFFORT.into(), value: choice(e) }));
         let seating = Seating { preset, role: a.role.clone(), group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
         let started = self.seat_folder(place.folder, branch)
-            .and_then(|folder| Ok(self.start(&place.tab, &a.agent, folder.as_deref(), settings, Some(seating))?));
+            .and_then(|folder| Ok(self.start(&place.tab, &agent, folder.as_deref(), settings, Some(seating))?));
         if let Err(refusal) = started {
             places.remove(&place.tab);
             return Err(refusal);
@@ -364,6 +362,13 @@ where
         }
         self.close(&tab);
         Ok(())
+    }
+
+    /// The models checked for `role` in the caller's preset, for a question that has the user pick one.
+    pub(crate) fn role_models(&self, from: &str, role: &str) -> Result<Vec<RoleModel<String>>> {
+        let (preset, _) = self.may_open(from, role)?;
+        let wiring = published_wiring(&AppData(self.root.clone()), &preset).ok_or("UNWIRED")?;
+        Ok(wiring.models.get(role).cloned().unwrap_or_default())
     }
 
     /// Whether the caller may open a seat of `role` in its group: the preset and group it goes in.

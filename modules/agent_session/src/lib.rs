@@ -22,7 +22,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
-pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, Questionnaire, Step, Suggestion};
+pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, ModelAsk, Questionnaire, Step, Suggestion};
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster};
 pub use store::{
@@ -34,6 +34,7 @@ use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
+    head::{ADDRESS, END, ENTRY_MARK, LETTER, ROLE},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -58,9 +59,32 @@ pub const WAKE: &str = "Continue where you left off.";
 pub const MAX_QUEUE: usize = 64;
 /// Readers hear of changes at most this often.
 const FLUSH: Duration = Duration::from_millis(33);
-/// How often the turn in progress is saved while it grows.
+/// The settings a seat's model and effort go in, matched as any setting is: by an option's id or its category.
+const MODEL: &str = "model";
+const EFFORT: &str = "thought_level";
+
+fn is_option(option: &OptionInfo, name: &str) -> bool {
+    option.id == name || option.category.as_deref() == Some(name)
+}
+
+/// A model key as a seat would open on it: the agent, model and effort (none of them when the agent
+/// is not one the app runs or the model is empty), and whether the agent lists that model and effort
+/// as it last reported them. An agent that has reported no list offers whatever is asked of it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct ModelKey {
+    pub key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    pub offered: bool,
+}
+
 /// The option category of an agent's permission mode (ACP session config `mode`).
 const MODE: &str = "mode";
+/// How often the turn in progress is saved while it grows.
 const PENDING_EVERY: Duration = Duration::from_secs(1);
 
 /// What the user sends: text, and files the agent reads by path.
@@ -100,10 +124,6 @@ pub struct Seating {
     /// The group's root agent tab.
     pub group: String,
 }
-
-/// What the first prompt of each agent-side session of a seat starts with, before its address:
-/// where the preset's skills begin, then its role.
-const ENTRY_MARK: &str = "**BEFORE YOU OPERATE, MUST READ THIS SKILL FIRST**";
 
 /// A setting to apply when a new session opens, before its first prompt. `option` is an option's
 /// id or its category (`model`, `thought_level`, …): by category it applies to whichever option
@@ -323,6 +343,47 @@ where
         }).collect()
     }
 
+    /// A model key read as the agent, model and effort to start on: the agent is the first part and
+    /// must be one the app runs. The last part is the effort when the agent lists it among its
+    /// efforts, or when the agent has reported none yet; otherwise it belongs to the model, whose
+    /// own name may hold a `/`.
+    pub(crate) fn split_model_key(&self, key: &str) -> Option<(String, String, Option<String>)> {
+        self.split_key(key, &self.cached_options())
+    }
+
+    fn split_key(&self, key: &str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(String, String, Option<String>)> {
+        let (agent, rest) = key.split_once('/')?;
+        if !self.runtime.knows(agent) || rest.trim().is_empty() {
+            return None;
+        }
+        let Some((model, effort)) = rest.rsplit_once('/') else { return Some((agent.into(), rest.into(), None)) };
+        let efforts = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, EFFORT))).map(|o| &o.choices);
+        let is_effort = efforts.is_none_or(|choices| choices.iter().any(|c| c.value == effort));
+        Some(if is_effort && !model.is_empty() && !effort.is_empty() {
+            (agent.into(), model.into(), Some(effort.into()))
+        } else {
+            (agent.into(), rest.into(), None)
+        })
+    }
+
+    /// Each key as a seat would open on it, by the one rule `xhana open` uses: the model dialog reads
+    /// its keys here rather than splitting them itself.
+    pub fn model_keys(&self, keys: &[String]) -> Vec<ModelKey> {
+        let options = self.cached_options();
+        keys.iter().map(|key| {
+            let parts = self.split_key(key.trim(), &options);
+            let offered = parts.as_ref().is_some_and(|(agent, model, effort)| {
+                let listed = |name: &str, value: &str| {
+                    let option = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, name)));
+                    option.is_none_or(|o| o.choices.is_empty() || o.choices.iter().any(|c| c.value == value))
+                };
+                listed(MODEL, model) && effort.as_deref().is_none_or(|e| listed(EFFORT, e))
+            });
+            let (agent, model, effort) = parts.map_or((None, None, None), |(a, m, e)| (Some(a), Some(m), e));
+            ModelKey { key: key.clone(), agent, model, effort, offered }
+        }).collect()
+    }
+
     /// Stops offering a value the user typed in for an agent's option.
     pub fn forget_choice(&self, agent: &str, id: &str, value: &str) {
         self.cache.forget(agent, id, value);
@@ -339,8 +400,10 @@ where
         probe_one(self.runtime.clone(), self.cache.clone(), agent.to_owned(), directory.to_path_buf()).await
     }
 
-    /// Probes all given agents concurrently to refresh their cached options.
-    pub async fn probe_all(&self, agents: &[String], directory: &Path) -> bool {
+    /// Probes every installed agent concurrently to refresh their cached options; true when any changed.
+    pub async fn probe_installed(&self, directory: &Path) -> bool {
+        let mut agents = Vec::new();
+        self.runtime.installed(|key| agents.push(key.to_owned()));
         let tasks: Vec<_> = agents.iter().map(|key| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), key.clone(), directory.to_path_buf()))
         }).collect();
@@ -822,7 +885,7 @@ impl<H> Inner<H> {
     fn brief(&mut self) -> String {
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
         let entry = self.data.published_entry(&seat.preset);
-        let brief = format!("{ENTRY_MARK} {}\nrole: {}\nYour address: {}\n\n", entry.display(), seat.role, seat.address);
+        let brief = format!("{ENTRY_MARK} {}\n{ROLE}: {}\n{ADDRESS}: {}\n\n", entry.display(), seat.role, seat.address);
         self.meta.briefed = true;
         self.save_meta();
         brief
@@ -833,7 +896,7 @@ impl<H> Inner<H> {
     fn frame(&self, origin: &Origin) -> String {
         let address = self.meta.seat.as_ref().map_or("", |s| s.address.as_str());
         match (origin.label(), origin.from()) {
-            (Some(label), Some(from)) => format!("[xhana {}]\nYour address: {address}\n{label}: {from}\n---\n", origin.kind()),
+            (Some(label), Some(from)) => format!("[{LETTER} {}]\n{ADDRESS}: {address}\n{label}: {from}\n{END}\n", origin.kind()),
             _ => String::new(),
         }
     }

@@ -27,8 +27,6 @@ import type {
 
 import type { External } from "../../../services/external";
 import { graphRules, templates, type GraphRules } from "../../../services/bake";
-import type { ModelChoice, Provider } from "../../../services/bake";
-import { choiceKey } from "./models.ts";
 import { defaultPreset, loadPreset, savePreset, type FileData } from "../../../services/files";
 import { rewrite } from "./words";
 const OPEN_PRESET = "skillBake.preset";
@@ -46,9 +44,6 @@ const [shippedProject, setShippedProject] = createSignal<Project | undefined>();
 let presetRevision:number|undefined;
 let publishing = false;
 let presetRead = 0;
-function pickChoice(c: Pick<ModelChoice, "provider" | "model" | "effort">): ModelChoice {
-  return { provider: c.provider, model: c.model, ...(c.effort ? { effort: c.effort } : {}) };
-}
 const [state, update] = createStore({
   project: { nodes: [], edges: [], scripts: [] } as Project,
   serial: 0,
@@ -70,9 +65,9 @@ function set(fn: (s: ReturnType<typeof sample>) => void) {
     s.revision++;
   });
 }
-type Patch = Partial<Pick<DocumentNode, "path" | "model" | "key" | "yaml"> & { description: string }>;
+type Patch = Partial<Pick<DocumentNode, "path" | "key"> & { description: string }>;
 function ensureBlocks(n: DocumentNode): Block[] {
-  if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind, !!n.yaml);
+  if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind);
   return n.blocks;
 }
 function edit(fn: (n: DocumentNode) => void) {
@@ -104,7 +99,6 @@ export const work = {
   load(data: FileData, selected = data.project.nodes[0]?.id ?? "") {
     update((s) => {
       delete s.project.messageDirectory;
-      delete s.project.catalog;
       Object.assign(s.project, data.project);
       s.serial = data.serial;
       s.session.positions = data.positions;
@@ -197,7 +191,7 @@ export const work = {
         const path = uniquePath(name, s.project.nodes.map(n => n.path));
         addNode(s, "Skill");
         const n = s.project.nodes.at(-1)!;
-        const blocks = defaultBlocksFor("Skill", false);
+        const blocks = defaultBlocksFor("Skill");
         const first = blocks.find((b) => b.kind === "text");
         if (first && first.kind === "text") first.body = { text };
         Object.assign(n, { name: { text: path.replace(/\.[^.]+$/, "") }, path, blocks });
@@ -233,7 +227,7 @@ export const work = {
     edit((n) => {
       const block = ensureBlocks(n).find((b) => b.id === blockId);
       if (block?.kind !== "auto") return;
-      const shipped = work.shippedBlock(n.id, blockId, n.kind, !!n.yaml);
+      const shipped = work.shippedBlock(n.id, blockId, n.kind);
       block.description = shipped?.kind === "auto" ? shipped.description : undefined;
     });
   },
@@ -267,10 +261,10 @@ export const work = {
   },
   shippedPreset,
   /** A block as the shipped pipeline has it, else the kind's default layout. */
-  shippedBlock(nodeId: string, blockId: string, kind: Kind, yaml = false): Block | undefined {
+  shippedBlock(nodeId: string, blockId: string, kind: Kind): Block | undefined {
     void shippedPreset().catch(() => {});
     const block = shippedProject()?.nodes.find((n) => n.id === nodeId)?.blocks?.find((b) => b.id === blockId);
-    return block ? structuredClone(block) : defaultBlocksFor(kind, yaml).find((b) => b.id === blockId);
+    return block ? structuredClone(block) : defaultBlocksFor(kind).find((b) => b.id === blockId);
   },
   presetKey: () => presetKey,
   /** Opens `data` as a new preset under a fresh key; storing it is the caller's next step. */
@@ -308,28 +302,22 @@ export const work = {
       n.name = rewrite(n.name, trimmed);
     });
   },
-  catalog(catalog: Provider[]) {
-    set((s) => { s.project.catalog = catalog; });
-  },
-  /** Checks or unchecks a model; an unchecked model keeps its written note. */
-  toggleChoice(choice: Pick<ModelChoice, "provider" | "model" | "effort">) {
+  /** Checks or unchecks a model by its key; unchecking drops its note with it. */
+  toggleModel(key: string) {
     edit((n) => {
       if (n.kind !== "Model") return;
-      const key = choiceKey(choice);
-      const list = n.choices ?? [];
-      const found = list.find((c) => choiceKey(c) === key);
-      if (!found) n.choices = [...list, pickChoice(choice)];
-      else if (found.off) delete found.off;
-      else if (found.when) found.off = true;
-      else n.choices = list.filter((c) => c !== found);
+      const list = n.models ?? [];
+      n.models = list.some((m) => m.key === key) ? list.filter((m) => m.key !== key) : [...list, { key }];
     });
   },
-  choiceWhen(choice: Pick<ModelChoice, "provider" | "model" | "effort">, when: string) {
+  /** Writes a checked model's note. */
+  modelWhen(key: string, text: string) {
     edit((n) => {
-      if (n.kind !== "Model") return;
-      const found = n.choices?.find((c) => choiceKey(c) === choiceKey(choice));
-      if (found) found.when = when || undefined;
-      else if (when) n.choices = [...(n.choices ?? []), { ...pickChoice(choice), when, off: true }];
+      const found = n.kind === "Model" ? n.models?.find((m) => m.key === key) : undefined;
+      if (!found) return;
+      const when = rewrite(found.when, text.trim());
+      if (when.text) found.when = when;
+      else delete found.when;
     });
   },
   dock(id: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {

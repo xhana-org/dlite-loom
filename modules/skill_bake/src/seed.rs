@@ -46,7 +46,7 @@ pub struct Templates {
     layouts: BTreeMap<String, Vec<Block>>,
     /// Every heading key an app-made block may carry; empty is allowed too.
     pub(crate) headings: Vec<String>,
-    /// Node kind (or `YamlEntry` for any YAML document) → layout name.
+    /// Node kind → layout name.
     kinds: BTreeMap<String, String>,
 }
 
@@ -55,11 +55,11 @@ pub fn templates() -> &'static Templates {
     DATA.get_or_init(|| serde_json::from_str(include_str!("../block-templates.json")).expect("block-templates.json"))
 }
 
-/// The default blocks for a node: every YAML document takes the `YamlEntry` layout.
-pub fn default_blocks(kind: &str, yaml: bool) -> Vec<Block> {
+/// The default blocks for a node of `kind`.
+pub fn default_blocks(kind: &str) -> Vec<Block> {
     let t = templates();
     t.kinds
-        .get(if yaml { "YamlEntry" } else { kind })
+        .get(kind)
         .and_then(|name| t.layouts.get(name))
         .cloned()
         .unwrap_or_default()

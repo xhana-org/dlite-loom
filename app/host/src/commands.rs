@@ -32,9 +32,6 @@ fn done<T: Serialize, E: Serialize>(result: Result<T, E>) -> Answer {
     }
 }
 
-/// Model key ("provider/model/effort") → recently written "when to use" notes.
-type UsageHistory = std::collections::BTreeMap<String, Vec<String>>;
-
 #[derive(Deserialize)]
 struct Tab {
     tab: String,
@@ -117,8 +114,8 @@ struct SaveLayout {
 }
 
 #[derive(Deserialize)]
-struct History {
-    history: UsageHistory,
+struct Keys {
+    keys: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -534,11 +531,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
             ok((revision, publishable))
         }
-        "usage_history" => done(core.data().access(Record::ModelUsage, loom_file::read_app_json::<UsageHistory>)),
-        "save_usage_history" => {
-            let history = args::<History>(a)?.history;
-            done(core.data().access(Record::ModelUsage, |path| loom_file::write_app_json(path, &history)))
-        }
 
         "terminal_start" => {
             let a: Start = args(a)?;
@@ -579,6 +571,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
 
         "agent_registry" => agent_registry(core),
+        "model_keys" => ok(core.agents.model_keys(&args::<Keys>(a)?.keys)),
         // A new conversation in the tab, working in its workspace's folder.
         "agent_start" => {
             let a: AgentStart = args(a)?;
@@ -660,11 +653,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             if let Some(key) = a.agent.filter(|k| !k.is_empty()) {
                 let _ = core.runtime.block_on(core.agents.probe_options(&key, &dir));
             } else {
-                let keys: Vec<String> = core.agents.runtime().adapters().into_iter()
-                    .filter(acp_runtime::Adapter::installed)
-                    .map(|ad| ad.key)
-                    .collect();
-                let _ = core.runtime.block_on(core.agents.probe_all(&keys, &dir));
+                let _ = core.runtime.block_on(core.agents.probe_installed(&dir));
             }
             core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
             agent_registry(core)
@@ -903,7 +892,7 @@ mod tests {
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset.file()).unwrap()).unwrap();
         assert_eq!(text, shipped);
         let sections: Vec<&str> = text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).map(|l| l.split(':').next().unwrap()).collect();
-        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes", "catalog"]);
+        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes"]);
         assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
     }
 

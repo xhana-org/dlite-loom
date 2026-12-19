@@ -14,10 +14,8 @@ export const card = recipe({
     kind: {
       Entry: { color: color.accent },
       Role: { color: color.accent },
-      Agent: { color: color.violet },
       Skill: { color: color.gold },
       SharedSkill: { color: color.accent },
-      Shared: { color: color.gold },
       Script: { color: color.gold },
       Model: { color: color.violet },
       Docs: { color: color.mint },
