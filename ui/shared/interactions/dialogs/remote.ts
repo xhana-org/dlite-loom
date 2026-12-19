@@ -1,5 +1,5 @@
 import type { Scope } from "../../../services/host";
-import type { EasyLink, RemoteCode, RemoteDevice, RemoteRequest, RemoteView } from "../../../services/remote";
+import type { EasyLink, KeyProtection, RemoteCode, RemoteDevice, RemoteRequest, RemoteView } from "../../../services/remote";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 원격 접근 ─────────────────────────────────────────────────────────────────
@@ -41,7 +41,8 @@ export type RemoteDialogSectionId =
   | "address"
   | "code"
   | "requests"
-  | "devices";
+  | "devices"
+  | "keys";
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
   [
@@ -80,6 +81,12 @@ export function exposeProblem(
       return `Tailscale 설정에 실패했어요${detail ? `(${detail})` : ""}. 직접 실행해 보세요: ${SERVE(port)}`;
   }
 }
+
+/** 서명 키(Fast Connect 키·알림 키)가 있는 곳. 호스트가 키로 알려 준다. */
+const KEY_PROTECTION: Record<KeyProtection, { text: string; tone?: "muted" | "warn" }> = {
+  os: { text: "운영체제 키 저장소에 보관 중이에요(Windows 자격 증명 관리자·macOS 키체인·Linux Secret Service).", tone: "muted" },
+  file: { text: "이 컴퓨터에 키 저장소가 없어 나만 읽을 수 있는 파일에 보관 중이에요. Linux라면 GNOME 키링이나 KWallet을 켜면 다음부터 키 저장소를 써요.", tone: "warn" },
+};
 
 const ago = (ms: number, now: number) => {
   const minutes = Math.max(0, Math.round((now - ms) / 60000));
@@ -353,6 +360,14 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
               items: [],
               empty: "아직 등록된 기기가 없어요.",
             }
+        : null,
+    keys: (ctx) =>
+      ctx.view
+        ? {
+            id: "keys",
+            title: "서명 키 보관",
+            items: [{ kind: "note", id: "keys", ...KEY_PROTECTION[ctx.view.keys] }],
+          }
         : null,
   },
   status: (ctx) => ctx.failure || undefined,

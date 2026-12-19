@@ -50,10 +50,10 @@ const QUOTA_DIALOG: DialogBlueprint<QuotaDialogItemId, QuotaDialogSectionId> = {
 };
 
 /** 원격 접근(타이틀바, 데스크톱에서만). Easy Connect(QR 직접 연결)와 Private Connect(Tailscale) 두 길. 조건부: problem(노출·철회에 실패했을 때), copy-link(tailnet 허용이 필요할 때), address(주소가 있을 때),
- * code(켜져 있을 때). 섹션 requests·devices는 요청·기기마다 하나. */
+ * code(켜져 있을 때). 섹션 requests·devices는 요청·기기마다 하나, keys는 서명 키가 어디 있는지. */
 const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> = {
   title: "원격 접근", size: "narrow", nav: false,
-  header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "requests", "devices"], footer: [],
+  header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "requests", "devices", "keys"], footer: [],
 };
 
 /** 앱 설치 안내(브라우저 탭에서 연 등록 기기, 앱이 없을 때 한 번). iOS는 따라 할 순서를, 그 밖은 브라우저 설치 창 버튼을. */

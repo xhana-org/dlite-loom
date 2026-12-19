@@ -50,6 +50,7 @@
 | `RemoteExposure` | `remote_access` | 루프백 포트를 원격 HTTPS 주소로 노출·철회. 실패 시 `ExposeError`(Missing·Stopped·NoHttps·Taken·Public·Failed) 반환 |
 | `Reach<K>` | `remote_access` | 연결 진입 경로 구분(`Local`·`Remote`·`Peer(키)`) |
 | `Link` | `web_host` | 텍스트 메시지 송수신·종료 연결 추상화. WebSocket과 WebRTC DataChannel이 동일 세션·핸드셰이크·권한 검사를 공유 |
+| `KeyStore` · `KeyProtection` | `remote_access`·`push` | 이 컴퓨터의 32바이트 서명 키를 이름으로 보관(`get`·`set`)하고 보호 수준(`os`·`file`)을 알림. 알고리즘은 프로토콜 그대로(Nostr secp256k1, VAPID P-256), 바뀌는 건 키가 놓이는 곳뿐. 구현 `os_keystore::OsKeystore`: 열 때 한 번 정하는 두 행 — 운영체제 저장소(Windows 자격 증명 관리자·macOS 키체인·Linux Secret Service, 서비스 이름 `xhana.dlightloom`)가 답하면 그것, 아니면 앱 데이터 `keys/<이름>` 파일(폴더 0700·파일 0600). 앱이 주입하고 원격 접근 창이 `remote_status`의 `keys`로 보여 줌 |
 | `PushTransport` | `push` | VAPID 키 생성·공개키 계산·구독 검증(`accepts`)·Web Push 전송. 대상 `PushTarget`(endpoint·p256dh·auth), 결과 `PushSent`(Delivered·Gone·Refused·Failed) |
 | `AgentRuntime` · `AgentHandle` · `AgentSink` | `agent_session` | ACP 에이전트 연결(`connect`: 키로 어댑터 시작·`AgentCapabilities`), 실행 위치별 설치 여부(`installed`)와 이 컴퓨터가 띄울 수 있는 실행 위치(`offers`), 세션 열기(`new_session`·`load_session`, 리플레이는 load 응답 전 업데이트로), `prompt`→`TurnEnd`(`StopReason`·`TurnUsage`), `cancel`(대기 권한 일괄 거절), `set_option`(`ConfigValue`), 권한 `answer`. 진행 상황은 모듈이 구현한 `AgentSink`가 `AgentUpdate`(Chunk·Tool·Plan·Usage·Options·Commands·Title·Permission·Ended)로 순서대로 수신. 값은 빌린 뷰이며 뷰만 렌더링하는 값(도구 호출 내용·plan·비텍스트 블록)은 ACP 원문 JSON. 설정 옵션은 `category`(`model`·`thought_level`·`mode`·`speed`)로 의미를 구분. 오류 `AgentError`(Missing·SignedOut·Refused·Ended·Failed) |
 
@@ -57,12 +58,12 @@
 
 * **`modules/remote_access` (`loom_remote`):** 원격 접근 설정과 인증 상태를 관리한다.
 * **기본 인증:** `remote.json`(토큰은 SHA-256 해시만 저장), 페어링 코드(6자리·5분·5회·1회용, 요청 분당 10회), 승인 대기 요청(5분·최대 4건), 기기 토큰(미사용 30일 만료, 최대 32대, 상수 시간 비교), 주소 QR(SVG).
-* **Easy Connect:** 활성 토글, 데스크톱 Nostr 키(`easy_key`), 사이트 주소(`easy_site`, `https` 또는 `localhost`만 허용), 릴레이 목록, 연결 티켓(128비트·5분·페어링용 1회성), 협상 수락(`admit`: 분당 30건, 등록 기기 키 또는 유효 티켓 필요, 오퍼 SDP 내 `sha-256` 지문 필수).
+* **Easy Connect:** 활성 토글, 데스크톱 Nostr 키(키 저장소의 `easy-key`, 처음 켤 때 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않고 `KEY_STORE`), 사이트 주소(`easy_site`, `https` 또는 `localhost`만 허용), 릴레이 목록, 연결 티켓(128비트·5분·페어링용 1회성), 협상 수락(`admit`: 분당 30건, 등록 기기 키 또는 유효 티켓 필요, 오퍼 SDP 내 `sha-256` 지문 필수).
 * **바인딩 및 차단 규칙:** 기기 토큰은 첫 Peer 인증 시 해당 키에 고정되어 이후 해당 키로만 통한다. 모든 변경은 파일 쓰기 성공 후 반영한다. Tailscale 연결은 Private Connect가, Peer 연결은 Easy Connect가 켜져 있어야 하며 둘 다 꺼지면 모든 기기 토큰이 거부된다.
 
 
 * **`modules/push` (`loom_push`):** Web Push 알림을 관리한다.
-* VAPID 비밀키(`push.json`의 `vapid`, 첫 사용 시 생성) 및 구독 목록(소유자 = 기기 ID 또는 `desktop`, 동일 endpoint 교체, 소유자당 4개·전체 64개).
+* VAPID 비밀키(키 저장소의 `vapid`, 첫 사용 시 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않음) 및 구독 목록(소유자 = 기기 ID 또는 `desktop`, 동일 endpoint 교체, 소유자당 4개·전체 64개).
 * 사용자가 받기로 한 사용량 리셋 시각(`push.json`의 `resets`, Unix 초, 지금부터 8일 안만, 최대 32개, 범위 밖은 `PUSH_TIME`). 리셋 알림은 그 시각이 되어 판정한다: 목록에 있으면 자동 토글과 무관하게 한 번 보내고 목록에서 빼고, 없으면 그 시각까지 한도에 걸린 세션(`Limited`)이 있었고 `notifications.quotaReset`가 켜졌을 때만 보낸다. 목록이 바뀔 때마다(추가·삭제·보냄) push가 알리고(`watch_resets`) 앱은 `push-resets-changed`로 잇기만 한다. 앱이 시작할 때 지난 시각은 버리고 남은 시각마다 다시 기다린다. 사용량 창(`quota`)은 시각만 알리고, 받을지 여부는 이 목록 하나가 가진다.
 * 방해 금지 시간은 호스트 컴퓨터의 현지 시각(분)으로 판정한다.
 * 시험 알림은 분당 6회 제한(기기는 본인 구독만, 데스크톱은 전체). 푸시 서비스가 `404`·`410`을 반환한 구독은 자동 삭제한다.
@@ -412,7 +413,7 @@
 
 ## 7. 원격 접근 & 알림
 
-> 관련 크레이트: `integrations/web_host`(Axum HTTP/WS), `integrations/tailscale`, `integrations/nostr_signal`, `integrations/rtc_host`(webrtc-rs), `integrations/web_push`, `modules/remote_access`, `modules/push`, `app/host`
+> 관련 크레이트: `integrations/web_host`(Axum HTTP/WS), `integrations/tailscale`, `integrations/nostr_signal`, `integrations/rtc_host`(webrtc-rs), `integrations/web_push`, `integrations/os_keystore`, `modules/remote_access`, `modules/push`, `app/host`
 
 ### 연결 방식 및 서버 바인딩
 

@@ -32,6 +32,8 @@ pub fn default_stun() -> Vec<String> {
     rtc_host::DEFAULT_STUN.iter().map(|s| (*s).to_owned()).collect()
 }
 const PORT_TRIES: u16 = 9;
+/// The name this app's signing keys go under in the system key store.
+const KEY_SERVICE: &str = "xhana.dlightloom";
 
 type Terminal = loom_terminal::Console<local_shell::LocalShell>;
 type Agents = loom_agent_session::Sessions<acp_runtime::AcpRuntime>;
@@ -140,6 +142,8 @@ pub(crate) struct Core {
     git: Git,
     remote: Remote,
     push: Push,
+    /// Where remote's and push's signing keys rest; Settings shows how well it guards them.
+    keys: Arc<dyn loom_contract::KeyStore + Send + Sync>,
     host: OnceLock<Host<Hub>>,
     versions: Versions,
     easy: easy::Slot,
@@ -407,6 +411,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     let data = AppData(config.data.clone());
     let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
     let pushes: loom_push::Saved = data.access(Record::Push, loom_file::read_app_json).unwrap_or_default();
+    let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = Arc::new(os_keystore::OsKeystore::open(KEY_SERVICE, data.keys()));
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
     let rt_handle = tokio::runtime::Handle::current();
@@ -448,9 +453,10 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         terminal: Terminal::default(),
         quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone() }),
         git: Git::default(),
-        remote: Remote::new(config.exposure, saved),
+        remote: Remote::new(config.exposure, saved, keys.clone()),
         // The push services see the web app's address as the contact, never a person's.
-        push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes),
+        push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes, keys.clone()),
+        keys,
         host: OnceLock::new(),
         versions: Versions { app: config.app_version, protocol: PROTOCOL_VERSION, asset: asset_version() },
         easy: Default::default(),

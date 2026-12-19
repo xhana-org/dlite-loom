@@ -617,6 +617,26 @@ pub trait PushTransport {
         -> impl core::future::Future<Output = PushSent> + Send;
 }
 
+/// How well this computer guards its signing keys: in the operating system's own key store, or
+/// in a file only this user may read (when the system has no store, as on a Linux without Secret
+/// Service).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "lowercase"))]
+pub enum KeyProtection {
+    Os,
+    File,
+}
+
+/// Keeps this computer's 32-byte signing keys by name, out of the app's plain data files. The
+/// algorithms stay the protocols' own; only where the key rests changes. Each key's owner names
+/// it and reads it once. Owners: `remote_access` (Easy Connect's Nostr key), `push` (VAPID).
+pub trait KeyStore {
+    /// The key kept under `name`; `None` when none is kept yet.
+    fn get(&self, name: &str) -> Result<Option<[u8; 32]>, &'static str>;
+    fn set(&self, name: &str, key: &[u8; 32]) -> Result<(), &'static str>;
+    fn protection(&self) -> KeyProtection;
+}
+
 /// How a client reached the host.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reach<K> {

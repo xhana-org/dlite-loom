@@ -33,9 +33,32 @@ fn target(endpoint: &str) -> PushTarget<&str> {
     PushTarget { endpoint, p256dh: "p", auth: "a" }
 }
 
+/// Keys kept in memory, as the key store keeps them across a restart; `full` refuses to keep more.
+#[derive(Default)]
+struct Keys {
+    kept: Mutex<HashMap<String, [u8; 32]>>,
+    full: bool,
+}
+
+impl KeyStore for Keys {
+    fn get(&self, name: &str) -> Result<Option<[u8; 32]>> {
+        Ok(lock(&self.kept).get(name).copied())
+    }
+    fn set(&self, name: &str, key: &[u8; 32]) -> Result<()> {
+        if self.full {
+            return Err("KEY_STORE");
+        }
+        lock(&self.kept).insert(name.to_owned(), *key);
+        Ok(())
+    }
+    fn protection(&self) -> loom_contract::KeyProtection {
+        loom_contract::KeyProtection::File
+    }
+}
+
 fn push(answers: &[(&'static str, PushSent)]) -> (Push<Fake>, RefCell<Saved>) {
     let fake = Fake { answers: answers.iter().copied().collect(), ..Fake::default() };
-    (Push::new(fake, "https://app.example/".into(), Saved::default()), RefCell::new(Saved::default()))
+    (Push::new(fake, "https://app.example/".into(), Saved::default(), Arc::new(Keys::default())), RefCell::new(Saved::default()))
 }
 
 macro_rules! saver {
@@ -45,24 +68,30 @@ macro_rules! saver {
 }
 
 #[test]
-fn the_key_is_made_once_and_saved() {
-    let (push, saved) = push(&[]);
+fn the_key_is_made_once_and_kept_in_the_key_store() {
+    let keys = Arc::new(Keys::default());
+    let push = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), keys.clone());
+    let saved = RefCell::new(Saved::default());
     // No key yet: nothing can subscribe.
     assert_eq!(push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)), Err("PUSH_KEY"));
-    let public = push.public_key(saver!(saved)).unwrap();
+    let public = push.public_key().unwrap();
     assert_eq!(B64.decode(&public).unwrap()[0], 4);
-    assert_eq!(B64.decode(&saved.borrow().vapid).unwrap(), [7; 32]);
-    assert_eq!(push.public_key(|_| Err("not saved again")).unwrap(), public);
-    // A key that could not be saved is not used.
-    let (other, _) = self::push(&[]);
-    assert_eq!(other.public_key(|_| Err("DISK")), Err("DISK"));
-    assert_eq!(other.subscribe("d1", target("https://push.example/1"), 0, |_| Ok(())), Err("PUSH_KEY"));
+    assert_eq!(keys.get(VAPID_KEY), Ok(Some([7; 32])));
+    // A restart reads the same key; push.json never holds it.
+    let restarted = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), keys);
+    assert_eq!(restarted.public_key().unwrap(), public);
+    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    assert!(!serde_json::to_string(&*saved.borrow()).unwrap().contains("vapid"));
+    // A key that could not be kept is not used.
+    let full = Push::new(Fake::default(), "https://app.example/".into(), Saved::default(), Arc::new(Keys { full: true, ..Keys::default() }));
+    assert_eq!(full.public_key(), Err("KEY_STORE"));
+    assert_eq!(full.subscribe("d1", target("https://push.example/1"), 0, |_| Ok(())), Err("PUSH_KEY"));
 }
 
 #[test]
 fn subscriptions_are_checked_bounded_and_dropped_with_their_device() {
     let (push, saved) = push(&[]);
-    push.public_key(saver!(saved)).unwrap();
+    push.public_key().unwrap();
     assert_eq!(push.subscribe("d1", target("http://10.0.0.1/"), 0, saver!(saved)), Err("PUSH_ENDPOINT"));
     let long = "x".repeat(KEY_CHARS + 1);
     assert_eq!(push.subscribe("d1", PushTarget { endpoint: "https://push.example/1", p256dh: &long, auth: "a" }, 0, saver!(saved)), Err("PUSH_ENDPOINT"));
@@ -89,7 +118,7 @@ fn subscriptions_are_checked_bounded_and_dropped_with_their_device() {
 #[tokio::test]
 async fn a_test_reaches_its_owner_and_drops_gone_subscriptions() {
     let (push, saved) = push(&[("https://push.example/gone", PushSent::Gone), ("https://push.example/down", PushSent::Failed)]);
-    push.public_key(saver!(saved)).unwrap();
+    push.public_key().unwrap();
     for (owner, endpoint) in [("d1", "https://push.example/1"), ("d1", "https://push.example/gone"), ("d2", "https://push.example/down")] {
         push.subscribe(owner, target(endpoint), 0, saver!(saved)).unwrap();
     }
@@ -109,7 +138,7 @@ async fn a_test_reaches_its_owner_and_drops_gone_subscriptions() {
 #[tokio::test]
 async fn a_notification_due_already_goes_out_at_once() {
     let (push, saved) = push(&[]);
-    push.public_key(saver!(saved)).unwrap();
+    push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     let report = push.hear(SessionFact::Limited { resets_at: 0 }, saver!(saved)).await.unwrap();
     assert_eq!(report, Report { delivered: 1, gone: 0, failed: 0 });
@@ -122,14 +151,14 @@ async fn a_notification_due_already_goes_out_at_once() {
 #[test]
 fn asks_whose_time_passed_while_closed_are_dropped() {
     let saved = Saved { resets: vec![1, now_s() + 600], ..Saved::default() };
-    let push = Push::new(Fake::default(), "https://app.example/".into(), saved);
+    let push = Push::new(Fake::default(), "https://app.example/".into(), saved, Arc::new(Keys::default()));
     assert_eq!(push.resets(), vec![now_s() + 600]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn one_note_for_one_time_goes_once_however_often_it_is_asked() {
     let (push, saved) = push(&[]);
-    push.public_key(saver!(saved)).unwrap();
+    push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     let at = now_s() + 60;
     push.ask_reset(at, saver!(saved)).unwrap();
@@ -143,7 +172,7 @@ async fn one_note_for_one_time_goes_once_however_often_it_is_asked() {
 #[tokio::test(start_paused = true)]
 async fn an_asked_reset_goes_once_and_a_forgotten_one_not_at_all() {
     let (push, saved) = push(&[]);
-    push.public_key(saver!(saved)).unwrap();
+    push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     let heard = std::sync::Arc::new(Mutex::new(Vec::new()));
     let sink = heard.clone();
@@ -173,7 +202,7 @@ async fn an_asked_reset_goes_once_and_a_forgotten_one_not_at_all() {
 #[tokio::test(start_paused = true)]
 async fn a_limit_goes_by_the_setting_and_an_ask_at_the_same_time_shares_its_wait() {
     let (push, saved) = push(&[]);
-    push.public_key(saver!(saved)).unwrap();
+    push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     let at = now_s() + 60;
     push.ask_reset(at, saver!(saved)).unwrap();
@@ -195,7 +224,7 @@ async fn tests_are_rate_limited() {
 #[tokio::test]
 async fn turns_and_waits_notify_by_the_users_settings() {
     let (push, saved) = push(&[]);
-    push.public_key(saver!(saved)).unwrap();
+    push.public_key().unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     // A wait on the user goes by default; a finished turn only when its role (if any) asks and the toggle is on (off by default).
     assert_eq!(push.hear(SessionFact::WaitingOnUser, saver!(saved)).await.unwrap().delivered, 1);
