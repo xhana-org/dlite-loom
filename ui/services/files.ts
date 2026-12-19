@@ -23,12 +23,15 @@ export const exportProject = (data: FileData) => invoke<string | null>("export_p
 export type Layout = Pick<FileData, "positions"> & {baseline: FileData["positions"]};
 export const loadLayout = (key:string) => call<[number,Layout | null]>("load_layout",{key});
 export const saveLayout = (key:string, layout:Layout | null, revision:number) => call<number>("save_layout",{key,layout,revision});
-export const loadPreset = (key:string) => call<[number,FileData | null]>("load_preset",{key});
+/** Loom `key` as it stands (its last save, else the shipped loom), with the revision a save names. */
+export const loadPreset = (key:string) => call<[number,FileData]>("load_preset",{key});
 /** Stores the preset; answers its new revision and, when agents read this save (a bake with issues they do not),
  * the nodes that reach them untranslated. */
 export const savePreset = (key:string, preset:FileData, revision:number) => call<[number,string[]|null]>("save_preset",{key,preset,revision});
 
 /** The pipeline the app ships with: the shipped preset in the language set in settings. */
 export const defaultPreset = () => call<FileData>("default_preset");
+/** The shared skill documents the app ships: they stay, only a user's own can be deleted. */
+export const fixedDocs = () => call<string[]>("fixed_docs");
 
 export const defaultMessageDirectory = () => call<string>("default_message_directory");

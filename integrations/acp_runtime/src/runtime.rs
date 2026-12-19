@@ -31,7 +31,7 @@ pub(crate) const fn row(runtime: Runtime) -> Row {
 }
 
 /// Whether this computer can start adapters in `runtime`.
-pub fn offered(runtime: Runtime) -> bool {
+pub(crate) fn offered(runtime: Runtime) -> bool {
     row(runtime).here
 }
 

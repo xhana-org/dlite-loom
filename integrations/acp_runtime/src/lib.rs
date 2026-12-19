@@ -10,7 +10,6 @@ mod updates;
 mod tests;
 
 pub use adapters::{Adapter, builtin, find};
-pub use runtime::offered;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
@@ -242,6 +241,10 @@ impl AgentRuntime for AcpRuntime {
 
     fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, mut each: F) {
         lock(&self.adapters).iter().filter(|a| a.installed(runtime(&a.key))).for_each(|a| each(&a.key));
+    }
+
+    fn offers(&self, runtime: Runtime) -> bool {
+        runtime::offered(runtime)
     }
 }
 

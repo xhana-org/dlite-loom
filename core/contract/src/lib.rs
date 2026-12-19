@@ -402,6 +402,8 @@ pub trait AgentRuntime {
     fn knows(&self, key: &str) -> bool;
     /// Each agent whose adapter can start where `runtime` says it runs, by key.
     fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, each: F);
+    /// Whether this computer can start adapters in `runtime`.
+    fn offers(&self, runtime: Runtime) -> bool;
 }
 
 /// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root

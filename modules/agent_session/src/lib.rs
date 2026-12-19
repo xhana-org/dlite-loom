@@ -33,7 +33,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    BranchWorktrees, PromptBlock, SeatDoc, SeatLoom, SeatPlaces, SessionFact, StopReason, TurnEnd,
+    BranchWorktrees, PromptBlock, Runtime, SeatDoc, SeatLoom, SeatPlaces, SessionFact, StopReason, TurnEnd,
     head::{ADDRESS, ENTRY_MARK, LETTER, READ, ROLE, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
@@ -132,6 +132,11 @@ pub struct Seating {
 pub struct Setting {
     pub option: String,
     pub value: OptionValue,
+}
+
+/// Where `agent`'s adapter runs: the settings' `agents.runtime`.
+fn runtime_of(agent: &str) -> Runtime {
+    loom_policy::store().runtime(agent)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -349,6 +354,36 @@ where
         &self.runtime
     }
 
+    /// Where `agent`'s adapter runs, as the settings say.
+    pub fn runtime_of(&self, agent: &str) -> Runtime {
+        runtime_of(agent)
+    }
+
+    /// The agents whose adapters can start where each runs, by key.
+    pub fn installed(&self) -> Vec<String> {
+        let mut agents = Vec::new();
+        self.runtime.installed(runtime_of, |key| agents.push(key.to_owned()));
+        agents
+    }
+
+    /// The runtimes this computer can start agents in, in the contract's order.
+    pub fn runtimes(&self) -> Vec<Runtime> {
+        Runtime::ALL.into_iter().filter(|r| self.runtime.offers(*r)).collect()
+    }
+
+    /// Calls `changed` each time the settings move an agent to another runtime: which agents count
+    /// as installed changes with it.
+    pub fn watch_runtimes(&self, changed: impl Fn() + Send + Sync + 'static) {
+        let seen = Mutex::new(None);
+        loom_policy::store().subscribe(move |_| {
+            let now = loom_policy::store().view().values.get(loom_policy::AGENTS_RUNTIME).cloned();
+            let before = lock(&seen).replace(now.clone());
+            if before.is_some_and(|before| before != now) {
+                changed();
+            }
+        });
+    }
+
     /// Each agent's settings as last reported, with the values the user typed in, by agent key.
     pub fn cached_options(&self) -> BTreeMap<String, Vec<OptionInfo>> {
         let options = lock(&self.cache.saved).options.clone();
@@ -417,8 +452,7 @@ where
 
     /// Probes every installed agent concurrently to refresh their cached options; true when any changed.
     pub async fn probe_installed(&self, directory: &Path) -> bool {
-        let mut agents = Vec::new();
-        self.runtime.installed(|key| loom_policy::store().runtime(key), |key| agents.push(key.to_owned()));
+        let agents = self.installed();
         let tasks: Vec<_> = agents.iter().map(|key| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), key.clone(), directory.to_path_buf()))
         }).collect();
@@ -831,6 +865,8 @@ struct Inner<H> {
     resolver: target::Resolver,
     /// Documents of its loom changed since the seat read them: named once in its next prompt.
     stale: BTreeSet<String>,
+    /// What the seat's tool calls are matched against, read at its first tool call.
+    reads: Option<talk::Reads>,
 }
 
 impl<H> Inner<H> {
@@ -863,6 +899,7 @@ impl<H> Inner<H> {
             metrics: Metrics::default(),
             resolver: target::Resolver::new(),
             stale: BTreeSet::new(),
+            reads: None,
         }
     }
 
@@ -1163,12 +1200,10 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     inner.keep_pending(false);
                 }
                 AgentUpdate::Tool { id, fields, .. } if conversation => {
-                    let workspace = inner.meta.directory.clone();
                     let seat = inner.meta.seat.as_ref();
-                    let messages = seat.and_then(|s| talk::wiring(&self.loom, &s.preset)).and_then(|w| w.messages);
-                    let docs = seat.map(|s| talk::seat_docs(&self.loom, s)).unwrap_or_default();
-                    let resolver = &inner.resolver;
-                    inner.history.tool(id, fields, |call| resolver.resolve(call, &workspace, messages.as_deref(), &docs));
+                    let reads = inner.reads.get_or_insert_with(|| talk::reads(&self.loom, seat));
+                    let (workspace, resolver) = (&inner.meta.directory, &inner.resolver);
+                    inner.history.tool(id, fields, |call| resolver.resolve(call, workspace, reads.messages.as_deref(), &reads.docs));
                     inner.keep_pending(false);
                 }
                 AgentUpdate::Plan(entries) if conversation => {
@@ -1260,7 +1295,7 @@ where
     let collected = Arc::new(Mutex::new(None));
     let Ok(Ok((handle, caps))) = tokio::time::timeout(
         Duration::from_secs(12),
-        runtime.connect(&agent, loom_policy::store().runtime(&agent), None, Capture(collected.clone())),
+        runtime.connect(&agent, runtime_of(&agent), None, Capture(collected.clone())),
     ).await else {
         return false;
     };
@@ -1291,7 +1326,7 @@ where
         i.caller = i.meta.seat.as_ref().and_then(|_| talk::credential());
         i.caller.clone()
     }).flatten();
-    let (handle, capabilities) = match runtime.connect(&agent, loom_policy::store().runtime(&agent), caller.as_deref(), sink).await {
+    let (handle, capabilities) = match runtime.connect(&agent, runtime_of(&agent), caller.as_deref(), sink).await {
         Ok(connected) => connected,
         Err(error) => return shared.stop(generation, error),
     };

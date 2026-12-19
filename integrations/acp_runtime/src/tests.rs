@@ -350,7 +350,7 @@ fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
     assert_eq!(codex.line(Runtime::Wsl), ["wsl.exe", "--", "codex-acp"]);
     assert_eq!(codex.line(Runtime::Native), ["codex-acp"]);
     // Only Windows starts WSL: elsewhere the adapter counts as not installed there.
-    assert_eq!(offered(Runtime::Wsl), cfg!(windows));
+    assert_eq!(crate::runtime::offered(Runtime::Wsl), cfg!(windows));
     if !cfg!(windows) {
         assert!(!codex.installed(Runtime::Wsl));
     }

@@ -24,9 +24,19 @@ pub(crate) fn wiring(loom: &crate::LoomCell, preset: &str) -> Option<Wired> {
     lock(loom).clone()?.wiring(preset)
 }
 
-/// What `seat`'s role reads; nothing when its loom has no save that passed.
-pub(crate) fn seat_docs(loom: &crate::LoomCell, seat: &Seat) -> Vec<loom_contract::SeatDoc<String>> {
-    lock(loom).clone().and_then(|l| l.list(&seat.preset, &seat.role).ok()).unwrap_or_default()
+/// What a seat reads and the folder its file messages go in, by its loom's save that passed: what
+/// its tool calls are matched against. A session keeps it until a new save of its loom is served.
+#[derive(Default)]
+pub(crate) struct Reads {
+    pub(crate) docs: Vec<loom_contract::SeatDoc<String>>,
+    pub(crate) messages: Option<PathBuf>,
+}
+
+/// What `seat` reads; nothing for no seat, or when its loom has no save that passed.
+pub(crate) fn reads(loom: &crate::LoomCell, seat: Option<&Seat>) -> Reads {
+    let Some(seat) = seat else { return Reads::default() };
+    let docs = lock(loom).clone().and_then(|l| l.list(&seat.preset, &seat.role).ok()).unwrap_or_default();
+    Reads { docs, messages: wiring(loom, &seat.preset).and_then(|w| w.messages) }
 }
 
 /// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its loom's wiring).
@@ -277,14 +287,18 @@ where
             .collect()
     }
 
-    /// A save of loom `preset` changed documents `changed`: each seat that read it and whose role
-    /// reads one of them names those in its next prompt.
+    /// A new save of loom `preset` is served, changing documents `changed`: its seats read it afresh,
+    /// and each that read it and whose role reads one of them names those in its next prompt.
     pub fn reread(&self, preset: &str, changed: &[String]) {
         let Ok(loom) = self.loom() else { return };
         let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
         for shared in tabs {
             let mut inner = shared.lock();
-            let Some(seat) = inner.meta.seat.clone().filter(|s| s.preset == preset && inner.meta.briefed) else { continue };
+            let Some(seat) = inner.meta.seat.clone().filter(|s| s.preset == preset) else { continue };
+            inner.reads = None;
+            if !inner.meta.briefed || changed.is_empty() {
+                continue;
+            }
             let Ok(reads) = loom.list(preset, &seat.role) else { continue };
             inner.stale.extend(reads.into_iter().map(|d| d.id).filter(|id| changed.contains(id)));
         }

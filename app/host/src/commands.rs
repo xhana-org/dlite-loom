@@ -4,7 +4,7 @@
 use crate::{Core, easy, now_ms};
 use loom_contract::{Access, Principal, Reach, Scope};
 use std::sync::Arc;
-use loom_storage_io::{AppData, Record};
+use loom_storage_io::Record;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -306,20 +306,6 @@ impl CustomAdapter {
     }
 }
 
-/// The pipeline a new user starts from, in the language they read.
-fn shipped_preset() -> Result<skill_bake::Document, loom_file::Unreadable> {
-    loom_file::decode_project(skill_bake::default_preset(loom_policy::store().current().language), skill_bake::VERSION, skill_bake::Document::open)
-}
-
-/// Loom `key` as last saved, or the shipped one when it was never saved: what the editor opens.
-pub(crate) fn saved_preset(data: &AppData, key: &str) -> Option<skill_bake::Document> {
-    match loom_file::read_project(&data.preset_source(key), skill_bake::VERSION, skill_bake::Document::open) {
-        Ok(Some(saved)) => Some(saved),
-        Ok(None) => shipped_preset().ok(),
-        Err(_) => None,
-    }
-}
-
 /// The user's adapters, as saved; the runtime starts them next to the built-in ones.
 pub(crate) fn load_custom_adapters(core: &Core) {
     let saved: Vec<CustomAdapter> = core.data().access(Record::AgentAdapters, loom_file::read_app_json).unwrap_or_default();
@@ -337,19 +323,21 @@ struct AgentKey {
     agent: String,
 }
 
-/// The agents the app can start, whether each is installed where it runs (and how to install
-/// it), the settings each offered last, for choosing before a session opens, and the runtimes
-/// this computer can start agents in.
+/// The agents the app can start, where each runs and whether it is installed there (and how to
+/// install it), the settings each offered last, for choosing before a session opens, and the
+/// runtimes this computer can start agents in.
 fn agent_registry(core: &Core) -> Answer {
     let builtin: Vec<String> = acp_runtime::builtin().into_iter().map(|a| a.key).collect();
+    let installed = core.agents.installed();
     let agents: Vec<Value> = core.agents.runtime().adapters().iter().map(|a| json!({
         "key": a.key,
         "name": a.name,
-        "installed": a.installed(loom_policy::store().runtime(&a.key)),
+        "runtime": core.agents.runtime_of(&a.key).key(),
+        "installed": installed.contains(&a.key),
         "install": (!a.install.is_empty()).then(|| a.install.join(" ")),
         "custom": !builtin.contains(&a.key),
     })).collect();
-    let runtimes: Vec<&str> = loom_contract::Runtime::ALL.into_iter().filter(|r| acp_runtime::offered(*r)).map(|r| r.key()).collect();
+    let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
     ok(json!({ "agents": agents, "options": core.agents.cached_options(), "runtimes": runtimes }))
 }
 
@@ -461,7 +449,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
         "seed_words" => ok(skill_bake::locales()),
-        "default_preset" => done(shipped_preset()),
+        "default_preset" => done(core.looms.shipped()),
+        "fixed_docs" => ok(core.looms.fixed_docs()),
         "bake" => {
             let a: Bake = args(a)?;
             ok(skill_bake::bake(&a.project, &a.id))
@@ -502,21 +491,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 })
             }))
         }
-        "load_preset" => {
-            let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
-            done(core.presets.read(|| loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::open)))
-        }
-        // Seats go on reading the loom's last save that passed; the editor learns whether this one did,
-        // and which nodes reach agents untranslated.
+        "load_preset" => done(core.looms.open(&args::<LayoutKey>(a)?.key)),
         "save_preset" => {
             let a: SavePreset = args(a)?;
-            let source = core.data().preset_source(&a.key);
-            // The source is kept whenever its schema holds; a schema error names where it is, so the
-            // editor can say what could not be saved.
-            a.preset.validate().map_err(|e| json!(e))?;
-            let revision = core.presets.commit(a.revision, || loom_file::write_project(&source, skill_bake::VERSION, &a.preset.file()));
-            let revision = revision.map_err(|e| json!(e))?;
-            let served = core.looms.serve(&a.key, &a.preset).ok();
+            let (revision, served) = core.looms.save(&a.key, a.revision, &a.preset).map_err(|e| json!(e))?;
             core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
             ok((revision, served))
         }
@@ -881,7 +859,8 @@ mod tests {
         assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes"]);
         assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
         // Seats read it in English through and through.
-        assert_eq!(skill_bake::ServedLooms::new(|_| None, |_, _| {}).serve("default", &preset), Ok(Vec::new()));
+        let looms = skill_bake::ServedLooms::new(crate::loom_files(loom_storage_io::AppData(std::env::temp_dir().join("loom-shipped-test"))), |_, _| {});
+        assert_eq!(looms.serve("default", &preset), Ok(Vec::new()));
     }
 
     #[test]

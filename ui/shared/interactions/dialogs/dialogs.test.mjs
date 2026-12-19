@@ -157,22 +157,22 @@ test("each installed agent picks the permission mode its sessions open in, from 
   assert.equal(section({ rules: [] }), undefined);
 });
 
-test("where each agent runs is picked from the runtimes this computer offers, native saved as empty", () => {
+test("where each agent runs is picked from the runtimes this computer offers, as the registry says each runs", () => {
   const saved = [];
   const rule = { key: "agents.runtime", kind: "perAgent", choices: ["native", "wsl"], default: {} };
-  const agents = [{ key: "claude", name: "Claude" }, { key: "codex", name: "Codex" }];
+  const agents = [{ key: "claude", name: "Claude", runtime: "native" }, { key: "codex", name: "Codex", runtime: "wsl" }];
   const section = (over) => buildSettingsDialog(settings({
-    rules: [rule], runtimes: { agents, offered: ["native", "wsl"] }, values: { "agents.runtime": { codex: "wsl" } },
+    rules: [rule], runtimes: { agents, offered: ["wsl", "native"] }, values: {},
     save: (key, value) => saved.push([key, value]), ...over,
   })).sections.find((s) => s.id === "runtimes");
   const [claude, codex] = section().items;
   assert.equal(claude.kind, "choice");
-  assert.deepEqual(claude.options.map((o) => o.label), ["이 컴퓨터", "WSL"]);
+  assert.deepEqual(claude.options.map((o) => o.label), ["WSL", "이 컴퓨터"], "the offered order, whatever it is");
   assert.equal(claude.value, "native");
   assert.equal(codex.value, "wsl");
   claude.pick("wsl");
   codex.pick("native");
-  assert.deepEqual(saved, [["agents.runtime", { claude: "wsl" }], ["agents.runtime", { codex: "" }]]);
+  assert.deepEqual(saved, [["agents.runtime", { claude: "wsl" }], ["agents.runtime", { codex: "native" }]], "the key picked, as picked");
   // One runtime here, or no rules yet: nothing to pick.
   assert.equal(section({ runtimes: { agents, offered: ["native"] } }), undefined);
   assert.equal(section({ rules: [] }), undefined);

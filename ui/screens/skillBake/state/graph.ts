@@ -130,14 +130,15 @@ export function addNode(s: State, kind: Kind) {
       y += 150;
     }
   }
+  // A document starts from its kind's blocks; the shared skill holds documents of its own instead.
+  const docs = kind === "SharedSkill" ? [newDoc(s)] : undefined;
   s.project.nodes.push({
     id,
     kind,
     name: { text: kindLabel(kind) + " " + id },
-    // A document starts from its kind's blocks; the shared skill holds its documents instead.
-    blocks: s.rules?.kinds[kind]?.document && kind !== "SharedSkill" ? defaultBlocksFor(kind) : undefined,
+    blocks: s.rules?.kinds[kind]?.document && !docs ? defaultBlocksFor(kind) : undefined,
     stack: [],
-    docs: kind === "SharedSkill" ? [newDoc(s)] : undefined,
+    docs,
   });
   s.session.positions[id] = { x, y };
   const role = s.session.selected.length === 1 ? s.session.document : "";
@@ -218,15 +219,6 @@ import { kindLabel } from "../../../shared/nodeKinds.ts";
 /** Kinds that stack under a host instead of standing alone. */
 export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
   kind !== undefined && !!rules?.kinds[kind]?.hosts?.length;
-
-/** The command a seat reads `n` by: for a document that stands on the canvas or that a host stacks (picks, for a
- * shared skill's document); empty for any other node. */
-export function readBy(rules: GraphRules | undefined, p: Project, n: DocumentNode | undefined) {
-  const kind = n && rules?.kinds[n.kind];
-  if (!n || !kind?.document) return "";
-  const held = !kind.hosts?.length || p.nodes.some((h) => h.docked?.includes(n.id) || h.picks?.includes(n.id));
-  return held ? `xhana read ${n.id}` : "";
-}
 
 export function hosts(p: Project, id: string) {
   return p.nodes.filter((n) => n.docked?.includes(id)).map((n) => n.id);

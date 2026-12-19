@@ -92,6 +92,9 @@ impl AgentRuntime for Fake {
     }
 
     fn installed<F: FnMut(&str)>(&self, _: impl Fn(&str) -> loom_contract::Runtime, _: F) {}
+    fn offers(&self, runtime: loom_contract::Runtime) -> bool {
+        runtime == loom_contract::Runtime::Native
+    }
 }
 
 impl AgentHandle for FakeHandle {

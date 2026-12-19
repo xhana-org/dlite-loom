@@ -92,8 +92,9 @@ export type Reading = {
   history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Turn|null; status:Status|null;
 };
 
-/** An agent the app starts. `custom`: typed in by the user (an ACP adapter program). */
-export type AgentInfo = { key:string; name:string; installed:boolean; install:string|null; custom:boolean };
+/** An agent the app starts. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
+ * `custom`: typed in by the user (an ACP adapter program). */
+export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean };
 /** The agents the app starts (`installed` where each runs), each one's settings as its last session reported them,
  * and the runtimes this computer can start agents in. */
 export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; runtimes:string[] };

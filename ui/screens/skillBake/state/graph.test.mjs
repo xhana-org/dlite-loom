@@ -275,7 +275,6 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   flush();
   const copy = nodes().at(-1);
   assert.equal(nodes().length, count + 1);
-  assert.equal(readBy(rules, work.capture().project, copy), `xhana read ${copy.id}`, "a copy is read by its own id");
   assert.ok(docked("worker").includes(copy.id) && docked("lead").includes("delegate"));
   assert.ok(work.dock("delegate", "lead", "worker", false, { x: 0, y: 0 }));
   flush();
@@ -308,11 +307,9 @@ test("one shared skill node holds the documents, and each host reads the ones it
   flush();
   const second = host(skill).docs[1].id;
   assert.equal(work.page.id, second, "a new document opens in the editor");
-  assert.equal(work.readBy, "", "a document no host picks is read by no one");
   work.read("lead", second, true);
   flush();
   assert.deepEqual(host("lead").picks, [first, second], "picks follow the shared skill's order");
-  assert.equal(work.readBy, `xhana read ${second}`);
   work.read("lead", first, false);
   work.read("lead", second, false);
   flush();
@@ -426,7 +423,6 @@ test("a role holds one model node, any role, and a model's note goes with its ch
   work.send({ type: "clear" });
   work.add("Model");
   flush();
-  assert.equal(work.readBy, "", "a model node is no document");
   assert.ok(!work.dock(work.node.id, undefined, "worker", false, { x: 0, y: 0 }));
   work.pick("models");
   const models = () => work.capture().project.nodes.find(n => n.id === "models").models;
@@ -448,7 +444,6 @@ test("docs nodes hold their own words, are read by id and dock under roles and s
   work.add("Docs");
   flush();
   const id = work.node.id;
-  assert.equal(work.readBy, "", "a docs node no host stacks is read by no one");
   assert.ok(work.node.blocks?.length, "a docs node starts from the document blocks");
   assert.ok(work.dock(id, undefined, "worker", false, { x: 0, y: 0 }));
   assert.ok(work.dock(id, undefined, "ask", false, { x: 0, y: 0 }));
@@ -486,17 +481,6 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   detach(s, "5");
   assert.equal(s.project.edges.some((e) => e.id === "5"), false);
   assert.equal(s.session.document, "r");
-});
-
-import { readBy } from "./graph.ts";
-
-test("the editor names the command a document is read by", () => {
-  createRoot((dispose) => {
-    work.load(JSON.parse(JSON.stringify(routing)), "entry");
-    flush();
-    assert.equal(work.readBy, "xhana read entry");
-    dispose();
-  });
 });
 
 test("an existing edge takes the ports the user drew from and to", () => {

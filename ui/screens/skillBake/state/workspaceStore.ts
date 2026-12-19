@@ -12,7 +12,6 @@ import {
   newDoc,
   sharedSkill,
   syncPicks,
-  readBy,
   removeScript,
   removeSelected,
   reorder,
@@ -31,7 +30,7 @@ import type {
 
 import type { External } from "../../../services/external";
 import { graphRules, templates, type GraphRules } from "../../../services/bake";
-import { defaultPreset, loadPreset, savePreset, type FileData } from "../../../services/files";
+import { defaultPreset, fixedDocs, loadPreset, savePreset, type FileData } from "../../../services/files";
 import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset";
 const DEFAULT_PRESET = "default";
@@ -45,6 +44,12 @@ function shippedPreset() {
   return shipped;
 }
 const [shippedProject, setShippedProject] = createSignal<Project | undefined>();
+let fixedRead: Promise<void> | undefined;
+const [fixedIds, setFixedIds] = createSignal<readonly string[]>([]);
+/** The shipped shared skill documents, read once. */
+function readFixed() {
+  fixedRead ??= fixedDocs().then((ids) => { setFixedIds(ids); }, () => { fixedRead = undefined; });
+}
 /** Whether the editor shows and writes the English translation instead of the text as written. */
 const [english, setEnglish] = createSignal(false);
 /** Writes a field in the language the editor shows: the text (dropping a stale translation), or its English. */
@@ -138,10 +143,6 @@ export const work = {
   },
   get edge() {
     return state.project.edges.find((e) => e.id === state.session.edge);
-  },
-  /** The command a seat reads the document the editor shows by. */
-  get readBy() {
-    return readBy(state.rules, state.project, pageOf(state));
   },
   send(e: Event) {
     update((s) => {
@@ -281,10 +282,8 @@ export const work = {
   async loadUserPreset(accept:()=>boolean, version?:number) {
     if (publishing || (version !== undefined && version === presetRevision)) return false;
     const ticket = ++presetRead;
-    const [revision,saved] = await loadPreset(presetKey);
+    const [revision,data] = await loadPreset(presetKey);
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
-    const data = saved ?? await shippedPreset();
-    if (ticket !== presetRead || publishing) return false;
     if (!accept()) throw "STALE";
     presetRevision = revision;
     work.load(data);
@@ -361,16 +360,15 @@ export const work = {
     });
   },
   /** Whether shared skill document `id` ships with the app: those stay, so only a user's own can go. */
-  shipped(id: string) {
-    void shippedPreset().catch(() => {});
-    const project = shippedProject();
-    return !!project && !!sharedSkill(project)?.docs?.some((d) => d.id === id);
+  fixed(id: string) {
+    readFixed();
+    return fixedIds().includes(id);
   },
   /** Deletes a user's own shared skill document; a host left reading none lets the shared skill go. */
   removeDoc(id: string) {
     set((s) => {
       const shared = sharedSkill(s.project);
-      if (!shared || work.shipped(id)) return;
+      if (!shared || work.fixed(id)) return;
       shared.docs = (shared.docs ?? []).filter((d) => d.id !== id);
       syncPicks(s.project);
     });

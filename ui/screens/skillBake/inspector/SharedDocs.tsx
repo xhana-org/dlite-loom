@@ -21,7 +21,7 @@ export function SharedDocs() {
             }}</Show>
             <button class={css.name} aria-current={w.state.session.page === doc.id ? "true" : "false"}
               onClick={() => w.openDoc(doc.id)}>{doc.name.text}</button>
-            <Show when={!w.shipped(doc.id)}>
+            <Show when={!w.fixed(doc.id)}>
               <button aria-label="문서 삭제" class={css.danger} onClick={() => w.removeDoc(doc.id)}><Trash /></button>
             </Show>
           </li>

@@ -132,9 +132,8 @@ pub(crate) struct Core {
     workspaces: loom_storage_io::Revision,
     bookmarks: loom_storage_io::Revision,
     layouts: loom_storage_io::Revision,
-    presets: loom_storage_io::Revision,
-    /// Each loom as seats read it: its last save that passed.
-    looms: skill_bake::ServedLooms,
+    /// Every loom: as the editor opens and saves it, and as seats read it.
+    looms: skill_bake::ServedLooms<loom_file::Unreadable>,
     terminal: Terminal,
     agents: Agents,
     quota: Quota,
@@ -220,7 +219,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "seed_words" | "default_preset" | "bake" | "chat_roles" | "default_message_directory"
+        "templates" | "graph_rules" | "seed_words" | "default_preset" | "fixed_docs" | "bake" | "chat_roles" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "model_keys" | "agent_chat"
@@ -363,8 +362,8 @@ impl Running {
 }
 
 /// Loads settings.json (taking the usage view from quota-view.json, where it used to live,
-/// if settings.json has none) and tells every client about each change. The agent registry reads
-/// where each agent runs from them, so it changes with them.
+/// if settings.json has none) and tells every client about each change, and about the agent
+/// registry when the agents say it changed with them.
 fn wire_settings(core: &Arc<Core>) {
     let store = loom_policy::store();
     let data = core.data();
@@ -375,9 +374,25 @@ fn wire_settings(core: &Arc<Core>) {
     store.subscribe(move |_| {
         if let Some(core) = weak.upgrade() {
             core.publish("settings-changed", Access::Device(Scope::View), json!(loom_policy::store().view()));
+        }
+    });
+    let weak = Arc::downgrade(core);
+    core.agents.watch_runtimes(move || {
+        if let Some(core) = weak.upgrade() {
             core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
         }
     });
+}
+
+/// Looms as `.loom` files: each key's under the app data, the shipped ones from their text.
+pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles<loom_file::Unreadable> {
+    let source = std::sync::Arc::new(data);
+    let target = source.clone();
+    skill_bake::LoomFiles {
+        read: Box::new(move |key: &str| loom_file::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Document::open)),
+        write: Box::new(move |key: &str, doc: &skill_bake::Document| loom_file::write_project(&target.preset_source(key), skill_bake::VERSION, &doc.file())),
+        decode: Box::new(|text: &str| loom_file::decode_project(text, skill_bake::VERSION, skill_bake::Document::open)),
+    }
 }
 
 /// Binds the loopback port and builds everything. Returns the handle and the server task,
@@ -413,12 +428,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         workspaces: Default::default(),
         bookmarks: Default::default(),
         layouts: Default::default(),
-        presets: Default::default(),
         looms: skill_bake::ServedLooms::new(
-            {
-                let data = AppData(data.0.clone());
-                move |key| commands::saved_preset(&data, key)
-            },
+            loom_files(AppData(data.0.clone())),
             // Seats whose role reads a document a save changed are told in their next prompt.
             {
                 let weak = weak.clone();

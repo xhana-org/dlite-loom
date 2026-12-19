@@ -23,6 +23,9 @@ pub struct Output {
     pub text: String,
     pub slots: BTreeMap<String, Vec<SlotItem>>,
     pub issues: Vec<Issue>,
+    /// The command seats read the node by (`xhana read <id>`), when some role's seats read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<String>,
 }
 
 impl Output {

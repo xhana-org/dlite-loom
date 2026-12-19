@@ -28,7 +28,7 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·installed·install·custom`, `installed`는 그 에이전트의 실행 위치 기준), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
+| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom`, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana open`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
 | `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
@@ -84,14 +84,14 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`bake {project, id}`·`chat_roles {key}`(그 룸의 통과본 배선의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 통과하지 못한 편집은 반영하지 않는다)·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 그 저장이 좌석에 제공된다: 좌석이 `xhana read`로 읽는 문서와 관계표(`Wiring`: 역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`, 파일 메시지 폴더). 디스크에 쓰는 문서는 없다. 새 통과본이 다르게 굽는 문서는 그 문서를 읽는 역할의 좌석(이미 첫 요청을 받은 좌석)에게 다음 요청 맨 앞 한 줄로 알린다(`` Updated, read again: `xhana read <id>`, … ``).
+`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`fixed_docs`(지울 수 없는 공용 문서 id: 기본본의 공용 스킬 문서)·`bake {project, id}`(`{text, slots, issues, read?}`, `read`는 좌석이 그 노드를 읽는 명령 `xhana read <id>`이며 어느 역할도 안 읽으면 없음)·`chat_roles {key}`(그 룸의 통과본 배선의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 통과하지 못한 편집은 반영하지 않는다)·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View, `[버전, 데이터]`: 저장본, 없으면 기본본), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로, 지난 저장에 있던 기본본 공용 문서를 빼면 `{code: "FIXED_DOC"}`로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 그 저장이 좌석에 제공된다: 좌석이 `xhana read`로 읽는 문서와 관계표(`Wiring`: 역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`, 파일 메시지 폴더). 디스크에 쓰는 문서는 없다. 새 통과본이 다르게 굽는 문서는 그 문서를 읽는 역할의 좌석(이미 첫 요청을 받은 좌석)에게 다음 요청 맨 앞 한 줄로 알린다(`` Updated, read again: `xhana read <id>`, … ``).
 
 ### 3.6 사용량·설정
 
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식). 설정이 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식). 실행 위치가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
 
 ### 3.7 원격 접근·푸시
 
@@ -132,6 +132,7 @@
 | `terminal-wake` | 탭 | View | 휴면 중인 터미널 탭에 새 출력 |
 | `workspaces-changed` · `layouts-changed` · `presets-changed` | 리비전 | View | 저장된 배치·레이아웃·프리셋 변경 |
 | `settings-changed` | 설정 뷰 | View | 설정 변경 |
+| `agent-registry-changed` | — | View | 에이전트 목록이 바뀜(시작 시 옵션 확인, 사용자 어댑터, 설정의 실행 위치) |
 | `remote-changed` | — | Local | 원격 접근 상태 변경 |
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)

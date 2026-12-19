@@ -5933,6 +5933,7 @@ name = "skill_bake"
 version = "0.1.0"
 dependencies = [
  "loom_contract",
+ "loom_policy",
  "loom_storage_io",
  "serde",
  "serde_json",

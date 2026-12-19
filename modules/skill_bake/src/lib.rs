@@ -23,7 +23,7 @@ pub use model::{AutoSlot, Block, Project};
 pub use output::{Output, SlotItem};
 pub use loom_sections::LoomFile;
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
-pub use serve::ServedLooms;
+pub use serve::{LoomFiles, Refused, ServedLooms};
 pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, locales, templates};
 
 /// The presets the app ships, by the language their text is written in: `default.<lang>.loom`.
@@ -34,9 +34,11 @@ pub fn default_preset(lang: &str) -> &'static str {
     PRESETS.iter().find(|(l, _)| *l == lang).unwrap_or(&PRESETS[0]).1
 }
 
-/// The document of node `id`, with the items each auto slot holds and the issues found on the way.
+/// The document of node `id`, with the items each auto slot holds, the issues found on the way and
+/// the command seats read it by, when some role's seats read it.
 pub fn bake(project: &Project, id: &str) -> Output {
-    bake_node(&project.expanded(), id)
+    let project = project.expanded();
+    Output { read: serve::read_command(&project, id), ..bake_node(&project, id) }
 }
 
 /// [`bake`] on a project already [`Project::expanded`].

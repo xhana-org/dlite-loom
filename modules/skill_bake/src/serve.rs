@@ -1,29 +1,102 @@
-//! The looms seats read: per loom, its last save that passed the checks, what each role's seats
-//! read of it and how they are wired. A loom no save has passed yet is read from its source once,
-//! and served if it passes.
+//! Every loom by its key: as the editor opens and saves it, and as seats read it. A loom never saved
+//! is the shipped one in the user's language. Seats read a loom's last save that passed the checks:
+//! what each role's seats read of it and how they are wired.
 use crate::model::{Node, Project};
+use crate::project_file::Invalid;
 use crate::wiring::{LoomWiring, wiring};
-use crate::{Document, bake_node, graph_rules};
+use crate::{Document, bake_node, default_preset, graph_rules};
+use loom_contract::head::READ;
 use loom_contract::{SeatDoc, SeatLoom};
+use loom_storage_io::Revision;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-type Load = dyn Fn(&str) -> Option<Document> + Send + Sync;
+/// How looms are kept as files: the app injects `loom_file`'s.
+pub struct LoomFiles<E> {
+    /// Loom `key` as last saved; `None` when it was never saved.
+    pub read: Box<dyn Fn(&str) -> Result<Option<Document>, E> + Send + Sync>,
+    /// Stores loom `key`.
+    pub write: Box<dyn Fn(&str, &Document) -> Result<(), &'static str> + Send + Sync>,
+    /// A shipped `.loom` text, opened.
+    pub decode: Box<dyn Fn(&str) -> Result<Document, E> + Send + Sync>,
+}
+
+/// Why a save was not stored: the schema does not hold, or the store refused (`STALE`, `WRITE`, …).
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Refused {
+    Invalid(Invalid),
+    Store(&'static str),
+}
+
 type Changed = dyn Fn(&str, &[String]) + Send + Sync;
 
-/// Every loom served to seats, by its key.
-#[derive(Clone)]
-pub struct ServedLooms {
-    load: Arc<Load>,
+/// Every loom, by its key.
+pub struct ServedLooms<E> {
+    files: Arc<LoomFiles<E>>,
+    /// One version for all looms' files, as the editor holds them.
+    revision: Arc<Revision>,
     changed: Arc<Changed>,
     served: Arc<Mutex<HashMap<String, Arc<Project>>>>,
 }
 
-impl ServedLooms {
-    /// `load(key)` reads loom `key` as last saved, for a loom no save has passed in this run.
-    /// `changed(key, ids)` hears the documents a newly served save of loom `key` bakes otherwise.
-    pub fn new(load: impl Fn(&str) -> Option<Document> + Send + Sync + 'static, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
-        Self { load: Arc::new(load), changed: Arc::new(changed), served: Arc::default() }
+impl<E> Clone for ServedLooms<E> {
+    fn clone(&self) -> Self {
+        Self { files: self.files.clone(), revision: self.revision.clone(), changed: self.changed.clone(), served: self.served.clone() }
+    }
+}
+
+impl<E: From<&'static str>> ServedLooms<E> {
+    /// `changed(key, ids)` hears each newly served save of loom `key`, with the documents it bakes
+    /// otherwise than the save served before (none for the first).
+    pub fn new(files: LoomFiles<E>, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
+        Self { files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default() }
+    }
+
+    /// The loom the app ships, in the language set in the settings (else the first one shipped).
+    pub fn shipped(&self) -> Result<Document, E> {
+        (self.files.decode)(default_preset(loom_policy::store().current().language))
+    }
+
+    /// Loom `key` as it stands: its last save, else the shipped loom.
+    fn current(&self, key: &str) -> Result<Document, E> {
+        (self.files.read)(key)?.map_or_else(|| self.shipped(), Ok)
+    }
+
+    /// Loom `key` as the editor opens it, with the version a save must name.
+    pub fn open(&self, key: &str) -> Result<(u64, Document), E> {
+        self.revision.read(|| self.current(key))
+    }
+
+    /// The shipped loom's shared skill documents: the user's own documents may go, these stay.
+    pub fn fixed_docs(&self) -> Vec<String> {
+        self.shipped().map(|d| shared_docs(&d.project)).unwrap_or_default()
+    }
+
+    /// Stores `data` as loom `key` when its schema holds and `revision` is the version stored, then
+    /// serves it to seats when it passes. Answers the new version and, when seats read this save, the
+    /// nodes that reach them untranslated.
+    pub fn save(&self, key: &str, revision: u64, data: &Document) -> Result<(u64, Option<Vec<String>>), Refused> {
+        data.validate().map_err(Refused::Invalid)?;
+        let revision = self.revision.commit(revision, || {
+            self.keeps_fixed_docs(key, data)?;
+            (self.files.write)(key, data)
+        });
+        let revision = revision.map_err(|code| match code {
+            "FIXED_DOC" => Refused::Invalid(Invalid { code, at: String::new() }),
+            code => Refused::Store(code),
+        })?;
+        Ok((revision, self.serve(key, data).ok()))
+    }
+
+    /// `Err` when `data` drops a shipped shared document that loom `key`'s last save holds.
+    fn keeps_fixed_docs(&self, key: &str, data: &Document) -> Result<(), &'static str> {
+        let Ok(Some(before)) = (self.files.read)(key) else { return Ok(()) };
+        let kept = shared_docs(&data.project);
+        let fixed = self.fixed_docs();
+        let dropped = shared_docs(&before.project).into_iter().any(|id| fixed.contains(&id) && !kept.contains(&id));
+        if dropped { Err("FIXED_DOC") } else { Ok(()) }
     }
 
     /// Serves `data` as loom `key` when it passes; seats go on reading the version before when it
@@ -33,9 +106,8 @@ impl ServedLooms {
         let project = Arc::new(passed(data)?);
         let untranslated = untranslated(&project);
         let before = self.served.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), project.clone());
-        let changed = before.map(|before| rebaked(&before, &project)).unwrap_or_default();
-        if !changed.is_empty() {
-            (self.changed)(key, &changed);
+        if let Some(before) = before {
+            (self.changed)(key, &rebaked(&before, &project));
         }
         Ok(untranslated)
     }
@@ -46,14 +118,14 @@ impl ServedLooms {
             return Ok(project.clone());
         }
         // Why it did not pass is the user's to see in the editor, not the seat's.
-        let data = (self.load)(key).ok_or("UNAVAILABLE")?;
+        let data = self.current(key).map_err(|_| "UNAVAILABLE")?;
         let project = Arc::new(passed(&data).map_err(|_| "UNAVAILABLE")?);
         served.insert(key.to_owned(), project.clone());
         Ok(project)
     }
 }
 
-impl SeatLoom for ServedLooms {
+impl<E: From<&'static str> + 'static> SeatLoom for ServedLooms<E> {
     type Text = String;
     type Docs = Vec<SeatDoc<String>>;
     type Wiring = LoomWiring;
@@ -78,6 +150,11 @@ impl SeatLoom for ServedLooms {
     }
 }
 
+/// The ids of the shared skill's documents.
+fn shared_docs(p: &Project) -> Vec<String> {
+    p.nodes.iter().filter(|n| n.kind == "SharedSkill").flat_map(|n| n.docs.iter().map(|d| d.id.clone())).collect()
+}
+
 /// `data` as seats read it, when its schema holds and every document bakes with no issue.
 fn passed(data: &Document) -> Result<Project, &'static str> {
     data.check()?;
@@ -85,6 +162,12 @@ fn passed(data: &Document) -> Result<Project, &'static str> {
     let rules = graph_rules();
     let clean = project.nodes.iter().filter(|n| rules.is_document(&n.kind)).all(|n| bake_node(&project, &n.id).issues.is_empty());
     clean.then_some(project).ok_or("INVALID")
+}
+
+/// The command seats read document `id` of `p` (expanded) by, when some role's seats read it.
+pub(crate) fn read_command(p: &Project, id: &str) -> Option<String> {
+    let read = p.nodes.iter().filter(|n| n.kind == "Role").any(|role| read_by(p, role.role_key()).is_some_and(|docs| docs.iter().any(|d| d.id == id)));
+    read.then(|| format!("{READ} {id}"))
 }
 
 /// What seats of role `key` read: each entry that references the role, the role, and the documents

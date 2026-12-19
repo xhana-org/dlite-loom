@@ -66,6 +66,8 @@ export type Result = {
   text: string;
   slots: Record<string, SlotItem[]>;
   issues: { code: string; key: string; line: number; column: number }[];
+  /** The command seats read the node by (`xhana read <id>`), when some role's seats read it. */
+  read?: string;
 };
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {

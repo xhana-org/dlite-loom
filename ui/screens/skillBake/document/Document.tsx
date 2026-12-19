@@ -163,7 +163,7 @@ function Editor() {
 
   return <>
     <div class={css.bar}>
-      <strong class={css.grow}>{w.readBy}</strong>
+      <strong class={css.grow}>{result()?.read ?? ""}</strong>
       <Show when={error()}><span role="alert" class={css.errorText}>{error()}</span></Show>
       <Show when={!preview()}>
         <Show when={!showingEnglish()}>

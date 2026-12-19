@@ -24,6 +24,7 @@ function message(code: string) {
     case "REFERENCE": return "중복된 ID 또는 잘못된 참조가 있습니다.";
     case "CONFLICT": return "같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.";
     case "EXTENSION": return ".loom 확장자로 저장하세요.";
+    case "FIXED_DOC": return "앱이 기본으로 주는 공용 스킬 문서는 지울 수 없습니다.";
     case "READ": return "파일을 읽을 수 없습니다.";
     case "WRITE": return "파일을 저장할 수 없습니다.";
     default: return "작업을 완료하지 못했습니다. 다시 시도하세요.";

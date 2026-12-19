@@ -25,6 +25,22 @@ fn from<T: serde::de::DeserializeOwned>(v: Value) -> serde_json::Result<T> {
     serde_json::from_value(loom(v))
 }
 
+/// Looms kept in memory: `saved()` is every key's last save, `shipped()` the shipped loom.
+fn memory_looms(
+    saved: impl Fn() -> Option<Document> + Send + Sync + 'static,
+    shipped: impl Fn() -> Option<Document> + Send + Sync + 'static,
+    changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
+) -> crate::ServedLooms<&'static str> {
+    crate::ServedLooms::new(
+        crate::LoomFiles {
+            read: Box::new(move |_: &str| Ok(saved())),
+            write: Box::new(|_: &str, _: &Document| Ok(())),
+            decode: Box::new(move |_: &str| shipped().ok_or("DECODE")),
+        },
+        changed,
+    )
+}
+
 #[test]
 fn bakes_markdown_from_blocks() {
     let project: Project = from(json!({
@@ -291,7 +307,7 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     });
     let heard: Arc<Mutex<Vec<(String, Vec<String>)>>> = Arc::default();
     let hear = heard.clone();
-    let looms = crate::ServedLooms::new(move |_| from(project("run", "Guide")).ok(), move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
+    let looms = memory_looms(move || from(project("run", "Guide")).ok(), || None, move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
     let ids: Vec<String> = looms.list("p", "lead").unwrap().into_iter().map(|d| d.id).collect();
     assert_eq!(ids, ["e", "guide", "r", "s", "arch"], "the entry, what it stacks, the role, its skills and their documents");
     assert!(looms.read("p", "lead", "arch").is_ok());
@@ -302,17 +318,17 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     let broken: Document = from(project("gone", "Guide")).unwrap();
     assert!(looms.serve("p", &broken).is_err(), "a skill running a script that is not there");
     assert!(looms.read("p", "worker", "t").is_ok());
-    let fresh = crate::ServedLooms::new(move |_| from(project("gone", "Guide")).ok(), |_, _| {});
+    let fresh = memory_looms(move || from(project("gone", "Guide")).ok(), || None, |_, _| {});
     assert_eq!(fresh.list("p", "lead").map(|_| ()), Err("UNAVAILABLE"));
 
     // Words with no English bake from their text, and the app learns which nodes hold them.
     let untranslated = looms.serve("p", &from(project("run", "Guide")).unwrap()).unwrap();
     assert!(untranslated.contains(&"r".to_owned()) && !untranslated.contains(&"guide".to_owned()), "{untranslated:?}");
-    assert!(heard.lock().unwrap().is_empty(), "the same documents again change nothing a seat read");
+    assert_eq!(heard.lock().unwrap().as_slice(), [("p".to_owned(), vec![])], "the same documents again change nothing a seat read");
 
     // A save that bakes a document otherwise names it, and the entry that lists it.
     looms.serve("p", &from(project("run", "Guidance")).unwrap()).unwrap();
-    assert_eq!(heard.lock().unwrap().as_slice(), [("p".to_owned(), vec!["e".to_owned(), "guide".to_owned()])]);
+    assert_eq!(heard.lock().unwrap().last(), Some(&("p".to_owned(), vec!["e".to_owned(), "guide".to_owned()])));
     let wiring = looms.wiring("p").unwrap();
     assert_eq!(wiring.seats.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["lead", "worker"]);
 }
@@ -610,7 +626,7 @@ fn each_shared_document_a_host_picks_bakes_into_that_hosts_skills() {
     .unwrap();
     doc.validate().unwrap();
     use loom_contract::SeatLoom;
-    let looms = crate::ServedLooms::new(|_| None, |_, _| {});
+    let looms = memory_looms(|| None, || None, |_, _| {});
     looms.serve("p", &doc).unwrap();
     let ids = |role: &str| looms.list("p", role).unwrap().into_iter().map(|d| d.id).collect::<Vec<_>>();
     assert_eq!(ids("lead"), ["e", "lead", "open", "send"]);
@@ -620,4 +636,86 @@ fn each_shared_document_a_host_picks_bakes_into_that_hosts_skills() {
     let listed: Vec<Option<&str>> = lead.slots["references"].iter().map(|i| i.target.as_deref()).collect();
     assert_eq!(listed, [Some("open"), Some("send")], "the lead lists what it picked, in its order");
     assert!(bake(&doc.project, "unused").issues.is_empty(), "an unpicked document still previews");
+}
+
+/// A loom whose shared skill holds `docs`, every one picked by the lead.
+fn shared_loom(docs: &[&str]) -> Document {
+    let held: Vec<Value> = docs.iter().map(|id| json!({"id": id, "kind": "SharedSkill", "name": {"text": id}, "stack": []})).collect();
+    from(json!({
+        "project": {
+            "nodes": [
+                {"id": "e", "kind": "Entry", "name": "Entry", "stack": []},
+                {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "stack": [], "docked": ["s"], "picks": docs},
+                {"id": "s", "kind": "SharedSkill", "name": "Shared", "stack": [], "docs": held}
+            ],
+            "edges": [{"id": "1", "from": "e", "to": "lead"}],
+            "scripts": []
+        },
+        "positions": {"e": {"x": 0, "y": 0}, "lead": {"x": 0, "y": 0}},
+        "serial": 1
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_loom_never_saved_opens_as_the_shipped_one_and_a_saved_one_as_saved() {
+    let fresh = memory_looms(|| None, || Some(shared_loom(&["open"])), |_, _| {});
+    let (_, opened) = fresh.open("p").unwrap();
+    assert_eq!(shared_docs_of(&opened), ["open"]);
+    let saved = memory_looms(|| Some(shared_loom(&["mine"])), || Some(shared_loom(&["open"])), |_, _| {});
+    let (revision, opened) = saved.open("p").unwrap();
+    assert_eq!(shared_docs_of(&opened), ["mine"]);
+    assert_eq!(saved.save("p", revision + 1, &shared_loom(&["mine"])), Err(crate::Refused::Store("STALE")));
+}
+
+#[test]
+fn a_save_keeps_the_shipped_shared_documents_its_last_save_held() {
+    let looms = memory_looms(|| Some(shared_loom(&["open", "mine"])), || Some(shared_loom(&["open"])), |_, _| {});
+    assert_eq!(looms.fixed_docs(), ["open"]);
+    let (revision, _) = looms.open("p").unwrap();
+    let refused = looms.save("p", revision, &shared_loom(&["mine"]));
+    assert!(matches!(refused, Err(crate::Refused::Invalid(ref e)) if e.code == "FIXED_DOC"), "{refused:?}");
+    let (_, served) = looms.save("p", revision, &shared_loom(&["open"])).unwrap();
+    assert!(served.is_some(), "a user's own document may go");
+    let never = crate::ServedLooms::<&'static str>::new(
+        crate::LoomFiles {
+            read: Box::new(|_: &str| Ok(None)),
+            write: Box::new(|_: &str, _: &Document| Ok(())),
+            decode: Box::new(|_: &str| Ok(shared_loom(&["open"]))),
+        },
+        |_, _| {},
+    );
+    let (fresh, _) = never.open("q").unwrap();
+    assert!(never.save("q", fresh, &shared_loom(&["mine"])).is_ok(), "a loom never saved holds nothing to keep: an import");
+}
+
+fn shared_docs_of(d: &Document) -> Vec<String> {
+    d.project.nodes.iter().filter(|n| n.kind == "SharedSkill").flat_map(|n| n.docs.iter().map(|d| d.id.clone())).collect()
+}
+
+#[test]
+fn bake_names_the_command_seats_read_a_node_by_only_when_a_role_reads_it() {
+    let project: Project = from(json!({
+        "nodes": [
+            {"id": "e", "kind": "Entry", "name": "Entry", "stack": [], "docked": ["guide"]},
+            {"id": "lead", "kind": "Role", "name": "Lead", "key": "lead", "stack": [], "docked": ["s", "m"], "picks": ["open"]},
+            {"id": "guide", "kind": "Skill", "name": "Guide", "stack": []},
+            {"id": "loose", "kind": "Docs", "name": "Loose", "stack": []},
+            {"id": "m", "kind": "Model", "name": "Models", "stack": []},
+            {"id": "s", "kind": "SharedSkill", "name": "Shared", "stack": [], "docs": [
+                {"id": "open", "kind": "SharedSkill", "name": {"text": "Open"}, "stack": []},
+                {"id": "unused", "kind": "SharedSkill", "name": {"text": "Unused"}, "stack": []}
+            ]}
+        ],
+        "edges": [{"id": "1", "from": "e", "to": "lead"}],
+        "scripts": []
+    }))
+    .unwrap();
+    let read = |id: &str| bake(&project, id).read;
+    assert_eq!(read("lead").as_deref(), Some("xhana read lead"));
+    assert_eq!(read("guide").as_deref(), Some("xhana read guide"), "what the entry stacks, read by the roles it references");
+    assert_eq!(read("open").as_deref(), Some("xhana read open"), "a shared document a host picks");
+    assert_eq!(read("unused"), None, "a shared document no host picks");
+    assert_eq!(read("loose"), None, "a docs node no host stacks");
+    assert_eq!(read("m"), None, "a model node is no document");
 }

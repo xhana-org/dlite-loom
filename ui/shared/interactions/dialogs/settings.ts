@@ -72,9 +72,9 @@ function appItems(app: AppInstallContext): DialogItem[] {
 export type SettingsDialogItemId = "close" | "problem";
 export type SettingsDialogSectionId = "groups" | "runtimes" | "agents" | "mobile" | "notify";
 
-/** 에이전트들과, 이 컴퓨터가 에이전트를 띄울 수 있는 실행 위치(계약의 키, 하나뿐이면 고를 것이 없다). */
+/** 에이전트들(각자 지금 실행 위치)과, 이 컴퓨터가 에이전트를 띄울 수 있는 실행 위치(계약의 키, 하나뿐이면 고를 것이 없다). */
 export interface AgentRuntimes {
-  agents: readonly { key: string; name: string }[];
+  agents: readonly { key: string; name: string; runtime: string }[];
   offered: readonly string[];
 }
 
@@ -82,18 +82,16 @@ const RUNTIME = "agents.runtime";
 /** 실행 위치 키의 이름. 모르는 키는 키 그대로. */
 const RUNTIME_LABELS: Record<string, string> = { native: "이 컴퓨터", wsl: "WSL" };
 
-/** 에이전트마다 어댑터가 실행될 곳. 선택지는 이 컴퓨터가 띄울 수 있는 것만, 맨 앞이 기본(native). */
+/** 에이전트마다 어댑터가 실행될 곳. 선택지는 이 컴퓨터가 띄울 수 있는 것만. */
 function runtimeItems(ctx: SettingsDialogContext): DialogItem[] {
   if (ctx.runtimes.offered.length < 2 || !ctx.rules.some((r) => r.key === RUNTIME)) return [];
-  const picked = ctx.values[RUNTIME] ?? {};
-  const native = ctx.runtimes.offered[0] ?? "";
   return ctx.runtimes.agents.map((agent): DialogItem => ({
     kind: "choice",
     id: `${RUNTIME}.${agent.key}`,
     label: agent.name,
     options: ctx.runtimes.offered.map((value) => ({ value, label: RUNTIME_LABELS[value] ?? value })),
-    value: picked[agent.key] || native,
-    pick: (next) => ctx.save(RUNTIME, { [agent.key]: next === native ? "" : next }),
+    value: agent.runtime,
+    pick: (next) => ctx.save(RUNTIME, { [agent.key]: next }),
   }));
 }
 
