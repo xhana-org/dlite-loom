@@ -418,7 +418,7 @@ where
     /// Probes every installed agent concurrently to refresh their cached options; true when any changed.
     pub async fn probe_installed(&self, directory: &Path) -> bool {
         let mut agents = Vec::new();
-        self.runtime.installed(|key| agents.push(key.to_owned()));
+        self.runtime.installed(|key| loom_policy::store().runtime(key), |key| agents.push(key.to_owned()));
         let tasks: Vec<_> = agents.iter().map(|key| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), key.clone(), directory.to_path_buf()))
         }).collect();
@@ -1260,7 +1260,7 @@ where
     let collected = Arc::new(Mutex::new(None));
     let Ok(Ok((handle, caps))) = tokio::time::timeout(
         Duration::from_secs(12),
-        runtime.connect(&agent, None, Capture(collected.clone())),
+        runtime.connect(&agent, loom_policy::store().runtime(&agent), None, Capture(collected.clone())),
     ).await else {
         return false;
     };
@@ -1291,7 +1291,7 @@ where
         i.caller = i.meta.seat.as_ref().and_then(|_| talk::credential());
         i.caller.clone()
     }).flatten();
-    let (handle, capabilities) = match runtime.connect(&agent, caller.as_deref(), sink).await {
+    let (handle, capabilities) = match runtime.connect(&agent, loom_policy::store().runtime(&agent), caller.as_deref(), sink).await {
         Ok(connected) => connected,
         Err(error) => return shared.stop(generation, error),
     };

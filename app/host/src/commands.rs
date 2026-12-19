@@ -293,23 +293,16 @@ struct PushScheduleReset {
     at_s: i64,
 }
 
-/// An agent the user typed in: its key, the ACP adapter program that starts it (one word), and
-/// where that program runs.
+/// An agent the user typed in: its key, and the ACP adapter program that starts it (one word).
 #[derive(Serialize, Deserialize)]
 pub(crate) struct CustomAdapter {
     key: String,
     command: Vec<String>,
-    #[serde(default, skip_serializing_if = "is_native")]
-    runtime: acp_runtime::Runtime,
-}
-
-fn is_native(runtime: &acp_runtime::Runtime) -> bool {
-    *runtime == acp_runtime::Runtime::Native
 }
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), runtime: self.runtime }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new() }
     }
 }
 
@@ -344,18 +337,20 @@ struct AgentKey {
     agent: String,
 }
 
-/// The agents the app can start, whether each is installed (and how to install it), and the
-/// settings each offered last, for choosing before a session opens.
+/// The agents the app can start, whether each is installed where it runs (and how to install
+/// it), the settings each offered last, for choosing before a session opens, and the runtimes
+/// this computer can start agents in.
 fn agent_registry(core: &Core) -> Answer {
     let builtin: Vec<String> = acp_runtime::builtin().into_iter().map(|a| a.key).collect();
     let agents: Vec<Value> = core.agents.runtime().adapters().iter().map(|a| json!({
         "key": a.key,
         "name": a.name,
-        "installed": a.installed(),
+        "installed": a.installed(loom_policy::store().runtime(&a.key)),
         "install": (!a.install.is_empty()).then(|| a.install.join(" ")),
         "custom": !builtin.contains(&a.key),
     })).collect();
-    ok(json!({ "agents": agents, "options": core.agents.cached_options() }))
+    let runtimes: Vec<&str> = loom_contract::Runtime::ALL.into_iter().filter(|r| acp_runtime::offered(*r)).map(|r| r.key()).collect();
+    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "runtimes": runtimes }))
 }
 
 fn git_view(core: &Core) -> Result<loom_git::View, loom_git::Problem> {
@@ -603,7 +598,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             }
             core.data().access(Record::AgentAdapters, |path| loom_file::update_app_json(path, |saved: &mut Vec<CustomAdapter>| {
                 saved.retain(|c| c.key != key);
-                saved.push(CustomAdapter { key: key.clone(), command: vec![key.clone()], runtime: acp_runtime::Runtime::Native });
+                saved.push(CustomAdapter { key: key.clone(), command: vec![key.clone()] });
             })).map_err(|e| json!(e))?;
             load_custom_adapters(core);
             agent_registry(core)

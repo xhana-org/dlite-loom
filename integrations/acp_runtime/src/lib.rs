@@ -10,7 +10,7 @@ mod updates;
 mod tests;
 
 pub use adapters::{Adapter, builtin, find};
-pub use runtime::Runtime;
+pub use runtime::offered;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
@@ -21,9 +21,9 @@ use agent_client_protocol::v1::schema::{
     SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest, TextContent,
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
-use loom_contract::{XHANA_BIN, XHANA_HOST, XHANA_SESSION, 
+use loom_contract::{
     Agent as ContractAgent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
-    ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, TurnEnd,
+    ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, Runtime, TurnEnd, XHANA_BIN, XHANA_HOST, XHANA_SESSION,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -91,7 +91,7 @@ impl AcpRuntime {
 
     /// Reads an agent's quota over ACP (`quota/status`). Returns `Ok(None)` when the adapter is
     /// not installed or does not advertise the ACP `quota` capability so callers can fall back.
-    pub async fn fetch_quota(&self, agent: ContractAgent) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
+    pub async fn fetch_quota(&self, agent: ContractAgent, runtime: Runtime) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
         let key = agent.key();
         // 1. Prefer an existing live connection for this agent that supports `quota/status`.
         let existing = lock(&self.quota_links).get(key).cloned();
@@ -129,7 +129,7 @@ impl AcpRuntime {
             return Ok(None);
         }
         // 3. Otherwise open a short-lived ACP connection and query `quota/status`.
-        let Ok(transport) = self.agent(key) else {
+        let Ok(transport) = self.agent_as(key, runtime, None) else {
             return Ok(None);
         };
         let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(key, transport)).await;
@@ -183,20 +183,19 @@ impl AcpRuntime {
         *lock(&self.xhana) = Some(xhana);
     }
 
-    fn agent(&self, key: &str) -> Result<AcpAgent, Error> {
-        self.agent_as(key, None)
-    }
-
-    /// The adapter for `key`, started as its runtime starts it; with `caller`, its environment lets
+    /// The adapter for `key`, started as `runtime` starts it; with `caller`, its environment lets
     /// the agent's `xhana` act as that session.
-    fn agent_as(&self, key: &str, caller: Option<&str>) -> Result<AcpAgent, Error> {
+    fn agent_as(&self, key: &str, runtime: Runtime, caller: Option<&str>) -> Result<AcpAgent, Error> {
         let adapter = lock(&self.adapters).iter().find(|a| a.key == key).cloned().ok_or(AgentError::Missing)?;
-        let line = adapter.line();
+        if !runtime::offered(runtime) {
+            return Err(AgentError::Missing);
+        }
+        let line = adapter.line(runtime);
         let (program, args) = line.split_first().ok_or(AgentError::Missing)?;
         let program = find(program).ok_or(AgentError::Missing)?;
         let mut config = AcpAgentConfig::new(program).args(args);
         if let (Some(caller), Some(xhana)) = (caller, lock(&self.xhana).clone()) {
-            for (name, value) in xhana_env(adapter.runtime, caller, xhana) {
+            for (name, value) in xhana_env(runtime, caller, xhana) {
                 config = config.env(name, value);
             }
         }
@@ -206,7 +205,7 @@ impl AcpRuntime {
 
 /// What a session's adapter in `runtime` gets so that its agent's `xhana` acts as `caller`.
 fn xhana_env(runtime: Runtime, caller: &str, xhana: Xhana) -> Vec<(String, String)> {
-    let row = runtime.row();
+    let row = runtime::row(runtime);
     let host = match row.reach {
         runtime::Reach::Loopback => xhana.host,
     };
@@ -232,8 +231,8 @@ impl AgentRuntime for AcpRuntime {
     type Directory = Path;
     type Handle = AcpHandle;
 
-    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
-        let agent = self.agent_as(key, caller);
+    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
+        let agent = self.agent_as(key, runtime, caller);
         let key = key.to_owned();
         let quota_links = self.quota_links.clone();
         let pushed_quota = self.pushed_quota.clone();
@@ -244,8 +243,8 @@ impl AgentRuntime for AcpRuntime {
         lock(&self.adapters).iter().any(|a| a.key == key)
     }
 
-    fn installed<F: FnMut(&str)>(&self, mut each: F) {
-        lock(&self.adapters).iter().filter(|a| a.installed()).for_each(|a| each(&a.key));
+    fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, mut each: F) {
+        lock(&self.adapters).iter().filter(|a| a.installed(runtime(&a.key))).for_each(|a| each(&a.key));
     }
 }
 

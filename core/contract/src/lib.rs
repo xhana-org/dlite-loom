@@ -163,7 +163,8 @@ pub enum QuotaError {
 pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
-    fn fetch(&self, agent: Agent) -> Result<Self::Windows, QuotaError>;
+    /// `runtime` is where the agent's adapter runs, when reading starts one.
+    fn fetch(&self, agent: Agent, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
     /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the
     /// provider's side), so it is read only when the user asks.
     fn on_request(&self, _agent: Agent) -> bool {
@@ -362,20 +363,45 @@ pub trait AgentSink: Send + Sync + 'static {
     fn update(&self, update: AgentUpdate<'_>);
 }
 
+/// Where an agent's adapter runs, chosen per agent in the settings (`loom_policy`). How each one
+/// starts and reaches the host is a row of `acp_runtime`'s runtime table, its owner.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Runtime {
+    /// On this computer, as any other program.
+    #[default]
+    Native,
+    /// In WSL, started from Windows.
+    Wsl,
+}
+
+impl Runtime {
+    pub const ALL: [Runtime; 2] = [Runtime::Native, Runtime::Wsl];
+    /// Stable keys the settings keep, in [`Runtime::ALL`]'s order.
+    pub const KEYS: &'static [&'static str] = &["native", "wsl"];
+
+    pub const fn key(self) -> &'static str {
+        Self::KEYS[self as usize]
+    }
+
+    pub fn from_key(key: &str) -> Option<Runtime> {
+        Runtime::ALL.into_iter().find(|r| r.key() == key)
+    }
+}
+
 /// Starts agents by key.
 pub trait AgentRuntime {
     type Text: AsRef<str>;
     type Directory: ?Sized;
     type Handle: AgentHandle<Text = Self::Text, Directory = Self::Directory>;
-    /// Starts the agent `key`'s adapter and connects to it. Every update goes to `sink` until
-    /// the process ends. `caller`, when given, is what the agent's own commands present to the
-    /// host to be known as this session; it reaches them and nothing else.
-    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K)
+    /// Starts the agent `key`'s adapter where `runtime` says and connects to it. Every update goes
+    /// to `sink` until the process ends. `caller`, when given, is what the agent's own commands
+    /// present to the host to be known as this session; it reaches them and nothing else.
+    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, sink: K)
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
-    /// Each agent whose adapter is installed on this computer, by key.
-    fn installed<F: FnMut(&str)>(&self, each: F);
+    /// Each agent whose adapter can start where `runtime` says it runs, by key.
+    fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, each: F);
 }
 
 /// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root

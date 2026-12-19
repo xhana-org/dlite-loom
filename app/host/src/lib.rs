@@ -52,12 +52,12 @@ impl loom_contract::QuotaSource for QuotaWire {
     type Label = String;
     type Windows = Vec<loom_contract::QuotaWindow<String>>;
 
-    fn fetch(&self, agent: loom_contract::Agent) -> Result<Self::Windows, loom_contract::QuotaError> {
+    fn fetch(&self, agent: loom_contract::Agent, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
         let key = agent.key();
-        match self.runtime.block_on(self.acp.fetch_quota(agent)) {
+        match self.runtime.block_on(self.acp.fetch_quota(agent, runtime)) {
             Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
             Ok(None) | Ok(Some(_)) => {
-                let res = self.fallback.fetch(agent);
+                let res = self.fallback.fetch(agent, runtime);
                 if let Err(err) = &res {
                     eprintln!("[quota] fallback({key}) failed: {err:?}");
                 }
@@ -69,7 +69,7 @@ impl loom_contract::QuotaSource for QuotaWire {
             }
             Err(err) => {
                 eprintln!("[quota] acp({key}) failed ({err:?}); trying fallback");
-                let res = self.fallback.fetch(agent);
+                let res = self.fallback.fetch(agent, runtime);
                 if let Err(fb_err) = &res {
                     eprintln!("[quota] fallback({key}) also failed: {fb_err:?}");
                 }

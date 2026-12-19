@@ -69,7 +69,7 @@ impl AgentRuntime for Fake {
     type Text = String;
     type Directory = Path;
     type Handle = FakeHandle;
-    fn connect<K: AgentSink>(&self, key: &str, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
+    fn connect<K: AgentSink>(&self, key: &str, _: loom_contract::Runtime, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
         let script = self.0.clone();
         let key = key.to_owned();
         let caller = caller.map(str::to_owned);
@@ -91,7 +91,7 @@ impl AgentRuntime for Fake {
         key != "unknown"
     }
 
-    fn installed<F: FnMut(&str)>(&self, _: F) {}
+    fn installed<F: FnMut(&str)>(&self, _: impl Fn(&str) -> loom_contract::Runtime, _: F) {}
 }
 
 impl AgentHandle for FakeHandle {

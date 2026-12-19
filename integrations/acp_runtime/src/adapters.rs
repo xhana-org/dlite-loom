@@ -2,31 +2,28 @@
 //! Nothing is installed here: an adapter not on PATH is `Missing`, and its install command is
 //! for the user to run (the app runs it in a terminal tab when asked).
 
-use crate::Runtime;
-use loom_contract::Agent;
+use loom_contract::{Agent, Runtime};
 use std::path::{Path, PathBuf};
 
-/// An agent: its key, its product name, the command line that starts its ACP adapter, the
-/// command line that installs the adapter (empty when it comes with the agent itself), and where
-/// the adapter runs.
+/// An agent: its key, its product name, the command line that starts its ACP adapter, and the
+/// command line that installs the adapter (empty when it comes with the agent itself).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Adapter {
     pub key: String,
     pub name: String,
     pub command: Vec<String>,
     pub install: Vec<String>,
-    pub runtime: Runtime,
 }
 
 impl Adapter {
-    /// The command line this computer starts: the adapter's, wrapped as its runtime starts it.
-    pub(crate) fn line(&self) -> Vec<String> {
-        self.runtime.row().wrap.iter().map(|w| (*w).to_owned()).chain(self.command.iter().cloned()).collect()
+    /// The command line this computer starts: the adapter's, wrapped as `runtime` starts it.
+    pub(crate) fn line(&self, runtime: Runtime) -> Vec<String> {
+        crate::runtime::row(runtime).wrap.iter().map(|w| (*w).to_owned()).chain(self.command.iter().cloned()).collect()
     }
 
-    /// Whether the program that starts it is on this computer now.
-    pub fn installed(&self) -> bool {
-        self.line().first().and_then(|program| find(program)).is_some()
+    /// Whether the program that starts it in `runtime` is on this computer now.
+    pub fn installed(&self, runtime: Runtime) -> bool {
+        crate::runtime::offered(runtime) && self.line(runtime).first().and_then(|program| find(program)).is_some()
     }
 }
 
@@ -39,7 +36,6 @@ pub fn builtin() -> Vec<Adapter> {
         name: agent.name().to_owned(),
         command: words(command),
         install: words(install),
-        runtime: Runtime::Native,
     };
     vec![
         adapter(Agent::Antigravity, &["agy", "acp"], &[]),
