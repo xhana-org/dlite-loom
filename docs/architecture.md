@@ -57,9 +57,9 @@
 ### 도메인 모듈 (`modules/`)
 
 * **`modules/remote_access` (`loom_remote`):** 원격 접근 설정과 인증 상태를 관리한다.
-* **기본 인증:** `remote.json`(토큰은 SHA-256 해시만 저장), 페어링 코드(6자리·5분·5회·1회용, 요청 분당 10회), 승인 대기 요청(5분·최대 4건), 기기 토큰(미사용 30일 만료, 최대 32대, 상수 시간 비교), 주소 QR(SVG).
+* **기본 인증:** 기기 키쌍. 기기가 페어링 요청에 공개키(`DeviceKey{kind, public}`, 종류 `p256` = ECDSA P-256·SHA-256, 비압축 점 65바이트, 서명 `r‖s` 64바이트, 모두 hex)를 함께 보내고, 승인되면 `remote.json`의 `paired`에는 공개키만 남는다. 기기는 연결마다 호스트가 연 챌린지에 서명해 `<기기 id>:<서명>`으로 로그인한다(`authenticate`). 키 종류별 검증과 공개키 길이는 `KeyKind::spec` 한 줄씩이고 알 수 없는 종류의 기기는 다시 페어링한다. 페어링 코드(6자리·5분·5회·1회용, 요청 분당 10회), 승인 대기 요청(5분·최대 4건, 쓸 수 없는 공개키는 `KEY`), 기기(미사용 30일 만료, 최대 32대), 주소 QR(SVG).
 * **Easy Connect:** 활성 토글, 데스크톱 Nostr 키(키 저장소의 `easy-key`, 처음 켤 때 생성, 시작 때 한 번 읽음. 읽지 못하면 새로 만들지 않고 `KEY_STORE`), 사이트 주소(`easy_site`, `https` 또는 `localhost`만 허용), 릴레이 목록, 연결 티켓(128비트·5분·페어링용 1회성), 협상 수락(`admit`: 분당 30건, 등록 기기 키 또는 유효 티켓 필요, 오퍼 SDP 내 `sha-256` 지문 필수).
-* **바인딩 및 차단 규칙:** 기기 토큰은 첫 Peer 인증 시 해당 키에 고정되어 이후 해당 키로만 통한다. 모든 변경은 파일 쓰기 성공 후 반영한다. Tailscale 연결은 Private Connect가, Peer 연결은 Easy Connect가 켜져 있어야 하며 둘 다 꺼지면 모든 기기 토큰이 거부된다.
+* **바인딩 및 차단 규칙:** 기기는 첫 Peer 인증 시 그 링크의 Nostr 키(`peer`)에 고정되어 이후 Peer 링크로는 그 키로만 통한다. 모든 변경은 파일 쓰기 성공 후 반영한다. Tailscale 연결은 Private Connect가, Peer 연결은 Easy Connect가 켜져 있어야 하며 둘 다 꺼지면 모든 기기가 거부된다.
 
 
 * **`modules/push` (`loom_push`):** Web Push 알림을 관리한다.
@@ -220,13 +220,14 @@
 | --- | --- |
 | `shell/App.tsx` | 연결 상태별 화면 라우팅(미등록·해제는 `devicePairing`, 로그인 후 `MainShell` 로드 및 끊김 시 화면 유지 + 알림 띠, 버전 불일치 안내) |
 | `shell/platform/install.ts` | 홈 화면 추가 방식 판정(설치됨·프롬프트·수동 안내·없음) 및 브라우저별 전략 주입 |
-| `services/host.ts` | 단일 호스트 연결(`hello`→`welcome`, 명령·이벤트, 상태 `connecting`·`open`·`pairing`·`offline`·`revoked`·`outdated`, 0.5~5초 재연결·포그라운드 복귀 즉시 재연결, 버전 변경 시 초안 유지 후 1회 새로고침, `localStorage` 토큰 보관, 권한 검사 `can`) |
+| `services/host.ts` | 단일 호스트 연결(`challenge`→`hello`→`welcome`, 명령·이벤트, 상태 `connecting`·`open`·`pairing`·`offline`·`revoked`·`outdated`, 0.5~5초 재연결·포그라운드 복귀 즉시 재연결, 버전 변경 시 초안 유지 후 1회 새로고침, 권한 검사 `can`). 거절(`rejected`)·해제(`4001`)·Easy `DENIED`면 기기 키를 버린다 |
+| `services/deviceKey.ts` | 기기 키: WebCrypto ECDSA P-256(비공개 키 `extractable:false`)을 IndexedDB `loom`/`device-keys`에 데스크톱별로 보관. 공개키 내보내기(페어링), 승인된 기기 id 기록, 챌린지 서명. 키가 없으면(만든 적 없음·브라우저가 지움) 자격 정보 없이 접속해 등록 화면으로 간다 |
 | `services/native.ts` | 데스크톱 창 판별(`native`), 로컬 세션 시크릿 수신, 종료 요청 구독·확정·취소 IPC |
 | `services/window.ts` | 창 최소화·최대화·트레이 닫기 요청 |
 | `services/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…`)·붙여넣기 링크 파싱, 데스크톱 키·릴레이·티켓·기기 Nostr 키 보관 및 URL 정리, 홈 화면 앱용 링크 생성 |
 | `services/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel, 메시지 분할 및 종료 패킷 처리 |
 | `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 철회, `remote-changed` 구독 |
-| `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명 전송, 2초 간격 승인 폴링, 승인 시 토큰 저장 및 영속 저장소 요청) |
+| `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명·공개키 전송, 2초 간격 승인 폴링, 승인 시 기기 id 기록 및 영속 저장소 요청) |
 | `screens/devicePairing/EasyLink.tsx` | Easy Connect 링크 수동 붙여넣기(대상 없음·거절·티켓 없는 홈 화면 앱 대응) |
 | `screens/remoteAccess/openRemote.ts` | 원격 접근 다이얼로그(Easy/Private Connect 토글·QR·링크 복사·사이트/릴레이 상태, 페어링 코드·권한별 승인/거절, 기기 철회, `remote-changed` 재조회) |
 
@@ -429,7 +430,7 @@
 | 주체 (`Principal`) | 인증 근거 및 조건 | 허용 범위 |
 | --- | --- | --- |
 | `local` | 프로세스 기동 시 메모리 생성 시크릿(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크 미노출). 루프백 Host(`127.0.0.1:PORT`, `localhost:PORT`, 개발 시 `localhost:1420`) 및 프록시 헤더(`Forwarded`, `X-Forwarded-*`, `Tailscale-User-*`) 부재는 허용 진입점만 좁히며 시크릿 없이 `local` 불가 | 전체 권한 + 원격 설정·승인·철회·권한 변경 |
-| `device` | 기기 토큰. Private Connect 활성 + 노출 Host 일치, 또는 Easy Connect 활성 + 토큰에 바인딩된 Peer 키 일치 | 승인 시 부여된 `Scope` (`view ⊂ manage`) |
+| `device` | 등록된 공개키로 검증되는 이 연결의 챌린지 서명. Private Connect 활성 + 노출 Host 일치, 또는 Easy Connect 활성 + 기기에 바인딩된 Peer 키 일치 | 승인 시 부여된 `Scope` (`view ⊂ manage`) |
 | `anonymous` | 미인증 | 공개 명령(`pair_claim`, `pair_collect`)만 |
 | `agent` | 루프백(프록시 헤더 없음) + 좌석 세션이 자기 에이전트 프로세스에만 넘긴 자격 정보(연결마다 새로 발급, 메모리만, 상수 시간 비교). Origin 없는 연결은 이 경로에서만 허용(브라우저는 항상 Origin을 보냄) | `xhana` 명령(`Access::Agent`)만. 이벤트·공개 명령도 받지 않음 |
 
@@ -447,9 +448,9 @@
 * **Peer 방어:** HTTP를 거치지 않으므로 서명된 Nostr 키와 SDP 내 DTLS 지문으로 상대를 검증한다.
 * **연결 한도:** 동시 연결 64개, 최대 메시지 16 MiB, 연결당 동시 명령 32개, 송신 대기열 256건(초과 시 `4008` 종료 후 클라이언트 재연결·재조회).
 
-### 프로토콜 (v2) 및 상태 동기화
+### 프로토콜 (v3) 및 상태 동기화
 
-* **핸드셰이크 & 메시지:** `hello{protocol, credential}` → `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(`4009`). 이후 `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
+* **핸드셰이크 & 메시지:** 호스트가 연결마다 `challenge{nonce}`(128비트 hex)를 먼저 보내고, 클라이언트 `hello{protocol, credential}` → `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(`4009`). 이후 `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
 * **단절 & 갱신:** 오프라인 중 입력은 자동 재전송하지 않는다(`OFFLINE`, 사용자 재전송). 종료 코드: `4001`(해제됨), `4008`(느림/재로그인), `4009`(호환 불가), `1001`(서버 종료). `asset`은 내장 `index.html` 해시로, 변경 감지 시 입력 초안을 유지한 채 1회 새로고침한다.
 * **배치·프리셋 낙관적 잠금:** `workspace_layout`·`load_layout`·`load_preset`은 `[버전, 데이터]`를 반환한다. 저장은 `storage_io`의 `Revision` 일치 시에만 허용하며 불일치 시 `STALE`을 반환한다. 성공 시 `workspaces-changed`·`layouts-changed`·`presets-changed`로 버전을 전파하고, 클라이언트는 재연결·통지 시 최신 상태를 읽되 미저장 프리셋 편집은 보존한다. 프리셋은 편집이 확정될 때(텍스트 입력칸의 포커스 이탈, 그 밖의 변경은 즉시) 자동 저장되고, 저장은 한 줄로 직렬화되어 각자 아직 뒤처졌을 때만 쓴다. 종료는 대기 중인 저장을 마친 뒤에만 진행한다.
 
@@ -463,7 +464,7 @@
 ### 페어링 · PWA 설치 · Web Push
 
 * **Easy Connect 페어링:** QR(`사이트#데스크톱키&티켓&릴레이`)을 열면 URL 조각을 저장소로 옮긴 뒤 주소에서 제거하고 티켓으로 협상한다(1회용 승인 요청). 승인·거절 후 티켓은 폐기하며 이후 기기 키로 재접속한다. iOS처럼 홈 화면 앱(`manifest`의 `id`·`start_url`·`scope` 모두 `./`)이 브라우저 저장소를 공유하지 않으면 브라우저의 '연결 링크 복사'로 앱에 붙여 넣어 완료한다.
-* **Private Connect 페어링:** 자격 정보 없는 주소 QR 스캔 → 홈 화면 추가 → 앱에서 6자리 코드·기기명 제출 → 데스크톱에서 권한 선택 후 승인 → 토큰 1회 수령·보관.
+* **Private Connect 페어링:** 자격 정보 없는 주소 QR 스캔 → 홈 화면 추가 → 앱에서 6자리 코드·기기명 제출 (기기가 만든 키쌍의 공개키 동봉) → 데스크톱에서 권한 선택 후 승인 → 기기 id 1회 수령, 이후 연결마다 챌린지 서명.
 * **비활성 정리:** Private Connect 해제 시 Tailscale 연결 종료, Easy Connect 해제 시 Peer 연결·티켓 제거, 둘 다 해제 시 코드·대기 요청 전체 삭제.
 * **홈 화면 추가 유도:** 등록 기기가 설치 앱 밖의 브라우저 탭으로 접속하면 설치 다이얼로그를 표시한다(Chromium은 설치 이벤트 존재 시 버튼, iOS는 수동 절차, 30일 재표시 억제, "나중에" 선택 시 설정→모바일 경로 안내). 설치 앱·데스크톱 창에서는 띄우지 않는다.
 * **Web Push 알림:** 설정의 "알림" 섹션에서 기기는 구독 활성화(권한 요청 및 데스크톱 VAPID 공개키 등록·교체)와 자기 기기 시험 전송을, 데스크톱은 전체 활성 기기 시험 전송을 제공한다. `public/sw.js`가 알림 코드를 문구로 렌더링하며(잠금 화면 민감 내용 미노출) 클릭 시 앱을 연다. iOS/iPadOS는 홈 화면 추가 앱(16.4+)에서만 수신한다.

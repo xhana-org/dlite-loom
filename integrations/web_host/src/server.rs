@@ -6,7 +6,8 @@
 //!   plus the remote host while remote access is on), which stops DNS rebinding.
 //! - A socket opens only from its own origin, or with none straight to loopback (a program on
 //!   this computer, never a browser), and signs in with its first message (`hello`): no cookies,
-//!   so no cross-site request can act as a signed-in client.
+//!   so no cross-site request can act as a signed-in client. The host opens every connection with
+//!   a fresh challenge, so a credential signed over it is good for that connection only.
 //! - `Local` is granted only to a request that came straight to a loopback name with no proxy
 //!   headers *and* holds the local secret; coming in over loopback alone grants nothing.
 //! - A peer link was admitted before it got here; it signs in with `hello` like a socket.
@@ -16,7 +17,8 @@
 //!   reconnects to read the current state again.
 //!
 //! Wire protocol (JSON text messages, the same on every link), owner: this crate.
-//! client → `{"t":"hello","protocol":N,"credential":string|null}` first, then
+//! host → `{"t":"challenge","nonce":hex}` first, then
+//! client → `{"t":"hello","protocol":N,"credential":string|null}`, then
 //! `{"t":"call","id":n,"name":s,"args":{…}}`.
 //! host → `{"t":"welcome","versions":{…},"principal":{…}}` or `{"t":"incompatible","versions":{…}}`,
 //! `{"t":"reply","id":n,"ok":…}` / `{"t":"reply","id":n,"err":…}`, `{"t":"event","name":s,"data":…}`.
@@ -74,8 +76,9 @@ pub struct Asset {
 /// What the host serves; implemented by the composition root.
 pub trait Service: Send + Sync + 'static {
     type Id: Clone + PartialEq + Serialize + Send + Sync + 'static;
-    /// Who holds `credential`, given how the client reached the host.
-    fn authenticate(&self, credential: &str, reach: Reach<&str>) -> Principal<Self::Id>;
+    /// Who holds `credential`, given the `challenge` this connection opened with and how the
+    /// client reached the host.
+    fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>) -> Principal<Self::Id>;
     /// What command `name` needs; `None` for a command the host does not serve.
     fn access(&self, name: &str) -> Option<Access>;
     /// Runs a command whose access was already checked. Errors are data the client shows.
@@ -353,7 +356,18 @@ async fn hello<L: Link>(link: &mut L) -> Option<Value> {
     (value.get("t")? == "hello").then_some(value)
 }
 
+/// 128 random bits, hex.
+fn nonce() -> Option<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reach: Reach<String>) {
+    let Some(challenge) = nonce() else { return link.close(1011, "random").await };
+    if !link.send(&json!({"t":"challenge","nonce":challenge}).to_string()).await {
+        return;
+    }
     let Some(hello) = hello(&mut link).await else { return link.close(1008, "hello").await };
     let versions = inner.service.versions();
     if hello.get("protocol").and_then(Value::as_u64) != Some(u64::from(versions.protocol)) {
@@ -367,7 +381,7 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
         Reach::Remote => Reach::Remote,
         Reach::Peer(key) => Reach::Peer(key.as_str()),
     };
-    let principal = credential.map_or(Principal::Anonymous, |c| inner.service.authenticate(c, key));
+    let principal = credential.map_or(Principal::Anonymous, |c| inner.service.authenticate(c, &challenge, key));
     let rejected = credential.is_some() && principal == Principal::Anonymous;
     let welcome = json!({"t":"welcome","versions":versions,"principal":principal_json(&principal),"rejected":rejected});
     if !link.send(&welcome.to_string()).await {

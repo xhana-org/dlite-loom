@@ -2,23 +2,24 @@
 //! devices are paired with what scope, and the one-time codes that pair them.
 //!
 //! Pairing: the desktop shows a six-digit code ([`Remote::new_code`]); the phone, from the
-//! installed web app, claims it with a device name ([`Remote::claim`]) and waits with the
-//! request id it got ([`Remote::collect`]); the desktop approves with a scope
-//! ([`Remote::approve`]) and the phone collects its token once. Only a hash of the token is kept.
+//! installed web app, claims it with a device name and its public key ([`Remote::claim`]) and
+//! waits with the request id it got ([`Remote::collect`]); the desktop approves with a scope
+//! ([`Remote::approve`]) and the phone collects its device id. The private key never leaves the
+//! phone: it signs in by signing the challenge of each connection ([`Remote::authenticate`]).
 //!
 //! Two ways in share the devices and pairing: Private Connect (the private network's HTTPS
 //! address, [`Remote::enable`]) and Easy Connect (a direct WebRTC link negotiated over public
 //! Nostr relays, [`Remote::easy_enable`]). Easy Connect's QR link carries a one-time ticket
 //! ([`Remote::ticket`]) that lets a new device in and stands in for the code; a paired device
-//! is let in by the key that signs its offers ([`Remote::admit`]), and its token works over a
-//! peer link only with that key.
+//! is let in by the key that signs its offers ([`Remote::admit`]), and it signs in over a peer
+//! link only with that key.
 //!
 //! Every change that is saved is written first and takes effect only once the write succeeds.
 //! Times are Unix milliseconds passed in by the caller.
 
 use loom_contract::{ExposeError, KeyStore, RemoteExposure, Scope};
+use ring::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 
 /// A code lives this long and allows this many wrong tries before it is burned.
@@ -66,7 +67,8 @@ pub struct Saved {
     pub easy_site: Option<String>,
     /// Relays Easy Connect negotiates over; empty means [`DEFAULT_RELAYS`].
     pub relays: Vec<String>,
-    pub devices: Vec<Device>,
+    /// Paired devices, each with the public key it signs in with.
+    pub paired: Vec<Device>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -74,17 +76,54 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub scope: Scope,
-    /// SHA-256 of the token, hex.
-    pub token_hash: String,
+    /// What the device signs in with.
+    pub key: DeviceKey,
     pub created_ms: u64,
     pub last_seen_ms: u64,
     /// The key the device signs Easy Connect offers with, bound when it first signs in over a
     /// peer link.
     #[serde(default)]
-    pub key: Option<String>,
+    pub peer: Option<String>,
 }
 
-/// A device as the desktop lists it (no token hash).
+/// A device's public key. The private key stays in the device's own store, which can only sign
+/// with it. A device on a kind this computer no longer knows pairs again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceKey {
+    pub kind: KeyKind,
+    /// Hex.
+    pub public: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyKind {
+    /// ECDSA P-256 with SHA-256: an uncompressed public point, signatures as `r ‖ s` (WebCrypto).
+    P256,
+}
+
+impl KeyKind {
+    /// How each kind verifies, and the length of its public key.
+    fn spec(self) -> (&'static dyn VerificationAlgorithm, usize) {
+        match self {
+            KeyKind::P256 => (&signature::ECDSA_P256_SHA256_FIXED, 65),
+        }
+    }
+}
+
+impl DeviceKey {
+    fn public_bytes(&self) -> Option<Vec<u8>> {
+        unhex(&self.public).filter(|bytes| bytes.len() == self.kind.spec().1)
+    }
+
+    /// Whether `signature` (hex) signs `message` with this key.
+    pub fn verifies(&self, message: &[u8], signature: &str) -> bool {
+        let (Some(public), Some(signature)) = (self.public_bytes(), unhex(signature)) else { return false };
+        UnparsedPublicKey::new(self.kind.spec().0, public).verify(message, &signature).is_ok()
+    }
+}
+
+/// A device as the desktop lists it (no key).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DeviceView {
     pub id: String,
@@ -115,7 +154,7 @@ pub struct Request {
 pub enum Collected {
     Waiting,
     /// Given once; the request is gone after this.
-    Approved { device: String, token: String, scope: Scope },
+    Approved { device: String, scope: Scope },
     Denied,
     /// Unknown, expired or already collected.
     Gone,
@@ -134,7 +173,8 @@ pub struct Status {
 
 struct Pending {
     request: Request,
-    answer: Option<std::result::Result<(String, String, Scope), ()>>,
+    key: DeviceKey,
+    answer: Option<std::result::Result<(String, Scope), ()>>,
 }
 
 /// Easy Connect as the desktop shows it.
@@ -301,8 +341,11 @@ pub fn secret<const N: usize>() -> Result<String> {
     Ok(hex(&random_bytes::<N>()?))
 }
 
-fn hash(token: &str) -> String {
-    hex(&Sha256::digest(token.as_bytes()))
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
 }
 
 /// Compares without stopping at the first difference.
@@ -474,10 +517,13 @@ impl<E: RemoteExposure> Remote<E> {
         state.requests.retain(|p| now < p.request.created_ms + REQUEST_TTL_MS);
     }
 
-    /// A device claims the shown code. The right code is used up at once; a wrong one costs a
-    /// try, and the code is burned when the tries run out. Returns the request id the device
-    /// keeps to collect its answer.
-    pub fn claim(&self, code: &str, name: &str, now: u64) -> Result<String> {
+    /// A device claims the shown code with the public key it will sign in with. The right code
+    /// is used up at once; a wrong one costs a try, and the code is burned when the tries run
+    /// out. Returns the request id the device keeps to collect its answer.
+    pub fn claim(&self, code: &str, name: &str, key: DeviceKey, now: u64) -> Result<String> {
+        if key.public_bytes().is_none() {
+            return Err("KEY");
+        }
         let mut state = self.lock();
         Self::prune(&mut state, now);
         if !Self::on(&state) {
@@ -498,7 +544,7 @@ impl<E: RemoteExposure> Remote<E> {
                 // ticket lets it back in for as long as the request lasts.
                 t.expires_ms = t.expires_ms.max(now + REQUEST_TTL_MS);
             }
-            return Self::request(&mut state, name, now);
+            return Self::request(&mut state, name, key, now);
         }
         let Some(live) = state.code.as_mut() else { return Err("CODE_INVALID") };
         if !same(&live.digits, code.trim()) {
@@ -512,13 +558,14 @@ impl<E: RemoteExposure> Remote<E> {
             return Err("BUSY");
         }
         state.code = None;
-        Self::request(&mut state, name, now)
+        Self::request(&mut state, name, key, now)
     }
 
-    fn request(state: &mut State, name: &str, now: u64) -> Result<String> {
+    fn request(state: &mut State, name: &str, key: DeviceKey, now: u64) -> Result<String> {
         let id = secret::<16>()?;
         state.requests.push(Pending {
             request: Request { id: id.clone(), name: clean_name(name), created_ms: now },
+            key,
             answer: None,
         });
         Ok(id)
@@ -541,23 +588,22 @@ impl<E: RemoteExposure> Remote<E> {
         let index = state.requests.iter().position(|p| p.request.id == request && p.answer.is_none()).ok_or("UNKNOWN")?;
         let mut next = state.saved.clone();
         Self::forget_idle(&mut next, now);
-        if next.devices.len() >= MAX_DEVICES {
+        if next.paired.len() >= MAX_DEVICES {
             return Err("FULL");
         }
-        let token = secret::<32>()?;
         let device = Device {
             id: secret::<8>()?,
             name: state.requests[index].request.name.clone(),
             scope,
-            token_hash: hash(&token),
+            key: state.requests[index].key.clone(),
             created_ms: now,
             last_seen_ms: now,
-            key: None,
+            peer: None,
         };
         let view = Self::view(&device);
-        next.devices.push(device);
+        next.paired.push(device);
         Self::commit(&mut state, next, save)?;
-        state.requests[index].answer = Some(Ok((view.id.clone(), token, scope)));
+        state.requests[index].answer = Some(Ok((view.id.clone(), scope)));
         Ok(view)
     }
 
@@ -568,7 +614,7 @@ impl<E: RemoteExposure> Remote<E> {
         Ok(())
     }
 
-    /// The answer for `request`; an approval's token is handed out once.
+    /// The answer for `request`; an approval is handed out once.
     pub fn collect(&self, request: &str, now: u64) -> Collected {
         let mut state = self.lock();
         Self::prune(&mut state, now);
@@ -578,39 +624,40 @@ impl<E: RemoteExposure> Remote<E> {
         match &state.requests[index].answer {
             None => Collected::Waiting,
             Some(_) => match state.requests.remove(index).answer {
-                Some(Ok((device, token, scope))) => Collected::Approved { device, token, scope },
+                Some(Ok((device, scope))) => Collected::Approved { device, scope },
                 _ => Collected::Denied,
             },
         }
     }
 
     fn forget_idle(saved: &mut Saved, now: u64) -> bool {
-        let before = saved.devices.len();
-        saved.devices.retain(|d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
-        saved.devices.len() != before
+        let before = saved.paired.len();
+        saved.paired.retain(|d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
+        saved.paired.len() != before
     }
 
-    /// The device holding `token`, while the way it came in is on: `peer` is the key of an Easy
-    /// Connect link, `None` for Private Connect. Over a peer link the token works only with the
-    /// device's key, which is bound the first time. A device past its idle expiry is dropped;
-    /// `last_seen` moves forward.
-    pub fn authenticate(&self, token: &str, peer: Option<&str>, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
+    /// The device whose key signed this connection's `challenge`: `credential` is
+    /// `<device id>:<signature hex>`, accepted while the way it came in is on (`peer` is the key
+    /// of an Easy Connect link, `None` for Private Connect). Over a peer link a device signs in
+    /// only with its peer key, which is bound the first time. A device past its idle expiry is
+    /// dropped; `last_seen` moves forward.
+    pub fn authenticate(&self, credential: &str, challenge: &str, peer: Option<&str>, now: u64, save: impl FnOnce(&Saved) -> Result<()>) -> Option<(String, Scope)> {
+        let (id, signature) = credential.split_once(':')?;
         let mut state = self.lock();
         let on = if peer.is_some() { state.saved.easy } else { state.saved.enabled };
         if !on {
             return None;
         }
-        let hashed = hash(token);
         let mut next = state.saved.clone();
         let dropped = Self::forget_idle(&mut next, now);
-        let found = next.devices.iter_mut().find(|d| same(&d.token_hash, &hashed));
+        let found = next.paired.iter_mut().find(|d| d.id == id && d.key.verifies(challenge.as_bytes(), signature));
         let mut binding = false;
         let (answer, seen) = match found {
-            Some(device) => match (peer, device.key.as_deref()) {
+            Some(device) => match (peer, device.peer.as_deref()) {
                 (Some(key), Some(bound)) if bound != key => (None, false),
                 _ => {
-                    if let (Some(key), None) = (peer, &device.key) {
-                        device.key = Some(key.to_owned());
+                    if let (Some(key), None) = (peer, &device.peer) {
+                        device.peer = Some(key.to_owned());
                         binding = true;
                     }
                     let stale = now >= device.last_seen_ms + SEEN_SAVE_MS;
@@ -621,7 +668,7 @@ impl<E: RemoteExposure> Remote<E> {
             None => (None, false),
         };
         if dropped || seen {
-            // A failed write keeps the old record; the device still gets in on a valid token,
+            // A failed write keeps the old record; the device still gets in on a valid signature,
             // but not on a key binding that was not saved.
             if Self::commit(&mut state, next, save).is_err() && binding {
                 return None;
@@ -718,8 +765,8 @@ impl<E: RemoteExposure> Remote<E> {
         if !state.saved.easy {
             return Err("REMOTE_OFF");
         }
-        let paired = state.saved.devices.iter()
-            .any(|d| d.key.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
+        let paired = state.saved.paired.iter()
+            .any(|d| d.peer.as_deref() == Some(from) && now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS));
         let ticketed = matches!((ticket, &state.ticket), (Some(given), Some(live)) if same(&live.value, given));
         if !paired && !ticketed {
             return Err("DENIED");
@@ -756,7 +803,7 @@ impl<E: RemoteExposure> Remote<E> {
 
     pub fn devices(&self, now: u64) -> Vec<DeviceView> {
         let state = self.lock();
-        state.saved.devices.iter()
+        state.saved.paired.iter()
             .filter(|d| now < d.last_seen_ms.saturating_add(IDLE_EXPIRY_MS))
             .map(Self::view).collect()
     }
@@ -766,18 +813,18 @@ impl<E: RemoteExposure> Remote<E> {
     pub fn set_scope(&self, id: &str, scope: Scope, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
         let mut state = self.lock();
         let mut next = state.saved.clone();
-        let device = next.devices.iter_mut().find(|d| d.id == id).ok_or("UNKNOWN")?;
+        let device = next.paired.iter_mut().find(|d| d.id == id).ok_or("UNKNOWN")?;
         device.scope = scope;
         Self::commit(&mut state, next, save)
     }
 
-    /// Removes a device; its token stops working at once (the caller also drops its connections).
+    /// Removes a device; its key stops working at once (the caller also drops its connections).
     pub fn revoke(&self, id: &str, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
         let mut state = self.lock();
         let mut next = state.saved.clone();
-        let before = next.devices.len();
-        next.devices.retain(|d| d.id != id);
-        if next.devices.len() == before {
+        let before = next.paired.len();
+        next.paired.retain(|d| d.id != id);
+        if next.paired.len() == before {
             return Err("UNKNOWN");
         }
         Self::commit(&mut state, next, save)

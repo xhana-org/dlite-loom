@@ -1,17 +1,18 @@
 import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
-import { call, easyShareLink, easyTicket, signIn, viaEasy, type Scope } from "../../services/host";
+import { call, easyShareLink, easyTicket, pairingKey, signIn, viaEasy, type Scope } from "../../services/host";
 import { LinkPaste } from "./EasyLink";
 import { installWay, watchInstall, type InstallWay } from "../../shared/platform/install";
 import * as css from "./Pairing.css";
 
 // Registering this device: the desktop shows a 6-digit code (or, over Easy Connect, the QR link
 // carries a one-time ticket in its place), the device sends it with its name, and waits until
-// someone at the desktop approves. The host decides everything; this screen only
-// carries the code and the token back.
+// someone at the desktop approves. The device sends the public half of its key with the code;
+// the private half never leaves this browser. The host decides everything; this screen only
+// carries the code and the key there and the device id back.
 
 type Collected =
   | { state: "waiting" }
-  | { state: "approved"; device: string; token: string; scope: Scope }
+  | { state: "approved"; device: string; scope: Scope }
   | { state: "denied" }
   | { state: "gone" };
 
@@ -26,6 +27,7 @@ const FAILURES: Record<string, string> = {
     : "코드가 맞지 않거나 만료됐어요. 데스크톱에서 새 코드를 받아 주세요.",
   BUSY: "잠시 시도가 너무 많았어요. 1분 뒤 다시 해 주세요.",
   REMOTE_OFF: "데스크톱에서 원격 접근이 꺼져 있어요.",
+  KEY: "이 브라우저에서 기기 키를 만들 수 없어요. 최신 브라우저로 https 주소에서 다시 열어 주세요.",
   OFFLINE: "데스크톱에 연결되지 않았어요. 다시 연결되면 시도해 주세요.",
   denied: "데스크톱에서 등록을 거절했어요.",
   gone: "요청이 만료됐어요. 새 코드로 다시 시도해 주세요.",
@@ -75,7 +77,7 @@ export function Pairing(props: { revoked: boolean }) {
       case "approved":
         wait(null);
         void navigator.storage?.persist?.();
-        signIn({ token: answer.token, device: answer.device });
+        void signIn(answer.device);
         return;
       default:
         wait(null);
@@ -89,7 +91,8 @@ export function Pairing(props: { revoked: boolean }) {
     event.preventDefault();
     setProblem(() => "");
     try {
-      const { request } = await call<{ request: string }>("pair_claim", { code: easyTicket ?? code(), name: name().trim() });
+      const key = await pairingKey().catch(() => { throw "KEY"; });
+      const { request } = await call<{ request: string }>("pair_claim", { code: easyTicket ?? code(), name: name().trim(), key });
       setCode(() => "");
       wait(request);
     } catch (reason) { setProblem(() => failure(reason)); }
