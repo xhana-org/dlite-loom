@@ -105,8 +105,8 @@ useTemplates(blockTemplates);
 flush();
 
 test("default blocks follow skill_bake's templates, one layout per kind", () => {
-  assert.ok(defaultBlocksFor("Entry").some((b) => b.kind === "auto" && b.slot === "roles"));
-  assert.ok(!defaultBlocksFor("Skill").some((b) => b.kind === "auto" && b.slot === "roles"));
+  assert.ok(defaultBlocksFor("Entry").some((b) => b.kind === "auto" && b.slot === "references"));
+  assert.ok(!defaultBlocksFor("Entry").some((b) => b.kind === "auto" && b.slot === "roles"), "every reader already has its role");
   assert.ok(defaultBlocksFor("Role").some((b) => b.kind === "auto" && b.slot === "models"));
   assert.deepEqual(defaultBlocksFor("Model"), []);
   const first = defaultBlocksFor("Role");

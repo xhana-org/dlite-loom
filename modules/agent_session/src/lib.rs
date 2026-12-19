@@ -33,7 +33,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    BranchWorktrees, PromptBlock, SeatPlaces, SessionFact, StopReason, TurnEnd,
+    BranchWorktrees, PromptBlock, SeatDoc, SeatDocs, SeatPlaces, SessionFact, StopReason, TurnEnd,
     head::{ADDRESS, ENTRY_MARK, LETTER, ROLE},
 };
 use loom_storage_io::{AppData, Record};
@@ -245,6 +245,7 @@ type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
 type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
 type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
+type Docs = Arc<dyn SeatDocs<Text = String, Docs = Vec<SeatDoc<String>>>>;
 
 /// Every tab's agent session.
 pub struct Sessions<R: AgentRuntime> {
@@ -259,6 +260,8 @@ pub struct Sessions<R: AgentRuntime> {
     places: Mutex<Option<Places>>,
     /// Where a seat opened on a branch works ([`Sessions::set_worktrees`]).
     worktrees: Mutex<Option<Worktrees>>,
+    /// What seats read ([`Sessions::set_docs`]).
+    docs: Mutex<Option<Docs>>,
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
     /// When an agent (by key) can work again after a usage limit: read from its usage windows.
@@ -300,6 +303,7 @@ where
             rt: Handle::current(),
             places: Mutex::default(),
             worktrees: Mutex::default(),
+            docs: Mutex::default(),
             exchanges: Mutex::default(),
             reset_of: Mutex::default(),
         }
@@ -327,6 +331,15 @@ where
     /// Where a seat opened with `xhana open --branch` works: its branch's worktree.
     pub fn set_worktrees(&self, worktrees: impl BranchWorktrees<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.worktrees) = Some(Arc::new(worktrees));
+    }
+
+    /// What seats read of their workspace's loom (`xhana read`), and whether a seat may open.
+    pub fn set_docs(&self, docs: impl SeatDocs<Text = String, Docs = Vec<SeatDoc<String>>> + 'static) {
+        *lock(&self.docs) = Some(Arc::new(docs));
+    }
+
+    fn docs(&self) -> Result<Docs, &'static str> {
+        lock(&self.docs).clone().ok_or("UNAVAILABLE")
     }
 
     /// The runtime that starts the agents.
@@ -431,8 +444,12 @@ where
     /// Starts a new conversation in `tab` with `agent` working in `directory` (the home folder
     /// when it is none, not absolute or not a folder; `FOLDER` without one), replacing any
     /// session the tab had; `settings` apply before the first prompt. With `seating`, the session
-    /// takes a seat in its group under an address free there (`FULL` when none is).
+    /// takes a seat in its group under an address free there (`FULL` when none is), once its role
+    /// has something to read (`UNAVAILABLE` when its loom has no save that passed).
     pub fn start(&self, tab: &str, agent: &str, directory: Option<&Path>, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
+        if let Some(s) = &seating {
+            self.docs()?.list(&s.preset, &s.role)?;
+        }
         let directory = directory.filter(|d| d.is_absolute() && d.is_dir()).map(Path::to_path_buf)
             .or_else(std::env::home_dir).ok_or("FOLDER")?;
         let directory = directory.as_path();
@@ -880,12 +897,11 @@ impl<H> Inner<H> {
         self.save_meta();
     }
 
-    /// What the next prompt starts with, once per agent-side session of a seat: where its
-    /// preset's skills begin, its role and its address.
+    /// What the next prompt starts with, once per agent-side session of a seat: the command that
+    /// lists what its role reads, its role and its address.
     fn brief(&mut self) -> String {
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
-        let entry = self.data.published_entry(&seat.preset);
-        let brief = format!("{ENTRY_MARK} {}\n{ROLE}: {}\n{ADDRESS}: {}\n\n", entry.display(), seat.role, seat.address);
+        let brief = format!("{ENTRY_MARK} `xhana read`\n{ROLE}: {}\n{ADDRESS}: {}\n\n", seat.role, seat.address);
         self.meta.briefed = true;
         self.save_meta();
         brief

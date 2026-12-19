@@ -4,7 +4,7 @@
 use crate::{Core, easy, now_ms};
 use loom_contract::{Access, Principal, Reach, Scope};
 use std::sync::Arc;
-use loom_storage_io::Record;
+use loom_storage_io::{AppData, Record};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -312,6 +312,20 @@ impl CustomAdapter {
 }
 
 /// The user's adapters, as saved; the runtime starts them next to the built-in ones.
+/// The pipeline a new user starts from, in the language they read.
+fn shipped_preset() -> Result<skill_bake::Document, loom_file::Unreadable> {
+    loom_file::decode_project(skill_bake::default_preset(loom_policy::store().current().language), skill_bake::VERSION, skill_bake::Document::open)
+}
+
+/// Loom `key` as last saved, or the shipped one when it was never saved: what the editor opens.
+pub(crate) fn saved_preset(data: &AppData, key: &str) -> Option<skill_bake::Document> {
+    match loom_file::read_project(&data.preset_source(key), skill_bake::VERSION, skill_bake::Document::open) {
+        Ok(Some(saved)) => Some(saved),
+        Ok(None) => shipped_preset().ok(),
+        Err(_) => None,
+    }
+}
+
 pub(crate) fn load_custom_adapters(core: &Core) {
     let saved: Vec<CustomAdapter> = core.data().access(Record::AgentAdapters, loom_file::read_app_json).unwrap_or_default();
     core.agents.runtime().set_custom(saved.iter().map(CustomAdapter::adapter));
@@ -450,12 +464,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
         "seed_words" => ok(skill_bake::locales()),
-        // The one place the user's language counts: which shipped preset opens first.
-        "default_preset" => done(loom_file::decode_project(
-            skill_bake::default_preset(loom_policy::store().current().language),
-            skill_bake::VERSION,
-            skill_bake::Document::open,
-        )),
+        "default_preset" => done(shipped_preset()),
         "bake" => {
             let a: Bake = args(a)?;
             ok(skill_bake::bake(&a.project, &a.id))
@@ -504,6 +513,8 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let source = core.data().preset_source(&args::<LayoutKey>(a)?.key);
             done(core.presets.read(|| loom_file::read_project(&source, skill_bake::VERSION, skill_bake::Document::open)))
         }
+        // Seats go on reading the loom's last save that passed; the editor learns whether this one did,
+        // and which nodes reach agents untranslated.
         "save_preset" => {
             let a: SavePreset = args(a)?;
             let source = core.data().preset_source(&a.key);
@@ -512,19 +523,18 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             // The source is kept whenever its schema holds; the published skills follow only a clean bake.
             // A schema error names where it is, so the editor can say what could not be saved.
             a.preset.validate().map_err(|e| json!(e))?;
-            let mut publishable = false;
             let revision = core.presets.commit(a.revision, || {
                 loom_file::write_project(&source, skill_bake::VERSION, &a.preset.file())?;
                 if let Ok(files) = skill_bake::publish_entries(&a.preset) {
                     loom_file::write_published(&published, files)?;
                     loom_file::write_app_json(&manifest, &skill_bake::publish_manifest(&a.preset))?;
-                    publishable = true;
                 }
                 Ok(())
             });
             let revision = revision.map_err(|e| json!(e))?;
+            let served = core.looms.serve(&a.key, &a.preset).ok();
             core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
-            ok((revision, publishable))
+            ok((revision, served))
         }
 
         "terminal_start" => {
@@ -889,6 +899,8 @@ mod tests {
         let sections: Vec<&str> = text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).map(|l| l.split(':').next().unwrap()).collect();
         assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes"]);
         assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
+        // Seats read it in English through and through.
+        assert_eq!(skill_bake::ServedLooms::new(|_| None).serve("default", &preset), Ok(Vec::new()));
     }
 
     #[test]
@@ -897,7 +909,9 @@ mod tests {
         let preset = skill_bake::default_preset("ko");
         let lines: Vec<&str> = preset.lines().collect();
         let indent = |line: &str| line.len() - line.trim_start().len();
-        for verb in loom_contract::XHANA {
+        // `read` is taught where it is used: the first request names it, and each document enters
+        // the next by it.
+        for verb in loom_contract::XHANA.iter().filter(|v| v.word != "read") {
             let head = format!("xhana {}", verb.word);
             let at = lines.iter().position(|l| l.trim_start() == head || l.trim_start().starts_with(&format!("{head} ")));
             let at = at.unwrap_or_else(|| panic!("{head} is not taught"));

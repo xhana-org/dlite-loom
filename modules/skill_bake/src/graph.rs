@@ -90,6 +90,11 @@ impl GraphRules {
         Some(PathBuf::from(format!("{file}.{}", self.format(n).extension())))
     }
 
+    /// Whether a node of `kind` is a document an agent reads: one its kind writes a file for.
+    pub(crate) fn is_document(&self, kind: &str) -> bool {
+        self.kinds.get(kind).is_some_and(|k| k.file.is_some() || k.stacked.is_some())
+    }
+
     pub(crate) fn is_shared(&self, kind: &str) -> bool {
         self.kinds.get(kind).is_some_and(|k| k.shared)
     }

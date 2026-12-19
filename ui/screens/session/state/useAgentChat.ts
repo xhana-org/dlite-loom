@@ -210,7 +210,8 @@ export function useAgentChat(options: AgentChatOptions) {
   }
 
   /** Starts the picked agent in the workspace's folder. With a role picked, the session takes a seat
-   * in the tab's group: its first prompt starts with the preset's skill entry, the role and its address. */
+   * in the tab's group once the role has a passed save to read: its first prompt starts with the command that
+   * lists what the role reads, the role and its address. */
   async function start() {
     const picked = agent();
     if (!picked || starting() || !can("manage")) return;

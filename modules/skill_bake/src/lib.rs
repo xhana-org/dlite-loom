@@ -14,6 +14,7 @@ mod phrases;
 mod project_file;
 mod render;
 mod seed;
+mod serve;
 mod slots;
 mod wiring;
 
@@ -24,6 +25,7 @@ pub use model::{AutoSlot, Block, Format, Project};
 pub use output::{Output, SlotItem};
 pub use loom_sections::LoomFile;
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
+pub use serve::ServedLooms;
 pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, locales, templates};
 
 /// The presets the app ships, by the language their text is written in: `default.<lang>.loom`.

@@ -260,6 +260,16 @@ where
         Ok(Roster { address: me.address, role: me.role, peers })
     }
 
+    /// What the caller's role reads: the list, or the document `id` names.
+    pub fn read_doc(&self, from: &str, id: Option<&str>) -> Result<Value> {
+        let me = self.seat_of(from).ok_or("NO_SEAT")?;
+        let docs = self.docs()?;
+        Ok(match id.map(str::trim).filter(|id| !id.is_empty()) {
+            Some(id) => Value::String(docs.read(&me.preset, &me.role, id)?),
+            None => serde_json::to_value(docs.list(&me.preset, &me.role)?).map_err(|_| "UNAVAILABLE")?,
+        })
+    }
+
     /// The seat at `of`: a line on how it is doing, then the last `lines` lines of its conversation.
     pub fn peek(&self, from: &str, of: &str, lines: Option<usize>) -> Result<String> {
         let (_, other, _) = self.reach(from, of)?;

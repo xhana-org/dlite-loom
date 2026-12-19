@@ -149,9 +149,9 @@ fn publish_entries_isolates_skills_per_host_and_omits_project_file() {
     assert_eq!(paths.iter().filter(|p| p.ends_with(".json")).collect::<Vec<_>>(), ["xhana.json"]);
     assert!(paths.contains(&"SKILLs.yaml".to_owned()), "the entry under its one name");
     let r1 = String::from_utf8(files.iter().find(|f| f.relative.ends_with("roles/orchestrator.md")).unwrap().bytes.clone()).unwrap();
-    assert!(r1.contains("orchestrator-skills/delegate.md"));
+    assert!(r1.contains("`xhana read delegate`"), "a document is entered by the command that reads it: {r1}");
     let role_ref = bake(&doc.project, "e").slots["roles"].iter().map(|i| i.text.clone()).collect::<Vec<_>>().join("\n");
-    assert!(role_ref.contains("roles/orchestrator.md"), "the entry points at each role where it is written: {role_ref}");
+    assert!(role_ref.contains("orchestrator") && !role_ref.contains("read"), "a role is named, its document read only by its seats: {role_ref}");
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn the_default_loom_quotes_the_heads_the_host_writes() {
 
 #[test]
 fn default_templates_produce_valid_blocks() {
-    assert!(default_blocks("Entry").iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Roles, .. })));
+    assert!(default_blocks("Entry").iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::References, .. })));
     assert!(default_blocks("Role").iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Models, .. })));
     assert!(default_blocks("Skill").iter().any(|b| matches!(b, Block::Auto { slot: AutoSlot::Instructions, .. })));
     let raw: serde_json::Value = serde_json::from_str(include_str!("../block-templates.json")).unwrap();
@@ -271,7 +271,7 @@ fn a_docs_node_holds_its_words_and_is_written_once_as_docs_id() {
         let out = bake(&doc.project, host);
         assert!(out.issues.is_empty(), "{host}");
         let refs: Vec<_> = out.slots["references"].iter().map(|i| i.text.clone()).collect();
-        assert!(refs.iter().any(|t| t.contains("아키텍처") && t.contains("docs/arch.md")), "{host}: {refs:?}");
+        assert!(refs.iter().any(|t| t.contains("아키텍처") && t.contains("`xhana read arch`")), "{host}: {refs:?}");
     }
     let files = publish_entries(&doc).unwrap();
     let written: Vec<_> = files.iter().filter(|f| f.relative.ends_with("arch.md")).collect();
@@ -282,6 +282,45 @@ fn a_docs_node_holds_its_words_and_is_written_once_as_docs_id() {
     let mut data = serde_json::to_value(&doc).unwrap();
     data["project"]["nodes"][3]["format"] = json!("yaml");
     assert_eq!(from::<Document>(data).unwrap().check(), Err("FORMAT"), "a docs node is always Markdown");
+}
+
+#[test]
+fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
+    use loom_contract::SeatDocs;
+    let project = |script: &str| json!({
+        "project": {
+            "nodes": [
+                {"id": "e", "kind": "Entry", "name": "기본", "stack": [], "docked": ["guide"]},
+                {"id": "guide", "kind": "Skill", "name": {"text": "안내", "en": "Guide"}, "stack": []},
+                {"id": "r", "kind": "Role", "name": "리드", "key": "lead", "stack": [], "docked": ["s"]},
+                {"id": "w", "kind": "Role", "name": "워커", "key": "worker", "stack": [], "docked": ["t"]},
+                {"id": "s", "kind": "Skill", "name": "위임", "stack": [], "docked": ["arch"]},
+                {"id": "t", "kind": "Skill", "name": "보고", "stack": [{"id": "x", "kind": "Script", "value": script}]},
+                {"id": "arch", "kind": "Docs", "name": "아키텍처", "stack": []}
+            ],
+            "edges": [{"id": "er", "from": "e", "to": "r"}, {"id": "ew", "from": "e", "to": "w"}],
+            "scripts": [{"id": "run", "path": "run.sh", "body": "echo"}]
+        },
+        "positions": {},
+        "serial": 1
+    });
+    let looms = crate::ServedLooms::new(move |_| from(project("run")).ok());
+    let ids: Vec<String> = looms.list("p", "lead").unwrap().into_iter().map(|d| d.id).collect();
+    assert_eq!(ids, ["e", "guide", "r", "s", "arch"], "the entry, what it stacks, the role, its skills and their documents");
+    assert!(looms.read("p", "lead", "arch").is_ok());
+    assert_eq!(looms.read("p", "lead", "t"), Err("UNKNOWN_ID"), "another role's skill is not named");
+    assert_eq!(looms.list("p", "nobody").map(|_| ()), Err("UNAVAILABLE"));
+
+    // A save that does not pass leaves seats on the one before, and says nothing to them about why.
+    let broken: Document = from(project("gone")).unwrap();
+    assert!(looms.serve("p", &broken).is_err(), "a skill running a script that is not there");
+    assert!(looms.read("p", "worker", "t").is_ok());
+    let fresh = crate::ServedLooms::new(move |_| from(project("gone")).ok());
+    assert_eq!(fresh.list("p", "lead").map(|_| ()), Err("UNAVAILABLE"));
+
+    // Words with no English bake from their text, and the app learns which nodes hold them.
+    let untranslated = looms.serve("p", &from(project("run")).unwrap()).unwrap();
+    assert!(untranslated.contains(&"r".to_owned()) && !untranslated.contains(&"guide".to_owned()), "{untranslated:?}");
 }
 
 #[test]
@@ -561,7 +600,7 @@ fn each_kind_is_written_where_the_rules_say() {
     let rules = graph_rules();
     let node = |id: &str| p.node(id).unwrap();
     let at = |id: &str, host: Option<&str>| rules.file(node(id), host.map(node)).map(|f| f.display().to_string().replace('\\', "/"));
-    assert_eq!(at("e", None).as_deref(), Some(loom_contract::ENTRY_FILE), "the entry is the file every seat starts from");
+    assert_eq!(at("e", None).as_deref(), Some(loom_contract::ENTRY_FILE), "the entry is written under its one name");
     assert_eq!(at("lead", None).as_deref(), Some("roles/orchestrator.yaml"));
     assert_eq!(at("free", None).as_deref(), Some("skills/free.md"));
     assert_eq!(at("s", Some("lead")).as_deref(), Some("orchestrator-skills/s.txt"));

@@ -38,6 +38,7 @@
 | `FileProbe` | `loom_file` | 로컬 파일 존재 여부 및 속성 조회 |
 | `BundleFile` | `skill_bake` | 내보내기 출력 상대 경로와 완성된 바이트 쌍 |
 | `Wiring` | `skill_bake` | 프리셋이 스킬 옆에 게시하는 에이전트 간 관계표(`WIRING_FILE` = `xhana.json`): `peers` 역할 키 → {통신 상대 역할: 워커 쌍 왕복 한도}, `notify` 턴이 끝나면 알리는 역할 키 목록(Role 노드 `notifyDone`), `models` 역할 키 → 체크한 `RoleModel`, `seats` 새 대화가 앉을 수 있는 역할(진입점에 이어진 역할을 순서대로, `RoleSeat` 키·이름). 통신 엣지는 방향과 무관하게 양쪽에, 역할은 항상 자기 자신을 포함. 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
+| `SeatDocs` · `SeatDoc` | `skill_bake` | 좌석이 읽는 것: 워크스페이스 룸의 마지막 통과본에서 좌석 역할에 붙은 문서 목록(`list`: id·이름, 진입점 먼저)과 한 문서(`read`). 없으면 `UNAVAILABLE`, 역할에 안 붙은 id는 `UNKNOWN_ID`. 구현 `skill_bake::ServedLooms`, 앱이 `Sessions::set_docs`로 주입 |
 | `PublishedManifest` · `ToolTarget` | `skill_bake` · `agent_session` | 프리셋별 발행 문서 경로 인덱스(`manifests/<preset>.json`, 발행 폴더 외부 저장으로 에이전트 탐색 오염 차단: `docs`·`message_dir`)와 ACP 도구 호출의 구조화 대상(`ToolTarget`: 영문 키+파라미터만 발행, 표시 문구는 UI 소유) |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
@@ -76,13 +77,13 @@
 * **`modules/bookmarks` (`loom_bookmarks`):** 미리보기 북마크(`bookmarks.json`)를 관리한다. 웹(`http(s)://`)과 로컬 경로 두 목록을 추가 순서대로 두며, 정규화로 공백 제거·빈 항목 제거·목록별 주소 중복 제거(앞이 우선)·다른 종류 주소 제거·목록당 최대 200개(최신 유지)·제목 120자(비면 주소)를 강제한다.
 * **`modules/skill_bake`:** 노드 그래프 기반 스킬 문서 생성 및 검증을 담당한다.
 * 내장 YAML·Markdown 템플릿, 문서 시드(생성 섹션 추가·프리셋 꼬리 교체), 원본 블록 구간, 프로젝트 입력·문서별 출력·진단 형식 및 순수 변환을 포함한다.
-* **규칙·템플릿 데이터:** `graph-rules.json`(노드 종류 표 `kinds`: 종류마다 발행 위치(`file` 홀로 설 때, `stacked` 쌓인 호스트마다, `{id}`·`{key}`·`{host}`를 채움. 노드는 경로를 저장하지 않고 `Project::expanded`가 이 표로 정한다), 형식(`format` 고정, `formats` 노드가 `format` 필드로 고름, 기본 Markdown)과 쌓이는 호스트·공유·호스트당 수. 호스트가 있는 종류는 간선이 없다. 간선 규칙: 들어갈 수 없는 종류·쌍 유일·참조 종류. 연결 성격은 나가는 끝으로 결정: 진입점에서 나가는 연결은 문서 참조(역할 이름·경로·설명), 그 밖은 `Role`↔`Role` 통신뿐. 스킬 폴더 여부는 Rust(`is_skill`)에만, 종류별 이름·아이콘·색은 UI `shared/nodeKinds.ts` 표 하나에), `block-templates.json`(노드 종류별 언어 무관 기본 블록과 제목 키 목록), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 생성 문서는 항상 `en`, UI는 사용자 언어의 것(없으면 `en`)을 쓴다. 블록 `description`이 비면 안내 문구 삽입), `default.<언어>.loom`(앱 기본 파이프라인: 역할·스킬·xhana 명령 공유 스킬. 명령의 플래그는 명령 아래 들여쓴 `--플래그: 설명` 줄. 사용자 언어와 파일명이 맞는 것, 없으면 첫 파일을 연다).
-* **문서(Docs) 노드:** 룸이 내용(블록)을 갖는 참고 문서다. `docs/<id>.md`로 한 번 발행되고, Role·Skill 아래에 공유 도킹되면 붙은 문서마다 참조 슬롯에 그 경로가 들어간다.
+* **규칙·템플릿 데이터:** `graph-rules.json`(노드 종류 표 `kinds`: 종류마다 발행 위치(`file` 홀로 설 때, `stacked` 쌓인 호스트마다, `{id}`·`{key}`·`{host}`를 채움. 노드는 경로를 저장하지 않고 `Project::expanded`가 이 표로 정한다), 형식(`format` 고정, `formats` 노드가 `format` 필드로 고름, 기본 Markdown)과 쌓이는 호스트·공유·호스트당 수. 호스트가 있는 종류는 간선이 없다. 간선 규칙: 들어갈 수 없는 종류·쌍 유일·참조 종류. 연결 성격은 나가는 끝으로 결정: 진입점에서 나가는 연결은 문서 참조(역할 이름·설명), 그 밖은 `Role`↔`Role` 통신뿐. 스킬 폴더 여부는 Rust(`is_skill`)에만, 종류별 이름·아이콘·색은 UI `shared/nodeKinds.ts` 표 하나에), `block-templates.json`(노드 종류별 언어 무관 기본 블록과 제목 키 목록), `locales/<언어>.json`(제목 키 문구와 슬롯 안내. 생성 문서는 항상 `en`, UI는 사용자 언어의 것(없으면 `en`)을 쓴다. 블록 `description`이 비면 안내 문구 삽입), `default.<언어>.loom`(앱 기본 파이프라인: 역할·스킬·xhana 명령 공유 스킬. 명령의 플래그는 명령 아래 들여쓴 `--플래그: 설명` 줄. 사용자 언어와 파일명이 맞는 것, 없으면 첫 파일을 연다).
+* **문서(Docs) 노드:** 룸이 내용(블록)을 갖는 참고 문서다. `docs/<id>.md`로 한 번 발행되고, Role·Skill 아래에 공유 도킹되면 붙은 문서마다 참조 슬롯에 그 문서를 읽는 명령(`xhana read <id>`)이 들어간다.
 * **공용 스킬(SharedSkill):** 프로젝트에 노드 하나. 그 노드의 `docs`가 명령 문서들이고, 노드가 쌓인 호스트마다 `picks`(룸 파일에선 `stacked`의 `sharedskill:` 칸)로 읽을 문서를 고른다. bake는 `Project::expanded`에서 각 문서를 노드로 펼쳐 고른 호스트에만 쌓고, 고른 문서마다 `<호스트>-skills/<id>.md`로 쓴다. 아무도 안 고른 문서는 쓰지 않는다.
-* **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·경로·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
+* **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목(이름·지시어·설명) 아래에 내가 쓰는 통신 언어(`MessageLang`)와 통신 포맷(`MessageFormat`, 파일이면 공용 `messageDirectory` 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 모델 슬롯도 같은 모양으로 상대 아래에 모델을 들여쓴다. 지시 사항은 생각 언어·규칙·스크립트 등 내가 일하는 방식을 짧은 문장으로 담고 통신 언어·포맷은 담지 않는다. 진입점 규칙·공용 파일 참조를 포함한 문장 틀은 모두 `instruction-phrases.json`에 두고 Rust는 값만 채운다.
 * **현지화 정책:** 생성 문서는 항상 영어로 굽는다. 사용자가 쓰고 읽는 원문은 `text`이며 그쪽이 진실이고, `en`이 있으면 그 번역이 bake된다(`Words::baked`가 bake 문구를 고르는 한 곳). `en`은 선택이라 없어도 아무것도 막지 않고, `text` 없이 `en`만 있으면 형식 오류(`FORMAT`)다. 파서·bake·저장·게시·문서는 사용자 언어를 모른다: 설정의 `language`(core/policy)는 앱이 처음 여는 기본 파이프라인 파일을 고를 때만 쓰인다(`default_preset`). 스킬빌더 AI의 편집 규칙은 `docs/loom-editing.md`. 앱 생성 블록 제목은 키로만 저장해 UI에서는 사용자 언어, 생성 문서에서는 영어 locale 문구로 표시하며, 사용자 추가 블록(`custom`)만 문구를 직접 가진다. 키 목록에 없는 제목은 변환하지 않고 스키마 위반(`FORMAT`)으로 거부한다(파일 열기·저장, 프리셋 읽기·저장). Rust 소스에는 사용자 문구를 두지 않는다.
 * **관계표:** 진단 없이 게시될 때 SKILL 문서와 같은 폴더에 `xhana.json`(`Wiring`)을 함께 쓴다. 왕복 한도는 Role↔Role 통신 엣지의 `roundTrips`와 Role 노드의 `peerRoundTrips`(같은 역할끼리)에서 오며 1~100 밖이거나 다른 종류에 있으면 `FORMAT`으로 거부한다.
-* **엔트리·일관성:** 진입 문서를 `published/<preset>/`에 게시한다(역할을 가진 세션의 첫 요청 앞머리는 `agent_session`이 이 경로로 만든다). Entry 문서 지시 최상단에는 진입점 규칙(`instruction-phrases.json`의 `entryRule`: 스킬 형식을 따르지 않은 입력은 라우팅·위임 없이 현재 세션이 직접 응답)을 구조적으로 삽입한다. UI는 동일한 `graph-rules.json`을 기계적으로 적용하며 `graph-cases.json`으로 양단 일치 여부를 검증한다.
+* **좌석이 읽는 룸:** 룸이 유일한 진실이고 에이전트는 CLI 표준 출력으로 읽는다(`xhana read [ID]`, UTF-8 일반 텍스트). CLI는 `XHANA_SESSION`만 보내고, 앱이 세션 표에서 좌석 → 워크스페이스 룸(`Seat.preset`) → 역할을 찾아 답을 굽는다. 그래서 병렬 워크스페이스끼리 섞이지 않는다. 읽을 수 있는 것은 좌석 역할을 참조하는 진입점, 그 역할, 그 둘에 쌓인 문서와 그 아래 문서뿐이고(노드 종류 표에서 문서를 쓰는 종류), 목록과 읽기가 같은 판정(`serve.rs`의 `read_by`)을 쓴다. 연결·쌓기·체크되지 않은 스킬은 이름조차 나가지 않는다. 앱은 저장마다와 좌석을 열 때 검사하고(스키마 + 모든 문서가 진단 없이 bake), 통과한 저장만 `ServedLooms`가 들고 있다. 통과 못 한 저장은 원본만 남고 좌석은 이전 통과본을 계속 읽는다. 왜 막혔는지는 편집기(사용자)만 보고 에이전트 응답에는 검증·버전·언어 이야기가 한 글자도 없다. 이번 실행에서 아직 통과본이 없는 룸은 원본(없으면 앱 기본 파이프라인)을 한 번 읽어 통과하면 제공한다. 좌석은 통과본이 있어야 열린다(`UNAVAILABLE`). `en`이 없는 문구는 그 자리만 `text`로 구워지고, 저장 응답이 그런 노드를 돌려줘 편집기가 "원문 N곳"으로 알린다. Entry 문서 지시 최상단에는 진입점 규칙(`instruction-phrases.json`의 `entryRule`: 스킬 형식을 따르지 않은 입력은 라우팅·위임 없이 현재 세션이 직접 응답)을 구조적으로 삽입한다. UI는 동일한 `graph-rules.json`을 기계적으로 적용하며 `graph-cases.json`으로 양단 일치 여부를 검증한다.
 
 
 
@@ -102,12 +103,13 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 `antigravity`·`claude`·`codex` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
-| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소. 에이전트에게 가는 글(첫 요청 앞머리: 진입 경로·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
+| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 과일 이름 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_close`. 변경 시 `agent-changed`(data: 탭, 조회 권한) |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 에이전트 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
 | 6-5 | `agent_session → Wiring(skill_bake)` | `published/<preset>/xhana.json`을 보낼 때마다 읽어 역할 관계와 왕복 한도 판정. 새 대화 역할 목록(`chat_roles`)도 같은 파일의 `seats`·`models`에서 |
 | 6-5 | `agent_session → PublishedManifest(skill_bake)` | `manifests/<preset>.json`을 mtime 캐시로 구독해 ACP 도구 호출 경로를 알려진 OS 루트(`published_root`·`message_dir`·`directory`)와 리터럴 prefix 매칭으로 `ToolTarget` 해석 |
-| 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`·`ask_user`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
+| 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`read_doc`·`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`·`ask_user`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
+| 6-1 | `modules/agent_session → SeatDocs ← skill_bake::ServedLooms` | 앱 주입(`set_docs`). `read_doc`이 좌석의 룸·역할로 목록이나 한 문서를 받고, `start`가 좌석을 열기 전에 목록을 물어 통과본이 있는지 본다. 저장(`save_preset`)이 통과하면 앱이 `ServedLooms::serve`로 바꿔 끼운다 |
 | 6-1 | `modules/agent_session → SeatPlaces ← loom_workspace::Seats` | 앱 주입(`set_places`). `open_seat`이 워커 탭과 폴더를 받고, `close_seat`이 탭을 뺀다(worktree는 남김). 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
 | 6-1 | `modules/agent_session → BranchWorktrees ← loom_git::Workbench` | 앱 주입(`set_worktrees`). `--branch`면 `open_seat`이 탭을 놓은 뒤 그 폴더의 브랜치 worktree를 받는다: 체크아웃된 worktree가 있으면 그 폴더, 없으면 메인 worktree 옆 `<저장소>.worktrees/<브랜치, / → ->`에 추가(로컬이나 원격에 브랜치가 있으면 그 브랜치, 없으면 HEAD에서 새 브랜치). 폴더 없는 워크스페이스는 `NO_REPO`, git 실행 불가 `NO_GIT`, 거절은 `GIT` + git 원문. worktree나 세션 시작이 실패하면 `open_seat` 한 곳에서 탭을 되돌린다 |
 | 6-6 | `app → Sessions(hear) → loom_push::Push::hear` | `SessionFact`(소유 `agent_session`)를 push에 잇기만 한다. `Limited { resets_at }` → 해제 시각에 `QuotaReset`(토글 `notifications.quotaReset`), `TurnDone { role_notify }`(턴이 `EndTurn`으로 끝남, `role_notify` = 좌석 역할이 `xhana.json`의 `notify`에 있는지, 좌석 없으면 없음) → 역할이 끄지 않았으면 즉시 `TaskComplete`(토글 `notifications.taskComplete`, 기본 끔), `WaitingOnUser`(권한 요청으로 상태가 `awaiting_permission`이 될 때, 또는 기다리는 질문지가 없다가 생길 때 한 번) → 즉시 `Waiting`(토글 `notifications.waitingOnUser`, 기본 켬). 모두 방해 금지 적용, 같은 알림·같은 시각은 한 번 |
@@ -119,7 +121,7 @@
 
 설계 방향:
 * **점진적 문서 공개가 핵심이다.** AI의 컨텍스트를 아끼는 것이 이 앱의 존재 이유다. 스킬 베이크가 노드로 라우팅한 문서로 CLI 명령을 공개하고, 필요한 정보는 필요한 에이전트만 받는다.
-* **주입은 아주 작다.** 좌석 주소는 터미널 해시가 아니라 짧은 과일 이름이다. 시스템이 에이전트에게 넣는 글은 진입 머리말과 편지 머리말뿐이다.
+* **주입은 아주 작다.** 좌석 주소는 터미널 해시가 아니라 짧은 과일 이름이다. 시스템이 에이전트에게 넣는 글은 진입 머리말과 편지 머리말뿐이다. 문서는 넣지 않고 에이전트가 필요할 때 `xhana read`로 읽는다.
 * **CLI 명령은 원소다.** "AI가 복잡하게 할 일을 한 줄로 처리해 준다." 수직 계층이 없다: 워커든 오케스트레이터든 자기에게 공개된 스킬의 명령을 쓸 뿐이다.
 * **앱은 명령에 연결된 기능을 부르고, 보여주거나 예약한다.** 과설계가 필요 없고 있을 수도 없는 구조다. CLI에 더할 것은 질문·알림·브랜치 좌석으로 끝이다.
 * **미출시 앱이다.** 마이그레이션·호환 코드를 넣지 않는다.
@@ -131,13 +133,13 @@
 | 에이전트 → 시스템 | `XhanaVerb`(명령 표 `XHANA`, 거절 표 `XHANA_ERRORS`, `core/contract`) | CLI 공통 파서 → 호스트 호출 → `app/host/src/xhana.rs`의 갈래 하나 → `Sessions` 메서드 하나 | 표에 행 하나, 갈래에 한 줄, 인자 구조체 하나(일치 테스트 `every_command_in_the_table_reads_into_its_arguments`에 한 줄) |
 | 시스템 → 에이전트(글) | `Origin`(`agent_session/src/entry.rs`) | `Inner::brief`(진입 머리말) + `Inner::frame`(편지 머리말), `agent_session/src/lib.rs` | `Origin` 변형 하나와 `kind`·`from`·`label`에 한 줄씩 |
 | 시스템 → 사용자 · 다른 모듈 | `SessionFact`(`core/contract`, 소유 `agent_session`) | `Sessions::new`의 `hear(tab, fact)` → app이 `Push::hear`에 잇는다(위 6-6) | 변형 하나, 내보내는 곳 한 곳, `Push::hear`의 match 한 줄 |
-| 좌석 자리·폴더(동기 질의) | 계약 `SeatPlaces`(구현 `loom_workspace::Seats`), `BranchWorktrees`(구현 `loom_git::Workbench`) | `Sessions::set_places`·`set_worktrees`로 한 번 주입(6-1), `open_seat`·`close_seat`만 쓴다 | 메서드 하나 |
+| 좌석 자리·폴더·문서(동기 질의) | 계약 `SeatPlaces`(구현 `loom_workspace::Seats`), `BranchWorktrees`(구현 `loom_git::Workbench`), `SeatDocs`(구현 `skill_bake::ServedLooms`) | `Sessions::set_places`·`set_worktrees`·`set_docs`로 한 번 주입(6-1) | 메서드 하나 |
 | 시스템 → 에이전트(설정) | ACP 세션 설정(`mode` 등, policy) | 세션이 열릴 때 `agent_session` | — |
 | 사용자 → 에이전트 | 프롬프트, 질문지 답, 권한 답 | UI 명령 → `agent_session` | — |
 
 규칙:
 * **갈래 하나 = 모듈 호출 하나.** `xhana.rs`·`commands.rs`의 갈래는 인자를 타입으로 읽고, 모듈 메서드 하나를 부르고, 답을 그대로 돌려준다. 여러 모듈을 차례로 부르거나, 실패하면 되돌리거나, 조건으로 고르는 일은 모듈의 것이다(5-2).
-* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + 게시된 진입 경로, `role`, `Your address`)과 편지 머리말(한 줄 `[xhana <kind>] <label>: <from>`; 주소는 진입 머리말에서 한 번만)을 `agent_session`이 데이터로 만든다. 머리말 낱말은 `loom_contract::head`에 한 벌만 있고, 기본 룸이 인용한 머리말(`Reply to`, `[xhana notice]`, `role: `)이 그 낱말과 같은지 `skill_bake` 테스트가 확인한다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
+* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + `` `xhana read` ``, `Your role`, `Your address`)과 편지 머리말(한 줄 `[xhana <kind>] <label>: <from>`; 주소는 진입 머리말에서 한 번만)을 `agent_session`이 데이터로 만든다. 머리말 낱말은 `loom_contract::head`에 한 벌만 있고, 기본 룸이 인용한 머리말(`Reply to`, `[xhana notice]`, `Your role: `)이 그 낱말과 같은지 `skill_bake` 테스트가 확인한다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
 * **사실과 변경 신호는 다르다.** `wake(tab)`은 "다시 읽어라"(33 ms마다 올 수 있는 고빈도 신호), `SessionFact`는 "이 일이 있었다"(저빈도, 6-8)다. 둘을 섞지 않는다.
 * **해석은 듣는 쪽이 한다.** `agent_session`은 사실만 내보내고, 어떤 알림을 언제 보낼지는 push가 정한다. 알림 페이로드는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다).
 * **동기로 답이 필요한 것은 계약, 일어난 일은 사실.** 좌석 탭이 생겨야 세션을 열 수 있으므로 자리는 계약으로 묻고, 실패하면 `open_seat` 안에서 되돌린다. 몰라도 진행되는 것만 사실로 보낸다.

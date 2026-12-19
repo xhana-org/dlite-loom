@@ -2,7 +2,6 @@
   "layouts": {
     "yaml": [
       { "id": "b1", "kind": "text", "heading": "rules" },
-      { "id": "b2", "kind": "auto", "slot": "roles", "heading": "roles" },
       { "id": "b3", "kind": "auto", "slot": "references", "heading": "references" },
       { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication" },
       { "id": "b5", "kind": "auto", "slot": "instructions", "heading": "instructions" }

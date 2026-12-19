@@ -135,6 +135,8 @@ pub(crate) struct Core {
     bookmarks: loom_storage_io::Revision,
     layouts: loom_storage_io::Revision,
     presets: loom_storage_io::Revision,
+    /// Each loom as seats read it: its last save that passed.
+    looms: skill_bake::ServedLooms,
     terminal: Terminal,
     agents: Agents,
     quota: Quota,
@@ -412,6 +414,10 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         bookmarks: Default::default(),
         layouts: Default::default(),
         presets: Default::default(),
+        looms: skill_bake::ServedLooms::new({
+            let data = AppData(data.0.clone());
+            move |key| commands::saved_preset(&data, key)
+        }),
         terminal: Terminal::default(),
         quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone() }),
         git: Git::default(),
@@ -434,6 +440,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     core.agents.set_places(loom_workspace::Seats::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
     // A seat opened on a branch works in that branch's worktree.
     core.agents.set_worktrees(Git::default());
+    // Seats read their workspace's loom as it last passed.
+    core.agents.set_docs(core.looms.clone());
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;

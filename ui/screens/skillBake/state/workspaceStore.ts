@@ -313,16 +313,16 @@ export const work = {
     try { localStorage.setItem(OPEN_PRESET, presetKey); } catch { /* not remembered: this device reopens the bundled key */ }
     work.load(data);
   },
-  /** Stores the preset; resolves whether its skills were published. */
+  /** Stores the preset; resolves the nodes that reach agents untranslated, or null when agents go on reading the save before. */
   async saveUserPreset() {
     if (presetRevision === undefined || publishing) throw "BUSY";
     publishing = true;
     presetRead++;
     try {
       const data = work.capture();
-      const [revision, published] = await savePreset(presetKey, data, presetRevision);
+      const [revision, served] = await savePreset(presetKey, data, presetRevision);
       presetRevision = revision;
-      return published;
+      return served;
     }
     finally { publishing = false; }
   },

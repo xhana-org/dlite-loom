@@ -6,6 +6,9 @@ import { native } from "../../../services/native";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetMenu } from "../../../shared/interactions/menus";
 import { fileSession, type Problem } from "../state/fileSession";
+import { findPage } from "../state/graph";
+import { shown } from "../state/words";
+import { work as w } from "../state/workspaceStore";
 import * as css from "./PresetTools.css";
 
 function message(code: string) {
@@ -47,12 +50,20 @@ function menu(anchor: HTMLElement) {
   }));
 }
 
+/** What the last save means for agents: held back until its diagnostics are fixed, or how many nodes reach them untranslated. */
+function saved() {
+  const served = fileSession.served();
+  if (!served) return { text: "저장됨 · 적용 보류", tip: "진단을 해결하면 에이전트에게 적용됩니다", held: true };
+  if (!served.length) return { text: "저장됨", tip: "", held: false };
+  const names = served.map((id) => { const n = findPage(w.state.project, id); return (n && shown(n.name)) || id; });
+  return { text: `저장됨 · 원문 ${served.length}곳`, tip: `영문이 없어 원문으로 들어갑니다: ${names.join(", ")}`, held: true };
+}
+
 /** The preset's own controls in the graph toolbar: save state, skill export and the ⋯ menu. `tool` styles the buttons. */
 export function PresetTools(props: { tool: string }) {
   return <>
-    <span role="status" class={[css.status, { [css.held]: !fileSession.published() }]}
-      data-tip={fileSession.published() ? "" : "진단을 해결하면 스킬이 게시됩니다"}>
-      {fileSession.saving() ? "저장 중…" : fileSession.published() ? "저장됨" : "저장됨 · 게시 보류"}
+    <span role="status" class={[css.status, { [css.held]: saved().held }]} data-tip={saved().tip}>
+      {fileSession.saving() ? "저장 중…" : saved().text}
     </span>
     <Show when={fileSession.error()}>
       <span role="alert" class={css.error}>

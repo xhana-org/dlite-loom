@@ -12,7 +12,8 @@ import { work as w } from "./workspaceStore";
 export type Problem = { code: string; at?: string; unsaved?: boolean };
 
 const [saving, setSaving] = createSignal(false);
-const [published, setPublished] = createSignal(true);
+/** What agents read of the last save: the nodes that reach them untranslated, or null when that save did not pass. */
+const [served, setServed] = createSignal<string[] | null>([]);
 const [error, setError] = createSignal<Problem>();
 const [exportData, setExportData] = createSignal<FileData | null>(null);
 
@@ -40,9 +41,9 @@ async function save() {
   const generation = w.state.generation;
   setSaving(() => true);
   try {
-    const clean = await w.saveUserPreset();
+    const result = await w.saveUserPreset();
     if (generation === w.state.generation) savedRevision = revision;
-    setPublished(() => clean);
+    setServed(() => result);
     setError(() => undefined);
   } catch (failure) {
     setError(() => problem(failure, true));
@@ -161,7 +162,7 @@ export function startFileSession() {
 
 export const fileSession = {
   saving,
-  published,
+  served,
   error,
   exportData,
   refreshPreset,

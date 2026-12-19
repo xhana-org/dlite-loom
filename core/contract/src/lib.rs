@@ -60,11 +60,11 @@ pub const ENTRY_FILE: &str = "SKILLs.yaml";
 /// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
 /// default loom's documents quote them, and a test in `skill_bake` holds the two together.
 pub mod head {
-    /// Opens the first prompt of each agent-side session of a seat, before the path of its
-    /// preset's entry.
+    /// Opens the first prompt of each agent-side session of a seat, before the command that lists
+    /// what its role reads.
     pub const ENTRY_MARK: &str = "**MUST READ BEFORE ACTING:**";
-    /// The brief's line with the seat's role key: `role: <key>`.
-    pub const ROLE: &str = "role";
+    /// The brief's line with the seat's role key: `Your role: <key>`.
+    pub const ROLE: &str = "Your role";
     /// The brief's line with the seat's own address.
     pub const ADDRESS: &str = "Your address";
     /// A letter's head is one line before its body: `[xhana <kind>] <label>: <name>`.
@@ -450,6 +450,28 @@ pub struct SeatPlace<T, F> {
     pub folder: Option<F>,
 }
 
+/// What a seat reads, from the last save of its workspace's loom that passed the app's checks
+/// (owner: `skill_bake`). `agent_session` asks when a seat opens and at `xhana read`. Only what
+/// is attached to the seat's role is there; nothing else is named.
+pub trait SeatDocs: Send + Sync {
+    type Text;
+    /// The documents a seat reads, each a [`SeatDoc`].
+    type Docs;
+    /// What seats of role `role` in loom `preset` read, the entry first. `UNAVAILABLE` when the
+    /// loom has no save that passed, or no such role.
+    fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str>;
+    /// Document `id` as those seats read it. `UNAVAILABLE`, or `UNKNOWN_ID` when it is not theirs.
+    fn read(&self, preset: &str, role: &str, id: &str) -> Result<Self::Text, &'static str>;
+}
+
+/// One document a seat reads: the id `xhana read` takes, and its name.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct SeatDoc<T> {
+    pub id: T,
+    pub name: T,
+}
+
 /// What happened in an agent session, for whoever wires in to hear it (owner: `agent_session`).
 /// A fact, not a command: the hearer decides what it means to it. Low-frequency (6-8); the
 /// per-publish wake is a separate signal.
@@ -679,6 +701,13 @@ const fn arg(form: ArgForm, key: &'static str, required: bool) -> XhanaArg {
 
 pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
+        word: "read",
+        command: "agent_read",
+        args: &[arg(ArgForm::Word, "id", false)],
+        usage: "xhana read [ID]",
+        summary: "The skills and documents your role uses: their list, or the one ID names.",
+    },
+    XhanaVerb {
         word: "peers",
         command: "agent_peers",
         args: &[],
@@ -764,7 +793,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("BUSY", "Too much is waiting there. Try again after some of it is answered."),
     ("DENIED", "This shell may not do that."),
     ("ENDED", "That seat's agent has ended."),
-    ("OFFLINE", "DliteLoom is not running."),
+    ("OFFLINE", "xhana cli가 꺼져있습니다. 사용자에게 앱 재시작을 요구하거나 도움을 주세요."),
     ("OUTDATED", "This xhana does not match the running DliteLoom. Restart the agent."),
     ("ROOT_ONLY", "Only the group's root seat may do this."),
     ("UNSUPPORTED", "That seat's agent does not offer this."),
@@ -773,6 +802,8 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("NO_REPO", "Your group's workspace has no folder for a branch worktree."),
     ("NO_GIT", "Git could not be run there."),
     ("GIT", "Git refused: {detail}"),
+    ("UNAVAILABLE", "Not available now. Ask the user for help."),
+    ("UNKNOWN_ID", "Your role has no such skill or document. Run `xhana read` for the list."),
 ];
 
 #[cfg(test)]

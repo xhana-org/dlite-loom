@@ -61,10 +61,6 @@ impl AppData {
         self.0.join("manifests").join(format!("{}.json", Self::safe_name(key)))
     }
 
-    pub fn published_entry(&self, key: &str) -> PathBuf {
-        self.preset_published(key).join(loom_contract::ENTRY_FILE)
-    }
-
     /// The folder a sidebar tab's agent session keeps its history in.
     pub fn session_dir(&self, tab: &str) -> PathBuf {
         self.0.join("sessions").join(Self::safe_name(tab))
