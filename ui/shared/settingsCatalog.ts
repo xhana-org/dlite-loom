@@ -57,8 +57,8 @@ export const SPECS = {
   "notifications.taskComplete": { kind: "toggle", label: "작업 완료 알림", choices: OFF_ON, hint: "턴이 끝나면 알림 받기(역할은 작업 완료 알림을 켠 것만)" },
   "notifications.waitingOnUser": { kind: "toggle", label: "응답 대기 알림", choices: OFF_ON, hint: "권한 요청이나 질문이 오면 알림 받기" },
   "notifications.quietHours": { kind: "toggle", label: "방해 금지 시간", choices: OFF_ON, hint: "설정한 시간대에는 알림을 보내지 않아요." },
-  "notifications.quietStart": { kind: "count", label: "방해 금지 시작", time: true, hint: "이 시간부터는 알림을 보내지 않아요.", when: "notifications.quietHours" },
-  "notifications.quietEnd": { kind: "count", label: "방해 금지 종료", time: true, hint: "이 시간부터 알림을 다시 보내요.", when: "notifications.quietHours" },
+  "notifications.quietStart": { kind: "count", label: "방해 금지 시작", time: true, hint: "데스크톱 시각으로 이 시간부터는 알림을 보내지 않아요.", when: "notifications.quietHours" },
+  "notifications.quietEnd": { kind: "count", label: "방해 금지 종료", time: true, hint: "데스크톱 시각으로 이 시간부터 알림을 다시 보내요.", when: "notifications.quietHours" },
 } as const satisfies Record<string, Spec>;
 
 export type SettingKey = keyof typeof SPECS;

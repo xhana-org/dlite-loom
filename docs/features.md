@@ -97,7 +97,7 @@
 
 * **페어링(Public):** `pair_claim {code, name}`, `pair_collect`.
 * **데스크톱 전용(Local):** `remote_status`·`remote_enable`·`remote_disable`·`remote_code`·`remote_requests`·`remote_approve {request, scope}`·`remote_deny {request}`·`remote_devices`·`remote_set_scope {device, scope}`·`remote_revoke {device}`·`remote_easy_enable`·`remote_easy_disable`·`remote_easy_link`·`remote_easy_site`.
-* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_resets`·`push_schedule_reset {at_s}`·`push_forget_reset {at_s}`: 사용자가 받기로 한 리셋 알림 시각 목록(사용량 창의 "초기화 알림 받기", 한도에 걸린 채팅의 "리셋 알림 받기"가 같은 목록). 그 시각에 한 번, 자동 리셋 알림 토글이 꺼져 있어도 보내며, 재시작해도 남는다. 자동 알림은 세션 사실로 백엔드가 보낸다: `Limited` → 해제 시각에 한도 리셋, `TurnDone` → 작업 완료(`notifyDone` 역할만, 좌석 없는 세션은 항상), `WaitingOnUser` → 응답 대기. 각각 `notifications.quotaReset`·`taskComplete`·`waitingOnUser` 토글과 방해 금지 시간을 따르고, 페이로드는 코드(`quota_reset`·`task_complete`·`waiting`)뿐이다.
+* **푸시(View, 본인 기기):** `push_state`·`push_subscribe`·`push_unsubscribe`·`push_test`. `push_resets`·`push_schedule_reset {at_s}`·`push_forget_reset {at_s}`: 사용자가 받기로 한 리셋 알림 시각 목록(사용량 창의 "초기화 알림 받기", 한도에 걸린 채팅의 "리셋 알림 받기"가 같은 목록). 그 시각에 한 번, 자동 리셋 알림 토글이 꺼져 있어도 보내며, 재시작해도 남는다(앱이 꺼진 동안 지난 시각은 버림). 시각은 지금부터 8일 안만(`PUSH_TIME`). 자동 알림은 세션 사실로 백엔드가 보낸다: `Limited` → 해제 시각에 한도 리셋, `TurnDone` → 작업 완료(`notifyDone` 역할만, 좌석 없는 세션은 항상), `WaitingOnUser` → 응답 대기. 각각 `notifications.quotaReset`·`taskComplete`·`waitingOnUser` 토글과 방해 금지 시간을 따르고, 페이로드는 코드(`quota_reset`·`task_complete`·`waiting`)뿐이다.
 
 ### 3.8 에이전트 간 통신 — `xhana` (Agent)
 

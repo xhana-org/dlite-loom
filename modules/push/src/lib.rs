@@ -17,6 +17,8 @@ pub const TESTS_PER_MINUTE: usize = 6;
 pub const TTL_S: u32 = 60 * 60;
 /// Quota resets the user can ask to hear about at once.
 pub const MAX_RESETS: usize = 32;
+/// How far ahead a quota reset can be asked for: the longest usage window is a week.
+pub const RESET_AHEAD_S: i64 = 8 * 24 * 60 * 60;
 const KEY_CHARS: usize = 128;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -85,8 +87,13 @@ pub struct Push<T> {
     saved: Mutex<Saved>,
     tests: Mutex<VecDeque<u64>>,
     /// Notifications waiting for their time: one per note and time, however often it was asked.
-    /// Whether the user asked for a quota reset is read from [`Saved::resets`] when its time comes.
+    /// Why a quota reset goes is read when its time comes: the user asked ([`Saved::resets`]), or a
+    /// session hit its limit then (`limited`) and the setting wants it.
     waiting: Mutex<HashSet<(Note, i64)>>,
+    /// Reset times sessions reported hitting their limit until.
+    limited: Mutex<HashSet<i64>>,
+    /// Told the asked list after every change to it.
+    resets_changed: std::sync::OnceLock<Box<dyn Fn(&[i64]) + Send + Sync>>,
 }
 
 fn now_s() -> i64 {
@@ -104,8 +111,26 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl<T: PushTransport> Push<T> {
-    pub fn new(transport: T, subject: String, saved: Saved) -> Self {
-        Push { transport, subject, saved: Mutex::new(saved), tests: Mutex::new(VecDeque::new()), waiting: Mutex::default() }
+    /// Asked resets whose time passed while the app was closed are dropped: that reset is over.
+    pub fn new(transport: T, subject: String, mut saved: Saved) -> Self {
+        let now = now_s();
+        saved.resets.retain(|&at| at > now);
+        Push {
+            transport, subject, saved: Mutex::new(saved), tests: Mutex::new(VecDeque::new()),
+            waiting: Mutex::default(), limited: Mutex::default(), resets_changed: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Hears the asked list after every change to it (asked, dropped, sent). Set once; the
+    /// listener runs under push's lock and must not call back into push.
+    pub fn watch_resets(&self, heard: impl Fn(&[i64]) + Send + Sync + 'static) {
+        let _ = self.resets_changed.set(Box::new(heard));
+    }
+
+    fn tell_resets(&self, resets: &[i64]) {
+        if let Some(heard) = self.resets_changed.get() {
+            heard(resets);
+        }
     }
 
     fn key(saved: &Saved) -> Option<[u8; 32]> {
@@ -207,7 +232,10 @@ impl<T: PushTransport> Push<T> {
     /// task-complete one now, and a wait on the user a waiting one now.
     pub async fn hear(&self, fact: SessionFact, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
         match fact {
-            SessionFact::Limited { resets_at } => self.at(Note::QuotaReset, resets_at, save).await,
+            SessionFact::Limited { resets_at } => {
+                lock(&self.limited).insert(resets_at);
+                self.at(Note::QuotaReset, resets_at, save).await
+            }
             // A seat's role decides with its `notifyDone`; a seatless session leaves it to the setting.
             SessionFact::TurnDone { role_notify: Some(false) } => Ok(Report::default()),
             SessionFact::TurnDone { .. } => self.at(Note::TaskComplete, now_s(), save).await,
@@ -222,7 +250,12 @@ impl<T: PushTransport> Push<T> {
 
     /// Keeps the user's ask to hear about the quota reset at `at_s`, which its toggle does not stop.
     /// [`Push::reset_at`] then waits for it.
+    /// Only a time ahead, within [`RESET_AHEAD_S`], is taken (`PUSH_TIME`).
     pub fn ask_reset(&self, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<()> {
+        let now = now_s();
+        if at_s <= now || at_s > now + RESET_AHEAD_S {
+            return Err("PUSH_TIME");
+        }
         let mut saved = lock(&self.saved);
         let Err(i) = saved.resets.binary_search(&at_s) else { return Ok(()) };
         if saved.resets.len() >= MAX_RESETS {
@@ -232,6 +265,7 @@ impl<T: PushTransport> Push<T> {
         next.resets.insert(i, at_s);
         save(&next)?;
         *saved = next;
+        self.tell_resets(&saved.resets);
         Ok(())
     }
 
@@ -242,7 +276,7 @@ impl<T: PushTransport> Push<T> {
     }
 
     /// Drops the user's ask for the quota reset at `at_s`; whether there was one. A reset the
-    /// settings want still goes.
+    /// settings want because a session hit its limit still goes.
     pub fn forget_reset(&self, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<bool> {
         let mut saved = lock(&self.saved);
         let Ok(i) = saved.resets.binary_search(&at_s) else { return Ok(false) };
@@ -250,12 +284,24 @@ impl<T: PushTransport> Push<T> {
         next.resets.remove(i);
         save(&next)?;
         *saved = next;
+        self.tell_resets(&saved.resets);
         Ok(true)
     }
 
+    /// Takes the ask for `at_s` off now that its time came; whether there was one. The reset is
+    /// over either way, so a failed save leaves only a past time in the file, dropped next start.
+    fn take_reset(&self, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> bool {
+        let mut saved = lock(&self.saved);
+        let Ok(i) = saved.resets.binary_search(&at_s) else { return false };
+        saved.resets.remove(i);
+        let _ = save(&saved);
+        self.tell_resets(&saved.resets);
+        true
+    }
+
     /// Sends `note` at `at_s` (Unix seconds; at once when it has passed) to every device, by the
-    /// rules that hold then: its toggle switched off (a quota reset the user asked for goes anyway)
-    /// or quiet hours stop it. The same note for the same time goes once.
+    /// rules that hold then: its toggle switched off or quiet hours stop it. A quota reset goes
+    /// when the user asked for it, or when a session hit its limit then and the toggle is on. The same note for the same time goes once.
     async fn at(&self, note: Note, at_s: i64, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
         if !lock(&self.waiting).insert((note, at_s)) {
             return Ok(Report::default());
@@ -266,7 +312,10 @@ impl<T: PushTransport> Push<T> {
         let prefs = loom_policy::store().current().notifications;
         let switched_on = match note {
             Note::Test => true,
-            Note::QuotaReset => self.forget_reset(at_s, &save)? || prefs.quota_reset,
+            Note::QuotaReset => {
+                let limited = lock(&self.limited).remove(&at_s);
+                self.take_reset(at_s, &save) || limited && prefs.quota_reset
+            }
             Note::TaskComplete => prefs.task_complete,
             Note::Waiting => prefs.waiting_on_user,
         };

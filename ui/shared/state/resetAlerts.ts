@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { watchStatus } from "../../services/host";
 import { askResetAlert, forgetResetAlert, onResetAlertsChanged, readResetAlerts } from "../../services/push";
 
 // The quota resets the user asked to hear about. The host (push) owns the list; the usage dialog
@@ -6,11 +7,21 @@ import { askResetAlert, forgetResetAlert, onResetAlertsChanged, readResetAlerts 
 const [asked,setAsked] = createSignal<ReadonlySet<number>>(new Set());
 let started = false;
 
+/** Reads the list, again until it answers. */
+function read() {
+  readResetAlerts().then(list=>setAsked(()=>new Set(list)), ()=>setTimeout(read, 1000));
+}
+
 function start() {
   if (started) return;
   started = true;
-  readResetAlerts().then(list=>setAsked(()=>new Set(list))).catch(console.error);
   void onResetAlertsChanged(list=>setAsked(()=>new Set(list)));
+  // Each time the host lets the page in again: it may have restarted, or sent one while away.
+  let link = "";
+  watchStatus(next=>{
+    if (next.link === "open" && link !== "open") read();
+    link = next.link;
+  });
 }
 
 /** Whether the user asked to hear about the reset at `at_s`. */

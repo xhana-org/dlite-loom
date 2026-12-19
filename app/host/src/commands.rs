@@ -635,13 +635,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let at_s = args::<PushReset>(a)?.at_s;
             core.push.ask_reset(at_s, core.save_push())?;
             core.wait_reset(at_s);
-            core.publish_resets();
             ok(core.push.resets())
         }
         "push_forget_reset" => {
-            if core.push.forget_reset(args::<PushReset>(a)?.at_s, core.save_push())? {
-                core.publish_resets();
-            }
+            core.push.forget_reset(args::<PushReset>(a)?.at_s, core.save_push())?;
             ok(core.push.resets())
         }
 

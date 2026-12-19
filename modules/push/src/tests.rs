@@ -114,10 +114,16 @@ async fn a_notification_due_already_goes_out_at_once() {
     let report = push.hear(SessionFact::Limited { resets_at: 0 }, saver!(saved)).await.unwrap();
     assert_eq!(report, Report { delivered: 1, gone: 0, failed: 0 });
     assert_eq!(lock(&push.transport.sent)[0].2, r#"{"kind":"quota_reset"}"#);
-    push.ask_reset(0, saver!(saved)).unwrap();
-    assert_eq!(push.reset_at(0, saver!(saved)).await.unwrap().delivered, 1);
-    // Sent, the ask is gone.
-    assert!(push.resets().is_empty() && saved.borrow().resets.is_empty());
+    // An ask is for a time ahead, within a week and a day.
+    assert_eq!(push.ask_reset(now_s(), saver!(saved)), Err("PUSH_TIME"));
+    assert_eq!(push.ask_reset(now_s() + RESET_AHEAD_S + 60, saver!(saved)), Err("PUSH_TIME"));
+}
+
+#[test]
+fn asks_whose_time_passed_while_closed_are_dropped() {
+    let saved = Saved { resets: vec![1, now_s() + 600], ..Saved::default() };
+    let push = Push::new(Fake::default(), "https://app.example/".into(), saved);
+    assert_eq!(push.resets(), vec![now_s() + 600]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -135,29 +141,45 @@ async fn one_note_for_one_time_goes_once_however_often_it_is_asked() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn asked_resets_are_kept_until_sent_or_forgotten() {
+async fn an_asked_reset_goes_once_and_a_forgotten_one_not_at_all() {
+    let (push, saved) = push(&[]);
+    push.public_key(saver!(saved)).unwrap();
+    push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
+    let heard = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let sink = heard.clone();
+    push.watch_resets(move |list| lock(&sink).push(list.to_vec()));
+    let (sent, forgotten) = (now_s() + 60, now_s() + 120);
+    push.ask_reset(sent, saver!(saved)).unwrap();
+    push.ask_reset(forgotten, saver!(saved)).unwrap();
+    assert_eq!(saved.borrow().resets, vec![sent, forgotten]);
+    let forget = async {
+        tokio::task::yield_now().await;
+        assert!(push.forget_reset(forgotten, saver!(saved)).unwrap());
+        assert!(!push.forget_reset(forgotten, saver!(saved)).unwrap());
+    };
+    let (one, two, ()) = tokio::join!(push.reset_at(sent, saver!(saved)), push.reset_at(forgotten, saver!(saved)), forget);
+    // The automatic toggle is on, but no session hit its limit then: only the ask counts.
+    assert_eq!((one.unwrap().delivered, two.unwrap().delivered), (1, 0));
+    assert!(saved.borrow().resets.is_empty());
+    // Every change to the list is told: two asks, the forget, the send.
+    assert_eq!(*lock(&heard), vec![vec![sent], vec![sent, forgotten], vec![sent], vec![]]);
+    // Asks are bounded.
+    for n in 0..MAX_RESETS as i64 {
+        lock(&push.saved).resets.push(sent + 1_000 + n);
+    }
+    assert_eq!(push.ask_reset(sent + 10_000, saver!(saved)), Err("PUSH_FULL"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limit_goes_by_the_setting_and_an_ask_at_the_same_time_shares_its_wait() {
     let (push, saved) = push(&[]);
     push.public_key(saver!(saved)).unwrap();
     push.subscribe("d1", target("https://push.example/1"), 0, saver!(saved)).unwrap();
     let at = now_s() + 60;
     push.ask_reset(at, saver!(saved)).unwrap();
-    let waiting = push.reset_at(at, saver!(saved));
-    let forget = async {
-        tokio::task::yield_now().await;
-        assert_eq!(push.resets(), vec![at]);
-        assert_eq!(saved.borrow().resets, vec![at]);
-        assert!(push.forget_reset(at, saver!(saved)).unwrap());
-        assert!(!push.forget_reset(at, saver!(saved)).unwrap());
-    };
-    let (report, ()) = tokio::join!(waiting, forget);
-    // Forgotten: only the setting could send it, and it goes since the default is on.
-    assert_eq!(report.unwrap().delivered, 1);
-    assert!(saved.borrow().resets.is_empty());
-    // Asks are bounded.
-    for n in 0..MAX_RESETS as i64 {
-        lock(&push.saved).resets.push(at + n);
-    }
-    assert_eq!(push.ask_reset(at + 1_000, saver!(saved)), Err("PUSH_FULL"));
+    let (limit, ask) = tokio::join!(push.hear(SessionFact::Limited { resets_at: at }, saver!(saved)), push.reset_at(at, saver!(saved)));
+    assert_eq!((limit.unwrap().delivered, ask.unwrap().delivered), (1, 0));
+    assert!(push.resets().is_empty());
 }
 
 #[tokio::test]

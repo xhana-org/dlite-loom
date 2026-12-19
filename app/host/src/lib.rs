@@ -183,18 +183,11 @@ impl Core {
         move |saved| self.data().access(Record::Push, |path| loom_file::write_app_json(path, saved))
     }
 
-    /// Tells every client which quota resets the user asked to hear about.
-    pub(crate) fn publish_resets(&self) {
-        self.publish("push-resets-changed", Access::Device(Scope::View), json!(self.push.resets()));
-    }
-
-    /// Waits for the quota reset at `at_s` in the background; clients hear the asked list again
-    /// once it has gone.
+    /// Waits for the quota reset at `at_s` in the background.
     pub(crate) fn wait_reset(self: &Arc<Self>, at_s: i64) {
         let core = self.clone();
         self.runtime.spawn(async move {
             let _ = core.push.reset_at(at_s, core.save_push()).await;
-            core.publish_resets();
         });
     }
 
@@ -466,7 +459,14 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         runtime: rt_handle,
     });
     wire_settings(&core);
-    // The quota resets the user asked to hear about wait again across a restart.
+    // Clients hear the asked quota resets whenever push changes them, and the asks wait again
+    // across a restart.
+    let weak = Arc::downgrade(&core);
+    core.push.watch_resets(move |resets| {
+        if let Some(core) = weak.upgrade() {
+            core.publish("push-resets-changed", Access::Device(Scope::View), json!(resets));
+        }
+    });
     for at_s in core.push.resets() {
         core.wait_reset(at_s);
     }
