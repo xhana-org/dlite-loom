@@ -128,13 +128,16 @@ async function testPush(desktop: boolean) {
 
 /** The desktop sees every paired device; a device sees itself. A failed read keeps the last list
  * and says so: this is the only place devices are listed, so an empty one must mean none. */
+const DEVICES_UNREAD = "기기 목록을 읽지 못했어요. 잠시 뒤 다시 열어 주세요.";
 async function readDevices(desktop: boolean) {
   const read = ++deviceReads;
   try {
     const list = await (desktop ? remoteDevices() : thisDevice().then((d) => (d ? [d] : [])));
-    if (read === deviceReads) setDevices(() => list);
+    if (read !== deviceReads) return;
+    setDevices(() => list);
+    if (failure() === DEVICES_UNREAD) setFailure(() => "");
   } catch {
-    if (read === deviceReads) setFailure(() => "기기 목록을 읽지 못했어요. 잠시 뒤 다시 열어 주세요.");
+    if (read === deviceReads) setFailure(() => DEVICES_UNREAD);
   }
 }
 

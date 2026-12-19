@@ -33,9 +33,13 @@ fn slots() {
     let mut foreground = json!({});
     foreground["Foreground"] = json!({"session1": {"TCP":{"443":{"HTTPS":true}}}});
     assert_eq!(slot(&foreground, HOST, 8080), Slot::Taken);
-    // Only 127.0.0.1 is a Serve proxy target; a localhost one is not what expose sets.
+    // Ours stays ours beside a foreground session (withdraw must still find it).
+    let mut beside = ours.clone();
+    beside["Foreground"] = foreground["Foreground"].clone();
+    assert_eq!(slot(&beside, HOST, 8080), Slot::Ours);
+    // The same proxy typed by hand with localhost is ours too.
     let localhost = json!({"TCP":{"443":{"HTTPS":true}},"Web":{"pc.tail1.ts.net:443":{"Handlers":{"/":{"Proxy":"http://localhost:8080"}}}}});
-    assert_eq!(slot(&localhost, HOST, 8080), Slot::Taken);
+    assert_eq!(slot(&localhost, HOST, 8080), Slot::Ours);
     // Another port on the same host is not ours to judge.
     assert_eq!(slot(&json!({"TCP":{"8443":{"HTTPS":true}}}), HOST, 8080), Slot::Free);
 }
@@ -148,10 +152,21 @@ fn the_cli_runner_stops_a_call_that_waits_for_consent() {
 
 /// Tailscale stopped (or signed out) still keeps a background serve, which comes back with it.
 fn stopped_with_ours(args: &[&str]) -> std::io::Result<Output> {
-    STOPPED_CALLS.lock().unwrap().push(args.join(" "));
+    let mut calls = STOPPED_CALLS.lock().unwrap();
+    calls.push(args.join(" "));
+    let removed = calls.iter().any(|c| c == "serve --https=443 off");
     match args.join(" ").as_str() {
-        "status --json" => ok(r#"{"BackendState":"Stopped"}"#),
+        "serve status --json" if removed => ok("{}"),
         "serve status --json" => ok(&json!({"TCP":{"443":{"HTTPS":true}},"Web":{"pc.tail1.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}).to_string()),
+        "serve --https=443 off" => ok(""),
+        other => panic!("unexpected {other}"),
+    }
+}
+
+/// An `off` that exits 0 but leaves the entry (kept under an older name, say).
+fn off_does_nothing(args: &[&str]) -> std::io::Result<Output> {
+    match args.join(" ").as_str() {
+        "serve status --json" => ok(&json!({"TCP":{"443":{"HTTPS":true}},"Web":{"old.tail1.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}).to_string()),
         "serve --https=443 off" => ok(""),
         other => panic!("unexpected {other}"),
     }
@@ -165,4 +180,8 @@ fn withdraw_removes_ours_while_tailscale_is_stopped() {
     // A CLI that cannot answer is told, not taken for "nothing to remove".
     let broken = Tailscale { run: |_| Err(std::io::Error::other("failed to connect to local tailscaled")) };
     assert!(matches!(broken.withdraw(8080), Err(ExposeError::Failed(_))));
+    // An `off` that left ours in place is not taken for done.
+    assert!(matches!(Tailscale { run: off_does_nothing }.withdraw(8080), Err(ExposeError::Failed(_))));
+    // No CLI: nothing of ours can be set.
+    assert_eq!(Tailscale { run: |_| Err(std::io::Error::from(std::io::ErrorKind::NotFound)) }.withdraw(8080), Ok(()));
 }
