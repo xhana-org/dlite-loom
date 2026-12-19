@@ -23,9 +23,30 @@ impl RemoteExposure for FakeExposure {
 
 // The exposure is not Sync because of the Cell; Remote only needs it behind the lock here.
 fn on() -> Remote<FakeExposure> {
-    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    let remote = Remote::new(FakeExposure::default(), Saved::default(), keys());
     remote.enable(8080, |_| Ok(()));
     remote
+}
+
+/// Keys kept in memory, as the key store keeps them across a restart.
+#[derive(Default)]
+struct Keys(Mutex<std::collections::HashMap<String, [u8; 32]>>);
+
+impl KeyStore for Keys {
+    fn get(&self, name: &str) -> Result<Option<[u8; 32]>> {
+        Ok(self.0.lock().unwrap().get(name).copied())
+    }
+    fn set(&self, name: &str, key: &[u8; 32]) -> Result<()> {
+        self.0.lock().unwrap().insert(name.to_owned(), *key);
+        Ok(())
+    }
+    fn protection(&self) -> loom_contract::KeyProtection {
+        loom_contract::KeyProtection::File
+    }
+}
+
+fn keys() -> Arc<dyn KeyStore + Send + Sync> {
+    Arc::new(Keys::default())
 }
 
 fn ok(_: &Saved) -> Result<()> {
@@ -45,7 +66,7 @@ fn pair(remote: &Remote<FakeExposure>, scope: Scope, now: u64) -> (String, Strin
 #[test]
 fn enabling_exposes_and_saves_only_on_success() {
     let saved = RefCell::new(None);
-    let remote = Remote::new(FakeExposure { refuse: Some(ExposeError::Public), ..Default::default() }, Saved::default());
+    let remote = Remote::new(FakeExposure { refuse: Some(ExposeError::Public), ..Default::default() }, Saved::default(), keys());
     let status = remote.enable(1, |s| { *saved.borrow_mut() = Some(s.clone()); Ok(()) });
     assert!(!status.enabled);
     assert_eq!(status.problem, Some("PUBLIC"));
@@ -60,7 +81,7 @@ fn enabling_exposes_and_saves_only_on_success() {
 
 #[test]
 fn a_failed_write_does_not_turn_remote_on() {
-    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    let remote = Remote::new(FakeExposure::default(), Saved::default(), keys());
     let status = remote.enable(1, |_| Err("WRITE"));
     assert!(!status.enabled);
     assert_eq!(status.problem, Some("WRITE"));
@@ -69,7 +90,7 @@ fn a_failed_write_does_not_turn_remote_on() {
 
 #[test]
 fn codes_need_remote_on() {
-    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    let remote = Remote::new(FakeExposure::default(), Saved::default(), keys());
     assert_eq!(remote.new_code(0), Err("REMOTE_OFF"));
     assert_eq!(remote.claim("000000", "x", 0), Err("REMOTE_OFF"));
 }
@@ -230,7 +251,7 @@ impl RemoteExposure for Held {
 #[test]
 fn a_slow_exposure_does_not_stop_status_or_sign_in() {
     let (release, wait) = std::sync::mpsc::channel();
-    let remote = std::sync::Arc::new(Remote::new(Held(std::sync::Mutex::new(wait)), Saved::default()));
+    let remote = std::sync::Arc::new(Remote::new(Held(std::sync::Mutex::new(wait)), Saved::default(), keys()));
     let turning_on = { let remote = remote.clone(); std::thread::spawn(move || remote.enable(8080, ok)) };
     std::thread::sleep(std::time::Duration::from_millis(50));
     // Meanwhile everything else answers at once.
@@ -245,7 +266,7 @@ fn a_slow_exposure_does_not_stop_status_or_sign_in() {
 }
 
 fn easy() -> Remote<FakeExposure> {
-    let remote = Remote::new(FakeExposure::default(), Saved::default());
+    let remote = Remote::new(FakeExposure::default(), Saved::default(), keys());
     remote.easy_enable(ok).unwrap();
     remote
 }
@@ -261,6 +282,8 @@ fn easy_connect_keeps_its_key_and_is_separate_from_private_connect() {
     remote.easy_disable(ok).unwrap();
     assert_eq!(remote.easy(), None);
     assert_eq!(remote.easy_enable(ok).unwrap().key, setup.key);
+    // The key rests in the key store, never in remote.json, and a restart reads the same one.
+    assert!(!serde_json::to_string(&remote.lock().saved).unwrap().contains(&setup.key));
     // Private Connect stays off; pairing works through Easy Connect alone.
     assert!(!remote.status().enabled);
     assert!(remote.new_code(0).is_ok());
@@ -377,4 +400,42 @@ fn only_view_and_manage_are_valid_device_scopes() {
         assert_eq!(serde_json::from_value::<Scope>(encoded).unwrap(), scope);
     }
     assert!(serde_json::from_str::<Scope>(r#""input""#).is_err());
+}
+
+#[test]
+fn easy_connect_key_survives_a_restart_and_a_store_that_cannot_read_is_never_overwritten() {
+    let store = keys();
+    let first = Remote::new(FakeExposure::default(), Saved::default(), store.clone());
+    let key = first.easy_enable(ok).unwrap().key;
+    let restarted = Remote::new(FakeExposure::default(), Saved { easy: true, ..Saved::default() }, store);
+    assert_eq!(restarted.easy().unwrap().key, key);
+
+    struct Locked;
+    impl KeyStore for Locked {
+        fn get(&self, _: &str) -> Result<Option<[u8; 32]>> { Err("KEY_STORE") }
+        fn set(&self, _: &str, _: &[u8; 32]) -> Result<()> { panic!("a key that could not be read is replaced") }
+        fn protection(&self) -> loom_contract::KeyProtection { loom_contract::KeyProtection::Os }
+    }
+    let locked = Remote::new(FakeExposure::default(), Saved { easy: true, ..Saved::default() }, Arc::new(Locked));
+    assert_eq!(locked.easy(), None);
+    assert_eq!(locked.easy_enable(ok), Err("KEY_STORE"));
+}
+
+#[test]
+fn easy_connect_picks_up_its_key_once_the_store_answers() {
+    /// A store that cannot answer until it is unlocked, then keeps one key.
+    struct Later(std::sync::atomic::AtomicBool, Keys);
+    impl KeyStore for Later {
+        fn get(&self, name: &str) -> Result<Option<[u8; 32]>> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) { self.1.get(name) } else { Err("KEY_STORE") }
+        }
+        fn set(&self, name: &str, key: &[u8; 32]) -> Result<()> { self.1.set(name, key) }
+        fn protection(&self) -> loom_contract::KeyProtection { loom_contract::KeyProtection::Os }
+    }
+    let store = Arc::new(Later(false.into(), Keys::default()));
+    store.1.set(EASY_KEY, &[5; 32]).unwrap();
+    let remote = Remote::new(FakeExposure::default(), Saved { easy: true, ..Saved::default() }, store.clone());
+    assert_eq!(remote.easy(), None);
+    store.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(remote.easy().unwrap().key, "05".repeat(32));
 }

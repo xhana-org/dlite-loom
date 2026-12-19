@@ -47,6 +47,11 @@ impl AppData {
         self.0.join("sources").join("presets").join(format!("{}.loom", Self::safe_name(key)))
     }
 
+    /// The folder of signing-key files, used only when the system has no key store of its own.
+    pub fn keys(&self) -> PathBuf {
+        self.0.join("keys")
+    }
+
     /// The folder of programs the app writes for its agents' runtimes (the WSL shim of `xhana`).
     pub fn shims(&self) -> PathBuf {
         self.0.join("shims")

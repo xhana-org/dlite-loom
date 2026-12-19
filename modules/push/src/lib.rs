@@ -4,9 +4,9 @@
 //! Sending itself is a [`PushTransport`].
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use loom_contract::{PushSent, PushTarget, PushTransport, SessionFact};
+use loom_contract::{KeyStore, PushSent, PushTarget, PushTransport, SessionFact};
 use serde::{Deserialize, Serialize};
-use std::{collections::{HashSet, VecDeque}, sync::Mutex};
+use std::{collections::{HashSet, VecDeque}, sync::{Arc, Mutex}};
 
 /// Subscriptions kept in all, and per owner (a device with a few browsers).
 pub const MAX_SUBSCRIPTIONS: usize = 64;
@@ -23,12 +23,13 @@ const KEY_CHARS: usize = 128;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 
-/// `push.json`. `vapid` is secret.
+/// The [`KeyStore`] name of this computer's VAPID signing key.
+pub const VAPID_KEY: &str = "vapid";
+
+/// `push.json`. The VAPID key is not in it: it rests in the [`KeyStore`].
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
-    /// This computer's VAPID signing key (unpadded base64url), made on first use.
-    pub vapid: String,
     pub subscriptions: Vec<Subscription>,
     /// Quota resets the user asked to hear about (Unix seconds, ascending), each until it goes.
     pub resets: Vec<i64>,
@@ -82,6 +83,10 @@ pub struct Report {
 
 pub struct Push<T> {
     transport: T,
+    /// Keeps the VAPID key ([`VAPID_KEY`]); asked on every use, never while `saved` is held.
+    keys: Arc<dyn KeyStore + Send + Sync>,
+    /// Making the key runs one at a time, so two first askers cannot each make one.
+    making: Mutex<()>,
     /// The contact the push services see (a URL, never a person's address).
     subject: String,
     saved: Mutex<Saved>,
@@ -112,11 +117,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl<T: PushTransport> Push<T> {
     /// Asked resets whose time passed while the app was closed are dropped: that reset is over.
-    pub fn new(transport: T, subject: String, mut saved: Saved) -> Self {
+    pub fn new(transport: T, subject: String, mut saved: Saved, keys: Arc<dyn KeyStore + Send + Sync>) -> Self {
         let now = now_s();
         saved.resets.retain(|&at| at > now);
         Push {
-            transport, subject, saved: Mutex::new(saved), tests: Mutex::new(VecDeque::new()),
+            transport, keys, making: Mutex::new(()), subject, saved: Mutex::new(saved), tests: Mutex::new(VecDeque::new()),
             waiting: Mutex::default(), limited: Mutex::default(), resets_changed: std::sync::OnceLock::new(),
         }
     }
@@ -133,21 +138,15 @@ impl<T: PushTransport> Push<T> {
         }
     }
 
-    fn key(saved: &Saved) -> Option<[u8; 32]> {
-        B64.decode(&saved.vapid).ok()?.try_into().ok()
-    }
-
     /// The public key devices subscribe with (unpadded base64url). Makes the key the first time.
-    pub fn public_key(&self, save: impl Fn(&Saved) -> Result<()>) -> Result<String> {
-        let mut saved = lock(&self.saved);
-        let key = match Self::key(&saved) {
+    /// A key that cannot be read is an error, never a reason to make another.
+    pub fn public_key(&self) -> Result<String> {
+        let _one = lock(&self.making);
+        let key = match self.keys.get(VAPID_KEY)? {
             Some(key) => key,
             None => {
                 let key = self.transport.new_key().ok_or("PUSH_KEY")?;
-                let mut next = saved.clone();
-                next.vapid = B64.encode(key);
-                save(&next)?;
-                *saved = next;
+                self.keys.set(VAPID_KEY, &key)?;
                 key
             }
         };
@@ -161,10 +160,10 @@ impl<T: PushTransport> Push<T> {
         if target.p256dh.len() > KEY_CHARS || target.auth.len() > KEY_CHARS || !self.transport.accepts(target) {
             return Err("PUSH_ENDPOINT");
         }
-        let mut saved = lock(&self.saved);
-        if Self::key(&saved).is_none() {
+        if !matches!(self.keys.get(VAPID_KEY), Ok(Some(_))) {
             return Err("PUSH_KEY");
         }
+        let mut saved = lock(&self.saved);
         let mut next = saved.clone();
         next.subscriptions.retain(|s| s.endpoint != target.endpoint);
         next.subscriptions.push(Subscription {
@@ -326,12 +325,12 @@ impl<T: PushTransport> Push<T> {
     }
 
     async fn send(&self, owner: Option<&str>, note: Note, save: impl Fn(&Saved) -> Result<()>) -> Result<Report> {
-        let (key, targets) = {
+        let targets: Vec<Subscription> = {
             let saved = lock(&self.saved);
-            let targets: Vec<Subscription> = saved.subscriptions.iter().filter(|s| owner.is_none_or(|o| s.owner == o)).cloned().collect();
-            (Self::key(&saved), targets)
+            saved.subscriptions.iter().filter(|s| owner.is_none_or(|o| s.owner == o)).cloned().collect()
         };
-        let Some(key) = key else { return Ok(Report::default()) };
+        // No key yet means nobody could subscribe; one that cannot be read is said, not skipped.
+        let Some(key) = self.keys.get(VAPID_KEY)? else { return Ok(Report::default()) };
         let payload = serde_json::json!({ "kind": note.code() }).to_string();
         let mut report = Report::default();
         let mut gone = Vec::new();

@@ -362,7 +362,7 @@ fn remote_status(core: &Core) -> Answer {
         "custom_site": easy.site,
         "relays": easy::relays(core),
     });
-    ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port(), "easy": easy }))
+    ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port(), "easy": easy, "keys": core.keys.protection() }))
 }
 
 /// The site Easy Connect's links open: the user's own, or the one this build names.
@@ -423,7 +423,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
     match name {
         "push_state" => {
             let a: PushState = args(a)?;
-            let key = core.push.public_key(core.save_push()).map_err(|e| json!(e))?;
+            let key = core.push.public_key().map_err(|e| json!(e))?;
             let subscribed = a.endpoint.is_some_and(|e| core.push.subscribed(push_owner(caller), &e));
             ok(json!({ "key": key, "subscribed": subscribed }))
         }

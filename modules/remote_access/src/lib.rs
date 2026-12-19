@@ -16,10 +16,10 @@
 //! Every change that is saved is written first and takes effect only once the write succeeds.
 //! Times are Unix milliseconds passed in by the caller.
 
-use loom_contract::{ExposeError, RemoteExposure, Scope};
+use loom_contract::{ExposeError, KeyStore, RemoteExposure, Scope};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// A code lives this long and allows this many wrong tries before it is burned.
 pub const CODE_TTL_MS: u64 = 5 * 60 * 1000;
@@ -51,6 +51,9 @@ const NAME_CHARS: usize = 40;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 
+/// The [`KeyStore`] name of this computer's Easy Connect signing key.
+pub const EASY_KEY: &str = "easy-key";
+
 /// `remote.json`.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -59,8 +62,6 @@ pub struct Saved {
     pub enabled: bool,
     /// Easy Connect is on.
     pub easy: bool,
-    /// This computer's signing key for Easy Connect (secret, hex), made when it is first turned on.
-    pub easy_key: Option<String>,
     /// Where the web app is hosted; the QR link opens it.
     pub easy_site: Option<String>,
     /// Relays Easy Connect negotiates over; empty means [`DEFAULT_RELAYS`].
@@ -276,6 +277,9 @@ struct State {
 
 pub struct Remote<E> {
     exposure: E,
+    /// Keeps the Easy Connect key ([`EASY_KEY`]); asked on every use, never while `state` is held,
+    /// since a system store can wait on the user.
+    keys: Arc<dyn KeyStore + Send + Sync>,
     state: Mutex<State>,
     /// Turning on, off and restoring run one at a time. The exposure tool can take seconds, so
     /// `state` is never held across it: status, pairing and sign-in keep answering meanwhile.
@@ -334,8 +338,8 @@ fn expose_code<S: AsRef<str>>(error: &ExposeError<S>) -> (&'static str, Option<S
 }
 
 impl<E: RemoteExposure> Remote<E> {
-    pub fn new(exposure: E, saved: Saved) -> Self {
-        Remote { exposure, state: Mutex::new(State { saved, ..State::default() }), changing: Mutex::new(()) }
+    pub fn new(exposure: E, saved: Saved, keys: Arc<dyn KeyStore + Send + Sync>) -> Self {
+        Remote { exposure, keys, state: Mutex::new(State { saved, ..State::default() }), changing: Mutex::new(()) }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -635,24 +639,31 @@ impl<E: RemoteExposure> Remote<E> {
         EasyStatus { enabled: state.saved.easy, site: state.saved.easy_site.clone() }
     }
 
-    /// Key and relays for the signaling, while Easy Connect is on.
+    /// Key and relays for the signaling, while Easy Connect is on and its key can be read (a key
+    /// store that cannot answer yet is asked again next time).
     pub fn easy(&self) -> Option<EasySetup> {
-        let state = self.lock();
-        let saved = &state.saved;
-        let relays = if saved.relays.is_empty() { DEFAULT_RELAYS.iter().map(|r| (*r).to_owned()).collect() } else { saved.relays.clone() };
-        saved.easy.then(|| saved.easy_key.clone().map(|key| EasySetup { key, relays })).flatten()
+        let relays = {
+            let state = self.lock();
+            let saved = &state.saved;
+            if !saved.easy {
+                return None;
+            }
+            if saved.relays.is_empty() { DEFAULT_RELAYS.iter().map(|r| (*r).to_owned()).collect() } else { saved.relays.clone() }
+        };
+        let key = self.keys.get(EASY_KEY).ok().flatten()?;
+        Some(EasySetup { key: hex(&key), relays })
     }
 
     /// Turns Easy Connect on, making this computer's key the first time.
     pub fn easy_enable(&self, save: impl FnOnce(&Saved) -> Result<()>) -> Result<EasySetup> {
         let _one = self.changing();
+        // A key that cannot be read is an error, never a reason to make another.
+        if self.keys.get(EASY_KEY)?.is_none() {
+            self.keys.set(EASY_KEY, &random_bytes::<32>()?)?;
+        }
         {
             let mut state = self.lock();
-            let key = match state.saved.easy_key.clone() {
-                Some(key) => key,
-                None => secret::<32>()?,
-            };
-            let next = Saved { easy: true, easy_key: Some(key), ..state.saved.clone() };
+            let next = Saved { easy: true, ..state.saved.clone() };
             Self::commit(&mut state, next, save)?;
         }
         self.easy().ok_or("FAILED")

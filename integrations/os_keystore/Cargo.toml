@@ -1,0 +1,10 @@
+[package]
+name = "os_keystore"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+# One line per system, each feature built only where its system is: Windows Credential Manager,
+# macOS Keychain, Linux Secret Service (libdbus built in, so no system headers are needed).
+keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service", "vendored", "crypto-rust"] }
