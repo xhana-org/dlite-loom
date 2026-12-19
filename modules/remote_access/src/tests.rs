@@ -3,7 +3,7 @@ use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
 struct FakeExposure {
-    refuse: Option<ExposeError<String>>,
+    refuse: RefCell<Option<ExposeError<String>>>,
     refuse_withdraw: Option<ExposeError<String>>,
     withdrawn: Cell<u32>,
 }
@@ -11,7 +11,7 @@ struct FakeExposure {
 impl RemoteExposure for FakeExposure {
     type Text = String;
     fn expose(&self, _port: u16) -> std::result::Result<String, ExposeError<String>> {
-        match &self.refuse {
+        match &*self.refuse.borrow() {
             Some(error) => Err(error.clone()),
             None => Ok("pc.example.ts.net".into()),
         }
@@ -110,7 +110,7 @@ fn pair(remote: &Remote<FakeExposure>, scope: Scope, now: u64) -> (String, Phone
 #[test]
 fn enabling_exposes_and_saves_only_on_success() {
     let saved = RefCell::new(None);
-    let remote = Remote::new(FakeExposure { refuse: Some(ExposeError::Public), ..Default::default() }, Saved::default(), keys());
+    let remote = Remote::new(FakeExposure { refuse: RefCell::new(Some(ExposeError::Public)), ..Default::default() }, Saved::default(), keys());
     let status = remote.enable(1, |s| { *saved.borrow_mut() = Some(s.clone()); Ok(()) });
     assert!(!status.enabled);
     assert_eq!(status.problem, Some("PUBLIC"));
@@ -514,4 +514,19 @@ fn turning_off_says_when_the_exposure_could_not_be_taken_back() {
     assert!(!status.enabled);
     assert_eq!(status.host, None);
     assert_eq!((status.problem, status.detail.as_deref()), (Some("WITHDRAW"), Some("no daemon")));
+}
+
+#[test]
+fn a_check_shows_what_is_served_now() {
+    let remote = on();
+    assert_eq!(remote.host().as_deref(), Some("pc.example.ts.net"));
+    // Tailscale went away after turning on: the address goes, remote access stays on.
+    *remote.exposure.refuse.borrow_mut() = Some(ExposeError::Stopped);
+    let status = remote.check(8080);
+    assert!(status.enabled);
+    assert_eq!((status.host, status.problem), (None, Some("STOPPED")));
+    assert_eq!(remote.host(), None);
+    // Back again: the address returns.
+    *remote.exposure.refuse.borrow_mut() = None;
+    assert_eq!(remote.check(8080).host.as_deref(), Some("pc.example.ts.net"));
 }

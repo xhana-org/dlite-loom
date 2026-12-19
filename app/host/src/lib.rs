@@ -250,7 +250,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
-        | "remote_easy_link" | "remote_easy_site" => Access::Local,
+        | "remote_easy_link" | "remote_easy_site" | "remote_check" => Access::Local,
         _ => return None,
     })
 }
@@ -496,7 +496,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // Remote access left on: expose again (the CLI can be slow, so off the start path).
     let restore = core.clone();
     tokio::task::spawn_blocking(move || {
-        restore.remote.restore(restore.port());
+        restore.remote.check(restore.port());
         easy::sync(&restore);
         restore.publish("remote-changed", Access::Local, Value::Null);
     });

@@ -487,8 +487,10 @@ impl<E: RemoteExposure> Remote<E> {
         self.status()
     }
 
-    /// At start: exposes again when remote access was left on.
-    pub fn restore(&self, port: u16) -> Status {
+    /// At start, and whenever the desktop looks: while remote access is on, exposes again (what is
+    /// ours stays, what went is put back) and records what is there now, so the status never
+    /// shows an address that stopped working.
+    pub fn check(&self, port: u16) -> Status {
         let _one = self.changing();
         if self.lock().saved.enabled {
             let result = self.exposure.expose(port);

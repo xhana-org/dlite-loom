@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import type { Scope } from "../../services/host";
 import {
   approveDevice, denyDevice, disableEasy, disableRemote, enableEasy, enableRemote, newEasyLink, newPairingCode,
-  pairingRequests, remoteStatus, setEasySite, watchRemote,
+  checkRemote, pairingRequests, remoteStatus, setEasySite, watchRemote,
   type EasyLink, type RemoteCode, type RemoteRequest, type RemoteView,
 } from "../../services/remote";
 import { closeDialog, openDialog, openedDialog } from "../../shared/interactions/dialog";
@@ -56,6 +56,8 @@ async function toggleEasy(on:boolean) {
 export function openRemote() {
   setFailure(()=>"");
   void refresh();
+  // The address shown is checked against Tailscale each time the window opens.
+  void checkRemote().then(next=>setView(()=>next),()=>{});
   clearInterval(clock);
   stop?.();
   void watchRemote(()=>void refresh()).then(unsubscribe=>{ stop = unsubscribe; });

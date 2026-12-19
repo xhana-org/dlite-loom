@@ -17,6 +17,8 @@ export type RemoteRequest = { id:string; name:string; created_ms:number };
 export type RemoteDevice = { id:string; name:string; scope:Scope; created_ms:number; last_seen_ms:number };
 
 export const remoteStatus = () => call<RemoteView>("remote_status");
+/** Asks the exposure tool what it serves now (it can take seconds); the answer is the new view. */
+export const checkRemote = () => call<RemoteView>("remote_check");
 export const enableRemote = () => call<RemoteView>("remote_enable");
 export const disableRemote = () => call<RemoteView>("remote_disable");
 export const enableEasy = () => call<RemoteView>("remote_easy_enable");

@@ -178,8 +178,15 @@ impl Tailscale {
         serde_json::from_str(&text).map_err(|_| ExposeError::Failed("unreadable tailscale output".into()))
     }
 
+    /// `status --json` answers in every backend state, signed out included; when it cannot, the
+    /// CLI did not reach tailscaled ("failed to connect to local tailscaled"), so Tailscale is not
+    /// running. Only a missing CLI stays `Missing`.
     fn host(&self) -> Result<String, Error> {
-        host_of(&self.json(&["status", "--json"])?)
+        match self.json(&["status", "--json"]) {
+            Ok(status) => host_of(&status),
+            Err(ExposeError::Missing) => Err(ExposeError::Missing),
+            Err(_) => Err(ExposeError::Stopped),
+        }
     }
 }
 
@@ -216,7 +223,7 @@ fn target(port: u16) -> String {
 }
 
 /// Whether a stored proxy target is this port: what `expose` sets, or the same hand-typed with
-/// `localhost` (Tailscale's own pages show both spellings).
+/// `localhost` (the CLI takes `localhost:PORT` targets, as its package docs show).
 fn is_ours(proxy: &str, port: u16) -> bool {
     let proxy = proxy.trim_end_matches('/');
     proxy == target(port) || proxy == format!("http://localhost:{port}")

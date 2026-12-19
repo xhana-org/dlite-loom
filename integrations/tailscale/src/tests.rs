@@ -62,6 +62,17 @@ fn success() -> std::process::ExitStatus {
     std::process::ExitStatus::from_raw(0)
 }
 
+#[cfg(unix)]
+fn failure() -> std::process::ExitStatus {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(1 << 8)
+}
+#[cfg(windows)]
+fn failure() -> std::process::ExitStatus {
+    use std::os::windows::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw(1)
+}
+
 fn fake(args: &[&str]) -> std::io::Result<Output> {
     let line = args.join(" ");
     CALLS.lock().unwrap().push(line.clone());
@@ -184,4 +195,10 @@ fn withdraw_removes_ours_while_tailscale_is_stopped() {
     assert!(matches!(Tailscale { run: off_does_nothing }.withdraw(8080), Err(ExposeError::Failed(_))));
     // No CLI: nothing of ours can be set.
     assert_eq!(Tailscale { run: |_| Err(std::io::Error::from(std::io::ErrorKind::NotFound)) }.withdraw(8080), Ok(()));
+}
+
+#[test]
+fn a_status_read_that_fails_means_tailscale_is_not_running() {
+    let unreachable = Tailscale { run: |_| Ok(Output { status: failure(), stdout: vec![], stderr: b"failed to connect to local tailscaled".to_vec() }) };
+    assert_eq!(unreachable.expose(8080), Err(ExposeError::Stopped));
 }
