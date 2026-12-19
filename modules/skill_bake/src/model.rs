@@ -256,6 +256,8 @@ pub(crate) struct ScriptAction {
     pub(crate) args: String,
 }
 
+/// A script on disk the agents are told to run or read. Only its path is held, never its content: a field
+/// it doesn't have is dropped on reading, so a written `.loom` never carries code.
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Script {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -263,8 +265,6 @@ pub(crate) struct Script {
     #[serde(default)]
     pub(crate) reference: bool,
     pub(crate) id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) body: Option<String>,
     pub(crate) path: PathBuf,
 }
 

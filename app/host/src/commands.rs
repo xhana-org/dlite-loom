@@ -932,7 +932,7 @@ mod tests {
         // A view-only device may still see itself and unpair itself.
         assert_eq!(crate::access("remote_leave"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
-        for native in ["import_project", "export_project", "run_script", "pick_script", "import_script",
+        for native in ["import_project", "export_project", "run_script", "pick_script",
             "import_documents", "inspect_files", "workspace_pick_folder", "save_window"] {
             assert_eq!(crate::access(native), None, "{native}");
         }

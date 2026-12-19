@@ -80,18 +80,8 @@ export const block = style({
   color: neutral.text,
   transition: `opacity ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: {
-    "&[data-dragging=true]": { opacity: 0.4 },
-    "&[data-drop]::after": {
-      content: '""',
-      position: "absolute",
-      insetInline: 0,
-      height: stroke[2],
-      borderRadius: radius.full,
-      background: color.accent,
-      pointerEvents: "none",
-    },
-    "&[data-drop=before]::after": { top: `calc(-1 * ${space[1.5]})` },
-    "&[data-drop=after]::after": { bottom: `calc(-1 * ${space[1.5]})` },
+    /** 끌리는 모양은 drag.css 한 벌이고, 여기는 떠오른 블록의 바탕만. */
+    "&[data-dragging]": { background: color.raised, borderRadius: radius.md },
   },
 });
 

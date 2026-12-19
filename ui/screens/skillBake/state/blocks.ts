@@ -1,13 +1,3 @@
-export function uniquePath(name: string, used: string[]) {
-  const paths = new Set(used.map(p => p.toLowerCase()));
-  let path = name;
-  // Number before the extension, or at the end when there is none, so every round changes the name.
-  const dot = /\.[^./\\]+$/.exec(name)?.index ?? name.length;
-  for (let i = 2; paths.has(path.toLowerCase()); i++)
-    path = name.slice(0, dot) + "-" + i + name.slice(dot);
-  return path;
-}
-
 /** Values are written into documents as they are; the labels are what the editor shows for them. */
 const languageLabels: Record<string,string> = {
   English:"영어", Korean:"한국어", Japanese:"일본어", Chinese:"중국어", Spanish:"스페인어", French:"프랑스어", German:"독일어",

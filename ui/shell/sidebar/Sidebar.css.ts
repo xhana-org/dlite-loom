@@ -462,55 +462,7 @@ globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before
   background: neutral.muted,
 });
 
-// ── 드래그 앤 드롭 (고스트 / 플레이스홀더 / 밀려남 애니메이션) ────
+// ── 끌어 옮기기 — 모양은 공용 drag.css 한 벌, 여기는 떠오른 행의 바탕만 ────
 
-export const dragGhost = style({
-  position: "fixed",
-  top: 0,
-  left: 0,
-  margin: 0,
-  padding: 0,
-  listStyle: "none",
-  display: "flex",
-  flexDirection: "column",
-  gap: space[0.5],
-  zIndex: zIndex.popover,
-  pointerEvents: "none",
-  willChange: "transform",
-  opacity: 0.96,
-  borderRadius: radius.xl,
-  boxShadow: "0 12px 28px rgb(0 0 0 / 0.34), 0 2px 6px rgb(0 0 0 / 0.18)",
-});
-globalStyle(`${dragGhost} > ${workspace}`, {
-  margin: 0,
-  background: surface.workspaceOpen,
-});
-globalStyle(`${dragGhost} > ${row}`, {
-  animation: "none",
-  background: surface.selectedRow,
-  color: color.text,
-});
-globalStyle(`${dragGhost} > ${row}[data-kind=worker]:first-child`, {
-  marginLeft: 0,
-});
-globalStyle(`${dragGhost} > ${row}[data-kind=worker]:first-child::before, ${dragGhost} > ${row}[data-kind=worker]:first-child::after`, {
-  display: "none",
-});
-
-globalStyle(`${sidebar}[data-dragging]`, {
-  cursor: "grabbing",
-  touchAction: "none",
-});
-globalStyle(`${sidebar}[data-dragging] ${list}`, {
-  pointerEvents: "none",
-  touchAction: "none",
-});
-globalStyle(`${sidebar}[data-dragging] :is(${workspace}, ${row})`, {
-  transition: `transform ${motion.duration.enter} ${motion.ease.out}`,
-  willChange: "transform",
-  "@media": { [responsive.reducedMotion]: { transition: "none" } },
-});
-globalStyle(`${sidebar}[data-dragging] [data-drag-source]`, {
-  opacity: 0.2,
-  transition: "none",
-});
+globalStyle(`${workspace}[data-dragging]`, { background: surface.workspaceOpen });
+globalStyle(`${row}[data-dragging]`, { background: surface.selectedRow, color: color.text });

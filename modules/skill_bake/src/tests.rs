@@ -300,7 +300,7 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
                 {"id": "arch", "kind": "Docs", "name": "아키텍처", "stack": []}
             ],
             "edges": [{"id": "er", "from": "e", "to": "r"}, {"id": "ew", "from": "e", "to": "w"}],
-            "scripts": [{"id": "run", "path": "run.sh", "body": "echo"}]
+            "scripts": [{"id": "run", "path": "run.sh"}]
         },
         "positions": {},
         "serial": 1
@@ -461,7 +461,7 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
                  "models": [{"key": "claude/opus/high", "when": {"text": "어려울 때", "en": "when hard"}}, {"key": "codex/sol"}]}
             ],
             "edges": [{"id": "e1", "from": "lead", "to": "worker", "roundTrips": 3, "sourcePort": 1, "targetPort": 2}],
-            "scripts": [{"id": "sc", "path": "run.sh", "reference": false, "body": "echo",
+            "scripts": [{"id": "sc", "path": "run.sh", "reference": false,
                          "actions": [{"id": "a1", "name": "Run", "command": "go", "notes": "n", "flags": "-x", "args": "a"}]}]
         },
         "positions": {"entry": {"x": 160.0, "y": 0.0}, "lead": {"x": 0.5, "y": 184.0}, "s": {"x": 9.0, "y": 9.0}},
@@ -525,6 +525,10 @@ fn a_file_writes_definitions_edges_and_nodes_and_reads_every_field_back() {
     assert_eq!(broken(|f| f["definitions"][3]["x"] = json!(1)), Some("FORMAT"), "a place half written");
     assert_eq!(broken(|f| { f["definitions"][3]["x"] = json!(1); f["definitions"][3]["y"] = json!(1) }), Some("FORMAT"), "a stacked node has no place");
     assert_eq!(broken(|f| f["layout"] = json!({})), Some("SCHEMA"));
+    let mut with_body = file.clone();
+    with_body["scripts"][0]["body"] = json!("echo");
+    let kept = serde_json::from_value::<LoomFile>(with_body).unwrap().into_document().unwrap();
+    assert_eq!(serde_json::to_value(kept.file()).unwrap(), file, "a script is a path on disk; content in the file is dropped");
     assert_eq!(broken(|f| f["nodes"]["entry"]["path"] = json!("start.yaml")), Some("FORMAT"), "where a node is written is never stored");
     assert_eq!(broken(|f| f["nodes"]["entry"]["format"] = json!("markdown")), Some("FORMAT"), "every document is Markdown");
     assert_eq!(broken(|f| f["nodes"]["lead"]["models"] = json!([{"key": "claude/opus"}])), Some("FORMAT"), "only a model node lists models");

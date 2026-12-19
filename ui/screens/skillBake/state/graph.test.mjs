@@ -325,9 +325,8 @@ test("one shared skill node holds the documents, and each host reads the ones it
 
 test("independent script features can be attached and removed without losing siblings", () => {
   work.add("Skill");
-  work.register();
+  const [id] = work.registerFiles([{ path: "/tools/build.sh", exists: true, reference: false, reuse: null }]);
   flush();
-  const id = work.state.project.scripts.at(-1).id;
   work.addAction(id);
   work.addAction(id);
   flush();
@@ -451,14 +450,6 @@ test("docs nodes hold their own words, are read by id and dock under roles and s
   flush();
   const hostsOf = () => work.capture().project.nodes.filter(n => n.docked?.includes(id)).map(n => n.id);
   assert.deepEqual(hostsOf().sort(), ["ask", "worker"]);
-});
-
-import { uniquePath } from "./blocks.ts";
-
-test("script copies always find a free path, including empty and extensionless names", () => {
-  assert.equal(uniquePath("", [""]), "-2");
-  assert.equal(uniquePath("tool", ["tool", "tool-2"]), "tool-3");
-  assert.equal(uniquePath("a/guide.md", ["a/guide.md"]), "a/guide-2.md");
 });
 
 test("arrow ends reconnect to other nodes or detach, rejecting invalid results", () => {

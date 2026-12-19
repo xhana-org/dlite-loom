@@ -9,7 +9,6 @@ macro_rules! app_commands {
             quit_cancelled,
             import_project,
             export_project,
-            import_script,
             pick_script,
             run_script,
             import_documents,

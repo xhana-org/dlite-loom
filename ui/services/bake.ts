@@ -55,7 +55,7 @@ export type Project = {
   messageDirectory?: string;
   nodes: DocumentNode[];
   edges: Edge[];
-  scripts: { id: string; path: string; reference?: boolean; body?: string; actions?: ScriptAction[] }[];
+  scripts: { id: string; path: string; reference?: boolean; actions?: ScriptAction[] }[];
 };
 export type SlotItem = {
   text: string;

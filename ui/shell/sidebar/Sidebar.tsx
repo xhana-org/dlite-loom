@@ -1,9 +1,10 @@
 import { can } from "../../services/host";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
 import type { Layout } from "../../services/workspaces";
 import { openMenu } from "../../shared/interactions/contextMenu";
+import { dragSource, dropZone, type DragItem } from "../../shared/interactions/drag";
 import { buildSidebarMenu, buildTabMenu, buildWorkspaceMenu, type SidebarMenuHandlers } from "../../shared/interactions/menus";
 import * as ops from "./workspaces";
 import * as css from "./Sidebar.css";
@@ -121,7 +122,7 @@ export function Sidebar(props:{
   function contextMenu(e:MouseEvent, kind:RowKind, id:string) {
     e.stopPropagation();
     e.preventDefault();
-    if(handled || drag?.started || drag?.touchHeld)return;
+    if(handled)return;
     start = undefined;
     handled = true;
     rowMenu(e.clientX,e.clientY,kind,id);
@@ -154,270 +155,37 @@ export function Sidebar(props:{
   const [resizing, setResizing] = createSignal(false);
   let resizeDrag: { pointer: number; origin: number; baseWidth: number; startScale: number } | undefined;
 
-  type DragSpec =
-    | { kind: "workspace"; id: string }
-    | { kind: "tab"; id: string; workspaceId: string }
-    | { kind: "worker"; id: string; workspaceId: string; parentId: string };
-  type DragBlock = { id: string; elements: HTMLElement[]; top: number; bottom: number; midY: number };
-  type ActiveDrag = {
-    spec: DragSpec;
-    pointerId: number;
-    isTouch: boolean;
-    startX: number;
-    startY: number;
-    started: boolean;
-    touchHeld: boolean;
-    touchMoved: boolean;
-    holdTimer: number | undefined;
-    blocks: DragBlock[];
-    fromIndex: number;
-    targetIndex: number;
-    step: number;
-    originLeft: number;
-    originTop: number;
-    ghost: HTMLUListElement | null;
-  };
-  let drag: ActiveDrag | undefined;
-  const DRAG_THRESHOLD = 6;
-  const TOUCH_HOLD_MS = 380;
-  const TOUCH_SLOP = 8;
-
-  function preventTouchScroll(e: TouchEvent) {
-    e.preventDefault();
-  }
-
-  function collectBlocks(spec: DragSpec): DragBlock[] {
-    if (!aside) return [];
-    const makeBlock = (id: string, elements: HTMLElement[]): DragBlock => {
-      const first = elements[0]!.getBoundingClientRect();
-      const last = elements[elements.length - 1]!.getBoundingClientRect();
-      return { id, elements, top: first.top, bottom: last.bottom, midY: (first.top + last.bottom) / 2 };
-    };
-    if (spec.kind === "workspace") {
-      return [...aside.querySelectorAll<HTMLElement>("li[data-ws-id]")]
-        .map(el => makeBlock(el.dataset.wsId!, [el]));
-    }
-    const wsEl = [...aside.querySelectorAll<HTMLElement>("li[data-ws-id]")]
-      .find(el => el.dataset.wsId === spec.workspaceId);
-    if (!wsEl) return [];
-    const items = [...wsEl.querySelectorAll<HTMLElement>("li[data-tab-id]")];
-    if (spec.kind === "worker") {
-      return items
-        .filter(el => el.dataset.parentId === spec.parentId)
-        .map(el => makeBlock(el.dataset.tabId!, [el]));
-    }
-    const blocks: DragBlock[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const el = items[i]!;
-      if (el.dataset.parentId) continue;
-      const rootId = el.dataset.tabId!;
-      const group: HTMLElement[] = [el];
-      while (i + 1 < items.length && items[i + 1]!.dataset.parentId === rootId) {
-        group.push(items[++i]!);
-      }
-      blocks.push(makeBlock(rootId, group));
-    }
-    return blocks;
-  }
-
-  function activateGhost(active: ActiveDrag): boolean {
-    const blocks = collectBlocks(active.spec);
-    const fromIndex = blocks.findIndex(b => b.id === active.spec.id);
-    if (blocks.length < 2 || fromIndex < 0) return false;
-    const fromBlock = blocks[fromIndex]!;
-    const step = fromIndex < blocks.length - 1
-      ? blocks[fromIndex + 1]!.top - fromBlock.top
-      : fromBlock.bottom - blocks[fromIndex - 1]!.bottom;
-    const anchor = fromBlock.elements[0]!.getBoundingClientRect();
-    const ghost = document.createElement("ul");
-    ghost.className = css.dragGhost;
-    ghost.style.width = `${anchor.width}px`;
-    ghost.style.transform = `translate3d(${anchor.left}px, ${fromBlock.top}px, 0) scale(1.015)`;
-    for (const el of fromBlock.elements) {
-      const clone = el.cloneNode(true) as HTMLElement;
-      clone.removeAttribute("data-drag-source");
-      clone.style.transform = "";
-      ghost.appendChild(clone);
-    }
-    aside.appendChild(ghost);
-    for (const el of fromBlock.elements) el.setAttribute("data-drag-source", "");
-    aside.setAttribute("data-dragging", "");
-
-    active.started = true;
-    active.blocks = blocks;
-    active.fromIndex = fromIndex;
-    active.targetIndex = fromIndex;
-    active.step = step;
-    active.originLeft = anchor.left;
-    active.originTop = fromBlock.top;
-    active.ghost = ghost;
-    return true;
-  }
-
-  function applyShifts(active: ActiveDrag) {
-    const { blocks, fromIndex, targetIndex, step } = active;
-    const fromBlock = blocks[fromIndex]!;
-    for (let i = 0; i < blocks.length; i++) {
-      let shift = 0;
-      if (i === fromIndex) {
-        if (targetIndex > fromIndex) shift = blocks[targetIndex]!.bottom - fromBlock.bottom;
-        else if (targetIndex < fromIndex) shift = blocks[targetIndex]!.top - fromBlock.top;
-      } else if (fromIndex < targetIndex && i > fromIndex && i <= targetIndex) {
-        shift = -step;
-      } else if (fromIndex > targetIndex && i >= targetIndex && i < fromIndex) {
-        shift = step;
-      }
-      const value = shift === 0 ? "" : `translate3d(0, ${shift}px, 0)`;
-      for (const el of blocks[i]!.elements) el.style.transform = value;
-    }
-  }
-
-  function finishDrag(commit: boolean) {
-    const active = drag;
-    if (!active) return;
-    drag = undefined;
-    if (active.holdTimer !== undefined) window.clearTimeout(active.holdTimer);
-    window.removeEventListener("pointermove", onDragMove);
-    window.removeEventListener("pointerup", onDragUp);
-    window.removeEventListener("pointercancel", onDragCancel);
-    window.removeEventListener("pointerdown", onDragOtherPointer, true);
-    window.removeEventListener("keydown", onDragKeyDown);
-    window.removeEventListener("touchmove", preventTouchScroll);
-
-    if (active.started) {
-      active.ghost?.remove();
-      aside?.removeAttribute("data-dragging");
-      for (const block of active.blocks) {
-        for (const el of block.elements) {
-          el.removeAttribute("data-drag-source");
-          el.style.transform = "";
-        }
-      }
-    }
-    if (active.started || active.touchHeld) {
-      handled = true;
-      window.setTimeout(() => { handled = false; }, 0);
-    }
-
-    if (commit && active.started && active.targetIndex !== active.fromIndex) {
-      const { spec, targetIndex } = active;
-      if (spec.kind === "workspace") {
-        props.change(l => ops.moveWorkspace(l, spec.id, targetIndex));
-      } else {
-        props.change(l => ops.moveTab(l, spec.id, targetIndex));
-      }
-    }
-  }
-
-  function onDragMove(e: PointerEvent) {
-    const active = drag;
-    if (!active || e.pointerId !== active.pointerId) return;
-    const dx = e.clientX - active.startX;
-    const dy = e.clientY - active.startY;
-
-    if (active.isTouch) {
-      if (!active.touchHeld) {
-        if (Math.hypot(dx, dy) > TOUCH_SLOP) finishDrag(false);
-        return;
-      }
-      if (!active.touchMoved && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
-        active.touchMoved = true;
-      }
-      if (!active.started || !active.touchMoved) return;
-    } else if (!active.started) {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-      if (!activateGhost(active)) {
-        finishDrag(false);
-        return;
-      }
-    }
-
-    e.preventDefault();
-    active.ghost!.style.transform = `translate3d(${active.originLeft}px, ${active.originTop + dy}px, 0) scale(1.015)`;
-    const fromBlock = active.blocks[active.fromIndex]!;
-    const dragMidY = fromBlock.midY + dy;
-    let next = active.fromIndex;
-    if (dy > 0) {
-      for (let i = active.fromIndex + 1; i < active.blocks.length; i++) {
-        if (dragMidY > active.blocks[i]!.midY) next = i;
-      }
-    } else if (dy < 0) {
-      for (let i = active.fromIndex - 1; i >= 0; i--) {
-        if (dragMidY < active.blocks[i]!.midY) next = i;
-      }
-    }
-    if (next !== active.targetIndex) {
-      active.targetIndex = next;
-      applyShifts(active);
-    }
-  }
-
-  function onDragUp(e: PointerEvent) {
-    const active = drag;
-    if (!active || e.pointerId !== active.pointerId) return;
-    if (active.isTouch && active.touchHeld && !active.touchMoved) {
-      const { startX, startY, spec } = active;
-      finishDrag(false);
-      rowMenu(startX, startY, spec.kind === "workspace" ? "workspace" : "tab", spec.id);
-      return;
-    }
-    finishDrag(true);
-  }
-  function onDragCancel(e: PointerEvent) {
-    if (!drag || e.pointerId !== drag.pointerId) return;
-    finishDrag(false);
-  }
-  function onDragOtherPointer(e: PointerEvent) {
-    if (drag && e.pointerId !== drag.pointerId) finishDrag(false);
-  }
-  function onDragKeyDown(e: KeyboardEvent) {
-    if (e.key === "Escape") finishDrag(false);
-  }
-
-  function beginDrag(e: PointerEvent, spec: DragSpec) {
-    const isTouch = e.pointerType === "touch";
-    if (!can("manage") || !e.isPrimary || (!isTouch && e.button !== 0)) return;
+  // 끌어 옮기기는 공용 drag/: 행은 dragSource, 목록은 자리 셋(워크스페이스 > 탭 > 워커). 판정(어디로 갈 수 있나)은 accept 한 줄씩.
+  function beginDrag(e: PointerEvent, item: DragItem, kind: RowKind) {
+    if (!can("manage") || !e.isPrimary) return;
     if ((e.target as Element).closest("button[aria-label]")) return;
-    finishDrag(false);
-    const active: ActiveDrag = {
-      spec,
-      pointerId: e.pointerId,
-      isTouch,
-      startX: e.clientX,
-      startY: e.clientY,
-      started: false,
-      touchHeld: false,
-      touchMoved: false,
-      holdTimer: undefined,
-      blocks: [],
-      fromIndex: -1,
-      targetIndex: -1,
-      step: 0,
-      originLeft: 0,
-      originTop: 0,
-      ghost: null,
-    };
-    if (isTouch) {
-      active.holdTimer = window.setTimeout(() => {
-        if (drag !== active) return;
-        active.holdTimer = undefined;
-        active.touchHeld = true;
-        start = undefined;
-        handled = true;
-        navigator.vibrate?.(12);
-        window.addEventListener("touchmove", preventTouchScroll, { passive: false });
-        activateGhost(active);
-      }, TOUCH_HOLD_MS);
-    }
-    drag = active;
-    window.addEventListener("pointermove", onDragMove);
-    window.addEventListener("pointerup", onDragUp);
-    window.addEventListener("pointercancel", onDragCancel);
-    window.addEventListener("pointerdown", onDragOtherPointer, true);
-    window.addEventListener("keydown", onDragKeyDown);
+    dragSource(e, item, {
+      lift: () => { start = undefined; },
+      hold: (x, y) => rowMenu(x, y, kind, item.id),
+    });
   }
-
-  onCleanup(() => finishDrag(false));
+  const rowsOf = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>(":scope > li[data-drag-id]")];
+  function tabZones(list: HTMLElement) {
+    // 탭은 제 워커 줄들을 달고 한 덩어리로 움직인다.
+    dropZone(list, "tabList", {
+      accept: (_, sameList) => sameList,
+      blocks: () => rowsOf(list).reduce<HTMLElement[][]>((blocks, row) => {
+        if (row.dataset.parentId) blocks.at(-1)?.push(row);
+        else blocks.push([row]);
+        return blocks;
+      }, []),
+      onDrop: (item, at) => props.change(l => ops.moveTab(l, item.id, at)),
+    });
+    // 워커는 같은 부모의 워커끼리만.
+    dropZone(list, "workerList", {
+      accept: (_, sameList) => sameList,
+      blocks: item => {
+        const parent = rowsOf(list).find(row => row.dataset.dragId === item.id)?.dataset.parentId;
+        return rowsOf(list).filter(row => parent && row.dataset.parentId === parent).map(row => [row]);
+      },
+      onDrop: (item, at) => props.change(l => ops.moveTab(l, item.id, at)),
+    });
+  }
 
   function applyScale(next: number, persist = false) {
     currentScale = clampScale(next);
@@ -465,11 +233,13 @@ export function Sidebar(props:{
         disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><FolderPlus/></button>
     </header>
-    <ul class={css.list}>
+    <ul class={css.list} ref={el => dropZone(el, "workspaceList", {
+      onDrop: (item, at) => props.change(l => ops.moveWorkspace(l, item.id, at)),
+    })}>
       <For each={props.layout.workspaces} keyed={w => w.id}>{w =>
-        <li class={css.workspace} data-ws-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
+        <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
           <div class={css.row} data-kind="workspace" data-active={w().id === props.layout.active ? "" : undefined} data-gesture=""
-            onPointerDown={e => { beginGesture(e); beginDrag(e, { kind: "workspace", id: w().id }); }}
+            onPointerDown={e => { beginGesture(e); beginDrag(e, { kind: "workspace", id: w().id }, "workspace"); }}
             onPointerCancel={() => { start = undefined; }}
             onContextMenu={e => contextMenu(e,"workspace",w().id)}
             onClick={e => {
@@ -488,7 +258,7 @@ export function Sidebar(props:{
               onClick={e => { e.stopPropagation(); addTab(w().id); }}><Plus/></button>
           </div>
           <Show when={!w().collapsed && w().tabs.length}>
-            <ul class={css.children} aria-label={w().name + " 탭"}>
+            <ul class={css.children} aria-label={w().name + " 탭"} ref={tabZones}>
               <For each={ops.visibleTabs(w().tabs)} keyed={row => row.tab.id}>{row => {
                 const t = () => row().tab;
                 const children = () => row().children;
@@ -496,15 +266,13 @@ export function Sidebar(props:{
                 const terminal = () => ops.kindOf(t()) === "terminal";
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 return <li ref={staggerRow} class={css.row} data-kind={t().parent ? "worker" : "tab"}
-                  data-tab-id={t().id} data-parent-id={t().parent ?? ""} data-gesture=""
+                  data-drag-id={t().id} data-parent-id={t().parent ?? ""} data-gesture=""
                   data-shown={shown() ? "" : undefined}
                   data-branch={foldedActive() && w().id === props.layout.active ? "" : undefined}
                   onPointerDown={e => {
                     const tab = t();
                     beginGesture(e);
-                    beginDrag(e, tab.parent
-                      ? { kind: "worker", id: tab.id, workspaceId: w().id, parentId: tab.parent }
-                      : { kind: "tab", id: tab.id, workspaceId: w().id });
+                    beginDrag(e, { kind: tab.parent ? "worker" : "tab", id: tab.id }, "tab");
                   }}
                   onPointerUp={e => endGesture(e,t().id)}
                   onPointerCancel={() => { start = undefined; }}

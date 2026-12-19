@@ -51,7 +51,7 @@
     /shared : 2개 이상 화면·섹션이 공유하는 자산
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip, ModelPicker)
         /state : 앱 전역 설정 스토어(settings.ts), 에이전트 목록·옵션 저장소와 모델 키 읽기(agentRegistry.ts)
-        /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, dialogs/{index,shared,settings,quota,remote,install}.ts, menus/)
+        /interactions : 공용 다이얼로그·우클릭 메뉴·단축키·드로어 드래그·누르기·끌어 놓기 창구(dialog.ts, contextMenu.ts, shortcuts.ts, drawerPull.ts, press.ts, drag/{index,specs,list,drag.css}.ts, dialogs/{index,shared,settings,quota,remote,install}.ts, menus/)
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨

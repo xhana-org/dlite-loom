@@ -10,7 +10,7 @@
 
 * **세그먼트 계층 (3-2, 3-5):** 백엔드는 Rust 단일 언어이므로 세그먼트 계층을 전역 생략한다. `ui/`는 TypeScript 별도 트리로 관리한다(3-1 면제).
 * **컴포지션 루트:** `app/host`(`loom_host`, Tauri 비의존)가 코어·모듈·HTTP/WS 호스트를 조립하고 전체 명령 표면을 관리한다. `app/`(Tauri 실행 크레이트)은 `loom_host`를 구동하고 창·트레이·OS 네이티브 기능만 연결한다. 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록한다.
-* **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`import_project`·`export_project`·`import_script`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
+* **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`import_project`·`export_project`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
 * **웹 탭 (데스크톱):** 미리보기 패널의 웹 탭마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 두고, 화면이 패널 본문 영역의 위치·표시 여부를 맞춘다. 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)의 번들·개발 서버 페이지와 호스트의 실제 주소(`http://127.0.0.1:<바인딩된 포트>`)에만, 포트가 정해지는 기동 시점에 준다. 다른 루프백 포트의 페이지와 웹 탭은 앱 명령을 호출할 수 없다. 앱 명령 목록은 `app/src/commands.rs` 한 곳에 있고 핸들러와 ACL 선언(`build.rs`)이 함께 쓴다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
 * **생명주기:** 앱은 시스템 트레이에 상주한다.
 * 창 닫기: 창 크기를 저장하고 숨김 처리(코어·서버 유지).
@@ -186,7 +186,7 @@
 | 6-6 | `app → loom_file::dropped_documents` | `import_documents`: 터미널 외 영역(편집 화면·타이틀바) 드롭 Markdown/YAML 읽기(최대 32개·2 MiB) |
 | 6-6 | `app → AppData + loom_file` (부가 JSON) | `load_layout`·`save_layout`(`layouts.json`: 데이터셋별 원본·작업 좌표), 창 생성/트레이 숨김 시 `window.json` 논리 너비·높이 복원 및 원자적 저장 |
 | 6-6 / 6-3 | `app / skill_bake → loom_file + storage_io::default_message_directory` | 프로젝트 공용 `messageDirectory` 선택(미지정 시 `TEMP/xhana.dliteloom/`). 통신 항목의 파일 포맷에 경로 주입(`inline`이면 경로 생략) |
-| 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`·`import_script`(로컬 스크립트 선택·UTF-8 본문 가져오기), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
+| 6-6 | `app → loom_file + skill_bake::run_local` | `pick_script`(로컬 스크립트 경로 선택), `run_script`(인터프리터·인자 해석, 실행 확인 후 종료 코드 반환) |
 
 ---
 
@@ -237,14 +237,16 @@
 | --- | --- |
 | `shell/MainShell.tsx` | 로그인 후 앱 프레임 조립(사이드바 배치 관리·닫힌 탭 셸 종료, 탭별 터미널 마운트, 화면 전환, 문서 드롭 가져오기, 전역 오버레이 배치) |
 | `shell/titleBar/TitleBar.tsx` | 상단 타이틀바 섹션(세션·스킬 베이크·Git 전환, 원격 접근, 설정, 네이티브 창 조작) |
-| `shell/sidebar/Sidebar.tsx` · `workspaces.ts` | 좌측 워크스페이스·탭 사이드바 섹션(접기/펼치기, 추가/닫기, 메뉴, 스와이프 삭제, 활동 점) 및 배치 편집 순수 함수 |
+| `shell/sidebar/Sidebar.tsx` · `workspaces.ts` | 좌측 워크스페이스·탭 사이드바 섹션(접기/펼치기, 추가/닫기, 메뉴, 스와이프 삭제, 활동 점, 끌어 옮기기: 워크스페이스 목록 > 탭 목록(워커를 단 채) > 같은 부모의 워커) 및 배치 편집 순수 함수 |
 | `shell/footer/StatusBar.tsx` · `format.ts` | 하단 메인 푸터 섹션(에이전트별 5h·주간 사용량 요약 및 상세 다이얼로그) |
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
 | `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
 | `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도, 직접 입력; `marks`로 키와 메모 표시, `toggle`이면 끝 칸이 체크박스), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않는다: `readModelKeys`가 화면에 보이는 키 목록을 호스트 `model_keys`로 읽고, 키 목록이나 에이전트 목록이 바뀌면 다시 읽는다(실패하면 다음 변화까지 그대로) |
 | `shared/interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
-| `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구·터치 길게 누르기, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
+| `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
+| `shared/interactions/press.ts` | 누르기 제스처 하나: 마우스는 조금 움직이면, 터치는 길게 누른 뒤 진동과 함께 잡힘, 잡고 그냥 떼면 길게 누르기(메뉴), Esc·두 번째 손가락·취소 이벤트로 거둠. 대기·임계값·진동 상수 한 곳 |
+| `shared/interactions/drag/` (`index.ts` · `specs.ts` · `list.ts` · `drag.css.ts`) | 끌어 놓기: 끌리는 `{ kind, id }`와 받는 자리 표(`DROP_ZONES`, 자리마다 받는 kind). 한 요소에 kind가 다른 자리 여럿을 달 수 있고, 여러 줄을 한 덩어리로 끌 때는 자리가 `blocks`로 묶음을 준다. 포인터 아래 그 kind를 받는 가장 안쪽 자리가 받고 `onDrop(item, at, ids)`만 부른다(지우거나 옮기지 않음). 더 좁힐 판정은 자리의 `accept`. 출처 목록 안에서는 이웃이 비켜서고 다른 자리 위에서는 테두리만. 떠오른 항목·비켜서기·받는 자리 테두리 모양 한 벌 |
 | `shared/interactions/menus/index.ts` · `items.ts` | 전체 우클릭 메뉴 블루프린트(그래프·터미널·사이드바·워크스페이스·탭 칩, `|` 구분선)와 단일 조립기 `assemble`, 항목 사전(`null` 생략) 및 `GRAPH_KEYS` |
 | `shared/interactions/dialog.ts` · `shared/components/Dialog.tsx` | 단일 모달 다이얼로그 창구·타입, Esc 닫기·넓은 창 좌측 목차·섹션 헤더·동일 ID 칸 제자리 갱신(입력 포커스 유지) |
 | `shared/interactions/dialogs/index.ts` · `items.ts` | 전체 다이얼로그(설정·사용량·새 채팅) 설계도 및 `assemble`, 순수 문맥 기반 칸·섹션 정의, 숫자 검증 `parseCount` |
@@ -267,9 +269,9 @@
 | 파일 | 역할 |
 | --- | --- |
 | `SkillBake.tsx` · `Divider.tsx` | 스킬 베이크 편집 화면 조립(그래프·속성·문서 분할), 패널 크기 조절. 프리셋 저장 상태·새 파이프라인·`.loom` 사본은 그래프 툴바의 `graph/PresetTools.tsx`. 새 파이프라인·`.loom` 가져오기는 현재 프리셋을 먼저 저장한 뒤 항상 새 프리셋(새 키)으로 열고, 열린 키는 기기별로 기억한다. 저장이 스키마 검증에 걸리면 위치와 함께 알리고 열지 않는다 |
-| `graph/Graph.tsx` · `Card.tsx` · `ports.ts` | 휠·핀치 확대, 다중 선택·이동, 스킬·모델·스크립트 쌓기/복사/공유 및 하위 스택 배치, 포트·곡선 연결·역할 간 평행 양방향 화살표·재연결, 네이티브 드롭 대상 선택 |
+| `graph/Graph.tsx` · `Card.tsx` · `ports.ts` | 휠·핀치 확대, 다중 선택·이동(터치는 카드를 짧게 쓸면 화면 이동, 길게 눌러 진동 뒤 이동, 잡고 그냥 떼면 메뉴), 스킬·모델·스크립트 쌓기/복사/공유 및 하위 스택 배치, 포트·곡선 연결·역할 간 평행 양방향 화살표·재연결, 네이티브 드롭 대상 선택 |
 | `inspector/Inspector.tsx` · `MessageSettings.tsx` · `PropertyField.tsx` · `Routing.tsx` · `Scripts.tsx` · `SharedDocs.tsx` | 노드 이름·형식, 역할 통신 언어·포맷·경로, 속성, 스크립트 등록·로컬 실행, 공용 스킬 문서 목록(역할 밑 카드에서 열면 그 역할이 읽을지만 켜고 끔, 이름을 누르면 편집기에 열림, 앱이 싣고 온 문서는 지울 수 없음) |
-| `document/Document.tsx` · `Code.tsx` · `RoleModels.tsx` | 제목·설명·단락 편집(노드, 또는 공용 스킬에서 연 문서), 블록뷰/미리보기, 원문·EN 보기 전환(EN에서는 번역을 씀), 코드 강조, 모델 노드(모델 창 체크로 키 추가, 키별 메모, 제공하는 에이전트가 없는 키는 흐리게) |
+| `document/Document.tsx` · `Code.tsx` · `RoleModels.tsx` | 제목·설명·단락 편집(노드, 또는 공용 스킬에서 연 문서), 블록 손잡이로 끌거나 위·아래 화살표로 순서 바꾸기, 블록뷰/미리보기, 원문·EN 보기 전환(EN에서는 번역을 씀), 코드 강조, 모델 노드(모델 창 체크로 키 추가, 키별 메모, 제공하는 에이전트가 없는 키는 흐리게) |
 | `state/workspaceStore.ts` · `graph.ts` · `session.ts` · `blocks.ts` · `words.ts` · `layout.ts` | 선택·좌표·문서 전환, 노드·연결·스택 편집 및 `graph_rules` 기계 적용, `.loom` 번역 맵 ↔ 편집기 문구 변환, 프리셋·좌표 복원. 기본 파이프라인은 `default_preset`으로 한 번 읽고(새 파이프라인·블록 기본값), 지울 수 없는 공용 문서는 `fixed_docs`로 한 번 읽는다 |
 
 #### Git · 설정
