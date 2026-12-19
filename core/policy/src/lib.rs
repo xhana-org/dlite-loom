@@ -1,9 +1,10 @@
 //! User settings: the one list of keys with their defaults and limits, how `settings.json`
 //! is read and written, and the live store that modules subscribe to.
 //!
-//! Adding a setting: a field in `loom_contract::Settings`, a row in [`KEYS`], a line in
-//! [`typed`], and a row in the screen's list (`ui/shared/settingsCatalog.ts`). A per-agent
-//! setting ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
+//! Adding a setting: a row in [`KEYS`] (and, when modules read it typed, a field in
+//! `loom_contract::Settings` and a line in [`typed`]), then a row in the screen's table
+//! (`SPECS` and a place in `GROUPS`, `ui/shared/settingsCatalog.ts`). A per-agent setting
+//! ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
 
 use loom_contract::{Agent, AppearanceSettings, Runtime, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;

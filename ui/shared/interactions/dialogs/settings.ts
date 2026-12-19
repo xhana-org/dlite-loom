@@ -1,6 +1,6 @@
-import type { SettingKey, SettingRule, SettingValues } from "../../../services/settings";
-import { GROUPS, NOTIFICATION_ROWS, type Row } from "../../settingsCatalog.ts";
-import type { DialogItem } from "../dialog";
+import type { SettingRule } from "../../../services/settings";
+import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
+import type { DialogItem, DialogSection } from "../dialog";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 설정 ──────────────────────────────────────────────────────────────────────
@@ -8,7 +8,7 @@ import { closeButton, type DialogSpecs } from "./shared.ts";
 /** 설정 창 문맥 — 값·한도는 백엔드(core/policy) 것이다. */
 export interface SettingsDialogContext {
   values: SettingValues;
-  /** 키별 한도와 기본값. 앱 밖(브라우저 미리보기)이나 읽기 전에는 비어 있다. */
+  /** 키별 종류·한도·기본값(백엔드 `KEYS`). 백엔드가 모르는 키의 칸은 서지 않는다. */
   rules: SettingRule[];
   problem: "FORMAT" | "READ" | null;
   /** 마지막 저장 실패 글(없으면 ""). */
@@ -70,7 +70,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = "groups" | "runtimes" | "agents" | "mobile" | "notify";
+export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile";
 
 /** 에이전트들(각자 지금 실행 위치)과, 이 컴퓨터가 에이전트를 띄울 수 있는 실행 위치(계약의 키, 하나뿐이면 고를 것이 없다). */
 export interface AgentRuntimes {
@@ -78,7 +78,7 @@ export interface AgentRuntimes {
   offered: readonly string[];
 }
 
-const RUNTIME = "agents.runtime";
+const RUNTIME = "agents.runtime" satisfies SettingKey;
 /** 실행 위치 키의 이름. 모르는 키는 키 그대로. */
 const RUNTIME_LABELS: Record<string, string> = { native: "이 컴퓨터", wsl: "WSL" };
 
@@ -102,7 +102,7 @@ export interface AgentModes {
   modes: readonly { value: string; name: string; description?: string }[];
 }
 
-const PERMISSION_MODE = "agents.permissionMode";
+const PERMISSION_MODE = "agents.permissionMode" satisfies SettingKey;
 
 /** 에이전트마다 세션이 열릴 때 들어갈 권한 모드. 선택지는 에이전트가 알려 준 것 그대로, 맨 앞은 에이전트 기본값(""). */
 function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
@@ -190,72 +190,52 @@ const PROBLEMS = {
   READ: "settings.json을 읽지 못해 기본값을 보여줘요. 하나라도 바꾸면 새로 저장해요.",
 } as const;
 
-function settingItem(row: Row, ctx: SettingsDialogContext): DialogItem {
-  const rule = ctx.rules.find((r) => r.key === row.key);
-  if (!rule)
+/** 키 하나의 칸: SPECS의 화면 말과 백엔드 규칙으로. 규칙이 없거나 `when` 토글이 꺼져 있으면 null. */
+function settingItem(key: SettingKey, ctx: SettingsDialogContext): DialogItem | null {
+  const spec: Spec = SPECS[key];
+  const rule = ctx.rules.find((r) => r.key === key);
+  if (!rule || (spec.when && !ctx.values[spec.when as SettingKey])) return null;
+  const head = { id: key, label: spec.label, hint: spec.hint };
+  const value = ctx.values[key];
+  if (rule.kind === "count" && spec.kind === "count") {
+    if (spec.steps)
+      return {
+        ...head, kind: "choice",
+        options: spec.steps.map((label, i) => ({ value: String(rule.min + i), label })),
+        value: String(value),
+        pick: (next) => ctx.save(key, Number(next)),
+      };
+    if (spec.time)
+      return { ...head, kind: "time", fallback: rule.default, value: value as number, save: (next) => ctx.save(key, next) };
     return {
-      kind: "note",
-      id: row.key,
-      label: row.label,
-      hint: row.hint,
-      text: "불러오는 중…",
+      ...head, kind: "count", unit: spec.unit, min: rule.min, max: rule.max, fallback: rule.default,
+      value: value as number, save: (next) => ctx.save(key, next),
     };
-  if (rule.kind === "count" && row.steps)
+  }
+  if (rule.kind === "choice" && spec.kind === "choice")
     return {
-      kind: "choice",
-      id: row.key,
-      label: row.label,
-      hint: row.hint,
-      options: row.steps.map((label, i) => ({ value: String(rule.min + i), label })),
-      value: String(ctx.values[row.key]),
-      pick: (value) => ctx.save(row.key, Number(value)),
+      ...head, kind: "choice",
+      options: rule.choices.map((choice, i) => ({ value: choice, label: spec.choices[i] ?? choice })),
+      value: String(value),
+      pick: (next) => ctx.save(key, next),
     };
-  if (rule.kind === "count" && row.time)
+  if (rule.kind === "toggle" && spec.kind === "toggle") {
+    const [off, on] = spec.choices ?? ["끔", "켬"];
     return {
-      kind: "time",
-      id: row.key,
-      label: row.label,
-      hint: row.hint,
-      fallback: rule.default,
-      value: ctx.values[row.key] as number,
-      save: (value) => ctx.save(row.key, value),
+      ...head, kind: "choice",
+      options: [{ value: "off", label: off }, { value: "on", label: on }],
+      value: value ? "on" : "off",
+      pick: (next) => ctx.save(key, next === "on"),
     };
-  if (rule.kind === "count")
-    return {
-      kind: "count",
-      id: row.key,
-      label: row.label,
-      hint: row.hint,
-      unit: row.unit,
-      min: rule.min,
-      max: rule.max,
-      fallback: rule.default,
-      value: ctx.values[row.key] as number,
-      save: (value) => ctx.save(row.key, value),
-    };
-  if (rule.kind === "choice")
-    return {
-      kind: "choice",
-      id: row.key,
-      label: row.label,
-      hint: row.hint,
-      options: rule.choices.map((value, i) => ({ value, label: row.choices?.[i] ?? value })),
-      value: String(ctx.values[row.key]),
-      pick: (value) => ctx.save(row.key, value),
-    };
-  const [off = "끔", on = "켬"] = row.choices ?? [];
-  return {
-    kind: "choice",
-    id: row.key,
-    label: row.label,
-    hint: row.hint,
-    options: [
-      { value: "off", label: off },
-      { value: "on", label: on },
-    ],
-    value: ctx.values[row.key] ? "on" : "off",
-    pick: (value) => ctx.save(row.key, value === "on"),
-  };
+  }
+  return null;
+}
+
+/** 분류 하나의 섹션: 그 키들의 칸을 순서대로. */
+function groupSection(id: GroupId, ctx: SettingsDialogContext, lead: DialogItem[] = []): DialogSection {
+  const group = GROUPS[id];
+  const items = group.keys.map((key) => settingItem(key, ctx)).filter((item): item is DialogItem => item !== null);
+  return { id, title: group.title, icon: group.icon, items: [...lead, ...items] };
 }
 
 export const SETTINGS_DIALOG_SPECS: DialogSpecs<
@@ -276,46 +256,18 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
         : null,
   },
   sections: {
-    groups: (ctx) =>
-      GROUPS.map((group) => ({
-        id: group.id,
-        title: group.title,
-        icon: group.icon,
-        items: group.rows
-          .filter((row) => {
-            if (
-              (row.key === "usage.activePollMinutes" || row.key === "usage.idlePollMinutes") &&
-              !ctx.values["usage.autoPoll"]
-            ) {
-              return false;
-            }
-            return true;
-          })
-          .map((row) => settingItem(row, ctx)),
-      })),
-    runtimes: (ctx) => ({ id: "runtimes", title: "에이전트 실행 위치", icon: "agent", items: runtimeItems(ctx) }),
-    agents: (ctx) => ({ id: "agents", title: "에이전트 권한", icon: "agent", items: agentModeItems(ctx) }),
+    general: (ctx) => groupSection("general", ctx),
+    appearance: (ctx) => groupSection("appearance", ctx),
+    chat: (ctx) => groupSection("chat", ctx),
+    usage: (ctx) => groupSection("usage", ctx),
+    terminal: (ctx) => groupSection("terminal", ctx),
+    runtimes: (ctx) => ({ id: "runtimes", title: SPECS[RUNTIME].label, icon: "agent", items: runtimeItems(ctx) }),
+    agents: (ctx) => ({ id: "agents", title: SPECS[PERMISSION_MODE].label, icon: "agent", items: agentModeItems(ctx) }),
     mobile: (ctx) =>
       ctx.app
         ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }
         : null,
-    notify: (ctx) => ({
-      id: "notify",
-      title: "알림",
-      icon: "notify",
-      items: [
-        ...notifyItems(ctx.notify),
-        ...NOTIFICATION_ROWS
-          .filter((row) => {
-            if (!ctx.rules.some((r) => r.key === row.key)) return false;
-            if ((row.key === "notifications.quietStart" || row.key === "notifications.quietEnd") && !ctx.values["notifications.quietHours"]) {
-              return false;
-            }
-            return true;
-          })
-          .map((row) => settingItem(row, ctx)),
-      ],
-    }),
+    notify: (ctx) => groupSection("notify", ctx, notifyItems(ctx.notify)),
   },
   status: (ctx) => ctx.failure || undefined,
 };

@@ -2,6 +2,7 @@ import type { Kind } from "../../../services/bake";
 import { kindLabel } from "../../nodeKinds.ts";
 import type { ContextMenuEntry } from "../contextMenu";
 import { chordLabel } from "../shortcuts.ts";
+import type { SettingKey } from "../../settingsCatalog.ts";
 
 // 로직부 — 항목 정의와 그 판정에 필요한 타입. 목록(어느 메뉴에 뭐가 서는지)은 index.ts.
 //
@@ -174,13 +175,7 @@ export const TERMINAL_ITEM_SPECS: Record<
 
 // ── 채팅 접기/펼치기 설정 ──────────────────────────────────────────────────────
 
-export type ChatFoldSettingKey =
-  | "chat.foldThought"
-  | "chat.foldRead"
-  | "chat.foldSearch"
-  | "chat.foldEdit"
-  | "chat.foldExecute"
-  | "chat.foldOther";
+export type ChatFoldSettingKey = Extract<SettingKey, `chat.fold${string}`>;
 
 export type ChatFoldMenuItemId = ChatFoldSettingKey;
 

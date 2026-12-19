@@ -379,7 +379,8 @@
 * **백엔드:** `loom_policy::store().current().chat.history_lines`로 읽고, 변경 감지는 `store().subscribe(...)`(등록 시 1회 + 로드/저장 시 호출, 콜백 내 재구독 금지)를 사용한다.
 * **프론트엔드:** `state/settings.ts`의 `setting("terminal.rows")`와 `changeSetting(key, value)`를 사용한다.
 * **에이전트별 키(`Kind::PerAgent`):** `Settings`(no_std 계약)에 넣지 않고 `store()`의 질의 메서드(`permission_mode(agent)`)로 답한다.
-* **새 키 추가:** `loom_contract::Settings` 필드 추가 → `loom_policy::KEYS` 정의(기본값·한도) → `typed()` 매핑 → `ui/services/settings.ts` `SettingValues` 타입 → `settings/catalog.ts` 항목 등록. 스키마 변경 시 `VERSION`을 올리고 `migrate` 단계를 추가한다.
+* **프론트엔드 표:** `ui/shared/settingsCatalog.ts`의 `SPECS`(키 → 종류·이름·안내·단위·보일 조건 `when`)와 `GROUPS`(분류 → 키 순서) 둘. 값의 TS 타입(`SettingValues`)은 `SPECS`의 종류에서 나오고, 설정 창은 분류마다 키의 칸을 백엔드 규칙으로 만든다(규칙이 없는 키는 칸이 없다). 분류끼리의 순서와 분류가 아닌 섹션은 다이얼로그 설계도(`interactions/dialogs/index.ts`). 두 끝의 키·종류 일치는 `dialogs.test.mjs`가 `KEYS`를 읽어 확인한다. UI는 첫 View를 받은 뒤 메인 화면을 띄우므로 기본값을 따로 두지 않는다.
+* **새 키 추가:** `loom_policy::KEYS` 한 줄(모듈이 형식 있는 값으로 읽으면 `loom_contract::Settings` 필드와 `typed()` 한 줄) → `SPECS` 한 줄 → `GROUPS`의 자리 하나. 스키마 변경 시 `VERSION`을 올리고 `migrate` 단계를 추가한다.
 
 ---
 

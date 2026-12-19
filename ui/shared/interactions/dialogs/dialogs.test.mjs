@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
-import { GROUPS } from "../../settingsCatalog.ts";
+import { readFileSync } from "node:fs";
+import { GROUPS, SPECS } from "../../settingsCatalog.ts";
 
 const button = (id) => () => ({ kind: "button", id, label: id, run() {} });
 const none = () => null;
@@ -51,11 +52,24 @@ const settings = (over) => ({
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
-test("each setting has one row and the settings window shows every group", () => {
-  const keys = GROUPS.flatMap((group) => group.rows.map((row) => row.key));
+test("the screen's table and the backend's KEYS name the same keys with the same kinds", () => {
+  const source = readFileSync(new URL("../../../../core/policy/src/lib.rs", import.meta.url), "utf8");
+  const names = Object.fromEntries([...source.matchAll(/pub const (\w+): &str = "([^"]+)";/g)].map((m) => [m[1], m[2]]));
+  const backend = Object.fromEntries([...source.matchAll(/Key \{ key: (\w+), kind: Kind::(\w+)/g)]
+    .map(([, name, kind]) => [names[name], kind[0].toLowerCase() + kind.slice(1)]));
+  const screen = Object.fromEntries(Object.entries(SPECS).map(([key, spec]) => [key, spec.kind]));
+  assert.deepEqual(screen, backend);
+});
+
+test("every grouped key has a spec, sits in one group, and shows only while its toggle is on", () => {
+  const keys = Object.values(GROUPS).flatMap((group) => group.keys);
   assert.equal(new Set(keys).size, keys.length);
-  const view = buildSettingsDialog(settings());
-  assert.deepEqual(view.sections.map((s) => s.id), [...GROUPS.map((g) => g.id), "notify"]);
+  const perAgent = Object.keys(SPECS).filter((key) => SPECS[key].kind === "perAgent");
+  assert.deepEqual([...keys, ...perAgent].sort(), Object.keys(SPECS).sort(), "every key has its place");
+  for (const spec of Object.values(SPECS)) if (spec.when) assert.equal(SPECS[spec.when].kind, "toggle");
+  const rules = Object.entries(SPECS).filter(([, s]) => s.kind !== "perAgent").map(([key, s]) => ({ key, kind: s.kind, min: 0, max: 9, default: 0, choices: ["ko", "en"] }));
+  const view = buildSettingsDialog(settings({ rules }));
+  assert.deepEqual(view.sections.map((s) => s.id), ["general", "appearance", "chat", "usage", "terminal", "notify"]);
   assert.ok(view.nav);
 });
 
@@ -112,7 +126,7 @@ test("the language is picked from the backend's choices by their names", () => {
   assert.deepEqual(saved, [["language", "en"]]);
 });
 
-test("settings fields follow the backend's rules and wait for them", () => {
+test("settings fields follow the backend's rules", () => {
   const saved = [];
   const rules = [
     { key: "chat.historyLines", kind: "count", min: 500, max: 100000, default: 5000 },
@@ -130,8 +144,8 @@ test("settings fields follow the backend's rules and wait for them", () => {
   assert.deepEqual(saved, [["usage.showUsed", true]]);
   assert.equal(view.banner[0].tone, "warn");
   assert.equal(view.status, "x");
-  const waiting = buildSettingsDialog(settings()).sections.filter((s) => s.id !== "notify").flatMap((s) => s.items);
-  assert.ok(waiting.every((f) => f.kind === "note" && f.text === "불러오는 중…"));
+  // A key the backend does not have gets no field.
+  assert.deepEqual(buildSettingsDialog(settings()).sections.map((s) => s.id), ["notify"]);
 });
 
 test("each installed agent picks the permission mode its sessions open in, from its own modes", () => {
