@@ -1,5 +1,4 @@
 import Ellipsis from "@lucide/solid/icons/ellipsis";
-import Upload from "@lucide/solid/icons/upload";
 import { Show } from "solid-js";
 import { can } from "../../../services/host";
 import { native } from "../../../services/native";
@@ -59,7 +58,7 @@ function saved() {
   return { text: `저장됨 · 원문 ${served.length}곳`, tip: `영문이 없어 원문으로 들어갑니다: ${names.join(", ")}`, held: true };
 }
 
-/** The preset's own controls in the graph toolbar: save state, skill export and the ⋯ menu. `tool` styles the buttons. */
+/** The preset's own controls in the graph toolbar: save state and the ⋯ menu. `tool` styles the buttons. */
 export function PresetTools(props: { tool: string }) {
   return <>
     <span role="status" class={[css.status, { [css.held]: saved().held }]} data-tip={saved().tip}>
@@ -73,10 +72,6 @@ export function PresetTools(props: { tool: string }) {
         </Show>
         <button aria-label="닫기" onClick={() => fileSession.clearError()}>×</button>
       </span>
-    </Show>
-    {/* Skill export is the desktop's own folder dialog. */}
-    <Show when={native}>
-      <button class={[props.tool, css.exportTool]} onClick={() => fileSession.openExport()}><Upload />내보내기</button>
     </Show>
     <button class={props.tool} aria-label="더보기" aria-haspopup="menu" onClick={e => menu(e.currentTarget)}><Ellipsis /></button>
   </>;

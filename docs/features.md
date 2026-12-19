@@ -84,7 +84,7 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`bake {project, id}`·`chat_roles {key}`(그 프리셋이 마지막으로 출판한 `xhana.json`의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 출판 전 편집은 반영하지 않는다)·`plan_export {data}`·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 스킬 문서와 에이전트 관계표 `xhana.json`(역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`)을 `published/<key>/`에 출판하며. 좌석이 읽는 문서는 출판본이 아니라 통과한 저장에서 `xhana read`로 굽는다.
+`templates`·`graph_rules`·`seed_words`(언어별 locale)·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`bake {project, id}`·`chat_roles {key}`(그 룸의 통과본 배선의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 통과하지 못한 편집은 반영하지 않는다)·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 그 저장이 좌석에 제공된다: 좌석이 `xhana read`로 읽는 문서와 관계표(`Wiring`: 역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`, 파일 메시지 폴더). 디스크에 쓰는 문서는 없다. 새 통과본이 다르게 굽는 문서는 그 문서를 읽는 역할의 좌석(이미 첫 요청을 받은 좌석)에게 다음 요청 맨 앞 한 줄로 알린다(`` Updated, read again: `xhana read <id>`, … ``).
 
 ### 3.6 사용량·설정
 
@@ -117,7 +117,7 @@
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 
 * **본문:** `request`·`respond`는 본문과 `--file` 중 하나면 된다(둘 다 없으면 `ARGS`). 본문 자리의 `-`만 stdin을 읽는다(에이전트 셸의 stdin은 열린 채 비어 있을 수 있음).
-* **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 `published/<preset>/xhana.json`에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
+* **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 룸 통과본의 배선에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.
 * **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`: 보낸 쪽에 지금까지의 내용을 그룹 루트(주소를 문구에 넣음)에게, 그게 안 되면 사용자에게 보고하라고 돌려준다. 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
 * **오류 응답:** `{code, peer?, root?, detail?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다.
 * **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice] From: <주소>` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
@@ -136,11 +136,11 @@
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기)·`export_bundle`, `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기), `import_script`·`pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `quota-view.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`, 출판된 스킬은 `published/<key>/`.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `quota-view.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 

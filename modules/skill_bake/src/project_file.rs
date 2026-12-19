@@ -91,7 +91,7 @@ impl Document {
                 return Err(invalid("ID", at()));
             }
             let rules = crate::graph_rules();
-            if !rules.knows(&n.kind) || (n.format.is_some() && !rules.formats(&n.kind)) {
+            if !rules.knows(&n.kind) {
                 return Err(invalid("FORMAT", at()));
             }
             if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {

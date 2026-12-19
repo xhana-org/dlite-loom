@@ -22,9 +22,6 @@ export type DocumentNode = {
   id: string;
   kind: Kind;
   name: Words;
-  /** The format it is written in, where its kind lets it pick one; Markdown when unset. Where it is written
-   * follows from its kind, its id and where it stacks (graph rules). */
-  format?: Format;
   key?: string;
   description?: Words;
   blocks?: Block[];
@@ -70,17 +67,11 @@ export type Result = {
   slots: Record<string, SlotItem[]>;
   issues: { code: string; key: string; line: number; column: number }[];
 };
-export type Format = "markdown" | "yaml" | "txt";
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  /** A kind with `hosts` stacks under them and no edge touches it. `file` is where a node standing free is
-   * written and `stacked` where it is written for each host, `{id}`, `{key}` and `{host}` filled in; `format`
-   * fixes the format, `formats` lets a node pick its own. */
-  kinds: Partial<Record<Kind, {
-    file?: string; stacked?: string; format?: Format; formats?: boolean;
-    hosts?: Kind[]; shared?: boolean; perHost?: number;
-  }>>;
+  /** A kind with `hosts` stacks under them and no edge touches it. `document`: a seat reads it (`xhana read`). */
+  kinds: Partial<Record<Kind, { document?: boolean; hosts?: Kind[]; shared?: boolean; perHost?: number }>>;
   /** `referenceFrom`: kinds whose edges list their target as a document to read; every other edge communicates. */
   edges: { noTarget: Kind[]; pairs: [Kind, Kind][]; referenceFrom: Kind[] };
 };

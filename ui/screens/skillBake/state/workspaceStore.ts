@@ -10,11 +10,9 @@ import {
   rewire,
   findPage,
   newDoc,
-  setFormat,
   sharedSkill,
   syncPicks,
-  writtenAt,
-  type Format,
+  readBy,
   removeScript,
   removeSelected,
   reorder,
@@ -141,13 +139,9 @@ export const work = {
   get edge() {
     return state.project.edges.find((e) => e.id === state.session.edge);
   },
-  /** Whether the selected node picks the format it is written in. */
-  get formats() {
-    return !!this.node && !!state.rules?.kinds[this.node.kind]?.formats;
-  },
-  /** Where the document the editor shows is written. */
-  get writtenAt() {
-    return writtenAt(state.rules, state.project, pageOf(state));
+  /** The command a seat reads the document the editor shows by. */
+  get readBy() {
+    return readBy(state.rules, state.project, pageOf(state));
   },
   send(e: Event) {
     update((s) => {
@@ -232,8 +226,6 @@ export const work = {
         if (first && first.kind === "text") first.body = { text };
         const file = name.split(/[\\/]/).pop() ?? name;
         Object.assign(n, { name: { text: file.replace(/\.[^.]+$/, "") }, blocks });
-        if (/\.ya?ml$/i.test(file)) setFormat(n, "yaml");
-        else if (/\.txt$/i.test(file)) setFormat(n, "txt");
       }
     });
   },
@@ -331,10 +323,6 @@ export const work = {
       Object.assign(n, p);
       if (description !== undefined) n.description = put(n.description, description);
     });
-  },
-  format(format: Format) {
-    // Only a kind that lets a node pick its format; the entry is always YAML.
-    edit((n) => { if (state.rules?.kinds[n.kind]?.formats) setFormat(n, format); });
   },
   rename(name: string) {
     const trimmed = name.trim();

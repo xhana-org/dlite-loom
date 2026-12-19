@@ -1,6 +1,6 @@
 {
   "layouts": {
-    "yaml": [
+    "entry": [
       { "id": "b1", "kind": "text", "heading": "rules" },
       { "id": "b3", "kind": "auto", "slot": "references", "heading": "references" },
       { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication" },
@@ -23,7 +23,7 @@
   },
   "headings": ["rules", "role", "roles", "references", "skills", "communication", "models", "instructions", "report", "taskSpec", "commands"],
   "kinds": {
-    "Entry": "yaml",
+    "Entry": "entry",
     "Role": "role",
     "Skill": "document",
     "SharedSkill": "document",

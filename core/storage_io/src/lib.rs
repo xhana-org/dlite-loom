@@ -49,18 +49,6 @@ impl AppData {
         self.0.join("sources").join("presets").join(format!("{}.loom", Self::safe_name(key)))
     }
 
-    pub fn published_root(&self) -> PathBuf {
-        self.0.join("published")
-    }
-
-    pub fn preset_published(&self, key: &str) -> PathBuf {
-        self.published_root().join(Self::safe_name(key))
-    }
-
-    pub fn preset_manifest(&self, key: &str) -> PathBuf {
-        self.0.join("manifests").join(format!("{}.json", Self::safe_name(key)))
-    }
-
     /// The folder a sidebar tab's agent session keeps its history in.
     pub fn session_dir(&self, tab: &str) -> PathBuf {
         self.0.join("sessions").join(Self::safe_name(tab))

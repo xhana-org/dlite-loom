@@ -1,158 +1,66 @@
-//! Resolves an ACP tool call's target path against known OS roots (published skills, message
-//! folder, workspace) and the preset's published manifest (FSA Channel 6-5), without regexes.
+//! Resolves an ACP tool call's target: a document the seat reads with `xhana read`, else a path
+//! under a known OS root (the message folder, the workspace), without regexes.
 
-use loom_contract::{PublishedDoc, PublishedManifest, ToolTarget};
-use loom_storage_io::{AppData, default_message_directory};
+use loom_contract::{SeatDoc, ToolTarget, head::READ};
+use loom_storage_io::default_message_directory;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
-
-type Manifest = PublishedManifest<BTreeMap<String, PublishedDoc<String>>, PathBuf>;
 
 pub(crate) struct Resolver {
-    data: AppData,
     default_msg_dir: PathBuf,
-    manifests: HashMap<String, (Option<SystemTime>, Manifest)>,
 }
 
 impl Resolver {
-    pub fn new(root: PathBuf) -> Self {
-        Self {
-            data: AppData(root),
-            default_msg_dir: default_message_directory(),
-            manifests: HashMap::new(),
-        }
+    pub fn new() -> Self {
+        Self { default_msg_dir: default_message_directory() }
     }
 
-    /// Resolves the structured target of a merged ACP tool call, if it touches a known root.
-    pub fn resolve(
-        &mut self,
-        call: &Value,
-        workspace: &Path,
-        seat_preset: Option<&str>,
-    ) -> Option<ToolTarget<String>> {
+    /// Resolves the structured target of a merged ACP tool call, if it reads one of `docs` (what the
+    /// seat's role reads) or touches a known root. `messages` is the folder the seat's loom has file
+    /// messages written in, when it names one.
+    pub fn resolve(&self, call: &Value, workspace: &Path, messages: Option<&Path>, docs: &[SeatDoc<String>]) -> Option<ToolTarget<String>> {
+        let title = call.get("title").and_then(Value::as_str);
+        if let Some(doc) = title.and_then(read_id).and_then(|id| docs.iter().find(|d| d.id == id)) {
+            return Some(ToolTarget::Doc { id: doc.id.clone(), name: doc.name.clone() });
+        }
         if let Some(locations) = call.get("locations").and_then(Value::as_array) {
             for loc in locations {
                 if let Some(path) = loc.get("path").and_then(Value::as_str)
-                    && let Some(target) = self.classify(path, workspace, seat_preset)
+                    && let Some(target) = self.classify(path, workspace, messages)
                 {
                     return Some(target);
                 }
             }
         }
-        let title = call.get("title").and_then(Value::as_str)?;
-        self.resolve_from_title(title, workspace, seat_preset)
+        let title = title?;
+        let roots = messages.into_iter().chain([self.default_msg_dir.as_path(), workspace]).map(|root| norm_slashes(&root.to_string_lossy()));
+        let norm_title = norm_slashes(title);
+        roots
+            .filter(|root| !root.is_empty())
+            .filter_map(|root| extract_prefixed_path(&norm_title, &root))
+            .find_map(|candidate| self.classify(&candidate, workspace, messages))
     }
 
-    fn manifest(&mut self, preset: &str) -> Option<Manifest> {
-        let path = self.data.preset_manifest(preset);
-        let mtime = std::fs::metadata(&path).ok().and_then(|m| m.modified().ok());
-        if let Some((cached_mtime, cached)) = self.manifests.get(preset)
-            && *cached_mtime == mtime
-        {
-            return Some(cached.clone());
-        }
-        let bytes = std::fs::read(&path).ok()?;
-        let parsed: Manifest = serde_json::from_slice(&bytes).ok()?;
-        self.manifests.insert(preset.to_owned(), (mtime, parsed.clone()));
-        Some(parsed)
-    }
-
-    fn custom_msg_dir(&mut self, seat_preset: Option<&str>) -> Option<PathBuf> {
-        seat_preset.and_then(|preset| self.manifest(preset)).and_then(|m| m.message_dir)
-    }
-
-    fn classify(
-        &mut self,
-        raw: &str,
-        workspace: &Path,
-        seat_preset: Option<&str>,
-    ) -> Option<ToolTarget<String>> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
+    /// The message folder (the loom's, then the default one), else the workspace.
+    fn classify(&self, raw: &str, workspace: &Path, messages: Option<&Path>) -> Option<ToolTarget<String>> {
+        let norm = norm_slashes(raw.trim());
+        if norm.is_empty() {
             return None;
         }
-        let norm = norm_slashes(trimmed);
-
-        // 1. Published skills root (covers any preset, seated or standalone).
-        let pub_root = norm_slashes(&self.data.published_root().to_string_lossy());
-        if let Some(rest) = strip_root(&norm, &pub_root)
-            && !rest.is_empty()
-        {
-            let mut parts = rest.splitn(2, '/');
-            let preset = parts.next().unwrap_or_default().to_owned();
-            let rel = parts.next().unwrap_or_default().trim_matches('/').to_owned();
-            if rel.is_empty() {
-                return Some(ToolTarget::PublishedRoot { preset });
-            }
-            if let Some(manifest) = self.manifest(&preset)
-                && let Some(doc) = manifest.docs.get(&rel.to_lowercase())
-            {
-                return Some(ToolTarget::PublishedDoc {
-                    preset,
-                    doc_kind: doc.kind,
-                    name: doc.name.clone(),
-                    rel,
-                });
-            }
-            return Some(ToolTarget::PublishedPath { preset, rel });
-        }
-
-        // 2. Inter-agent message folder (custom project messageDirectory, then default TEMP folder).
-        if let Some(custom) = self.custom_msg_dir(seat_preset) {
-            let custom_norm = norm_slashes(&custom.to_string_lossy());
-            if let Some(rel) = strip_root(&norm, &custom_norm)
-                && !rel.is_empty()
-            {
-                return Some(ToolTarget::Message { rel });
-            }
-        }
-        let default_msg = norm_slashes(&self.default_msg_dir.to_string_lossy());
-        if let Some(rel) = strip_root(&norm, &default_msg)
-            && !rel.is_empty()
-        {
+        let under = |root: &Path| strip_root(&norm, &norm_slashes(&root.to_string_lossy())).filter(|rel| !rel.is_empty());
+        if let Some(rel) = messages.into_iter().chain([self.default_msg_dir.as_path()]).find_map(under) {
             return Some(ToolTarget::Message { rel });
         }
-
-        // 3. Session workspace root.
-        let ws_norm = norm_slashes(&workspace.to_string_lossy());
-        if !ws_norm.is_empty()
-            && let Some(rel) = strip_root(&norm, &ws_norm)
-            && !rel.is_empty()
-        {
-            return Some(ToolTarget::WorkspacePath { rel });
-        }
-
-        None
+        under(workspace).map(|rel| ToolTarget::WorkspacePath { rel })
     }
+}
 
-    fn resolve_from_title(
-        &mut self,
-        title: &str,
-        workspace: &Path,
-        seat_preset: Option<&str>,
-    ) -> Option<ToolTarget<String>> {
-        let mut roots = vec![norm_slashes(&self.data.published_root().to_string_lossy())];
-        if let Some(custom) = self.custom_msg_dir(seat_preset) {
-            roots.push(norm_slashes(&custom.to_string_lossy()));
-        }
-        roots.push(norm_slashes(&self.default_msg_dir.to_string_lossy()));
-        let ws = norm_slashes(&workspace.to_string_lossy());
-        if !ws.is_empty() {
-            roots.push(ws);
-        }
-
-        let norm_title = norm_slashes(title);
-        for root in &roots {
-            if let Some(candidate) = extract_prefixed_path(&norm_title, root)
-                && let Some(target) = self.classify(&candidate, workspace, seat_preset)
-            {
-                return Some(target);
-            }
-        }
-        None
-    }
+/// The id a command line reads with `xhana read <id>`.
+fn read_id(title: &str) -> Option<&str> {
+    let (_, rest) = title.split_once(READ)?;
+    let rest = rest.strip_prefix(' ')?;
+    let id = rest.split(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | ';' | '|' | '&' | ')')).next()?;
+    (!id.is_empty()).then_some(id)
 }
 
 fn norm_slashes(s: &str) -> String {
@@ -224,86 +132,36 @@ fn find_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_contract::DocKind;
     use serde_json::json;
 
     #[test]
-    fn resolves_published_docs_messages_and_workspace_without_regex() {
+    fn resolves_messages_and_workspace_without_regex() {
         let tmp = std::env::temp_dir().join(format!("loom-target-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        let data = AppData(tmp.clone());
-
-        let mut docs: BTreeMap<String, PublishedDoc<String>> = BTreeMap::new();
-        docs.insert("skills.yaml".into(), PublishedDoc { kind: DocKind::Entry, name: "기본 파이프라인".into() });
-        docs.insert("role/roleorchestrator.md".into(), PublishedDoc { kind: DocKind::Role, name: "오케스트레이터".into() });
-        docs.insert("orchestrator-skills/delegate.md".into(), PublishedDoc { kind: DocKind::Skill, name: "작업 위임".into() });
-        docs.insert("docs/architecture.md".into(), PublishedDoc { kind: DocKind::Docs, name: "아키텍처".into() });
         let custom_msg = tmp.join("my messages");
-        let manifest = PublishedManifest { docs, message_dir: Some(custom_msg.clone()) };
-        let manifest_path = data.preset_manifest("p-1");
-        loom_storage_io::replace(&manifest_path, &serde_json::to_vec(&manifest).unwrap()).unwrap();
-
         let ws = tmp.join("work project");
-        let mut resolver = Resolver::new(tmp.clone());
+        let resolver = Resolver::new();
+        let docs = [SeatDoc { id: "delegate".to_owned(), name: "Delegate work".to_owned() }];
 
-        // 1. Baked skill via title (with spaces in root/temp path if any)
-        let entry_path = data.preset_published("p-1").join(loom_contract::ENTRY_FILE);
-        let call = json!({ "title": format!("Read {}", entry_path.display()), "kind": "read" });
-        assert_eq!(
-            resolver.resolve(&call, &ws, Some("p-1")),
-            Some(ToolTarget::PublishedDoc {
-                preset: "p-1".into(),
-                doc_kind: DocKind::Entry,
-                name: "기본 파이프라인".into(),
-                rel: loom_contract::ENTRY_FILE.into(),
-            })
-        );
+        // A document the seat's role reads, by the command that reads it; any other id is just a command.
+        let read = json!({ "title": "`xhana read delegate`", "kind": "execute" });
+        assert_eq!(resolver.resolve(&read, &ws, None, &docs), Some(ToolTarget::Doc { id: "delegate".into(), name: "Delegate work".into() }));
+        assert_eq!(resolver.resolve(&json!({ "title": "xhana read other" }), &ws, None, &docs), None);
 
-        // 2. Quoted published root in Find
-        let pub_dir = data.preset_published("p-1");
-        let find_call = json!({ "title": format!("Find `{}` `**/*`", pub_dir.display()), "kind": "search" });
-        assert_eq!(
-            resolver.resolve(&find_call, &ws, Some("p-1")),
-            Some(ToolTarget::PublishedRoot { preset: "p-1".into() })
-        );
-
-        // 3. Missing path inside published folder
-        let bad_path = data.preset_published("p-1").join("role").join("orchestrator-skills").join("delegate.md");
-        let bad_call = json!({ "title": format!("Read {}", bad_path.display()), "kind": "read" });
-        assert_eq!(
-            resolver.resolve(&bad_call, &ws, Some("p-1")),
-            Some(ToolTarget::PublishedPath { preset: "p-1".into(), rel: "role/orchestrator-skills/delegate.md".into() })
-        );
-
-        // 4. Custom message directory (with space in directory name!)
+        // The loom's message folder (with a space in its name).
         let msg_file = custom_msg.join("pear-report.md");
         let msg_call = json!({ "title": format!("Read {}", msg_file.display()), "kind": "read" });
-        assert_eq!(
-            resolver.resolve(&msg_call, &ws, Some("p-1")),
-            Some(ToolTarget::Message { rel: "pear-report.md".into() })
-        );
+        assert_eq!(resolver.resolve(&msg_call, &ws, Some(&custom_msg), &[]), Some(ToolTarget::Message { rel: "pear-report.md".into() }));
+        assert_eq!(resolver.resolve(&msg_call, &ws, None, &[]), None, "a folder the loom does not name is no message folder");
 
-        // 5. A docs node is a published document like any other.
-        let arch_path = data.preset_published("p-1").join("docs").join("architecture.md");
-        let doc_call = json!({ "title": "Read", "locations": [{ "path": arch_path.to_string_lossy() }] });
-        assert_eq!(
-            resolver.resolve(&doc_call, &ws, Some("p-1")),
-            Some(ToolTarget::PublishedDoc {
-                preset: "p-1".into(),
-                doc_kind: DocKind::Docs,
-                name: "아키텍처".into(),
-                rel: "docs/architecture.md".into()
-            })
-        );
-
-        // 6. Regular workspace file (with space in workspace folder name!)
+        // A workspace file (with a space in the workspace folder's name), by title or by location.
         let src_path = ws.join("ui").join("Message.tsx");
         let src_call = json!({ "title": format!("Read {}", src_path.display()) });
-        assert_eq!(
-            resolver.resolve(&src_call, &ws, Some("p-1")),
-            Some(ToolTarget::WorkspacePath { rel: "ui/Message.tsx".into() })
-        );
+        assert_eq!(resolver.resolve(&src_call, &ws, Some(&custom_msg), &[]), Some(ToolTarget::WorkspacePath { rel: "ui/Message.tsx".into() }));
+        let located = json!({ "title": "Read", "locations": [{ "path": src_path.to_string_lossy() }] });
+        assert_eq!(resolver.resolve(&located, &ws, None, &[]), Some(ToolTarget::WorkspacePath { rel: "ui/Message.tsx".into() }));
 
-        let _ = std::fs::remove_dir_all(&tmp);
+        // A quoted root followed by a glob, as a search titles it.
+        let find_call = json!({ "title": format!("Find `{}` `**/*`", ws.join("ui").display()), "kind": "search" });
+        assert_eq!(resolver.resolve(&find_call, &ws, None, &[]), Some(ToolTarget::WorkspacePath { rel: "ui".into() }));
     }
 }

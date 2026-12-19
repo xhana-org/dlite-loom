@@ -275,7 +275,7 @@ export function MainShell() {
   }
 
   function receive(files: [string, string][]) {
-    if (w.state.opening || fileSession.exportData()) return;
+    if (w.state.opening) return;
     if (!files.length) return;
     w.importDocuments(files);
     setScreen(() => "bake");

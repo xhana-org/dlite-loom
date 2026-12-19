@@ -25,7 +25,7 @@ pub enum AgentEntry {
     /// A content block other than text (an image, a resource), as the protocol writes it.
     Content { from: Source, block: Value },
     /// A tool call: the protocol's tool call fields, later changes merged over the first,
-    /// plus its resolved target when it touches a known published/message/workspace root.
+    /// plus its resolved target when it reads a seat's document or touches the message folder or workspace.
     Tool {
         id: String,
         call: Value,

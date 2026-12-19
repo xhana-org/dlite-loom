@@ -15,7 +15,6 @@ const [saving, setSaving] = createSignal(false);
 /** What agents read of the last save: the nodes that reach them untranslated, or null when that save did not pass. */
 const [served, setServed] = createSignal<string[] | null>([]);
 const [error, setError] = createSignal<Problem>();
-const [exportData, setExportData] = createSignal<FileData | null>(null);
 
 /** The revision last stored. A load starts at revision 0; `-1` marks loaded content not stored yet. */
 let savedRevision = 0;
@@ -164,7 +163,6 @@ export const fileSession = {
   saving,
   served,
   error,
-  exportData,
   refreshPreset,
   exitWindow,
   importLoom: () => openNew(importProject),
@@ -172,6 +170,4 @@ export const fileSession = {
   newPipeline: () => openNew(w.shippedPreset),
   fail(failure: unknown) { setError(() => problem(failure)); },
   clearError() { setError(() => undefined); },
-  openExport() { setExportData(() => w.capture()); },
-  closeExport() { setExportData(() => null); },
 };

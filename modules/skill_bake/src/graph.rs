@@ -1,8 +1,7 @@
 //! Graph rules. The content is `graph-rules.json`; the editor receives the same data and applies it the same way.
-use crate::model::{Edge, Format, Node, Project};
+use crate::model::{Edge, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::OnceLock;
 
 #[derive(Deserialize, Serialize)]
@@ -16,20 +15,9 @@ pub struct GraphRules {
 
 #[derive(Deserialize, Serialize)]
 struct Kind {
-    /// Where a node of this kind standing free is written, with `{id}` and `{key}` (its role key) filled in.
-    /// A kind with neither this nor `stacked` writes no file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    file: Option<String>,
-    /// Where it is written for each host it stacks on, `{host}` being the host's folder: its role key, else
-    /// `entry`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    stacked: Option<String>,
-    /// The format every node of this kind is written in. Without it the node's own `format` decides, where
-    /// `formats` lets a node pick one, else Markdown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    format: Option<Format>,
+    /// A node of this kind is a document a seat reads (`xhana read <id>`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    formats: bool,
+    document: bool,
     /// Hosts a kind stacks under. A kind with hosts never stands alone, so no edge touches it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hosts: Vec<String>,
@@ -67,32 +55,9 @@ impl GraphRules {
         self.kinds.contains_key(kind)
     }
 
-    /// Whether a node of `kind` may pick its own format.
-    pub(crate) fn formats(&self, kind: &str) -> bool {
-        self.kinds.get(kind).is_some_and(|k| k.formats)
-    }
-
-    /// The format `n` is written in.
-    pub(crate) fn format(&self, n: &Node) -> Format {
-        let kind = self.kinds.get(&n.kind);
-        kind.and_then(|k| k.format).or(n.format.filter(|_| kind.is_some_and(|k| k.formats))).unwrap_or_default()
-    }
-
-    /// Where `n` is written: standing free, or for `host` when it stacks there. `None` when it writes no file.
-    pub(crate) fn file(&self, n: &Node, host: Option<&Node>) -> Option<PathBuf> {
-        let kind = self.kinds.get(&n.kind)?;
-        let template = match host {
-            Some(_) => kind.stacked.as_ref().or(kind.file.as_ref())?,
-            None => kind.file.as_ref()?,
-        };
-        let host = host.map_or(String::new(), |h| folder(if h.kind == "Role" { h.role_key() } else { "entry" }));
-        let file = template.replace("{id}", &n.id).replace("{key}", &folder(n.role_key())).replace("{host}", &host);
-        Some(PathBuf::from(format!("{file}.{}", self.format(n).extension())))
-    }
-
-    /// Whether a node of `kind` is a document an agent reads: one its kind writes a file for.
+    /// Whether a node of `kind` is a document a seat reads.
     pub(crate) fn is_document(&self, kind: &str) -> bool {
-        self.kinds.get(kind).is_some_and(|k| k.file.is_some() || k.stacked.is_some())
+        self.kinds.get(kind).is_some_and(|k| k.document)
     }
 
     pub(crate) fn is_shared(&self, kind: &str) -> bool {
@@ -159,8 +124,3 @@ impl GraphRules {
     }
 }
 
-/// A name as a folder or file name: letters, digits, `-` and `_` kept, anything else a `-`; `role` for none.
-fn folder(name: &str) -> String {
-    let slug: String = name.trim().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
-    if slug.is_empty() { "role".to_owned() } else { slug }
-}

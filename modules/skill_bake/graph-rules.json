@@ -1,12 +1,12 @@
 {
   "ports": 12,
   "kinds": {
-    "Entry": { "file": "SKILLs", "format": "yaml" },
-    "Role": { "file": "roles/{key}", "formats": true },
-    "Skill": { "file": "skills/{id}", "stacked": "{host}-skills/{id}", "formats": true, "hosts": ["Entry", "Role"] },
-    "SharedSkill": { "stacked": "{host}-skills/{id}", "hosts": ["Entry", "Role"], "shared": true },
+    "Entry": { "document": true },
+    "Role": { "document": true },
+    "Skill": { "document": true, "hosts": ["Entry", "Role"] },
+    "SharedSkill": { "document": true, "hosts": ["Entry", "Role"], "shared": true },
     "Model": { "hosts": ["Role"], "perHost": 1 },
-    "Docs": { "file": "docs/{id}", "hosts": ["Role", "Skill"], "shared": true },
+    "Docs": { "document": true, "hosts": ["Role", "Skill"], "shared": true },
     "Script": { "hosts": ["Entry", "Role", "Skill", "Model"], "shared": true }
   },
   "edges": {

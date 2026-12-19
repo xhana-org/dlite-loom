@@ -1,13 +1,12 @@
 //! Seats talking to each other (`xhana`): a request or a response is a prompt in the other seat's
-//! queue, marked with who sent it. Who may talk to whom is the preset's published wiring, within
+//! queue, marked with who sent it. Who may talk to whom is the wiring of the loom's save that passed, within
 //! one group; two worker seats get a number of turnarounds until a user writes to the group again.
 
 use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Meta;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
-use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, RoleSeat, WIRING_FILE, Wiring};
-use loom_storage_io::AppData;
+use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, RoleSeat, Wiring};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -17,15 +16,22 @@ type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
 pub(crate) type Models = BTreeMap<String, Vec<RoleModel<String>>>;
 type Seats = Vec<RoleSeat<String>>;
+/// A loom's wiring as `agent_session` reads it.
+pub(crate) type Wired = Wiring<Peers, Roles, Models, Seats, PathBuf>;
 
-/// The wiring `preset` published, if it published one.
-fn published_wiring(data: &AppData, preset: &str) -> Option<Wiring<Peers, Roles, Models, Seats>> {
-    serde_json::from_slice(&std::fs::read(data.preset_published(preset).join(WIRING_FILE)).ok()?).ok()
+/// How seats of loom `preset` are wired, by its save that passed.
+pub(crate) fn wiring(loom: &crate::LoomCell, preset: &str) -> Option<Wired> {
+    lock(loom).clone()?.wiring(preset)
 }
 
-/// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its preset's wiring).
-pub(crate) fn notifies(data: &AppData, seat: &Seat) -> bool {
-    published_wiring(data, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
+/// What `seat`'s role reads; nothing when its loom has no save that passed.
+pub(crate) fn seat_docs(loom: &crate::LoomCell, seat: &Seat) -> Vec<loom_contract::SeatDoc<String>> {
+    lock(loom).clone().and_then(|l| l.list(&seat.preset, &seat.role).ok()).unwrap_or_default()
+}
+
+/// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its loom's wiring).
+pub(crate) fn notifies(loom: &crate::LoomCell, seat: &Seat) -> bool {
+    wiring(loom, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
 }
 
 /// A role a new chat can take a seat as: the key the wiring calls it, the name the user gave it, and the
@@ -37,16 +43,6 @@ pub struct ChatRole {
     pub models: Vec<RoleModel<String>>,
 }
 
-/// The roles a new chat can take a seat as in `preset`, as it last published them: what a seat follows
-/// is the published skills and wiring, not an edit still unsaved.
-pub fn chat_roles(data: &AppData, preset: &str) -> Vec<ChatRole> {
-    let Some(mut wiring) = published_wiring(data, preset) else { return Vec::new() };
-    wiring
-        .seats
-        .into_iter()
-        .map(|s| ChatRole { models: wiring.models.remove(&s.key).unwrap_or_default(), key: s.key, name: s.name })
-        .collect()
-}
 
 /// Lines `read` gives unless asked for another number, and the most it gives.
 pub const READ_LINES: usize = 10;
@@ -184,7 +180,7 @@ where
 
     /// The turnarounds `me`'s role has with `role` in its preset's wiring, if they are wired.
     fn wired(&self, me: &Seat, role: &str) -> Option<u8> {
-        let wiring = published_wiring(&AppData(self.root.clone()), &me.preset)?;
+        let wiring = wiring(&self.loom, &me.preset)?;
         wiring.peers.get(&me.role)?.get(role).map(|turns| (*turns).min(MAX_ROUND_TRIPS))
     }
 
@@ -263,11 +259,35 @@ where
     /// What the caller's role reads: the list, or the document `id` names.
     pub fn read_doc(&self, from: &str, id: Option<&str>) -> Result<Value> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
-        let docs = self.docs()?;
+        let loom = self.loom()?;
         Ok(match id.map(str::trim).filter(|id| !id.is_empty()) {
-            Some(id) => Value::String(docs.read(&me.preset, &me.role, id)?),
-            None => serde_json::to_value(docs.list(&me.preset, &me.role)?).map_err(|_| "UNAVAILABLE")?,
+            Some(id) => Value::String(loom.read(&me.preset, &me.role, id)?),
+            None => serde_json::to_value(loom.list(&me.preset, &me.role)?).map_err(|_| "UNAVAILABLE")?,
         })
+    }
+
+    /// The roles a new chat can take a seat as in loom `preset`, by its save that passed: what a seat
+    /// follows, not an edit still unsaved.
+    pub fn chat_roles(&self, preset: &str) -> Vec<ChatRole> {
+        let Some(mut wiring) = wiring(&self.loom, preset) else { return Vec::new() };
+        wiring
+            .seats
+            .into_iter()
+            .map(|s| ChatRole { models: wiring.models.remove(&s.key).unwrap_or_default(), key: s.key, name: s.name })
+            .collect()
+    }
+
+    /// A save of loom `preset` changed documents `changed`: each seat that read it and whose role
+    /// reads one of them names those in its next prompt.
+    pub fn reread(&self, preset: &str, changed: &[String]) {
+        let Ok(loom) = self.loom() else { return };
+        let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
+        for shared in tabs {
+            let mut inner = shared.lock();
+            let Some(seat) = inner.meta.seat.clone().filter(|s| s.preset == preset && inner.meta.briefed) else { continue };
+            let Ok(reads) = loom.list(preset, &seat.role) else { continue };
+            inner.stale.extend(reads.into_iter().map(|d| d.id).filter(|id| changed.contains(id)));
+        }
     }
 
     /// The seat at `of`: a line on how it is doing, then the last `lines` lines of its conversation.
@@ -398,7 +418,7 @@ where
     /// The models checked for `role` in the caller's preset, for a question that has the user pick one.
     pub(crate) fn role_models(&self, from: &str, role: &str) -> Result<Vec<RoleModel<String>>> {
         let (preset, _) = self.may_open(from, role)?;
-        let wiring = published_wiring(&AppData(self.root.clone()), &preset).ok_or("UNWIRED")?;
+        let wiring = wiring(&self.loom, &preset).ok_or("UNWIRED")?;
         Ok(wiring.models.get(role).cloned().unwrap_or_default())
     }
 

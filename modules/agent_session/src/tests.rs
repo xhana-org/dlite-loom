@@ -2,7 +2,7 @@
 
 use super::*;
 use loom_contract::{
-    AgentCommand, ConfigChoice, Content, Cost, PermissionChoice, PermissionKind, Speaker, StopReason, TurnUsage,
+    AgentCommand, ConfigChoice, Content, Cost, PermissionChoice, PermissionKind, Speaker, StopReason, TurnUsage, Wiring,
 };
 use std::sync::atomic::AtomicU64;
 
@@ -251,12 +251,13 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// Every role reads its role document and `guide`, except a role named `unready`, whose loom has
-/// no save that passed.
-struct Docs;
+/// no save that passed. The wiring is whatever the test gives.
+struct Loom(Option<talk::Wired>);
 
-impl SeatDocs for Docs {
+impl SeatLoom for Loom {
     type Text = String;
     type Docs = Vec<SeatDoc<String>>;
+    type Wiring = talk::Wired;
 
     fn list(&self, _: &str, role: &str) -> std::result::Result<Self::Docs, &'static str> {
         if role == "unready" {
@@ -269,13 +270,30 @@ impl SeatDocs for Docs {
         let listed = self.list(preset, role)?;
         listed.iter().any(|d| d.id == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
     }
+
+    fn wiring(&self, _: &str) -> Option<talk::Wired> {
+        self.0.clone()
+    }
 }
 
 fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
+    wired_sessions(script, data, None)
+}
+
+fn wired_sessions(script: &Arc<Script>, data: &Path, wiring: Option<talk::Wired>) -> Sessions<Fake> {
     let heard = script.clone();
     let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
-    s.set_docs(Docs);
+    s.set_loom(Loom(wiring));
     s
+}
+
+/// Peers by role, each with its turnarounds.
+fn peers(pairs: &[(&str, &[(&str, u8)])]) -> BTreeMap<String, BTreeMap<String, u8>> {
+    pairs.iter().map(|(role, with)| (role.to_string(), with.iter().map(|(r, n)| (r.to_string(), *n)).collect())).collect()
+}
+
+fn model(key: &str, when: Option<&str>) -> loom_contract::RoleModel<String> {
+    loom_contract::RoleModel { key: key.into(), when: when.map(Into::into) }
 }
 
 fn script(load: bool) -> Arc<Script> {
@@ -836,11 +854,15 @@ async fn who_sent_a_prompt_stays_with_it_queued_sent_or_handed_back() {
 /// A group: the root `g` (orchestrator) and workers `w1`, `w2`; a `stray` seat of an unwired role;
 /// `other` the root of another group. Worker pairs get two turnarounds.
 async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
-    let wiring = AppData(data.to_path_buf()).preset_published("default").join(loom_contract::WIRING_FILE);
-    std::fs::create_dir_all(wiring.parent().unwrap()).unwrap();
-    std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5},"stray":{"stray":5}},"models":{"worker":[{"key":"claude/smart/high","when":"long work"},{"key":"claude/quick"}]}}"#).unwrap();
+    let wiring = Wiring {
+        peers: peers(&[("orchestrator", &[("orchestrator", 5), ("worker", 5)]), ("worker", &[("worker", 2), ("orchestrator", 5)]), ("stray", &[("stray", 5)])]),
+        notify: ["worker".to_owned()].into(),
+        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work")), model("claude/quick", None)])].into(),
+        seats: Vec::new(),
+        messages: None,
+    };
     let script = script(false);
-    let s = sessions(&script, data);
+    let s = wired_sessions(&script, data, Some(wiring));
     let seat = |role: &str, group: &str| Some(Seating { preset: "default".into(), role: role.into(), group: group.into() });
     s.start("g", "claude", Some(Path::new("/work")), vec![], seat("orchestrator", "g")).unwrap();
     s.start("w1", "claude", Some(Path::new("/work")), vec![], seat("worker", "g")).unwrap();
@@ -873,6 +895,27 @@ async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
     assert_eq!(s.read_doc("solo", None), Err(refused("NO_SEAT")));
     let seat = Some(Seating { preset: "default".into(), role: "unready".into(), group: "g".into() });
     assert_eq!(s.start("late", "claude", Some(Path::new("/work")), vec![], seat), Err("UNAVAILABLE"));
+}
+
+#[tokio::test]
+async fn a_seat_that_read_a_changed_document_is_told_once_in_its_next_prompt() {
+    let data = folder("talk-reread");
+    let (script, s) = team(&data).await;
+    let say = |tab: &str, text: &str| s.prompt(tab, Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+    say("w1", "a");
+    idle_with_tab(&s, "w1", 1).await;
+    // w1 reads `worker`; g, briefed later anyway, and w2, which read nothing yet, are not told.
+    s.reread("default", &["worker".to_owned(), "elsewhere".to_owned()]);
+    say("w1", "b");
+    idle_with_tab(&s, "w1", 2).await;
+    say("w1", "c");
+    idle_with_tab(&s, "w1", 3).await;
+    say("w2", "d");
+    idle_with_tab(&s, "w2", 1).await;
+    let log = script.log();
+    assert!(log.contains(&"prompt Updated, read again: `xhana read worker`\n\nb".to_owned()), "{log:?}");
+    assert!(log.contains(&"prompt c".to_owned()), "once: {log:?}");
+    assert!(log.contains(&format!("prompt {}d", entry_line("worker", "plum"))), "{log:?}");
 }
 
 #[tokio::test]
@@ -1202,8 +1245,6 @@ async fn a_finished_turn_and_a_wait_on_the_user_are_heard() {
     let data = folder("heard-done");
     let (script, s) = team(&data).await;
     // The fact says whether the seat's role is listed under `notify`; a seatless session has no role.
-    let wiring = AppData(data.to_path_buf()).preset_published("default").join(loom_contract::WIRING_FILE);
-    std::fs::write(&wiring, r#"{"peers":{"orchestrator":{"orchestrator":5,"worker":5},"worker":{"worker":2,"orchestrator":5}},"notify":["worker"]}"#).unwrap();
     s.request("g", "pear", "hello".into(), vec![]).unwrap();
     until("w1 done", || !heard(&script, "w1").is_empty()).await;
     assert_eq!(heard(&script, "w1"), [SessionFact::TurnDone { role_notify: Some(true) }]);
@@ -1295,15 +1336,18 @@ async fn a_model_question_carries_the_checked_models_of_a_role_the_seat_may_open
     assert_eq!(checked, [("claude/smart/high", Some("long work")), ("claude/quick", None)]);
 }
 
-#[test]
-fn a_new_chat_offers_the_seats_the_preset_published() {
-    let data = AppData(folder("chat-roles"));
-    assert_eq!(chat_roles(&data, "default"), [], "a preset that published nothing offers no role");
-    let wiring = data.preset_published("default").join(loom_contract::WIRING_FILE);
-    std::fs::create_dir_all(wiring.parent().unwrap()).unwrap();
-    std::fs::write(&wiring, r#"{"peers":{},"models":{"worker":[{"key":"claude/smart/high","when":"long work"}]},
-        "seats":[{"key":"orchestrator","name":"오케스트레이터"},{"key":"worker","name":"Worker"}]}"#).unwrap();
-    let roles = chat_roles(&data, "default");
+#[tokio::test]
+async fn a_new_chat_offers_the_seats_of_the_loom_that_passed() {
+    let script = script(false);
+    assert_eq!(sessions(&script, &folder("chat-roles-none")).chat_roles("default"), [], "a loom with no save that passed offers no role");
+    let wiring = Wiring {
+        peers: BTreeMap::new(),
+        notify: BTreeSet::new(),
+        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work"))])].into(),
+        seats: vec![loom_contract::RoleSeat { key: "orchestrator".into(), name: "오케스트레이터".into() }, loom_contract::RoleSeat { key: "worker".into(), name: "Worker".into() }],
+        messages: None,
+    };
+    let roles = wired_sessions(&script, &folder("chat-roles"), Some(wiring)).chat_roles("default");
     assert_eq!(
         roles.iter().map(|r| (r.key.as_str(), r.name.as_str(), r.models.len())).collect::<Vec<_>>(),
         [("orchestrator", "오케스트레이터", 0), ("worker", "Worker", 1)],

@@ -1,4 +1,4 @@
-import type { DocumentNode, Edge, Format, GraphRules, Kind, Project } from "../../../services/bake";
+import type { DocumentNode, Edge, GraphRules, Kind, Project } from "../../../services/bake";
 import { transition, type Point, type Session } from "./session.ts";
 import { defaultBlocksFor } from "./blockTemplates.ts";
 
@@ -134,8 +134,8 @@ export function addNode(s: State, kind: Kind) {
     id,
     kind,
     name: { text: kindLabel(kind) + " " + id },
-    // A kind written as a document of its own starts from its kind's blocks.
-    blocks: s.rules?.kinds[kind]?.file ? defaultBlocksFor(kind) : undefined,
+    // A document starts from its kind's blocks; the shared skill holds its documents instead.
+    blocks: s.rules?.kinds[kind]?.document && kind !== "SharedSkill" ? defaultBlocksFor(kind) : undefined,
     stack: [],
     docs: kind === "SharedSkill" ? [newDoc(s)] : undefined,
   });
@@ -219,20 +219,13 @@ import { kindLabel } from "../../../shared/nodeKinds.ts";
 export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
   kind !== undefined && !!rules?.kinds[kind]?.hosts?.length;
 
-/** Where `n` is written, as the bake does it from the graph rules: for the first host it stacks on, else standing
- * free; empty for a node that writes no file. */
-export function writtenAt(rules: GraphRules | undefined, p: Project, n: DocumentNode | undefined) {
+/** The command a seat reads `n` by: for a document that stands on the canvas or that a host stacks (picks, for a
+ * shared skill's document); empty for any other node. */
+export function readBy(rules: GraphRules | undefined, p: Project, n: DocumentNode | undefined) {
   const kind = n && rules?.kinds[n.kind];
-  if (!n || !kind) return "";
-  const shared = sharedSkill(p)?.docs?.some((d) => d.id === n.id);
-  const host = p.nodes.find((h) => shared ? h.picks?.includes(n.id) : h.docked?.includes(n.id));
-  const template = host ? kind.stacked ?? kind.file : kind.file;
-  if (!template) return "";
-  const folder = (name: string) => name.trim().replace(/[^\p{L}\p{N}_-]/gu, "-") || "role";
-  const key = (r: DocumentNode) => r.key?.trim() || (r.name.en?.trim() || r.name.text).trim();
-  const file = template.replace("{id}", n.id).replace("{key}", folder(key(n)))
-    .replace("{host}", host ? folder(host.kind === "Role" ? key(host) : "entry") : "");
-  return file + extensions[kind.format ?? (kind.formats ? n.format : undefined) ?? "markdown"];
+  if (!n || !kind?.document) return "";
+  const held = !kind.hosts?.length || p.nodes.some((h) => h.docked?.includes(n.id) || h.picks?.includes(n.id));
+  return held ? `xhana read ${n.id}` : "";
 }
 
 export function hosts(p: Project, id: string) {
@@ -344,18 +337,3 @@ export function detach(s: State, id: string) {
   transition(s.session, { type: "select", id: edge.from });
 }
 
-export type { Format } from "../../../services/bake";
-export const formats: readonly Format[] = ["yaml", "markdown", "txt"];
-const extensions: Record<Format, string> = { yaml: ".yaml", markdown: ".md", txt: ".txt" };
-
-export function formatExtension(format: Format) {
-  return extensions[format];
-}
-
-export const formatOf = (n: DocumentNode | undefined): Format => n?.format ?? "markdown";
-
-/** Sets the format a node is written in; Markdown is the default, so it is left unset. */
-export function setFormat(n: DocumentNode, format: Format) {
-  if (format === "markdown") delete n.format;
-  else n.format = format;
-}

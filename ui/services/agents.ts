@@ -25,11 +25,8 @@ export type ToolContent =
   | { type:"content"; content:{ type:string; text?:string; [key:string]:unknown } }
   | { type:"diff"; path:string; oldText?:string|null; newText:string }
   | { type:"terminal"; terminalId:string };
-export type DocKind = "entry"|"role"|"skill"|"docs"|"script"|"wiring";
 export type ToolTarget =
-  | { scope:"published_root"; preset:string }
-  | { scope:"published_doc"; preset:string; doc_kind:DocKind; name:string; rel:string }
-  | { scope:"published_path"; preset:string; rel:string }
+  | { scope:"doc"; id:string; name:string }
   | { scope:"message"; rel:string }
   | { scope:"workspace_path"; rel:string };
 export type ToolCall = {
@@ -141,7 +138,7 @@ export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_sche
 /** Calls `changed` with a tab's id when its agent session published something new. */
 export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("agent-changed",changed);
 
-/** A role a new chat can take a seat as: `key` is what the published wiring calls it, `name` what the user wrote. */
+/** A role a new chat can take a seat as: `key` is what the loom's wiring calls it, `name` what the user wrote. */
 export type ChatRole = { key: string; name: string; models: RoleModel[] };
-/** The roles preset `key` last published for a new chat, each with the models checked for it. */
+/** The roles a new chat can take a seat as in loom `key`, by its save that passed, each with the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });

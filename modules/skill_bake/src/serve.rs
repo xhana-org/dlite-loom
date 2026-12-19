@@ -1,33 +1,42 @@
-//! The looms seats read: per loom, its last save that passed the checks, and what each role's seats
-//! read of it. A loom no save has passed yet is read from its source once, and served if it passes.
+//! The looms seats read: per loom, its last save that passed the checks, what each role's seats
+//! read of it and how they are wired. A loom no save has passed yet is read from its source once,
+//! and served if it passes.
 use crate::model::{Node, Project};
+use crate::wiring::{LoomWiring, wiring};
 use crate::{Document, bake_node, graph_rules};
-use loom_contract::{SeatDoc, SeatDocs};
+use loom_contract::{SeatDoc, SeatLoom};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 type Load = dyn Fn(&str) -> Option<Document> + Send + Sync;
+type Changed = dyn Fn(&str, &[String]) + Send + Sync;
 
 /// Every loom served to seats, by its key.
 #[derive(Clone)]
 pub struct ServedLooms {
     load: Arc<Load>,
+    changed: Arc<Changed>,
     served: Arc<Mutex<HashMap<String, Arc<Project>>>>,
 }
 
 impl ServedLooms {
     /// `load(key)` reads loom `key` as last saved, for a loom no save has passed in this run.
-    pub fn new(load: impl Fn(&str) -> Option<Document> + Send + Sync + 'static) -> Self {
-        Self { load: Arc::new(load), served: Arc::default() }
+    /// `changed(key, ids)` hears the documents a newly served save of loom `key` bakes otherwise.
+    pub fn new(load: impl Fn(&str) -> Option<Document> + Send + Sync + 'static, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
+        Self { load: Arc::new(load), changed: Arc::new(changed), served: Arc::default() }
     }
 
     /// Serves `data` as loom `key` when it passes; seats go on reading the version before when it
     /// does not. Passed: the nodes whose words bake from their text though the loom has English
     /// elsewhere, so the app can say which parts reach agents untranslated.
     pub fn serve(&self, key: &str, data: &Document) -> Result<Vec<String>, &'static str> {
-        let project = passed(data)?;
+        let project = Arc::new(passed(data)?);
         let untranslated = untranslated(&project);
-        self.served.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), Arc::new(project));
+        let before = self.served.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), project.clone());
+        let changed = before.map(|before| rebaked(&before, &project)).unwrap_or_default();
+        if !changed.is_empty() {
+            (self.changed)(key, &changed);
+        }
         Ok(untranslated)
     }
 
@@ -44,9 +53,10 @@ impl ServedLooms {
     }
 }
 
-impl SeatDocs for ServedLooms {
+impl SeatLoom for ServedLooms {
     type Text = String;
     type Docs = Vec<SeatDoc<String>>;
+    type Wiring = LoomWiring;
 
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str> {
         let project = self.project(preset)?;
@@ -61,6 +71,10 @@ impl SeatDocs for ServedLooms {
             return Err("UNKNOWN_ID");
         }
         Ok(bake_node(&project, id).text)
+    }
+
+    fn wiring(&self, preset: &str) -> Option<LoomWiring> {
+        self.project(preset).ok().map(|project| wiring(&project))
     }
 }
 
@@ -95,6 +109,18 @@ fn read_by<'a>(p: &'a Project, key: &str) -> Option<Vec<&'a Node>> {
         }
     }
     Some(read)
+}
+
+/// The documents of `after` that bake otherwise than in `before`, or are new.
+fn rebaked(before: &Project, after: &Project) -> Vec<String> {
+    let rules = graph_rules();
+    after
+        .nodes
+        .iter()
+        .filter(|n| rules.is_document(&n.kind))
+        .filter(|n| before.node(&n.id).is_none() || bake_node(before, &n.id).text != bake_node(after, &n.id).text)
+        .map(|n| n.id.clone())
+        .collect()
 }
 
 /// The nodes with words that bake from their text, when any words of the loom have English.

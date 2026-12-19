@@ -355,8 +355,8 @@ export function useAgentChat(options: AgentChatOptions) {
     if (active) requestAnimationFrame(requestFocus);
   });
 
-  // The roles to take a seat as are the ones the preset last published, since a seat follows the
-  // published skills and wiring; each save publishes again.
+  // The roles to take a seat as come from the loom's last save that passed, which is what a seat follows;
+  // each save may change them.
   createEffect(options.presetKey, key => {
     let live = true;
     const read = () => chatRoles(key).then(next => { if (live) setRoles(() => seatRoles(next)); }, () => {});

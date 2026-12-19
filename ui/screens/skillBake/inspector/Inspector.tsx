@@ -1,6 +1,6 @@
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
-import { acceptsScript, formatExtension, formatOf, formats, type Format, kindLabel } from "../state/graph";
+import { acceptsScript, kindLabel } from "../state/graph";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
 import { isCommunication, parseRoundTrips, properties, property, roundTripsField, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "../state/blocks";
@@ -132,16 +132,6 @@ export function Inspector(props:{collapse:()=>void}) {
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key === "Escape") { e.currentTarget.value = w.node?.name.text ?? ""; e.currentTarget.blur(); }
             }}/>
-          <Show when={w.formats}>
-            <span class={css.formatPicker}>
-            <Dropdown data-dropdown="inline" aria-label="파일 형식"
-              onChange={e => w.format(e.currentTarget.value as Format)}>
-              <For each={formats}>{format =>
-                <option value={format} selected={formatOf(w.node) === format}>{formatExtension(format)}</option>}
-              </For>
-            </Dropdown>
-            </span>
-          </Show>
           </div>
           <span class={css.grow}/>
         </Show>

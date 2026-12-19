@@ -1,8 +1,7 @@
-//! Bakes a pipeline graph into the documents agents read, and keeps the graph's file, rules and export.
+//! Bakes a pipeline graph into the documents seats read, and keeps the graph's file and rules.
 //!
 //! Baking one node: `slots` gathers what its auto blocks list (connections, docked skills, its own
-//! instructions), then `render` writes the entries and the blocks as Markdown or YAML.
-mod bundle;
+//! instructions), then `render` writes the entries and the blocks as Markdown.
 mod communication;
 mod external;
 mod graph;
@@ -18,10 +17,9 @@ mod serve;
 mod slots;
 mod wiring;
 
-pub use bundle::{ExportPlan, Manifest, export_bundle, plan_export, publish_entries, publish_manifest};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
-pub use model::{AutoSlot, Block, Format, Project};
+pub use model::{AutoSlot, Block, Project};
 pub use output::{Output, SlotItem};
 pub use loom_sections::LoomFile;
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
@@ -48,7 +46,6 @@ pub(crate) fn bake_node(project: &Project, id: &str) -> Output {
         out.issue("NODE", id, 1, 1);
         return out;
     };
-    let yaml = node.is_yaml();
     let defaults;
     let blocks = if node.blocks.is_empty() {
         defaults = default_blocks(&node.kind);
@@ -56,8 +53,8 @@ pub(crate) fn bake_node(project: &Project, id: &str) -> Output {
     } else {
         &node.blocks
     };
-    let slots = render::slot_items(slots::collect(project, node, &mut out), yaml);
-    out.text = render::document(node, blocks, &slots, yaml);
+    let slots = render::slot_items(slots::collect(project, node, &mut out));
+    out.text = render::document(node, blocks, &slots);
     out.slots = slots;
     out
 }
