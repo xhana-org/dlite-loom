@@ -357,3 +357,96 @@ async fn a_program_here_makes_one_call_as_its_agent() {
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert_eq!(run("agent-credential", "talk").await.unwrap(), Err(Unanswered::Offline));
 }
+
+/// Who `credential` signs in as over a socket opened with this `Host`, origin and headers; `None`
+/// when the request is refused before any sign-in.
+async fn who(port: u16, host: &str, origin: Option<&str>, extra: &[(&str, &str)], credential: &str) -> Option<String> {
+    let mut ws = open(port, host, origin, extra).await.ok()?;
+    challenge(&mut ws).await;
+    say(&mut ws, json!({"t":"hello","protocol":PROTOCOL_VERSION,"credential":credential})).await;
+    Some(next(&mut ws).await["principal"]["kind"].as_str()?.to_owned())
+}
+
+async fn raw(port: u16, head: &str) -> String {
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(format!("{head}Connection: close\r\n\r\n").as_bytes()).await.unwrap();
+    let mut text = String::new();
+    let _ = stream.read_to_string(&mut text).await;
+    text
+}
+
+/// Every way in that ends at this loopback port, and what it must never pass for. Only a request
+/// straight to a listed loopback name, with no proxy's headers, reaches as `Local`; and even that
+/// is only where the desktop's secret and an agent's credential are accepted, never a grant.
+#[tokio::test]
+async fn no_way_in_but_straight_to_loopback_passes_for_local() {
+    let host = start().await;
+    let port = host.port();
+    *lock(&host.service().remote) = Some(REMOTE.into());
+    let local = format!("127.0.0.1:{port}");
+    let local_page = format!("http://{local}");
+    let remote_page = format!("https://{REMOTE}");
+
+    // Tailscale Serve and Funnel (one proxy: it keeps the client's Host and always adds these),
+    // and a user's own reverse proxy that says it is one (nginx's usual X-Real-IP, Apache's
+    // X-Forwarded-Server and Via, RFC 7239 Forwarded), carrying a loopback Host: refused.
+    let proxied: [(&str, &str); 8] = [
+        ("x-forwarded-host", REMOTE),
+        ("x-forwarded-for", "100.64.0.2"),
+        ("x-forwarded-proto", "https"),
+        ("tailscale-user-login", "a@b"),
+        ("forwarded", "for=100.64.0.2"),
+        ("x-real-ip", "192.168.0.9"),
+        ("x-forwarded-server", "proxy.lan"),
+        ("via", "1.1 proxy.lan"),
+    ];
+    for header in proxied {
+        for name in [local.clone(), format!("localhost:{port}"), format!("LOCALHOST:{port}")] {
+            assert!(get_with(port, "/", &name, &[header]).await.starts_with("HTTP/1.1 421"), "{name} {header:?}");
+            for credential in ["local-secret", "agent-credential"] {
+                assert_eq!(who(port, &name, None, &[header], credential).await, None, "{name} {header:?}");
+                assert_eq!(who(port, &name, Some(&local_page), &[header], credential).await, None, "{name} {header:?}");
+            }
+        }
+    }
+
+    // The private address, as Serve and Funnel deliver it: a device's way in, never the desktop's
+    // or an agent's, and never a socket without its page's origin.
+    for name in [REMOTE.to_owned(), format!("{REMOTE}:443"), REMOTE.to_ascii_uppercase()] {
+        let headers = [("x-forwarded-host", name.as_str()), ("x-forwarded-for", "100.64.0.2")];
+        assert_eq!(who(port, &name, None, &headers, "local-secret").await, None, "{name}");
+        for credential in ["local-secret", "agent-credential"] {
+            assert_eq!(who(port, &name, Some(&remote_page), &headers, credential).await.as_deref(), Some("anonymous"), "{name}");
+        }
+    }
+
+    // Names that point at this computer but are not the listed loopback names (a proxy that keeps
+    // its own public name, another loopback spelling, a rebinding name): refused.
+    for name in [
+        "loom.example.com".to_owned(),
+        "127.0.0.1".to_owned(),
+        format!("127.0.0.1:{port}."),
+        format!("127.0.0.2:{port}"),
+        format!("[::1]:{port}"),
+        format!("0.0.0.0:{port}"),
+        format!("localhost.:{port}"),
+        format!("{REMOTE}:{port}"),
+    ] {
+        assert!(get(port, "/", &name).await.starts_with("HTTP/1.1 421"), "{name}");
+        assert_eq!(who(port, &name, None, &[], "local-secret").await, None, "{name}");
+    }
+
+    // No Host, or two (a smuggled loopback name beside the real one), is no allowed name.
+    assert!(!raw(port, "GET / HTTP/1.1\r\n").await.starts_with("HTTP/1.1 200"));
+    for (first, second) in [(REMOTE, local.as_str()), (local.as_str(), REMOTE)] {
+        let answer = raw(port, &format!("GET / HTTP/1.1\r\nHost: {first}\r\nHost: {second}\r\n")).await;
+        assert!(!answer.starts_with("HTTP/1.1 200"), "{first} {second}: {answer}");
+    }
+
+    // What no server can tell apart: a TCP forwarder on this computer (`tailscale serve --tcp`,
+    // `ssh -L`, `netsh portproxy`, socat) or a proxy that rewrites Host and adds nothing. It reaches
+    // as `Local`, and gets only what anyone gets: the secrets are the gate, not the address.
+    for credential in ["", "guess", "signed:other"] {
+        assert_eq!(who(port, &local, None, &[], credential).await.as_deref(), Some("anonymous"));
+    }
+}

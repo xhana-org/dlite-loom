@@ -3,12 +3,15 @@
 //! shells and the server. IPC here is only for start-up (the local sign-in), the window and
 //! native features; everything else goes over the same HTTP/WS every client uses.
 
+#[macro_use]
+mod commands;
 mod browser;
 
 use loom_storage_io::{AppData, Record};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    ipc::CapabilityBuilder,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -129,6 +132,19 @@ async fn workspace_pick_folder() -> Result<Option<(std::path::PathBuf, String)>,
     tauri::async_runtime::spawn_blocking(loom_file::pick_workspace_folder).await.map_err(|_| "PICK")
 }
 
+/// What the window's page may call: the app's commands and the window's own controls, on the
+/// bundled or dev-server page and at the host's own address, never another loopback port. The port
+/// is known only once the host is bound, so this is granted at start-up.
+fn window_capability(host_port: u16) -> CapabilityBuilder {
+    let window = ["core:default", "core:window:allow-start-dragging", "core:window:allow-toggle-maximize",
+        "core:window:allow-minimize", "core:window:allow-close"];
+    let commands = app_commands!(command_names).map(|name| format!("allow-{}", name.replace('_', "-")));
+    window.into_iter().map(String::from).chain(commands).fold(
+        CapabilityBuilder::new("main-page").webview("main").remote(format!("http://127.0.0.1:{host_port}")),
+        CapabilityBuilder::permission,
+    )
+}
+
 /// Where the window may go: the host's own pages (or the dev server in development).
 fn own_page(url: &tauri::Url, host_port: u16) -> bool {
     let port = url.port_or_known_default();
@@ -164,6 +180,7 @@ pub fn run() {
                 WebviewUrl::External(running.url().parse()?)
             };
             app.manage(Host { running, quitting: AtomicBool::new(false) });
+            app.add_capability(window_capability(host_port))?;
 
             let size = app_data(app.handle())
                 .and_then(|data| data.access(Record::Window, loom_file::read_app_json::<(u32, u32)>))
@@ -213,24 +230,7 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            local_session,
-            quit_app,
-            quit_cancelled,
-            import_project,
-            export_project,
-            pick_script,
-            run_script,
-            import_documents,
-            inspect_files,
-            terminal_drop_text,
-            workspace_pick_folder,
-            browser::web_open,
-            browser::web_bounds,
-            browser::web_show,
-            browser::web_step,
-            browser::web_close
-        ])
+        .invoke_handler(app_commands!(tauri::generate_handler))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| match event {
@@ -247,4 +247,43 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::test::{INVOKE_KEY, MockRuntime, mock_builder};
+
+    /// Whether the ACL lets a page at `url` call `terminal_drop_text`. It decides by name before any
+    /// handler runs, so the test needs none: a call it lets through is only not found.
+    fn call(webview: &tauri::WebviewWindow<MockRuntime>, url: &str) -> bool {
+        let answer = tauri::test::get_ipc_response(webview, tauri::webview::InvokeRequest {
+            cmd: "terminal_drop_text".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: url.parse().unwrap(),
+            body: tauri::ipc::InvokeBody::default(),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.into(),
+        });
+        let refusal = answer.err().map(|e| e.to_string()).unwrap_or_default();
+        !refusal.contains("not allowed")
+    }
+
+    #[test]
+    fn only_the_hosts_own_page_reaches_the_commands() {
+        let app = mock_builder().build(tauri::generate_context!()).unwrap();
+        // Every command is declared to the ACL: an unknown permission would fail here, at start-up.
+        app.add_capability(window_capability(47831)).unwrap();
+        let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        assert!(call(&window, "http://127.0.0.1:47831/"));
+        assert!(call(&window, "http://127.0.0.1:47831/pair?x=1"));
+        assert!(call(&window, "tauri://localhost/"));
+        for other in ["http://127.0.0.1:47832/", "http://127.0.0.1:3000/", "http://localhost:47831/", "https://evil.example/"] {
+            assert!(!call(&window, other), "{other}");
+        }
+        // Another webview (a web tab) gets nothing, even at the host's address.
+        let tab = WebviewWindowBuilder::new(&app, "web-t1", Default::default()).build().unwrap();
+        assert!(!call(&tab, "http://127.0.0.1:47831/"));
+    }
 }

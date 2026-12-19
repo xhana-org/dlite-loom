@@ -11,7 +11,7 @@
 * **세그먼트 계층 (3-2, 3-5):** 백엔드는 Rust 단일 언어이므로 세그먼트 계층을 전역 생략한다. `ui/`는 TypeScript 별도 트리로 관리한다(3-1 면제).
 * **컴포지션 루트:** `app/host`(`loom_host`, Tauri 비의존)가 코어·모듈·HTTP/WS 호스트를 조립하고 전체 명령 표면을 관리한다. `app/`(Tauri 실행 크레이트)은 `loom_host`를 구동하고 창·트레이·OS 네이티브 기능만 연결한다. 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록한다.
 * **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`import_project`·`export_project`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
-* **웹 탭 (데스크톱):** 미리보기 패널의 웹 탭마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 두고, 화면이 패널 본문 영역의 위치·표시 여부를 맞춘다. 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)에만 주어 웹 페이지는 앱 명령을 호출할 수 없다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
+* **웹 탭 (데스크톱):** 미리보기 패널의 웹 탭마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 두고, 화면이 패널 본문 영역의 위치·표시 여부를 맞춘다. 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)의 번들·개발 서버 페이지와 호스트의 실제 주소(`http://127.0.0.1:<바인딩된 포트>`)에만, 포트가 정해지는 기동 시점에 준다. 다른 루프백 포트의 페이지와 웹 탭은 앱 명령을 호출할 수 없다. 앱 명령 목록은 `app/src/commands.rs` 한 곳에 있고 핸들러와 ACL 선언(`build.rs`)이 함께 쓴다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
 * **생명주기:** 앱은 시스템 트레이에 상주한다.
 * 창 닫기: 창 크기를 저장하고 숨김 처리(코어·서버 유지).
 * 트레이 열기/클릭: 창 재표시.
@@ -431,7 +431,7 @@
 
 | 주체 (`Principal`) | 인증 근거 및 조건 | 허용 범위 |
 | --- | --- | --- |
-| `local` | 프로세스 기동 시 메모리 생성 시크릿(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크 미노출). 루프백 Host(`127.0.0.1:PORT`, `localhost:PORT`, 개발 시 `localhost:1420`) 및 프록시 헤더(`Forwarded`, `X-Forwarded-*`, `Tailscale-User-*`) 부재는 허용 진입점만 좁히며 시크릿 없이 `local` 불가 | 전체 권한 + 원격 설정·승인·철회·권한 변경 |
+| `local` | 프로세스 기동 시 메모리 생성 시크릿(IPC `local_session`으로 데스크톱 창에만 전달, 디스크·네트워크 미노출). 루프백 Host(`127.0.0.1:PORT`, `localhost:PORT`, 개발 시 `localhost:1420`) 및 프록시 헤더(`Forwarded`, `X-Forwarded-*`, `Tailscale-User-*`, `X-Real-IP`, `Via`) 부재는 허용 진입점만 좁히며 시크릿 없이 `local` 불가 | 전체 권한 + 원격 설정·승인·철회·권한 변경 |
 | `device` | 등록된 공개키로 검증되는 이 연결의 챌린지 서명. Private Connect 활성 + 노출 Host 일치, 또는 Easy Connect 활성 + 기기에 바인딩된 Peer 키 일치 | 승인 시 부여된 `Scope` (`view ⊂ manage`) |
 | `anonymous` | 미인증 | 공개 명령(`pair_claim`, `pair_collect`)만 |
 | `agent` | 루프백(프록시 헤더 없음) + 좌석 세션이 자기 에이전트 프로세스에만 넘긴 자격 정보(연결마다 새로 발급, 메모리만, 상수 시간 비교). Origin 없는 연결은 이 경로에서만 허용(브라우저는 항상 Origin을 보냄) | `xhana` 명령(`Access::Agent`)만. 이벤트·공개 명령도 받지 않음 |
@@ -446,7 +446,7 @@
 
 ### 보안 및 리소스 한도
 
-* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), 프록시 헤더가 붙은 루프백 Host 요청 거절(`421`: Tailscale Serve는 TLS SNI로 경로를 고르고 클라이언트 Host를 그대로 넘기므로 tailnet 기기가 `Host: 127.0.0.1:PORT`를 보낼 수 있다. Serve가 늘 붙이는 `X-Forwarded-Host`와, 들어온 것은 지우고 다시 붙이는 신원 헤더로 가려낸다), WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
+* **HTTP/WS 방어:** Host 허용 목록 검사(DNS 리바인딩 차단, 불일치 시 `421`), 프록시 헤더가 붙은 루프백 Host 요청 거절(`421`: Tailscale Serve는 TLS SNI로 경로를 고르고 클라이언트 Host를 그대로 넘기므로 tailnet 기기가 `Host: 127.0.0.1:PORT`를 보낼 수 있다. Serve가 늘 붙이는 `X-Forwarded-Host`와, 들어온 것은 지우고 다시 붙이는 신원 헤더로 가려낸다. 헤더를 붙이지 않는 전달자(TCP 포워드, Host를 바꾸고 아무것도 안 붙이는 프록시)는 서버가 구분할 수 없으므로 루프백 판정은 시크릿을 받는 자리만 좁힐 뿐 권한이 아니다), `Host`가 둘 이상인 요청 거절, WS Origin 일치 검증(원격은 `https://<이름>`), 쿠키 미사용(CSRF 대상 없음), 모든 응답에 `CSP`·`nosniff`·`DENY`·`no-referrer` 적용.
 * **Peer 방어:** HTTP를 거치지 않으므로 서명된 Nostr 키와 SDP 내 DTLS 지문으로 상대를 검증한다.
 * **연결 한도:** 동시 연결 64개, 최대 메시지 16 MiB, 연결당 동시 명령 32개, 송신 대기열 256건(초과 시 `4008` 종료 후 클라이언트 재연결·재조회).
 
