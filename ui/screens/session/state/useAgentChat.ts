@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { createEffect, createMemo, createProjection, createSignal, onSettled } from "solid-js";
 import {
   answerPermission,
   answerQuestions,
@@ -84,8 +84,13 @@ export function useAgentChat(options: AgentChatOptions) {
   // What the reader holds; `holding` is the same value outside signals, for the next read (UI 4-2).
   const [held, setHeld] = createSignal<Held>(EMPTY);
   let holding = EMPTY;
-  const [live, setLive] = createSignal<Turn | null>(null);
-  const [status, setStatus] = createSignal<Status | null>(null);
+  // The turn in progress and the status come whole with every read; `shown` takes them in field by
+  // field, so an entry or a status field that stayed the same notifies nothing.
+  const [tail, setLive] = createSignal<Turn | null>(null);
+  const [sent, setStatus] = createSignal<Status | null>(null);
+  const shown = createProjection(() => ({ live: tail(), status: sent() }), { live: null, status: null } as { live: Turn | null; status: Status | null }, { key: null });
+  const live = () => shown.live;
+  const status = () => shown.status;
   /** The first read came back: until then neither the start panel nor the feed shows. */
   const [loaded, setLoaded] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -122,7 +127,8 @@ export function useAgentChat(options: AgentChatOptions) {
   /** The settings the picked agent offered last, to choose from before it starts. */
   const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];
   const state = () => status()?.state;
-  const running = () => state() === "running" || state() === "awaiting_permission" || state() === "cancelling";
+  const running = createMemo(() => state() === "running" || state() === "awaiting_permission" || state() === "cancelling",
+    { name: "useAgentChat.running" });
   /** No session yet: the start panel shows. */
   const preparing = () => loaded() && !status();
   const centered = () => preparing() && !held().turns.length;

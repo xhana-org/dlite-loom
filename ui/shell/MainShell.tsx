@@ -47,19 +47,24 @@ export function MainShell() {
   const [drawer, setDrawer] = createSignal(false);
   const dismiss = () => setDrawer(() => false);
 
-  // A finger holds the drawer, out of the chat page or back from the open drawer; `--pull` on the panes is how far, 0–1 of its width.
+  // A finger holds the drawer, out of the chat page or back from the open drawer; `--pull` is how far, 0–1 of its width.
+  // It is written on the two things that move, never on a box above the page: a custom property inherits, so on an
+  // ancestor every move would restyle the whole conversation.
   const [pulling, setPulling] = createSignal(false);
-  let panes!: HTMLDivElement;
+  let shade: HTMLDivElement | undefined;
+  let moving: HTMLElement[] = [];
   let drawerWidth = 0, pullStart = 0, pulled = 0;
   const pullDrawer: DrawerPull = {
     move(offset) {
       if (!pulling()) {
-        drawerWidth = document.getElementById("workspace-list")?.offsetWidth || window.innerWidth;
+        const list = document.getElementById("workspace-list");
+        drawerWidth = list?.offsetWidth || window.innerWidth;
         pullStart = drawer() ? 1 : 0;
         setPulling(() => true);
+        moving = list ? [list] : [];
       }
       pulled = Math.min(1, Math.max(0, pullStart + offset / drawerWidth));
-      panes.style.setProperty("--pull", String(pulled));
+      for (const el of shade ? [...moving, shade] : moving) el.style.setProperty("--pull", String(pulled));
     },
     release(speed) {
       if (!pulling()) return;
@@ -335,14 +340,14 @@ export function MainShell() {
       />
     </Show>
     <Show when={notice()}><button role="status" onClick={() => setNotice(() => "")}>{notice()}　×</button></Show>
-    <div ref={panes} class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
+    <div class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
       onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
       <Show when={mobile() && !drawer()}>
         <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
           data-inset={screen() === "git" ? "" : undefined}
           aria-controls="workspace-list" onClick={() => setDrawer(() => true)}><Menu /></button>
       </Show>
-      <Show when={drawer() || pulling()}><div class={css.shade} onClick={dismiss} /></Show>
+      <Show when={drawer() || pulling()}><div ref={el => { shade = el; el.style.setProperty("--pull", String(pulled)); }} class={css.shade} onClick={dismiss} /></Show>
       <Show when={layout()}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
           dismissDrawer={mobile() ? dismiss : undefined}

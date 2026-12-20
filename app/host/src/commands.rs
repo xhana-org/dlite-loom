@@ -530,7 +530,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: FrameArgs = args(a)?;
             ok(core.terminal.terminal_update(&a.tab, a.revision))
         }
-        // A hidden tab whose screen is still the reader's stops reading; `terminal-wake` (data: tab)
+        // A tab whose screen is still the reader's stops reading; `terminal-wake` (data: tab)
         // fires once at its shell's next output.
         "terminal_rest" => {
             let a: FrameArgs = args(a)?;

@@ -300,7 +300,7 @@ where
         Ok(())
     }
 
-    /// For a hidden tab whose reader holds `revision`: when nothing new waits to be read, keeps
+    /// For a tab whose reader holds `revision`: when nothing new waits to be read, keeps
     /// `wake` to run once at the shell's next output and returns true, so the reader can stop
     /// reading until then.
     pub fn rest(&self, tab: &str, revision: u64, wake: impl FnOnce() + Send + 'static) -> bool {

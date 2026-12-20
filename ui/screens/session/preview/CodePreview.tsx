@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { highlightLines, type ThemedToken } from "../../../shared/codeHighlight";
 import * as css from "./CodePreview.css";
 
@@ -24,9 +24,10 @@ export function CodePreview(props: {
 }) {
   const [tokens, setTokens] = createSignal<ThemedToken[][] | null>(null);
   const isDiff = () => props.diffLines !== undefined;
-  const rawLines = () => (isDiff() ? props.diffLines!.map(d => d.text) : (props.lines ?? []));
+  // The text to highlight, as one string: a memo, so new line arrays with the same text never re-highlight.
+  const source = createMemo(() => (isDiff() ? props.diffLines!.map(d => d.text) : (props.lines ?? [])).join("\n"));
 
-  createEffect(() => [props.path, rawLines().join("\n")] as const, ([path, joined]) => {
+  createEffect(() => [props.path, source()] as const, ([path, joined]) => {
     if (!joined) {
       setTokens(() => null);
       return;

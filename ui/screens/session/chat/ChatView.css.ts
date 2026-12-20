@@ -28,7 +28,6 @@ export const feed = style({
   scrollbarGutter: "stable",
   flex: 1,
   minHeight: 0,
-  overflowAnchor: "none",
   minWidth: 0,
   overflowX: "clip",
   padding: `${space[2]} max(${space[1]}, (100% - ${container["4xl"]}) / 2) ${space[8]}`,
@@ -95,7 +94,17 @@ export const bar = style({
 });
 globalStyle(`${bar} strong`, { color: color.text, fontSize: font.size.sm, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 /** One turn: a prompt and everything the agent did for it. */
-export const turn = style({ position: "relative", zIndex: 0, display: "flow-root" });
+/** A turn off screen skips style, layout and paint, standing at the size it last showed: a fold moving,
+ * the split resizing or the drawer coming over the page reflows only the turns in view. Only where the
+ * feed keeps its scroll anchored, so a turn taking its real size as it comes into view moves nothing. */
+export const turn = style({
+  position: "relative",
+  zIndex: 0,
+  display: "flow-root",
+  "@supports": {
+    "(overflow-anchor: auto)": { contentVisibility: "auto", containIntrinsicSize: "auto 320px" },
+  },
+});
 
 const copyFlash = keyframes({
   "0%": { opacity: 0 },

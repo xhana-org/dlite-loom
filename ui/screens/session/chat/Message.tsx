@@ -338,9 +338,12 @@ function Fold(props: {
   copyItem?: CopyItemState | null;
 }) {
   let details!: HTMLDetailsElement;
-  createEffect(() => props.open, () => {
+  // An effect re-runs whenever its source does, equal or not: the memo lets only a real change of the
+  // default stop a fold that is moving.
+  const open = createMemo(() => props.open);
+  createEffect(open, () => {
     if (details) props.release(details);
-  });
+  }, { defer: true });
   onSettled(() => () => props.release(details));
   return <article
     class={css.message}
@@ -350,7 +353,7 @@ function Fold(props: {
     data-copy-block={props.copyItem ? String(props.copyItem.blockId) : undefined}
     data-copy-selected={props.copyItem ? (props.copyItem.selected ? "yes" : "no") : undefined}
   >
-    <details ref={details} open={props.open}>
+    <details ref={details} open={open()}>
       <summary>{props.summary as never}</summary>
       <div class={css.children}>{props.children as never}</div>
     </details>

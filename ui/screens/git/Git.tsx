@@ -4,7 +4,7 @@ import GitBranch from "@lucide/solid/icons/git-branch";
 import GitBranchPlus from "@lucide/solid/icons/git-branch-plus";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createProjection, createSignal, onSettled, Show } from "solid-js";
 import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { can } from "../../services/host";
 import {
@@ -26,7 +26,11 @@ const EMPTY:GitOverview = {
 /** Local git of the workspace picked in the sidebar: the user switches or creates the working
  * branch and picks the base the stack is measured against. */
 export function Git(props:{active:boolean; folder:string|null}) {
-  const [overview,setOverview] = createSignal<GitOverview|null>(null);
+  // Every read brings the whole overview; `held` takes it in field by field, so a poll that read the same
+  // repository state notifies nothing and a change redraws only what changed.
+  const [read,setOverview] = createSignal<GitOverview|null>(null);
+  const held = createProjection(()=>({ overview:read() }), { overview:null } as { overview:GitOverview|null }, { key:null });
+  const overview = () => held.overview;
   const [revision,setRevision] = createSignal(0);
   const [problem,setProblem] = createSignal<GitProblem|null>(null);
   const [busy,setBusy] = createSignal(false);
@@ -62,9 +66,8 @@ export function Git(props:{active:boolean; folder:string|null}) {
   const rootName = () => root().split(/[\\/]/).filter(Boolean).pop() ?? "";
   const manage = () => can("manage");
 
-  /** A poll that read the same repository state changes nothing on screen. */
   function show(next:GitOverview|null) {
-    if(JSON.stringify(next)!==JSON.stringify(overview()))setOverview(()=>next);
+    setOverview(()=>next);
     setRevision(n=>n+1);
   }
   /** Runs one git request at a time; a refusal shows git's message and keeps the last stack. */
@@ -96,7 +99,9 @@ export function Git(props:{active:boolean; folder:string|null}) {
     return ()=>clearInterval(clock);
   });
   // The sidebar's workspace (or its folder) changing shows that folder's repository.
-  createEffect(()=>[props.active, props.folder] as const, ([active])=>{
+  // A memo: the sidebar's other changes hand the same folder again, and an effect re-runs on every hand-over.
+  const folder = createMemo(()=>props.folder);
+  createEffect(()=>[props.active, folder()] as const, ([active])=>{
     if(active)void refresh();
   });
 
