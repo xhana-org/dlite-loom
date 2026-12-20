@@ -23,12 +23,12 @@ test("sidebar role swipes return after two seconds or a reverse swipe, without c
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const preview = createRoot(dispose => {
     t.after(dispose);
-    return createRolePreview();
+    return createRolePreview(180);
   });
   const parent = { id: "agent" }, worker = { id: "worker", parent: parent.id };
   const touch = x => ({ touches: [{ identifier: 1, clientX: x, clientY: 0 }], timeStamp: 0 });
   function swipe(tab, x, type = "touchend") {
-    const drag = preview.swipe(touch(0), tab, () => {});
+    const drag = preview.swipe(touch(0), tab, 48, () => {});
     drag.move(touch(x));
     const handled = drag.end({ type, timeStamp: 100 });
     flush();
@@ -41,6 +41,32 @@ test("sidebar role swipes return after two seconds or a reverse swipe, without c
   assert.equal(preview.visible(parent), true);
   assert.equal(preview.visible(worker), true);
   t.mock.timers.tick(1999);
+  flush();
+  assert.equal(preview.visible(worker), true);
+  t.mock.timers.tick(1);
+  flush();
+  assert.equal(preview.visible(worker), false);
+  const offsets = [];
+  const pull = preview.swipe(touch(0), parent, 100, progress => offsets.push(progress));
+  for (const x of [37, 87, 52, 130]) pull.move(touch(x));
+  flush();
+  assert.deepEqual(offsets, [0.25, 0.75, 0.4, 1]);
+  assert.equal(preview.dragging(parent), true);
+  assert.equal(preview.dragging(worker), true);
+  t.mock.timers.tick(3000);
+  flush();
+  assert.equal(preview.dragging(worker), true);
+  pull.move(touch(32));
+  pull.end({ type: "touchend", timeStamp: 150 });
+  flush();
+  assert.equal(preview.dragging(parent), false);
+  assert.equal(preview.visible(worker), false);
+
+  const partial = preview.swipe(touch(0), worker, 100, () => {});
+  partial.move(touch(82));
+  partial.end({ type: "touchend", timeStamp: 150 });
+  flush();
+  t.mock.timers.tick(2179);
   flush();
   assert.equal(preview.visible(worker), true);
   t.mock.timers.tick(1);

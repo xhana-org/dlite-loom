@@ -1,39 +1,53 @@
 import { createEffect, createSignal } from "solid-js";
 import type { Tab } from "../../services/workspaces";
-import { followHorizontalDrag } from "../../shared/interactions/horizontalPull.ts";
+import { followHorizontalDrag, settlesOpen } from "../../shared/interactions/horizontalPull.ts";
 
 /** A parent reveals its own identity and those of its direct workers. */
 export function showsIdentity(tab: Tab, target: string | null) {
   return target !== null && (tab.id === target || tab.parent === target);
 }
 
-export function createRolePreview() {
+export function createRolePreview(transitionMs: number) {
   const [hovered, hover] = createSignal<string | null>(null);
-  const [peeked, peek] = createSignal<string | null>(null);
-  createEffect(peeked, id => {
-    if (!id) return;
-    const timer = setTimeout(() => peek(() => null), 2000);
+  const [dragging, setDragging] = createSignal<string | null>(null);
+  const [peeked, peek] = createSignal<{ id: string; settling: boolean } | null>(null);
+  createEffect(peeked, open => {
+    if (!open) return;
+    const timer = setTimeout(() => peek(() => null), 2000 + (open.settling ? transitionMs : 0));
     return () => clearTimeout(timer);
   });
 
-  function swipe(start: TouchEvent, tab: Tab, consume: () => void) {
-    const restoring = showsIdentity(tab, peeked());
+  /** Drag the two labels as a single strip. Workers follow the parent's fraction of travel. */
+  function swipe(start: TouchEvent, tab: Tab, width: number, paint: (progress: number) => void) {
+    const open = peeked()?.id ?? null;
+    const restoring = showsIdentity(tab, open);
+    const target = restoring ? open! : tab.id;
     const direction = restoring ? -1 : 1;
-    let crossed = false;
+    const origin = restoring ? 1 : 0;
+    let progress = origin, active = false, released = false;
     const drag = followHorizontalDrag(start, direction, {
       move(offset) {
-        consume();
-        crossed = offset * direction >= 0;
+        if (!active) {
+          active = true;
+          peek(() => null);
+          setDragging(() => target);
+        }
+        progress = Math.max(0, Math.min(1, origin + offset / Math.max(1, width)));
+        paint(progress);
       },
-      release() {},
+      release(speed) {
+        setDragging(() => null);
+        if (released ? settlesOpen(progress, speed) : restoring) {
+          peek(() => ({ id: target, settling: progress < 1 }));
+        }
+      },
     });
     return {
       restoring,
       move: drag.move,
       end(e: TouchEvent) {
-        const handled = drag.end(e);
-        if (handled && crossed && e.type === "touchend") peek(() => restoring ? null : tab.id);
-        return handled;
+        released = e.type === "touchend";
+        return drag.end(e);
       },
     };
   }
@@ -42,6 +56,7 @@ export function createRolePreview() {
     swipe,
     hover: (id: string | null) => hover(() => id),
     dismiss: () => peek(() => null),
-    visible: (tab: Tab) => showsIdentity(tab, hovered() ?? peeked()),
+    dragging: (tab: Tab) => showsIdentity(tab, dragging()),
+    visible: (tab: Tab) => showsIdentity(tab, hovered() ?? peeked()?.id ?? null),
   };
 }

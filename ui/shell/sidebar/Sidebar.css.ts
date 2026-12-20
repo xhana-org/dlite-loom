@@ -285,10 +285,11 @@ export const labelClip = style({
 // Keep the hover target at the title's original width while the text slides away.
 export const labelHit = style({
   gridArea: "1 / 1",
-  justifySelf: "start",
+  justifySelf: "stretch",
   maxWidth: "100%",
   minWidth: 0,
   overflow: "clip",
+  "@media": { [responsive.finePointer]: { justifySelf: "start" } },
 });
 export const labelText = style({
   display: "block",
@@ -301,13 +302,22 @@ export const roleText = style([labelText, {
   gridArea: "1 / 1",
   pointerEvents: "none",
 }]);
-globalStyle(`${labelClip}:not([data-preview]) > ${roleText}`, {
+globalStyle(`${labelClip}:not([data-preview], [data-sliding]) > ${roleText}`, {
   transform: "translateX(-100%)",
   "@media": { [responsive.finePointer]: { transform: "translateY(-100%)" } },
 });
-globalStyle(`${labelClip}[data-preview] ${labelHit} > ${labelText}`, {
+globalStyle(`${labelClip}[data-preview]:not([data-sliding]) ${labelHit} > ${labelText}`, {
   transform: "translateX(100%)",
   "@media": { [responsive.finePointer]: { transform: "translateY(100%)" } },
+});
+globalStyle(`${labelClip}[data-sliding] > ${labelHit}`, { justifySelf: "stretch" });
+globalStyle(`${labelClip}[data-sliding] ${labelHit} > ${labelText}`, {
+  transform: "translateX(var(--sidebar-role-drag))",
+  transition: "none",
+});
+globalStyle(`${labelClip}[data-sliding] > ${roleText}`, {
+  transform: "translateX(calc(var(--sidebar-role-drag) - 100%))",
+  transition: "none",
 });
 
 export const label = style({});

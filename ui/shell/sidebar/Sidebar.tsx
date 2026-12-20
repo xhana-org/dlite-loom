@@ -8,6 +8,8 @@ import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
 import type { Layout, Tab, TabKind } from "../../services/workspaces";
 import { createRolePreview } from "./rolePreview";
+import { animation } from "../../shared/tokens/theme.css";
+import { responsive } from "../../shared/tokens/responsive";
 import { openMenu } from "../../shared/interactions/contextMenu";
 import { postNotice } from "../../shared/interactions/notices";
 import { shellNotices } from "../notices";
@@ -108,7 +110,7 @@ export function Sidebar(props:{
     props.openTab(tab);
   }
   const [revealed, setRevealed] = createSignal<string|null>(null);
-  const roles = createRolePreview();
+  const roles = createRolePreview(matchMedia(responsive.reducedMotion).matches ? 0 : animation.enter.duration);
   // Only newly mounted rows share a stagger, including workers deep in the list.
   let revealIndex = 0;
   function staggerRow(el:HTMLLIElement) {
@@ -133,15 +135,18 @@ export function Sidebar(props:{
     handled = true;
     rowMenu(e.clientX,e.clientY,kind,id);
   }
-  function beginSwipe(e: TouchEvent, item: Tab, track: HTMLElement, actions: HTMLElement, canPeek: boolean) {
+  function beginSwipe(e: TouchEvent, item: Tab, track: HTMLElement, actions: HTMLElement, label: HTMLElement | null) {
     endSwipe(e);
     if (e.touches.length !== 1 || (e.target as Element).closest("button[aria-label]")) return;
     const tab = item.id;
     const open = revealed() === tab;
-    if (!open && canPeek) {
-      const preview = roles.swipe(e, item, () => {
-        handled = true;
-        setRevealed(() => null);
+    if (!open && label) {
+      const preview = roles.swipe(e, item, label.clientWidth, progress => {
+        if (!handled) {
+          handled = true;
+          setRevealed(() => null);
+        }
+        aside.style.setProperty("--sidebar-role-drag", `${progress * 100}%`);
       });
       swipes.push(preview);
       if (preview.restoring) return;
@@ -303,7 +308,7 @@ export function Sidebar(props:{
                 const canPeek = () => !!title() || children().some(child => !!agents.title(child.id));
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 const open = () => revealed() === t().id;
-                let track!: HTMLDivElement, actions!: HTMLDivElement;
+                let track!: HTMLDivElement, actions!: HTMLDivElement, label!: HTMLSpanElement;
                 return <li ref={staggerRow} class={css.row} data-kind={t().parent ? "worker" : "tab"}
                   data-drag-id={t().id} data-parent-id={t().parent ?? ""} data-gesture=""
                   data-shown={shown() ? "" : undefined}
@@ -313,7 +318,7 @@ export function Sidebar(props:{
                     handled = false;
                     beginDrag(e, { kind: tab.parent ? "worker" : "tab", id: tab.id }, "tab");
                   }}
-                  onTouchStart={e => beginSwipe(e, t(), track, actions, canPeek())}
+                  onTouchStart={e => beginSwipe(e, t(), track, actions, canPeek() ? label : null)}
                   onTouchMove={e => { for (const swipe of swipes) swipe.move(e); }}
                   onTouchEnd={endSwipe} onTouchCancel={endSwipe}
                   onContextMenu={e => contextMenu(e,"tab",t().id)}
@@ -344,7 +349,8 @@ export function Sidebar(props:{
                           </Show>
                         </span>
                         <button class={css.label} aria-current={shown() ? "true" : undefined}>
-                          <span class={css.labelClip} data-preview={title() && preview() ? "" : undefined}>
+                          <span ref={label} class={css.labelClip} data-preview={title() && preview() ? "" : undefined}
+                            data-sliding={title() && roles.dragging(t()) ? "" : undefined}>
                             <span class={css.labelHit}
                               onPointerEnter={e => { if (e.pointerType === "mouse" && canPeek()) roles.hover(t().id); }}
                               onPointerLeave={e => { if (e.pointerType === "mouse") roles.hover(null); }}>
