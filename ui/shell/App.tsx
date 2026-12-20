@@ -2,6 +2,7 @@ import { createEffect, createSignal, lazy, Loading, Match, Show, Switch } from "
 import { PrismLoader } from "../shared/components/PrismLoader";
 import { PullRefresh } from "../shared/components/PullRefresh";
 import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pullRefresh";
+import { splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import { currentStatus, hostStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
 import { Pairing } from "../screens/devicePairing/Pairing";
@@ -9,9 +10,16 @@ import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
 import * as css from "./App.css";
 
+const [shellReady, setShellReady] = createSignal(false);
 // The main shell loads only once the host has let this page in: its screens call the host as they
 // start, which a device that is not paired yet may not do. It mounts with the host's settings in.
-const MainShell = lazy(() => Promise.all([import("./MainShell"), startSettings()]).then(([shell]) => shell), { export: "MainShell" });
+const MainShell = lazy(
+  () => Promise.all([import("./MainShell"), startSettings()]).then(([shell]) => {
+    setShellReady(() => true);
+    return shell;
+  }),
+  { export: "MainShell" },
+);
 
 /** Brief drops reconnect silently without flashing an overlay. */
 const RECONNECT_OVERLAY_DELAY_MS = 600;
@@ -70,6 +78,12 @@ export function App() {
   const offlineRetryable = () => link() === "offline" && !needLink();
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
+  // Keep the browser status bar color aligned: full black on splash, app surface once MainShell enters.
+  createEffect(() => entered() && shellReady(), (inShell) => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = inShell ? startupBackground : splashBackground;
+  });
+
   // When offline (before or after entering), pulling down from the top retries the host connection.
   createEffect(offlineRetryable, (active) => {
     if (!active) return;
@@ -83,7 +97,9 @@ export function App() {
       <Switch>
         <Match when={entered()}>
           <Loading fallback={<Splash />}>
-            <MainShell/>
+            <div class={css.shellStage}>
+              <MainShell/>
+            </div>
           </Loading>
         </Match>
         <Match when={link() === "pairing" || link() === "revoked"}>

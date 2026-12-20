@@ -40,18 +40,21 @@ export const led = style({
 
 export const viewport = style({
   minWidth: 0,
-  overflow: "clip",
-  "@media": { [responsive.reducedMotion]: { overflowX: "auto" } },
+  overflowX: "auto",
+  overflowY: "hidden",
+  scrollbarWidth: "none",
+  overscrollBehaviorX: "contain",
+  whiteSpace: "nowrap",
+  textOverflow: "ellipsis",
+  selectors: {
+    "&[data-gesture]": { cursor: "grab", userSelect: "none", touchAction: "pan-y pinch-zoom" },
+    "&[data-gesture]:active": { cursor: "grabbing" },
+    "&[data-scrolled]": { textOverflow: "clip" },
+  },
 });
 
-export const line = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[2],
-  width: "max-content",
-  whiteSpace: "nowrap",
-});
-globalStyle(`${line} strong`, {
+globalStyle(`${viewport} strong + span`, { marginInlineStart: space[2] });
+globalStyle(`${viewport} strong`, {
   color: color.text,
   fontSize: font.size.base,
   "@media": { [responsive.compact]: { fontSize: font.size.sm } },

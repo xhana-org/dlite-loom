@@ -3,10 +3,10 @@ import solid from "@solidjs/vite-plugin";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
 import manifest from "./ui/shell/manifest.json" with { type: "json" };
-import { startupBackground } from "./ui/shared/tokens/startup.ts";
+import { splashBackground } from "./ui/shared/tokens/startup.ts";
 
 const manifestSource = JSON.stringify({
-  ...manifest, background_color: startupBackground, theme_color: startupBackground,
+  ...manifest, background_color: splashBackground, theme_color: splashBackground,
 });
 
 const host = process.env.TAURI_DEV_HOST;
@@ -45,7 +45,7 @@ export default defineConfig({
   },
   plugins: [solid(), vanillaExtractPlugin(), {
     name: "loom-app-colors",
-    transformIndexHtml: html => html.replaceAll("%LOOM_BACKGROUND%", startupBackground),
+    transformIndexHtml: html => html.replaceAll("%LOOM_BACKGROUND%", splashBackground),
     configureServer(server) {
       server.middlewares.use("/manifest.webmanifest", (_, res) => {
         res.setHeader("Content-Type", "application/manifest+json");

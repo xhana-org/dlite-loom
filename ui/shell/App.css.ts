@@ -1,5 +1,6 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import logo from "../shared/dlite-loom.png";
+import { splashBackground } from "../shared/tokens/startup";
 import { neutral, vars } from "../shared/tokens/theme.css";
 
 const { stroke, zIndex, color, font, motion, space, radius } = vars;
@@ -24,14 +25,27 @@ const logoEnter = keyframes({
 
 export const root = style({
   height: "100%",
-  background: color.bg,
+  background: splashBackground,
   color: color.text,
   fontFamily: font.family.ui,
   fontSize: font.size.sm,
 });
 
+/** Fades the app surface (#1F1D1D) cleanly over the full-black splash on entry. */
+export const shellStage = style({
+  height: "100%",
+  background: color.bg,
+  animation: `${fadeIn} 280ms ${motion.ease.out}`,
+  "@media": {
+    "(prefers-reduced-motion: reduce)": {
+      animation: "none",
+    },
+  },
+});
+
 export const splash = style({
   height: "100%",
+  background: splashBackground,
   display: "grid",
   placeItems: "center",
   userSelect: "none",
