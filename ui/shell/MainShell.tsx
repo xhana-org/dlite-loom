@@ -46,6 +46,15 @@ export function MainShell() {
   const [mobile, setMobile] = createSignal(compact.matches);
   const [drawer, setDrawer] = createSignal(false);
   const dismiss = () => setDrawer(() => false);
+  // The page behind goes inert once the drawer has slid open, and wakes once it has slid shut: flipping
+  // `inert` restyles the whole page, so it never lands in the frame a slide starts.
+  const [behind, setBehind] = createSignal(false);
+  createEffect(drawer, open => {
+    let current = true;
+    const slides = document.getElementById("workspace-list")?.getAnimations() ?? [];
+    void Promise.allSettled(slides.map(slide => slide.finished)).then(() => { if (current) setBehind(() => open); });
+    return () => { current = false; };
+  });
 
   // A finger holds the drawer, out of the chat page or back from the open drawer; `--pull` is how far, 0–1 of its width.
   // It is written on the two things that move, never on a box above the page: a custom property inherits, so on an
@@ -360,7 +369,7 @@ export function MainShell() {
           </> : undefined}
           activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
       </Show>
-      <div inert={drawer()} class={css.scroll}>
+      <div inert={behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
           <For each={opened()}>{tab =>
             <div hidden={tab !== shownTab()} class={css.tabPane}>
