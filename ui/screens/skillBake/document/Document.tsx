@@ -108,7 +108,7 @@ function Editor() {
     const loom = w.capture();
     if (!at(loom, id)) return;
     try {
-      const next = await bake(loom, id);
+      const next = await bake(w.presetKey(), loom, id);
       if (ticket !== revision || w.page?.path !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));

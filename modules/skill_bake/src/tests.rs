@@ -492,6 +492,10 @@ fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated
 
     assert_eq!(save(&looms, &project("안녕", "Hello")), Vec::<String>::new());
     assert!(read(&looms).contains("Hello"));
+    // The editor previews unsaved edits as seats will read them.
+    let preview = |p: &Loom| looms.preview("p", p, "roles.lead").unwrap().text;
+    assert!(preview(&project("안녕하세요", "Hello")).contains("안녕하세요"));
+    assert!(preview(&project("안녕하세요", "Hi there")).contains("Hi there"));
     // The text moves on: it bakes in place of the English, and says so, save after save.
     for _ in 0..2 {
         assert_eq!(save(&looms, &project("안녕하세요", "Hello")), ["roles.lead"]);

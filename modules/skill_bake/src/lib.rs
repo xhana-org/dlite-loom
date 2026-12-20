@@ -35,7 +35,7 @@ pub fn default_preset(lang: &str) -> &'static str {
 
 /// The document of node `path`, with the items each auto slot holds, the issues found on the way and
 /// the command seats read it by, when some role's seats read it.
-pub fn bake(loom: &Loom, path: &str) -> Output {
+pub(crate) fn bake(loom: &Loom, path: &str) -> Output {
     Output { read: serve::read_command(loom, path), ..bake_node(loom, path) }
 }
 

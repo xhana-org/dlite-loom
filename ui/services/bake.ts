@@ -97,7 +97,8 @@ export type BlockTemplates = {
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
-export const bake = (loom: Loom, path: string) => call<Result>("bake", { loom, path });
+/** Node `path` of unsaved loom `key` as seats would read it once saved. */
+export const bake = (key: string, loom: Loom, path: string) => call<Result>("bake", { key, loom, path });
 
 /** A model a role prefers: its key, and the note as it bakes. */
 export type RoleModel = { key: string; when?: string };

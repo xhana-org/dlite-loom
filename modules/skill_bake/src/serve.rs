@@ -8,7 +8,8 @@ use crate::model::{Kind, Loom, Node, Words};
 use crate::project_file::Invalid;
 use crate::slots::attached;
 use crate::wiring::{LoomWiring, wiring};
-use crate::{bake_node, default_preset, graph_rules};
+use crate::output::Output;
+use crate::{bake, bake_node, default_preset, graph_rules};
 use loom_contract::head::READ;
 use loom_contract::SeatLoom;
 use loom_storage_io::Revision;
@@ -136,6 +137,14 @@ impl ServedLooms {
     /// Loom `key`'s English with the texts each was translated from: as kept, else as `now` holds them.
     fn matched(&self, key: &str, now: &Loom) -> Result<Matched, &'static str> {
         Ok((self.files.read_matched)(key)?.unwrap_or_else(|| now.matched(&Matched::new())))
+    }
+
+    /// Node `path` of `data`, unsaved edits of loom `key`, as seats would read it once saved: words
+    /// whose text moved past their English bake from the text.
+    pub fn preview(&self, key: &str, data: &Loom, path: &str) -> Result<Output, &'static str> {
+        let mut read = data.clone();
+        read.drop_moved(&data.matched(&self.matched(key, data)?));
+        Ok(bake(&read, path))
     }
 
     /// `data` as seats of loom `key` read it, baked, when it passes.

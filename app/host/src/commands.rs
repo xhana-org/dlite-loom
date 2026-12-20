@@ -87,6 +87,7 @@ struct SavePreset {
 
 #[derive(Deserialize)]
 struct Bake {
+    key: String,
     loom: skill_bake::Loom,
     path: String,
 }
@@ -458,7 +459,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "fixed_docs" => ok(core.looms.fixed_docs()),
         "bake" => {
             let a: Bake = args(a)?;
-            ok(skill_bake::bake(&a.loom, &a.path))
+            done(core.looms.preview(&a.key, &a.loom, &a.path))
         }
         "chat_roles" => ok(core.agents.chat_roles(&args::<LayoutKey>(a)?.key)),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
