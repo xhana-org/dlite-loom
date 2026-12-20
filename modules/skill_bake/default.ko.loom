@@ -1,97 +1,51 @@
-version: 8
+version: 9
 serial: 0
 definitions:
 - id: "entry"
   kind: "Entry"
-  name:
-    text: "기본 파이프라인"
-    en: "Default pipeline"
   x: 160
   "y": 0
-- id: "lead"
+- id: "orchestrator"
   kind: "Role"
-  name:
-    text: "오케스트레이터"
-    en: "Orchestrator"
   x: 0
   "y": 184
+  stacked:
+  - id: "delegate"
+    kind: "Skill"
+  - id: "manage"
+    kind: "Skill"
+  - id: "command"
+    kind: "Command"
 - id: "worker"
   kind: "Role"
-  name:
-    text: "워커"
-    en: "Worker"
   x: 320
   "y": 184
-- id: "delegate"
-  kind: "Skill"
-  name:
-    text: "작업 위임"
-    en: "Delegate work"
-- id: "manage"
-  kind: "Skill"
-  name:
-    text: "작업 관리"
-    en: "Manage work"
-- id: "ask"
-  kind: "Skill"
-  name:
-    text: "질문하기"
-    en: "Ask"
-- id: "report"
-  kind: "Skill"
-  name:
-    text: "결과 보고"
-    en: "Report"
-- id: "sharedskill"
-  kind: "SharedSkill"
-  name:
-    text: "공용 스킬"
-    en: "Shared skills"
-- id: "models"
-  kind: "Model"
-  name:
-    text: "모델"
-    en: "Models"
-edges:
-  links:
-  - id: "entry-lead"
-    from: "entry"
-    to: "lead"
-    sourcePort: 6
-    targetPort: 1
-  - id: "entry-worker"
-    from: "entry"
-    to: "worker"
-    sourcePort: 8
-    targetPort: 1
-  - id: "lead-worker"
-    from: "lead"
-    to: "worker"
   stacked:
-    lead:
-    - "delegate"
-    - "manage"
-    - sharedskill:
-      - "open"
-      - "request"
-      - "respond"
-      - "peers"
-      - "askuser"
-      - "compact"
-      - "resume"
-    worker:
-    - "ask"
-    - "report"
-    - sharedskill:
-      - "request"
-      - "respond"
-    - "models"
+  - id: "ask"
+    kind: "Skill"
+  - id: "report"
+    kind: "Skill"
+  - id: "command_1"
+    kind: "Command"
+  - id: "model"
+    kind: "Model"
+edges:
+- from: "entry"
+  to: "orchestrator"
+  sourcePort: 6
+  targetPort: 1
+- from: "entry"
+  to: "worker"
+  sourcePort: 8
+  targetPort: 1
+- from: "orchestrator"
+  to: "worker"
 nodes:
   entry:
     blocks:
-    - kind: "text"
-      id: "rules"
-      heading: "rules"
+    - title:
+        text: "규칙"
+        en: "Rules"
       body:
         text: |
           - 현재 맡은 역할의 문서를 읽고 필요한 스킬을 숙지한다.
@@ -103,27 +57,34 @@ nodes:
           - Use the agent's own tools for local work.
           - Run scripts only; do not read what is inside them.
           - When a command or script fails, report the error instead of retrying.
-    - kind: "auto"
-      id: "references"
-      slot: "references"
-      heading: "references"
-    - kind: "auto"
-      id: "communication"
-      slot: "communication"
-      heading: "communication"
-    - kind: "auto"
-      id: "instructions"
-      slot: "instructions"
-      heading: "instructions"
-  lead:
-    key: "orchestrator"
+    - slot: "references"
+      title:
+        text: "참조 문서"
+        en: "References"
+    - slot: "commands"
+      title:
+        text: "사용 가능한 xhana CLI 명령"
+        en: "Available xhana CLI commands"
+    - slot: "scripts"
+      title:
+        text: "사용 가능한 사용자 스크립트"
+        en: "Available custom scripts"
+    - slot: "communication"
+      title:
+        text: "통신"
+        en: "Communication"
+    - slot: "instructions"
+      title:
+        text: "지시 사항"
+        en: "Instructions"
+  orchestrator:
     description:
       text: "작업을 위임하고 질문에 답변합니다."
       en: "Delegates work and answers questions."
     blocks:
-    - kind: "text"
-      id: "role"
-      heading: "role"
+    - title:
+        text: "역할"
+        en: "Role"
       body:
         text: |
           사용자의 요청을 수행하고 방향이 흐트러지지 않도록 최종 결과까지 이끈다.
@@ -131,9 +92,9 @@ nodes:
         en: |
           Carry out the user's request and lead it to the final result without losing direction.
           You are not a relay of reports or a yes-man: you lead the agent team, discuss actively and set the direction so the result gets better.
-    - kind: "text"
-      id: "rules"
-      heading: "rules"
+    - title:
+        text: "규칙"
+        en: "Rules"
       body:
         text: |
           - 조회, 작업 명세 작성, 브랜치 병합, 가끔 필요한 핵심 기록 반영을 제외하면 실제 작업을 직접 수행하지 않는다.
@@ -169,47 +130,142 @@ nodes:
           - Continuing a session means giving follow-up work to the same worker for continuity, instead of starting a new session.
           - When a shared mathematical model or a meta principle changes, suggest to the user an independent cross-check by Claude and Codex.
           - Do not spend advanced reasoning on simple work or force a heavy review loop on every task; weigh the cost and complexity of the orchestration itself too.
-    - kind: "auto"
-      id: "skills"
-      slot: "references"
-      heading: "skills"
-    - kind: "auto"
-      id: "communication"
-      slot: "communication"
-      heading: "communication"
-    - kind: "auto"
-      id: "models"
-      slot: "models"
-      heading: "models"
+    - slot: "references"
+      title:
+        text: "사용 가능한 스킬"
+        en: "Available skills"
+    - slot: "commands"
+      title:
+        text: "사용 가능한 xhana CLI 명령"
+        en: "Available xhana CLI commands"
+    - slot: "scripts"
+      title:
+        text: "사용 가능한 사용자 스크립트"
+        en: "Available custom scripts"
+    - slot: "communication"
+      title:
+        text: "통신"
+        en: "Communication"
+    - slot: "models"
+      title:
+        text: "모델 규칙"
+        en: "Model rules"
       description:
         text: "역할에 작업을 배정할 때는 사용자가 관찰한 강점을 바탕으로 아래 기준에 따라 모델을 추천한다. 최종 지시는 사용자가 내리고 오케스트레이터는 추천만 한다."
         en: "When assigning work to a role, recommend a model by the criteria below, based on the strengths the user has seen. The user gives the final call; the orchestrator only recommends."
-    - kind: "auto"
-      id: "instructions"
-      slot: "instructions"
-      heading: "instructions"
+    - slot: "instructions"
+      title:
+        text: "지시 사항"
+        en: "Instructions"
     stack:
-    - id: "lead-lang"
-      kind: "MessageLang"
+    - kind: "MessageLang"
       value: "English"
     notifyDone: true
+  delegate:
+    description:
+      text: "워커를 열고 작업을 보낼 때 읽습니다."
+      en: "Read when opening a worker and sending it work."
+    blocks:
+    - title:
+        text: "작업 명세 형식"
+        en: "Task spec format"
+      body:
+        text: |
+          ```markdown
+          task: <작업 목적과 이유>
+          scope: <작업 범위>
+          constraints: <제약 사항 및 요구 조건>
+          expected: <기대 결과 및 완료 조건>
+          ```
+        en: |
+          ```markdown
+          task: <goal of the work and why>
+          scope: <scope of the work>
+          constraints: <constraints and requirements>
+          expected: <expected result and when it is done>
+          ```
+    - title:
+        text: "규칙"
+        en: "Rules"
+      body:
+        text: |
+          - `xhana open`으로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
+          - 명세에는 작업 내용만 적고, 스킬 문서의 규칙을 반복하거나 덮어쓰지 않는다.
+          - 사용자가 승인한 모델과 추론 강도를 사용한다.
+          - 병렬 작업이면 워커마다 브랜치를 따로 줄지 사용자에게 먼저 묻고, 승인되면 각 워커를 `--branch`로 연다.
+          - 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
+        en: |
+          - Open the worker with `xhana open`, then send the spec with `xhana request`.
+          - Put only the work in the spec; do not repeat or override the rules of skill documents.
+          - Use the model and reasoning effort the user approved.
+          - For parallel work, first ask the user whether to give each worker its own branch; once approved, open each with `--branch`.
+          - After sending, end your turn instead of waiting; the report arrives as a new message.
+    - slot: "references"
+      title:
+        text: "참조 문서"
+        en: "References"
+    - slot: "scripts"
+      title:
+        text: "사용 가능한 사용자 스크립트"
+        en: "Available custom scripts"
+    - slot: "instructions"
+      title:
+        text: "지시 사항"
+        en: "Instructions"
+  manage:
+    description:
+      text: "워커 상태를 보거나, 질문에 답하거나, 워커를 정리할 때 읽습니다."
+      en: "Read when checking workers, answering their questions or closing them."
+    blocks:
+    - title:
+        text: "규칙"
+        en: "Rules"
+      body:
+        text: |
+          - 워커 정리는 사용자가 요청할 때만 한다.
+          - 이미 정리된 워커에서 온 메시지는 무시한다.
+          - 워커는 그 브랜치를 병합한 뒤에만 정리한다. 워크트리는 사용자가 Git 화면에서 지운다.
+        en: |
+          - Close a worker only when the user asks.
+          - Ignore messages from a worker that is already closed.
+          - Close a worker only after its branch is merged; the user removes its worktree in the Git screen.
+    - slot: "references"
+      title:
+        text: "참조 문서"
+        en: "References"
+    - slot: "scripts"
+      title:
+        text: "사용 가능한 사용자 스크립트"
+        en: "Available custom scripts"
+    - slot: "instructions"
+      title:
+        text: "지시 사항"
+        en: "Instructions"
+  command:
+    picks:
+    - "open"
+    - "request"
+    - "respond"
+    - "peers"
+    - "askuser"
+    - "compact"
+    - "resume"
   worker:
-    key: "worker"
     description:
       text: "위임받은 작업을 완료하고 결과를 보고합니다."
       en: "Completes delegated work and reports the result."
     blocks:
-    - kind: "text"
-      id: "role"
-      heading: "role"
+    - title:
+        text: "역할"
+        en: "Role"
       body:
         text: |
           오케스트레이터가 위임한 작업을 수행하고 결과를 보고한다.
         en: |
           Do the work the orchestrator delegated and report the result.
-    - kind: "text"
-      id: "rules"
-      heading: "rules"
+    - title:
+        text: "규칙"
+        en: "Rules"
       body:
         text: |
           - 질문할 때도 보고 언어를 사용한다.
@@ -227,108 +283,41 @@ nodes:
           - When the work is done or has failed, report the result in detail and end your turn.
           - Only when a record is truly needed or an existing document is out of date, write into that existing project document at most 5 lines of facts you found or built (tables aside) and 1 line of assessment or proposal. Make no separate working documents; details go in the report.
           - When you get follow-up work, keep the worker role and carry on.
-    - kind: "auto"
-      id: "skills"
-      slot: "references"
-      heading: "skills"
-    - kind: "auto"
-      id: "communication"
-      slot: "communication"
-      heading: "communication"
-    - kind: "auto"
-      id: "instructions"
-      slot: "instructions"
-      heading: "instructions"
+    - slot: "references"
+      title:
+        text: "사용 가능한 스킬"
+        en: "Available skills"
+    - slot: "commands"
+      title:
+        text: "사용 가능한 xhana CLI 명령"
+        en: "Available xhana CLI commands"
+    - slot: "scripts"
+      title:
+        text: "사용 가능한 사용자 스크립트"
+        en: "Available custom scripts"
+    - slot: "communication"
+      title:
+        text: "통신"
+        en: "Communication"
+    - slot: "instructions"
+      title:
+        text: "지시 사항"
+        en: "Instructions"
     stack:
-    - id: "worker-lang"
-      kind: "MessageLang"
+    - kind: "MessageLang"
       value: "English"
-    - id: "worker-thinking"
-      kind: "Thinking"
+    - kind: "Thinking"
       value: "English"
-    - id: "worker-format"
-      kind: "MessageFormat"
+    - kind: "MessageFormat"
       value: "md"
-  delegate:
-    description:
-      text: "워커를 열고 작업을 보낼 때 읽습니다."
-      en: "Read when opening a worker and sending it work."
-    blocks:
-    - kind: "text"
-      id: "taskSpec"
-      heading: "taskSpec"
-      body:
-        text: |
-          ```markdown
-          task: <작업 목적과 이유>
-          scope: <작업 범위>
-          constraints: <제약 사항 및 요구 조건>
-          expected: <기대 결과 및 완료 조건>
-          ```
-        en: |
-          ```markdown
-          task: <goal of the work and why>
-          scope: <scope of the work>
-          constraints: <constraints and requirements>
-          expected: <expected result and when it is done>
-          ```
-    - kind: "text"
-      id: "rules"
-      heading: "rules"
-      body:
-        text: |
-          - `xhana open`으로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
-          - 명세에는 작업 내용만 적고, 스킬 문서의 규칙을 반복하거나 덮어쓰지 않는다.
-          - 사용자가 승인한 모델과 추론 강도를 사용한다.
-          - 병렬 작업이면 워커마다 브랜치를 따로 줄지 사용자에게 먼저 묻고, 승인되면 각 워커를 `--branch`로 연다.
-          - 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
-        en: |
-          - Open the worker with `xhana open`, then send the spec with `xhana request`.
-          - Put only the work in the spec; do not repeat or override the rules of skill documents.
-          - Use the model and reasoning effort the user approved.
-          - For parallel work, first ask the user whether to give each worker its own branch; once approved, open each with `--branch`.
-          - After sending, end your turn instead of waiting; the report arrives as a new message.
-    - kind: "auto"
-      id: "references"
-      slot: "references"
-      heading: "references"
-    - kind: "auto"
-      id: "instructions"
-      slot: "instructions"
-      heading: "instructions"
-  manage:
-    description:
-      text: "워커 상태를 보거나, 질문에 답하거나, 워커를 정리할 때 읽습니다."
-      en: "Read when checking workers, answering their questions or closing them."
-    blocks:
-    - kind: "text"
-      id: "rules"
-      heading: "rules"
-      body:
-        text: |
-          - 워커 정리는 사용자가 요청할 때만 한다.
-          - 이미 정리된 워커에서 온 메시지는 무시한다.
-          - 워커는 그 브랜치를 병합한 뒤에만 정리한다. 워크트리는 사용자가 Git 화면에서 지운다.
-        en: |
-          - Close a worker only when the user asks.
-          - Ignore messages from a worker that is already closed.
-          - Close a worker only after its branch is merged; the user removes its worktree in the Git screen.
-    - kind: "auto"
-      id: "references"
-      slot: "references"
-      heading: "references"
-    - kind: "auto"
-      id: "instructions"
-      slot: "instructions"
-      heading: "instructions"
   ask:
     description:
       text: "정보가 부족하면 이 문서대로 요청한 쪽(`Reply to`)에 질문합니다."
       en: "When information is missing, ask the side that asked you (`Reply to`) as this document says."
     blocks:
-    - kind: "text"
-      id: "rules"
-      heading: "rules"
+    - title:
+        text: "규칙"
+        en: "Rules"
       body:
         text: |
           - 작업 명세 머리말의 `Reply to` 주소로 `xhana request`를 보내 질문한다.
@@ -336,22 +325,26 @@ nodes:
         en: |
           - Ask with `xhana request` to the `Reply to` address in the task spec's header.
           - End your turn after asking.
-    - kind: "auto"
-      id: "references"
-      slot: "references"
-      heading: "references"
-    - kind: "auto"
-      id: "instructions"
-      slot: "instructions"
-      heading: "instructions"
+    - slot: "references"
+      title:
+        text: "참조 문서"
+        en: "References"
+    - slot: "scripts"
+      title:
+        text: "사용 가능한 사용자 스크립트"
+        en: "Available custom scripts"
+    - slot: "instructions"
+      title:
+        text: "지시 사항"
+        en: "Instructions"
   report:
     description:
       text: "작업을 마치면 이 문서대로 결과를 요청한 쪽(`Reply to`)에 보냅니다."
       en: "When the work is done, send the result to the side that asked (`Reply to`) as this document says."
     blocks:
-    - kind: "text"
-      id: "report"
-      heading: "report"
+    - title:
+        text: "보고 형식"
+        en: "Report format"
       body:
         text: |
           - 수행한 작업 상세 내용
@@ -363,9 +356,9 @@ nodes:
           - Changes
           - How it was checked, and the result
           - Open issues
-    - kind: "text"
-      id: "rules"
-      heading: "rules"
+    - title:
+        text: "규칙"
+        en: "Rules"
       body:
         text: |
           - 작업 명세 머리말의 `Reply to` 주소로 `xhana respond`를 보내 보고한다.
@@ -381,205 +374,23 @@ nodes:
           - Before reporting, commit to Git only the changes you made.
           - Report once per task.
           - After reporting, answer only "done" instead of summarizing the report.
-    - kind: "auto"
-      id: "references"
-      slot: "references"
-      heading: "references"
-    - kind: "auto"
-      id: "instructions"
-      slot: "instructions"
-      heading: "instructions"
-  sharedskill:
-    docs:
-    - id: "open"
-      name:
-        text: "워커 열기"
-        en: "Open a worker"
-      description:
-        text: "xhana로 워커를 여는 방법입니다."
-        en: "How to open a worker with xhana."
-      blocks:
-      - kind: "text"
-        id: "commands"
-        heading: "commands"
-        body:
-          text: |
-            xhana open <role>
-              --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
-              --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
-            새 워커의 주소를 출력한다. 모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
-          en: |
-            xhana open <role>
-              --model: model key `agent/model/effort`, or `agent/model` for a model with no effort (required)
-              --branch: work in a worktree of this branch beside the repository; made if missing, from HEAD for a new branch
-            Prints the new worker's address. Use only a model key the user gave as the answer to an askuser model question.
-    - id: "request"
-      name:
-        text: "요청 보내기"
-        en: "Send a request"
-      description:
-        text: "xhana로 작업이나 질문을 보내는 방법입니다."
-        en: "How to send work or a question with xhana."
-      blocks:
-      - kind: "text"
-        id: "commands"
-        heading: "commands"
-        body:
-          text: |
-            xhana request <address> [message | -]
-              --file: 작업 명세처럼 함께 보낼 파일 (여러 번 지정 가능)
-            1~3줄짜리 명세는 메시지 자체로 보낸다.
-          en: |
-            xhana request <address> [message | -]
-              --file: a file to send, such as a task spec (repeatable)
-            A spec of 1-3 lines goes as the message itself.
-    - id: "respond"
-      name:
-        text: "응답하기"
-        en: "Respond"
-      description:
-        text: "xhana로 질문에 답하거나 보고를 보내는 방법입니다."
-        en: "How to answer a question or send a report with xhana."
-      blocks:
-      - kind: "text"
-        id: "commands"
-        heading: "commands"
-        body:
-          text: |
-            xhana respond <address> [message | -]
-              --file: 보고서처럼 함께 보낼 파일 (여러 번 지정 가능)
-            <address>는 답하려는 메시지 머리말의 `Reply to`다.
-          en: |
-            xhana respond <address> [message | -]
-              --file: a file to send, such as a report (repeatable)
-            <address> is the `Reply to` in the header of what you answer.
-    - id: "peers"
-      name:
-        text: "워커 살펴보기"
-        en: "Watch workers"
-      description:
-        text: "xhana로 워커 목록을 보고, 작업 내용을 읽고, 워커를 정리하는 방법입니다."
-        en: "How to see, read and close workers with xhana."
-      blocks:
-      - kind: "text"
-        id: "commands"
-        heading: "commands"
-        body:
-          text: |
-            xhana peers
-            워커 목록과 상태를 보여준다. `idle N min`은 마지막 답 이후 지난 시간이다.
-
-            xhana peek <address>
-              -n: 보여줄 줄 수
-            워커가 최근에 한 일을 보여준다.
-
-            xhana close <address>
-            워커를 정리한다.
-          en: |
-            xhana peers
-            Lists workers and their state; `idle N min` is the time since their last answer.
-
-            xhana peek <address>
-              -n: lines to show
-            Shows what the worker did lately.
-
-            xhana close <address>
-            Closes the worker.
-    - id: "askuser"
-      name:
-        text: "사용자에게 묻기"
-        en: "Ask the user"
-      description:
-        text: "xhana로 사용자에게 결정을 묻는 방법입니다."
-        en: "How to put a decision to the user with xhana."
-      blocks:
-      - kind: "text"
-        id: "commands"
-        heading: "commands"
-        body:
-          text: |
-            xhana askuser [json | -]
-            JSON 하나가 질문지 하나다:
-            {"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
-            `title`, `direction`, `suggestions`, `detail`은 생략할 수 있다. 단계는 8개까지, 단계마다 제안은 8개까지다.
-            역할이 쓸 모델을 묻는 단계는 `{"kind": "model", "question": "...", "role": "<역할 키>", "pick": "<추천 모델 키>"}`다. 사용자는 모든 모델 중에서 고르고, 그 단계의 답은 모델 키 하나다.
-            답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
-          en: |
-            xhana askuser [json | -]
-            The JSON is one questionnaire:
-            {"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
-            `title`, `direction`, `suggestions` and `detail` are optional; up to 8 steps, and up to 8 suggestions a step.
-            A step asking which model a role opens on is `{"kind": "model", "question": "...", "role": "<role key>", "pick": "<recommended model key>"}`. The user picks from every model, and that step's answer is one model key.
-            It does not wait: the user's answer comes later as a new message.
-      - kind: "text"
-        id: "rules"
-        heading: "rules"
-        body:
-          text: |
-            - 사용자가 결정해야 할 것만 묻고, 질문마다 자신이 기우는 방향을 `direction`에 적는다.
-            - 물은 뒤에는 다른 작업을 이어 하거나 턴을 종료한다.
-          en: |
-            - Ask only what the user must decide, each with the way you lean in `direction`.
-            - After asking, go on with other work or end your turn.
-    - id: "compact"
-      name:
-        text: "컨텍스트 압축"
-        en: "Compact context"
-      description:
-        text: "워커의 컨텍스트가 over로 표시될 때 사용자 동의를 얻어 압축합니다."
-        en: "When a worker's context shows over, compact it with the user's yes."
-      blocks:
-      - kind: "text"
-        id: "commands"
-        heading: "commands"
-        body:
-          text: |
-            xhana compact <address>
-            그 워커가 지금 하던 일을 마친 뒤 자기 컨텍스트를 압축한다.
-          en: |
-            xhana compact <address>
-            The worker compacts its own context after what it is doing now.
-      - kind: "text"
-        id: "rules"
-        heading: "rules"
-        body:
-          text: |
-            - 압축할 워커와 이유(`xhana peers`의 context 값)를 사용자에게 알리고, 동의를 받은 뒤에만 압축한다.
-            - 압축 뒤 이어서 맡길 작업이 없다면 압축 대신 정리를 제안한다.
-          en: |
-            - Tell the user which worker and why (the context value in `xhana peers`), and compact only with their yes.
-            - When there is no further work for it after compacting, suggest closing it instead.
-    - id: "resume"
-      name:
-        text: "재개 예약"
-        en: "Schedule a resume"
-      description:
-        text: "워커 중단 알림([xhana notice])을 받으면 상태를 확인하고 재개를 예약합니다."
-        en: "When a worker stop notice ([xhana notice]) arrives, check its state and schedule a resume."
-      blocks:
-      - kind: "text"
-        id: "commands"
-        heading: "commands"
-        body:
-          text: |
-            xhana resume <address>
-              --in: 지금부터 몇 분 뒤. 없으면 사용량 한도가 풀리는 시각
-          en: |
-            xhana resume <address>
-              --in: minutes from now; without it, when the usage limit resets
-      - kind: "text"
-        id: "rules"
-        heading: "rules"
-        body:
-          text: |
-            - 먼저 `xhana peek`로 상태를 확인한다.
-            - 사용량 한도로 멈췄다면 재개를 예약하고, 언제 재개되는지 사용자에게 알린다.
-            - 다른 이유로 멈췄다면 예약하지 말고 알림 내용과 확인한 상태를 사용자에게 보고한다.
-          en: |
-            - Check its state with `xhana peek` first.
-            - When it stopped at a usage limit, schedule the resume and tell the user when it resumes.
-            - When it stopped for another reason, do not schedule; report the notice and what you saw to the user.
-  models:
+    - slot: "references"
+      title:
+        text: "참조 문서"
+        en: "References"
+    - slot: "scripts"
+      title:
+        text: "사용 가능한 사용자 스크립트"
+        en: "Available custom scripts"
+    - slot: "instructions"
+      title:
+        text: "지시 사항"
+        en: "Instructions"
+  command_1:
+    picks:
+    - "request"
+    - "respond"
+  model:
     models:
     - key: "antigravity/gemini-4-neon/high"
       when:
@@ -609,3 +420,171 @@ nodes:
       when:
         text: "넓은 탐색, 에이전트 사이의 수학적 모순 찾기, 불필요한 복잡도 찾기"
         en: "Wide exploration, finding mathematical contradictions between agents, finding needless complexity"
+commands:
+- id: "open"
+  description:
+    text: "xhana로 워커를 여는 방법입니다."
+    en: "How to open a worker with xhana."
+  blocks:
+  - title:
+      text: "사용법"
+      en: "Usage"
+    body:
+      text: |
+        xhana open <role>
+          --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
+          --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
+        새 워커의 주소를 출력한다. 모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
+      en: |
+        xhana open <role>
+          --model: model key `agent/model/effort`, or `agent/model` for a model with no effort (required)
+          --branch: work in a worktree of this branch beside the repository; made if missing, from HEAD for a new branch
+        Prints the new worker's address. Use only a model key the user gave as the answer to an askuser model question.
+- id: "request"
+  description:
+    text: "xhana로 작업이나 질문을 보내는 방법입니다."
+    en: "How to send work or a question with xhana."
+  blocks:
+  - title:
+      text: "사용법"
+      en: "Usage"
+    body:
+      text: |
+        xhana request <address> [message | -]
+          --file: 작업 명세처럼 함께 보낼 파일 (여러 번 지정 가능)
+        1~3줄짜리 명세는 메시지 자체로 보낸다.
+      en: |
+        xhana request <address> [message | -]
+          --file: a file to send, such as a task spec (repeatable)
+        A spec of 1-3 lines goes as the message itself.
+- id: "respond"
+  description:
+    text: "xhana로 질문에 답하거나 보고를 보내는 방법입니다."
+    en: "How to answer a question or send a report with xhana."
+  blocks:
+  - title:
+      text: "사용법"
+      en: "Usage"
+    body:
+      text: |
+        xhana respond <address> [message | -]
+          --file: 보고서처럼 함께 보낼 파일 (여러 번 지정 가능)
+        <address>는 답하려는 메시지 머리말의 `Reply to`다.
+      en: |
+        xhana respond <address> [message | -]
+          --file: a file to send, such as a report (repeatable)
+        <address> is the `Reply to` in the header of what you answer.
+- id: "peers"
+  description:
+    text: "xhana로 워커 목록을 보고, 작업 내용을 읽고, 워커를 정리하는 방법입니다."
+    en: "How to see, read and close workers with xhana."
+  blocks:
+  - title:
+      text: "사용법"
+      en: "Usage"
+    body:
+      text: |
+        xhana peers
+        워커 목록과 상태를 보여준다. `idle N min`은 마지막 답 이후 지난 시간이다.
+
+        xhana peek <address>
+          -n: 보여줄 줄 수
+        워커가 최근에 한 일을 보여준다.
+
+        xhana close <address>
+        워커를 정리한다.
+      en: |
+        xhana peers
+        Lists workers and their state; `idle N min` is the time since their last answer.
+
+        xhana peek <address>
+          -n: lines to show
+        Shows what the worker did lately.
+
+        xhana close <address>
+        Closes the worker.
+- id: "askuser"
+  description:
+    text: "xhana로 사용자에게 결정을 묻는 방법입니다."
+    en: "How to put a decision to the user with xhana."
+  blocks:
+  - title:
+      text: "사용법"
+      en: "Usage"
+    body:
+      text: |
+        xhana askuser [json | -]
+        JSON 하나가 질문지 하나다:
+        {"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
+        `title`, `direction`, `suggestions`, `detail`은 생략할 수 있다. 단계는 8개까지, 단계마다 제안은 8개까지다.
+        역할이 쓸 모델을 묻는 단계는 `{"kind": "model", "question": "...", "role": "<역할 키>", "pick": "<추천 모델 키>"}`다. 사용자는 모든 모델 중에서 고르고, 그 단계의 답은 모델 키 하나다.
+        답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
+      en: |
+        xhana askuser [json | -]
+        The JSON is one questionnaire:
+        {"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
+        `title`, `direction`, `suggestions` and `detail` are optional; up to 8 steps, and up to 8 suggestions a step.
+        A step asking which model a role opens on is `{"kind": "model", "question": "...", "role": "<role key>", "pick": "<recommended model key>"}`. The user picks from every model, and that step's answer is one model key.
+        It does not wait: the user's answer comes later as a new message.
+  - title:
+      text: "규칙"
+      en: "Rules"
+    body:
+      text: |
+        - 사용자가 결정해야 할 것만 묻고, 질문마다 자신이 기우는 방향을 `direction`에 적는다.
+        - 물은 뒤에는 다른 작업을 이어 하거나 턴을 종료한다.
+      en: |
+        - Ask only what the user must decide, each with the way you lean in `direction`.
+        - After asking, go on with other work or end your turn.
+- id: "compact"
+  description:
+    text: "워커의 컨텍스트가 over로 표시될 때 사용자 동의를 얻어 압축합니다."
+    en: "When a worker's context shows over, compact it with the user's yes."
+  blocks:
+  - title:
+      text: "사용법"
+      en: "Usage"
+    body:
+      text: |
+        xhana compact <address>
+        그 워커가 지금 하던 일을 마친 뒤 자기 컨텍스트를 압축한다.
+      en: |
+        xhana compact <address>
+        The worker compacts its own context after what it is doing now.
+  - title:
+      text: "규칙"
+      en: "Rules"
+    body:
+      text: |
+        - 압축할 워커와 이유(`xhana peers`의 context 값)를 사용자에게 알리고, 동의를 받은 뒤에만 압축한다.
+        - 압축 뒤 이어서 맡길 작업이 없다면 압축 대신 정리를 제안한다.
+      en: |
+        - Tell the user which worker and why (the context value in `xhana peers`), and compact only with their yes.
+        - When there is no further work for it after compacting, suggest closing it instead.
+- id: "resume"
+  description:
+    text: "워커 중단 알림([xhana notice])을 받으면 상태를 확인하고 재개를 예약합니다."
+    en: "When a worker stop notice ([xhana notice]) arrives, check its state and schedule a resume."
+  blocks:
+  - title:
+      text: "사용법"
+      en: "Usage"
+    body:
+      text: |
+        xhana resume <address>
+          --in: 지금부터 몇 분 뒤. 없으면 사용량 한도가 풀리는 시각
+      en: |
+        xhana resume <address>
+          --in: minutes from now; without it, when the usage limit resets
+  - title:
+      text: "규칙"
+      en: "Rules"
+    body:
+      text: |
+        - 먼저 `xhana peek`로 상태를 확인한다.
+        - 사용량 한도로 멈췄다면 재개를 예약하고, 언제 재개되는지 사용자에게 알린다.
+        - 다른 이유로 멈췄다면 예약하지 말고 알림 내용과 확인한 상태를 사용자에게 보고한다.
+      en: |
+        - Check its state with `xhana peek` first.
+        - When it stopped at a usage limit, schedule the resume and tell the user when it resumes.
+        - When it stopped for another reason, do not schedule; report the notice and what you saw to the user.

@@ -20,16 +20,21 @@ export const card = recipe({
     },
   },
 });
-globalStyle(`${base} rect`, {
+// The card's own frame only: an icon or a chip draws its own shapes.
+globalStyle(`${base} > rect`, {
   fill: color.surface,
   stroke: color.border,
   strokeWidth: 0.85,
 });
-globalStyle(`${base}:is(:hover,[data-active=true]) rect`, {
+globalStyle(`${base}:is(:hover,[data-active=true]) > rect`, {
   stroke: "currentColor",
   fill: color.selected,
 });
 export const kind = style({ fontSize: font.size.xs, fontWeight: font.weight.semibold });
+export const icon = style({ fill: "none", stroke: "currentColor", pointerEvents: "none" });
+export const chip = style({ pointerEvents: "none" });
+globalStyle(`${chip} rect`, { fill: "currentColor", fillOpacity: 0.18, stroke: "none" });
+globalStyle(`${chip} text`, { fill: "currentColor", fontSize: font.size.xs, fontWeight: font.weight.semibold });
 export const name = style({ fill: color.text, fontWeight: font.weight.semibold });
 export const feature = style({ fill: color.textMuted, fontSize: font.size.xs });
 
@@ -54,7 +59,7 @@ globalStyle(`${halo} circle:is(:hover,[data-active=true])`, {
   stroke: color.accent,
 });
 
-globalStyle(base + "[data-receiving=true] rect", {
+globalStyle(base + "[data-receiving=true] > rect", {
   stroke: color.accent,
   fill: color.selected,
 });

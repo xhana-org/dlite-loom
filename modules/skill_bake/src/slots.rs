@@ -4,31 +4,17 @@ use crate::communication::{message_format, message_language};
 use crate::instructions::{Instruction, instructions};
 use crate::model::{Node, Project, Words};
 use crate::output::Output;
-use std::collections::HashSet;
 
-/// A peer as its entries head it: its name, and its role key when it has one.
-pub(crate) struct PeerName {
-    pub(crate) name: String,
-    pub(crate) key: Option<String>,
-}
-
-impl PeerName {
-    fn of(node: &Node) -> Self {
-        let key = node.key.trim();
-        let key = (node.kind == "Role" && !key.is_empty()).then(|| key.to_owned());
-        Self { name: node.title().to_owned(), key }
-    }
-}
-
+/// Every entry names a node by its id, which is its name.
 pub(crate) enum Entry {
-    /// A role this node can hand work to, once for each key it is addressed by.
-    Role { name: String, description: String },
+    /// A role this node can hand work to.
+    Role { id: String, description: String },
     /// A document to read when needed, by the id `xhana read` takes.
-    Document { id: String, name: String, description: String },
+    Document { id: String, description: String },
     /// A peer this node talks to, with the language and format it writes to that peer in.
-    Peer { peer: PeerName, description: String, lang: String, format: String },
+    Peer { id: String, description: String, lang: String, format: String },
     /// The models a role this node can open runs on.
-    Models { peer: PeerName, picks: Vec<loom_contract::RoleModel<String>> },
+    Models { id: String, picks: Vec<loom_contract::RoleModel<String>> },
     Instruction(String),
 }
 
@@ -49,6 +35,10 @@ impl Listed {
 pub(crate) struct Slots {
     pub(crate) roles: Vec<Listed>,
     pub(crate) references: Vec<Listed>,
+    /// The xhana command documents the node's command node picked.
+    pub(crate) commands: Vec<Listed>,
+    /// The user's scripts attached to the node, as instructions on running or reading them.
+    pub(crate) scripts: Vec<Listed>,
     pub(crate) communication: Vec<Listed>,
     pub(crate) models: Vec<Listed>,
     pub(crate) instructions: Vec<Listed>,
@@ -56,7 +46,6 @@ pub(crate) struct Slots {
 
 pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
     let mut slots = Slots::default();
-    let mut role_keys = HashSet::new();
     for (i, e) in p.edges.iter().enumerate() {
         let outgoing = e.from == node.id;
         if !outgoing && e.to != node.id {
@@ -70,10 +59,8 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
         let reference = crate::graph_rules().references(p, e);
         // A reference edge leaves the entry for a role, so the entry lists the role to open.
         if outgoing && reference {
-            match role(peer, &mut role_keys) {
-                Some(role) => slots.roles.push(Listed::of(role, peer)),
-                None => out.issue("ROLE_KEY", peer.role_key(), i + 1, 1),
-            }
+            let role = Entry::Role { id: peer.id.clone(), description: peer.description.baked().to_owned() };
+            slots.roles.push(Listed::of(role, peer));
         }
         if reference {
             continue;
@@ -88,45 +75,41 @@ pub(crate) fn collect(p: &Project, node: &Node, out: &mut Output) -> Slots {
 
     for (i, id) in node.docked.iter().enumerate() {
         match p.node(id) {
+            Some(doc) if doc.kind == "Command" => slots.commands.push(Listed::of(document(doc), doc)),
             Some(doc) if crate::graph_rules().is_document(&doc.kind) => slots.references.push(Listed::of(document(doc), doc)),
             Some(_) => {}
             None => out.issue("DOCK", id, i + 1, 1),
         }
     }
 
-    slots.instructions = instructions(p, node, out)
-        .into_iter()
-        .map(|Instruction { kind, text, target }| Listed { entry: Entry::Instruction(text), target, kind: Some(kind.to_owned()) })
-        .collect();
+    // A script is listed apart from the rules: it is a tool to use, not an instruction to keep.
+    for Instruction { kind, text, target } in instructions(p, node, out) {
+        let listed = Listed { entry: Entry::Instruction(text), target, kind: Some(kind.to_owned()) };
+        match kind {
+            "Script" | "Reference" => slots.scripts.push(listed),
+            _ => slots.instructions.push(listed),
+        }
+    }
     slots
 }
 
-/// A document listed by its id, name and description.
+/// A document listed by its id and description.
 fn document(target: &Node) -> Entry {
-    Entry::Document { id: target.id.clone(), name: target.title().to_owned(), description: target.description.baked().to_owned() }
-}
-
-/// A role entry, or `None` when its key is empty or already listed.
-fn role(target: &Node, seen: &mut HashSet<String>) -> Option<Entry> {
-    let key = target.role_key();
-    (!key.trim().is_empty() && seen.insert(key.to_owned())).then(|| Entry::Role {
-        name: target.title().to_owned(),
-        description: target.description.baked().to_owned(),
-    })
+    Entry::Document { id: target.id.clone(), description: target.description.baked().to_owned() }
 }
 
 /// The models checked for a role as one entry, opening the first model node; `None` when it has none.
 fn models(p: &Project, peer: &Node) -> Option<Listed> {
     let first = p.docked_models(peer).find(|n| !n.models.is_empty())?;
     let picks = p.checked(peer, Words::baked);
-    Some(Listed { entry: Entry::Models { peer: PeerName::of(peer), picks }, target: Some(first.id.clone()), kind: None })
+    Some(Listed { entry: Entry::Models { id: peer.id.clone(), picks }, target: Some(first.id.clone()), kind: None })
 }
 
 fn talk(p: &Project, node: &Node, peer: &Node, outgoing: bool) -> Entry {
     // A peer this node sends work to is described.
     let description = if outgoing { peer.description.baked().trim() } else { "" };
     Entry::Peer {
-        peer: PeerName::of(peer),
+        id: peer.id.clone(),
         description: description.to_owned(),
         lang: message_language(node).to_owned(),
         format: message_format(p, node),

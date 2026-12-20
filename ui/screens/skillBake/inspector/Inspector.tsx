@@ -1,3 +1,4 @@
+import { checkId, commitId, ID_RULE } from "../state/idInput";
 import { Dropdown } from "../../../shared/components/Dropdown";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
 import { acceptsScript, kindLabel } from "../state/graph";
@@ -5,7 +6,7 @@ import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
 import { isCommunication, parseRoundTrips, properties, property, roundTripsField, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "../state/blocks";
 import { Scripts } from "./Scripts";
-import { SharedDocs } from "./SharedDocs";
+import { CommandDocs } from "./CommandDocs";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
@@ -22,19 +23,16 @@ function roleSelected() {
 }
 
 function Stack() {
-  const items = () => (w.node?.stack ?? []).filter(i => !isCommunication(i.kind));
+  /** The items this section lists, each with its place in the whole stack (communication settings live elsewhere). */
+  const items = () => (w.node?.stack ?? []).flatMap((item, at) => isCommunication(item.kind) ? [] : [{ ...item, at }]);
   function move(index:number, delta:number) {
-    const stack = w.node?.stack;
     const current = items()[index], adjacent = items()[index+delta];
-    if (!stack || !current || !adjacent) return;
-    const from = stack.findIndex(i => i.id === current.id);
-    const to = stack.findIndex(i => i.id === adjacent.id);
-    if (from >= 0 && to >= 0) w.move(from,to-from);
+    if (current && adjacent) w.move(current.at, adjacent.at - current.at);
   }
   return (
     <div class={css.section}>
       <strong>기능 스택</strong>
-      <For each={items()} keyed={(i) => i.id}>
+      <For each={items()} keyed={false}>
         {(item, index) => (
           <div class={css.item}>
             <div class={css.row}>
@@ -46,21 +44,21 @@ function Stack() {
               </Show>
               <button
                 aria-label="위로"
-                disabled={index() === 0}
-                onClick={() => move(index(), -1)}
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
               >
                 ↑
               </button>
               <button
                 aria-label="아래로"
-                disabled={index() + 1 === items().length}
-                onClick={() => move(index(), 1)}
+                disabled={index + 1 === items().length}
+                onClick={() => move(index, 1)}
               >
                 ↓
               </button>
               <button
                 aria-label="항목 삭제"
-                onClick={() => w.change(item().id)}
+                onClick={() => w.change(item().at)}
               >
                 ×
               </button>
@@ -70,13 +68,13 @@ function Stack() {
               fallback={
                 <Show when={item().kind === "Rule"}>
                   <textarea aria-label="사용자 문장" value={item().value}
-                    onInput={e => w.change(item().id,e.currentTarget.value)}/>
+                    onInput={e => w.change(item().at,e.currentTarget.value)}/>
                 </Show>
               }
             >
               <Dropdown
                 aria-label="공용 파일 선택"
-                onChange={(e) => w.change(item().id, e.currentTarget.value)}
+                onChange={(e) => w.change(item().at, e.currentTarget.value)}
               >
                 <For each={p.scripts}>
                   {(s) => (
@@ -87,7 +85,7 @@ function Stack() {
                 </For>
               </Dropdown>
               <Show when={p.scripts.find(s => s.id === item().value)?.actions?.length}>
-                <Dropdown aria-label="스크립트 기능" onChange={e => w.chooseAction(item().id,e.currentTarget.value)}>
+                <Dropdown aria-label="스크립트 기능" onChange={e => w.chooseAction(item().at,e.currentTarget.value)}>
                   <option value="" selected={!item().action}>파일만 참조</option>
                   <For each={p.scripts.find(s => s.id === item().value)?.actions}>
                     {a => <option value={a.id} selected={item().action === a.id}>{a.name}</option>}
@@ -120,19 +118,22 @@ export function Inspector(props:{collapse:()=>void}) {
   return (
     <>
       <div class={[css.bar, css.heading]}>
-        <strong>{w.edge ? "방향 연결" : "노드 속성"}</strong>
+        <Show when={w.edge}><strong>방향 연결</strong></Show>
         <Show when={single() && w.node} fallback={<span class={css.grow} />}>
           <span class={css.muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
+          <Show when={w.node?.kind !== "Command"}>
           <div class={css.nodeHeading}>
-          <input class={css.title} aria-label="노드 이름" data-tip="클릭해서 이름 수정 · 비우면 문서 첫 줄"
-            value={w.node?.name.text ?? ""}
-            onChange={e => w.rename(e.currentTarget.value)}
+          <input class={css.title} aria-label="노드 이름" data-tip={"클릭해서 이름 수정 · " + ID_RULE}
+            value={w.node?.id ?? ""}
+            onInput={e => { if (w.node) checkId(e.currentTarget, w.node.id); }}
+            onChange={e => { if (w.node) commitId(e.currentTarget, w.node.id); }}
             onKeyDown={e => {
               if (e.isComposing) return;
               if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") { e.currentTarget.value = w.node?.name.text ?? ""; e.currentTarget.blur(); }
+              if (e.key === "Escape") { e.currentTarget.value = w.node?.id ?? ""; e.currentTarget.blur(); }
             }}/>
           </div>
+          </Show>
           <span class={css.grow}/>
         </Show>
         <button
@@ -160,8 +161,8 @@ export function Inspector(props:{collapse:()=>void}) {
                   </label>
                 </div>
               </Show>
-              <Show when={w.node?.kind === "SharedSkill"}><SharedDocs/></Show>
-              <Show when={w.node?.kind !== "Docs" && w.node?.kind !== "SharedSkill"}><Stack/></Show>
+              <Show when={w.node?.kind === "Command"}><CommandDocs/></Show>
+              <Show when={w.node?.kind !== "Docs" && w.node?.kind !== "Command"}><Stack/></Show>
             </>
           }
         >

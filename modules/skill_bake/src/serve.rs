@@ -69,9 +69,9 @@ impl<E: From<&'static str>> ServedLooms<E> {
         self.revision.read(|| self.current(key))
     }
 
-    /// The shipped loom's shared skill documents: the user's own documents may go, these stay.
+    /// The shipped loom's command documents: the user's own documents may go, these stay.
     pub fn fixed_docs(&self) -> Vec<String> {
-        self.shipped().map(|d| shared_docs(&d.project)).unwrap_or_default()
+        self.shipped().map(|d| command_docs(&d.project)).unwrap_or_default()
     }
 
     /// Stores `data` as loom `key` when its schema holds and `revision` is the version stored, then
@@ -90,12 +90,12 @@ impl<E: From<&'static str>> ServedLooms<E> {
         Ok((revision, self.serve(key, data).ok()))
     }
 
-    /// `Err` when `data` drops a shipped shared document that loom `key`'s last save holds.
+    /// `Err` when `data` drops a shipped command document that loom `key`'s last save holds.
     fn keeps_fixed_docs(&self, key: &str, data: &Document) -> Result<(), &'static str> {
         let Ok(Some(before)) = (self.files.read)(key) else { return Ok(()) };
-        let kept = shared_docs(&data.project);
+        let kept = command_docs(&data.project);
         let fixed = self.fixed_docs();
-        let dropped = shared_docs(&before.project).into_iter().any(|id| fixed.contains(&id) && !kept.contains(&id));
+        let dropped = command_docs(&before.project).into_iter().any(|id| fixed.contains(&id) && !kept.contains(&id));
         if dropped { Err("FIXED_DOC") } else { Ok(()) }
     }
 
@@ -133,7 +133,7 @@ impl<E: From<&'static str> + 'static> SeatLoom for ServedLooms<E> {
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str> {
         let project = self.project(preset)?;
         let docs = read_by(&project, role).ok_or("UNAVAILABLE")?;
-        Ok(docs.into_iter().map(|n| SeatDoc { id: n.id.clone(), name: n.title().to_owned() }).collect())
+        Ok(docs.into_iter().map(|n| SeatDoc { id: n.id.clone(), name: n.id.clone() }).collect())
     }
 
     fn read(&self, preset: &str, role: &str, id: &str) -> Result<String, &'static str> {
@@ -150,9 +150,9 @@ impl<E: From<&'static str> + 'static> SeatLoom for ServedLooms<E> {
     }
 }
 
-/// The ids of the shared skill's documents.
-fn shared_docs(p: &Project) -> Vec<String> {
-    p.nodes.iter().filter(|n| n.kind == "SharedSkill").flat_map(|n| n.docs.iter().map(|d| d.id.clone())).collect()
+/// The ids of the command documents.
+fn command_docs(p: &Project) -> Vec<String> {
+    p.commands.iter().map(|d| d.id.clone()).collect()
 }
 
 /// `data` as seats read it, when its schema holds and every document bakes with no issue.
@@ -166,7 +166,7 @@ fn passed(data: &Document) -> Result<Project, &'static str> {
 
 /// The command seats read document `id` of `p` (expanded) by, when some role's seats read it.
 pub(crate) fn read_command(p: &Project, id: &str) -> Option<String> {
-    let read = p.nodes.iter().filter(|n| n.kind == "Role").any(|role| read_by(p, role.role_key()).is_some_and(|docs| docs.iter().any(|d| d.id == id)));
+    let read = p.nodes.iter().filter(|n| n.kind == "Role").any(|role| read_by(p, &role.id).is_some_and(|docs| docs.iter().any(|d| d.id == id)));
     read.then(|| format!("{READ} {id}"))
 }
 
@@ -174,7 +174,7 @@ pub(crate) fn read_command(p: &Project, id: &str) -> Option<String> {
 /// stacked under them and under those, each once. `None` when no role has that key.
 fn read_by<'a>(p: &'a Project, key: &str) -> Option<Vec<&'a Node>> {
     let rules = graph_rules();
-    let role = p.nodes.iter().find(|n| n.kind == "Role" && n.role_key() == key)?;
+    let role = p.nodes.iter().find(|n| n.kind == "Role" && n.id == key)?;
     let entries = p.edges.iter().filter(|e| e.to == role.id && rules.references(p, e)).filter_map(|e| p.node(&e.from));
     let mut read: Vec<&Node> = Vec::new();
     let add = |n: &'a Node, read: &mut Vec<&'a Node>| {

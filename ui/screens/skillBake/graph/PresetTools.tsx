@@ -5,9 +5,6 @@ import { native } from "../../../services/native";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetMenu } from "../../../shared/interactions/menus";
 import { fileSession, type Problem } from "../state/fileSession";
-import { findPage } from "../state/graph";
-import { shown } from "../state/words";
-import { work as w } from "../state/workspaceStore";
 import * as css from "./PresetTools.css";
 
 function message(code: string) {
@@ -24,7 +21,7 @@ function message(code: string) {
     case "REFERENCE": return "중복된 ID 또는 잘못된 참조가 있습니다.";
     case "CONFLICT": return "같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.";
     case "EXTENSION": return ".loom 확장자로 저장하세요.";
-    case "FIXED_DOC": return "앱이 기본으로 주는 공용 스킬 문서는 지울 수 없습니다.";
+    case "FIXED_DOC": return "앱이 기본으로 주는 명령 문서는 지울 수 없습니다.";
     case "READ": return "파일을 읽을 수 없습니다.";
     case "WRITE": return "파일을 저장할 수 없습니다.";
     default: return "작업을 완료하지 못했습니다. 다시 시도하세요.";
@@ -53,18 +50,22 @@ function menu(anchor: HTMLElement) {
 /** What the last save means for agents: held back until its diagnostics are fixed, or how many nodes reach them untranslated. */
 function saved() {
   const served = fileSession.served();
-  if (!served) return { text: "저장됨 · 적용 보류", tip: "진단을 해결하면 에이전트에게 적용됩니다", held: true };
-  if (!served.length) return { text: "저장됨", tip: "", held: false };
-  const names = served.map((id) => { const n = findPage(w.state.project, id); return (n && shown(n.name)) || id; });
-  return { text: `저장됨 · 원문 ${served.length}곳`, tip: `영문이 없어 원문으로 들어갑니다: ${names.join(", ")}`, held: true };
+  if (!served) return "저장됨 · 적용 보류 — 진단을 해결하면 에이전트에게 적용됩니다";
+  if (!served.length) return "저장됨";
+  return `저장됨 · 원문 ${served.length}곳 — 영문이 없어 원문으로 들어갑니다: ${served.join(", ")}`;
 }
 
-/** The preset's own controls in the graph toolbar: save state and the ⋯ menu. `tool` styles the buttons. */
-export function PresetTools(props: { tool: string }) {
-  return <>
-    <span role="status" class={[css.status, { [css.held]: saved().held }]} data-tip={saved().tip}>
-      {fileSession.saving() ? "저장 중…" : saved().text}
-    </span>
+/** The save state as a light: yellow while saving, red when the save failed, green once saved. */
+function light() {
+  if (fileSession.saving()) return { state: "saving", text: "저장 중…" } as const;
+  if (fileSession.error()?.unsaved) return { state: "failed", text: "저장 실패" } as const;
+  return { state: "saved", text: saved() } as const;
+}
+
+/** The preset's save state over the canvas: its light, and what went wrong when something did. */
+export function SaveState() {
+  return <div class={css.corner}>
+    <span role="status" class={css.light} data-state={light().state} aria-label={light().text} data-tip={light().text} />
     <Show when={fileSession.error()}>
       <span role="alert" class={css.error}>
         {failure(fileSession.error()!)}
@@ -74,6 +75,10 @@ export function PresetTools(props: { tool: string }) {
         <button aria-label="닫기" onClick={() => fileSession.clearError()}>×</button>
       </span>
     </Show>
-    <button class={props.tool} aria-label="더보기" aria-haspopup="menu" onClick={e => menu(e.currentTarget)}><Ellipsis /></button>
-  </>;
+  </div>;
+}
+
+/** The preset's ⋯ menu in the graph toolbar. `tool` styles the button. */
+export function PresetMenu(props: { tool: string }) {
+  return <button class={props.tool} aria-label="더보기" aria-haspopup="menu" onClick={e => menu(e.currentTarget)}><Ellipsis /></button>;
 }

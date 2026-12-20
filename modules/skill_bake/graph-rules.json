@@ -4,7 +4,7 @@
     "Entry": { "document": true },
     "Role": { "document": true },
     "Skill": { "document": true, "hosts": ["Entry", "Role"] },
-    "SharedSkill": { "document": true, "hosts": ["Entry", "Role"], "shared": true },
+    "Command": { "document": true, "hosts": ["Entry", "Role"], "perHost": 1 },
     "Model": { "hosts": ["Role"], "perHost": 1 },
     "Docs": { "document": true, "hosts": ["Role", "Skill"], "shared": true },
     "Script": { "hosts": ["Entry", "Role", "Skill", "Model"], "shared": true }

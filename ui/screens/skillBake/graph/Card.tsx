@@ -2,6 +2,8 @@ import { createSignal, For, Show } from "solid-js";
 import { cardItems, kindLabel } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { work as w } from "../state/workspaceStore";
+import { checkId, commitId } from "../state/idInput";
+import type { Kind } from "../../../services/bake";
 import { ports, width } from "./ports";
 import * as css from "./Card.css";
 
@@ -14,6 +16,21 @@ const project = w.state.project;
 function feature(value: string, action?: string) {
   const script = project.scripts.find((s) => s.id === value);
   return script?.actions?.find((a) => a.id === action)?.name ?? script?.path;
+}
+
+/** The kind's icon, its top left corner at (x, y). */
+function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
+  const Icon = NODE_KINDS[props.kind].icon;
+  return <Icon class={css.icon} x={props.x} y={props.y} size={props.size} aria-hidden="true" />;
+}
+
+/** A count in a pill whose right edge is `right`, centred on `y`. */
+function Chip(props: { value: number; right: number; y: number }) {
+  const w = () => 12 + 6 * String(props.value).length;
+  return <g class={css.chip}>
+    <rect x={props.right - w()} y={props.y - 8} width={w()} height={16} rx={8} />
+    <text x={props.right - w() / 2} y={props.y + 3.5} text-anchor="middle">{props.value}</text>
+  </g>;
 }
 
 /** A node card. Stacked cards (with host) are compact rows under their role. */
@@ -36,26 +53,33 @@ export function Card(props: {
     return `M${x} ${y}h${wd}v${ht}h${-wd}Z M0 0v${h}h${width}v${-h}Z`;
   };
   const node = () => project.nodes.find((n) => n.id === props.card.id);
+  /** A command node shows no id: its card reads its kind, and a chip how many command documents it reads. */
+  const shared = () => node()?.kind === "Command";
+  const kind = () => kindLabel(node()?.kind ?? "Skill");
+  const picks = () => node()?.picks?.length ?? 0;
   const stacked = () => props.card.host !== undefined || (props.ghost && props.card.height === dockHeight);
   const title = (x:number,y:number,length:number) => (
+    <Show when={!shared()}>
     <Show when={editing() && w.node?.id === props.card.id} fallback={
       <text x={x} y={y} class={stacked() ? css.feature : css.name}
         onPointerDown={e => {
           if (e.button || e.pointerType === "touch" || props.ghost || w.node?.id !== props.card.id || w.state.session.selected.length !== 1) return;
           e.stopPropagation();
           edit(true);
-        }}>{node()?.name.text.slice(0,length)}</text>
+        }}>{props.card.id.slice(0,length)}</text>
     }>
       <foreignObject x={x} y={y-19} width={width-x-10} height={30}
         onPointerDown={e => e.stopPropagation()} onDblClick={e => e.stopPropagation()}>
-        <input aria-label="노드 이름" value={node()?.name.text} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
-          onBlur={e => { if (w.node?.id === props.card.id) w.rename(e.currentTarget.value); edit(false); }}
+        <input aria-label="노드 이름" value={props.card.id} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
+          onInput={e => checkId(e.currentTarget, props.card.id)}
+          onBlur={e => { if (w.node?.id === props.card.id) commitId(e.currentTarget, props.card.id); edit(false); }}
           onKeyDown={e => {
             if (e.isComposing) return;
-            if (e.key === "Escape") e.currentTarget.value = node()?.name.text ?? "";
+            if (e.key === "Escape") e.currentTarget.value = props.card.id;
             if (["Escape","Enter"].includes(e.key)) e.currentTarget.blur();
           }}/>
       </foreignObject>
+    </Show>
     </Show>
   );
   return (
@@ -77,26 +101,25 @@ export function Card(props: {
           fallback={
             <>
               <rect width={width - dockIndent * (props.card.depth ?? 1)} height={dockHeight} rx="7" />
-              <circle cx="14" cy={dockHeight / 2} r="4" />
-              <text x="26" y={dockHeight / 2 + 4} class={css.kind}>
-                {kindLabel(node()?.kind ?? "Skill")}
-              </text>
+              <KindIcon kind={node()!.kind} x={8} y={dockHeight / 2 - 6} size={12} />
+              <text x="26" y={dockHeight / 2 + 4} class={css.kind}>{kind()}</text>
               {title(76,dockHeight/2+4,12)}
-              <Show when={node()?.kind === "SharedSkill" && props.card.host}>
-                <text x={width - dockIndent * (props.card.depth ?? 1) - 12} y={dockHeight / 2 + 4} text-anchor="end" class={css.kind}>
-                  {project.nodes.find((n) => n.id === props.card.host)?.picks?.length ?? 0}
-                </text>
+              <Show when={shared()}>
+                <Chip value={picks()} right={width - dockIndent * (props.card.depth ?? 1) - 8} y={dockHeight / 2} />
               </Show>
             </>
           }
         >
           <rect width={width} height={props.card.height} rx="9" />
-          <circle cx="16" cy="19" r="4" />
-          <text x="28" y="24" class={css.kind}>{kindLabel(node()?.kind ?? "Skill")}</text>
+          <KindIcon kind={node()!.kind} x={10} y={12} size={13} />
+          <text x="28" y="24" class={css.kind}>{kind()}</text>
           {title(12,49,16)}
-          <For each={cardItems(node())} keyed={(i) => i.id}>
+          <Show when={shared()}>
+            <Chip value={picks()} right={width - 10} y={20} />
+          </Show>
+          <For each={cardItems(node())} keyed={false}>
             {(item, i) => (
-              <text x="12" y={76 + i() * 22} class={css.feature}>
+              <text x="12" y={76 + i * 22} class={css.feature}>
                 ─ {item().kind === "Script" && project.scripts.find((s) => s.id === item().value)?.reference
                   ? "Reference" : item().kind} ·{" "}
                 {(item().kind === "Script" ? feature(item().value, item().action) : item().value)?.slice(0, 9)}

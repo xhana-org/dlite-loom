@@ -6,7 +6,7 @@
 //!
 //! Each session has one worker task: it connects, opens the session, then sends queued prompts
 //! one at a time. Updates from the agent and calls from the host change the session under its
-//! lock; readers get snapshots published at most every 33 ms, each followed by `wake(tab)`.
+//! lock; readers get snapshots published at most every 33 ms, each followed by a wake.
 //! What happened, as against what changed, goes out once as a [`SessionFact`] to `hear`: a usage
 //! limit, a turn that ended as meant, and the start of a wait on the user.
 //!
@@ -98,11 +98,13 @@ pub struct Prompt {
     pub origin: Origin,
 }
 
-/// The names seats are addressed by: short fruit names, one token each, so an agent can name a
-/// peer cheaply. Unique within a group, which never holds more tabs than there are names.
-pub const ADDRESSES: [&str; 16] = [
-    "apple", "pear", "plum", "fig", "lime", "lemon", "peach", "grape",
+/// Short, group-local names keep peer references in prompts cheap.
+pub const ADDRESSES: [&str; 32] = [
+    "apple", "pear", "lime", "lemon", "peach", "grape",
     "mango", "melon", "kiwi", "cherry", "berry", "olive", "orange", "banana",
+    "corn", "carrot", "potato", "onion", "garlic", "tomato", "coconut",
+    "bread", "cheese", "cookie", "peanut", "waffle", "blowfish", "octopus",
+    "shark", "pepper", "donut", "avocado",
 ];
 
 /// Where a session sits among the agents that talk to each other: the preset whose skills and
@@ -120,12 +122,13 @@ pub struct Seat {
 #[derive(Serialize)]
 pub struct SessionIdentity {
     pub agent: String,
+    pub title: Option<String>,
     pub seat: Option<Seat>,
 }
 
 impl From<&Meta> for SessionIdentity {
     fn from(meta: &Meta) -> Self {
-        Self { agent: meta.agent.clone(), seat: meta.seat.clone() }
+        Self { agent: meta.agent.clone(), title: meta.title.clone(), seat: meta.seat.clone() }
     }
 }
 
@@ -259,7 +262,7 @@ impl Cache {
     }
 }
 
-type Wake = Arc<dyn Fn(&str) + Send + Sync>;
+type Wake = Arc<dyn Fn(&str, bool) + Send + Sync>;
 type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
 type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
 type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
@@ -303,12 +306,12 @@ impl<R> Sessions<R>
 where
     R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 {
-    /// `wake(tab)` runs after each publish; `hear(tab, fact)` once for each [`SessionFact`].
+    /// `wake(tab, identity_changed)` runs after each publish, `hear(tab, fact)` once per [`SessionFact`].
     /// Call inside a Tokio runtime: workers run on it.
     pub fn new(
         runtime: R,
         data: AppData,
-        wake: impl Fn(&str) + Send + Sync + 'static,
+        wake: impl Fn(&str, bool) + Send + Sync + 'static,
         hear: impl Fn(&str, SessionFact) + Send + Sync + 'static,
     ) -> Self {
         let path = data.access(Record::AgentOptions, Path::to_path_buf);
@@ -510,7 +513,7 @@ where
                 Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
-        let meta = Meta { agent: agent.into(), directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, questions: Vec::new(), asked: 0 };
+        let meta = Meta { agent: agent.into(), title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -535,7 +538,7 @@ where
     }
 
     /// An address no other seat of `group` holds, open now or saved: the one `tab` already has
-    /// there, else the first free name.
+    /// there, else a random free name.
     fn free_address(&self, tabs: &HashMap<String, Arc<Shared<R::Handle>>>, tab: &str, group: &str) -> Option<String> {
         let mut taken = HashSet::new();
         let mut own = None;
@@ -554,8 +557,10 @@ where
                 taken.insert(seat.address);
             }
         }
-        own.filter(|a| !taken.contains(a))
-            .or_else(|| ADDRESSES.iter().find(|a| !taken.contains(**a)).map(|a| (*a).to_owned()))
+        own.filter(|a| !taken.contains(a)).or_else(|| {
+            let free: Vec<_> = ADDRESSES.into_iter().filter(|a| !taken.contains(*a)).collect();
+            fastrand::choice(free).map(str::to_owned)
+        })
     }
 
     /// Brings `tab`'s session back: one still running as it is, one whose agent ended reconnected,
@@ -820,7 +825,7 @@ fn delete_tab_entry<H>(
         None
     };
     saved::remove(&AppData(root.to_path_buf()).session_dir(tab));
-    wake(tab);
+    wake(tab, true);
     if let Some((handle, session_id)) = remote {
         rt.spawn(async move {
             let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
@@ -880,7 +885,7 @@ struct Inner<H> {
     error: Option<Problem>,
     capabilities: Option<AgentCapabilities>,
     resumed: Option<bool>,
-    title: Option<String>,
+    identity_changed: bool,
     options: Vec<OptionInfo>,
     commands: Vec<CommandInfo>,
     permissions: Vec<PermissionAsk>,
@@ -915,7 +920,7 @@ impl<H> Inner<H> {
             error: None,
             capabilities: None,
             resumed: None,
-            title: None,
+            identity_changed: true,
             options: Vec::new(),
             commands: Vec::new(),
             permissions: Vec::new(),
@@ -1059,7 +1064,7 @@ impl<H> Inner<H> {
             capabilities: self.capabilities,
             resumed: self.resumed,
             scheduled_at: self.scheduled_at,
-            title: self.title.clone(),
+            title: self.meta.title.clone(),
             options: self.options.clone(),
             commands: self.commands.clone(),
             permissions: self.permissions.clone(),
@@ -1121,13 +1126,13 @@ impl<H: Send + Sync + 'static> Shared<H> {
         self.rt.spawn(async move {
             tokio::time::sleep(FLUSH).await;
             shared.flushing.store(false, Ordering::Release);
-            shared.publish();
-            (shared.wake)(&shared.tab);
+            let identity_changed = shared.publish();
+            (shared.wake)(&shared.tab, identity_changed);
         });
     }
 
     /// Publishes under the session's lock, so snapshots go out in the order they were taken.
-    fn publish(&self) {
+    fn publish(&self) -> bool {
         let mut inner = self.lock();
         inner.seq += 1;
         let mut status = inner.status();
@@ -1140,6 +1145,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             live: inner.history.live.clone().map(Arc::new),
             status: Arc::new(status),
         });
+        std::mem::take(&mut inner.identity_changed)
     }
 
     /// The worker could not go on: the session ends with why.
@@ -1253,7 +1259,14 @@ impl<H: Send + Sync + 'static> Shared<H> {
                         hint: c.hint.map(Into::into),
                     }).collect();
                 }
-                AgentUpdate::Title(title) => inner.title = Some(title.to_owned()),
+                AgentUpdate::Title(title) => {
+                    let title = title.trim();
+                    if inner.meta.title.as_deref().unwrap_or_default() != title {
+                        inner.meta.title = (!title.is_empty()).then(|| title.to_owned());
+                        inner.identity_changed = true;
+                        inner.save_meta();
+                    }
+                }
                 AgentUpdate::Permission { request, tool, choices } => {
                     inner.permissions.push(PermissionAsk {
                         request,

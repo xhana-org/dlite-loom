@@ -4,11 +4,13 @@ use loom_contract::RoleModel;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AutoSlot {
     Roles,
     References,
+    Commands,
+    Scripts,
     Communication,
     Models,
     Instructions,
@@ -19,6 +21,8 @@ impl AutoSlot {
         match self {
             Self::Roles => "roles",
             Self::References => "references",
+            Self::Commands => "commands",
+            Self::Scripts => "scripts",
             Self::Communication => "communication",
             Self::Models => "models",
             Self::Instructions => "instructions",
@@ -52,39 +56,39 @@ impl Words {
     }
 }
 
+/// A block of a document: one the graph fills in (`slot`), or text the user writes. A node holds one block
+/// per slot; text blocks are known by their place.
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
+#[serde(untagged)]
 pub enum Block {
-    Text {
-        id: String,
-        #[serde(default)]
-        heading: String,
-        #[serde(default, skip_serializing_if = "Words::is_empty")]
-        body: Words,
-        /// Editor-only muted note beside the heading; never baked into the document.
-        #[serde(default, skip_serializing_if = "String::is_empty")]
-        note: String,
-        /// Added by the user, so its heading (words, not a key) and note are theirs to edit.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        custom: bool,
-    },
-    Auto {
-        id: String,
-        slot: AutoSlot,
-        #[serde(default)]
-        heading: String,
-        /// Lead-in written before the injected items; empty means the slot's description from the locale.
-        #[serde(default, skip_serializing_if = "Words::is_empty")]
-        description: Words,
-    },
+    Auto(AutoBlock),
+    Text(TextBlock),
 }
 
-impl Block {
-    pub fn id(&self) -> &str {
-        match self {
-            Self::Text { id, .. } | Self::Auto { id, .. } => id,
-        }
-    }
+/// Items the graph fills in, under a title.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoBlock {
+    pub slot: AutoSlot,
+    /// Its title; empty means the slot's own from the locale.
+    #[serde(default, skip_serializing_if = "Words::is_empty")]
+    pub title: Words,
+    /// Lead-in written before the injected items; empty means the slot's description from the locale.
+    #[serde(default, skip_serializing_if = "Words::is_empty")]
+    pub description: Words,
+}
+
+/// Text the user writes: a title (none for a bare body) and a body, both words like any other.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextBlock {
+    #[serde(default, skip_serializing_if = "Words::is_empty")]
+    pub title: Words,
+    #[serde(default, skip_serializing_if = "Words::is_empty")]
+    pub body: Words,
+    /// Editor-only muted note beside the title; never baked into the document.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 /// The project as the editor and the host pass it. Names, stacks, edges and scripts are always sent,
@@ -99,6 +103,10 @@ pub struct Project {
     pub(crate) edges: Vec<Edge>,
     #[serde(default)]
     pub(crate) scripts: Vec<Script>,
+    /// The command documents, each a `Command` node of its own with only its words; a command node
+    /// reads the ones it picks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) commands: Vec<Node>,
 }
 
 impl Project {
@@ -111,20 +119,23 @@ impl Project {
         host.docked.iter().filter_map(move |id| self.node(id).filter(|n| n.kind == kind))
     }
 
-    /// The project as the bake reads it: each document of the shared skill node stands as a node of its own,
-    /// stacked where a host picked it in the shared skill's place.
+    /// The project as the bake reads it: each command node gives way to the documents it picks, each a
+    /// node of its own stacked in its place.
     pub(crate) fn expanded(&self) -> Project {
         let mut p = self.clone();
-        if let Some(shared) = self.nodes.iter().find(|n| n.kind == "SharedSkill") {
-            p.nodes.retain(|n| n.id != shared.id);
-            for host in &mut p.nodes {
-                host.docked = std::mem::take(&mut host.docked)
-                    .into_iter()
-                    .flat_map(|id| if id == shared.id { std::mem::take(&mut host.picks) } else { vec![id] })
-                    .collect();
-            }
-            p.nodes.extend(shared.docs.iter().cloned());
+        let picks: std::collections::HashMap<&str, &[String]> =
+            self.nodes.iter().filter(|n| n.kind == "Command").map(|n| (n.id.as_str(), n.picks.as_slice())).collect();
+        p.nodes.retain(|n| n.kind != "Command");
+        for host in &mut p.nodes {
+            host.docked = std::mem::take(&mut host.docked)
+                .into_iter()
+                .flat_map(|id| match picks.get(id.as_str()) {
+                    Some(docs) => docs.to_vec(),
+                    None => vec![id],
+                })
+                .collect();
         }
+        p.nodes.append(&mut p.commands);
         p
     }
 
@@ -157,16 +168,13 @@ pub(crate) struct ModelEntry {
 }
 
 /// A node as the editor and the host pass it, and the one list of its fields: the `.loom` file writes
-/// these too, split between its definition and its body (`LoomFile`).
+/// these too, split between its definition and its body (`LoomFile`). Its id is its name: what the
+/// editor shows, what a document is read by (`xhana read <id>`) and, for a role, the key it is addressed by.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Node {
     pub(crate) id: String,
     pub(crate) kind: String,
-    #[serde(default)]
-    pub(crate) name: Words,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub(crate) key: String,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub(crate) description: Words,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -176,10 +184,7 @@ pub(crate) struct Node {
     /// Child node IDs in display order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) docked: Vec<String>,
-    /// Shared skill only: its documents, each a `SharedSkill` node of its own with no stack or children.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) docs: Vec<Node>,
-    /// A host of the shared skill: the ids of its documents this host reads, in order.
+    /// Command only: the ids of the command documents it reads, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) picks: Vec<String>,
     /// Model only: the models checked for the role it is stacked on.
@@ -193,39 +198,34 @@ pub(crate) struct Node {
     pub(crate) notify_done: bool,
 }
 
+/// Whether `id` may name a node: lowercase letters, digits and `-`, starting with a letter, up to 64,
+/// then an optional `_<n>` that a copy takes (`model`, `model_1`).
+pub(crate) fn is_node_id(id: &str) -> bool {
+    let (base, copy) = id.rsplit_once('_').map_or((id, None), |(base, n)| (base, Some(n)));
+    base.len() <= 64
+        && base.starts_with(|c: char| c.is_ascii_lowercase())
+        && base.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && copy.map_or(true, |n| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 impl Node {
-    /// The key a role is addressed by, everywhere it is: its own key, else its name as it bakes.
-    pub fn role_key(&self) -> &str {
-        let key = self.key.trim();
-        if key.is_empty() { self.name.baked().trim() } else { key }
-    }
-
-    /// The node as the user names it in messages: its name in their language, else its id.
-    pub(crate) fn label(&self) -> String {
-        let name = self.name.text.trim();
-        if name.is_empty() { self.id.clone() } else { name.to_owned() }
-    }
-
-    /// The node's name as it bakes, trimmed.
-    pub(crate) fn title(&self) -> &str {
-        self.name.baked().trim()
-    }
-
     /// Every field the user writes, by where it is, so a check can name the one that breaks.
-    pub(crate) fn words(&self) -> impl Iterator<Item = (&str, &Words)> {
-        [("name", &self.name), ("description", &self.description)]
-            .into_iter()
-            .chain(self.blocks.iter().map(|b| match b {
-                Block::Text { id, body, .. } => (id.as_str(), body),
-                Block::Auto { id, description, .. } => (id.as_str(), description),
+    pub(crate) fn words(&self) -> impl Iterator<Item = (String, &Words)> {
+        std::iter::once(("description".to_owned(), &self.description))
+            .chain(self.blocks.iter().enumerate().flat_map(|(i, b)| {
+                let at = |field: &str| format!("block {} · {field}", i + 1);
+                match b {
+                    Block::Text(t) => vec![(at("title"), &t.title), (at("body"), &t.body)],
+                    Block::Auto(a) => vec![(at("title"), &a.title), (at("description"), &a.description)],
+                }
             }))
-            .chain(self.models.iter().map(|m| (m.key.as_str(), &m.when)))
+            .chain(self.models.iter().map(|m| (m.key.clone(), &m.when)))
     }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+/// One entry of a node's stack, known by its place in it.
 pub(crate) struct Item {
-    pub(crate) id: String,
     #[serde(flatten)]
     pub(crate) feature: Feature,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -270,8 +270,8 @@ pub(crate) struct Script {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+/// An edge is known by its two ends: one edge a way, and one a pair for roles.
 pub(crate) struct Edge {
-    pub(crate) id: String,
     pub(crate) from: String,
     pub(crate) to: String,
     /// Where the edge leaves and meets a card: a port counted around it from the top left.

@@ -24,7 +24,7 @@ pub use output::{Output, SlotItem};
 pub use loom_sections::LoomFile;
 pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
 pub use serve::{LoomFiles, Refused, ServedLooms};
-pub use seed::{Locale, SlotDescriptions, Templates, default_blocks, locale, locales, templates};
+pub use seed::{Templates, default_blocks, templates};
 
 /// The presets the app ships, by the language their text is written in: `default.<lang>.loom`.
 const PRESETS: &[(&str, &str)] = &[("ko", include_str!("../default.ko.loom"))];

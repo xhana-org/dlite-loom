@@ -10,15 +10,20 @@ import {
   rewire,
   findPage,
   newDoc,
-  sharedSkill,
-  syncPicks,
+  idProblem,
+  isNodeId,
+  renameId,
+  toNodeId,
   removeScript,
   removeSelected,
   reorder,
+  edgeKey,
+  edgeOf,
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
 import type {
   Block,
+  TextBlock,
   DocumentNode,
   Edge,
   Item,
@@ -29,7 +34,7 @@ import type {
 } from "../../../services/bake";
 
 import type { External } from "../../../services/external";
-import { graphRules, templates, type GraphRules } from "../../../services/bake";
+import { graphRules, isAuto, sameBlock, templates, type GraphRules } from "../../../services/bake";
 import { defaultPreset, fixedDocs, loadPreset, savePreset, type FileData } from "../../../services/files";
 import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset";
@@ -46,7 +51,7 @@ function shippedPreset() {
 const [shippedProject, setShippedProject] = createSignal<Project | undefined>();
 let fixedRead: Promise<void> | undefined;
 const [fixedIds, setFixedIds] = createSignal<readonly string[]>([]);
-/** The shipped shared skill documents, read once. */
+/** The shipped command documents, read once. */
 function readFixed() {
   fixedRead ??= fixedDocs().then((ids) => { setFixedIds(ids); }, () => { fixedRead = undefined; });
 }
@@ -78,7 +83,7 @@ function set(fn: (s: ReturnType<typeof sample>) => void) {
     s.revision++;
   });
 }
-type Patch = Partial<Pick<DocumentNode, "key"> & { description: string }>;
+type Patch = { description?: string };
 function ensureBlocks(n: DocumentNode): Block[] {
   if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(n.kind);
   return n.blocks;
@@ -89,11 +94,11 @@ function edit(fn: (n: DocumentNode) => void) {
     if (n) fn(n);
   });
 }
-/** The document the editor shows: the shared skill's open document while the shared skill is the document,
- * else the node itself. */
+/** The document the editor shows: the open command document while a command node is the document, else the
+ * node itself. */
 function pageOf(s: { project: Project; session: import("./session").Session }) {
   const n = s.project.nodes.find((n) => n.id === s.session.document);
-  return n?.docs?.find((d) => d.id === s.session.page) ?? n;
+  return (n?.kind === "Command" ? s.project.commands?.find((d) => d.id === s.session.page) : undefined) ?? n;
 }
 /** Edits the document the editor shows. */
 function write(fn: (n: DocumentNode) => void) {
@@ -125,6 +130,7 @@ export const work = {
   load(data: FileData, selected = data.project.nodes[0]?.id ?? "") {
     update((s) => {
       delete s.project.messageDirectory;
+      delete s.project.commands;
       Object.assign(s.project, data.project);
       s.serial = data.serial;
       s.session.positions = data.positions;
@@ -137,12 +143,12 @@ export const work = {
   get node() {
     return state.project.nodes.find((n) => n.id === state.session.document);
   },
-  /** The document the editor shows: a shared skill document, or the node itself. */
+  /** The document the editor shows: a command node document, or the node itself. */
   get page() {
     return pageOf(state);
   },
   get edge() {
-    return state.project.edges.find((e) => e.id === state.session.edge);
+    return edgeOf(state.project, state.session.edge);
   },
   send(e: Event) {
     update((s) => {
@@ -157,18 +163,16 @@ export const work = {
       addNode(s, kind);
     });
   },
-  /** Picks a node, under `host` when its card stacks there. */
-  pick(id: string, point?: Point, additive = false, host?: string) {
+  pick(id: string, point?: Point, additive = false) {
     update((s) => {
-      const previous = s.serial;
+      const edges = s.project.edges.length;
       if (additive) return transition(s.session, { type: "toggle", id });
       if (s.session.selected.length > 1 && s.session.selected.includes(id))
         s.session.document = id;
       else {
-        const stacked = choose(s,id);
-        if (stacked || previous !== s.serial) s.revision++;
+        choose(s,id);
+        if (edges !== s.project.edges.length) s.revision++;
       }
-      if (s.session.document === id) s.session.host = host;
       if (point)
         transition(s.session, { type: "start", id, point });
     });
@@ -183,12 +187,12 @@ export const work = {
   connect(source: string, target: string, targetPort?: number, sourcePort?: number) {
     update(s => {
       if (source === target || !s.project.nodes.some(n => n.id === source)) return;
-      const serial = s.serial;
       transition(s.session,{type:"select",id:source});
       transition(s.session,{type:"connect"});
-      const stacked = choose(s,target);
-      const edge = s.project.edges.find(e => e.id === s.session.edge);
-      let changed = serial !== s.serial || !!stacked;
+      const before = s.project.edges.length;
+      choose(s,target);
+      const edge = edgeOf(s.project, s.session.edge);
+      let changed = before !== s.project.edges.length;
       const roles = [source, target].every(id => s.project.nodes.some(n => n.id === id && n.kind === "Role"));
       if (edge && !roles && edge.from === source && edge.to === target) {
         if (targetPort !== undefined && edge.targetPort !== targetPort) { edge.targetPort = targetPort; changed = true; }
@@ -209,7 +213,7 @@ export const work = {
     set((s) => { detach(s, id); });
   },
   selectEdge(e: Edge) {
-    work.send({ type: "edge", id: e.id, source: e.from });
+    work.send({ type: "edge", id: edgeKey(e), source: e.from });
   },
   remove() {
     set((s) => {
@@ -220,55 +224,61 @@ export const work = {
     if (!files.length || state.opening) return;
     set((s) => {
       for (const [name, text] of files) {
-        addNode(s, "Skill");
+        // A file named as an id names its skill; any other name leaves the kind's.
+        const file = toNodeId((name.split(/[\\/]/).pop() ?? name).replace(/\.[^.]+$/, ""));
+        addNode(s, "Skill", isNodeId(file) ? file.replace(/_[0-9]+$/, "") : "skill");
         const n = s.project.nodes.at(-1)!;
         const blocks = defaultBlocksFor("Skill");
-        const first = blocks.find((b) => b.kind === "text");
-        if (first && first.kind === "text") first.body = { text };
-        const file = name.split(/[\\/]/).pop() ?? name;
-        Object.assign(n, { name: { text: file.replace(/\.[^.]+$/, "") }, blocks });
+        const first = blocks.find((b) => !isAuto(b)) as TextBlock | undefined;
+        if (first) first.body = { text };
+        n.blocks = blocks;
       }
     });
   },
   useRules(rules: GraphRules) {
     update((s) => { s.rules = rules; });
   },
+  /** Adds a text block before the auto blocks; it starts untitled. */
   addBlock() {
     write((n) => {
       const blocks = ensureBlocks(n);
-      let idx = blocks.length + 1;
-      while (blocks.some((b) => b.id === "b" + idx)) idx++;
-      const insertAt = blocks.findIndex((b) => b.kind === "auto");
-      const block: Block = { id: "b" + idx, kind: "text", heading: "", note: "", custom: true };
+      const insertAt = blocks.findIndex(isAuto);
+      const block: TextBlock = {};
       if (insertAt < 0) blocks.push(block);
       else blocks.splice(insertAt, 0, block);
     });
   },
-  updateBlock(blockId: string, patch: Partial<{ heading: string; body: string; note: string; description: string }>) {
+  /** Edits the block at `index`, in the language the editor shows: its title, and a text block's body and note
+   * or an auto block's lead-in. */
+  updateBlock(index: number, patch: Partial<{ title: string; body: string; note: string; description: string }>) {
     write((n) => {
-      const block = ensureBlocks(n).find((b) => b.id === blockId);
+      const block = ensureBlocks(n)[index];
       if (!block) return;
-      if (patch.heading !== undefined) block.heading = patch.heading;
-      if (block.kind === "text" && patch.body !== undefined) block.body = put(block.body, patch.body);
-      if (block.kind === "text" && patch.note !== undefined) block.note = patch.note;
-      if (block.kind === "auto" && patch.description !== undefined) block.description = put(block.description, patch.description);
+      if (patch.title !== undefined) block.title = put(block.title, patch.title);
+      if (isAuto(block)) {
+        if (patch.description !== undefined) block.description = put(block.description, patch.description);
+        return;
+      }
+      if (patch.body !== undefined) block.body = put(block.body, patch.body);
+      if (patch.note !== undefined) block.note = patch.note;
     });
   },
   /** Puts an auto block's lead-in back as the shipped pipeline has it, its English included. */
-  resetGuide(blockId: string) {
+  resetGuide(index: number) {
     write((n) => {
-      const block = ensureBlocks(n).find((b) => b.id === blockId);
-      if (block?.kind !== "auto") return;
-      const shipped = work.shippedBlock(n.id, blockId, n.kind);
-      block.description = shipped?.kind === "auto" ? shipped.description : undefined;
+      const block = ensureBlocks(n)[index];
+      if (!block || !isAuto(block)) return;
+      const shipped = work.shippedBlock(n.id, block, n.kind);
+      block.description = shipped && isAuto(shipped) ? shipped.description : undefined;
     });
   },
-  removeBlock(blockId: string) {
+  /** Removes the text block at `index`; auto blocks stay. */
+  removeBlock(index: number) {
     write((n) => {
       const blocks = ensureBlocks(n);
-      const target = blocks.find((b) => b.id === blockId);
-      if (!target || target.kind !== "text") return;
-      n.blocks = blocks.filter((b) => b.id !== blockId);
+      const target = blocks[index];
+      if (!target || isAuto(target)) return;
+      n.blocks = blocks.filter((_, i) => i !== index);
     });
   },
   moveBlock(fromIndex: number, toIndex: number) {
@@ -290,12 +300,12 @@ export const work = {
     return true;
   },
   shippedPreset,
-  /** A block as the shipped pipeline has it, else the kind's default layout. */
-  shippedBlock(nodeId: string, blockId: string, kind: Kind): Block | undefined {
+  /** `block` as the shipped pipeline has it (the one with the same slot or heading), else as the kind's default layout. */
+  shippedBlock(nodeId: string, block: Block, kind: Kind): Block | undefined {
     void shippedPreset().catch(() => {});
     const shippedProj = shippedProject();
-    const block = shippedProj && findPage(shippedProj, nodeId)?.blocks?.find((b) => b.id === blockId);
-    return block ? structuredClone(block) : defaultBlocksFor(kind).find((b) => b.id === blockId);
+    const shipped = shippedProj && findPage(shippedProj, nodeId)?.blocks?.find((b) => sameBlock(b, block));
+    return shipped ? structuredClone(shipped) : defaultBlocksFor(kind).find((b) => sameBlock(b, block));
   },
   presetKey: () => {
     // Opening a project commits its preset key with the new workspace generation.
@@ -321,26 +331,20 @@ export const work = {
     }
     finally { publishing = false; }
   },
-  patch({ description, ...p }: Patch) {
+  patch({ description }: Patch) {
     write((n) => {
-      Object.assign(n, p);
       if (description !== undefined) n.description = put(n.description, description);
     });
   },
-  rename(name: string) {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    edit((n) => {
-      n.name = rewrite(n.name, trimmed);
-    });
+  /** Why `text` cannot rename node or command document `id`, or `undefined` when it can. */
+  idProblem(id: string, text: string) {
+    return idProblem(state.project, id, text);
   },
-  /** Renames the document the editor shows, in the language it shows. */
-  retitle(name: string) {
-    const trimmed = name.trim();
-    if (!trimmed && !english()) return;
-    write((n) => {
-      n.name = put(n.name, trimmed);
-    });
+  /** Renames node or command document `id`, and every place that names it; false when the name breaks the rule or is taken. */
+  renameId(id: string, text: string) {
+    let done = false;
+    set((s) => { done = renameId(s, id, text); });
+    return done;
   },
   /** Whether the editor shows and writes the English translation. */
   get english() {
@@ -349,43 +353,41 @@ export const work = {
   showEnglish(on: boolean) {
     setEnglish(on);
   },
-  /** Opens one of the shared skill's documents in the editor. */
+  /** Opens one of the command documents in the editor. */
   openDoc(id: string) {
     update((s) => { transition(s.session, { type: "page", id }); });
   },
-  /** Adds a document to the shared skill and opens it. */
+  /** Adds a command document, read by the command node that is the document, and opens it. */
   addDoc() {
     set((s) => {
-      const shared = sharedSkill(s.project);
-      if (!shared) return;
       const doc = newDoc(s);
-      shared.docs = [...(shared.docs ?? []), doc];
+      s.project.commands = [...(s.project.commands ?? []), doc];
+      const n = s.project.nodes.find((n) => n.id === s.session.document);
+      if (n?.kind === "Command") n.picks = [...(n.picks ?? []), doc.id];
       transition(s.session, { type: "page", id: doc.id });
     });
   },
-  /** Whether shared skill document `id` ships with the app: those stay, so only a user's own can go. */
+  /** Whether command document `id` ships with the app: those stay, so only a user's own can go. */
   fixed(id: string) {
     readFixed();
     return fixedIds().includes(id);
   },
-  /** Deletes a user's own shared skill document; a host left reading none lets the shared skill go. */
+  /** Deletes a user's own command document, and every command node's pick of it. */
   removeDoc(id: string) {
     set((s) => {
-      const shared = sharedSkill(s.project);
-      if (!shared || work.fixed(id)) return;
-      shared.docs = (shared.docs ?? []).filter((d) => d.id !== id);
-      syncPicks(s.project);
+      if (work.fixed(id)) return;
+      s.project.commands = (s.project.commands ?? []).filter((d) => d.id !== id);
+      for (const n of s.project.nodes) if (n.picks?.includes(id)) n.picks = n.picks.filter((d) => d !== id);
     });
   },
-  /** Whether `host` reads document `id`; a host keeps at least one. */
-  read(host: string, id: string, read: boolean) {
+  /** Whether the command node that is the document reads command document `id`. */
+  read(id: string, read: boolean) {
     set((s) => {
-      const n = s.project.nodes.find((n) => n.id === host);
-      const docs = sharedSkill(s.project)?.docs ?? [];
+      const n = s.project.nodes.find((n) => n.id === s.session.document);
       const picks = n?.picks ?? [];
-      if (!n || picks.includes(id) === read || (!read && picks.length === 1)) return;
-      // Picks follow the shared skill's own order, so each host lists them the same way.
-      n.picks = docs.map((d) => d.id).filter((d) => d === id ? read : picks.includes(d));
+      if (n?.kind !== "Command" || picks.includes(id) === read) return;
+      // Picks follow the command documents' order, so every command node lists them the same way.
+      n.picks = (s.project.commands ?? []).map((d) => d.id).filter((d) => d === id ? read : picks.includes(d));
     });
   },
   /** Checks or unchecks a model by its key; unchecking drops its note with it. */
@@ -441,7 +443,7 @@ export const work = {
       for (const value of ids) {
         if (!s.project.scripts.some((f) => f.id === value) ||
             node.stack.some((i) => i.kind === "Script" && i.value === value)) continue;
-        node.stack.push({ id: String(++s.serial), kind: "Script", value });
+        node.stack.push({ kind: "Script", value });
         s.revision++;
       }
     });
@@ -479,15 +481,16 @@ export const work = {
       }
       if (node.stack.some(matches)) return;
       if (action) node.stack = node.stack.filter(i => i.kind !== "Script" || i.value !== scriptId || i.action);
-      node.stack.push({id:String(++s.serial), kind:"Script", value:scriptId, action});
+      node.stack.push({kind:"Script", value:scriptId, action});
     });
   },
   bindAction(scriptId: string, action: string) {
     work.selectScript(scriptId,action,true);
   },
-  chooseAction(itemId: string, action: string) {
+  /** Picks the action the stack item at `index` runs; none runs the whole script. */
+  chooseAction(index: number, action: string) {
     edit(n => {
-      const item = n.stack.find(i => i.id === itemId);
+      const item = n.stack[index];
       if (item) item.action = action || undefined;
     });
   },
@@ -497,7 +500,7 @@ export const work = {
   /** Sets the turnarounds worker seats get on a role-to-role edge, or of one role among themselves. */
   roundTrips(target: { edge: string } | { node: string }, turns: number) {
     set(s => {
-      const owner = "edge" in target ? s.project.edges.find(e => e.id === target.edge) : s.project.nodes.find(n => n.id === target.node);
+      const owner = "edge" in target ? edgeOf(s.project, target.edge) : s.project.nodes.find(n => n.id === target.node);
       if (!owner) return;
       const key = "edge" in target ? "roundTrips" : "peerRoundTrips";
       if (turns === ROUND_TRIPS) delete (owner as Record<string, unknown>)[key];
@@ -525,7 +528,7 @@ export const work = {
       if (!node) return;
       const item = node.stack.find(i => i.kind === kind);
       if (item) item.value = value;
-      else node.stack.push({id:String(++s.serial),kind,value});
+      else node.stack.push({kind,value});
     });
   },
   append(kind: Exclude<Item["kind"],CommunicationKind>) {
@@ -535,14 +538,15 @@ export const work = {
       const value = kind === "Script" ? s.project.scripts[0]?.id
         : kind === "Rule" ? "" : properties[kind].options[0];
       if (n && value !== undefined)
-        n.stack.push({ id: String(++s.serial), kind, value });
+        n.stack.push({ kind, value });
     });
   },
-  change(id: string, value?: string) {
+  /** Sets the value of the stack item at `index`; no value removes it. */
+  change(index: number, value?: string) {
     edit((n) => {
-      const item = n.stack.find((i) => i.id === id);
+      const item = n.stack[index];
       if (item && isCommunication(item.kind) && !value?.trim()) return;
-      if (value === undefined) n.stack = n.stack.filter((i) => i.id !== id);
+      if (value === undefined) n.stack = n.stack.filter((_, i) => i !== index);
       else if (item) { item.value = value; delete item.action; }
     });
   },

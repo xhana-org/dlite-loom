@@ -1,5 +1,5 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { cardItems, canDock, deletable, references, stackable } from "../state/graph";
+import { cardItems, canDock, deletable, edgeKey, edgeOf, kindLabel, references, stackable } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
@@ -12,7 +12,7 @@ import type { Point } from "../state/session";
 import type { Edge, Kind } from "../../../services/bake";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { AddNodeDialog } from "./AddNodeDialog";
-import { PresetTools } from "./PresetTools";
+import { PresetMenu, SaveState } from "./PresetTools";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import Plus from "@lucide/solid/icons/plus";
 import * as css from "./Graph.css";
@@ -33,9 +33,8 @@ function rolePair(from: string, to: string) {
 function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
-/** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. 진입점과 공용 스킬은 하나뿐이라 있으면 더하지 않는다. */
-const addable = () => (Object.keys(NODE_KINDS) as Kind[]).filter((kind) =>
-  kind !== "Entry" && !(kind === "SharedSkill" && project.nodes.some((n) => n.kind === kind)));
+/** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. 진입점은 하나뿐이라 더하지 않는다. */
+const addable = () => (Object.keys(NODE_KINDS) as Kind[]).filter((kind) => kind !== "Entry");
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
@@ -161,7 +160,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     if (e.pointerType === "touch" && id && !link) {
       const target = e.currentTarget as Element;
       target.setPointerCapture(e.pointerId);
-      const pan = { mode: "pan" as const, pointer: e.pointerId, tap: id, host, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
+      const pan = { mode: "pan" as const, pointer: e.pointerId, tap: id, start, client: { x: e.clientX, y: e.clientY }, view: camera() };
       drag = pan;
       press(e, {
         start: () => {
@@ -204,14 +203,14 @@ export function Graph(props: { edit: (id: string) => void }) {
     const card = cards().find(c => c.id === id && c.host === host);
     if (card && !additive && stackable(w.state.rules, node(id)?.kind) &&
         !(session.selected.length > 1 && session.selected.includes(id))) {
-      if (!copy) w.pick(id, undefined, false, host);
+      if (!copy) w.pick(id);
       target.setPointerCapture(pointer);
       drag = { mode: "carry", pointer, id, host, copy, offset: { x: start.x - card.x, y: start.y - card.y },
         button, start, client, view: camera() };
       return;
     }
     if (additive) { w.pick(id, undefined, true); return; }
-    w.pick(id, start, false, host);
+    w.pick(id, start);
     target.setPointerCapture(pointer);
     drag = { mode: "move", pointer, id, button, start, client, view: camera() };
   }
@@ -222,7 +221,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     viewport?.focus({ preventScroll: true });
     w.selectEdge(edge);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    drag = { mode: "rewire", pointer: e.pointerId, edge: edge.id, end, id: end === "to" ? edge.from : edge.to,
+    drag = { mode: "rewire", pointer: e.pointerId, edge: edgeKey(edge), end, id: end === "to" ? edge.from : edge.to,
       start: point(e), client: { x: e.clientX, y: e.clientY }, view: camera() };
   }
   function rewireDraft(e: PointerEvent, edge: Edge, end: "from" | "to", fixed: string) {
@@ -241,6 +240,8 @@ export function Graph(props: { edit: (id: string) => void }) {
     const hit = document.elementFromPoint(e.clientX,e.clientY);
     const target = hit?.closest("[data-node]")?.getAttribute("data-node");
     if (!target || target === source || !svg.contains(hit)) return {};
+    // A stacking kind never joins by a connection: it is carried onto its host.
+    if (stackable(w.state.rules, node(target)?.kind) || stackable(w.state.rules, node(source)?.kind)) return {};
     if (node(target)?.kind === "Entry" && node(source)?.kind !== "Script" && drag?.end !== "from") return {};
     const port = rolePair(source,target) ? undefined : snap(box(target),point(e));
     return {target,port};
@@ -267,7 +268,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     } else if (drag.mode === "move") {
       w.send({ type: "move", point: point(e) });
     } else if (drag.mode === "rewire" && drag.id && drag.end && Math.hypot(dx, dy) > 4) {
-      const edge = project.edges.find(x => x.id === drag!.edge);
+      const edge = edgeOf(project, drag.edge);
       if (edge) setDraft(rewireDraft(e, edge, drag.end, drag.id));
     } else if (drag.mode === "carry" && drag.id && drag.offset && Math.hypot(dx, dy) > 4) {
       const p = point(e), host = drag.host;
@@ -300,7 +301,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       else if (moved) drop(e, drag.id, drag.host, !!drag.copy, drag.offset ?? { x: 0, y: 0 });
     }
     if (drag.clear && !moved && !cancel) w.send({ type: "clear" });
-    if (drag.tap && !moved && !cancel) w.pick(drag.tap, undefined, false, drag.host);
+    if (drag.tap && !moved && !cancel) w.pick(drag.tap);
     if (drag.mode === "rewire" && drag.edge && drag.end && drag.id && moved && !cancel) {
       const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-node]");
       const { target, port } = destination(e, drag.id);
@@ -363,9 +364,10 @@ export function Graph(props: { edit: (id: string) => void }) {
   function drop(e: PointerEvent, id: string, from: string | undefined, copy: boolean, offset: Point) {
     const p = point(e), gap = insertion(p,id);
     const done = w.dock(id, from, gap?.host, copy, { x: p.x - offset.x, y: p.y - offset.y }, gap?.before);
-    if (!done) setNotice(() => node(id)?.kind === "Model"
-      ? "모델은 역할에 하나만 붙일 수 있습니다."
-      : copy ? "공용 스킬 복사는 역할 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
+    const kind = node(id)?.kind;
+    if (!done) setNotice(() => kind && w.state.rules?.kinds[kind]?.perHost
+      ? `${kindLabel(kind)} 노드는 역할에 하나만 붙일 수 있습니다.`
+      : copy ? "복사본은 붙일 노드 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
   }
   const [focused, setFocused] = createSignal(false);
   createEffect(() => focused(), (inScope) => {
@@ -431,11 +433,12 @@ export function Graph(props: { edit: (id: string) => void }) {
   let viewport: HTMLDivElement | undefined;
   return (
     <>
-      <div class={css.bar}>
-        <button class={css.tool} onClick={fit} title="전체 노드를 중앙에 맞추기"><Crosshair />리셋</button>
+      <div class={[css.bar, css.toolbar]}>
         <span class={css.grow} />
-        <button class={css.tool} aria-haspopup="dialog" onClick={() => setAdding(true)}><Plus />노드 추가</button>
-        <PresetTools tool={css.tool} />
+        <button class={css.tool} aria-label="노드 추가" aria-haspopup="dialog" onClick={() => setAdding(true)}>
+          <Plus /><span class={css.toolLabel}>노드 추가</span>
+        </button>
+        <PresetMenu tool={css.tool} />
       </div>
       <Show when={adding()}>
         <AddNodeDialog kinds={addable()} add={menuHandlers.add} close={() => setAdding(false)} />
@@ -466,13 +469,13 @@ export function Graph(props: { edit: (id: string) => void }) {
               <path d="M0 0 L6 3 L0 6Z" fill="context-stroke" />
             </marker>
           </defs>
-          <For each={project.edges} keyed={(e) => e.id}>
+          <For each={project.edges} keyed={edgeKey}>
             {(edge) => (
               <g
                 class={css.wire}
-                data-active={session.edge === edge().id ? "true" : "false"}
-                onPointerEnter={() => setHovered(() => edge().id)}
-                onPointerLeave={() => setHovered(h => h === edge().id ? null : h)}
+                data-active={session.edge === edgeKey(edge()) ? "true" : "false"}
+                onPointerEnter={() => setHovered(() => edgeKey(edge()))}
+                onPointerLeave={() => setHovered(h => h === edgeKey(edge()) ? null : h)}
                 onClick={() => w.selectEdge(edge())}
                 onContextMenu={e => { e.preventDefault(); edgeMenu(e.clientX, e.clientY, edge()); }}
                 onPointerDown={e => press(e, { hold: (x, y) => edgeMenu(x, y, edge()) })}
@@ -491,18 +494,18 @@ export function Graph(props: { edit: (id: string) => void }) {
           <For each={cards()} keyed={(c) => c.key}>
             {(card) => (
               <Card card={placed(card())} receiving={slot()?.parentKey === card().key} connecting={!!draft()} onPointerDown={e => begin(e, card().id, card().host)}
-                onConnect={e => begin(e, card().id, card().host, true)}
+                onConnect={stackable(w.state.rules, node(card().id)?.kind) ? undefined : e => begin(e, card().id, card().host, true)}
                 activePort={draft()?.source === card().id && !card().host ? draft()?.from : undefined}
                 onDblClick={() => props.edit(card().id)}/>
             )}
           </For>
           {/* Arrow-end handles sit above the cards so a card never hides them. */}
-          <For each={project.edges} keyed={(e) => e.id}>
+          <For each={project.edges} keyed={edgeKey}>
             {(edge) => (
               <g class={css.handles}
-                data-active={session.edge === edge().id || hovered() === edge().id ? "true" : "false"}
-                onPointerEnter={() => setHovered(() => edge().id)}
-                onPointerLeave={() => setHovered(h => h === edge().id ? null : h)}>
+                data-active={session.edge === edgeKey(edge()) || hovered() === edgeKey(edge()) ? "true" : "false"}
+                onPointerEnter={() => setHovered(() => edgeKey(edge()))}
+                onPointerLeave={() => setHovered(h => h === edgeKey(edge()) ? null : h)}>
                 <For each={[["from", ends(edge()).start], ["to", ends(edge()).end]] as const} keyed={false}>
                   {handle => <g onPointerDown={e => grab(e, edge(), handle()[0])}>
                     <circle class={css.handleHit} cx={handle()[1].x} cy={handle()[1].y} r="11"/>
@@ -530,6 +533,8 @@ export function Graph(props: { edit: (id: string) => void }) {
             }</For>
           </>}</Show>
         </svg>
+        <SaveState />
+        <button class={css.fit} aria-label="전체 노드를 중앙에 맞추기" data-tip="전체 노드를 중앙에 맞추기" onClick={fit}><Crosshair /></button>
       </div>
       <div class={[css.status, css.muted]}>
         <span role="status">{notice()}</span>
@@ -545,14 +550,13 @@ export function Graph(props: { edit: (id: string) => void }) {
             }}>
               <option value="">연결할 노드 선택</option>
               <For each={project.nodes}>
-                {(n) => <option value={n.id}>{n.name.text} · {n.id}</option>}
+                {(n) => <option value={n.id}>{n.id}</option>}
               </For>
             </select>
             <button onClick={() => { setPending(() => []); setNotice(() => ""); }}>등록만 유지</button>
           </div>
         </Show>
-        노드 {project.nodes.length}　연결 {project.edges.length}
-        　· Ctrl+드래그로 복사 · Ctrl+드래그 다중 선택  · 노드 가장자리를 끌어 연결
+        <span class={css.tips}>Ctrl+드래그로 복사 · Ctrl+드래그 다중 선택 · 노드 가장자리를 끌어 연결</span>
       </div>
     </>
   );

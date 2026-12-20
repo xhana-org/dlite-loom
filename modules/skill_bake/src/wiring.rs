@@ -35,18 +35,13 @@ pub(crate) fn openable<'a>(p: &'a Project, role: &'a Node) -> Vec<&'a Node> {
     open
 }
 
-/// The roles an edge joins to the entry node, in the project's order; a key taken by an earlier role is skipped.
+/// The roles an edge joins to the entry node, in the project's order, each by its id.
 fn seats(p: &Project) -> Seats {
     let rules = crate::graph_rules();
     let entered: BTreeSet<&str> = p.edges.iter().filter(|e| rules.references(p, e)).map(|e| e.to.as_str()).collect();
     let mut seats = Seats::new();
     for role in p.nodes.iter().filter(|n| n.kind == "Role" && entered.contains(n.id.as_str())) {
-        let key = role.role_key();
-        if key.is_empty() || seats.iter().any(|s| s.key == key) {
-            continue;
-        }
-        let name = role.name.text.trim();
-        seats.push(RoleSeat { key: key.to_owned(), name: if name.is_empty() { key } else { name }.to_owned() });
+        seats.push(RoleSeat { key: role.id.clone(), name: role.id.clone() });
     }
     seats
 }
@@ -56,7 +51,7 @@ pub(crate) fn wiring(p: &Project) -> LoomWiring {
     let mut notify = Roles::new();
     let mut models = Models::new();
     for role in p.nodes.iter().filter(|n| n.kind == "Role") {
-        let key = role.role_key().to_owned();
+        let key = role.id.clone();
         let checked = p.checked(role, Words::written);
         if !checked.is_empty() {
             models.entry(key.clone()).or_insert(checked);
@@ -68,8 +63,8 @@ pub(crate) fn wiring(p: &Project) -> LoomWiring {
     }
     for (edge, a, b) in role_pairs(p) {
         let turns = edge.round_trips.unwrap_or(ROUND_TRIPS);
-        peers.entry(a.role_key().to_owned()).or_default().insert(b.role_key().to_owned(), turns);
-        peers.entry(b.role_key().to_owned()).or_default().insert(a.role_key().to_owned(), turns);
+        peers.entry(a.id.clone()).or_default().insert(b.id.clone(), turns);
+        peers.entry(b.id.clone()).or_default().insert(a.id.clone(), turns);
     }
     Wiring { peers, notify, models, seats: seats(p), messages: p.message_directory.clone() }
 }

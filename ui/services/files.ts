@@ -31,7 +31,7 @@ export const savePreset = (key:string, preset:FileData, revision:number) => call
 
 /** The pipeline the app ships with: the shipped preset in the language set in settings. */
 export const defaultPreset = () => call<FileData>("default_preset");
-/** The shared skill documents the app ships: they stay, only a user's own can be deleted. */
+/** The command documents the app ships: they stay, only a user's own can be deleted. */
 export const fixedDocs = () => call<string[]>("fixed_docs");
 
 export const defaultMessageDirectory = () => call<string>("default_message_directory");

@@ -1,7 +1,8 @@
-//! How a `.loom` file writes a document: three sections read top to bottom. `definitions` says which nodes
-//! exist and where each free one sits, `edges` what joins them and what is stacked on what, and `nodes`
-//! what each holds. The editor and the bake work on [`Document`]; this is only its text form.
-use crate::model::{Edge, Node, Project, Script, Words};
+//! How a `.loom` file writes a document: sections read top to bottom. `definitions` says which nodes
+//! exist: each free one with where it sits, and under it what is stacked on it. `edges` says what joins
+//! the free ones, `nodes` what each holds, and `commands` the documents command nodes pick from. The
+//! editor and the bake work on [`Document`]; this is only its text form.
+use crate::model::{Edge, Node, Project, Script};
 use crate::project_file::{Document, Invalid, Point};
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeMap;
@@ -19,69 +20,51 @@ pub struct LoomFile {
     #[serde(rename = "messageDirectory", default, skip_serializing_if = "Option::is_none")]
     message_directory: Option<PathBuf>,
     definitions: Vec<Definition>,
-    #[serde(default, skip_serializing_if = "Edges::is_empty")]
-    edges: Edges,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    edges: Vec<Edge>,
     #[serde(default, skip_serializing_if = "Keyed::is_empty")]
     nodes: Keyed<Body>,
+    /// The command documents command nodes pick from, each by its id with its words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    commands: Vec<Body>,
     /// Scripts the nodes' stacks run, shared by the whole project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scripts: Vec<Script>,
 }
 
-/// A node that exists: what it is called and, when it stands free, where it sits. A stacked node sits
-/// on its host, so it has no place of its own.
+/// A node that exists: its id, which is its name; when it stands free, where it sits; and what is
+/// stacked on it, in the order it stacks. A stacked node is defined under its host, so it has no place
+/// of its own.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Definition {
     id: String,
     kind: String,
-    #[serde(default, skip_serializing_if = "Words::is_empty")]
-    name: Words,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     x: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     y: Option<f64>,
-}
-
-#[derive(Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Edges {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    links: Vec<Edge>,
-    /// Each host's list of what stacks on it, in the order it stacks; a shared node is listed under each
-    /// of its hosts.
-    #[serde(default, skip_serializing_if = "Keyed::is_empty")]
-    stacked: Keyed<Vec<Slot>>,
+    stacked: Vec<Stacked>,
 }
 
-impl Edges {
-    fn is_empty(&self) -> bool {
-        self.links.is_empty() && self.stacked.is_empty()
-    }
-}
-
-/// One place in a host's stack: a node by its id, or the shared skill with the documents this host reads.
+/// One place in a host's stack: a node defined there, or, for a node shared by several hosts (a docs
+/// node, a script), its id where it was defined before.
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
-enum Slot {
-    Node(String),
-    Shared(Shared),
+enum Stacked {
+    Again(String),
+    Here(Definition),
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Shared {
-    sharedskill: Vec<String>,
-}
-
-/// What a node holds: its own fields as the editor sends them, less those `definitions` and `edges`
-/// write, with every empty one left out.
+/// What a node holds: its own fields as the editor sends them, less those `definitions` writes, with
+/// every empty one left out.
 type Body = Map<String, Value>;
 
-/// A node's fields its definition or the edges hold, never its body.
-const HEAD: [&str; 5] = ["id", "kind", "name", "docked", "picks"];
-/// The kind every shared skill document has, so the file leaves it out.
-const DOC_KIND: &str = "SharedSkill";
+/// A node's fields its definition holds, never its body.
+const HEAD: [&str; 3] = ["id", "kind", "docked"];
+/// The kind every command document has, so the file leaves it out.
+const DOC_KIND: &str = "Command";
 
 fn empty(v: &Value) -> bool {
     match v {
@@ -97,12 +80,13 @@ fn empty(v: &Value) -> bool {
 fn body(node: &Node) -> Body {
     let Ok(Value::Object(mut fields)) = serde_json::to_value(node) else { return Body::new() };
     fields.retain(|k, v| !HEAD.contains(&k.as_str()) && !empty(v));
-    // A shared skill document keeps its id and its words; its kind is always the same.
-    if let Some(Value::Array(docs)) = fields.get_mut("docs") {
-        for doc in docs.iter_mut().filter_map(Value::as_object_mut) {
-            doc.retain(|k, v| k == "id" || (k != "kind" && !empty(v)));
-        }
-    }
+    fields
+}
+
+/// A command document keeps its id and its words; its kind is always the same.
+fn doc_body(doc: &Node) -> Body {
+    let Ok(Value::Object(mut fields)) = serde_json::to_value(doc) else { return Body::new() };
+    fields.retain(|k, v| k == "id" || (k != "kind" && !empty(v)));
     fields
 }
 
@@ -170,109 +154,115 @@ fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
 impl From<&Document> for LoomFile {
     fn from(doc: &Document) -> Self {
         let p = &doc.project;
-        let shared = p.nodes.iter().find(|n| n.kind == "SharedSkill").map(|n| n.id.as_str());
         let on_host: HashSet<&str> = p.nodes.iter().flat_map(|n| n.docked.iter().map(String::as_str)).collect();
-        let stacked = Keyed(
-            p.nodes
-                .iter()
-                .filter(|host| !host.docked.is_empty())
-                .map(|host| {
-                    let slots = host.docked.iter().map(|id| match Some(id.as_str()) == shared {
-                        true => Slot::Shared(Shared { sharedskill: host.picks.clone() }),
-                        false => Slot::Node(id.clone()),
-                    });
-                    (host.id.clone(), slots.collect())
-                })
-                .collect(),
-        );
+        // Free nodes in the project's order, each followed by what stacks on it; a shared node is defined
+        // where it first stacks and named by its id after. The bodies follow the same order.
+        let mut order = Vec::with_capacity(p.nodes.len());
         let definitions = p
             .nodes
             .iter()
+            .filter(|n| !on_host.contains(n.id.as_str()))
             .map(|n| {
-                let at = doc.positions.get(&n.id).filter(|_| !on_host.contains(n.id.as_str()));
-                Definition { id: n.id.clone(), kind: n.kind.clone(), name: n.name.clone(), x: at.map(|a| a.x), y: at.map(|a| a.y) }
+                let at = doc.positions.get(&n.id);
+                let mut d = define(p, n, &mut order);
+                (d.x, d.y) = (at.map(|a| a.x), at.map(|a| a.y));
+                d
             })
             .collect();
         LoomFile {
             serial: doc.serial,
             message_directory: p.message_directory.clone(),
             definitions,
-            edges: Edges { links: p.edges.clone(), stacked },
-            nodes: Keyed(p.nodes.iter().map(|n| (n.id.clone(), body(n))).filter(|(_, b)| !b.is_empty()).collect()),
+            edges: p.edges.clone(),
+            nodes: Keyed(order.iter().map(|n: &&Node| (n.id.clone(), body(n))).filter(|(_, b)| !b.is_empty()).collect()),
+            commands: p.commands.iter().map(doc_body).collect(),
             scripts: p.scripts.clone(),
         }
     }
 }
 
+/// `n`'s definition with what stacks on it, every node it defines added to `order`.
+fn define<'a>(p: &'a Project, n: &'a Node, order: &mut Vec<&'a Node>) -> Definition {
+    order.push(n);
+    let mut stacked = Vec::with_capacity(n.docked.len());
+    for id in &n.docked {
+        match p.node(id) {
+            Some(child) if !order.iter().any(|o| o.id == child.id) => stacked.push(Stacked::Here(define(p, child, order))),
+            _ => stacked.push(Stacked::Again(id.clone())),
+        }
+    }
+    Definition { id: n.id.clone(), kind: n.kind.clone(), x: None, y: None, stacked }
+}
+
 impl LoomFile {
-    /// The document the sections describe. A body or a stack for a node no definition names, a place for
-    /// a stacked node, or a body field that is not a node's breaks it.
+    /// The document the sections describe. A body for a node no definition names, a place for a stacked
+    /// node, a stacked id naming no node defined before it or a node that is not shared, or a body field
+    /// that is not a node's breaks it.
     pub fn into_document(self) -> Result<Document, Invalid> {
         let mut bodies = self.nodes.into_map().map_err(|id| invalid("ID", id))?;
-        let shared = self.definitions.iter().find(|d| d.kind == "SharedSkill").map(|d| d.id.clone());
-        let on_host: HashSet<String> = self
-            .edges
-            .stacked
-            .0
-            .iter()
-            .flat_map(|(_, slots)| slots)
-            .filter_map(|slot| match slot {
-                Slot::Node(id) => Some(id.clone()),
-                Slot::Shared(_) => shared.clone(),
-            })
-            .collect();
         let mut positions = std::collections::BTreeMap::new();
         let mut nodes = Vec::with_capacity(self.definitions.len());
         for d in self.definitions {
             match (d.x, d.y) {
-                (Some(x), Some(y)) if !on_host.contains(&d.id) => {
+                (Some(x), Some(y)) => {
                     positions.insert(d.id.clone(), Point { x, y });
                 }
                 (None, None) => {}
                 _ => return Err(invalid("FORMAT", d.id)),
             }
-            let mut fields = bodies.remove(&d.id).unwrap_or_default();
-            if let Some(field) = fields.keys().find(|k| HEAD.contains(&k.as_str())) {
-                return Err(invalid("FORMAT", format!("{} · {field}", d.id)));
-            }
-            if let Some(Value::Array(docs)) = fields.get_mut("docs") {
-                for doc in docs.iter_mut().filter_map(Value::as_object_mut) {
-                    if doc.insert("kind".into(), DOC_KIND.into()).is_some() {
-                        return Err(invalid("FORMAT", format!("{} · kind", d.id)));
-                    }
-                }
-            }
-            fields.insert("name".into(), serde_json::to_value(&d.name).map_err(|_| invalid("FORMAT", d.id.as_str()))?);
-            fields.insert("kind".into(), d.kind.into());
-            fields.insert("id".into(), d.id.clone().into());
-            nodes.push(serde_json::from_value::<Node>(Value::Object(fields)).map_err(|_| invalid("FORMAT", d.id))?);
+            read(d, &mut bodies, &mut nodes)?;
         }
         if let Some(id) = bodies.into_keys().next() {
             return Err(invalid("REFERENCE", id));
         }
-        for (host_id, slots) in self.edges.stacked.into_map().map_err(|id| invalid("ID", id))? {
-            let Some(host) = nodes.iter_mut().find(|n| n.id == host_id) else {
-                return Err(invalid("REFERENCE", host_id));
-            };
-            for slot in slots {
-                match slot {
-                    // The shared skill stacks only with the documents its host reads.
-                    Slot::Node(id) if Some(&id) == shared.as_ref() => return Err(invalid("FORMAT", format!("{host_id} · {id}"))),
-                    Slot::Node(id) => host.docked.push(id),
-                    Slot::Shared(Shared { sharedskill }) => {
-                        let Some(id) = &shared else { return Err(invalid("REFERENCE", host_id)) };
-                        host.docked.push(id.clone());
-                        host.picks = sharedskill;
-                    }
-                }
+        let mut commands = Vec::with_capacity(self.commands.len());
+        for mut fields in self.commands {
+            let at = fields.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+            if fields.insert("kind".into(), DOC_KIND.into()).is_some() {
+                return Err(invalid("FORMAT", format!("{at} · kind")));
             }
+            commands.push(serde_json::from_value::<Node>(Value::Object(fields)).map_err(|_| invalid("FORMAT", at))?);
         }
         let project = Project {
             message_directory: self.message_directory,
             nodes,
-            edges: self.edges.links,
+            edges: self.edges,
             scripts: self.scripts,
+            commands,
         };
         Ok(Document { project, positions, serial: self.serial })
     }
+}
+
+/// Adds the node `d` defines to `nodes`, then what stacks on it, and gives it its `docked` list.
+fn read(d: Definition, bodies: &mut HashMap<String, Body>, nodes: &mut Vec<Node>) -> Result<(), Invalid> {
+    let mut fields = bodies.remove(&d.id).unwrap_or_default();
+    if let Some(field) = fields.keys().find(|k| HEAD.contains(&k.as_str())) {
+        return Err(invalid("FORMAT", format!("{} · {field}", d.id)));
+    }
+    fields.insert("kind".into(), d.kind.into());
+    fields.insert("id".into(), d.id.clone().into());
+    let at = nodes.len();
+    nodes.push(serde_json::from_value::<Node>(Value::Object(fields)).map_err(|_| invalid("FORMAT", d.id.as_str()))?);
+    let mut docked = Vec::with_capacity(d.stacked.len());
+    for slot in d.stacked {
+        match slot {
+            Stacked::Here(child) => {
+                // A stacked node sits on its host: it has no place of its own.
+                if child.x.is_some() || child.y.is_some() {
+                    return Err(invalid("FORMAT", format!("{} · {}", d.id, child.id)));
+                }
+                docked.push(child.id.clone());
+                read(child, bodies, nodes)?;
+            }
+            // Only a node several hosts share is named again, and only once it is defined.
+            Stacked::Again(id) => match nodes.iter().find(|n| n.id == id) {
+                Some(n) if crate::graph_rules().is_shared(&n.kind) => docked.push(id),
+                Some(_) => return Err(invalid("FORMAT", format!("{} · {id}", d.id))),
+                None => return Err(invalid("REFERENCE", format!("{} · {id}", d.id))),
+            },
+        }
+    }
+    nodes[at].docked = docked;
+    Ok(())
 }

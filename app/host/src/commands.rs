@@ -454,7 +454,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
-        "seed_words" => ok(skill_bake::locales()),
         "default_preset" => done(core.looms.shipped()),
         "fixed_docs" => ok(core.looms.fixed_docs()),
         "bake" => {
@@ -880,8 +879,8 @@ mod tests {
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset.file()).unwrap()).unwrap();
         assert_eq!(text, shipped);
         let sections: Vec<&str> = text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).map(|l| l.split(':').next().unwrap()).collect();
-        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes"]);
-        assert!(text.contains("key: \"orchestrator\"") && text.contains("key: \"worker\""));
+        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes", "commands"]);
+        assert!(text.contains("- id: \"orchestrator\"") && text.contains("- id: \"worker\""), "a role is addressed by its id");
         // Seats read it in English through and through.
         let looms = skill_bake::ServedLooms::new(crate::loom_files(loom_storage_io::AppData(std::env::temp_dir().join("loom-shipped-test"))), |_, _| {});
         assert_eq!(looms.serve("default", &preset), Ok(Vec::new()));

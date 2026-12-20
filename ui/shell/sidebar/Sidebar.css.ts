@@ -276,6 +276,40 @@ export const glyph = style({
   },
 });
 
+export const labelClip = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr)",
+  overflow: "clip",
+  lineHeight: 1.5,
+});
+// Keep the hover target at the title's original width while the text slides away.
+export const labelHit = style({
+  gridArea: "1 / 1",
+  justifySelf: "start",
+  maxWidth: "100%",
+  minWidth: 0,
+  overflow: "clip",
+});
+export const labelText = style({
+  display: "block",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  transition: `transform ${motion.duration.enter} ${motion.ease.out}`,
+  "@media": { [responsive.reducedMotion]: { transition: "none" } },
+});
+export const roleText = style([labelText, {
+  gridArea: "1 / 1",
+  pointerEvents: "none",
+}]);
+globalStyle(`${labelClip}:not([data-preview]) > ${roleText}`, {
+  transform: "translateX(-100%)",
+  "@media": { [responsive.finePointer]: { transform: "translateY(-100%)" } },
+});
+globalStyle(`${labelClip}[data-preview] ${labelHit} > ${labelText}`, {
+  transform: "translateX(100%)",
+  "@media": { [responsive.finePointer]: { transform: "translateY(100%)" } },
+});
+
 export const label = style({});
 buttonRule(label, {
   ...bareButton,

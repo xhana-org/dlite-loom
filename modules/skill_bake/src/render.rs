@@ -1,18 +1,20 @@
 //! Writes a node's document as Markdown: each slot entry, then the blocks in order.
 use crate::model::{AutoSlot, Block, Node};
 use crate::output::SlotItem;
-use crate::seed::{heading_text, slot_description};
-use crate::slots::{Entry, Listed, PeerName, Slots};
+use crate::seed::{slot_description, slot_title};
+use crate::slots::{Entry, Listed, Slots};
 use loom_contract::head::READ;
 use std::collections::BTreeMap;
 
 pub(crate) type SlotItems = BTreeMap<String, Vec<SlotItem>>;
 
 pub(crate) fn slot_items(slots: Slots) -> SlotItems {
-    let Slots { roles, references, communication, models, instructions } = slots;
+    let Slots { roles, references, commands, scripts, communication, models, instructions } = slots;
     [
         (AutoSlot::Roles, roles),
         (AutoSlot::References, references),
+        (AutoSlot::Commands, commands),
+        (AutoSlot::Scripts, scripts),
         (AutoSlot::Communication, communication),
         (AutoSlot::Models, models),
         (AutoSlot::Instructions, instructions),
@@ -30,16 +32,16 @@ pub(crate) fn slot_items(slots: Slots) -> SlotItems {
 
 fn entry_text(entry: &Entry) -> String {
     match entry {
-        Entry::Role { name, description } => match description.trim() {
-            "" => format!("- {name}"),
-            description => format!("- {name}: {description}"),
+        Entry::Role { id, description } => match description.trim() {
+            "" => format!("- {id}"),
+            description => format!("- {id}: {description}"),
         },
-        Entry::Document { id, name, description } => match description.trim() {
-            "" => format!("- {name} (`{READ} {id}`)"),
-            description => format!("- {name} (`{READ} {id}`): {description}"),
+        Entry::Document { id, description } => match description.trim() {
+            "" => format!("- `{READ} {id}`"),
+            description => format!("- `{READ} {id}`: {description}"),
         },
-        Entry::Peer { peer, description, lang, format } => {
-            let mut text = peer_head(peer);
+        Entry::Peer { id, description, lang, format } => {
+            let mut text = format!("- {id}");
             if !description.is_empty() {
                 text.push_str(&format!(" · {description}"));
             }
@@ -50,8 +52,8 @@ fn entry_text(entry: &Entry) -> String {
             text
         }
         // The peer heads its models like inherited data.
-        Entry::Models { peer, picks } => {
-            let mut text = peer_head(peer);
+        Entry::Models { id, picks } => {
+            let mut text = format!("- {id}");
             for pick in picks {
                 match &pick.when {
                     Some(when) => text.push_str(&format!("\n  - `{}`: {when}", pick.key)),
@@ -64,30 +66,17 @@ fn entry_text(entry: &Entry) -> String {
     }
 }
 
-fn peer_head(peer: &PeerName) -> String {
-    match &peer.key {
-        Some(key) => format!("- {} ({key})", peer.name),
-        None => format!("- {}", peer.name),
-    }
-}
-
-/// The node's document: its name, then each block; an auto block whose slot is empty is left out.
+/// The node's document: its id as its title, then each block; an auto block whose slot is empty is left out.
 pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems) -> String {
-    let mut sections: Vec<String> = Vec::new();
-    let name = node.title();
-    if !name.is_empty() {
-        sections.push(format!("# {name}"));
-    }
+    let mut sections = vec![format!("# {}", node.id)];
     for block in blocks {
         let (heading, body) = match block {
-            Block::Text { heading, body, custom, .. } => {
-                (if *custom { heading.trim() } else { heading_text(heading) }, body.baked().trim().to_owned())
-            }
-            Block::Auto { slot, heading, description, .. } => {
-                let Some(items) = slots.get(slot.as_str()).filter(|v| !v.is_empty()) else { continue };
+            Block::Text(t) => (t.title.baked().trim(), t.body.baked().trim().to_owned()),
+            Block::Auto(a) => {
+                let Some(items) = slots.get(a.slot.as_str()).filter(|v| !v.is_empty()) else { continue };
                 let items = items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
-                let lead = slot_description(*slot, description.baked());
-                (heading_text(heading), if lead.is_empty() { items } else { format!("{lead}\n\n{items}") })
+                let lead = slot_description(a.slot, a.description.baked());
+                (slot_title(a.slot, a.title.baked()), if lead.is_empty() { items } else { format!("{lead}\n\n{items}") })
             }
         };
         match (heading.is_empty(), body.is_empty()) {
@@ -97,5 +86,5 @@ pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems) -> Stri
             (false, false) => sections.push(format!("## {heading}\n\n{body}")),
         }
     }
-    if sections.is_empty() { String::new() } else { sections.join("\n\n") + "\n" }
+    sections.join("\n\n") + "\n"
 }

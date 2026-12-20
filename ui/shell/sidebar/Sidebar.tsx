@@ -6,7 +6,8 @@ import { can } from "../../services/host";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
-import type { Layout } from "../../services/workspaces";
+import type { Layout, Tab, TabKind } from "../../services/workspaces";
+import { createRolePreview } from "./rolePreview";
 import { openMenu } from "../../shared/interactions/contextMenu";
 import { postNotice } from "../../shared/interactions/notices";
 import { shellNotices } from "../notices";
@@ -22,7 +23,6 @@ import Plus from "@lucide/solid/icons/plus";
 import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import Bot from "@lucide/solid/icons/bot";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
-import type { TabKind } from "../../services/workspaces";
 
 const newId = ops.newId;
 const WARN_AFTER_MS = 5 * 60_000;
@@ -108,13 +108,14 @@ export function Sidebar(props:{
     props.openTab(tab);
   }
   const [revealed, setRevealed] = createSignal<string|null>(null);
+  const roles = createRolePreview();
   // Only newly mounted rows share a stagger, including workers deep in the list.
   let revealIndex = 0;
   function staggerRow(el:HTMLLIElement) {
     if(revealIndex === 0)queueMicrotask(() => { revealIndex = 0; });
     el.style.setProperty("--sidebar-row-order", String(revealIndex++));
   }
-  let swipe: ReturnType<typeof followHorizontalDrag> | undefined;
+  let swipes: ReturnType<typeof followHorizontalDrag>[] = [];
   let handled = false;
   type RowKind = "workspace" | "tab";
   function rowMenu(x:number, y:number, kind:RowKind, id:string) {
@@ -128,17 +129,26 @@ export function Sidebar(props:{
     e.stopPropagation();
     e.preventDefault();
     if(handled)return;
-    swipe = undefined;
+    swipes = [];
     handled = true;
     rowMenu(e.clientX,e.clientY,kind,id);
   }
-  function beginSwipe(e: TouchEvent, tab: string, track: HTMLElement, actions: HTMLElement) {
-    swipe?.end(e);
-    swipe = undefined;
-    if (e.touches.length !== 1 || !can("manage") || (e.target as Element).closest("button[aria-label]")) return;
+  function beginSwipe(e: TouchEvent, item: Tab, track: HTMLElement, actions: HTMLElement, canPeek: boolean) {
+    endSwipe(e);
+    if (e.touches.length !== 1 || (e.target as Element).closest("button[aria-label]")) return;
+    const tab = item.id;
     const open = revealed() === tab;
+    if (!open && canPeek) {
+      const preview = roles.swipe(e, item, () => {
+        handled = true;
+        setRevealed(() => null);
+      });
+      swipes.push(preview);
+      if (preview.restoring) return;
+    }
+    if (!can("manage")) return;
     let width = 0, origin = 0, distance = 0;
-    swipe = followHorizontalDrag(e, open ? 1 : -1, {
+    swipes.push(followHorizontalDrag(e, open ? 1 : -1, {
       move(offset) {
         if (!width) {
           const bounds = actions.getBoundingClientRect();
@@ -148,6 +158,7 @@ export function Sidebar(props:{
           origin = track.getBoundingClientRect().right - bounds.left;
           track.style.setProperty("--actions-width", `${width}px`);
           if (!open) setRevealed(() => null);
+          roles.dismiss();
           handled = true;
           track.dataset.swiping = "";
         }
@@ -158,11 +169,11 @@ export function Sidebar(props:{
         delete track.dataset.swiping;
         setRevealed(() => width && settlesOpen(distance / width, -speed) ? tab : null);
       },
-    });
+    }));
   }
   function endSwipe(e: TouchEvent) {
-    swipe?.end(e);
-    swipe = undefined;
+    for (const swipe of swipes) swipe.end(e);
+    swipes = [];
   }
   function emptyMenu(e:MouseEvent) {
     if (!can("manage")) return;
@@ -181,7 +192,7 @@ export function Sidebar(props:{
     if (!can("manage") || !e.isPrimary) return;
     if ((e.target as Element).closest("button[aria-label]")) return;
     dragSource(e, item, {
-      lift: () => { swipe = undefined; },
+      lift: () => { swipes = []; },
       hold: (x, y) => rowMenu(x, y, kind, item.id),
     });
   }
@@ -285,7 +296,11 @@ export function Sidebar(props:{
                 const shown = () => w().id === props.layout.active && w().active === t().id;
                 const terminal = () => ops.kindOf(t()) === "terminal";
                 const provider = createMemo(() => agents.provider(t().id));
-                const tabLabel = () => terminal() ? t().name : agents.label(t().id, { showEmoji: false });
+                const identity = () => agents.label(t().id, { showEmoji: false });
+                const title = () => terminal() ? undefined : agents.title(t().id);
+                const tabLabel = () => terminal() ? t().name : title() || identity();
+                const preview = () => roles.visible(t());
+                const canPeek = () => !!title() || children().some(child => !!agents.title(child.id));
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 const open = () => revealed() === t().id;
                 let track!: HTMLDivElement, actions!: HTMLDivElement;
@@ -298,8 +313,8 @@ export function Sidebar(props:{
                     handled = false;
                     beginDrag(e, { kind: tab.parent ? "worker" : "tab", id: tab.id }, "tab");
                   }}
-                  onTouchStart={e => beginSwipe(e, t().id, track, actions)}
-                  onTouchMove={e => swipe?.move(e)}
+                  onTouchStart={e => beginSwipe(e, t(), track, actions, canPeek())}
+                  onTouchMove={e => { for (const swipe of swipes) swipe.move(e); }}
                   onTouchEnd={endSwipe} onTouchCancel={endSwipe}
                   onContextMenu={e => contextMenu(e,"tab",t().id)}
                   onClick={e => {
@@ -322,11 +337,24 @@ export function Sidebar(props:{
                         </Show>
                         <span class={css.glyph} aria-hidden="true">
                           <Show when={!terminal()} fallback={<SquareTerminal/>}>
-                            <ProviderIcon provider={provider()} name={registry()?.agents.find(a => a.key === provider())?.name}
-                              fallback={<Show when={t().parent} fallback={<MessagesSquare/>}><Bot/></Show>} />
+                            <Show when={!children().length} fallback={<MessagesSquare/>}>
+                              <ProviderIcon provider={provider()} name={registry()?.agents.find(a => a.key === provider())?.name}
+                                fallback={<Show when={t().parent} fallback={<MessagesSquare/>}><Bot/></Show>} />
+                            </Show>
                           </Show>
                         </span>
-                        <button class={css.label} aria-current={shown() ? "true" : undefined}>{tabLabel()}</button>
+                        <button class={css.label} aria-current={shown() ? "true" : undefined}>
+                          <span class={css.labelClip} data-preview={title() && preview() ? "" : undefined}>
+                            <span class={css.labelHit}
+                              onPointerEnter={e => { if (e.pointerType === "mouse" && canPeek()) roles.hover(t().id); }}
+                              onPointerLeave={e => { if (e.pointerType === "mouse") roles.hover(null); }}>
+                              <span class={css.labelText} aria-hidden={title() && preview() ? "true" : "false"}>{tabLabel()}</span>
+                            </span>
+                            <Show when={title()}>
+                              <span class={css.roleText} aria-hidden={preview() ? "false" : "true"}>{identity()}</span>
+                            </Show>
+                          </span>
+                        </button>
                         <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
                         <Show when={!t().parent} fallback={<span class={css.workerLed} data-age={ledAge(t().id)} aria-hidden="true"/>}>
                           <Show when={!terminal()}>

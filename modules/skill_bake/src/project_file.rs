@@ -1,10 +1,9 @@
 use crate::loom_sections::LoomFile;
 use crate::model::{Block, Feature, Project};
-use crate::seed::is_heading_key;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// A project as the editor holds it. A `.loom` file writes it as [`LoomFile`]'s three sections.
 #[derive(Deserialize, Serialize)]
@@ -58,7 +57,7 @@ impl Document {
         let mut unique = |id: &String| {
             !id.is_empty()
                 && id.len() <= 128
-                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
                 && id.parse::<u64>().map_or(true, |n| n <= self.serial)
                 && ids.insert(id.clone())
         };
@@ -81,10 +80,10 @@ impl Document {
             }
             scripts.insert(&s.id);
         }
-        // A shared skill document is checked as the node it bakes as, beside the nodes themselves.
-        for n in p.nodes.iter().chain(p.nodes.iter().flat_map(|n| &n.docs)) {
-            let at = || n.label();
-            if !unique(&n.id) {
+        // A command document is checked as the node it bakes as, beside the nodes themselves.
+        for n in p.nodes.iter().chain(&p.commands) {
+            let at = || n.id.clone();
+            if !crate::model::is_node_id(&n.id) || !unique(&n.id) {
                 return Err(invalid("ID", at()));
             }
             let rules = crate::graph_rules();
@@ -109,25 +108,15 @@ impl Document {
             if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {
                 return Err(invalid("FORMAT", at()));
             }
-            let mut block_ids = HashSet::new();
-            for b in &n.blocks {
-                let bid = b.id();
-                if bid.is_empty() || bid.len() > 128 || !block_ids.insert(bid) {
-                    return Err(invalid("ID", at()));
-                }
-                // An app-made block's heading is a key; only a user's own block holds words.
-                match b {
-                    Block::Text { custom: true, .. } => {}
-                    Block::Text { heading, .. } | Block::Auto { heading, .. } if !is_heading_key(heading) => {
-                        return Err(invalid("FORMAT", format!("{} · {heading}", at())));
-                    }
-                    _ => {}
-                }
+            // A node holds one block per slot; text blocks may repeat their titles.
+            let mut slots = HashSet::new();
+            if let Some(slot) = n.blocks.iter().find_map(|b| match b {
+                Block::Auto(a) if !slots.insert(a.slot) => Some(a.slot.as_str()),
+                _ => None,
+            }) {
+                return Err(invalid("FORMAT", format!("{} · {slot}", at())));
             }
             for item in &n.stack {
-                if !unique(&item.id) {
-                    return Err(invalid("ID", at()));
-                }
                 if let Some(action) = &item.action {
                     let Feature::Script(script) = &item.feature else { return Err(invalid("FORMAT", at())) };
                     if !p.scripts.iter().any(|s| &s.id == script && s.actions.iter().any(|a| &a.id == action)) {
@@ -141,39 +130,30 @@ impl Document {
                 }
             }
         }
-        // One shared skill node holds every shared document; each host lists the ones it reads.
-        let mut shared = p.nodes.iter().filter(|n| n.kind == "SharedSkill");
-        let skill = shared.next();
-        if let Some(extra) = shared.next() {
-            return Err(invalid("FORMAT", extra.label()));
+        // A command document holds only its own words: no stack, children or picks of its own.
+        if let Some(d) = p.commands.iter().find(|d| {
+            d.kind != "Command" || !d.docked.is_empty() || !d.picks.is_empty() || !d.stack.is_empty()
+        }) {
+            return Err(invalid("FORMAT", d.id.clone()));
         }
+        // A command node reads command documents that exist, each once; no other node picks.
         for n in &p.nodes {
-            let at = || n.label();
-            // A document holds only its own words: no stack, children or picks of its own.
-            let a_doc = |d: &crate::model::Node| {
-                d.kind == "SharedSkill" && d.docs.is_empty() && d.docked.is_empty() && d.picks.is_empty() && d.stack.is_empty() && d.key.is_empty()
-            };
-            if (n.kind != "SharedSkill" && !n.docs.is_empty()) || !n.docs.iter().all(a_doc) {
-                return Err(invalid("FORMAT", at()));
-            }
-            let docks = skill.is_some_and(|s| n.docked.contains(&s.id));
             let mut picked = HashSet::new();
-            if docks == n.picks.is_empty()
-                || !n.picks.iter().all(|id| picked.insert(id) && skill.is_some_and(|s| s.docs.iter().any(|d| &d.id == id)))
+            if (n.kind != "Command" && !n.picks.is_empty())
+                || !n.picks.iter().all(|id| picked.insert(id) && p.commands.iter().any(|d| &d.id == id))
             {
-                return Err(invalid("REFERENCE", at()));
+                return Err(invalid("REFERENCE", n.id.clone()));
             }
         }
         let rules = crate::graph_rules();
         let node = |id: &String| p.nodes.iter().find(|n| &n.id == id);
         let kind = |id: &String| node(id).map(|n| n.kind.as_str());
-        let name = |id: &String| node(id).map_or_else(|| id.clone(), |n| n.label());
         let mut owned = HashSet::new();
         for n in &p.nodes {
             let mut seen = HashSet::new();
             let mut held: BTreeMap<&str, usize> = BTreeMap::new();
             for id in &n.docked {
-                let at = || format!("{} · {}", n.label(), name(id));
+                let at = || format!("{} · {id}", n.id);
                 let Some(child) = kind(id) else {
                     return Err(invalid("REFERENCE", at()));
                 };
@@ -190,10 +170,7 @@ impl Document {
         }
         let mut pairs = HashSet::new();
         for edge in &p.edges {
-            let at = || format!("{} → {}", name(&edge.from), name(&edge.to));
-            if !unique(&edge.id) {
-                return Err(invalid("ID", at()));
-            }
+            let at = || format!("{} → {}", edge.from, edge.to);
             let (Some(from), Some(to)) = (kind(&edge.from), kind(&edge.to)) else {
                 return Err(invalid("REFERENCE", at()));
             };

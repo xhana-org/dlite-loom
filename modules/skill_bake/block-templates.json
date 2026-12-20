@@ -1,32 +1,66 @@
 {
   "layouts": {
     "entry": [
-      { "id": "b1", "kind": "text", "heading": "rules" },
-      { "id": "b3", "kind": "auto", "slot": "references", "heading": "references" },
-      { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication" },
-      { "id": "b5", "kind": "auto", "slot": "instructions", "heading": "instructions" }
+      { "title": { "text": "Rules" } },
+      { "slot": "references" },
+      { "slot": "commands" },
+      { "slot": "scripts" },
+      { "slot": "communication" },
+      { "slot": "instructions" }
     ],
     "role": [
-      { "id": "b1", "kind": "text", "heading": "role" },
-      { "id": "b2", "kind": "text", "heading": "rules" },
-      { "id": "b3", "kind": "auto", "slot": "references", "heading": "skills" },
-      { "id": "b4", "kind": "auto", "slot": "communication", "heading": "communication" },
-      { "id": "b5", "kind": "auto", "slot": "models", "heading": "models" },
-      { "id": "b6", "kind": "auto", "slot": "instructions", "heading": "instructions" }
+      { "title": { "text": "Role" } },
+      { "title": { "text": "Rules" } },
+      { "slot": "references", "title": { "text": "Available skills" } },
+      { "slot": "commands" },
+      { "slot": "scripts" },
+      { "slot": "communication" },
+      { "slot": "models" },
+      { "slot": "instructions" }
     ],
     "document": [
-      { "id": "b1", "kind": "text", "heading": "" },
-      { "id": "b2", "kind": "auto", "slot": "references", "heading": "references" },
-      { "id": "b3", "kind": "auto", "slot": "communication", "heading": "communication" },
-      { "id": "b4", "kind": "auto", "slot": "instructions", "heading": "instructions" }
+      {},
+      { "slot": "references" },
+      { "slot": "scripts" },
+      { "slot": "communication" },
+      { "slot": "instructions" }
     ]
   },
-  "headings": ["rules", "role", "roles", "references", "skills", "communication", "models", "instructions", "report", "taskSpec", "commands"],
+  "slots": {
+    "roles": {
+      "title": "Roles",
+      "description": "Pick the role that fits the task below, then read and follow its document."
+    },
+    "references": {
+      "title": "References",
+      "description": "Read the documents below when needed and follow their guidance."
+    },
+    "commands": {
+      "title": "Available xhana CLI commands",
+      "description": "Before using a command for the first time, read its document, then run it as written."
+    },
+    "scripts": {
+      "title": "Available custom scripts",
+      "description": "Use the scripts below as each line says."
+    },
+    "communication": {
+      "title": "Communication",
+      "description": "Exchange messages only with the targets below, keeping each target's format. A short reply of 1-3 lines goes inline."
+    },
+    "models": {
+      "title": "Model rules",
+      "description": "Pick the model that fits the task by the criteria below."
+    },
+    "instructions": {
+      "title": "Instructions",
+      "description": "Always follow the instructions below."
+    }
+  },
   "kinds": {
     "Entry": "entry",
     "Role": "role",
     "Skill": "document",
-    "SharedSkill": "document",
+    "Command": "document",
     "Docs": "document"
   }
 }

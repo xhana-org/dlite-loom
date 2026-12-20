@@ -28,47 +28,40 @@ export function sample(rules?: GraphRules): {
         {
           id: "e",
           kind: "Entry",
-          name: { text: "Editorial" },
           stack: [],
         },
         {
           id: "r",
           kind: "Role",
-          name: { text: "Editor" },
           description: { text: "Review the draft and report concrete changes." },
           stack: [
-            { id: "1", kind: "Thinking", value: "English" },
-            { id: "2", kind: "Rule", value: "Quote the source." },
-            { id: "3", kind: "Script", value: "check" },
+            { kind: "Thinking", value: "English" },
+            { kind: "Rule", value: "Quote the source." },
+            { kind: "Script", value: "check" },
           ],
         },
         {
           id: "a",
           kind: "Role",
-          name: { text: "Reader" },
           stack: [],
         },
         {
           id: "s",
           kind: "Skill",
-          name: { text: "Citations" },
           description: { text: "Keep source citations with each finding." },
           stack: [],
         },
       ],
       edges: [
         {
-          id: "4",
           from: "e",
           to: "r",
         },
         {
-          id: "5",
           from: "r",
           to: "a",
         },
         {
-          id: "6",
           from: "r",
           to: "s",
         },
@@ -82,35 +75,87 @@ export function cardItems(node?:DocumentNode) {
   return node?.stack.filter(item => item.kind === "Script" || item.kind === "Rule") ?? [];
 }
 
-/** A new document of the shared skill. */
-export function newDoc(s: State): DocumentNode {
-  const id = String(++s.serial);
-  return { id, kind: "SharedSkill", name: { text: kindLabel("Skill") + " " + id }, stack: [], blocks: defaultBlocksFor("SharedSkill") };
-}
+/** Whether `id` may name a node: lowercase letters, digits and `-`, starting with a letter, up to 64, then an
+ * optional `_<n>` that a copy takes (`model`, `model_1`). skill_bake checks the same rule (graph-cases.json). */
+export const isNodeId = (id: string) => /^[a-z][a-z0-9-]{0,63}(_[1-9][0-9]*)?$/.test(id);
 
-/** The project's one shared skill node. */
-export const sharedSkill = (p: Project) => p.nodes.find((n) => n.kind === "SharedSkill");
+/** What a typed name is as an id: lowercase, with spaces as `-`. */
+export const toNodeId = (text: string) => text.trim().toLowerCase().replace(/\s+/g, "-");
 
-/** The node or shared skill document `id` names. */
-export const findPage = (p: Project, id: string) =>
-  p.nodes.find((n) => n.id === id) ?? sharedSkill(p)?.docs?.find((d) => d.id === id);
-
-/** Keeps each host's picks in step with where the shared skill stacks: a new host reads every document, a
- * host reads only documents that exist, and a host left reading none lets the shared skill go. */
-export function syncPicks(p: Project) {
-  const shared = sharedSkill(p);
-  const ids = shared?.docs?.map((d) => d.id) ?? [];
-  for (const host of p.nodes) {
-    if (!shared || !host.docked?.includes(shared.id)) { delete host.picks; continue; }
-    const kept = (host.picks ?? []).filter((id) => ids.includes(id));
-    const picks = host.picks === undefined ? ids : kept;
-    if (picks.length) host.picks = [...picks];
-    else { delete host.picks; host.docked = host.docked.filter((d) => d !== shared.id); }
+/** Every id the project holds: nodes, command documents, scripts and their actions share one namespace. */
+export function takenIds(p: Project) {
+  const ids = new Set<string>();
+  for (const n of [...p.nodes, ...(p.commands ?? [])]) {
+    ids.add(n.id);
   }
+  for (const sc of p.scripts) {
+    ids.add(sc.id);
+    for (const a of sc.actions ?? []) ids.add(a.id);
+  }
+  return ids;
 }
 
-export function addNode(s: State, kind: Kind) {
-  const id = String(++s.serial);
+/** `base` when it is free, else the first free `base_<n>`: how a new node or a copy is named. */
+export function freeId(p: Project, base: string) {
+  const taken = takenIds(p);
+  if (!taken.has(base)) return base;
+  let n = 1;
+  while (taken.has(`${base}_${n}`)) n++;
+  return `${base}_${n}`;
+}
+
+/** The id a copy of `id` takes: the next free `_<n>` of the same base. */
+export const copyId = (p: Project, id: string) => freeId(p, id.replace(/_[1-9][0-9]*$/, ""));
+
+/** Why `text` cannot rename `id`, or `undefined` when it can. */
+export function idProblem(p: Project, id: string, text: string) {
+  const next = toNodeId(text);
+  if (next === id) return undefined;
+  if (!isNodeId(next)) return "이름은 영문 소문자로 시작하고 소문자·숫자·-만 씁니다. 끝의 _숫자는 복제본 번호입니다.";
+  if (takenIds(p).has(next)) return `${next}은(는) 이미 쓰는 이름입니다.`;
+  return undefined;
+}
+
+/** Renames node or command document `id` to what `text` is as an id, and every place that names it. False when it cannot. */
+export function renameId(s: State, id: string, text: string) {
+  const p = s.project;
+  const next = toNodeId(text);
+  if (next === id) return true;
+  if (idProblem(p, id, text)) return false;
+  const page = [...p.nodes, ...(p.commands ?? [])].find((n) => n.id === id);
+  if (!page) return false;
+  const selected = edgeOf(p, s.session.edge);
+  page.id = next;
+  const swap = (list?: string[]) => list?.map((x) => x === id ? next : x);
+  for (const n of p.nodes) {
+    if (n.docked?.includes(id)) n.docked = swap(n.docked);
+    if (n.picks?.includes(id)) n.picks = swap(n.picks);
+  }
+  for (const e of p.edges) {
+    if (e.from === id) e.from = next;
+    if (e.to === id) e.to = next;
+  }
+  const at = s.session.positions[id];
+  if (at) { s.session.positions[next] = at; delete s.session.positions[id]; }
+  if (s.session.document === id) s.session.document = next;
+  if (s.session.page === id) s.session.page = next;
+  s.session.selected = s.session.selected.map((x) => x === id ? next : x);
+  if (selected) s.session.edge = edgeKey(selected);
+  return true;
+}
+
+/** A new command document. */
+export function newDoc(s: State): DocumentNode {
+  return { id: freeId(s.project, "command-doc"), kind: "Command", stack: [], blocks: defaultBlocksFor("Command") };
+}
+
+/** The node or command document `id` names. */
+export const findPage = (p: Project, id: string) =>
+  p.nodes.find((n) => n.id === id) ?? p.commands?.find((d) => d.id === id);
+
+/** Adds a node of `kind`, named by its kind (`skill`, then `skill_1`) until the user renames it. */
+export function addNode(s: State, kind: Kind, base = kind.toLowerCase()) {
+  const id = freeId(s.project, base);
   let x = 28,
     y = 20;
   while (
@@ -130,15 +175,14 @@ export function addNode(s: State, kind: Kind) {
       y += 150;
     }
   }
-  // A document starts from its kind's blocks; the shared skill holds documents of its own instead.
-  const docs = kind === "SharedSkill" ? [newDoc(s)] : undefined;
+  // A document starts from its kind's blocks; a command node has no words, and reads every command document.
+  const shared = kind === "Command";
   s.project.nodes.push({
     id,
     kind,
-    name: { text: kindLabel(kind) + " " + id },
-    blocks: s.rules?.kinds[kind]?.document && !docs ? defaultBlocksFor(kind) : undefined,
+    blocks: s.rules?.kinds[kind]?.document && !shared ? defaultBlocksFor(kind) : undefined,
     stack: [],
-    docs,
+    picks: shared ? (s.project.commands ?? []).map((d) => d.id) : undefined,
   });
   s.session.positions[id] = { x, y };
   const role = s.session.selected.length === 1 ? s.session.document : "";
@@ -146,6 +190,10 @@ export function addNode(s: State, kind: Kind) {
   transition(s.session, { type: "select", id });
   transition(s.session, { type: "edit" });
 }
+
+/** What the editor knows an edge by: its two ends. A role pair holds one edge, so its key is the way it is drawn. */
+export const edgeKey = (e: Pick<Edge, "from" | "to">) => `${e.from}→${e.to}`;
+export const edgeOf = (p: Project, key?: string) => key === undefined ? undefined : p.edges.find((e) => edgeKey(e) === key);
 
 export const acceptsScript = (rules: GraphRules | undefined, kind?: Kind) =>
   kind !== undefined && !!rules?.kinds.Script?.hosts?.includes(kind);
@@ -158,25 +206,17 @@ export function choose(s: State, id: string) {
   if (g.source === id) return transition(s.session, { type: "cancel" });
   const source = s.project.nodes.find(n => n.id === g.source);
   const target = s.project.nodes.find(n => n.id === id);
-  if (stackable(s.rules, source?.kind) || stackable(s.rules, target?.kind)) {
-    const sourceChild = source?.kind === "Script" || (target?.kind !== "Script" && stackable(s.rules, source?.kind));
-    const [child, host] = sourceChild ? [g.source, id] : [id, g.source];
-    if (dock(s, child, undefined, host, false, s.session.positions[child] ?? {x:0,y:0})) return true;
+  // Stacking is done by carrying a card onto its host, never by drawing a connection.
+  if (stackable(s.rules, source?.kind) || stackable(s.rules, target?.kind))
     return transition(s.session, {type:"cancel"});
-  }
   const pair = !!source && !!target && paired(s.rules, source.kind, target.kind);
   const existing = s.project.edges.find(
     e => (e.from === g.source && e.to === id) || (pair && e.from === id && e.to === g.source),
   );
   if (!existing && !canConnect(s.rules, s.project, g.source, id)) return transition(s.session, {type:"cancel"});
-  const key = existing?.id ?? String(++s.serial);
-  if (!existing)
-    s.project.edges.push({
-      id: key,
-      from: g.source,
-      to: id,
-    });
-  transition(s.session, { type: "edge", id: key, source: existing?.from ?? g.source });
+  const edge = existing ?? { from: g.source, to: id };
+  if (!existing) s.project.edges.push(edge);
+  transition(s.session, { type: "edge", id: edgeKey(edge), source: edge.from });
 }
 
 /** The entry node is the pipeline's one starting point, so it is never deleted. */
@@ -186,7 +226,7 @@ export function removeSelected(s: State) {
   const p = s.project;
   const edge = s.session.edge;
   if (edge) {
-    p.edges = p.edges.filter((e) => e.id !== edge);
+    p.edges = p.edges.filter((e) => edgeKey(e) !== edge);
     return transition(s.session, { type: "select", id: s.session.document });
   }
   const ids = new Set(s.session.selected.filter((id) => p.nodes.some((n) => n.id === id && deletable(n))));
@@ -195,7 +235,6 @@ export function removeSelected(s: State) {
   p.edges = p.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
   for (const n of p.nodes)
     if (n.docked?.some((d) => ids.has(d))) n.docked = n.docked.filter((d) => !ids.has(d));
-  syncPicks(p);
   for (const id of ids) delete s.session.positions[id];
   transition(s.session, { type: "select", id: p.nodes[0]?.id ?? "" });
 }
@@ -214,7 +253,6 @@ export function reorder(n: DocumentNode, index: number, delta: number) {
 }
 
 export { kindLabel } from "../../../shared/nodeKinds.ts";
-import { kindLabel } from "../../../shared/nodeKinds.ts";
 
 /** Kinds that stack under a host instead of standing alone. */
 export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
@@ -243,19 +281,19 @@ export function canDock(rules: GraphRules | undefined, p: Project, kind: Kind, h
 export const paired = (rules: GraphRules | undefined, a: Kind, b: Kind) =>
   !!rules?.edges.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
-/** Whether an edge from → to may exist next to the other edges, leaving out the edge `except`. */
-export function canConnect(rules: GraphRules | undefined, p: Project, from: string, to: string, except?: string) {
+/** Whether an edge from → to may exist next to the other edges, leaving out the edge `except` (the one being moved). */
+export function canConnect(rules: GraphRules | undefined, p: Project, from: string, to: string, except?: Pick<Edge, "from" | "to">) {
   const a = kindOf(p, from), b = kindOf(p, to);
   if (!rules || !a || !b || !rules.kinds[a] || !rules.kinds[b] || from === to) return false;
   if (stackable(rules, a) || stackable(rules, b) || rules.edges.noTarget.includes(b)) return false;
   const pair = paired(rules, a, b);
   // An edge either lists its target to read or joins a pair that communicates.
   if (!pair && !rules.edges.referenceFrom.includes(a)) return false;
-  return !p.edges.some((e) => e.id !== except &&
+  return !p.edges.some((e) => !(except && e.from === except.from && e.to === except.to) &&
     ((e.from === from && e.to === to) || (pair && e.from === to && e.to === from)));
 }
 
-/** A script or shared skill can be referenced by multiple hosts. */
+/** A shared kind (a docked script, a docs node) can be referenced by multiple hosts. */
 export function dock(
   s: State, id: string, from: string | undefined, to: string | undefined,
   copy: boolean, point: Point, before?: string,
@@ -269,8 +307,7 @@ export function dock(
   if (copy && shared && !to) return false;
   if (copy && !shared) {
     const clone: DocumentNode = JSON.parse(JSON.stringify(node));
-    clone.id = String(++s.serial);
-    for (const item of clone.stack) item.id = String(++s.serial);
+    clone.id = copyId(p, node.id);
     if (node.kind === "Script") delete clone.docked;
     p.nodes.push(clone);
     node = p.nodes[p.nodes.length - 1]!;
@@ -292,7 +329,6 @@ export function dock(
     list.splice(at < 0 ? list.length : at, 0, key);
     host.docked = list;
   }
-  syncPicks(p);
   if (!hosts(p, key).length || !s.session.positions[key])
     s.session.positions[key] = { x: point.x, y: point.y };
   transition(s.session, { type: "select", id: key });
@@ -303,12 +339,12 @@ export function dock(
 /** Moves one end of an edge to another node. Returns false when the result is not a valid edge. */
 export function rewire(s: State, id: string, end: "from" | "to", target: string, port?: number) {
   const p = s.project;
-  const edge = p.edges.find((e) => e.id === id);
+  const edge = edgeOf(p, id);
   const node = p.nodes.find((n) => n.id === target);
   if (!edge || !node || stackable(s.rules, node.kind)) return false;
   const from = end === "from" ? target : edge.from;
   const to = end === "to" ? target : edge.to;
-  if (!canConnect(s.rules, p, from, to, id)) return false;
+  if (!canConnect(s.rules, p, from, to, edge)) return false;
   const roles = [from, to].every((x) => kindOf(p, x) === "Role");
   edge.from = from;
   edge.to = to;
@@ -318,14 +354,14 @@ export function rewire(s: State, id: string, end: "from" | "to", target: string,
     delete edge.sourcePort;
   } else if (port === undefined) delete edge[key];
   else edge[key] = port;
-  transition(s.session, { type: "edge", id, source: from });
+  transition(s.session, { type: "edge", id: edgeKey(edge), source: from });
   return true;
 }
 
 export function detach(s: State, id: string) {
-  const edge = s.project.edges.find((e) => e.id === id);
+  const edge = edgeOf(s.project, id);
   if (!edge) return;
-  s.project.edges = s.project.edges.filter((e) => e.id !== id);
+  s.project.edges = s.project.edges.filter((e) => edgeKey(e) !== id);
   transition(s.session, { type: "select", id: edge.from });
 }
 

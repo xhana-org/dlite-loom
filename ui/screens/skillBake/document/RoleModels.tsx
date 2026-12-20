@@ -1,3 +1,4 @@
+import { checkId, commitId, ID_RULE } from "../state/idInput";
 import ListChecks from "@lucide/solid/icons/list-checks";
 import X from "@lucide/solid/icons/x";
 import { createMemo, For, onSettled, Show } from "solid-js";
@@ -29,12 +30,14 @@ export function RoleModels() {
       <div class={css.stack}>
         <div class={css.pageInfo} role="group" aria-label="역할 모델">
           <div class={css.titleRow}>
-            <input class={css.titleInput} aria-label="노드 이름" placeholder="모델"
-              value={shown(w.node?.name)}
-              onInput={(e) => w.rename(e.currentTarget.value)} />
+            <input class={css.titleInput} aria-label="노드 이름" placeholder="model" data-tip={ID_RULE}
+              value={w.node?.id ?? ""}
+              onInput={(e) => { if (w.node) checkId(e.currentTarget, w.node.id); }}
+              onChange={(e) => { if (w.node) commitId(e.currentTarget, w.node.id); }}
+              onKeyDown={(e) => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
             <span class={css.hint}>
               <Show when={host()} fallback="역할 위에 붙이면 그 역할을 열 때 고를 모델이 됩니다.">
-                {shown(host()?.name)} 역할을 여는 문서에 들어갈 모델
+                {host()?.id} 역할을 여는 문서에 들어갈 모델
               </Show>
             </span>
           </div>

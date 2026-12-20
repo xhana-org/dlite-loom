@@ -164,6 +164,6 @@ mod tests {
         assert_eq!(parse(verb("open"), &words("worker --model claude/opus/high"), &mut stdin),
             Some(json!({"role": "worker", "model": "claude/opus/high"})));
         assert_eq!(parse(verb("open"), &words("worker --agent claude --model claude/opus"), &mut stdin), None, "one key names the agent");
-        assert_eq!(parse(verb("peek"), &words("plum -n 30"), &mut stdin), Some(json!({"of": "plum", "lines": 30})));
+        assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
     }
 }

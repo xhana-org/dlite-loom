@@ -1,5 +1,5 @@
 import { createContext, createEffect, createMemo, createSignal, onSettled, useContext } from "solid-js";
-import { agentIdentities, chatRoles, onAgentChanged, type ChatRole, type OptionValue, type SessionIdentity } from "../../services/agents";
+import { agentIdentities, chatRoles, onAgentChanged, onAgentIdentityChanged, type ChatRole, type OptionValue, type SessionIdentity } from "../../services/agents";
 import { watchRecord, watchStatus } from "../../services/host";
 import { agentLabel, STANDALONE } from "./agentLabels";
 
@@ -93,16 +93,14 @@ export function createAgentTabs(preset: () => string) {
         for (const refresh of readers.values()) refresh();
       }
     });
-    // A seat is fixed for the session. Streaming changes need no further metadata reads.
-    const stopChanged = onAgentChanged(id => {
-      readers.get(id)?.();
-      if (!known.has(id)) void read([id]);
-    });
+    const stopChanged = onAgentChanged(id => readers.get(id)?.());
+    const stopIdentity = onAgentIdentityChanged(id => void read([id]));
     return () => {
       disposed = true;
       stopRoles();
       stopLink();
       void stopChanged.then(stop => stop(), () => {});
+      void stopIdentity.then(stop => stop(), () => {});
     };
   });
 
@@ -131,6 +129,7 @@ export function createAgentTabs(preset: () => string) {
       return draft ? new Map(old).set(id, { ...draft, agent }) : old;
     }),
     provider: (id: string) => identities().get(id)?.agent ?? drafts().get(id)?.agent,
+    title: (id: string) => identities().get(id)?.title,
     lastAgent: () => lastAgent,
     lastPicks: () => ({ ...picks.get(lastAgent) }),
     started(id: string, agent: string, key: string, options: Record<string, OptionValue>) {

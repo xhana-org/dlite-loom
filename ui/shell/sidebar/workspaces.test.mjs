@@ -1,11 +1,63 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createRoot, flush } from "solid-js";
+import { createRolePreview, showsIdentity } from "./rolePreview.ts";
 import { agentLabel, STANDALONE } from "../../shared/state/agentLabels.ts";
 import {
   addTab, addWorkspace, closeTab, closeWorkspace, current, MAX_TABS,
   moveTab, moveWorkspace,
   visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf,
 } from "./workspaces.ts";
+
+test("identity preview follows one parent group or just the selected worker", () => {
+  const tabs = [{ id: "a" }, { id: "x", parent: "a" }, { id: "y", parent: "a" },
+    { id: "b" }, { id: "z", parent: "b" }];
+  const visible = target => tabs.filter(tab => showsIdentity(tab, target)).map(tab => tab.id);
+  assert.deepEqual(visible(null), []);
+  assert.deepEqual(visible("a"), ["a", "x", "y"]);
+  assert.deepEqual(visible("x"), ["x"]);
+  assert.deepEqual(visible("b"), ["b", "z"]);
+});
+
+test("sidebar role swipes return after two seconds or a reverse swipe, without consuming the close direction", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const preview = createRoot(dispose => {
+    t.after(dispose);
+    return createRolePreview();
+  });
+  const parent = { id: "agent" }, worker = { id: "worker", parent: parent.id };
+  const touch = x => ({ touches: [{ identifier: 1, clientX: x, clientY: 0 }], timeStamp: 0 });
+  function swipe(tab, x, type = "touchend") {
+    const drag = preview.swipe(touch(0), tab, () => {});
+    drag.move(touch(x));
+    const handled = drag.end({ type, timeStamp: 100 });
+    flush();
+    return handled;
+  }
+  assert.equal(swipe(parent, -60), false);
+  swipe(parent, 60, "touchcancel");
+  assert.equal(preview.visible(parent), false);
+  assert.equal(swipe(parent, 60), true);
+  assert.equal(preview.visible(parent), true);
+  assert.equal(preview.visible(worker), true);
+  t.mock.timers.tick(1999);
+  flush();
+  assert.equal(preview.visible(worker), true);
+  t.mock.timers.tick(1);
+  flush();
+  assert.equal(preview.visible(worker), false);
+  swipe(worker, 60);
+  assert.equal(preview.visible(parent), false);
+  assert.equal(preview.visible(worker), true);
+  assert.equal(swipe(worker, -60), true);
+  assert.equal(preview.visible(worker), false);
+  preview.hover(parent.id);
+  flush();
+  assert.equal(preview.visible(worker), true);
+  preview.hover(null);
+  flush();
+  assert.equal(preview.visible(worker), false);
+});
 
 test("agent labels use node names and only append assigned addresses", () => {
   const roles = [{ key: "custom-42", name: "도면 검토", models: [] }];

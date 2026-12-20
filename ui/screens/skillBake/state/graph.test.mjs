@@ -21,7 +21,7 @@ const blockTemplates = JSON.parse(read(new URL("../../../../modules/skill_bake/b
 test("connect, cancel, remove endpoint, preserve overrides and mode", () => {
   const s = sample(rules);
   const role = s.project.nodes[1];
-  role.blocks = [{ id: "b1", kind: "text", heading: "", body: "custom" }];
+  role.blocks = [{ body: "custom" }];
   transition(s.session, { type: "connect" });
   transition(s.session, { type: "cancel" });
   choose(s, "e");
@@ -105,27 +105,28 @@ useTemplates(blockTemplates);
 flush();
 
 test("default blocks follow skill_bake's templates, one layout per kind", () => {
-  assert.ok(defaultBlocksFor("Entry").some((b) => b.kind === "auto" && b.slot === "references"));
-  assert.ok(!defaultBlocksFor("Entry").some((b) => b.kind === "auto" && b.slot === "roles"), "every reader already has its role");
-  assert.ok(defaultBlocksFor("Role").some((b) => b.kind === "auto" && b.slot === "models"));
+  assert.ok(defaultBlocksFor("Entry").some((b) => b.slot === "references"));
+  assert.ok(!defaultBlocksFor("Entry").some((b) => b.slot === "roles"), "every reader already has its role");
+  assert.ok(defaultBlocksFor("Role").some((b) => b.slot === "models"));
   assert.deepEqual(defaultBlocksFor("Model"), []);
   const first = defaultBlocksFor("Role");
-  first[0].heading = "changed";
-  assert.notEqual(defaultBlocksFor("Role")[0].heading, "changed", "each call returns a fresh copy");
+  assert.deepEqual(first[0].title, { text: "Role" }, "a new node's titles are words");
+  first[0].title = { text: "changed" };
+  assert.notDeepEqual(defaultBlocksFor("Role")[0].title, { text: "changed" }, "each call returns a fresh copy");
 });
 import { rewrite } from "./words.ts";
 
-const node = (id, kind, name, more = {}) => ({ id, kind, name: { text: name }, stack: [], ...more });
+const node = (id, kind, more = {}) => ({ id, kind, stack: [], ...more });
 /** A small pipeline in the shape the shipped one has: entry, two roles, skills and a model node. */
 const routing = {
   project: {
     nodes: [
-      node("entry", "Entry", "Entry"),
-      node("lead", "Role", "Lead", { key: "orchestrator", docked: ["delegate"] }),
-      node("worker", "Role", "Worker", { key: "worker", docked: ["ask", "models"] }),
-      node("delegate", "Skill", "Delegate"),
-      node("ask", "Skill", "Ask"),
-      node("models", "Model", "Models", { models: [{ key: "claude/opus/high" }, { key: "codex/gpt-6.2-sol/medium" }] }),
+      node("entry", "Entry"),
+      node("lead", "Role", { docked: ["delegate"] }),
+      node("worker", "Role", { docked: ["ask", "models"] }),
+      node("delegate", "Skill"),
+      node("ask", "Skill"),
+      node("models", "Model", { models: [{ key: "claude/opus/high" }, { key: "codex/gpt-6.2-sol/medium" }] }),
     ],
     edges: [
       { id: "1", from: "entry", to: "lead" },
@@ -144,15 +145,15 @@ test("a changed text drops its English, an unchanged one keeps it", () => {
   assert.deepEqual(rewrite(words, "워커 하나 열기"), { text: "워커 하나 열기" });
   assert.deepEqual(rewrite(undefined, "새 글"), { text: "새 글" });
   createRoot((dispose) => {
-    work.load({ project: { nodes: [{ id: "s", kind: "Skill", stack: [], name: words,
-      blocks: [{ id: "rules", kind: "text", heading: "rules", body: { text: "짧게", en: "Be brief" } }] }], edges: [], scripts: [] },
+    work.load({ project: { nodes: [{ id: "s", kind: "Skill", stack: [], description: words,
+      blocks: [{ title: { text: "규칙", en: "Rules" }, body: { text: "짧게", en: "Be brief" } }] }], edges: [], scripts: [] },
       positions: {}, serial: 0 }, "s");
     flush();
-    work.rename("워커 열기");
-    work.updateBlock("rules", { body: "길게" });
+    work.patch({ description: "워커 열기" });
+    work.updateBlock(0, { body: "길게" });
     flush();
     const saved = work.capture().project.nodes[0];
-    assert.deepEqual(saved.name, words, "untouched text keeps its English");
+    assert.deepEqual(saved.description, words, "untouched text keeps its English");
     assert.deepEqual(saved.blocks[0].body, { text: "길게" }, "changed text waits for English again");
     dispose();
   });
@@ -160,27 +161,29 @@ test("a changed text drops its English, an unchanged one keeps it", () => {
 
 test("the English view writes only the translation, and a field with no text has none to write", () => {
   createRoot((dispose) => {
-    work.load({ project: { nodes: [{ id: "s", kind: "Skill", stack: [], name: { text: "워커 열기" }, blocks: [
-      { id: "b", kind: "text", heading: "rules", body: { text: "짧게" } },
-      { id: "e", kind: "text", heading: "report", body: { text: "" } },
+    work.load({ project: { nodes: [{ id: "s", kind: "Skill", stack: [], description: { text: "워커 열기" }, blocks: [
+      { title: { text: "규칙" }, body: { text: "짧게" } },
+      { title: { text: "보고" }, body: { text: "" } },
     ] }], edges: [], scripts: [] }, positions: {}, serial: 0 }, "s");
     flush();
     work.showEnglish(true);
     flush();
-    work.retitle("Open a worker");
-    work.updateBlock("b", { body: "Be brief" });
-    work.updateBlock("e", { body: "Orphan" });
+    work.patch({ description: "Open a worker" });
+    work.updateBlock(0, { body: "Be brief" });
+    work.updateBlock(0, { title: "Rules" });
+    work.updateBlock(1, { body: "Orphan" });
     flush();
+    assert.deepEqual(work.capture().project.nodes[0].blocks[0].title, { text: "규칙", en: "Rules" }, "a title translates like its body");
     let saved = work.capture().project.nodes[0];
-    assert.deepEqual(saved.name, { text: "워커 열기", en: "Open a worker" });
+    assert.deepEqual(saved.description, { text: "워커 열기", en: "Open a worker" });
     assert.deepEqual(saved.blocks.map((b) => b.body), [{ text: "짧게", en: "Be brief" }, { text: "" }]);
-    work.updateBlock("b", { body: "" });
+    work.updateBlock(0, { body: "" });
     flush();
     saved = work.capture().project.nodes[0];
     assert.deepEqual(saved.blocks[0].body, { text: "짧게" }, "an emptied translation is dropped");
     work.showEnglish(false);
     flush();
-    work.updateBlock("b", { body: "길게" });
+    work.updateBlock(0, { body: "길게" });
     flush();
     assert.deepEqual(work.capture().project.nodes[0].blocks[0].body, { text: "길게" });
     dispose();
@@ -189,12 +192,13 @@ test("the English view writes only the translation, and a field with no text has
 
 test("imported text wraps in a text block, named by its file", async () => {
   const text = "Custom guide text";
-  await work.importDocuments([["docs/guide.md",text],["notes.yaml",text]]);
+  await work.importDocuments([["docs/Guide.md",text],["notes.yaml",text],["다른 글.md",text],["docs/guide.md",text]]);
   flush();
-  const [guide, notes] = work.capture().project.nodes.slice(-2);
-  assert.deepEqual([guide.name.text, notes.name.text], ["guide", "notes"]);
-  assert.notEqual(guide.id, notes.id, "two files are two nodes, read apart by their ids");
-  assert.deepEqual(work.node.blocks.find(b => b.kind === "text")?.body, { text });
+  const ids = work.capture().project.nodes.slice(-4).map(n => n.id);
+  assert.deepEqual(ids.slice(0, 2), ["guide", "notes"], "a file's name, written as an id, is its skill's id");
+  assert.match(ids[2], /^skill(_[0-9]+)?$/, "a name that cannot be an id leaves the kind's");
+  assert.equal(ids[3], "guide_1", "a name taken already gets the next free number");
+  assert.deepEqual(work.node.blocks.find(b => !("slot" in b))?.body, { text });
 });
 
 test("dock and connect answers match the shared skill_bake cases", async () => {
@@ -205,7 +209,10 @@ test("dock and connect answers match the shared skill_bake cases", async () => {
   for (const c of cases.dock)
     assert.equal(canDock(rules,p,c.kind,c.host,c.moving), c.expect, JSON.stringify(c));
   for (const c of cases.connect)
-    assert.equal(canConnect(rules,p,c.from,c.to,c.except), c.expect, JSON.stringify(c));
+    assert.equal(canConnect(rules,p,c.from,c.to,c.except && { from: c.except[0], to: c.except[1] }), c.expect, JSON.stringify(c));
+  const { isNodeId } = await import("./graph.ts");
+  for (const c of cases.ids)
+    assert.equal(isNodeId(c.id), c.expect, JSON.stringify(c));
   assert.equal(ports({x:0,y:0,width:100,height:60}).length, rules.ports);
   assert.equal(canDock(undefined,p,"Skill","lead"), false);
 });
@@ -221,7 +228,8 @@ test("live preview tracks nested changes and keeps the original document", () =>
     flush();
     work.addBlock();
     flush();
-    const custom = work.node.blocks.find(b => b.custom).id;
+    const custom = work.node.blocks.findIndex(b => "title" in b);
+    assert.ok(custom >= 0, "a new block is the user's own");
     work.updateBlock(custom, { body: "Custom" });
     work.send({ type: "preview" });
     flush();
@@ -238,38 +246,46 @@ test("live preview tracks nested changes and keeps the original document", () =>
     flush();
     const item = work.node.stack.at(-1);
     assert.equal(item.value, "check");
-    work.change(item.id);
+    work.change(work.node.stack.length - 1);
     flush();
     assert.equal(input().scripts.length, 1);
     assert.equal(input().nodes[1].stack[2].value, "check");
     work.pick("r");
     work.send({ type: "edit" });
     flush();
-    assert.deepEqual(work.node.blocks.find(b => b.id === custom).body, { text: "Custom" });
+    assert.deepEqual(work.node.blocks[custom].body, { text: "Custom" });
     dispose();
   });
 });
 
-test("shared skills stack on many roles, plain skills copy into new documents", () => {
+test("a command node is a node of its own, and drawing a connection never stacks", () => {
   work.load(structuredClone(routing), "worker");
   work.add("Role");
   flush();
   const role = work.node.id;
   work.send({ type: "clear" });
-  work.add("SharedSkill");
+  work.add("Command");
   flush();
   const skill = work.node.id;
-  work.connect(skill,"lead");
-  flush();
-  assert.ok(work.dock(skill, "lead", role, true, { x: 0, y: 0 }));
-  flush();
   const nodes = () => work.capture().project.nodes;
   const docked = id => nodes().find(n => n.id === id).docked ?? [];
-  assert.ok(docked("lead").includes(skill) && docked(role).includes(skill));
-  assert.equal(work.capture().project.edges.filter(e => e.to === skill).length, 0);
-  assert.ok(work.dock(skill, role, undefined, false, { x: 5, y: 6 }));
+  work.connect(skill, "lead");
+  work.connect("lead", skill);
   flush();
-  assert.ok(!docked(role).includes(skill) && docked("lead").includes(skill));
+  assert.ok(!docked("lead").includes(skill), "a connection drawn to a role never stacks on it");
+  assert.equal(work.capture().project.edges.filter(e => e.to === skill || e.from === skill).length, 0);
+  assert.ok(work.dock(skill, undefined, "lead", false, { x: 0, y: 0 }));
+  flush();
+  const before = nodes().length;
+  assert.ok(work.dock(skill, "lead", role, true, { x: 0, y: 0 }));
+  flush();
+  const shared = nodes().at(-1);
+  assert.equal(nodes().length, before + 1, "a copy is a command node of its own");
+  assert.ok(docked("lead").includes(skill) && docked(role).includes(shared.id) && !docked(role).includes(skill));
+  assert.ok(!work.dock(skill, "lead", role, false, { x: 0, y: 0 }), "one command node to a role");
+  assert.ok(work.dock(skill, "lead", undefined, false, { x: 5, y: 6 }));
+  flush();
+  assert.ok(!docked("lead").includes(skill));
   const count = nodes().length;
   assert.ok(work.dock("delegate", "lead", "worker", true, { x: 0, y: 0 }));
   flush();
@@ -279,48 +295,65 @@ test("shared skills stack on many roles, plain skills copy into new documents", 
   assert.ok(work.dock("delegate", "lead", "worker", false, { x: 0, y: 0 }));
   flush();
   assert.ok(!docked("lead").includes("delegate"));
-  work.rename("Custom");
+  assert.equal(shared.id, skill + "_1", "a copy takes its base's next free number");
+  assert.equal(copy.id, "delegate_1");
+  // Renaming renames every place that names it, and a name breaking the rule or taken is refused.
+  assert.ok(work.renameId("delegate", "Delegate Work"), "written as an id: lowercase, spaces as -");
   flush();
-  assert.deepEqual(work.node.name, { text: "Custom" });
+  assert.ok(docked("worker").includes("delegate-work") && !nodes().some(n => n.id === "delegate"));
+  assert.ok(work.renameId("lead", "orchestrator"));
+  flush();
+  assert.ok(work.capture().project.edges.some(e => e.from === "orchestrator") && "orchestrator" in work.capture().positions);
+  for (const bad of ["작업", "1st", "a_01", "worker"]) assert.equal(work.renameId("ask", bad), false, bad);
+  assert.ok(nodes().some(n => n.id === "ask"));
 });
 
-test("one shared skill node holds the documents, and each host reads the ones it picks", () => {
-  work.load(structuredClone(routing), "worker");
+test("each command node reads the command documents it picks", () => {
+  const doc = (id) => node(id, "Command");
+  const data = structuredClone(routing);
+  data.project.commands = [doc("open"), doc("send")];
+  work.load(data, "worker");
   work.send({ type: "clear" });
-  work.add("SharedSkill");
+  work.add("Command");
   flush();
-  const skill = work.node.id;
+  const a = work.node.id;
   const project = () => work.capture().project;
-  const host = (id) => project().nodes.find(n => n.id === id);
-  const first = host(skill).docs[0].id;
-  assert.ok(work.dock(skill, undefined, "lead", false, { x: 0, y: 0 }));
+  const picks = (id) => project().nodes.find(n => n.id === id).picks;
+  assert.deepEqual(picks(a), ["open", "send"], "a new command node reads every command document");
+  assert.equal(a, "command", "a new node is named by its kind");
+  work.send({ type: "clear" });
+  work.add("Command");
   flush();
-  assert.deepEqual(host("lead").picks, [first], "a new host reads every document");
-  work.pick(skill, undefined, false, "lead");
+  const b = work.node.id;
+  work.read("open", false);
   flush();
-  assert.equal(work.state.session.host, "lead", "a card picked under a host opens that host's picks");
-  work.send({ type: "select", id: "worker" });
+  assert.deepEqual(picks(b), ["send"]);
+  assert.deepEqual(picks(a), ["open", "send"], "one command node's picks never touch another's");
+  work.read("send", false);
   flush();
-  assert.equal(work.state.session.host, undefined);
-  work.send({ type: "select", id: skill });
+  assert.deepEqual(picks(b), [], "a command node may read none");
+  work.read("send", true);
+  work.read("open", true);
+  flush();
+  assert.deepEqual(picks(b), ["open", "send"], "picks follow the command documents' order");
+  work.send({ type: "select", id: a });
   work.addDoc();
   flush();
-  const second = host(skill).docs[1].id;
-  assert.equal(work.page.id, second, "a new document opens in the editor");
-  work.read("lead", second, true);
+  const added = project().commands.at(-1).id;
+  assert.equal(work.page.id, added, "a new document opens in the editor");
+  assert.deepEqual(picks(a), ["open", "send", added], "the command node that added it reads it");
+  assert.deepEqual(picks(b), ["open", "send"]);
+  assert.ok(work.renameId(added, "mine"));
   flush();
-  assert.deepEqual(host("lead").picks, [first, second], "picks follow the shared skill's order");
-  work.read("lead", first, false);
-  work.read("lead", second, false);
+  assert.equal(project().commands.at(-1).id, "mine", "the editor renames the document, not the node");
+  assert.deepEqual(picks(a), ["open", "send", "mine"], "and every pick of it");
+  work.removeDoc("mine");
   flush();
-  assert.deepEqual(host("lead").picks, [second], "a host keeps one document");
-  work.retitle("Open a worker");
+  assert.deepEqual(picks(a), ["open", "send"], "a deleted document leaves every pick");
+  assert.ok(!project().commands.some(d => d.id === "mine"));
+  work.load(structuredClone(routing), "worker");
   flush();
-  assert.equal(host(skill).docs[1].name.text, "Open a worker", "the editor names the document, not the node");
-  work.removeDoc(second);
-  flush();
-  assert.equal(host("lead").picks, undefined, "a host left reading none lets the shared skill go");
-  assert.ok(!host("lead").docked.includes(skill));
+  assert.equal(project().commands, undefined, "another project brings its own command documents");
 });
 
 test("independent script features can be attached and removed without losing siblings", () => {
@@ -456,21 +489,20 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   const s = sample(rules);
   addNode(s, "Role");
   const role = s.session.document;
-  assert.ok(!rewire(s, "5", "to", "e", 4));
-  assert.ok(rewire(s, "4", "to", "a", 4));
-  let edge = s.project.edges.find((e) => e.id === "4");
-  assert.deepEqual([edge.from, edge.to, edge.targetPort], ["e", "a", 4]);
-  assert.equal(s.session.edge, "4");
-  assert.ok(!rewire(s, "5", "to", "r"));
-  assert.ok(!rewire(s, "5", "from", "a"));
-  assert.ok(!rewire(s, "5", "to", "s"));
-  assert.ok(rewire(s, "5", "to", role, 2));
-  edge = s.project.edges.find((e) => e.id === "5");
-  assert.equal(edge.targetPort, undefined);
+  const edge = (from, to) => s.project.edges.find((e) => e.from === from && e.to === to);
+  assert.ok(!rewire(s, "r→a", "to", "e", 4));
+  assert.ok(rewire(s, "e→r", "to", "a", 4));
+  assert.deepEqual(edge("e", "a")?.targetPort, 4, "an edge is known by its ends, so moving one renames it");
+  assert.equal(s.session.edge, "e→a");
+  assert.ok(!rewire(s, "r→a", "to", "r"));
+  assert.ok(!rewire(s, "r→a", "from", "a"));
+  assert.ok(!rewire(s, "r→a", "to", "s"));
+  assert.ok(rewire(s, "r→a", "to", role, 2));
+  assert.equal(edge("r", role).targetPort, undefined);
   addNode(s, "Skill");
-  assert.ok(!rewire(s, "6", "to", s.session.document));
-  detach(s, "5");
-  assert.equal(s.project.edges.some((e) => e.id === "5"), false);
+  assert.ok(!rewire(s, "r→s", "to", s.session.document));
+  detach(s, `r→${role}`);
+  assert.equal(edge("r", role), undefined);
   assert.equal(s.session.document, "r");
 });
 
@@ -485,10 +517,10 @@ test("an existing edge takes the ports the user drew from and to", () => {
   flush();
   assert.deepEqual([edge().sourcePort, edge().targetPort], [5, 9]);
   // Worker ↔ Orchestrator already communicate, so this would duplicate the role pair.
-  assert.ok(!work.rewire(edge().id, "from", "worker", 7));
+  assert.ok(!work.rewire("entry→lead", "from", "worker", 7));
   const s = sample(rules);
-  assert.ok(rewire(s, "4", "from", "e", 7));
-  assert.equal(s.project.edges.find(e => e.id === "4").sourcePort, 7);
+  assert.ok(rewire(s, "e→r", "from", "e", 7));
+  assert.equal(s.project.edges.find(e => e.from === "e" && e.to === "r").sourcePort, 7);
   const a = { x: 0, y: 0, height: 68 }, b = { x: 300, y: 0, height: 68 };
   assert.ok(routes(a, b, false, undefined, 0)[0].startsWith("M " + ports(a)[0].x + " " + ports(a)[0].y));
 });

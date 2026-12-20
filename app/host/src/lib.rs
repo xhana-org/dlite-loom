@@ -238,7 +238,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "seed_words" | "default_preset" | "fixed_docs" | "bake" | "chat_roles" | "default_message_directory"
+        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "bake" | "chat_roles" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities"
@@ -425,9 +425,12 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         // goes to the notifications.
         agents: Agents::new(acp.clone(), agents_data, {
             let weak = weak.clone();
-            move |tab| {
+            move |tab, identity_changed| {
                 if let Some(core) = weak.upgrade() {
                     core.publish("agent-changed", Access::Device(Scope::View), json!(tab));
+                    if identity_changed {
+                        core.publish("agent-identity-changed", Access::Device(Scope::View), json!(tab));
+                    }
                 }
             }
         }, {

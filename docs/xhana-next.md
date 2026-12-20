@@ -8,7 +8,7 @@
 
 | 영역 | 현재 | 위치 |
 |---|---|---|
-| 좌석 | 세션의 `preset`·`role`·`group`·과일 주소. 첫 요청에 진입 줄·`role`·`Your address` 한 번 | `modules/agent_session` (`saved.rs`, `lib.rs`) |
+| 좌석 | 세션의 `preset`·`role`·`group`·영단어 주소. 첫 요청에 진입 줄·`role`·`Your address` 한 번 | `modules/agent_session` (`saved.rs`, `lib.rs`) |
 | 편지 | 출처가 붙은 프롬프트(`Origin`: user·request·response·command·notice). 받는 쪽 머리말은 한 줄 `[xhana <kind>] Reply to: <주소>`(또는 `From`) | `entry.rs`, `lib.rs`의 `frame` |
 | 명령 표 | `XHANA`·`XHANA_ERRORS` 하나를 CLI와 호스트가 공유 | `core/contract` |
 | 명령 | `peers`·`request`·`respond`·`peek`·`open`·`close`·`compact`·`resume` | `agent_session/src/talk.rs`, `app/host/src/xhana.rs` |
@@ -124,7 +124,7 @@ xhana unschedule <job>
 ### 5.1 아이디어: 스킬 빌더 세션
 
 * 스킬을 만드는 노드나 "스킬 만들기" 스킬은 두지 않는다. 대신 앱에 **스킬 빌더 세션**을 내장한다: 에이전트가 사용자와 대화하며, 우리가 정한 고정 규칙에 맞는 스킬·역할 문서와 그래프를 만들어 낸다.
-* 필요한 지식(블록 템플릿·제목 키, 그래프 규칙, 통신·모델 슬롯, `xhana` 명령 표, 관계표·왕복 한도)은 이미 코드에 데이터로 있다(`block-templates.json`, `graph-rules.json`, `locales/`, `XHANA`). 빌더의 지식 문서는 이 데이터에서 **생성**해 진입 머리말처럼 넣는다. 손으로 쓴 사본을 두지 않는다(단일 출처).
+* 필요한 지식(블록 템플릿·슬롯 기본 문구, 그래프 규칙, 통신·모델 슬롯, `xhana` 명령 표, 관계표·왕복 한도)은 이미 코드에 데이터로 있다(`block-templates.json`, `graph-rules.json`, `XHANA`). 빌더의 지식 문서는 이 데이터에서 **생성**해 진입 머리말처럼 넣는다. 손으로 쓴 사본을 두지 않는다(단일 출처).
 * 결과는 반드시 검증 경로로 들어간다(`.loom` 스키마 검증 → 저장 → 게시). §5의 "에이전트용 프리셋 편집 경로"가 이 기능과 같은 선행 조건이다.
 * 범위: 별도 단계. 작업 예약·완료 알림 이후.
 
@@ -157,4 +157,4 @@ xhana unschedule <job>
 * 실제 claude·agy·codex 도구 셸에 `PATH`·`XHANA_*`가 유지되는지.
 * 어댑터가 `compact` 명령을 광고하는지, ACP로 보낸 `/compact`가 명령으로 실행되는지.
 * 사용량 한도 오류에 `resets_at`이 실려 오는지(없으면 `resume`은 `--in`이 필요).
-* 과일 이름 16개가 각 모델에서 토큰 1개인지.
+* 좌석 주소 32개가 각 모델에서 토큰 1개인지.

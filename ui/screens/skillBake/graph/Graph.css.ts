@@ -1,9 +1,25 @@
 export { bar, grow, muted } from "../workspaceParts.css";
 import { style, globalStyle } from "@vanilla-extract/css";
+import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 import { bar } from "../workspaceParts.css";
 
-const { color, font, space, motion, icon, radius } = vars;
+const { color, font, space, motion, icon, radius, shadow, size, zIndex } = vars;
+
+// 그래프 툴바. 폰에서는 바탕 없이 서랍 버튼(MainShell drawerTrigger)과 같은 줄에 아이콘만 놓는다.
+export const toolbar = style({
+  "@media": {
+    [responsive.compact]: {
+      background: "transparent",
+      borderBottom: "none",
+      padding: `${space[2.5]} ${space[2.5]} 0`,
+      gap: 0,
+    },
+  },
+});
+export const toolLabel = style({
+  "@media": { [responsive.compact]: { display: "none" } },
+});
 
 // 툴바 버튼: 배경·테두리 없는 글자 버튼 — 올리면 글자만 밝아진다.
 export const tool = style({});
@@ -29,11 +45,20 @@ globalStyle(`${bar} > button.${tool} > svg`, {
   flexShrink: 0,
   pointerEvents: "none",
 });
+globalStyle(`${bar}.${toolbar} > button.${tool}`, {
+  "@media": {
+    [responsive.compact]: { justifyContent: "center", width: size[12], height: size[12], padding: 0, color: color.text },
+  },
+});
+globalStyle(`${bar}.${toolbar} > button.${tool} > svg`, {
+  "@media": { [responsive.compact]: { width: icon.lg, height: icon.lg } },
+});
 export const brand = style({
   fontSize: font.size.base,
   letterSpacing: "-0.04em",
 });
 export const canvas = style({
+  position: "relative",
   flex: 1,
   minHeight: 0,
   overflow: "hidden",
@@ -48,7 +73,38 @@ export const svg = style({
   touchAction: "none",
   userSelect: "none",
 });
-export const status = style({ padding: `${space[2]} ${space[3]}` });
+export const status = style({
+  padding: `${space[2]} ${space[3]}`,
+  "@media": { [responsive.compact]: { padding: `0 ${space[3]}` } },
+});
+// 조작 안내는 마우스·키보드용이라 폰에서는 숨긴다.
+export const tips = style({
+  "@media": { [responsive.compact]: { display: "none" } },
+});
+globalStyle(`${status} > [role=status]:not(:empty)`, {
+  "@media": { [responsive.compact]: { display: "block", paddingBlock: space[2] } },
+});
+// 캔버스 우하단의 화면 맞춤 버튼.
+export const fit = style({});
+globalStyle(`${canvas} > button.${fit}`, {
+  position: "absolute",
+  right: space[3],
+  bottom: space[3],
+  zIndex: zIndex.above,
+  display: "grid",
+  placeItems: "center",
+  width: size[9],
+  height: size[9],
+  padding: 0,
+  border: "none",
+  borderRadius: radius.full,
+  background: color.surface,
+  boxShadow: shadow.float,
+  color: color.textMuted,
+  transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
+});
+globalStyle(`${canvas} > button.${fit}:hover`, { color: color.text });
+globalStyle(`${canvas} > button.${fit} > svg`, { width: icon.md, height: icon.md, pointerEvents: "none" });
 export const wire = style({
   cursor: "pointer",
   fill: "none",

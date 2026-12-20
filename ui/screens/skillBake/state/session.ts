@@ -2,10 +2,8 @@ export type Point = { x: number; y: number };
 export type Session = {
   positions: Record<string, Point>;
   document: string;
-  /** The shared skill document open in the editor; it counts only while that shared skill is the document. */
+  /** The command document open in the editor; it counts only while a command node is the document. */
   page?: string;
-  /** The host whose card of the document was picked, for a node stacked on several. */
-  host?: string;
   selected: string[];
   edge?: string;
   mode: "edit" | "preview";
@@ -33,7 +31,6 @@ export function transition(s: Session, e: Event) {
       break;
     case "select":
     case "edge":
-      s.host = undefined;
       s.document = e.type === "edge" ? e.source : e.id;
       s.selected = e.type === "edge" || !e.id ? [] : [e.id];
       s.edge = e.type === "edge" ? e.id : undefined;

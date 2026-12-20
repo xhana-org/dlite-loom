@@ -6,24 +6,27 @@ import BookOpen from "@lucide/solid/icons/book-open";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
 import Cpu from "@lucide/solid/icons/cpu";
 import ListChecks from "@lucide/solid/icons/list-checks";
+import Terminal from "@lucide/solid/icons/terminal";
+import FileCode from "@lucide/solid/icons/file-code";
 import AlignLeft from "@lucide/solid/icons/text-align-start";
-import LetterText from "@lucide/solid/icons/text-initial";
 import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
-import { bake, seedWords, type AutoBlock, type AutoSlot, type Block, type Result, type SeedWords, type Words } from "../../../services/bake";
+import { bake, isAuto, type AutoSlot, type Block, type Result, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import { findPage } from "../state/graph";
-import { defaultBlocksFor } from "../state/blockTemplates";
+import { defaultBlocksFor, slotWords } from "../state/blockTemplates";
 import { shown } from "../state/words";
-import { setting } from "../../../shared/state/settings";
 import { instructionLabel } from "../state/blocks";
 import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import * as css from "./Document.css";
 import { RoleModels } from "./RoleModels";
+import { checkId, commitId, ID_RULE } from "../state/idInput";
 
 const slotLabels: Record<AutoSlot, string> = {
   roles: "역할 목록",
   references: "참조 문서",
+  commands: "CLI 명령",
+  scripts: "사용자 스크립트",
   communication: "통신",
   models: "모델 규칙",
   instructions: "기능 스택",
@@ -32,19 +35,12 @@ const slotLabels: Record<AutoSlot, string> = {
 const slotIcons: Record<AutoSlot, () => JSX.Element> = {
   roles: () => <Users />,
   references: () => <BookOpen />,
+  commands: () => <Terminal />,
+  scripts: () => <FileCode />,
   communication: () => <MessagesSquare />,
   models: () => <Cpu />,
   instructions: () => <ListChecks />,
 };
-
-/** skill_bake's words per language, fetched once: heading keys and slot lead-ins. */
-const [locales, setLocales] = createSignal<Record<string, SeedWords>>({});
-let wordsAsked = false;
-function askWords() {
-  if (wordsAsked) return;
-  wordsAsked = true;
-  seedWords().then((d) => setLocales(() => d), () => { wordsAsked = false; });
-}
 
 function Editor() {
   const id = w.page?.id ?? "";
@@ -55,15 +51,10 @@ function Editor() {
   const [error, setError] = createSignal("");
   let revision = 0;
 
-  askWords();
   /** The English view writes each field's translation; the text stays the truth, so a field with no text has
    * nothing to translate, and the blocks' order and headings are set in the text view. */
   const showingEnglish = () => w.english;
   const untranslatable = (field: Words | undefined) => showingEnglish() && !field?.text.trim();
-  /** The words in the language shown: English, or the one set in settings, else English. */
-  const words = (): SeedWords => (showingEnglish() ? undefined : locales()[setting("language")]) ?? locales().en ?? { headings: {}, slotDescriptions: {} };
-  /** The words an app-made heading key shows; anything else (a custom heading) shows as written. */
-  const headingText = (key: string) => words().headings[key] ?? key;
   /** A field in the language shown: its text, or the English it holds. */
   const text = (field: Words | undefined) => (showingEnglish() ? field?.en ?? "" : shown(field));
   const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
@@ -76,18 +67,18 @@ function Editor() {
   /** Moves the block at `from` to `to` (its index after the move) and keeps the handle focused. */
   function place(from: number, to: number) {
     if (from < 0 || to === from) return;
-    const id = blocks()[from]?.id;
     w.moveBlock(from, to);
-    queueMicrotask(() => document.querySelector<HTMLElement>(`[data-handle="${id}"]`)?.focus());
+    queueMicrotask(() => document.querySelector<HTMLElement>(`[data-handle="${to}"]`)?.focus());
   }
 
-  /** A Notion-style block row: a six-dot handle to drag (or arrow-key) it, its fixed heading with a muted note, and its tools. */
-  function Shell(props: { block: Block; index: number; label: string; icon: JSX.Element; head: JSX.Element; tools?: JSX.Element; children: JSX.Element }) {
+  /** A Notion-style block row: a six-dot handle to drag (or arrow-key) it, its fixed heading with a muted note, and its tools.
+   * A block is known by its place in the node, so its place is its handle. */
+  function Shell(props: { index: number; label: string; icon: JSX.Element; head: JSX.Element; tools?: JSX.Element; children: JSX.Element }) {
     return (
-      <div class={css.block} role="group" aria-label={props.label} data-drag-id={props.block.id}>
-        <button type="button" class={css.handle} data-handle={props.block.id}
+      <div class={css.block} role="group" aria-label={props.label} data-drag-id={String(props.index)}>
+        <button type="button" class={css.handle} data-handle={String(props.index)}
           aria-label={`${props.label} 블록 이동 (위·아래 화살표)`}
-          onPointerDown={(e) => dragSource(e, { kind: "docBlock", id: props.block.id })}
+          onPointerDown={(e) => dragSource(e, { kind: "docBlock", id: String(props.index) })}
           onKeyDown={(e) => {
             if (e.key === "ArrowUp" && props.index > 0) { e.preventDefault(); place(props.index, props.index - 1); }
             if (e.key === "ArrowDown" && props.index < blocks().length - 1) { e.preventDefault(); place(props.index, props.index + 1); }
@@ -161,7 +152,7 @@ function Editor() {
       <div class={css.stack} ref={(el) => dropZone(el, "docBlocks", {
         // 화면의 자리(at)를 데이터의 자리로 — 비어서 그리지 않는 자동 블록이 사이에 있을 수 있다.
         onDrop: (item, at, ids) => {
-          const order = blocks().map((b) => b.id);
+          const order = blocks().map((_, i) => String(i));
           const others = ids.filter((id) => id !== item.id);
           const without = order.filter((id) => id !== item.id);
           const to = at < others.length ? without.indexOf(others[at]!) : without.indexOf(others.at(-1)!) + 1;
@@ -170,10 +161,12 @@ function Editor() {
       })}>
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>
-            <input class={css.titleInput} aria-label="문서 제목" placeholder={hint("문서 제목")}
-              value={text(w.page?.name)}
-              onInput={(e) => w.retitle(e.currentTarget.value)} />
-            <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "상위 문서에 주입되는 제목과 설명"}</span>
+            <input class={css.titleInput} aria-label="문서 이름" placeholder="이름" data-tip={ID_RULE}
+              readonly={showingEnglish()} value={w.page?.id ?? ""}
+              onInput={(e) => { if (w.page) checkId(e.currentTarget, w.page.id); }}
+              onChange={(e) => { if (w.page) commitId(e.currentTarget, w.page.id); }}
+              onKeyDown={(e) => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
+            <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "에이전트가 읽는 이름(`xhana read`)과 상위 문서에 주입되는 설명"}</span>
           </div>
           <Show when={!entry()}>
             <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("상위 문서에 표시될 한 줄 설명")}
@@ -185,52 +178,42 @@ function Editor() {
 
         <For each={blocks()}>
           {(block, index) => {
-            if (block.kind === "text") {
+            if (!isAuto(block)) {
               const body = () => text(block.body);
               const remove = <Show when={!showingEnglish()}>
-                <button type="button" class={css.tool} onClick={() => w.removeBlock(block.id)}>삭제</button>
+                <button type="button" class={css.tool} onClick={() => w.removeBlock(index())}>삭제</button>
               </Show>;
+              const bodyField = <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
+                readonly={untranslatable(block.body)} value={body()}
+                onInput={(e) => w.updateBlock(index(), { body: e.currentTarget.value })} />;
               return (
-                <Show when={block.custom} fallback={
-                  <Shell block={block} index={index()} label={headingText(block.heading) || "본문"} icon={<AlignLeft />} tools={remove}
-                    head={<>
-                      <span class={css.heading}>{headingText(block.heading) || "본문"}</span>
-                    </>}>
-                    <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
-                      readonly={untranslatable(block.body)} value={body()}
-                      onInput={(e) => w.updateBlock(block.id, { body: e.currentTarget.value })} />
-                  </Shell>
-                }>
-                  <Shell block={block} index={index()} label={block.heading || "새 블록"} icon={<LetterText />} tools={remove}
-                    head={<>
-                      <input class={css.headingInput} aria-label="블록 제목" placeholder="제목"
-                        readonly={showingEnglish()} value={block.heading}
-                        onInput={(e) => w.updateBlock(block.id, { heading: e.currentTarget.value })} />
-                      <input class={css.noteInput} aria-label="블록 메모 (편집기에만 표시)" placeholder="메모 (문서에 들어가지 않음)"
-                        readonly={showingEnglish()} value={block.note ?? ""}
-                        onInput={(e) => w.updateBlock(block.id, { note: e.currentTarget.value })} />
-                    </>}>
-                    <textarea class={css.textarea} aria-label="블록 본문" placeholder={hint("내용을 입력하세요")} spellcheck={false}
-                      readonly={untranslatable(block.body)} value={body()}
-                      onInput={(e) => w.updateBlock(block.id, { body: e.currentTarget.value })} />
-                  </Shell>
-                </Show>
+                <Shell index={index()} label={text(block.title) || "본문"} icon={<AlignLeft />} tools={remove}
+                  head={<>
+                    <input class={css.headingInput} aria-label="블록 제목" placeholder={hint("제목 (없으면 본문만)")}
+                      readonly={untranslatable(block.title)} value={text(block.title)}
+                      onInput={(e) => w.updateBlock(index(), { title: e.currentTarget.value })} />
+                    <input class={css.noteInput} aria-label="블록 메모 (편집기에만 표시)" placeholder="메모 (문서에 들어가지 않음)"
+                      readonly={showingEnglish()} value={block.note ?? ""}
+                      onInput={(e) => w.updateBlock(index(), { note: e.currentTarget.value })} />
+                  </>}>
+                  {bodyField}
+                </Shell>
               );
             }
             const items = () => result()?.slots[block.slot] ?? [];
             const def = () => {
               const n = w.page;
               if (!n) return undefined;
-              const d = w.shippedBlock(n.id, block.id, n.kind);
-              return d?.kind === "auto" ? d : undefined;
+              const d = w.shippedBlock(n.id, block, n.kind);
+              return d && isAuto(d) ? d : undefined;
             };
-            const lead = () => words().slotDescriptions[block.slot] ?? "";
-            const title = () => headingText(block.heading || block.slot);
+            const lead = () => slotWords(block.slot)?.description ?? "";
+            const title = () => text(block.title) || slotWords(block.slot)?.title || block.slot;
             const bundled = () => shown(def()?.description);
             const [guideOpen, setGuideOpen] = createSignal(false);
             const [draft, setDraft] = createSignal("");
             let guideField: HTMLTextAreaElement | undefined;
-            const guide = () => text((block as AutoBlock).description) || lead();
+            const guide = () => text(block.description) || lead();
             function toggleGuide() {
               const open = !guideOpen();
               if (open) setDraft(() => guide());
@@ -238,12 +221,12 @@ function Editor() {
               if (open) setTimeout(() => guideField?.focus());
             }
             function resetGuide() {
-              w.resetGuide(block.id);
+              w.resetGuide(index());
               setDraft(() => bundled() || lead());
             }
             return (
               <Show when={items().length > 0}>
-                <Shell block={block} index={index()} label={title()}
+                <Shell index={index()} label={title()}
                   icon={slotIcons[block.slot]()}
                   head={<>
                     <span class={css.heading}>{title()}</span>
@@ -266,7 +249,7 @@ function Editor() {
                         value={showingEnglish() ? guide() : draft()}
                         onInput={(e) => {
                           setDraft(() => e.currentTarget.value);
-                          w.updateBlock(block.id, { description: e.currentTarget.value });
+                          w.updateBlock(index(), { description: e.currentTarget.value });
                         }} />
                     </div>
                   </Show>
@@ -298,7 +281,7 @@ function Editor() {
 export function Document() {
   return <Show when={w.page?.id} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
     {(_id) => <Show when={w.page?.kind === "Model"} fallback={
-      <Show when={w.page !== w.node || w.node?.kind !== "SharedSkill"} fallback={<p class={css.hint}>속성에서 편집할 문서를 고르세요.</p>}>
+      <Show when={w.page !== w.node || w.node?.kind !== "Command"} fallback={<p class={css.hint}>속성에서 편집할 문서를 고르세요.</p>}>
         <Editor />
       </Show>}><RoleModels /></Show>}
   </Show>;

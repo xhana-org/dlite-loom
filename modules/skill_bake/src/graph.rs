@@ -111,14 +111,15 @@ impl GraphRules {
         self.edges.pairs.iter().any(|[x, y]| (x == a && y == b) || (x == b && y == a))
     }
 
-    /// Whether an edge `from → to` may exist next to the other edges, leaving out the edge `except`.
-    pub fn can_connect(&self, p: &Project, from: &str, to: &str, except: Option<&str>) -> bool {
+    /// Whether an edge `from → to` may exist next to the other edges, leaving out the edge `except` names
+    /// by its ends (the one being moved).
+    pub fn can_connect(&self, p: &Project, from: &str, to: &str, except: Option<(&str, &str)>) -> bool {
         let (Some(a), Some(b)) = (p.node(from), p.node(to)) else { return false };
         let paired = self.paired(&a.kind, &b.kind);
         from != to
             && self.can_end(&a.kind, &b.kind)
             && !p.edges.iter().any(|e| {
-                Some(e.id.as_str()) != except
+                Some((e.from.as_str(), e.to.as_str())) != except
                     && ((e.from == from && e.to == to) || (paired && e.from == to && e.to == from))
             })
     }

@@ -1,4 +1,3 @@
-export { muted } from "../workspaceParts.css";
 export { section, row } from "./sections.css";
 export { danger } from "./Inspector.css";
 import { style } from "@vanilla-extract/css";

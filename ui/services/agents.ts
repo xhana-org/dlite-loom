@@ -139,10 +139,11 @@ export const deleteAgent = (tab:string) => call<void>("agent_delete",{tab});
 export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
 /** Calls `changed` with a tab's id when its agent session published something new. */
 export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("agent-changed",changed);
+export const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<string>("agent-identity-changed",changed);
 
 /** A role a new chat can take a seat as: `key` is what the loom's wiring calls it, `name` what the user wrote. */
 export type ChatRole = { key: string; name: string; models: RoleModel[] };
-export type SessionIdentity = { agent: string; seat: (Seat & { address: string }) | null };
+export type SessionIdentity = { agent: string; title: string | null; seat: (Seat & { address: string }) | null };
 export const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
 /** The roles a new chat can take a seat as in loom `key`, by its save that passed, each with the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });
