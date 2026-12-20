@@ -241,7 +241,7 @@ pub fn access(name: &str) -> Option<Access> {
         "templates" | "graph_rules" | "seed_words" | "default_preset" | "fixed_docs" | "bake" | "chat_roles" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
-        | "agent_registry" | "model_keys" | "agent_chat" | "agent_seats"
+        | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),

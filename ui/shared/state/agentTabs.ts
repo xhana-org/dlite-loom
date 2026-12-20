@@ -1,5 +1,5 @@
 import { createContext, createEffect, createMemo, createSignal, onSettled, useContext } from "solid-js";
-import { agentSeats, chatRoles, onAgentChanged, type ChatRole, type OptionValue, type SessionSeat } from "../../services/agents";
+import { agentIdentities, chatRoles, onAgentChanged, type ChatRole, type OptionValue, type SessionIdentity } from "../../services/agents";
 import { watchRecord, watchStatus } from "../../services/host";
 import { agentLabel, STANDALONE } from "./agentLabels";
 
@@ -22,13 +22,13 @@ export function createAgentTabs(preset: () => string) {
   let lastAgent = typeof saved.agent === "string" ? saved.agent : "";
   let lastRole = typeof saved.role === "string" ? saved.role : STANDALONE;
   const picks = new Map(Object.entries(saved.picks ?? {}));
-  const [drafts, setDrafts] = createSignal(new Map<string, string>());
-  const [seats, setSeats] = createSignal(new Map<string, SessionSeat | null>());
+  const [drafts, setDrafts] = createSignal(new Map<string, { role: string; agent?: string }>());
+  const [identities, setIdentities] = createSignal(new Map<string, SessionIdentity>());
   const [catalog, setCatalog] = createSignal(new Map<string, ChatRole[]>());
   const [revision, bump] = createSignal(0);
   const presets = createMemo<Set<string>>(previous => {
     const keys = new Set([preset()]);
-    for (const seat of seats().values()) if (seat) keys.add(seat.preset);
+    for (const { seat } of identities().values()) if (seat) keys.add(seat.preset);
     return previous && previous.size === keys.size && [...keys].every(key => previous.has(key)) ? previous : keys;
   });
   createEffect(() => [presets(), revision()] as const, ([keys]) => {
@@ -44,7 +44,7 @@ export function createAgentTabs(preset: () => string) {
 
   let tabs = new Set<string>();
   const readers = new Map<string, () => void>();
-  let known = new Map<string, SessionSeat | null>();
+  let known = new Map<string, SessionIdentity>();
   const pending = new Set<string>();
   let busy = false, disposed = false;
   async function read(ids: Iterable<string>) {
@@ -55,16 +55,16 @@ export function createAgentTabs(preset: () => string) {
       while (pending.size && !disposed) {
         const batch = [...pending];
         pending.clear();
-        const result = await agentSeats(batch).catch(() => null);
+        const result = await agentIdentities(batch).catch(() => null);
         if (!result || disposed) continue;
         const next = new Map(known);
         for (const id of batch) {
           if (!tabs.has(id)) continue;
-          if (Object.hasOwn(result, id)) next.set(id, result[id] ?? null);
+          if (Object.hasOwn(result, id)) next.set(id, result[id]!);
           else next.delete(id);
         }
         known = next;
-        setSeats(() => next);
+        setIdentities(() => next);
       }
     } finally {
       busy = false;
@@ -77,8 +77,8 @@ export function createAgentTabs(preset: () => string) {
     tabs = new Set(ids);
     for (const id of pending) if (!tabs.has(id)) pending.delete(id);
     known = new Map([...known].filter(([id]) => tabs.has(id)));
-    setSeats(() => known);
-    setDrafts(old => new Map(ids.map(id => [id, old.get(id) ?? lastRole])));
+    setIdentities(() => known);
+    setDrafts(old => new Map(ids.map(id => [id, old.get(id) ?? { role: lastRole }])));
     void read(added);
   }
 
@@ -108,13 +108,14 @@ export function createAgentTabs(preset: () => string) {
 
   const roles = () => catalog().get(preset()) ?? [];
   function role(id: string) {
-    const key = drafts().get(id) ?? lastRole;
+    const key = drafts().get(id)?.role ?? lastRole;
     const rows = catalog().get(preset());
     return rows && !rows.some(row => row.key === key) ? STANDALONE : key;
   }
   function label(id: string, { showEmoji = true } = {}) {
-    const seat = seats().get(id);
-    if (seat === undefined) return agentLabel(roles(), role(id));
+    const identity = identities().get(id);
+    if (!identity) return agentLabel(roles(), role(id));
+    const { seat } = identity;
     return agentLabel(catalog().get(seat?.preset ?? preset()) ?? [], seat?.role ?? STANDALONE, seat?.address, showEmoji);
   }
   return {
@@ -124,7 +125,12 @@ export function createAgentTabs(preset: () => string) {
       readers.set(id, refresh);
       return () => { readers.delete(id); };
     },
-    pick: (id: string, key: string) => setDrafts(old => new Map(old).set(id, key)),
+    pick: (id: string, role: string) => setDrafts(old => new Map(old).set(id, { ...old.get(id), role })),
+    pickAgent: (id: string, agent: string) => setDrafts(old => {
+      const draft = old.get(id);
+      return draft ? new Map(old).set(id, { ...draft, agent }) : old;
+    }),
+    provider: (id: string) => identities().get(id)?.agent ?? drafts().get(id)?.agent,
     lastAgent: () => lastAgent,
     lastPicks: () => ({ ...picks.get(lastAgent) }),
     started(id: string, agent: string, key: string, options: Record<string, OptionValue>) {

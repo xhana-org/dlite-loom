@@ -268,12 +268,11 @@ globalStyle(`${fold}:is([data-expanded],[aria-expanded=true]) svg`, {
 export const glyph = style({
   display: "grid",
   placeItems: "center",
-  width: size[6.5],
+  width: size[8],
+  fontSize: vars.icon.md,
   flexShrink: 0,
   selectors: {
     [`${row}[data-kind=workspace] &`]: { width: "auto", color: color.accent },
-    [`${row}[data-kind=tab] &`]: { width: size[8] },
-    [`${fold} + &`]: { width: size[6.5], marginLeft: `calc(-1 * ${space[0.5]})` },
   },
 });
 

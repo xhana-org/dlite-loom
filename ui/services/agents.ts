@@ -142,7 +142,7 @@ export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("ag
 
 /** A role a new chat can take a seat as: `key` is what the loom's wiring calls it, `name` what the user wrote. */
 export type ChatRole = { key: string; name: string; models: RoleModel[] };
-export type SessionSeat = Seat & { address:string };
-export const agentSeats = (keys:string[]) => call<Record<string, SessionSeat | null>>("agent_seats",{keys});
+export type SessionIdentity = { agent: string; seat: (Seat & { address: string }) | null };
+export const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
 /** The roles a new chat can take a seat as in loom `key`, by its save that passed, each with the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });

@@ -20,6 +20,19 @@ export const chatPage = style({
   },
 });
 
+export const chatTitle = style({
+  "@media": {
+    [responsive.mediumUp]: {
+      selectors: {
+        [`${chatPage} &`]: {
+          fontSize: `calc(${font.size.base} * 1.125)`,
+          fontWeight: font.weight.bold,
+        },
+      },
+    },
+  },
+});
+
 export const feed = style({
   position: "relative",
   inset: 0,

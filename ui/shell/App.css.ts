@@ -23,15 +23,27 @@ const logoEnter = keyframes({
   to: { opacity: 1, transform: "scale(1)" },
 });
 
+/** Gradually lifts the splash backdrop from pure black (#000) to the app surface (#1F1D1D). */
+const backdropLift = keyframes({
+  from: { backgroundColor: splashBackground },
+  to: { backgroundColor: color.bg },
+});
+
 export const root = style({
   height: "100%",
-  background: splashBackground,
+  background: color.bg,
   color: color.text,
   fontFamily: font.family.ui,
   fontSize: font.size.sm,
+  animation: `${backdropLift} 900ms ${motion.ease.out} both`,
+  "@media": {
+    "(prefers-reduced-motion: reduce)": {
+      animation: "none",
+    },
+  },
 });
 
-/** Fades the app surface (#1F1D1D) cleanly over the full-black splash on entry. */
+/** Fades MainShell cleanly over the already-lifted root surface without exposing black underneath. */
 export const shellStage = style({
   height: "100%",
   background: color.bg,
@@ -45,7 +57,6 @@ export const shellStage = style({
 
 export const splash = style({
   height: "100%",
-  background: splashBackground,
   display: "grid",
   placeItems: "center",
   userSelect: "none",
@@ -73,8 +84,8 @@ export const splashCaption = style({
 /** Monochrome silhouette clipped by the logo's alpha channel. */
 export const logoMark = style({
   position: "relative",
-  width: "76px",
-  height: "76px",
+  width: "108px",
+  height: "108px",
   overflow: "hidden",
   pointerEvents: "none",
   background: `rgb(from ${neutral.text} r g b / 0.16)`,

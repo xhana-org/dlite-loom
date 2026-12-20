@@ -84,10 +84,10 @@ export function App() {
     if (meta) meta.content = inShell ? startupBackground : splashBackground;
   });
 
-  // When offline (before or after entering), pulling down from the top retries the host connection.
+  // When offline (before or after entering), pulling down from the top retries the host connection first.
   createEffect(offlineRetryable, (active) => {
     if (!active) return;
-    const unregister = registerPullRefresh(() => retryNow());
+    const unregister = registerPullRefresh(() => retryNow(), "host");
     if (!entered()) peekPullRefresh();
     return unregister;
   });

@@ -100,7 +100,8 @@ export function useAgentChat(options: AgentChatOptions) {
   // The start panel's picks.
   const [starting, setStarting] = createSignal(false);
   const tabs = useAgentTabs();
-  const [agentKey, setAgentKey] = createSignal(tabs.lastAgent());
+  const defaultAgent = tabs.lastAgent();
+  const agentKey = () => tabs.provider(options.tab()) ?? defaultAgent;
   const role = () => tabs.role(options.tab());
   const roles = tabs.roles;
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
@@ -233,7 +234,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
   /** The agent, model and effort for the next start; model and effort by category, empty for the agent's default. */
   function choose(agent: string, model: string, effort: string) {
-    setAgentKey(() => agent);
+    tabs.pickAgent(options.tab(), agent);
     setPicks(() => ({ ...model ? { model } : {}, ...effort ? { thought_level: effort } : {} }));
   }
 

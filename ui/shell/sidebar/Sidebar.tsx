@@ -1,4 +1,6 @@
 import { useAgentTabs } from "../../shared/state/agentTabs";
+import { registry } from "../../shared/state/agentRegistry";
+import { ProviderIcon } from "../../shared/components/ProviderIcon";
 import { followHorizontalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
 import { can } from "../../services/host";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
@@ -58,8 +60,7 @@ export function Sidebar(props:{
   layout:Layout;
   change:(op:(layout:Layout)=>Layout, options?:{ deleteSessions?:boolean })=>void;
   /** Shows a tab (switches to the session screen). */
-  openTab:(tab:string, keepDrawer?:boolean)=>void;
-  dismissDrawer?:()=>void;
+  openTab:(tab:string, drawer?: "keep" | "close")=>void;
   /** Optional nav slot replacing the "Workspace" heading and divider line (used in compact/mobile mode). */
   headerNav?:JSX.Element;
   /** Optional footer actions aligned to the bottom-right (e.g. mobile settings). */
@@ -104,7 +105,7 @@ export function Sidebar(props:{
   function addTab(workspace:string, parent?:string, kind:TabKind = "agent") {
     const tab = newId();
     props.change(l => ops.addTab(l, workspace, tab, parent, kind));
-    props.openTab(tab, parent !== undefined);
+    props.openTab(tab);
   }
   const [revealed, setRevealed] = createSignal<string|null>(null);
   // Only newly mounted rows share a stagger, including workers deep in the list.
@@ -283,6 +284,7 @@ export function Sidebar(props:{
                 const children = () => row().children;
                 const shown = () => w().id === props.layout.active && w().active === t().id;
                 const terminal = () => ops.kindOf(t()) === "terminal";
+                const provider = createMemo(() => agents.provider(t().id));
                 const tabLabel = () => terminal() ? t().name : agents.label(t().id, { showEmoji: false });
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 const open = () => revealed() === t().id;
@@ -304,7 +306,7 @@ export function Sidebar(props:{
                     const tab = t();
                     if(handled && e.detail)return;
                     setRevealed(() => null);
-                    props.openTab(tab.id, children().length > 0);
+                    props.openTab(tab.id, children().length ? "keep" : "close");
                   }}>
                   <div class={css.swipeClip}>
                     <div ref={track} class={css.swipeTrack} data-open={open() ? "" : undefined}>
@@ -319,15 +321,14 @@ export function Sidebar(props:{
                             }}><Chevron/></button>
                         </Show>
                         <span class={css.glyph} aria-hidden="true">
-                          <Show when={!t().parent} fallback={<Bot/>}><Show when={terminal()} fallback={<MessagesSquare/>}><SquareTerminal/></Show></Show>
+                          <Show when={!terminal()} fallback={<SquareTerminal/>}>
+                            <ProviderIcon provider={provider()} name={registry()?.agents.find(a => a.key === provider())?.name}
+                              fallback={<Show when={t().parent} fallback={<MessagesSquare/>}><Bot/></Show>} />
+                          </Show>
                         </span>
                         <button class={css.label} aria-current={shown() ? "true" : undefined}>{tabLabel()}</button>
                         <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
                         <Show when={!t().parent} fallback={<span class={css.workerLed} data-age={ledAge(t().id)} aria-hidden="true"/>}>
-                          <Show when={shown() && props.dismissDrawer}>
-                            <button class={css.icon} aria-label="사이드바 닫기"
-                              onClick={e => { e.stopPropagation(); props.dismissDrawer?.(); }}><Chevron/></button>
-                          </Show>
                           <Show when={!terminal()}>
                             <Show when={children().length}>
                               <span class={css.countSlot}>

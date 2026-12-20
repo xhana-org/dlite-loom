@@ -9,6 +9,7 @@ import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { NoticeSlot } from "../../shared/components/NoticeSlot";
 import { can, currentStatus } from "../../services/host";
 import { clearNotice, postNotice } from "../../shared/interactions/notices";
+import { registerPullRefresh } from "../../shared/interactions/pullRefresh";
 import {
   commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
@@ -106,6 +107,11 @@ export function Git(props:{active:boolean; folder:string|null}) {
   // The sidebar's workspace (or its folder) changing shows that folder's repository.
   // A memo: the sidebar's other changes hand the same folder again, and an effect re-runs on every hand-over.
   const folder = createMemo(()=>props.folder);
+  createEffect(() => props.active, active => {
+    if (!active) return;
+    return registerPullRefresh(() => refresh());
+  });
+
   createEffect(()=>[props.active, folder()] as const, ([active])=>{
     if(active)void refresh();
   });

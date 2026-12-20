@@ -12,6 +12,7 @@ import {
   type Input,
 } from "../../../services/terminal";
 import { clearNotice, postNotice } from "../../../shared/interactions/notices";
+import { registerPullRefresh } from "../../../shared/interactions/pullRefresh";
 import { setting } from "../../../shared/state/settings";
 import { sessionNotices } from "../notices";
 import { inputQueue } from "./inputQueue";
@@ -237,11 +238,20 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     if (rows !== null) resize({ cols: fitted ?? size().cols, rows });
   });
 
-  // Shown again: take the keyboard and read at once.
+  // Shown again: take the keyboard, read at once, and bind pull-to-refresh while active.
   createEffect(options.active, active => {
     if (!active) return;
     wake(true);
     if (live()) requestAnimationFrame(requestFocus);
+    return registerPullRefresh(async () => {
+      if (!live()) {
+        await connect();
+        return;
+      }
+      resting = false;
+      clearTimeout(timer);
+      await poll();
+    });
   });
 
   onSettled(() => {

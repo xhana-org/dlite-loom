@@ -5,6 +5,8 @@ import { createSignal } from "solid-js";
 // 내부 스크롤 요소가 최상단(scrollTop <= 0)일 때만 이벤트를 소비한다.
 
 export type PullRefreshHandler = () => Promise<void> | void;
+/** host: 연결 복구 등 전역 1순위 · screen: 연결 정상 시 실행되는 활성 영역별 2순위. */
+export type PullRefreshPriority = "host" | "screen";
 
 /** Damped pull distance (px) at which releasing triggers refresh. */
 export const PULL_THRESHOLD = 64;
@@ -77,29 +79,36 @@ export function followPullDown(start: TouchEvent, pull: PullDownCallbacks) {
 
 // ── 중앙 핸들러 레지스트리 ────────────────────────────────────────────────────
 
-let handlers: PullRefreshHandler[] = [];
+let hostHandlers: PullRefreshHandler[] = [];
+let screenHandlers: PullRefreshHandler[] = [];
 const [activeCount, setActiveCount] = createSignal(0);
 const [peekSeq, setPeekSeq] = createSignal(0);
 
-/** 활성 화면/상태의 리프레시 핸들러를 등록한다. 가장 나중에 등록된 핸들러가 우선 실행된다. */
-export function registerPullRefresh(handler: PullRefreshHandler): () => void {
-  handlers = [...handlers, handler];
-  setActiveCount(() => handlers.length);
+function syncCount() {
+  setActiveCount(() => hostHandlers.length + screenHandlers.length);
+}
+
+/** 활성 화면/상태의 리프레시 핸들러를 등록한다. host 우선순위가 항상 screen보다 먼저 실행된다. */
+export function registerPullRefresh(handler: PullRefreshHandler, priority: PullRefreshPriority = "screen"): () => void {
+  if (priority === "host") hostHandlers = [...hostHandlers, handler];
+  else screenHandlers = [...screenHandlers, handler];
+  syncCount();
   return () => {
-    handlers = handlers.filter(h => h !== handler);
-    setActiveCount(() => handlers.length);
+    if (priority === "host") hostHandlers = hostHandlers.filter(h => h !== handler);
+    else screenHandlers = screenHandlers.filter(h => h !== handler);
+    syncCount();
   };
 }
 
 /** 현재 등록된 리프레시 핸들러가 있는지. */
 export function hasPullRefresh(): boolean {
   activeCount();
-  return handlers.length > 0;
+  return hostHandlers.length > 0 || screenHandlers.length > 0;
 }
 
-/** 최상단 핸들러를 실행한다. */
+/** 호스트 우선(1순위) → 활성 영역(2순위) 순으로 최상단 핸들러를 실행한다. */
 export async function runPullRefresh(): Promise<void> {
-  const current = handlers[handlers.length - 1];
+  const current = hostHandlers[hostHandlers.length - 1] ?? screenHandlers[screenHandlers.length - 1];
   if (!current) return;
   await current();
 }
@@ -114,7 +123,8 @@ export const pullRefreshPeekSeq = peekSeq;
 
 /** 테스트 격리용. */
 export function resetPullRefresh() {
-  handlers = [];
+  hostHandlers = [];
+  screenHandlers = [];
   setActiveCount(() => 0);
   setPeekSeq(() => 0);
 }

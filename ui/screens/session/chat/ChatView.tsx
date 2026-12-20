@@ -498,7 +498,7 @@ export function ChatView() {
     <Show when={status() && !chat.preparing()}>
       <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"}>
         <Show when={status()!.title}>{title =>
-          <strong data-tip={status()!.directory}>{title()}</strong>}
+          <strong class={css.chatTitle} data-tip={status()!.directory}>{title()}</strong>}
         </Show>
         <span data-tip={status()!.directory}>{chat.label()}</span>
       </SessionHeading>

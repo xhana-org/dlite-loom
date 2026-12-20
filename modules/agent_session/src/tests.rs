@@ -775,10 +775,12 @@ async fn seats_take_addresses_free_in_their_group() {
     // Another group has its own names; a session on its own has none.
     assert_eq!(address(&s, "c").as_deref(), Some("apple"));
     assert_eq!(address(&s, "solo"), None);
-    let seats = s.session_seats(&["a".into(), "solo".into(), "draft".into()]);
-    assert_eq!(seats["a"].as_ref().unwrap().address, "apple");
-    assert_eq!(seats["solo"], None);
-    assert!(!seats.contains_key("draft"));
+    let identities = s.session_identities(&["a".into(), "solo".into(), "draft".into()]);
+    assert_eq!(identities["a"].seat.as_ref().unwrap().address, "apple");
+    assert_eq!(identities["a"].agent, "claude");
+    assert_eq!(identities["solo"].agent, "claude");
+    assert_eq!(identities["solo"].seat, None);
+    assert!(!identities.contains_key("draft"));
     // Starting over in the same tab keeps its address; a closed tab's address is free again.
     s.start("a", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     assert_eq!(address(&s, "a").as_deref(), Some("apple"));
@@ -831,8 +833,9 @@ async fn a_resumed_agent_session_is_not_briefed_again() {
     idle_with(&s, 1).await;
     s.close_all();
     let s = sessions(&script, &data);
-    let seats = s.session_seats(&["tab".into()]);
-    assert_eq!(seats["tab"].as_ref().unwrap().address, "apple");
+    let identities = s.session_identities(&["tab".into()]);
+    assert_eq!(identities["tab"].agent, "claude");
+    assert_eq!(identities["tab"].seat.as_ref().unwrap().address, "apple");
     assert!(s.status("tab").is_none());
     assert!(s.restore("tab"));
     until("idle", || state(&s) == State::Idle).await;

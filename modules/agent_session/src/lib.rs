@@ -116,6 +116,19 @@ pub struct Seat {
     pub address: String,
 }
 
+/// Standalone sessions also have a provider, but no group address.
+#[derive(Serialize)]
+pub struct SessionIdentity {
+    pub agent: String,
+    pub seat: Option<Seat>,
+}
+
+impl From<&Meta> for SessionIdentity {
+    fn from(meta: &Meta) -> Self {
+        Self { agent: meta.agent.clone(), seat: meta.seat.clone() }
+    }
+}
+
 /// What a start is told of the seat; the session picks the address.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 pub struct Seating {
@@ -691,15 +704,15 @@ where
             })
     }
 
-    /// Missing tabs are drafts. A present tab without a seat is a standalone session.
+    /// Missing tabs are drafts.
     /// Reading a saved identity never opens the history or resumes the process.
-    pub fn session_seats(&self, tabs: &[String]) -> HashMap<String, Option<Seat>> {
+    pub fn session_identities(&self, tabs: &[String]) -> HashMap<String, SessionIdentity> {
         tabs.iter().filter_map(|tab| {
-            let seat = match self.get(tab) {
-                Some(shared) => shared.lock().meta.seat.clone(),
-                None => Saved::new(self.dir(tab)).read_meta()?.seat,
+            let identity = match self.get(tab) {
+                Some(shared) => SessionIdentity::from(&shared.lock().meta),
+                None => SessionIdentity::from(&Saved::new(self.dir(tab)).read_meta()?),
             };
-            Some((tab.clone(), seat))
+            Some((tab.clone(), identity))
         }).collect()
     }
 

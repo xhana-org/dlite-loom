@@ -1,4 +1,5 @@
 import { createMemo, createUniqueId, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { providerIconSvg } from "../icons/providers";
 import * as css from "./ProviderIcon.css";
 
@@ -20,14 +21,14 @@ function prepareSvg(raw: string, uid: string): string {
   return out;
 }
 
-export function ProviderIcon(props: { provider?: string | null; name?: string | null; class?: string }) {
+export function ProviderIcon(props: { provider?: string | null; name?: string | null; class?: string; fallback?: JSX.Element }) {
   const uid = createUniqueId();
   const markup = createMemo(() => {
     const raw = providerIconSvg(props.provider, props.name);
     return raw ? prepareSvg(raw, uid) : undefined;
   });
   return (
-    <Show when={markup()}>
+    <Show when={markup()} fallback={props.fallback}>
       {svg => (
         <span
           class={props.class ? `${css.icon} ${props.class}` : css.icon}

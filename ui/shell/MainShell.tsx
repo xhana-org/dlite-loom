@@ -22,6 +22,7 @@ import { FolderPicker } from "../shared/components/FolderPicker";
 import { NoticeSlot } from "../shared/components/NoticeSlot";
 import { Tooltip } from "../shared/components/Tooltip";
 import { postNotice } from "../shared/interactions/notices";
+import { registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { shellNotices } from "./notices";
 import { createSidebarDrawer } from "./sidebar/sidebarDrawer";
 import { setting } from "../shared/state/settings";
@@ -192,8 +193,8 @@ export function MainShell() {
     return id;
   }
 
-  function openTab(tab: string, keepDrawer = false) {
-    if (!keepDrawer) dismiss();
+  function openTab(tab: string, drawerAction: "keep" | "close" = "keep") {
+    if (drawerAction === "close") dismiss();
     change(l => tabs.selectTab(l, tab));
     if (dots[tab] === "done") dot(tab, undefined);
     setScreen(() => "session");
@@ -234,7 +235,8 @@ export function MainShell() {
 
   onSettled(() => {
     const stop = watchRecord("workspaces-changed", refresh);
-    return () => { disposed = true; stop(); };
+    const stopPull = registerPullRefresh(() => refresh());
+    return () => { disposed = true; stop(); stopPull(); };
   });
 
   const editing = () => screen() === "bake";
@@ -313,7 +315,6 @@ export function MainShell() {
       <Show when={drawer.open() || drawer.pulling()}><div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} /></Show>
       <Show when={layout()}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
-          dismissDrawer={mobile() ? dismiss : undefined}
           headerNav={mobile() ? <ScreenNav screen={screen()} variant="compact" select={value => setScreen(() => value)} /> : undefined}
           footer={mobile() ? <>
             <Show when={currentStatus().principal.kind === "local"}>

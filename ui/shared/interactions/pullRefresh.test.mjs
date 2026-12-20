@@ -94,3 +94,19 @@ test("registerPullRefresh stacks handlers and runs the most recent one", async (
   offA();
   assert.equal(hasPullRefresh(), false);
 });
+
+test("host-priority handler always runs before screen handlers regardless of registration order", async () => {
+  const calls = [];
+  const offHost = registerPullRefresh(() => { calls.push("host"); }, "host");
+  const offScreen = registerPullRefresh(() => { calls.push("screen"); }, "screen");
+
+  await runPullRefresh();
+  assert.deepEqual(calls, ["host"]);
+
+  offHost();
+  await runPullRefresh();
+  assert.deepEqual(calls, ["host", "screen"]);
+
+  offScreen();
+  assert.equal(hasPullRefresh(), false);
+});
