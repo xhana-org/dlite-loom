@@ -1,8 +1,10 @@
 export type Point = { x: number; y: number };
+/** Where the cards a gesture moves stand: read and written in the loom itself. */
+export type Places = { get(id: string): Point | undefined; set(id: string, point: Point): void };
 export type Session = {
-  positions: Record<string, Point>;
+  /** The node open in the editor, by path. */
   document: string;
-  /** The command document open in the editor; it counts only while a command node is the document. */
+  /** The command document open in the editor (`commands.<id>`); it counts only while a command list is the document. */
   page?: string;
   selected: string[];
   edge?: string;
@@ -23,7 +25,7 @@ export type Event =
   | { type: "start"; id: string; point: Point }
   | { type: "move"; point: Point };
 
-export function transition(s: Session, e: Event) {
+export function transition(s: Session, e: Event, places?: Places) {
   const g = s.gesture;
   switch (e.type) {
     case "page":
@@ -65,12 +67,12 @@ export function transition(s: Session, e: Event) {
         s.gesture = { type: "connect", source: s.document };
       break;
     case "start": {
-      if (g.type !== "idle" || !s.positions[e.id]) break;
+      if (g.type !== "idle" || !places?.get(e.id)) break;
       // Pressing a member of a multi-selection drags the whole group.
       const ids = s.selected.includes(e.id) ? s.selected : [e.id];
       const origins: Record<string, Point> = {};
       for (const id of ids) {
-        const p = s.positions[id];
+        const p = places.get(id);
         if (p) origins[id] = { ...p };
       }
       s.gesture = { type: "move", start: e.point, origins };
@@ -79,15 +81,11 @@ export function transition(s: Session, e: Event) {
     case "move":
       if (g.type === "move")
         for (const [id, origin] of Object.entries(g.origins))
-          s.positions[id] = {
-            x: origin.x + e.point.x - g.start.x,
-            y: origin.y + e.point.y - g.start.y,
-          };
+          places?.set(id, { x: origin.x + e.point.x - g.start.x, y: origin.y + e.point.y - g.start.y });
       break;
     case "cancel":
       if (g.type === "move")
-        for (const [id, origin] of Object.entries(g.origins))
-          s.positions[id] = { ...origin };
+        for (const [id, origin] of Object.entries(g.origins)) places?.set(id, origin);
       s.gesture = { type: "idle" };
       break;
     case "end":

@@ -1,79 +1,92 @@
 import { call } from "./host";
 
-export type Kind = "Entry" | "Role" | "Skill" | "Command" | "Model" | "Script" | "Docs";
+/** Node kinds, as skill_bake names them. A command document (`CommandDoc`) is a page, never a card. */
+export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "Script" | "CommandDoc" | "Command" | "Model";
 export type AutoSlot = "roles" | "references" | "commands" | "scripts" | "communication" | "models" | "instructions";
+/** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
+export type Words = { text: string; en?: string };
 /** Text the user writes: a title (none for a bare body) and a body, both words; `note` is an editor-only muted line. */
 export type TextBlock = { title?: Words; body?: Words; note?: string };
 /** Items the graph fills in. No `title` means the slot's own; no `description` means the slot's lead-in. A node holds one per slot. */
 export type AutoBlock = { slot: AutoSlot; title?: Words; description?: Words };
-export type Block = TextBlock | AutoBlock;
+/** Script only: the file agents run, or read when it is a `reference`. */
+export type PathBlock = { path: string; reference?: boolean };
+/** Script only: one way to run its file, named `action`. */
+export type ActionBlock = { action: string; command?: string; flags?: string; args?: string; notes?: string };
+export type Block = TextBlock | AutoBlock | PathBlock | ActionBlock;
 export const isAuto = (b: Block): b is AutoBlock => "slot" in b;
-/** Whether two blocks are the same block of a node: auto blocks of one slot. Text blocks are known by their place. */
+export const isPath = (b: Block): b is PathBlock => "path" in b;
+export const isAction = (b: Block): b is ActionBlock => "action" in b;
+export const isText = (b: Block): b is TextBlock => !isAuto(b) && !isPath(b) && !isAction(b);
+/** Whether two blocks are the same block of a node: auto blocks of one slot. The others are known by their place. */
 export const sameBlock = (a: Block, b: Block) => isAuto(a) && isAuto(b) && a.slot === b.slot;
 
-export type ScriptAction = { id: string; name: string; command?: string; flags: string; args: string; notes?: string };
-/** One entry of a node's stack, known by its place in it. */
-export type Item = {
-  kind: "Thinking" | "MessageLang" | "MessageFormat" | "Script" | "Rule";
-  value: string;
-  action?: string;
-};
-export type DocumentNode = {
-  id: string;
-  kind: Kind;
-  description?: Words;
-  blocks?: Block[];
-  stack: Item[];
-  /** Child node IDs in display order. */
-  docked?: string[];
-  /** Command only: the ids of the command documents it reads, in order. */
-  picks?: string[];
-  /** Model only: the models checked for the role it is stacked on. */
-  models?: ModelEntry[];
-  /** Role only: turnarounds two worker seats of this role get before a user writes again (5 when unset). */
-  peerRoundTrips?: number;
-  /** Role only: its seats notify the user when a turn ends (off when unset). */
+/** A place on the canvas, in whole units. A node only stacked on others has none: it sits under its host. */
+export type Position = [number, number];
+/** Model key (`agent/model/effort`, or `agent/model`) → the user's memo on when the role uses it, in the order written. */
+export type Preferences = Record<string, Words>;
+export type EntrySettings = { messageDirectory?: string; thinking?: string; rules?: string[] };
+export type RoleSettings = {
+  messageLang?: string;
+  thinking?: string;
+  messageFormat?: string;
   notifyDone?: boolean;
+  /** Turnarounds two worker seats of this role get before a user writes again (5 when unset). */
+  peerRoundTrips?: number;
+  rules?: string[];
 };
-/** A checked model: `key` is the model dialog's leaf, `agent/model/effort` (`agent/model` with no effort);
- * `when` is the user's note on when the role suits it. A key no agent offers stays as written. */
-export type ModelEntry = { key: string; when?: Words };
+export type DocSettings = { thinking?: string; rules?: string[] };
+export type Entry = { position?: Position; blocks?: Block[]; settings?: EntrySettings };
+export type Role = {
+  position?: Position;
+  description?: Words;
+  /** What is stacked on it, in order: node paths, and `commands` / `modelPreferences` for its own. */
+  stack?: string[];
+  /** The command documents it reads, in order. */
+  commands?: string[];
+  blocks?: Block[];
+  settings?: RoleSettings;
+  modelPreferences?: Preferences;
+};
+export type Doc = { position?: Position; description?: Words; stack?: string[]; blocks?: Block[]; settings?: DocSettings };
+/** A command list or model preferences stacked on no role: kept where the user left it, read by no seat. */
+export type Loose = { position: Position; commands?: string[]; modelPreferences?: Preferences };
 /** An edge, known by its two ends: one edge a way, and one a pair for roles. */
 export type Edge = {
-  targetPort?: number;
-  sourcePort?: number;
   from: string;
   to: string;
+  targetPort?: number;
+  sourcePort?: number;
   /** Role to role only: turnarounds two worker seats of these roles get before a user writes again (5 when unset). */
   roundTrips?: number;
 };
-export type Project = {
-  messageDirectory?: string;
-  nodes: DocumentNode[];
-  edges: Edge[];
-  scripts: { id: string; path: string; reference?: boolean; actions?: ScriptAction[] }[];
-  /** The command documents, each baked as `<id>.md` into the skills of each host whose command node picks it. */
-  commands?: DocumentNode[];
+/** The loom, exactly as the `.loom` file writes it and the host passes it. */
+export type Loom = {
+  entry: Entry;
+  roles: Record<string, Role>;
+  skills: Record<string, Doc>;
+  commands: Record<string, Doc>;
+  docs: Record<string, Doc>;
+  scripts: Record<string, Doc>;
+  island?: Loose[];
+  edges?: Edge[];
 };
-export type SlotItem = {
-  text: string;
-  target?: string;
-  kind?: string;
-};
+export type SlotItem = { text: string; target?: string; kind?: string };
 export type Result = {
   text: string;
   slots: Record<string, SlotItem[]>;
   issues: { code: string; key: string; line: number; column: number }[];
-  /** The command seats read the node by (`xhana read <id>`), when some role's seats read it. */
+  /** The command seats read the node by (`xhana read <path>`), when some role's seats read it. */
   read?: string;
 };
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  /** A kind with `hosts` stacks under them and no edge touches it. `document`: a seat reads it (`xhana read`). */
-  kinds: Partial<Record<Kind, { document?: boolean; hosts?: Kind[]; shared?: boolean; perHost?: number }>>;
-  /** `referenceFrom`: kinds whose edges list their target as a document to read; every other edge communicates. */
-  edges: { noTarget: Kind[]; pairs: [Kind, Kind][]; referenceFrom: Kind[] };
+  /** `section`: where its nodes live and the head of their path. `stack`: it holds a stack. `holds`: what it reads as its own,
+   * stacked or by an edge. `stackOnly`: it belongs to the role it stacks on, so no edge touches it. */
+  kinds: Partial<Record<Kind, { section?: string; stack?: boolean; holds?: Kind[]; stackOnly?: boolean }>>;
+  /** `enter`: the source lists the target as a role to take. `talk`: the two communicate, one edge a pair. */
+  edges: { enter: [Kind, Kind][]; talk: [Kind, Kind][] };
 };
 /** Default block layouts owned by skill_bake (block-templates.json): a kind names its layout, and each auto slot
  * has its own title and lead-in for a block that holds none, in the words documents bake in. */
@@ -84,10 +97,7 @@ export type BlockTemplates = {
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
-export const bake = (project: Project, id: string) => call<Result>("bake", { project, id });
+export const bake = (loom: Loom, path: string) => call<Result>("bake", { loom, path });
 
-/** A model a role's model node checked: its key, and the note as it bakes. */
+/** A model a role prefers: its key, and the note as it bakes. */
 export type RoleModel = { key: string; when?: string };
-
-/** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
-export type Words = { text: string; en?: string };

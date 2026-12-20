@@ -1,5 +1,5 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { cardItems, canDock, deletable, edgeKey, edgeOf, kindLabel, references, stackable } from "../state/graph";
+import { at, cardItems, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, references, roots, stackable, stackOnly } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
@@ -18,23 +18,21 @@ import Plus from "@lucide/solid/icons/plus";
 import * as css from "./Graph.css";
 
 const session = w.state.session,
-  project = w.state.project;
+  loom = w.state.loom;
 
-const pos = (id: string): Point => session.positions[id] ?? { x: 0, y: 0 };
-function node(id: string) {
-  return project.nodes.find(n => n.id === id);
-}
+const pos = (id: string): Point => places(loom).get(id) ?? { x: 0, y: 0 };
+const kind = (id: string) => kindAt(loom, id);
 function box(id: string) {
-  return { ...pos(id), height: height(cardItems(node(id)).length) };
+  return { ...pos(id), height: height(cardItems(loom, id).length) };
 }
 function rolePair(from: string, to: string) {
-  return node(from)?.kind === "Role" && node(to)?.kind === "Role";
+  return kind(from) === "Role" && kind(to) === "Role";
 }
 function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 /** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. 진입점은 하나뿐이라 더하지 않는다. */
-const addable = () => (Object.keys(NODE_KINDS) as Kind[]).filter((kind) => kind !== "Entry");
+const addable = () => (Object.keys(NODE_KINDS) as Kind[]).filter((kind) => kind !== "Entry" && kind !== "CommandDoc");
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
@@ -51,42 +49,40 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
   const cards = createMemo(() => {
     const list:Placement[] = [];
-    const byId = new Map(project.nodes.map(n => [n.id,n] as const));
-    const docked = new Set(project.nodes.flatMap(n => n.docked ?? []));
-    for (const root of project.nodes) {
-      if (docked.has(root.id)) continue;
-      const p = pos(root.id);
+    for (const root of roots(loom)) {
+      const p = pos(root);
       let y = p.y;
       function place(id:string,depth:number,host?:string,parentKey?:string) {
-        const n = byId.get(id);
-        if (!n || depth > 2) return;
+        if (!at(loom, id) || depth > 2) return;
         const key = parentKey ? parentKey+"/"+id : id;
-        const h = depth ? dockHeight : height(cardItems(n).length);
-        list.push({key,id,host,parentKey,root:root.id,depth,x:p.x+depth*dockIndent,y,height:h});
+        const h = depth ? dockHeight : height(cardItems(loom, id).length);
+        list.push({key,id,host,parentKey,root,depth,x:p.x+depth*dockIndent,y,height:h});
         y += h+4;
-        for (const child of n.docked ?? []) place(child,depth+1,id,key);
+        for (const child of children(loom, id)) place(child,depth+1,id,key);
       }
-      place(root.id,0);
+      place(root,0);
     }
     return list;
   }, {name:"Graph.cards"});
   const touches = new Map<number, Point>();
   let pinch: { distance: number } | undefined;
   function insertion(p: Point, id: string) {
-    const kind = node(id)?.kind;
-    if (!kind) return;
+    const carried = kind(id);
+    if (!carried) return;
     let best = 52 / (svg.getScreenCTM()?.a || 1);
     let key: string | undefined;
     const list = cards();
+    const takes = (c?: Placement) => c && canDock(w.state.rules, loom, carried, c.id, drag?.copy ? undefined : id) ? c : undefined;
     for (const c of list) {
       const withinRow = p.y > c.y + 4 && p.y < c.y + c.height - 4;
-      const parentRow = c.host && (!withinRow || node(c.id)?.kind === "Script");
-      const candidate = kind === "Script" ? (parentRow ? c.host : c.id) : c.root;
-      if (!candidate || !canDock(w.state.rules,project,kind,candidate,drag?.copy ? undefined : id)) continue;
+      // The card under the pointer takes it when it can; else the card it is stacked on.
+      const parent = list.find(x => x.key === c.parentKey);
+      const target = (withinRow && takes(c)) || takes(parent) || takes(c);
+      if (!target) continue;
       const distance = Math.hypot(Math.max(c.x-p.x,0,p.x-c.x-width+dockIndent*(c.depth ?? 0)),
         Math.max(c.y-p.y,0,p.y-c.y-c.height));
       if (distance < best) {
-        key = kind !== "Script" ? c.root : parentRow ? c.parentKey : c.key;
+        key = target.key;
         best = distance;
       }
     }
@@ -109,7 +105,7 @@ export function Graph(props: { edit: (id: string) => void }) {
       right=Math.max(right,c.x+width);
       bottom=Math.max(bottom,c.y+c.height);
     }
-    if (!project.nodes.length) return;
+    if (!cards().length) return;
     setCamera(() => ({x:left-8,y:top-8,width:right-left+16,height:bottom-top+16}));
   }
   // Scale the view about a fixed point so the content under it stays put.
@@ -201,7 +197,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   function takeCard(target: Element, pointer: number, client: Point, start: Point, id: string, host: string | undefined,
     button: number, copy: boolean, additive: boolean) {
     const card = cards().find(c => c.id === id && c.host === host);
-    if (card && !additive && stackable(w.state.rules, node(id)?.kind) &&
+    if (card && !additive && stackable(w.state.rules, kind(id)) &&
         !(session.selected.length > 1 && session.selected.includes(id))) {
       if (!copy) w.pick(id);
       target.setPointerCapture(pointer);
@@ -240,9 +236,10 @@ export function Graph(props: { edit: (id: string) => void }) {
     const hit = document.elementFromPoint(e.clientX,e.clientY);
     const target = hit?.closest("[data-node]")?.getAttribute("data-node");
     if (!target || target === source || !svg.contains(hit)) return {};
-    // A stacking kind never joins by a connection: it is carried onto its host.
-    if (stackable(w.state.rules, node(target)?.kind) || stackable(w.state.rules, node(source)?.kind)) return {};
-    if (node(target)?.kind === "Entry" && node(source)?.kind !== "Script" && drag?.end !== "from") return {};
+    // A role's own list never joins by a connection, and an edge meets a card that stands on its own.
+    if (stackOnly(w.state.rules, kind(target)) || stackOnly(w.state.rules, kind(source))) return {};
+    if (!roots(loom).includes(target)) return {};
+    if (target === "entry" && drag?.end !== "from") return {};
     const port = rolePair(source,target) ? undefined : snap(box(target),point(e));
     return {target,port};
   }
@@ -268,13 +265,13 @@ export function Graph(props: { edit: (id: string) => void }) {
     } else if (drag.mode === "move") {
       w.send({ type: "move", point: point(e) });
     } else if (drag.mode === "rewire" && drag.id && drag.end && Math.hypot(dx, dy) > 4) {
-      const edge = edgeOf(project, drag.edge);
+      const edge = edgeOf(loom, drag.edge);
       if (edge) setDraft(rewireDraft(e, edge, drag.end, drag.id));
     } else if (drag.mode === "carry" && drag.id && drag.offset && Math.hypot(dx, dy) > 4) {
       const p = point(e), host = drag.host;
       setSlot(insertion(p, drag.id));
       setCarry(() => ({ key: "carry", id: drag!.id!, x: p.x - drag!.offset!.x, y: p.y - drag!.offset!.y,
-        height: host === undefined ? height(cardItems(node(drag!.id!)).length) : dockHeight }));
+        height: host === undefined ? height(cardItems(loom, drag!.id!).length) : dockHeight }));
     } else if (drag.id && Math.hypot(dx, dy) > 4) {
       const source = drag.id;
       const { target,port } = destination(e,source);
@@ -354,7 +351,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   };
   function showMenu(x: number, y: number, id?: string) {
     openMenu(x, y, id
-      ? buildGraphNodeMenu({ id, fixed: w.state.project.nodes.some((n) => n.id === id && !deletable(n)), handlers: menuHandlers })
+      ? buildGraphNodeMenu({ id, fixed: !deletable(id), handlers: menuHandlers })
       : buildGraphCanvasMenu({ kinds: addable(), handlers: menuHandlers }));
   }
   function edgeMenu(x: number, y: number, edge: Edge) {
@@ -364,9 +361,9 @@ export function Graph(props: { edit: (id: string) => void }) {
   function drop(e: PointerEvent, id: string, from: string | undefined, copy: boolean, offset: Point) {
     const p = point(e), gap = insertion(p,id);
     const done = w.dock(id, from, gap?.host, copy, { x: p.x - offset.x, y: p.y - offset.y }, gap?.before);
-    const kind = node(id)?.kind;
-    if (!done) setNotice(() => kind && w.state.rules?.kinds[kind]?.perHost
-      ? `${kindLabel(kind)} 노드는 역할에 하나만 붙일 수 있습니다.`
+    const carried = kind(id);
+    if (!done) setNotice(() => carried === "Command" || carried === "Model"
+      ? `${kindLabel(carried)} 노드는 역할에 하나만 붙일 수 있습니다.`
       : copy ? "복사본은 붙일 노드 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
   }
   const [focused, setFocused] = createSignal(false);
@@ -387,40 +384,35 @@ export function Graph(props: { edit: (id: string) => void }) {
     return () => viewport?.removeEventListener("wheel", wheel);
   });
   onSettled(() => { fit(); });
-  const [pending, setPending] = createSignal<string[]>([]);
   const [notice, setNotice] = createSignal("");
   let checking = false;
   const failed = () => setNotice(() => "파일을 확인할 수 없습니다.");
+  /** Each script node's file, by the node's path. */
+  const registry = () => Object.entries(loom.scripts).flatMap(([id, doc]) =>
+    (doc.blocks ?? []).flatMap((b): [string, string][] => "path" in b ? [[`scripts.${id}`, b.path]] : []));
   onSettled(() => {
     let active = true;
-    const stop = watchDrop(async (paths, point) => {
+    const stop = watchDrop(async (paths, at) => {
       if (!active || w.state.opening || !viewport) return;
       paths = paths.filter(path => !/\.(md|ya?ml)$/i.test(path));
       if (!paths.length) return;
       const scale = window.devicePixelRatio;
-      const hit = document.elementFromPoint(point.x / scale, point.y / scale);
+      const hit = document.elementFromPoint(at.x / scale, at.y / scale);
       if (!hit || !viewport.contains(hit)) return;
-      if (checking || pending().length) {
-        setNotice(() => "먼저 이전 파일의 연결을 마쳐 주세요.");
-        return;
-      }
-      const target = hit.closest("[data-node]")?.getAttribute("data-node");
-      const registry = () => project.scripts.map((s): [string, string] => [s.id, s.path]);
+      if (checking) return;
+      const target = hit.closest("[data-node]")?.getAttribute("data-node") ?? undefined;
       const before = registry();
       checking = true;
       setNotice(() => "파일 확인 중…");
       try {
         const files = await inspectFiles(paths, before);
         if (!active || w.state.opening) return;
-        if (JSON.stringify(before) !== JSON.stringify(registry()) ||
-            (target && !project.nodes.some((n) => n.id === target))) {
-          setNotice(() => "등록 목록이나 노드가 바뀌었습니다. 다시 놓아 주세요.");
+        if (JSON.stringify(before) !== JSON.stringify(registry()) || (target && !kind(target))) {
+          setNotice(() => "스크립트나 노드가 바뀌었습니다. 다시 놓아 주세요.");
           return;
         }
-        const ids = w.registerFiles(files);
-        if (target && ids.length) w.attachFiles(ids, target);
-        else setPending(() => ids);
-        const skipped = files.length - ids.length;
+        w.addScripts(files, target, toSvg({ x: at.x / scale, y: at.y / scale }));
+        const skipped = files.filter(f => !f.exists).length;
         setNotice(() => skipped ? "누락 파일 또는 폴더 제외 " + skipped + "개" : "");
       } catch {
         if (active) failed();
@@ -469,7 +461,7 @@ export function Graph(props: { edit: (id: string) => void }) {
               <path d="M0 0 L6 3 L0 6Z" fill="context-stroke" />
             </marker>
           </defs>
-          <For each={project.edges} keyed={edgeKey}>
+          <For each={loom.edges ?? []} keyed={edgeKey}>
             {(edge) => (
               <g
                 class={css.wire}
@@ -484,7 +476,7 @@ export function Graph(props: { edit: (id: string) => void }) {
                   {line => <>
                     <path d={line()} stroke="transparent" stroke-width={rolePair(edge().from,edge().to) ? 36 : 18}/>
                     <path d={line()} stroke="currentColor" stroke-width="1.1"
-                      stroke-dasharray={references(w.state.rules, project, edge()) ? "6 4" : "none"}
+                      stroke-dasharray={references(w.state.rules, loom, edge()) ? "6 4" : "none"}
                       marker-end="url(#tip)"/>
                   </>}
                 </For>
@@ -494,13 +486,13 @@ export function Graph(props: { edit: (id: string) => void }) {
           <For each={cards()} keyed={(c) => c.key}>
             {(card) => (
               <Card card={placed(card())} receiving={slot()?.parentKey === card().key} connecting={!!draft()} onPointerDown={e => begin(e, card().id, card().host)}
-                onConnect={stackable(w.state.rules, node(card().id)?.kind) ? undefined : e => begin(e, card().id, card().host, true)}
+                onConnect={card().host || stackOnly(w.state.rules, kind(card().id)) ? undefined : e => begin(e, card().id, card().host, true)}
                 activePort={draft()?.source === card().id && !card().host ? draft()?.from : undefined}
                 onDblClick={() => props.edit(card().id)}/>
             )}
           </For>
           {/* Arrow-end handles sit above the cards so a card never hides them. */}
-          <For each={project.edges} keyed={edgeKey}>
+          <For each={loom.edges ?? []} keyed={edgeKey}>
             {(edge) => (
               <g class={css.handles}
                 data-active={session.edge === edgeKey(edge()) || hovered() === edgeKey(edge()) ? "true" : "false"}
@@ -521,7 +513,7 @@ export function Graph(props: { edit: (id: string) => void }) {
           </Show>
           <Show when={draft()}>{active => <>
             <Show when={active().target}>{target =>
-              <Show when={active().port !== undefined && !stackable(w.state.rules,node(target())?.kind) && !stackable(w.state.rules,node(active().source)?.kind)}>
+              <Show when={active().port !== undefined}>
                 <g class={css.ports}>
                   <circle cx={ports(box(target()))[active().port!]?.x}
                     cy={ports(box(target()))[active().port!]?.y} r="2.5" data-snap="true"/>
@@ -538,24 +530,6 @@ export function Graph(props: { edit: (id: string) => void }) {
       </div>
       <div class={[css.status, css.muted]}>
         <span role="status">{notice()}</span>
-        <Show when={pending().length > 0}>
-          <div class={css.bar}>
-            <span>{pending().length}개 등록</span>
-            <select aria-label="파일을 연결할 노드" onChange={(e) => {
-              const id = e.currentTarget.value;
-              if (!id) return;
-              w.attachFiles(pending(), id);
-              setPending(() => []);
-              setNotice(() => "");
-            }}>
-              <option value="">연결할 노드 선택</option>
-              <For each={project.nodes}>
-                {(n) => <option value={n.id}>{n.id}</option>}
-              </For>
-            </select>
-            <button onClick={() => { setPending(() => []); setNotice(() => ""); }}>등록만 유지</button>
-          </div>
-        </Show>
         <span class={css.tips}>Ctrl+드래그로 복사 · Ctrl+드래그 다중 선택 · 노드 가장자리를 끌어 연결</span>
       </div>
     </>

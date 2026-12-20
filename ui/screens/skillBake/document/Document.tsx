@@ -11,9 +11,10 @@ import FileCode from "@lucide/solid/icons/file-code";
 import AlignLeft from "@lucide/solid/icons/text-align-start";
 import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
-import { bake, isAuto, type AutoSlot, type Block, type Result, type Words } from "../../../services/bake";
+import { bake, isAction, isAuto, isPath, type AutoSlot, type Block, type Doc, type Result, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
-import { findPage } from "../state/graph";
+import { at, idOf } from "../state/graph";
+import { ScriptAction, ScriptFile } from "./ScriptBlocks";
 import { defaultBlocksFor, slotWords } from "../state/blockTemplates";
 import { shown } from "../state/words";
 import { instructionLabel } from "../state/blocks";
@@ -43,7 +44,7 @@ const slotIcons: Record<AutoSlot, () => JSX.Element> = {
 };
 
 function Editor() {
-  const id = w.page?.id ?? "";
+  const id = w.page?.path ?? "";
   const preview = () => w.state.session.mode === "preview";
   /** The entry node is the starting point: no parent document reads its description. */
   const entry = () => w.page?.kind === "Entry";
@@ -58,10 +59,11 @@ function Editor() {
   /** A field in the language shown: its text, or the English it holds. */
   const text = (field: Words | undefined) => (showingEnglish() ? field?.en ?? "" : shown(field));
   const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
+  const description = () => (w.page?.node as Doc | undefined)?.description;
   const blocks = createMemo<Block[]>(() => {
     const n = w.page;
-    if (!n) return [];
-    return n.blocks?.length ? n.blocks : defaultBlocksFor(n.kind);
+    if (!n || !("blocks" in n.node)) return [];
+    return n.node.blocks?.length ? n.node.blocks : defaultBlocksFor(n.kind);
   });
 
   /** Moves the block at `from` to `to` (its index after the move) and keeps the handle focused. */
@@ -96,18 +98,18 @@ function Editor() {
   }
 
   function openDocument(target: string) {
-    if (!w.state.project.nodes.some((n) => n.id === target)) return;
+    if (!at(w.state.loom, target)) return;
     w.send({ type: "select", id: target });
     w.send({ type: "edit" });
   }
 
   async function refresh() {
     const ticket = ++revision;
-    const project = w.capture().project;
-    if (!findPage(project, id)) return;
+    const loom = w.capture();
+    if (!at(loom, id)) return;
     try {
-      const next = await bake(project, id);
-      if (ticket !== revision || w.page?.id !== id) return;
+      const next = await bake(loom, id);
+      if (ticket !== revision || w.page?.path !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));
     } catch {
@@ -131,6 +133,9 @@ function Editor() {
       <Show when={!preview()}>
         <Show when={!showingEnglish()}>
           <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
+          <Show when={w.page?.kind === "Script"}>
+            <button type="button" onClick={() => w.addAction()}>＋ 기능</button>
+          </Show>
         </Show>
         <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
           <button aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => w.showEnglish(false)}>원문</button>
@@ -162,22 +167,32 @@ function Editor() {
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>
             <input class={css.titleInput} aria-label="문서 이름" placeholder="이름" data-tip={ID_RULE}
-              readonly={showingEnglish()} value={w.page?.id ?? ""}
-              onInput={(e) => { if (w.page) checkId(e.currentTarget, w.page.id); }}
-              onChange={(e) => { if (w.page) commitId(e.currentTarget, w.page.id); }}
+              readonly={showingEnglish() || entry()} value={idOf(id)}
+              onInput={(e) => checkId(e.currentTarget, id)}
+              onChange={(e) => commitId(e.currentTarget, id)}
               onKeyDown={(e) => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
             <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "에이전트가 읽는 이름(`xhana read`)과 상위 문서에 주입되는 설명"}</span>
           </div>
           <Show when={!entry()}>
             <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("상위 문서에 표시될 한 줄 설명")}
-              readonly={untranslatable(w.page?.description)}
-              value={text(w.page?.description)}
-              onInput={(e) => w.patch({ description: e.currentTarget.value })} />
+              readonly={untranslatable(description())}
+              value={text(description())}
+              onInput={(e) => w.describe(e.currentTarget.value)} />
           </Show>
         </div>
 
         <For each={blocks()}>
           {(block, index) => {
+            if (isPath(block) || isAction(block)) {
+              const remove = <button type="button" class={css.tool} onClick={() => w.removeBlock(index())}>삭제</button>;
+              return isPath(block)
+                ? <Shell index={index()} label="스크립트 파일" icon={<FileCode />} tools={remove} head={<span class={css.heading}>스크립트 파일</span>}>
+                    <ScriptFile index={index()} block={block} />
+                  </Shell>
+                : <Shell index={index()} label={block.action} icon={<Terminal />} tools={remove} head={<span class={css.heading}>{block.action}</span>}>
+                    <ScriptAction index={index()} block={block} file={blocks().find(isPath)?.path} />
+                  </Shell>;
+            }
             if (!isAuto(block)) {
               const body = () => text(block.body);
               const remove = <Show when={!showingEnglish()}>
@@ -204,7 +219,7 @@ function Editor() {
             const def = () => {
               const n = w.page;
               if (!n) return undefined;
-              const d = w.shippedBlock(n.id, block, n.kind);
+              const d = w.shippedBlock(n.path, block, n.kind);
               return d && isAuto(d) ? d : undefined;
             };
             const lead = () => slotWords(block.slot)?.description ?? "";
@@ -279,9 +294,9 @@ function Editor() {
 }
 
 export function Document() {
-  return <Show when={w.page?.id} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
+  return <Show when={w.page?.path} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
     {(_id) => <Show when={w.page?.kind === "Model"} fallback={
-      <Show when={w.page !== w.node || w.node?.kind !== "Command"} fallback={<p class={css.hint}>속성에서 편집할 문서를 고르세요.</p>}>
+      <Show when={w.page?.kind !== "Command"} fallback={<p class={css.hint}>속성에서 편집할 문서를 고르세요.</p>}>
         <Editor />
       </Show>}><RoleModels /></Show>}
   </Show>;

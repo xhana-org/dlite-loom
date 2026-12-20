@@ -1,7 +1,5 @@
-import { loadLayout, saveLayout, type FileData, type Layout } from "../../../services/files";
+import { loadLayout, saveLayout, type Layout, type Positions } from "../../../services/files";
 import { can } from "../../../services/host";
-
-type Positions = FileData["positions"];
 
 /** Node positions this device moved, kept per preset (`preset:<key>`); `preset` names the one open. */
 export function layoutSession(initial:Positions, preset:()=>string, failed:(reason:unknown)=>void) {
@@ -34,7 +32,8 @@ export function layoutSession(initial:Positions, preset:()=>string, failed:(reas
     })();
   }
 
-  async function restore(data:FileData, refresh=false, expected?:number) {
+  /** Moves `positions` (the loom's, by path) to where this device left them; false when nothing was read. */
+  async function restore(positions:Positions, refresh=false, expected?:number) {
     if (refresh && expected !== undefined && expected === version) return false;
     const ticket = ++epoch;
     await pending;
@@ -42,14 +41,13 @@ export function layoutSession(initial:Positions, preset:()=>string, failed:(reas
     try {
       const [revision,saved] = await loadLayout(key());
       if (ticket !== epoch || (refresh && revision === version)) return false;
-      if (!refresh) baseline = structuredClone(data.positions);
+      if (!refresh) baseline = structuredClone(positions);
       version = revision;
       for (const [id,point] of Object.entries(baseline)) {
-        if (!data.positions[id]) continue;
+        if (!positions[id]) continue;
         const base = saved?.baseline[id], next = saved?.positions[id];
-        if (base?.x === point.x && base.y === point.y && next &&
-            Number.isFinite(next.x) && Number.isFinite(next.y)) data.positions[id] = next;
-        else if (!saved) data.positions[id] = point;
+        if (base?.[0] === point[0] && base[1] === point[1] && next) positions[id] = next;
+        else if (!saved) positions[id] = point;
       }
       return true;
     } catch (error) { failed(error); return false; }

@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { cardItems, kindLabel } from "../state/graph";
+import { at, cardItems, idOf, kindLabel, sectionOf } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { work as w } from "../state/workspaceStore";
 import { checkId, commitId } from "../state/idInput";
@@ -11,12 +11,7 @@ export const dockHeight = 34;
 export const dockIndent = 10;
 export type Placement = { key: string; id: string; host?: string; parentKey?: string; root?: string; depth?: number; x: number; y: number; height: number };
 
-const project = w.state.project;
-
-function feature(value: string, action?: string) {
-  const script = project.scripts.find((s) => s.id === value);
-  return script?.actions?.find((a) => a.id === action)?.name ?? script?.path;
-}
+const loom = w.state.loom;
 
 /** The kind's icon, its top left corner at (x, y). */
 function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
@@ -52,30 +47,34 @@ export function Card(props: {
     const h = props.card.height, x = -ring, y = -ring, wd = width + ring * 2, ht = h + ring * 2;
     return `M${x} ${y}h${wd}v${ht}h${-wd}Z M0 0v${h}h${width}v${-h}Z`;
   };
-  const node = () => project.nodes.find((n) => n.id === props.card.id);
-  /** A command node shows no id: its card reads its kind, and a chip how many command documents it reads. */
-  const shared = () => node()?.kind === "Command";
+  const node = () => at(loom, props.card.id);
+  /** A command list or model preferences shows no id: its card reads its kind, and a chip how many it holds. */
+  const shared = () => !sectionOf(node()?.kind ?? "Command");
   const kind = () => kindLabel(node()?.kind ?? "Skill");
-  const picks = () => node()?.picks?.length ?? 0;
+  const picks = () => {
+    const n = node();
+    if (n?.kind === "Command") return n.node.commands?.length ?? 0;
+    return n?.kind === "Model" ? Object.keys(n.node.modelPreferences ?? {}).length : 0;
+  };
   const stacked = () => props.card.host !== undefined || (props.ghost && props.card.height === dockHeight);
   const title = (x:number,y:number,length:number) => (
     <Show when={!shared()}>
-    <Show when={editing() && w.node?.id === props.card.id} fallback={
+    <Show when={editing() && w.node?.path === props.card.id} fallback={
       <text x={x} y={y} class={stacked() ? css.feature : css.name}
         onPointerDown={e => {
-          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.id !== props.card.id || w.state.session.selected.length !== 1) return;
+          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || w.state.session.selected.length !== 1) return;
           e.stopPropagation();
           edit(true);
-        }}>{props.card.id.slice(0,length)}</text>
+        }}>{idOf(props.card.id).slice(0,length)}</text>
     }>
       <foreignObject x={x} y={y-19} width={width-x-10} height={30}
         onPointerDown={e => e.stopPropagation()} onDblClick={e => e.stopPropagation()}>
-        <input aria-label="노드 이름" value={props.card.id} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
+        <input aria-label="노드 이름" value={idOf(props.card.id)} ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
           onInput={e => checkId(e.currentTarget, props.card.id)}
-          onBlur={e => { if (w.node?.id === props.card.id) commitId(e.currentTarget, props.card.id); edit(false); }}
+          onBlur={e => { if (w.node?.path === props.card.id) commitId(e.currentTarget, props.card.id); edit(false); }}
           onKeyDown={e => {
             if (e.isComposing) return;
-            if (e.key === "Escape") e.currentTarget.value = props.card.id;
+            if (e.key === "Escape") e.currentTarget.value = idOf(props.card.id);
             if (["Escape","Enter"].includes(e.key)) e.currentTarget.blur();
           }}/>
       </foreignObject>
@@ -117,14 +116,8 @@ export function Card(props: {
           <Show when={shared()}>
             <Chip value={picks()} right={width - 10} y={20} />
           </Show>
-          <For each={cardItems(node())} keyed={false}>
-            {(item, i) => (
-              <text x="12" y={76 + i * 22} class={css.feature}>
-                ─ {item().kind === "Script" && project.scripts.find((s) => s.id === item().value)?.reference
-                  ? "Reference" : item().kind} ·{" "}
-                {(item().kind === "Script" ? feature(item().value, item().action) : item().value)?.slice(0, 9)}
-              </text>
-            )}
+          <For each={cardItems(loom, props.card.id)} keyed={false}>
+            {(rule, i) => <text x="12" y={76 + i * 22} class={css.feature}>─ Rule · {rule().slice(0, 9)}</text>}
           </For>
           <Show when={!props.ghost && props.onConnect}>
             <g class={css.halo} onPointerDown={(e) => { e.stopPropagation(); props.onConnect?.(e); }}>

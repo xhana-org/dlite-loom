@@ -5,10 +5,10 @@ import { formatToolEntry, groupEntries, summarizeGroup } from "./toolFormat.ts";
 test("formatToolEntry renders backend ToolTarget keys into localized display titles", () => {
   const entry = formatToolEntry(
     { title: "xhana read entry", kind: "execute" },
-    { scope: "doc", id: "entry", name: "기본 파이프라인" },
+    { scope: "doc", id: "entry" },
   );
-  assert.equal(entry.title, "읽기 · 기본 파이프라인", "a document read with xhana read is a read");
-  assert.equal(entry.docLabel, "기본 파이프라인");
+  assert.equal(entry.title, "읽기 · entry", "a document read with xhana read is a read");
+  assert.equal(entry.docLabel, "entry");
   assert.equal(entry.isDoc, true);
 
   const msg = formatToolEntry(
@@ -69,19 +69,19 @@ test("summarizeGroup reflects pure doc reads, partial failures, and live running
       kind: "tool",
       id: "1",
       call: { kind: "read", status: "completed", title: "xhana read entry" },
-      target: { scope: "doc", id: "entry", name: "기본 파이프라인" },
+      target: { scope: "doc", id: "entry" },
     },
     {
       kind: "tool",
       id: "2",
-      call: { kind: "read", status: "completed", title: "xhana read lead" },
-      target: { scope: "doc", id: "lead", name: "오케스트레이터" },
+      call: { kind: "read", status: "completed", title: "xhana read roles.lead" },
+      target: { scope: "doc", id: "roles.lead" },
     },
   ];
   const docSummary = summarizeGroup(docRun);
   assert.equal(docSummary.status, "completed");
   assert.equal(docSummary.statusLabel, "완료");
-  assert.equal(docSummary.title, "문서 읽기 · 기본 파이프라인, 오케스트레이터");
+  assert.equal(docSummary.title, "문서 읽기 · entry, roles.lead");
   assert.equal(docSummary.count, 2);
 
   const partialRun = [
@@ -98,12 +98,12 @@ test("summarizeGroup reflects pure doc reads, partial failures, and live running
     {
       kind: "tool",
       id: "4",
-      call: { kind: "read", status: "in_progress", title: "xhana read delegate" },
-      target: { scope: "doc", id: "delegate", name: "작업 위임" },
+      call: { kind: "read", status: "in_progress", title: "xhana read skills.delegate" },
+      target: { scope: "doc", id: "skills.delegate" },
     },
   ];
   const liveSummary = summarizeGroup(liveRun);
   assert.equal(liveSummary.status, "in_progress");
   assert.equal(liveSummary.statusLabel, "실행 중");
-  assert.equal(liveSummary.title, "읽기 · 작업 위임");
+  assert.equal(liveSummary.title, "읽기 · skills.delegate");
 });

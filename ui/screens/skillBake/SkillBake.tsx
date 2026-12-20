@@ -5,7 +5,6 @@ import { createDivider, Divider } from "./Divider";
 import { Document } from "./document/Document";
 import { Graph } from "./graph/Graph";
 import { Inspector } from "./inspector/Inspector";
-import { Scripts } from "./inspector/Scripts";
 import { work as w } from "./state/workspaceStore";
 import * as css from "./SkillBake.css";
 
@@ -40,9 +39,7 @@ export function SkillBake() {
         <Divider />
         <section class={css.editor}>
           <Firewall label="문서">
-            <Show when={w.node?.kind === "Script"} fallback={<Document />}>
-              <div class={css.scroll}><Scripts /></div>
-            </Show>
+            <Document />
           </Firewall>
         </section>
       </div>}

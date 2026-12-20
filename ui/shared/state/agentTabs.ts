@@ -112,9 +112,9 @@ export function createAgentTabs(preset: () => string) {
   }
   function label(id: string, { showEmoji = true } = {}) {
     const identity = identities().get(id);
-    if (!identity) return agentLabel(roles(), role(id));
+    if (!identity) return agentLabel(role(id));
     const { seat } = identity;
-    return agentLabel(catalog().get(seat?.preset ?? preset()) ?? [], seat?.role ?? STANDALONE, seat?.address, showEmoji);
+    return agentLabel(seat?.role ?? STANDALONE, seat?.address, showEmoji);
   }
   return {
     roles, role, label,

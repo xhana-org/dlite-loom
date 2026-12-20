@@ -26,7 +26,7 @@ export type ToolContent =
   | { type:"diff"; path:string; oldText?:string|null; newText:string }
   | { type:"terminal"; terminalId:string };
 export type ToolTarget =
-  | { scope:"doc"; id:string; name:string }
+  | { scope:"doc"; id:string }
   | { scope:"message"; rel:string }
   | { scope:"workspace_path"; rel:string };
 export type ToolCall = {
@@ -142,7 +142,8 @@ export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("ag
 export const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<string>("agent-identity-changed",changed);
 
 /** A role a new chat can take a seat as: `key` is what the loom's wiring calls it, `name` what the user wrote. */
-export type ChatRole = { key: string; name: string; models: RoleModel[] };
+/** A role a new chat can take a seat as, by its path (`roles.worker`). */
+export type ChatRole = { key: string; models: RoleModel[] };
 export type SessionIdentity = { agent: string; title: string | null; seat: (Seat & { address: string }) | null };
 export const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
 /** The roles a new chat can take a seat as in loom `key`, by its save that passed, each with the models checked for it. */

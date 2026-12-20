@@ -24,6 +24,7 @@ export const NODE_KINDS: Record<Kind, { label: string; icon: typeof Cpu; tone: K
   Role: { label: "Role", icon: UserRound, tone: "accent" },
   Skill: { label: "Skill", icon: Sparkles, tone: "gold" },
   Command: { label: "Command", icon: Terminal, tone: "violet" },
+  CommandDoc: { label: "명령 문서", icon: Terminal, tone: "violet" },
   Docs: { label: "Docs", icon: BookOpenText, tone: "mint" },
   Model: { label: "Model", icon: Cpu, tone: "violet" },
   Script: { label: "Script", icon: FileCode, tone: "gold" },

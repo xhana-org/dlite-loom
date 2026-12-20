@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onSettled } from "solid-js";
-import { exportProject, importProject, type FileData } from "../../../services/files";
+import { exportProject, importProject } from "../../../services/files";
+import type { Loom } from "../../../services/bake";
 import { can, watchRecord } from "../../../services/host";
 import { quitApp, quitCancelled } from "../../../services/native";
 import { layoutSession } from "./layout";
@@ -66,10 +67,10 @@ const layouts = layoutSession(w.positions(), w.presetKey, failure => {
 
 async function refreshLayout(version?: number, initial = false) {
   if (w.state.opening) return;
-  const data = w.capture();
+  const positions = w.positions();
   const generation = w.state.generation;
-  if (await layouts.restore(data, !initial, version) && generation === w.state.generation)
-    w.restorePositions(data.positions);
+  if (await layouts.restore(positions, !initial, version) && generation === w.state.generation)
+    w.restorePositions(positions);
 }
 
 /** Loads the stored preset when another device saved it; `discard` drops unsaved edits here. */
@@ -93,7 +94,7 @@ async function refreshPreset(version?: number, discard = false) {
 
 /** Opens `next` (a `.loom` copy or the bundled pipeline) as a new preset once the open one is stored.
  * If that save fails, nothing opens and the save's error says where. */
-async function openNew(next: () => Promise<FileData | null>) {
+async function openNew(next: () => Promise<Loom | null>) {
   if (!can("manage") || w.state.opening) return;
   try { await commit(); } catch { return; }
   setError(() => undefined);
@@ -102,7 +103,7 @@ async function openNew(next: () => Promise<FileData | null>) {
     const data = await next();
     if (!data) return;
     w.openNewPreset(data);
-    await layouts.restore(w.capture());
+    await layouts.restore(w.positions());
     savedRevision = -1;
   } catch (failure) {
     setError(() => problem(failure));

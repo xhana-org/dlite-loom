@@ -85,13 +85,12 @@ test("sidebar role swipes return after two seconds or a reverse swipe, without c
   assert.equal(preview.visible(worker), false);
 });
 
-test("agent labels use node names and only append assigned addresses", () => {
-  const roles = [{ key: "custom-42", name: "도면 검토", models: [] }];
-  assert.equal(agentLabel(roles, STANDALONE), "단독 세션");
-  assert.equal(agentLabel(roles, "custom-42"), "도면 검토");
-  assert.equal(agentLabel(roles, "custom-42", "pear"), "도면 검토 · 🍐 pear");
-  assert.equal(agentLabel(roles, "custom-42", "pear", false), "도면 검토 · pear");
-  assert.equal(agentLabel([], "custom-42", "unknown"), "custom-42 · unknown");
+test("agent labels show the role without its section and only append assigned addresses", () => {
+  assert.equal(agentLabel(STANDALONE), "단독 세션");
+  assert.equal(agentLabel("roles.reviewer"), "reviewer");
+  assert.equal(agentLabel("roles.reviewer", "pear"), "reviewer · 🍐 pear");
+  assert.equal(agentLabel("roles.reviewer", "pear", false), "reviewer · pear");
+  assert.equal(agentLabel("roles.reviewer", "unknown"), "reviewer · unknown");
 });
 
 const starter = {
