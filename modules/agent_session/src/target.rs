@@ -1,7 +1,7 @@
 //! Resolves an ACP tool call's target: a document the seat reads with `xhana read`, else a path
 //! under a known OS root (the message folder, the workspace), without regexes.
 
-use loom_contract::{SeatDoc, ToolTarget, head::READ};
+use loom_contract::{ToolTarget, head::READ};
 use loom_storage_io::default_message_directory;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -18,10 +18,10 @@ impl Resolver {
     /// Resolves the structured target of a merged ACP tool call, if it reads one of `docs` (what the
     /// seat's role reads) or touches a known root. `messages` is the folder the seat's loom has file
     /// messages written in, when it names one.
-    pub fn resolve(&self, call: &Value, workspace: &Path, messages: Option<&Path>, docs: &[SeatDoc<String>]) -> Option<ToolTarget<String>> {
+    pub fn resolve(&self, call: &Value, workspace: &Path, messages: Option<&Path>, docs: &[String]) -> Option<ToolTarget<String>> {
         let title = call.get("title").and_then(Value::as_str);
-        if let Some(doc) = title.and_then(read_id).and_then(|id| docs.iter().find(|d| d.id == id)) {
-            return Some(ToolTarget::Doc { id: doc.id.clone(), name: doc.name.clone() });
+        if let Some(doc) = title.and_then(read_id).and_then(|id| docs.iter().find(|d| *d == id)) {
+            return Some(ToolTarget::Doc { id: doc.clone() });
         }
         if let Some(locations) = call.get("locations").and_then(Value::as_array) {
             for loc in locations {
@@ -140,11 +140,11 @@ mod tests {
         let custom_msg = tmp.join("my messages");
         let ws = tmp.join("work project");
         let resolver = Resolver::new();
-        let docs = [SeatDoc { id: "delegate".to_owned(), name: "Delegate work".to_owned() }];
+        let docs = ["skills.delegate".to_owned()];
 
         // A document the seat's role reads, by the command that reads it; any other id is just a command.
-        let read = json!({ "title": "`xhana read delegate`", "kind": "execute" });
-        assert_eq!(resolver.resolve(&read, &ws, None, &docs), Some(ToolTarget::Doc { id: "delegate".into(), name: "Delegate work".into() }));
+        let read = json!({ "title": "`xhana read skills.delegate`", "kind": "execute" });
+        assert_eq!(resolver.resolve(&read, &ws, None, &docs), Some(ToolTarget::Doc { id: "skills.delegate".into() }));
         assert_eq!(resolver.resolve(&json!({ "title": "xhana read other" }), &ws, None, &docs), None);
 
         // The loom's message folder (with a space in its name).

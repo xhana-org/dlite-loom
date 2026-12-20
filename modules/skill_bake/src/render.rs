@@ -1,6 +1,7 @@
 //! Writes a node's document as Markdown: each slot entry, then the blocks in order.
-use crate::model::{AutoSlot, Block, Node};
+use crate::model::{AutoSlot, Block, Node, PathBlock};
 use crate::output::SlotItem;
+use crate::phrases::{fill, phrases};
 use crate::seed::{slot_description, slot_title};
 use crate::slots::{Entry, Listed, Slots};
 use loom_contract::head::READ;
@@ -31,17 +32,16 @@ pub(crate) fn slot_items(slots: Slots) -> SlotItems {
 }
 
 fn entry_text(entry: &Entry) -> String {
+    let line = |head: String, tail: &str| match tail.trim() {
+        "" => format!("- {head}"),
+        tail => format!("- {head}: {tail}"),
+    };
     match entry {
-        Entry::Role { id, description } => match description.trim() {
-            "" => format!("- {id}"),
-            description => format!("- {id}: {description}"),
-        },
-        Entry::Document { id, description } => match description.trim() {
-            "" => format!("- `{READ} {id}`"),
-            description => format!("- `{READ} {id}`: {description}"),
-        },
-        Entry::Peer { id, description, lang, format } => {
-            let mut text = format!("- {id}");
+        Entry::Role { path, description } => line(path.clone(), description),
+        Entry::Document { path, description } => line(format!("`{READ} {path}`"), description),
+        Entry::Model { key, when } => line(format!("`{key}`"), when),
+        Entry::Peer { path, description, lang, format } => {
+            let mut text = format!("- {path}");
             if !description.is_empty() {
                 text.push_str(&format!(" · {description}"));
             }
@@ -51,27 +51,31 @@ fn entry_text(entry: &Entry) -> String {
             text.push_str(&format!("\n  - format: {format}"));
             text
         }
-        // The peer heads its models like inherited data.
-        Entry::Models { id, picks } => {
-            let mut text = format!("- {id}");
-            for pick in picks {
-                match &pick.when {
-                    Some(when) => text.push_str(&format!("\n  - `{}`: {when}", pick.key)),
-                    None => text.push_str(&format!("\n  - `{}`", pick.key)),
-                }
-            }
-            text
-        }
         Entry::Instruction(text) => format!("- {text}"),
     }
 }
 
-/// The node's document: its id as its title, then each block; an auto block whose slot is empty is left out.
+/// A script's file, as the line telling agents to run or read it.
+fn script(path: &PathBlock) -> String {
+    let words = phrases();
+    let phrase = if path.reference { &words.reference } else { &words.script };
+    fill(phrase, &[("path", &path.path.display().to_string())])
+}
+
+/// The node's document: its path as its title, then each block; an auto block whose slot is empty is left out.
 pub(crate) fn document(node: &Node, blocks: &[Block], slots: &SlotItems) -> String {
-    let mut sections = vec![format!("# {}", node.id)];
+    let file = blocks.iter().find_map(|b| if let Block::Path(p) = b { Some(p) } else { None });
+    let mut sections = vec![format!("# {}", node.path)];
     for block in blocks {
         let (heading, body) = match block {
             Block::Text(t) => (t.title.baked().trim(), t.body.baked().trim().to_owned()),
+            Block::Path(p) => ("", script(p)),
+            Block::Action(a) => {
+                let path = file.map(|f| f.path.to_string_lossy()).unwrap_or_default();
+                let quoted = if path.contains(char::is_whitespace) { format!("\"{path}\"") } else { path.into_owned() };
+                let call = [quoted.as_str(), a.command.trim(), a.flags.trim(), a.args.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                ("", format!("- {}", fill(&phrases().script_action, &[("name", &a.action), ("call", &call), ("notes", &a.notes)]).trim_end()))
+            }
             Block::Auto(a) => {
                 let Some(items) = slots.get(a.slot.as_str()).filter(|v| !v.is_empty()) else { continue };
                 let items = items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");

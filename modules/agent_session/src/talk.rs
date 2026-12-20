@@ -6,7 +6,7 @@ use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
-use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, RoleSeat, Wiring};
+use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, Wiring};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
 pub(crate) type Models = BTreeMap<String, Vec<RoleModel<String>>>;
-type Seats = Vec<RoleSeat<String>>;
+type Seats = Vec<String>;
 /// A loom's wiring as `agent_session` reads it.
 pub(crate) type Wired = Wiring<Peers, Roles, Models, Seats, PathBuf>;
 
@@ -28,7 +28,7 @@ pub(crate) fn wiring(loom: &crate::LoomCell, preset: &str) -> Option<Wired> {
 /// its tool calls are matched against. A session keeps it until a new save of its loom is served.
 #[derive(Default)]
 pub(crate) struct Reads {
-    pub(crate) docs: Vec<loom_contract::SeatDoc<String>>,
+    pub(crate) docs: Vec<String>,
     pub(crate) messages: Option<PathBuf>,
 }
 
@@ -44,12 +44,10 @@ pub(crate) fn notifies(loom: &crate::LoomCell, seat: &Seat) -> bool {
     wiring(loom, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
 }
 
-/// A role a new chat can take a seat as: the key the wiring calls it, the name the user gave it, and the
-/// models checked for it.
+/// A role a new chat can take a seat as: the key the wiring calls it, and the models it prefers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct ChatRole {
     pub key: String,
-    pub name: String,
     pub models: Vec<RoleModel<String>>,
 }
 
@@ -283,7 +281,7 @@ where
         wiring
             .seats
             .into_iter()
-            .map(|s| ChatRole { models: wiring.models.remove(&s.key).unwrap_or_default(), key: s.key, name: s.name })
+            .map(|key| ChatRole { models: wiring.models.remove(&key).unwrap_or_default(), key })
             .collect()
     }
 
@@ -300,7 +298,7 @@ where
                 continue;
             }
             let Ok(reads) = loom.list(preset, &seat.role) else { continue };
-            inner.stale.extend(reads.into_iter().map(|d| d.id).filter(|id| changed.contains(id)));
+            inner.stale.extend(reads.into_iter().filter(|id| changed.contains(id)));
         }
     }
 

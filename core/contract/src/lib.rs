@@ -10,7 +10,7 @@ pub trait FileProbe<P: ?Sized> {
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
 /// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
 /// the models checked for it, as [`RoleModel`]s. `Seats` lists the roles a new chat may take a
-/// seat as, the entry's roles in order, as [`RoleSeat`]s. `messages` is the folder seats write
+/// seat as, the entry's roles in order, by key. `messages` is the folder seats write
 /// file messages in, when the loom names one. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Wiring<Peers, Roles, Models, Seats, Folder> {
@@ -19,15 +19,6 @@ pub struct Wiring<Peers, Roles, Models, Seats, Folder> {
     pub models: Models,
     pub seats: Seats,
     pub messages: Option<Folder>,
-}
-
-/// A role a new chat may take a seat as: the key the wiring calls it, and the name the user gave
-/// it (its key when the user gave none). Owner: `skill_bake`.
-#[derive(Clone, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct RoleSeat<S> {
-    pub key: S,
-    pub name: S,
 }
 
 /// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or
@@ -84,7 +75,7 @@ pub const MAX_ROUND_TRIPS: u8 = 100;
 #[cfg_attr(feature = "serde", serde(tag = "scope", rename_all = "snake_case"))]
 pub enum ToolTarget<S> {
     /// A document of the seat's role, read with `xhana read <id>`.
-    Doc { id: S, name: S },
+    Doc { id: S },
     /// An inter-agent message file in the message folder.
     Message { rel: S },
     /// Any other file or folder inside the session's workspace.
@@ -440,7 +431,7 @@ pub struct SeatPlace<T, F> {
 /// a seat's role is there for it; nothing else is named.
 pub trait SeatLoom: Send + Sync {
     type Text;
-    /// The documents a seat reads, each a [`SeatDoc`].
+    /// The documents a seat reads, each by the path `xhana read` takes.
     type Docs;
     /// The loom's [`Wiring`].
     type Wiring;
@@ -453,13 +444,6 @@ pub trait SeatLoom: Send + Sync {
     fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }
 
-/// One document a seat reads: the id `xhana read` takes, and its name.
-#[derive(Clone, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct SeatDoc<T> {
-    pub id: T,
-    pub name: T,
-}
 
 /// What happened in an agent session, for whoever wires in to hear it (owner: `agent_session`).
 /// A fact, not a command: the hearer decides what it means to it. Low-frequency (6-8); the

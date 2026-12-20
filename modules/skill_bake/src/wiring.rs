@@ -1,70 +1,65 @@
-//! The wiring of a loom's seated agents: each role, the roles it talks to over the
-//! graph's communicating edges and itself, the turnarounds worker seats get on each pair, and the
-//! roles whose seats notify the user when a turn ends, the models checked for each role, and the
-//! roles a new chat can take a seat as. A role can open exactly the roles it is wired to.
-use crate::model::{Edge, Node, Project, Words};
-use loom_contract::{ROUND_TRIPS, RoleModel, RoleSeat, Wiring};
+//! The wiring of a loom's seated agents: each role, the roles it talks to over the graph's
+//! communicating edges and itself, the turnarounds worker seats get on each pair, the roles whose
+//! seats notify the user when a turn ends, the models each role prefers, and the roles a new chat can
+//! take a seat as. A role can open exactly the roles it is wired to. Each role is named by its path.
+use crate::graph::Link;
+use crate::model::{Edge, Loom};
+use loom_contract::{ROUND_TRIPS, RoleModel, Wiring};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 pub type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 pub type Roles = BTreeSet<String>;
 pub type Models = BTreeMap<String, Vec<RoleModel<String>>>;
-pub type Seats = Vec<RoleSeat<String>>;
+pub type Seats = Vec<String>;
 /// A loom's wiring, with the folder its seats write file messages in.
 pub type LoomWiring = Wiring<Peers, Roles, Models, Seats, PathBuf>;
 
-/// Each communicating edge between two roles, with its two ends.
-fn role_pairs(p: &Project) -> impl Iterator<Item = (&Edge, &Node, &Node)> {
+/// The edges of `p` that mean `link`.
+fn links(p: &Loom, link: Link) -> impl Iterator<Item = &Edge> {
     let rules = crate::graph_rules();
-    p.edges.iter().filter(move |e| !rules.references(p, e)).filter_map(move |e| {
-        let (a, b) = (p.node(&e.from)?, p.node(&e.to)?);
-        (a.kind == "Role" && b.kind == "Role").then_some((e, a, b))
-    })
+    p.edges.iter().filter(move |e| rules.link_of(p, e) == Some(link))
 }
 
 /// The roles `role` can open: itself first, then each role an edge wires it to, either way, once.
-pub(crate) fn openable<'a>(p: &'a Project, role: &'a Node) -> Vec<&'a Node> {
-    let mut open = vec![role];
-    for (_, a, b) in role_pairs(p) {
-        let other = if a.id == role.id { b } else if b.id == role.id { a } else { continue };
-        if !open.iter().any(|n| n.id == other.id) {
-            open.push(other);
+pub(crate) fn openable(p: &Loom, role: &str) -> Vec<String> {
+    let mut open = vec![role.to_owned()];
+    for e in links(p, Link::Talk) {
+        let other = if e.from == role { &e.to } else if e.to == role { &e.from } else { continue };
+        if !open.contains(other) {
+            open.push(other.clone());
         }
     }
     open
 }
 
-/// The roles an edge joins to the entry node, in the project's order, each by its id.
-fn seats(p: &Project) -> Seats {
-    let rules = crate::graph_rules();
-    let entered: BTreeSet<&str> = p.edges.iter().filter(|e| rules.references(p, e)).map(|e| e.to.as_str()).collect();
-    let mut seats = Seats::new();
-    for role in p.nodes.iter().filter(|n| n.kind == "Role" && entered.contains(n.id.as_str())) {
-        seats.push(RoleSeat { key: role.id.clone(), name: role.id.clone() });
-    }
-    seats
+/// The roles an edge enters, in the loom's order.
+fn seats(p: &Loom) -> Seats {
+    let entered: BTreeSet<&str> = links(p, Link::Enter).map(|e| e.to.as_str()).collect();
+    p.roles().map(|(path, _)| path).filter(|path| entered.contains(path.as_str())).collect()
 }
 
-pub(crate) fn wiring(p: &Project) -> LoomWiring {
+pub(crate) fn wiring(p: &Loom) -> LoomWiring {
     let mut peers = Peers::new();
     let mut notify = Roles::new();
     let mut models = Models::new();
-    for role in p.nodes.iter().filter(|n| n.kind == "Role") {
-        let key = role.id.clone();
-        let checked = p.checked(role, Words::written);
+    for (key, role) in p.roles() {
+        let checked: Vec<_> = role.model_preferences.iter().flatten().map(|(key, when)| RoleModel {
+            key: key.trim().to_owned(),
+            when: Some(when.written().trim()).filter(|w| !w.is_empty()).map(str::to_owned),
+        }).collect();
         if !checked.is_empty() {
-            models.entry(key.clone()).or_insert(checked);
+            models.insert(key.clone(), checked);
         }
-        if role.notify_done {
+        if role.settings.notify_done {
             notify.insert(key.clone());
         }
-        peers.entry(key.clone()).or_default().insert(key, role.peer_round_trips.unwrap_or(ROUND_TRIPS));
+        peers.entry(key.clone()).or_default().insert(key, role.settings.peer_round_trips.unwrap_or(ROUND_TRIPS));
     }
-    for (edge, a, b) in role_pairs(p) {
-        let turns = edge.round_trips.unwrap_or(ROUND_TRIPS);
-        peers.entry(a.id.clone()).or_default().insert(b.id.clone(), turns);
-        peers.entry(b.id.clone()).or_default().insert(a.id.clone(), turns);
+    for e in links(p, Link::Talk) {
+        let turns = e.round_trips.unwrap_or(ROUND_TRIPS);
+        peers.entry(e.from.clone()).or_default().insert(e.to.clone(), turns);
+        peers.entry(e.to.clone()).or_default().insert(e.from.clone(), turns);
     }
-    Wiring { peers, notify, models, seats: seats(p), messages: p.message_directory.clone() }
+    Wiring { peers, notify, models, seats: seats(p), messages: p.entry.settings.message_directory.clone() }
 }

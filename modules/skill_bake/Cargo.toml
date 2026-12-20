@@ -8,8 +8,9 @@ loom_storage_io = { path = "../../core/storage_io" }
 loom_policy = { path = "../../core/policy" }
 loom_contract = { path = "../../core/contract", features = ["serde"] }
 serde.workspace = true
-# The file writes a node's fields in the order they are declared.
-serde_json = { workspace = true, features = ["preserve_order"] }
+serde_json.workspace = true
+# Sections and model preferences keep the order the user wrote them in.
+indexmap = { version = "2", features = ["serde"] }
 
 [dependencies.shlex]
 version = "2"

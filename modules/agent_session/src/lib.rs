@@ -33,7 +33,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    BranchWorktrees, PromptBlock, Runtime, SeatDoc, SeatLoom, SeatPlaces, SessionFact, StopReason, TurnEnd,
+    BranchWorktrees, PromptBlock, Runtime, SeatLoom, SeatPlaces, SessionFact, StopReason, TurnEnd,
     head::{ADDRESS, ENTRY_MARK, LETTER, READ, ROLE, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
@@ -266,7 +266,7 @@ type Wake = Arc<dyn Fn(&str, bool) + Send + Sync>;
 type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
 type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
 type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
-type Loom = Arc<dyn SeatLoom<Text = String, Docs = Vec<SeatDoc<String>>, Wiring = talk::Wired>>;
+type Loom = Arc<dyn SeatLoom<Text = String, Docs = Vec<String>, Wiring = talk::Wired>>;
 /// The loom seats read, once the app sets it ([`Sessions::set_loom`]); every session holds the same cell.
 type LoomCell = Arc<Mutex<Option<Loom>>>;
 
@@ -357,7 +357,7 @@ where
     }
 
     /// The loom seats read (`xhana read`) and are wired by, and whether a seat may open.
-    pub fn set_loom(&self, loom: impl SeatLoom<Text = String, Docs = Vec<SeatDoc<String>>, Wiring = talk::Wired> + 'static) {
+    pub fn set_loom(&self, loom: impl SeatLoom<Text = String, Docs = Vec<String>, Wiring = talk::Wired> + 'static) {
         *lock(&self.loom) = Some(Arc::new(loom));
     }
 

@@ -1,12 +1,10 @@
 //! Bakes a pipeline graph into the documents seats read, and keeps the graph's file and rules.
 //!
-//! Baking one node: `slots` gathers what its auto blocks list (connections, docked skills, its own
-//! instructions), then `render` writes the entries and the blocks as Markdown.
+//! Baking one node: `slots` gathers what its auto blocks list (connections, what it reads as its own,
+//! its own settings), then `render` writes the entries and the blocks as Markdown.
 mod communication;
 mod external;
 mod graph;
-mod instructions;
-mod loom_sections;
 mod model;
 mod output;
 mod phrases;
@@ -19,10 +17,9 @@ mod wiring;
 
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
-pub use model::{AutoSlot, Block, Project};
+pub use model::{AutoSlot, Block, Kind, Loom};
 pub use output::{Output, SlotItem};
-pub use loom_sections::LoomFile;
-pub use project_file::{Document, Invalid, Layout, Layouts, VERSION};
+pub use project_file::{Invalid, Layout, Layouts, VERSION};
 pub use serve::{LoomFiles, Refused, ServedLooms};
 pub use seed::{Templates, default_blocks, templates};
 
@@ -34,29 +31,33 @@ pub fn default_preset(lang: &str) -> &'static str {
     PRESETS.iter().find(|(l, _)| *l == lang).unwrap_or(&PRESETS[0]).1
 }
 
-/// The document of node `id`, with the items each auto slot holds, the issues found on the way and
+/// The document of node `path`, with the items each auto slot holds, the issues found on the way and
 /// the command seats read it by, when some role's seats read it.
-pub fn bake(project: &Project, id: &str) -> Output {
-    let project = project.expanded();
-    Output { read: serve::read_command(&project, id), ..bake_node(&project, id) }
+pub fn bake(loom: &Loom, path: &str) -> Output {
+    Output { read: serve::read_command(loom, path), ..bake_node(loom, path) }
 }
 
-/// [`bake`] on a project already [`Project::expanded`].
-pub(crate) fn bake_node(project: &Project, id: &str) -> Output {
+pub(crate) fn bake_node(loom: &Loom, path: &str) -> Output {
     let mut out = Output::default();
-    let Some(node) = project.node(id) else {
-        out.issue("NODE", id, 1, 1);
+    let Some(node) = loom.node(path) else {
+        out.issue("NODE", path, 1, 1);
         return out;
     };
     let defaults;
-    let blocks = if node.blocks.is_empty() {
-        defaults = default_blocks(&node.kind);
+    let blocks = if node.blocks().is_empty() {
+        defaults = default_blocks(node.kind);
         &defaults
     } else {
-        &node.blocks
+        node.blocks()
     };
-    let slots = render::slot_items(slots::collect(project, node, &mut out));
-    out.text = render::document(node, blocks, &slots);
+    // A script's actions run its file, so they need one.
+    let file = blocks.iter().find_map(|b| if let Block::Path(p) = b { Some(p) } else { None });
+    let acts = blocks.iter().any(|b| matches!(b, Block::Action(_)));
+    if file.is_some_and(|f| f.path.as_os_str().is_empty()) || (acts && file.is_none()) {
+        out.issue("SCRIPT_PATH", path, 1, 1);
+    }
+    let slots = render::slot_items(slots::collect(loom, &node, &mut out));
+    out.text = render::document(&node, blocks, &slots);
     out.slots = slots;
     out
 }

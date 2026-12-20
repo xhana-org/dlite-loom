@@ -1,8 +1,32 @@
-//! The pipeline graph as the editor sends it: nodes, edges and scripts, and the lookups every part
-//! of baking shares.
-use loom_contract::RoleModel;
+//! The loom: one shape for the `.loom` file, the editor and the bake. Each node lives in the section
+//! of its kind and is named by its path there (`entry`, `roles.worker`, `skills.ask`, `commands.open`,
+//! `docs.<id>`, `scripts.<id>`); a role's command list and model preferences are read as
+//! `roles.<id>.commands` and `roles.<id>.modelPreferences`.
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+/// A place on the canvas. A node only stacked on others has none: it sits under its host.
+pub type Point = [i64; 2];
+
+/// Model key (`agent/model/effort`, or `agent/model`) → the user's memo on when the role uses it, in the
+/// order the user wrote them.
+pub type Preferences = IndexMap<String, Words>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize)]
+pub enum Kind {
+    Entry,
+    Role,
+    Skill,
+    Docs,
+    Script,
+    /// A command document (`commands.<id>`).
+    CommandDoc,
+    /// A role's list of command documents (`roles.<id>.commands`).
+    Command,
+    /// A role's model preferences (`roles.<id>.modelPreferences`).
+    Model,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -40,6 +64,8 @@ pub struct Words {
     pub en: Option<String>,
 }
 
+pub(crate) static NO_WORDS: Words = Words { text: String::new(), en: None };
+
 impl Words {
     /// What bakes: the English translation where there is one, else the text itself.
     pub fn baked(&self) -> &str {
@@ -56,12 +82,14 @@ impl Words {
     }
 }
 
-/// A block of a document: one the graph fills in (`slot`), or text the user writes. A node holds one block
-/// per slot; text blocks are known by their place.
+/// A block of a document: one the graph fills in (`slot`), a script's file or one of its actions, or
+/// text the user writes. A node holds one block per slot; the others are known by their place.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Block {
     Auto(AutoBlock),
+    Path(PathBlock),
+    Action(ActionBlock),
     Text(TextBlock),
 }
 
@@ -78,6 +106,31 @@ pub struct AutoBlock {
     pub description: Words,
 }
 
+/// Script only: the file on disk agents run, or read when it is a `reference`. Only its path is held,
+/// never its content.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathBlock {
+    pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reference: bool,
+}
+
+/// Script only: one way to run its file, named `action`.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionBlock {
+    pub action: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub command: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub flags: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub args: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+}
+
 /// Text the user writes: a title (none for a bare body) and a body, both words like any other.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -91,195 +144,288 @@ pub struct TextBlock {
     pub note: String,
 }
 
-/// The project as the editor and the host pass it. Names, stacks, edges and scripts are always sent,
-/// so the editor reads them with no defaults of its own; the `.loom` file leaves empty ones out (`LoomFile`).
-#[derive(Clone, Deserialize, Serialize)]
-pub struct Project {
-    /// Where file-delivered messages are written.
-    #[serde(default, rename = "messageDirectory", skip_serializing_if = "Option::is_none")]
-    pub(crate) message_directory: Option<PathBuf>,
-    pub(crate) nodes: Vec<Node>,
+/// The loom. Every section is written even when empty, so the editor reads it with no defaults of its own.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Loom {
+    pub(crate) entry: Entry,
     #[serde(default)]
-    pub(crate) edges: Vec<Edge>,
+    pub(crate) roles: IndexMap<String, Role>,
     #[serde(default)]
-    pub(crate) scripts: Vec<Script>,
-    /// The command documents, each a `Command` node of its own with only its words; a command node
-    /// reads the ones it picks.
+    pub(crate) skills: IndexMap<String, Doc>,
+    #[serde(default)]
+    pub(crate) commands: IndexMap<String, Doc>,
+    #[serde(default)]
+    pub(crate) docs: IndexMap<String, Doc>,
+    #[serde(default)]
+    pub(crate) scripts: IndexMap<String, Doc>,
+    /// Command lists and model preferences stacked on no role: kept with their place, read by no seat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) commands: Vec<Node>,
+    pub(crate) island: Vec<Loose>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) edges: Vec<Edge>,
 }
 
-impl Project {
-    pub(crate) fn node(&self, id: &str) -> Option<&Node> {
-        self.nodes.iter().find(|n| n.id == id)
-    }
-
-    /// The nodes of `kind` docked under `host`, in display order.
-    pub(crate) fn children<'a>(&'a self, host: &'a Node, kind: &'static str) -> impl Iterator<Item = &'a Node> + 'a {
-        host.docked.iter().filter_map(move |id| self.node(id).filter(|n| n.kind == kind))
-    }
-
-    /// The project as the bake reads it: each command node gives way to the documents it picks, each a
-    /// node of its own stacked in its place.
-    pub(crate) fn expanded(&self) -> Project {
-        let mut p = self.clone();
-        let picks: std::collections::HashMap<&str, &[String]> =
-            self.nodes.iter().filter(|n| n.kind == "Command").map(|n| (n.id.as_str(), n.picks.as_slice())).collect();
-        p.nodes.retain(|n| n.kind != "Command");
-        for host in &mut p.nodes {
-            host.docked = std::mem::take(&mut host.docked)
-                .into_iter()
-                .flat_map(|id| match picks.get(id.as_str()) {
-                    Some(docs) => docs.to_vec(),
-                    None => vec![id],
-                })
-                .collect();
-        }
-        p.nodes.append(&mut p.commands);
-        p
-    }
-
-    /// The model nodes docked under a role; other kinds hold none.
-    pub(crate) fn docked_models<'a>(&'a self, role: &'a Node) -> impl Iterator<Item = &'a Node> + 'a {
-        self.children(role, "Model").filter(move |_| role.kind == "Role")
-    }
-
-    /// The models checked for a role, each with its memo as `face` reads it: the user's text where the
-    /// user reads it, `Words::baked` in the documents an agent reads.
-    pub(crate) fn checked(&self, role: &Node, face: fn(&Words) -> &str) -> Vec<RoleModel<String>> {
-        self.docked_models(role)
-            .flat_map(|n| &n.models)
-            .map(|m| RoleModel {
-                key: m.key.trim().to_owned(),
-                when: Some(face(&m.when).trim()).filter(|w| !w.is_empty()).map(str::to_owned),
-            })
-            .collect()
-    }
-}
-
-/// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or
-/// `agent/model`), and the user's memo on when that role uses it.
-#[derive(Clone, Deserialize, Serialize)]
+/// Where the pipeline starts. It holds no stack: what it reads is joined to it by edges.
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ModelEntry {
-    pub(crate) key: String,
+pub(crate) struct Entry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) position: Option<Point>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "EntrySettings::is_unset")]
+    pub(crate) settings: EntrySettings,
+}
+
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct EntrySettings {
+    /// Where file-delivered messages are written; the app's folder when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) message_directory: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) thinking: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) rules: Vec<String>,
+}
+
+/// A role: a document its seats read, and the key they are opened by.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct Role {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) position: Option<Point>,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
-    pub(crate) when: Words,
+    pub(crate) description: Words,
+    /// What is stacked on it, in order: node paths, and `commands` / `modelPreferences` for its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) stack: Vec<String>,
+    /// The command documents it reads, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) commands: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "RoleSettings::is_unset")]
+    pub(crate) settings: RoleSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model_preferences: Option<Preferences>,
 }
 
-/// A node as the editor and the host pass it, and the one list of its fields: the `.loom` file writes
-/// these too, split between its definition and its body (`LoomFile`). Its id is its name: what the
-/// editor shows, what a document is read by (`xhana read <id>`) and, for a role, the key it is addressed by.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct RoleSettings {
+    /// The language it writes in to every other agent.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) message_lang: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) thinking: String,
+    /// How it delivers what it sends to other agents (`md`, `inline`, …).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) message_format: String,
+    /// Its seats notify the user when a turn ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) notify_done: bool,
+    /// Turnarounds two worker seats of this role get (`ROUND_TRIPS` when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) peer_round_trips: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) rules: Vec<String>,
+}
+
+/// A skill, a command document, a docs node or a script: words, blocks, and for a skill what is stacked on it.
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Node {
-    pub(crate) id: String,
-    pub(crate) kind: String,
+pub(crate) struct Doc {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) position: Option<Point>,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub(crate) description: Words,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) stack: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
-    #[serde(default)]
-    pub(crate) stack: Vec<Item>,
-    /// Child node IDs in display order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) docked: Vec<String>,
-    /// Command only: the ids of the command documents it reads, in order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) picks: Vec<String>,
-    /// Model only: the models checked for the role it is stacked on.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) models: Vec<ModelEntry>,
-    /// Role only: turnarounds two worker seats of this role get (`ROUND_TRIPS` when unset).
-    #[serde(rename = "peerRoundTrips", default, skip_serializing_if = "Option::is_none")]
-    pub(crate) peer_round_trips: Option<u8>,
-    /// Role only: its seats notify the user when a turn ends.
-    #[serde(rename = "notifyDone", default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) notify_done: bool,
+    #[serde(default, skip_serializing_if = "DocSettings::is_unset")]
+    pub(crate) settings: DocSettings,
 }
 
-/// Whether `id` may name a node: lowercase letters, digits and `-`, starting with a letter, up to 64,
-/// then an optional `_<n>` that a copy takes (`model`, `model_1`).
-pub(crate) fn is_node_id(id: &str) -> bool {
-    let (base, copy) = id.rsplit_once('_').map_or((id, None), |(base, n)| (base, Some(n)));
-    base.len() <= 64
-        && base.starts_with(|c: char| c.is_ascii_lowercase())
-        && base.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && copy.map_or(true, |n| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-impl Node {
-    /// Every field the user writes, by where it is, so a check can name the one that breaks.
-    pub(crate) fn words(&self) -> impl Iterator<Item = (String, &Words)> {
-        std::iter::once(("description".to_owned(), &self.description))
-            .chain(self.blocks.iter().enumerate().flat_map(|(i, b)| {
-                let at = |field: &str| format!("block {} · {field}", i + 1);
-                match b {
-                    Block::Text(t) => vec![(at("title"), &t.title), (at("body"), &t.body)],
-                    Block::Auto(a) => vec![(at("title"), &a.title), (at("description"), &a.description)],
-                }
-            }))
-            .chain(self.models.iter().map(|m| (m.key.clone(), &m.when)))
-    }
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-/// One entry of a node's stack, known by its place in it.
-pub(crate) struct Item {
-    #[serde(flatten)]
-    pub(crate) feature: Feature,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) action: Option<String>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(tag = "kind", content = "value")]
-pub(crate) enum Feature {
-    Thinking(String),
-    /// The language the node writes in to every other agent.
-    MessageLang(String),
-    /// How the node delivers what it sends to other agents (`md`, `inline`, …).
-    MessageFormat(String),
-    Rule(String),
-    Script(String),
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct ScriptAction {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    #[serde(default)]
-    pub(crate) command: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub(crate) notes: String,
-    pub(crate) flags: String,
-    pub(crate) args: String,
-}
-
-/// A script on disk the agents are told to run or read. Only its path is held, never its content: a field
-/// it doesn't have is dropped on reading, so a written `.loom` never carries code.
-#[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct Script {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) actions: Vec<ScriptAction>,
-    #[serde(default)]
-    pub(crate) reference: bool,
-    pub(crate) id: String,
-    pub(crate) path: PathBuf,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct DocSettings {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) thinking: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) rules: Vec<String>,
+}
+
+/// A command list or model preferences off any role: exactly one of the two, where the user left it.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct Loose {
+    pub(crate) position: Point,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) commands: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model_preferences: Option<Preferences>,
+}
+
 /// An edge is known by its two ends: one edge a way, and one a pair for roles.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Edge {
     pub(crate) from: String,
     pub(crate) to: String,
     /// Where the edge leaves and meets a card: a port counted around it from the top left.
-    #[serde(rename = "sourcePort", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source_port: Option<u8>,
-    #[serde(rename = "targetPort", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) target_port: Option<u8>,
     /// Role to role only: turnarounds two worker seats of these roles get (`ROUND_TRIPS` when unset).
-    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) round_trips: Option<u8>,
+}
+
+macro_rules! unset {
+    ($($t:ty),*) => {$(impl $t { fn is_unset(&self) -> bool { *self == Self::default() } })*};
+}
+unset!(EntrySettings, RoleSettings, DocSettings);
+
+/// What a node is, as the bake reads it.
+#[derive(Clone, Copy)]
+pub(crate) enum Of<'a> {
+    Entry(&'a Entry),
+    Role(&'a Role),
+    Doc(&'a Doc),
+    /// A role's command list.
+    Commands(&'a [String]),
+    /// A role's model preferences.
+    Models(&'a Preferences),
+}
+
+/// One node, by its path.
+#[derive(Clone)]
+pub(crate) struct Node<'a> {
+    pub(crate) path: String,
+    pub(crate) kind: Kind,
+    pub(crate) of: Of<'a>,
+}
+
+impl<'a> Node<'a> {
+    pub(crate) fn description(&self) -> &'a Words {
+        match self.of {
+            Of::Role(r) => &r.description,
+            Of::Doc(d) => &d.description,
+            _ => &NO_WORDS,
+        }
+    }
+
+    pub(crate) fn blocks(&self) -> &'a [Block] {
+        match self.of {
+            Of::Entry(e) => &e.blocks,
+            Of::Role(r) => &r.blocks,
+            Of::Doc(d) => &d.blocks,
+            _ => &[],
+        }
+    }
+
+    pub(crate) fn stack(&self) -> &'a [String] {
+        match self.of {
+            Of::Role(r) => &r.stack,
+            Of::Doc(d) => &d.stack,
+            _ => &[],
+        }
+    }
+
+    /// The language it thinks in, and the rules it keeps.
+    pub(crate) fn instructions(&self) -> (&'a str, &'a [String]) {
+        match self.of {
+            Of::Entry(e) => (&e.settings.thinking, &e.settings.rules),
+            Of::Role(r) => (&r.settings.thinking, &r.settings.rules),
+            Of::Doc(d) => (&d.settings.thinking, &d.settings.rules),
+            _ => ("", &[]),
+        }
+    }
+
+    /// Every field the user writes, by where it is, so a check can name the one that breaks.
+    pub(crate) fn words(&self) -> impl Iterator<Item = (String, &'a Words)> + 'a {
+        let models = match self.of {
+            Of::Models(p) => Some(p),
+            _ => None,
+        };
+        std::iter::once(("description".to_owned(), self.description()))
+            .chain(self.blocks().iter().enumerate().flat_map(|(i, b)| {
+                let at = |field: &str| format!("block {} · {field}", i + 1);
+                match b {
+                    Block::Text(t) => vec![(at("title"), &t.title), (at("body"), &t.body)],
+                    Block::Auto(a) => vec![(at("title"), &a.title), (at("description"), &a.description)],
+                    Block::Path(_) | Block::Action(_) => vec![],
+                }
+            }))
+            .chain(models.into_iter().flatten().map(|(key, when)| (key.clone(), when)))
+    }
+}
+
+/// Whether `id` may name a node in its section: lowercase letters, digits and `-`, starting with a letter, up to 64.
+pub(crate) fn is_node_id(id: &str) -> bool {
+    id.len() <= 64 && id.starts_with(|c: char| c.is_ascii_lowercase()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The stack word for a role's own command list.
+pub(crate) const COMMANDS: &str = "commands";
+/// The stack word for a role's own model preferences.
+pub(crate) const MODELS: &str = "modelPreferences";
+
+impl Loom {
+    /// The section of documents of `kind`, for the kinds that have one.
+    pub(crate) fn section(&self, kind: Kind) -> Option<&IndexMap<String, Doc>> {
+        match kind {
+            Kind::Skill => Some(&self.skills),
+            Kind::CommandDoc => Some(&self.commands),
+            Kind::Docs => Some(&self.docs),
+            Kind::Script => Some(&self.scripts),
+            _ => None,
+        }
+    }
+
+    /// The node at `path`.
+    pub(crate) fn node(&self, path: &str) -> Option<Node<'_>> {
+        let node = |kind, of| Some(Node { path: path.to_owned(), kind, of });
+        if path == "entry" {
+            return node(Kind::Entry, Of::Entry(&self.entry));
+        }
+        let (section, rest) = path.split_once('.')?;
+        let kind = crate::graph_rules().kind_of(section)?;
+        if kind != Kind::Role {
+            return node(kind, Of::Doc(self.section(kind)?.get(rest)?));
+        }
+        let (id, own) = rest.split_once('.').map_or((rest, None), |(id, own)| (id, Some(own)));
+        let role = self.roles.get(id)?;
+        match own {
+            None => node(Kind::Role, Of::Role(role)),
+            Some(COMMANDS) => node(Kind::Command, Of::Commands(role.commands.as_deref()?)),
+            Some(MODELS) => node(Kind::Model, Of::Models(role.model_preferences.as_ref()?)),
+            Some(_) => None,
+        }
+    }
+
+    /// Every node in file order: the entry, each role with its command list and model preferences,
+    /// then each section's documents.
+    pub(crate) fn nodes(&self) -> impl Iterator<Item = Node<'_>> + '_ {
+        let rules = crate::graph_rules();
+        let roles = self.roles.keys().flat_map(move |id| {
+            let path = format!("{}.{id}", rules.section(Kind::Role));
+            [path.clone(), format!("{path}.{COMMANDS}"), format!("{path}.{MODELS}")]
+        });
+        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Script].into_iter().flat_map(move |kind| {
+            let section = rules.section(kind);
+            self.section(kind).into_iter().flat_map(|s| s.keys()).map(move |id| format!("{section}.{id}"))
+        });
+        std::iter::once("entry".to_owned()).chain(roles).chain(docs).filter_map(move |path| self.node(&path))
+    }
+
+    /// The roles, each by its path.
+    pub(crate) fn roles(&self) -> impl Iterator<Item = (String, &Role)> + '_ {
+        let section = crate::graph_rules().section(Kind::Role);
+        self.roles.iter().map(move |(id, role)| (format!("{section}.{id}"), role))
+    }
 }

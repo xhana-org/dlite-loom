@@ -1,27 +1,11 @@
-use crate::loom_sections::LoomFile;
-use crate::model::{Block, Feature, Project};
+use crate::graph::Link;
+use crate::model::{Block, COMMANDS, Kind, Loom, MODELS, Of, Point, Preferences, is_node_id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
-/// A project as the editor holds it. A `.loom` file writes it as [`LoomFile`]'s three sections.
-#[derive(Deserialize, Serialize)]
-pub struct Document {
-    pub(crate) project: Project,
-    #[serde(default)]
-    pub(crate) positions: BTreeMap<String, Point>,
-    pub(crate) serial: u64,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Point {
-    pub(crate) x: f64,
-    pub(crate) y: f64,
-}
-
-/// Why a document breaks the schema, and where: the node, script or edge as the user names it.
+/// Why a loom breaks the schema, and where: the node or edge as the user names it.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Invalid {
     pub code: &'static str,
@@ -38,152 +22,102 @@ fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
     Invalid { code, at: at.into() }
 }
 
-impl Document {
-    /// The document a `.loom` file's sections describe, once it holds to the schema; a bare code when not.
-    pub fn open(file: LoomFile) -> Result<Self, &'static str> {
-        let doc = file.into_document().map_err(|e| e.code)?;
-        doc.check()?;
-        Ok(doc)
-    }
+/// A key the model dialog could show (`agent/model[/effort]`).
+fn model_key(key: &str) -> bool {
+    key.contains('/') && !key.contains(char::is_whitespace)
+}
 
-    /// The document as a `.loom` file writes it.
-    pub fn file(&self) -> LoomFile {
-        LoomFile::from(self)
+/// Command documents that exist, each once; then model keys the dialog could show, each memo with text.
+fn lists(p: &Loom, at: &str, commands: Option<&[String]>, models: Option<&Preferences>) -> Result<(), Invalid> {
+    let mut seen = HashSet::new();
+    if let Some(id) = commands.into_iter().flatten().find(|id| !seen.insert(*id) || !p.commands.contains_key(*id)) {
+        return Err(invalid("REFERENCE", format!("{at} · {id}")));
+    }
+    match models.into_iter().flatten().find(|(key, when)| !model_key(key) || (when.en.is_some() && when.text.trim().is_empty())) {
+        Some((key, _)) => Err(invalid("FORMAT", format!("{at} · {key}"))),
+        None => Ok(()),
+    }
+}
+
+impl Loom {
+    /// The loom a `.loom` file holds, once it holds to the schema; a bare code when not.
+    pub fn open(self) -> Result<Self, &'static str> {
+        self.check().map(|()| self)
     }
 
     pub fn validate(&self) -> Result<(), Invalid> {
-        let p = &self.project;
-        let mut ids = HashSet::new();
-        let mut unique = |id: &String| {
-            !id.is_empty()
-                && id.len() <= 128
-                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                && id.parse::<u64>().map_or(true, |n| n <= self.serial)
-                && ids.insert(id.clone())
-        };
-        if self.serial >= 9_007_199_254_740_991 {
-            return Err(invalid("FORMAT", ""));
+        let rules = crate::graph_rules();
+        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Script].into_iter();
+        let mut ids = self.roles.keys().map(|id| (Kind::Role, id)).chain(docs.flat_map(|k| self.section(k).into_iter().flat_map(|s| s.keys()).map(move |id| (k, id))));
+        if let Some((kind, id)) = ids.find(|(_, id)| !is_node_id(id)) {
+            return Err(invalid("ID", format!("{}.{id}", rules.section(kind))));
         }
-        if self.positions.keys().any(|id| p.node(id).is_none()) {
-            return Err(invalid("FORMAT", ""));
-        }
-        let mut scripts = HashSet::new();
-        for s in &p.scripts {
-            let at = || s.path.display().to_string();
-            if !unique(&s.id) {
-                return Err(invalid("ID", at()));
-            }
-            for action in &s.actions {
-                if !unique(&action.id) || s.reference {
-                    return Err(invalid("FORMAT", format!("{} · {}", at(), action.name)));
-                }
-            }
-            scripts.insert(&s.id);
-        }
-        // A command document is checked as the node it bakes as, beside the nodes themselves.
-        for n in p.nodes.iter().chain(&p.commands) {
-            let at = || n.id.clone();
-            if !crate::model::is_node_id(&n.id) || !unique(&n.id) {
-                return Err(invalid("ID", at()));
-            }
-            let rules = crate::graph_rules();
-            if !rules.knows(&n.kind) {
-                return Err(invalid("FORMAT", at()));
-            }
-            if n.peer_round_trips.is_some_and(|turns| n.kind != "Role" || !round_trips(turns)) || n.notify_done && n.kind != "Role" {
-                return Err(invalid("FORMAT", at()));
-            }
+        for node in self.nodes() {
+            let at = || node.path.clone();
             // The text is the truth; an English translation of nothing has nothing to translate.
-            if let Some((field, _)) = n.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
+            if let Some((field, _)) = node.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
                 return Err(invalid("FORMAT", format!("{} · {field}", at())));
             }
-            // Only a model node lists models, each once, by a key the model dialog could show.
-            let mut keys = HashSet::new();
-            if let Some(m) = n.models.iter().find(|m| {
-                n.kind != "Model" || !m.key.contains('/') || m.key.contains(char::is_whitespace) || !keys.insert(m.key.as_str())
-            }) {
-                return Err(invalid("FORMAT", format!("{} · {}", at(), m.key)));
-            }
-            // A node without a place is laid out by the editor.
-            if self.positions.get(&n.id).is_some_and(|point| !point.x.is_finite() || !point.y.is_finite()) {
-                return Err(invalid("FORMAT", at()));
-            }
-            // A node holds one block per slot; text blocks may repeat their titles.
+            // A node holds one block per slot, and only a script holds its file, once, and its actions.
             let mut slots = HashSet::new();
-            if let Some(slot) = n.blocks.iter().find_map(|b| match b {
-                Block::Auto(a) if !slots.insert(a.slot) => Some(a.slot.as_str()),
-                _ => None,
-            }) {
-                return Err(invalid("FORMAT", format!("{} · {slot}", at())));
-            }
-            for item in &n.stack {
-                if let Some(action) = &item.action {
-                    let Feature::Script(script) = &item.feature else { return Err(invalid("FORMAT", at())) };
-                    if !p.scripts.iter().any(|s| &s.id == script && s.actions.iter().any(|a| &a.id == action)) {
-                        return Err(invalid("REFERENCE", at()));
-                    }
-                }
-                if let Feature::Script(id) = &item.feature
-                    && !scripts.contains(id)
-                {
-                    return Err(invalid("REFERENCE", at()));
-                }
-            }
-        }
-        // A command document holds only its own words: no stack, children or picks of its own.
-        if let Some(d) = p.commands.iter().find(|d| {
-            d.kind != "Command" || !d.docked.is_empty() || !d.picks.is_empty() || !d.stack.is_empty()
-        }) {
-            return Err(invalid("FORMAT", d.id.clone()));
-        }
-        // A command node reads command documents that exist, each once; no other node picks.
-        for n in &p.nodes {
-            let mut picked = HashSet::new();
-            if (n.kind != "Command" && !n.picks.is_empty())
-                || !n.picks.iter().all(|id| picked.insert(id) && p.commands.iter().any(|d| &d.id == id))
-            {
-                return Err(invalid("REFERENCE", n.id.clone()));
-            }
-        }
-        let rules = crate::graph_rules();
-        let node = |id: &String| p.nodes.iter().find(|n| &n.id == id);
-        let kind = |id: &String| node(id).map(|n| n.kind.as_str());
-        let mut owned = HashSet::new();
-        for n in &p.nodes {
-            let mut seen = HashSet::new();
-            let mut held: BTreeMap<&str, usize> = BTreeMap::new();
-            for id in &n.docked {
-                let at = || format!("{} · {id}", n.id);
-                let Some(child) = kind(id) else {
-                    return Err(invalid("REFERENCE", at()));
+            let mut files = 0;
+            for block in node.blocks() {
+                let fits = match block {
+                    Block::Auto(a) => slots.insert(a.slot),
+                    Block::Path(_) => node.kind == Kind::Script && { files += 1; files == 1 },
+                    Block::Action(_) => node.kind == Kind::Script,
+                    Block::Text(_) => true,
                 };
-                let count = held.entry(child).or_default();
-                *count += 1;
-                if !rules.can_hold(&n.kind, child)
-                    || rules.per_host(child).is_some_and(|limit| *count > limit)
-                    || !seen.insert(id)
-                    || (!rules.is_shared(child) && !owned.insert(id))
-                {
-                    return Err(invalid("REFERENCE", at()));
+                if !fits {
+                    return Err(invalid("FORMAT", at()));
                 }
             }
+            let mut stacked = HashSet::new();
+            for item in node.stack() {
+                let held = match (item.as_str(), node.of) {
+                    (COMMANDS, Of::Role(r)) => r.commands.is_some(),
+                    (MODELS, Of::Role(r)) => r.model_preferences.is_some(),
+                    (path, _) => self.node(path).is_some_and(|child| {
+                        !rules.section(child.kind).is_empty() && rules.has_stack(node.kind) && rules.holds(node.kind, child.kind)
+                    }),
+                };
+                if !held || !stacked.insert(item) {
+                    return Err(invalid("REFERENCE", format!("{} · {item}", at())));
+                }
+            }
+            if let Of::Role(r) = node.of {
+                // A role's own command list and model preferences are stacked on it, each once.
+                let own = |word: &str| r.stack.iter().any(|s| s == word);
+                if r.commands.is_some() != own(COMMANDS) || r.model_preferences.is_some() != own(MODELS) {
+                    return Err(invalid("REFERENCE", at()));
+                }
+                if r.settings.peer_round_trips.is_some_and(|turns| !round_trips(turns)) {
+                    return Err(invalid("FORMAT", at()));
+                }
+                lists(self, &at(), r.commands.as_deref(), r.model_preferences.as_ref())?;
+            }
+        }
+        for (i, loose) in self.island.iter().enumerate() {
+            let at = format!("island {}", i + 1);
+            if loose.commands.is_some() == loose.model_preferences.is_some() {
+                return Err(invalid("FORMAT", at));
+            }
+            lists(self, &at, loose.commands.as_deref(), loose.model_preferences.as_ref())?;
         }
         let mut pairs = HashSet::new();
-        for edge in &p.edges {
+        for edge in &self.edges {
             let at = || format!("{} → {}", edge.from, edge.to);
-            let (Some(from), Some(to)) = (kind(&edge.from), kind(&edge.to)) else {
-                return Err(invalid("REFERENCE", at()));
-            };
-            if edge.target_port.is_some_and(|port| port >= rules.ports())
+            let link = rules.link_of(self, edge);
+            if link.is_none()
+                || edge.target_port.is_some_and(|port| port >= rules.ports())
                 || edge.source_port.is_some_and(|port| port >= rules.ports())
-                || !rules.can_end(from, to)
                 || edge.from == edge.to
-                || (rules.paired(from, to) && pairs.contains(&(&edge.to, &edge.from)))
+                || (link == Some(Link::Talk) && pairs.contains(&(&edge.to, &edge.from)))
                 || !pairs.insert((&edge.from, &edge.to))
             {
                 return Err(invalid("REFERENCE", at()));
             }
-            if edge.round_trips.is_some_and(|turns| from != "Role" || to != "Role" || !round_trips(turns)) {
+            if edge.round_trips.is_some_and(|turns| link != Some(Link::Talk) || !round_trips(turns)) {
                 return Err(invalid("FORMAT", at()));
             }
         }
@@ -196,6 +130,7 @@ impl Document {
     }
 }
 
+/// Where this device moved the loom's nodes, against the places the loom held when it looked.
 #[derive(Serialize, Deserialize)]
 pub struct Layout {
     baseline: BTreeMap<String, Point>,
