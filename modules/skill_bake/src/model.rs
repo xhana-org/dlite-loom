@@ -28,6 +28,22 @@ pub enum Kind {
     Model,
 }
 
+/// Each section of the loom and the kind of the nodes it holds: a node's path is `<section>.<id>`.
+const SECTIONS: [(&str, Kind); 5] =
+    [("roles", Kind::Role), ("skills", Kind::Skill), ("commands", Kind::CommandDoc), ("docs", Kind::Docs), ("scripts", Kind::Script)];
+
+impl Kind {
+    /// The section its nodes are written in; none for the kinds that live inside a role.
+    pub(crate) fn section(self) -> Option<&'static str> {
+        SECTIONS.iter().find(|(_, k)| *k == self).map(|(s, _)| *s)
+    }
+
+    /// The path of node `id` of this kind.
+    pub(crate) fn path(self, id: &str) -> String {
+        format!("{}.{id}", self.section().unwrap_or_default())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AutoSlot {
@@ -394,7 +410,7 @@ impl Loom {
             return node(Kind::Entry, Of::Entry(&self.entry));
         }
         let (section, rest) = path.split_once('.')?;
-        let kind = crate::graph_rules().kind_of(section)?;
+        let kind = SECTIONS.iter().find(|(s, _)| *s == section)?.1;
         if kind != Kind::Role {
             return node(kind, Of::Doc(self.section(kind)?.get(rest)?));
         }
@@ -411,21 +427,18 @@ impl Loom {
     /// Every node in file order: the entry, each role with its command list and model preferences,
     /// then each section's documents.
     pub(crate) fn nodes(&self) -> impl Iterator<Item = Node<'_>> + '_ {
-        let rules = crate::graph_rules();
         let roles = self.roles.keys().flat_map(move |id| {
-            let path = format!("{}.{id}", rules.section(Kind::Role));
+            let path = Kind::Role.path(id);
             [path.clone(), format!("{path}.{COMMANDS}"), format!("{path}.{MODELS}")]
         });
-        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Script].into_iter().flat_map(move |kind| {
-            let section = rules.section(kind);
-            self.section(kind).into_iter().flat_map(|s| s.keys()).map(move |id| format!("{section}.{id}"))
-        });
+        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Script]
+            .into_iter()
+            .flat_map(move |kind| self.section(kind).into_iter().flat_map(|s| s.keys()).map(move |id| kind.path(id)));
         std::iter::once("entry".to_owned()).chain(roles).chain(docs).filter_map(move |path| self.node(&path))
     }
 
     /// The roles, each by its path.
     pub(crate) fn roles(&self) -> impl Iterator<Item = (String, &Role)> + '_ {
-        let section = crate::graph_rules().section(Kind::Role);
-        self.roles.iter().map(move |(id, role)| (format!("{section}.{id}"), role))
+        self.roles.iter().map(|(id, role)| (Kind::Role.path(id), role))
     }
 }

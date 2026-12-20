@@ -160,7 +160,6 @@ fn default_templates_produce_valid_blocks() {
 
 #[test]
 fn every_kind_with_a_section_is_read_by_its_path() {
-    let rules = graph_rules();
     let p = loom(json!({
         "roles": {"r": {"stack": ["commands", "modelPreferences"], "commands": [], "modelPreferences": {}}},
         "skills": {"s": {}}, "commands": {"c": {}}, "docs": {"d": {}}, "scripts": {"x": {}}
@@ -171,9 +170,7 @@ fn every_kind_with_a_section_is_read_by_its_path() {
         ("roles.r.modelPreferences".into(), Kind::Model), ("skills.s".into(), Kind::Skill), ("commands.c".into(), Kind::CommandDoc),
         ("docs.d".into(), Kind::Docs), ("scripts.x".into(), Kind::Script),
     ]);
-    for (path, kind) in &kinds {
-        assert_eq!(rules.kind_of(path.split('.').next().unwrap()), Some(if path.matches('.').count() == 2 { Kind::Role } else { *kind }));
-    }
+    assert!(p.node("roles.r.other").is_none() && p.node("island.0").is_none() && p.node("skills").is_none());
 }
 
 #[test]

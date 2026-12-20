@@ -82,9 +82,9 @@ export type Result = {
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {
   ports: number;
-  /** `section`: where its nodes live and the head of their path. `stack`: it holds a stack. `holds`: what it reads as its own,
-   * stacked or by an edge. `stackOnly`: it belongs to the role it stacks on, so no edge touches it. */
-  kinds: Partial<Record<Kind, { section?: string; stack?: boolean; holds?: Kind[]; stackOnly?: boolean }>>;
+  /** `stack`: it holds a stack. `holds`: what it reads as its own, stacked or by an edge. `stackOnly`: it belongs to the
+   * role it stacks on, so no edge touches it. */
+  kinds: Partial<Record<Kind, { stack?: boolean; holds?: Kind[]; stackOnly?: boolean }>>;
   /** `enter`: the source lists the target as a role to take. `talk`: the two communicate, one edge a pair. */
   edges: { enter: [Kind, Kind][]; talk: [Kind, Kind][] };
 };

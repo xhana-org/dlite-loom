@@ -50,7 +50,7 @@ impl Loom {
         let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Script].into_iter();
         let mut ids = self.roles.keys().map(|id| (Kind::Role, id)).chain(docs.flat_map(|k| self.section(k).into_iter().flat_map(|s| s.keys()).map(move |id| (k, id))));
         if let Some((kind, id)) = ids.find(|(_, id)| !is_node_id(id)) {
-            return Err(invalid("ID", format!("{}.{id}", rules.section(kind))));
+            return Err(invalid("ID", kind.path(id)));
         }
         for node in self.nodes() {
             let at = || node.path.clone();
@@ -78,7 +78,7 @@ impl Loom {
                     (COMMANDS, Of::Role(r)) => r.commands.is_some(),
                     (MODELS, Of::Role(r)) => r.model_preferences.is_some(),
                     (path, _) => self.node(path).is_some_and(|child| {
-                        !rules.section(child.kind).is_empty() && rules.has_stack(node.kind) && rules.holds(node.kind, child.kind)
+                        child.kind.section().is_some() && rules.has_stack(node.kind) && rules.holds(node.kind, child.kind)
                     }),
                 };
                 if !held || !stacked.insert(item) {

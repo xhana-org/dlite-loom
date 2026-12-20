@@ -64,7 +64,7 @@ pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
     }
     paths.extend(p.edges.iter().filter(|e| e.from == n.path && rules.link_of(p, e) == Some(Link::Attach)).map(|e| e.to.clone()));
     match n.of {
-        Of::Commands(ids) => paths.extend(ids.iter().map(|id| format!("{}.{id}", rules.section(Kind::CommandDoc)))),
+        Of::Commands(ids) => paths.extend(ids.iter().map(|id| Kind::CommandDoc.path(id))),
         Of::Role(_) => paths.extend(wiring::openable(p, &n.path).into_iter().map(|role| format!("{role}.{MODELS}"))),
         _ => {}
     }

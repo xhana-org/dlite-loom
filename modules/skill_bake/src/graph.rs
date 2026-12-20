@@ -16,9 +16,6 @@ pub struct GraphRules {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct KindRule {
-    /// The section its nodes are written in, and the first part of their path.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    section: Option<String>,
     /// A node of this kind holds a stack.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stack: bool,
@@ -55,15 +52,6 @@ pub fn graph_rules() -> &'static GraphRules {
 impl GraphRules {
     pub(crate) fn ports(&self) -> u8 {
         self.ports
-    }
-
-    /// The section `kind` is written in; `""` for the kinds that live inside a role.
-    pub(crate) fn section(&self, kind: Kind) -> &str {
-        self.kinds.get(&kind).and_then(|k| k.section.as_deref()).unwrap_or_default()
-    }
-
-    pub(crate) fn kind_of(&self, section: &str) -> Option<Kind> {
-        self.kinds.iter().find(|(_, k)| k.section.as_deref() == Some(section)).map(|(kind, _)| *kind)
     }
 
     pub(crate) fn has_stack(&self, kind: Kind) -> bool {
