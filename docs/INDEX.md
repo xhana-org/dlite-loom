@@ -25,8 +25,8 @@
 /modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
-/integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, `.loom` YAML 직렬화, 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
-/modules/skill_bake : 문서 굽기(lib.rs 진입 → src/slots.rs 슬롯 항목 수집 → src/render.rs Markdown 작성), src/model.rs 그래프 데이터, src/communication.rs 연결별 언어·포맷·보내는 메시지, src/instructions.rs 지시 사항, src/phrases.rs 지시 문구, src/seed.rs 블록 시드·로케일, src/output.rs 결과·이슈, src/project_file.rs 프로젝트 파일 데이터 및 참조 검사, src/loom_sections.rs `.loom` 세 구역(정의·좌표, 연결·쌓기, 노드) 변환, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 좌석이 읽는 통과본·역할별 읽기 범위·배선·바뀐 문서, default.<언어>.loom 기본 파이프라인, src/graph.rs 그래프 규칙, src/external.rs 드롭 분류와 경로 재사용, src/tests.rs 변환 검증
+/integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, `.loom` TOML 읽기·쓰기(`loom_toml.rs`), 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
+/modules/skill_bake : 룸 모델·검사·굽기·서빙 — src/model.rs `Loom`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/external.rs 드롭 분류와 경로 재사용, default.<언어>.loom 기본 파이프라인, src/tests.rs 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
@@ -63,7 +63,7 @@
 /docs : 프로젝트 문서들
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
     /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
-    /loom-editing.md : 스킬빌더 AI가 `.loom`을 고칠 때의 규칙 — 세 구역, id, 노드 추가·삭제, 좌표·크기, text·en, 따옴표·`#`
+    /loom-editing.md : 스킬빌더 AI가 `.loom`(TOML)을 고칠 때의 규칙 — 섹션과 경로, 쌓기, 명령 목록·모델 선호, 연결, 블록, 좌표, text·en, 오류 코드
     /xhana-next.md : 다음 단계 명세(작업 예약 `xhana schedule`), 구현 후 삭제
     /todo.md : 할 일 목록
     /acp-rust-sdk-reference.md : ACP Rust SDK 참고
