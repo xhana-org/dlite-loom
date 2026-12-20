@@ -3,6 +3,7 @@
 //! Baking one node: `slots` gathers what its auto blocks list (connections, what it reads as its own,
 //! its own settings), then `render` writes the entries and the blocks as Markdown.
 mod communication;
+mod english;
 mod external;
 mod graph;
 mod model;
@@ -15,6 +16,7 @@ mod serve;
 mod slots;
 mod wiring;
 
+pub use english::Matched;
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Kind, Loom};

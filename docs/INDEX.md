@@ -26,7 +26,7 @@
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
 /integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, `.loom` TOML 읽기·쓰기(`loom_toml.rs`), 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
-/modules/skill_bake : 룸 모델·검사·굽기·서빙 — src/model.rs `Loom`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/external.rs 드롭 분류와 경로 재사용, default.<언어>.loom 기본 파이프라인, src/tests.rs 검증
+/modules/skill_bake : 룸 모델·검사·굽기·서빙 — src/model.rs `Loom`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/external.rs 드롭 분류와 경로 재사용, default.<언어>.loom 기본 파이프라인, src/tests.rs 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)

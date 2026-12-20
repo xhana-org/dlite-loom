@@ -42,11 +42,15 @@ fn memory_looms(
     shipped: impl Fn() -> Option<Loom> + Send + Sync + 'static,
     changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
 ) -> ServedLooms {
+    let matched: Arc<Mutex<Option<crate::Matched>>> = Arc::default();
+    let kept = matched.clone();
     ServedLooms::new(
         LoomFiles {
             read: Box::new(move |_: &str| Ok(saved())),
             write: Box::new(|_: &str, _: &Loom| Ok(())),
             decode: Box::new(move |_: &str| shipped().ok_or("DECODE")),
+            read_matched: Box::new(move |_: &str| Ok(matched.lock().unwrap().clone())),
+            write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
         },
         changed,
     )
@@ -468,4 +472,34 @@ fn bake_names_the_command_seats_read_a_node_by_only_when_a_role_reads_it() {
     assert_eq!(read("roles.lead.modelPreferences").as_deref(), Some("xhana read roles.lead.modelPreferences"));
     assert_eq!(read("commands.unused"), None, "a command document no list reads");
     assert_eq!(read("docs.loose"), None, "a docs node nothing holds keeps its place and is read by no one");
+}
+
+#[test]
+fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated_again() {
+    use loom_contract::SeatLoom;
+    let project = |text: &str, en: &str| loom(json!({
+        "roles": {"lead": {"blocks": [{"body": {"text": text, "en": en}}]}},
+        "edges": [{"from": "entry", "to": "roles.lead"}]
+    }));
+    let looms = memory_looms(|| None, move || Some(project("", "")), |_, _| {});
+    let read = |looms: &ServedLooms| looms.read("p", "roles.lead", "roles.lead").unwrap();
+    let revision = std::cell::Cell::new(looms.open("p").unwrap().0);
+    let save = |looms: &ServedLooms, p: &Loom| {
+        let (next, untranslated) = looms.save("p", revision.get(), p).unwrap();
+        revision.set(next);
+        untranslated.unwrap()
+    };
+
+    assert_eq!(save(&looms, &project("안녕", "Hello")), Vec::<String>::new());
+    assert!(read(&looms).contains("Hello"));
+    // The text moves on: it bakes in place of the English, and says so, save after save.
+    for _ in 0..2 {
+        assert_eq!(save(&looms, &project("안녕하세요", "Hello")), ["roles.lead"]);
+        assert!(read(&looms).contains("안녕하세요") && !read(&looms).contains("Hello"));
+    }
+    // Back to the text it was translated from, the English holds again.
+    assert_eq!(save(&looms, &project("안녕", "Hello")), Vec::<String>::new());
+    // A new English is a new translation of the text it stands with.
+    assert_eq!(save(&looms, &project("안녕하세요", "Hello there")), Vec::<String>::new());
+    assert!(read(&looms).contains("Hello there"));
 }

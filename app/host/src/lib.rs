@@ -402,10 +402,14 @@ fn wire_settings(core: &Arc<Core>) {
 pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
     let source = std::sync::Arc::new(data);
     let target = source.clone();
+    let english = source.clone();
+    let kept = source.clone();
     skill_bake::LoomFiles {
         read: Box::new(move |key: &str| loom_file::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Loom::open)),
         write: Box::new(move |key: &str, loom: &skill_bake::Loom| loom_file::write_project(&target.preset_source(key), skill_bake::VERSION, loom)),
         decode: Box::new(|text: &str| loom_file::decode_project(text, skill_bake::VERSION, skill_bake::Loom::open)),
+        read_matched: Box::new(move |key: &str| loom_file::read_app_json(&english.preset_english(key))),
+        write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| loom_file::write_app_json(&kept.preset_english(key), matched)),
     }
 }
 

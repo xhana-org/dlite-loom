@@ -91,10 +91,11 @@ test("default blocks follow skill_bake's templates, one layout per kind", () => 
   assert.notDeepEqual(defaultBlocksFor("Role")[0].title, { text: "changed" }, "each call returns a fresh copy");
 });
 
-test("a changed text drops its English, an unchanged one keeps it", () => {
+test("a changed text keeps its English, an emptied one has none left", () => {
   const words = { text: "워커 열기", en: "Open a worker" };
   assert.equal(rewrite(words, "워커 열기"), words);
-  assert.deepEqual(rewrite(words, "워커 하나 열기"), { text: "워커 하나 열기" });
+  assert.deepEqual(rewrite(words, "워커 하나 열기"), { text: "워커 하나 열기", en: "Open a worker" });
+  assert.deepEqual(rewrite(words, " "), { text: " " });
   assert.deepEqual(rewrite(undefined, "새 글"), { text: "새 글" });
   createRoot((dispose) => {
     work.load({ ...empty(), skills: { s: { description: words, blocks: [{ title: { text: "규칙", en: "Rules" }, body: { text: "짧게", en: "Be brief" } }] } } }, "skills.s");
@@ -104,7 +105,7 @@ test("a changed text drops its English, an unchanged one keeps it", () => {
     flush();
     const saved = work.capture().skills.s;
     assert.deepEqual(saved.description, words, "untouched text keeps its English");
-    assert.deepEqual(saved.blocks[0].body, { text: "길게" }, "changed text waits for English again");
+    assert.deepEqual(saved.blocks[0].body, { text: "길게", en: "Be brief" }, "changed text keeps its English until it is translated again");
     dispose();
   });
 });

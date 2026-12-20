@@ -50,7 +50,7 @@ function saved() {
   const served = fileSession.served();
   if (!served) return "저장됨 · 적용 보류 — 진단을 해결하면 에이전트에게 적용됩니다";
   if (!served.length) return "저장됨";
-  return `저장됨 · 원문 ${served.length}곳 — 영문이 없어 원문으로 들어갑니다: ${served.join(", ")}`;
+  return `저장됨 · 원문 ${served.length}곳 — 영문이 없거나 원문이 바뀌어 원문으로 들어갑니다: ${served.join(", ")}`;
 }
 
 /** The save state as a light: yellow while saving, red when the save failed, green once saved. */

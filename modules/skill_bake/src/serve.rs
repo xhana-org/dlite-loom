@@ -1,8 +1,10 @@
 //! Every loom by its key: as the editor opens and saves it, and as seats read it. A loom never saved
 //! is the shipped one in the user's language. Seats read a loom's last save that passed the checks,
 //! baked once when it is served: its documents, what each role's seats read and how they are wired.
+//! Words whose text moved past their English bake from the text (`english`).
+use crate::english::Matched;
 use crate::graph::Link;
-use crate::model::{Kind, Loom, Node};
+use crate::model::{Kind, Loom, Node, Words};
 use crate::project_file::Invalid;
 use crate::slots::attached;
 use crate::wiring::{LoomWiring, wiring};
@@ -18,6 +20,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 type Read = dyn Fn(&str) -> Result<Option<Loom>, &'static str> + Send + Sync;
 type Write = dyn Fn(&str, &Loom) -> Result<(), &'static str> + Send + Sync;
 type Decode = dyn Fn(&str) -> Result<Loom, &'static str> + Send + Sync;
+type ReadMatched = dyn Fn(&str) -> Result<Option<Matched>, &'static str> + Send + Sync;
+type WriteMatched = dyn Fn(&str, &Matched) -> Result<(), &'static str> + Send + Sync;
 
 /// How looms are kept as files: the app injects `loom_file`'s.
 pub struct LoomFiles {
@@ -27,6 +31,9 @@ pub struct LoomFiles {
     pub write: Box<Write>,
     /// A shipped `.loom` text, opened.
     pub decode: Box<Decode>,
+    /// Loom `key`'s English with the texts each was translated from; `None` when none was kept.
+    pub read_matched: Box<ReadMatched>,
+    pub write_matched: Box<WriteMatched>,
 }
 /// Why a save was not stored: the schema does not hold, or the store refused (`STALE`, `WRITE`, …).
 #[derive(Debug, PartialEq, Serialize)]
@@ -91,7 +98,10 @@ impl ServedLooms {
         data.validate().map_err(Refused::Invalid)?;
         let revision = self.revision.commit(revision, || {
             self.keeps_fixed_docs(key, data)?;
-            (self.files.write)(key, data)
+            let current = self.current(key).ok();
+            let matched = data.matched(&self.matched(key, current.as_ref().unwrap_or(data))?);
+            (self.files.write)(key, data)?;
+            (self.files.write_matched)(key, &matched)
         });
         let revision = revision.map_err(|code| match code {
             "FIXED_DOC" => Refused::Invalid(Invalid { code, at: String::new() }),
@@ -113,13 +123,26 @@ impl ServedLooms {
     /// does not. Passed: the nodes whose words bake from their text though the loom has English
     /// elsewhere, so the app can say which parts reach agents untranslated.
     pub fn serve(&self, key: &str, data: &Loom) -> Result<Vec<String>, &'static str> {
-        let served = Arc::new(passed(data)?);
+        let (served, read) = self.as_read(key, data)?;
+        let served = Arc::new(served);
         let before = self.served.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), served.clone());
         if let Some(before) = before {
             let rebaked: Vec<String> = served.texts.iter().filter(|(path, text)| before.texts.get(*path) != Some(*text)).map(|(path, _)| path.clone()).collect();
             (self.changed)(key, &rebaked);
         }
-        Ok(untranslated(data))
+        Ok(untranslated(data, &read))
+    }
+
+    /// Loom `key`'s English with the texts each was translated from: as kept, else as `now` holds them.
+    fn matched(&self, key: &str, now: &Loom) -> Result<Matched, &'static str> {
+        Ok((self.files.read_matched)(key)?.unwrap_or_else(|| now.matched(&Matched::new())))
+    }
+
+    /// `data` as seats of loom `key` read it, baked, when it passes.
+    fn as_read(&self, key: &str, data: &Loom) -> Result<(Served, Loom), &'static str> {
+        let mut read = data.clone();
+        read.drop_moved(&self.matched(key, data)?);
+        Ok((passed(&read)?, read))
     }
 
     fn served(&self, key: &str) -> Result<Arc<Served>, &'static str> {
@@ -129,7 +152,7 @@ impl ServedLooms {
         }
         // Why it did not pass is the user's to see in the editor, not the seat's.
         let data = self.current(key).map_err(|_| "UNAVAILABLE")?;
-        let loom = Arc::new(passed(&data).map_err(|_| "UNAVAILABLE")?);
+        let loom = Arc::new(self.as_read(key, &data).map_err(|_| "UNAVAILABLE")?.0);
         served.insert(key.to_owned(), loom.clone());
         Ok(loom)
     }
@@ -203,12 +226,17 @@ fn read_by<'a>(p: &'a Loom, key: &str) -> Option<Vec<Node<'a>>> {
     Some(read)
 }
 
-/// The nodes with words that bake from their text, when any words of the loom have English.
-fn untranslated(p: &Loom) -> Vec<String> {
-    let written = |n: &Node| n.words().filter(|(_, w)| !w.text.trim().is_empty()).map(|(_, w)| w.en.as_deref().is_some_and(|en| !en.trim().is_empty())).collect::<Vec<_>>();
-    let nodes: Vec<(Node, Vec<bool>)> = p.nodes().map(|n| { let w = written(&n); (n, w) }).collect();
-    if !nodes.iter().any(|(_, w)| w.contains(&true)) {
+/// The nodes of `read` with words that bake from their text, when any words of `written` (the loom as
+/// saved) have English: words never translated, and words whose text moved past their English.
+fn untranslated(written: &Loom, read: &Loom) -> Vec<String> {
+    fn english(w: &Words) -> bool {
+        w.en.as_deref().is_some_and(|en| !en.trim().is_empty())
+    }
+    fn texts<'a>(n: &Node<'a>) -> impl Iterator<Item = &'a Words> + 'a {
+        n.words().map(|(_, w)| w).filter(|w| !w.text.trim().is_empty())
+    }
+    if !written.nodes().any(|n| texts(&n).any(english)) {
         return Vec::new();
     }
-    nodes.into_iter().filter(|(_, w)| w.contains(&false)).map(|(n, _)| n.path).collect()
+    read.nodes().filter(|n| texts(n).any(|w| !english(w))).map(|n| n.path).collect()
 }
