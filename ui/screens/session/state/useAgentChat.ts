@@ -22,7 +22,8 @@ import {
   chatRoles,
   type ChatRole,
 } from "../../../services/agents";
-import { can, watchRecord, watchStatus } from "../../../services/host";
+import { can, currentStatus, watchRecord, watchStatus } from "../../../services/host";
+import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
@@ -96,8 +97,16 @@ export function useAgentChat(options: AgentChatOptions) {
   let latestTail: Turn | null = null;
   /** The first read came back: until then neither the start panel nor the feed shows. */
   const [loaded, setLoaded] = createSignal(false);
-  const [error, setError] = createSignal("");
   const [unsent, setUnsent] = createSignal<Waiting[]>([]);
+
+  function reportError(summary: string, detail?: string, reason?: unknown) {
+    if (reason === "OFFLINE" || currentStatus().link !== "open") return;
+    if (!summary) {
+      clearNotice("global", undefined, "agent-action");
+      return;
+    }
+    postNotice({ slot: "global", id: "agent-action", tone: "error", summary, detail });
+  }
   let unsentSeq: number | undefined;
   const [now, setNow] = createSignal(Date.now());
   const previews = createPreviewTabs({
@@ -195,8 +204,8 @@ export function useAgentChat(options: AgentChatOptions) {
         if (reading.status) applyStatus(reading.status);
       } while (again && !disposed);
       setLoaded(() => true);
-    } catch {
-      setError(() => "에이전트 세션을 읽지 못했습니다.");
+    } catch (e) {
+      reportError("에이전트 세션을 읽지 못했습니다.", undefined, e);
     } finally {
       reading = false;
     }
@@ -204,19 +213,19 @@ export function useAgentChat(options: AgentChatOptions) {
 
   /** Opens the tab's session: a saved one comes back (and its agent resumes); none shows the start panel. */
   async function connect() {
-    await ensureRegistry().catch(() => setError(() => "에이전트 목록을 읽지 못했습니다."));
+    await ensureRegistry().catch(e => reportError("에이전트 목록을 읽지 못했습니다.", undefined, e));
     if (can("manage")) await resumeAgent(options.tab()).catch(() => {});
     await read();
   }
 
   /** Reconnects an agent whose process ended. */
   async function reconnect() {
-    setError(() => "");
+    reportError("");
     await refreshRegistry().catch(() => {});
     try {
       await resumeAgent(options.tab());
     } catch (e) {
-      setError(() => errors[String(e)] ?? "에이전트에 다시 연결하지 못했습니다.");
+      reportError(errors[String(e)] ?? "에이전트에 다시 연결하지 못했습니다.", undefined, e);
     }
     void read();
   }
@@ -228,7 +237,7 @@ export function useAgentChat(options: AgentChatOptions) {
     const picked = agent();
     if (!picked || starting() || !can("manage")) return;
     setStarting(() => true);
-    setError(() => "");
+    reportError("");
     try {
       const chosen = picks();
       const settings = Object.entries(chosen).map(([option, value]) => ({ option, value }));
@@ -240,7 +249,7 @@ export function useAgentChat(options: AgentChatOptions) {
       saveLastPick();
       void read();
     } catch (e) {
-      setError(() => errors[String(e)] ?? "에이전트를 시작하지 못했습니다.");
+      reportError(errors[String(e)] ?? "에이전트를 시작하지 못했습니다.", undefined, e);
     } finally {
       setStarting(() => false);
       if (options.active()) requestFocus();
@@ -272,17 +281,17 @@ export function useAgentChat(options: AgentChatOptions) {
       setChatScrollSeq(n => n + 1);
       return true;
     } catch (e) {
-      setError(() => errors[String(e)] ?? "메시지를 보내지 못했습니다.");
+      reportError(errors[String(e)] ?? "메시지를 보내지 못했습니다.", undefined, e);
       return false;
     }
   }
 
   function cancel() {
-    void cancelTurn(options.tab()).catch(() => setError(() => "중단을 요청하지 못했습니다."));
+    void cancelTurn(options.tab()).catch(e => reportError("중단을 요청하지 못했습니다.", undefined, e));
   }
 
   function answer(request: number, choice: string | null) {
-    void answerPermission(options.tab(), request, choice).catch(() => setError(() => "답을 보내지 못했습니다."));
+    void answerPermission(options.tab(), request, choice).catch(e => reportError("답을 보내지 못했습니다.", undefined, e));
   }
 
   /** The sheet over the conversation: a permission request first (the agent is stopped on it),
@@ -306,7 +315,7 @@ export function useAgentChat(options: AgentChatOptions) {
       void read();
       return true;
     } catch (e) {
-      setError(() => errors[String(e)] ?? "답을 보내지 못했습니다.");
+      reportError(errors[String(e)] ?? "답을 보내지 못했습니다.", undefined, e);
       return false;
     }
   }
@@ -326,13 +335,13 @@ export function useAgentChat(options: AgentChatOptions) {
   async function attach(name: string, data: string): Promise<string | null> {
     const directory = options.directory();
     if (!directory) {
-      setError(() => errors.FOLDER!);
+      reportError(errors.FOLDER!);
       return null;
     }
     try {
       return await attachFile(directory, name, data);
     } catch (e) {
-      setError(() => errors[String(e)] ?? errors.attach!);
+      reportError(errors[String(e)] ?? errors.attach!, undefined, e);
       return null;
     }
   }
@@ -345,7 +354,7 @@ export function useAgentChat(options: AgentChatOptions) {
     try {
       await previews.go(target, { browser: setting("links.webInBrowser") !== flip });
     } catch (e) {
-      setError(() => (errors[String(e)] ?? errors.link!) + "  " + target);
+      reportError(errors[String(e)] ?? errors.link!, target, e);
     } finally {
       openingLink = false;
     }
@@ -417,8 +426,7 @@ export function useAgentChat(options: AgentChatOptions) {
     centered,
     running,
     now,
-    error,
-    setError: (message: string) => setError(() => message),
+    setError: (message: string) => reportError(message),
     unsent,
     dismissUnsent: () => setUnsent(items => items.slice(1)),
 
@@ -451,16 +459,16 @@ export function useAgentChat(options: AgentChatOptions) {
       if (resetAsked(at_s)) return;
       try {
         await toggleResetAlert(at_s);
-      } catch {
-        setError(() => "리셋 알림을 예약하지 못했습니다.");
+      } catch (e) {
+        reportError("리셋 알림을 예약하지 못했습니다.", undefined, e);
       }
     },
     scheduleAutoRetry: async (at_s: number) => {
       try {
         await scheduleRetry(options.tab(), at_s);
         void read();
-      } catch {
-        setError(() => "자동 재개 예약을 설정하지 못했습니다.");
+      } catch (e) {
+        reportError("자동 재개 예약을 설정하지 못했습니다.", undefined, e);
       }
     },
     attach,

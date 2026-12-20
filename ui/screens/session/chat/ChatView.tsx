@@ -2,6 +2,7 @@ import Check from "@lucide/solid/icons/check";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentProblem, Turn } from "../../../services/agents";
 import { can } from "../../../services/host";
+import { PrismLoader } from "../../../shared/components/PrismLoader";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildChatFoldMenu, type ChatFoldSettingKey } from "../../../shared/interactions/menus";
 import { changeSetting, setting, shouldReduceMotion } from "../../../shared/state/settings";
@@ -522,11 +523,7 @@ export function ChatView() {
       </Show>
       <Show when={status()?.state === "running" || status()?.state === "starting"}>
         <div class={css.waiting} role="status" aria-label="응답을 기다리는 중">
-          <span class={css.prismStage} aria-hidden="true">
-            <span class={css.prismTrack}><span class={css.prism} /></span>
-            <span class={css.prismTrack}><span class={css.prism} /></span>
-            <span class={css.prismTrack}><span class={css.prism} /></span>
-          </span>
+          <PrismLoader />
         </div>
       </Show>
       <For each={status()?.queued ?? []} keyed={false}>{waiting =>

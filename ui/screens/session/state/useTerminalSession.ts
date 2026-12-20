@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onSettled } from "solid-js";
-import { can, watchStatus } from "../../../services/host";
+import { can, currentStatus, watchStatus } from "../../../services/host";
 import {
   dropText,
   onWake,
@@ -11,6 +11,7 @@ import {
   type Frame,
   type Input,
 } from "../../../services/terminal";
+import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
 import { inputQueue } from "./inputQueue";
@@ -18,8 +19,9 @@ import { createPreviewTabs } from "./previewTabs";
 
 /** The width the shell starts at before the view has been measured. */
 const FALLBACK_COLUMNS = 80;
-/** The narrowest shell, however narrow the view. */
-const MIN_COLUMNS = 20;
+/** Column range accepted by the terminal. */
+const MIN_COLUMNS = 10;
+const MAX_COLUMNS = 320;
 
 /** How often a hidden tab with a command to run reads its frame (it waits for the shell's prompt). */
 const HIDDEN_READ_MS = 1000;
@@ -31,7 +33,6 @@ export interface TerminalSessionOptions {
   compact: () => boolean;
   onStatus: (status: string) => void;
   anchor: () => HTMLElement;
-  onResizeCols: (cols: number) => void;
   /** A command to type once the shell first shows its prompt (an adapter install). */
   command?: () => string | null;
   onCommandSent?: () => void;
@@ -44,8 +45,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   const [terminalFrame, setTerminalFrame] = createSignal<Frame>();
   const [live, setLive] = createSignal(false);
   const [status, setStatus] = createSignal("연결 중");
-  const [error, setError] = createSignal("");
   const [size, setSize] = createSignal({ cols: FALLBACK_COLUMNS, rows: setting("terminal.rows") });
+
+  function reportActionError(summary: string, detail?: string) {
+    if (!summary) return;
+    postNotice({ slot: "global", id: "terminal-action", tone: "error", summary, detail });
+  }
   /** Columns that fit the view's width, once it has been measured. */
   let fitted: number | null = null;
   const [focusSeq, setFocusSeq] = createSignal(0);
@@ -92,15 +97,16 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     return true;
   }, e => {
     if (typeof input === "object" && "Wheel" in input) return false;
+    if (e === "OFFLINE" || currentStatus().link !== "open") return false;
     const message = errors[String(e)] ?? "입력을 전달하지 못했습니다.";
-    if (message) setError(() => message);
+    reportActionError(message);
     return false;
   }));
 
   function write(input: Input) {
     if (!live()) return Promise.resolve(false);
     if (pending >= 64) {
-      setError(() => errors.busy!);
+      reportActionError(errors.busy!);
       return Promise.resolve(false);
     }
     pending++;
@@ -111,11 +117,10 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   async function openLink(target: string, flip = false) {
     if (openingLink) return;
     openingLink = true;
-    setError(() => "");
     try {
       if (!(await previews.go(target, { browser: setting("links.webInBrowser") !== flip }))) requestFocus();
     } catch (reason) {
-      setError(() => (errors[String(reason)] ?? errors.link!) + "  " + target);
+      reportActionError(errors[String(reason)] ?? errors.link!, target);
     } finally {
       openingLink = false;
     }
@@ -123,12 +128,11 @@ export function useTerminalSession(options: TerminalSessionOptions) {
 
   /** Dropped files go in as their paths, quoted for this shell, in one paste. */
   async function dropPaths(paths: string[]) {
-    setError(() => "");
     try {
       const text = await dropText(paths);
       if (live()) void write({ Paste: text });
     } catch (e) {
-      setError(() => errors[String(e)] ?? errors.drop!);
+      reportActionError(errors[String(e)] ?? errors.drop!);
       return;
     }
     requestFocus();
@@ -139,19 +143,31 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     const cur = size();
     if (disposed || !live() || next.cols === cur.cols && next.rows === cur.rows) return;
     setSize(() => next);
-    options.onResizeCols(next.cols);
     void write({ Resize: next });
   }
 
   function fitColumns(cols: number) {
-    fitted = Math.max(MIN_COLUMNS, cols);
+    fitted = Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, cols));
     resize({ cols: fitted, rows: size().rows });
   }
 
-  function fail() {
+  function fail(reason?: unknown) {
     setLive(() => false);
+    if (reason === "OFFLINE" || currentStatus().link !== "open") {
+      setStatus(() => "연결 중");
+      clearNotice("terminal", options.tab(), "shell");
+      return;
+    }
     setStatus(() => "연결 실패");
-    setError(() => "로컬 셸에 연결하지 못했습니다.");
+    postNotice({
+      slot: "terminal",
+      scope: options.tab(),
+      id: "shell",
+      tone: "error",
+      summary: "로컬 셸에 연결하지 못했습니다.",
+      detail: typeof reason === "string" && reason ? reason : undefined,
+      action: { label: "다시 연결", run: () => void connect() },
+    });
   }
 
   function isSelectingOutput(): boolean {
@@ -193,6 +209,14 @@ export function useTerminalSession(options: TerminalSessionOptions) {
           if (next.ended) {
             setLive(() => false);
             setStatus(() => "종료됨");
+            postNotice({
+              slot: "terminal",
+              scope: options.tab(),
+              id: "shell",
+              tone: "info",
+              summary: "셸이 종료되었습니다.",
+              action: { label: "다시 연결", run: () => void connect() },
+            });
             return;
           }
         }
@@ -210,20 +234,19 @@ export function useTerminalSession(options: TerminalSessionOptions) {
         }
       }
       timer = window.setTimeout(poll, !root.clientHeight ? 300 : performance.now() < fastUntil ? 16 : 50);
-    } catch {
-      fail();
+    } catch (reason) {
+      fail(reason);
     } finally {
       polling = false;
     }
   }
 
   async function connect() {
-    setError(() => "");
+    clearNotice("terminal", options.tab(), "shell");
     setStatus(() => "연결 중");
     try {
       const nextSize = { cols: fitted ?? size().cols, rows: setting("terminal.rows") };
       setSize(() => nextSize);
-      options.onResizeCols(nextSize.cols);
       revision = 0;
       // A view-only device reads the running shell; starting one is input.
       if (can("manage")) await start(options.tab(), nextSize, options.directory());
@@ -233,13 +256,15 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       requestAnimationFrame(requestFocus);
       resting = false;
       void poll();
-    } catch {
-      fail();
+    } catch (reason) {
+      fail(reason);
     }
   }
 
-  // The rows setting changed: the running shell follows.
-  createEffect(() => setting("terminal.rows"), rows => resize({ cols: size().cols, rows }));
+  // The first width measurement may arrive while the shell is starting.
+  createEffect(() => live() ? setting("terminal.rows") : null, rows => {
+    if (rows !== null) resize({ cols: fitted ?? size().cols, rows });
+  });
 
   // Shown again: take the keyboard and read at once.
   createEffect(options.active, active => {
@@ -268,6 +293,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     stopWake.then(() => { listening = true; }, () => {});
     return () => {
       disposed = true;
+      clearNotice("terminal", options.tab());
       stopLink();
       void stopWake.then(stop => stop(), () => {});
       clearTimeout(timer);
@@ -285,8 +311,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     terminalFrame,
     live,
     status,
-    error,
-    setError: (message: string) => setError(() => message),
+    setError: (message: string) => reportActionError(message),
     previews,
     size,
     pending: () => pending,

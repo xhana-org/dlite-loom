@@ -3,6 +3,7 @@ import FileText from "@lucide/solid/icons/file-text";
 import FolderIcon from "@lucide/solid/icons/folder";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { currentStatus } from "../../services/host";
 import { hostFolders, type FolderPage } from "../../services/workspaces";
 import * as css from "./FolderEntries.css";
 
@@ -28,7 +29,8 @@ export function createFolderPage(includeFiles: boolean) {
       setOffset(() => start);
     } catch (e) {
       if (mine !== seq) return;
-      setError(() => e === "OFFLINE" ? "PC 연결이 끊어졌습니다." : e === "DENIED" ? "완전 권한이 필요합니다." : "이 위치를 읽을 수 없습니다.");
+      if (e === "OFFLINE" || currentStatus().link !== "open") return;
+      setError(() => e === "DENIED" ? "완전 권한이 필요합니다." : "이 위치를 읽을 수 없습니다.");
     } finally {
       if (mine === seq) setBusy(() => false);
     }

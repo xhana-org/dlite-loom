@@ -5,11 +5,9 @@ import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, radius, size, stroke, space, zIndex } = vars;
 
-/** The terminal view's text, set on the output from terminal.fontSize and terminal.lineHeight (Terminal.tsx); never a token. */
+/** The terminal view's text, set on the output from terminal.fontSize and terminal.lineHeight; never a token. */
 export const terminalFontVar = "--terminal-font-size";
 export const terminalLineVar = "--terminal-line-height";
-/** terminal.lineHeight as a ratio: aligned rows in the chat (tables, boxes) keep the terminal's proportions. */
-export const terminalRatioVar = "--terminal-line-ratio";
 
 const border = stroke[1] + " solid " + color.border;
 

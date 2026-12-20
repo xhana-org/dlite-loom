@@ -6,10 +6,12 @@ import RotateCw from "@lucide/solid/icons/rotate-cw";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createProjection, createSignal, onSettled, Show } from "solid-js";
 import { CompactDropdown } from "../../shared/components/CompactDropdown";
-import { can } from "../../services/host";
+import { NoticeSlot } from "../../shared/components/NoticeSlot";
+import { can, currentStatus } from "../../services/host";
+import { clearNotice, postNotice } from "../../shared/interactions/notices";
 import {
   commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
-  type GitOverview, type GitProblem,
+  type GitOverview,
 } from "../../services/git";
 import { asProblem, problemText } from "../../shared/gitFormat";
 import { Stack } from "./Stack";
@@ -32,7 +34,6 @@ export function Git(props:{active:boolean; folder:string|null}) {
   const held = createProjection(()=>({ overview:read() }), { overview:null } as { overview:GitOverview|null }, { key:null });
   const overview = () => held.overview;
   const [revision,setRevision] = createSignal(0);
-  const [problem,setProblem] = createSignal<GitProblem|null>(null);
   const [busy,setBusy] = createSignal(false);
   const [creating,setCreating] = createSignal(false);
   const [name,setName] = createSignal("");
@@ -71,25 +72,32 @@ export function Git(props:{active:boolean; folder:string|null}) {
     setRevision(n=>n+1);
   }
   /** Runs one git request at a time; a refusal shows git's message and keeps the last stack. */
-  async function act(request:()=>Promise<GitOverview|null>, quiet=false) {
-    if(working)return false;
+  async function act(request:()=>Promise<GitOverview|null>, quiet=false): Promise<"ok"|"err"|"busy"> {
+    if(working)return "busy";
     working = true;
     if(!quiet)setBusy(()=>true);
+    let outcome:"ok"|"err" = "ok";
     try {
       show(await request());
-      setProblem(()=>null);
+      clearNotice("git", undefined, "git");
     } catch(error) {
-      setProblem(()=>asProblem(error));
+      outcome = "err";
+      if (error !== "OFFLINE" && currentStatus().link === "open") {
+        const parsed = asProblem(error);
+        const detail = parsed.code === "GIT_REFUSED" && parsed.detail ? parsed.detail : undefined;
+        const summary = detail ? "git이 요청을 거절했어요." : problemText(parsed);
+        postNotice({ slot: "git", id: "git", tone: "error", summary, detail });
+      }
     }
     working = false;
     setBusy(()=>false);
     if(again){ again = false; void refresh(true); }
-    return true;
+    return outcome;
   }
   async function refresh(quiet=false) {
     const folder = props.folder;
-    if(!folder){ show(null); setProblem(()=>null); return; }
-    if(!await act(()=>gitOverview(folder),quiet))again = true;
+    if(!folder){ show(null); clearNotice("git", undefined, "git"); return; }
+    if(await act(()=>gitOverview(folder),quiet) === "busy")again = true;
   }
 
   onSettled(()=>{
@@ -121,8 +129,7 @@ export function Git(props:{active:boolean; folder:string|null}) {
   async function commit() {
     const r = root(), text = message().trim();
     if(!r || !text || !staged() || !manage())return;
-    await act(()=>commitStaged(r,text));
-    if(!problem())setMessage(()=>"");
+    if (await act(()=>commitStaged(r,text)) === "ok") setMessage(()=>"");
   }
   function removeTree(folder:string) {
     const r = root();
@@ -136,8 +143,7 @@ export function Git(props:{active:boolean; folder:string|null}) {
   async function create() {
     const r = root(), branch = name().trim(), from = start() || head()?.branch || head()?.oid || "";
     if(!r || !branch || !from)return;
-    await act(()=>createBranch(r,branch,from));
-    if(!problem())openCreate(false);
+    if (await act(()=>createBranch(r,branch,from)) === "ok") openCreate(false);
   }
 
   return <div class={css.screen}>
@@ -200,12 +206,7 @@ export function Git(props:{active:boolean; folder:string|null}) {
           </Show>
         </header>
       </Show>
-      <Show when={problem()}>
-        <div class={css.notice} role="alert">
-          <span class={css.problem}>{problemText(problem())}</span>
-          <button type="button" class={css.tool} aria-label="닫기" onClick={()=>setProblem(()=>null)}><X aria-hidden="true"/></button>
-        </div>
-      </Show>
+      <NoticeSlot slot="git" />
       <Show when={overview()}>
         {/* Not keyed: a refresh keeps the open floors and files. */}
         {_=><Stack overview={overview() ?? EMPTY} revision={revision()} canChooseBase={manage() && !busy()} chooseBase={chooseBase}

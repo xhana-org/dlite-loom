@@ -7,6 +7,7 @@ import { fileSession, startFileSession } from "../screens/skillBake/state/fileSe
 import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
+import { SessionDrawer } from "../screens/session/preview/PreviewSplit";
 import { importDocuments, watchDropZone } from "../services/external";
 import { can, currentStatus, watchRecord } from "../services/host";
 import { watchQuit } from "../services/native";
@@ -18,8 +19,10 @@ import { ContextMenu } from "../shared/components/ContextMenu";
 import { Dialog } from "../shared/components/Dialog";
 import { Firewall } from "../shared/components/Firewall";
 import { FolderPicker } from "../shared/components/FolderPicker";
+import { NoticeSlot } from "../shared/components/NoticeSlot";
 import { Tooltip } from "../shared/components/Tooltip";
-import { followDrawerDrag, type DrawerPull } from "../shared/interactions/drawerPull";
+import { postNotice } from "../shared/interactions/notices";
+import { followHorizontalDrag, settlesOpen, type HorizontalPull } from "../shared/interactions/horizontalPull";
 import { setting } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
 import { responsive } from "../shared/tokens/responsive";
@@ -66,7 +69,7 @@ export function MainShell() {
   let shade: HTMLDivElement | undefined;
   let moving: HTMLElement[] = [];
   let drawerWidth = 0, pullStart = 0, pulled = 0;
-  const pullDrawer: DrawerPull = {
+  const pullDrawer: HorizontalPull = {
     move(offset) {
       if (!pulling()) {
         const list = document.getElementById("workspace-list");
@@ -81,16 +84,16 @@ export function MainShell() {
     release(speed) {
       if (!pulling()) return;
       setPulling(() => false);
-      setDrawer(() => speed > 0.3 || (speed > -0.3 && pulled > 0.5));
+      setDrawer(() => settlesOpen(pulled, speed));
     },
   };
 
   // The closing drag starts on the shade or on blank drawer space; controls and rows with their own gestures keep the touch.
-  let closeDrag: ReturnType<typeof followDrawerDrag> | undefined;
+  let closeDrag: ReturnType<typeof followHorizontalDrag> | undefined;
   function beginCloseDrag(e: TouchEvent) {
     closeDrag?.end(e);
     const blank = !(e.target as Element).closest("button,input,textarea,[data-gesture]");
-    closeDrag = drawer() && mobile() && blank && e.touches.length === 1 ? followDrawerDrag(e, -1, pullDrawer) : undefined;
+    closeDrag = drawer() && mobile() && blank && e.touches.length === 1 ? followHorizontalDrag(e, -1, pullDrawer) : undefined;
   }
 
   onSettled(() => {
@@ -159,12 +162,12 @@ export function MainShell() {
   }
 
   function reportFailure(error: unknown) {
-    const text = error === "STALE" ? "다른 기기가 먼저 변경해 최신 워크스페이스를 다시 불러옵니다."
+    if (error === "OFFLINE" || currentStatus().link !== "open") return;
+    const summary = error === "STALE" ? "다른 기기가 먼저 변경해 최신 워크스페이스를 다시 불러옵니다."
       : error === "DENIED" ? "워크스페이스를 변경하려면 완전 권한이 필요합니다."
-      : error === "OFFLINE" ? "PC 연결이 끊어졌습니다. 연결되면 다시 불러옵니다."
       : error === "BUSY" ? "PC가 사용 중입니다. 잠시 후 다시 시도하세요."
-      : "PC의 워크스페이스를 읽거나 저장할 수 없습니다.";
-    setNotice(() => text);
+      : "워크스페이스를 읽거나 저장할 수 없습니다.";
+    postNotice({ slot: "global", id: "workspace", tone: error === "STALE" ? "info" : "error", summary });
   }
 
   async function refresh(version?: number) {
@@ -246,7 +249,13 @@ export function MainShell() {
   /** A project folder picked in a terminal's start screen: a new workspace on it, its first tab shown. */
   function openProject(path: string, name: string) {
     if (latest && latest.workspaces.length >= tabs.MAX_WORKSPACES) {
-      setNotice(() => `워크스페이스가 ${tabs.MAX_WORKSPACES}개를 넘어 새로 열 수 없습니다. 사용하지 않는 워크스페이스를 정리한 뒤 다시 시작하세요.`);
+      postNotice({
+        slot: "global",
+        id: "limit",
+        tone: "warn",
+        summary: `워크스페이스는 최대 ${tabs.MAX_WORKSPACES}개까지 열 수 있어요.`,
+        detail: "사용하지 않는 워크스페이스를 정리한 뒤 다시 시도하세요.",
+      });
       return;
     }
     const tab = tabs.newId();
@@ -267,7 +276,13 @@ export function MainShell() {
     const workspace = latest && tabs.ownerOf(latest, tab);
     if (!workspace) return;
     if (workspace.tabs.length >= tabs.MAX_TABS) {
-      setNotice(() => `이 워크스페이스의 탭이 ${tabs.MAX_TABS}개라 터미널을 열 수 없습니다. 다른 탭을 닫은 뒤 다시 시도하세요.`);
+      postNotice({
+        slot: "global",
+        id: "limit",
+        tone: "warn",
+        summary: `탭은 워크스페이스당 최대 ${tabs.MAX_TABS}개까지 열 수 있어요.`,
+        detail: "다른 탭을 닫은 뒤 터미널을 다시 열어 주세요.",
+      });
       return;
     }
     const id = tabs.newId();
@@ -287,9 +302,14 @@ export function MainShell() {
   onSettled(() => startUserActivity());
   onSettled(() => offerInstall());
 
-  const [notice, setNotice] = createSignal("");
   function failed() {
-    setNotice(() => "UTF-8 문서를 확인하세요. 한 번에 최대 32개, 합계 2 MiB까지 가능합니다.");
+    postNotice({
+      slot: "global",
+      id: "import",
+      tone: "error",
+      summary: "문서를 가져올 수 없습니다.",
+      detail: "UTF-8 문서를 확인하세요. 한 번에 최대 32개, 합계 2 MiB까지 가능합니다.",
+    });
   }
 
   function receive(files: [string, string][]) {
@@ -297,7 +317,13 @@ export function MainShell() {
     if (!files.length) return;
     w.importDocuments(files);
     setScreen(() => "bake");
-    setNotice(() => files.length + "개 문서를 추가했습니다. 같은 이름은 번호로 구분합니다.");
+    postNotice({
+      slot: "global",
+      id: "import",
+      tone: "info",
+      summary: `${files.length}개 문서를 추가했습니다.`,
+      detail: "같은 이름은 번호로 구분합니다.",
+    });
   }
 
   let terminalBox!: HTMLDivElement;
@@ -353,7 +379,6 @@ export function MainShell() {
         openRemote={openRemote}
       />
     </Show>
-    <Show when={notice()}><button role="status" onClick={() => setNotice(() => "")}>{notice()}　×</button></Show>
     <div class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
       onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
       <Show when={mobile() && !drawer()}>
@@ -372,18 +397,18 @@ export function MainShell() {
             </Show>
             <button type="button" aria-label="설정" data-tip="설정" onClick={() => { dismiss(); openSettings(); }}><Settings /></button>
           </> : undefined}
-          activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
+          activity={activity()} answeredAt={answeredAt()} setError={text => postNotice({ slot: "global", id: "sidebar", tone: "error", summary: text })} /></Firewall>}
       </Show>
       <div ref={page} inert={behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
-          <For each={opened()}>{tab => {
+          <SessionDrawer value={pullDrawer}><For each={opened()}>{tab => {
             const folder = createMemo(() => folderOf(tab));
             const group = createMemo(() => groupOf(tab));
             const active = createMemo(() => screen() === "session" && tab === shownTab());
             return <div hidden={tab !== shownTab()} class={css.tabPane}>
               <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
-                  presetKey={w.presetKey} group={group()} compact={mobile()} pullDrawer={pullDrawer}
+                  presetKey={w.presetKey} group={group()} compact={mobile()}
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
@@ -393,7 +418,7 @@ export function MainShell() {
               </Show>
             </div>;
           }}
-          </For>
+          </For></SessionDrawer>
           <Show when={layout() && !shownTab()}>
             <div class={css.noTab}>
               <p>{picked()?.workspace.name}에 열린 탭이 없어요.</p>
@@ -410,6 +435,7 @@ export function MainShell() {
       </div>
     </div>
     <Firewall label="사용량"><StatusBar /></Firewall>
+    <NoticeSlot slot="global" />
     <Firewall label="다이얼로그"><Dialog /></Firewall>
     <FolderPicker />
     <Tooltip />

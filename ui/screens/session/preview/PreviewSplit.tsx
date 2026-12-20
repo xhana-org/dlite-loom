@@ -1,3 +1,5 @@
+import { dragSource, dropZone } from "../../../shared/interactions/drag";
+import { followHorizontalDrag, settlesOpen, type HorizontalPull } from "../../../shared/interactions/horizontalPull";
 import ArrowLeft from "@lucide/solid/icons/arrow-left";
 import ArrowRight from "@lucide/solid/icons/arrow-right";
 import Box from "@lucide/solid/icons/box";
@@ -16,7 +18,7 @@ import Star from "@lucide/solid/icons/star";
 import TableIcon from "@lucide/solid/icons/table";
 import X from "@lucide/solid/icons/x";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createContext, useContext, createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { native } from "../../../services/native";
 import { onWebMoved, webStep } from "../../../services/web";
 import { shouldReduceMotion } from "../../../shared/state/settings";
@@ -92,6 +94,8 @@ function TabIcon(props: { view: PreviewView }) {
   </Switch>;
 }
 
+export const SessionDrawer = createContext<HorizontalPull>();
+
 /** A session tab with its preview tabs beside it on the right. In the compact layout the shown tab
  * takes the whole screen without a tab strip; the tab-count button opens the list of tabs. */
 export function PreviewSplit(props: {
@@ -110,7 +114,6 @@ export function PreviewSplit(props: {
   let root!: HTMLDivElement;
   let addressInput: HTMLInputElement | undefined;
   let chromeBox!: HTMLDivElement;
-  let countButton: HTMLButtonElement | undefined;
   let starButton: HTMLButtonElement | undefined;
   /** The bookmark menu, anchored under the right-aligned star button. */
   const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
@@ -120,16 +123,58 @@ export function PreviewSplit(props: {
     const at = star.getBoundingClientRect();
     setMenu(() => ({ x: at.right - box.left, y: at.bottom - box.top + 6 }));
   }
-  const menuTab = () => (menu() ? previews.active() ?? null : null);
-  let backButton: HTMLButtonElement | undefined;
   let reopenButton: HTMLButtonElement | undefined;
   let reopenWidth: number | undefined;
   const previews = props.previews;
+  const pullDrawer = useContext(SessionDrawer);
   const [resizing, setResizing] = createSignal(false);
   /** Compact: the list of tabs is up. */
   const [listing, setListing] = createSignal(false);
   let drag: { pointer: number; origin: number; width: number; start: number } | undefined;
-  const open = () => previews.tabs().length > 0 && previews.visible();
+  const open = previews.visible;
+  createEffect(() => props.compact && open(), shown => {
+    if (!shown) setListing(() => false);
+  });
+  let main!: HTMLDivElement;
+  let pageDrag: ReturnType<typeof followHorizontalDrag> | undefined;
+  let drawerDrag: ReturnType<typeof followHorizontalDrag> | undefined;
+
+  function endDrag(e: TouchEvent) {
+    pageDrag?.end(e);
+    drawerDrag?.end(e);
+    pageDrag = drawerDrag = undefined;
+  }
+  function beginDrag(e: TouchEvent) {
+    endDrag(e);
+    if (!props.compact || !props.active || listing() || menu() || e.touches.length !== 1 ||
+        !window.getSelection()?.isCollapsed) return;
+    const fromPreview = open();
+    for (const node of e.composedPath()) {
+      if (node === root) break;
+      if (node instanceof HTMLElement && (node.matches("input,textarea,button,canvas,[contenteditable=true],[data-gesture],[role=dialog]") ||
+        (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return;
+    }
+    if (!fromPreview) drawerDrag = followHorizontalDrag(e, 1, pullDrawer);
+    let width = 0, start = 0, progress = 0;
+    pageDrag = followHorizontalDrag(e, fromPreview ? 1 : -1, {
+      move(offset) {
+        if (!width) {
+          width = root.clientWidth || 1;
+          start = (root.getBoundingClientRect().left - main.getBoundingClientRect().left) / width;
+          root.dataset.sliding = "";
+        }
+        progress = Math.min(1, Math.max(0, start - offset / width));
+        const shift = `${-100 * progress}%`;
+        main.style.setProperty("--page-shift", shift);
+        pane?.style.setProperty("--page-shift", shift);
+      },
+      release(speed) {
+        delete root.dataset.sliding;
+        if (settlesOpen(progress, -speed)) previews.show();
+        else previews.hide();
+      },
+    });
+  }
   // The share sits on the pane, the one box that reads it: on the split it would restyle the session beside it every move.
   let pane: HTMLElement | undefined;
   createEffect(share, value => pane?.style.setProperty(css.shareVar, value + "%"));
@@ -251,16 +296,15 @@ export function PreviewSplit(props: {
     });
   });
 
-  // Compact: the pane comes up with the tab count gliding from where it sat on the session (now the
-  // back button's spot) one place left, and the back button sliding in from the edge behind it.
-  createEffect(() => props.compact && open(), shown => {
-    if (shown && !shouldReduceMotion()) requestAnimationFrame(slideIn);
-  });
-  function slideIn() {
-    if (!countButton?.isConnected || !backButton?.isConnected) return;
-    const shift = backButton.getBoundingClientRect().left - countButton.getBoundingClientRect().left;
-    countButton.animate([{ transform: `translateX(${shift}px)` }, { transform: "none" }], { ...animation.enter });
-    backButton.animate([{ transform: "translateX(120%)", opacity: 0 }, { transform: "none", opacity: 1 }], { ...animation.enter });
+  function tabZone(el: HTMLElement, axis: "x" | "y") {
+    dropZone(el, "previewTabs", {
+      axis,
+      accept: (_, sameList) => sameList,
+      onDrop: (item, at) => previews.move(Number(item.id), at),
+    });
+  }
+  function dragTab(e: PointerEvent, id: number) {
+    if (e.isPrimary && previews.tabs().length > 1) dragSource(e, { kind: "previewTab", id: String(id) });
   }
 
   function pick(id: number) {
@@ -269,25 +313,28 @@ export function PreviewSplit(props: {
     setListing(() => false);
   }
 
-  return <div ref={root} class={css.split} data-resizing={resizing() ? "yes" : undefined}>
-    <div class={css.main}>{props.children}</div>
-    {/* While the tabs are folded (or none are open), the way back to them, level with the drawer button:
-        their count as a browser shows it (compact), or a capsule at the session's right (desktop). */}
-    <Show when={!open()}>
-      <Show when={props.compact} fallback={
-        <button ref={el => { reopenButton = el; }} type="button" class={css.reopen}
-          data-count={previews.tabs().length ? "yes" : undefined}
-          aria-label={`미리보기 펼치기, 열린 탭 ${previews.tabs().length}개`}
-          data-tip="미리보기 펼치기" onClick={previews.show}>
-          <ChevronLeft aria-hidden="true" />
-          <Show when={previews.tabs().length}>{count => <span>{count()}</span>}</Show>
-        </button>}>
-        <button type="button" class={`${css.count} ${css.badge}`} aria-label={`열린 탭 ${previews.tabs().length}개`} onClick={previews.show}>
+  return <div ref={root} class={css.split} data-resizing={resizing() ? "yes" : undefined}
+    data-preview={props.compact && open() ? "" : undefined}
+    onTouchStart={beginDrag} onTouchMove={e => { drawerDrag?.move(e); pageDrag?.move(e); }}
+    onTouchEnd={endDrag} onTouchCancel={endDrag}>
+    <div ref={main} class={css.main} inert={props.compact && open()}>
+      {props.children}
+      <Show when={props.compact}>
+        <button type="button" class={`${css.count} ${css.badge}`} aria-label={`미리보기 펼치기, 열린 탭 ${previews.tabs().length}개`} onClick={previews.show}>
           <span>{previews.tabs().length}</span>
         </button>
       </Show>
+    </div>
+    <Show when={!props.compact && !open()}>
+      <button ref={el => { reopenButton = el; }} type="button" class={css.reopen}
+        data-count={previews.tabs().length ? "yes" : undefined}
+        aria-label={`미리보기 펼치기, 열린 탭 ${previews.tabs().length}개`}
+        data-tip="미리보기 펼치기" onClick={previews.show}>
+        <ChevronLeft aria-hidden="true" />
+        <Show when={previews.tabs().length}>{count => <span>{count()}</span>}</Show>
+      </button>
     </Show>
-    <Show when={open()}>
+    <Show when={props.compact || open()}>
       <Show when={!props.compact}>
         <button type="button" class={css.resizeHandle} role="separator" aria-orientation="vertical"
           aria-label="미리보기 너비 조정" aria-valuemin={MIN_SHARE} aria-valuemax={MAX_SHARE}
@@ -296,7 +343,7 @@ export function PreviewSplit(props: {
           onPointerCancel={e => endResize(e, true)} onLostPointerCapture={e => endResize(e, true)}
           onDblClick={() => applyShare(DEFAULT_SHARE, true)} onKeyDown={resizeKeyDown} />
       </Show>
-      <aside ref={el => { pane = el; el.style.setProperty(css.shareVar, shared + "%"); }} class={css.pane} aria-label="미리보기">
+      <aside ref={el => { pane = el; el.style.setProperty(css.shareVar, shared + "%"); }} class={css.pane} inert={!open()} aria-label="미리보기">
         {/* Desktop: the address bar over the tabs, rounded into one card. */}
         <div ref={chromeBox} class={css.chrome}>
           <div class={css.toolbar}>
@@ -322,7 +369,7 @@ export function PreviewSplit(props: {
                 </button>
                 <span class={css.addressDivider} data-history aria-hidden="true" />
                 <button type="button" class={css.addressTool} aria-label="새로 고침" data-tip="새로 고침"
-                  disabled={previews.active()?.view.kind === "blank"} onClick={reload}>
+                  disabled={!previews.active() || previews.active()?.view.kind === "blank"} onClick={reload}>
                   <RotateCw aria-hidden="true" />
                 </button>
               </div>
@@ -335,21 +382,25 @@ export function PreviewSplit(props: {
             </Show>
             {/* Compact: the tab count opens the list of tabs; the back button takes the spot the count had on the session. */}
             <Show when={props.compact}>
-              <button ref={el => { countButton = el; }} type="button" class={css.count}
-                aria-label={`열린 탭 ${previews.tabs().length}개 보기`} onClick={() => setListing(() => true)}>
-                <span>{previews.tabs().length}</span>
-              </button>
-              <button ref={el => { backButton = el; }} type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={previews.hide}>
+              <Show when={previews.tabs().length} fallback={
+                <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
+              }>{count =>
+                <button type="button" class={css.count}
+                  aria-label={`열린 탭 ${count()}개 보기`} onClick={() => setListing(() => true)}>
+                  <span>{count()}</span>
+                </button>}
+              </Show>
+              <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={previews.hide}>
                 <ArrowLeft aria-hidden="true" />
               </button>
             </Show>
           </div>
           <Show when={!props.compact}>
             <div class={css.tabStrip}>
-              <div class={css.tabs} role="tablist" aria-label="열린 탭">
+              <div ref={el => tabZone(el, "x")} class={css.tabs} role="tablist" aria-label="열린 탭">
                 <For each={previews.tabs()}>{tab =>
-                  <div class={css.tab} data-active={tab.id === previews.active()?.id ? "yes" : undefined}>
-                    <button type="button" class={css.tabLabel} role="tab" data-tip={addressOf(tab.view) || titleOf(tab.view)}
+                  <div class={css.tab} data-drag-id={tab.id} data-active={tab.id === previews.active()?.id ? "yes" : undefined}>
+                    <button type="button" class={css.tabLabel} onPointerDown={e => dragTab(e, tab.id)} role="tab" data-tip={addressOf(tab.view) || titleOf(tab.view)}
                       aria-selected={tab.id === previews.active()?.id ? "true" : "false"}
                       onClick={() => previews.select(tab.id)}
                       onAuxClick={e => { if (e.button === 1) previews.close(tab.id); }}>
@@ -374,9 +425,9 @@ export function PreviewSplit(props: {
               </button>
             </div>
           </Show>
-          <Show when={menuTab()} keyed>{tab =>
-            <BookmarkMenu address={addressOf(tab.view)} title={titleOf(tab.view)} at={menu()!} anchor={starButton}
-              onOpen={address => void previews.go(address, { into: tab.id, picked: true }).catch(() => setInvalid(() => true))}
+          <Show when={menu()} keyed>{at =>
+            <BookmarkMenu address={address()} title={titleOf(previews.active()?.view ?? { kind: "blank" })} at={at} anchor={starButton}
+              onOpen={address => void previews.go(address, { into: previews.active()?.id, picked: true }).catch(() => setInvalid(() => true))}
               close={() => setMenu(() => null)} />}
           </Show>
         </div>
@@ -390,7 +441,7 @@ export function PreviewSplit(props: {
           <WebView id={webId(id)} url={webView()?.url ?? ""} title={titleOf(webView() ?? { kind: "blank" })}
             shown={props.active && open() && !menu()} />}
         </Show>
-        <Show when={previews.active()?.view.kind === "blank"}>
+        <Show when={!previews.active() || previews.active()?.view.kind === "blank"}>
           <p class={css.blank}>주소창에 파일 경로나 웹 주소를 입력하세요</p>
         </Show>
         <Show when={(() => { const view = previews.active()?.view; return view?.kind === "none" ? view : null; })()}>{view =>
@@ -403,19 +454,19 @@ export function PreviewSplit(props: {
       </aside>
     </Show>
     {/* After the pane: both sit at the drawer's layer, so the later one is on top. */}
-    <Show when={props.compact && listing() && previews.tabs().length}>{count =>
+    <Show when={props.compact && open() && listing()}>
       <section class={css.switcher} aria-label="열린 탭">
         <header class={css.switcherBar}>
-          <strong>탭 {count()}개</strong>
+          <strong>탭 {previews.tabs().length}개</strong>
           <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
           <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={() => setListing(() => false)}>
             <ArrowLeft aria-hidden="true" />
           </button>
         </header>
-        <ul class={css.cards}>
+        <ul ref={el => tabZone(el, "y")} class={css.cards}>
           <For each={previews.tabs()}>{tab =>
-            <li class={css.card} data-active={tab.id === previews.active()?.id ? "yes" : undefined}>
-              <button type="button" class={css.cardOpen} onClick={() => pick(tab.id)}>
+            <li class={css.card} data-drag-id={tab.id} data-active={tab.id === previews.active()?.id ? "yes" : undefined}>
+              <button type="button" class={css.cardOpen} onPointerDown={e => dragTab(e, tab.id)} onClick={() => pick(tab.id)}>
                 <TabIcon view={tab.view} />
                 <span class={css.cardText}>
                   <strong>{titleOf(tab.view)}</strong>
@@ -428,7 +479,7 @@ export function PreviewSplit(props: {
             </li>}
           </For>
         </ul>
-      </section>}
+      </section>
     </Show>
   </div>;
 }

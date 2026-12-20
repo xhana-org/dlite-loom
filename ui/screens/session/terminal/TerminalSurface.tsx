@@ -45,22 +45,8 @@ export function TerminalSurface() {
     }
   });
 
-  // Keep scrolled to bottom and keep the cursor horizontally in view on frame updates.
   createEffect(session.terminalFrame, next => {
-    if (!next) return;
-    const follow = pinned;
-    if (follow) {
-      requestAnimationFrame(() => scrollToActive(next));
-    }
-    // A line wider than the pane scrolls sideways to keep the cursor in view while typing.
-    if (next.cursor) {
-      requestAnimationFrame(() => {
-        const cell = measure.getBoundingClientRect().width, at = next.cursor![1] * cell;
-        if (at < surface.scrollLeft || at + cell * 2 > surface.scrollLeft + surface.clientWidth) {
-          surface.scrollLeft = Math.max(0, at - surface.clientWidth / 2);
-        }
-      });
-    }
+    if (next && pinned) requestAnimationFrame(() => scrollToActive(next));
   });
 
   createEffect(session.focusSeq, seq => {
@@ -176,7 +162,7 @@ export function TerminalSurface() {
     };
   });
 
-  return <div class={css.surface} ref={surface} data-surface="yes" onContextMenu={outputMenu}
+  return <div class={css.surface} ref={surface} onContextMenu={outputMenu}
     onClick={clickSurface} onWheel={wheelSurface}>
     <div class={css.sheet}>
       <span class={css.measure} ref={measure}>M</span>

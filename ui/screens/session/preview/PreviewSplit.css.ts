@@ -1,4 +1,4 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
 import { mix, tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
 import { neutral, vars } from "../../../shared/tokens/theme.css";
@@ -16,17 +16,32 @@ const strip = mix(color.surface, 22, color.bg);
 /** The pane's share of the split's width, set from the saved share (PreviewSplit.tsx). */
 export const shareVar = "--preview-share";
 
+const pageShift = createGlobalVar("page-shift", { syntax: "<percentage>", inherits: false, initialValue: "0%" });
+const slide = `transform ${motion.duration.base} ${motion.ease.out}`;
+
 export const split = style({
   position: "relative",
   display: "flex",
   height: "100%",
   minWidth: 0,
+  "@media": { [compact]: { overflow: "clip" } },
   selectors: { "&[data-resizing]": { cursor: "col-resize", userSelect: "none" } },
 });
 // A frame under the pointer (PDF) would take the drag's moves.
 globalStyle(`${split}[data-resizing] iframe`, { pointerEvents: "none" });
 
 export const main = style({
+  "@media": {
+    [compact]: {
+      position: "relative",
+      transition: slide,
+      selectors: {
+        [`${split}[data-preview] > &`]: { transform: "translateX(-100%)" },
+        [`${split}[data-sliding] > &`]: { transform: `translateX(${pageShift})`, transition: "none" },
+      },
+    },
+    [responsive.reducedMotion]: { transition: "none" },
+  },
   flex: "1 1 0",
   minWidth: 0,
   height: "100%",
@@ -48,6 +63,18 @@ export const pane = style({
       zIndex: zIndex.drawer,
       height: "auto",
       borderLeft: "none",
+      transform: "translateX(100%)",
+      visibility: "hidden",
+      transition: `${slide}, visibility ${motion.duration.base}`,
+      selectors: {
+        [`${split}[data-preview] > &`]: { visibility: "visible", transform: "translateX(0)" },
+        [`${split}[data-sliding] > &`]: {
+          visibility: "visible", transform: `translateX(calc(100% + ${pageShift}))`, transition: "none",
+        },
+      },
+    },
+    [responsive.reducedMotion]: {
+      transition: "none",
     },
   },
 });
@@ -160,6 +187,11 @@ export const tab = style({
     "&:hover:not([data-active])": { background: tint(color.text, 7) },
     "&[data-active]": { background: tint(color.text, 12), color: color.text },
   },
+});
+
+globalStyle(`${tabs} > ${tab}[data-dragging]`, {
+  background: color.surface,
+  outlineOffset: `calc(-1 * ${stroke[1]})`,
 });
 
 export const tabLabel = style({});

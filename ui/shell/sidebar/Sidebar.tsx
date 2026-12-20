@@ -1,3 +1,4 @@
+import { followHorizontalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
 import { can } from "../../services/host";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -109,7 +110,7 @@ export function Sidebar(props:{
     if(revealIndex === 0)queueMicrotask(() => { revealIndex = 0; });
     el.style.setProperty("--sidebar-row-order", String(revealIndex++));
   }
-  let start:PointerEvent|undefined;
+  let swipe: ReturnType<typeof followHorizontalDrag> | undefined;
   let handled = false;
   type RowKind = "workspace" | "tab";
   function rowMenu(x:number, y:number, kind:RowKind, id:string) {
@@ -123,25 +124,39 @@ export function Sidebar(props:{
     e.stopPropagation();
     e.preventDefault();
     if(handled)return;
-    start = undefined;
+    swipe = undefined;
     handled = true;
     rowMenu(e.clientX,e.clientY,kind,id);
   }
-  function beginGesture(e:PointerEvent) {
-    handled = false;
-    start = undefined;
-    if(e.pointerType !== "touch" || !e.isPrimary || !can("manage"))return;
-    if((e.target as Element).closest("button[aria-label]"))return;
-    start = e;
+  function beginSwipe(e: TouchEvent, tab: string, track: HTMLElement, actions: HTMLElement) {
+    swipe?.end(e);
+    swipe = undefined;
+    if (e.touches.length !== 1 || !can("manage") || (e.target as Element).closest("button[aria-label]")) return;
+    const open = revealed() === tab;
+    let width = 0, origin = 0, distance = 0;
+    swipe = followHorizontalDrag(e, open ? 1 : -1, {
+      move(offset) {
+        if (!width) {
+          width = actions.getBoundingClientRect().width;
+          if (!width) return;
+          // Catch the current position even during a settling transition.
+          origin = track.parentElement!.getBoundingClientRect().left - track.getBoundingClientRect().left;
+          if (!open) setRevealed(() => null);
+          handled = true;
+          track.dataset.swiping = "";
+        }
+        distance = Math.max(0, Math.min(width, origin - offset));
+        track.style.setProperty("--row-offset", `${-distance}px`);
+      },
+      release(speed) {
+        delete track.dataset.swiping;
+        setRevealed(() => width && settlesOpen(distance / width, -speed) ? tab : null);
+      },
+    });
   }
-  function endGesture(e:PointerEvent, tab:string) {
-    if(!start || start.pointerId !== e.pointerId)return;
-    const dx = e.clientX - start.clientX;
-    const dy = e.clientY - start.clientY;
-    start = undefined;
-    if(Math.abs(dx) < (e.currentTarget as HTMLElement).clientHeight || Math.abs(dx) <= Math.abs(dy))return;
-    handled = true;
-    setRevealed(() => dx < 0 ? tab : null);
+  function endSwipe(e: TouchEvent) {
+    swipe?.end(e);
+    swipe = undefined;
   }
   function emptyMenu(e:MouseEvent) {
     if (!can("manage")) return;
@@ -160,7 +175,7 @@ export function Sidebar(props:{
     if (!can("manage") || !e.isPrimary) return;
     if ((e.target as Element).closest("button[aria-label]")) return;
     dragSource(e, item, {
-      lift: () => { start = undefined; },
+      lift: () => { swipe = undefined; },
       hold: (x, y) => rowMenu(x, y, kind, item.id),
     });
   }
@@ -239,8 +254,7 @@ export function Sidebar(props:{
       <For each={props.layout.workspaces} keyed={w => w.id}>{w =>
         <li class={css.workspace} data-drag-id={w().id} data-active={w().id === props.layout.active ? "" : undefined}>
           <div class={css.row} data-kind="workspace" data-active={w().id === props.layout.active ? "" : undefined} data-gesture=""
-            onPointerDown={e => { beginGesture(e); beginDrag(e, { kind: "workspace", id: w().id }, "workspace"); }}
-            onPointerCancel={() => { start = undefined; }}
+            onPointerDown={e => { handled = false; beginDrag(e, { kind: "workspace", id: w().id }, "workspace"); }}
             onContextMenu={e => contextMenu(e,"workspace",w().id)}
             onClick={e => {
               if(handled && e.detail)return;
@@ -265,17 +279,20 @@ export function Sidebar(props:{
                 const shown = () => w().id === props.layout.active && w().active === t().id;
                 const terminal = () => ops.kindOf(t()) === "terminal";
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
+                const open = () => revealed() === t().id;
+                let track!: HTMLDivElement, actions!: HTMLDivElement;
                 return <li ref={staggerRow} class={css.row} data-kind={t().parent ? "worker" : "tab"}
                   data-drag-id={t().id} data-parent-id={t().parent ?? ""} data-gesture=""
                   data-shown={shown() ? "" : undefined}
                   data-branch={foldedActive() && w().id === props.layout.active ? "" : undefined}
                   onPointerDown={e => {
                     const tab = t();
-                    beginGesture(e);
+                    handled = false;
                     beginDrag(e, { kind: tab.parent ? "worker" : "tab", id: tab.id }, "tab");
                   }}
-                  onPointerUp={e => endGesture(e,t().id)}
-                  onPointerCancel={() => { start = undefined; }}
+                  onTouchStart={e => beginSwipe(e, t().id, track, actions)}
+                  onTouchMove={e => swipe?.move(e)}
+                  onTouchEnd={endSwipe} onTouchCancel={endSwipe}
                   onContextMenu={e => contextMenu(e,"tab",t().id)}
                   onClick={e => {
                     const tab = t();
@@ -283,47 +300,55 @@ export function Sidebar(props:{
                     setRevealed(() => null);
                     props.openTab(tab.id, children().length > 0);
                   }}>
-                  <Show when={children().length}>
-                    <button class={css.fold} aria-expanded={t().folded ? "false" : "true"}
-                      aria-label={t().name + (t().folded ? " 워커 펼치기" : " 워커 접기")}
-                      onClick={e => {
-                        e.stopPropagation();
-                        setRevealed(() => null);
-                        props.change(l => ops.toggleWorkers(l, t().id));
-                      }}><Chevron/></button>
-                  </Show>
-                  <span class={css.glyph} aria-hidden="true">
-                    <Show when={!t().parent} fallback={<Bot/>}><Show when={terminal()} fallback={<MessagesSquare/>}><SquareTerminal/></Show></Show>
-                  </span>
-                  <button class={css.label} aria-current={shown() ? "true" : undefined}>{t().name}</button>
-                  <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
-                  <Show when={!t().parent} fallback={<span class={css.workerLed} data-age={ledAge(t().id)} aria-hidden="true"/>}>
-                    <Show when={shown() && props.dismissDrawer}>
-                      <button class={css.icon} aria-label="사이드바 닫기"
-                        onClick={e => { e.stopPropagation(); props.dismissDrawer?.(); }}><Chevron/></button>
-                    </Show>
-                    <Show when={!terminal()}>
-                      <Show when={children().length}>
-                        <span class={css.countSlot}>
-                          <span class={css.count} aria-label={`워커 ${children().length}개`}>{children().length}</span>
+                  <div class={css.swipeClip}>
+                    <div ref={track} class={css.swipeTrack} data-open={open() ? "" : undefined}>
+                      <div class={css.rowContent}>
+                        <Show when={children().length}>
+                          <button class={css.fold} aria-expanded={t().folded ? "false" : "true"}
+                            aria-label={t().name + (t().folded ? " 워커 펼치기" : " 워커 접기")}
+                            onClick={e => {
+                              e.stopPropagation();
+                              setRevealed(() => null);
+                              props.change(l => ops.toggleWorkers(l, t().id));
+                            }}><Chevron/></button>
+                        </Show>
+                        <span class={css.glyph} aria-hidden="true">
+                          <Show when={!t().parent} fallback={<Bot/>}><Show when={terminal()} fallback={<MessagesSquare/>}><SquareTerminal/></Show></Show>
                         </span>
-                      </Show>
-                      <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 에이전트 추가"
-                        disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
-                        onClick={e => {
-                          e.stopPropagation();
-                          addTab(w().id,t().id);
-                        }}><Plus/></button>
-                    </Show>
-                  </Show>
-                  <Show when={can("manage") && revealed() === t().id}>
-                    <button class={css.close} aria-label={t().name + (terminal() ? " 닫기 (셸 종료)" : " 닫기")}
-                      onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.closeTab(t().id); }}>닫기</button>
-                    <Show when={!terminal()}>
-                      <button class={css.remove} aria-label={t().name + " 세션 삭제"}
-                        onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.deleteTab(t().id); }}>삭제</button>
-                    </Show>
-                  </Show>
+                        <button class={css.label} aria-current={shown() ? "true" : undefined}>{t().name}</button>
+                        <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
+                        <Show when={!t().parent} fallback={<span class={css.workerLed} data-age={ledAge(t().id)} aria-hidden="true"/>}>
+                          <Show when={shown() && props.dismissDrawer}>
+                            <button class={css.icon} aria-label="사이드바 닫기"
+                              onClick={e => { e.stopPropagation(); props.dismissDrawer?.(); }}><Chevron/></button>
+                          </Show>
+                          <Show when={!terminal()}>
+                            <Show when={children().length}>
+                              <span class={css.countSlot}>
+                                <span class={css.count} aria-label={`워커 ${children().length}개`}>{children().length}</span>
+                              </span>
+                            </Show>
+                            <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 에이전트 추가"
+                              disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
+                              onClick={e => {
+                                e.stopPropagation();
+                                addTab(w().id,t().id);
+                              }}><Plus/></button>
+                          </Show>
+                        </Show>
+                      </div>
+                      <div ref={actions} class={css.actions} inert={!open()}>
+                        <Show when={can("manage")}>
+                          <button class={css.close} aria-label={t().name + (terminal() ? " 닫기 (셸 종료)" : " 닫기")}
+                            onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.closeTab(t().id); }}>닫기</button>
+                          <Show when={!terminal()}>
+                            <button class={css.remove} aria-label={t().name + " 세션 삭제"}
+                              onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.deleteTab(t().id); }}>삭제</button>
+                          </Show>
+                        </Show>
+                      </div>
+                    </div>
+                  </div>
                 </li>;
               }}</For>
             </ul>

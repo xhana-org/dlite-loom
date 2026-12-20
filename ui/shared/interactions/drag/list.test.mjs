@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { insertionIndex, listIndex, listShifts } from "./list.ts";
+import { edgeSpeed, insertionIndex, listIndex, listShifts } from "./list.ts";
+
+test("edge scrolling ramps in both directions, stops in the middle and caps outside", () => {
+  assert.equal(edgeSpeed(0, 50, 350), -0.6);
+  assert.equal(edgeSpeed(68, 50, 350), -0.3);
+  assert.equal(edgeSpeed(200, 50, 350), 0);
+  assert.equal(edgeSpeed(332, 50, 350), 0.3);
+  assert.equal(edgeSpeed(500, 50, 350), 0.6);
+  assert.equal(edgeSpeed(25, 0, 50), 0);
+});
 
 const mids = [10, 30, 50, 70];
 

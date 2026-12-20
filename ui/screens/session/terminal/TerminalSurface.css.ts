@@ -10,7 +10,8 @@ const terminalLine = `var(${terminalLineVar}, 22px)`;
 export const surface = style({
   position: "absolute",
   inset: 0,
-  overflow: "auto",
+  overflowX: "hidden",
+  overflowY: "auto",
   userSelect: "text",
   scrollbarGutter: "stable",
   fontFamily: font.family.mono,
@@ -25,11 +26,9 @@ export const surface = style({
   },
 });
 
-/** The screen's rows, as wide as the shell's columns. */
 export const sheet = style({
   position: "relative",
-  width: "max-content",
-  minWidth: "var(--terminal-width)",
+  overflowX: "clip",
 });
 
 export const row = style({

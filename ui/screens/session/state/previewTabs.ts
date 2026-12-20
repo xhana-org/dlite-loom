@@ -59,16 +59,13 @@ export function createPreviewTabs(options: {
   const update = (id: number, change: (tab: PreviewTab) => PreviewTab) =>
     setTabs(list => list.map(t => t.id === id ? change(t) : t));
 
-  /** A file already open takes the new position in its own tab. Otherwise a blank last tab takes
-   * the view (only the last: a blank one between others may not be where the user is looking). */
+  /** An already open file takes the new position in its own tab. */
   function open(view: PreviewView) {
     const list = tabs();
     const same = view.kind === "file" ? list.find(t => t.view.kind === "file" && addressOf(t.view) === addressOf(view)) : undefined;
-    const last = list[list.length - 1];
-    const reuse = same ?? (last?.view.kind === "blank" ? last : undefined);
-    if (reuse) {
-      update(reuse.id, t => ({ ...t, view }));
-      setActiveId(() => reuse.id);
+    if (same) {
+      update(same.id, t => ({ ...t, view }));
+      setActiveId(() => same.id);
     } else {
       const tab = { id: nextId++, view, back: [], forward: [] };
       setTabs(() => [...list, tab]);
@@ -134,6 +131,17 @@ export function createPreviewTabs(options: {
       : { ...t, view: { kind: "web", url: url ?? t.view.url, title: title ?? (url ? "" : t.view.title) } });
   }
 
+  function move(id: number, at: number) {
+    setTabs(list => {
+      const from = list.findIndex(tab => tab.id === id);
+      if (from < 0 || from === at || at < 0 || at >= list.length) return list;
+      const next = list.slice();
+      next.splice(from, 1);
+      next.splice(at, 0, list[from]!);
+      return next;
+    });
+  }
+
   /** Closing the shown tab shows its right neighbour, or the left one at the end. */
   function close(id: number) {
     const list = tabs();
@@ -152,8 +160,7 @@ export function createPreviewTabs(options: {
     tabs,
     active: () => tabs().find(t => t.id === activeId()) ?? null,
     visible,
-    /** Shows the tabs again; with none open, a blank one. */
-    show: () => tabs().length ? setVisible(() => true) : open({ kind: "blank" }),
+    show: () => setVisible(() => true),
     hide: () => setVisible(() => false),
     open,
     navigate,
@@ -163,6 +170,7 @@ export function createPreviewTabs(options: {
     webMoved,
     openPicked,
     close,
+    move,
     select: (id: number) => setActiveId(() => id),
   };
 }

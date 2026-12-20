@@ -1,15 +1,20 @@
-/** Moves the drawer by a signed px offset from where it stood when the drag began, then settles it by the release speed in px/ms. */
-export type DrawerPull = { move: (offset: number) => void; release: (speed: number) => void };
+/** Offset in px and release speed in px/ms, positive to the right. */
+export type HorizontalPull = { move: (offset: number) => void; release: (speed: number) => void };
+
+/** Pass speed towards open as positive. A slow release settles at the nearer end. */
+export function settlesOpen(progress: number, speed: number) {
+  return speed > 0.3 || (speed > -0.3 && progress > 0.5);
+}
 
 const SLOP = 12;
 /** A finger that rested this long before lifting carries no fling. */
 const REST_MS = 80;
 
 /**
- * Follows one finger that leaves the slop mostly sideways in `direction` (1 right, -1 left) and hands the drawer its offset.
+ * Follows one finger that leaves the slop mostly sideways in `direction` (1 right, -1 left).
  * Any other first movement leaves the touch alone for the page.
  */
-export function followDrawerDrag(start: TouchEvent, direction: 1 | -1, pull: DrawerPull) {
+export function followHorizontalDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull) {
   const origin = start.touches[0]!;
   let state: "waiting" | "pulling" | "ignored" = "waiting";
   let lastX = origin.clientX, lastTime = start.timeStamp, speed = 0;
@@ -38,7 +43,7 @@ export function followDrawerDrag(start: TouchEvent, direction: 1 | -1, pull: Dra
       lastTime = e.timeStamp;
       pull.move(dx - SLOP * direction);
     },
-    /** True when the finger was holding the drawer, so the touch means nothing else. */
+    /** True when the drag consumed the touch. */
     end(e: TouchEvent) {
       if (state !== "pulling") return false;
       settle(e.type === "touchend" && e.timeStamp - lastTime <= REST_MS ? speed : 0);

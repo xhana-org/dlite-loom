@@ -1,6 +1,6 @@
 import { press } from "../press";
 import { DROP_ZONES, type DragKind, type ZoneName } from "./specs";
-import { insertionIndex, listIndex, listShifts } from "./list";
+import { edgeSpeed, insertionIndex, listIndex, listShifts } from "./list";
 import "./drag.css";
 
 // 끌어 놓기 기계장치 — 누르기는 press.ts, 받는 자리 표는 specs.ts.
@@ -16,12 +16,13 @@ import "./drag.css";
 export type DragItem = { kind: DragKind; id: string };
 
 export interface ZoneBinding {
+  axis?: "x" | "y";
   /** 놓였다. at은 ids(이 목록의 항목 id, 출처 목록이면 끌기를 시작할 때의 순서)에서의 자리 — 출처 목록이면 옮긴 뒤의 자리.
    * 출처 목록에서 제자리면 불리지 않는다. */
   onDrop: (item: DragItem, at: number, ids: string[]) => void;
   /** 표의 kind보다 좁힐 때만 — 판정은 받는 쪽이 한다. sameList는 이 자리가 출처 목록인지. */
   accept?: (item: DragItem, sameList: boolean) => boolean;
-  /** 항목 묶음(위에서 아래로). 묶음마다 첫 요소의 data-drag-id가 그 항목의 id. 없으면 직계 자식 하나씩. */
+  /** 항목 묶음(목록 순서대로). 묶음마다 첫 요소의 data-drag-id가 그 항목의 id. 없으면 직계 자식 하나씩. */
   blocks?: (item: DragItem) => HTMLElement[][];
 }
 
@@ -52,7 +53,7 @@ export function dragSource(e: PointerEvent, item: DragItem, options: SourceOptio
       if (session) options.lift?.();
       return session !== undefined;
     },
-    move: (ev, _dx, dy) => session?.move(ev, dy),
+    move: (ev, dx, dy) => session?.move(ev, home.binding.axis === "x" ? dx : dy),
     end: commit => session?.end(commit),
     hold: options.hold,
   });
@@ -69,16 +70,17 @@ function zoneFor(from: Element | null, item: DragItem): Zone | undefined {
 const blocksOf = (zone: Zone, item: DragItem) =>
   zone.binding.blocks?.(item) ?? [...zone.el.querySelectorAll<HTMLElement>(":scope > [data-drag-id]")].map(el => [el]);
 const idOf = (block: HTMLElement[]) => block[0]?.dataset.dragId ?? "";
-const spanOf = (block: HTMLElement[]) => {
-  const top = block[0]!.getBoundingClientRect().top, bottom = block[block.length - 1]!.getBoundingClientRect().bottom;
-  return { top, bottom, mid: (top + bottom) / 2 };
+const spanOf = (block: HTMLElement[], horizontal: boolean) => {
+  const start = block[0]!.getBoundingClientRect()[horizontal ? "left" : "top"];
+  const end = block[block.length - 1]!.getBoundingClientRect()[horizontal ? "right" : "bottom"];
+  return { start, end, mid: (start + end) / 2 };
 };
 
 /** 목록을 실제로 굴리는 조상(자기 자신 포함) — 끄는 동안 굴러간 만큼 손가락 자리를 보정한다. */
-function scrollerOf(el: HTMLElement): HTMLElement {
+function scrollerOf(el: HTMLElement, horizontal: boolean): HTMLElement {
   for (let at: HTMLElement | null = el; at; at = at.parentElement) {
-    const overflow = getComputedStyle(at).overflowY;
-    if ((overflow === "auto" || overflow === "scroll") && at.scrollHeight > at.clientHeight) return at;
+    const overflow = getComputedStyle(at)[horizontal ? "overflowX" : "overflowY"];
+    if ((overflow === "auto" || overflow === "scroll") && (horizontal ? at.scrollWidth > at.clientWidth : at.scrollHeight > at.clientHeight)) return at;
   }
   return document.scrollingElement as HTMLElement ?? document.documentElement;
 }
@@ -89,12 +91,19 @@ function lift(home: Zone, item: DragItem) {
   const ids = blocks.map(idOf);
   const from = ids.indexOf(item.id);
   if (from < 0) return undefined;
-  const spans = blocks.map(spanOf);
+  const axis = home.binding.axis ?? "y";
+  const horizontal = axis === "x";
+  const spans = blocks.map(block => spanOf(block, horizontal));
   const mids = spans.map(s => s.mid);
-  const gap = spans.length > 1 ? Math.max(0, spans[1]!.top - spans[0]!.bottom) : 0;
-  const step = spans[from]!.bottom - spans[from]!.top + gap;
-  const scroller = scrollerOf(home.el);
-  const scrollStart = scroller.scrollTop;
+  const gap = spans.length > 1 ? Math.max(0, spans[1]!.start - spans[0]!.end) : 0;
+  const step = spans[from]!.end - spans[from]!.start + gap;
+  const scroller = scrollerOf(home.el, horizontal);
+  const scroll = horizontal ? "scrollLeft" : "scrollTop";
+  const scrollStart = scroller[scroll];
+  const limit = scroller === home.el
+    ? horizontal ? scroller.scrollWidth - scroller.clientWidth : scroller.scrollHeight - scroller.clientHeight
+    : 0;
+  let frame = 0;
   const dragged = blocks[from]!;
   let target: Zone = home;
   let at = from;
@@ -104,8 +113,8 @@ function lift(home: Zone, item: DragItem) {
 
   const shift = (to: number) => listShifts(blocks.length, from, to, step).forEach((offset, i) => {
     for (const el of blocks[i]!) {
-      if (offset) el.style.setProperty("--shift-y", `${offset}px`);
-      else el.style.removeProperty("--shift-y");
+      if (offset) el.style.setProperty(`--shift-${axis}`, `${offset}px`);
+      else el.style.removeProperty(`--shift-${axis}`);
     }
   });
   const aim = (next: Zone) => {
@@ -115,26 +124,61 @@ function lift(home: Zone, item: DragItem) {
     target = next;
   };
 
+  function position(delta: number) {
+    const offset = delta + scroller[scroll] - scrollStart;
+    for (const el of dragged) el.style.setProperty(`--drag-${axis}`, `${offset}px`);
+    if (target !== home) return;
+    const next = listIndex(mids, from, mids[from]! + offset);
+    shift(next);
+    at = next;
+  }
+
+  // Keep the original scroll range: a translated ghost can extend the scrollable box.
+  let speed = 0, scrollDelta = 0, last = 0, scrollPosition = 0;
+  function scrollEdge(pointer: number, delta: number) {
+    const box = scroller.getBoundingClientRect();
+    const start = horizontal ? box.left : box.top;
+    const end = horizontal ? box.right : box.bottom;
+    speed = edgeSpeed(pointer, start, end);
+    scrollDelta = delta;
+    if (!speed || frame) return;
+    scrollPosition = scroller[scroll];
+    last = performance.now();
+    frame = requestAnimationFrame(tick);
+  }
+  function tick(now: number) {
+    frame = 0;
+    if (!speed || target !== home || !home.el.isConnected) return;
+    const elapsed = Math.max(0, Math.min(32, now - last));
+    last = now;
+    const next = Math.max(0, Math.min(limit, scrollPosition + speed * elapsed));
+    if (next === scrollPosition && elapsed) return;
+    scrollPosition = next;
+    scroller[scroll] = next;
+    position(scrollDelta);
+    frame = requestAnimationFrame(tick);
+  }
+
   return {
-    move(ev: PointerEvent, dy: number) {
-      const offset = dy + scroller.scrollTop - scrollStart;
-      for (const el of dragged) el.style.setProperty("--drag-y", `${offset}px`);
+    move(ev: PointerEvent, delta: number) {
       const hit = zoneFor(document.elementFromPoint(ev.clientX, ev.clientY), item);
       aim(hit && hit !== home && (hit.binding.accept?.(item, false) ?? true) ? hit : home);
+      position(delta);
       if (target === home) {
-        at = listIndex(mids, from, mids[from]! + offset);
-        shift(at);
+        if (limit) scrollEdge(horizontal ? ev.clientX : ev.clientY, delta);
       } else {
         shift(from);
-        at = insertionIndex(blocksOf(target, item).map(b => spanOf(b).mid), ev.clientY);
+        const across = target.binding.axis === "x";
+        at = insertionIndex(blocksOf(target, item).map(b => spanOf(b, across).mid), across ? ev.clientX : ev.clientY);
       }
     },
     end(commit: boolean) {
+      if (frame) cancelAnimationFrame(frame);
       const dest = target;
       shift(from);
       aim(home);
       for (const el of dragged) {
-        el.style.removeProperty("--drag-y");
+        el.style.removeProperty(`--drag-${axis}`);
         delete el.dataset.dragging;
       }
       delete home.el.dataset.reordering;

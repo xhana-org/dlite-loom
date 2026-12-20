@@ -272,7 +272,7 @@ export const glyph = style({
   flexShrink: 0,
   selectors: {
     [`${row}[data-kind=workspace] &`]: { width: "auto", color: color.accent },
-    [`${row}[data-kind=tab] > &`]: { width: size[8] },
+    [`${row}[data-kind=tab] &`]: { width: size[8] },
     [`${fold} + &`]: { width: size[6.5], marginLeft: `calc(-1 * ${space[0.5]})` },
   },
 });
@@ -337,7 +337,7 @@ globalStyle(`${sidebar}[data-appearance] ${row} :is(${fold}, button[aria-label])
   width: vars.icon.md,
   height: vars.icon.md,
 });
-globalStyle(`${sidebar}[data-appearance] ${row}:not([data-kind=workspace]) > ${glyph} > svg.lucide`, {
+globalStyle(`${sidebar}[data-appearance] ${row}:not([data-kind=workspace]) ${glyph} > svg.lucide`, {
   width: vars.icon.md,
   height: vars.icon.md,
 });
@@ -407,6 +407,45 @@ export const dot = style({
   "@media": {
     [responsive.reducedMotion]: { animation: "none" },
   },
+});
+
+// Clip inside the row so the worker tree lines stay visible outside it.
+export const swipeClip = style({
+  flex: 1,
+  minWidth: 0,
+  alignSelf: "stretch",
+  containerType: "inline-size",
+  overflow: "clip",
+});
+
+export const swipeTrack = style({
+  display: "flex",
+  width: "max-content",
+  minHeight: size[10],
+  transition: `transform ${motion.duration.base} ${motion.ease.out}`,
+  selectors: {
+    "&[data-open]": { transform: "translateX(calc(100cqi - 100%))" },
+    "&[data-swiping]": { transform: "translateX(var(--row-offset))", transition: "none" },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+
+export const rowContent = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[1],
+  width: "100cqi",
+  flexShrink: 0,
+});
+
+export const actions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[1],
+  whiteSpace: "nowrap",
+  selectors: { "&:not(:empty)": { paddingLeft: space[1] } },
 });
 
 export const close = style({});

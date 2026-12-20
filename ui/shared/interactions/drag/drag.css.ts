@@ -11,7 +11,7 @@ const zone = "[data-drop-zone]";
 const reordering = `${zone}[data-reordering]`;
 
 globalStyle(`${reordering} > [data-drag-id]`, {
-  transform: "translate3d(0, var(--shift-y, 0px), 0)",
+  transform: "translate3d(var(--shift-x, 0px), var(--shift-y, 0px), 0)",
   transition: `transform ${motion.duration.base} ${motion.ease.out}`,
   "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
@@ -19,7 +19,7 @@ globalStyle(`${reordering} > [data-drag-id][data-dragging]`, {
   position: "relative",
   zIndex: zIndex.above,
   opacity: 0.86,
-  transform: "translate3d(0, var(--drag-y, 0px), 0) scale(1.015)",
+  transform: "translate3d(var(--drag-x, 0px), var(--drag-y, 0px), 0) scale(1.015)",
   transition: "none",
   pointerEvents: "none",
 });
