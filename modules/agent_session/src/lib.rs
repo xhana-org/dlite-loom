@@ -536,7 +536,7 @@ where
             if dir.path() == mine {
                 continue;
             }
-            let meta = std::fs::read(dir.path().join("meta.json")).ok().and_then(|b| serde_json::from_slice::<Meta>(&b).ok());
+            let meta = Saved::new(dir.path()).read_meta();
             if let Some(seat) = meta.and_then(|m| m.seat).filter(|s| s.group == group) {
                 taken.insert(seat.address);
             }
@@ -689,6 +689,18 @@ where
                 }
                 _ => false,
             })
+    }
+
+    /// Missing tabs are drafts. A present tab without a seat is a standalone session.
+    /// Reading a saved identity never opens the history or resumes the process.
+    pub fn session_seats(&self, tabs: &[String]) -> HashMap<String, Option<Seat>> {
+        tabs.iter().filter_map(|tab| {
+            let seat = match self.get(tab) {
+                Some(shared) => shared.lock().meta.seat.clone(),
+                None => Saved::new(self.dir(tab)).read_meta()?.seat,
+            };
+            Some((tab.clone(), seat))
+        }).collect()
     }
 
     pub fn status(&self, tab: &str) -> Option<Arc<Status>> {

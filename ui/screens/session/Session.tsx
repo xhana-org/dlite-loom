@@ -1,11 +1,14 @@
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { watchDropZone, type Point } from "../../services/external";
 import { NoticeSlot } from "../../shared/components/NoticeSlot";
+import { postNotice } from "../../shared/interactions/notices";
 import { setting } from "../../shared/state/settings";
+import { sessionNotices } from "./notices";
 import { TerminalContext } from "./state/terminalContext";
 import { useTerminalSession } from "./state/useTerminalSession";
 import { PreviewSplit } from "./preview/PreviewSplit";
 import { TerminalSurface } from "./terminal/TerminalSurface";
+import { SessionHeading } from "./SessionHeading";
 import * as css from "./Session.css";
 
 type TerminalKeyDef =
@@ -38,7 +41,6 @@ const MOBILE_KEYS: readonly TerminalKeyDef[] = [
  * its shell and screen; it stops reading until shown or its shell prints. */
 export function Session(props: {
   compact: boolean;
-  onStatus: (status: string) => void;
   tab: string;
   directory: string | null;
   active: boolean;
@@ -54,8 +56,6 @@ export function Session(props: {
     tab: () => props.tab,
     directory: () => props.directory,
     active: () => props.active,
-    compact: () => props.compact,
-    onStatus: status => props.onStatus(status),
     anchor: () => root,
     command: () => props.command ?? null,
     onCommandSent: () => props.onCommandSent?.(),
@@ -84,7 +84,7 @@ export function Session(props: {
       setDropping(() => false);
       if (paths.length && over(p)) void session.dropPaths(paths);
     },
-  }, () => session.setError("파일 끌어놓기를 연결하지 못했습니다.")));
+  }, () => postNotice(sessionNotices.dropZoneFailed("terminal"))));
 
   function pressMobileKey(item: TerminalKeyDef) {
     if (item.kind === "ctrl") {
@@ -104,12 +104,9 @@ export function Session(props: {
 
   return <TerminalContext value={session}><PreviewSplit compact={props.compact} previews={session.previews} home={props.directory} session={props.tab} active={props.active} onAddWorkspace={props.openProject}>
     <section ref={root} class={css.session} aria-label="터미널" data-dropping={dropping() ? "yes" : undefined}>
-      <header class={css.header}>
-        <Show when={!props.compact}>
-          <strong>❯_　터미널</strong>
-          <span role="status" data-live={session.live() ? "yes" : "no"}>{session.status()}</span>
-        </Show>
-      </header>
+      <SessionHeading connected={session.live()}>
+        <strong>{session.terminalFrame()?.directory || props.directory || "~"}</strong>
+      </SessionHeading>
       <NoticeSlot slot="terminal" scope={props.tab} />
       <div class={css.output} ref={output}>
         <Show when={dropping()}>

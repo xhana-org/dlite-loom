@@ -35,6 +35,7 @@ fn a_shell_directory_replaces_prompt_text_for_links() {
     let mut directory = display::Directory { path: "/home/me/repo".into(), from_shell: true };
     let frame = Frame::capture(&e.term, false, None, &mut directory);
     assert!(frame.has_link("/home/me/repo/src/lib.rs:7"));
+    assert_eq!(frame.directory, directory.path);
     assert_eq!(directory.path, "/home/me/repo");
 }
 

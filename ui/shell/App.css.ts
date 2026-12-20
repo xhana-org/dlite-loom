@@ -1,17 +1,25 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import logo from "../shared/dlite-loom.png";
-import { vars } from "../shared/tokens/theme.css";
+import { neutral, vars } from "../shared/tokens/theme.css";
 
 const { stroke, zIndex, color, font, motion, space, radius } = vars;
 
+/** Sweeps completely off-screen left → right, then pauses off-screen so loop reset is invisible. */
 const shimmer = keyframes({
-  from: { backgroundPosition: "160% 0" },
-  to: { backgroundPosition: "-100% 0" },
+  "0%": { transform: "translateX(-100%)" },
+  "72%": { transform: "translateX(100%)" },
+  "100%": { transform: "translateX(100%)" },
 });
 
 const fadeIn = keyframes({
   from: { opacity: 0 },
   to: { opacity: 1 },
+});
+
+/** Softly settles from the larger OS splash icon into the monochrome skeleton mark. */
+const logoEnter = keyframes({
+  from: { opacity: 0, transform: "scale(1.08)" },
+  to: { opacity: 1, transform: "scale(1)" },
 });
 
 export const root = style({
@@ -29,25 +37,33 @@ export const splash = style({
   userSelect: "none",
 });
 
+export const splashCenter = style({
+  position: "relative",
+  display: "grid",
+  placeItems: "center",
+});
+
+/** Anchored below the logo without shifting the logo's centered position. */
+export const splashCaption = style({
+  position: "absolute",
+  top: `calc(100% + ${space[4]})`,
+  left: "50%",
+  transform: "translateX(-50%)",
+  margin: 0,
+  whiteSpace: "nowrap",
+  fontSize: font.size.xs,
+  color: color.textMuted,
+  animation: `${fadeIn} ${motion.duration.enter} ${motion.ease.out}`,
+});
+
+/** Monochrome silhouette clipped by the logo's alpha channel. */
 export const logoMark = style({
   position: "relative",
   width: "76px",
   height: "76px",
+  overflow: "hidden",
   pointerEvents: "none",
-});
-
-export const logoBase = style({
-  display: "block",
-  width: "100%",
-  height: "100%",
-  objectFit: "contain",
-  opacity: 0.42,
-});
-
-/** Diagonal skeleton-style sweep clipped to the logo's alpha silhouette. */
-export const logoGlow = style({
-  position: "absolute",
-  inset: 0,
+  background: `rgb(from ${neutral.text} r g b / 0.16)`,
   maskImage: `url(${logo})`,
   WebkitMaskImage: `url(${logo})`,
   maskSize: "contain",
@@ -56,10 +72,21 @@ export const logoGlow = style({
   WebkitMaskRepeat: "no-repeat",
   maskPosition: "center",
   WebkitMaskPosition: "center",
-  background:
-    "linear-gradient(112deg, transparent 22%, rgba(255, 255, 255, 0.22) 42%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 255, 255, 0.22) 58%, transparent 78%)",
-  backgroundSize: "260% 100%",
-  animation: `${shimmer} 1.8s ${motion.ease.inOut} infinite`,
+  animation: `${logoEnter} ${motion.duration.base} ${motion.ease.out}`,
+  "@media": {
+    "(prefers-reduced-motion: reduce)": {
+      animation: "none",
+    },
+  },
+});
+
+/** Diagonal monochrome skeleton sheen sweeping smoothly across the masked silhouette. */
+export const logoGlow = style({
+  position: "absolute",
+  inset: "-25%",
+  willChange: "transform",
+  background: `linear-gradient(112deg, transparent 34%, rgb(from ${neutral.text} r g b / 0.18) 44%, rgb(from ${neutral.text} r g b / 0.62) 50%, rgb(from ${neutral.text} r g b / 0.18) 56%, transparent 66%)`,
+  animation: `${shimmer} 1.9s linear infinite`,
   "@media": {
     "(prefers-reduced-motion: reduce)": {
       animation: "none",

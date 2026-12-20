@@ -1,0 +1,58 @@
+import { globalStyle, style } from "@vanilla-extract/css";
+import { responsive } from "../../shared/tokens/responsive";
+import { tint } from "../../shared/tokens/color";
+import { vars } from "../../shared/tokens/theme.css";
+
+const { color, container, font, size, space } = vars;
+
+export const heading = style({
+  display: "flex",
+  alignItems: "center",
+  flexShrink: 0,
+  width: `min(100%, ${container["4xl"]})`,
+  marginInline: "auto",
+  paddingBlock: space[2],
+  color: color.textMuted,
+  fontSize: font.size.sm,
+  "@media": {
+    [responsive.compact]: {
+      fontSize: font.size.xs,
+      gap: space[2],
+      justifyContent: "center",
+      minHeight: `calc(${size[12]} + 2 * ${space[2.5]})`,
+      paddingInline: size[12],
+    },
+  },
+});
+
+export const led = style({
+  display: "none",
+  flexShrink: 0,
+  width: size[2],
+  height: size[2],
+  borderRadius: vars.radius.full,
+  color: color.disconnected,
+  background: "currentColor",
+  boxShadow: `0 0 0 ${space[0.5]} ${tint("currentColor", 16)}`,
+  selectors: { "&[data-online=yes]": { color: color.connected } },
+  "@media": { [responsive.compact]: { display: "block" } },
+});
+
+export const viewport = style({
+  minWidth: 0,
+  overflow: "clip",
+  "@media": { [responsive.reducedMotion]: { overflowX: "auto" } },
+});
+
+export const line = style({
+  display: "flex",
+  alignItems: "center",
+  gap: space[2],
+  width: "max-content",
+  whiteSpace: "nowrap",
+});
+globalStyle(`${line} strong`, {
+  color: color.text,
+  fontSize: font.size.base,
+  "@media": { [responsive.compact]: { fontSize: font.size.sm } },
+});

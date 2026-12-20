@@ -297,7 +297,11 @@ export const work = {
     const block = shippedProj && findPage(shippedProj, nodeId)?.blocks?.find((b) => b.id === blockId);
     return block ? structuredClone(block) : defaultBlocksFor(kind).find((b) => b.id === blockId);
   },
-  presetKey: () => presetKey,
+  presetKey: () => {
+    // Opening a project commits its preset key with the new workspace generation.
+    work.state.generation;
+    return presetKey;
+  },
   /** Opens `data` as a new preset under a fresh key; storing it is the caller's next step. */
   openNewPreset(data: FileData) {
     presetKey = "p-" + Date.now().toString(36);

@@ -30,17 +30,16 @@ if (process.argv.includes("--desktop")) {
 }
 
 mkdirSync("public/icons", { recursive: true });
-// Browser tabs and notification badges sit on a surface supplied by the system.
-for (const [name, size] of [["favicon", 32], ["badge", 96]]) {
+// Browser tabs, notification badges, and PWA splash (`any` icons) sit on a surface supplied by the system.
+for (const [name, size] of [["favicon", 32], ["badge", 96], ["192", 192], ["512", 512]]) {
   const pixels = await sharp("app/icons/icon_transparent.png")
     .resize(size, size, { kernel: sharp.kernel.lanczos3 })
     .png().toBuffer();
   save("public/icons/loom-" + name + ".png", pixels);
 }
 
+// Home-screen launcher icons need an opaque backdrop.
 for (const [name, size, padding] of [
-  ["192", 192, 0],
-  ["512", 512, 0],
   ["apple-touch-180", 180, 0],
   ["maskable-512", 512, 48],
 ]) {

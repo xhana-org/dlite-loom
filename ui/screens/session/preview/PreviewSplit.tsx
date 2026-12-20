@@ -1,5 +1,5 @@
 import { dragSource, dropZone } from "../../../shared/interactions/drag";
-import { followHorizontalDrag, settlesOpen, type HorizontalPull } from "../../../shared/interactions/horizontalPull";
+import { canPullFrom, followHorizontalDrag, settlesOpen } from "../../../shared/interactions/horizontalPull";
 import ArrowLeft from "@lucide/solid/icons/arrow-left";
 import ArrowRight from "@lucide/solid/icons/arrow-right";
 import Box from "@lucide/solid/icons/box";
@@ -18,7 +18,7 @@ import Star from "@lucide/solid/icons/star";
 import TableIcon from "@lucide/solid/icons/table";
 import X from "@lucide/solid/icons/x";
 import type { JSX } from "@solidjs/web";
-import { createContext, useContext, createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { native } from "../../../services/native";
 import { onWebMoved, webStep } from "../../../services/web";
 import { shouldReduceMotion } from "../../../shared/state/settings";
@@ -94,8 +94,6 @@ function TabIcon(props: { view: PreviewView }) {
   </Switch>;
 }
 
-export const SessionDrawer = createContext<HorizontalPull>();
-
 /** A session tab with its preview tabs beside it on the right. In the compact layout the shown tab
  * takes the whole screen without a tab strip; the tab-count button opens the list of tabs. */
 export function PreviewSplit(props: {
@@ -126,7 +124,6 @@ export function PreviewSplit(props: {
   let reopenButton: HTMLButtonElement | undefined;
   let reopenWidth: number | undefined;
   const previews = props.previews;
-  const pullDrawer = useContext(SessionDrawer);
   const [resizing, setResizing] = createSignal(false);
   /** Compact: the list of tabs is up. */
   const [listing, setListing] = createSignal(false);
@@ -137,24 +134,16 @@ export function PreviewSplit(props: {
   });
   let main!: HTMLDivElement;
   let pageDrag: ReturnType<typeof followHorizontalDrag> | undefined;
-  let drawerDrag: ReturnType<typeof followHorizontalDrag> | undefined;
 
   function endDrag(e: TouchEvent) {
     pageDrag?.end(e);
-    drawerDrag?.end(e);
-    pageDrag = drawerDrag = undefined;
+    pageDrag = undefined;
   }
   function beginDrag(e: TouchEvent) {
     endDrag(e);
-    if (!props.compact || !props.active || listing() || menu() || e.touches.length !== 1 ||
-        !window.getSelection()?.isCollapsed) return;
+    if (!props.compact || !props.active || listing() || menu()) return;
     const fromPreview = open();
-    for (const node of e.composedPath()) {
-      if (node === root) break;
-      if (node instanceof HTMLElement && (node.matches("input,textarea,button,canvas,[contenteditable=true],[data-gesture],[role=dialog]") ||
-        (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return;
-    }
-    if (!fromPreview) drawerDrag = followHorizontalDrag(e, 1, pullDrawer);
+    if (!canPullFrom(e, fromPreview ? pane : main)) return;
     let width = 0, start = 0, progress = 0;
     pageDrag = followHorizontalDrag(e, fromPreview ? 1 : -1, {
       move(offset) {
@@ -315,7 +304,7 @@ export function PreviewSplit(props: {
 
   return <div ref={root} class={css.split} data-resizing={resizing() ? "yes" : undefined}
     data-preview={props.compact && open() ? "" : undefined}
-    onTouchStart={beginDrag} onTouchMove={e => { drawerDrag?.move(e); pageDrag?.move(e); }}
+    onTouchStart={beginDrag} onTouchMove={e => pageDrag?.move(e)}
     onTouchEnd={endDrag} onTouchCancel={endDrag}>
     <div ref={main} class={css.main} inert={props.compact && open()}>
       {props.children}
@@ -343,7 +332,7 @@ export function PreviewSplit(props: {
           onPointerCancel={e => endResize(e, true)} onLostPointerCapture={e => endResize(e, true)}
           onDblClick={() => applyShare(DEFAULT_SHARE, true)} onKeyDown={resizeKeyDown} />
       </Show>
-      <aside ref={el => { pane = el; el.style.setProperty(css.shareVar, shared + "%"); }} class={css.pane} inert={!open()} aria-label="미리보기">
+      <aside ref={el => { pane = el; el.style.setProperty(css.shareVar, shared + "%"); }} class={css.pane} data-gesture="" inert={!open()} aria-label="미리보기">
         {/* Desktop: the address bar over the tabs, rounded into one card. */}
         <div ref={chromeBox} class={css.chrome}>
           <div class={css.toolbar}>
@@ -455,7 +444,7 @@ export function PreviewSplit(props: {
     </Show>
     {/* After the pane: both sit at the drawer's layer, so the later one is on top. */}
     <Show when={props.compact && open() && listing()}>
-      <section class={css.switcher} aria-label="열린 탭">
+      <section class={css.switcher} data-gesture="" aria-label="열린 탭">
         <header class={css.switcherBar}>
           <strong>탭 {previews.tabs().length}개</strong>
           <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>

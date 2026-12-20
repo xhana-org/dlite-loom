@@ -87,7 +87,9 @@ impl Layout {
         Self {
             workspaces: vec![Workspace {
                 id: "w1".into(),
-                name: "작업 1".into(),
+                name: std::env::home_dir()
+                    .and_then(|home| home.file_name().map(|name| name.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| "홈".into()),
                 folder: None,
                 collapsed: false,
                 tabs: vec![Tab {
@@ -264,6 +266,11 @@ mod tests {
         let layout: Layout = serde_json::from_str("{}").unwrap();
         let layout = layout.normalized();
         assert_eq!(layout, Layout::starter());
+        if let Some(home) = std::env::home_dir() {
+            if let Some(name) = home.file_name() {
+                assert_eq!(layout.workspaces[0].name, name.to_string_lossy());
+            }
+        }
     }
 
     #[test]

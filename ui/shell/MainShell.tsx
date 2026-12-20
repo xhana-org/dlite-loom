@@ -7,11 +7,11 @@ import { fileSession, startFileSession } from "../screens/skillBake/state/fileSe
 import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
-import { SessionDrawer } from "../screens/session/preview/PreviewSplit";
 import { importDocuments, watchDropZone } from "../services/external";
 import { can, currentStatus, watchRecord } from "../services/host";
 import { watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
+import { AgentTabs, createAgentTabs } from "../shared/state/agentTabs";
 import { closeAgent, deleteAgent } from "../services/agents";
 import { close as closeTerminal } from "../services/terminal";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
@@ -22,7 +22,8 @@ import { FolderPicker } from "../shared/components/FolderPicker";
 import { NoticeSlot } from "../shared/components/NoticeSlot";
 import { Tooltip } from "../shared/components/Tooltip";
 import { postNotice } from "../shared/interactions/notices";
-import { followHorizontalDrag, settlesOpen, type HorizontalPull } from "../shared/interactions/horizontalPull";
+import { shellNotices } from "./notices";
+import { createSidebarDrawer } from "./sidebar/sidebarDrawer";
 import { setting } from "../shared/state/settings";
 import { startUserActivity } from "../shared/state/userActivity";
 import { responsive } from "../shared/tokens/responsive";
@@ -39,7 +40,7 @@ import { TitleBar } from "./titleBar/TitleBar";
 
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
-  workspaces: [{ id: "w1", name: "작업 1", folder: null, collapsed: false, tabs: [{ id: "t1", name: "에이전트 1", kind: "agent" }], active: "t1" }],
+  workspaces: [{ id: "w1", name: "홈", folder: null, collapsed: false, tabs: [{ id: "t1", name: "에이전트 1", kind: "agent" }], active: "t1" }],
   active: "w1",
 };
 
@@ -47,54 +48,9 @@ export function MainShell() {
   const [screen, setScreen] = createSignal<Screen>("session");
   const compact = window.matchMedia(responsive.compact);
   const [mobile, setMobile] = createSignal(compact.matches);
-  const [drawer, setDrawer] = createSignal(false);
-  const dismiss = () => setDrawer(() => false);
-  // The page behind goes inert once the drawer has slid open, and wakes once it has slid shut: flipping
-  // `inert` restyles the whole page, so it never lands in the frame a slide starts. Its focus leaves at once,
-  // as inert would take it (on a phone the keyboard goes down with the slide, not after it).
-  const [behind, setBehind] = createSignal(false);
-  let page!: HTMLDivElement;
-  createEffect(drawer, open => {
-    if (open && document.activeElement instanceof HTMLElement && page.contains(document.activeElement)) document.activeElement.blur();
-    let current = true;
-    const slides = document.getElementById("workspace-list")?.getAnimations() ?? [];
-    void Promise.allSettled(slides.map(slide => slide.finished)).then(() => { if (current) setBehind(() => open); });
-    return () => { current = false; };
-  });
-
-  // A finger holds the drawer, out of the chat page or back from the open drawer; `--pull` is how far, 0–1 of its width.
-  // It is written on the two things that move, never on a box above the page: a custom property inherits, so on an
-  // ancestor every move would restyle the whole conversation.
-  const [pulling, setPulling] = createSignal(false);
-  let shade: HTMLDivElement | undefined;
-  let moving: HTMLElement[] = [];
-  let drawerWidth = 0, pullStart = 0, pulled = 0;
-  const pullDrawer: HorizontalPull = {
-    move(offset) {
-      if (!pulling()) {
-        const list = document.getElementById("workspace-list");
-        drawerWidth = list?.offsetWidth || window.innerWidth;
-        pullStart = drawer() ? 1 : 0;
-        setPulling(() => true);
-        moving = list ? [list] : [];
-      }
-      pulled = Math.min(1, Math.max(0, pullStart + offset / drawerWidth));
-      for (const el of shade ? [...moving, shade] : moving) el.style.setProperty("--pull", String(pulled));
-    },
-    release(speed) {
-      if (!pulling()) return;
-      setPulling(() => false);
-      setDrawer(() => settlesOpen(pulled, speed));
-    },
-  };
-
-  // The closing drag starts on the shade or on blank drawer space; controls and rows with their own gestures keep the touch.
-  let closeDrag: ReturnType<typeof followHorizontalDrag> | undefined;
-  function beginCloseDrag(e: TouchEvent) {
-    closeDrag?.end(e);
-    const blank = !(e.target as Element).closest("button,input,textarea,[data-gesture]");
-    closeDrag = drawer() && mobile() && blank && e.touches.length === 1 ? followHorizontalDrag(e, -1, pullDrawer) : undefined;
-  }
+  const agents = createAgentTabs(w.presetKey);
+  const drawer = createSidebarDrawer(mobile);
+  const { dismiss } = drawer;
 
   onSettled(() => {
     const resize = () => {
@@ -148,6 +104,7 @@ export function MainShell() {
 
   function show(next: Layout, removed: string[]) {
     latest = next;
+    agents.sync(next.workspaces.flatMap(ws => ws.tabs.filter(t => tabs.kindOf(t) === "agent").map(t => t.id)));
     setLayout(() => next);
     const tab = tabs.current(next)?.tab?.id;
     for (const id of removed) {
@@ -163,11 +120,7 @@ export function MainShell() {
 
   function reportFailure(error: unknown) {
     if (error === "OFFLINE" || currentStatus().link !== "open") return;
-    const summary = error === "STALE" ? "다른 기기가 먼저 변경해 최신 워크스페이스를 다시 불러옵니다."
-      : error === "DENIED" ? "워크스페이스를 변경하려면 완전 권한이 필요합니다."
-      : error === "BUSY" ? "PC가 사용 중입니다. 잠시 후 다시 시도하세요."
-      : "워크스페이스를 읽거나 저장할 수 없습니다.";
-    postNotice({ slot: "global", id: "workspace", tone: error === "STALE" ? "info" : "error", summary });
+    postNotice(shellNotices.workspaceFailure(error));
   }
 
   async function refresh(version?: number) {
@@ -249,13 +202,7 @@ export function MainShell() {
   /** A project folder picked in a terminal's start screen: a new workspace on it, its first tab shown. */
   function openProject(path: string, name: string) {
     if (latest && latest.workspaces.length >= tabs.MAX_WORKSPACES) {
-      postNotice({
-        slot: "global",
-        id: "limit",
-        tone: "warn",
-        summary: `워크스페이스는 최대 ${tabs.MAX_WORKSPACES}개까지 열 수 있어요.`,
-        detail: "사용하지 않는 워크스페이스를 정리한 뒤 다시 시도하세요.",
-      });
+      postNotice(shellNotices.workspaceLimit(tabs.MAX_WORKSPACES));
       return;
     }
     const tab = tabs.newId();
@@ -276,13 +223,7 @@ export function MainShell() {
     const workspace = latest && tabs.ownerOf(latest, tab);
     if (!workspace) return;
     if (workspace.tabs.length >= tabs.MAX_TABS) {
-      postNotice({
-        slot: "global",
-        id: "limit",
-        tone: "warn",
-        summary: `탭은 워크스페이스당 최대 ${tabs.MAX_TABS}개까지 열 수 있어요.`,
-        detail: "다른 탭을 닫은 뒤 터미널을 다시 열어 주세요.",
-      });
+      postNotice(shellNotices.tabLimit(tabs.MAX_TABS));
       return;
     }
     const id = tabs.newId();
@@ -303,13 +244,7 @@ export function MainShell() {
   onSettled(() => offerInstall());
 
   function failed() {
-    postNotice({
-      slot: "global",
-      id: "import",
-      tone: "error",
-      summary: "문서를 가져올 수 없습니다.",
-      detail: "UTF-8 문서를 확인하세요. 한 번에 최대 32개, 합계 2 MiB까지 가능합니다.",
-    });
+    postNotice(shellNotices.importFailed());
   }
 
   function receive(files: [string, string][]) {
@@ -317,13 +252,7 @@ export function MainShell() {
     if (!files.length) return;
     w.importDocuments(files);
     setScreen(() => "bake");
-    postNotice({
-      slot: "global",
-      id: "import",
-      tone: "info",
-      summary: `${files.length}개 문서를 추가했습니다.`,
-      detail: "같은 이름은 번호로 구분합니다.",
-    });
+    postNotice(shellNotices.importSuccess(files.length));
   }
 
   let terminalBox!: HTMLDivElement;
@@ -359,12 +288,7 @@ export function MainShell() {
     document.documentElement.dataset.textSize = String(level);
   });
 
-  return <div class={css.layout} onKeyDown={e => {
-    if (drawer() && e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest("dialog,input,[role=menu]")) {
-      e.preventDefault();
-      dismiss();
-    }
-  }}
+  return <AgentTabs value={agents}><div class={css.layout} onKeyDown={drawer.keyDown}
     data-contrast={setting("appearance.highContrast") ? "yes" : undefined}
     data-reduce={setting("appearance.reduceMotion") ? "yes" : undefined}
     onDragOver={e => e.preventDefault()}
@@ -379,14 +303,14 @@ export function MainShell() {
         openRemote={openRemote}
       />
     </Show>
-    <div class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
-      onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
-      <Show when={mobile() && !drawer()}>
+    <div class={css.panes} data-drawer={drawer.open() ? "open" : undefined} data-pull={drawer.pulling() ? "" : undefined}
+      onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
+      <Show when={mobile() && !drawer.open()}>
         <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
           data-inset={screen() === "git" ? "" : undefined}
-          aria-controls="workspace-list" onClick={() => setDrawer(() => true)}><Menu /></button>
+          aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
       </Show>
-      <Show when={drawer() || pulling()}><div ref={el => { shade = el; el.style.setProperty("--pull", String(pulled)); }} class={css.shade} onClick={dismiss} /></Show>
+      <Show when={drawer.open() || drawer.pulling()}><div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} /></Show>
       <Show when={layout()}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
           dismissDrawer={mobile() ? dismiss : undefined}
@@ -397,11 +321,11 @@ export function MainShell() {
             </Show>
             <button type="button" aria-label="설정" data-tip="설정" onClick={() => { dismiss(); openSettings(); }}><Settings /></button>
           </> : undefined}
-          activity={activity()} answeredAt={answeredAt()} setError={text => postNotice({ slot: "global", id: "sidebar", tone: "error", summary: text })} /></Firewall>}
+          activity={activity()} answeredAt={answeredAt()} /></Firewall>}
       </Show>
-      <div ref={page} inert={behind()} class={css.scroll}>
-        <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
-          <SessionDrawer value={pullDrawer}><For each={opened()}>{tab => {
+      <div ref={drawer.pageRef} inert={drawer.behind()} class={css.scroll}>
+        <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
+          <For each={opened()}>{tab => {
             const folder = createMemo(() => folderOf(tab));
             const group = createMemo(() => groupOf(tab));
             const active = createMemo(() => screen() === "session" && tab === shownTab());
@@ -412,13 +336,13 @@ export function MainShell() {
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
-                  compact={mobile()} onStatus={() => {}} openProject={openProject}
+                  compact={mobile()} openProject={openProject}
                   command={commands()[tab] ?? null}
                   onCommandSent={() => setCommands(all => { const { [tab]: _, ...rest } = all; return rest; })} /></Firewall>
               </Show>
             </div>;
           }}
-          </For></SessionDrawer>
+          </For>
           <Show when={layout() && !shownTab()}>
             <div class={css.noTab}>
               <p>{picked()?.workspace.name}에 열린 탭이 없어요.</p>
@@ -426,7 +350,7 @@ export function MainShell() {
             </div>
           </Show>
         </div>
-        <div hidden={screen() !== "git"} class={css.sessionPane}>
+        <div hidden={screen() !== "git"} class={css.sessionPane} data-drawer-surface="">
           <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} /></Firewall>
         </div>
         <Show when={editing()}>
@@ -440,5 +364,5 @@ export function MainShell() {
     <FolderPicker />
     <Tooltip />
     <ContextMenu />
-  </div>;
+  </div></AgentTabs>;
 }

@@ -24,6 +24,7 @@ import { ActivityGroup, Message, type AnsweredStamp, type CopyItemState, type Tu
 import { PermissionDialog } from "./PermissionDialog";
 import { QuestionSheet } from "./QuestionSheet";
 import { groupEntries, type DisplayItem, type ToolFoldPrefs } from "./toolFormat";
+import { SessionHeading } from "../SessionHeading";
 import * as css from "./ChatView.css";
 
 const WARN_AFTER_MS = 5 * 60_000;
@@ -495,13 +496,12 @@ export function ChatView() {
 
   return <div class={css.chatPage} data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
-      <header class={css.bar}>
-        <strong data-tip={status()!.directory}>{status()!.title || agentName()}</strong>
-        <span>{agentName()}</span>
-        <Show when={status()!.address}>{address =>
-          <span data-tip={`${status()!.role} 역할 · 다른 에이전트가 부르는 주소`}>{status()!.role} · {address()}</span>}
+      <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"}>
+        <Show when={status()!.title}>{title =>
+          <strong data-tip={status()!.directory}>{title()}</strong>}
         </Show>
-      </header>
+        <span data-tip={status()!.directory}>{chat.label()}</span>
+      </SessionHeading>
     </Show>
     <div class={css.feed} ref={feed} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={content}>
       <For each={chat.turns()} keyed={turn => turn.id}>{(turn, index) =>

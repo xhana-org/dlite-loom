@@ -1,10 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { agentLabel, STANDALONE } from "../../shared/state/agentLabels.ts";
 import {
   addTab, addWorkspace, closeTab, closeWorkspace, current, MAX_TABS,
   moveTab, moveWorkspace,
   visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf,
 } from "./workspaces.ts";
+
+test("agent labels use node names and only append assigned addresses", () => {
+  const roles = [{ key: "custom-42", name: "도면 검토", models: [] }];
+  assert.equal(agentLabel(roles, STANDALONE), "단독 세션");
+  assert.equal(agentLabel(roles, "custom-42"), "도면 검토");
+  assert.equal(agentLabel(roles, "custom-42", "pear"), "도면 검토 · 🍐 pear");
+  assert.equal(agentLabel(roles, "custom-42", "pear", false), "도면 검토 · pear");
+  assert.equal(agentLabel([], "custom-42", "unknown"), "custom-42 · unknown");
+});
 
 const starter = {
   workspaces:[{ id:"w1", name:"작업 1", folder:null, collapsed:false, tabs:[{ id:"t1", name:"에이전트 1", kind:"agent" }], active:"t1" }],

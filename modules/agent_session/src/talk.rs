@@ -3,7 +3,7 @@
 //! one group; two worker seats get a number of turnarounds until a user writes to the group again.
 
 use crate::entry::{AgentEntry, Origin, Turn};
-use crate::saved::Meta;
+use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, RoleSeat, Wiring};
@@ -170,7 +170,7 @@ where
             if open.contains(&dir.path()) {
                 continue;
             }
-            let meta = std::fs::read(dir.path().join("meta.json")).ok().and_then(|b| serde_json::from_slice::<Meta>(&b).ok());
+            let meta = Saved::new(dir.path()).read_meta();
             if let (Some(seat), Some(tab)) = (meta.and_then(|m| m.seat).filter(|s| s.group == group), dir.file_name().to_str()) {
                 found.push(Found { tab: tab.to_owned(), seat });
             }

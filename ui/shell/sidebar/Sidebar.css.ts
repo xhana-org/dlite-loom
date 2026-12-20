@@ -414,34 +414,38 @@ export const swipeClip = style({
   flex: 1,
   minWidth: 0,
   alignSelf: "stretch",
-  containerType: "inline-size",
   overflow: "clip",
 });
 
 export const swipeTrack = style({
   display: "flex",
-  width: "max-content",
   minHeight: size[10],
-  transition: `transform ${motion.duration.base} ${motion.ease.out}`,
-  selectors: {
-    "&[data-open]": { transform: "translateX(calc(100cqi - 100%))" },
-    "&[data-swiping]": { transform: "translateX(var(--row-offset))", transition: "none" },
-  },
-  "@media": {
-    [responsive.reducedMotion]: { transition: "none" },
-  },
 });
 
 export const rowContent = style({
   display: "flex",
   alignItems: "center",
   gap: space[1],
-  width: "100cqi",
-  flexShrink: 0,
+  width: "100%",
+  minWidth: "100%",
+  overflow: "clip",
+  transition: `min-width ${motion.duration.base} ${motion.ease.out}`,
+  selectors: {
+    [`${swipeTrack}[data-open] > &`]: { minWidth: "calc(100% - var(--actions-width, 100%))" },
+    [`${swipeTrack}[data-swiping] > &`]: { minWidth: "calc(100% - var(--row-offset))", transition: "none" },
+  },
+  "@media": {
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+
+globalStyle(`${sidebar} ${swipeTrack}:is([data-open], [data-swiping]) ${rowContent} > :is(${icon}, ${countSlot}, ${workerLed})`, {
+  display: "none",
 });
 
 export const actions = style({
   display: "flex",
+  flexShrink: 0,
   alignItems: "center",
   gap: space[1],
   whiteSpace: "nowrap",

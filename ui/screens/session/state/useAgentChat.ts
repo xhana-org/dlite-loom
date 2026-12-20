@@ -4,7 +4,6 @@ import {
   answerQuestions,
   attachFile,
   cancelTurn,
-  onAgentChanged,
   modelKeys,
   openAgentLink,
   readAgent,
@@ -19,40 +18,18 @@ import {
   type Status,
   type Turn,
   type Waiting,
-  chatRoles,
-  type ChatRole,
 } from "../../../services/agents";
-import { can, currentStatus, watchRecord, watchStatus } from "../../../services/host";
-import { clearNotice, postNotice } from "../../../shared/interactions/notices";
+import { can, currentStatus } from "../../../services/host";
+import { clearNotice, postNotice, type NoticeInput } from "../../../shared/interactions/notices";
+import { sessionNotices } from "../notices";
 import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts";
 import { setting } from "../../../shared/state/settings";
 import { errors, type Reported } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
 import { EMPTY, keep, type Held } from "./chatHistory";
-import { seatRoles, STANDALONE } from "./newChat";
+import { STANDALONE } from "../../../shared/state/agentLabels";
+import { useAgentTabs } from "../../../shared/state/agentTabs";
 import { createPreviewTabs } from "./previewTabs";
-
-/** What the last start picked, for the next tab's start panel (persisted in localStorage). */
-const LAST_PICK_KEY = "loom.lastAgentPick";
-type SavedPick = { agent?: string; role?: string; picks?: Record<string, Record<string, OptionValue>> };
-function readLastPick(): SavedPick {
-  try {
-    const raw = localStorage.getItem(LAST_PICK_KEY);
-    return raw ? (JSON.parse(raw) as SavedPick) : {};
-  } catch {
-    return {};
-  }
-}
-const restoredPick = readLastPick();
-let lastAgent = typeof restoredPick.agent === "string" ? restoredPick.agent : "";
-let lastRole = typeof restoredPick.role === "string" ? restoredPick.role : STANDALONE;
-const lastPicks: Record<string, Record<string, OptionValue>> =
-  restoredPick.picks && typeof restoredPick.picks === "object" ? { ...restoredPick.picks } : {};
-function saveLastPick() {
-  try {
-    localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ agent: lastAgent, role: lastRole, picks: lastPicks }));
-  } catch {}
-}
 
 export interface AgentChatOptions {
   tab: () => string;
@@ -99,13 +76,13 @@ export function useAgentChat(options: AgentChatOptions) {
   const [loaded, setLoaded] = createSignal(false);
   const [unsent, setUnsent] = createSignal<Waiting[]>([]);
 
-  function reportError(summary: string, detail?: string, reason?: unknown) {
+  function reportNotice(notice: NoticeInput, reason?: unknown) {
     if (reason === "OFFLINE" || currentStatus().link !== "open") return;
-    if (!summary) {
-      clearNotice("global", undefined, "agent-action");
-      return;
-    }
-    postNotice({ slot: "global", id: "agent-action", tone: "error", summary, detail });
+    postNotice(notice);
+  }
+
+  function clearAgentNotice() {
+    clearNotice("global", undefined, "agent-action");
   }
   let unsentSeq: number | undefined;
   const [now, setNow] = createSignal(Date.now());
@@ -122,8 +99,10 @@ export function useAgentChat(options: AgentChatOptions) {
 
   // The start panel's picks.
   const [starting, setStarting] = createSignal(false);
-  const [agentKey, setAgentKey] = createSignal(lastAgent);
-  const [role, setRole] = createSignal(lastRole);
+  const tabs = useAgentTabs();
+  const [agentKey, setAgentKey] = createSignal(tabs.lastAgent());
+  const role = () => tabs.role(options.tab());
+  const roles = tabs.roles;
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
 
   const [focusSeq, setFocusSeq] = createSignal(0);
@@ -132,7 +111,6 @@ export function useAgentChat(options: AgentChatOptions) {
   const requestFocus = () => setFocusSeq(n => n + 1);
   let draftCounter = 0;
 
-  const [roles, setRoles] = createSignal<ChatRole[]>([]);
   const agents = () => registry()?.agents ?? [];
   const agent = createMemo(() => agents().find(a => a.key === agentKey()) ?? agents().find(a => a.installed) ?? agents()[0],
     { name: "useAgentChat.agent" });
@@ -205,7 +183,7 @@ export function useAgentChat(options: AgentChatOptions) {
       } while (again && !disposed);
       setLoaded(() => true);
     } catch (e) {
-      reportError("에이전트 세션을 읽지 못했습니다.", undefined, e);
+      reportNotice(sessionNotices.agentReadFailed(), e);
     } finally {
       reading = false;
     }
@@ -213,19 +191,19 @@ export function useAgentChat(options: AgentChatOptions) {
 
   /** Opens the tab's session: a saved one comes back (and its agent resumes); none shows the start panel. */
   async function connect() {
-    await ensureRegistry().catch(e => reportError("에이전트 목록을 읽지 못했습니다.", undefined, e));
+    await ensureRegistry().catch(e => reportNotice(sessionNotices.agentRegistryFailed(), e));
     if (can("manage")) await resumeAgent(options.tab()).catch(() => {});
     await read();
   }
 
   /** Reconnects an agent whose process ended. */
   async function reconnect() {
-    reportError("");
+    clearAgentNotice();
     await refreshRegistry().catch(() => {});
     try {
       await resumeAgent(options.tab());
     } catch (e) {
-      reportError(errors[String(e)] ?? "에이전트에 다시 연결하지 못했습니다.", undefined, e);
+      reportNotice(sessionNotices.agentReconnectFailed(e), e);
     }
     void read();
   }
@@ -237,19 +215,16 @@ export function useAgentChat(options: AgentChatOptions) {
     const picked = agent();
     if (!picked || starting() || !can("manage")) return;
     setStarting(() => true);
-    reportError("");
+    clearAgentNotice();
     try {
       const chosen = picks();
       const settings = Object.entries(chosen).map(([option, value]) => ({ option, value }));
       const seat = role() === STANDALONE ? null : { preset: options.presetKey(), role: role(), group: options.group() };
       await startAgent(options.tab(), picked.key, options.directory(), settings, seat);
-      lastAgent = picked.key;
-      lastPicks[picked.key] = chosen;
-      lastRole = role();
-      saveLastPick();
+      tabs.started(options.tab(), picked.key, seat?.role ?? STANDALONE, chosen);
       void read();
     } catch (e) {
-      reportError(errors[String(e)] ?? "에이전트를 시작하지 못했습니다.", undefined, e);
+      reportNotice(sessionNotices.agentStartFailed(e), e);
     } finally {
       setStarting(() => false);
       if (options.active()) requestFocus();
@@ -264,7 +239,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
   /** A role picks its first model, as the project's model node set it. */
   function pickRole(key: string) {
-    setRole(() => key);
+    tabs.pick(options.tab(), key);
     const first = roles().find(r => r.key === key)?.models[0];
     if (!first) return;
     void modelKeys([first.key]).then(([k]) => {
@@ -281,17 +256,17 @@ export function useAgentChat(options: AgentChatOptions) {
       setChatScrollSeq(n => n + 1);
       return true;
     } catch (e) {
-      reportError(errors[String(e)] ?? "메시지를 보내지 못했습니다.", undefined, e);
+      reportNotice(sessionNotices.agentSendFailed(e), e);
       return false;
     }
   }
 
   function cancel() {
-    void cancelTurn(options.tab()).catch(e => reportError("중단을 요청하지 못했습니다.", undefined, e));
+    void cancelTurn(options.tab()).catch(e => reportNotice(sessionNotices.agentCancelFailed(), e));
   }
 
   function answer(request: number, choice: string | null) {
-    void answerPermission(options.tab(), request, choice).catch(e => reportError("답을 보내지 못했습니다.", undefined, e));
+    void answerPermission(options.tab(), request, choice).catch(e => reportNotice(sessionNotices.agentAnswerFailed(), e));
   }
 
   /** The sheet over the conversation: a permission request first (the agent is stopped on it),
@@ -315,7 +290,7 @@ export function useAgentChat(options: AgentChatOptions) {
       void read();
       return true;
     } catch (e) {
-      reportError(errors[String(e)] ?? "답을 보내지 못했습니다.", undefined, e);
+      reportNotice(sessionNotices.agentAnswerFailed(e), e);
       return false;
     }
   }
@@ -335,13 +310,13 @@ export function useAgentChat(options: AgentChatOptions) {
   async function attach(name: string, data: string): Promise<string | null> {
     const directory = options.directory();
     if (!directory) {
-      reportError(errors.FOLDER!);
+      reportNotice(sessionNotices.agentAttachNeedsFolder());
       return null;
     }
     try {
       return await attachFile(directory, name, data);
     } catch (e) {
-      reportError(errors[String(e)] ?? errors.attach!, undefined, e);
+      reportNotice(sessionNotices.agentAttachFailed(e), e);
       return null;
     }
   }
@@ -354,7 +329,7 @@ export function useAgentChat(options: AgentChatOptions) {
     try {
       await previews.go(target, { browser: setting("links.webInBrowser") !== flip });
     } catch (e) {
-      reportError(errors[String(e)] ?? errors.link!, target, e);
+      reportNotice(sessionNotices.agentLinkFailed(e, target), e);
     } finally {
       openingLink = false;
     }
@@ -378,41 +353,19 @@ export function useAgentChat(options: AgentChatOptions) {
     requestAnimationFrame(requestFocus);
   });
 
-  // The roles to take a seat as come from the loom's last save that passed, which is what a seat follows;
-  // each save may change them. Read only while the start panel shows, the one place they are picked: every loom
-  // save would otherwise have each open tab read them again.
-  const rolesFor = createMemo(() => preparing() && options.active() ? options.presetKey() : null, { name: "useAgentChat.rolesFor" });
-  createEffect(rolesFor, key => {
-    if (key === null) return;
-    let live = true;
-    const read = () => chatRoles(key).then(next => { if (live) setRoles(() => seatRoles(next)); }, () => {});
-    const stop = watchRecord("presets-changed", read);
-    void read();
-    return () => { live = false; stop(); };
-  });
-
   onSettled(() => {
-    setPicks(() => ({ ...lastPicks[lastAgent] }));
-    const stopChanged = onAgentChanged(tab => {
-      if (tab === options.tab()) void read();
-    });
-    // Back from offline: read what was missed.
-    let link = "";
-    const stopLink = watchStatus(next => {
-      const was = link;
-      link = next.link;
-      if (next.link === "open" && was && was !== "open" && !disposed) void read();
-    });
+    setPicks(tabs.lastPicks);
+    const stopChanged = tabs.subscribe(options.tab(), read);
     void connect();
     return () => {
       disposed = true;
-      stopLink();
-      void stopChanged.then(stop => stop(), () => {});
+      stopChanged();
     };
   });
 
   return {
     tab: options.tab,
+    label: () => tabs.label(options.tab()),
     directory: options.directory,
     active: options.active,
     anchor: options.anchor,
@@ -426,7 +379,7 @@ export function useAgentChat(options: AgentChatOptions) {
     centered,
     running,
     now,
-    setError: (message: string) => reportError(message),
+    setError: (message: string) => message ? reportNotice(sessionNotices.agentMessage(message)) : clearAgentNotice(),
     unsent,
     dismissUnsent: () => setUnsent(items => items.slice(1)),
 
@@ -460,7 +413,7 @@ export function useAgentChat(options: AgentChatOptions) {
       try {
         await toggleResetAlert(at_s);
       } catch (e) {
-        reportError("리셋 알림을 예약하지 못했습니다.", undefined, e);
+        reportNotice(sessionNotices.agentResetAlertFailed(), e);
       }
     },
     scheduleAutoRetry: async (at_s: number) => {
@@ -468,7 +421,7 @@ export function useAgentChat(options: AgentChatOptions) {
         await scheduleRetry(options.tab(), at_s);
         void read();
       } catch (e) {
-        reportError("자동 재개 예약을 설정하지 못했습니다.", undefined, e);
+        reportNotice(sessionNotices.agentAutoRetryFailed(), e);
       }
     },
     attach,

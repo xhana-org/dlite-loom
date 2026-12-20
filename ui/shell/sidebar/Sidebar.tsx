@@ -1,3 +1,4 @@
+import { useAgentTabs } from "../../shared/state/agentTabs";
 import { followHorizontalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
 import { can } from "../../services/host";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
@@ -5,6 +6,8 @@ import type { JSX } from "@solidjs/web";
 import { pickWorkspaceFolder } from "../../shared/components/FolderPicker";
 import type { Layout } from "../../services/workspaces";
 import { openMenu } from "../../shared/interactions/contextMenu";
+import { postNotice } from "../../shared/interactions/notices";
+import { shellNotices } from "../notices";
 import { dragSource, dropZone, type DragItem } from "../../shared/interactions/drag";
 import { buildSidebarMenu, buildTabMenu, buildWorkspaceMenu, type SidebarMenuHandlers } from "../../shared/interactions/menus";
 import * as ops from "./workspaces";
@@ -65,8 +68,8 @@ export function Sidebar(props:{
   activity:Record<string, ops.TabActivity>;
   /** Last response timestamps (epoch ms) by tab id. */
   answeredAt:Record<string, number>;
-  setError:(text:string)=>void;
 }) {
+  const agents = useAgentTabs();
   const [clock, setClock] = createSignal(Date.now());
   createEffect(() => Object.keys(props.answeredAt).length > 0, hasAny => {
     if (!hasAny) return;
@@ -84,7 +87,7 @@ export function Sidebar(props:{
   }
   async function pick() {
     try { return await pickWorkspaceFolder(); }
-    catch { props.setError("폴더를 고르지 못했습니다."); return null; }
+    catch { postNotice(shellNotices.folderPickFailed()); return null; }
   }
   const handlers:SidebarMenuHandlers = {
     async addWorkspace(withFolder) {
@@ -137,16 +140,18 @@ export function Sidebar(props:{
     swipe = followHorizontalDrag(e, open ? 1 : -1, {
       move(offset) {
         if (!width) {
-          width = actions.getBoundingClientRect().width;
+          const bounds = actions.getBoundingClientRect();
+          width = bounds.width;
           if (!width) return;
           // Catch the current position even during a settling transition.
-          origin = track.parentElement!.getBoundingClientRect().left - track.getBoundingClientRect().left;
+          origin = track.getBoundingClientRect().right - bounds.left;
+          track.style.setProperty("--actions-width", `${width}px`);
           if (!open) setRevealed(() => null);
           handled = true;
           track.dataset.swiping = "";
         }
         distance = Math.max(0, Math.min(width, origin - offset));
-        track.style.setProperty("--row-offset", `${-distance}px`);
+        track.style.setProperty("--row-offset", `${distance}px`);
       },
       release(speed) {
         delete track.dataset.swiping;
@@ -244,7 +249,7 @@ export function Sidebar(props:{
       <Show when={headerNav()} fallback={<h2>Workspace</h2>}>
         {nav => nav()}
       </Show>
-      <button class={css.icon} data-tip="폴더로 새 워크스페이스" aria-label="새 워크스페이스"
+      <button class={css.icon} data-tip="새 워크스페이스" aria-label="새 워크스페이스"
         disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><FolderPlus/></button>
     </header>
@@ -278,6 +283,7 @@ export function Sidebar(props:{
                 const children = () => row().children;
                 const shown = () => w().id === props.layout.active && w().active === t().id;
                 const terminal = () => ops.kindOf(t()) === "terminal";
+                const tabLabel = () => terminal() ? t().name : agents.label(t().id, { showEmoji: false });
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);
                 const open = () => revealed() === t().id;
                 let track!: HTMLDivElement, actions!: HTMLDivElement;
@@ -305,7 +311,7 @@ export function Sidebar(props:{
                       <div class={css.rowContent}>
                         <Show when={children().length}>
                           <button class={css.fold} aria-expanded={t().folded ? "false" : "true"}
-                            aria-label={t().name + (t().folded ? " 워커 펼치기" : " 워커 접기")}
+                            aria-label={tabLabel() + (t().folded ? " 워커 펼치기" : " 워커 접기")}
                             onClick={e => {
                               e.stopPropagation();
                               setRevealed(() => null);
@@ -315,7 +321,7 @@ export function Sidebar(props:{
                         <span class={css.glyph} aria-hidden="true">
                           <Show when={!t().parent} fallback={<Bot/>}><Show when={terminal()} fallback={<MessagesSquare/>}><SquareTerminal/></Show></Show>
                         </span>
-                        <button class={css.label} aria-current={shown() ? "true" : undefined}>{t().name}</button>
+                        <button class={css.label} aria-current={shown() ? "true" : undefined}>{tabLabel()}</button>
                         <Dot state={t().folded ? ops.strongest([props.activity[t().id], ...children().map(child => props.activity[child.id])]) : props.activity[t().id]}/>
                         <Show when={!t().parent} fallback={<span class={css.workerLed} data-age={ledAge(t().id)} aria-hidden="true"/>}>
                           <Show when={shown() && props.dismissDrawer}>
@@ -328,7 +334,7 @@ export function Sidebar(props:{
                                 <span class={css.count} aria-label={`워커 ${children().length}개`}>{children().length}</span>
                               </span>
                             </Show>
-                            <button class={css.icon} aria-label={t().name + "에 워커 추가"} data-tip="하위 워커 에이전트 추가"
+                            <button class={css.icon} aria-label={tabLabel() + "에 워커 추가"} data-tip="하위 워커 에이전트 추가"
                               disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
                               onClick={e => {
                                 e.stopPropagation();
@@ -339,10 +345,10 @@ export function Sidebar(props:{
                       </div>
                       <div ref={actions} class={css.actions} inert={!open()}>
                         <Show when={can("manage")}>
-                          <button class={css.close} aria-label={t().name + (terminal() ? " 닫기 (셸 종료)" : " 닫기")}
+                          <button class={css.close} aria-label={tabLabel() + (terminal() ? " 닫기 (셸 종료)" : " 닫기")}
                             onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.closeTab(t().id); }}>닫기</button>
                           <Show when={!terminal()}>
-                            <button class={css.remove} aria-label={t().name + " 세션 삭제"}
+                            <button class={css.remove} aria-label={tabLabel() + " 세션 삭제"}
                               onClick={e => { e.stopPropagation(); setRevealed(() => null); handlers.deleteTab(t().id); }}>삭제</button>
                           </Show>
                         </Show>

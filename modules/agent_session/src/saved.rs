@@ -63,13 +63,17 @@ impl Saved {
         self.dir.join(name)
     }
 
+    pub fn read_meta(&self) -> Option<Meta> {
+        serde_json::from_slice(&std::fs::read(self.file("meta.json")).ok()?).ok()
+    }
+
     /// The session saved in `dir`, its frozen turns in order, or None when there is none or its
     /// meta cannot be read. Repairs what a crash left: a torn or unreadable line is dropped, a turn
     /// written twice is kept once, and a turn left in progress becomes a frozen turn marked cut
     /// off, unless it was already frozen.
     pub fn restore(dir: &Path) -> Option<(Saved, Meta, Vec<Turn>)> {
         let mut saved = Saved::new(dir.to_path_buf());
-        let mut meta: Meta = serde_json::from_slice(&std::fs::read(saved.file("meta.json")).ok()?).ok()?;
+        let mut meta = saved.read_meta()?;
         meta.session = meta.session.filter(|id| valid_external_id(id));
 
         let text = std::fs::read(saved.file("turns.jsonl")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();

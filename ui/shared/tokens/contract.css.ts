@@ -46,6 +46,8 @@ export const vars = createThemeContract({
     raised: null,
     selected: null,
     danger: null,
+    connected: null,
+    disconnected: null,
     mint: null,
     gold: null,
     violet: null,

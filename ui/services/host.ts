@@ -57,6 +57,8 @@ const RELOAD_KEY = "loom.reloadedFor";
 const RANK: Record<Scope,number> = { view:0, manage:1 };
 
 let status: Status = { link:"connecting", principal:{ kind:"anonymous" }, versions:null, problem:null };
+const [hostStatus, setHostStatus] = createSignal(status);
+export { hostStatus };
 const watchers = new Set<(status:Status)=>void>();
 const events = new Map<string, Set<(data:unknown)=>void>>();
 const pending = new Map<number, { resolve:(value:unknown)=>void; reject:(reason:unknown)=>void }>();
@@ -74,6 +76,7 @@ const [principal, setPrincipal] = createSignal<Principal>({ kind:"anonymous" });
 
 function set(next: Partial<Status>) {
   status = { ...status, ...next };
+  setHostStatus(() => status);
   if (next.principal) setPrincipal(() => status.principal);
   for (const watch of watchers) watch(status);
 }

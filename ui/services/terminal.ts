@@ -6,6 +6,7 @@ import { call, listen } from "./host";
 export type Run = { text:string; width:number; fg:string; bg:string; style:number; link:string|null };
 export type Row = { runs:Run[]; wrap:boolean };
 export type Frame = {
+  directory:string;
   /** Session line number of rows[0]; keeps counting as the scrollback drops old rows. */
   first:number;
   /** The shell shows its prompt with nothing typed (OSC 133). */

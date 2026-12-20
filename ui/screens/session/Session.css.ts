@@ -1,5 +1,4 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { responsive } from "../../shared/tokens/responsive";
 import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
@@ -20,35 +19,10 @@ export const session = style({
   padding: `0 clamp(${space[3.5]}, 3vw, ${space[14]})`,
 });
 
-export const header = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[3],
-  flexWrap: "wrap",
-  paddingBlock: space[3.5],
-  "@media": {
-    [responsive.compact]: {
-      position: "absolute",
-      insetInline: 0,
-      top: 0,
-      zIndex: zIndex.above,
-      border: 0,
-      pointerEvents: "none",
-      padding: 0,
-    },
-  },
-  color: color.textMuted,
-  fontSize: font.size.xs,
-});
-globalStyle(header + " strong", { color: color.text, fontSize: font.size.sm });
-globalStyle(header + " [data-live=yes]", { color: color.accent });
-globalStyle(header + " > button", { pointerEvents: "auto" });
-
 export const output = style({
   position: "relative",
   flex: 1,
   minHeight: 0,
-  marginTop: space[3],
   overflow: "clip",
 });
 

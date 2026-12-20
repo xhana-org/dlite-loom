@@ -1,9 +1,11 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import { watchDropZone, type Point } from "../../services/external";
 import { Firewall } from "../../shared/components/Firewall";
+import { postNotice } from "../../shared/interactions/notices";
 import { ChatView } from "./chat/ChatView";
 import { PreviewSplit } from "./preview/PreviewSplit";
 import type { Reported } from "./labels";
+import { sessionNotices } from "./notices";
 import { AgentContext } from "./state/agentContext";
 import { useAgentChat } from "./state/useAgentChat";
 import * as css from "./AgentSession.css";
@@ -56,7 +58,7 @@ export function AgentSession(props: {
       setDropping(() => false);
       if (paths.length && over(p)) chat.dropFiles(paths);
     },
-  }, () => chat.setError("파일 끌어놓기를 연결하지 못했습니다.")));
+  }, () => postNotice(sessionNotices.dropZoneFailed("agent"))));
 
   return <AgentContext value={chat}><PreviewSplit compact={props.compact} previews={chat.previews} home={props.directory} session={props.tab} active={props.active} onAddWorkspace={props.openProject}>
     <section ref={root} class={css.session} aria-label="에이전트">

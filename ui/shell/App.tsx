@@ -1,8 +1,9 @@
-import { createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
-import logo from "../shared/dlite-loom.png";
+import { createEffect, createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { PrismLoader } from "../shared/components/PrismLoader";
+import { PullRefresh } from "../shared/components/PullRefresh";
+import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { themeClass } from "../shared/tokens/theme.css";
-import { currentStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
+import { currentStatus, hostStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
 import { Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
@@ -15,9 +16,6 @@ const MainShell = lazy(() => Promise.all([import("./MainShell"), startSettings()
 /** Brief drops reconnect silently without flashing an overlay. */
 const RECONNECT_OVERLAY_DELAY_MS = 600;
 
-// The connection state lives outside any component: the host reports it from its own callbacks,
-// and a component may not write signals while it is being created.
-const [status, setStatus] = createSignal(currentStatus());
 /** Signed in at least once since the last pairing; the workspace then stays up across drops. */
 const [entered, setEntered] = createSignal(false);
 /** True once an in-session disconnect lasts longer than the silent grace window. */
@@ -25,7 +23,6 @@ const [reconnecting, setReconnecting] = createSignal(false);
 let reconnectTimer: number | undefined;
 
 watchStatus((next) => {
-  setStatus(() => next);
   if (next.link === "open") setEntered(() => true);
   if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
 
@@ -51,24 +48,38 @@ function needLinkText(problem: Status["problem"]): string | null {
   }
 }
 
-function Splash(props: { onRetry?: () => void }) {
+function Splash(props: { caption?: string; onRetry?: () => void }) {
   return (
-    <div class={css.splash} role="status" aria-label="불러오는 중" onClick={() => props.onRetry?.()}>
-      <span class={css.logoMark} aria-hidden="true">
-        <img class={css.logoBase} src={logo} alt="" draggable={false} />
-        <span class={css.logoGlow} />
-      </span>
+    <div class={css.splash} role="status" aria-label={props.caption ?? "불러오는 중"} onClick={() => props.onRetry?.()}>
+      <div class={css.splashCenter}>
+        <span class={css.logoMark} aria-hidden="true">
+          <span class={css.logoGlow} />
+        </span>
+        <Show when={props.caption}>
+          {text => <p class={css.splashCaption}>{text()}</p>}
+        </Show>
+      </div>
     </div>
   );
 }
 
 export function App() {
-  const link = () => status().link;
-  const needLink = () => link() === "offline" ? needLinkText(status().problem) : null;
+  let rootEl: HTMLElement | undefined;
+  const link = () => hostStatus().link;
+  const needLink = () => link() === "offline" ? needLinkText(hostStatus().problem) : null;
+  const offlineRetryable = () => link() === "offline" && !needLink();
   const retryIfEasy = () => { if (viaEasy && link() === "offline") retryNow(); };
 
+  // When offline (before or after entering), pulling down from the top retries the host connection.
+  createEffect(offlineRetryable, (active) => {
+    if (!active) return;
+    const unregister = registerPullRefresh(() => retryNow());
+    if (!entered()) peekPullRefresh();
+    return unregister;
+  });
+
   return (
-    <main class={css.root}>
+    <main ref={el => { rootEl = el; }} class={css.root}>
       <Switch>
         <Match when={entered()}>
           <Loading fallback={<Splash />}>
@@ -85,7 +96,7 @@ export function App() {
           <NeedLink message={message()}/>}
         </Match>
         <Match when={true}>
-          <Splash onRetry={retryIfEasy} />
+          <Splash caption={link() === "offline" ? "연결에 실패했어요" : undefined} onRetry={retryIfEasy} />
         </Match>
       </Switch>
       <Show when={reconnecting()}>
@@ -98,6 +109,7 @@ export function App() {
           데스크톱 앱과 버전이 달라요. 업데이트 후 다시 열어 주세요.
         </div>
       </Show>
+      <PullRefresh surface={() => rootEl} />
     </main>
   );
 }

@@ -245,7 +245,7 @@ export const SIDEBAR_ITEM_SPECS: Record<
   (ctx: SidebarMenuContext) => ContextMenuEntry | null
 > = {
   "add-workspace-folder": ({ canAdd, handlers }) =>
-    !canAdd ? null : { id: "add-workspace-folder", label: "폴더로 새 워크스페이스…", run: () => handlers.addWorkspace(true) },
+    !canAdd ? null : { id: "add-workspace-folder", label: "새 워크스페이스", run: () => handlers.addWorkspace(true) },
   "add-workspace-blank": ({ canAdd, handlers }) =>
     !canAdd ? null : { id: "add-workspace-blank", label: "빈 워크스페이스(홈 폴더)", run: () => handlers.addWorkspace(false) },
 };

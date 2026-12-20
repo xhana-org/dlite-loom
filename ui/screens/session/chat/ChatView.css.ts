@@ -81,19 +81,6 @@ globalStyle(`${status} [data-active=yes]::before`, {
   boxShadow: `0 0 0 ${space[1]} ${tint(color.accent, 12)}`,
 });
 
-/** The session's title and agent. */
-export const bar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[2],
-  width: `min(100%, ${container["4xl"]})`,
-  margin: "0 auto",
-  paddingBlock: space[2],
-  fontSize: font.size.xs,
-  color: color.textMuted,
-  minWidth: 0,
-});
-globalStyle(`${bar} strong`, { color: color.text, fontSize: font.size.sm, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 /** One turn: a prompt and everything the agent did for it. */
 export const turn = style({ position: "relative", zIndex: 0, display: "flow-root" });
 

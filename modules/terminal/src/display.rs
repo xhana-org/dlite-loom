@@ -52,6 +52,7 @@ pub struct Row {
 /// The screen and its scrollback at one moment.
 #[derive(Serialize, Clone, PartialEq)]
 pub struct Frame {
+    pub(super) directory: String,
     #[serde(skip)]
     history: usize,
     /// Session-wide number of `rows[0]`. Once the scrollback is full, every scroll drops its
@@ -188,6 +189,7 @@ impl Frame {
         let moved = previous.map_or(0, |p| scrolled(&p.rows, p.history, &rows, history));
         let first = previous.map_or(0, |p| p.first + moved);
         Self {
+            directory: directory.path.clone(),
             history,
             first,
             shell_prompt: false,

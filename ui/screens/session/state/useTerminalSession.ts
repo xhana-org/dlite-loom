@@ -13,7 +13,7 @@ import {
 } from "../../../services/terminal";
 import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { setting } from "../../../shared/state/settings";
-import { errors } from "../labels";
+import { sessionNotices } from "../notices";
 import { inputQueue } from "./inputQueue";
 import { createPreviewTabs } from "./previewTabs";
 
@@ -30,8 +30,6 @@ export interface TerminalSessionOptions {
   tab: () => string;
   directory: () => string | null;
   active: () => boolean;
-  compact: () => boolean;
-  onStatus: (status: string) => void;
   anchor: () => HTMLElement;
   /** A command to type once the shell first shows its prompt (an adapter install). */
   command?: () => string | null;
@@ -44,13 +42,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
 
   const [terminalFrame, setTerminalFrame] = createSignal<Frame>();
   const [live, setLive] = createSignal(false);
-  const [status, setStatus] = createSignal("연결 중");
   const [size, setSize] = createSignal({ cols: FALLBACK_COLUMNS, rows: setting("terminal.rows") });
-
-  function reportActionError(summary: string, detail?: string) {
-    if (!summary) return;
-    postNotice({ slot: "global", id: "terminal-action", tone: "error", summary, detail });
-  }
   /** Columns that fit the view's width, once it has been measured. */
   let fitted: number | null = null;
   const [focusSeq, setFocusSeq] = createSignal(0);
@@ -98,15 +90,14 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   }, e => {
     if (typeof input === "object" && "Wheel" in input) return false;
     if (e === "OFFLINE" || currentStatus().link !== "open") return false;
-    const message = errors[String(e)] ?? "입력을 전달하지 못했습니다.";
-    reportActionError(message);
+    postNotice(sessionNotices.terminalInputFailed(e));
     return false;
   }));
 
   function write(input: Input) {
     if (!live()) return Promise.resolve(false);
     if (pending >= 64) {
-      reportActionError(errors.busy!);
+      postNotice(sessionNotices.terminalQueueFull());
       return Promise.resolve(false);
     }
     pending++;
@@ -120,7 +111,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     try {
       if (!(await previews.go(target, { browser: setting("links.webInBrowser") !== flip }))) requestFocus();
     } catch (reason) {
-      reportActionError(errors[String(reason)] ?? errors.link!, target);
+      postNotice(sessionNotices.terminalLinkFailed(reason, target));
     } finally {
       openingLink = false;
     }
@@ -132,7 +123,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       const text = await dropText(paths);
       if (live()) void write({ Paste: text });
     } catch (e) {
-      reportActionError(errors[String(e)] ?? errors.drop!);
+      postNotice(sessionNotices.terminalDropFailed(e));
       return;
     }
     requestFocus();
@@ -154,20 +145,10 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   function fail(reason?: unknown) {
     setLive(() => false);
     if (reason === "OFFLINE" || currentStatus().link !== "open") {
-      setStatus(() => "연결 중");
       clearNotice("terminal", options.tab(), "shell");
       return;
     }
-    setStatus(() => "연결 실패");
-    postNotice({
-      slot: "terminal",
-      scope: options.tab(),
-      id: "shell",
-      tone: "error",
-      summary: "로컬 셸에 연결하지 못했습니다.",
-      detail: typeof reason === "string" && reason ? reason : undefined,
-      action: { label: "다시 연결", run: () => void connect() },
-    });
+    postNotice(sessionNotices.terminalShellFailed(options.tab(), reason, () => void connect()));
   }
 
   function isSelectingOutput(): boolean {
@@ -208,15 +189,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
           runCommand(next);
           if (next.ended) {
             setLive(() => false);
-            setStatus(() => "종료됨");
-            postNotice({
-              slot: "terminal",
-              scope: options.tab(),
-              id: "shell",
-              tone: "info",
-              summary: "셸이 종료되었습니다.",
-              action: { label: "다시 연결", run: () => void connect() },
-            });
+            postNotice(sessionNotices.terminalShellEnded(options.tab(), () => void connect()));
             return;
           }
         }
@@ -243,7 +216,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
 
   async function connect() {
     clearNotice("terminal", options.tab(), "shell");
-    setStatus(() => "연결 중");
     try {
       const nextSize = { cols: fitted ?? size().cols, rows: setting("terminal.rows") };
       setSize(() => nextSize);
@@ -252,7 +224,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       if (can("manage")) await start(options.tab(), nextSize, options.directory());
       if (disposed) return;
       setLive(() => true);
-      setStatus(() => "연결됨");
       requestAnimationFrame(requestFocus);
       resting = false;
       void poll();
@@ -271,10 +242,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     if (!active) return;
     wake(true);
     if (live()) requestAnimationFrame(requestFocus);
-  });
-
-  createEffect(() => options.active() && options.compact() ? status() : null, value => {
-    if (value !== null) options.onStatus(value);
   });
 
   onSettled(() => {
@@ -303,15 +270,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   return {
     tab: options.tab,
     active: options.active,
-    compact: options.compact,
     fitColumns,
     ctrlMod,
     toggleCtrl: () => setCtrlMod(v => !v),
     clearCtrl: () => setCtrlMod(() => false),
     terminalFrame,
     live,
-    status,
-    setError: (message: string) => reportActionError(message),
     previews,
     size,
     pending: () => pending,

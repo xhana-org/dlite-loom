@@ -12,7 +12,7 @@ import * as css from "./SkillBake.css";
 function Board(props: { edit: (id: string) => void }) {
   const split = createDivider(true);
   return <div class={css.board}>
-    <section class={css.graph} data-raw-controls=""><Firewall label="그래프"><Graph edit={props.edit} /></Firewall></section>
+    <section class={css.graph} data-gesture="" data-raw-controls=""><Firewall label="그래프"><Graph edit={props.edit} /></Firewall></section>
     <Divider control={split} />
     <aside ref={el => split.reads(el)} class={css.side} inert={!!split.edge()} aria-label="속성 패널">
       <div class={css.sideScroll}>
@@ -33,7 +33,7 @@ export function SkillBake() {
       paper?.focus({ preventScroll: true });
     });
   }
-  return <div class={css.screen} inert={w.state.opening}>
+  return <div class={css.screen} data-drawer-surface="" inert={w.state.opening}>
     <Show when={w.state.generation + 1} keyed>{(_generation) =>
       <div ref={studio} class={css.studio} inert={!can("manage")}>
         <Board edit={editDocument} />

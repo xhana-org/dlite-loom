@@ -1,6 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { followHorizontalDrag, settlesOpen } from "./horizontalPull.ts";
+import { canPullFrom, followHorizontalDrag, settlesOpen } from "./horizontalPull.ts";
+
+test("a nested gesture surface owns the touch up to its own boundary", t => {
+  class Node {
+    constructor(selector) { this.selector = selector; }
+    matches(selectors) { return selectors.split(",").includes(this.selector); }
+  }
+  let selected = false;
+  Object.assign(globalThis, {
+    Element: Node, HTMLElement: Node,
+    getComputedStyle: node => node,
+    window: { getSelection: () => ({ isCollapsed: !selected }) },
+  });
+  t.after(() => {
+    for (const key of ["Element", "HTMLElement", "getComputedStyle", "window"]) delete globalThis[key];
+  });
+  const screen = new Node(), pane = new Node("[data-gesture]");
+  const touch = (...path) => ({ touches: [{}], composedPath: () => path });
+  const inside = touch(new Node(), pane, screen);
+  assert.equal(canPullFrom(inside, screen), false);
+  assert.equal(canPullFrom(inside, pane), true);
+  assert.equal(canPullFrom(touch(new Node()), screen), false);
+  for (const selector of ["dialog", "[role=dialog]", "button", "textarea", "canvas"]) {
+    assert.equal(canPullFrom(touch(new Node(), new Node(selector), screen), screen), false);
+  }
+  const scroll = Object.assign(new Node(), { scrollWidth: 400, clientWidth: 300, overflowX: "auto" });
+  const content = touch(scroll, screen);
+  assert.equal(canPullFrom(content, screen), false);
+  scroll.overflowX = "hidden";
+  assert.equal(canPullFrom(content, screen), true);
+  selected = true;
+  assert.equal(canPullFrom(content, screen), false);
+});
 
 function drag(direction) {
   const touch = (clientX, clientY, timeStamp) => ({

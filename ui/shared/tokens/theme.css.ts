@@ -83,6 +83,8 @@ export const themeClass = createTheme(vars, {
     raised: "#32302F",
     selected: "#494747",
     danger: "#ff9299",
+    connected: "#48d581",
+    disconnected: "#ff6464",
     mint: "#69d9b9",
     gold: "#ebbe79",
     violet: "#bd9df9",

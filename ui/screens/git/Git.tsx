@@ -13,7 +13,7 @@ import {
   commitStaged, createBranch, gitOverview, removeWorktree, setGitBase, stageFiles, switchBranch, unstageFiles,
   type GitOverview,
 } from "../../services/git";
-import { asProblem, problemText } from "../../shared/gitFormat";
+import { gitNotices } from "./notices";
 import { Stack } from "./Stack";
 import { Worktrees } from "./Worktrees";
 import * as css from "./Git.css";
@@ -83,10 +83,7 @@ export function Git(props:{active:boolean; folder:string|null}) {
     } catch(error) {
       outcome = "err";
       if (error !== "OFFLINE" && currentStatus().link === "open") {
-        const parsed = asProblem(error);
-        const detail = parsed.code === "GIT_REFUSED" && parsed.detail ? parsed.detail : undefined;
-        const summary = detail ? "git이 요청을 거절했어요." : problemText(parsed);
-        postNotice({ slot: "git", id: "git", tone: "error", summary, detail });
+        postNotice(gitNotices.problem(error));
       }
     }
     working = false;

@@ -45,7 +45,7 @@ export default defineConfig({
   },
   plugins: [solid(), vanillaExtractPlugin(), {
     name: "loom-app-colors",
-    transformIndexHtml: html => html.replace("%LOOM_BACKGROUND%", startupBackground),
+    transformIndexHtml: html => html.replaceAll("%LOOM_BACKGROUND%", startupBackground),
     configureServer(server) {
       server.middlewares.use("/manifest.webmanifest", (_, res) => {
         res.setHeader("Content-Type", "application/manifest+json");

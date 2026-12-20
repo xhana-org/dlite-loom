@@ -6,6 +6,19 @@ export function settlesOpen(progress: number, speed: number) {
   return speed > 0.3 || (speed > -0.3 && progress > 0.5);
 }
 
+/** A surface owns the pull only if no control or horizontal scroller inside it owns the touch. */
+export function canPullFrom(e: TouchEvent, surface: Element | null | undefined) {
+  if (!surface || e.touches.length !== 1 || !window.getSelection()?.isCollapsed) return false;
+  for (const node of e.composedPath()) {
+    if (node === surface) return true;
+    if (!(node instanceof Element)) continue;
+    if (node.matches("dialog,[role=dialog],[role=menu],input,textarea,select,button,canvas,[data-gesture]")) return false;
+    if (node instanceof HTMLElement && (node.isContentEditable ||
+        (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX)))) return false;
+  }
+  return false;
+}
+
 const SLOP = 12;
 /** A finger that rested this long before lifting carries no fling. */
 const REST_MS = 80;

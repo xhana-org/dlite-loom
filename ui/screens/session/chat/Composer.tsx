@@ -10,6 +10,8 @@ import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
 import { forget, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
+import { clearNotice, postNotice } from "../../../shared/interactions/notices";
+import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
 import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
@@ -74,7 +76,7 @@ export function Composer() {
   /** Stops offering a typed-in value: by the option its agent offers for `category`. */
   function forgetChoice(agent: string, category: string, value: string) {
     const option = optionOf(agent === status()?.agent ? options() : optionsOf(agent), category);
-    if (option) void forget(agent, option.id, value).catch(() => chat.setError("목록에서 빼지 못했습니다."));
+    if (option) void forget(agent, option.id, value).catch(() => postNotice(sessionNotices.composerForgetFailed()));
   }
 
   function placeMenu(button: HTMLElement) {
@@ -101,16 +103,16 @@ export function Composer() {
 
   /** Files from the device: saved into the project, then sent with the prompt by path. */
   async function attachFiles(files: File[]) {
-    chat.setError("");
+    clearNotice("global", undefined, "agent-action");
     for (const file of files) {
       const sent = await shrink(file);
       if (sent.size > 10 << 20) {
-        chat.setError("10 MiB 이하의 파일만 첨부할 수 있습니다.");
+        postNotice(sessionNotices.agentAttachTooLarge());
         return;
       }
       const data = await base64(sent).catch(() => null);
       if (data === null) {
-        chat.setError("파일을 첨부하지 못했습니다.");
+        postNotice(sessionNotices.agentAttachFailed());
         return;
       }
       const path = await chat.attach(sent === file ? file.name : file.name.replace(/\.[^.]*$/, "") + ".jpg", data);
