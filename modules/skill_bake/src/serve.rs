@@ -1,6 +1,6 @@
 //! Every loom by its key: as the editor opens and saves it, and as seats read it. A loom never saved
-//! is the shipped one in the user's language. Seats read a loom's last save that passed the checks:
-//! what each role's seats read of it and how they are wired.
+//! is the shipped one in the user's language. Seats read a loom's last save that passed the checks,
+//! baked once when it is served: its documents, what each role's seats read and how they are wired.
 use crate::graph::Link;
 use crate::model::{Kind, Loom, Node};
 use crate::project_file::Invalid;
@@ -10,18 +10,23 @@ use crate::{bake_node, default_preset, graph_rules};
 use loom_contract::head::READ;
 use loom_contract::SeatLoom;
 use loom_storage_io::Revision;
+use indexmap::IndexMap;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+type Read = dyn Fn(&str) -> Result<Option<Loom>, &'static str> + Send + Sync;
+type Write = dyn Fn(&str, &Loom) -> Result<(), &'static str> + Send + Sync;
+type Decode = dyn Fn(&str) -> Result<Loom, &'static str> + Send + Sync;
+
 /// How looms are kept as files: the app injects `loom_file`'s.
 pub struct LoomFiles {
     /// Loom `key` as last saved; `None` when it was never saved.
-    pub read: Box<dyn Fn(&str) -> Result<Option<Loom>, &'static str> + Send + Sync>,
+    pub read: Box<Read>,
     /// Stores loom `key`.
-    pub write: Box<dyn Fn(&str, &Loom) -> Result<(), &'static str> + Send + Sync>,
+    pub write: Box<Write>,
     /// A shipped `.loom` text, opened.
-    pub decode: Box<dyn Fn(&str) -> Result<Loom, &'static str> + Send + Sync>,
+    pub decode: Box<Decode>,
 }
 /// Why a save was not stored: the schema does not hold, or the store refused (`STALE`, `WRITE`, …).
 #[derive(Debug, PartialEq, Serialize)]
@@ -40,7 +45,16 @@ pub struct ServedLooms {
     /// One version for all looms' files, as the editor holds them.
     revision: Arc<Revision>,
     changed: Arc<Changed>,
-    served: Arc<Mutex<HashMap<String, Arc<Loom>>>>,
+    served: Arc<Mutex<HashMap<String, Arc<Served>>>>,
+}
+
+/// A save that passed, as seats read it.
+struct Served {
+    /// Every node's document, by its path, in file order.
+    texts: IndexMap<String, String>,
+    /// What each role's seats read, by the role's path.
+    reads: HashMap<String, Vec<String>>,
+    wiring: LoomWiring,
 }
 
 impl ServedLooms {
@@ -99,16 +113,16 @@ impl ServedLooms {
     /// does not. Passed: the nodes whose words bake from their text though the loom has English
     /// elsewhere, so the app can say which parts reach agents untranslated.
     pub fn serve(&self, key: &str, data: &Loom) -> Result<Vec<String>, &'static str> {
-        let loom = Arc::new(passed(data)?);
-        let untranslated = untranslated(&loom);
-        let before = self.served.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), loom.clone());
+        let served = Arc::new(passed(data)?);
+        let before = self.served.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), served.clone());
         if let Some(before) = before {
-            (self.changed)(key, &rebaked(&before, &loom));
+            let rebaked: Vec<String> = served.texts.iter().filter(|(path, text)| before.texts.get(*path) != Some(*text)).map(|(path, _)| path.clone()).collect();
+            (self.changed)(key, &rebaked);
         }
-        Ok(untranslated)
+        Ok(untranslated(data))
     }
 
-    fn loom(&self, key: &str) -> Result<Arc<Loom>, &'static str> {
+    fn served(&self, key: &str) -> Result<Arc<Served>, &'static str> {
         let mut served = self.served.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(loom) = served.get(key) {
             return Ok(loom.clone());
@@ -127,22 +141,20 @@ impl SeatLoom for ServedLooms {
     type Wiring = LoomWiring;
 
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str> {
-        let loom = self.loom(preset)?;
-        let docs = read_by(&loom, role).ok_or("UNAVAILABLE")?;
-        Ok(docs.into_iter().map(|n| n.path).collect())
+        self.served(preset)?.reads.get(role).cloned().ok_or("UNAVAILABLE")
     }
 
     fn read(&self, preset: &str, role: &str, id: &str) -> Result<String, &'static str> {
-        let loom = self.loom(preset)?;
-        let docs = read_by(&loom, role).ok_or("UNAVAILABLE")?;
-        if !docs.iter().any(|n| n.path == id) {
+        let served = self.served(preset)?;
+        let docs = served.reads.get(role).ok_or("UNAVAILABLE")?;
+        if !docs.iter().any(|d| d == id) {
             return Err("UNKNOWN_ID");
         }
-        Ok(bake_node(&loom, id).text)
+        served.texts.get(id).cloned().ok_or("UNKNOWN_ID")
     }
 
     fn wiring(&self, preset: &str) -> Option<LoomWiring> {
-        self.loom(preset).ok().map(|loom| wiring(&loom))
+        self.served(preset).ok().map(|s| s.wiring.clone())
     }
 }
 
@@ -152,10 +164,18 @@ fn command_docs(p: &Loom) -> Vec<String> {
 }
 
 /// `data` as seats read it, when its schema holds and every document bakes with no issue.
-fn passed(data: &Loom) -> Result<Loom, &'static str> {
+fn passed(data: &Loom) -> Result<Served, &'static str> {
     data.check()?;
-    let clean = data.nodes().all(|n| bake_node(data, &n.path).issues.is_empty());
-    clean.then(|| data.clone()).ok_or("INVALID")
+    let mut texts = IndexMap::new();
+    for node in data.nodes() {
+        let out = bake_node(data, &node.path);
+        if !out.issues.is_empty() {
+            return Err("INVALID");
+        }
+        texts.insert(node.path, out.text);
+    }
+    let reads = data.roles().filter_map(|(role, _)| Some((role.clone(), read_by(data, &role)?.into_iter().map(|n| n.path).collect()))).collect();
+    Ok(Served { texts, reads, wiring: wiring(data) })
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.
@@ -181,11 +201,6 @@ fn read_by<'a>(p: &'a Loom, key: &str) -> Option<Vec<Node<'a>>> {
         at += 1;
     }
     Some(read)
-}
-
-/// The documents of `after` that bake otherwise than in `before`, or are new.
-fn rebaked(before: &Loom, after: &Loom) -> Vec<String> {
-    after.nodes().filter(|n| before.node(&n.path).is_none() || bake_node(before, &n.path).text != bake_node(after, &n.path).text).map(|n| n.path).collect()
 }
 
 /// The nodes with words that bake from their text, when any words of the loom have English.

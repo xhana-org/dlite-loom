@@ -270,7 +270,8 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
         "scripts": {"run": {"blocks": [{"path": file}]}},
         "edges": [{"from": "entry", "to": "skills.guide"}, {"from": "entry", "to": "roles.lead"}, {"from": "entry", "to": "roles.worker"}]
     }));
-    let heard: Arc<Mutex<Vec<(String, Vec<String>)>>> = Arc::default();
+    type Heard = Vec<(String, Vec<String>)>;
+    let heard: Arc<Mutex<Heard>> = Arc::default();
     let hear = heard.clone();
     let looms = memory_looms(move || Some(project("run.sh", "Guide")), || None, move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
     let ids: Vec<String> = looms.list("p", "roles.lead").unwrap();
