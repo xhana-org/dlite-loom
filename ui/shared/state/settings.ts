@@ -1,5 +1,5 @@
 import { responsive } from "../tokens/responsive";
-import { createSignal } from "solid-js";
+import { createProjection, createSignal } from "solid-js";
 import { loadSettings as fetchSettings, onSettingsChanged, saveSettings, type SettingsView } from "../../services/settings";
 import type { SettingKey, SettingValues } from "../settingsCatalog";
 
@@ -8,8 +8,10 @@ type View = SettingsView<SettingValues>;
 const typed = (view:SettingsView) => view as View;
 const loadSettings = () => fetchSettings().then(typed);
 
-/** Set before the main shell mounts: the app waits for `startSettings`, so every reader sees the host's values. */
-const [view,setView] = createSignal<View>(undefined as never);
+/** Set before the main shell mounts: the app waits for `startSettings`, so every reader sees the host's values.
+ * `sent` is what the host sent last, whole; `view` takes it in key by key, so a reader of one key re-runs only when that key changes. */
+const [sent,setView] = createSignal<View>({ values:{} as SettingValues, keys:[], problem:null });
+const view = createProjection(() => sent(), { values:{} as SettingValues, keys:[], problem:null }, { key:null });
 let ready: Promise<void> | null = null;
 
 /** Reads settings once (again while the host is unreachable) and follows every later change;
@@ -23,8 +25,8 @@ export function startSettings(): Promise<void> {
   return ready;
 }
 
-export const settingsView = view;
-export const setting = <K extends SettingKey>(key:K):SettingValues[K] => view().values[key];
+export const settingsView = () => view;
+export const setting = <K extends SettingKey>(key:K):SettingValues[K] => view.values[key];
 
 export const shouldReduceMotion = () =>
   setting("appearance.reduceMotion") || window.matchMedia(responsive.reducedMotion).matches;

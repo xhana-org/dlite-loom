@@ -13,6 +13,7 @@ export function TerminalSurface() {
   let surface!: HTMLDivElement;
   let measure!: HTMLSpanElement;
   let keyboard!: HTMLTextAreaElement;
+
   const [preedit, setPreedit] = createSignal("");
   const ime = createImeGuard();
   let pinned = true;
@@ -33,9 +34,15 @@ export function TerminalSurface() {
   const atEnd = () => targetScrollTop() - surface.scrollTop < 32;
   const focus = () => keyboard.focus({ preventScroll: true });
 
+  let caret!: HTMLSpanElement;
+  let preeditBox!: HTMLSpanElement;
+  // The cursor's place goes on the three things drawn there, never on the surface: a custom property inherits,
+  // so there every frame would restyle every run of the screen.
   createEffect(() => session.terminalFrame()?.cursor, cursor => {
-    surface.style.setProperty("--cursor-row", String(cursor?.[0] ?? 0));
-    surface.style.setProperty("--cursor-column", String(cursor?.[1] ?? 0));
+    for (const el of [caret, preeditBox, keyboard]) {
+      el.style.setProperty("--cursor-row", String(cursor?.[0] ?? 0));
+      el.style.setProperty("--cursor-column", String(cursor?.[1] ?? 0));
+    }
   });
 
   // Keep scrolled to bottom and keep the cursor horizontally in view on frame updates.
@@ -176,9 +183,9 @@ export function TerminalSurface() {
       <For each={session.terminalFrame()?.rows ?? []} keyed={false}>{row =>
         <div class={css.row}><Line row={row()} fixed /></div>}
       </For>
-      <span class={css.cursor} hidden={!session.terminalFrame()?.cursor} />
+      <span ref={caret} class={css.cursor} hidden={!session.terminalFrame()?.cursor} />
       {/* The syllable being composed is drawn at the cursor; the shell only gets it on commit. */}
-      <span class={css.preedit} hidden={!preedit() || !session.terminalFrame()?.cursor}>{preedit()}</span>
+      <span ref={preeditBox} class={css.preedit} hidden={!preedit() || !session.terminalFrame()?.cursor}>{preedit()}</span>
       {/* Kept at the cursor so the IME candidate window opens there. */}
       <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 입력" spellcheck={false}
         onKeyDown={keydown} onInput={e => { if (!e.isComposing) type(); }}

@@ -46,20 +46,37 @@ export function MainShell() {
   const [mobile, setMobile] = createSignal(compact.matches);
   const [drawer, setDrawer] = createSignal(false);
   const dismiss = () => setDrawer(() => false);
+  // The page behind goes inert once the drawer has slid open, and wakes once it has slid shut: flipping
+  // `inert` restyles the whole page, so it never lands in the frame a slide starts. Its focus leaves at once,
+  // as inert would take it (on a phone the keyboard goes down with the slide, not after it).
+  const [behind, setBehind] = createSignal(false);
+  let page!: HTMLDivElement;
+  createEffect(drawer, open => {
+    if (open && document.activeElement instanceof HTMLElement && page.contains(document.activeElement)) document.activeElement.blur();
+    let current = true;
+    const slides = document.getElementById("workspace-list")?.getAnimations() ?? [];
+    void Promise.allSettled(slides.map(slide => slide.finished)).then(() => { if (current) setBehind(() => open); });
+    return () => { current = false; };
+  });
 
-  // A finger holds the drawer, out of the chat page or back from the open drawer; `--pull` on the panes is how far, 0–1 of its width.
+  // A finger holds the drawer, out of the chat page or back from the open drawer; `--pull` is how far, 0–1 of its width.
+  // It is written on the two things that move, never on a box above the page: a custom property inherits, so on an
+  // ancestor every move would restyle the whole conversation.
   const [pulling, setPulling] = createSignal(false);
-  let panes!: HTMLDivElement;
+  let shade: HTMLDivElement | undefined;
+  let moving: HTMLElement[] = [];
   let drawerWidth = 0, pullStart = 0, pulled = 0;
   const pullDrawer: DrawerPull = {
     move(offset) {
       if (!pulling()) {
-        drawerWidth = document.getElementById("workspace-list")?.offsetWidth || window.innerWidth;
+        const list = document.getElementById("workspace-list");
+        drawerWidth = list?.offsetWidth || window.innerWidth;
         pullStart = drawer() ? 1 : 0;
         setPulling(() => true);
+        moving = list ? [list] : [];
       }
       pulled = Math.min(1, Math.max(0, pullStart + offset / drawerWidth));
-      panes.style.setProperty("--pull", String(pulled));
+      for (const el of shade ? [...moving, shade] : moving) el.style.setProperty("--pull", String(pulled));
     },
     release(speed) {
       if (!pulling()) return;
@@ -91,7 +108,9 @@ export function MainShell() {
   // Tabs shown in this run: a restored tab starts its shell, or brings its agent session back, when first opened.
   const [opened, setOpened] = createSignal<string[]>([]);
   const picked = createMemo(() => { const l = layout(); return l ? tabs.current(l) : null; }, { name: "MainShell.picked" });
-  const shownTab = () => picked()?.tab?.id ?? null;
+  // Memos, not plain reads of `picked`: the layout changes with every rename or fold, and every effect fed from it
+  // re-runs on each change, equal or not (an active tab would take the focus back each time).
+  const shownTab = createMemo(() => picked()?.tab?.id ?? null, { name: "MainShell.shownTab" });
 
   // Sidebar dots by tab; `dots` is the same value outside signals (UI 4-2).
   const [activity, setActivity] = createSignal<Record<string, tabs.TabActivity>>({});
@@ -335,14 +354,14 @@ export function MainShell() {
       />
     </Show>
     <Show when={notice()}><button role="status" onClick={() => setNotice(() => "")}>{notice()}　×</button></Show>
-    <div ref={panes} class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
+    <div class={css.panes} data-drawer={drawer() ? "open" : undefined} data-pull={pulling() ? "" : undefined}
       onTouchStart={beginCloseDrag} onTouchMove={e => closeDrag?.move(e)} onTouchEnd={e => closeDrag?.end(e)} onTouchCancel={e => closeDrag?.end(e)}>
       <Show when={mobile() && !drawer()}>
         <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
           data-inset={screen() === "git" ? "" : undefined}
           aria-controls="workspace-list" onClick={() => setDrawer(() => true)}><Menu /></button>
       </Show>
-      <Show when={drawer() || pulling()}><div class={css.shade} onClick={dismiss} /></Show>
+      <Show when={drawer() || pulling()}><div ref={el => { shade = el; el.style.setProperty("--pull", String(pulled)); }} class={css.shade} onClick={dismiss} /></Show>
       <Show when={layout()}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
           dismissDrawer={mobile() ? dismiss : undefined}
@@ -355,21 +374,25 @@ export function MainShell() {
           </> : undefined}
           activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
       </Show>
-      <div inert={drawer()} class={css.scroll}>
+      <div ref={page} inert={behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
-          <For each={opened()}>{tab =>
-            <div hidden={tab !== shownTab()} class={css.tabPane}>
+          <For each={opened()}>{tab => {
+            const folder = createMemo(() => folderOf(tab));
+            const group = createMemo(() => groupOf(tab));
+            const active = createMemo(() => screen() === "session" && tab === shownTab());
+            return <div hidden={tab !== shownTab()} class={css.tabPane}>
               <Show when={kindOf(tab) === "terminal"} fallback={
-                <Firewall label="에이전트"><AgentSession tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-                  presetKey={w.presetKey} group={groupOf(tab)} compact={mobile()} pullDrawer={pullDrawer}
+                <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
+                  presetKey={w.presetKey} group={group()} compact={mobile()} pullDrawer={pullDrawer}
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
-                <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
+                <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
                   compact={mobile()} onStatus={() => {}} openProject={openProject}
                   command={commands()[tab] ?? null}
                   onCommandSent={() => setCommands(all => { const { [tab]: _, ...rest } = all; return rest; })} /></Firewall>
               </Show>
-            </div>}
+            </div>;
+          }}
           </For>
           <Show when={layout() && !shownTab()}>
             <div class={css.noTab}>

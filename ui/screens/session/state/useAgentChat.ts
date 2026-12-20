@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { createEffect, createMemo, createProjection, createSignal, onSettled } from "solid-js";
 import {
   answerPermission,
   answerQuestions,
@@ -84,8 +84,16 @@ export function useAgentChat(options: AgentChatOptions) {
   // What the reader holds; `holding` is the same value outside signals, for the next read (UI 4-2).
   const [held, setHeld] = createSignal<Held>(EMPTY);
   let holding = EMPTY;
-  const [live, setLive] = createSignal<Turn | null>(null);
-  const [status, setStatus] = createSignal<Status | null>(null);
+  // The turn in progress and the status come whole with every read; `shown` takes them in field by
+  // field, so an entry or a status field that stayed the same notifies nothing.
+  const [tail, setLive] = createSignal<Turn | null>(null);
+  const [sent, setStatus] = createSignal<Status | null>(null);
+  const shown = createProjection(() => ({ live: tail(), status: sent() }), { live: null, status: null } as { live: Turn | null; status: Status | null }, { key: null });
+  const live = () => shown.live;
+  const status = () => shown.status;
+  /** The turn in progress as last read. A hidden tab keeps it here, out of signals, and hands it to the screen
+   * when shown: its page draws nothing nobody sees (the status, and so the sidebar dot, still follows each read). */
+  let latestTail: Turn | null = null;
   /** The first read came back: until then neither the start panel nor the feed shows. */
   const [loaded, setLoaded] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -122,7 +130,8 @@ export function useAgentChat(options: AgentChatOptions) {
   /** The settings the picked agent offered last, to choose from before it starts. */
   const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];
   const state = () => status()?.state;
-  const running = () => state() === "running" || state() === "awaiting_permission" || state() === "cancelling";
+  const running = createMemo(() => state() === "running" || state() === "awaiting_permission" || state() === "cancelling",
+    { name: "useAgentChat.running" });
   /** No session yet: the start panel shows. */
   const preparing = () => loaded() && !status();
   const centered = () => preparing() && !held().turns.length;
@@ -170,6 +179,7 @@ export function useAgentChat(options: AgentChatOptions) {
           holding = EMPTY;
           setHeld(() => EMPTY);
           setStatus(() => null);
+          latestTail = null;
           setLive(() => null);
           report(null);
           break;
@@ -178,7 +188,10 @@ export function useAgentChat(options: AgentChatOptions) {
         const next = keep(holding, reading);
         if (next.turns !== holding.turns || next.cursor.epoch !== holding.cursor.epoch) setHeld(() => next);
         holding = next;
-        if (changed) setLive(() => reading.tail);
+        if (changed) {
+          latestTail = reading.tail;
+          if (options.active()) setLive(() => latestTail);
+        }
         if (reading.status) applyStatus(reading.status);
       } while (again && !disposed);
       setLoaded(() => true);
@@ -351,12 +364,17 @@ export function useAgentChat(options: AgentChatOptions) {
   });
 
   createEffect(options.active, active => {
-    if (active) requestAnimationFrame(requestFocus);
+    if (!active) return;
+    setLive(() => latestTail);
+    requestAnimationFrame(requestFocus);
   });
 
   // The roles to take a seat as come from the loom's last save that passed, which is what a seat follows;
-  // each save may change them.
-  createEffect(options.presetKey, key => {
+  // each save may change them. Read only while the start panel shows, the one place they are picked: every loom
+  // save would otherwise have each open tab read them again.
+  const rolesFor = createMemo(() => preparing() && options.active() ? options.presetKey() : null, { name: "useAgentChat.rolesFor" });
+  createEffect(rolesFor, key => {
+    if (key === null) return;
     let live = true;
     const read = () => chatRoles(key).then(next => { if (live) setRoles(() => seatRoles(next)); }, () => {});
     const stop = watchRecord("presets-changed", read);

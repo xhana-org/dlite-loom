@@ -1,4 +1,4 @@
-import { globalStyle, keyframes, style, type GlobalStyleRule } from "@vanilla-extract/css";
+import { createGlobalVar, globalStyle, keyframes, style, type GlobalStyleRule } from "@vanilla-extract/css";
 import { mix, tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { neutral, vars } from "../../shared/tokens/theme.css";
@@ -6,6 +6,10 @@ import { neutral, vars } from "../../shared/tokens/theme.css";
 const { color, font, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
 
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
+/** The width the user dragged the sidebar to, as a factor; not inherited, so a drag restyles the sidebar box only. */
+const scale = createGlobalVar("sidebar-scale", { syntax: "<number>", inherits: false, initialValue: "1" });
+/** How far a finger holds the compact drawer out, 0–1; written on the drawer and the shade, each reading its own. */
+export const pull = createGlobalVar("pull", { syntax: "<number>", inherits: false, initialValue: "0" });
 
 /** 사이드바 주요 배경색 토큰 (색상 수정 시 여기만 바꾸면 됩니다) */
 const surface = {
@@ -21,8 +25,8 @@ export const sidebar = style({
   flexDirection: "column",
   minHeight: 0,
   overflow: "hidden",
-  width: `calc(${layout.sidebar} * var(--sidebar-scale, 1))`,
-  flex: `0 0 calc(${layout.sidebar} * var(--sidebar-scale, 1))`,
+  width: `calc(${layout.sidebar} * ${scale})`,
+  flex: `0 0 calc(${layout.sidebar} * ${scale})`,
   borderRight: `${stroke[1]} solid ${color.border}`,
   background: surface.sidebar,
   fontSize: font.size.xs,
@@ -41,12 +45,12 @@ export const sidebar = style({
       transition: `transform ${motion.duration.base} ${motion.ease.out}, visibility ${motion.duration.base} ${motion.ease.out}`,
       selectors: {
         "[data-drawer=open] &": { visibility: "visible", transform: "translateX(0)", pointerEvents: "auto" },
-        "[data-pull] &": { visibility: "visible", transform: "translateX(calc((var(--pull) - 1) * 100%))", transition: "none" },
+        "[data-pull] &": { visibility: "visible", transform: `translateX(calc((${pull} - 1) * 100%))`, transition: "none" },
       },
     },
     [responsive.medium]: {
-      width: `calc(${layout.sidebarMedium} * var(--sidebar-scale, 1))`,
-      flexBasis: `calc(${layout.sidebarMedium} * var(--sidebar-scale, 1))`,
+      width: `calc(${layout.sidebarMedium} * ${scale})`,
+      flexBasis: `calc(${layout.sidebarMedium} * ${scale})`,
     },
   },
 });

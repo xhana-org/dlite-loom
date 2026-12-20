@@ -51,10 +51,13 @@ function writeShare(value: number) {
   try { localStorage.setItem(SHARE_KEY, String(value)); } catch {}
 }
 
-/** The pane's share of the width in %, one for every session tab. */
+/** The pane's share of the width in %, one for every session tab; `shared` is the same value outside signals,
+ * for a pane that comes up to start at. */
 const [share, setShare] = createSignal(readShare());
+let shared = share();
 function applyShare(value: number, persist = false) {
   const next = clampShare(value);
+  shared = next;
   setShare(() => next);
   if (persist) writeShare(next);
 }
@@ -127,7 +130,9 @@ export function PreviewSplit(props: {
   const [listing, setListing] = createSignal(false);
   let drag: { pointer: number; origin: number; width: number; start: number } | undefined;
   const open = () => previews.tabs().length > 0 && previews.visible();
-  createEffect(share, value => root.style.setProperty(css.shareVar, value + "%"));
+  // The share sits on the pane, the one box that reads it: on the split it would restyle the session beside it every move.
+  let pane: HTMLElement | undefined;
+  createEffect(share, value => pane?.style.setProperty(css.shareVar, value + "%"));
 
   function startResize(e: PointerEvent) {
     if (drag || e.button !== 0) return;
@@ -291,7 +296,7 @@ export function PreviewSplit(props: {
           onPointerCancel={e => endResize(e, true)} onLostPointerCapture={e => endResize(e, true)}
           onDblClick={() => applyShare(DEFAULT_SHARE, true)} onKeyDown={resizeKeyDown} />
       </Show>
-      <aside class={css.pane} aria-label="미리보기">
+      <aside ref={el => { pane = el; el.style.setProperty(css.shareVar, shared + "%"); }} class={css.pane} aria-label="미리보기">
         {/* Desktop: the address bar over the tabs, rounded into one card. */}
         <div ref={chromeBox} class={css.chrome}>
           <div class={css.toolbar}>

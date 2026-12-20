@@ -196,12 +196,13 @@ export function useTerminalSession(options: TerminalSessionOptions) {
             return;
           }
         }
-        // Hidden with nothing to type: rest until the shell prints again.
-        if (listening && !shown && (commandSent || !options.command?.())) {
+        // Caught up (a shown tab whose read brought nothing new, a hidden tab after any read) with nothing
+        // to type: rest until the shell prints again; `terminal-wake`, input and showing the tab read on.
+        if (listening && (!shown || !update) && (commandSent || !options.command?.())) {
           woken = false;
           if (await rest(options.tab(), revision).catch(() => false)) {
             if (disposed) return;
-            if (!woken && !options.active() && !root.clientHeight) {
+            if (!woken) {
               resting = true;
               return;
             }

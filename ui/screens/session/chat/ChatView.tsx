@@ -73,16 +73,22 @@ function problemText(problem: AgentProblem | null | undefined, agent: string): s
 export function ChatView() {
   const chat = useAgent();
   let feed!: HTMLDivElement;
+  /** Everything the feed scrolls: its size changing is what keeps a pinned feed at its end. */
+  let content!: HTMLDivElement;
 
   const folds = new Map<HTMLDetailsElement, Animation>();
-  let foldRevision = 0;
+  /** A fold the user flipped at once (reduced motion): the size it changes is theirs, not news to follow. */
+  let flipped = false;
   let pinned = true;
   const distanceFromEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight;
   const atEnd = () => distanceFromEnd() < 120;
 
+  /** Stops a fold's animation and leaves the details as its own `open` says, with no height held. */
   function releaseFold(details: HTMLDetailsElement) {
     folds.get(details)?.cancel();
     folds.delete(details);
+    details.style.removeProperty("height");
+    delete details.dataset.closing;
   }
 
   function animateFold(details: HTMLDetailsElement, opening: boolean) {
@@ -93,10 +99,10 @@ export function ChatView() {
     folds.delete(details);
     delete details.dataset.closing;
     if (!start || shouldReduceMotion()) {
+      flipped = !!start;
       details.open = opening;
       return;
     }
-    foldRevision++;
     details.style.height = start + "px";
     details.open = true;
     const collapsed = summary.getBoundingClientRect().height;
@@ -256,17 +262,10 @@ export function ChatView() {
     }
   }
 
-  // Keep the feed at its end as the conversation grows, unless a fold is moving.
-  createEffect(() => [chat.turns(), chat.live(), chat.status()?.queued] as const, () => {
-    if (!pinned || folds.size) return;
-    const revision = foldRevision;
-    requestAnimationFrame(() => {
-      if (feed.clientHeight && revision === foldRevision && !folds.size) feed.scrollTop = feed.scrollHeight;
-    });
-  });
-
   createEffect(chat.chatScrollSeq, seq => {
-    if (seq) feed.scrollTop = feed.scrollHeight;
+    if (!seq) return;
+    pinned = true;
+    feed.scrollTop = feed.scrollHeight;
   });
 
   onSettled(() => {
@@ -283,20 +282,18 @@ export function ChatView() {
     window.addEventListener("keydown", onEscape);
     const noteEnd = () => { pinned = atEnd(); };
     let lastHeight = 0;
-    // A phone's keyboard opening under the composer keeps the end in view.
-    const shrink = new ResizeObserver(() => {
+    // A pinned feed stays at its end as what it shows grows (right after layout, before paint), unless a
+    // fold is moving; a phone's keyboard opening under the composer pins a feed that was near its end.
+    const keepEnd = new ResizeObserver(() => {
       const was = lastHeight;
       lastHeight = feed.clientHeight;
-      if (feed.clientHeight < was) {
-        const beforeDist = feed.scrollHeight - feed.scrollTop - was;
-        if (pinned || beforeDist < Math.max(160, was * 0.3)) {
-          feed.scrollTop = feed.scrollHeight;
-          pinned = true;
-        }
-      }
+      if (lastHeight < was && feed.scrollHeight - feed.scrollTop - was < Math.max(160, was * 0.3)) pinned = true;
+      if (pinned && lastHeight && (!folds.size && !flipped || lastHeight < was)) feed.scrollTop = feed.scrollHeight;
+      flipped = false;
     });
     feed.addEventListener("scroll", noteEnd, { passive: true });
-    shrink.observe(feed);
+    keepEnd.observe(feed);
+    keepEnd.observe(content);
     return () => {
       feed.removeEventListener("click", handleSelectCopyClick, true);
       feed.removeEventListener("click", activate, true);
@@ -304,7 +301,7 @@ export function ChatView() {
       feed.removeEventListener("click", toggleDetails);
       window.removeEventListener("keydown", onEscape);
       feed.removeEventListener("scroll", noteEnd);
-      shrink.disconnect();
+      keepEnd.disconnect();
       for (const animation of folds.values()) animation.cancel();
       folds.clear();
       if (flashTimer != null) window.clearTimeout(flashTimer);
@@ -505,7 +502,7 @@ export function ChatView() {
         </Show>
       </header>
     </Show>
-    <div class={css.feed} ref={feed} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}>
+    <div class={css.feed} ref={feed} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={content}>
       <For each={chat.turns()} keyed={turn => turn.id}>{(turn, index) =>
         <TurnView
           turn={turn()}
@@ -590,7 +587,7 @@ export function ChatView() {
           </Show>
         </div>
       </Show>
-    </div>
+    </div></div>
     <Show when={status() && !chat.preparing()}>
       <div class={css.statusDock}>
         <div class={css.status}>

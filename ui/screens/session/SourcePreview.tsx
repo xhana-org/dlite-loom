@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, onSettled, Switch } from "solid-js";
+import { createSignal, For, Match, onSettled, Switch } from "solid-js";
 import type { SourcePreview } from "../../services/terminal";
 import { CodePreview } from "./preview/CodePreview";
 import { ModelViewport } from "./preview/ModelViewport";
@@ -31,9 +31,6 @@ export function SourceView(props: { source: SourcePreview }) {
   const [range, setRange] = createSignal([Math.max(0, start - 101), Math.min(lines.length, start + 100)] as const);
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
 
-  const first = () => range()[0];
-  const last = () => range()[1];
-  const visible = createMemo(() => lines.slice(first(), last()), { name: "SourceView.visible" });
 
   function center() {
     if (!body) return;
@@ -103,8 +100,8 @@ export function SourceView(props: { source: SourcePreview }) {
         <Match when={isText}>
           <CodePreview
             path={file.path}
-            lines={visible()}
-            firstLine={first()}
+            lines={lines}
+            shown={range()}
             currentLine={file.line}
             currentColumn={file.column}
             wrap
