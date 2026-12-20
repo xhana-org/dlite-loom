@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { resizeHandle } from "./sidebar/Sidebar.css";
+import { pull, resizeHandle } from "./sidebar/Sidebar.css";
 import { layout } from "./layout.css";
 import { responsive } from "../shared/tokens/responsive";
 import { panelColors, vars } from "../shared/tokens/theme.css";
@@ -19,7 +19,7 @@ export const shade = style({
   background: "rgb(0 0 0 / .45)",
   touchAction: "none",
   transition: `opacity ${motion.duration.base} ${motion.ease.out}`,
-  selectors: { "[data-pull] > &": { opacity: "var(--pull)", transition: "none" } },
+  selectors: { "[data-pull] > &": { opacity: pull, transition: "none" } },
   "@media": { [responsive.mediumUp]: { display: "none" } },
 });
 export const drawerTrigger = style({

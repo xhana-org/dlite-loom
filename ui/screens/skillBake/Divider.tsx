@@ -7,13 +7,15 @@ type Gesture = { pointer:number; origin:number; size:number; start:number; edge:
 export function createDivider(vertical = false) {
   const [edge, setEdge] = createSignal<Edge>("");
   let handle!: HTMLButtonElement;
+  /** The box whose own style reads the share (the parent unless `reads` names another). */
+  let reader: HTMLElement | undefined;
   let ratio = vertical ? 55 : 50;
   let drag: Gesture | undefined;
 
   function layout(value:number, collapsed:Edge = "") {
     const parent = handle.parentElement!;
     ratio = value;
-    parent.style.setProperty(vertical ? "--graph" : "--board",value+"%");
+    (reader ?? parent).style.setProperty(vertical ? "--graph" : "--board",value+"%");
     parent.dataset.collapsed = collapsed;
     setEdge(collapsed);
   }
@@ -66,6 +68,7 @@ export function createDivider(vertical = false) {
   return {
     vertical,edge,collapse,start,move,end,keyboard,
     attach(el:HTMLButtonElement) { handle = el; },
+    reads(el:HTMLElement) { reader = el; },
     activate(e:MouseEvent) { if (!e.detail && edge()) layout(ratio); },
   };
 }

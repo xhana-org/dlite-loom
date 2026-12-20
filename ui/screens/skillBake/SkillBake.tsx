@@ -14,7 +14,7 @@ function Board(props: { edit: (id: string) => void }) {
   return <div class={css.board}>
     <section class={css.graph} data-raw-controls=""><Firewall label="그래프"><Graph edit={props.edit} /></Firewall></section>
     <Divider control={split} />
-    <aside class={css.side} inert={!!split.edge()} aria-label="속성 패널">
+    <aside ref={el => split.reads(el)} class={css.side} inert={!!split.edge()} aria-label="속성 패널">
       <div class={css.sideScroll}>
         <Firewall label="속성"><Inspector collapse={split.collapse} /></Firewall>
       </div>

@@ -1,4 +1,4 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../shared/tokens/responsive";
 import { panelColors, vars } from "../../shared/tokens/theme.css";
 import { horizontalBar } from "./Divider.css";
@@ -21,11 +21,15 @@ export const screen = style({
   },
 });
 
+/** The divider's shares, written on the box that reads each one; registered as not inherited, so a drag restyles that box only. */
+const boardShare = createGlobalVar("board", { syntax: "<percentage>", inherits: false, initialValue: "50%" });
+const graphShare = createGlobalVar("graph", { syntax: "<percentage>", inherits: false, initialValue: "55%" });
+
 export const studio = style({
   display: "grid",
   flex: 1,
   minHeight: 0,
-  gridTemplateColumns: "var(--board, 50%) 0 minmax(0,1fr)",
+  gridTemplateColumns: `${boardShare} 0 minmax(0,1fr)`,
   background: color.border,
   "@media": {
     [responsive.compact]: {
@@ -90,7 +94,7 @@ export const side = style({
   minHeight: 0,
   minWidth: 0,
   overflow: "hidden",
-  flex: "0 0 calc(100% - var(--graph, 55%))",
+  flex: `0 0 calc(100% - ${graphShare})`,
   background: color.surface,
   transition: "flex-basis " + slide,
   "@media": {

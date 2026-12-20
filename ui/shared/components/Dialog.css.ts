@@ -1,7 +1,10 @@
-import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { createGlobalVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { mix, tint } from "../tokens/color";
 import { vars } from "../tokens/theme.css";
 import { responsive } from "../tokens/responsive";
+
+/** How far a finger has pulled the sheet down; not inherited, so each move restyles the sheet only. */
+const sheetPull = createGlobalVar("sheet-pull", { syntax: "<length>", inherits: false, initialValue: "0px" });
 
 const { color, font, radius, shadow, space, stroke, container, size, layout, motion, icon } = vars;
 
@@ -52,7 +55,7 @@ export const wide = style({
       border: "none",
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
       paddingBottom: "env(safe-area-inset-bottom)",
-      transform: "translateY(var(--sheet-pull, 0px))",
+      transform: `translateY(${sheetPull})`,
       transition: `transform ${sheetMotion}`,
       animation: `${rise} ${sheetMotion}`,
       selectors: {

@@ -91,6 +91,9 @@ export function useAgentChat(options: AgentChatOptions) {
   const shown = createProjection(() => ({ live: tail(), status: sent() }), { live: null, status: null } as { live: Turn | null; status: Status | null }, { key: null });
   const live = () => shown.live;
   const status = () => shown.status;
+  /** The turn in progress as last read. A hidden tab keeps it here, out of signals, and hands it to the screen
+   * when shown: its page draws nothing nobody sees (the status, and so the sidebar dot, still follows each read). */
+  let latestTail: Turn | null = null;
   /** The first read came back: until then neither the start panel nor the feed shows. */
   const [loaded, setLoaded] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -176,6 +179,7 @@ export function useAgentChat(options: AgentChatOptions) {
           holding = EMPTY;
           setHeld(() => EMPTY);
           setStatus(() => null);
+          latestTail = null;
           setLive(() => null);
           report(null);
           break;
@@ -184,7 +188,10 @@ export function useAgentChat(options: AgentChatOptions) {
         const next = keep(holding, reading);
         if (next.turns !== holding.turns || next.cursor.epoch !== holding.cursor.epoch) setHeld(() => next);
         holding = next;
-        if (changed) setLive(() => reading.tail);
+        if (changed) {
+          latestTail = reading.tail;
+          if (options.active()) setLive(() => latestTail);
+        }
         if (reading.status) applyStatus(reading.status);
       } while (again && !disposed);
       setLoaded(() => true);
@@ -357,12 +364,17 @@ export function useAgentChat(options: AgentChatOptions) {
   });
 
   createEffect(options.active, active => {
-    if (active) requestAnimationFrame(requestFocus);
+    if (!active) return;
+    setLive(() => latestTail);
+    requestAnimationFrame(requestFocus);
   });
 
   // The roles to take a seat as come from the loom's last save that passed, which is what a seat follows;
-  // each save may change them.
-  createEffect(options.presetKey, key => {
+  // each save may change them. Read only while the start panel shows, the one place they are picked: every loom
+  // save would otherwise have each open tab read them again.
+  const rolesFor = createMemo(() => preparing() && options.active() ? options.presetKey() : null, { name: "useAgentChat.rolesFor" });
+  createEffect(rolesFor, key => {
+    if (key === null) return;
     let live = true;
     const read = () => chatRoles(key).then(next => { if (live) setRoles(() => seatRoles(next)); }, () => {});
     const stop = watchRecord("presets-changed", read);

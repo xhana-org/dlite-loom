@@ -10,10 +10,10 @@ export interface DiffLineItem {
 export function CodePreview(props: {
   /** File path or language id used to select Shiki grammar. */
   path: string;
-  /** Plain source lines (standard preview mode). */
+  /** The whole file's lines (standard preview mode): highlighted once, whatever part is drawn. */
   lines?: string[];
-  /** 0-based offset of the first line in `lines`. */
-  firstLine?: number;
+  /** The 0-based [start, end) of `lines` drawn; all of them when absent. */
+  shown?: readonly [number, number];
   /** Diff lines (inline diff mode for chat tool calls). */
   diffLines?: DiffLineItem[];
   currentLine?: number;
@@ -40,6 +40,10 @@ export function CodePreview(props: {
   });
 
   const wrap = () => props.wrap ?? true;
+  const rows = createMemo(() => {
+    const [start, end] = props.shown ?? [0, props.lines?.length ?? 0];
+    return Array.from({ length: Math.max(0, end - start) }, (_, k) => start + k);
+  });
 
   return (
     <div
@@ -52,15 +56,17 @@ export function CodePreview(props: {
       <Show
         when={isDiff()}
         fallback={
-          <For each={props.lines ?? []} keyed={false}>{(line, i) => {
-            const n = () => (props.firstLine ?? 0) + i + 1;
-            const isCurrent = () => props.currentLine != null && n() === props.currentLine;
+          <For each={rows()}>{i => {
+            // Keyed by line number: lines the view grows by come in as new rows, the rest stay as they are.
+            const line = () => props.lines![i] ?? "";
+            const n = i + 1;
+            const isCurrent = () => props.currentLine != null && n === props.currentLine;
             const lineTokens = () => tokens()?.[i] ?? null;
             const chars = () => Array.from(line());
             const col = () => Math.min(chars().length, (props.currentColumn ?? 1) - 1);
             return (
               <div class={css.row} data-current={isCurrent() ? "yes" : "no"}>
-                <span class={css.gutter} aria-hidden="true">{n()}</span>
+                <span class={css.gutter} aria-hidden="true">{n}</span>
                 <span class={css.lineText}>
                   <Show
                     when={isCurrent() && props.currentColumn}

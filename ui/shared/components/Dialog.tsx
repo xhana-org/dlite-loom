@@ -105,10 +105,11 @@ function Panel(props:{open:OpenDialog}) {
     const section = current();
     return section ? [section] : [];
   };
-  const meterLabels = () =>
+  // A memo: the view is rebuilt on every change it reads, and only new labels need measuring again.
+  const meterLabels = createMemo(() =>
     visible()
       .flatMap(s => s.items.filter((i): i is MeterField => i.kind === "meter").map(i => `${i.label}\u0001${i.aside ?? ""}`))
-      .join("\0");
+      .join("\0"));
   createEffect(meterLabels, () => {
     const container = list;
     if (!container) return;

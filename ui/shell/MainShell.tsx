@@ -105,7 +105,9 @@ export function MainShell() {
   // Tabs shown in this run: a restored tab starts its shell, or brings its agent session back, when first opened.
   const [opened, setOpened] = createSignal<string[]>([]);
   const picked = createMemo(() => { const l = layout(); return l ? tabs.current(l) : null; }, { name: "MainShell.picked" });
-  const shownTab = () => picked()?.tab?.id ?? null;
+  // Memos, not plain reads of `picked`: the layout changes with every rename or fold, and every effect fed from it
+  // re-runs on each change, equal or not (an active tab would take the focus back each time).
+  const shownTab = createMemo(() => picked()?.tab?.id ?? null, { name: "MainShell.shownTab" });
 
   // Sidebar dots by tab; `dots` is the same value outside signals (UI 4-2).
   const [activity, setActivity] = createSignal<Record<string, tabs.TabActivity>>({});
@@ -371,19 +373,23 @@ export function MainShell() {
       </Show>
       <div inert={behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
-          <For each={opened()}>{tab =>
-            <div hidden={tab !== shownTab()} class={css.tabPane}>
+          <For each={opened()}>{tab => {
+            const folder = createMemo(() => folderOf(tab));
+            const group = createMemo(() => groupOf(tab));
+            const active = createMemo(() => screen() === "session" && tab === shownTab());
+            return <div hidden={tab !== shownTab()} class={css.tabPane}>
               <Show when={kindOf(tab) === "terminal"} fallback={
-                <Firewall label="에이전트"><AgentSession tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
-                  presetKey={w.presetKey} group={groupOf(tab)} compact={mobile()} pullDrawer={pullDrawer}
+                <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
+                  presetKey={w.presetKey} group={group()} compact={mobile()} pullDrawer={pullDrawer}
                   onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
-                <Firewall label="터미널"><Session tab={tab} directory={folderOf(tab)} active={screen() === "session" && tab === shownTab()}
+                <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
                   compact={mobile()} onStatus={() => {}} openProject={openProject}
                   command={commands()[tab] ?? null}
                   onCommandSent={() => setCommands(all => { const { [tab]: _, ...rest } = all; return rest; })} /></Firewall>
               </Show>
-            </div>}
+            </div>;
+          }}
           </For>
           <Show when={layout() && !shownTab()}>
             <div class={css.noTab}>
