@@ -77,6 +77,8 @@ export function ChatView() {
   let content!: HTMLDivElement;
 
   const folds = new Map<HTMLDetailsElement, Animation>();
+  /** A fold the user flipped at once (reduced motion): the size it changes is theirs, not news to follow. */
+  let flipped = false;
   let pinned = true;
   const distanceFromEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight;
   const atEnd = () => distanceFromEnd() < 120;
@@ -97,6 +99,7 @@ export function ChatView() {
     folds.delete(details);
     delete details.dataset.closing;
     if (!start || shouldReduceMotion()) {
+      flipped = !!start;
       details.open = opening;
       return;
     }
@@ -285,7 +288,8 @@ export function ChatView() {
       const was = lastHeight;
       lastHeight = feed.clientHeight;
       if (lastHeight < was && feed.scrollHeight - feed.scrollTop - was < Math.max(160, was * 0.3)) pinned = true;
-      if (pinned && lastHeight && (!folds.size || lastHeight < was)) feed.scrollTop = feed.scrollHeight;
+      if (pinned && lastHeight && (!folds.size && !flipped || lastHeight < was)) feed.scrollTop = feed.scrollHeight;
+      flipped = false;
     });
     feed.addEventListener("scroll", noteEnd, { passive: true });
     keepEnd.observe(feed);

@@ -1,13 +1,14 @@
 import {
   createCssVariablesTheme,
   createHighlighterCore,
+  type GrammarState,
   type HighlighterCore,
   type LanguageRegistration,
   type ThemedToken,
 } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
-export type { ThemedToken };
+export type { GrammarState, ThemedToken };
 
 type LangLoader = () => Promise<{ default: LanguageRegistration[] }>;
 
@@ -89,6 +90,13 @@ export function resolveLang(pathOrLang: string): LangSpec | null {
 }
 
 export async function highlightLines(text: string, pathOrLang: string): Promise<ThemedToken[][] | null> {
+  return (await highlightPart(text, pathOrLang))?.tokens ?? null;
+}
+
+/** Highlights one part of a file, going on from the grammar state the part above it ended in (none: from scratch),
+ * and hands back the state this part ends in, for the part below. */
+export async function highlightPart(text: string, pathOrLang: string, from?: GrammarState):
+  Promise<{ tokens: ThemedToken[][]; state: GrammarState | undefined } | null> {
   const spec = resolveLang(pathOrLang);
   if (!spec || !text) return null;
   try {
@@ -106,7 +114,8 @@ export async function highlightLines(text: string, pathOrLang: string): Promise<
       }
       await pending;
     }
-    return hl.codeToTokens(text, { lang: spec.id, theme: "css-variables" }).tokens;
+    const result = hl.codeToTokens(text, { lang: spec.id, theme: "css-variables", grammarState: from });
+    return { tokens: result.tokens, state: result.grammarState };
   } catch {
     return null;
   }

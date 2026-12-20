@@ -47,9 +47,12 @@ export function MainShell() {
   const [drawer, setDrawer] = createSignal(false);
   const dismiss = () => setDrawer(() => false);
   // The page behind goes inert once the drawer has slid open, and wakes once it has slid shut: flipping
-  // `inert` restyles the whole page, so it never lands in the frame a slide starts.
+  // `inert` restyles the whole page, so it never lands in the frame a slide starts. Its focus leaves at once,
+  // as inert would take it (on a phone the keyboard goes down with the slide, not after it).
   const [behind, setBehind] = createSignal(false);
+  let page!: HTMLDivElement;
   createEffect(drawer, open => {
+    if (open && document.activeElement instanceof HTMLElement && page.contains(document.activeElement)) document.activeElement.blur();
     let current = true;
     const slides = document.getElementById("workspace-list")?.getAnimations() ?? [];
     void Promise.allSettled(slides.map(slide => slide.finished)).then(() => { if (current) setBehind(() => open); });
@@ -371,7 +374,7 @@ export function MainShell() {
           </> : undefined}
           activity={activity()} answeredAt={answeredAt()} setError={text => setNotice(() => text)} /></Firewall>}
       </Show>
-      <div inert={behind()} class={css.scroll}>
+      <div ref={page} inert={behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane}>
           <For each={opened()}>{tab => {
             const folder = createMemo(() => folderOf(tab));
