@@ -421,7 +421,7 @@ where
 
     /// `xhana relay`: has the seat at `address` go on with the account `account` (its key: `claude`,
     /// `claude:1`) when its own stops at its usage limit, a new agent session there that gets its
-    /// last `turns` turns (8 when not given). At once when it is stopped there now, else once it is,
+    /// last `turns` turns (the settings' `agents.relayTurns` when not given). At once when it is stopped there now, else once it is,
     /// one time. `off`: it stops at its limit. The group's root only, and only while relay is on
     /// here (`RELAY_OFF`). Answers the account's key, `at its limit` after it when it waits for one.
     pub fn relay(&self, from: &str, address: &str, account: &str, turns: Option<u64>) -> Result<String> {
@@ -432,10 +432,11 @@ where
         if !me.is_root(from) {
             return Err("ROOT_ONLY".into());
         }
+        // Any number: what fits in `HANDOFF_LINES` is handed over.
         let turns = match turns {
-            None => crate::HANDOFF_TURNS,
+            None => loom_policy::store().relay_turns(),
             Some(0) => return Err("ARGS".into()),
-            Some(n) => n.min(crate::MAX_HANDOFF_TURNS as u64) as u8,
+            Some(n) => n.min(u32::MAX as u64) as u32,
         };
         let account = account.trim();
         let relay = if account == OFF {

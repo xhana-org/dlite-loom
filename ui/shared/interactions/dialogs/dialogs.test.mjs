@@ -292,14 +292,16 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   // Relay off: no account to relay to, and where it goes on is not asked.
   const relayRules = [rule, limitRule,
     { key: "agents.relay", kind: "toggle", default: false },
-    { key: "agents.relaySession", kind: "choice", choices: ["same", "new"], default: "same" }];
-  const off = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same" } }).items;
-  assert.ok(!off.some((i) => i.id.startsWith("agents.relayAccount") || i.id === "agents.relaySession"));
+    { key: "agents.relaySession", kind: "choice", choices: ["same", "new"], default: "same" },
+    { key: "agents.relayTurns", kind: "count", min: 1, max: 100, default: 5 }];
+  const off = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;
+  assert.ok(!off.some((i) => i.id.startsWith("agents.relayAccount") || i.id === "agents.relaySession" || i.id === "agents.relayTurns"));
   assert.equal(off.at(-1).id, "agents.relay");
   // On: after the agents, only while some agent has another account to relay to.
-  const on = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same" } }).items;
-  assert.deepEqual(on.slice(-2).map((i) => i.id), ["agents.relay", "agents.relaySession"]);
-  assert.deepEqual(on.at(-1).options.map((o) => o.label), ["같은 창", "새 창"]);
+  const on = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;
+  assert.deepEqual(on.slice(-3).map((i) => i.id), ["agents.relay", "agents.relaySession", "agents.relayTurns"]);
+  assert.deepEqual(on.at(-2).options.map((o) => o.label), ["같은 창", "새 창"]);
+  assert.equal(on.at(-1).value, 5);
   const alone = section({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [] }] } }).items;
   assert.ok(!alone.some((i) => i.id === "agents.relay"));
   assert.equal(section({ rules: [] }), undefined);

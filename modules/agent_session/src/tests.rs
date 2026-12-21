@@ -1546,7 +1546,7 @@ async fn a_session_stopped_at_its_limit_goes_on_from_there_on_the_switched_accou
     until("woken there", || script.log().iter().any(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF)))).await;
     let first = script.log().into_iter().find(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF))).unwrap();
     // The last turns only, the one it stopped on among them, then the line that goes on.
-    assert!(first.starts_with(&format!("prompt {}\n\nLast {HANDOFF_TURNS} of 10 turns:\n> [user] three\n", loom_contract::head::HANDOFF)), "{first}");
+    assert!(first.starts_with(&format!("prompt {}\n\nLast 5 of 10 turns:\n> [user] six\n", loom_contract::head::HANDOFF)), "{first}");
     assert!(first.contains("> [user] limit\n— end (cut off)") && first.ends_with(&format!("\n\n{WAKE}")), "{first}");
     until("answered there", || s.status("tab").unwrap().error.is_none() && state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
 }
@@ -1638,7 +1638,7 @@ async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
     until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
     let session = s.status("tab").unwrap();
 
-    assert!(fork(&s.runtime, &s.get("tab").unwrap(), Relay { account: 1, turns: HANDOFF_TURNS }));
+    assert!(fork(&s.runtime, &s.get("tab").unwrap(), Relay { account: 1, turns: 5 }));
     // The new tab: a new agent session on the other account, on the same settings, given the
     // conversation and woken to go on.
     until("gone on beside", || s.status("tab-next").is_some_and(|st| st.state == State::Idle && st.error.is_none() && st.metrics.answered_ms.is_some())).await;
@@ -1660,4 +1660,26 @@ async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
     until("reopened", || s.status("tab-next").is_some_and(|st| st.state == State::Idle)).await;
     assert_eq!(s.status("tab-next").unwrap().account, 1);
     assert!(s.read("tab-next", ChatCursor::default()).unwrap().chat.history.turns.len() >= 3);
+}
+
+#[test]
+fn a_handed_over_conversation_keeps_the_newest_whole_turns_that_fit_in_its_lines() {
+    let turn = |id: u64, lines: usize| Turn { id, seq: Some(id), entries: vec![
+        AgentEntry::User { text: format!("t{id}"), files: vec![], origin: Origin::User },
+        AgentEntry::Message { text: vec!["x"; lines].join("\n") },
+    ] };
+    let handoff = |turns: Vec<Turn>, asked: u32| {
+        let meta: Meta = serde_json::from_value(serde_json::json!({ "agent": "claude", "directory": "/w", "handoff": asked })).unwrap();
+        Inner::<()>::new(meta, History::restore(0, turns), None).handoff()
+    };
+    let head = |text: &str| text.lines().nth(2).unwrap_or_default().to_owned();
+    // As many as asked while they fit; a turn that would run over and all before it stay out.
+    let text = handoff(vec![turn(0, 10), turn(1, 3000), turn(2, 3000), turn(3, 3000)], 5);
+    assert_eq!(head(&text), "Last 2 of 4 turns:");
+    assert!(text.contains("> [user] t2\n") && !text.contains("> [user] t1\n"));
+    assert_eq!(head(&handoff(vec![turn(0, 10), turn(1, 10), turn(2, 10)], 2)), "Last 2 of 3 turns:");
+    // The newest alone runs over: no turn, never part of one; the head still goes.
+    assert_eq!(handoff(vec![turn(0, 10), turn(1, 9000)], 5), format!("{}\n\n", loom_contract::head::HANDOFF));
+    assert_eq!(handoff(vec![turn(0, 10), turn(1, HANDOFF_LINES - 1)], 5).trim_end().lines().count(), 3 + HANDOFF_LINES, "a turn of just the lines there are room for fits");
+    assert!(handoff(vec![turn(0, 10)], 0).is_empty());
 }

@@ -487,7 +487,7 @@ blocks = [
     { title = { text = "relay" }, body = { text = """
 xhana relay <address> <account> [--turn N]
   <account>: `xhana quota` 줄 맨 앞의 계정 키. off는 끔
-  --turn: 넘겨줄 마지막 턴 수, 없으면 8
+  --turn: 넘겨줄 마지막 턴 수, 없으면 설정값
 """ } },
 ]
 

@@ -39,8 +39,8 @@ pub(crate) struct Meta {
     pub briefed: bool,
     /// The agent's current session is a new one on a conversation another session had: its first
     /// prompt starts with that conversation's last this many turns (0: none).
-    #[serde(default, skip_serializing_if = "is_zero_u8")]
-    pub handoff: u8,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub handoff: u32,
     /// Questionnaires waiting on the user, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Questionnaire>,
@@ -54,10 +54,14 @@ pub(crate) struct Meta {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) struct Relay {
     pub account: u8,
-    pub turns: u8,
+    pub turns: u32,
 }
 
 fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+fn is_zero_u32(n: &u32) -> bool {
     *n == 0
 }
 

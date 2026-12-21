@@ -59,9 +59,8 @@ pub const WAKE: &str = "Continue where you left off.";
 pub const MAX_QUEUE: usize = 64;
 /// The turns a new agent session of a conversation gets first: the last few exchanges carry where
 /// the work stands; more only crowds its context.
-pub const HANDOFF_TURNS: u8 = 8;
-/// The most turns a relay hands over (`xhana relay --turn`).
-const MAX_HANDOFF_TURNS: u8 = 50;
+/// The most lines a handed-over conversation runs to: the newest turns that fit, whole.
+pub const HANDOFF_LINES: usize = 8000;
 /// Readers hear of changes at most this often.
 const FLUSH: Duration = Duration::from_millis(33);
 /// The settings a seat's model and effort go in, matched as any setting is: by an option's id or its category.
@@ -539,7 +538,7 @@ where
         account_home(&self.root, agent, account)?;
         // And the one it relays to at its usage limit, when that is another one there is.
         let relay = loom_policy::store().relay_account(agent).filter(|&n| n != account && account_home(&self.root, agent, n).is_ok())
-            .map(|account| Relay { account, turns: HANDOFF_TURNS });
+            .map(|account| Relay { account, turns: loom_policy::store().relay_turns() });
         let mut tabs = lock(&self.tabs);
         let seat = match seating {
             None => None,
@@ -836,7 +835,7 @@ where
             return Err("RUNNING");
         }
         inner.stop_worker();
-        let (generation, opening) = inner.switch_to(n, HANDOFF_TURNS);
+        let (generation, opening) = inner.switch_to(n, loom_policy::store().relay_turns());
         drop(inner);
         self.spawn(&shared, generation, opening);
         Ok(())
@@ -1116,7 +1115,7 @@ impl<H> Inner<H> {
     /// opened on the settings it had, its first prompt led by the last `turns` turns. The next worker's generation and opening.
     /// Its worker, if any, is the caller's to end: a worker that switches its own session goes on
     /// as the next one.
-    fn switch_to(&mut self, n: u8, turns: u8) -> (u64, Opening) {
+    fn switch_to(&mut self, n: u8, turns: u32) -> (u64, Opening) {
         // Stopped at its usage limit: the new session goes on from there once it has the conversation.
         if matches!(self.error, Some(AgentError::RateLimited { .. })) && self.queue.is_empty() {
             self.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
@@ -1192,7 +1191,8 @@ impl<H> Inner<H> {
 
     /// In the first prompt of a new agent session that goes on with this conversation, until a turn
     /// with it is answered (`meta.handoff` is cleared then): its
-    /// last [`HANDOFF_TURNS`] turns as [`entry::HANDOFF`] writes them. The markers where agent
+    /// last `meta.handoff` turns as [`entry::HANDOFF`] writes them, as many whole ones as fit in
+    /// [`HANDOFF_LINES`]. The markers where agent
     /// sessions began anew are not turns of it.
     fn handoff(&mut self) -> String {
         if self.meta.handoff == 0 {
@@ -1200,14 +1200,27 @@ impl<H> Inner<H> {
         }
         let turns: Vec<&Turn> = self.history.turns.iter().map(|t| &**t)
             .filter(|t| !matches!(t.entries[..], [AgentEntry::NewSession])).collect();
-        let kept = &turns[turns.len().saturating_sub(self.meta.handoff as usize)..];
-        if kept.is_empty() {
+        // The newest turns asked for, whole, as long as they fit in HANDOFF_LINES together.
+        let mut kept: Vec<Vec<String>> = Vec::new();
+        let mut total = 0;
+        for turn in turns.iter().rev().take(self.meta.handoff as usize) {
+            let mut lines = Vec::new();
+            entry::transcript(turn, entry::HANDOFF, &mut lines);
+            // Never part of a turn: one longer than that alone leaves none to hand over.
+            if total + lines.len() > HANDOFF_LINES {
+                break;
+            }
+            total += lines.len();
+            kept.push(lines);
+        }
+        if turns.is_empty() {
             return String::new();
         }
-        let mut lines = Vec::new();
-        for turn in kept {
-            entry::transcript(turn, entry::HANDOFF, &mut lines);
+        // The head goes even with no turn that fits: the new session still learns where it is.
+        if kept.is_empty() {
+            return format!("{HANDOFF}\n\n");
         }
+        let lines: Vec<String> = kept.iter().rev().flatten().cloned().collect();
         format!("{HANDOFF}\n\nLast {} of {} turns:\n{}\n\n", kept.len(), turns.len(), lines.join("\n"))
     }
 
