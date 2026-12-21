@@ -230,12 +230,12 @@ blocks = [
 description = { text = "역할의 새 워커를 열고 그 주소를 받는다.", en = "Opens a new worker of a role and gives its address." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
-xhana open <role>
+xhana open <role id>
   --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
   --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
 모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
 """, en = """
-xhana open <role>
+xhana open <role id>
   --model: model key `agent/model/effort`, or `agent/model` for a model with no effort (required)
   --branch: work in a worktree of this branch beside the repository; made if missing, from HEAD for a new branch
 Use only a model key the user gave as the answer to an askuser model question.
@@ -308,26 +308,36 @@ xhana close <address>
 description = { text = "사용자만 정할 수 있는 결정을 묻는다.", en = "Puts a decision only the user can make to them." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
-xhana askuser [json | -]
-JSON 하나가 질문지 하나다:
-{"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
-`title`, `direction`, `suggestions`, `detail`은 생략할 수 있다. 단계는 8개까지, 단계마다 제안은 8개까지다.
-역할이 쓸 모델을 묻는 단계는 `{"kind": "model", "question": "...", "role": "<역할 키>", "pick": "<추천 모델 키>"}`다. 사용자는 모든 모델 중에서 고르고, 그 단계의 답은 모델 키 하나다.
+xhana askuser
+  --question "<질문>"
+    --suggest "<추천 답>" "<다른 답>" ...
+    --why "<이유>"
+  --question "<질문>"
+    --model "<추천 모델 키>" "<다른 모델 키>" ...
+    --why "<이유>"
+`--question`마다 질문 하나이고, 그 아래 플래그는 그 질문의 것이다. 한 질문에는 `--suggest`나 `--model` 중 하나만 쓴다.
+`--model` 질문에서 사용자는 후보 밖의 모델도 고를 수 있고, 답은 모델 키 하나다.
+값은 모두 큰따옴표로 감싼다. 질문과 후보는 각 8개까지이고 `--why`는 생략할 수 있다.
+**실제 호출은 한 줄로 쓴다.**
 답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
 """, en = """
-xhana askuser [json | -]
-The JSON is one questionnaire:
-{"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
-`title`, `direction`, `suggestions` and `detail` are optional; up to 8 steps, and up to 8 suggestions a step.
-A step asking which model a role opens on is `{"kind": "model", "question": "...", "role": "<role key>", "pick": "<recommended model key>"}`. The user picks from every model, and that step's answer is one model key.
+xhana askuser
+  --question "<question>"
+    --suggest "<recommended answer>" "<other answer>" ...
+    --why "<reason>"
+  --question "<question>"
+    --model "<recommended model key>" "<other model key>" ...
+    --why "<reason>"
+Each `--question` is one question, and the flags under it are that question's. A question uses either `--suggest` or `--model`, not both.
+In a `--model` question the user may also pick a model outside the candidates, and the answer is one model key.
+Put every value in double quotes. Up to 8 questions and 8 candidates each; `--why` is optional.
+**Write the actual call on one line.**
 It does not wait: the user's answer comes later as a new message.
 """ } },
     { title = { text = "규칙", en = "Rules" }, body = { text = """
-- 사용자가 결정해야 할 것만 묻고, 질문마다 자신이 기우는 방향을 `direction`에 적는다.
-- 물은 뒤에는 다른 작업을 이어 하거나 턴을 종료한다.
+- 사용자가 결정해야 할 것만 묻고, 추천하는 후보를 맨 앞에 두고 그 이유를 `--why`에 적는다.
 """, en = """
-- Ask only what the user must decide, each with the way you lean in `direction`.
-- After asking, go on with other work or end your turn.
+- Ask only what the user must decide; put the option you recommend first and say why in `--why`.
 """ } },
 ]
 

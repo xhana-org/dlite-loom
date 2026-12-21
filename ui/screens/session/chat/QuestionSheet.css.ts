@@ -18,7 +18,8 @@ export const question = style({
   userSelect: "text",
 });
 
-export const direction = style({
+/** Why the agent leans the way it does. */
+export const why = style({
   margin: `calc(-1 * ${space[1]}) 0 ${space[2]}`,
   paddingInline: inset,
   fontSize: font.size.sm,
@@ -28,7 +29,7 @@ export const direction = style({
   userSelect: "text",
 });
 
-/** The line to write one's own answer, quieter than the suggestions until it is picked. */
+/** The line to write one's own answer, quieter than the options until it is picked. */
 export const ownLine = style({});
 globalStyle(`${ownLine} > span`, { color: color.textMuted });
 

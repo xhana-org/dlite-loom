@@ -665,11 +665,16 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
+    /// `--flag VALUE VALUE …`: the words up to the command's next flag, at least one, into a list.
+    List(&'static str),
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
     Message,
     /// The words left, into a list; none, none at all.
     Words,
+    /// `--flag VALUE` opens one more entry of a list, `VALUE` under the inner key; every argument
+    /// after it in the table is that entry's, given after its flag and before the next one.
+    Group(&'static str, &'static str),
 }
 
 /// One argument: how it is written, the key the host reads it under, whether it must be given.
@@ -755,7 +760,12 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "askuser",
         command: "agent_ask_user",
-        args: &[arg(ArgForm::Message, "text", true)],
+        args: &[
+            arg(ArgForm::Group("--question", "question"), "steps", true),
+            arg(ArgForm::List("--suggest"), "suggest", false),
+            arg(ArgForm::List("--model"), "model", false),
+            arg(ArgForm::Flag("--why"), "why", false),
+        ],
     },
 ];
 

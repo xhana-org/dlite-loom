@@ -438,13 +438,6 @@ where
         Ok(())
     }
 
-    /// The models checked for `role` in the caller's preset, for a question that has the user pick one.
-    pub(crate) fn role_models(&self, from: &str, role: &str) -> Result<Vec<RoleModel<String>>> {
-        let (preset, _) = self.may_open(from, role)?;
-        let wiring = wiring(&self.loom, &preset).ok_or("UNWIRED")?;
-        Ok(wiring.models.get(role).cloned().unwrap_or_default())
-    }
-
     /// Whether the caller may open a seat of `role` in its group: the preset and group it goes in.
     pub(crate) fn may_open(&self, from: &str, role: &str) -> Result<(String, String)> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;

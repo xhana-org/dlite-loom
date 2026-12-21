@@ -13,13 +13,10 @@ import { ensureRegistry, forget, modelKey, pickedOf, readModelKeys, refreshOptio
 import { useAgent } from "../state/agentContext";
 import * as css from "./QuestionSheet.css";
 
-type Kind = QuestionStep["kind"];
-type StepOf<K extends Kind> = Extract<QuestionStep, { kind: K }>;
-
 /** What an answer area gets: its step, the answer so far and how to change it, whether the user writes
  * their own, and the way to the next step. */
-type Answering<S> = {
-  step: S;
+type Answering = {
+  step: QuestionStep;
   answer: string;
   set: (answer: string) => void;
   writing: boolean;
@@ -27,15 +24,12 @@ type Answering<S> = {
   next: () => void;
 };
 
-/** Each kind of step: the answer it starts with, and its answer area. A new kind is one row here. */
-const KINDS: { [K in Kind]: { start: (s: StepOf<K>) => string; Answer: (p: Answering<StepOf<K>>) => JSX.Element } } = {
-  choice: { start: () => "", Answer: ChoiceAnswer },
-  model: { start: s => s.pick ?? "", Answer: ModelAnswer },
+/** Each kind of question's answer area: its candidates, the first recommended and picked to begin with, and
+ * what else the user may answer. A new kind is one row here. */
+const KINDS: { [K in QuestionStep["kind"]]: (p: Answering) => JSX.Element } = {
+  choice: ChoiceAnswer,
+  model: ModelAnswer,
 };
-
-function kindOf<K extends Kind>(s: StepOf<K>) {
-  return KINDS[s.kind] as unknown as (typeof KINDS)[K];
-}
 
 /** Questions the agent put to the user, one step at a time over the conversation: the question, the way
  * the agent leans, and the step's answer area. The check goes to the next step and sends on the last;
@@ -55,7 +49,7 @@ export function QuestionSheet() {
     if (key === undefined) return;
     setStep(() => 0);
     const all = asked()?.steps ?? [];
-    setAnswers(() => all.map(s => kindOf(s).start(s as never)));
+    setAnswers(() => all.map(s => s.options?.[0] ?? ""));
     setWriting(() => all.map(() => false));
     if (all.some(s => s.kind === "model")) void ensureRegistry();
     setSending(() => false);
@@ -102,7 +96,7 @@ export function QuestionSheet() {
   }
 
   return <Sheet ref={el => { dialog = el; }} dismiss={chat.putAside} icon={<MessageCircleQuestionMark/>}
-    title={asked()?.title ?? "질문"} aside={steps().length > 1 ? `${step() + 1}/${steps().length}` : undefined}
+    title="질문" aside={steps().length > 1 ? `${step() + 1}/${steps().length}` : undefined}
     by={waiting()?.by ?? undefined}
     actions={<>
       <Show when={step() > 0}>
@@ -120,9 +114,9 @@ export function QuestionSheet() {
       {/* Keyed by the step, not by its object (each status read is a new one): a step brings its own answer area. */}
       <Show when={current() && `${waiting()?.tab}:${asked()?.id}:${step()}`} keyed>{_ => <>
         <p class={css.question}>{current()?.question}</p>
-        <Show when={current()?.direction}><p class={css.direction}>{current()?.direction}</p></Show>
-        {kindOf(current()!).Answer({
-          get step() { return current() as never; },
+        <Show when={current()?.why}><p class={css.why}>{current()?.why}</p></Show>
+        {KINDS[current()!.kind]({
+          get step() { return current()!; },
           get answer() { return answers()[step()] ?? ""; },
           set: answer => setAnswers(list => set(list, step(), answer)),
           get writing() { return writing()[step()] ?? false; },
@@ -143,20 +137,25 @@ export function QuestionSheet() {
   </Sheet>;
 }
 
-/** The agent's suggestions, and always a line to write one's own. */
-function ChoiceAnswer(p: Answering<StepOf<"choice">>) {
-  const pick = (label: string) => { p.write(false); p.set(label); };
+/** The candidates, one line each, the first marked as recommended; a double press also goes on. */
+function Candidates(p: Answering) {
+  const pick = (value: string) => { p.write(false); p.set(value); };
+  return <For each={p.step.options ?? []}>{(value, i) => {
+    const on = () => !p.writing && p.answer === value;
+    return <button type="button" role="radio" class={option} aria-checked={on() ? "true" : "false"}
+      onClick={() => pick(value)} onDblClick={() => { pick(value); p.next(); }}>
+      <span>{value}</span>
+      <Show when={i() === 0}><small>추천</small></Show>
+      <Show when={on()}><Check aria-hidden="true"/></Show>
+    </button>;
+  }}
+  </For>;
+}
+
+/** The agent's options, and always a line to write one's own. */
+function ChoiceAnswer(p: Answering) {
   return <>
-    <For each={p.step.suggestions ?? []}>{suggestion => {
-      const on = () => !p.writing && p.answer === suggestion.label;
-      return <button type="button" role="radio" class={option} aria-checked={on() ? "true" : "false"}
-        onClick={() => pick(suggestion.label)} onDblClick={() => { pick(suggestion.label); p.next(); }}>
-        <span>{suggestion.label}</span>
-        <Show when={suggestion.detail}><small>{suggestion.detail}</small></Show>
-        <Show when={on()}><Check aria-hidden="true"/></Show>
-      </button>;
-    }}
-    </For>
+    <Candidates {...p}/>
     <Show when={p.writing} fallback={
       <button type="button" role="radio" class={`${option} ${css.ownLine}`} aria-checked="false"
         onClick={() => { p.set(""); p.write(true); }}>
@@ -169,23 +168,23 @@ function ChoiceAnswer(p: Answering<StepOf<"choice">>) {
   </>;
 }
 
-/** The model dialog alone: every model there, the role's checked ones pointed out with their notes, and
- * the agent's recommendation picked to begin with. */
-function ModelAnswer(p: Answering<StepOf<"model">>) {
+/** The agent's model keys, and a line that opens the model dialog for any other model. */
+function ModelAnswer(p: Answering) {
   let line: HTMLButtonElement | undefined;
   let open = () => {};
   const read = readModelKeys(() => p.answer ? [p.answer] : []);
+  const other = () => !!p.answer && !(p.step.options ?? []).includes(p.answer);
   return <>
+    <Candidates {...p}/>
     <button ref={line} type="button" role="radio" class={`${option} ${css.ownLine}`}
-      aria-checked={p.answer ? "true" : "false"} onClick={() => open()}>
-      <span>{p.answer || "모델 고르기"}</span>
-      <Show when={p.answer && p.answer === p.step.pick}><small>추천</small></Show>
-      <Show when={p.answer}><Check aria-hidden="true"/></Show>
+      aria-checked={other() ? "true" : "false"} onClick={() => open()}>
+      <span>{other() ? p.answer : "직접 선택"}</span>
+      <Show when={other()}><Check aria-hidden="true"/></Show>
     </button>
     <ModelPicker title="모델 고르기" agents={registry()?.agents ?? []} options={agent => registry()?.options[agent] ?? []}
       picked={pickedOf(read().get(p.answer)) ?? { agent: "", model: "", effort: "" }}
       disabled={!can("manage")} anchor={() => line!} bind={show => { open = show; }}
-      marks={new Map((p.step.checked ?? []).map(c => [c.key, c.when ?? ""]))}
+      marks={new Map((p.step.options ?? []).map(key => [key, ""]))}
       pick={async picked => { p.set(modelKey(picked)); return null; }}
       remove={(agent, category, value) => void forget(agent, category, value)}
       refresh={agent => refreshOptions(agent)}/>

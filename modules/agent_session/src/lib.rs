@@ -22,7 +22,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
-pub use ask::{Questionnaire, Step, Suggestion};
+pub use ask::{AskStep, Questionnaire, Step, StepKind};
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{ChatRole, OpenSeat, Peer, Refusal, Roster};
 pub use store::{
