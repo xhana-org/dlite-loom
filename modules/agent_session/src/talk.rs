@@ -87,13 +87,6 @@ pub struct OpenSeat {
     pub branch: Option<String>,
 }
 
-/// A seat `xhana open` opened.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
-pub struct OpenedSeat {
-    pub address: Option<String>,
-    pub role: String,
-}
-
 /// Where two worker seats' exchange stands: who sent last, and how often it turned around.
 #[derive(Default)]
 pub(crate) struct Exchange {
@@ -383,8 +376,9 @@ where
 
     /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
     /// places set), its session started on the agent and model asked for, in the tab's folder or,
-    /// with a branch, that branch's worktree. The tab is taken away again when either fails.
-    pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<OpenedSeat> {
+    /// with a branch, that branch's worktree. The tab is taken away again when either fails. Answers
+    /// the new seat's address, the one thing the caller did not give.
+    pub fn open_seat(&self, from: &str, a: OpenSeat) -> Result<String> {
         let (preset, group) = self.may_open(from, &a.role)?;
         let (agent, model, effort) = self.split_model_key(a.model.trim()).ok_or("ARGS")?;
         let places = lock(&self.places).clone().ok_or("FULL")?;
@@ -394,14 +388,13 @@ where
         settings.extend(effort.map(|e| Setting { option: crate::EFFORT.into(), value: choice(e) }));
         let seating = Seating { preset, role: a.role.clone(), group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
-        let started = self.seat_folder(place.folder, branch)
-            .and_then(|folder| Ok(self.start(&place.tab, &agent, folder.as_deref(), settings, Some(seating))?));
-        if let Err(refusal) = started {
+        let opened = self.seat_folder(place.folder, branch)
+            .and_then(|folder| Ok(self.start(&place.tab, &agent, folder.as_deref(), settings, Some(seating))?))
+            .and_then(|()| self.seat_of(&place.tab).map(|seat| seat.address).ok_or_else(|| "NO_SEAT".into()));
+        if opened.is_err() {
             places.remove(&place.tab);
-            return Err(refusal);
         }
-        let address = self.status(&place.tab).and_then(|s| s.address.clone());
-        Ok(OpenedSeat { address, role: a.role })
+        opened
     }
 
     /// Where a seat placed in `folder` works: there, or with `branch` that branch's worktree.

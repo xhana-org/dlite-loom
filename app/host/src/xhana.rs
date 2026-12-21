@@ -102,7 +102,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_open" => {
             let a: Open = args(a)?;
             let seat = loom_agent_session::OpenSeat { role: a.role, model: a.model, branch: a.branch };
-            agents.open_seat(tab, seat).map(|opened| json!(opened)).map_err(refused)
+            agents.open_seat(tab, seat).map(Value::String).map_err(refused)
         }
         "agent_compact" => {
             let address = args::<Seat>(a)?.address;

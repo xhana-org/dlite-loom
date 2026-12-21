@@ -1203,9 +1203,8 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert_eq!(s.open_seat("w1", on("taken")), Err(Refusal { detail: Some("already checked out".into()), ..refused("GIT") }));
     assert_eq!(*lock(&removed), ["t1", "t2"]);
     // An agent that has reported no efforts yet takes the key's third part as the effort.
-    let opened = s.open_seat("w1", ask("worker", "claude/smart/high")).unwrap();
-    assert_eq!(opened.role, "worker");
-    assert_eq!(opened.address, address(&s, "t3"));
+    let at = s.open_seat("w1", ask("worker", "claude/smart/high")).unwrap();
+    assert_eq!(Some(at.clone()), address(&s, "t3"));
     assert_eq!(s.status("t3").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
     until("model", || script.log().iter().any(|l| l == "set model=smart")).await;
     until("effort", || script.log().iter().any(|l| l.starts_with("set ") && l.ends_with("=high"))).await;
@@ -1221,7 +1220,6 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
         (None, None, None, false),
     ]);
     // Closing takes the tab away and ends the session; never the root or the caller itself.
-    let at = opened.address.unwrap();
     assert_eq!(s.close_seat("w1", root), Err(refused("ROOT")));
     assert_eq!(s.close_seat("w1", w1), Err(refused("SELF")));
     assert_eq!(s.close_seat("w1", &at), Ok(()));
