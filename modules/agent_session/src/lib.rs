@@ -34,7 +34,7 @@ use entry::History;
 use loom_contract::{
     Account, Agent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, TabPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, HANDOFF, head::{LETTER, READ, UPDATED},
+    BRIEF, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Relay, Saved, valid_external_id};

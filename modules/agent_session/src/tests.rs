@@ -170,7 +170,7 @@ impl AgentHandle for FakeHandle {
             let (head, tail) = (BRIEF.split('{').next().unwrap(), BRIEF.rsplit('}').next().unwrap());
             let body = text.split_once(head).and_then(|(_, rest)| rest.split_once(&format!("{tail}\n\n"))).map_or(text.as_str(), |(_, b)| b);
             // A handed-off conversation comes ahead of the prompt, the prompt after its last blank line.
-            let body = if body.starts_with(loom_contract::HANDOFF) { body.rsplit_once("\n\n").map_or("", |(_, b)| b) } else { body };
+            let body = if body.starts_with(loom_contract::head::HANDOFF) { body.rsplit_once("\n\n").map_or("", |(_, b)| b) } else { body };
             let letter = format!("[{LETTER} ");
             let text = if body.starts_with(&letter) { body.split_once('\n').map_or("", |(_, b)| b) } else { body }.to_owned();
             assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
@@ -1479,8 +1479,8 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     // The new session's first prompt starts with the conversation's last turns, once.
     s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 3).await;
-    let first = script.log().into_iter().find(|l| l.starts_with(&format!("prompt {}", loom_contract::HANDOFF))).unwrap();
-    assert_eq!(first, format!("prompt {}\n\nLast 1 of 1 turns:\n> [user] a\nre: a\n· tool: Read a.rs (completed)\n— end (end_turn)\n\nb", loom_contract::HANDOFF));
+    let first = script.log().into_iter().find(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF))).unwrap();
+    assert_eq!(first, format!("prompt {}\n\nLast 1 of 1 turns:\n> [user] a\nre: a\n· tool: Read a.rs (completed)\n— end (end_turn)\n\nb", loom_contract::head::HANDOFF));
     s.prompt("tab", Prompt { text: "c".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 4).await;
     assert_eq!(script.log().last().map(String::as_str), Some("prompt c"));
@@ -1543,10 +1543,10 @@ async fn a_session_stopped_at_its_limit_goes_on_from_there_on_the_switched_accou
     s.prompt("tab", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
     until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
     s.switch_account("tab", 1).unwrap();
-    until("woken there", || script.log().iter().any(|l| l.starts_with(&format!("prompt {}", loom_contract::HANDOFF)))).await;
-    let first = script.log().into_iter().find(|l| l.starts_with(&format!("prompt {}", loom_contract::HANDOFF))).unwrap();
+    until("woken there", || script.log().iter().any(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF)))).await;
+    let first = script.log().into_iter().find(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF))).unwrap();
     // The last turns only, the one it stopped on among them, then the line that goes on.
-    assert!(first.starts_with(&format!("prompt {}\n\nLast {HANDOFF_TURNS} of 10 turns:\n> [user] three\n", loom_contract::HANDOFF)), "{first}");
+    assert!(first.starts_with(&format!("prompt {}\n\nLast {HANDOFF_TURNS} of 10 turns:\n> [user] three\n", loom_contract::head::HANDOFF)), "{first}");
     assert!(first.contains("> [user] limit\n— end (cut off)") && first.ends_with(&format!("\n\n{WAKE}")), "{first}");
     until("answered there", || s.status("tab").unwrap().error.is_none() && state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
 }
@@ -1567,7 +1567,7 @@ async fn an_account_a_saved_session_is_on_is_not_removed_and_an_unanswered_hando
     until("failed", || s.status("tab").unwrap().error.is_some()).await;
     s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
     until("answered", || script.log().last().is_some_and(|l| l.ends_with("\n\nb"))).await;
-    assert!(script.log().last().unwrap().starts_with(&format!("prompt {}", loom_contract::HANDOFF)));
+    assert!(script.log().last().unwrap().starts_with(&format!("prompt {}", loom_contract::head::HANDOFF)));
     s.close_all();
     // Not open now, only saved: its account is still in use.
     let s = sessions(&script, &data);
@@ -1603,7 +1603,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     s.request("g", w1, "limit".into(), vec![]).unwrap();
     until("on account 1", || s.status("w1").is_some_and(|st| st.account == 1 && st.state == State::Idle && st.error.is_none() && st.relay.is_none())).await;
     assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
-    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::HANDOFF)).unwrap();
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
     assert!(woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
     assert!(logged(&script, "[xhana notice]").is_empty());
 
@@ -1617,7 +1617,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     // Set now, stopped at its limit: it goes on at once, with as many turns as asked. `off` sets none.
     assert_eq!(s.relay("g", w1, "claude", Some(2)), Ok("claude".into()));
     until("back on its own", || s.status("w1").is_some_and(|st| st.account == 0 && st.state == State::Idle && st.error.is_none())).await;
-    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::HANDOFF)).unwrap();
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
     assert!(woken.contains("\n\nLast 2 of "), "{woken}");
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
     assert_eq!(s.relay("g", w1, "off", None), Ok("off".into()));
@@ -1645,7 +1645,7 @@ async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
     let next = s.status("tab-next").unwrap();
     assert_eq!((next.account, next.relay), (1, None));
     assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
-    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::HANDOFF)).unwrap();
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
     assert!(woken.contains("> [user] limit") && woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
     assert!(script.log().iter().filter(|l| *l == "set model=smart").count() >= 2);
     // Its own: as it stopped, on its account and its agent session.

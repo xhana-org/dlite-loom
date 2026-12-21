@@ -58,6 +58,10 @@ pub mod head {
     /// Heads a group root's prompt from the user after it sat an hour or more without answering,
     /// before what `xhana peers` would show it: `Over an hour since your last answer; xhana peers now:`.
     pub const PEERS_AFTER_IDLE: &str = "Over an hour since your last answer; xhana peers now";
+    /// Heads the first prompt of a new agent session that goes on with a conversation another
+    /// session had (its account was switched, in the same tab or a new one), before that
+    /// conversation's last turns (`Last 8 of 20 turns:`).
+    pub const HANDOFF: &str = "The following was in progress in another session and stopped there, usually at its usage limit. Trace the context of the work from it; where information is missing, work out the nature of the project and carry the work through to a complete result.";
 }
 
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
@@ -841,7 +845,7 @@ pub const XHANA: &[XhanaVerb] = &[
     },
 ];
 
-// `BRIEF`, `HANDOFF`, `XHANA_ERRORS` and `XHANA_UNLISTED`, from `brief-and-refusals.toml`: what DliteLoom itself
+// `BRIEF`, `XHANA_ERRORS` and `XHANA_UNLISTED`, from `brief-and-refusals.toml`: what DliteLoom itself
 // tells an agent. In `XHANA_ERRORS`, `{peer}` is the seat a refusal is about, `{root}` the group's
 // root seat and `{detail}` the host's own words; the CLI exits with a code's place plus 2 (1 for an
 // unlisted one). A command it does not know, or none, is `ARGS`; the host's `UNKNOWN` (a command it
