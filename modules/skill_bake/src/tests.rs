@@ -509,24 +509,14 @@ fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated
 }
 
 #[test]
-fn read_alone_opens_on_the_first_document_and_lists_what_it_does_not_name() {
+fn a_seat_comes_in_by_the_entry_only_when_it_enters_the_seats_role() {
     use loom_contract::SeatLoom;
-    let opening = |entry: Value| {
-        let looms = memory_looms(|| None, move || Some(loom(json!({
-            "entry": entry,
-            "roles": {"lead": {"description": "Leads.", "stack": ["skills.plan"]}, "aide": {"description": "Aids."}},
-            "skills": {"plan": {"description": "Plans."}},
-            "edges": [{"from": "entry", "to": "roles.lead"}, {"from": "entry", "to": "roles.aide"}]
-        }))), |_, _| {});
-        assert_eq!(looms.list("p", "roles.lead").unwrap()[0], "entry");
-        let text = looms.opening("p", "roles.lead").unwrap();
-        let entry = looms.read("p", "roles.lead", "entry").unwrap();
-        assert!(text.starts_with(&entry), "{text}");
-        text[entry.len()..].to_owned()
-    };
-    let more = |paths: &str| format!("\n## {}\n\n{paths}\n", phrases::phrases().more_to_read);
-    // An entry that shows the roles it enters names this one; only the role's skill is left to list.
-    assert_eq!(opening(json!({"blocks": [{"slot": "roles"}]})), more("skills.plan"));
-    // Named only in a slot the entry does not show is not named: the role is listed too.
-    assert_eq!(opening(json!({"blocks": [{"slot": "references"}]})), more("roles.lead\nskills.plan"));
+    let looms = memory_looms(|| None, || Some(loom(json!({
+        "roles": {"lead": {"description": "Leads."}, "aide": {"description": "Aids."}},
+        "edges": [{"from": "entry", "to": "roles.lead"}]
+    }))), |_, _| {});
+    let entry = looms.read("p", "roles.lead", "entry").unwrap();
+    assert_eq!(looms.entry("p", "roles.lead"), Ok(Some(entry)));
+    assert_eq!(looms.entry("p", "roles.aide"), Ok(None), "no entry enters it");
+    assert_eq!(looms.entry("p", "roles.none"), Err("UNAVAILABLE"));
 }

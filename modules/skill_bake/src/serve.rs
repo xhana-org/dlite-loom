@@ -62,8 +62,8 @@ struct Served {
     texts: IndexMap<String, String>,
     /// What each role's seats read, by the role's path.
     reads: HashMap<String, Vec<String>>,
-    /// The nodes each document names, by its path.
-    names: HashMap<String, Vec<String>>,
+    /// The entry each role's seats come in by, by the role's path; roles no entry enters have none.
+    entries: HashMap<String, String>,
     wiring: LoomWiring,
 }
 
@@ -187,13 +187,10 @@ impl SeatLoom for ServedLooms {
         served.texts.get(id).cloned().ok_or("UNKNOWN_ID")
     }
 
-    fn opening(&self, preset: &str, role: &str) -> Result<String, &'static str> {
+    fn entry(&self, preset: &str, role: &str) -> Result<Option<String>, &'static str> {
         let served = self.served(preset)?;
-        let (first, rest) = served.reads.get(role).and_then(|docs| docs.split_first()).ok_or("UNAVAILABLE")?;
-        let named = served.names.get(first).map(Vec::as_slice).unwrap_or_default();
-        let more: Vec<&str> = rest.iter().filter(|path| !named.contains(path)).map(String::as_str).collect();
-        let text = served.texts.get(first).cloned().ok_or("UNAVAILABLE")?;
-        Ok(if more.is_empty() { text } else { format!("{text}\n## {}\n\n{}\n", crate::phrases::phrases().more_to_read, more.join("\n")) })
+        served.reads.get(role).ok_or("UNAVAILABLE")?;
+        Ok(served.entries.get(role).and_then(|path| served.texts.get(path)).cloned())
     }
 
     fn wiring(&self, preset: &str) -> Option<LoomWiring> {
@@ -210,17 +207,16 @@ fn command_docs(p: &Loom) -> Vec<String> {
 fn passed(data: &Loom) -> Result<Served, &'static str> {
     data.check()?;
     let mut texts = IndexMap::new();
-    let mut names = HashMap::new();
     for node in data.nodes() {
         let out = bake_node(data, &node.path);
         if !out.issues.is_empty() {
             return Err("INVALID");
         }
-        names.insert(node.path.clone(), out.names);
         texts.insert(node.path, out.text);
     }
     let reads = data.roles().filter_map(|(role, _)| Some((role.clone(), read_by(data, &role)?.into_iter().map(|n| n.path).collect()))).collect();
-    Ok(Served { texts, reads, names, wiring: wiring(data) })
+    let entries = data.roles().filter_map(|(role, _)| Some((role.clone(), entry_of(data, &role)?.path))).collect();
+    Ok(Served { texts, reads, entries, wiring: wiring(data) })
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.
@@ -229,13 +225,17 @@ pub(crate) fn read_command(p: &Loom, path: &str) -> Option<String> {
     read.then(|| format!("{READ} {path}"))
 }
 
+/// The entry that enters role `key`, when one does.
+fn entry_of<'a>(p: &'a Loom, key: &str) -> Option<Node<'a>> {
+    let rules = graph_rules();
+    p.edges.iter().filter(|e| e.to == key && rules.link_of(p, e) == Some(Link::Enter)).find_map(|e| p.node(&e.from))
+}
+
 /// What seats of role `key` read: the entry that enters the role, the role, and what each of them
 /// reads as its own, and so on, each once. `None` when no role has that key.
 fn read_by<'a>(p: &'a Loom, key: &str) -> Option<Vec<Node<'a>>> {
-    let rules = graph_rules();
     let role = p.node(key).filter(|n| n.kind == Kind::Role)?;
-    let entries = p.edges.iter().filter(|e| e.to == key && rules.link_of(p, e) == Some(Link::Enter)).filter_map(|e| p.node(&e.from));
-    let mut read: Vec<Node> = entries.chain([role]).collect();
+    let mut read: Vec<Node> = entry_of(p, key).into_iter().chain([role]).collect();
     let mut at = 0;
     while let Some(host) = read.get(at).cloned() {
         for node in attached(p, &host) {

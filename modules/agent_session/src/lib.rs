@@ -990,17 +990,19 @@ impl<H> Inner<H> {
         self.save_meta();
     }
 
-    /// What the next prompt starts with, once per agent-side session of a seat: the command that
-    /// lists what its role reads, its role, its address and that `xhana` runs outside a sandbox.
-    /// After that, the documents of its role that changed since, once.
-    fn brief(&mut self) -> String {
+    /// What the next prompt starts with, once per agent-side session of a seat: the entry its role
+    /// is come in by (none when no entry enters it), the command that reads its role's document,
+    /// its role, its address and that `xhana` runs outside a sandbox. After that, the documents of
+    /// its role that changed since, once.
+    fn brief(&mut self, loom: &LoomCell) -> String {
         if self.meta.briefed && !self.stale.is_empty() {
             let reads: Vec<String> = std::mem::take(&mut self.stale).into_iter().map(|id| format!("`{READ} {id}`")).collect();
             return format!("{UPDATED}: {}\n\n", reads.join(", "));
         }
         self.stale.clear();
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
-        let brief = format!("{ENTRY_MARK} `{READ}`\n{ROLE}: {}\n{ADDRESS}: {}\n{OUTSIDE_SANDBOX}\n\n", seat.role, seat.address);
+        let entry = talk::entry(loom, seat).map(|text| format!("{text}\n")).unwrap_or_default();
+        let brief = format!("{entry}{ENTRY_MARK} `{READ}` (several documents at once: `{READ} <id> <id>`)\n{ROLE}: {}\n{ADDRESS}: {}\n{OUTSIDE_SANDBOX}\n\n", seat.role, seat.address);
         self.meta.briefed = true;
         self.save_meta();
         brief
@@ -1299,7 +1301,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     let seat = inner.meta.seat.as_ref();
                     let reads = inner.reads.get_or_insert_with(|| talk::reads(&self.loom, seat));
                     let (workspace, resolver) = (&inner.meta.directory, &inner.resolver);
-                    inner.history.tool(id, fields, |call| resolver.resolve(call, workspace, reads.messages.as_deref(), &reads.docs));
+                    inner.history.tool(id, fields, |call| resolver.resolve(call, workspace, reads.messages.as_deref(), &reads.role, &reads.docs));
                     inner.keep_pending(false);
                 }
                 AgentUpdate::Plan(entries) if conversation => {
@@ -1541,7 +1543,7 @@ where
             // An agent's own command goes as written: nothing may come before its slash.
             let text = match prompt.origin {
                 Origin::Command { .. } => prompt.text.clone(),
-                _ => i.brief() + &i.frame(&prompt.origin) + &prompt.text,
+                _ => i.brief(&shared.loom) + &i.frame(&prompt.origin) + &prompt.text,
             };
             Some((prompt, text))
         });

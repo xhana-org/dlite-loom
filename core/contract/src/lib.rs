@@ -40,8 +40,7 @@ pub const HOST_PROTOCOL: u32 = 3;
 /// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
 /// default loom's documents quote them, and a test in `skill_bake` holds the two together.
 pub mod head {
-    /// Opens the first prompt of each agent-side session of a seat, before the command that lists
-    /// what its role reads.
+    /// Opens the brief's line naming the command a seat reads its role's document with.
     pub const ENTRY_MARK: &str = "**MUST READ BEFORE ACTING:**";
     /// The brief's line with the seat's role key: `Your role: <key>`.
     pub const ROLE: &str = "Your role";
@@ -443,9 +442,9 @@ pub trait SeatLoom: Send + Sync {
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str>;
     /// Document `id` as those seats read it. `UNAVAILABLE`, or `UNKNOWN_ID` when it is not theirs.
     fn read(&self, preset: &str, role: &str, id: &str) -> Result<Self::Text, &'static str>;
-    /// What those seats read first (`xhana read` alone): the first document of `list`, then the
-    /// paths of the rest it does not name. `UNAVAILABLE` as `list`.
-    fn opening(&self, preset: &str, role: &str) -> Result<Self::Text, &'static str>;
+    /// The entry those seats come in by, as they read it: what goes ahead of their first prompt.
+    /// `None` when no entry enters the role. `UNAVAILABLE` as `list`.
+    fn entry(&self, preset: &str, role: &str) -> Result<Option<Self::Text>, &'static str>;
     /// How seats of loom `preset` are wired; `None` when it has no save that passed.
     fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }
