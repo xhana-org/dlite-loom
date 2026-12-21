@@ -24,10 +24,10 @@ import { clearNotice, postNotice, type NoticeInput } from "../../../shared/inter
 import { sessionNotices } from "../notices";
 import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts";
 import { setting } from "../../../shared/state/settings";
-import { errors, type Reported } from "../labels";
+import { errors } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
 import { EMPTY, keep, type Held } from "./chatHistory";
-import { STANDALONE } from "../../../shared/state/agentLabels";
+import { agentLabel, STANDALONE } from "../../../shared/state/agentLabels";
 import { useAgentTabs } from "../../../shared/state/agentTabs";
 import { createPreviewTabs } from "./previewTabs";
 
@@ -41,8 +41,6 @@ export interface AgentChatOptions {
   /** The tab's group: its root agent tab (the tab itself, or a worker's parent). */
   group: () => string;
   anchor: () => HTMLElement;
-  onActivity?: (state: Reported) => void;
-  onAnswered?: (at: number | null) => void;
   /** Runs an agent adapter's install command in a terminal tab. */
   onInstall?: (command: string) => void;
   openProject?: (path: string, name: string) => void;
@@ -53,8 +51,10 @@ export interface DraftEvent {
   seq: number;
 }
 
-const permissionKey = (p: PermissionAsk) => `permission:${p.request}`;
-const questionKey = (q: Questionnaire) => `question:${q.id}`;
+/** Something waiting on the user in this tab: its own, or a worker seat's of its group (`by` names the seat,
+ * `tab` is where the answer goes). */
+export type Ask = { tab: string; by: string | null } & ({ permission: PermissionAsk } | { question: Questionnaire });
+const askKey = (ask: Ask) => "permission" in ask ? `${ask.tab}:permission:${ask.permission.request}` : `${ask.tab}:question:${ask.question.id}`;
 
 /** One agent tab's session: its conversation as the host published it, its status, and what the
  * user does with it. Reads only when the host says the tab's session changed. */
@@ -124,25 +124,8 @@ export function useAgentChat(options: AgentChatOptions) {
   const preparing = () => loaded() && !status();
   const centered = () => preparing() && !held().turns.length;
 
-  let reported: Reported = null;
-  let reportedAnswered: number | null | undefined;
-  function report(next: Status | null) {
-    const dot: Reported = next?.state === "awaiting_permission" || next?.questions.length ? "choice"
-      : next && ["starting", "running", "cancelling"].includes(next.state) ? "busy" : null;
-    if (dot !== reported) {
-      reported = dot;
-      options.onActivity?.(dot);
-    }
-    const at = next?.metrics.answered_ms ?? null;
-    if (at !== reportedAnswered) {
-      reportedAnswered = at;
-      options.onAnswered?.(at);
-    }
-  }
-
   function applyStatus(next: Status) {
     setStatus(() => next);
-    report(next);
     if (next.unsent.seq !== unsentSeq) {
       const first = unsentSeq === undefined;
       unsentSeq = next.unsent.seq;
@@ -169,7 +152,6 @@ export function useAgentChat(options: AgentChatOptions) {
           setStatus(() => null);
           latestTail = null;
           setLive(() => null);
-          report(null);
           break;
         }
         const changed = reading.seq !== holding.cursor.tail;
@@ -266,28 +248,36 @@ export function useAgentChat(options: AgentChatOptions) {
     void cancelTurn(options.tab()).catch(e => reportNotice(sessionNotices.agentCancelFailed(), e));
   }
 
-  function answer(request: number, choice: string | null) {
-    void answerPermission(options.tab(), request, choice).catch(e => reportNotice(sessionNotices.agentAnswerFailed(), e));
+  function answer(ask: Ask & { permission: PermissionAsk }, choice: string | null) {
+    void answerPermission(ask.tab, ask.permission.request, choice).catch(e => reportNotice(sessionNotices.agentAnswerFailed(), e));
   }
 
-  /** The sheet over the conversation: a permission request first (the agent is stopped on it),
-   * then a questionnaire; never one the user put aside. */
-  const awaiting = createMemo((): { permission: PermissionAsk } | { question: Questionnaire } | null => {
+  /** Everything waiting on the user here, permission requests first (an agent is stopped on each): the
+   * tab's own, then its group's worker seats', so an owner answers its workers in place. */
+  const asks = createMemo((): Ask[] => {
     const current = status();
-    if (!current || !options.active()) return null;
-    const permission = current.permissions.find(p => !aside().has(permissionKey(p)));
-    if (permission) return { permission };
-    const question = current.questions.find(q => !aside().has(questionKey(q)));
-    return question ? { question } : null;
-  }, { name: "useAgentChat.awaiting" });
+    if (!current) return [];
+    const from = [
+      { tab: options.tab(), by: null, permissions: current.permissions, questions: current.questions },
+      ...current.workers.map(w => ({ tab: w.tab, by: agentLabel(w.role, w.address), permissions: w.permissions, questions: w.questions })),
+    ];
+    return [
+      ...from.flatMap(({ tab, by, permissions }) => permissions.map(permission => ({ tab, by, permission }))),
+      ...from.flatMap(({ tab, by, questions }) => questions.map(question => ({ tab, by, question }))),
+    ];
+  }, { name: "useAgentChat.asks" });
+
+  /** The sheet over the conversation: the first ask the user did not put aside. */
+  const awaiting = createMemo(() => options.active() ? asks().find(ask => !aside().has(askKey(ask))) ?? null : null,
+    { name: "useAgentChat.awaiting" });
 
   /** Something waits on the user that they put aside. */
-  const waitingAside = () => !awaiting() && !!(status()?.permissions.length || status()?.questions.length);
+  const waitingAside = () => !awaiting() && asks().length > 0;
 
   /** Sends the user's answers to a questionnaire (null declines it); false when it did not go. */
-  async function answerQuestion(question: string, answers: string[] | null): Promise<boolean> {
+  async function answerQuestion(ask: Ask & { question: Questionnaire }, answers: string[] | null): Promise<boolean> {
     try {
-      await answerQuestions(options.tab(), question, answers);
+      await answerQuestions(ask.tab, ask.question.id, answers);
       void read();
       return true;
     } catch (e) {
@@ -432,10 +422,7 @@ export function useAgentChat(options: AgentChatOptions) {
     awaiting,
     answerQuestion,
     waitingAside,
-    putAside: () => {
-      const current = status();
-      setAside(new Set([...current?.permissions.map(permissionKey) ?? [], ...current?.questions.map(questionKey) ?? []]));
-    },
+    putAside: () => setAside(new Set(asks().map(askKey))),
     review: () => setAside(new Set<string>()),
     openLink,
   };

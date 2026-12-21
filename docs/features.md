@@ -47,7 +47,7 @@
 | `agent_refresh_options` | Manage | `{agent?, directory?}` → registry | 세션을 열지 않고 에이전트 옵션(모델 등)을 다시 읽는다. `agent`가 없으면 설치된 모든 에이전트. `directory`가 없거나 잘못되면 홈. 끝나면 `agent-registry-changed` |
 | `agent_schedule_retry` | Manage | `{tab, at_s}` → — | `at_s`(Unix 초)에 세션을 깨워 `Continue where you left off.` 한 줄로 다음 턴을 연다(사용량 한도 해제 뒤 이어 하기). 한 번도 일한 적 없으면 `NO_PROMPT` |
 
-* **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·questions·metrics`. `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, `answer` + 질문 id, 사용자 입력은 생략). `questions`는 답을 기다리는 질문지 `{id, title?, steps}`. 단계는 종류(`kind`)별: `choice` `{question, direction?, suggestions?:[{label, detail?}]}`, `model` `{question, direction?, role, pick?, checked?:[{key, when?}]}`.
+* **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·questions·workers·metrics`. `workers`는 그룹 루트에만: 답을 기다리는 워커 좌석 `{tab, role, address, permissions, questions}`(주소 순). `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, `answer` + 질문 id, 사용자 입력은 생략). `questions`는 답을 기다리는 질문지 `{id, title?, steps}`. 단계는 종류(`kind`)별: `choice` `{question, direction?, suggestions?:[{label, detail?}]}`, `model` `{question, direction?, role, pick?, checked?:[{key, when?}]}`.
 * **대화 항목:** `user`·`message`·`thought`·`content`·`tool`·`plan`·`new_session`·`end`(멈춘 이유·토큰·소요 시간). ACP 데이터를 그대로 옮긴다.
 * **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`. 미설치 시 `install` 명령을 UI가 새 터미널 탭에서 실행(사용자가 누를 때만).
 
@@ -122,14 +122,14 @@
 * **왕복 한도:** 양쪽 모두 워커(그룹 루트가 아닌 좌석)일 때 쌍마다 방향이 바뀌는 송신만 센다. 관계표의 한도를 넘으면 큐에 넣지 않고 `LIMIT`: 보낸 쪽에 지금까지의 내용을 그룹 루트(주소를 문구에 넣음)에게, 그게 안 되면 사용자에게 보고하라고 돌려준다. 사용자가 그룹의 어느 좌석에든 입력하면 그룹 전체가 0으로. 메모리에만 둔다.
 * **오류 응답:** `{code, peer?, root?, detail?}`. CLI는 코드의 문구를 stderr에 쓰고 표 순서 + 2로 종료(1은 CLI 사용법 오류와 표에 없는 거부). 호스트의 `UNKNOWN`(없는 명령)은 `OUTDATED`로 읽는다. `XHANA_SESSION`이 없으면 호출 없이 `NO_SEAT`, `XHANA_HOST`가 없으면 기본 주소(`127.0.0.1:47831`, `HOST_PORT`). 호스트에 닿지 못하면(연결 실패·3초 내 미연결·링크 끊김) `UNREACHABLE`: 앱이 꺼진 것과 에이전트 샌드박스가 루프백을 막은 것은 CLI에서 구별되지 않으므로, 문구가 샌드박스 밖 재실행을 먼저 안내하고 그래도 안 되면 사용자에게 돌린다.
 * **중단 알림:** 워커 좌석(루트 아님)의 턴이 오류로 끝나거나 에이전트 프로세스가 끝나면, 그 즉시 그룹 루트 큐에 `[xhana notice] From: <주소>` 머리말과 `<주소> stopped: <이유>`(사용량 한도면 창 이름과 남은 시간)를 넣는다. 정지 한 번에 한 번, 다음 턴이 시작되면 다시 알릴 수 있음. 사용자 취소·닫은 탭·루트 자신·좌석 없는 세션은 알리지 않음. 끝난 좌석에 편지·압축을 보내면 먼저 되살린다.
-* **질문지:** 글자 수는 제목 120·질문/안내 500·선택지 120·설명 300·답 4000자까지. 세션 메타에 저장돼 재시작 후에도 남고, 사람만 답한다(다른 좌석은 볼 수 없음). 첫 질문지가 생기면 `WaitingOnUser` 알림. UI는 권한 요청이 먼저, 그다음 질문지를 같은 시트로 하나씩 띄우고 단계마다 선택지 하나 또는 직접 쓰기로 답한다. "대화에서 보기"는 그때 기다리던 것을 모두 내려 두고 배너 하나("다시 보기")만 남기며, 그 뒤에 새로 온 요청만 다시 시트로 뜬다.
+* **질문지:** 글자 수는 제목 120·질문/안내 500·선택지 120·설명 300·답 4000자까지. 세션 메타에 저장돼 재시작 후에도 남고, 사람만 답한다(다른 좌석은 볼 수 없음). 첫 질문지가 생기면 `WaitingOnUser` 알림. UI는 권한 요청이 먼저, 그다음 질문지를 같은 시트로 하나씩 띄우고(그룹 루트 탭은 자기 것 다음에 워커 좌석 것도 그 좌석 이름을 달고 띄워 그 자리에서 답한다) 단계마다 선택지 하나 또는 직접 쓰기로 답한다. "대화에서 보기"는 그때 기다리던 것을 모두 내려 두고 배너 하나("다시 보기")만 남기며, 그 뒤에 새로 온 요청만 다시 시트로 뜬다.
 * **미전송 편지:** 취소로 돌아온 다른 좌석의 편지는 UI에서 닫기만 가능(다시 보내거나 고치면 사용자 입력이 되어 출처가 사라지므로). 질문 답변은 사용자가 쓴 것이므로 다시 보내거나 고칠 수 있다.
 
 ## 4. 이벤트
 
 | 이벤트 | data | 권한 | 의미 |
 | --- | --- | --- | --- |
-| `agent-changed` | 탭 | View | 에이전트 세션 스냅샷 게시(최대 33 ms에 1회). 리더는 `agent_chat`으로 읽음 |
+| `agent-changed` | `{tab, activity}` | View | 에이전트 세션 스냅샷 게시(최대 33 ms에 1회). 리더는 `agent_chat`으로 읽음. `activity` `{busy, waiting, answered_ms}`는 사이드바 점·응답 시각용으로, 열지 않은 탭도 받는다(`waiting`은 그룹 워커의 대기 포함). 처음 보는 탭은 `agent_activities`로 읽음 |
 | `terminal-wake` | 탭 | View | 휴면 중인 터미널 탭에 새 출력 |
 | `workspaces-changed` · `layouts-changed` · `presets-changed` | 리비전 | View | 저장된 배치·레이아웃·프리셋 변경 |
 | `settings-changed` | 설정 뷰 | View | 설정 변경 |

@@ -71,6 +71,16 @@ export const title = style({
   whiteSpace: "nowrap",
 });
 
+/** Who asks, when another agent than the tab's own does: a worker seat's label in a pill. */
+export const by = style({
+  flex: "none",
+  fontSize: font.size.xs,
+  color: color.text,
+  background: tint(color.text, 8),
+  borderRadius: radius.full,
+  padding: `0 ${space[2]}`,
+});
+
 /** A quiet word after the title: a count, a kind. */
 export const aside = style({
   flex: "none",

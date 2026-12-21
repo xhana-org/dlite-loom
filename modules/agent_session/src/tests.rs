@@ -285,7 +285,7 @@ fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
 
 fn wired_sessions(script: &Arc<Script>, data: &Path, wiring: Option<talk::Wired>) -> Sessions<Fake> {
     let heard = script.clone();
-    let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_, _| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
+    let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_, _: Change| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
     s.set_loom(Loom(wiring));
     s
 }
@@ -1286,6 +1286,40 @@ async fn a_finished_turn_and_a_wait_on_the_user_are_heard() {
     s.cancel("tab");
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(heard(&script, "tab"), [SessionFact::WaitingOnUser]);
+}
+
+#[tokio::test]
+async fn a_worker_seats_waits_show_with_its_groups_root() {
+    // The fake agent answers on the session that connected last, so the waits here are
+    // questionnaires; permission requests take the same road.
+    let data = folder("worker-waits");
+    let (_script, s) = team(&data).await;
+    let workers = |tab: &str| s.status(tab).unwrap().workers.clone();
+    let waiting = |tab: &str| s.activities(&[tab.to_owned()])[tab].waiting;
+    assert!(workers("g").is_empty() && !waiting("g"));
+
+    // A worker's wait shows on its root, under the worker's address and role.
+    s.ask_user("w1", r#"{"steps":[{"kind":"choice","question":"Go?"}]}"#).unwrap();
+    until("on the root", || workers("g").len() == 1).await;
+    let shown = &workers("g")[0];
+    assert_eq!((shown.tab.as_str(), shown.role.as_str()), ("w1", "worker"));
+    assert_eq!(Some(&shown.address), s.status("w1").unwrap().address.as_ref());
+    assert_eq!(shown.questions[0].id, "q1");
+    assert!(shown.permissions.is_empty());
+    assert!(waiting("g") && waiting("w1") && !waiting("w2"));
+    // Only its own group's root lists it: not the worker itself, nor any other session.
+    assert!(["w1", "w2", "other", "solo"].iter().all(|tab| workers(tab).is_empty()));
+
+    // A second worker joins the list; an answered one leaves it.
+    s.ask_user("w2", r#"{"steps":[{"kind":"choice","question":"Go?"}]}"#).unwrap();
+    until("both", || workers("g").len() == 2).await;
+    s.answer_questions("w1", "q1", None).unwrap();
+    until("w1 answered", || workers("g").iter().map(|w| w.tab.as_str()).collect::<Vec<_>>() == ["w2"]).await;
+
+    // A closed worker takes what it waited on with it.
+    s.close("w2");
+    until("w2 gone", || workers("g").is_empty()).await;
+    assert!(!waiting("g"));
 }
 
 #[tokio::test]

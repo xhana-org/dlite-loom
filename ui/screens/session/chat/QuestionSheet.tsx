@@ -44,14 +44,15 @@ export function QuestionSheet() {
   const chat = useAgent();
   let dialog!: HTMLDialogElement;
   let group: HTMLDivElement | undefined;
-  const asked = () => { const waiting = chat.awaiting(); return waiting && "question" in waiting ? waiting.question : undefined; };
+  const waiting = () => { const ask = chat.awaiting(); return ask && "question" in ask ? ask : undefined; };
+  const asked = () => waiting()?.question;
   const [step, setStep] = createSignal(0);
   const [answers, setAnswers] = createSignal<string[]>([]);
   const [writing, setWriting] = createSignal<boolean[]>([]);
   const [sending, setSending] = createSignal(false);
 
-  createEffect(() => asked()?.id, id => {
-    if (id === undefined) return;
+  createEffect(() => { const current = waiting(); return current && `${current.tab}:${current.question.id}`; }, key => {
+    if (key === undefined) return;
     setStep(() => 0);
     const all = asked()?.steps ?? [];
     setAnswers(() => all.map(s => kindOf(s).start(s as never)));
@@ -78,17 +79,17 @@ export function QuestionSheet() {
     focusPicked();
   }
   async function next() {
-    const q = asked();
+    const q = waiting();
     if (!q || !ready()) return;
     if (!last()) return go(step() + 1);
     setSending(() => true);
-    if (!await chat.answerQuestion(q.id, answers().map(a => a.trim()))) setSending(() => false);
+    if (!await chat.answerQuestion(q, answers().map(a => a.trim()))) setSending(() => false);
   }
   async function decline() {
-    const q = asked();
+    const q = waiting();
     if (!q || sending()) return;
     setSending(() => true);
-    if (!await chat.answerQuestion(q.id, null)) setSending(() => false);
+    if (!await chat.answerQuestion(q, null)) setSending(() => false);
   }
 
   /** Up and down move between the choices, as on a list. */
@@ -102,6 +103,7 @@ export function QuestionSheet() {
 
   return <Sheet ref={el => { dialog = el; }} dismiss={chat.putAside} icon={<MessageCircleQuestionMark/>}
     title={asked()?.title ?? "질문"} aside={steps().length > 1 ? `${step() + 1}/${steps().length}` : undefined}
+    by={waiting()?.by ?? undefined}
     actions={<>
       <Show when={step() > 0}>
         <SheetButton label="이전" run={() => go(step() - 1)}><ChevronLeft aria-hidden="true"/></SheetButton>
@@ -116,7 +118,7 @@ export function QuestionSheet() {
     }}>
     <div ref={group} class={css.step} role="radiogroup" aria-label={current()?.question} onKeyDown={arrows}>
       {/* Keyed by the step, not by its object (each status read is a new one): a step brings its own answer area. */}
-      <Show when={current() && `${asked()?.id}:${step()}`} keyed>{_ => <>
+      <Show when={current() && `${waiting()?.tab}:${asked()?.id}:${step()}`} keyed>{_ => <>
         <p class={css.question}>{current()?.question}</p>
         <Show when={current()?.direction}><p class={css.direction}>{current()?.direction}</p></Show>
         {kindOf(current()!).Answer({

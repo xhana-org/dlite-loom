@@ -8,6 +8,7 @@ mod commands;
 mod browser;
 
 use loom_storage_io::{AppData, Record};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
@@ -74,6 +75,14 @@ fn show_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+/// An agent waits on the user: the taskbar or dock calls them back, the same way on every system.
+/// The window is not raised or focused, so keys typed elsewhere never land on the request.
+fn ask_attention(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
     }
 }
 
@@ -169,6 +178,10 @@ pub fn run() {
                 stun: loom_host::default_stun(),
                 // The bundle installs `xhana` beside the app (`externalBin`).
                 cli_dir: std::env::current_exe().ok().and_then(|exe| exe.parent().map(Into::into)),
+                attention: Some(Arc::new({
+                    let app = app.handle().clone();
+                    move || ask_attention(&app)
+                })),
             };
             let (running, server) = tauri::async_runtime::block_on(loom_host::start(config))?;
             tauri::async_runtime::spawn(server);

@@ -551,6 +551,14 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             }
             ok(core.agents.session_identities(&keys))
         }
+        // What the sidebar shows of the tabs' sessions that run now: working, waiting, last answer.
+        "agent_activities" => {
+            let keys = args::<Keys>(a)?.keys;
+            if keys.len() > loom_workspace::MAX_WORKSPACES * loom_workspace::MAX_TABS {
+                return Err(json!("SIZE"));
+            }
+            ok(core.agents.activities(&keys))
+        }
         "model_keys" => ok(core.agents.model_keys(&args::<Keys>(a)?.keys)),
         // A new conversation in the tab, working in its workspace's folder.
         "agent_start" => {
@@ -927,6 +935,7 @@ mod tests {
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
         for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_close", "agent_delete", "agent_refresh_options", "agent_schedule_retry"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }

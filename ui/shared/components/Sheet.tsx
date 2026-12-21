@@ -19,6 +19,8 @@ export function Sheet(props: {
   icon?: JSX.Element;
   /** A quiet word after the title (a step count, a kind). */
   aside?: string;
+  /** Who asks, when it is not the tab's own agent (a worker seat's label), marked after the title. */
+  by?: string;
   /** Quiet round buttons before the confirm. */
   actions?: JSX.Element;
   confirm?: SheetConfirm;
@@ -43,6 +45,7 @@ export function Sheet(props: {
         <Show when={props.icon}><span class={css.headerIcon} aria-hidden="true">{props.icon}</span></Show>
         <strong class={css.title}>{props.title}</strong>
         <Show when={props.aside}><span class={css.aside}>{props.aside}</span></Show>
+        <Show when={props.by}><span class={css.by}>{props.by}</span></Show>
       </div>
       {props.actions}
       <Show when={props.confirm}>{confirm =>

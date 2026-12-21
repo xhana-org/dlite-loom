@@ -41,5 +41,3 @@ export function originLabel(origin?: Origin): string | null {
   return `${origin.from}의 ${what}`;
 }
 
-/** What the sidebar dot shows for a tab: an agent working, asking for permission, or neither. */
-export type Reported = "busy" | "choice" | null;

@@ -77,10 +77,16 @@ export type Status = {
   scheduled_at:number|null;
   title:string|null;
   options:ConfigOption[]; commands:Command[]; permissions:PermissionAsk[]; questions:Questionnaire[];
+  /** The group's worker seats with something waiting on the user: a root shows them as its own. */
+  workers:SeatAsks[];
   /** Where the session sits among the agents that talk; null for a session on its own. */
   role:string|null; address:string|null;
   queued:Waiting[]; unsent:{ seq:number; prompts:Waiting[] }; metrics:Metrics;
 };
+/** A worker seat's permission requests and questionnaires, shown with its group's root. */
+export type SeatAsks = { tab:string; role:string; address:string; permissions:PermissionAsk[]; questions:Questionnaire[] };
+/** What the sidebar shows of a session without reading it: working, waiting on the user (it or a worker of its group), its last answer. */
+export type Activity = { busy:boolean; waiting:boolean; answered_ms:number|null };
 /** Who sent a prompt: the user (no origin) or their answer to the agent's questions, or another agent's seat asking, answering, or running the agent's own command (`/compact`). */
 export type Origin = { kind:"user" } | { kind:"answer"; question:string } | { kind:"request"; from:string } | { kind:"response"; from:string } | { kind:"command"; from:string } | { kind:"notice"; from:string } | { kind:"resume" };
 /** A prompt waiting in the queue, or handed back unsent. */
@@ -137,8 +143,8 @@ export const closeAgent = (tab:string) => call<void>("agent_close",{tab});
 export const deleteAgent = (tab:string) => call<void>("agent_delete",{tab});
 /** Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds). */
 export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
-/** Calls `changed` with a tab's id when its agent session published something new. */
-export const onAgentChanged = (changed:(tab:string)=>void) => listen<string>("agent-changed",changed);
+/** Calls `changed` with a tab's id and what the sidebar shows of it when its agent session published something new. */
+export const onAgentChanged = (changed:(change:{ tab:string; activity:Activity })=>void) => listen<{ tab:string; activity:Activity }>("agent-changed",changed);
 export const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<string>("agent-identity-changed",changed);
 
 /** A role a new chat can take a seat as: `key` is what the loom's wiring calls it, `name` what the user wrote. */
@@ -146,5 +152,7 @@ export const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<str
 export type ChatRole = { key: string; models: RoleModel[] };
 export type SessionIdentity = { agent: string; title: string | null; seat: (Seat & { address: string }) | null };
 export const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
+/** What the sidebar shows of the tabs whose sessions run now; a tab with none is left out. */
+export const agentActivities = (keys:string[]) => call<Record<string, Activity>>("agent_activities",{keys});
 /** The roles a new chat can take a seat as in loom `key`, by its save that passed, each with the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });

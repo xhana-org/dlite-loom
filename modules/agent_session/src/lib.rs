@@ -26,8 +26,8 @@ pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, Questionnaire, Step, Sugg
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{ChatRole, MAX_READ_LINES, OpenSeat, OpenedSeat, Peer, READ_LINES, Refusal, Roster};
 pub use store::{
-    ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, State, Status,
-    Unsent, Waiting,
+    Activity, ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, SeatAsks,
+    State, Status, Unsent, Waiting,
 };
 
 use entry::History;
@@ -262,7 +262,15 @@ impl Cache {
     }
 }
 
-type Wake = Arc<dyn Fn(&str, bool) + Send + Sync>;
+/// What one publish of a tab's session changed, for its readers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Change {
+    /// Its agent, title or seat changed.
+    pub identity: bool,
+    pub activity: Activity,
+}
+
+type Wake = Arc<dyn Fn(&str, Change) + Send + Sync>;
 type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
 type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
 type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
@@ -306,12 +314,12 @@ impl<R> Sessions<R>
 where
     R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 {
-    /// `wake(tab, identity_changed)` runs after each publish, `hear(tab, fact)` once per [`SessionFact`].
+    /// `wake(tab, change)` runs after each publish, `hear(tab, fact)` once per [`SessionFact`].
     /// Call inside a Tokio runtime: workers run on it.
     pub fn new(
         runtime: R,
         data: AppData,
-        wake: impl Fn(&str, bool) + Send + Sync + 'static,
+        wake: impl Fn(&str, Change) + Send + Sync + 'static,
         hear: impl Fn(&str, SessionFact) + Send + Sync + 'static,
     ) -> Self {
         let path = data.access(Record::AgentOptions, Path::to_path_buf);
@@ -725,6 +733,11 @@ where
         self.get(tab).map(|s| s.store.status())
     }
 
+    /// What the sidebar shows of each of `tabs` that has a session now.
+    pub fn activities(&self, tabs: &[String]) -> HashMap<String, Activity> {
+        tabs.iter().filter_map(|tab| Some((tab.clone(), Activity::of(&self.get(tab)?.store.status())))).collect()
+    }
+
     /// Wakes the session at `at_s` (Unix seconds), as after its usage limit resets: one line that
     /// starts its next turn ([`WAKE`]). `NO_PROMPT` when it never ran one, so there is nothing to go on with.
     pub fn schedule_retry(&self, tab: &str, at_s: i64) -> Result<(), &'static str> {
@@ -768,12 +781,16 @@ where
 
     /// The tab is gone: its agent ends and its saved session is deleted locally (agent-side session stays).
     pub fn close(&self, tab: &str) {
-        if let Some(shared) = lock(&self.tabs).remove(tab) {
-            let mut inner = shared.lock();
-            inner.closed = true;
-            // Nothing writes to the folder once this is gone, so deleting it cannot race a save.
-            inner.saved = None;
-            inner.stop_worker();
+        let removed = lock(&self.tabs).remove(tab);
+        if let Some(shared) = removed {
+            {
+                let mut inner = shared.lock();
+                inner.closed = true;
+                // Nothing writes to the folder once this is gone, so deleting it cannot race a save.
+                inner.saved = None;
+                inner.stop_worker();
+            }
+            shared.tell_root();
         }
         saved::remove(&self.dir(tab));
     }
@@ -806,7 +823,8 @@ fn delete_tab_entry<H>(
 ) where
     H: AgentHandle<Text = String, Directory = Path>,
 {
-    let remote = if let Some(shared) = lock(tabs).remove(tab) {
+    let removed = lock(tabs).remove(tab);
+    let remote = if let Some(shared) = removed {
         let mut inner = shared.lock();
         inner.closed = true;
         inner.saved = None;
@@ -816,6 +834,8 @@ fn delete_tab_entry<H>(
         if let Some(worker) = inner.worker.take() {
             worker.abort();
         }
+        drop(inner);
+        shared.tell_root();
         if can_delete {
             handle.zip(session_id)
         } else {
@@ -825,7 +845,7 @@ fn delete_tab_entry<H>(
         None
     };
     saved::remove(&AppData(root.to_path_buf()).session_dir(tab));
-    wake(tab, true);
+    wake(tab, Change { identity: true, activity: Activity::default() });
     if let Some((handle, session_id)) = remote {
         rt.spawn(async move {
             let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
@@ -886,6 +906,8 @@ struct Inner<H> {
     capabilities: Option<AgentCapabilities>,
     resumed: Option<bool>,
     identity_changed: bool,
+    /// The permission requests and questionnaires the last publish showed, by id.
+    published_asks: (Vec<u64>, Vec<String>),
     options: Vec<OptionInfo>,
     commands: Vec<CommandInfo>,
     permissions: Vec<PermissionAsk>,
@@ -921,6 +943,7 @@ impl<H> Inner<H> {
             capabilities: None,
             resumed: None,
             identity_changed: true,
+            published_asks: Default::default(),
             options: Vec::new(),
             commands: Vec::new(),
             permissions: Vec::new(),
@@ -1069,6 +1092,7 @@ impl<H> Inner<H> {
             commands: self.commands.clone(),
             permissions: self.permissions.clone(),
             questions: self.meta.questions.clone(),
+            workers: Vec::new(),
             role: self.meta.seat.as_ref().map(|s| s.role.clone()),
             address: self.meta.seat.as_ref().map(|s| s.address.clone()),
             queued: self.queue.iter().map(|p| Waiting { text: p.text.clone(), origin: p.origin.clone() }).collect(),
@@ -1126,17 +1150,58 @@ impl<H: Send + Sync + 'static> Shared<H> {
         self.rt.spawn(async move {
             tokio::time::sleep(FLUSH).await;
             shared.flushing.store(false, Ordering::Release);
-            let identity_changed = shared.publish();
-            (shared.wake)(&shared.tab, identity_changed);
+            let (change, asks_changed) = shared.publish();
+            (shared.wake)(&shared.tab, change);
+            if asks_changed {
+                shared.tell_root();
+            }
         });
     }
 
-    /// Publishes under the session's lock, so snapshots go out in the order they were taken.
-    fn publish(&self) -> bool {
+    /// A worker seat's root publishes again, to show what this seat waits on (or no longer does).
+    fn tell_root(&self) {
+        let Some(group) = self.lock().meta.seat.as_ref().map(|s| s.group.clone()).filter(|g| *g != self.tab) else { return };
+        let root = self.tabs.upgrade().and_then(|tabs| lock(&tabs).get(&group).cloned());
+        if let Some(root) = root {
+            root.changed();
+        }
+    }
+
+    /// When this session is its group's root: the worker seats waiting on the user. Each session
+    /// is locked on its own, never inside this one's lock.
+    fn workers_waiting(&self) -> Vec<SeatAsks> {
+        let is_root = self.lock().meta.seat.as_ref().is_some_and(|s| s.group == self.tab);
+        let Some(tabs) = self.tabs.upgrade().filter(|_| is_root) else { return Vec::new() };
+        let others: Vec<_> = lock(&tabs).values().filter(|s| s.tab != self.tab).cloned().collect();
+        let mut waiting: Vec<_> = others.iter().filter_map(|other| {
+            let inner = other.lock();
+            let seat = inner.meta.seat.as_ref().filter(|s| s.group == self.tab)?;
+            (!inner.permissions.is_empty() || !inner.meta.questions.is_empty()).then(|| SeatAsks {
+                tab: other.tab.clone(),
+                role: seat.role.clone(),
+                address: seat.address.clone(),
+                permissions: inner.permissions.clone(),
+                questions: inner.meta.questions.clone(),
+            })
+        }).collect();
+        // In address order, so the list keeps its order from one publish to the next.
+        waiting.sort_by(|a, b| a.address.cmp(&b.address));
+        waiting
+    }
+
+    /// Publishes under the session's lock, so snapshots go out in the order they were taken. Also
+    /// says whether what it waits on the user for changed since the last publish.
+    fn publish(&self) -> (Change, bool) {
+        let workers = self.workers_waiting();
         let mut inner = self.lock();
         inner.seq += 1;
         let mut status = inner.status();
         status.options = self.cache.with_custom(&status.agent, &status.options);
+        status.workers = workers;
+        let activity = Activity::of(&status);
+        let asks = (status.permissions.iter().map(|p| p.request).collect(), status.questions.iter().map(|q| q.id.clone()).collect());
+        let asks_changed = inner.published_asks != asks;
+        inner.published_asks = asks;
         self.store.publish(Published {
             epoch: inner.history.epoch,
             turns: inner.history.turns.clone(),
@@ -1145,7 +1210,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             live: inner.history.live.clone().map(Arc::new),
             status: Arc::new(status),
         });
-        std::mem::take(&mut inner.identity_changed)
+        (Change { identity: std::mem::take(&mut inner.identity_changed), activity }, asks_changed)
     }
 
     /// The worker could not go on: the session ends with why.

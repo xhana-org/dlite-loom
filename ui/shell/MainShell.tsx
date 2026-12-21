@@ -49,7 +49,10 @@ export function MainShell() {
   const [screen, setScreen] = createSignal<Screen>("session");
   const compact = window.matchMedia(responsive.compact);
   const [mobile, setMobile] = createSignal(compact.matches);
-  const agents = createAgentTabs(w.presetKey);
+  const agents = createAgentTabs(w.presetKey, (tab, now) => {
+    report(tab, now.waiting ? "choice" : now.busy ? "busy" : null);
+    noteAnswered(tab, now.answered_ms);
+  });
   const drawer = createSidebarDrawer(mobile);
   const { dismiss } = drawer;
 
@@ -334,7 +337,7 @@ export function MainShell() {
               <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
                   presetKey={w.presetKey} group={group()} compact={mobile()}
-                  onActivity={state => report(tab, state)} onAnswered={at => noteAnswered(tab, at)} onInstall={command => runInTerminal(tab, command)}
+                  onInstall={command => runInTerminal(tab, command)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
                   compact={mobile()} openProject={openProject}

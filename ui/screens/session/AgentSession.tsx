@@ -4,13 +4,10 @@ import { Firewall } from "../../shared/components/Firewall";
 import { postNotice } from "../../shared/interactions/notices";
 import { ChatView } from "./chat/ChatView";
 import { PreviewSplit } from "./preview/PreviewSplit";
-import type { Reported } from "./labels";
 import { sessionNotices } from "./notices";
 import { AgentContext } from "./state/agentContext";
 import { useAgentChat } from "./state/useAgentChat";
 import * as css from "./AgentSession.css";
-
-export type { Reported };
 
 /** An agent tab: one ACP agent session and its conversation. A hidden tab keeps its session; it
  * reads only when the host says the session changed. */
@@ -23,8 +20,6 @@ export function AgentSession(props: {
   presetKey: () => string;
   /** The tab's group: its root agent tab. */
   group: string;
-  onActivity?: (state: Reported) => void;
-  onAnswered?: (at: number | null) => void;
   /** Runs an adapter install command in a terminal tab of this workspace. */
   onInstall?: (command: string) => void;
   /** Another project folder picked on the start panel opens as a new workspace. */
@@ -38,8 +33,6 @@ export function AgentSession(props: {
     presetKey: props.presetKey,
     group: () => props.group,
     anchor: () => root,
-    onActivity: state => props.onActivity?.(state),
-    onAnswered: at => props.onAnswered?.(at),
     onInstall: command => props.onInstall?.(command),
     openProject: props.openProject,
   });
