@@ -45,6 +45,7 @@ fn main() -> ExitCode {
 fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Value> {
     let mut args = Map::new();
     let mut positional = verb.args.iter().filter(|a| a.form == ArgForm::Word);
+    let rest_form = verb.args.iter().find(|a| matches!(a.form, ArgForm::Message | ArgForm::Words));
     let mut message: Option<Vec<String>> = None;
     let mut rest = words.iter();
     while let Some(word) = rest.next() {
@@ -62,13 +63,15 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
             }
         } else if let Some(arg) = positional.next() {
             args.insert(arg.key.into(), word.clone().into());
-        } else if verb.args.iter().any(|a| a.form == ArgForm::Message) {
+        } else if rest_form.is_some() {
             message = Some(vec![word.clone()]);
         } else {
             return None;
         }
     }
-    if let Some(arg) = verb.args.iter().find(|a| a.form == ArgForm::Message) {
+    if let Some(arg) = rest_form.filter(|a| a.form == ArgForm::Words) {
+        args.extend(message.map(|words| (arg.key.to_owned(), words.into())));
+    } else if let Some(arg) = rest_form {
         let text = match message {
             Some(words) if words == ["-"] => {
                 let mut text = String::new();
@@ -165,6 +168,8 @@ mod tests {
             Some(json!({"role": "worker", "model": "claude/opus/high"})));
         assert_eq!(parse(verb("open"), &words("worker --agent claude --model claude/opus"), &mut stdin), None, "one key names the agent");
         assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
+        assert_eq!(parse(verb("read"), &[], &mut stdin), Some(json!({})));
+        assert_eq!(parse(verb("read"), &words("roles.worker skills.ask"), &mut stdin), Some(json!({"ids": ["roles.worker", "skills.ask"]})));
     }
 
     #[test]

@@ -26,7 +26,7 @@ export type ToolContent =
   | { type:"diff"; path:string; oldText?:string|null; newText:string }
   | { type:"terminal"; terminalId:string };
 export type ToolTarget =
-  | { scope:"doc"; id:string }
+  | { scope:"doc"; ids:string[] }
   | { scope:"message"; rel:string }
   | { scope:"workspace_path"; rel:string };
 export type ToolCall = {

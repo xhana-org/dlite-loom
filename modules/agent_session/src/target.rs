@@ -18,10 +18,10 @@ impl Resolver {
     /// Resolves the structured target of a merged ACP tool call, if it reads one of `docs` (what the
     /// seat's role reads) or touches a known root. `messages` is the folder the seat's loom has file
     /// messages written in, when it names one.
-    pub fn resolve(&self, call: &Value, workspace: &Path, messages: Option<&Path>, docs: &[String]) -> Option<ToolTarget<String>> {
+    pub fn resolve(&self, call: &Value, workspace: &Path, messages: Option<&Path>, docs: &[String]) -> Option<ToolTarget<String, Vec<String>>> {
         let title = call.get("title").and_then(Value::as_str);
-        if let Some(doc) = title.and_then(read_id).and_then(|id| docs.iter().find(|d| *d == id)) {
-            return Some(ToolTarget::Doc { id: doc.clone() });
+        if let Some(ids) = title.and_then(|title| read_ids(title, docs)) {
+            return Some(ToolTarget::Doc { ids });
         }
         if let Some(locations) = call.get("locations").and_then(Value::as_array) {
             for loc in locations {
@@ -42,7 +42,7 @@ impl Resolver {
     }
 
     /// The message folder (the loom's, then the default one), else the workspace.
-    fn classify(&self, raw: &str, workspace: &Path, messages: Option<&Path>) -> Option<ToolTarget<String>> {
+    fn classify(&self, raw: &str, workspace: &Path, messages: Option<&Path>) -> Option<ToolTarget<String, Vec<String>>> {
         let norm = norm_slashes(raw.trim());
         if norm.is_empty() {
             return None;
@@ -55,12 +55,17 @@ impl Resolver {
     }
 }
 
-/// The id a command line reads with `xhana read <id>`.
-fn read_id(title: &str) -> Option<&str> {
+/// The ids a command line reads with `xhana read <id>...`, when every one is a document of `docs`.
+fn read_ids(title: &str, docs: &[String]) -> Option<Vec<String>> {
     let (_, rest) = title.split_once(READ)?;
     let rest = rest.strip_prefix(' ')?;
-    let id = rest.split(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | ';' | '|' | '&' | ')')).next()?;
-    (!id.is_empty()).then_some(id)
+    let end = rest.find(['`', '"', '\'', ';', '|', '&', ')', '<', '>', '\n']).unwrap_or(rest.len());
+    let mut words: Vec<&str> = rest[..end].split_whitespace().collect();
+    // `2>&1`: the stream number before a redirect is no id.
+    if rest[end..].starts_with(['<', '>']) && rest[..end].ends_with(|c: char| c.is_ascii_digit()) {
+        words.pop();
+    }
+    (!words.is_empty() && words.iter().all(|id| docs.iter().any(|d| d == id))).then(|| words.into_iter().map(str::to_owned).collect())
 }
 
 fn norm_slashes(s: &str) -> String {
@@ -140,12 +145,16 @@ mod tests {
         let custom_msg = tmp.join("my messages");
         let ws = tmp.join("work project");
         let resolver = Resolver::new();
-        let docs = ["skills.delegate".to_owned()];
+        let docs = ["skills.delegate".to_owned(), "roles.lead".to_owned()];
 
-        // A document the seat's role reads, by the command that reads it; any other id is just a command.
+        // Documents the seat's role reads, by the command that reads them, every one in order; a
+        // line naming any other id is just a command.
         let read = json!({ "title": "`xhana read skills.delegate`", "kind": "execute" });
-        assert_eq!(resolver.resolve(&read, &ws, None, &docs), Some(ToolTarget::Doc { id: "skills.delegate".into() }));
+        assert_eq!(resolver.resolve(&read, &ws, None, &docs), Some(ToolTarget::Doc { ids: vec!["skills.delegate".into()] }));
+        let both = json!({ "title": "xhana read roles.lead skills.delegate 2>&1" });
+        assert_eq!(resolver.resolve(&both, &ws, None, &docs), Some(ToolTarget::Doc { ids: vec!["roles.lead".into(), "skills.delegate".into()] }));
         assert_eq!(resolver.resolve(&json!({ "title": "xhana read other" }), &ws, None, &docs), None);
+        assert_eq!(resolver.resolve(&json!({ "title": "xhana read roles.lead other" }), &ws, None, &docs), None);
 
         // The loom's message folder (with a space in its name).
         let msg_file = custom_msg.join("pear-report.md");

@@ -106,7 +106,7 @@
 
 | CLI | 명령 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `xhana read [ID]` | `agent_read` | `{id?}` → `[경로]` 또는 텍스트 | 내 역할이 쓰는 스킬·문서: id 없이 목록(진입점 먼저, CLI는 한 줄에 경로 하나), id면 그 문서(UTF-8 일반 텍스트). 역할에 안 붙은 id는 `UNKNOWN_ID`, 통과본이 없으면 `UNAVAILABLE`. 무엇을 읽게 할지·검사·언어 대체는 앱이 하고 응답에는 문서만 나간다 |
+| `xhana read [ID...]` | `agent_read` | `{ids?}` → `[경로]` 또는 텍스트 | 내 역할이 쓰는 스킬·문서: id 없이 목록(진입점 먼저, CLI는 한 줄에 경로 하나), id면 그 문서들을 순서대로 빈 줄 하나 사이에 두고 이어서(UTF-8 일반 텍스트). 역할에 안 붙은 id가 하나라도 있으면 아무것도 내지 않고 그 id를 담아 `UNKNOWN_ID`, 통과본이 없으면 `UNAVAILABLE`. 무엇을 읽게 할지·검사·언어 대체는 앱이 하고 응답에는 문서만 나간다 |
 | `xhana peers` | `agent_peers` | — → `{address, role, peers:[{address, role, state, queued, context?}]}` | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `state`는 쉬는 좌석이면 마지막 답 이후 분(`idle 6 min`, 60분부터 `idle 60+ min`: 프롬프트 캐시가 식었는지 판단용). `context`는 ACP가 알린 컨텍스트 사용률이 50% 이상일 때만(`62%`, 70%부터 `over 73%`). 왕복 한도의 남은 횟수는 보여 주지 않음(루프 방지용일 뿐) |
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request] Reply to: <주소>` 머리말 한 줄 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response] From: <주소>`) |

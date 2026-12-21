@@ -894,10 +894,13 @@ fn refused(code: &'static str) -> Refusal {
 async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
     let data = folder("talk-read");
     let (_, s) = team(&data).await;
-    assert_eq!(s.read_doc("w1", None), Ok(serde_json::json!(["worker", "guide"])));
-    assert_eq!(s.read_doc("w1", Some("guide")), Ok(serde_json::Value::String("# guide\n".into())));
-    assert_eq!(s.read_doc("w1", Some("orchestrator")), Err(refused("UNKNOWN_ID")));
-    assert_eq!(s.read_doc("solo", None), Err(refused("NO_SEAT")));
+    let ids = |line: &str| line.split_whitespace().map(String::from).collect::<Vec<_>>();
+    assert_eq!(s.read_doc("w1", &[]), Ok(serde_json::json!(["worker", "guide"])));
+    assert_eq!(s.read_doc("w1", &ids("guide")), Ok(serde_json::Value::String("# guide\n".into())));
+    assert_eq!(s.read_doc("w1", &ids("worker guide")), Ok(serde_json::Value::String("# worker\n\n# guide\n".into())));
+    let unknown = Refusal { detail: Some("orchestrator".into()), ..refused("UNKNOWN_ID") };
+    assert_eq!(s.read_doc("w1", &ids("guide orchestrator")), Err(unknown));
+    assert_eq!(s.read_doc("solo", &[]), Err(refused("NO_SEAT")));
     let seat = Some(Seating { preset: "default".into(), role: "unready".into(), group: "g".into() });
     assert_eq!(s.start("late", "claude", Some(Path::new("/work")), vec![], seat), Err("UNAVAILABLE"));
 }

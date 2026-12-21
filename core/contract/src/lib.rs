@@ -72,13 +72,13 @@ pub const ROUND_TRIPS: u8 = 5;
 pub const MAX_ROUND_TRIPS: u8 = 100;
 
 /// Structured target of an ACP tool call, resolved once by `agent_session` from known OS roots.
-/// Emits stable keys + parameters only; UI owns copy.
+/// Emits stable keys + parameters only; UI owns copy. `S` is a path or id, `L` a list of ids.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "scope", rename_all = "snake_case"))]
-pub enum ToolTarget<S> {
-    /// A document of the seat's role, read with `xhana read <id>`.
-    Doc { id: S },
+pub enum ToolTarget<S, L> {
+    /// Documents of the seat's role, read with `xhana read <id>...`, in the order read.
+    Doc { ids: L },
     /// An inter-agent message file in the message folder.
     Message { rel: S },
     /// Any other file or folder inside the session's workspace.
@@ -675,6 +675,8 @@ pub enum ArgForm {
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
     Message,
+    /// The words left, into a list; none, none at all.
+    Words,
 }
 
 /// One argument: how it is written, the key the host reads it under, whether it must be given.
@@ -713,9 +715,9 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "read",
         command: "agent_read",
-        args: &[arg(ArgForm::Word, "id", false)],
-        usage: "xhana read [ID]",
-        summary: "The skills and documents your role uses: their list, or the one ID names.",
+        args: &[arg(ArgForm::Words, "ids", false)],
+        usage: "xhana read [ID...]",
+        summary: "The skills and documents your role uses: their list, or the ones the IDs name, one after another.",
     },
     XhanaVerb {
         word: "peers",
@@ -813,7 +815,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("NO_GIT", "Git could not be run there."),
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
-    ("UNKNOWN_ID", "Your role has no such skill or document. Run `xhana read` for the list."),
+    ("UNKNOWN_ID", "Your role has no such skill or document: {detail}. Run `xhana read` for the list."),
 ];
 
 #[cfg(test)]

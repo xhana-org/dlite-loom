@@ -30,7 +30,7 @@ pub enum AgentEntry {
         id: String,
         call: Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        target: Option<ToolTarget<String>>,
+        target: Option<ToolTarget<String, Vec<String>>>,
     },
     /// The agent's plan entries, as the protocol writes them; the latest replaces the one before.
     Plan { entries: Value },
@@ -220,7 +220,7 @@ impl History {
     }
 
     /// A tool call starts, or what changed in it is merged over what it had; returns the merged call.
-    pub fn tool(&mut self, id: &str, fields: &str, resolve: impl FnOnce(&Value) -> Option<ToolTarget<String>>) {
+    pub fn tool(&mut self, id: &str, fields: &str, resolve: impl FnOnce(&Value) -> Option<ToolTarget<String, Vec<String>>>) {
         let fields: Value = serde_json::from_str(fields).unwrap_or(Value::Null);
         let entries = &mut self.live().entries;
         let known = entries.iter_mut().rev().find_map(|e| match e {
