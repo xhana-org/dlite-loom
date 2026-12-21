@@ -323,15 +323,9 @@ pub struct Sessions<R: AgentRuntime> {
     exchanges: Mutex<talk::Exchanges>,
     /// When an account (by key) can work again after a usage limit: read from its usage windows.
     reset_of: Mutex<Option<ResetOf>>,
-    /// Starts a tab's worker ([`Respawn`]).
-    respawn: Respawn<R::Handle>,
 }
 
 type ResetOf = Arc<dyn Fn(&str) -> Option<i64> + Send + Sync>;
-/// Starts worker `generation` of a tab's session, opening as `Opening` says, unless the session
-/// moved on or closed meanwhile. One for every start: a worker that hands its tab to the next one
-/// (an account switched once its turn ends) starts it through this too.
-type Respawn<H> = Arc<dyn Fn(&Arc<Shared<H>>, u64, Opening) + Send + Sync>;
 
 /// How a worker opens its session.
 enum Opening {
@@ -356,24 +350,8 @@ where
     ) -> Self {
         let path = data.access(Record::AgentOptions, Path::to_path_buf);
         let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let runtime = Arc::new(runtime);
-        let respawn: Respawn<R::Handle> = {
-            let (runtime, rt) = (runtime.clone(), Handle::current());
-            Arc::new(move |shared, generation, opening| {
-                let worker = rt.spawn(drive(runtime.clone(), shared.clone(), generation, opening));
-                let mut inner = shared.lock();
-                if inner.generation == generation && !inner.closed {
-                    inner.worker = Some(worker);
-                } else {
-                    worker.abort();
-                }
-                drop(inner);
-                shared.changed();
-            })
-        };
         Self {
-            runtime,
-            respawn,
+            runtime: Arc::new(runtime),
             root: data.0,
             tabs: Arc::default(),
             cache: Arc::new(Cache { path, saved: Mutex::new(saved) }),
@@ -538,7 +516,15 @@ where
     }
 
     fn spawn(&self, shared: &Arc<Shared<R::Handle>>, generation: u64, opening: Opening) {
-        (self.respawn)(shared, generation, opening);
+        let worker = self.rt.spawn(drive(self.runtime.clone(), shared.clone(), generation, opening));
+        let mut inner = shared.lock();
+        if inner.generation == generation && !inner.closed {
+            inner.worker = Some(worker);
+        } else {
+            worker.abort();
+        }
+        drop(inner);
+        shared.changed();
     }
 
     /// Starts a new conversation in `tab` with `agent` working in `directory` (the home folder
@@ -831,8 +817,9 @@ where
     }
 
     /// Has `tab`'s session go on with account `n` of its agent (0: the agent's own): a new agent
-    /// session there that keeps the conversation shown, on the same settings. A running turn
-    /// finishes first. `NO_ACCOUNT` when this computer has no such account for its agent.
+    /// session there that keeps the conversation shown, on the same settings. Only between turns:
+    /// a turn under way is the account's own work (`RUNNING`). `NO_ACCOUNT` when this computer has
+    /// no such account for its agent.
     pub fn switch_account(&self, tab: &str, n: u8) -> Result<(), &'static str> {
         if self.get(tab).is_none() && !self.restore(tab) {
             return Err("NO_SESSION");
@@ -845,28 +832,58 @@ where
             return Err("NO_SESSION");
         }
         if inner.meta.account == n {
-            inner.switch = None;
             return Ok(());
         }
         if matches!(inner.state, State::Running | State::AwaitingPermission | State::Cancelling) {
-            inner.switch = Some(n);
-            return Ok(());
+            return Err("RUNNING");
         }
-        let (generation, opening, worker) = inner.switch_to(n);
+        let (generation, opening) = inner.switch_to(n);
         drop(inner);
-        if let Some(worker) = worker {
-            worker.abort();
-        }
         self.spawn(&shared, generation, opening);
         Ok(())
     }
 
-    /// Whether an open session signs in with account `n` of `agent`.
-    pub fn uses_account(&self, agent: &str, n: u8) -> bool {
-        lock(&self.tabs).values().any(|shared| {
-            let inner = shared.lock();
-            !inner.closed && inner.meta.agent == agent && (inner.meta.account == n || inner.switch == Some(n))
-        })
+    /// One more account of `agent`, when its adapter can be pointed at one: a folder of its own
+    /// to sign in to. `NO_ACCOUNT` for an agent with its own sign-in only.
+    pub fn add_account(&self, agent: &str) -> Result<Account, &'static str> {
+        let agent = Agent::from_key(agent).filter(|a| self.runtime.takes_accounts(a.key())).ok_or("NO_ACCOUNT")?;
+        AppData(self.root.clone()).add_account(agent).ok_or("WRITE")
+    }
+
+    /// Removes the account `key` and the sign-in and agent sessions kept in its folder. Never an
+    /// agent's own (`NO_ACCOUNT`), nor the one its agent's new sessions open on (`DEFAULT`), nor
+    /// one a session is on, open or saved (`IN_USE`).
+    pub fn remove_account(&self, key: &str) -> Result<(), &'static str> {
+        let account = Account::from_key(key).filter(|a| a.n > 0).ok_or("NO_ACCOUNT")?;
+        let agent = account.agent.key();
+        if loom_policy::store().account(agent) == account.n {
+            return Err("DEFAULT");
+        }
+        if self.metas().iter().any(|m| m.agent == agent && m.account == account.n) {
+            return Err("IN_USE");
+        }
+        AppData(self.root.clone()).remove_account(account).map_err(|_| "WRITE")
+    }
+
+    /// What a shell gets so that the account `key`'s agent CLI, started where that agent's
+    /// adapter runs, signs in there. None for an agent's own, which needs nothing, or an account
+    /// not on this computer.
+    pub fn account_env(&self, key: &str) -> Option<Vec<(String, String)>> {
+        let account = Account::from_key(key)?;
+        let agent = account.agent.key();
+        let home = account_home(&self.root, agent, account.n).ok()??;
+        let mut env = Vec::new();
+        self.runtime.account_env(agent, runtime_of(agent), &home, |name, value| env.push((name.to_owned(), value.to_owned())))
+            .then_some(env)
+    }
+
+    /// Every session's meta: the open ones as they are now, the others as saved.
+    fn metas(&self) -> Vec<Meta> {
+        let open: Vec<(PathBuf, Meta)> = lock(&self.tabs).iter().map(|(tab, shared)| (self.dir(tab), shared.lock().meta.clone())).collect();
+        let saved: Vec<Meta> = std::fs::read_dir(self.root.join("sessions")).into_iter().flatten().flatten()
+            .filter(|dir| !open.iter().any(|(path, _)| *path == dir.path()))
+            .filter_map(|dir| Saved::new(dir.path()).read_meta()).collect();
+        open.into_iter().map(|(_, meta)| meta).chain(saved).collect()
     }
 
     /// The tab is gone: its agent ends and its saved session is deleted locally (agent-side session stays).
@@ -962,7 +979,6 @@ struct Shared<H> {
     loom: LoomCell,
     /// The app's data folder, where accounts' folders are.
     root: PathBuf,
-    respawn: Respawn<H>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -1015,8 +1031,6 @@ struct Inner<H> {
     /// What `xhana peers` showed a group root idle for an hour when the user wrote: sent ahead of
     /// that prompt only, never kept in the chat.
     peers_note: Option<String>,
-    /// The account to go on with once the running turn ends (`Sessions::switch_account`).
-    switch: Option<u8>,
 }
 
 impl<H> Inner<H> {
@@ -1052,15 +1066,12 @@ impl<H> Inner<H> {
             stale: BTreeSet::new(),
             reads: None,
             peers_note: None,
-            switch: None,
         }
     }
 
     /// Starts the session over on account `n`, keeping its conversation: a new agent session there,
-    /// opened on the settings it had. Its worker is handed back, for the caller to end (or, when the
-    /// caller is that worker, to end by returning). The next worker's generation and opening.
-    fn switch_to(&mut self, n: u8) -> (u64, Opening, Option<JoinHandle<()>>) {
-        let worker = self.worker.take();
+    /// opened on the settings it had. The next worker's generation and opening.
+    fn switch_to(&mut self, n: u8) -> (u64, Opening) {
         // Stopped at its usage limit: the new session goes on from there once it has the conversation.
         if matches!(self.error, Some(AgentError::RateLimited { .. })) && self.queue.is_empty() {
             self.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
@@ -1071,13 +1082,12 @@ impl<H> Inner<H> {
         self.error = None;
         self.capabilities = None;
         self.resumed = None;
-        self.switch = None;
         self.identity_changed = true;
         self.meta.account = n;
         self.meta.session = None;
         self.meta.handoff = !self.history.turns.is_empty();
         self.save_meta();
-        (self.generation, Opening::Resume(None, self.meta.settings.clone()), worker)
+        (self.generation, Opening::Resume(None, self.meta.settings.clone()))
     }
 
     /// Ends the worker and with it the agent's process.
@@ -1120,15 +1130,14 @@ impl<H> Inner<H> {
         [self.brief(loom), self.handoff(), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
     }
 
-    /// Once, in the first prompt of a new agent session that goes on with this conversation: its
+    /// In the first prompt of a new agent session that goes on with this conversation, until a turn
+    /// with it is answered (`meta.handoff` is cleared then): its
     /// last [`HANDOFF_TURNS`] turns as [`entry::HANDOFF`] writes them. The markers where agent
     /// sessions began anew are not turns of it.
     fn handoff(&mut self) -> String {
         if !self.meta.handoff {
             return String::new();
         }
-        self.meta.handoff = false;
-        self.save_meta();
         let turns: Vec<&Turn> = self.history.turns.iter().map(|t| &**t)
             .filter(|t| !matches!(t.entries[..], [AgentEntry::NewSession])).collect();
         let kept = &turns[turns.len().saturating_sub(HANDOFF_TURNS)..];
@@ -1285,7 +1294,6 @@ impl<H: Send + Sync + 'static> Shared<H> {
             tabs: Arc::downgrade(&sessions.tabs),
             loom: sessions.loom.clone(),
             root: sessions.root.clone(),
-            respawn: sessions.respawn.clone(),
         });
         // A new tab's session starts saving at once; a restored one gets the files it came from.
         shared.lock().saved = Some(Saved::new(AppData(sessions.root.clone()).session_dir(tab)));
@@ -1728,17 +1736,16 @@ where
         let result = handle.prompt(&blocks).await;
         let took = started.elapsed().as_millis() as u64;
         let done = matches!(&result, Ok(end) if end.stop == StopReason::EndTurn);
+        // The new agent session has the conversation once a turn that carried it is answered.
+        if result.is_ok() {
+            shared.with(generation, |i| if std::mem::take(&mut i.meta.handoff) { i.save_meta() });
+        }
         let finished = shared.with(generation, |i| (i.finish(result, took), done.then(|| i.meta.seat.clone())));
         let ended = finished.as_ref().map(|(ended, _)| *ended);
         shared.changed();
         if let Some((false, Some(seat))) = finished {
             let role_notify = seat.map(|seat| talk::notifies(&shared.loom, &seat));
             (shared.hear)(&shared.tab, SessionFact::TurnDone { role_notify });
-        }
-        // An account switch asked for while this turn ran: the next worker goes on there.
-        if let Some((next, opening, _this)) = shared.with(generation, |i| i.switch.take().map(|n| i.switch_to(n))).flatten() {
-            (shared.respawn)(&shared, next, opening);
-            return;
         }
         shared.report_stop();
         if ended != Some(false) {

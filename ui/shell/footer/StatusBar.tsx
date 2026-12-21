@@ -3,7 +3,7 @@ import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "
 import { changeSetting, setting } from "../../shared/state/settings";
 import { resetAsked, toggleResetAlert } from "../../shared/state/resetAlerts";
 import { everyWithActivity, MIN_POLL_INTERVAL_MS } from "../../shared/state/userActivity";
-import { accountName, ERRORS, level, percent, sortReports, span, visible } from "../../shared/quotaFormat";
+import { reportName, ERRORS, level, percent, sortReports, span, visible } from "../../shared/quotaFormat";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildQuotaDialog } from "../../shared/interactions/dialogs";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
@@ -145,7 +145,7 @@ export function StatusBar() {
         <For each={shown()} fallback="사용량">{r=>(
           <span class={css.agent}>
             <ProviderIcon provider={r.agent} name={r.name} class={css.providerIcon}/>
-            <b class={css.compactHide}>{accountName(r)}</b>
+            <b class={css.compactHide}>{reportName(r)}</b>
             <span>
               <Show when={!r.error} fallback={r.error?ERRORS[r.error]:""}>
                 <Show when={r.windows.length} fallback="조회 전">

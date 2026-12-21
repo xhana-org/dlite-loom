@@ -207,12 +207,6 @@ impl AcpRuntime {
         Ok(AcpAgent::new(config))
     }
 
-    /// What a shell gets so that agent `key`'s CLI started in `runtime` signs in to the account kept
-    /// in `home`. None for an agent that has its own sign-in only.
-    pub fn account_env(&self, key: &str, runtime: Runtime, home: &Path) -> Option<Vec<(String, String)>> {
-        let folder = lock(&self.adapters).iter().find(|a| a.key == key)?.accounts?.folder;
-        Some(launch_env(runtime, None, Some((folder, home))))
-    }
 }
 
 /// What an adapter in `runtime` is handed: with a caller and the host's `xhana`, what its agent's
@@ -274,6 +268,16 @@ impl AgentRuntime for AcpRuntime {
 
     fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, mut each: F) {
         lock(&self.adapters).iter().filter(|a| a.installed(runtime(&a.key))).for_each(|a| each(&a.key));
+    }
+
+    fn takes_accounts(&self, key: &str) -> bool {
+        lock(&self.adapters).iter().any(|a| a.key == key && a.accounts.is_some())
+    }
+
+    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, runtime: Runtime, home: &Path, mut each: F) -> bool {
+        let Some(folder) = lock(&self.adapters).iter().find(|a| a.key == key).and_then(|a| a.accounts).map(|a| a.folder) else { return false };
+        launch_env(runtime, None, Some((folder, home))).iter().for_each(|(name, value)| each(name, value));
+        true
     }
 
     fn offers(&self, runtime: Runtime) -> bool {

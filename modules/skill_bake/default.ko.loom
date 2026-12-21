@@ -482,7 +482,7 @@ xhana quota
 ]
 
 [commands.account]
-description = { text = "좌석이 로그인할 계정을 바꾼다. 도는 턴이 끝난 뒤 그 계정의 새 세션으로 이어진다." }
+description = { text = "턴이 끝났거나 멈춘 좌석의 계정을 바꾼다. 그 계정의 새 세션으로 이어진다." }
 blocks = [
     { title = { text = "account" }, body = { text = """
 xhana account <address> <account>

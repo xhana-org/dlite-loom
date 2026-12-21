@@ -190,6 +190,13 @@ function login(account: string) {
   else closeDialog("settings");
 }
 
+/** The account whose removal waits for a second press. */
+const [arming, setArming] = createSignal<string | null>(null);
+const REMOVE_REFUSED: Record<string, string> = {
+  IN_USE: "이 계정을 쓰는 세션이 있어 지울 수 없어요. 그 세션을 다른 계정으로 바꾸거나 지운 뒤 다시 해 주세요.",
+  DEFAULT: "새 세션이 쓰는 계정이라 지울 수 없어요. 위에서 다른 계정을 고른 뒤 지워 주세요.",
+};
+
 /** Agents that can take more than one account, with theirs; adding, signing in and removing one. */
 function agentAccounts(): AgentAccounts {
   const agents = (registry()?.agents ?? []).flatMap((a) => (a.accounts ? [{ key: a.key, name: a.name, accounts: a.accounts }] : []));
@@ -206,10 +213,13 @@ function agentAccounts(): AgentAccounts {
       addAccountFor(agent).then(login, () => setFailure(() => "계정을 만들지 못했어요. 잠시 뒤 다시 해 주세요."));
     },
     login: (account) => { if (manage()) login(account); },
+    arming: arming(),
+    arm: (account) => { setFailure(() => ""); setArming(() => account); },
     remove: (account) => {
+      setArming(() => null);
       if (!manage()) return;
       removeAccountOf(account).catch((reason) =>
-        setFailure(() => reason === "IN_USE" ? "이 계정으로 열린 세션이 있어 지울 수 없어요. 그 세션을 다른 계정으로 바꾸거나 닫은 뒤 지워 주세요." : "계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요."),
+        setFailure(() => REMOVE_REFUSED[String(reason)] ?? "계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요."),
       );
     },
   };
@@ -218,6 +228,7 @@ function agentAccounts(): AgentAccounts {
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
 export function openSettings() {
   setFailure(() => "");
+  setArming(() => null);
   void ensureRegistry().catch(() => {});
   setResult(() => "");
   void readPush();

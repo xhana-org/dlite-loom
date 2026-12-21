@@ -48,7 +48,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, runtimes: { agents: [], offered: ["native"] }, accounts: { agents: [], add() {}, login() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, runtimes: { agents: [], offered: ["native"] }, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -255,14 +255,15 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   const rule = { key: "agents.account", kind: "perAgent", default: {} };
   const accounts = {
     agents: [{ key: "claude", name: "Claude", accounts: [{ key: "claude:1", n: 1 }] }, { key: "codex", name: "Codex", accounts: [] }],
-    add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), remove: (key) => ran.push(["remove", key]),
+    add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), arming: null,
+    arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
   };
   const section = (over) => buildSettingsDialog(settings({
     rules: [rule], accounts, values: { "agents.account": { claude: "1" } }, save: (key, value) => saved.push([key, value]), ...over,
   })).sections.find((s) => s.id === "accounts");
   const items = section().items;
   assert.deepEqual(items.map((i) => i.id), [
-    "agents.account.claude", "account-login:claude:1", "account-remove:claude:1", "account-add:claude",
+    "agents.account.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
     "agents.account.codex", "account-add:codex",
   ]);
   const [claude] = items;
@@ -272,7 +273,15 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   assert.deepEqual(saved, [["agents.account", { claude: "" }]], "the agent's own is the empty word");
   assert.equal(items[4].value, "0");
   for (const i of [1, 2, 3]) items[i].run();
-  assert.deepEqual(ran, [["login", "claude:1"], ["remove", "claude:1"], ["add", "claude"]]);
+  assert.deepEqual(ran, [["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
+  // Asked again: a warning, then the press that removes it or keeps it.
+  const armed = section({ accounts: { ...accounts, arming: "claude:1" } }).items;
+  assert.deepEqual(armed.slice(1, 5).map((i) => [i.id, i.kind]), [
+    ["account-login:claude:1", "button"], ["account-warn:claude:1", "note"], ["account-remove:claude:1", "button"], ["account-keep:claude:1", "button"],
+  ]);
+  armed[3].run();
+  armed[4].run();
+  assert.deepEqual(ran.slice(3), [["remove", "claude:1"], ["arm", null]]);
   assert.equal(section({ rules: [] }), undefined);
 });
 

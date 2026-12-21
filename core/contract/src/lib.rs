@@ -438,6 +438,11 @@ pub trait AgentRuntime {
     fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, each: F);
     /// Whether this computer can start adapters in `runtime`.
     fn offers(&self, runtime: Runtime) -> bool;
+    /// Whether agent `key` can be pointed at an account's folder (`connect`'s `home`).
+    fn takes_accounts(&self, key: &str) -> bool;
+    /// Each variable a shell needs so that agent `key`'s CLI, started where `runtime` says, signs
+    /// in to the account kept in `home`, by name and value. False for an agent that takes no account.
+    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, runtime: Runtime, home: &Self::Directory, each: F) -> bool;
 }
 
 /// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root

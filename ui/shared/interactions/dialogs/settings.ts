@@ -4,6 +4,7 @@ import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
 import type { DialogIcon, DialogItem, DialogSection } from "../dialog";
 import { SCOPES } from "./remote.ts";
+import { accountName } from "../../accounts.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 설정 ──────────────────────────────────────────────────────────────────────
@@ -211,7 +212,10 @@ export interface AgentAccounts {
   add: (agent: string) => void;
   /** 그 계정으로 로그인된 새 터미널에서 다시 로그인한다. */
   login: (account: string) => void;
-  /** 계정과 거기 둔 로그인을 지운다. */
+  /** 지우기를 한 번 더 확인받는 계정(없으면 null). 첫 누름은 확인을 띄울 뿐이다. */
+  arming: string | null;
+  arm: (account: string | null) => void;
+  /** 계정과 거기 둔 로그인·대화 기록을 지운다. */
   remove: (account: string) => void;
 }
 
@@ -222,7 +226,7 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
   if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
   const picked = ctx.values[ACCOUNT] ?? {};
   return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
-    const name = (n: number) => (n ? `${agent.name}:${n}` : agent.name);
+    const name = (n: number) => accountName(agent.name, n);
     const value = picked[agent.key] || "0";
     const options = [{ value: "0", label: name(0), hint: "에이전트가 원래 로그인한 계정" }, ...agent.accounts.map((a) => ({ value: String(a.n), label: name(a.n), hint: undefined }))];
     // 지금 값이 목록에 없으면(지워진 계정) 그대로 보인다.
@@ -251,13 +255,26 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
         run: () => ctx.accounts.login(a.key),
         title: "새 터미널에서 이 계정으로 다시 로그인해요.",
       },
-      {
-        kind: "button",
-        id: `account-remove:${a.key}`,
-        label: `${name(a.n)} 삭제`,
-        run: () => ctx.accounts.remove(a.key),
-        title: "이 계정과 거기 둔 로그인을 지워요. 이 계정으로 열린 세션이 있으면 지울 수 없어요.",
-      },
+      ...(ctx.accounts.arming === a.key
+        ? [
+            {
+              kind: "note" as const,
+              id: `account-warn:${a.key}`,
+              tone: "danger" as const,
+              text: `${name(a.n)}의 로그인과, 이 계정으로 ${agent.name}가 남긴 대화 기록이 지워져요. 되돌릴 수 없어요.`,
+            },
+            { kind: "button" as const, id: `account-remove:${a.key}`, label: `${name(a.n)} 삭제 확정`, run: () => ctx.accounts.remove(a.key) },
+            { kind: "button" as const, id: `account-keep:${a.key}`, label: "취소", run: () => ctx.accounts.arm(null) },
+          ]
+        : [
+            {
+              kind: "button" as const,
+              id: `account-arm:${a.key}`,
+              label: `${name(a.n)} 삭제`,
+              run: () => ctx.accounts.arm(a.key),
+              title: "이 계정과 거기 둔 로그인·대화 기록을 지워요. 이 계정을 쓰는 세션이 있거나 새 세션의 계정이면 지울 수 없어요.",
+            },
+          ]),
     ]);
     return [select, ...each, add];
   });

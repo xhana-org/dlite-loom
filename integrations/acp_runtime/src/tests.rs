@@ -375,12 +375,17 @@ fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
 fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
     let home = std::env::temp_dir().join("loom-account-claude-1");
     let runtime = AcpRuntime::default();
-    let native: std::collections::HashMap<_, _> = runtime.account_env("claude", Runtime::Native, &home).unwrap().into_iter().collect();
+    let env = |key| {
+        let mut env = std::collections::HashMap::new();
+        runtime.account_env(key, Runtime::Native, &home, |name, value| { env.insert(name.to_owned(), value.to_owned()); }).then_some(env)
+    };
+    let native = env("claude").unwrap();
     assert_eq!(native.get("CLAUDE_CONFIG_DIR"), Some(&home.display().to_string()));
     assert!(!native.contains_key("WSLENV"), "a native one needs no bridge");
-    assert!(runtime.account_env("codex", Runtime::Native, &home).unwrap().iter().any(|(name, _)| name == "CODEX_HOME"));
+    assert!(env("codex").unwrap().contains_key("CODEX_HOME"));
     // Antigravity keeps one sign-in for the whole computer: no account but its own.
-    assert_eq!(runtime.account_env("antigravity", Runtime::Native, &home), None);
+    assert_eq!(env("antigravity"), None);
+    assert!(runtime.takes_accounts("claude") && !runtime.takes_accounts("antigravity"));
     // WSL passes the folder on as a path of its own, beside what `xhana` needs.
     let wsl: std::collections::HashMap<_, _> =
         launch_env(Runtime::Wsl, Some(("secret", Xhana { host: "127.0.0.1:47831".into(), bin: None, shims: home.clone() })), Some(("CLAUDE_CONFIG_DIR", &home)))

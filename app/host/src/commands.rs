@@ -364,15 +364,6 @@ fn agent_registry(core: &Core) -> Answer {
     ok(json!({ "agents": agents, "options": core.agents.cached_options(), "runtimes": runtimes }))
 }
 
-/// What a shell gets so that the account `key`'s agent CLI signs in there, started where its
-/// agent's adapter runs. None for an agent's own, which needs nothing, or an account not here.
-fn account_env(core: &Core, key: &str) -> Option<Vec<(String, String)>> {
-    let account = loom_contract::Account::from_key(key)?;
-    let home = core.data().account_home(account).filter(|home| home.is_dir())?;
-    let agent = account.agent.key();
-    core.agents.runtime().account_env(agent, core.agents.runtime_of(agent), &home)
-}
-
 /// The agent's own rules file and whether it lets `xhana` run without asking yet, with the rule
 /// the app would add. None when the app adds no rule there: the agent keeps none, is not
 /// installed, runs elsewhere than this computer's home folder (WSL), or its file is not one the
@@ -550,7 +541,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: Start = args(a)?;
             let env = match a.account.as_deref() {
                 None => Vec::new(),
-                Some(key) => account_env(core, key).ok_or_else(|| json!("NO_ACCOUNT"))?,
+                Some(key) => core.agents.account_env(key).ok_or_else(|| json!("NO_ACCOUNT"))?,
             };
             let env: Vec<(&str, &str)> = env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
             done(core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref(), &env))
@@ -659,34 +650,17 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         // One more account of an agent that can take more than one: a folder of its own to sign in to.
         "account_add" => {
-            let key = args::<AgentKey>(a)?.agent;
-            let can = core.agents.runtime().adapters().iter().any(|a| a.key == key && a.accounts.is_some());
-            let agent = loom_contract::Agent::from_key(&key).filter(|_| can).ok_or_else(|| json!("agent"))?;
-            let account = core.data().add_account(agent).ok_or_else(|| json!("WRITE"))?;
+            let account = core.agents.add_account(&args::<AgentKey>(a)?.agent).map_err(|code| json!(code))?;
             core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
             ok(json!({ "key": account.to_string(), "n": account.n }))
         }
-        // An account and the sign-in kept in its folder; never an agent's own, nor one a session is on.
+        // An account and the sign-in kept in its folder, where agent_session allows it.
         "account_remove" => {
-            let account = loom_contract::Account::from_key(&args::<AccountKey>(a)?.account)
-                .filter(|account| account.n > 0).ok_or_else(|| json!("NO_ACCOUNT"))?;
-            let agent = account.agent.key();
-            if core.agents.uses_account(agent, account.n) {
-                return Err(json!("IN_USE"));
-            }
-            core.data().remove_account(account).map_err(|_| json!("WRITE"))?;
-            // New sessions go back to the agent's own rather than to an account that is gone.
-            if loom_policy::store().account(agent) == account.n {
-                let changes = json!({ loom_policy::AGENTS_ACCOUNT: { agent: "" } });
-                let data = core.data();
-                let _ = loom_policy::store().edit::<&'static str>(changes.as_object().cloned().unwrap_or_default(), |document| {
-                    data.access(Record::Settings, |path| loom_file::write_app_json(path, document)).map_err(|_| "WRITE")
-                });
-            }
+            core.agents.remove_account(&args::<AccountKey>(a)?.account).map_err(|code| json!(code))?;
             core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
             agent_registry(core)
         }
-        // The user's pick for one session: it goes on with that account once its turn ends.
+        // The user's pick for one session, between its turns.
         "agent_switch_account" => {
             let a: SwitchAccount = args(a)?;
             done(core.agents.switch_account(&a.tab, a.account))

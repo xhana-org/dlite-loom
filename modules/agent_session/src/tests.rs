@@ -99,6 +99,16 @@ impl AgentRuntime for Fake {
     fn offers(&self, runtime: loom_contract::Runtime) -> bool {
         runtime == loom_contract::Runtime::Native
     }
+    fn takes_accounts(&self, key: &str) -> bool {
+        key == "claude"
+    }
+    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, _: loom_contract::Runtime, home: &Path, mut each: F) -> bool {
+        let takes = self.takes_accounts(key);
+        if takes {
+            each("ACCOUNT_HOME", &home.display().to_string());
+        }
+        takes
+    }
 }
 
 impl AgentHandle for FakeHandle {
@@ -1459,7 +1469,6 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     // Its agent signs in from the account's folder, in a new session on the settings it had.
     assert_eq!(script.log()[script.log().len() - 3..], ["connect claude @claude-1", "new", "set model=smart"]);
     assert!(matches!(turns(&s).last().unwrap().entries[..], [AgentEntry::NewSession]), "the agent there does not have the turns above");
-    assert!(s.uses_account("claude", 1) && !s.uses_account("claude", 0));
     let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data.clone()).session_dir("tab").join("meta.json")).unwrap()).unwrap();
     assert_eq!((meta.account, meta.session.as_deref()), (1, Some("sess-1")));
 
@@ -1472,12 +1481,14 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     idle_with(&s, 4).await;
     assert_eq!(script.log().last().map(String::as_str), Some("prompt c"));
 
-    // Asked while a turn runs, the switch waits for the turn to end.
+    // A turn under way is the account's own work: no switch until it ends or is stopped.
     s.prompt("tab", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
     until("running", || state(&s) == State::Running).await;
-    s.switch_account("tab", 0).unwrap();
+    assert_eq!(s.switch_account("tab", 0), Err("RUNNING"));
     assert_eq!(s.status("tab").unwrap().account, 1);
     s.cancel("tab");
+    until("stopped", || state(&s) == State::Idle).await;
+    s.switch_account("tab", 0).unwrap();
     until("back on its own", || state(&s) == State::Idle && s.status("tab").unwrap().account == 0).await;
     assert_eq!(script.log().iter().filter(|l| *l == "connect claude").count(), 2);
 
@@ -1534,4 +1545,34 @@ async fn a_session_stopped_at_its_limit_goes_on_from_there_on_the_switched_accou
     assert!(first.starts_with(&format!("prompt {} (last {HANDOFF_TURNS} of 10 turns):\n> [user] three\n", loom_contract::head::HANDOFF)), "{first}");
     assert!(first.contains("> [user] limit\n— end (cut off)") && first.ends_with(&format!("\n\n{WAKE}")), "{first}");
     until("answered there", || s.status("tab").unwrap().error.is_none() && state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+}
+
+#[tokio::test]
+async fn an_account_a_saved_session_is_on_is_not_removed_and_an_unanswered_handoff_is_sent_again() {
+    let data = folder("account-saved");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    let account = AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+    // The first prompt there fails: the conversation goes again with the next one.
+    s.prompt("tab", Prompt { text: "spent".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("failed", || s.status("tab").unwrap().error.is_some()).await;
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("answered", || script.log().last().is_some_and(|l| l.ends_with("\n\nb"))).await;
+    assert!(script.log().last().unwrap().starts_with(&format!("prompt {}", loom_contract::head::HANDOFF)));
+    s.close_all();
+    // Not open now, only saved: its account is still in use.
+    let s = sessions(&script, &data);
+    assert_eq!(s.remove_account(&account.to_string()), Err("IN_USE"));
+    assert_eq!(s.remove_account("claude"), Err("NO_ACCOUNT"), "never an agent's own");
+    assert!(AppData(data.clone()).account_home(account).unwrap().is_dir());
+    assert_eq!(s.add_account("antigravity").err(), Some("NO_ACCOUNT"));
+    let second = s.add_account("claude").unwrap();
+    assert_eq!(s.account_env(&second.to_string()).unwrap()[0].0, "ACCOUNT_HOME");
+    s.remove_account(&second.to_string()).unwrap();
+    assert!(AppData(data.clone()).account_home(second).is_some_and(|home| !home.exists()));
 }

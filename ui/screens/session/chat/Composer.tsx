@@ -15,6 +15,7 @@ import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
 import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
+import { accountName } from "../../../shared/accounts";
 import { StartPanel } from "./StartPanel";
 import * as css from "./Composer.css";
 
@@ -55,7 +56,7 @@ export function Composer() {
   const accounts = createMemo(() => {
     const agent = registry()?.agents.find(a => a.key === status()?.agent);
     if (!agent?.accounts?.length) return [];
-    return [{ value: "0", label: agent.name }, ...agent.accounts.map(a => ({ value: String(a.n), label: `${agent.name}:${a.n}` }))];
+    return [0, ...agent.accounts.map(a => a.n)].map(n => ({ value: String(n), label: accountName(agent.name, n) }));
   }, { name: "Composer.accounts" });
   /** "model · effort" as the agent names them. */
   function label(of: ConfigOption[], picked: Picked) {
@@ -274,7 +275,8 @@ export function Composer() {
               }} />}
           </For>
           <Show when={accounts().length}>
-            <CompactDropdown variant="quiet" label="계정" disabled={!ready()} options={accounts()} value={String(status()?.account ?? 0)}
+            {/* A turn under way is the account's own work: switching waits until it ends or is stopped. */}
+            <CompactDropdown variant="quiet" label="계정" disabled={!ready() || chat.running()} options={accounts()} value={String(status()?.account ?? 0)}
               pick={value => void switchAccount(chat.tab(), Number(value)).catch(() => postNotice(sessionNotices.accountSwitchFailed()))} />
           </Show>
           <Show when={chat.running()}>

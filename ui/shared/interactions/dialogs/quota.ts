@@ -1,5 +1,5 @@
 import type { QuotaReport } from "../../../services/quota";
-import { accountName, ERRORS, level, percent, resetTime, windowName } from "../../quotaFormat.ts";
+import { reportName, ERRORS, level, percent, resetTime, windowName } from "../../quotaFormat.ts";
 import type { DialogButton, DialogSection } from "../dialog";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
@@ -38,7 +38,7 @@ function agentSection(r: QuotaReport, ctx: QuotaDialogContext): DialogSection {
   };
   const head = {
     id: r.account,
-    title: accountName(r),
+    title: reportName(r),
     provider: r.agent,
     actions: [refresh],
     aside: r.fetched_at

@@ -1,3 +1,4 @@
+import { accountName } from "./accounts.ts";
 import type { QuotaReport, QuotaWindow } from "../services/quota";
 
 export const ERRORS = { SIGNED_OUT:"로그인 없음", EXPIRED:"토큰 만료", REJECTED:"거절됨", FAILED:"조회 실패" } as const;
@@ -20,8 +21,8 @@ export function resetTime(w:QuotaWindow, nowMs = Date.now()): string | null {
   return `${parts.join(" ")} 남음`;
 }
 export const level = (w:QuotaWindow) => w.used_pct >= 90 ? "full" : w.used_pct >= 70 ? "warn" : "ok";
-/** An account as the user reads it: the agent's name, with its number when it is not the agent's own (`Claude:1`). */
-export const accountName = (r:Pick<QuotaReport,"name"|"n">) => r.n ? `${r.name}:${r.n}` : r.name;
+/** A report's account as the user reads it ([`accountName`](./accounts.ts)). */
+export const reportName = (r:Pick<QuotaReport,"name"|"n">) => accountName(r.name, r.n);
 /** An agent with no local sign-in is one the user does not run here, so it is left out. */
 export const visible = (reports:QuotaReport[]) =>
   reports.filter(r=>r.error!=="SIGNED_OUT" && (r.manual || r.fetched_at!==null));

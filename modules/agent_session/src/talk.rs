@@ -414,9 +414,9 @@ where
         open || self.restore(tab)
     }
 
-    /// Has the seat at `address` go on with the account `account` (its key: `claude`, `claude:1`)
-    /// once its running turn ends: a new agent session there. A seat may switch itself; another,
-    /// only the group's root may. Answers the account's key.
+    /// Has the seat at `address` go on with the account `account` (its key: `claude`, `claude:1`):
+    /// a new agent session there. Only a seat between turns (`RUNNING`), so a seat cannot switch
+    /// itself from its own turn; another's, only the group's root may. Answers the account's key.
     pub fn switch_seat_account(&self, from: &str, address: &str, account: &str) -> Result<String> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         let tab = if me.address == address {
