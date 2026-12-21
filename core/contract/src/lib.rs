@@ -443,6 +443,9 @@ pub trait SeatLoom: Send + Sync {
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str>;
     /// Document `id` as those seats read it. `UNAVAILABLE`, or `UNKNOWN_ID` when it is not theirs.
     fn read(&self, preset: &str, role: &str, id: &str) -> Result<Self::Text, &'static str>;
+    /// What those seats read first (`xhana read` alone): the first document of `list`, then the
+    /// paths of the rest it does not name. `UNAVAILABLE` as `list`.
+    fn opening(&self, preset: &str, role: &str) -> Result<Self::Text, &'static str>;
     /// How seats of loom `preset` are wired; `None` when it has no save that passed.
     fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }

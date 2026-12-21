@@ -55,17 +55,25 @@ impl Resolver {
     }
 }
 
-/// The ids a command line reads with `xhana read <id>...`, when every one is a document of `docs`.
+/// The ids a command line reads with `xhana read <id>...`, when every one is a document of `docs`;
+/// `xhana read` alone reads the first of them.
 fn read_ids(title: &str, docs: &[String]) -> Option<Vec<String>> {
+    const ENDS: [char; 10] = ['`', '"', '\'', ';', '|', '&', ')', '<', '>', '\n'];
     let (_, rest) = title.split_once(READ)?;
-    let rest = rest.strip_prefix(' ')?;
-    let end = rest.find(['`', '"', '\'', ';', '|', '&', ')', '<', '>', '\n']).unwrap_or(rest.len());
+    if !(rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with(ENDS)) {
+        return None;
+    }
+    let rest = rest.trim_start_matches(' ');
+    let end = rest.find(ENDS).unwrap_or(rest.len());
     let mut words: Vec<&str> = rest[..end].split_whitespace().collect();
     // `2>&1`: the stream number before a redirect is no id.
     if rest[end..].starts_with(['<', '>']) && rest[..end].ends_with(|c: char| c.is_ascii_digit()) {
         words.pop();
     }
-    (!words.is_empty() && words.iter().all(|id| docs.iter().any(|d| d == id))).then(|| words.into_iter().map(str::to_owned).collect())
+    if words.is_empty() {
+        return docs.first().map(|first| vec![first.clone()]);
+    }
+    words.iter().all(|id| docs.iter().any(|d| d == id)).then(|| words.into_iter().map(str::to_owned).collect())
 }
 
 fn norm_slashes(s: &str) -> String {
@@ -155,6 +163,10 @@ mod tests {
         assert_eq!(resolver.resolve(&both, &ws, None, &docs), Some(ToolTarget::Doc { ids: vec!["roles.lead".into(), "skills.delegate".into()] }));
         assert_eq!(resolver.resolve(&json!({ "title": "xhana read other" }), &ws, None, &docs), None);
         assert_eq!(resolver.resolve(&json!({ "title": "xhana read roles.lead other" }), &ws, None, &docs), None);
+        let first = Some(ToolTarget::Doc { ids: vec!["skills.delegate".into()] });
+        assert_eq!(resolver.resolve(&json!({ "title": "`xhana read`" }), &ws, None, &docs), first, "read alone reads the first document");
+        assert_eq!(resolver.resolve(&json!({ "title": "xhana read 2>&1" }), &ws, None, &docs), first);
+        assert_eq!(resolver.resolve(&json!({ "title": "xhana readme" }), &ws, None, &docs), None);
 
         // The loom's message folder (with a space in its name).
         let msg_file = custom_msg.join("pear-report.md");

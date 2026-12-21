@@ -13,6 +13,8 @@ pub(crate) struct Phrases {
     pub(crate) script: String,
     pub(crate) script_action: String,
     pub(crate) thinking: String,
+    /// The title over what a seat may read that its first document does not name.
+    pub(crate) more_to_read: String,
     /// How a node delivers what it sends to other agents: files at `{path}` (the folder and the
     /// format's extension, which says all), or inline.
     pub(crate) format_file: String,

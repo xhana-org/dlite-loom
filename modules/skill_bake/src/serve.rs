@@ -62,6 +62,8 @@ struct Served {
     texts: IndexMap<String, String>,
     /// What each role's seats read, by the role's path.
     reads: HashMap<String, Vec<String>>,
+    /// The nodes each document names, by its path.
+    names: HashMap<String, Vec<String>>,
     wiring: LoomWiring,
 }
 
@@ -185,6 +187,15 @@ impl SeatLoom for ServedLooms {
         served.texts.get(id).cloned().ok_or("UNKNOWN_ID")
     }
 
+    fn opening(&self, preset: &str, role: &str) -> Result<String, &'static str> {
+        let served = self.served(preset)?;
+        let (first, rest) = served.reads.get(role).and_then(|docs| docs.split_first()).ok_or("UNAVAILABLE")?;
+        let named = served.names.get(first).map(Vec::as_slice).unwrap_or_default();
+        let more: Vec<&str> = rest.iter().filter(|path| !named.contains(path)).map(String::as_str).collect();
+        let text = served.texts.get(first).cloned().ok_or("UNAVAILABLE")?;
+        Ok(if more.is_empty() { text } else { format!("{text}\n## {}\n\n{}\n", crate::phrases::phrases().more_to_read, more.join("\n")) })
+    }
+
     fn wiring(&self, preset: &str) -> Option<LoomWiring> {
         self.served(preset).ok().map(|s| s.wiring.clone())
     }
@@ -199,15 +210,17 @@ fn command_docs(p: &Loom) -> Vec<String> {
 fn passed(data: &Loom) -> Result<Served, &'static str> {
     data.check()?;
     let mut texts = IndexMap::new();
+    let mut names = HashMap::new();
     for node in data.nodes() {
         let out = bake_node(data, &node.path);
         if !out.issues.is_empty() {
             return Err("INVALID");
         }
+        names.insert(node.path.clone(), out.names);
         texts.insert(node.path, out.text);
     }
     let reads = data.roles().filter_map(|(role, _)| Some((role.clone(), read_by(data, &role)?.into_iter().map(|n| n.path).collect()))).collect();
-    Ok(Served { texts, reads, wiring: wiring(data) })
+    Ok(Served { texts, reads, names, wiring: wiring(data) })
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.

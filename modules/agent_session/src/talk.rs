@@ -262,14 +262,14 @@ where
         Ok(Roster { address: me.address, role: me.role, peers })
     }
 
-    /// What the caller's role reads: the list, or the documents `ids` name, one after another. One
-    /// it cannot read refuses them all, naming it.
+    /// What the caller's role reads: with no ids, what it reads first; else the documents `ids`
+    /// name, one after another. One it cannot read refuses them all, naming it.
     pub fn read_doc(&self, from: &str, ids: &[String]) -> Result<Value> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         let loom = self.loom()?;
         let ids: Vec<&str> = ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).collect();
         if ids.is_empty() {
-            return Ok(serde_json::to_value(loom.list(&me.preset, &me.role)?).map_err(|_| "UNAVAILABLE")?);
+            return Ok(Value::String(loom.opening(&me.preset, &me.role)?));
         }
         let texts = ids.iter()
             .map(|id| loom.read(&me.preset, &me.role, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
