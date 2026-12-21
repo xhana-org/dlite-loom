@@ -690,15 +690,13 @@ pub struct XhanaArg {
     pub required: bool,
 }
 
-/// One `xhana` command: the word an agent types, the host command it runs, how its arguments
-/// are written and what it does.
+/// One `xhana` command: the word an agent types, the host command it runs and how its arguments
+/// are written. What it is for and how to use it is the loom's to say, in the documents a role reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct XhanaVerb {
     pub word: &'static str,
     pub command: &'static str,
     pub args: &'static [XhanaArg],
-    pub usage: &'static str,
-    pub summary: &'static str,
 }
 
 /// The environment a seat's adapter gets and its `xhana` reads: the session it acts as, the host to call
@@ -719,36 +717,26 @@ pub const XHANA: &[XhanaVerb] = &[
         word: "read",
         command: "agent_read",
         args: &[arg(ArgForm::Words, "ids", false)],
-        usage: "xhana read [ID...]",
-        summary: "The skills and documents your role uses: their list, or the ones the IDs name, one after another.",
     },
     XhanaVerb {
         word: "peers",
         command: "agent_peers",
         args: &[],
-        usage: "xhana peers",
-        summary: "Your address and role, and the seats you may talk to: address, role, state, queued letters, context use from 50%.",
     },
     XhanaVerb {
         word: "request",
         command: "agent_request",
         args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", false)],
-        usage: "xhana request <address> [--file PATH]... [MESSAGE | -]",
-        summary: "Asks a seat something; its answer comes later as a new message to you.",
     },
     XhanaVerb {
         word: "respond",
         command: "agent_respond",
         args: &[arg(ArgForm::Word, "to", true), arg(ArgForm::Many("--file"), "files", false), arg(ArgForm::Message, "text", false)],
-        usage: "xhana respond <address> [--file PATH]... [MESSAGE | -]",
-        summary: "Answers a seat; it arrives as a new message to it.",
     },
     XhanaVerb {
         word: "peek",
         command: "agent_peek",
         args: &[arg(ArgForm::Word, "of", true), arg(ArgForm::Count("-n"), "lines", false)],
-        usage: "xhana peek <address> [-n LINES]",
-        summary: "A seat's state and the last lines of its conversation (10 unless given, at most 100).",
     },
     XhanaVerb {
         word: "open",
@@ -758,46 +746,35 @@ pub const XHANA: &[XhanaVerb] = &[
             arg(ArgForm::Flag("--model"), "model", true),
             arg(ArgForm::Flag("--branch"), "branch", false),
         ],
-        usage: "xhana open <role> --model AGENT/MODEL[/EFFORT] [--branch NAME]",
-        summary: "Starts a new seat of a role in your group on the model the key names (the agent, its model, and the effort when there is one); prints its address. With --branch it works in a worktree of that branch beside the repository (made if missing, from HEAD for a new branch).",
     },
     XhanaVerb {
         word: "close",
         command: "agent_close_seat",
         args: &[arg(ArgForm::Word, "address", true)],
-        usage: "xhana close <address>",
-        summary: "Ends a seat in your group that is not its root.",
     },
     XhanaVerb {
         word: "compact",
         command: "agent_compact",
         args: &[arg(ArgForm::Word, "address", true)],
-        usage: "xhana compact <address>",
-        summary: "Has a seat's agent compact its context, after what it is doing now. The group's root only.",
     },
     XhanaVerb {
         word: "resume",
         command: "agent_resume_seat",
         args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
-        usage: "xhana resume <address> [--in MINUTES]",
-        summary: "Wakes a stopped seat to go on where it left off, at its usage reset or MINUTES from now. The group's root only."
     },
     XhanaVerb {
         word: "askuser",
         command: "agent_ask_user",
         args: &[arg(ArgForm::Message, "text", true)],
-        usage: "xhana askuser [JSON | -]",
-        summary: "Puts questions to the user: a JSON object with `title`? and `steps` (up to 8), each `kind`, `question` and `direction`?. A `choice` step has `suggestions`? (up to 8, each `label`, `detail`?). A `model` step has `role` and your recommended key as `pick`?; the user picks the model that role opens on, and its answer is one model key. Does not wait; their answer comes later as a new message to you.",
     },
 ];
 
 /// What an `xhana` command's refusal says, by its code: `{peer}` is the seat it is about, `{root}`
-/// the group's root seat. The CLI
-/// exits with the code's place in this list plus 2 (1 is reserved for its own usage errors, and for
-/// a refusal not listed here, such as a failed write). The host's `UNKNOWN` (a command it does not
-/// have) reads as `OUTDATED`.
+/// the group's root seat. The CLI exits with the code's place in this list plus 2 (1 for a refusal
+/// not listed here). A command it does not know, or none, is `ARGS`; the host's `UNKNOWN` (a command
+/// it does not have) reads as `OUTDATED`.
 pub const XHANA_ERRORS: &[(&str, &str)] = &[
-    ("ARGS", "Missing or malformed arguments."),
+    ("ARGS", "Missing or malformed arguments. Run `xhana read` for the documents your role can use."),
     ("NO_SEAT", "This shell is not an agent session's: xhana works only from an agent DliteLoom started in a seat."),
     ("UNKNOWN_ADDRESS", "No seat in your group has that address. Run `xhana peers`."),
     ("UNWIRED", "Your role is not wired to that seat's role."),

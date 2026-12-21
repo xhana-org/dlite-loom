@@ -895,27 +895,6 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_preset_teaches_every_xhana_command_and_flag() {
-        use loom_contract::ArgForm;
-        let preset = skill_bake::default_preset("ko");
-        let lines: Vec<&str> = preset.lines().collect();
-        let indent = |line: &str| line.len() - line.trim_start().len();
-        // `read` is taught where it is used: the first request names it, and each document enters
-        // the next by it.
-        for verb in loom_contract::XHANA.iter().filter(|v| v.word != "read") {
-            let head = format!("xhana {}", verb.word);
-            let at = lines.iter().position(|l| l.trim_start() == head || l.trim_start().starts_with(&format!("{head} ")));
-            let at = at.unwrap_or_else(|| panic!("{head} is not taught"));
-            let flags: Vec<&str> = lines[at + 1..].iter().take_while(|l| indent(l) > indent(lines[at])).map(|l| l.trim_start()).collect();
-            for arg in verb.args {
-                if let ArgForm::Flag(flag) | ArgForm::Many(flag) | ArgForm::Count(flag) = arg.form {
-                    assert!(flags.iter().any(|l| l.starts_with(&format!("{flag}: "))), "{head} {flag} is not taught under its command");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn every_xhana_command_is_an_agents_and_is_served() {
         let served = include_str!("xhana.rs");
         for verb in loom_contract::XHANA {
