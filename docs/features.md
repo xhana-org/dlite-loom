@@ -106,7 +106,7 @@
 
 | CLI | 명령 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `xhana read [ID...]` | `agent_read` | `{ids?}` → 텍스트 | 내 역할이 쓰는 스킬·문서: id 없이는 처음 읽을 것(읽기 목록의 첫 문서, 곧 진입점이 있으면 진입점 본문, 그 아래 `## More to read`에 그 본문이 보여 주는 칸에서 이름을 대지 않은 나머지 경로를 한 줄에 하나), id면 그 문서들을 순서대로 빈 줄 하나 사이에 두고 이어서(UTF-8 일반 텍스트). 역할에 안 붙은 id가 하나라도 있으면 아무것도 내지 않고 그 id를 담아 `UNKNOWN_ID`, 통과본이 없으면 `UNAVAILABLE`. 무엇을 읽게 할지·검사·언어 대체는 앱이 하고 응답에는 문서만 나간다 |
+| `xhana read [ID...]` | `agent_read` | `{ids?}` → 텍스트 | 내 역할이 쓰는 스킬·문서: id 없이는 내 역할 문서(그 안에 다음에 읽을 문서들이 `xhana read <id>`와 설명으로 이미 실려 있다), id면 그 문서들을 순서대로 빈 줄 하나 사이에 두고 이어서(UTF-8 일반 텍스트). 역할에 안 붙은 id가 하나라도 있으면 아무것도 내지 않고 그 id를 담아 `UNKNOWN_ID`, 통과본이 없으면 `UNAVAILABLE`. 무엇을 읽게 할지·검사·언어 대체는 앱이 하고 응답에는 문서만 나간다 |
 | `xhana peers` | `agent_peers` | — → `{address, role, peers:[{address, role, state, queued, context?}]}` | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `state`는 쉬는 좌석이면 마지막 답 이후 분(`idle 6 min`, 60분부터 `idle 60+ min`: 프롬프트 캐시가 식었는지 판단용). `context`는 ACP가 알린 컨텍스트 사용률이 50% 이상일 때만(`62%`, 70%부터 `over 73%`). 왕복 한도의 남은 횟수는 보여 주지 않음(루프 방지용일 뿐) |
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request] Reply to: <주소>` 머리말 한 줄 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response] From: <주소>`) |
@@ -152,7 +152,7 @@
 | `initialize` | 프로토콜 버전만(클라이언트 fs·terminal 기능 선언 없음) | 연결 시 1회 |
 | `session/new` · `session/load` | 작업 폴더만(MCP 서버 없음, 시스템 프롬프트·`_meta` 없음) | 세션 시작·재개 |
 | `session/set_config_option` | 고른 모델·effort 등 | 시작 직후·사용자가 바꿀 때 |
-| `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 진입 줄(`` **MUST READ BEFORE ACTING:** `xhana read` ``)·`Your role: <역할>`·`Your address: <주소>`·`Run xhana outside your sandbox.` 앞머리(대화 기록에는 남지 않음) | 보낼 때마다(그 외 덧붙임 없음) |
+| `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 앞머리(대화 기록에는 남지 않음): 그 역할로 들어가는 진입점이 있으면 진입점 문서 전체(진입점→역할 연결이 없는 역할은 없음), 그다음 앱이 붙이는 줄들(`` **MUST READ BEFORE ACTING:** `xhana read` (several documents at once: `xhana read <id> <id>`) ``·`Your role: <역할>`·`Your address: <주소>`·`Run xhana outside your sandbox.`) | 보낼 때마다(그 외 덧붙임 없음) |
 | 다른 좌석의 편지 | 본문 앞 한 줄 `[xhana request] Reply to: <주소>`(또는 `[xhana response] From: <주소>`) (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
 | 질문 답변 | 본문 앞 한 줄 `[xhana answer] Question: <id>`, 본문은 단계마다 `N. 질문 → 답` 한 줄(답하지 않으면 `declined`) | 사용자가 보내면 그 좌석 큐로(멈춰 있으면 되살림) |
 | 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더. `wsl` 어댑터는 `WSLENV`에 그 셋, `PATH` 맨 앞에 `shims/` | 에이전트 연결 시 |

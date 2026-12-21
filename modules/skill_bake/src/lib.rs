@@ -60,8 +60,6 @@ pub(crate) fn bake_node(loom: &Loom, path: &str) -> Output {
     }
     let slots = render::slot_items(slots::collect(loom, &node, &mut out));
     out.text = render::document(&node, blocks, &slots);
-    let shown = blocks.iter().filter_map(|b| if let Block::Auto(a) = b { slots.get(a.slot.as_str()) } else { None });
-    out.names = shown.flatten().filter_map(|item| item.target.clone()).collect();
     out.slots = slots;
     out
 }

@@ -153,7 +153,7 @@ impl AgentHandle for FakeHandle {
             s.note(format!("prompt {text}{}", if files > 0 { format!(" +{files}") } else { String::new() }));
             // It answers what it was asked, past the heads the host puts first: a seat's brief,
             // then a letter's head line.
-            let body = text.strip_prefix(ENTRY_MARK).map_or(text.as_str(), |rest| rest.split_once("\n\n").map_or("", |(_, b)| b));
+            let body = text.split_once(ENTRY_MARK).map_or(text.as_str(), |(_, rest)| rest.split_once("\n\n").map_or("", |(_, b)| b));
             let letter = format!("[{LETTER} ");
             let text = if body.starts_with(&letter) { body.split_once('\n').map_or("", |(_, b)| b) } else { body }.to_owned();
             assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
@@ -274,9 +274,9 @@ impl SeatLoom for Loom {
         listed.iter().any(|d| d == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
     }
 
-    fn opening(&self, preset: &str, role: &str) -> std::result::Result<String, &'static str> {
-        let listed = self.list(preset, role)?;
-        Ok(format!("{}\nmore: {}\n", self.read(preset, role, &listed[0])?, listed[1..].join(" ")))
+    fn entry(&self, preset: &str, role: &str) -> std::result::Result<Option<String>, &'static str> {
+        self.list(preset, role)?;
+        Ok((role == "worker").then(|| "# entry\n".to_owned()))
     }
 
     fn wiring(&self, _: &str) -> Option<talk::Wired> {
@@ -822,7 +822,7 @@ async fn the_brief_goes_once_with_the_first_prompt_of_each_agent_session() {
     idle_with(&s, 2).await;
     let sent: Vec<String> = script.log().into_iter().filter(|l| l.starts_with("prompt")).collect();
     let name = address(&s, "tab").unwrap();
-    let brief = |text: &str| format!("prompt {ENTRY_MARK} `xhana read`\nYour role: worker\nYour address: {name}\n{OUTSIDE_SANDBOX}\n\n{text}");
+    let brief = |text: &str| format!("prompt {}{text}", entry_line("worker", &name));
     assert_eq!(sent, [brief("a"), "prompt b".to_owned()]);
     // The conversation keeps what the user wrote, not the brief.
     assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![], origin: Origin::User });
@@ -886,9 +886,11 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     (script, s)
 }
 
-/// What a seat's first prompt in an agent session starts with.
+/// What a seat's first prompt in an agent session starts with: the entry its role is come in by
+/// (the test loom's entry enters `worker` only), then the app's own lines.
 fn entry_line(role: &str, address: &str) -> String {
-    format!("{ENTRY_MARK} `xhana read`\nYour role: {role}\nYour address: {address}\n{OUTSIDE_SANDBOX}\n\n")
+    let entry = if role == "worker" { "# entry\n\n" } else { "" };
+    format!("{entry}{ENTRY_MARK} `xhana read` (several documents at once: `xhana read <id> <id>`)\nYour role: {role}\nYour address: {address}\n{OUTSIDE_SANDBOX}\n\n")
 }
 
 fn refused(code: &'static str) -> Refusal {
@@ -900,7 +902,7 @@ async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
     let data = folder("talk-read");
     let (_, s) = team(&data).await;
     let ids = |line: &str| line.split_whitespace().map(String::from).collect::<Vec<_>>();
-    assert_eq!(s.read_doc("w1", &[]), Ok(serde_json::Value::String("# worker\n\nmore: guide\n".into())), "read alone is the loom's opening");
+    assert_eq!(s.read_doc("w1", &[]), Ok(serde_json::Value::String("# worker\n".into())), "read alone is the role's document");
     assert_eq!(s.read_doc("w1", &ids("guide")), Ok(serde_json::Value::String("# guide\n".into())));
     assert_eq!(s.read_doc("w1", &ids("worker guide")), Ok(serde_json::Value::String("# worker\n\n# guide\n".into())));
     let unknown = Refusal { detail: Some("orchestrator".into()), ..refused("UNKNOWN_ID") };

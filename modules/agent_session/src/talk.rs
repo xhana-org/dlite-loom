@@ -28,6 +28,8 @@ pub(crate) fn wiring(loom: &crate::LoomCell, preset: &str) -> Option<Wired> {
 /// its tool calls are matched against. A session keeps it until a new save of its loom is served.
 #[derive(Default)]
 pub(crate) struct Reads {
+    /// Its role's document, what `xhana read` alone reads.
+    pub(crate) role: String,
     pub(crate) docs: Vec<String>,
     pub(crate) messages: Option<PathBuf>,
 }
@@ -36,7 +38,13 @@ pub(crate) struct Reads {
 pub(crate) fn reads(loom: &crate::LoomCell, seat: Option<&Seat>) -> Reads {
     let Some(seat) = seat else { return Reads::default() };
     let docs = lock(loom).clone().and_then(|l| l.list(&seat.preset, &seat.role).ok()).unwrap_or_default();
-    Reads { docs, messages: wiring(loom, &seat.preset).and_then(|w| w.messages) }
+    Reads { role: seat.role.clone(), docs, messages: wiring(loom, &seat.preset).and_then(|w| w.messages) }
+}
+
+/// The entry `seat`'s role is come in by, as it goes ahead of the seat's first prompt; none when no
+/// entry enters the role, or its loom has no save that passed.
+pub(crate) fn entry(loom: &crate::LoomCell, seat: &Seat) -> Option<String> {
+    lock(loom).clone()?.entry(&seat.preset, &seat.role).ok().flatten()
 }
 
 /// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its loom's wiring).
@@ -262,14 +270,14 @@ where
         Ok(Roster { address: me.address, role: me.role, peers })
     }
 
-    /// What the caller's role reads: with no ids, what it reads first; else the documents `ids`
-    /// name, one after another. One it cannot read refuses them all, naming it.
+    /// What the caller's role reads: with no ids, its role's document, which names the rest; else
+    /// the documents `ids` name, one after another. One it cannot read refuses them all, naming it.
     pub fn read_doc(&self, from: &str, ids: &[String]) -> Result<Value> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         let loom = self.loom()?;
         let ids: Vec<&str> = ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).collect();
         if ids.is_empty() {
-            return Ok(Value::String(loom.opening(&me.preset, &me.role)?));
+            return Ok(Value::String(loom.read(&me.preset, &me.role, &me.role)?));
         }
         let texts = ids.iter()
             .map(|id| loom.read(&me.preset, &me.role, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))

@@ -5,13 +5,11 @@ position = [160, 0]
 blocks = [
     { title = { text = "규칙", en = "Rules" }, body = { text = """
 - 현재 맡은 역할의 문서를 읽고 필요한 스킬을 숙지한다.
-- 문서 여러 개는 `xhana read <id> <id> ...`로 한 번에 읽는다.
 - 로컬 작업에는 에이전트 자체 도구를 사용한다.
 - 스크립트는 실행만 하고 내부 내용을 읽지 않는다.
 - 명령이나 스크립트가 실패하면 재시도하지 말고 오류를 보고한다.
 """, en = """
 - Read the document of the role you hold and learn the skills it needs.
-- Read several documents at once with `xhana read <id> <id> ...`.
 - Use the agent's own tools for local work.
 - Run scripts only; do not read what is inside them.
 - When a command or script fails, report the error instead of retrying.
