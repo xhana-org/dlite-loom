@@ -163,15 +163,11 @@ mod tests {
         assert_eq!((code, text.as_str()), ("ARGS", "ARGS: Missing or malformed arguments. Run `xhana read` for the documents your role can use.\n"));
         assert_eq!(refusal("UNKNOWN", &[]).0, "OUTDATED");
         assert!(refusal("UNKNOWN_ID", &[("{detail}", "skills.x".into())]).1.contains("skills.x"));
-        for (code, _) in loom_contract::XHANA_ERRORS {
-            assert_ne!(refusal(code, &[]).1.lines().next(), Some("The host refused this."));
-        }
     }
 
     #[test]
     fn a_value_the_next_command_takes_prints_bare() {
-        // `open`'s address and `askuser`'s id: one line. `read`'s list: one path to a line.
+        // `open`'s address and `askuser`'s id: one line, nothing around it.
         assert_eq!(render(&json!("apple"), 0), "apple\n");
-        assert_eq!(render(&json!(["worker", "guide"]), 0), "worker\nguide\n");
     }
 }

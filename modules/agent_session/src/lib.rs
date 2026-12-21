@@ -22,9 +22,9 @@ mod target;
 #[cfg(test)]
 mod tests;
 
-pub use ask::{MAX_STEPS, MAX_SUGGESTIONS, MAX_WAITING, Questionnaire, Step, Suggestion};
+pub use ask::{Questionnaire, Step, Suggestion};
 pub use entry::{AgentEntry, Origin, Source, Turn};
-pub use talk::{ChatRole, MAX_READ_LINES, OpenSeat, Peer, READ_LINES, Refusal, Roster};
+pub use talk::{ChatRole, OpenSeat, Peer, Refusal, Roster};
 pub use store::{
     Activity, ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, SeatAsks,
     State, Status, Unsent, Waiting,
