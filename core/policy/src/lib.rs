@@ -51,6 +51,9 @@ pub const USAGE_IDLE_POLL_MINUTES: &str = "usage.idlePollMinutes";
 pub const AGENTS_PERMISSION_MODE: &str = "agents.permissionMode";
 /// Where each agent's adapter runs, by agent key: a [`Runtime`] key. Missing or empty: native.
 pub const AGENTS_RUNTIME: &str = "agents.runtime";
+/// The user's answer, by agent key, to adding the rule that lets `xhana` run without asking to the
+/// agent's own rules file: `declined` stops the offer. Missing or empty: it may be offered.
+pub const AGENTS_XHANA_RULE: &str = "agents.xhanaRule";
 /// Rows every terminal runs at, whatever the window's height.
 pub const TERMINAL_ROWS: &str = "terminal.rows";
 /// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
@@ -130,6 +133,7 @@ pub const KEYS: &[Key] = &[
     // Antigravity opens in `default`, which asks before every edit outside its trusted folders.
     Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { choices: &[], default: &[(Agent::Antigravity.key(), "auto")] } },
     Key { key: AGENTS_RUNTIME, kind: Kind::PerAgent { choices: Runtime::KEYS, default: &[] } },
+    Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },

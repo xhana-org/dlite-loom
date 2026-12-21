@@ -110,6 +110,7 @@
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 `antigravity`·`claude`·`codex` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
 | 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 무작위 영단어 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타 + 바뀐 경우 `Status`)·`agent_activities`(지금 세션이 도는 탭들의 `Activity`)·`agent_close`. 변경 시 `agent-changed`(data: `{tab, activity}`, 조회 권한) |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, caller, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. 어댑터가 도는 곳(`Runtime`)마다 다른 점은 `runtime.rs`의 표 한 줄(`here` 이 운영체제가 띄울 수 있는지, `wrap` 명령 앞 단어, `env` 늘릴 목록, `shim`): `native`는 빈 줄, `wsl`은 Windows에서만, `wsl.exe --`로 시작하고 `WSLENV`로 세 변수를 넘기며 앱 데이터 `shims/xhana`(`xhana.exe`를 부르는 셸 스크립트)를 `PATH` 맨 앞에. 어느 줄을 쓸지는 `connect`가 받는 `Runtime`(설정 `agents.runtime`, `agent_session`이 읽음). 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
+| 6-6 | `app → acp_runtime::CommandRules` | 에이전트가 자기 명령 규칙을 두는 파일은 어댑터 표의 `rules` 한 칸(지금은 Antigravity의 `~/.gemini/antigravity-cli/settings.json`, `agy acp`도 읽음). 터미널 샌드박스(Antigravity `auto` 모드)가 루프백을 막아 `xhana`마다 승인을 묻기 때문에, `agent_registry`가 설치돼 이 컴퓨터(`native`)에서 도는 에이전트마다 `xhana_rule`(파일·규칙·이미 있는지)을 싣고, `agent_allow_xhana`는 사용자가 허용했을 때만 `XHANA_RULE`(명령 하나짜리 `xhana` 줄만, `;`·`&`·`|`·`<`·`>`·`$`·`(`·`)`·백틱·줄바꿈 없음)을 넣는다. 다른 키는 그대로, 이미 있으면 쓰지 않음, 임시 파일 후 교체. 일반 JSON이 아닌 파일(주석 등)은 건드리지 않음(`FORMAT`). 화면은 실행마다 한 번 묻고, "허용 안 함"은 `agents.xhanaRule`(에이전트별 `declined`)에 남아 다시 묻지 않으며, 설정의 에이전트 권한 줄에서 언제든 넣을 수 있다 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 에이전트 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
 | 6-1 | `agent_session → SeatLoom::wiring(skill_bake)` | 보낼 때마다 룸 통과본의 배선으로 역할 관계와 왕복 한도 판정. 새 대화 역할 목록(`Sessions::chat_roles`)·턴 완료 알림(`notify`)도 같은 배선에서 |
 | — | `agent_session/src/target.rs` | ACP 도구 호출을 `ToolTarget`으로: 제목의 `xhana read <id>...`의 id가 전부 좌석 역할의 문서면 그 목록으로 `Doc`(카드는 앞 3개와 `외 N`), 아니면 메시지 폴더(룸의 것, 기본 폴더)·워크스페이스와 리터럴 prefix 매칭 |
@@ -151,7 +152,7 @@
 * **해석은 듣는 쪽이 한다.** `agent_session`은 사실만 내보내고, 어떤 알림을 언제 보낼지는 push가 정한다. 알림 페이로드는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다).
 * **동기로 답이 필요한 것은 계약, 일어난 일은 사실.** 좌석 탭이 생겨야 세션을 열 수 있으므로 자리는 계약으로 묻고, 실패하면 `open_seat` 안에서 되돌린다. 몰라도 진행되는 것만 사실로 보낸다.
 * **사람이 결정할 일은 사람 쪽으로만 간다.** 권한 요청과 질문지는 세션 상태(UI)와 `WaitingOnUser`(push·창 주의)로만 나가고, 편지로 에이전트에게 보내지 않는다. 워커 좌석의 것은 그룹 루트의 `Status.workers`에도 실려 루트 화면에서 바로 답한다(루트 에이전트에게는 가지 않음). 루트에게 가는 중단 보고(`[xhana notice]`)는 오류·종료만 알리며, 루트는 대기 상태를 `peers`·`peek`로 본다.
-* **권한 요청에는 사람만 답한다.** 앱이 자동으로 승인하지 않고, 에이전트가 다른 에이전트의 권한 요청에 답하는 명령도 없다. 덜 묻게 하는 것은 에이전트 자체의 `mode`(설정 `agents.permissionMode`)의 몫이다.
+* **권한 요청에는 사람만 답한다.** 앱이 자동으로 승인하지 않고, 에이전트가 다른 에이전트의 권한 요청에 답하는 명령도 없다. 덜 묻게 하는 것은 에이전트 자체의 `mode`(설정 `agents.permissionMode`)와, 사용자가 허용할 때만 넣는 에이전트 자체 규칙(`agent_allow_xhana`)의 몫이다.
 
 #### 원격 접근 · 푸시 알림
 
@@ -366,6 +367,7 @@
 | `usage.idlePollMinutes` | 정수(분) | `20` | `2~240` | 활동이 없을 때 조회 간격 |
 | `agents.permissionMode` | 에이전트별 낱말 `{ "<agent>": "<mode>" }` | `{ "antigravity": "auto" }` | 낱말 128바이트 | 세션이 열릴 때 들어갈 권한 모드(에이전트 자신의 `mode` 옵션 값). `""`·없음은 에이전트 자체 기본값. 파일 항목이 기본값 위에 하나씩 얹히고, 저장은 이름 붙인 에이전트만 바꾼다 |
 | `agents.runtime` | 에이전트별 낱말 `{ "<agent>": "<runtime>" }` | `{}` | 계약 `Runtime::KEYS`(`native`·`wsl`) 중 하나 | 어댑터가 실행될 곳. `""`·없음은 `native`. 세션·옵션 확인·사용량 읽기가 연결할 때마다 읽어 넘기고, 에이전트 목록의 설치 여부도 이 값으로 본다(`agent_session`이 읽고, 목록은 에이전트마다 그 `runtime` 키를 싣는다). 설정 창은 이 컴퓨터가 띄울 수 있는 실행 위치가 둘 이상일 때만(Windows) 보이고, 목록의 키를 그대로 보여 주고 고른 키를 그대로 저장한다 |
+| `agents.xhanaRule` | 에이전트별 낱말 `{ "<agent>": "declined" }` | `{}` | `declined` | xhana 규칙을 에이전트 규칙 파일에 넣자는 제안에 "허용 안 함"으로 답한 에이전트. 있으면 다시 묻지 않는다(설정의 에이전트 권한 줄에서는 여전히 넣을 수 있음) |
 | `terminal.rows` | 정수 | `70` | `12~120` | 전체 터미널 PTY 높이 |
 | `terminal.fontSize` | 정수(px) | `14` | `10~32` | 터미널 글자 크기 |
 | `terminal.lineHeight` | 정수(%) | `160` | `100~250` | 글자 크기에 대한 줄 높이 비율 |

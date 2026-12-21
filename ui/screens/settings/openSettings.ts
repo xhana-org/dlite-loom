@@ -11,7 +11,7 @@ import {
 } from "../../shared/platform/install";
 import type { AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
-import { ensureRegistry, registry } from "../../shared/state/agentRegistry";
+import { allowXhanaFor, ensureRegistry, registry } from "../../shared/state/agentRegistry";
 import {
   pushSubscribed,
   pushSupport,
@@ -171,6 +171,7 @@ function agentModes(): AgentModes[] {
     key: a.key,
     name: a.name,
     modes: (known?.options[a.key] ?? []).find((o) => o.category === "mode")?.choices ?? [],
+    xhanaMissing: a.xhana_rule?.present === false,
   }));
 }
 
@@ -214,6 +215,10 @@ export function openSettings() {
         );
       },
       agents: agentModes(),
+      allowXhana: (agent) => {
+        setFailure(() => "");
+        allowXhanaFor(agent).catch(() => setFailure(() => "xhana 허용 규칙을 넣지 못했어요. 설정 파일이 주석 등으로 고칠 수 없는 모양일 수 있어요."));
+      },
       runtimes: agentRuntimes(),
       notify: {
         desktop,

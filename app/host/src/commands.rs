@@ -2,7 +2,7 @@
 //! call it routes to. Access was checked by the web host before a command gets here.
 
 use crate::{Core, easy, now_ms};
-use loom_contract::{Access, Principal, Reach, Scope};
+use loom_contract::{Access, Principal, Reach, Runtime, Scope};
 use std::sync::Arc;
 use loom_storage_io::Record;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -304,7 +304,7 @@ pub(crate) struct CustomAdapter {
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new() }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), rules: None }
     }
 }
 
@@ -338,9 +338,21 @@ fn agent_registry(core: &Core) -> Answer {
         "installed": installed.contains(&a.key),
         "install": (!a.install.is_empty()).then(|| a.install.join(" ")),
         "custom": !builtin.contains(&a.key),
+        "xhana_rule": xhana_rule(core, a, installed.contains(&a.key)),
     })).collect();
     let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
     ok(json!({ "agents": agents, "options": core.agents.cached_options(), "runtimes": runtimes }))
+}
+
+/// The agent's own rules file and whether it lets `xhana` run without asking yet, with the rule
+/// the app would add. None when the app adds no rule there: the agent keeps none, is not
+/// installed, runs elsewhere than this computer's home folder (WSL), or its file is not one the
+/// app can read and keep.
+fn xhana_rule(core: &Core, adapter: &acp_runtime::Adapter, installed: bool) -> Option<Value> {
+    let rules = adapter.rules.filter(|_| installed && core.agents.runtime_of(&adapter.key) == Runtime::Native)?;
+    let home = std::env::home_dir()?;
+    let present = rules.has_xhana(&home).ok()?;
+    Some(json!({ "present": present, "file": rules.path(&home).display().to_string(), "rule": acp_runtime::XHANA_RULE }))
 }
 
 fn git_view(core: &Core) -> Result<loom_git::View, loom_git::Problem> {
@@ -600,6 +612,15 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
                 saved.push(CustomAdapter { key: key.clone(), command: vec![key.clone()] });
             })).map_err(|e| json!(e))?;
             load_custom_adapters(core);
+            agent_registry(core)
+        }
+        // On the user's yes: the rule that lets `xhana` run without asking, into the agent's rules file.
+        "agent_allow_xhana" => {
+            let key = args::<AgentKey>(a)?.agent;
+            let adapter = core.agents.runtime().adapters().into_iter().find(|a| a.key == key);
+            let rules = adapter.and_then(|a| a.rules).ok_or_else(|| json!("agent"))?;
+            let home = std::env::home_dir().ok_or_else(|| json!("FOLDER"))?;
+            rules.add_xhana(&home).map_err(|e| json!(match e { acp_runtime::RulesError::Shape => "FORMAT", acp_runtime::RulesError::Io(_) => "WRITE" }))?;
             agent_registry(core)
         }
         "agent_forget_choice" => {

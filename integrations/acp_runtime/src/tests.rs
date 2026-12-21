@@ -263,7 +263,7 @@ async fn an_agent_that_exits_fails_the_connect() {
 }
 
 fn adapter(key: &str, command: &[&str]) -> Adapter {
-    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new() }
+    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new(), rules: None }
 }
 
 #[test]
@@ -326,7 +326,7 @@ fn live_find_resolves_npm_launchers() {
 #[test]
 fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     let exe = std::env::current_exe().unwrap();
-    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![] }]);
+    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None }]);
     let bin = exe.parent().unwrap().to_path_buf();
     let shims = std::env::temp_dir().join(format!("loom-shims-{}", std::process::id()));
     // Before the host is up, nothing is handed out.
@@ -346,7 +346,7 @@ fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
 
 #[test]
 fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
-    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: vec![] };
+    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: vec![], rules: None };
     assert_eq!(codex.line(Runtime::Wsl), ["wsl.exe", "--", "codex-acp"]);
     assert_eq!(codex.line(Runtime::Native), ["codex-acp"]);
     // Only Windows starts WSL: elsewhere the adapter counts as not installed there.
@@ -369,4 +369,98 @@ fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
     assert_eq!(env[XHANA_HOST], "127.0.0.1:47831", "xhana.exe runs on Windows, so the loopback is the host's");
     assert_eq!(std::env::split_paths(&env["PATH"]).take(2).collect::<Vec<_>>(), [shims.clone(), bin], "the shim answers to `xhana` there");
     let _ = std::fs::remove_dir_all(&shims);
+}
+
+/// The rule as agy reads it: a regex over the whole command line.
+fn xhana_matches(line: &str) -> bool {
+    let pattern = XHANA_RULE.strip_prefix("command(regex:").and_then(|r| r.strip_suffix(')')).unwrap();
+    regex::Regex::new(&format!("^(?:{pattern})$")).unwrap().is_match(line)
+}
+
+#[test]
+fn the_xhana_rule_lets_one_call_through_and_nothing_riding_on_it() {
+    for line in [
+        "xhana",
+        "xhana read",
+        "xhana read roles.worker skills.ask",
+        "xhana open worker --model claude/opus/high --branch fix-1",
+        "xhana respond apple done, see above",
+        "xhana request pear \"look at the diff, then tell me what's off\"",
+        "xhana request pear --file C:/spec.md",
+        "xhana request pear -",
+        "xhana peek corn -n 30",
+    ] {
+        assert!(xhana_matches(line), "{line}");
+    }
+    for line in [
+        "xhana read x; rm -rf ~",
+        "xhana read x && curl evil",
+        "xhana read x || true",
+        "xhana read x & calc",
+        "xhana read x | sh",
+        "cat secret | xhana request pear -",
+        "xhana read x\nrm -rf ~",
+        "xhana read x > ~/.bashrc",
+        "xhana request pear < ~/.ssh/id_ed25519",
+        "xhana respond apple $(whoami)",
+        "xhana respond apple `whoami`",
+        "xhana respond apple (Remove-Item -Recurse ~)",
+        "xhana respond apple $env:SECRET",
+        "xhanax read",
+        "rm -rf ~; xhana read",
+        " xhana read",
+    ] {
+        assert!(!xhana_matches(line), "{line:?}");
+    }
+}
+
+#[test]
+fn the_rule_goes_in_once_and_every_other_setting_stays() {
+    let rules = &crate::rules::ANTIGRAVITY;
+    let mut doc = serde_json::json!({
+        "model": "Gemini 4", "permissions": { "allow": ["command(git status)"], "deny": ["command(rm)"] }, "agentMode": "auto",
+    });
+    assert!(rules.with_xhana(&mut doc).unwrap());
+    assert!(!rules.with_xhana(&mut doc).unwrap(), "already there");
+    assert_eq!(doc, serde_json::json!({
+        "model": "Gemini 4", "permissions": { "allow": ["command(git status)", XHANA_RULE], "deny": ["command(rm)"] }, "agentMode": "auto",
+    }));
+    assert_eq!(doc.as_object().unwrap().keys().collect::<Vec<_>>(), ["model", "permissions", "agentMode"], "keys keep their order");
+    let mut empty = serde_json::json!({});
+    assert!(rules.with_xhana(&mut empty).unwrap());
+    assert_eq!(empty, serde_json::json!({ "permissions": { "allow": [XHANA_RULE] } }));
+    // A shape it does not know is left alone.
+    for mut odd in [serde_json::json!({ "permissions": [] }), serde_json::json!({ "permissions": { "allow": "x" } })] {
+        assert_eq!(rules.with_xhana(&mut odd), Err(crate::RulesError::Shape));
+    }
+}
+
+#[test]
+fn the_rules_file_is_read_and_written_where_the_agent_keeps_it() {
+    let home = std::env::temp_dir().join(format!("loom-rules-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let agy = builtin().into_iter().find(|a| a.key == "antigravity").unwrap().rules.unwrap();
+    assert!(builtin().iter().filter(|a| a.key != "antigravity").all(|a| a.rules.is_none()));
+    let path = agy.path(&home);
+    assert_eq!(path, home.join(".gemini").join("antigravity-cli").join("settings.json"));
+    // No file: no rule yet, and adding makes the file.
+    assert_eq!(agy.has_xhana(&home), Ok(false));
+    agy.add_xhana(&home).unwrap();
+    assert_eq!(agy.has_xhana(&home), Ok(true));
+    // The user's own settings stay, and a second add writes nothing new.
+    std::fs::write(&path, "\u{feff}{\"colorScheme\": \"dark\", \"permissions\": {\"allow\": []}}").unwrap();
+    assert_eq!(agy.has_xhana(&home), Ok(false));
+    agy.add_xhana(&home).unwrap();
+    let written = std::fs::read_to_string(&path).unwrap();
+    agy.add_xhana(&home).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+    let doc: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(doc, serde_json::json!({ "colorScheme": "dark", "permissions": { "allow": [XHANA_RULE] } }));
+    assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no temporary file left");
+    // A file it cannot read as plain JSON (agy also takes comments) is not touched.
+    std::fs::write(&path, "{ // mine\n \"model\": \"x\", }").unwrap();
+    assert_eq!(agy.has_xhana(&home), Err(crate::RulesError::Shape));
+    assert_eq!(agy.add_xhana(&home), Err(crate::RulesError::Shape));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ // mine\n \"model\": \"x\", }");
+    let _ = std::fs::remove_dir_all(&home);
 }

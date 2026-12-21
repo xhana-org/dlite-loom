@@ -1,5 +1,5 @@
 import { createEffect, createSignal } from "solid-js";
-import { addAgent, forgetChoice, loadRegistry, modelKeys, onRegistryChanged, refreshAgentOptions, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { addAgent, allowXhana, forgetChoice, loadRegistry, modelKeys, onRegistryChanged, refreshAgentOptions, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
@@ -29,6 +29,12 @@ export function ensureRegistry() {
 export async function refreshOptions(agent?: string, directory?: string | null) {
   watch();
   const next = await refreshAgentOptions(agent, directory);
+  setRegistry(() => next);
+}
+
+/** On the user's yes: lets `xhana` run without the agent asking, through the agent's own rules file. */
+export async function allowXhanaFor(agent: string) {
+  const next = await allowXhana(agent);
   setRegistry(() => next);
 }
 

@@ -28,10 +28,11 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom`, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
+| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom·xhana_rule`, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준, `xhana_rule`은 앱이 xhana 규칙을 넣을 수 있는 에이전트의 `{present, file, rule}` 아니면 null), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana open`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
 | `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
+| `agent_allow_xhana` | Manage | `{agent}` → registry | 사용자가 허용했을 때 에이전트 규칙 파일에 `xhana` 규칙 넣기. 규칙 파일이 없는 에이전트 `agent`, 일반 JSON이 아님 `FORMAT`, 못 씀 `WRITE` |
 | `agent_start` | Manage | `{tab, agent, directory, settings:[{option, value}], seat:{preset, role, group}\|null}` → — | 탭에 새 세션. `directory`가 없거나 잘못되면 홈. `option`은 옵션 id 또는 종류(`model`·`thought_level`), 세션이 열린 직후 첫 프롬프트 전에 적용. `seat`(역할을 고른 경우)은 32개 영단어 중 그룹(루트 에이전트 탭)에서 사용하지 않는 주소를 무작위로 배정받는다(없으면 `FULL`) |
 | `agent_resume` | Manage | `{tab}` → bool | 재시작 후 저장된 세션 복원·종료된 에이전트 재연결. 외부 세션 재개 실패 시 `new_session` 표시 턴을 남기고 새 세션 |
 | `agent_prompt` | Manage | `{tab, prompt:{text, files}}` → — | 텍스트 + 파일 경로(리소스 링크). 진행 중이면 세션 큐에 대기 |
@@ -91,7 +92,7 @@
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식). 실행 위치가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`). 실행 위치가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
 
 ### 3.7 원격 접근·푸시
 
