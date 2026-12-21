@@ -991,7 +991,7 @@ impl<H> Inner<H> {
     }
 
     /// What the next prompt starts with, once per agent-side session of a seat: the entry its role
-    /// is come in by (none when no entry enters it), then [`BRIEF`] with its address. After that,
+    /// is come in by (none when no entry enters it), then [`BRIEF`] with its role and address. After that,
     /// the documents of its role that changed since, once.
     fn brief(&mut self, loom: &LoomCell) -> String {
         if self.meta.briefed && !self.stale.is_empty() {
@@ -1001,7 +1001,7 @@ impl<H> Inner<H> {
         self.stale.clear();
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
         let entry = talk::entry(loom, seat).map(|text| format!("{text}\n")).unwrap_or_default();
-        let brief = format!("{entry}{}\n\n", BRIEF.replace("{address}", &seat.address));
+        let brief = format!("{entry}{}\n\n", BRIEF.replace("{role}", &seat.role).replace("{address}", &seat.address));
         self.meta.briefed = true;
         self.save_meta();
         brief
@@ -1300,7 +1300,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     let seat = inner.meta.seat.as_ref();
                     let reads = inner.reads.get_or_insert_with(|| talk::reads(&self.loom, seat));
                     let (workspace, resolver) = (&inner.meta.directory, &inner.resolver);
-                    inner.history.tool(id, fields, |call| resolver.resolve(call, workspace, reads.messages.as_deref(), &reads.role, &reads.docs));
+                    inner.history.tool(id, fields, |call| resolver.resolve(call, workspace, reads.messages.as_deref(), &reads.docs));
                     inner.keep_pending(false);
                 }
                 AgentUpdate::Plan(entries) if conversation => {

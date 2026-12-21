@@ -711,7 +711,7 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "read",
         command: "agent_read",
-        args: &[arg(ArgForm::Words, "ids", false)],
+        args: &[arg(ArgForm::Words, "ids", true)],
     },
     XhanaVerb {
         word: "peers",

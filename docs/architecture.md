@@ -147,7 +147,7 @@
 
 규칙:
 * **갈래 하나 = 모듈 호출 하나.** `xhana.rs`·`commands.rs`의 갈래는 인자를 타입으로 읽고, 모듈 메서드 하나를 부르고, 답을 그대로 돌려준다. 여러 모듈을 차례로 부르거나, 실패하면 되돌리거나, 조건으로 고르는 일은 모듈의 것이다(5-2).
-* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`BRIEF`, `{address}`만 채움), 바뀐 문서 한 줄(`UPDATED`)과 편지 머리말(한 줄 `[xhana <kind>] <label>: <from>`; 주소는 진입 머리말에서 한 번만)을 `agent_session`이 데이터로 만든다. 진입 머리말 문장과 `xhana` 거절 문구는 `core/contract/brief-and-refusals.toml` 파일 하나에 있고, `build.rs`가 상수(`BRIEF`·`XHANA_ERRORS`·`XHANA_UNLISTED`)로 굽는다(런타임 비용 없음, 잘못 고치면 빌드가 실패). 나머지 머리말 낱말은 `loom_contract::head`에 한 벌만 있다. 룸 문서 본문은 코드가 읽지 않으므로, 기본 룸이 머리말을 인용한다면 맞추는 것은 룸의 몫이다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
+* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`BRIEF`, 좌석의 `{role}`·`{address}`만 채움), 바뀐 문서 한 줄(`UPDATED`)과 편지 머리말(한 줄 `[xhana <kind>] <label>: <from>`; 주소는 진입 머리말에서 한 번만)을 `agent_session`이 데이터로 만든다. 진입 머리말 문장과 `xhana` 거절 문구는 `core/contract/brief-and-refusals.toml` 파일 하나에 있고, `build.rs`가 상수(`BRIEF`·`XHANA_ERRORS`·`XHANA_UNLISTED`)로 굽는다(런타임 비용 없음, 잘못 고치면 빌드가 실패). 나머지 머리말 낱말은 `loom_contract::head`에 한 벌만 있다. 룸 문서 본문은 코드가 읽지 않으므로, 기본 룸이 머리말을 인용한다면 맞추는 것은 룸의 몫이다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
 * **사실과 변경 신호는 다르다.** `wake(tab)`은 "다시 읽어라"(33 ms마다 올 수 있는 고빈도 신호), `SessionFact`는 "이 일이 있었다"(저빈도, 6-8)다. 둘을 섞지 않는다.
 * **해석은 듣는 쪽이 한다.** `agent_session`은 사실만 내보내고, 어떤 알림을 언제 보낼지는 push가 정한다. 알림 페이로드는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다).
 * **동기로 답이 필요한 것은 계약, 일어난 일은 사실.** 좌석 탭이 생겨야 세션을 열 수 있으므로 자리는 계약으로 묻고, 실패하면 `open_seat` 안에서 되돌린다. 몰라도 진행되는 것만 사실로 보낸다.
