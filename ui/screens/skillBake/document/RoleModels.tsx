@@ -5,7 +5,6 @@ import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { ensureRegistry, forget, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { idOf } from "../state/graph";
 import { shown } from "../state/words";
-import type { Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./RoleModels.css";
 
@@ -17,7 +16,7 @@ export function RoleModels() {
   onSettled(() => { void ensureRegistry(); });
   let button!: HTMLButtonElement;
   let open = () => {};
-  const entries = () => Object.entries((w.node?.node as { modelPreferences?: Record<string, Words> } | undefined)?.modelPreferences ?? {})
+  const entries = () => Object.entries(w.node?.kind === "Model" ? w.node.list : {})
     .map(([key, when]) => ({ key, when }));
   const marks = createMemo(() => new Map(entries().map((m) => [m.key, shown(m.when)])), { name: "RoleModels.marks" });
   /** The role they belong to, when they are on one. */

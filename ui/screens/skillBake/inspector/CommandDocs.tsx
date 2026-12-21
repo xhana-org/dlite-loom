@@ -6,7 +6,7 @@ import * as css from "./CommandDocs.css";
 /** The command documents. Each turns on or off for the command list that is the document; a name opens the
  * document, and only a user's own document can be deleted. */
 export function CommandDocs() {
-  const picks = () => (w.node?.node as { commands?: string[] } | undefined)?.commands ?? [];
+  const picks = () => (w.node?.kind === "Command" ? w.node.list : []);
   return (
     <div class={css.section}>
       <ul class={css.list} aria-label="명령 문서">

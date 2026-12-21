@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addNode, at, canConnect, canDock, choose, children, deletable, detach, dock, idOf, isNodeId, places, removeSelected, renameId, rewire, roots } from "./graph.ts";
+import { addNode, at, canConnect, cardItems, canDock, choose, children, deletable, detach, dock, idOf, isNodeId, places, removeSelected, renameId, rewire, roots } from "./graph.ts";
 import { transition } from "./session.ts";
 import { readFileSync as read } from "node:fs";
 import { createMemo, createRoot, deep, flush } from "solid-js";
@@ -383,6 +383,38 @@ test("the graph reads the loom through the store, so it sees the loom a load put
       const source = read(new URL(file, import.meta.url), "utf8");
       assert.doesNotMatch(source, /=\s*w\.state\.loom\s*[;,]/, `${file} holds no loom of its own`);
     }
+    dispose();
+  });
+});
+
+test("a role's command list and model preferences are their lists, not the role", () => {
+  const loom = { ...empty(),
+    roles: { lead: { position: [40, 60], stack: ["skills.s", "commands", "modelPreferences"], commands: ["open"],
+      modelPreferences: { "claude/opus": { text: "큰 일" } }, settings: { rules: ["짧게"] } } },
+    skills: { s: {} }, commands: { open: {} },
+    island: [{ position: [300, 20], commands: ["open"] }] };
+  for (const path of ["roles.lead.commands", "roles.lead.modelPreferences", "island.0"]) {
+    assert.deepEqual(children(loom, path), [], `${path} stacks nothing`);
+    assert.deepEqual(cardItems(loom, path), [], `${path} lists no rules`);
+  }
+  assert.deepEqual(at(loom, "roles.lead.commands").list, ["open"]);
+  assert.deepEqual(places(loom).get("roles.lead.commands"), { x: 0, y: 0 }, "a role's list stands nowhere of its own");
+  places(loom).set("roles.lead.commands", { x: 9, y: 9 });
+  assert.deepEqual(loom.roles.lead.position, [40, 60], "moving a role's list leaves its role where it is");
+  assert.deepEqual(places(loom).get("island.0"), { x: 300, y: 20 }, "a loose list stands where it was left");
+});
+
+test("copying a command list in the store gives the other role a list of its own", () => {
+  createRoot((dispose) => {
+    work.load({ ...empty(), commands: { open: {} },
+      roles: { lead: { position: [0, 0], stack: ["commands"], commands: ["open"] }, worker: { position: [200, 0] } } });
+    flush();
+    assert.ok(work.dock("roles.lead.commands", "roles.lead", "roles.worker", true, { x: 0, y: 0 }));
+    flush();
+    const loom = work.capture();
+    assert.deepEqual(loom.roles.worker.commands, ["open"]);
+    assert.deepEqual(loom.roles.worker.stack, ["commands"]);
+    assert.deepEqual(loom.roles.lead.commands, ["open"], "a copy leaves the first role its list");
     dispose();
   });
 });

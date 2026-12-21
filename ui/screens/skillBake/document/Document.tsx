@@ -11,7 +11,7 @@ import FileCode from "@lucide/solid/icons/file-code";
 import AlignLeft from "@lucide/solid/icons/text-align-start";
 import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
-import { bake, isAction, isAuto, isPath, type AutoSlot, type Block, type Doc, type Result, type Words } from "../../../services/bake";
+import { bake, isAction, isAuto, isPath, type AutoSlot, type Block, type Result, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import { at, idOf } from "../state/graph";
 import { ScriptAction, ScriptFile } from "./ScriptBlocks";
@@ -59,10 +59,10 @@ function Editor() {
   /** A field in the language shown: its text, or the English it holds. */
   const text = (field: Words | undefined) => (showingEnglish() ? field?.en ?? "" : shown(field));
   const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
-  const description = () => (w.page?.node as Doc | undefined)?.description;
+  const description = () => { const n = w.page; return n && "node" in n && "description" in n.node ? n.node.description : undefined; };
   const blocks = createMemo<Block[]>(() => {
     const n = w.page;
-    if (!n || !("blocks" in n.node)) return [];
+    if (!n || !("node" in n)) return [];
     return n.node.blocks?.length ? n.node.blocks : defaultBlocksFor(n.kind);
   });
 

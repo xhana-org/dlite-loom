@@ -1,4 +1,4 @@
-import type { Doc, Edge, Entry, GraphRules, Kind, Loom, Loose, Position, Role } from "../../../services/bake";
+import type { Doc, Edge, Entry, GraphRules, Kind, Loom, Loose, Position, Role, Words } from "../../../services/bake";
 import { transition, type Places, type Point, type Session } from "./session.ts";
 import { defaultBlocksFor } from "./blockTemplates.ts";
 
@@ -14,13 +14,14 @@ export const MODELS = "modelPreferences";
 
 export const sectionOf = (kind: Kind) => (Object.keys(SECTIONS) as Section[]).find((s) => SECTIONS[s] === kind);
 
-/** A node by its path: the entry, a role, a document, or a command list or model preferences with the role or loose
- * node that holds them. */
+/** A node by its path: the entry, a role, a document, or a command list or model preferences. A list is the list
+ * itself; `holder` is the role or loose card it is a field of, so nothing reads the role's own fields as the list's. */
 export type At =
   | { kind: "Entry"; node: Entry }
   | { kind: "Role"; node: Role; id: string }
   | { kind: "Skill" | "Docs" | "Script" | "CommandDoc"; node: Doc; id: string }
-  | { kind: "Command" | "Model"; node: Role | Loose };
+  | { kind: "Command"; list: string[]; holder: Role | Loose }
+  | { kind: "Model"; list: Record<string, Words>; holder: Role | Loose };
 
 export function at(loom: Loom, path: string): At | undefined {
   if (path === "entry") return { kind: "Entry", node: loom.entry };
@@ -28,14 +29,15 @@ export function at(loom: Loom, path: string): At | undefined {
   if (id === undefined || rest.length) return undefined;
   if (head === "island") {
     const loose = own === undefined ? loom.island?.[Number(id)] : undefined;
-    return loose && { kind: loose.commands ? "Command" : "Model", node: loose };
+    if (!loose) return undefined;
+    return loose.commands ? { kind: "Command", list: loose.commands, holder: loose } : { kind: "Model", list: loose.modelPreferences ?? {}, holder: loose };
   }
   if (head === "roles") {
     const role = Object.hasOwn(loom.roles, id) ? loom.roles[id]! : undefined;
     if (!role) return undefined;
     if (own === undefined) return { kind: "Role", node: role, id };
-    if (own === COMMANDS && role.commands) return { kind: "Command", node: role };
-    if (own === MODELS && role.modelPreferences) return { kind: "Model", node: role };
+    if (own === COMMANDS && role.commands) return { kind: "Command", list: role.commands, holder: role };
+    if (own === MODELS && role.modelPreferences) return { kind: "Model", list: role.modelPreferences, holder: role };
     return undefined;
   }
   const kind = (SECTIONS as Record<string, Kind>)[head ?? ""];
@@ -50,15 +52,14 @@ export const idOf = (path: string) => path.slice(path.lastIndexOf(".") + 1);
 
 /** The paths stacked on `path`, in order. */
 export function children(loom: Loom, path: string): string[] {
-  const found = at(loom, path);
-  const stack = found && "stack" in found.node ? found.node.stack ?? [] : [];
+  const stack = stackHolder(loom, path)?.stack ?? [];
   return stack.map((item) => (item === COMMANDS || item === MODELS ? `${path}.${item}` : item));
 }
 
 /** The rules a standing card lists under its name. */
 export function cardItems(loom: Loom, path: string): string[] {
   const found = at(loom, path);
-  return found && "settings" in found.node ? (found.node.settings as { rules?: string[] } | undefined)?.rules ?? [] : [];
+  return found && "node" in found ? found.node.settings?.rules ?? [] : [];
 }
 
 /** Every path a stack names. */
@@ -78,15 +79,13 @@ export function places(loom: Loom): Places {
   return {
     get(path) {
       const found = at(loom, path);
-      const p = found && "position" in found.node ? found.node.position : undefined;
+      const p = found && standing(loom, found)?.position;
       return found && { x: p?.[0] ?? 0, y: p?.[1] ?? 0 };
     },
     set(path, point) {
       const found = at(loom, path);
-      // A role's own list sits under its role; only a loose one stands where it was left.
-      const stands = found && (found.kind === "Command" || found.kind === "Model" ? isLoose(loom, found.node) : found.kind !== "CommandDoc");
-      if (!stands) return;
-      const node = found.node as { position?: Position };
+      const node = found && standing(loom, found);
+      if (!node) return;
       const [x, y] = [Math.round(point.x), Math.round(point.y)];
       // Written in place, so only the coordinate that moved tells its readers.
       if (node.position) { node.position[0] = x; node.position[1] = y; }
@@ -96,6 +95,19 @@ export function places(loom: Loom): Places {
 }
 
 const isLoose = (loom: Loom, node: object): node is Loose => !!loom.island?.includes(node as Loose);
+
+/** What holds the `position` of the card at `found`: the node itself, or a loose list's own card. A role's list and a
+ * command document have none: one sits under its role, the other never stands. */
+function standing(loom: Loom, found: At): { position?: Position } | undefined {
+  if (found.kind === "Command" || found.kind === "Model") return isLoose(loom, found.holder) ? found.holder : undefined;
+  return found.kind === "CommandDoc" ? undefined : found.node;
+}
+
+/** The role or skill at `path`, the two kinds that hold a stack. */
+function stackHolder(loom: Loom, path: string): Role | Doc | undefined {
+  const found = at(loom, path);
+  return found?.kind === "Role" || found?.kind === "Skill" ? found.node : undefined;
+}
 
 /** Whether `id` may name a node in its section: lowercase letters, digits and `-`, starting with a letter, up to 64.
  * skill_bake checks the same rule (graph-cases.json). */
@@ -271,10 +283,11 @@ function dropList(loom: Loom, path: string) {
   const found = at(loom, path);
   if (found?.kind !== "Command" && found?.kind !== "Model") return;
   const field = found.kind === "Command" ? COMMANDS : MODELS;
-  if (isLoose(loom, found.node)) loom.island = loom.island!.filter((l) => l !== found.node);
+  const holder = found.holder;
+  if (isLoose(loom, holder)) loom.island = loom.island!.filter((l) => l !== holder);
   else {
-    delete (found.node as Role)[field];
-    (found.node as Role).stack = (found.node as Role).stack?.filter((w) => w !== field);
+    delete holder[field];
+    holder.stack = holder.stack?.filter((w) => w !== field);
   }
 }
 
@@ -322,20 +335,22 @@ export function dock(s: State, path: string, from: string | undefined, to: strin
     if (to && !canDock(rules, loom, found.kind, to, copy ? undefined : path)) return undefined;
     if (to && path.startsWith(to + ".")) return reorder(loom, to, path, before);
     const field = found.kind === "Command" ? COMMANDS : MODELS;
-    const list = structuredClone({ [field]: found.node[field] });
+    // A plain copy: the list may be a live store value, which structuredClone cannot read.
+    const list = found.kind === "Command" ? { commands: [...found.list] }
+      : { modelPreferences: Object.fromEntries(Object.entries(found.list).map(([key, w]) => [key, { ...w }])) };
     if (!copy) dropList(loom, path);
     if (!to) {
       loom.island = [...(loom.island ?? []), { position, ...list }];
       return `island.${loom.island.length - 1}`;
     }
-    const role = at(loom, to)!.node as Role;
+    const role = loom.roles[idOf(to)]!;
     Object.assign(role, list);
     role.stack = insert(role.stack ?? [], field, before && children(loom, to).indexOf(before));
     return `${to}.${field}`;
   }
   if (to && !canDock(rules, loom, found.kind, to)) return undefined;
   if (to && from === to && !copy) return reorder(loom, to, path, before);
-  const host = (p: string) => at(loom, p)?.node as Role | Doc | undefined;
+  const host = (p: string) => stackHolder(loom, p);
   if (to && host(to)?.stack?.includes(path)) return undefined;
   if (copy && !to) return undefined;
   const origin = from && !copy ? host(from) : undefined;
@@ -359,7 +374,7 @@ function insert(list: string[], item: string, at: number | "" | undefined) {
 
 /** Moves a card within its own host's stack, before `before`. */
 function reorder(loom: Loom, host: string, path: string, before?: string) {
-  const node = at(loom, host)!.node as Role | Doc;
+  const node = stackHolder(loom, host)!;
   const items = children(loom, host);
   const words = node.stack ?? [];
   const item = words[items.indexOf(path)]!;
