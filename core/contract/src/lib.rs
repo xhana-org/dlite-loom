@@ -665,6 +665,8 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
+    /// `--flag VALUE VALUE …`: the words up to the command's next flag, at least one, into a list.
+    List(&'static str),
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
     Message,
@@ -759,11 +761,9 @@ pub const XHANA: &[XhanaVerb] = &[
         word: "askuser",
         command: "agent_ask_user",
         args: &[
-            arg(ArgForm::Flag("--title"), "title", false),
-            arg(ArgForm::Group("--step", "question"), "steps", true),
-            arg(ArgForm::Many("--option"), "options", false),
-            arg(ArgForm::Flag("--model"), "model", false),
-            arg(ArgForm::Flag("--pick"), "pick", false),
+            arg(ArgForm::Group("--question", "question"), "steps", true),
+            arg(ArgForm::List("--suggest"), "suggest", false),
+            arg(ArgForm::List("--model"), "model", false),
             arg(ArgForm::Flag("--why"), "why", false),
         ],
     },

@@ -39,16 +39,17 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
     let rest_form = verb.args.iter().find(|a| matches!(a.form, ArgForm::Message | ArgForm::Words));
     let group = verb.args.iter().position(|a| matches!(a.form, ArgForm::Group(..)));
     let mut message: Option<Vec<String>> = None;
-    let mut rest = words.iter();
+    let flag = |word: &str| verb.args.iter().position(|a| matches!(a.form,
+        ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) | ArgForm::List(f) | ArgForm::Group(f, _) if f == word));
+    let mut rest = words.iter().peekable();
     while let Some(word) = rest.next() {
         if let Some(text) = &mut message {
             text.push(word.clone());
             continue;
         }
-        let flagged = verb.args.iter().position(|a| matches!(a.form,
-            ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) | ArgForm::Group(f, _) if f == word));
-        if let Some(at) = flagged {
-            let (arg, value) = (&verb.args[at], rest.next()?);
+        if let Some(at) = flag(word) {
+            // A flag's value is never another flag.
+            let (arg, value) = (&verb.args[at], rest.next().filter(|v| flag(v).is_none())?);
             if let ArgForm::Group(_, inner) = arg.form {
                 let entry = Map::from_iter([(inner.to_owned(), value.clone().into())]);
                 args.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(entry.into());
@@ -61,6 +62,15 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
             };
             match arg.form {
                 ArgForm::Many(_) => into.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(value.clone().into()),
+                ArgForm::List(_) => {
+                    let mut list = vec![Value::from(value.as_str())];
+                    while let Some(more) = rest.next_if(|w| flag(w).is_none()) {
+                        list.push(more.as_str().into());
+                    }
+                    if into.insert(arg.key.into(), list.into()).is_some() {
+                        return None;
+                    }
+                }
                 ArgForm::Count(_) => { into.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
                 _ => { into.insert(arg.key.into(), value.clone().into()); }
             }
@@ -168,18 +178,20 @@ mod tests {
     }
 
     #[test]
-    fn askuser_steps_gather_the_flags_after_each_step() {
+    fn askuser_questions_gather_the_flags_after_each() {
         let mut stdin = "".as_bytes();
-        let line = ["--title", "Before merging", "--step", "어느 브랜치?", "--option", "release/1.2", "--option", "main",
-            "--pick", "main", "--step", "Which model?", "--model", "roles.worker", "--why", "long work"];
+        let line = ["--question", "어느 브랜치에 병합할까?", "--suggest", "release", "main 그대로", "--why", "main은 이번 주 동결",
+            "--question", "Which model?", "--model", "claude/opus/high", "codex/gpt-6.2-sol/high"];
         let line: Vec<String> = line.iter().map(|w| (*w).to_owned()).collect();
-        assert_eq!(parse(verb("askuser"), &line, &mut stdin), Some(json!({"title": "Before merging", "steps": [
-            {"question": "어느 브랜치?", "options": ["release/1.2", "main"], "pick": "main"},
-            {"question": "Which model?", "model": "roles.worker", "why": "long work"},
+        assert_eq!(parse(verb("askuser"), &line, &mut stdin), Some(json!({"steps": [
+            {"question": "어느 브랜치에 병합할까?", "suggest": ["release", "main 그대로"], "why": "main은 이번 주 동결"},
+            {"question": "Which model?", "model": ["claude/opus/high", "codex/gpt-6.2-sol/high"]},
         ]})));
-        assert_eq!(parse(verb("askuser"), &words("--option a --step q"), &mut stdin), None, "a step's flag before any step");
-        assert_eq!(parse(verb("askuser"), &words("--title t"), &mut stdin), None, "a step is required");
-        assert_eq!(parse(verb("askuser"), &words("--step q stray"), &mut stdin), None, "no message");
+        assert_eq!(parse(verb("askuser"), &words("--suggest a --question q"), &mut stdin), None, "a question's flag before any question");
+        assert_eq!(parse(verb("askuser"), &words("--question q --suggest --why w"), &mut stdin), None, "a list takes one value at least");
+        assert_eq!(parse(verb("askuser"), &words("--question q --suggest a --suggest b"), &mut stdin), None, "one list a question");
+        assert_eq!(parse(verb("askuser"), &[], &mut stdin), None, "a question is required");
+        assert_eq!(parse(verb("askuser"), &words("stray --question q"), &mut stdin), None, "no message");
     }
 
     #[test]

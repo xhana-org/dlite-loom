@@ -1308,7 +1308,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
     assert!(workers("g").is_empty() && !waiting("g"));
 
     // A worker's wait shows on its root, under the worker's address and role.
-    s.ask_user("w1", None, vec![step("Go?")]).unwrap();
+    s.ask_user("w1", vec![step("Go?")]).unwrap();
     until("on the root", || workers("g").len() == 1).await;
     let shown = &workers("g")[0];
     assert_eq!((shown.tab.as_str(), shown.role.as_str()), ("w1", "worker"));
@@ -1320,7 +1320,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
     assert!(["w1", "w2", "other", "solo"].iter().all(|tab| workers(tab).is_empty()));
 
     // A second worker joins the list; an answered one leaves it.
-    s.ask_user("w2", None, vec![step("Go?")]).unwrap();
+    s.ask_user("w2", vec![step("Go?")]).unwrap();
     until("both", || workers("g").len() == 2).await;
     s.answer_questions("w1", "q1", None).unwrap();
     until("w1 answered", || workers("g").iter().map(|w| w.tab.as_str()).collect::<Vec<_>>() == ["w2"]).await;
@@ -1331,37 +1331,38 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
     assert!(!waiting("g"));
 }
 
-/// A step as `xhana askuser --step <question>` writes it, with nothing after it.
+/// A question as `xhana askuser --question <text>` writes it, with nothing after it.
 fn step(question: &str) -> AskStep {
-    AskStep { question: question.into(), options: Vec::new(), model: None, pick: None, why: None }
+    AskStep { question: question.into(), suggest: Vec::new(), model: Vec::new(), why: None }
+}
+
+fn words(list: &[&str]) -> Vec<String> {
+    list.iter().map(|w| (*w).to_owned()).collect()
 }
 
 #[tokio::test]
 async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     let data = folder("ask-user");
     let (script, s) = team(&data).await;
-    let options = |list: &[&str]| list.iter().map(|o| (*o).to_owned()).collect::<Vec<_>>();
-    let branch = AskStep { why: Some("not main this week".into()), pick: Some(" release/1.2".into()), options: options(&["release/1.2", " main "]), ..step("Which branch?") };
+    let branch = AskStep { why: Some("not main this week".into()), suggest: words(&["release/1.2", " main "]), ..step("Which branch?") };
     let asked = vec![branch, step("Write the migration note too?")];
-    let title = || Some("Before merging".to_owned());
     // Seats only, and only within the limits.
-    assert_eq!(s.ask_user("solo", title(), asked.clone()), Err(refused("NO_SEAT")));
-    assert_eq!(s.ask_user("w1", None, vec![]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", None, vec![step("  ")]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", None, vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
-    // A choice's pick is one of its own options.
-    assert_eq!(s.ask_user("w1", None, vec![AskStep { pick: Some("c".into()), options: options(&["a"]), ..step("x") }]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", None, vec![AskStep { pick: Some("a".into()), ..step("x") }]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("solo", asked.clone()), Err(refused("NO_SEAT")));
+    assert_eq!(s.ask_user("w1", vec![]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", vec![step("  ")]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"; 9]), ..step("q") }]), Err(refused("ARGS")));
+    // Options or model keys, not both.
+    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"]), model: words(&["claude/quick"]), ..step("q") }]), Err(refused("ARGS")));
 
-    assert_eq!(s.ask_user("w1", title(), asked), Ok("q1".to_owned()));
-    assert_eq!(s.ask_user("w1", None, vec![step("And this?")]), Ok("q2".to_owned()));
+    assert_eq!(s.ask_user("w1", asked), Ok("q1".to_owned()));
+    assert_eq!(s.ask_user("w1", vec![step("And this?")]), Ok("q2".to_owned()));
     // The wait starts once, with the first questionnaire.
     assert_eq!(heard(&script, "w1"), [SessionFact::WaitingOnUser]);
     until("shown", || s.status("w1").is_some_and(|st| st.questions.len() == 2)).await;
     let shown = &s.status("w1").unwrap().questions[0];
-    assert_eq!(shown.title.as_deref(), Some("Before merging"));
-    let Step::Choice { why, pick, options, .. } = &shown.steps[0] else { panic!("{shown:?}") };
-    assert_eq!((options.as_slice(), pick.as_deref(), why.as_deref()), (&["release/1.2".to_owned(), "main".to_owned()][..], Some("release/1.2"), Some("not main this week")));
+    let branch = Step { kind: StepKind::Choice, question: "Which branch?".into(), why: Some("not main this week".into()), options: words(&["release/1.2", "main"]) };
+    assert_eq!(shown.steps[0], branch);
 
     // Answers must match the steps; the right ones go to the agent framed with the question.
     assert_eq!(s.answer_questions("w1", "q1", Some(vec!["main".into()])), Err("ARGS"));
@@ -1381,23 +1382,18 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     s.answer_questions("w1", "q2", None).unwrap();
     until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer] Question: q2\ndeclined"))).await;
     // Ids go on from where they were.
-    assert_eq!(s.ask_user("w1", None, vec![step("Next?")]), Ok("q3".to_owned()));
+    assert_eq!(s.ask_user("w1", vec![step("Next?")]), Ok("q3".to_owned()));
 }
 
 #[tokio::test]
-async fn a_model_question_carries_the_checked_models_of_a_role_the_seat_may_open() {
+async fn a_model_question_offers_its_model_keys() {
     let data = folder("ask-model");
     let (_, s) = team(&data).await;
-    let ask = |role: &str| vec![AskStep { model: Some(role.into()), pick: Some(" claude/smart/high ".into()), ..step("Which model?") }];
-    assert_eq!(s.ask_user("g", None, ask("stray")), Err(refused("UNWIRED")));
-    // A model step offers no options of its own.
-    assert_eq!(s.ask_user("g", None, vec![AskStep { options: vec!["a".into()], ..ask("worker").remove(0) }]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("g", None, ask("worker")), Ok("q1".to_owned()));
+    let ask = AskStep { model: words(&[" claude/smart/high", "claude/quick"]), ..step("Which model for the refactor worker?") };
+    assert_eq!(s.ask_user("g", vec![ask]), Ok("q1".to_owned()));
     until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
-    let Step::Model { pick, checked, .. } = s.status("g").unwrap().questions[0].steps[0].clone() else { panic!() };
-    assert_eq!(pick.as_deref(), Some("claude/smart/high"));
-    let checked: Vec<_> = checked.iter().map(|m| (m.key.as_str(), m.when.as_deref())).collect();
-    assert_eq!(checked, [("claude/smart/high", Some("long work")), ("claude/quick", None)]);
+    let shown = s.status("g").unwrap().questions[0].steps[0].clone();
+    assert_eq!((shown.kind, shown.options), (StepKind::Model, words(&["claude/smart/high", "claude/quick"])));
 }
 
 #[tokio::test]

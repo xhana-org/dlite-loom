@@ -56,7 +56,6 @@ struct Open {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Ask {
-    title: Option<String>,
     steps: Vec<loom_agent_session::AskStep>,
 }
 
@@ -116,7 +115,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_ask_user" => {
             let a: Ask = args(a)?;
-            agents.ask_user(tab, a.title, a.steps).map(Value::String).map_err(refused)
+            agents.ask_user(tab, a.steps).map(Value::String).map_err(refused)
         }
         _ => Err(code("ARGS")),
     }
@@ -132,7 +131,7 @@ mod tests {
     fn sample(verb: &loom_contract::XhanaVerb) -> Value {
         let value = |form| match form {
             ArgForm::Count(_) => json!(3),
-            ArgForm::Many(_) | ArgForm::Words => json!(["a.txt"]),
+            ArgForm::Many(_) | ArgForm::List(_) | ArgForm::Words => json!(["a.txt"]),
             ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message | ArgForm::Group(..) => json!("x"),
         };
         let group = verb.args.iter().position(|a| matches!(a.form, ArgForm::Group(..))).unwrap_or(verb.args.len());
