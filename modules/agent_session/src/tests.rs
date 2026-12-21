@@ -890,7 +890,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
 /// (the test loom's entry enters `worker` only), then the app's own lines.
 fn entry_line(role: &str, address: &str) -> String {
     let entry = if role == "worker" { "# entry\n\n" } else { "" };
-    format!("{entry}{ENTRY_MARK} `xhana read` shows your role and its skills (several documents at once: `xhana read <id> <id>`)\nYour address: {address}\n{OUTSIDE_SANDBOX}\n\n")
+    format!("{entry}{ENTRY_MARK} `xhana read` shows your role and lists its skills (several documents at once: `xhana read <id> <id>`)\nYour address: {address}\n{OUTSIDE_SANDBOX}\n\n")
 }
 
 fn refused(code: &'static str) -> Refusal {
