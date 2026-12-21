@@ -153,7 +153,7 @@ impl AgentHandle for FakeHandle {
             s.note(format!("prompt {text}{}", if files > 0 { format!(" +{files}") } else { String::new() }));
             // It answers what it was asked, past the heads the host puts first: a seat's brief,
             // then a letter's head line.
-            let (head, tail) = BRIEF.split_once("{address}").unwrap();
+            let (head, tail) = (BRIEF.split('{').next().unwrap(), BRIEF.rsplit('}').next().unwrap());
             let body = text.split_once(head).and_then(|(_, rest)| rest.split_once(&format!("{tail}\n\n"))).map_or(text.as_str(), |(_, b)| b);
             let letter = format!("[{LETTER} ");
             let text = if body.starts_with(&letter) { body.split_once('\n').map_or("", |(_, b)| b) } else { body }.to_owned();
@@ -891,7 +891,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
 /// (the test loom's entry enters `worker` only), then the app's own lines.
 fn entry_line(role: &str, address: &str) -> String {
     let entry = if role == "worker" { "# entry\n\n" } else { "" };
-    format!("{entry}{}\n\n", BRIEF.replace("{address}", address))
+    format!("{entry}{}\n\n", BRIEF.replace("{role}", role).replace("{address}", address))
 }
 
 fn refused(code: &'static str) -> Refusal {
@@ -903,7 +903,8 @@ async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
     let data = folder("talk-read");
     let (_, s) = team(&data).await;
     let ids = |line: &str| line.split_whitespace().map(String::from).collect::<Vec<_>>();
-    assert_eq!(s.read_doc("w1", &[]), Ok(serde_json::Value::String("# worker\n".into())), "read alone is the role's document");
+    assert_eq!(s.read_doc("w1", &[]), Err(refused("ARGS")), "read names what it reads, the role too");
+    assert_eq!(s.read_doc("w1", &ids("worker")), Ok(serde_json::Value::String("# worker\n".into())));
     assert_eq!(s.read_doc("w1", &ids("guide")), Ok(serde_json::Value::String("# guide\n".into())));
     assert_eq!(s.read_doc("w1", &ids("worker guide")), Ok(serde_json::Value::String("# worker\n\n# guide\n".into())));
     let unknown = Refusal { detail: Some("orchestrator".into()), ..refused("UNKNOWN_ID") };

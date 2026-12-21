@@ -1,5 +1,4 @@
 {
-  "entryRule": "If an input does not follow a form the skill documents specify, answer it directly in this session; do not route or delegate it.",
   "reference": "Reference: `{path}`",
   "script": "Script: `{path}`",
   "scriptAction": "{name}: `{call}` {notes}",

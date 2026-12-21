@@ -173,7 +173,7 @@ mod tests {
             Some(json!({"role": "worker", "model": "claude/opus/high"})));
         assert_eq!(parse(verb("open"), &words("worker --agent claude --model claude/opus"), &mut stdin), None, "one key names the agent");
         assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
-        assert_eq!(parse(verb("read"), &[], &mut stdin), Some(json!({})));
+        assert_eq!(parse(verb("read"), &[], &mut stdin), None, "read names what it reads");
         assert_eq!(parse(verb("read"), &words("roles.worker skills.ask"), &mut stdin), Some(json!({"ids": ["roles.worker", "skills.ask"]})));
     }
 
@@ -199,7 +199,7 @@ mod tests {
         // `respond --help` passes the parser (`--help` as the address) and the host refuses it with
         // the same words as a command line the parser itself refuses.
         let (code, text) = refusal("ARGS", &[]);
-        assert_eq!((code, text.as_str()), ("ARGS", "ARGS: Missing or malformed arguments. Run `xhana read` for the documents your role can use.\n"));
+        assert_eq!((code, text.as_str()), ("ARGS", "ARGS: Missing or malformed arguments. Run `xhana read <your role>` for the documents your role can use.\n"));
         assert_eq!(refusal("UNKNOWN", &[]).0, "OUTDATED");
         assert!(refusal("UNKNOWN_ID", &[("{detail}", "skills.x".into())]).1.contains("skills.x"));
     }
