@@ -155,9 +155,6 @@ pub struct TextBlock {
     pub title: Words,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub body: Words,
-    /// Editor-only muted note beside the title; never baked into the document.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub note: String,
 }
 
 /// The loom. Every section is written even when empty, so the editor reads it with no defaults of its own.

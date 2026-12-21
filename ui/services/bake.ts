@@ -5,8 +5,8 @@ export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "Script" | "CommandDoc"
 export type AutoSlot = "roles" | "references" | "commands" | "scripts" | "communication" | "models" | "instructions";
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
-/** Text the user writes: a title (none for a bare body) and a body, both words; `note` is an editor-only muted line. */
-export type TextBlock = { title?: Words; body?: Words; note?: string };
+/** Text the user writes: a title (none for a bare body) and a body, both words. */
+export type TextBlock = { title?: Words; body?: Words };
 /** Items the graph fills in. No `title` means the slot's own; no `description` means the slot's lead-in. A node holds one per slot. */
 export type AutoBlock = { slot: AutoSlot; title?: Words; description?: Words };
 /** Script only: the file agents run, or read when it is a `reference`. */

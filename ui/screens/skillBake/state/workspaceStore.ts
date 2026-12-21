@@ -249,9 +249,9 @@ export const work = {
       blocks.splice(insertAt < 0 ? blocks.length : insertAt, 0, {});
     });
   },
-  /** Edits the block at `index`, in the language the editor shows: its title, and a text block's body and note
-   * or an auto block's lead-in. */
-  updateBlock(index: number, patch: Partial<{ title: string; body: string; note: string; description: string }>) {
+  /** Edits the block at `index`, in the language the editor shows: its title, and a text block's body or an auto
+   * block's lead-in. */
+  updateBlock(index: number, patch: Partial<{ title: string; body: string; description: string }>) {
     write((n, kind) => {
       const block = blocksOf(n, kind)[index];
       if (!block || !(isAuto(block) || isText(block))) return;
@@ -261,7 +261,6 @@ export const work = {
         return;
       }
       if (patch.body !== undefined) block.body = put(block.body, patch.body);
-      if (patch.note !== undefined) block.note = patch.note;
     });
   },
   /** Writes a script's file block or one of its action blocks at `index`. */

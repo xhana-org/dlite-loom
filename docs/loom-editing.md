@@ -150,11 +150,11 @@ blocks = [
     { title = { text = "역할", en = "Role" }, body = { text = "요청을 수행한다." } },
     { slot = "references" },
     { slot = "models", title = { text = "모델", en = "Models" } },
-    { body = { text = "제목 없는 본문" }, note = "편집기 메모" },
+    { body = { text = "제목 없는 본문" } },
 ]
 ```
 
-- **텍스트 블록:** 선택 `title`, `body`(둘 다 `{text, en}`), `note`(편집기에만 보이는 메모, 문서에 안 들어감).
+- **텍스트 블록:** 선택 `title`, `body`(둘 다 `{text, en}`).
 - **자동 블록** `slot`: `roles`, `references`, `commands`, `scripts`, `communication`, `models`, `instructions` 중 하나. 내용은 앱이 그래프에서 채운다. 선택 `title`, `description`(채운 항목 앞 도입 문장)이 비면 앱 기본 문구. 한 노드에 같은 `slot`은 하나뿐(`FORMAT`).
 - **스크립트 블록**(스크립트 노드만): `{ path = "/절대/경로", reference = true }` 하나까지, 그리고 동작마다 `{ action = "배포", command = "run", flags = "--prod", args = "<버전>", notes = "…" }`. 동작이 있으면 `path`가 있어야 하고, `path`는 비면 안 된다. 다른 노드에 두면 `FORMAT`. 룸은 스크립트 내용을 담지 않는다.
 

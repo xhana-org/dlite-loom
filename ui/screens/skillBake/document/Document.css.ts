@@ -211,16 +211,6 @@ export const headingInput = field({
   padding: `0 ${space[1.5]}`,
 });
 
-/** A user block's own muted note. */
-export const noteInput = field({
-  fieldSizing: "content",
-  minWidth: "10ch",
-  maxWidth: "40%",
-  color: neutral.muted,
-  fontSize: font.size.xs,
-  padding: `${space[0.5]} ${space[1.5]}`,
-});
-
 export const textarea = field({
   width: "100%",
   resize: "none",

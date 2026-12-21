@@ -203,14 +203,9 @@ function Editor() {
                 onInput={(e) => w.updateBlock(index(), { body: e.currentTarget.value })} />;
               return (
                 <Shell index={index()} label={text(block.title) || "본문"} icon={<AlignLeft />} tools={remove}
-                  head={<>
-                    <input class={css.headingInput} aria-label="블록 제목" placeholder={hint("제목 (없으면 본문만)")}
-                      readonly={untranslatable(block.title)} value={text(block.title)}
-                      onInput={(e) => w.updateBlock(index(), { title: e.currentTarget.value })} />
-                    <input class={css.noteInput} aria-label="블록 메모 (편집기에만 표시)" placeholder="메모 (문서에 들어가지 않음)"
-                      readonly={showingEnglish()} value={block.note ?? ""}
-                      onInput={(e) => w.updateBlock(index(), { note: e.currentTarget.value })} />
-                  </>}>
+                  head={<input class={css.headingInput} aria-label="블록 제목" placeholder={hint("제목 (없으면 본문만)")}
+                    readonly={untranslatable(block.title)} value={text(block.title)}
+                    onInput={(e) => w.updateBlock(index(), { title: e.currentTarget.value })} />}>
                   {bodyField}
                 </Shell>
               );
