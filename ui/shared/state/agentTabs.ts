@@ -1,5 +1,5 @@
 import { createContext, createEffect, createMemo, createSignal, onSettled, useContext } from "solid-js";
-import { agentIdentities, chatRoles, onAgentChanged, onAgentIdentityChanged, type ChatRole, type OptionValue, type SessionIdentity } from "../../services/agents";
+import { agentActivities, agentIdentities, chatRoles, onAgentChanged, onAgentIdentityChanged, type Activity, type ChatRole, type OptionValue, type SessionIdentity } from "../../services/agents";
 import { watchRecord, watchStatus } from "../../services/host";
 import { agentLabel, STANDALONE } from "./agentLabels";
 
@@ -16,8 +16,9 @@ function readLastPick(): SavedPick {
 export const AgentTabs = createContext<ReturnType<typeof createAgentTabs>>();
 export const useAgentTabs = () => useContext(AgentTabs);
 
-/** Tab identity is independent of the conversation reader and survives switching screens. */
-export function createAgentTabs(preset: () => string) {
+/** Tab identity is independent of the conversation reader and survives switching screens. Every agent tab's
+ * activity goes to `activity`, opened or not, as its session publishes and when the tab is first seen. */
+export function createAgentTabs(preset: () => string, activity: (tab: string, now: Activity) => void) {
   const saved = readLastPick();
   let lastAgent = typeof saved.agent === "string" ? saved.agent : "";
   let lastRole = typeof saved.role === "string" ? saved.role : STANDALONE;
@@ -55,8 +56,10 @@ export function createAgentTabs(preset: () => string) {
       while (pending.size && !disposed) {
         const batch = [...pending];
         pending.clear();
-        const result = await agentIdentities(batch).catch(() => null);
-        if (!result || disposed) continue;
+        const [result, activities] = await Promise.all([agentIdentities(batch).catch(() => null), agentActivities(batch).catch(() => null)]);
+        if (disposed) continue;
+        for (const [id, now] of Object.entries(activities ?? {})) if (tabs.has(id)) activity(id, now);
+        if (!result) continue;
         const next = new Map(known);
         for (const id of batch) {
           if (!tabs.has(id)) continue;
@@ -93,7 +96,10 @@ export function createAgentTabs(preset: () => string) {
         for (const refresh of readers.values()) refresh();
       }
     });
-    const stopChanged = onAgentChanged(id => readers.get(id)?.());
+    const stopChanged = onAgentChanged(({ tab, activity: now }) => {
+      readers.get(tab)?.();
+      if (tabs.has(tab)) activity(tab, now);
+    });
     const stopIdentity = onAgentIdentityChanged(id => void read([id]));
     return () => {
       disposed = true;

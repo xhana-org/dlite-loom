@@ -96,6 +96,35 @@ pub struct PermissionChoiceInfo {
     pub kind: PermissionKind,
 }
 
+/// A worker seat's permission requests and questionnaires, shown with its group's root.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct SeatAsks {
+    pub tab: String,
+    pub role: String,
+    pub address: String,
+    pub permissions: Vec<PermissionAsk>,
+    pub questions: Vec<Questionnaire>,
+}
+
+/// What the sidebar shows of a session without reading it: whether it works, whether it (or a
+/// worker seat of its group) waits on the user, and when its last answer ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct Activity {
+    pub busy: bool,
+    pub waiting: bool,
+    pub answered_ms: Option<u64>,
+}
+
+impl Activity {
+    pub fn of(status: &Status) -> Self {
+        Self {
+            busy: matches!(status.state, State::Starting | State::Running | State::AwaitingPermission | State::Cancelling),
+            waiting: !status.permissions.is_empty() || !status.questions.is_empty() || !status.workers.is_empty(),
+            answered_ms: status.metrics.answered_ms,
+        }
+    }
+}
+
 /// A prompt waiting in the queue, or handed back unsent: its text and who sent it.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct Waiting {
@@ -145,6 +174,8 @@ pub struct Status {
     pub permissions: Vec<PermissionAsk>,
     /// Questionnaires its agent put to the user, waiting on an answer.
     pub questions: Vec<Questionnaire>,
+    /// The group's worker seats with something waiting on the user: a root shows them as its own.
+    pub workers: Vec<SeatAsks>,
     /// Where the session sits among the agents that talk; None for a session on its own.
     pub role: Option<String>,
     pub address: Option<String>,

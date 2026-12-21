@@ -6,7 +6,7 @@ mod commands;
 mod easy;
 mod xhana;
 
-use loom_contract::{Access, Principal, Reach, Scope};
+use loom_contract::{Access, Principal, Reach, Scope, SessionFact};
 use loom_storage_io::{AppData, Record};
 use serde_json::{Value, json};
 use std::{
@@ -133,6 +133,8 @@ pub struct Config {
     pub stun: Vec<String>,
     /// The folder the `xhana` program is in, put on every seated agent's PATH; None when there is none.
     pub cli_dir: Option<PathBuf>,
+    /// Draws the user's eye to the app when an agent starts waiting on them; None without a window.
+    pub attention: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 pub(crate) struct Core {
@@ -241,7 +243,7 @@ pub fn access(name: &str) -> Option<Access> {
         "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "bake" | "chat_roles" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
-        | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities"
+        | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities" | "agent_activities"
         | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
@@ -429,17 +431,21 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         // goes to the notifications.
         agents: Agents::new(acp.clone(), agents_data, {
             let weak = weak.clone();
-            move |tab, identity_changed| {
+            move |tab, change: loom_agent_session::Change| {
                 if let Some(core) = weak.upgrade() {
-                    core.publish("agent-changed", Access::Device(Scope::View), json!(tab));
-                    if identity_changed {
+                    core.publish("agent-changed", Access::Device(Scope::View), json!({ "tab": tab, "activity": change.activity }));
+                    if change.identity {
                         core.publish("agent-identity-changed", Access::Device(Scope::View), json!(tab));
                     }
                 }
             }
         }, {
             let weak = weak.clone();
+            let attention = config.attention.clone();
             move |_tab, fact| {
+                if let (SessionFact::WaitingOnUser, Some(attention)) = (&fact, &attention) {
+                    attention();
+                }
                 if let Some(core) = weak.upgrade() {
                     core.runtime.clone().spawn(async move { let _ = core.push.hear(fact, core.save_push()).await; });
                 }
