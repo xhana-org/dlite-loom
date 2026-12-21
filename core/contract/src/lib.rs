@@ -37,8 +37,7 @@ pub struct RoleModel<S> {
 /// told to reload, or, for `xhana`, that it is out of date.
 pub const HOST_PROTOCOL: u32 = 3;
 
-/// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
-/// default loom's documents quote them, and a test in `skill_bake` holds the two together.
+/// The words at the head of what the host sends a seated agent. Owner: `agent_session`.
 pub mod head {
     /// Opens the brief's line naming the command a seat reads its role's document with.
     pub const ENTRY_MARK: &str = "**MUST READ BEFORE ACTING:**";
@@ -795,7 +794,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("FOLDER", "There is no folder for that seat to work in. Ask the user for help."),
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
-    ("UNKNOWN_ID", "Your role has no such skill or document: {detail}. Run `xhana read` for the list."),
+    ("UNKNOWN_ID", "Your role has no such skill or document: {detail}. Run `xhana read` for the documents your role can use."),
 ];
 
 #[cfg(test)]

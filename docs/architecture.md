@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | `FileProbe` | `loom_file` | 로컬 파일 존재 여부 및 속성 조회 |
 | `Wiring` | `skill_bake` | 룸 통과본의 에이전트 간 관계표(`SeatLoom::wiring`). 역할은 경로(`roles.<id>`)로 부른다: `peers` 역할 → {통신 상대 역할: 워커 쌍 왕복 한도}(통신 연결은 방향과 무관하게 양쪽에, 자기 자신 포함), `notify` 턴이 끝나면 알리는 역할(`settings.notifyDone`), `models` 역할 → 모델 선호 `RoleModel`, `seats` 새 대화가 앉을 수 있는 역할(진입점이 들어가는 역할, 룸 순서), `messages` 파일 메시지 폴더(`entry.settings.messageDirectory`). 한도 기본 `ROUND_TRIPS`(5), 최대 `MAX_ROUND_TRIPS`(100) |
-| `SeatLoom` | `skill_bake` | 좌석이 워크스페이스 룸의 마지막 통과본에서 받는 것: 좌석 역할이 읽는 문서 경로 목록(`list`, 진입점 먼저), 한 문서(`read`), 배선(`wiring`). 없으면 `UNAVAILABLE`, 역할이 읽지 않는 경로는 `UNKNOWN_ID`. 구현 `skill_bake::ServedLooms`, 앱이 `Sessions::set_loom`으로 주입 |
+| `SeatLoom` | `skill_bake` | 좌석이 워크스페이스 룸의 마지막 통과본에서 받는 것: 좌석 역할이 읽는 문서 경로 목록(`list`, 진입점 먼저), 한 문서(`read`), 그 역할로 들어가는 진입점(`entry`), 배선(`wiring`). 없으면 `UNAVAILABLE`, 역할이 읽지 않는 경로는 `UNKNOWN_ID`. 구현 `skill_bake::ServedLooms`, 앱이 `Sessions::set_loom`으로 주입 |
 | `ToolTarget` | `agent_session` | ACP 도구 호출의 구조화 대상: 좌석이 `xhana read`로 읽은 문서들(`Doc`, 읽은 순서의 id 목록), 메시지 폴더, 워크스페이스. 영문 키+파라미터만 내고 표시 문구는 UI 소유 |
 | `QuotaSource` | `quota` | 에이전트별 잔여 사용량 창(`five_hour`·`seven_day` 등, 적용 모델 범위, 사용률, 초기화 Unix 초) 조회. 조회 비용이 큰 에이전트는 `on_request`로 표시해 요청 시에만 읽음 |
 | `Agent` | — | 이름으로 아는 에이전트 목록의 단일 출처(키, 제품명). 사용량 조회(`QuotaSource`)와 내장 ACP 어댑터가 이 키를 쓴다 |
@@ -114,7 +114,7 @@
 | 6-1 | `agent_session → SeatLoom::wiring(skill_bake)` | 보낼 때마다 룸 통과본의 배선으로 역할 관계와 왕복 한도 판정. 새 대화 역할 목록(`Sessions::chat_roles`)·턴 완료 알림(`notify`)도 같은 배선에서 |
 | — | `agent_session/src/target.rs` | ACP 도구 호출을 `ToolTarget`으로: 제목의 `xhana read <id>...`의 id가 전부 좌석 역할의 문서면 그 목록으로 `Doc`(카드는 앞 3개와 `외 N`), 아니면 메시지 폴더(룸의 것, 기본 폴더)·워크스페이스와 리터럴 prefix 매칭 |
 | 6-6 | `app/host/src/xhana.rs → agent_session` | `xhana` 명령(§`features.md` 3.8): `Principal::Agent`(루프백 + 세션 자격 정보, `Sessions::caller`)만. 명령 하나 = 모듈 호출 하나(`read_doc`·`peers`·`request`·`respond`·`peek`·`resume_later`·`open_seat`·`compact`·`close_seat`·`ask_user`), 인자는 `XHANA` 표의 키 그대로(표와 구조체의 일치는 테스트) |
-| 6-1 | `modules/agent_session → SeatLoom ← skill_bake::ServedLooms` | 앱 주입(`set_loom`). `read_doc`이 좌석의 룸·역할로 목록이나 한 문서를 받고, `start`가 좌석을 열기 전에 목록을 물어 통과본이 있는지 본다. 도구 호출을 맞춰 볼 문서 목록·메시지 폴더(`talk::Reads`)는 세션이 첫 도구 호출에 한 번 읽어 두고 새 통과본이 끼워질 때 비운다. 저장(`save_preset`)은 `ServedLooms::save` 한 번: 스키마 검사, 리비전 확인, 쓰기, 통과하면 바꿔 끼우기 |
+| 6-1 | `modules/agent_session → SeatLoom ← skill_bake::ServedLooms` | 앱 주입(`set_loom`). `read_doc`이 좌석의 룸·역할로 문서를 받고(id 없으면 역할 문서), 첫 요청 앞머리가 진입점(`entry`)을 받고, `start`가 좌석을 열기 전에 목록(`list`)을 물어 통과본이 있는지 본다. 도구 호출을 맞춰 볼 문서 목록·메시지 폴더(`talk::Reads`)는 세션이 첫 도구 호출에 한 번 읽어 두고 새 통과본이 끼워질 때 비운다. 저장(`save_preset`)은 `ServedLooms::save` 한 번: 스키마 검사, 리비전 확인, 쓰기, 통과하면 바꿔 끼우기 |
 | 6-6 | `skill_bake::ServedLooms(changed) → Sessions::reread` | 앱이 잇기만 한다. 새 통과본마다 그것이 다르게 굽는 문서 id들(없으면 빈 목록) → 그 룸의 좌석은 도구 매칭 목록을 다시 읽고, 그 문서를 읽는 역할의 좌석 중 첫 요청을 받은 좌석이 다음 요청 맨 앞에 한 줄(`head::UPDATED`)로 받는다. 깨우지 않는다 |
 | 6-1 | `modules/agent_session → SeatPlaces ← loom_workspace::Seats` | 앱 주입(`set_places`). `open_seat`이 워커 탭과 폴더를 받고, `close_seat`이 탭을 뺀다(worktree는 남김). 저장은 앱이 넘긴 `change_workspaces`(`Revision::change` → `workspaces-changed`) |
 | 6-1 | `modules/agent_session → BranchWorktrees ← loom_git::Workbench` | 앱 주입(`set_worktrees`). `--branch`면 `open_seat`이 탭을 놓은 뒤 그 폴더의 브랜치 worktree를 받는다: 체크아웃된 worktree가 있으면 그 폴더, 없으면 메인 worktree 옆 `<저장소>.worktrees/<브랜치, / → ->`에 추가(로컬이나 원격에 브랜치가 있으면 그 브랜치, 없으면 HEAD에서 새 브랜치). 폴더 없는 워크스페이스는 `NO_REPO`, git 실행 불가 `NO_GIT`, 거절은 `GIT` + git 원문. worktree나 세션 시작이 실패하면 `open_seat` 한 곳에서 탭을 되돌린다 |
@@ -146,7 +146,7 @@
 
 규칙:
 * **갈래 하나 = 모듈 호출 하나.** `xhana.rs`·`commands.rs`의 갈래는 인자를 타입으로 읽고, 모듈 메서드 하나를 부르고, 답을 그대로 돌려준다. 여러 모듈을 차례로 부르거나, 실패하면 되돌리거나, 조건으로 고르는 일은 모듈의 것이다(5-2).
-* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + `` `xhana read` ``, `Your role`, `Your address`, `OUTSIDE_SANDBOX`), 바뀐 문서 한 줄(`UPDATED`)과 편지 머리말(한 줄 `[xhana <kind>] <label>: <from>`; 주소는 진입 머리말에서 한 번만)을 `agent_session`이 데이터로 만든다. 머리말 낱말은 `loom_contract::head`에 한 벌만 있고, 기본 룸이 인용한 머리말(`Reply to`, `[xhana notice]`, `Your role: `)이 그 낱말과 같은지 `skill_bake` 테스트가 확인한다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
+* **에이전트에게 가는 글은 한 곳에서 만든다.** 진입 머리말(`ENTRY_MARK` + `` `xhana read` ``, `Your role`, `Your address`, `OUTSIDE_SANDBOX`), 바뀐 문서 한 줄(`UPDATED`)과 편지 머리말(한 줄 `[xhana <kind>] <label>: <from>`; 주소는 진입 머리말에서 한 번만)을 `agent_session`이 데이터로 만든다. 머리말 낱말은 `loom_contract::head`에 한 벌만 있다. 룸 문서 본문은 코드가 읽지 않으므로, 기본 룸이 머리말을 인용한다면 맞추는 것은 룸의 몫이다. `peek`의 출처 표시(`<kind> from <from>`)와 UI 배지도 같은 종류 낱말(`Origin`의 직렬화 `kind`)을 쓴다.
 * **사실과 변경 신호는 다르다.** `wake(tab)`은 "다시 읽어라"(33 ms마다 올 수 있는 고빈도 신호), `SessionFact`는 "이 일이 있었다"(저빈도, 6-8)다. 둘을 섞지 않는다.
 * **해석은 듣는 쪽이 한다.** `agent_session`은 사실만 내보내고, 어떤 알림을 언제 보낼지는 push가 정한다. 알림 페이로드는 코드만 싣는다(도구 제목·질문 문구는 잠금 화면에 싣지 않는다).
 * **동기로 답이 필요한 것은 계약, 일어난 일은 사실.** 좌석 탭이 생겨야 세션을 열 수 있으므로 자리는 계약으로 묻고, 실패하면 `open_seat` 안에서 되돌린다. 몰라도 진행되는 것만 사실로 보낸다.

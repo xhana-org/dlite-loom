@@ -60,9 +60,9 @@ pub struct ChatRole {
 }
 
 
-/// Lines `read` gives unless asked for another number, and the most it gives.
-pub const READ_LINES: usize = 10;
-pub const MAX_READ_LINES: usize = 100;
+/// Lines `peek` gives unless asked for another number, and the most it gives.
+const PEEK_LINES: usize = 10;
+const MAX_PEEK_LINES: usize = 100;
 
 /// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and what its
 /// message names: the seat it is about, the group's root to report to, or git's own words.
@@ -85,8 +85,8 @@ impl From<&'static str> for Refusal {
 
 type Result<T> = std::result::Result<T, Refusal>;
 
-/// What `xhana open` asks for: a seat of `role`, its session on `agent` with `model` (and
-/// `effort`, when given), working on `branch` in its worktree when given.
+/// What `xhana open` asks for: a seat of `role`, its session on the model key `model`, working on
+/// `branch` in its worktree when given.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct OpenSeat {
     pub role: String,
@@ -316,7 +316,7 @@ where
     /// The seat at `of`: a line on how it is doing, then the last `lines` lines of its conversation.
     pub fn peek(&self, from: &str, of: &str, lines: Option<usize>) -> Result<String> {
         let (_, other, _) = self.reach(from, of)?;
-        let lines = lines.unwrap_or(READ_LINES).clamp(1, MAX_READ_LINES);
+        let lines = lines.unwrap_or(PEEK_LINES).clamp(1, MAX_PEEK_LINES);
         let Some(shared) = self.get(&other.tab) else {
             return Ok(format!("{} ({}) · ended", other.seat.address, other.seat.role));
         };

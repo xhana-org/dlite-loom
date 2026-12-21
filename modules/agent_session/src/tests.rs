@@ -1342,7 +1342,7 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"no kind"}]}"#), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", r#"{"id":"q7","steps":[{"kind":"choice","question":"x"}]}"#), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", "title: not json"), Err(refused("ARGS")));
-    let many = format!(r#"{{"steps":[{}]}}"#, vec![r#"{"kind":"choice","question":"q"}"#; MAX_STEPS + 1].join(","));
+    let many = format!(r#"{{"steps":[{}]}}"#, vec![r#"{"kind":"choice","question":"q"}"#; crate::ask::MAX_STEPS + 1].join(","));
     assert_eq!(s.ask_user("w1", &many), Err(refused("ARGS")));
 
     assert_eq!(s.ask_user("w1", json), Ok("q1".to_owned()));

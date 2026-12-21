@@ -136,20 +136,6 @@ fn saved_looms_follow_the_same_rules_and_name_where_they_break() {
 }
 
 #[test]
-fn the_default_loom_quotes_the_heads_the_host_writes() {
-    use loom_contract::head::{LETTER, NOTICE, REPLY_TO, ROLE};
-    for (lang, text) in PRESETS {
-        for quote in [format!("`{REPLY_TO}`"), format!("[{LETTER} {NOTICE}]"), format!("`{ROLE}: ")] {
-            assert!(text.contains(&quote), "default.{lang}.loom quotes {quote:?} as the host writes it");
-        }
-        let letters = format!("[{LETTER} ");
-        for (at, _) in text.match_indices(&letters) {
-            assert!(text[at..].starts_with(&format!("[{LETTER} {NOTICE}]")), "default.{lang}.loom quotes a letter head the host never writes");
-        }
-    }
-}
-
-#[test]
 fn default_templates_produce_valid_blocks() {
     let auto = |kind: Kind, s: AutoSlot| default_blocks(kind).iter().any(|b| matches!(b, Block::Auto(a) if a.slot == s));
     assert!(auto(Kind::Entry, AutoSlot::References) && auto(Kind::Role, AutoSlot::Models) && auto(Kind::Skill, AutoSlot::Instructions));

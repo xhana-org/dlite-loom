@@ -13,10 +13,10 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Steps in one questionnaire, and choices in one step.
-pub const MAX_STEPS: usize = 8;
-pub const MAX_SUGGESTIONS: usize = 8;
+pub(crate) const MAX_STEPS: usize = 8;
+const MAX_SUGGESTIONS: usize = 8;
 /// Questionnaires that may wait on the user in one session.
-pub const MAX_WAITING: usize = 4;
+const MAX_WAITING: usize = 4;
 /// Characters in a title, a question or a direction, a choice's label, its detail, and an answer.
 const TITLE: usize = 120;
 const QUESTION: usize = 500;
