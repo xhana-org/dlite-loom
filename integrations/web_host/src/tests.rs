@@ -355,7 +355,7 @@ async fn a_program_here_makes_one_call_as_its_agent() {
     assert_eq!(run("nobody", "talk").await.unwrap(), Err(Unanswered::Rejected));
     host.shutdown();
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    assert_eq!(run("agent-credential", "talk").await.unwrap(), Err(Unanswered::Offline));
+    assert_eq!(run("agent-credential", "talk").await.unwrap(), Err(Unanswered::Unreachable));
 }
 
 /// Who `credential` signs in as over a socket opened with this `Host`, origin and headers; `None`

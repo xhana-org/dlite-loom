@@ -34,8 +34,7 @@ fn main() -> ExitCode {
             let named = |key| refusal.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
             refuse(&code, &[("{peer}", named("peer")), ("{root}", named("root")), ("{detail}", named("detail"))], None)
         }
-        Err(web_host::client::Unanswered::Offline) => refuse("OFFLINE", &[], None),
-        Err(web_host::client::Unanswered::Blocked) => refuse("BLOCKED", &[], None),
+        Err(web_host::client::Unanswered::Unreachable) => refuse("UNREACHABLE", &[], None),
         Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", &[], None),
         Err(web_host::client::Unanswered::Rejected) => refuse("NO_SEAT", &[], None),
     }
