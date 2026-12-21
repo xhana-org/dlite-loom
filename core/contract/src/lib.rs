@@ -813,6 +813,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("NO_TASK", "That seat has not started any work to go on with."),
     ("NO_REPO", "Your group's workspace has no folder for a branch worktree."),
     ("NO_GIT", "Git could not be run there."),
+    ("FOLDER", "There is no folder for that seat to work in. Ask the user for help."),
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
     ("UNKNOWN_ID", "Your role has no such skill or document: {detail}. Run `xhana read` for the list."),

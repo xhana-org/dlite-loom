@@ -149,6 +149,12 @@ where
         self.get(tab)?.lock().meta.seat.clone()
     }
 
+    /// Queues `prompt` to a seat found in the caller's group. A session gone between finding it and
+    /// queueing to it has ended.
+    fn queue_to(&self, tab: &str, prompt: Prompt) -> Result<()> {
+        self.enqueue(tab, prompt).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))
+    }
+
     /// Every seat of `group`: open ones as they are now, the others as saved.
     fn seats(&self, group: &str) -> Vec<Found> {
         let mut found: Vec<Found> = lock(&self.tabs)
@@ -221,8 +227,7 @@ where
             return Err("ENDED".into());
         }
         let origin = origin(me.address.clone());
-        // A session gone between finding it and queueing to it has ended.
-        self.enqueue(&other.tab, Prompt { text, files, origin }).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        self.queue_to(&other.tab, Prompt { text, files, origin })?;
         if workers {
             exchange.insert(key, Exchange { last: me.address, turns });
         }
@@ -336,7 +341,7 @@ where
             return Err("UNSUPPORTED".into());
         }
         let prompt = Prompt { text: format!("/{COMPACT}"), files: Vec::new(), origin: Origin::Command { from: me.address } };
-        self.enqueue(&other.tab, prompt).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        self.queue_to(&other.tab, prompt)?;
         Ok(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1))
     }
 
