@@ -55,6 +55,9 @@ pub mod head {
     pub const FROM: &str = "From";
     /// An answer's label for the questionnaire it answers.
     pub const QUESTION: &str = "Question";
+    /// Heads a group root's prompt from the user after it sat an hour or more without answering,
+    /// before what `xhana peers` would show it: `Over an hour since your last answer; xhana peers now:`.
+    pub const PEERS_AFTER_IDLE: &str = "Over an hour since your last answer; xhana peers now";
 }
 
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
@@ -1046,6 +1049,9 @@ pub struct ChatSettings {
     pub fold_execute: bool,
     /// `chat.foldOther`: group and collapse other tool calls (delete, move, fetch, etc.).
     pub fold_other: bool,
+    /// `chat.peersAfterIdle`: the user's prompt to a group root that has not answered for an hour
+    /// carries what `xhana peers` shows it.
+    pub peers_after_idle: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

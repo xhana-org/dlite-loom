@@ -156,6 +156,7 @@
 | `session/new` · `session/load` | 작업 폴더만(MCP 서버 없음, 시스템 프롬프트·`_meta` 없음) | 세션 시작·재개 |
 | `session/set_config_option` | 고른 모델·effort 등 | 시작 직후·사용자가 바꿀 때 |
 | `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 앞머리(대화 기록에는 남지 않음): 그 역할로 들어가는 진입점이 있으면 진입점 문서 전체(진입점→역할 연결이 없는 역할은 없음), 그다음 앱이 붙이는 고정 줄들(`core/contract/brief-and-refusals.toml`의 `brief`, 좌석 주소만 채움) | 보낼 때마다(그 외 덧붙임 없음) |
+| 오래 쉰 루트의 워커 현황 | 그룹 루트 좌석이 1시간 이상 답이 없다가(사이드바 LED 빨강과 같은 기준) 사용자가 그 좌석에 입력하면, 그 요청 앞에 `Over an hour since your last answer; xhana peers now:`와 `xhana peers`의 동료 줄들(대화 기록에는 남지 않음). 동료가 없으면 없음. 설정 `chat.peersAfterIdle`(기본 켬) | 그 사용자 요청이 보내질 때 1회 |
 | 다른 좌석의 편지 | 본문 앞 한 줄 `[xhana request] Reply to: <주소>`(또는 `[xhana response] From: <주소>`) (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
 | 질문 답변 | 본문 앞 한 줄 `[xhana answer] Question: <id>`, 본문은 단계마다 `N. 질문 → 답` 한 줄(답하지 않으면 `declined`) | 사용자가 보내면 그 좌석 큐로(멈춰 있으면 되살림) |
 | 어댑터 프로세스 환경 | 좌석 세션만: `XHANA_SESSION`(연결마다 새 자격 정보)·`XHANA_HOST`·`XHANA_BIN`, `PATH` 맨 앞 사이드카 폴더. `wsl` 어댑터는 `WSLENV`에 그 셋, `PATH` 맨 앞에 `shims/` | 에이전트 연결 시 |

@@ -611,7 +611,15 @@ where
     /// the exchanges of the tab's group over.
     pub fn prompt(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
         let user = prompt.origin.by_user();
-        self.enqueue(tab, prompt)?;
+        let shared = self.get(tab).ok_or("NO_SESSION")?;
+        // Set before the prompt is queued: idle an hour, nothing waits ahead of it to take the note.
+        if let Some(note) = user.then(|| self.peers_after_idle(tab)).flatten() {
+            shared.lock().peers_note = Some(note);
+        }
+        if let Err(code) = shared.take(prompt) {
+            shared.lock().peers_note = None;
+            return Err(code);
+        }
         if user {
             self.user_wrote(tab);
         }
@@ -919,6 +927,9 @@ struct Inner<H> {
     stale: BTreeSet<String>,
     /// What the seat's tool calls are matched against, read at its first tool call.
     reads: Option<talk::Reads>,
+    /// What `xhana peers` showed a group root idle for an hour when the user wrote: sent ahead of
+    /// that prompt only, never kept in the chat.
+    peers_note: Option<String>,
 }
 
 impl<H> Inner<H> {
@@ -953,6 +964,7 @@ impl<H> Inner<H> {
             resolver: target::Resolver::new(),
             stale: BTreeSet::new(),
             reads: None,
+            peers_note: None,
         }
     }
 
@@ -1542,7 +1554,7 @@ where
             // An agent's own command goes as written: nothing may come before its slash.
             let text = match prompt.origin {
                 Origin::Command { .. } => prompt.text.clone(),
-                _ => i.brief(&shared.loom) + &i.frame(&prompt.origin) + &prompt.text,
+                _ => i.brief(&shared.loom) + &i.peers_note.take().unwrap_or_default() + &i.frame(&prompt.origin) + &prompt.text,
             };
             Some((prompt, text))
         });

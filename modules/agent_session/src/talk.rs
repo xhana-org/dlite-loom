@@ -6,7 +6,7 @@ use crate::entry::{AgentEntry, Origin, Turn};
 use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
-use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, Wiring};
+use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, Wiring, head::PEERS_AFTER_IDLE};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -108,14 +108,14 @@ pub(crate) type Exchanges = HashMap<String, HashMap<(String, String), Exchange>>
 pub struct Peer {
     pub address: String,
     pub role: String,
-    /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
-    /// whether its agent's prompt cache is likely still warm.
     /// The model key it runs on (`agent/model/effort`), as its agent last reported it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// The branch checked out where it works.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
+    /// whether its agent's prompt cache is likely still warm.
     pub state: String,
     pub queued: usize,
     /// How full its context window is: `34%`, and `over 73%` from 70%, where the caller should mind it.
@@ -275,6 +275,21 @@ where
             })
             .collect();
         Ok(Roster { address: me.address, role: me.role, peers })
+    }
+
+    /// What a group root that has not answered for `LONG_IDLE_MIN` minutes reads ahead of the
+    /// user's next prompt: its peers, as `xhana peers` shows them. None when the setting is off,
+    /// the tab is not a root or has no peers, or it answered within the hour.
+    pub(crate) fn peers_after_idle(&self, tab: &str) -> Option<String> {
+        if !loom_policy::store().current().chat.peers_after_idle || self.seat_of(tab)?.group != tab {
+            return None;
+        }
+        let status = self.status(tab)?;
+        let at = status.metrics.answered_ms.filter(|_| status.state == State::Idle)?;
+        if now_ms().saturating_sub(at) / 60_000 < LONG_IDLE_MIN {
+            return None;
+        }
+        peers_note(&self.peers(tab).ok()?)
     }
 
     /// The documents `ids` name, one after another, of those the caller's role reads; none is `ARGS`.
@@ -570,6 +585,24 @@ fn a_peers_context_shows_its_share_and_is_flagged_from_seventy() {
     assert_eq!(context_text(139_000, 200_000), Some("69%".into()));
     assert_eq!(context_text(140_000, 200_000), Some("over 70%".into()));
     assert_eq!(context_text(1, 0), None);
+}
+
+/// The roster's peers, a line each as `xhana peers` lists them, under its head; none with no peers.
+fn peers_note(roster: &Roster) -> Option<String> {
+    let line = |p: &Peer| {
+        let given = |key: &str, value: &Option<String>| value.as_ref().map(|v| format!(", {key}: {v}")).unwrap_or_default();
+        format!("- address: {}, role: {}{}{}, state: {}, queued: {}{}", p.address, p.role,
+            given("model", &p.model), given("branch", &p.branch), p.state, p.queued, given("context", &p.context))
+    };
+    (!roster.peers.is_empty()).then(|| format!("{PEERS_AFTER_IDLE}:\n{}\n\n", roster.peers.iter().map(line).collect::<Vec<_>>().join("\n")))
+}
+
+#[test]
+fn a_peers_note_lists_each_peer_as_peers_does() {
+    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
+    let roster = Roster { address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
+    assert_eq!(peers_note(&roster).unwrap(), format!("{PEERS_AFTER_IDLE}:\n- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%\n\n"));
+    assert_eq!(peers_note(&Roster { peers: Vec::new(), ..roster }), None);
 }
 
 /// Minutes past which an idle seat reads `idle 60+ min`.

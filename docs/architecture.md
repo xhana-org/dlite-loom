@@ -360,6 +360,7 @@
 | `chat.showInputTokens` · `chat.showOutputTokens` · `chat.showCacheHit` | 불리언 | `true` | — | 응답 아래 입력·출력 토큰 수, KV 캐시 적중률 |
 | `chat.showTimestamp` | 불리언 | `false` | — | 응답 아래 응답 시각 |
 | `chat.foldThought` · `chat.foldRead` · `chat.foldSearch` · `chat.foldEdit` · `chat.foldExecute` · `chat.foldOther` | 불리언 | `true`(접음) | — | 생각과 도구 종류별(읽기·검색·수정·실행·기타) 호출을 접어서 보일지 |
+| `chat.peersAfterIdle` | 불리언 | `true` | — | 1시간 넘게 답이 없던 그룹 루트에 사용자가 입력하면 `xhana peers` 결과를 요청 앞에 붙일지 |
 | `links.webInBrowser` | 불리언 | `false` (미리보기) | — | 채팅·터미널 웹 주소 클릭 시 여는 곳. Ctrl+클릭은 반대 |
 | `usage.showUsed` | 불리언 | `false` (남음) | — | 하단바·사용량 다이얼로그 표시 기준 |
 | `usage.autoPoll` | 불리언 | `true` | — | 에이전트 사용량 주기 조회 |

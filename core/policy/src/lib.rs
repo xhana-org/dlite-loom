@@ -38,6 +38,7 @@ pub const CHAT_FOLD_EDIT: &str = "chat.foldEdit";
 pub const CHAT_FOLD_EXECUTE: &str = "chat.foldExecute";
 /// Group and collapse other tool calls (default true).
 pub const CHAT_FOLD_OTHER: &str = "chat.foldOther";
+pub const CHAT_PEERS_AFTER_IDLE: &str = "chat.peersAfterIdle";
 /// Agent usage shows used (true) or remaining (false, the default).
 pub const USAGE_SHOW_USED: &str = "usage.showUsed";
 /// Automatically poll agent quota on a schedule (default true).
@@ -125,6 +126,7 @@ pub const KEYS: &[Key] = &[
     Key { key: CHAT_FOLD_EDIT, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_FOLD_EXECUTE, kind: Kind::Toggle { default: true } },
     Key { key: CHAT_FOLD_OTHER, kind: Kind::Toggle { default: true } },
+    Key { key: CHAT_PEERS_AFTER_IDLE, kind: Kind::Toggle { default: true } },
     Key { key: LINKS_WEB_IN_BROWSER, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_SHOW_USED, kind: Kind::Toggle { default: false } },
     Key { key: USAGE_AUTO_POLL, kind: Kind::Toggle { default: true } },
@@ -275,6 +277,7 @@ fn typed(values: &Map<String, Value>) -> Settings {
             fold_edit: toggle(values, CHAT_FOLD_EDIT),
             fold_execute: toggle(values, CHAT_FOLD_EXECUTE),
             fold_other: toggle(values, CHAT_FOLD_OTHER),
+            peers_after_idle: toggle(values, CHAT_PEERS_AFTER_IDLE),
         },
         usage: UsageSettings {
             show_used: toggle(values, USAGE_SHOW_USED),
