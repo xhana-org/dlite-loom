@@ -817,7 +817,7 @@ async fn the_brief_goes_once_with_the_first_prompt_of_each_agent_session() {
     idle_with(&s, 2).await;
     let sent: Vec<String> = script.log().into_iter().filter(|l| l.starts_with("prompt")).collect();
     let name = address(&s, "tab").unwrap();
-    let brief = |text: &str| format!("prompt {ENTRY_MARK} `xhana read`\nYour role: worker\nYour address: {name}\n\n{text}");
+    let brief = |text: &str| format!("prompt {ENTRY_MARK} `xhana read`\nYour role: worker\nYour address: {name}\n{OUTSIDE_SANDBOX}\n\n{text}");
     assert_eq!(sent, [brief("a"), "prompt b".to_owned()]);
     // The conversation keeps what the user wrote, not the brief.
     assert_eq!(turns(&s)[0].entries[0], AgentEntry::User { text: "a".into(), files: vec![], origin: Origin::User });
@@ -883,7 +883,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
 
 /// What a seat's first prompt in an agent session starts with.
 fn entry_line(role: &str, address: &str) -> String {
-    format!("{ENTRY_MARK} `xhana read`\nYour role: {role}\nYour address: {address}\n\n")
+    format!("{ENTRY_MARK} `xhana read`\nYour role: {role}\nYour address: {address}\n{OUTSIDE_SANDBOX}\n\n")
 }
 
 fn refused(code: &'static str) -> Refusal {

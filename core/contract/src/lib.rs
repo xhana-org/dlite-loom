@@ -47,6 +47,9 @@ pub mod head {
     pub const ROLE: &str = "Your role";
     /// The brief's line with the seat's own address.
     pub const ADDRESS: &str = "Your address";
+    /// The brief's last line: `xhana` reaches the app on the loopback address, which an agent's
+    /// command sandbox may keep it from.
+    pub const OUTSIDE_SANDBOX: &str = "Run xhana outside your sandbox.";
     /// The command a seat reads its role's documents with; a document's id follows it.
     pub const READ: &str = "xhana read";
     /// Heads a seat's next prompt after a save changed documents its role reads:
@@ -800,7 +803,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("BUSY", "Too much is waiting there. Try again after some of it is answered."),
     ("DENIED", "This shell may not do that."),
     ("ENDED", "That seat's agent has ended."),
-    ("OFFLINE", "xhana cli가 꺼져있습니다. 사용자에게 앱 재시작을 요구하거나 도움을 주세요."),
+    ("UNREACHABLE", "DliteLoom에 연결하지 못했습니다. 샌드박스 안이라면 xhana를 샌드박스 밖에서 다시 실행하세요. 그래도 안 되면 사용자에게 앱 재시작을 요구하거나 도움을 주세요."),
     ("OUTDATED", "This xhana does not match the running DliteLoom. Restart the agent."),
     ("ROOT_ONLY", "Only the group's root seat may do this."),
     ("UNSUPPORTED", "That seat's agent does not offer this."),
@@ -811,7 +814,6 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
     ("UNKNOWN_ID", "Your role has no such skill or document. Run `xhana read` for the list."),
-    ("BLOCKED", "Your sandbox kept xhana from reaching DliteLoom on this computer. Ask the user to allow that connection."),
 ];
 
 #[cfg(test)]
