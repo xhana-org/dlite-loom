@@ -894,7 +894,7 @@ fn refused(code: &'static str) -> Refusal {
 async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
     let data = folder("talk-read");
     let (_, s) = team(&data).await;
-    assert_eq!(s.read_doc("w1", None), Ok(serde_json::json!([{"id": "worker", "name": "WORKER"}, {"id": "guide", "name": "GUIDE"}])));
+    assert_eq!(s.read_doc("w1", None), Ok(serde_json::json!(["worker", "guide"])));
     assert_eq!(s.read_doc("w1", Some("guide")), Ok(serde_json::Value::String("# guide\n".into())));
     assert_eq!(s.read_doc("w1", Some("orchestrator")), Err(refused("UNKNOWN_ID")));
     assert_eq!(s.read_doc("solo", None), Err(refused("NO_SEAT")));
