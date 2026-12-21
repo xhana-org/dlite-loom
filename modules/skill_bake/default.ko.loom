@@ -25,7 +25,7 @@ blocks = [
 position = [160, 119]
 description = { text = "작업을 위임하고 질문에 답변합니다.", en = "Delegates work and answers questions." }
 stack = ["commands", "docs.user-pref", "skills.delegate", "skills.manage"]
-commands = ["open", "request", "respond", "peers", "peek", "close", "askuser", "compact", "resume"]
+commands = ["create", "talk", "manage", "askuser", "resume", "quota"]
 blocks = [
     { title = { text = "역할", en = "Role" }, body = { text = """
 사용자의 요청을 수행하고 방향이 흐트러지지 않도록 최종 결과까지 이끈다.
@@ -83,7 +83,7 @@ notifyDone = true
 position = [358, 119]
 description = { text = "일반적인 조사,구현 작업을 위임받고 수행하는 범용 에이전트", en = "Completes delegated work and reports the result." }
 stack = ["commands", "modelPreferences", "skills.report"]
-commands = ["request", "respond"]
+commands = ["talk"]
 blocks = [
     { title = { text = "역할", en = "Role" }, body = { text = "위임 받은 작업을 수행하고 위임 대상에게 결과를 보고한다.", en = """
 Do the work the orchestrator delegated and report the result.
@@ -249,12 +249,12 @@ expected: <expected result and when it is done>
 ```
 """ } },
     { title = { text = "규칙", en = "Rules" }, body = { text = """
-- `xhana open`으로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
+- `xhana create`로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
 - 세션 생성 시점에 적절한 에이전트 모델을 추천하고 질문한다.
 - 병렬 작업이면 워커마다 브랜치를 따로 줄지 사용자에게 먼저 묻고, 승인되면 각 워커를 `--branch`로 연다.
 - 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
 """, en = """
-- Open the worker with `xhana open`, then send the spec with `xhana request`.
+- Open the worker with `xhana create`, then send the spec with `xhana request`.
 - Put only the work in the spec; do not repeat or override the rules of skill documents.
 - Use the model and reasoning effort the user approved.
 - For parallel work, first ask the user whether to give each worker its own branch; once approved, open each with `--branch`.
@@ -334,26 +334,26 @@ blocks = [
     { slot = "instructions", title = { text = "지시 사항", en = "Instructions" } },
 ]
 
-[commands.open]
+[commands.create]
 description = { text = "역할의 새 워커를 열고 그 주소를 받는다.", en = "Opens a new worker of a role and gives its address." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
-xhana open <role id>
+xhana create <role id>
   --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
   --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
 모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
 """, en = """
-xhana open <role id>
+xhana create <role id>
   --model: model key `agent/model/effort`, or `agent/model` for a model with no effort (required)
   --branch: work in a worktree of this branch beside the repository; made if missing, from HEAD for a new branch
 Use only a model key the user gave as the answer to an askuser model question.
 """ } },
 ]
 
-[commands.request]
-description = { text = "다른 좌석에 작업이나 질문을 보낸다.", en = "Sends work or a question to another seat." }
+[commands.talk]
+description = { text = "다른 좌석에 작업이나 질문을 보내고(request), 받은 요청에 답하거나 결과를 보고한다(respond)." }
 blocks = [
-    { title = { text = "사용법", en = "Usage" }, body = { text = """
+    { title = { text = "request", en = "request" }, body = { text = """
 xhana request <address> [message | -]
   --file: 작업 명세처럼 함께 보낼 파일 (여러 번 지정 가능)
 1~3줄짜리 명세는 메시지 자체로 보낸다.
@@ -362,12 +362,7 @@ xhana request <address> [message | -]
   --file: a file to send, such as a task spec (repeatable)
 A spec of 1-3 lines goes as the message itself.
 """ } },
-]
-
-[commands.respond]
-description = { text = "받은 요청에 답하거나 결과를 보고한다.", en = "Answers a request or reports a result." }
-blocks = [
-    { title = { text = "사용법", en = "Usage" }, body = { text = """
+    { title = { text = "respond", en = "respond" }, body = { text = """
 xhana respond <address> [message | -]
   --file: 보고서처럼 함께 보낼 파일 (여러 번 지정 가능)
 <address>는 답하려는 메시지 머리말의 `Reply to`다.
@@ -378,37 +373,45 @@ xhana respond <address> [message | -]
 """ } },
 ]
 
-[commands.peers]
-description = { text = "워커 목록과 각자의 상태를 본다.", en = "Lists the workers and how each is doing." }
+[commands.manage]
+description = { text = "워커 목록과 상태(peers), 최근에 한 일(peek), 컨텍스트 압축(compact), 다 쓴 워커 정리(close)와 세션 삭제(delete)." }
 blocks = [
-    { title = { text = "사용법", en = "Usage" }, body = { text = """
+    { title = { text = "peers", en = "peers" }, body = { text = """
 xhana peers
 `idle N min`은 마지막 답 이후 지난 시간이다.
 """, en = """
 xhana peers
 `idle N min` is the time since the worker's last answer.
 """ } },
-]
-
-[commands.peek]
-description = { text = "워커가 최근에 한 일을 본다.", en = "Shows what a worker did lately." }
-blocks = [
-    { title = { text = "사용법", en = "Usage" }, body = { text = """
+    { title = { text = "peek", en = "peek" }, body = { text = """
 xhana peek <address>
   -n: 보여줄 줄 수
 """, en = """
 xhana peek <address>
   -n: lines to show
 """ } },
-]
-
-[commands.close]
-description = { text = "다 쓴 워커를 정리한다.", en = "Closes a worker that is done." }
-blocks = [
-    { title = { text = "사용법", en = "Usage" }, body = { text = """
+    { title = { text = "compact", en = "compact" }, body = { text = """
+xhana compact <address>
+그 워커가 지금 하던 일을 마친 뒤 자기 컨텍스트를 압축한다.
+""", en = """
+xhana compact <address>
+The worker compacts its own context after what it is doing now.
+""" } },
+    { title = { text = "compact 규칙", en = "compact rules" }, body = { text = """
+- 압축할 워커와 이유(`xhana peers`의 context 값)를 사용자에게 알리고, 동의를 받은 뒤에만 압축한다.
+- 압축 뒤 이어서 맡길 작업이 없다면 압축 대신 정리를 제안한다.
+""", en = """
+- Tell the user which worker and why (the context value in `xhana peers`), and compact only with their yes.
+- When there is no further work for it after compacting, suggest closing it instead.
+""" } },
+    { title = { text = "close", en = "close" }, body = { text = """
 xhana close <address>
 """, en = """
 xhana close <address>
+""" } },
+    { title = { text = "delete" }, body = { text = """
+xhana delete <address>
+close와 같고, 그 워커의 에이전트 쪽 세션 기록까지 지운다.
 """ } },
 ]
 
@@ -424,7 +427,7 @@ xhana askuser
     --model "<추천 모델 키>" "<다른 모델 키>" ...
     --why "<이유>"
 `--question`마다 질문 하나이고, 그 아래 플래그는 그 질문의 것이다. 한 질문에는 `--suggest`나 `--model` 중 하나만 쓴다.
-`--model` 질문에서 사용자는 후보 밖의 모델도 고를 수 있고, 답은 모델 키 하나다.
+`--model` 질문에서 사용자는 후보 밖의 모델도 고를 수 있고, 답은 모델 키 하나다. 후보가 없으면 키 없이 `--model`만 쓴다.
 값은 모두 큰따옴표로 감싼다. 질문과 후보는 각 8개까지이고 `--why`는 생략할 수 있다.
 **실제 호출은 한 줄로 쓴다.**
 답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
@@ -449,25 +452,6 @@ It does not wait: the user's answer comes later as a new message.
 """ } },
 ]
 
-[commands.compact]
-description = { text = "워커의 컨텍스트가 over로 표시될 때 사용자 동의를 얻어 압축합니다.", en = "When a worker's context shows over, compact it with the user's yes." }
-blocks = [
-    { title = { text = "사용법", en = "Usage" }, body = { text = """
-xhana compact <address>
-그 워커가 지금 하던 일을 마친 뒤 자기 컨텍스트를 압축한다.
-""", en = """
-xhana compact <address>
-The worker compacts its own context after what it is doing now.
-""" } },
-    { title = { text = "규칙", en = "Rules" }, body = { text = """
-- 압축할 워커와 이유(`xhana peers`의 context 값)를 사용자에게 알리고, 동의를 받은 뒤에만 압축한다.
-- 압축 뒤 이어서 맡길 작업이 없다면 압축 대신 정리를 제안한다.
-""", en = """
-- Tell the user which worker and why (the context value in `xhana peers`), and compact only with their yes.
-- When there is no further work for it after compacting, suggest closing it instead.
-""" } },
-]
-
 [commands.resume]
 description = { text = "워커 중단 알림([xhana notice])을 받으면 상태를 확인하고 재개를 예약합니다.", en = "When a worker stop notice ([xhana notice]) arrives, check its state and schedule a resume." }
 blocks = [
@@ -486,6 +470,14 @@ xhana resume <address>
 - Check its state with `xhana peek` first.
 - When it stopped at a usage limit, schedule the resume and tell the user when it resumes.
 - When it stopped for another reason, do not schedule; report the notice and what you saw to the user.
+""" } },
+]
+
+[commands.quota]
+description = { text = "에이전트별 사용량과 리셋까지 남은 시간을 본다." }
+blocks = [
+    { title = { text = "quota" }, body = { text = """
+xhana quota
 """ } },
 ]
 
