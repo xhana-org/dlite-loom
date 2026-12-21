@@ -120,7 +120,7 @@ export function QuestionSheet() {
       {/* Keyed by the step, not by its object (each status read is a new one): a step brings its own answer area. */}
       <Show when={current() && `${waiting()?.tab}:${asked()?.id}:${step()}`} keyed>{_ => <>
         <p class={css.question}>{current()?.question}</p>
-        <Show when={current()?.direction}><p class={css.direction}>{current()?.direction}</p></Show>
+        <Show when={current()?.why}><p class={css.why}>{current()?.why}</p></Show>
         {kindOf(current()!)({
           get step() { return current() as never; },
           get answer() { return answers()[step()] ?? ""; },
@@ -143,17 +143,16 @@ export function QuestionSheet() {
   </Sheet>;
 }
 
-/** The agent's suggestions, and always a line to write one's own. */
+/** The agent's options, and always a line to write one's own. */
 function ChoiceAnswer(p: Answering<StepOf<"choice">>) {
   const pick = (label: string) => { p.write(false); p.set(label); };
   return <>
-    <For each={p.step.suggestions ?? []}>{suggestion => {
-      const on = () => !p.writing && p.answer === suggestion.label;
+    <For each={p.step.options ?? []}>{label => {
+      const on = () => !p.writing && p.answer === label;
       return <button type="button" role="radio" class={option} aria-checked={on() ? "true" : "false"}
-        onClick={() => pick(suggestion.label)} onDblClick={() => { pick(suggestion.label); p.next(); }}>
-        <span>{suggestion.label}</span>
-        <Show when={suggestion.detail}><small>{suggestion.detail}</small></Show>
-        <Show when={suggestion.label === p.step.pick}><small>추천</small></Show>
+        onClick={() => pick(label)} onDblClick={() => { pick(label); p.next(); }}>
+        <span>{label}</span>
+        <Show when={label === p.step.pick}><small>추천</small></Show>
         <Show when={on()}><Check aria-hidden="true"/></Show>
       </button>;
     }}

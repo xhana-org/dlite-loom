@@ -308,30 +308,22 @@ xhana close <address>
 description = { text = "사용자만 정할 수 있는 결정을 묻는다.", en = "Puts a decision only the user can make to them." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
-xhana askuser [json | - | --file <path>]
-JSON 하나가 질문지 하나다. 한글이나 따옴표가 셸에서 깨질 수 있으면 JSON을 파일로 쓰고 `--file`로 보낸다.
-{"title": "...", "steps": [
-  {"kind": "choice", "question": "...", "direction": "...", "pick": "A", "suggestions": [{"label": "A", "detail": "..."}, {"label": "B"}]},
-  {"kind": "model", "question": "...", "direction": "...", "pick": "<모델 키>", "role": "roles.worker"}
-]}
-모든 단계는 `question`, `direction`(기우는 이유), `pick`(추천 답)을 같이 쓴다. `choice`는 `pick`이 제안 하나의 `label`이고, `model`은 `pick`이 모델 키, `role`이 모델을 정할 역할 id다. model 단계의 답은 사용자가 모든 모델 중에서 고른 모델 키 하나다.
-`kind`, `question`, model의 `role`만 필수다. 단계와 제안은 각 8개까지이고 다른 키는 거부된다.
+xhana askuser [--title <제목>] --step <질문> [--option <답>]... [--pick <추천 답>] [--why <이유>] [--step ...]
+`--step`마다 질문 하나이고, 그 뒤 플래그는 그 질문의 것이다. 질문과 선택지는 각 8개까지다.
+예: xhana askuser --step "어느 브랜치에 병합할까?" --option main --option release --pick release --why "이번 주는 main을 얼린다" --step "워커 모델은?" --model roles.worker --pick claude/opus/high
+`--model <역할 id>`를 단 질문은 선택지 대신 모델 창을 띄우고, 답은 모델 키 하나다. `--pick`은 선택지 하나나 모델 키다.
 답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
 """, en = """
-xhana askuser [json | - | --file <path>]
-The JSON is one questionnaire. When a shell may mangle non-ASCII text or quotes, write the JSON to a file and send it with `--file`.
-{"title": "...", "steps": [
-  {"kind": "choice", "question": "...", "direction": "...", "pick": "A", "suggestions": [{"label": "A", "detail": "..."}, {"label": "B"}]},
-  {"kind": "model", "question": "...", "direction": "...", "pick": "<model key>", "role": "roles.worker"}
-]}
-Every step takes `question`, `direction` (why you lean) and `pick` (the answer you recommend). In `choice`, `pick` is one suggestion's `label`; in `model`, `pick` is a model key and `role` is the id of the role whose model is chosen. A model step's answer is one model key the user picks from every model.
-Only `kind`, `question` and a model step's `role` are required. Up to 8 steps and 8 suggestions each; other keys are refused.
+xhana askuser [--title <title>] --step <question> [--option <answer>]... [--pick <recommended>] [--why <reason>] [--step ...]
+Each `--step` is one question, and the flags after it are that question's. Up to 8 questions and 8 options each.
+Example: xhana askuser --step "Which branch do we merge into?" --option main --option release --pick release --why "main is frozen this week" --step "Worker model?" --model roles.worker --pick claude/opus/high
+A question with `--model <role id>` opens the model picker instead of options, and its answer is one model key. `--pick` is one of the options or a model key.
 It does not wait: the user's answer comes later as a new message.
 """ } },
     { title = { text = "규칙", en = "Rules" }, body = { text = """
-- 사용자가 결정해야 할 것만 묻고, 단계마다 기우는 쪽을 `pick`과 `direction`에 적는다.
+- 사용자가 결정해야 할 것만 묻고, 질문마다 기우는 쪽을 `--pick`과 `--why`로 적는다.
 """, en = """
-- Ask only what the user must decide, each step with the way you lean in `pick` and `direction`.
+- Ask only what the user must decide, each question with the way you lean in `--pick` and `--why`.
 """ } },
 ]
 

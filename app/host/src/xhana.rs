@@ -56,7 +56,8 @@ struct Open {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Ask {
-    text: String,
+    title: Option<String>,
+    steps: Vec<loom_agent_session::AskStep>,
 }
 
 #[derive(Deserialize)]
@@ -115,7 +116,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_ask_user" => {
             let a: Ask = args(a)?;
-            agents.ask_user(tab, &a.text).map(Value::String).map_err(refused)
+            agents.ask_user(tab, a.title, a.steps).map(Value::String).map_err(refused)
         }
         _ => Err(code("ARGS")),
     }
@@ -126,16 +127,23 @@ mod tests {
     use super::*;
     use loom_contract::{ArgForm, XHANA};
 
-    /// Arguments as the CLI would send them for `verb`, every one given.
+    /// Arguments as the CLI would send them for `verb`, every one given; those after a group in
+    /// its one entry.
     fn sample(verb: &loom_contract::XhanaVerb) -> Value {
-        verb.args.iter().map(|arg| {
-            let value = match arg.form {
-                ArgForm::Count(_) => json!(3),
-                ArgForm::Many(_) | ArgForm::Words => json!(["a.txt"]),
-                ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message | ArgForm::MessageFile(_) => json!("x"),
-            };
-            (arg.key.to_owned(), value)
-        }).collect::<serde_json::Map<_, _>>().into()
+        let value = |form| match form {
+            ArgForm::Count(_) => json!(3),
+            ArgForm::Many(_) | ArgForm::Words => json!(["a.txt"]),
+            ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message | ArgForm::Group(..) => json!("x"),
+        };
+        let group = verb.args.iter().position(|a| matches!(a.form, ArgForm::Group(..))).unwrap_or(verb.args.len());
+        let mut args: serde_json::Map<_, _> = verb.args[..group].iter().map(|a| (a.key.to_owned(), value(a.form))).collect();
+        if let Some(g) = verb.args.get(group) {
+            let ArgForm::Group(_, inner) = g.form else { unreachable!() };
+            let mut entry: serde_json::Map<_, _> = verb.args[group + 1..].iter().map(|a| (a.key.to_owned(), value(a.form))).collect();
+            entry.insert(inner.to_owned(), json!("x"));
+            args.insert(g.key.to_owned(), json!([entry]));
+        }
+        args.into()
     }
 
     #[test]

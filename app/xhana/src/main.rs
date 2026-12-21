@@ -37,6 +37,7 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
     let mut args = Map::new();
     let mut positional = verb.args.iter().filter(|a| a.form == ArgForm::Word);
     let rest_form = verb.args.iter().find(|a| matches!(a.form, ArgForm::Message | ArgForm::Words));
+    let group = verb.args.iter().position(|a| matches!(a.form, ArgForm::Group(..)));
     let mut message: Option<Vec<String>> = None;
     let mut rest = words.iter();
     while let Some(word) = rest.next() {
@@ -44,18 +45,24 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
             text.push(word.clone());
             continue;
         }
-        let flagged = verb.args.iter().find(|a| matches!(a.form,
-            ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) | ArgForm::MessageFile(f) if f == word));
-        if let Some(arg) = flagged {
-            let value = rest.next()?;
+        let flagged = verb.args.iter().position(|a| matches!(a.form,
+            ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) | ArgForm::Group(f, _) if f == word));
+        if let Some(at) = flagged {
+            let (arg, value) = (&verb.args[at], rest.next()?);
+            if let ArgForm::Group(_, inner) = arg.form {
+                let entry = Map::from_iter([(inner.to_owned(), value.clone().into())]);
+                args.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(entry.into());
+                continue;
+            }
+            // An argument after a group in the table goes in the group's last entry, which must be open.
+            let into = match group.filter(|&g| at > g) {
+                Some(g) => args.get_mut(verb.args[g].key)?.as_array_mut()?.last_mut()?.as_object_mut()?,
+                None => &mut args,
+            };
             match arg.form {
-                ArgForm::Many(_) => args.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(value.clone().into()),
-                ArgForm::Count(_) => { args.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
-                ArgForm::MessageFile(_) => {
-                    let text = std::fs::read_to_string(value).ok()?;
-                    args.insert(arg.key.into(), text.trim_start_matches('\u{feff}').into());
-                }
-                _ => { args.insert(arg.key.into(), value.clone().into()); }
+                ArgForm::Many(_) => into.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(value.clone().into()),
+                ArgForm::Count(_) => { into.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
+                _ => { into.insert(arg.key.into(), value.clone().into()); }
             }
         } else if let Some(arg) = positional.next() {
             args.insert(arg.key.into(), word.clone().into());
@@ -68,20 +75,16 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
     if let Some(arg) = rest_form.filter(|a| a.form == ArgForm::Words) {
         args.extend(message.map(|words| (arg.key.to_owned(), words.into())));
     } else if let Some(arg) = rest_form {
-        // A message from its file stands alone: given words beside it are a second message.
-        let from_file = args.contains_key(arg.key);
         let text = match message {
-            Some(_) if from_file => return None,
-            None if from_file => None,
             Some(words) if words == ["-"] => {
                 let mut text = String::new();
                 stdin.read_to_string(&mut text).ok()?;
-                Some(text)
+                text
             }
-            Some(words) => Some(words.join(" ")),
-            None => Some(String::new()),
+            Some(words) => words.join(" "),
+            None => String::new(),
         };
-        args.extend(text.map(|text| (arg.key.to_owned(), text.into())));
+        args.insert(arg.key.into(), text.into());
     }
     verb.args.iter().filter(|a| a.required).all(|a| args.get(a.key).is_some_and(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())))
         .then_some(Value::Object(args))
@@ -165,21 +168,18 @@ mod tests {
     }
 
     #[test]
-    fn a_message_file_is_read_here_and_stands_alone() {
-        let dir = std::env::temp_dir().join(format!("xhana-ask-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("ask.json");
-        // As Windows PowerShell's `-Encoding utf8` writes it: with a byte order mark.
-        std::fs::write(&file, "\u{feff}{\"steps\":[{\"kind\":\"choice\",\"question\":\"어느 쪽?\"}]}").unwrap();
-        let path = file.to_str().unwrap();
-        let mut stdin = "from stdin".as_bytes();
-        assert_eq!(parse(verb("askuser"), &words(&format!("--file {path}")), &mut stdin),
-            Some(json!({"text": "{\"steps\":[{\"kind\":\"choice\",\"question\":\"어느 쪽?\"}]}"})));
-        assert_eq!(parse(verb("askuser"), &words(&format!("--file {path} {{}}")), &mut stdin), None, "two messages");
-        assert_eq!(parse(verb("askuser"), &words("--file nowhere.json"), &mut stdin), None);
-        assert_eq!(parse(verb("askuser"), &words("{}"), &mut stdin), Some(json!({"text": "{}"})));
-        assert_eq!(parse(verb("askuser"), &[], &mut stdin), None, "a message is required");
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn askuser_steps_gather_the_flags_after_each_step() {
+        let mut stdin = "".as_bytes();
+        let line = ["--title", "Before merging", "--step", "어느 브랜치?", "--option", "release/1.2", "--option", "main",
+            "--pick", "main", "--step", "Which model?", "--model", "roles.worker", "--why", "long work"];
+        let line: Vec<String> = line.iter().map(|w| (*w).to_owned()).collect();
+        assert_eq!(parse(verb("askuser"), &line, &mut stdin), Some(json!({"title": "Before merging", "steps": [
+            {"question": "어느 브랜치?", "options": ["release/1.2", "main"], "pick": "main"},
+            {"question": "Which model?", "model": "roles.worker", "why": "long work"},
+        ]})));
+        assert_eq!(parse(verb("askuser"), &words("--option a --step q"), &mut stdin), None, "a step's flag before any step");
+        assert_eq!(parse(verb("askuser"), &words("--title t"), &mut stdin), None, "a step is required");
+        assert_eq!(parse(verb("askuser"), &words("--step q stray"), &mut stdin), None, "no message");
     }
 
     #[test]

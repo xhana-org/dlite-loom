@@ -665,15 +665,14 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
-    /// `--flag PATH`: the text of that file, read in the caller's own shell, under the key of the
-    /// command's message, in its place. Text a shell pipe or argument would mangle (non-ASCII
-    /// through a Windows PowerShell pipe, quotes in arguments) goes this way.
-    MessageFile(&'static str),
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
     Message,
     /// The words left, into a list; none, none at all.
     Words,
+    /// `--flag VALUE` opens one more entry of a list, `VALUE` under the inner key; every argument
+    /// after it in the table is that entry's, given after its flag and before the next one.
+    Group(&'static str, &'static str),
 }
 
 /// One argument: how it is written, the key the host reads it under, whether it must be given.
@@ -759,7 +758,14 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "askuser",
         command: "agent_ask_user",
-        args: &[arg(ArgForm::MessageFile("--file"), "text", false), arg(ArgForm::Message, "text", true)],
+        args: &[
+            arg(ArgForm::Flag("--title"), "title", false),
+            arg(ArgForm::Group("--step", "question"), "steps", true),
+            arg(ArgForm::Many("--option"), "options", false),
+            arg(ArgForm::Flag("--model"), "model", false),
+            arg(ArgForm::Flag("--pick"), "pick", false),
+            arg(ArgForm::Flag("--why"), "why", false),
+        ],
     },
 ];
 
