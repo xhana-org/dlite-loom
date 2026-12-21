@@ -100,7 +100,10 @@ export type Reading = {
 
 /** An agent the app starts. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
  * `custom`: typed in by the user (an ACP adapter program). */
-export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean };
+export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean; xhana_rule:XhanaRule|null };
+/** The agent's own rules file (on the desktop), whether it already lets `xhana` run without asking, and the rule
+ * the app adds there on the user's yes. Null: the app adds none for this agent here. */
+export type XhanaRule = { present:boolean; file:string; rule:string };
 /** The agents the app starts (`installed` where each runs), each one's settings as its last session reported them,
  * and the runtimes this computer can start agents in. */
 export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; runtimes:string[] };
@@ -116,6 +119,8 @@ export const modelKeys = (keys:string[]) => call<ModelKey[]>("model_keys",{keys}
 export const refreshAgentOptions = (agent?:string, directory?:string|null) =>
   call<Registry>("agent_refresh_options",{agent:agent||undefined,directory:directory??undefined});
 export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-registry-changed",changed);
+/** On the user's yes: adds the rule that lets `xhana` run without asking to the agent's rules file. */
+export const allowXhana = (agent:string) => call<Registry>("agent_allow_xhana",{agent});
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
 /** A provider typed in: an ACP adapter program, started by its name. */
 export const addAgent = (agent:string) => call<Registry>("agent_add",{agent});

@@ -3,6 +3,7 @@ import { INSTALL_DIALOG_SPECS, type InstallDialogContext, type InstallDialogItem
 import { QUOTA_DIALOG_SPECS, type QuotaDialogContext, type QuotaDialogItemId, type QuotaDialogSectionId } from "./quota.ts";
 import { REMOTE_DIALOG_SPECS, type RemoteDialogContext, type RemoteDialogItemId, type RemoteDialogSectionId } from "./remote.ts";
 import { SETTINGS_DIALOG_SPECS, type SettingsDialogContext, type SettingsDialogItemId, type SettingsDialogSectionId } from "./settings.ts";
+import { XHANA_RULE_DIALOG_SPECS, type XhanaRuleDialogContext, type XhanaRuleDialogItemId, type XhanaRuleDialogSectionId } from "./xhanaRule.ts";
 import type { DialogSpecs } from "./shared.ts";
 
 export { parseCount } from "./shared.ts";
@@ -10,6 +11,7 @@ export type { AgentModes, AgentRuntimes, AppInstallContext, DevicesContext, Sett
 export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
 export type { InstallDialogContext } from "./install.ts";
+export type { XhanaRuleDialogContext } from "./xhanaRule.ts";
 export { exposeProblem, SCOPES } from "./remote.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
@@ -62,6 +64,12 @@ const INSTALL_DIALOG: DialogBlueprint<InstallDialogItemId, InstallDialogSectionI
   header: ["close"], banner: [], sections: ["why"], footer: ["later", "install"],
 };
 
+/** xhana 허용(설치된 에이전트의 규칙 파일에 xhana 규칙이 없을 때 실행마다 한 번, "허용 안 함"을 고른 에이전트는 다시 묻지 않음). */
+const XHANA_RULE_DIALOG: DialogBlueprint<XhanaRuleDialogItemId, XhanaRuleDialogSectionId> = {
+  title: "xhana 실행 허용", icon: "agent", size: "narrow", nav: false,
+  header: ["close"], banner: [], sections: ["why"], footer: ["decline", "allow"],
+};
+
 /** 모든 다이얼로그가 지나는 유일한 조립 경로. null인 칸·섹션과, 빈 글이 없는 빈 섹션은 빠진다. */
 export function assemble<Item extends string, Section extends string, Ctx>(
   blueprint: DialogBlueprint<Item, Section>,
@@ -96,4 +104,8 @@ export function buildRemoteDialog(ctx: RemoteDialogContext): DialogView {
 
 export function buildInstallDialog(ctx: InstallDialogContext): DialogView {
   return assemble(INSTALL_DIALOG, INSTALL_DIALOG_SPECS, ctx);
+}
+
+export function buildXhanaRuleDialog(ctx: XhanaRuleDialogContext): DialogView {
+  return assemble(XHANA_RULE_DIALOG, XHANA_RULE_DIALOG_SPECS, ctx);
 }

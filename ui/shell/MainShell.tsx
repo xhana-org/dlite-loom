@@ -33,6 +33,7 @@ import Settings from "@lucide/solid/icons/settings";
 import Smartphone from "@lucide/solid/icons/smartphone";
 import { StatusBar } from "./footer/StatusBar";
 import { offerInstall } from "./install/offerInstall";
+import { offerXhanaRule } from "./xhanaRule/offerXhanaRule";
 import * as css from "./MainShell.css";
 import { ScreenNav, type Screen } from "./nav/ScreenNav";
 import { Sidebar } from "./sidebar/Sidebar";
@@ -247,6 +248,7 @@ export function MainShell() {
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
   onSettled(() => startUserActivity());
   onSettled(() => offerInstall());
+  offerXhanaRule();
 
   function failed() {
     postNotice(shellNotices.importFailed());

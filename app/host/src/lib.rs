@@ -255,7 +255,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
-        | "agent_forget_choice" | "agent_add" | "agent_attach" | "agent_link" | "agent_close"
+        | "agent_forget_choice" | "agent_add" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_close"
         | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildInstallDialog, buildQuotaDialog, buildSettingsDialog, parseCount } from "./index.ts";
+import { assemble, buildInstallDialog, buildQuotaDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -48,7 +48,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], runtimes: { agents: [], offered: ["native"] }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, runtimes: { agents: [], offered: ["native"] }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -197,6 +197,35 @@ test("each installed agent picks the permission mode its sessions open in, from 
   assert.deepEqual(codex.options.map((o) => o.value), ["", "agent"]);
   // Before the backend's rules arrive there is no section.
   assert.equal(section({ rules: [] }), undefined);
+});
+
+test("an agent whose rules file lacks the xhana rule can get it from its permission row", () => {
+  const allowed = [];
+  const rule = { key: "agents.permissionMode", kind: "perAgent", default: {} };
+  const agents = [{ key: "antigravity", name: "Antigravity", modes: [], xhanaMissing: true }, { key: "codex", name: "Codex", modes: [], xhanaMissing: false }];
+  const items = buildSettingsDialog(settings({ rules: [rule], agents, allowXhana: (agent) => allowed.push(agent) }))
+    .sections.find((s) => s.id === "agents").items;
+  assert.deepEqual(items.map((i) => i.id), ["agents.permissionMode.antigravity", "xhana:antigravity", "agents.permissionMode.codex"]);
+  items[1].run();
+  assert.deepEqual(allowed, ["antigravity"]);
+});
+
+test("the xhana rule offer shows the file and the rule, and says why it could not write", () => {
+  const ran = [];
+  const ctx = (failure) => ({
+    name: "Antigravity", file: "/home/me/.gemini/antigravity-cli/settings.json", rule: "command(regex:xhana( [^;]*)?)", failure,
+    allow: () => ran.push("allow"), decline: () => ran.push("decline"), close: () => ran.push("close"),
+  });
+  const view = buildXhanaRuleDialog(ctx(null));
+  assert.deepEqual(view.header.map((i) => i.id), ["close"]);
+  assert.deepEqual(view.footer.map((i) => i.id), ["decline", "allow"]);
+  const notes = view.sections[0].items;
+  assert.ok(notes.some((n) => n.text === "/home/me/.gemini/antigravity-cli/settings.json"));
+  assert.ok(notes.some((n) => n.text === "command(regex:xhana( [^;]*)?)"));
+  assert.ok(!notes.some((n) => n.id === "failure"));
+  for (const item of [...view.header, ...view.footer]) item.run();
+  assert.deepEqual(ran, ["close", "decline", "allow"]);
+  assert.equal(buildXhanaRuleDialog(ctx("FORMAT")).sections[0].items.at(-1).tone, "danger");
 });
 
 test("where each agent runs is picked from the runtimes this computer offers, as the registry says each runs", () => {

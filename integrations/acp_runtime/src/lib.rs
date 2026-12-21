@@ -4,12 +4,14 @@
 
 mod adapters;
 mod quota;
+mod rules;
 mod runtime;
 mod updates;
 #[cfg(test)]
 mod tests;
 
 pub use adapters::{Adapter, builtin, find};
+pub use rules::{CommandRules, RulesError, XHANA_RULE};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;

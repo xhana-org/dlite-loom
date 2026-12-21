@@ -20,6 +20,8 @@ export interface SettingsDialogContext {
   save: (key: SettingKey, value: number | boolean | string | Record<string, string>) => void;
   /** 권한 모드를 고를 에이전트들(설치된 것). */
   agents: AgentModes[];
+  /** 에이전트 규칙 파일에 xhana 허용 규칙을 넣는다(허용 안 함이라고 답했어도). */
+  allowXhana: (agent: string) => void;
   /** 실행 위치를 고를 에이전트들(전부)과 이 컴퓨터가 띄울 수 있는 실행 위치 키. */
   runtimes: AgentRuntimes;
   notify: NotifyContext;
@@ -162,6 +164,8 @@ export interface AgentModes {
   key: string;
   name: string;
   modes: readonly { value: string; name: string; description?: string }[];
+  /** 규칙 파일이 xhana를 아직 묻지 않고 실행하게 하지 않으면 true(앱이 넣을 수 없는 에이전트는 false). */
+  xhanaMissing: boolean;
 }
 
 const PERMISSION_MODE = "agents.permissionMode" satisfies SettingKey;
@@ -170,7 +174,7 @@ const PERMISSION_MODE = "agents.permissionMode" satisfies SettingKey;
 function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
   if (!ctx.rules.some((r) => r.key === PERMISSION_MODE)) return [];
   const picked = ctx.values[PERMISSION_MODE] ?? {};
-  return ctx.agents.map((agent): DialogItem => {
+  return ctx.agents.flatMap((agent): DialogItem[] => {
     const value = picked[agent.key] ?? "";
     const options = [
       { value: "", label: "에이전트 기본값", hint: "에이전트가 스스로 시작하는 모드 그대로" },
@@ -178,7 +182,7 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
     ];
     // 아직 세션을 연 적 없어 선택지를 모르는 값도 지금 값으로 보인다.
     if (!options.some((o) => o.value === value)) options.push({ value, label: value, hint: undefined });
-    return {
+    const select: DialogItem = {
       kind: "select",
       id: `${PERMISSION_MODE}.${agent.key}`,
       label: agent.name,
@@ -187,6 +191,14 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
       value,
       pick: (next) => ctx.save(PERMISSION_MODE, { [agent.key]: next }),
     };
+    const allow: DialogItem = {
+      kind: "button",
+      id: `xhana:${agent.key}`,
+      label: "xhana 실행 허용",
+      run: () => ctx.allowXhana(agent.key),
+      title: "에이전트 설정 파일에 규칙을 넣어, xhana 명령 하나짜리 줄은 묻지 않고 실행해요.",
+    };
+    return agent.xhanaMissing ? [select, allow] : [select];
   });
 }
 
