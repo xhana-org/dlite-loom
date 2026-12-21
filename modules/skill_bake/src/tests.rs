@@ -382,6 +382,8 @@ fn a_role_lists_its_command_documents_and_a_list_previews_them() {
     let lead = bake(&p, "roles.lead");
     assert_eq!(texts(&lead, "commands"), "- `xhana read commands.open`: How to open\n- `xhana read commands.send`", "the role lists its command documents themselves");
     assert_eq!(looms.read("p", "roles.lead", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
+    assert_eq!(looms.read("p", "roles.lead", "roles.lead.modelPreferences"), Err("NO_MODELS"), "a role it opens has no model node to read");
+    assert_eq!(looms.read("p", "roles.worker", "roles.lead.modelPreferences"), Err("UNKNOWN_ID"), "a role it cannot open is none of its business");
     let list = bake(&p, "roles.lead.commands");
     assert!(list.text.contains(&format!("## {}\n\n{}\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`",
         slot(AutoSlot::Commands).title, slot(AutoSlot::Commands).description)), "{}", list.text);

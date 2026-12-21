@@ -48,8 +48,23 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
             continue;
         }
         if let Some(at) = flag(word) {
+            let arg = &verb.args[at];
+            if let ArgForm::List(_) = arg.form {
+                let into = match group.filter(|&g| at > g) {
+                    Some(g) => args.get_mut(verb.args[g].key)?.as_array_mut()?.last_mut()?.as_object_mut()?,
+                    None => &mut args,
+                };
+                let mut list = Vec::new();
+                while let Some(more) = rest.next_if(|w| flag(w).is_none()) {
+                    list.push(Value::from(more.as_str()));
+                }
+                if into.insert(arg.key.into(), list.into()).is_some() {
+                    return None;
+                }
+                continue;
+            }
             // A flag's value is never another flag.
-            let (arg, value) = (&verb.args[at], rest.next().filter(|v| flag(v).is_none())?);
+            let value = rest.next().filter(|v| flag(v).is_none())?;
             if let ArgForm::Group(_, inner) = arg.form {
                 let entry = Map::from_iter([(inner.to_owned(), value.clone().into())]);
                 args.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(entry.into());
@@ -62,15 +77,6 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
             };
             match arg.form {
                 ArgForm::Many(_) => into.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(value.clone().into()),
-                ArgForm::List(_) => {
-                    let mut list = vec![Value::from(value.as_str())];
-                    while let Some(more) = rest.next_if(|w| flag(w).is_none()) {
-                        list.push(more.as_str().into());
-                    }
-                    if into.insert(arg.key.into(), list.into()).is_some() {
-                        return None;
-                    }
-                }
                 ArgForm::Count(_) => { into.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
                 _ => { into.insert(arg.key.into(), value.clone().into()); }
             }
@@ -188,7 +194,8 @@ mod tests {
             {"question": "Which model?", "model": ["claude/opus/high", "codex/gpt-6.2-sol/high"]},
         ]})));
         assert_eq!(parse(verb("askuser"), &words("--suggest a --question q"), &mut stdin), None, "a question's flag before any question");
-        assert_eq!(parse(verb("askuser"), &words("--question q --suggest --why w"), &mut stdin), None, "a list takes one value at least");
+        assert_eq!(parse(verb("askuser"), &words("--question q --model --why w"), &mut stdin),
+            Some(json!({"steps": [{"question": "q", "model": [], "why": "w"}]})), "a list may be empty");
         assert_eq!(parse(verb("askuser"), &words("--question q --suggest a --suggest b"), &mut stdin), None, "one list a question");
         assert_eq!(parse(verb("askuser"), &[], &mut stdin), None, "a question is required");
         assert_eq!(parse(verb("askuser"), &words("stray --question q"), &mut stdin), None, "no message");

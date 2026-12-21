@@ -4,7 +4,7 @@
 //! Words whose text moved past their English bake from the text (`english`).
 use crate::english::Matched;
 use crate::graph::Link;
-use crate::model::{Kind, Loom, Node, Words};
+use crate::model::{Kind, Loom, MODELS, Node, Words};
 use crate::project_file::Invalid;
 use crate::slots::attached;
 use crate::wiring::{LoomWiring, wiring};
@@ -184,7 +184,10 @@ impl SeatLoom for ServedLooms {
         let served = self.served(preset)?;
         let docs = served.reads.get(role).ok_or("UNAVAILABLE")?;
         if !docs.iter().any(|d| d == id) {
-            return Err("UNKNOWN_ID");
+            // The model preferences of a role it can open that has none: a model node to attach.
+            let opens = |other: &str| served.wiring.peers.get(role).is_some_and(|peers| peers.contains_key(other));
+            let unattached = id.strip_suffix(&format!(".{MODELS}")).is_some_and(opens);
+            return Err(if unattached { "NO_MODELS" } else { "UNKNOWN_ID" });
         }
         served.texts.get(id).cloned().ok_or("UNKNOWN_ID")
     }

@@ -1344,7 +1344,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
 
 /// A question as `xhana askuser --question <text>` writes it, with nothing after it.
 fn step(question: &str) -> AskStep {
-    AskStep { question: question.into(), suggest: Vec::new(), model: Vec::new(), why: None }
+    AskStep { question: question.into(), suggest: Vec::new(), model: None, why: None }
 }
 
 fn words(list: &[&str]) -> Vec<String> {
@@ -1364,7 +1364,7 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(s.ask_user("w1", vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"; 9]), ..step("q") }]), Err(refused("ARGS")));
     // Options or model keys, not both.
-    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"]), model: words(&["claude/quick"]), ..step("q") }]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"]), model: Some(words(&["claude/quick"])), ..step("q") }]), Err(refused("ARGS")));
 
     assert_eq!(s.ask_user("w1", asked), Ok("q1".to_owned()));
     assert_eq!(s.ask_user("w1", vec![step("And this?")]), Ok("q2".to_owned()));
@@ -1400,11 +1400,15 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
 async fn a_model_question_offers_its_model_keys() {
     let data = folder("ask-model");
     let (_, s) = team(&data).await;
-    let ask = AskStep { model: words(&[" claude/smart/high", "claude/quick"]), ..step("Which model for the refactor worker?") };
+    let ask = AskStep { model: Some(words(&[" claude/smart/high", "claude/quick"])), ..step("Which model for the refactor worker?") };
     assert_eq!(s.ask_user("g", vec![ask]), Ok("q1".to_owned()));
     until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
     let shown = s.status("g").unwrap().questions[0].steps[0].clone();
     assert_eq!((shown.kind, shown.options), (StepKind::Model, words(&["claude/smart/high", "claude/quick"])));
+    // With no keys it is still a model question: the whole picker.
+    assert_eq!(s.ask_user("g", vec![AskStep { model: Some(Vec::new()), ..step("Which model?") }]), Ok("q2".to_owned()));
+    until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 2)).await;
+    assert_eq!(s.status("g").unwrap().questions[1].steps[0].kind, StepKind::Model);
 }
 
 #[tokio::test]

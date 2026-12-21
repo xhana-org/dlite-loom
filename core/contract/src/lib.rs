@@ -668,7 +668,7 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
-    /// `--flag VALUE VALUE …`: the words up to the command's next flag, at least one, into a list.
+    /// `--flag VALUE VALUE …`: the words up to the command's next flag, none or more, into a list.
     List(&'static str),
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
