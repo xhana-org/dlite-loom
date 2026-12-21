@@ -64,7 +64,6 @@
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
     /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
     /loom-editing.md : 스킬빌더 AI가 `.loom`(TOML)을 고칠 때의 규칙 — 섹션과 경로, 쌓기, 명령 목록·모델 선호, 연결, 블록, 좌표, text·en, 오류 코드
-    /xhana-next.md : 다음 단계 명세(작업 예약 `xhana schedule`), 구현 후 삭제
     /todo.md : 할 일 목록
     /acp-rust-sdk-reference.md : ACP Rust SDK 참고
     /ui : 프론트엔드 메타 헌법서
