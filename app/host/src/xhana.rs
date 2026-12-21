@@ -83,14 +83,14 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
     let agents = &core.agents;
     match name {
         "agent_read" => agents.read_doc(tab, &args::<Read>(a)?.ids).map_err(refused),
-        "agent_peers" => agents.peers(tab).map(|roster| json!(roster)).map_err(refused),
+        "agent_peers" => agents.peers(tab).map(|roster| roster.text()).map(Value::String).map_err(refused),
         "agent_request" => {
             let a: Send = args(a)?;
-            agents.request(tab, &a.to, a.text, a.files).map(|queued| json!({ "to": a.to, "queued": queued })).map_err(refused)
+            agents.request(tab, &a.to, a.text, a.files).map(Value::String).map_err(refused)
         }
         "agent_respond" => {
             let a: Send = args(a)?;
-            agents.respond(tab, &a.to, a.text, a.files).map(|queued| json!({ "to": a.to, "queued": queued })).map_err(refused)
+            agents.respond(tab, &a.to, a.text, a.files).map(Value::String).map_err(refused)
         }
         "agent_peek" => {
             let a: Peek = args(a)?;
@@ -98,7 +98,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_resume_seat" => {
             let a: Resume = args(a)?;
-            agents.resume_later(tab, &a.address, a.minutes).map(|wait| json!({ "to": a.address, "in": wait })).map_err(refused)
+            agents.resume_later(tab, &a.address, a.minutes).map(Value::String).map_err(refused)
         }
         "agent_create_seat" => {
             let a: Open = args(a)?;
@@ -106,18 +106,15 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             agents.open_seat(tab, seat).map(Value::String).map_err(refused)
         }
         "agent_compact" => {
-            let address = args::<Seat>(a)?.address;
-            agents.compact(tab, &address).map(|queued| json!({ "to": address, "queued": queued })).map_err(refused)
+            agents.compact(tab, &args::<Seat>(a)?.address).map(Value::String).map_err(refused)
         }
         "agent_close_seat" => {
-            let address = args::<Seat>(a)?.address;
-            agents.close_seat(tab, &address).map(|()| json!({ "closed": address })).map_err(refused)
+            agents.close_seat(tab, &args::<Seat>(a)?.address).map(Value::String).map_err(refused)
         }
         "agent_delete_seat" => {
-            let address = args::<Seat>(a)?.address;
-            agents.delete_seat(tab, &address).map(|()| json!({ "deleted": address })).map_err(refused)
+            agents.delete_seat(tab, &args::<Seat>(a)?.address).map(Value::String).map_err(refused)
         }
-        "agent_quota" => Ok(json!(core.quota.for_agents())),
+        "agent_quota" => Ok(Value::String(core.quota.for_agents())),
         "agent_ask_user" => {
             let a: Ask = args(a)?;
             agents.ask_user(tab, a.steps).map(Value::String).map_err(refused)

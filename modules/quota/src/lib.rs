@@ -34,20 +34,6 @@ pub struct Report {
     pub error: Option<&'static str>,
 }
 
-/// One window as an agent reads it from `xhana quota`; an agent whose read failed has only its error.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct AgentWindow {
-    pub agent: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub window: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub used: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resets_in: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<&'static str>,
-}
-
 #[derive(Default)]
 struct Slot {
     at: Option<Instant>,
@@ -90,18 +76,20 @@ impl<S: QuotaSource> Meter<S> {
         }).collect()
     }
 
-    /// What an agent asking sees: every window of each agent read so far, reading again each one
-    /// whose answer is older than `POLL` and has no cost of its own. The status bar's limits on
-    /// the user's refreshes do not apply, and neither does automatic polling being off.
-    pub fn for_agents(&self) -> Vec<AgentWindow> {
+    /// What `xhana quota` prints: a line for each agent read so far, with the windows the status
+    /// bar shows (its five-hour and weekly ones). Each answer older than `POLL` whose reading has no
+    /// cost of its own is read again; the status bar's limits on the user's refreshes do not apply,
+    /// and neither does automatic polling being off.
+    pub fn for_agents(&self) -> String {
         let now = now();
-        Agent::ALL.iter().zip(&self.slots).flat_map(|(&agent, slot)| {
+        Agent::ALL.iter().zip(&self.slots).filter_map(|(&agent, slot)| {
             let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-            if !self.source.on_request(agent) && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
+            let manual = self.source.on_request(agent);
+            if !manual && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
                 self.read(agent, &mut slot);
             }
-            agent_windows(agent, &slot, now)
-        }).collect()
+            slot.result.is_some().then(|| report(agent, manual, &slot, now).line(now))
+        }).collect::<Vec<_>>().join("\n")
     }
 
     /// Reads every agent now.
@@ -154,17 +142,18 @@ fn report(agent: Agent, manual: bool, slot: &Slot, now: i64) -> Report {
     Report { agent: agent.key(), name: agent.name(), manual, fetched_at: slot.fetched_at, windows, error }
 }
 
-fn agent_windows(agent: Agent, slot: &Slot, now: i64) -> Vec<AgentWindow> {
-    let line = |window: Option<String>, used: Option<String>, resets_in: Option<String>, error| AgentWindow { agent: agent.key(), window, used, resets_in, error };
-    match &slot.result {
-        Some(Ok(windows)) => windows.iter().map(|w| current(w, now)).map(|w| line(
-            Some(w.scope.as_ref().map_or_else(|| w.label.clone(), |scope| format!("{} ({scope})", w.label))),
-            Some(format!("{}%", w.used_pct.round())),
-            w.resets_at.map(|at| span(at - now)),
-            None,
-        )).collect(),
-        Some(Err(error)) => vec![line(None, None, None, Some(error_key(*error)))],
-        None => Vec::new(),
+impl Report {
+    /// `claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`, or its error.
+    fn line(&self, now: i64) -> String {
+        if let Some(error) = self.error {
+            return format!("{}: {error}", self.agent);
+        }
+        let windows: Vec<String> = self.windows.iter().filter(|w| w.summary).map(|w| {
+            let scope = w.scope.as_ref().map(|s| format!(" ({s})")).unwrap_or_default();
+            let resets = w.resets_at.map(|at| format!(" (resets in {})", span(at - now))).unwrap_or_default();
+            format!("{}{scope} {}%{resets}", w.label, w.used_pct.round())
+        }).collect();
+        format!("{}: {}", self.agent, windows.join(", "))
     }
 }
 
@@ -281,13 +270,14 @@ mod tests {
     }
 
     #[test]
-    fn agents_read_each_window_with_no_cost_and_skip_a_fresh_answer() {
+    fn agents_read_a_line_each_with_no_cost_and_skip_a_fresh_answer() {
         let meter = Meter::new(Fake::default());
         let lines = meter.for_agents();
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 2, "the agent read only on request is not read");
-        assert_eq!(lines.iter().filter(|l| l.agent == "claude").map(|l| (l.window.as_deref(), l.used.as_deref())).collect::<Vec<_>>(),
-            [(Some("five_hour"), Some("40%")), (Some("seven_day"), Some("0%"))], "a window past its reset starts over");
-        assert!(lines.iter().any(|l| l.agent == "codex" && l.error == Some("EXPIRED")));
+        let claude = lines.lines().find(|l| l.starts_with("claude:")).unwrap();
+        assert!(claude.starts_with("claude: five_hour 40% (resets in ") && claude.ends_with(", seven_day 0%"), "a window past its reset starts over: {claude}");
+        assert!(lines.lines().any(|l| l == "codex: EXPIRED"));
+        assert!(!lines.contains("antigravity"), "never read, so nothing to say");
         meter.for_agents();
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 2, "a fresh answer is not read again");
         assert_eq!((span(59), span(3_600 * 3 + 1_200), span(86_400 * 2 + 3_600 * 3)), ("1m".into(), "3h 20m".into(), "2d 3h".into()));

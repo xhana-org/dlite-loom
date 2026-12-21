@@ -104,27 +104,24 @@ pub(crate) struct Exchange {
 pub(crate) type Exchanges = HashMap<String, HashMap<(String, String), Exchange>>;
 
 /// A seat another can see: where it is and how it is doing.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Peer {
     pub address: String,
     pub role: String,
     /// The model key it runs on (`agent/model/effort`), as its agent last reported it.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// The branch checked out where it works.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
     /// whether its agent's prompt cache is likely still warm.
     pub state: String,
     pub queued: usize,
     /// How full its context window is: `34%`, and `over 73%` from 70%, where the caller should mind it.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
 }
 
 /// What `peers` answers: the caller's own seat and the seats it may talk to.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Roster {
     pub address: String,
     pub role: String,
@@ -204,14 +201,14 @@ where
     }
 
     /// Asks the seat at `to` something from `from`'s seat; its answer comes later as a response.
-    /// Returns what waits in its queue now.
-    pub fn request(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<usize> {
-        self.send(from, to, |me| Origin::Request { from: me }, text, files)
+    /// Answers what waits in its queue now.
+    pub fn request(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<String> {
+        self.send(from, to, |me| Origin::Request { from: me }, text, files).map(queued)
     }
 
-    /// Answers the seat at `to` from `from`'s seat. Returns what waits in its queue now.
-    pub fn respond(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<usize> {
-        self.send(from, to, |me| Origin::Response { from: me }, text, files)
+    /// Answers the seat at `to` from `from`'s seat, and what waits in its queue now.
+    pub fn respond(&self, from: &str, to: &str, text: String, files: Vec<String>) -> Result<String> {
+        self.send(from, to, |me| Origin::Response { from: me }, text, files).map(queued)
     }
 
     /// Sends a letter from `from`'s seat to the seat at `to`, marked by `origin` with the sender's
@@ -221,7 +218,7 @@ where
             return Err("ARGS".into());
         }
         let (me, other, limit) = self.reach(from, to)?;
-        let workers = me.group != from && other.seat.group != other.tab;
+        let workers = !me.is_root(from) && !other.seat.is_root(&other.tab);
         let key = pair(&me.address, &other.seat.address);
         let mut exchanges = lock(&self.exchanges);
         let exchange = exchanges.entry(me.group.clone()).or_default();
@@ -232,7 +229,7 @@ where
         };
         // The exchange stops here; the sender reports what it has to the group's root.
         if workers && turns > limit {
-            let root = self.seats(&me.group).into_iter().find(|f| f.tab == me.group).map(|f| f.seat.address);
+            let root = self.seats(&me.group).into_iter().find(|f| f.seat.is_root(&f.tab)).map(|f| f.seat.address);
             return Err(Refusal { code: "LIMIT", peer: Some(other.seat.address), root, detail: None });
         }
         if !self.awake(&other.tab) {
@@ -281,7 +278,7 @@ where
     /// user's next prompt: its peers, as `xhana peers` shows them. None when the setting is off,
     /// the tab is not a root or has no peers, or it answered within the hour.
     pub(crate) fn peers_after_idle(&self, tab: &str) -> Option<String> {
-        if !loom_policy::store().current().chat.peers_after_idle || self.seat_of(tab)?.group != tab {
+        if !loom_policy::store().current().chat.peers_after_idle || !self.seat_of(tab)?.is_root(tab) {
             return None;
         }
         let status = self.status(tab)?;
@@ -359,9 +356,9 @@ where
 
     /// Has the seat at `address` compact its context: its agent's own `/compact` command, queued
     /// after what it is doing. Only the group's root may, and only where the agent offers it.
-    pub fn compact(&self, from: &str, address: &str) -> Result<usize> {
+    pub fn compact(&self, from: &str, address: &str) -> Result<String> {
         let (me, other, _) = self.reach(from, address)?;
-        if me.group != from {
+        if !me.is_root(from) {
             return Err("ROOT_ONLY".into());
         }
         if !self.awake(&other.tab) {
@@ -372,14 +369,14 @@ where
         }
         let prompt = Prompt { text: format!("/{COMPACT}"), files: Vec::new(), origin: Origin::Command { from: me.address } };
         self.queue_to(&other.tab, prompt)?;
-        Ok(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1))
+        Ok(queued(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1)))
     }
 
     /// Wakes the seat at `address` later (it goes on where it stopped): when its agent's used-up
     /// usage windows reset (else the reset its agent gave with its error), or `minutes` from now. The group's root only. Answers how long until then.
     pub fn resume_later(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
         let (me, other, _) = self.reach(from, address)?;
-        if me.group != from {
+        if !me.is_root(from) {
             return Err("ROOT_ONLY".into());
         }
         let now = (now_ms() / 1000) as i64;
@@ -451,13 +448,13 @@ where
 
     /// Ends the seat at `address` in the caller's group and takes its tab away. Never the group's
     /// root or the caller itself.
-    pub fn close_seat(&self, from: &str, address: &str) -> Result<()> {
-        self.end_seat(from, address, Self::close)
+    pub fn close_seat(&self, from: &str, address: &str) -> Result<String> {
+        self.end_seat(from, address, Self::close).map(|()| "closed".to_owned())
     }
 
     /// Like `close_seat`, and the seat's agent-side session is deleted too.
-    pub fn delete_seat(&self, from: &str, address: &str) -> Result<()> {
-        self.end_seat(from, address, Self::delete)
+    pub fn delete_seat(&self, from: &str, address: &str) -> Result<String> {
+        self.end_seat(from, address, Self::delete).map(|()| "deleted".to_owned())
     }
 
     fn end_seat(&self, from: &str, address: &str, end: fn(&Self, &str)) -> Result<()> {
@@ -483,7 +480,7 @@ where
             return Err("SELF".into());
         }
         let (_, other, _) = self.reach(from, address)?;
-        if other.tab == me.group {
+        if other.seat.is_root(&other.tab) {
             return Err("ROOT".into());
         }
         Ok(other.tab)
@@ -587,21 +584,43 @@ fn a_peers_context_shows_its_share_and_is_flagged_from_seventy() {
     assert_eq!(context_text(1, 0), None);
 }
 
-/// The roster's peers, a line each as `xhana peers` lists them, under its head; none with no peers.
-fn peers_note(roster: &Roster) -> Option<String> {
-    let line = |p: &Peer| {
+/// What a letter's sender reads: how many wait in the seat's queue now, its own included.
+fn queued(count: usize) -> String {
+    format!("queued: {count}")
+}
+
+impl Roster {
+    /// What `xhana peers` prints: the caller's own seat, then its peers a line each.
+    pub fn text(&self) -> String {
+        format!("address: {}\nrole: {}\npeers:\n{}", self.address, self.role, self.peer_lines())
+    }
+
+    fn peer_lines(&self) -> String {
+        self.peers.iter().map(Peer::line).collect::<Vec<_>>().join("\n")
+    }
+}
+
+impl Peer {
+    /// One line, each field named, the ones it has not said left out.
+    fn line(&self) -> String {
         let given = |key: &str, value: &Option<String>| value.as_ref().map(|v| format!(", {key}: {v}")).unwrap_or_default();
-        format!("- address: {}, role: {}{}{}, state: {}, queued: {}{}", p.address, p.role,
-            given("model", &p.model), given("branch", &p.branch), p.state, p.queued, given("context", &p.context))
-    };
-    (!roster.peers.is_empty()).then(|| format!("{PEERS_AFTER_IDLE}:\n{}\n\n", roster.peers.iter().map(line).collect::<Vec<_>>().join("\n")))
+        format!("- address: {}, role: {}{}{}, state: {}, queued: {}{}", self.address, self.role,
+            given("model", &self.model), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
+    }
+}
+
+/// The roster's peers as `xhana peers` lists them, under its head; none with no peers.
+fn peers_note(roster: &Roster) -> Option<String> {
+    (!roster.peers.is_empty()).then(|| format!("{PEERS_AFTER_IDLE}:\n{}\n\n", roster.peer_lines()))
 }
 
 #[test]
-fn a_peers_note_lists_each_peer_as_peers_does() {
+fn peers_and_the_idle_note_list_each_peer_the_same_way() {
     let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
     let roster = Roster { address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
-    assert_eq!(peers_note(&roster).unwrap(), format!("{PEERS_AFTER_IDLE}:\n- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%\n\n"));
+    let line = "- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%";
+    assert_eq!(roster.text(), format!("address: apple\nrole: orchestrator\npeers:\n{line}"));
+    assert_eq!(peers_note(&roster).unwrap(), format!("{PEERS_AFTER_IDLE}:\n{line}\n\n"));
     assert_eq!(peers_note(&Roster { peers: Vec::new(), ..roster }), None);
 }
 

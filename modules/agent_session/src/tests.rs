@@ -942,7 +942,7 @@ async fn a_request_reaches_the_seat_framed_with_who_to_answer() {
     let (script, s) = team(&data).await;
     let w1: &str = &address(&s, "w1").unwrap();
     let w2: &str = &address(&s, "w2").unwrap();
-    assert_eq!(s.request("w1", w2, "check this".into(), vec![]), Ok(1));
+    assert_eq!(s.request("w1", w2, "check this".into(), vec![]), Ok("queued: 1".into()));
     until("delivered", || s.read("w2", ChatCursor::default()).is_some_and(|r| !r.chat.history.turns.is_empty())).await;
     let turn = &s.read("w2", ChatCursor::default()).unwrap().chat.history.turns[0];
     assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: w1.into() } });
@@ -1044,7 +1044,7 @@ async fn the_root_has_a_seat_compact_with_its_agents_own_command() {
     let w2: &str = &address(&s, "w2").unwrap();
     // A worker may not; the root may, on a seat whose agent offers `compact`.
     assert_eq!(s.compact("w1", w2), Err(refused("ROOT_ONLY")));
-    assert_eq!(s.compact("g", w1), Ok(1));
+    assert_eq!(s.compact("g", w1), Ok("queued: 1".into()));
     idle_with_tab(&s, "w1", 1).await;
     // It goes as the agent's command, with no brief or frame before its slash; the brief still
     // goes with the first prompt after it.
@@ -1244,13 +1244,13 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     // Closing takes the tab away and ends the session; never the root or the caller itself.
     assert_eq!(s.close_seat("w1", root), Err(refused("ROOT")));
     assert_eq!(s.close_seat("w1", w1), Err(refused("SELF")));
-    assert_eq!(s.close_seat("w1", &at), Ok(()));
+    assert_eq!(s.close_seat("w1", &at), Ok("closed".into()));
     assert_eq!(*lock(&removed), ["t1", "t2", "t3"]);
     assert!(s.status("t3").is_none());
     // Deleting goes the same way, by the same rules, and deletes its saved session too.
     let next = s.open_seat("w1", ask("worker", "claude/smart")).unwrap();
     assert_eq!(s.delete_seat("w1", root), Err(refused("ROOT")));
-    assert_eq!(s.delete_seat("w1", &next), Ok(()));
+    assert_eq!(s.delete_seat("w1", &next), Ok("deleted".into()));
     assert_eq!(*lock(&removed), ["t1", "t2", "t3", "t4"]);
     assert!(s.status("t4").is_none());
 }

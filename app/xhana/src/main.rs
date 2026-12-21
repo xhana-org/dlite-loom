@@ -17,7 +17,7 @@ fn main() -> ExitCode {
     let host = std::env::var(XHANA_HOST).unwrap_or_else(|_| format!("127.0.0.1:{HOST_PORT}"));
     match web_host::client::call(&host, &session, verb.command, args) {
         Ok(Ok(answer)) => {
-            print!("{}", render(&answer, 0));
+            print!("{}", render(&answer));
             ExitCode::SUCCESS
         }
         Ok(Err(refusal)) => {
@@ -106,32 +106,11 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
         .then_some(Value::Object(args))
 }
 
-/// An answer as indented `key: value` lines; a string as it is, and a list of plain values one to
-/// a line, bare, so each can go straight into the next command.
-fn render(value: &Value, depth: usize) -> String {
-    let pad = "  ".repeat(depth);
-    match value {
-        Value::String(text) => format!("{text}\n"),
-        Value::Object(map) => map.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| match v {
-            Value::Object(_) | Value::Array(_) => format!("{pad}{k}:\n{}", render(v, depth + 1)),
-            _ => format!("{pad}{k}: {}\n", scalar(v)),
-        }).collect(),
-        Value::Array(items) => items.iter().map(|item| match item {
-            Value::Object(map) => {
-                let fields: Vec<String> = map.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| format!("{k}: {}", scalar(v))).collect();
-                format!("{pad}- {}\n", fields.join(", "))
-            }
-            other => format!("{pad}{}\n", scalar(other)),
-        }).collect(),
-        other => format!("{}\n", scalar(other)),
-    }
-}
-
-fn scalar(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
+/// The answer as the host's module wrote it for agents, as it is: a value the next command takes
+/// (an address, an id) stands bare on its line.
+fn render(value: &Value) -> String {
+    let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+    format!("{}\n", text.trim_end())
 }
 
 /// Says why and exits with the code's number: every refusal, the CLI's own or the host's, is said
@@ -214,6 +193,6 @@ mod tests {
     #[test]
     fn a_value_the_next_command_takes_prints_bare() {
         // `create`'s address and `askuser`'s id: one line, nothing around it.
-        assert_eq!(render(&json!("apple"), 0), "apple\n");
+        assert_eq!(render(&json!("apple")), "apple\n");
     }
 }
