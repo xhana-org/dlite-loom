@@ -49,14 +49,14 @@ pub(crate) struct Slots {
 }
 
 /// The documents `n` reads as its own, each once and in order: what is stacked on it, then what its
-/// edges attach; a command list, its command documents; a role, the model preferences of each role
-/// it can open.
+/// edges attach; a command list, its command documents, and a role its own list's documents in its
+/// place; a role, the model preferences of each role it can open.
 pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
     let rules = graph_rules();
     let mut paths: Vec<String> = Vec::new();
     for item in n.stack() {
         match item.as_str() {
-            COMMANDS => paths.push(format!("{}.{COMMANDS}", n.path)),
+            COMMANDS => paths.extend(p.node(&format!("{}.{COMMANDS}", n.path)).into_iter().flat_map(|list| command_docs(&list))),
             // A role's own preferences are listed with every role it can open, itself first.
             MODELS => {}
             path => paths.push(path.to_owned()),
@@ -64,7 +64,7 @@ pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
     }
     paths.extend(p.edges.iter().filter(|e| e.from == n.path && rules.link_of(p, e) == Some(Link::Attach)).map(|e| e.to.clone()));
     match n.of {
-        Of::Commands(ids) => paths.extend(ids.iter().map(|id| Kind::CommandDoc.path(id))),
+        Of::Commands(_) => paths.extend(command_docs(n)),
         Of::Role(_) => paths.extend(wiring::openable(p, &n.path).into_iter().map(|role| format!("{role}.{MODELS}"))),
         _ => {}
     }
@@ -76,6 +76,23 @@ pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
         }
     }
     list
+}
+
+/// The command documents a command list names.
+fn command_docs(list: &Node) -> Vec<String> {
+    match list.of {
+        Of::Commands(ids) => ids.iter().map(|id| Kind::CommandDoc.path(id)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// What a document listed for reading holds, in a line: its description, or for model preferences
+/// whose role they are.
+fn summary(doc: &Node) -> String {
+    match doc.of {
+        Of::Models(_) => fill(&phrases().models, &[("role", doc.path.strip_suffix(&format!(".{MODELS}")).unwrap_or(&doc.path))]),
+        _ => doc.description().baked().to_owned(),
+    }
 }
 
 pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
@@ -107,7 +124,7 @@ pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
         }
     }
     for doc in attached(p, node) {
-        let listed = Listed::of(Entry::Document { path: doc.path.clone(), description: doc.description().baked().to_owned() }, &doc);
+        let listed = Listed::of(Entry::Document { path: doc.path.clone(), description: summary(&doc) }, &doc);
         match doc.kind {
             Kind::Skill | Kind::Docs => slots.references.push(listed),
             Kind::Script => slots.scripts.push(listed),

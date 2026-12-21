@@ -13,6 +13,8 @@ pub(crate) struct Phrases {
     pub(crate) script: String,
     pub(crate) script_action: String,
     pub(crate) thinking: String,
+    /// What a role's model preferences hold, beside the command that reads them.
+    pub(crate) models: String,
     /// How a node delivers what it sends to other agents: files at `{path}` (the folder and the
     /// format's extension, which says all), or inline.
     pub(crate) format_file: String,

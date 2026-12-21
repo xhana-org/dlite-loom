@@ -352,15 +352,16 @@ fn a_role_reads_the_model_preferences_of_every_role_it_can_open() {
     p.validate().unwrap();
     let listed = |path: &str| bake(&p, path).slots.get("models").map(|_| texts(&bake(&p, path), "models")).unwrap_or_default();
     // Which way the edge points does not matter: both roles can open each other, and each can open itself.
-    assert_eq!(listed("roles.lead"), "- `xhana read roles.lead.modelPreferences`\n- `xhana read roles.worker.modelPreferences`");
-    assert_eq!(listed("roles.worker"), "- `xhana read roles.worker.modelPreferences`\n- `xhana read roles.lead.modelPreferences`");
+    let line = |role: &str| format!("- `xhana read {role}.modelPreferences`: The models `{role}` may open on, and when each suits");
+    assert_eq!(listed("roles.lead"), [line("roles.lead"), line("roles.worker")].join("\n"));
+    assert_eq!(listed("roles.worker"), [line("roles.worker"), line("roles.lead")].join("\n"));
     assert_eq!(listed("roles.alone"), "", "a role wired to no one opens only itself, and it prefers no model");
     let models = bake(&p, "roles.lead.modelPreferences");
     assert!(models.text.contains("- `claude/opus`: big work"), "the preferences bake as their own document: {}", models.text);
 }
 
 #[test]
-fn a_command_list_is_read_from_its_role_and_reads_its_command_documents() {
+fn a_role_lists_its_command_documents_and_a_list_previews_them() {
     let p = loom(json!({
         "roles": {
             "lead": {"stack": ["commands"], "commands": ["open", "send"]},
@@ -375,11 +376,12 @@ fn a_command_list_is_read_from_its_role_and_reads_its_command_documents() {
     let looms = memory_looms(|| None, || None, |_, _| {});
     looms.serve("p", &p).unwrap();
     let ids = |role: &str| looms.list("p", role).unwrap();
-    assert_eq!(ids("roles.lead"), ["entry", "roles.lead", "roles.lead.commands", "commands.open", "commands.send"]);
-    assert_eq!(ids("roles.worker"), ["roles.worker", "roles.worker.commands", "commands.send"]);
+    assert_eq!(ids("roles.lead"), ["entry", "roles.lead", "commands.open", "commands.send"]);
+    assert_eq!(ids("roles.worker"), ["roles.worker", "commands.send"]);
     assert_eq!(looms.read("p", "roles.lead", "commands.unused"), Err("UNKNOWN_ID"), "a list on no role is read by no one");
     let lead = bake(&p, "roles.lead");
-    assert_eq!(texts(&lead, "commands"), "- `xhana read roles.lead.commands`", "the role holds the way in to its list");
+    assert_eq!(texts(&lead, "commands"), "- `xhana read commands.open`: How to open\n- `xhana read commands.send`", "the role lists its command documents themselves");
+    assert_eq!(looms.read("p", "roles.lead", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
     let list = bake(&p, "roles.lead.commands");
     assert!(list.text.contains(&format!("## {}\n\n{}\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`",
         slot(AutoSlot::Commands).title, slot(AutoSlot::Commands).description)), "{}", list.text);

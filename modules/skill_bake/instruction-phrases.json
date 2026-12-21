@@ -4,6 +4,7 @@
   "script": "Script: `{path}`",
   "scriptAction": "{name}: `{call}` {notes}",
   "thinking": "Think in {lang}.",
+  "models": "The models `{role}` may open on, and when each suits",
   "formatFile": "`{path}`",
   "formatInline": "inline",
   "formats": {
