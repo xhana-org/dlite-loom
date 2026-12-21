@@ -34,7 +34,7 @@ use entry::History;
 use loom_contract::{
     Account, Agent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, TabPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, head::{HANDOFF, LETTER, READ, UPDATED},
+    BRIEF, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Relay, Saved, valid_external_id};
@@ -834,8 +834,10 @@ where
         if matches!(inner.state, State::Running | State::AwaitingPermission | State::Cancelling) {
             return Err("RUNNING");
         }
+        let turns = loom_policy::store().relay_turns();
+        inner.last_turns(turns).ok_or("TOO_LONG")?;
         inner.stop_worker();
-        let (generation, opening) = inner.switch_to(n, loom_policy::store().relay_turns());
+        let (generation, opening) = inner.switch_to(n, turns);
         drop(inner);
         self.spawn(&shared, generation, opening);
         Ok(())
@@ -858,6 +860,12 @@ where
             return Err("NO_SESSION");
         }
         inner.meta.relay = relay;
+        // Stopped at its limit now: it goes on at once, if what it hands over fits.
+        if relay.is_some_and(|r| inner.limit_switch_due() && inner.last_turns(r.turns).is_none()) {
+            inner.meta.relay = None;
+            inner.save_meta();
+            return Err("TOO_LONG");
+        }
         let Some(now) = inner.limit_switch() else {
             inner.save_meta();
             drop(inner);
@@ -1138,10 +1146,16 @@ impl<H> Inner<H> {
     /// and relay being on here: the one set for that, taken, so a second limit stops it (two
     /// accounts used up do not hand it back and forth).
     fn limit_switch(&mut self) -> Option<Relay> {
-        let limited = matches!(self.error, Some(AgentError::RateLimited { .. })) && self.state == State::Idle;
-        let relay = self.meta.relay.filter(|r| limited && r.account != self.meta.account && loom_policy::store().relay())?;
+        let relay = self.meta.relay.filter(|_| self.limit_switch_due())?;
         self.meta.relay = None;
         Some(relay)
+    }
+
+    /// Whether the relay set for it is due now: its account stopped at its usage limit between
+    /// turns, relay on here, and the relay is to another account.
+    fn limit_switch_due(&self) -> bool {
+        let limited = matches!(self.error, Some(AgentError::RateLimited { .. })) && self.state == State::Idle;
+        limited && self.meta.relay.is_some_and(|r| r.account != self.meta.account) && loom_policy::store().relay()
     }
 
     /// Ends the worker and with it the agent's process.
@@ -1198,30 +1212,33 @@ impl<H> Inner<H> {
         if self.meta.handoff == 0 {
             return String::new();
         }
+        match self.last_turns(self.meta.handoff) {
+            Some((lines, kept, of)) if kept > 0 => format!("{HANDOFF}\n\nLast {kept} of {of} turns:\n{}\n\n", lines.join("\n")),
+            _ => String::new(),
+        }
+    }
+
+    /// The newest whole turns of its conversation, at most `asked`, that fit in [`HANDOFF_LINES`]
+    /// together: their lines, how many, and of how many there are. `None` when the newest alone runs
+    /// past them: never part of a turn, and no conversation to hand over is no relay (`TOO_LONG`).
+    fn last_turns(&self, asked: u32) -> Option<(Vec<String>, usize, usize)> {
         let turns: Vec<&Turn> = self.history.turns.iter().map(|t| &**t)
             .filter(|t| !matches!(t.entries[..], [AgentEntry::NewSession])).collect();
-        // The newest turns asked for, whole, as long as they fit in HANDOFF_LINES together.
         let mut kept: Vec<Vec<String>> = Vec::new();
         let mut total = 0;
-        for turn in turns.iter().rev().take(self.meta.handoff as usize) {
+        for turn in turns.iter().rev().take(asked as usize) {
             let mut lines = Vec::new();
             entry::transcript(turn, entry::HANDOFF, &mut lines);
-            // Never part of a turn: one longer than that alone leaves none to hand over.
             if total + lines.len() > HANDOFF_LINES {
                 break;
             }
             total += lines.len();
             kept.push(lines);
         }
-        if turns.is_empty() {
-            return String::new();
+        if kept.is_empty() && !turns.is_empty() && asked > 0 {
+            return None;
         }
-        // The head goes even with no turn that fits: the new session still learns where it is.
-        if kept.is_empty() {
-            return format!("{HANDOFF}\n\n");
-        }
-        let lines: Vec<String> = kept.iter().rev().flatten().cloned().collect();
-        format!("{HANDOFF}\n\nLast {} of {} turns:\n{}\n\n", kept.len(), turns.len(), lines.join("\n"))
+        Some((kept.iter().rev().flatten().cloned().collect(), kept.len(), turns.len()))
     }
 
     /// Once per agent-side session of a seat: the entry its role is come in by (none when no entry
@@ -1497,7 +1514,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             inner.unsend();
         });
         self.changed();
-        self.report_stop();
+        self.report_stop(None);
     }
 
     /// Queues a prompt; it goes out when the ones before it are answered. The user's own prompt
@@ -1528,7 +1545,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
     /// Once per stop (its turn failed, or its agent ended): a usage limit with its reset time is
     /// heard as [`SessionFact::Limited`], and a worker seat tells its group's root at once. A
     /// closed tab tells no one; a root and a seatless session tell no root.
-    fn report_stop(self: &Arc<Self>) {
+    fn report_stop(self: &Arc<Self>, relay_refused: Option<&str>) {
         let (fact, notice) = {
             let mut inner = self.lock();
             if inner.closed || inner.reported {
@@ -1542,6 +1559,11 @@ impl<H: Send + Sync + 'static> Shared<H> {
                 _ => return,
             };
             inner.reported = true;
+            // The relay that did not run, in its refusal's words.
+            let why = match relay_refused.and_then(|code| XHANA_ERRORS.iter().find(|(c, _)| *c == code)) {
+                Some((_, said)) => format!("{why}. {said}"),
+                None => why,
+            };
             let fact = match &inner.error {
                 Some(AgentError::RateLimited { resets_at: Some(at), .. }) => Some(SessionFact::Limited { resets_at: *at }),
                 _ => None,
@@ -1635,7 +1657,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             self.ready.notify_one();
             self.changed();
             if ended {
-                self.report_stop();
+                self.report_stop(None);
             }
             if waiting {
                 (self.hear)(&self.tab, SessionFact::WaitingOnUser);
@@ -1934,22 +1956,26 @@ where
         }
         // At its usage limit, on to the account set for it, the conversation handed over: here, or
         // in a new tab beside this one, left as it stopped. A seat goes on here: its group talks to it.
+        // What it would hand over must fit, or it stops as with no relay, its root told why.
         let goes_on = shared.with(generation, |i| {
             let relay = i.limit_switch()?;
             account_home(&shared.root, &i.meta.agent, relay.account).ok()?;
-            Some((relay, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside))
+            Some(i.last_turns(relay.turns).map(|_| (relay, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside)))
         }).flatten();
         match goes_on {
-            Some((relay, true)) if fork(&runtime, &shared, relay) => continue,
+            Some(Some((relay, true))) if fork(&runtime, &shared, relay) => continue,
             // No room for a new tab: it goes on here all the same.
-            Some((relay, _)) => {
+            Some(Some((relay, _))) => {
                 let switched = shared.with(generation, |i| i.switch_to(relay.account, relay.turns));
                 shared.changed();
                 return switched;
             }
-            None => {}
+            Some(None) => {
+                shared.with(generation, |i| i.save_meta());
+                shared.report_stop(Some("TOO_LONG"));
+            }
+            None => shared.report_stop(None),
         }
-        shared.report_stop();
         if ended != Some(false) {
             return None;
         }

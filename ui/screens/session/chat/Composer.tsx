@@ -277,7 +277,7 @@ export function Composer() {
           <Show when={accounts().length}>
             {/* A turn under way is the account's own work: switching waits until it ends or is stopped. */}
             <CompactDropdown variant="quiet" label="계정" disabled={!ready() || chat.running()} options={accounts()} value={String(status()?.account ?? 0)}
-              pick={value => void switchAccount(chat.tab(), Number(value)).catch(() => postNotice(sessionNotices.accountSwitchFailed()))} />
+              pick={value => void switchAccount(chat.tab(), Number(value)).catch(reason => postNotice(sessionNotices.accountSwitchFailed(reason)))} />
           </Show>
           <Show when={chat.running()}>
             <button aria-label="중단" data-tip="지금 답을 중단 (Esc)" disabled={!can("manage") || status()?.state === "cancelling"}

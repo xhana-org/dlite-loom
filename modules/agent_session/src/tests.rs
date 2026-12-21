@@ -1668,18 +1668,35 @@ fn a_handed_over_conversation_keeps_the_newest_whole_turns_that_fit_in_its_lines
         AgentEntry::User { text: format!("t{id}"), files: vec![], origin: Origin::User },
         AgentEntry::Message { text: vec!["x"; lines].join("\n") },
     ] };
-    let handoff = |turns: Vec<Turn>, asked: u32| {
+    let inner = |turns: Vec<Turn>, asked: u32| {
         let meta: Meta = serde_json::from_value(serde_json::json!({ "agent": "claude", "directory": "/w", "handoff": asked })).unwrap();
-        Inner::<()>::new(meta, History::restore(0, turns), None).handoff()
+        Inner::<()>::new(meta, History::restore(0, turns), None)
     };
+    let handoff = |turns: Vec<Turn>, asked: u32| inner(turns, asked).handoff();
     let head = |text: &str| text.lines().nth(2).unwrap_or_default().to_owned();
     // As many as asked while they fit; a turn that would run over and all before it stay out.
     let text = handoff(vec![turn(0, 10), turn(1, 3000), turn(2, 3000), turn(3, 3000)], 5);
     assert_eq!(head(&text), "Last 2 of 4 turns:");
     assert!(text.contains("> [user] t2\n") && !text.contains("> [user] t1\n"));
     assert_eq!(head(&handoff(vec![turn(0, 10), turn(1, 10), turn(2, 10)], 2)), "Last 2 of 3 turns:");
-    // The newest alone runs over: no turn, never part of one; the head still goes.
-    assert_eq!(handoff(vec![turn(0, 10), turn(1, 9000)], 5), format!("{}\n\n", loom_contract::head::HANDOFF));
+    // The newest alone runs over: never part of a turn, and with none to hand over, no relay.
+    assert!(inner(vec![turn(0, 10), turn(1, 9000)], 5).last_turns(5).is_none());
+    assert!(inner(vec![], 5).last_turns(5).is_some(), "an empty conversation has nothing to hand over, and that is fine");
     assert_eq!(handoff(vec![turn(0, 10), turn(1, HANDOFF_LINES - 1)], 5).trim_end().lines().count(), 3 + HANDOFF_LINES, "a turn of just the lines there are room for fits");
     assert!(handoff(vec![turn(0, 10)], 0).is_empty());
+}
+
+#[tokio::test]
+async fn a_switch_whose_newest_turn_runs_past_the_handoff_lines_is_refused_and_changes_nothing() {
+    let data = folder("account-too-long");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: vec!["line"; HANDOFF_LINES + 1].join("\n"), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    let connects = script.log().iter().filter(|l| l.starts_with("connect")).count();
+    assert_eq!(s.switch_account("tab", 1), Err("TOO_LONG"));
+    assert_eq!(s.status("tab").unwrap().account, 0);
+    assert_eq!(script.log().iter().filter(|l| l.starts_with("connect")).count(), connects, "no new agent session");
 }
