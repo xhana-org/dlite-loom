@@ -58,12 +58,15 @@ pub const AGENTS_XHANA_RULE: &str = "agents.xhanaRule";
 /// The account each agent's new sessions sign in with, by agent key: its number (`1` for
 /// `claude:1`). Missing, empty or not a number: the agent's own.
 pub const AGENTS_ACCOUNT: &str = "agents.account";
-/// The account each agent's new sessions go on with when their account stops at its usage limit,
-/// by agent key: its number (`0` for the agent's own). Missing, empty or not a number: none.
-pub const AGENTS_LIMIT_ACCOUNT: &str = "agents.limitAccount";
-/// Where a session that went on with another account at its usage limit goes on: `same` (its own
-/// tab) or `new` (a new tab beside it, the old one left as it stopped).
-pub const AGENTS_LIMIT_SESSION: &str = "agents.limitSession";
+/// Relay on this computer: a session stopped at its usage limit goes on with another account, and
+/// `xhana relay` sets which. Off: neither happens.
+pub const AGENTS_RELAY: &str = "agents.relay";
+/// The account each agent's new sessions relay to at their usage limit, by agent key: its number
+/// (`0` for the agent's own). Missing, empty or not a number: none.
+pub const AGENTS_RELAY_ACCOUNT: &str = "agents.relayAccount";
+/// Where a relayed session goes on: `same` (its own tab) or `new` (a new tab beside it, the old
+/// one left as it stopped).
+pub const AGENTS_RELAY_SESSION: &str = "agents.relaySession";
 /// Rows every terminal runs at, whatever the window's height.
 pub const TERMINAL_ROWS: &str = "terminal.rows";
 /// Px of the terminal view's text (default 14); the app's text-size step leaves it alone.
@@ -146,8 +149,9 @@ pub const KEYS: &[Key] = &[
     Key { key: AGENTS_RUNTIME, kind: Kind::PerAgent { choices: Runtime::KEYS, default: &[] } },
     Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
     Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
-    Key { key: AGENTS_LIMIT_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
-    Key { key: AGENTS_LIMIT_SESSION, kind: Kind::Choice { choices: &["same", "new"], default: "same" } },
+    Key { key: AGENTS_RELAY, kind: Kind::Toggle { default: false } },
+    Key { key: AGENTS_RELAY_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
+    Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &["same", "new"], default: "same" } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },
     Key { key: TERMINAL_LINE_HEIGHT, kind: Kind::Count { min: 100, max: 250, default: 160 } },
@@ -408,18 +412,24 @@ impl Store {
         accounts.get(agent).and_then(Value::as_str).and_then(|n| n.parse().ok()).unwrap_or(0)
     }
 
-    /// The account number `agent`'s new sessions go on with at their usage limit: the settings'
-    /// `agents.limitAccount`. None when it names none.
-    pub fn limit_account(&self, agent: &str) -> Option<u8> {
+    /// Whether relay is on here ([`AGENTS_RELAY`]).
+    pub fn relay(&self) -> bool {
         let state = self.state.lock().unwrap();
-        let accounts = resolve(find(AGENTS_LIMIT_ACCOUNT).unwrap(), &state.document);
+        toggle(&values(&state.document), AGENTS_RELAY)
+    }
+
+    /// The account number `agent`'s new sessions relay to at their usage limit: the settings'
+    /// `agents.relayAccount`. None when it names none.
+    pub fn relay_account(&self, agent: &str) -> Option<u8> {
+        let state = self.state.lock().unwrap();
+        let accounts = resolve(find(AGENTS_RELAY_ACCOUNT).unwrap(), &state.document);
         accounts.get(agent).and_then(Value::as_str).and_then(|n| n.parse().ok())
     }
 
-    /// Where a session goes on at its usage limit ([`AGENTS_LIMIT_SESSION`]): `same` or `new`.
-    pub fn limit_session(&self) -> &'static str {
+    /// Where a relayed session goes on ([`AGENTS_RELAY_SESSION`]): `same` or `new`.
+    pub fn relay_session(&self) -> &'static str {
         let state = self.state.lock().unwrap();
-        choice(&values(&state.document), AGENTS_LIMIT_SESSION)
+        choice(&values(&state.document), AGENTS_RELAY_SESSION)
     }
 
     pub fn view(&self) -> View {

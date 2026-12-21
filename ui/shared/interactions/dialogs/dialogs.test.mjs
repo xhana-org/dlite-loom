@@ -253,18 +253,18 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   const saved = [];
   const ran = [];
   const rule = { key: "agents.account", kind: "perAgent", default: {} };
-  const limitRule = { key: "agents.limitAccount", kind: "perAgent", default: {} };
+  const limitRule = { key: "agents.relayAccount", kind: "perAgent", default: {} };
   const accounts = {
     agents: [{ key: "claude", name: "Claude", accounts: [{ key: "claude:1", n: 1 }] }, { key: "codex", name: "Codex", accounts: [] }],
     add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), arming: null,
     arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
   };
   const section = (over) => buildSettingsDialog(settings({
-    rules: [rule, limitRule], accounts, values: { "agents.account": { claude: "1" } }, save: (key, value) => saved.push([key, value]), ...over,
+    rules: [rule, limitRule], accounts, values: { "agents.account": { claude: "1" }, "agents.relay": true }, save: (key, value) => saved.push([key, value]), ...over,
   })).sections.find((s) => s.id === "accounts");
   const items = section().items;
   assert.deepEqual(items.map((i) => i.id), [
-    "agents.account.claude", "agents.limitAccount.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
+    "agents.account.claude", "agents.relayAccount.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
     "agents.account.codex", "account-add:codex",
   ], "an agent with one account has nowhere to go on at its limit");
   const [claude] = items;
@@ -277,7 +277,7 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   assert.equal(limit.value, "off", "off until picked");
   limit.pick("0");
   limit.pick("off");
-  assert.deepEqual(saved.slice(1), [["agents.limitAccount", { claude: "0" }], ["agents.limitAccount", { claude: "" }]], "off is the empty word");
+  assert.deepEqual(saved.slice(1), [["agents.relayAccount", { claude: "0" }], ["agents.relayAccount", { claude: "" }]], "off is the empty word");
   assert.equal(items[5].value, "0");
   for (const i of [2, 3, 4]) items[i].run();
   assert.deepEqual(ran, [["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
@@ -289,12 +289,19 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   armed[4].run();
   armed[5].run();
   assert.deepEqual(ran.slice(3), [["remove", "claude:1"], ["arm", null]]);
-  // Where it goes on: after the agents, only while some agent has another account to go on with.
-  const sessionRule = { key: "agents.limitSession", kind: "choice", choices: ["same", "new"], default: "same" };
-  const where = section({ rules: [rule, limitRule, sessionRule], values: { "agents.limitSession": "same" } }).items.at(-1);
-  assert.deepEqual([where.id, where.value, where.options.map((o) => o.label)], ["agents.limitSession", "same", ["같은 창", "새 창"]]);
-  const alone = section({ rules: [rule, sessionRule], accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [] }] } }).items;
-  assert.ok(!alone.some((i) => i.id === "agents.limitSession"));
+  // Relay off: no account to relay to, and where it goes on is not asked.
+  const relayRules = [rule, limitRule,
+    { key: "agents.relay", kind: "toggle", default: false },
+    { key: "agents.relaySession", kind: "choice", choices: ["same", "new"], default: "same" }];
+  const off = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same" } }).items;
+  assert.ok(!off.some((i) => i.id.startsWith("agents.relayAccount") || i.id === "agents.relaySession"));
+  assert.equal(off.at(-1).id, "agents.relay");
+  // On: after the agents, only while some agent has another account to relay to.
+  const on = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same" } }).items;
+  assert.deepEqual(on.slice(-2).map((i) => i.id), ["agents.relay", "agents.relaySession"]);
+  assert.deepEqual(on.at(-1).options.map((o) => o.label), ["같은 창", "새 창"]);
+  const alone = section({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [] }] } }).items;
+  assert.ok(!alone.some((i) => i.id === "agents.relay"));
   assert.equal(section({ rules: [] }), undefined);
 });
 

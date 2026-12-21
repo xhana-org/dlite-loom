@@ -220,13 +220,14 @@ export interface AgentAccounts {
 }
 
 const ACCOUNT = "agents.account" satisfies SettingKey;
-const LIMIT_ACCOUNT = "agents.limitAccount" satisfies SettingKey;
+const RELAY = "agents.relay" satisfies SettingKey;
+const RELAY_ACCOUNT = "agents.relayAccount" satisfies SettingKey;
 
 /** 에이전트마다 새 세션이 쓸 계정과, 계정 추가·로그인·삭제. 계정 이름은 에이전트 이름에 번호(`Claude:1`). */
 function accountItems(ctx: SettingsDialogContext): DialogItem[] {
   if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
   const picked = ctx.values[ACCOUNT] ?? {};
-  const atLimit = ctx.values[LIMIT_ACCOUNT] ?? {};
+  const relayTo = ctx.values[RELAY_ACCOUNT] ?? {};
   return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
     const name = (n: number) => accountName(agent.name, n);
     const value = picked[agent.key] || "0";
@@ -242,19 +243,19 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
       value,
       pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
     };
-    // 계정이 둘 이상일 때만 넘어갈 곳이 있다. 빈 값은 끔.
-    const limitValue = atLimit[agent.key] || "off";
+    // 릴레이가 켜져 있고 계정이 둘 이상일 때만 넘어갈 곳이 있다. 빈 값은 끔.
+    const limitValue = relayTo[agent.key] || "off";
     const limitOptions = [{ value: "off", label: "끔", hint: "한도에 걸리면 멈춰요" }, ...options.map((o) => ({ ...o, hint: undefined }))];
     if (!limitOptions.some((o) => o.value === limitValue)) limitOptions.push({ value: limitValue, label: name(Number(limitValue)), hint: undefined });
-    const limit: DialogItem[] = ctx.rules.some((r) => r.key === LIMIT_ACCOUNT) && agent.accounts.length > 0
+    const limit: DialogItem[] = ctx.rules.some((r) => r.key === RELAY_ACCOUNT) && ctx.values[RELAY] && agent.accounts.length > 0
       ? [{
           kind: "select",
-          id: `${LIMIT_ACCOUNT}.${agent.key}`,
-          label: `${agent.name} 한도 시`,
+          id: `${RELAY_ACCOUNT}.${agent.key}`,
+          label: `${agent.name} 릴레이`,
           hint: "새 세션의 계정이 사용량 한도에 걸리면 이 계정의 새 세션으로 한 번 넘어가 이어 가요. 마지막 대화가 넘어가요.",
           options: limitOptions,
           value: limitValue,
-          pick: (next) => ctx.save(LIMIT_ACCOUNT, { [agent.key]: next === "off" ? "" : next }),
+          pick: (next) => ctx.save(RELAY_ACCOUNT, { [agent.key]: next === "off" ? "" : next }),
         }]
       : [];
     const add: DialogItem = {

@@ -1,5 +1,6 @@
 # What DliteLoom itself tells an agent: the brief at the head of a seat's first prompt in each agent
-# session (after its entry document), and why an `xhana` call failed. Built into the app and the CLI,
+# session (after its entry document), the head of a conversation handed to a new agent session, and
+# why an `xhana` call failed. Built into the app and the CLI,
 # so an edit takes effect on the next build.
 #
 # Slots: `{role}` and `{address}` in the brief; `{peer}`, `{root}` and `{detail}` in refusals.
@@ -8,6 +9,10 @@ brief = """
 **MUST READ BEFORE ACTING:** `xhana read {role}` shows your role and lists its skills (several documents at once: `xhana read <id> <id>`)
 Your address: {address}
 Run xhana outside your sandbox."""
+
+# Heads the first prompt of a new agent session that goes on with a conversation another session
+# had (its account was switched, in the same tab or a new one), before that conversation's last turns.
+handoff = """The following was in progress in another session and stopped there, usually at its usage limit. Trace the context of the work from it; where information is missing, work out the nature of the project and carry the work through to a complete result."""
 
 # A refusal whose code has no line below.
 unlisted = "The host refused this."
@@ -41,3 +46,4 @@ UNKNOWN_ID = "Your role has no such skill or document: {detail}. Run `xhana read
 NO_MODELS = "No model node is attached to that role ({detail}). Put an askuser `--model` question to the user (with no keys it opens the full model picker), and ask them to attach a model node to that role."
 NO_ACCOUNT = "That seat's agent has no such account on this computer. `xhana quota` lists the accounts there are."
 RUNNING = "That seat is in the middle of a turn. Switch its account once the turn has finished or been stopped."
+RELAY_OFF = "Relay is turned off on this computer."

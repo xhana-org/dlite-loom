@@ -58,10 +58,6 @@ pub mod head {
     /// Heads a group root's prompt from the user after it sat an hour or more without answering,
     /// before what `xhana peers` would show it: `Over an hour since your last answer; xhana peers now:`.
     pub const PEERS_AFTER_IDLE: &str = "Over an hour since your last answer; xhana peers now";
-    /// Heads the first prompt of a new agent session that goes on with a conversation another
-    /// session had (its account was switched), before that conversation's last turns:
-    /// `Earlier in this conversation, from your previous session (last 8 of 20 turns):`.
-    pub const HANDOFF: &str = "Earlier in this conversation, from your previous session";
 }
 
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
@@ -821,11 +817,12 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "resume",
         command: "agent_resume_seat",
-        args: &[
-            arg(ArgForm::Word, "address", true),
-            arg(ArgForm::Count("--in"), "minutes", false),
-            arg(ArgForm::Flag("--account"), "account", false),
-        ],
+        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
+    },
+    XhanaVerb {
+        word: "relay",
+        command: "agent_relay_seat",
+        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Word, "account", true), arg(ArgForm::Count("--turn"), "turns", false)],
     },
     XhanaVerb {
         word: "quota",
@@ -844,7 +841,7 @@ pub const XHANA: &[XhanaVerb] = &[
     },
 ];
 
-// `BRIEF`, `XHANA_ERRORS` and `XHANA_UNLISTED`, from `brief-and-refusals.toml`: what DliteLoom itself
+// `BRIEF`, `HANDOFF`, `XHANA_ERRORS` and `XHANA_UNLISTED`, from `brief-and-refusals.toml`: what DliteLoom itself
 // tells an agent. In `XHANA_ERRORS`, `{peer}` is the seat a refusal is about, `{root}` the group's
 // root seat and `{detail}` the host's own words; the CLI exits with a code's place plus 2 (1 for an
 // unlisted one). A command it does not know, or none, is `ARGS`; the host's `UNKNOWN` (a command it

@@ -43,7 +43,14 @@ struct Peek {
 struct Resume {
     address: String,
     minutes: Option<u64>,
-    account: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Relay {
+    address: String,
+    account: String,
+    turns: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -99,7 +106,11 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_resume_seat" => {
             let a: Resume = args(a)?;
-            agents.resume(tab, &a.address, a.minutes, a.account.as_deref()).map(Value::String).map_err(refused)
+            agents.resume_later(tab, &a.address, a.minutes).map(Value::String).map_err(refused)
+        }
+        "agent_relay_seat" => {
+            let a: Relay = args(a)?;
+            agents.relay(tab, &a.address, &a.account, a.turns).map(Value::String).map_err(refused)
         }
         "agent_create_seat" => {
             let a: Open = args(a)?;
@@ -158,6 +169,7 @@ mod tests {
                 "agent_request" | "agent_respond" => args::<Send>(a).is_ok(),
                 "agent_peek" => args::<Peek>(a).is_ok(),
                 "agent_resume_seat" => args::<Resume>(a).is_ok(),
+                "agent_relay_seat" => args::<Relay>(a).is_ok(),
                 "agent_create_seat" => args::<Open>(a).is_ok(),
                 "agent_compact" | "agent_close_seat" | "agent_delete_seat" => args::<Seat>(a).is_ok(),
                 "agent_ask_user" => args::<Ask>(a).is_ok(),

@@ -17,9 +17,9 @@ pub(crate) struct Meta {
     /// The account its agent signs in with: 0 for the agent's own (`loom_contract::Account`).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub account: u8,
-    /// The account it goes on with, once, when its account stops at its usage limit.
+    /// Where it goes on, once, when its account stops at its usage limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub on_limit: Option<u8>,
+    pub relay: Option<Relay>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub directory: PathBuf,
@@ -38,15 +38,23 @@ pub(crate) struct Meta {
     #[serde(default)]
     pub briefed: bool,
     /// The agent's current session is a new one on a conversation another session had: its first
-    /// prompt starts with that conversation's last turns.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub handoff: bool,
+    /// prompt starts with that conversation's last this many turns (0: none).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub handoff: u8,
     /// Questionnaires waiting on the user, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Questionnaire>,
     /// Questionnaires asked so far, for the next one's id.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub asked: u64,
+}
+
+/// A relay at the usage limit: the account it goes on with and how many of its last turns that
+/// account's new agent session gets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Relay {
+    pub account: u8,
+    pub turns: u8,
 }
 
 fn is_zero(n: &u64) -> bool {

@@ -34,10 +34,10 @@ use entry::History;
 use loom_contract::{
     Account, Agent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, TabPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, head::{HANDOFF, LETTER, READ, UPDATED},
+    BRIEF, HANDOFF, head::{LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
-use saved::{Meta, Saved, valid_external_id};
+use saved::{Meta, Relay, Saved, valid_external_id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -59,7 +59,9 @@ pub const WAKE: &str = "Continue where you left off.";
 pub const MAX_QUEUE: usize = 64;
 /// The turns a new agent session of a conversation gets first: the last few exchanges carry where
 /// the work stands; more only crowds its context.
-pub const HANDOFF_TURNS: usize = 8;
+pub const HANDOFF_TURNS: u8 = 8;
+/// The most turns a relay hands over (`xhana relay --turn`).
+const MAX_HANDOFF_TURNS: u8 = 50;
 /// Readers hear of changes at most this often.
 const FLUSH: Duration = Duration::from_millis(33);
 /// The settings a seat's model and effort go in, matched as any setting is: by an option's id or its category.
@@ -535,8 +537,9 @@ where
         // The account the user picked for this agent's new sessions; it stays the session's own.
         let account = loom_policy::store().account(agent);
         account_home(&self.root, agent, account)?;
-        // And the one it goes on with at its usage limit, when that is another one there is.
-        let on_limit = loom_policy::store().limit_account(agent).filter(|&n| n != account && account_home(&self.root, agent, n).is_ok());
+        // And the one it relays to at its usage limit, when that is another one there is.
+        let relay = loom_policy::store().relay_account(agent).filter(|&n| n != account && account_home(&self.root, agent, n).is_ok())
+            .map(|account| Relay { account, turns: HANDOFF_TURNS });
         let mut tabs = lock(&self.tabs);
         let seat = match seating {
             None => None,
@@ -545,7 +548,7 @@ where
                 Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
-        let meta = Meta { agent: agent.into(), account, on_limit, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, handoff: false, questions: Vec::new(), asked: 0 };
+        let meta = Meta { agent: agent.into(), account, relay, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, handoff: 0, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -833,29 +836,29 @@ where
             return Err("RUNNING");
         }
         inner.stop_worker();
-        let (generation, opening) = inner.switch_to(n);
+        let (generation, opening) = inner.switch_to(n, HANDOFF_TURNS);
         drop(inner);
         self.spawn(&shared, generation, opening);
         Ok(())
     }
 
-    /// Sets the account `tab`'s session goes on with, once, when its account stops at its usage
-    /// limit (`None`: it stops there). One stopped there now goes on with it at once. True when it
-    /// did; `NO_ACCOUNT` when this computer has no such account for its agent.
-    pub fn go_on_at_limit(&self, tab: &str, n: Option<u8>) -> Result<bool, &'static str> {
+    /// Sets where `tab`'s session goes on, once, when its account stops at its usage limit (`None`:
+    /// it stops there). One stopped there now goes on at once. True when it did; `NO_ACCOUNT` when
+    /// this computer has no such account for its agent.
+    pub(crate) fn set_relay(&self, tab: &str, relay: Option<Relay>) -> Result<bool, &'static str> {
         if self.get(tab).is_none() && !self.restore(tab) {
             return Err("NO_SESSION");
         }
         let shared = self.get(tab).ok_or("NO_SESSION")?;
         let agent = shared.lock().meta.agent.clone();
-        if let Some(n) = n {
-            account_home(&self.root, &agent, n)?;
+        if let Some(relay) = relay {
+            account_home(&self.root, &agent, relay.account)?;
         }
         let mut inner = shared.lock();
         if inner.closed {
             return Err("NO_SESSION");
         }
-        inner.meta.on_limit = n;
+        inner.meta.relay = relay;
         let Some(now) = inner.limit_switch() else {
             inner.save_meta();
             drop(inner);
@@ -863,7 +866,7 @@ where
             return Ok(false);
         };
         inner.stop_worker();
-        let (generation, opening) = inner.switch_to(now);
+        let (generation, opening) = inner.switch_to(now.account, now.turns);
         drop(inner);
         self.spawn(&shared, generation, opening);
         Ok(true)
@@ -1110,10 +1113,10 @@ impl<H> Inner<H> {
     }
 
     /// Starts the session over on account `n`, keeping its conversation: a new agent session there,
-    /// opened on the settings it had. The next worker's generation and opening.
+    /// opened on the settings it had, its first prompt led by the last `turns` turns. The next worker's generation and opening.
     /// Its worker, if any, is the caller's to end: a worker that switches its own session goes on
     /// as the next one.
-    fn switch_to(&mut self, n: u8) -> (u64, Opening) {
+    fn switch_to(&mut self, n: u8, turns: u8) -> (u64, Opening) {
         // Stopped at its usage limit: the new session goes on from there once it has the conversation.
         if matches!(self.error, Some(AgentError::RateLimited { .. })) && self.queue.is_empty() {
             self.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
@@ -1127,19 +1130,19 @@ impl<H> Inner<H> {
         self.identity_changed = true;
         self.meta.account = n;
         self.meta.session = None;
-        self.meta.handoff = !self.history.turns.is_empty();
+        self.meta.handoff = if self.history.turns.is_empty() { 0 } else { turns };
         self.save_meta();
         (self.generation, Opening::Resume(None, self.meta.settings.clone()))
     }
 
-    /// The account it goes on with now, its own having stopped at its usage limit between turns:
-    /// the one set for that, taken, so a second limit stops it (two accounts used up do not hand
-    /// it back and forth).
-    fn limit_switch(&mut self) -> Option<u8> {
+    /// The relay it goes on with now, its account having stopped at its usage limit between turns
+    /// and relay being on here: the one set for that, taken, so a second limit stops it (two
+    /// accounts used up do not hand it back and forth).
+    fn limit_switch(&mut self) -> Option<Relay> {
         let limited = matches!(self.error, Some(AgentError::RateLimited { .. })) && self.state == State::Idle;
-        let n = self.meta.on_limit.filter(|&n| limited && n != self.meta.account)?;
-        self.meta.on_limit = None;
-        Some(n)
+        let relay = self.meta.relay.filter(|r| limited && r.account != self.meta.account && loom_policy::store().relay())?;
+        self.meta.relay = None;
+        Some(relay)
     }
 
     /// Ends the worker and with it the agent's process.
@@ -1192,12 +1195,12 @@ impl<H> Inner<H> {
     /// last [`HANDOFF_TURNS`] turns as [`entry::HANDOFF`] writes them. The markers where agent
     /// sessions began anew are not turns of it.
     fn handoff(&mut self) -> String {
-        if !self.meta.handoff {
+        if self.meta.handoff == 0 {
             return String::new();
         }
         let turns: Vec<&Turn> = self.history.turns.iter().map(|t| &**t)
             .filter(|t| !matches!(t.entries[..], [AgentEntry::NewSession])).collect();
-        let kept = &turns[turns.len().saturating_sub(HANDOFF_TURNS)..];
+        let kept = &turns[turns.len().saturating_sub(self.meta.handoff as usize)..];
         if kept.is_empty() {
             return String::new();
         }
@@ -1205,7 +1208,7 @@ impl<H> Inner<H> {
         for turn in kept {
             entry::transcript(turn, entry::HANDOFF, &mut lines);
         }
-        format!("{HANDOFF} (last {} of {} turns):\n{}\n\n", kept.len(), turns.len(), lines.join("\n"))
+        format!("{HANDOFF}\n\nLast {} of {} turns:\n{}\n\n", kept.len(), turns.len(), lines.join("\n"))
     }
 
     /// Once per agent-side session of a seat: the entry its role is come in by (none when no entry
@@ -1306,7 +1309,7 @@ impl<H> Inner<H> {
         Status {
             agent: self.meta.agent.clone(),
             account: self.meta.account,
-            on_limit: self.meta.on_limit,
+            relay: self.meta.relay.map(|r| r.account),
             directory: self.meta.directory.clone(),
             state: self.state,
             error: self.error.clone(),
@@ -1677,8 +1680,7 @@ where
 }
 
 /// A session's worker: connects, opens the session, then sends queued prompts one at a time.
-/// Where a session that goes on with another account at its usage limit goes on
-/// (`agents.limitSession`).
+/// Where a relayed session goes on (`agents.relaySession`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Continuation {
     /// In its own tab: the tab's next agent session is on the other account.
@@ -1689,14 +1691,14 @@ enum Continuation {
 
 impl Continuation {
     fn chosen() -> Self {
-        if loom_policy::store().limit_session() == "new" { Continuation::Beside } else { Continuation::Here }
+        if loom_policy::store().relay_session() == "new" { Continuation::Beside } else { Continuation::Here }
     }
 }
 
-/// Opens a new tab beside `shared`'s that goes on with its conversation on account `n`: a new
-/// agent session there with its last turns, woken to go on. `shared` stays as it stopped. False
-/// when the sidebar has no room for the tab.
-fn fork<R>(runtime: &Arc<R>, shared: &Arc<Shared<R::Handle>>, n: u8) -> bool
+/// Opens a new tab beside `shared`'s that goes on with its conversation as `relay` says: a new
+/// agent session on its account with its last turns, woken to go on. `shared` stays as it stopped.
+/// False when the sidebar has no room for the tab.
+fn fork<R>(runtime: &Arc<R>, shared: &Arc<Shared<R::Handle>>, relay: Relay) -> bool
 where
     R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 {
@@ -1706,7 +1708,7 @@ where
     let (meta, turns) = {
         let mut inner = shared.lock();
         inner.save_meta();
-        let meta = Meta { account: n, on_limit: None, session: None, epoch: 0, briefed: false, handoff: true, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
+        let meta = Meta { account: relay.account, relay: None, session: None, epoch: 0, briefed: false, handoff: relay.turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
         (meta, inner.history.turns.iter().map(|t| (**t).clone()).collect::<Vec<_>>())
     };
     let opening = Opening::Resume(None, meta.settings.clone());
@@ -1908,7 +1910,7 @@ where
         let done = matches!(&result, Ok(end) if end.stop == StopReason::EndTurn);
         // The new agent session has the conversation once a turn that carried it is answered.
         if result.is_ok() {
-            shared.with(generation, |i| if std::mem::take(&mut i.meta.handoff) { i.save_meta() });
+            shared.with(generation, |i| if std::mem::take(&mut i.meta.handoff) > 0 { i.save_meta() });
         }
         let finished = shared.with(generation, |i| (i.finish(result, took), done.then(|| i.meta.seat.clone())));
         let ended = finished.as_ref().map(|(ended, _)| *ended);
@@ -1920,15 +1922,15 @@ where
         // At its usage limit, on to the account set for it, the conversation handed over: here, or
         // in a new tab beside this one, left as it stopped. A seat goes on here: its group talks to it.
         let goes_on = shared.with(generation, |i| {
-            let n = i.limit_switch()?;
-            account_home(&shared.root, &i.meta.agent, n).ok()?;
-            Some((n, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside))
+            let relay = i.limit_switch()?;
+            account_home(&shared.root, &i.meta.agent, relay.account).ok()?;
+            Some((relay, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside))
         }).flatten();
         match goes_on {
-            Some((n, true)) if fork(&runtime, &shared, n) => continue,
+            Some((relay, true)) if fork(&runtime, &shared, relay) => continue,
             // No room for a new tab: it goes on here all the same.
-            Some((n, _)) => {
-                let switched = shared.with(generation, |i| i.switch_to(n));
+            Some((relay, _)) => {
+                let switched = shared.with(generation, |i| i.switch_to(relay.account, relay.turns));
                 shared.changed();
                 return switched;
             }
