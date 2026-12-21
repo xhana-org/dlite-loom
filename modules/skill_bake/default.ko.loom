@@ -27,7 +27,7 @@ blocks = [
 position = [0, 184]
 description = { text = "작업을 위임하고 질문에 답변합니다.", en = "Delegates work and answers questions." }
 stack = ["skills.delegate", "skills.manage", "commands"]
-commands = ["open", "request", "respond", "peers", "askuser", "compact", "resume"]
+commands = ["open", "request", "respond", "peers", "peek", "close", "askuser", "compact", "resume"]
 blocks = [
     { title = { text = "역할", en = "Role" }, body = { text = """
 사용자의 요청을 수행하고 방향이 흐트러지지 않도록 최종 결과까지 이끈다.
@@ -235,23 +235,23 @@ blocks = [
 ]
 
 [commands.open]
-description = { text = "xhana로 워커를 여는 방법입니다.", en = "How to open a worker with xhana." }
+description = { text = "역할의 새 워커를 열고 그 주소를 받는다.", en = "Opens a new worker of a role and gives its address." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
 xhana open <role>
   --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
   --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
-새 워커의 주소를 출력한다. 모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
+모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
 """, en = """
 xhana open <role>
   --model: model key `agent/model/effort`, or `agent/model` for a model with no effort (required)
   --branch: work in a worktree of this branch beside the repository; made if missing, from HEAD for a new branch
-Prints the new worker's address. Use only a model key the user gave as the answer to an askuser model question.
+Use only a model key the user gave as the answer to an askuser model question.
 """ } },
 ]
 
 [commands.request]
-description = { text = "xhana로 작업이나 질문을 보내는 방법입니다.", en = "How to send work or a question with xhana." }
+description = { text = "다른 좌석에 작업이나 질문을 보낸다.", en = "Sends work or a question to another seat." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
 xhana request <address> [message | -]
@@ -265,7 +265,7 @@ A spec of 1-3 lines goes as the message itself.
 ]
 
 [commands.respond]
-description = { text = "xhana로 질문에 답하거나 보고를 보내는 방법입니다.", en = "How to answer a question or send a report with xhana." }
+description = { text = "받은 요청에 답하거나 결과를 보고한다.", en = "Answers a request or reports a result." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
 xhana respond <address> [message | -]
@@ -279,33 +279,41 @@ xhana respond <address> [message | -]
 ]
 
 [commands.peers]
-description = { text = "xhana로 워커 목록을 보고, 작업 내용을 읽고, 워커를 정리하는 방법입니다.", en = "How to see, read and close workers with xhana." }
+description = { text = "워커 목록과 각자의 상태를 본다.", en = "Lists the workers and how each is doing." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
 xhana peers
-워커 목록과 상태를 보여준다. `idle N min`은 마지막 답 이후 지난 시간이다.
-
-xhana peek <address>
-  -n: 보여줄 줄 수
-워커가 최근에 한 일을 보여준다.
-
-xhana close <address>
-워커를 정리한다.
+`idle N min`은 마지막 답 이후 지난 시간이다.
 """, en = """
 xhana peers
-Lists workers and their state; `idle N min` is the time since their last answer.
+`idle N min` is the time since the worker's last answer.
+""" } },
+]
 
+[commands.peek]
+description = { text = "워커가 최근에 한 일을 본다.", en = "Shows what a worker did lately." }
+blocks = [
+    { title = { text = "사용법", en = "Usage" }, body = { text = """
+xhana peek <address>
+  -n: 보여줄 줄 수
+""", en = """
 xhana peek <address>
   -n: lines to show
-Shows what the worker did lately.
+""" } },
+]
 
+[commands.close]
+description = { text = "다 쓴 워커를 정리한다.", en = "Closes a worker that is done." }
+blocks = [
+    { title = { text = "사용법", en = "Usage" }, body = { text = """
 xhana close <address>
-Closes the worker.
+""", en = """
+xhana close <address>
 """ } },
 ]
 
 [commands.askuser]
-description = { text = "xhana로 사용자에게 결정을 묻는 방법입니다.", en = "How to put a decision to the user with xhana." }
+description = { text = "사용자만 정할 수 있는 결정을 묻는다.", en = "Puts a decision only the user can make to them." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
 xhana askuser [json | -]
