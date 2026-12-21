@@ -31,10 +31,18 @@ pub struct Accounts {
     pub login: &'static [&'static str],
 }
 
-/// Claude Code keeps everything of a sign-in under `CLAUDE_CONFIG_DIR`; started there with none, it
+/// Claude Code keeps everything of a sign-in under its account folder; started there with none, it
 /// asks to sign in.
-const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: "CLAUDE_CONFIG_DIR", login: &["claude"] };
-const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["codex", "login"] };
+const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: folder_of(Agent::Claude), login: &["claude"] };
+const CODEX_ACCOUNTS: Accounts = Accounts { folder: folder_of(Agent::Codex), login: &["codex", "login"] };
+
+/// The account folder variable of an agent that has one ([`Agent::account_folder`]).
+const fn folder_of(agent: Agent) -> &'static str {
+    match agent.account_folder() {
+        Some(var) => var,
+        None => panic!("an agent with one sign-in has no account folder"),
+    }
+}
 
 impl Adapter {
     /// The command line this computer starts: the adapter's, wrapped as `runtime` starts it.

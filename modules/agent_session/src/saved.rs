@@ -17,7 +17,8 @@ pub(crate) struct Meta {
     /// The account its agent signs in with: 0 for the agent's own (`loom_contract::Account`).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub account: u8,
-    /// Where it goes on, once, when its account stops at its usage limit.
+    /// Where it goes on when its account stops at its usage limit, as its group's root set it.
+    /// None: as the settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<Relay>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -49,12 +50,19 @@ pub(crate) struct Meta {
     pub asked: u64,
 }
 
-/// A relay at the usage limit: the account it goes on with and how many of its last turns that
-/// account's new agent session gets.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+/// A relay at the usage limit as set for one session: the account it goes on with (None: none)
+/// and how many of its last turns that account's new agent session gets (None: the settings').
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Relay {
-    pub account: u8,
-    pub turns: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u32>,
+}
+
+impl Relay {
+    /// No relay: what `off` sets, and what a relay leaves, so a second limit stops it.
+    pub const OFF: Relay = Relay { account: None, turns: None };
 }
 
 fn is_zero(n: &u64) -> bool {

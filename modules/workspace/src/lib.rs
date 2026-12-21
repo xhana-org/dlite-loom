@@ -182,7 +182,11 @@ impl Layout {
         let at = w.tabs.iter().rposition(|t| t.id == after || t.parent.as_deref() == Some(after))? + 1;
         let next = w.tabs.iter().find(|t| t.id == after)?;
         let parent = next.parent.clone();
-        let stem = next.name.clone();
+        // `name 2` beside `name 2` is `name 3`, not `name 2 2`.
+        let stem = match next.name.rsplit_once(' ') {
+            Some((stem, n)) if !stem.is_empty() && n.parse::<u32>().is_ok() => stem.to_owned(),
+            _ => next.name.clone(),
+        };
         let name = (2..).map(|n| tidy_name(&format!("{stem} {n}"), String::new)).find(|n| !w.tabs.iter().any(|t| &t.name == n))?;
         w.tabs.insert(at, Tab { kind: TabKind::Agent, parent, folded: false, id: id.to_owned(), name });
         Some(())
@@ -435,8 +439,11 @@ mod tests {
         let ids: Vec<String> = saved.lock().unwrap().workspaces[0].tabs.iter().map(|t| t.id.clone()).collect();
         let at = |id: &str| ids.iter().position(|t| t == id).unwrap();
         assert_eq!(at(&next), at(&worker) + 1);
-        let name = saved.lock().unwrap().workspaces[0].tabs[0].name.clone();
-        assert_eq!(named(&next), Some((format!("{name} 2"), None)));
+        // The starter tab is `에이전트 1`: its number gives way to the next free one.
+        assert_eq!(saved.lock().unwrap().workspaces[0].tabs[0].name, "에이전트 1");
+        assert_eq!(named(&next), Some(("에이전트 2".into(), None)));
+        let again = seats.beside(&next).unwrap();
+        assert_eq!(named(&again), Some(("에이전트 3".into(), None)), "not `에이전트 2 2`");
         assert_eq!(seats.beside("nowhere"), Err("FULL"));
     }
 }

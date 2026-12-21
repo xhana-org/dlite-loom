@@ -67,6 +67,9 @@ pub const AGENTS_RELAY_ACCOUNT: &str = "agents.relayAccount";
 /// Where a relayed session goes on: `same` (its own tab) or `new` (a new tab beside it, the old
 /// one left as it stopped).
 pub const AGENTS_RELAY_SESSION: &str = "agents.relaySession";
+/// The words of [`AGENTS_RELAY_SESSION`].
+pub const RELAY_SAME: &str = "same";
+pub const RELAY_NEW: &str = "new";
 /// How many of its last turns a session handed to another account gets, unless `xhana relay
 /// --turn` says otherwise.
 pub const AGENTS_RELAY_TURNS: &str = "agents.relayTurns";
@@ -154,7 +157,7 @@ pub const KEYS: &[Key] = &[
     Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_RELAY, kind: Kind::Toggle { default: false } },
     Key { key: AGENTS_RELAY_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
-    Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &["same", "new"], default: "same" } },
+    Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &[RELAY_SAME, RELAY_NEW], default: RELAY_SAME } },
     Key { key: AGENTS_RELAY_TURNS, kind: Kind::Count { min: 1, max: 100, default: 5 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
     Key { key: TERMINAL_FONT_SIZE, kind: Kind::Count { min: 10, max: 32, default: 14 } },

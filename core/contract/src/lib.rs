@@ -60,7 +60,7 @@ pub mod head {
     pub const PEERS_AFTER_IDLE: &str = "Over an hour since your last answer; xhana peers now";
     /// Heads the first prompt of a new agent session that goes on with a conversation another
     /// session had (its account was switched, in the same tab or a new one), before that
-    /// conversation's last turns (`Last 8 of 20 turns:`).
+    /// conversation's last turns (`Last 5 of 20 turns:`).
     pub const HANDOFF: &str = "The following was in progress in another session and stopped there, usually at its usage limit. Trace the context of the work from it; where information is missing, work out the nature of the project and carry the work through to a complete result.";
 }
 
@@ -125,6 +125,16 @@ impl Agent {
 
     pub fn from_key(key: &str) -> Option<Agent> {
         Agent::ALL.into_iter().find(|agent| agent.key() == key)
+    }
+
+    /// The environment variable its CLI reads the folder of its sign-in, settings and sessions
+    /// from: what an account of it points at. None for one with a single sign-in on a computer.
+    pub const fn account_folder(self) -> Option<&'static str> {
+        match self {
+            Agent::Claude => Some("CLAUDE_CONFIG_DIR"),
+            Agent::Codex => Some("CODEX_HOME"),
+            Agent::Antigravity => None,
+        }
     }
 }
 

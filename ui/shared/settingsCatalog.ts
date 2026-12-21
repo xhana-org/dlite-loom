@@ -55,7 +55,7 @@ export const SPECS = {
   "agents.account": { kind: "perAgent", label: "에이전트 계정", hint: "새 세션이 로그인할 계정" },
   "agents.relay": { kind: "toggle", label: "릴레이", hint: "사용량 한도에 걸린 세션을 다른 계정으로 넘겨 이어 가요. 꺼져 있으면 넘기지 않고, 에이전트의 xhana relay도 거절돼요" },
   "agents.relaySession": { kind: "choice", label: "릴레이 이어 가는 곳", choices: ["같은 창", "새 창"], hint: "지금 창에서 이어 갈지, 새 창을 열어 이어 갈지(지금 창은 멈춘 그대로 남아요). 좌석은 늘 같은 창", when: "agents.relay" },
-  "agents.relayTurns": { kind: "count", label: "넘겨줄 턴 수", hint: "다른 계정의 새 세션이 받는 마지막 턴 수. 다 합쳐 8000줄을 넘지 않게 오래된 턴부터 빠져요", unit: "턴", when: "agents.relay" },
+  "agents.relayTurns": { kind: "count", label: "넘겨줄 턴 수", hint: "다른 계정의 새 세션이 받는 마지막 턴 수. 다 합쳐 넘겨줄 수 있는 줄 수를 넘으면 오래된 턴부터 빠져요", unit: "턴", when: "agents.relay" },
   "agents.relayAccount": { kind: "perAgent", label: "릴레이 계정", hint: "새 세션의 계정이 사용량 한도에 걸리면 한 번 넘어가 이어 갈 계정" },
   "terminal.rows": { kind: "count", label: "터미널 높이", unit: "줄", hint: "백그라운드 터미널 사이즈 고정 높이" },
   "terminal.fontSize": { kind: "count", label: "터미널 글자 크기", unit: "px", hint: "터미널 화면의 글자 크기" },

@@ -434,9 +434,8 @@ where
         }
         // Any number: what fits in `HANDOFF_LINES` is handed over.
         let turns = match turns {
-            None => loom_policy::store().relay_turns(),
             Some(0) => return Err("ARGS".into()),
-            Some(n) => n.min(u32::MAX as u64) as u32,
+            turns => turns.map(|n| n.min(u32::MAX as u64) as u32),
         };
         let account = account.trim();
         let relay = if account == OFF {
@@ -445,16 +444,20 @@ where
             let account = loom_contract::Account::from_key(account).ok_or("NO_ACCOUNT")?;
             let agent = self.status(&other.tab).map(|s| s.agent.clone())
                 .or_else(|| Saved::new(self.dir(&other.tab)).read_meta().map(|m| m.agent)).ok_or("ENDED")?;
-            if agent != account.agent.key() {
+            if agent != account.agent.key() || crate::account_home(&self.root, &agent, account.n).is_err() {
                 return Err("NO_ACCOUNT".into());
             }
-            Some((account, crate::Relay { account: account.n, turns }))
+            Some(account)
         };
-        let now = self.set_relay(&other.tab, relay.map(|(_, r)| r)).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        let set = crate::Relay { account: relay.map(|a| a.n), turns };
+        let now = self.set_relay(&other.tab, set).map_err(|code| match code {
+            "NO_SESSION" => Refusal::from("ENDED"),
+            code => Refusal { detail: crate::refusal_detail(code), ..Refusal::from(code) },
+        })?;
         Ok(match relay {
             None => OFF.to_owned(),
-            Some((account, _)) if now => account.to_string(),
-            Some((account, _)) => format!("{account} at its limit"),
+            Some(account) if now => account.to_string(),
+            Some(account) => format!("{account} at its limit"),
         })
     }
 

@@ -1621,7 +1621,18 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert!(woken.contains("\n\nLast 2 of "), "{woken}");
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
     assert_eq!(s.relay("g", w1, "off", None), Ok("off".into()));
-    assert_eq!(s.status("w1").unwrap().relay, None);
+    until("off", || s.status("w1").is_some_and(|st| st.relay.is_none())).await;
+
+    // Its account taken away meanwhile: at its limit it stops, and its root hears why.
+    assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
+    AppData(data.clone()).remove_account(Account { agent: Agent::Claude, n: 1 }).unwrap();
+    let before = logged(&script, "[xhana notice]").len();
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("notice", || logged(&script, "[xhana notice]").len() > before).await;
+    let notice = logged(&script, "[xhana notice]").pop().unwrap();
+    let said = loom_contract::XHANA_ERRORS.iter().find(|(c, _)| *c == "NO_ACCOUNT").unwrap().1;
+    assert!(notice.contains(said), "{notice}");
+    assert_eq!(s.status("w1").unwrap().account, 0);
 }
 
 #[tokio::test]
@@ -1638,7 +1649,7 @@ async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
     until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
     let session = s.status("tab").unwrap();
 
-    assert!(fork(&s.runtime, &s.get("tab").unwrap(), Relay { account: 1, turns: 5 }));
+    assert!(fork(&s.runtime, &s.get("tab").unwrap(), 1, 5));
     // The new tab: a new agent session on the other account, on the same settings, given the
     // conversation and woken to go on.
     until("gone on beside", || s.status("tab-next").is_some_and(|st| st.state == State::Idle && st.error.is_none() && st.metrics.answered_ms.is_some())).await;
