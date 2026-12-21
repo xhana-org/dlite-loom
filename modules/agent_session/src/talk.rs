@@ -257,14 +257,19 @@ where
         Ok(Roster { address: me.address, role: me.role, peers })
     }
 
-    /// What the caller's role reads: the list, or the document `id` names.
-    pub fn read_doc(&self, from: &str, id: Option<&str>) -> Result<Value> {
+    /// What the caller's role reads: the list, or the documents `ids` name, one after another. One
+    /// it cannot read refuses them all, naming it.
+    pub fn read_doc(&self, from: &str, ids: &[String]) -> Result<Value> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         let loom = self.loom()?;
-        Ok(match id.map(str::trim).filter(|id| !id.is_empty()) {
-            Some(id) => Value::String(loom.read(&me.preset, &me.role, id)?),
-            None => serde_json::to_value(loom.list(&me.preset, &me.role)?).map_err(|_| "UNAVAILABLE")?,
-        })
+        let ids: Vec<&str> = ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).collect();
+        if ids.is_empty() {
+            return Ok(serde_json::to_value(loom.list(&me.preset, &me.role)?).map_err(|_| "UNAVAILABLE")?);
+        }
+        let texts = ids.iter()
+            .map(|id| loom.read(&me.preset, &me.role, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Value::String(texts.join("\n")))
     }
 
     /// The roles a new chat can take a seat as in loom `preset`, by its save that passed: what a seat

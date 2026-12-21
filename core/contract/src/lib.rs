@@ -675,6 +675,8 @@ pub enum ArgForm {
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
     Message,
+    /// The words left, into a list; none, none at all.
+    Words,
 }
 
 /// One argument: how it is written, the key the host reads it under, whether it must be given.
@@ -713,9 +715,9 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "read",
         command: "agent_read",
-        args: &[arg(ArgForm::Word, "id", false)],
-        usage: "xhana read [ID]",
-        summary: "The skills and documents your role uses: their list, or the one ID names.",
+        args: &[arg(ArgForm::Words, "ids", false)],
+        usage: "xhana read [ID...]",
+        summary: "The skills and documents your role uses: their list, or the ones the IDs name, one after another.",
     },
     XhanaVerb {
         word: "peers",
@@ -813,7 +815,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("NO_GIT", "Git could not be run there."),
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
-    ("UNKNOWN_ID", "Your role has no such skill or document. Run `xhana read` for the list."),
+    ("UNKNOWN_ID", "Your role has no such skill or document: {detail}. Run `xhana read` for the list."),
 ];
 
 #[cfg(test)]

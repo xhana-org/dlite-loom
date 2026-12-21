@@ -62,7 +62,8 @@ struct Ask {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Read {
-    id: Option<String>,
+    #[serde(default)]
+    ids: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -81,7 +82,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
     let Principal::Agent { tab } = caller else { return Err(code("NO_SEAT")) };
     let agents = &core.agents;
     match name {
-        "agent_read" => agents.read_doc(tab, args::<Read>(a)?.id.as_deref()).map_err(refused),
+        "agent_read" => agents.read_doc(tab, &args::<Read>(a)?.ids).map_err(refused),
         "agent_peers" => agents.peers(tab).map(|roster| json!(roster)).map_err(refused),
         "agent_request" => {
             let a: Send = args(a)?;
@@ -130,7 +131,7 @@ mod tests {
         verb.args.iter().map(|arg| {
             let value = match arg.form {
                 ArgForm::Count(_) => json!(3),
-                ArgForm::Many(_) => json!(["a.txt"]),
+                ArgForm::Many(_) | ArgForm::Words => json!(["a.txt"]),
                 ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message => json!("x"),
             };
             (arg.key.to_owned(), value)
