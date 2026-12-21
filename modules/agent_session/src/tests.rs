@@ -1335,7 +1335,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
 async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     let data = folder("ask-user");
     let (script, s) = team(&data).await;
-    let json = r#"{"title":"Before merging","steps":[{"kind":"choice","question":"Which branch?","direction":"not main this week","suggestions":[{"label":"release/1.2","detail":"being stabilised"},{"label":"main"}]},{"kind":"choice","question":"Write the migration note too?"}]}"#;
+    let json = r#"{"title":"Before merging","steps":[{"kind":"choice","question":"Which branch?","direction":"not main this week","pick":" release/1.2","suggestions":[{"label":"release/1.2","detail":"being stabilised"},{"label":"main"}]},{"kind":"choice","question":"Write the migration note too?"}]}"#;
     // Seats only, and only what the schema allows.
     assert_eq!(s.ask_user("solo", json), Err(refused("NO_SEAT")));
     assert_eq!(s.ask_user("w1", r#"{"steps":[]}"#), Err(refused("ARGS")));
@@ -1343,6 +1343,9 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(s.ask_user("w1", r#"{"steps":[{"question":"no kind"}]}"#), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", r#"{"id":"q7","steps":[{"kind":"choice","question":"x"}]}"#), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", "title: not json"), Err(refused("ARGS")));
+    // A choice's pick is one of its own suggestions.
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"kind":"choice","question":"x","pick":"c","suggestions":[{"label":"a"}]}]}"#), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", r#"{"steps":[{"kind":"choice","question":"x","pick":"a"}]}"#), Err(refused("ARGS")));
     let many = format!(r#"{{"steps":[{}]}}"#, vec![r#"{"kind":"choice","question":"q"}"#; crate::ask::MAX_STEPS + 1].join(","));
     assert_eq!(s.ask_user("w1", &many), Err(refused("ARGS")));
 
@@ -1353,8 +1356,9 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     until("shown", || s.status("w1").is_some_and(|st| st.questions.len() == 2)).await;
     let shown = &s.status("w1").unwrap().questions[0];
     assert_eq!(shown.title.as_deref(), Some("Before merging"));
-    let Step::Choice { suggestions, .. } = &shown.steps[0] else { panic!("{shown:?}") };
+    let Step::Choice { pick, suggestions, .. } = &shown.steps[0] else { panic!("{shown:?}") };
     assert_eq!(suggestions[0], Suggestion { label: "release/1.2".into(), detail: Some("being stabilised".into()) });
+    assert_eq!(pick.as_deref(), Some("release/1.2"));
 
     // Answers must match the steps; the right ones go to the agent framed with the question.
     assert_eq!(s.answer_questions("w1", "q1", Some(vec!["main".into()])), Err("ARGS"));

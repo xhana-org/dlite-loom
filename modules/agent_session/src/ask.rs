@@ -1,9 +1,9 @@
-//! Questions a seat's agent puts to the user (`xhana askuser`): a questionnaire in steps, each a
-//! question with the way the agent leans and choices it suggests. It is kept with the session
-//! until the user answers or declines it; the answer goes back as a letter that starts the
-//! agent's next turn. The agent never waits on it. A step may instead ask which model a role
-//! opens on: the user picks from every model the agents offer, with the role's checked models
-//! and the agent's recommendation marked, and the answer is one model key.
+//! Questions a seat's agent puts to the user (`xhana askuser`): a questionnaire in steps. Every step
+//! is a question, why the agent leans the way it does (`direction`) and the answer it would choose
+//! (`pick`), which the user starts on; its kind says what it answers with: choices the agent
+//! suggests, or every model the agents offer for a role, its checked models marked. It is kept with
+//! the session until the user answers or declines it; the answer goes back as a letter that starts
+//! the agent's next turn. The agent never waits on it.
 
 use crate::entry::Origin;
 use crate::talk::Refusal;
@@ -37,29 +37,31 @@ pub struct Questionnaire {
     pub steps: Vec<Step>,
 }
 
-/// One step, by its kind: what it asks and how the user answers it. Every step has a question and
-/// may say why it asks and which way the agent leans (`direction`).
+/// One step, by its kind. Every kind has the same three: the question, why the agent leans
+/// (`direction`) and the answer it would choose (`pick`); the kind adds what the user answers from.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
-    /// Answers it offers; the user may always write their own instead.
+    /// Answers it offers; the user may always write their own instead. `pick` is one of their labels.
     Choice {
         question: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         direction: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pick: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         suggestions: Vec<Suggestion>,
     },
     /// The model a role opens on: the user picks from every model the agents offer, and the
-    /// answer is one model key. `pick` is the key the agent recommends; `checked` are the
-    /// models checked for the role in its preset's wiring, filled by the session.
+    /// answer is one model key; `pick` is a model key. `checked` are the models checked for the
+    /// role in its preset's wiring, filled by the session.
     Model {
         question: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         direction: Option<String>,
-        role: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pick: Option<String>,
+        role: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         checked: Vec<RoleModel<String>>,
     },
@@ -104,15 +106,17 @@ pub(crate) fn read(text: &str) -> Option<(Option<String>, Vec<Step>)> {
         && fit_opt(&mut title, TITLE)
         && (1..=MAX_STEPS).contains(&steps.len())
         && steps.iter_mut().all(|step| match step {
-            Step::Choice { question, direction, suggestions } => {
+            Step::Choice { question, direction, pick, suggestions } => {
                 fit(question, QUESTION)
                     && fit_opt(direction, QUESTION)
+                    && fit_opt(pick, LABEL)
                     && suggestions.len() <= MAX_SUGGESTIONS
                     && suggestions.iter_mut().all(|c| fit(&mut c.label, LABEL) && fit_opt(&mut c.detail, DETAIL))
+                    && pick.as_ref().is_none_or(|p| suggestions.iter().any(|c| &c.label == p))
             }
-            Step::Model { question, direction, role, pick, checked } => {
+            Step::Model { question, direction, pick, role, checked } => {
                 checked.is_empty()
-                    && fit(question, QUESTION) && fit_opt(direction, QUESTION) && fit(role, LABEL) && fit_opt(pick, LABEL)
+                    && fit(question, QUESTION) && fit_opt(direction, QUESTION) && fit_opt(pick, LABEL) && fit(role, LABEL)
             }
         });
     ok.then_some((title, steps))

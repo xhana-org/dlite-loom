@@ -27,10 +27,10 @@ type Answering<S> = {
   next: () => void;
 };
 
-/** Each kind of step: the answer it starts with, and its answer area. A new kind is one row here. */
-const KINDS: { [K in Kind]: { start: (s: StepOf<K>) => string; Answer: (p: Answering<StepOf<K>>) => JSX.Element } } = {
-  choice: { start: () => "", Answer: ChoiceAnswer },
-  model: { start: s => s.pick ?? "", Answer: ModelAnswer },
+/** Each kind of step's answer area; every step starts on the agent's pick. A new kind is one row here. */
+const KINDS: { [K in Kind]: (p: Answering<StepOf<K>>) => JSX.Element } = {
+  choice: ChoiceAnswer,
+  model: ModelAnswer,
 };
 
 function kindOf<K extends Kind>(s: StepOf<K>) {
@@ -55,7 +55,7 @@ export function QuestionSheet() {
     if (key === undefined) return;
     setStep(() => 0);
     const all = asked()?.steps ?? [];
-    setAnswers(() => all.map(s => kindOf(s).start(s as never)));
+    setAnswers(() => all.map(s => s.pick ?? ""));
     setWriting(() => all.map(() => false));
     if (all.some(s => s.kind === "model")) void ensureRegistry();
     setSending(() => false);
@@ -121,7 +121,7 @@ export function QuestionSheet() {
       <Show when={current() && `${waiting()?.tab}:${asked()?.id}:${step()}`} keyed>{_ => <>
         <p class={css.question}>{current()?.question}</p>
         <Show when={current()?.direction}><p class={css.direction}>{current()?.direction}</p></Show>
-        {kindOf(current()!).Answer({
+        {kindOf(current()!)({
           get step() { return current() as never; },
           get answer() { return answers()[step()] ?? ""; },
           set: answer => setAnswers(list => set(list, step(), answer)),
@@ -153,6 +153,7 @@ function ChoiceAnswer(p: Answering<StepOf<"choice">>) {
         onClick={() => pick(suggestion.label)} onDblClick={() => { pick(suggestion.label); p.next(); }}>
         <span>{suggestion.label}</span>
         <Show when={suggestion.detail}><small>{suggestion.detail}</small></Show>
+        <Show when={suggestion.label === p.step.pick}><small>추천</small></Show>
         <Show when={on()}><Check aria-hidden="true"/></Show>
       </button>;
     }}

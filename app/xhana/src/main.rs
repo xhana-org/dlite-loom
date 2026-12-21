@@ -44,12 +44,17 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
             text.push(word.clone());
             continue;
         }
-        let flagged = verb.args.iter().find(|a| matches!(a.form, ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) if f == word));
+        let flagged = verb.args.iter().find(|a| matches!(a.form,
+            ArgForm::Flag(f) | ArgForm::Many(f) | ArgForm::Count(f) | ArgForm::MessageFile(f) if f == word));
         if let Some(arg) = flagged {
             let value = rest.next()?;
             match arg.form {
                 ArgForm::Many(_) => args.entry(arg.key).or_insert_with(|| Value::Array(Vec::new())).as_array_mut()?.push(value.clone().into()),
                 ArgForm::Count(_) => { args.insert(arg.key.into(), value.parse::<u64>().ok()?.into()); }
+                ArgForm::MessageFile(_) => {
+                    let text = std::fs::read_to_string(value).ok()?;
+                    args.insert(arg.key.into(), text.trim_start_matches('\u{feff}').into());
+                }
                 _ => { args.insert(arg.key.into(), value.clone().into()); }
             }
         } else if let Some(arg) = positional.next() {
@@ -63,16 +68,20 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
     if let Some(arg) = rest_form.filter(|a| a.form == ArgForm::Words) {
         args.extend(message.map(|words| (arg.key.to_owned(), words.into())));
     } else if let Some(arg) = rest_form {
+        // A message from its file stands alone: given words beside it are a second message.
+        let from_file = args.contains_key(arg.key);
         let text = match message {
+            Some(_) if from_file => return None,
+            None if from_file => None,
             Some(words) if words == ["-"] => {
                 let mut text = String::new();
                 stdin.read_to_string(&mut text).ok()?;
-                text
+                Some(text)
             }
-            Some(words) => words.join(" "),
-            None => String::new(),
+            Some(words) => Some(words.join(" ")),
+            None => Some(String::new()),
         };
-        args.insert(arg.key.into(), text.into());
+        args.extend(text.map(|text| (arg.key.to_owned(), text.into())));
     }
     verb.args.iter().filter(|a| a.required).all(|a| args.get(a.key).is_some_and(|v| v.as_str().is_none_or(|s| !s.trim().is_empty())))
         .then_some(Value::Object(args))
@@ -153,6 +162,24 @@ mod tests {
         assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
         assert_eq!(parse(verb("read"), &[], &mut stdin), Some(json!({})));
         assert_eq!(parse(verb("read"), &words("roles.worker skills.ask"), &mut stdin), Some(json!({"ids": ["roles.worker", "skills.ask"]})));
+    }
+
+    #[test]
+    fn a_message_file_is_read_here_and_stands_alone() {
+        let dir = std::env::temp_dir().join(format!("xhana-ask-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ask.json");
+        // As Windows PowerShell's `-Encoding utf8` writes it: with a byte order mark.
+        std::fs::write(&file, "\u{feff}{\"steps\":[{\"kind\":\"choice\",\"question\":\"어느 쪽?\"}]}").unwrap();
+        let path = file.to_str().unwrap();
+        let mut stdin = "from stdin".as_bytes();
+        assert_eq!(parse(verb("askuser"), &words(&format!("--file {path}")), &mut stdin),
+            Some(json!({"text": "{\"steps\":[{\"kind\":\"choice\",\"question\":\"어느 쪽?\"}]}"})));
+        assert_eq!(parse(verb("askuser"), &words(&format!("--file {path} {{}}")), &mut stdin), None, "two messages");
+        assert_eq!(parse(verb("askuser"), &words("--file nowhere.json"), &mut stdin), None);
+        assert_eq!(parse(verb("askuser"), &words("{}"), &mut stdin), Some(json!({"text": "{}"})));
+        assert_eq!(parse(verb("askuser"), &[], &mut stdin), None, "a message is required");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

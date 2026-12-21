@@ -665,6 +665,10 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
+    /// `--flag PATH`: the text of that file, read in the caller's own shell, under the key of the
+    /// command's message, in its place. Text a shell pipe or argument would mangle (non-ASCII
+    /// through a Windows PowerShell pipe, quotes in arguments) goes this way.
+    MessageFile(&'static str),
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
     Message,
@@ -755,7 +759,7 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "askuser",
         command: "agent_ask_user",
-        args: &[arg(ArgForm::Message, "text", true)],
+        args: &[arg(ArgForm::MessageFile("--file"), "text", false), arg(ArgForm::Message, "text", true)],
     },
 ];
 

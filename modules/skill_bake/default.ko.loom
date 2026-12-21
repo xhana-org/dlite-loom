@@ -230,12 +230,12 @@ blocks = [
 description = { text = "역할의 새 워커를 열고 그 주소를 받는다.", en = "Opens a new worker of a role and gives its address." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
-xhana open <role>
+xhana open <role id>
   --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
   --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
 모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
 """, en = """
-xhana open <role>
+xhana open <role id>
   --model: model key `agent/model/effort`, or `agent/model` for a model with no effort (required)
   --branch: work in a worktree of this branch beside the repository; made if missing, from HEAD for a new branch
 Use only a model key the user gave as the answer to an askuser model question.
@@ -308,26 +308,30 @@ xhana close <address>
 description = { text = "사용자만 정할 수 있는 결정을 묻는다.", en = "Puts a decision only the user can make to them." }
 blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
-xhana askuser [json | -]
-JSON 하나가 질문지 하나다:
-{"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
-`title`, `direction`, `suggestions`, `detail`은 생략할 수 있다. 단계는 8개까지, 단계마다 제안은 8개까지다.
-역할이 쓸 모델을 묻는 단계는 `{"kind": "model", "question": "...", "role": "<역할 키>", "pick": "<추천 모델 키>"}`다. 사용자는 모든 모델 중에서 고르고, 그 단계의 답은 모델 키 하나다.
+xhana askuser [json | - | --file <path>]
+JSON 하나가 질문지 하나다. 한글이나 따옴표가 셸에서 깨질 수 있으면 JSON을 파일로 쓰고 `--file`로 보낸다.
+{"title": "...", "steps": [
+  {"kind": "choice", "question": "...", "direction": "...", "pick": "A", "suggestions": [{"label": "A", "detail": "..."}, {"label": "B"}]},
+  {"kind": "model", "question": "...", "direction": "...", "pick": "<모델 키>", "role": "roles.worker"}
+]}
+모든 단계는 `question`, `direction`(기우는 이유), `pick`(추천 답)을 같이 쓴다. `choice`는 `pick`이 제안 하나의 `label`이고, `model`은 `pick`이 모델 키, `role`이 모델을 정할 역할 id다. model 단계의 답은 사용자가 모든 모델 중에서 고른 모델 키 하나다.
+`kind`, `question`, model의 `role`만 필수다. 단계와 제안은 각 8개까지이고 다른 키는 거부된다.
 답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
 """, en = """
-xhana askuser [json | -]
-The JSON is one questionnaire:
-{"title": "...", "steps": [{"kind": "choice", "question": "...", "direction": "...", "suggestions": [{"label": "...", "detail": "..."}]}]}
-`title`, `direction`, `suggestions` and `detail` are optional; up to 8 steps, and up to 8 suggestions a step.
-A step asking which model a role opens on is `{"kind": "model", "question": "...", "role": "<role key>", "pick": "<recommended model key>"}`. The user picks from every model, and that step's answer is one model key.
+xhana askuser [json | - | --file <path>]
+The JSON is one questionnaire. When a shell may mangle non-ASCII text or quotes, write the JSON to a file and send it with `--file`.
+{"title": "...", "steps": [
+  {"kind": "choice", "question": "...", "direction": "...", "pick": "A", "suggestions": [{"label": "A", "detail": "..."}, {"label": "B"}]},
+  {"kind": "model", "question": "...", "direction": "...", "pick": "<model key>", "role": "roles.worker"}
+]}
+Every step takes `question`, `direction` (why you lean) and `pick` (the answer you recommend). In `choice`, `pick` is one suggestion's `label`; in `model`, `pick` is a model key and `role` is the id of the role whose model is chosen. A model step's answer is one model key the user picks from every model.
+Only `kind`, `question` and a model step's `role` are required. Up to 8 steps and 8 suggestions each; other keys are refused.
 It does not wait: the user's answer comes later as a new message.
 """ } },
     { title = { text = "규칙", en = "Rules" }, body = { text = """
-- 사용자가 결정해야 할 것만 묻고, 질문마다 자신이 기우는 방향을 `direction`에 적는다.
-- 물은 뒤에는 다른 작업을 이어 하거나 턴을 종료한다.
+- 사용자가 결정해야 할 것만 묻고, 단계마다 기우는 쪽을 `pick`과 `direction`에 적는다.
 """, en = """
-- Ask only what the user must decide, each with the way you lean in `direction`.
-- After asking, go on with other work or end your turn.
+- Ask only what the user must decide, each step with the way you lean in `pick` and `direction`.
 """ } },
 ]
 

@@ -132,7 +132,7 @@ mod tests {
             let value = match arg.form {
                 ArgForm::Count(_) => json!(3),
                 ArgForm::Many(_) | ArgForm::Words => json!(["a.txt"]),
-                ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message => json!("x"),
+                ArgForm::Word | ArgForm::Flag(_) | ArgForm::Message | ArgForm::MessageFile(_) => json!("x"),
             };
             (arg.key.to_owned(), value)
         }).collect::<serde_json::Map<_, _>>().into()
