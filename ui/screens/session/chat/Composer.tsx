@@ -164,9 +164,8 @@ export function Composer() {
     );
   }
 
-  createEffect(chat.focusSeq, seq => {
-    if (seq && !chat.preparing()) focus();
-  });
+  // A request made before the session is ready (a start still reading) waits for the composer to show.
+  createEffect(() => chat.preparing() ? 0 : chat.focusSeq(), seq => { if (seq) focus(); });
 
   createEffect(chat.draftEvent, ev => {
     if (!ev) return;

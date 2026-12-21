@@ -281,11 +281,13 @@ fn refuse() -> Response {
     (StatusCode::MISDIRECTED_REQUEST, "").into_response()
 }
 
+/// `ipc:` and `http://ipc.localhost` are the desktop window's own IPC address (the first on macOS
+/// and Linux, the second on Windows); what it may call there is still its capability's to say.
 fn secure(mut response: Response, host: &str) -> Response {
     let headers = response.headers_mut();
     let csp = format!(
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
-         font-src 'self' data:; connect-src 'self' ws://{host} wss://{host}; worker-src 'self'; manifest-src 'self'; \
+         font-src 'self' data:; connect-src 'self' ws://{host} wss://{host} ipc: http://ipc.localhost; worker-src 'self'; manifest-src 'self'; \
          object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     );
     if let Ok(value) = HeaderValue::from_str(&csp) {
