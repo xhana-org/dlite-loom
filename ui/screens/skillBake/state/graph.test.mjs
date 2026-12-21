@@ -372,3 +372,17 @@ test("an existing edge takes the ports the user drew from and to", () => {
   assert.deepEqual([edge().sourcePort, edge().targetPort], [5, 9]);
   assert.ok(!work.rewire("entry→roles.lead", "from", "roles.worker", 7), "the role pair already communicates");
 });
+
+test("the graph reads the loom through the store, so it sees the loom a load puts in", () => {
+  createRoot((dispose) => {
+    const before = work.state.loom;
+    work.load({ ...empty(), roles: { lead: { position: [0, 0] } } });
+    flush();
+    assert.notEqual(before, work.state.loom, "a load puts in a new loom");
+    for (const file of ["../graph/Graph.tsx", "../graph/Card.tsx"]) {
+      const source = read(new URL(file, import.meta.url), "utf8");
+      assert.doesNotMatch(source, /=\s*w\.state\.loom\s*[;,]/, `${file} holds no loom of its own`);
+    }
+    dispose();
+  });
+});

@@ -85,7 +85,12 @@ export function places(loom: Loom): Places {
       const found = at(loom, path);
       // A role's own list sits under its role; only a loose one stands where it was left.
       const stands = found && (found.kind === "Command" || found.kind === "Model" ? isLoose(loom, found.node) : found.kind !== "CommandDoc");
-      if (stands) (found.node as { position?: Position }).position = [Math.round(point.x), Math.round(point.y)];
+      if (!stands) return;
+      const node = found.node as { position?: Position };
+      const [x, y] = [Math.round(point.x), Math.round(point.y)];
+      // Written in place, so only the coordinate that moved tells its readers.
+      if (node.position) { node.position[0] = x; node.position[1] = y; }
+      else node.position = [x, y];
     },
   };
 }
