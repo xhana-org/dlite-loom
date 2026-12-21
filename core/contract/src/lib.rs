@@ -72,13 +72,13 @@ pub const ROUND_TRIPS: u8 = 5;
 pub const MAX_ROUND_TRIPS: u8 = 100;
 
 /// Structured target of an ACP tool call, resolved once by `agent_session` from known OS roots.
-/// Emits stable keys + parameters only; UI owns copy.
+/// Emits stable keys + parameters only; UI owns copy. `S` is a path or id, `L` a list of ids.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "scope", rename_all = "snake_case"))]
-pub enum ToolTarget<S> {
-    /// A document of the seat's role, read with `xhana read <id>`.
-    Doc { id: S },
+pub enum ToolTarget<S, L> {
+    /// Documents of the seat's role, read with `xhana read <id>...`, in the order read.
+    Doc { ids: L },
     /// An inter-agent message file in the message folder.
     Message { rel: S },
     /// Any other file or folder inside the session's workspace.

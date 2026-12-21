@@ -26,7 +26,7 @@ export const DEFAULT_TOOL_FOLD: ToolFoldPrefs = {
 export interface FormattedTool {
   title: string;
   rawTitle: string;
-  docLabel: string | null;
+  docLabels: string[];
   isDoc: boolean;
 }
 
@@ -47,6 +47,12 @@ const TOOL_KIND_LABEL: Record<string, string> = {
   fetch: "요청",
   think: "생각",
 };
+
+/** The first `max` names, then how many more: `a, b, c 외 2`. */
+function listed(names: readonly string[], max: number): string {
+  const extra = names.length > max ? ` 외 ${names.length - max}` : "";
+  return names.slice(0, max).join(", ") + extra;
+}
 
 /** Maps a tool call `kind` to its `settingsCatalog` fold setting key. */
 export function foldSettingKeyForToolKind(kind: string | undefined): ChatFoldSettingKey {
@@ -80,14 +86,14 @@ export function isToolFolded(kind: string | undefined, prefs: ToolFoldPrefs = DE
   }
 }
 
-function targetText(target: ToolTarget): { label: string; docLabel: string | null; isDoc: boolean } {
+function targetText(target: ToolTarget): { label: string; docLabels: string[]; isDoc: boolean } {
   switch (target.scope) {
     case "doc":
-      return { label: target.id, docLabel: target.id, isDoc: true };
+      return { label: listed(target.ids, 3), docLabels: target.ids, isDoc: true };
     case "message":
-      return { label: `메시지/${target.rel}`, docLabel: null, isDoc: false };
+      return { label: `메시지/${target.rel}`, docLabels: [], isDoc: false };
     case "workspace_path":
-      return { label: target.rel, docLabel: null, isDoc: false };
+      return { label: target.rel, docLabels: [], isDoc: false };
   }
 }
 
@@ -95,14 +101,14 @@ function targetText(target: ToolTarget): { label: string; docLabel: string | nul
 export function formatToolEntry(call: ToolCall, target?: ToolTarget): FormattedTool {
   const rawTitle = call.title || call.name || "도구 호출";
   if (!target) {
-    return { title: rawTitle, rawTitle, docLabel: null, isDoc: false };
+    return { title: rawTitle, rawTitle, docLabels: [], isDoc: false };
   }
-  const { label, docLabel, isDoc } = targetText(target);
+  const { label, docLabels, isDoc } = targetText(target);
   // A document read with `xhana read` is a read, whatever tool ran the command.
   const kind = target.scope === "doc" ? "read" : call.kind?.toLowerCase();
   const verb = kind ? TOOL_KIND_LABEL[kind] : undefined;
   const title = verb ? `${verb} · ${label}` : label;
-  return { title, rawTitle, docLabel, isDoc };
+  return { title, rawTitle, docLabels, isDoc };
 }
 
 /**
@@ -157,8 +163,8 @@ export function summarizeGroup(entries: readonly ToolEntry[]): GroupSummary {
       completed++;
     }
     if (formatted.isDoc) docTools++;
-    if (formatted.docLabel && !docNames.includes(formatted.docLabel)) {
-      docNames.push(formatted.docLabel);
+    for (const name of formatted.docLabels) {
+      if (!docNames.includes(name)) docNames.push(name);
     }
     const kindKey = item.call.kind?.toLowerCase() ?? "other";
     kindCounts.set(kindKey, (kindCounts.get(kindKey) ?? 0) + 1);
@@ -184,9 +190,7 @@ export function summarizeGroup(entries: readonly ToolEntry[]): GroupSummary {
   if (activeTool) {
     title = activeTool.title;
   } else if (entries.length > 0 && docTools === entries.length) {
-    const shown = docNames.slice(0, 3).join(", ");
-    const extra = docNames.length > 3 ? ` 외 ${docNames.length - 3}` : "";
-    title = shown ? `문서 읽기 · ${shown}${extra}` : "문서 읽기";
+    title = docNames.length > 0 ? `문서 읽기 · ${listed(docNames, 3)}` : "문서 읽기";
   } else {
     const parts: string[] = [];
     for (const [k, n] of kindCounts) {
@@ -195,9 +199,7 @@ export function summarizeGroup(entries: readonly ToolEntry[]): GroupSummary {
     }
     const summary = parts.join(" · ");
     if (docNames.length > 0) {
-      const shown = docNames.slice(0, 2).join(", ");
-      const extra = docNames.length > 2 ? ` 외 ${docNames.length - 2}` : "";
-      title = `${summary} (${shown}${extra})`;
+      title = `${summary} (${listed(docNames, 2)})`;
     } else {
       title = summary;
     }

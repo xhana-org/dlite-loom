@@ -5,11 +5,16 @@ import { formatToolEntry, groupEntries, summarizeGroup } from "./toolFormat.ts";
 test("formatToolEntry renders backend ToolTarget keys into localized display titles", () => {
   const entry = formatToolEntry(
     { title: "xhana read entry", kind: "execute" },
-    { scope: "doc", id: "entry" },
+    { scope: "doc", ids: ["entry"] },
   );
   assert.equal(entry.title, "읽기 · entry", "a document read with xhana read is a read");
-  assert.equal(entry.docLabel, "entry");
+  assert.deepEqual(entry.docLabels, ["entry"]);
   assert.equal(entry.isDoc, true);
+
+  const ids = ["roles.orchestrator", "skills.delegate", "skills.ask", "commands.open", "commands.askuser"];
+  const several = formatToolEntry({ title: `xhana read ${ids.join(" ")}`, kind: "execute" }, { scope: "doc", ids });
+  assert.equal(several.title, "읽기 · roles.orchestrator, skills.delegate, skills.ask 외 2", "every id read, as a group lists them");
+  assert.deepEqual(several.docLabels, ids);
 
   const msg = formatToolEntry(
     { title: "Read C:\\...\\pear-report-test-md.md", kind: "read" },
@@ -69,13 +74,13 @@ test("summarizeGroup reflects pure doc reads, partial failures, and live running
       kind: "tool",
       id: "1",
       call: { kind: "read", status: "completed", title: "xhana read entry" },
-      target: { scope: "doc", id: "entry" },
+      target: { scope: "doc", ids: ["entry"] },
     },
     {
       kind: "tool",
       id: "2",
       call: { kind: "read", status: "completed", title: "xhana read roles.lead" },
-      target: { scope: "doc", id: "roles.lead" },
+      target: { scope: "doc", ids: ["roles.lead"] },
     },
   ];
   const docSummary = summarizeGroup(docRun);
@@ -99,7 +104,7 @@ test("summarizeGroup reflects pure doc reads, partial failures, and live running
       kind: "tool",
       id: "4",
       call: { kind: "read", status: "in_progress", title: "xhana read skills.delegate" },
-      target: { scope: "doc", id: "skills.delegate" },
+      target: { scope: "doc", ids: ["skills.delegate"] },
     },
   ];
   const liveSummary = summarizeGroup(liveRun);
