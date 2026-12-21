@@ -33,7 +33,7 @@ pub use store::{
 use entry::History;
 use loom_contract::{
     Account, Agent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
-    BranchWorktrees, PromptBlock, Runtime, SeatLoom, SeatPlaces, SessionFact, StopReason, TurnEnd,
+    BranchWorktrees, PromptBlock, Runtime, SeatLoom, TabPlaces, SessionFact, StopReason, TurnEnd,
     BRIEF, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
@@ -298,7 +298,8 @@ pub struct Change {
 
 type Wake = Arc<dyn Fn(&str, Change) + Send + Sync>;
 type Hear = Arc<dyn Fn(&str, SessionFact) + Send + Sync>;
-type Places = Arc<dyn SeatPlaces<Text = String, Folder = PathBuf>>;
+type Places = Arc<dyn TabPlaces<Text = String, Folder = PathBuf>>;
+type PlacesCell = Arc<Mutex<Option<Places>>>;
 type Worktrees = Arc<dyn BranchWorktrees<Text = String, Folder = PathBuf>>;
 type Loom = Arc<dyn SeatLoom<Text = String, Docs = Vec<String>, Wiring = talk::Wired>>;
 /// The loom seats read, once the app sets it ([`Sessions::set_loom`]); every session holds the same cell.
@@ -313,8 +314,8 @@ pub struct Sessions<R: AgentRuntime> {
     wake: Wake,
     hear: Hear,
     rt: Handle,
-    /// Where new seats go in the sidebar ([`Sessions::set_places`]).
-    places: Mutex<Option<Places>>,
+    /// Where the tabs sessions open go in the sidebar ([`Sessions::set_places`]).
+    places: PlacesCell,
     /// Where a seat opened on a branch works ([`Sessions::set_worktrees`]).
     worktrees: Mutex<Option<Worktrees>>,
     /// What seats read and how they are wired ([`Sessions::set_loom`]).
@@ -358,7 +359,7 @@ where
             wake: Arc::new(wake),
             hear: Arc::new(hear),
             rt: Handle::current(),
-            places: Mutex::default(),
+            places: PlacesCell::default(),
             worktrees: Mutex::default(),
             loom: LoomCell::default(),
             exchanges: Mutex::default(),
@@ -381,7 +382,7 @@ where
     }
 
     /// Where seats opened with `xhana create` go: their worker tab and folder.
-    pub fn set_places(&self, places: impl SeatPlaces<Text = String, Folder = PathBuf> + 'static) {
+    pub fn set_places(&self, places: impl TabPlaces<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.places) = Some(Arc::new(places));
     }
 
@@ -516,15 +517,7 @@ where
     }
 
     fn spawn(&self, shared: &Arc<Shared<R::Handle>>, generation: u64, opening: Opening) {
-        let worker = self.rt.spawn(drive(self.runtime.clone(), shared.clone(), generation, opening));
-        let mut inner = shared.lock();
-        if inner.generation == generation && !inner.closed {
-            inner.worker = Some(worker);
-        } else {
-            worker.abort();
-        }
-        drop(inner);
-        shared.changed();
+        spawn(&self.runtime, shared, generation, opening);
     }
 
     /// Starts a new conversation in `tab` with `agent` working in `directory` (the home folder
@@ -542,6 +535,8 @@ where
         // The account the user picked for this agent's new sessions; it stays the session's own.
         let account = loom_policy::store().account(agent);
         account_home(&self.root, agent, account)?;
+        // And the one it goes on with at its usage limit, when that is another one there is.
+        let on_limit = loom_policy::store().limit_account(agent).filter(|&n| n != account && account_home(&self.root, agent, n).is_ok());
         let mut tabs = lock(&self.tabs);
         let seat = match seating {
             None => None,
@@ -550,7 +545,7 @@ where
                 Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
-        let meta = Meta { agent: agent.into(), account, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, handoff: false, questions: Vec::new(), asked: 0 };
+        let meta = Meta { agent: agent.into(), account, on_limit, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, handoff: false, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -837,10 +832,41 @@ where
         if matches!(inner.state, State::Running | State::AwaitingPermission | State::Cancelling) {
             return Err("RUNNING");
         }
+        inner.stop_worker();
         let (generation, opening) = inner.switch_to(n);
         drop(inner);
         self.spawn(&shared, generation, opening);
         Ok(())
+    }
+
+    /// Sets the account `tab`'s session goes on with, once, when its account stops at its usage
+    /// limit (`None`: it stops there). One stopped there now goes on with it at once. True when it
+    /// did; `NO_ACCOUNT` when this computer has no such account for its agent.
+    pub fn go_on_at_limit(&self, tab: &str, n: Option<u8>) -> Result<bool, &'static str> {
+        if self.get(tab).is_none() && !self.restore(tab) {
+            return Err("NO_SESSION");
+        }
+        let shared = self.get(tab).ok_or("NO_SESSION")?;
+        let agent = shared.lock().meta.agent.clone();
+        if let Some(n) = n {
+            account_home(&self.root, &agent, n)?;
+        }
+        let mut inner = shared.lock();
+        if inner.closed {
+            return Err("NO_SESSION");
+        }
+        inner.meta.on_limit = n;
+        let Some(now) = inner.limit_switch() else {
+            inner.save_meta();
+            drop(inner);
+            shared.changed();
+            return Ok(false);
+        };
+        inner.stop_worker();
+        let (generation, opening) = inner.switch_to(now);
+        drop(inner);
+        self.spawn(&shared, generation, opening);
+        Ok(true)
     }
 
     /// One more account of `agent`, when its adapter can be pointed at one: a folder of its own
@@ -962,6 +988,18 @@ fn delete_tab_entry<H>(
 }
 
 /// What a tab's worker, its agent's updates and the host's calls share.
+/// What every tab's session is tied to, the same for all of them.
+struct Ties<H> {
+    wake: Wake,
+    hear: Hear,
+    rt: Handle,
+    cache: Arc<Cache>,
+    tabs: Weak<Mutex<HashMap<String, Arc<Shared<H>>>>>,
+    loom: LoomCell,
+    root: PathBuf,
+    places: PlacesCell,
+}
+
 struct Shared<H> {
     tab: String,
     inner: Mutex<Inner<H>>,
@@ -979,6 +1017,8 @@ struct Shared<H> {
     loom: LoomCell,
     /// The app's data folder, where accounts' folders are.
     root: PathBuf,
+    /// Where a tab it opens goes in the sidebar.
+    places: PlacesCell,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -1071,12 +1111,14 @@ impl<H> Inner<H> {
 
     /// Starts the session over on account `n`, keeping its conversation: a new agent session there,
     /// opened on the settings it had. The next worker's generation and opening.
+    /// Its worker, if any, is the caller's to end: a worker that switches its own session goes on
+    /// as the next one.
     fn switch_to(&mut self, n: u8) -> (u64, Opening) {
         // Stopped at its usage limit: the new session goes on from there once it has the conversation.
         if matches!(self.error, Some(AgentError::RateLimited { .. })) && self.queue.is_empty() {
             self.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
         }
-        self.stop_worker();
+        self.release();
         self.generation += 1;
         self.state = State::Starting;
         self.error = None;
@@ -1090,11 +1132,26 @@ impl<H> Inner<H> {
         (self.generation, Opening::Resume(None, self.meta.settings.clone()))
     }
 
+    /// The account it goes on with now, its own having stopped at its usage limit between turns:
+    /// the one set for that, taken, so a second limit stops it (two accounts used up do not hand
+    /// it back and forth).
+    fn limit_switch(&mut self) -> Option<u8> {
+        let limited = matches!(self.error, Some(AgentError::RateLimited { .. })) && self.state == State::Idle;
+        let n = self.meta.on_limit.filter(|&n| limited && n != self.meta.account)?;
+        self.meta.on_limit = None;
+        Some(n)
+    }
+
     /// Ends the worker and with it the agent's process.
     fn stop_worker(&mut self) {
         if let Some(worker) = self.worker.take() {
             worker.abort();
         }
+        self.release();
+    }
+
+    /// Lets go of the agent's process and what waits on it, the worker left running.
+    fn release(&mut self) {
         if let Some(retry) = self.retry_task.take() {
             retry.abort();
         }
@@ -1249,6 +1306,7 @@ impl<H> Inner<H> {
         Status {
             agent: self.meta.agent.clone(),
             account: self.meta.account,
+            on_limit: self.meta.on_limit,
             directory: self.meta.directory.clone(),
             state: self.state,
             error: self.error.clone(),
@@ -1272,6 +1330,36 @@ impl<H> Inner<H> {
 
 impl<H: Send + Sync + 'static> Shared<H> {
     fn new<R: AgentRuntime<Handle = H>>(tab: &str, sessions: &Sessions<R>, meta: Meta, history: History) -> Arc<Self> {
+        let ties = Ties {
+            wake: sessions.wake.clone(),
+            hear: sessions.hear.clone(),
+            rt: sessions.rt.clone(),
+            cache: sessions.cache.clone(),
+            tabs: Arc::downgrade(&sessions.tabs),
+            loom: sessions.loom.clone(),
+            root: sessions.root.clone(),
+            places: sessions.places.clone(),
+        };
+        Self::tied(tab, ties, meta, history)
+    }
+
+    /// A session in `tab` tied to what this one is.
+    fn sibling(&self, tab: &str, meta: Meta, history: History) -> Arc<Self> {
+        let ties = Ties {
+            wake: self.wake.clone(),
+            hear: self.hear.clone(),
+            rt: self.rt.clone(),
+            cache: self.cache.clone(),
+            tabs: self.tabs.clone(),
+            loom: self.loom.clone(),
+            root: self.root.clone(),
+            places: self.places.clone(),
+        };
+        Self::tied(tab, ties, meta, history)
+    }
+
+    fn tied(tab: &str, ties: Ties<H>, meta: Meta, history: History) -> Arc<Self> {
+        let Ties { wake, hear, rt, cache, tabs, loom, root, places } = ties;
         let inner = Inner::new(meta, history, None);
         let first = Published {
             epoch: inner.history.epoch,
@@ -1281,22 +1369,24 @@ impl<H: Send + Sync + 'static> Shared<H> {
             live: None,
             status: Arc::new(inner.status()),
         };
+        // A new tab's session starts saving at once; a restored one gets the files it came from.
+        let saved = Saved::new(AppData(root.clone()).session_dir(tab));
         let shared = Arc::new(Shared {
             tab: tab.to_owned(),
             inner: Mutex::new(inner),
             store: ChatStore::new(first),
             ready: Notify::new(),
             flushing: AtomicBool::new(false),
-            wake: sessions.wake.clone(),
-            hear: sessions.hear.clone(),
-            rt: sessions.rt.clone(),
-            cache: sessions.cache.clone(),
-            tabs: Arc::downgrade(&sessions.tabs),
-            loom: sessions.loom.clone(),
-            root: sessions.root.clone(),
+            wake,
+            hear,
+            rt,
+            cache,
+            tabs,
+            loom,
+            root,
+            places,
         });
-        // A new tab's session starts saving at once; a restored one gets the files it came from.
-        shared.lock().saved = Some(Saved::new(AppData(sessions.root.clone()).session_dir(tab)));
+        shared.lock().saved = Some(saved);
         shared
     }
 
@@ -1587,11 +1677,93 @@ where
 }
 
 /// A session's worker: connects, opens the session, then sends queued prompts one at a time.
+/// Where a session that goes on with another account at its usage limit goes on
+/// (`agents.limitSession`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Continuation {
+    /// In its own tab: the tab's next agent session is on the other account.
+    Here,
+    /// In a new tab beside it, the old tab left as it stopped, its agent session still its own.
+    Beside,
+}
+
+impl Continuation {
+    fn chosen() -> Self {
+        if loom_policy::store().limit_session() == "new" { Continuation::Beside } else { Continuation::Here }
+    }
+}
+
+/// Opens a new tab beside `shared`'s that goes on with its conversation on account `n`: a new
+/// agent session there with its last turns, woken to go on. `shared` stays as it stopped. False
+/// when the sidebar has no room for the tab.
+fn fork<R>(runtime: &Arc<R>, shared: &Arc<Shared<R::Handle>>, n: u8) -> bool
+where
+    R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
+{
+    let Some(places) = lock(&shared.places).clone() else { return false };
+    let Some(tabs) = shared.tabs.upgrade() else { return false };
+    let Ok(tab) = places.beside(&shared.tab) else { return false };
+    let (meta, turns) = {
+        let mut inner = shared.lock();
+        inner.save_meta();
+        let meta = Meta { account: n, on_limit: None, session: None, epoch: 0, briefed: false, handoff: true, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
+        (meta, inner.history.turns.iter().map(|t| (**t).clone()).collect::<Vec<_>>())
+    };
+    let opening = Opening::Resume(None, meta.settings.clone());
+    let agent = meta.agent.clone();
+    let next = shared.sibling(&tab, meta, History::restore(0, turns));
+    let generation = {
+        let mut guard = next.lock();
+        let inner = &mut *guard;
+        if let Some(saved) = &mut inner.saved {
+            let result = saved.rewrite(inner.history.turns.iter().map(|t| &**t)).and_then(|()| saved.meta(&inner.meta));
+            inner.saving(result);
+        }
+        inner.options = lock(&shared.cache.saved).options.get(&agent).cloned().unwrap_or_default();
+        inner.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
+        inner.generation
+    };
+    lock(&tabs).insert(tab, next.clone());
+    spawn(runtime, &next, generation, opening);
+    true
+}
+
+/// Starts worker `generation` of a tab's session, opening as `opening` says, unless the session
+/// moved on or closed meanwhile. One for every start, a tab a worker opens included.
+fn spawn<R>(runtime: &Arc<R>, shared: &Arc<Shared<R::Handle>>, generation: u64, opening: Opening)
+where
+    R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
+{
+    let worker = shared.rt.spawn(drive(runtime.clone(), shared.clone(), generation, opening));
+    let mut inner = shared.lock();
+    if inner.generation == generation && !inner.closed {
+        inner.worker = Some(worker);
+    } else {
+        worker.abort();
+    }
+    drop(inner);
+    shared.changed();
+}
+
 async fn drive<R>(runtime: Arc<R>, shared: Arc<Shared<R::Handle>>, generation: u64, opening: Opening)
 where
-    R: AgentRuntime<Text = String, Directory = Path>,
+    R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 {
-    let Some((agent, account, directory)) = shared.with(generation, |i| (i.meta.agent.clone(), i.meta.account, i.meta.directory.clone())) else { return };
+    let mut next = Some((generation, opening));
+    // An account stopped at its usage limit hands the session to the one it goes on with: this
+    // worker opens it there.
+    while let Some((generation, opening)) = next {
+        next = work(runtime.clone(), shared.clone(), generation, opening).await;
+    }
+}
+
+/// One agent session of a tab's: connected, opened, then its prompts one at a time. What to open
+/// next when it handed the conversation to another account.
+async fn work<R>(runtime: Arc<R>, shared: Arc<Shared<R::Handle>>, generation: u64, opening: Opening) -> Option<(u64, Opening)>
+where
+    R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
+{
+    let (agent, account, directory) = shared.with(generation, |i| (i.meta.agent.clone(), i.meta.account, i.meta.directory.clone()))?;
     let sink = Sink { shared: Arc::downgrade(&shared), generation };
     // A seated session's agent gets a credential of its own, good while this worker runs.
     let caller = shared.with(generation, |i| {
@@ -1601,19 +1773,17 @@ where
     // An account removed since the session opened is not swapped for the agent's own.
     let home = match account_home(&shared.root, &agent, account) {
         Ok(home) => home,
-        Err(code) => return shared.stop(generation, AgentError::Failed(code.to_owned())),
+        Err(code) => { shared.stop(generation, AgentError::Failed(code.to_owned())); return None; }
     };
     let (handle, capabilities) = match runtime.connect(&agent, runtime_of(&agent), caller.as_deref(), home.as_deref(), sink).await {
         Ok(connected) => connected,
-        Err(error) => return shared.stop(generation, error),
+        Err(error) => { shared.stop(generation, error); return None; }
     };
     let handle = Arc::new(handle);
-    if shared.with(generation, |i| {
+    shared.with(generation, |i| {
         i.handle = Some(handle.clone());
         i.capabilities = Some(capabilities);
-    }).is_none() {
-        return;
-    }
+    })?;
     shared.changed();
 
     // `fresh`: the agent-side session is a new one, which has not had the seat's brief.
@@ -1649,7 +1819,7 @@ where
     };
     let session = match opened {
         Ok(session) => session,
-        Err(error) => return shared.stop(generation, error),
+        Err(error) => { shared.stop(generation, error); return None; }
     };
     shared.with(generation, |i| {
         // The kept conversation is not in the agent's new session: the user sees where it began.
@@ -1720,7 +1890,7 @@ where
             Some((prompt, text))
         });
         let (prompt, text) = match next {
-            None => return,
+            None => return None,
             Some(Some(next)) => next,
             Some(None) => {
                 shared.ready.notified().await;
@@ -1747,9 +1917,26 @@ where
             let role_notify = seat.map(|seat| talk::notifies(&shared.loom, &seat));
             (shared.hear)(&shared.tab, SessionFact::TurnDone { role_notify });
         }
+        // At its usage limit, on to the account set for it, the conversation handed over: here, or
+        // in a new tab beside this one, left as it stopped. A seat goes on here: its group talks to it.
+        let goes_on = shared.with(generation, |i| {
+            let n = i.limit_switch()?;
+            account_home(&shared.root, &i.meta.agent, n).ok()?;
+            Some((n, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside))
+        }).flatten();
+        match goes_on {
+            Some((n, true)) if fork(&runtime, &shared, n) => continue,
+            // No room for a new tab: it goes on here all the same.
+            Some((n, _)) => {
+                let switched = shared.with(generation, |i| i.switch_to(n));
+                shared.changed();
+                return switched;
+            }
+            None => {}
+        }
         shared.report_stop();
         if ended != Some(false) {
-            return;
+            return None;
         }
     }
 }

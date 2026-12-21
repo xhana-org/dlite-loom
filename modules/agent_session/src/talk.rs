@@ -61,6 +61,8 @@ pub struct ChatRole {
 /// Lines `peek` gives unless asked for another number, and the most it gives.
 const PEEK_LINES: usize = 10;
 const MAX_PEEK_LINES: usize = 100;
+/// What `xhana resume --account` takes for no account at the seat's limit.
+const OFF: &str = "off";
 
 /// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and what its
 /// message names: the seat it is about, the group's root to report to, or git's own words.
@@ -112,6 +114,8 @@ pub struct Peer {
     pub model: Option<String>,
     /// The account its agent signs in with, by key, when it is not the agent's own.
     pub account: Option<String>,
+    /// The account it goes on with at its usage limit, by key.
+    pub on_limit: Option<String>,
     /// The branch checked out where it works.
     pub branch: Option<String>,
     /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
@@ -267,6 +271,7 @@ where
                     role: f.seat.role,
                     model: status.as_deref().and_then(model_of),
                     account: status.as_deref().filter(|s| s.account > 0).map(|s| crate::account_key(&s.agent, s.account)),
+                    on_limit: status.as_deref().and_then(|s| Some(crate::account_key(&s.agent, s.on_limit?))),
                     branch: status.as_deref().zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
                     state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
                     queued: status.as_ref().map_or(0, |s| s.queued.len()),
@@ -375,9 +380,19 @@ where
         Ok(queued(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1)))
     }
 
+    /// `xhana resume`: the seat at `address` goes on later (`resume_later`), or on another account
+    /// at its usage limit (`resume_on`); not both (`ARGS`).
+    pub fn resume(&self, from: &str, address: &str, minutes: Option<u64>, account: Option<&str>) -> Result<String> {
+        match (minutes, account) {
+            (Some(_), Some(_)) => Err("ARGS".into()),
+            (_, Some(account)) => self.resume_on(from, address, account),
+            (minutes, None) => self.resume_later(from, address, minutes),
+        }
+    }
+
     /// Wakes the seat at `address` later (it goes on where it stopped): when its agent's used-up
     /// usage windows reset (else the reset its agent gave with its error), or `minutes` from now. The group's root only. Answers how long until then.
-    pub fn resume_later(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
+    pub(crate) fn resume_later(&self, from: &str, address: &str, minutes: Option<u64>) -> Result<String> {
         let (me, other, _) = self.reach(from, address)?;
         if !me.is_root(from) {
             return Err("ROOT_ONLY".into());
@@ -414,28 +429,34 @@ where
         open || self.restore(tab)
     }
 
-    /// Has the seat at `address` go on with the account `account` (its key: `claude`, `claude:1`):
-    /// a new agent session there. Only a seat between turns (`RUNNING`), so a seat cannot switch
-    /// itself from its own turn; another's, only the group's root may. Answers the account's key.
-    pub fn switch_seat_account(&self, from: &str, address: &str, account: &str) -> Result<String> {
-        let me = self.seat_of(from).ok_or("NO_SEAT")?;
-        let tab = if me.address == address {
-            from.to_owned()
-        } else {
-            let (me, other, _) = self.reach(from, address)?;
-            if !me.is_root(from) {
-                return Err("ROOT_ONLY".into());
-            }
-            other.tab
-        };
-        let account = loom_contract::Account::from_key(account.trim()).ok_or("NO_ACCOUNT")?;
-        let agent = self.status(&tab).map(|s| s.agent.clone())
-            .or_else(|| Saved::new(self.dir(&tab)).read_meta().map(|m| m.agent)).ok_or("ENDED")?;
-        if agent != account.agent.key() {
-            return Err("NO_ACCOUNT".into());
+    /// Has the seat at `address` go on with the account `account` (its key: `claude`, `claude:1`)
+    /// when its own stops at its usage limit: a new agent session there, the conversation handed
+    /// over. At once when it is stopped there now, else once it is, one time. `off`: it stops at
+    /// its limit. The group's root only. Answers the account's key, `at its limit` after it when it
+    /// waits for one.
+    pub(crate) fn resume_on(&self, from: &str, address: &str, account: &str) -> Result<String> {
+        let (me, other, _) = self.reach(from, address)?;
+        if !me.is_root(from) {
+            return Err("ROOT_ONLY".into());
         }
-        self.switch_account(&tab, account.n).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
-        Ok(account.to_string())
+        let account = account.trim();
+        let n = if account == OFF {
+            None
+        } else {
+            let account = loom_contract::Account::from_key(account).ok_or("NO_ACCOUNT")?;
+            let agent = self.status(&other.tab).map(|s| s.agent.clone())
+                .or_else(|| Saved::new(self.dir(&other.tab)).read_meta().map(|m| m.agent)).ok_or("ENDED")?;
+            if agent != account.agent.key() {
+                return Err("NO_ACCOUNT".into());
+            }
+            Some(account)
+        };
+        let now = self.go_on_at_limit(&other.tab, n.map(|a| a.n)).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        Ok(match n {
+            None => OFF.to_owned(),
+            Some(account) if now => account.to_string(),
+            Some(account) => format!("{account} at its limit"),
+        })
     }
 
     /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
@@ -602,8 +623,8 @@ impl Peer {
     /// One line, each field named, the ones it has not said left out.
     fn line(&self) -> String {
         let given = |key: &str, value: &Option<String>| value.as_ref().map(|v| format!(", {key}: {v}")).unwrap_or_default();
-        format!("- address: {}, role: {}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("model", &self.model),
-            given("account", &self.account), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
+        format!("- address: {}, role: {}{}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("model", &self.model),
+            given("account", &self.account), given("on limit", &self.on_limit), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
     }
 }
 
@@ -614,7 +635,7 @@ fn peers_note(roster: &Roster) -> Option<String> {
 
 #[test]
 fn peers_and_the_idle_note_list_each_peer_the_same_way() {
-    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
+    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, on_limit: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
     let roster = Roster { address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
     let line = "- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%";
     assert_eq!(roster.text(), format!("address: apple\nrole: orchestrator\npeers:\n{line}"));

@@ -43,6 +43,7 @@ struct Peek {
 struct Resume {
     address: String,
     minutes: Option<u64>,
+    account: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -51,12 +52,6 @@ struct Open {
     role: String,
     model: String,
     branch: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct SwitchAccount {
-    address: String,
-    account: String,
 }
 
 #[derive(Deserialize)]
@@ -104,7 +99,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_resume_seat" => {
             let a: Resume = args(a)?;
-            agents.resume_later(tab, &a.address, a.minutes).map(Value::String).map_err(refused)
+            agents.resume(tab, &a.address, a.minutes, a.account.as_deref()).map(Value::String).map_err(refused)
         }
         "agent_create_seat" => {
             let a: Open = args(a)?;
@@ -121,10 +116,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             agents.delete_seat(tab, &args::<Seat>(a)?.address).map(Value::String).map_err(refused)
         }
         "agent_quota" => Ok(Value::String(core.quota.for_agents())),
-        "agent_switch_account" => {
-            let a: SwitchAccount = args(a)?;
-            agents.switch_seat_account(tab, &a.address, &a.account).map(Value::String).map_err(refused)
-        }
         "agent_ask_user" => {
             let a: Ask = args(a)?;
             agents.ask_user(tab, a.steps).map(Value::String).map_err(refused)
@@ -170,7 +161,6 @@ mod tests {
                 "agent_create_seat" => args::<Open>(a).is_ok(),
                 "agent_compact" | "agent_close_seat" | "agent_delete_seat" => args::<Seat>(a).is_ok(),
                 "agent_ask_user" => args::<Ask>(a).is_ok(),
-                "agent_switch_account" => args::<SwitchAccount>(a).is_ok(),
                 other => panic!("{other} has no arguments to read into"),
             };
             assert!(read, "{} does not read the keys its table names", verb.command);

@@ -253,35 +253,48 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   const saved = [];
   const ran = [];
   const rule = { key: "agents.account", kind: "perAgent", default: {} };
+  const limitRule = { key: "agents.limitAccount", kind: "perAgent", default: {} };
   const accounts = {
     agents: [{ key: "claude", name: "Claude", accounts: [{ key: "claude:1", n: 1 }] }, { key: "codex", name: "Codex", accounts: [] }],
     add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), arming: null,
     arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
   };
   const section = (over) => buildSettingsDialog(settings({
-    rules: [rule], accounts, values: { "agents.account": { claude: "1" } }, save: (key, value) => saved.push([key, value]), ...over,
+    rules: [rule, limitRule], accounts, values: { "agents.account": { claude: "1" } }, save: (key, value) => saved.push([key, value]), ...over,
   })).sections.find((s) => s.id === "accounts");
   const items = section().items;
   assert.deepEqual(items.map((i) => i.id), [
-    "agents.account.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
+    "agents.account.claude", "agents.limitAccount.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
     "agents.account.codex", "account-add:codex",
-  ]);
+  ], "an agent with one account has nowhere to go on at its limit");
   const [claude] = items;
   assert.deepEqual(claude.options.map((o) => [o.value, o.label]), [["0", "Claude"], ["1", "Claude:1"]]);
   assert.equal(claude.value, "1");
   claude.pick("0");
   assert.deepEqual(saved, [["agents.account", { claude: "" }]], "the agent's own is the empty word");
-  assert.equal(items[4].value, "0");
-  for (const i of [1, 2, 3]) items[i].run();
+  const limit = items[1];
+  assert.deepEqual(limit.options.map((o) => o.value), ["off", "0", "1"]);
+  assert.equal(limit.value, "off", "off until picked");
+  limit.pick("0");
+  limit.pick("off");
+  assert.deepEqual(saved.slice(1), [["agents.limitAccount", { claude: "0" }], ["agents.limitAccount", { claude: "" }]], "off is the empty word");
+  assert.equal(items[5].value, "0");
+  for (const i of [2, 3, 4]) items[i].run();
   assert.deepEqual(ran, [["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
   // Asked again: a warning, then the press that removes it or keeps it.
   const armed = section({ accounts: { ...accounts, arming: "claude:1" } }).items;
-  assert.deepEqual(armed.slice(1, 5).map((i) => [i.id, i.kind]), [
+  assert.deepEqual(armed.slice(2, 6).map((i) => [i.id, i.kind]), [
     ["account-login:claude:1", "button"], ["account-warn:claude:1", "note"], ["account-remove:claude:1", "button"], ["account-keep:claude:1", "button"],
   ]);
-  armed[3].run();
   armed[4].run();
+  armed[5].run();
   assert.deepEqual(ran.slice(3), [["remove", "claude:1"], ["arm", null]]);
+  // Where it goes on: after the agents, only while some agent has another account to go on with.
+  const sessionRule = { key: "agents.limitSession", kind: "choice", choices: ["same", "new"], default: "same" };
+  const where = section({ rules: [rule, limitRule, sessionRule], values: { "agents.limitSession": "same" } }).items.at(-1);
+  assert.deepEqual([where.id, where.value, where.options.map((o) => o.label)], ["agents.limitSession", "same", ["같은 창", "새 창"]]);
+  const alone = section({ rules: [rule, sessionRule], accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [] }] } }).items;
+  assert.ok(!alone.some((i) => i.id === "agents.limitSession"));
   assert.equal(section({ rules: [] }), undefined);
 });
 

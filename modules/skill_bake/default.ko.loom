@@ -25,7 +25,7 @@ blocks = [
 position = [160, 119]
 description = { text = "작업을 위임하고 질문에 답변합니다.", en = "Delegates work and answers questions." }
 stack = ["commands", "docs.user-pref", "skills.delegate", "skills.manage"]
-commands = ["create", "talk", "manage", "askuser", "resume", "quota", "account"]
+commands = ["create", "talk", "manage", "askuser", "resume", "quota"]
 blocks = [
     { title = { text = "역할", en = "Role" }, body = { text = """
 사용자의 요청을 수행하고 방향이 흐트러지지 않도록 최종 결과까지 이끈다.
@@ -458,9 +458,11 @@ blocks = [
     { title = { text = "사용법", en = "Usage" }, body = { text = """
 xhana resume <address>
   --in: 지금부터 몇 분 뒤. 없으면 사용량 한도가 풀리는 시각
+  --account: 사용량 한도에 걸리면 넘어가 이어 갈 계정(`xhana quota` 줄 맨 앞의 키, 한 번). 이미 한도로 멈췄으면 바로. off는 끔. --in과 함께 못 씀
 """, en = """
 xhana resume <address>
   --in: minutes from now; without it, when the usage limit resets
+  --account: the account it goes on with when it hits its usage limit (the key at the start of an `xhana quota` line; once). At once if it already stopped there. off turns it off. Not with --in
 """ } },
     { title = { text = "규칙", en = "Rules" }, body = { text = """
 - 먼저 `xhana peek`로 상태를 확인한다.
@@ -478,15 +480,6 @@ description = { text = "에이전트별 사용량과 리셋까지 남은 시간�
 blocks = [
     { title = { text = "quota" }, body = { text = """
 xhana quota
-""" } },
-]
-
-[commands.account]
-description = { text = "턴이 끝났거나 멈춘 좌석의 계정을 바꾼다. 그 계정의 새 세션으로 이어진다." }
-blocks = [
-    { title = { text = "account" }, body = { text = """
-xhana account <address> <account>
-  <account>: `xhana quota` 줄 맨 앞의 계정 키
 """ } },
 ]
 

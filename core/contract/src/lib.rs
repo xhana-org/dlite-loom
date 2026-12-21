@@ -445,14 +445,17 @@ pub trait AgentRuntime {
     fn account_env<F: FnMut(&str, &str)>(&self, key: &str, runtime: Runtime, home: &Self::Directory, each: F) -> bool;
 }
 
-/// Where a group's seats sit (owner: `workspace`): a new worker tab under the group's root
-/// agent tab, and taking one away. `agent_session` asks; the sidebar's layout answers.
-pub trait SeatPlaces: Send + Sync {
+/// Where the tabs `agent_session` opens sit (owner: `workspace`): a new worker tab under a group's
+/// root agent tab, a session's next tab beside it, and taking one away. `agent_session` asks; the
+/// sidebar's layout answers.
+pub trait TabPlaces: Send + Sync {
     type Text;
     type Folder;
     /// A new worker tab for `role` under `group`, and the folder its workspace works in (None:
     /// it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`).
     fn place(&self, group: &str, role: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
+    /// A new agent tab right after `tab` (and its workers), named after it. `FULL` when it cannot.
+    fn beside(&self, tab: &str) -> Result<Self::Text, &'static str>;
     /// Takes worker tab `tab` away.
     fn remove(&self, tab: &str);
 }
@@ -818,17 +821,16 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "resume",
         command: "agent_resume_seat",
-        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
+        args: &[
+            arg(ArgForm::Word, "address", true),
+            arg(ArgForm::Count("--in"), "minutes", false),
+            arg(ArgForm::Flag("--account"), "account", false),
+        ],
     },
     XhanaVerb {
         word: "quota",
         command: "agent_quota",
         args: &[],
-    },
-    XhanaVerb {
-        word: "account",
-        command: "agent_switch_account",
-        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Word, "account", true)],
     },
     XhanaVerb {
         word: "askuser",

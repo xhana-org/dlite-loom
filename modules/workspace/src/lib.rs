@@ -1,9 +1,9 @@
 //! The sidebar's saved layout: workspaces (a working folder each) and the tabs under them.
 //! A tab is an agent session or a plain terminal; its id is the session key, so a tab's session
 //! never mixes with another's. Workers group under an agent tab; a terminal stands alone.
-//! [`Seats`] places agents' seats as worker tabs ([`SeatPlaces`]).
+//! [`Places`] places the tabs agent sessions open: seats as worker tabs, and a session's next tab ([`TabPlaces`]).
 
-use loom_contract::{SeatPlace, SeatPlaces};
+use loom_contract::{SeatPlace, TabPlaces};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -172,6 +172,22 @@ impl Layout {
         Some(())
     }
 
+    /// Adds agent tab `id` right after tab `after` (and its workers), under the same parent,
+    /// named after it with the first number no tab there has.
+    pub fn add_beside(&mut self, after: &str, id: &str) -> Option<()> {
+        let w = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == after))?;
+        if w.tabs.len() >= MAX_TABS || !plain_id(id) {
+            return None;
+        }
+        let at = w.tabs.iter().rposition(|t| t.id == after || t.parent.as_deref() == Some(after))? + 1;
+        let next = w.tabs.iter().find(|t| t.id == after)?;
+        let parent = next.parent.clone();
+        let stem = next.name.clone();
+        let name = (2..).map(|n| tidy_name(&format!("{stem} {n}"), String::new)).find(|n| !w.tabs.iter().any(|t| &t.name == n))?;
+        w.tabs.insert(at, Tab { kind: TabKind::Agent, parent, folded: false, id: id.to_owned(), name });
+        Some(())
+    }
+
     /// The folder of the workspace tab `id` is in (None: the home folder, or no such tab).
     pub fn folder_of(&self, id: &str) -> Option<PathBuf> {
         self.workspaces.iter().find(|w| w.tabs.iter().any(|t| t.id == id))?.folder.clone()
@@ -191,22 +207,23 @@ impl Layout {
 /// One change to the saved layout: true when it applied.
 pub type Edit<'a> = &'a mut dyn FnMut(&mut Layout) -> bool;
 
-/// Seats' worker tabs in the saved layout. `change` reads the layout, applies the edit and writes
-/// it back under the record's lock (`FULL` when the edit did not apply); the app wires it to the file.
-pub struct Seats<C> {
+/// The tabs agent sessions open, in the saved layout. `change` reads the layout, applies the edit
+/// and writes it back under the record's lock (`FULL` when the edit did not apply); the app wires it
+/// to the file.
+pub struct Places<C> {
     change: C,
 }
 
-impl<C> Seats<C>
+impl<C> Places<C>
 where
     C: Fn(Edit<'_>) -> Result<(), &'static str> + Send + Sync,
 {
     pub fn new(change: C) -> Self {
-        Seats { change }
+        Places { change }
     }
 }
 
-impl<C> SeatPlaces for Seats<C>
+impl<C> TabPlaces for Places<C>
 where
     C: Fn(Edit<'_>) -> Result<(), &'static str> + Send + Sync,
 {
@@ -222,6 +239,12 @@ where
             layout.add_worker(group, &tab, role).is_some()
         })?;
         Ok(SeatPlace { tab, folder })
+    }
+
+    fn beside(&self, tab: &str) -> Result<String, &'static str> {
+        let id = new_id().ok_or("FULL")?;
+        (self.change)(&mut |layout| layout.add_beside(tab, &id).is_some())?;
+        Ok(id)
     }
 
     fn remove(&self, tab: &str) {
@@ -397,7 +420,7 @@ mod tests {
     fn a_seat_is_placed_under_its_group_with_its_workspace_folder_and_removed() {
         let saved = std::sync::Mutex::new(Layout::starter());
         saved.lock().unwrap().workspaces[0].folder = Some(std::env::temp_dir());
-        let seats = Seats::new(|edit: Edit<'_>| if edit(&mut saved.lock().unwrap()) { Ok(()) } else { Err("FULL") });
+        let seats = Places::new(|edit: Edit<'_>| if edit(&mut saved.lock().unwrap()) { Ok(()) } else { Err("FULL") });
         let place = seats.place("t1", "worker").unwrap();
         assert_eq!(place.folder, Some(std::env::temp_dir()));
         assert_eq!(place.tab.len(), 32);
@@ -406,5 +429,14 @@ mod tests {
         assert_eq!(seats.place("nowhere", "worker"), Err("FULL"));
         seats.remove(&place.tab);
         assert_eq!(named(&place.tab), None);
+        // A session's next tab: right after it and its workers, named after it.
+        let worker = seats.place("t1", "worker").unwrap().tab;
+        let next = seats.beside("t1").unwrap();
+        let ids: Vec<String> = saved.lock().unwrap().workspaces[0].tabs.iter().map(|t| t.id.clone()).collect();
+        let at = |id: &str| ids.iter().position(|t| t == id).unwrap();
+        assert_eq!(at(&next), at(&worker) + 1);
+        let name = saved.lock().unwrap().workspaces[0].tabs[0].name.clone();
+        assert_eq!(named(&next), Some((format!("{name} 2"), None)));
+        assert_eq!(seats.beside("nowhere"), Err("FULL"));
     }
 }

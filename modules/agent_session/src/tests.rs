@@ -1171,7 +1171,8 @@ async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_re
     until("scheduled", || s.status("w2").is_some_and(|st| st.scheduled_at == Some(at))).await;
 }
 
-/// Seat places that hand out tabs `t1`, `t2`, … in `folder`, and note the ones taken away.
+/// Tab places that hand out seat tabs `t1`, `t2`, … in `folder` and `<tab>-next` beside a tab, and
+/// note the ones taken away.
 #[derive(Default)]
 struct Places {
     given: Mutex<u32>,
@@ -1179,7 +1180,7 @@ struct Places {
     removed: Arc<Mutex<Vec<String>>>,
 }
 
-impl loom_contract::SeatPlaces for Places {
+impl loom_contract::TabPlaces for Places {
     type Text = String;
     type Folder = PathBuf;
     fn place(&self, group: &str, _role: &str) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
@@ -1189,6 +1190,9 @@ impl loom_contract::SeatPlaces for Places {
         let mut given = lock(&self.given);
         *given += 1;
         Ok(loom_contract::SeatPlace { tab: format!("t{given}"), folder: self.folder.clone() })
+    }
+    fn beside(&self, tab: &str) -> std::result::Result<String, &'static str> {
+        Ok(format!("{tab}-next"))
     }
     fn remove(&self, tab: &str) {
         lock(&self.removed).push(tab.to_owned());
@@ -1575,4 +1579,79 @@ async fn an_account_a_saved_session_is_on_is_not_removed_and_an_unanswered_hando
     assert_eq!(s.account_env(&second.to_string()).unwrap()[0].0, "ACCOUNT_HOME");
     s.remove_account(&second.to_string()).unwrap();
     assert!(AppData(data.clone()).account_home(second).is_some_and(|home| !home.exists()));
+}
+
+#[tokio::test]
+async fn a_seat_set_to_go_on_with_another_account_does_so_at_its_limit_once() {
+    let data = folder("account-on-limit");
+    let (script, s) = team(&data).await;
+    let w1: &str = &address(&s, "w1").unwrap();
+    // The root sets it, and only the root; for an account of the seat's agent this computer has.
+    assert_eq!(s.resume("w2", w1, None, Some("claude:1")), Err(refused("ROOT_ONLY")));
+    assert_eq!(s.resume("g", w1, None, Some("claude:1")), Err(refused("NO_ACCOUNT")));
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    assert_eq!(s.resume("g", w1, None, Some("codex:1")), Err(refused("NO_ACCOUNT")));
+    assert_eq!(s.resume("g", w1, Some(5), Some("claude:1")), Err(refused("ARGS")));
+    assert_eq!(s.resume("g", w1, None, Some("claude:1")), Ok("claude:1 at its limit".into()));
+    until("shown to the root", || s.peers("g").unwrap().text().lines().any(|l| l.contains(&format!("address: {w1},")) && l.contains(", on limit: claude:1,"))).await;
+
+    // At its limit it goes on there with what it was doing: no stop, nothing for the root.
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("on account 1", || s.status("w1").is_some_and(|st| st.account == 1 && st.state == State::Idle && st.error.is_none() && st.on_limit.is_none())).await;
+    assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
+    assert!(woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
+    assert!(logged(&script, "[xhana notice]").is_empty());
+
+    // Once: its limit there stops it, as one with none set.
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
+    assert_eq!(s.status("w1").unwrap().account, 1);
+    // The fake agent answers one prompt at a time: the root's notice first.
+    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+
+    // Set now, stopped at its limit: it goes on at once. `off` sets none.
+    assert_eq!(s.resume("g", w1, None, Some("claude")), Ok("claude".into()));
+    until("back on its own", || s.status("w1").is_some_and(|st| st.account == 0 && st.state == State::Idle && st.error.is_none())).await;
+    assert_eq!(s.resume("g", w1, None, Some("claude:1")), Ok("claude:1 at its limit".into()));
+    assert_eq!(s.resume("g", w1, None, Some("off")), Ok("off".into()));
+    assert_eq!(s.status("w1").unwrap().on_limit, None);
+}
+
+#[tokio::test]
+async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
+    let data = folder("account-beside");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    s.set_places(Places::default());
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    s.prompt("tab", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
+    let session = s.status("tab").unwrap();
+
+    assert!(fork(&s.runtime, &s.get("tab").unwrap(), 1));
+    // The new tab: a new agent session on the other account, on the same settings, given the
+    // conversation and woken to go on.
+    until("gone on beside", || s.status("tab-next").is_some_and(|st| st.state == State::Idle && st.error.is_none() && st.metrics.answered_ms.is_some())).await;
+    let next = s.status("tab-next").unwrap();
+    assert_eq!((next.account, next.on_limit), (1, None));
+    assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
+    assert!(woken.contains("> [user] limit") && woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
+    assert!(script.log().iter().filter(|l| *l == "set model=smart").count() >= 2);
+    // Its own: as it stopped, on its account and its agent session.
+    let left = s.status("tab").unwrap();
+    assert_eq!((left.account, left.error.clone()), (0, session.error.clone()));
+    let meta: Meta = serde_json::from_slice(&std::fs::read(s.dir("tab").join("meta.json")).unwrap()).unwrap();
+    assert_eq!((meta.account, meta.session.as_deref()), (0, Some("sess-0")));
+    // The new tab is saved like any other.
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab-next"));
+    until("reopened", || s.status("tab-next").is_some_and(|st| st.state == State::Idle)).await;
+    assert_eq!(s.status("tab-next").unwrap().account, 1);
+    assert!(s.read("tab-next", ChatCursor::default()).unwrap().chat.history.turns.len() >= 3);
 }

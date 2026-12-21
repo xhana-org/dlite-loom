@@ -509,7 +509,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     core.agents.set_reset_lookup(move |account| weak.upgrade()?.quota.exhausted_until(account));
     // Seats opened with `xhana create` sit in the sidebar's saved layout.
     let weak = Arc::downgrade(&core);
-    core.agents.set_places(loom_workspace::Seats::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
+    core.agents.set_places(loom_workspace::Places::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
     // A seat opened on a branch works in that branch's worktree.
     core.agents.set_worktrees(Git::default());
     // Seats read and are wired by their workspace's loom as it last passed.

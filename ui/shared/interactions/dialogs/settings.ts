@@ -79,7 +79,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "accounts" | "mobile" | "devices";
+export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile" | "devices";
 
 /** 연결된 기기 칸 문맥. 등록된 기기를 보는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
@@ -220,11 +220,13 @@ export interface AgentAccounts {
 }
 
 const ACCOUNT = "agents.account" satisfies SettingKey;
+const LIMIT_ACCOUNT = "agents.limitAccount" satisfies SettingKey;
 
 /** 에이전트마다 새 세션이 쓸 계정과, 계정 추가·로그인·삭제. 계정 이름은 에이전트 이름에 번호(`Claude:1`). */
 function accountItems(ctx: SettingsDialogContext): DialogItem[] {
   if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
   const picked = ctx.values[ACCOUNT] ?? {};
+  const atLimit = ctx.values[LIMIT_ACCOUNT] ?? {};
   return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
     const name = (n: number) => accountName(agent.name, n);
     const value = picked[agent.key] || "0";
@@ -240,6 +242,21 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
       value,
       pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
     };
+    // 계정이 둘 이상일 때만 넘어갈 곳이 있다. 빈 값은 끔.
+    const limitValue = atLimit[agent.key] || "off";
+    const limitOptions = [{ value: "off", label: "끔", hint: "한도에 걸리면 멈춰요" }, ...options.map((o) => ({ ...o, hint: undefined }))];
+    if (!limitOptions.some((o) => o.value === limitValue)) limitOptions.push({ value: limitValue, label: name(Number(limitValue)), hint: undefined });
+    const limit: DialogItem[] = ctx.rules.some((r) => r.key === LIMIT_ACCOUNT) && agent.accounts.length > 0
+      ? [{
+          kind: "select",
+          id: `${LIMIT_ACCOUNT}.${agent.key}`,
+          label: `${agent.name} 한도 시`,
+          hint: "새 세션의 계정이 사용량 한도에 걸리면 이 계정의 새 세션으로 한 번 넘어가 이어 가요. 마지막 대화가 넘어가요.",
+          options: limitOptions,
+          value: limitValue,
+          pick: (next) => ctx.save(LIMIT_ACCOUNT, { [agent.key]: next === "off" ? "" : next }),
+        }]
+      : [];
     const add: DialogItem = {
       kind: "button",
       id: `account-add:${agent.key}`,
@@ -276,7 +293,7 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
             },
           ]),
     ]);
-    return [select, ...each, add];
+    return [select, ...limit, ...each, add];
   });
 }
 
@@ -415,7 +432,11 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
     terminal: (ctx) => groupSection("terminal", ctx),
     runtimes: (ctx) => ({ id: "runtimes", title: SPECS[RUNTIME].label, icon: "agent", items: runtimeItems(ctx) }),
     agents: (ctx) => ({ id: "agents", title: SPECS[PERMISSION_MODE].label, icon: "agent", items: agentModeItems(ctx) }),
-    accounts: (ctx) => ({ id: "accounts", title: SPECS[ACCOUNT].label, icon: "agent", items: accountItems(ctx) }),
+    accounts: (ctx) => {
+      const lead = accountItems(ctx);
+      const section = groupSection("accounts", ctx, lead);
+      return ctx.accounts.agents.some((a) => a.accounts.length > 0) ? section : { ...section, items: lead };
+    },
     mobile: (ctx) =>
       ctx.app
         ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }

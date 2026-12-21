@@ -17,6 +17,9 @@ pub(crate) struct Meta {
     /// The account its agent signs in with: 0 for the agent's own (`loom_contract::Account`).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub account: u8,
+    /// The account it goes on with, once, when its account stops at its usage limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_limit: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub directory: PathBuf,
