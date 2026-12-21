@@ -106,7 +106,7 @@
 
 | CLI | 명령 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `xhana read [ID]` | `agent_read` | `{id?}` → `[{id, name}]` 또는 텍스트 | 내 역할이 쓰는 스킬·문서: id 없이 목록(진입점 먼저), id면 그 문서(UTF-8 일반 텍스트). 역할에 안 붙은 id는 `UNKNOWN_ID`, 통과본이 없으면 `UNAVAILABLE`. 무엇을 읽게 할지·검사·언어 대체는 앱이 하고 응답에는 문서만 나간다 |
+| `xhana read [ID]` | `agent_read` | `{id?}` → `[경로]` 또는 텍스트 | 내 역할이 쓰는 스킬·문서: id 없이 목록(진입점 먼저, CLI는 한 줄에 경로 하나), id면 그 문서(UTF-8 일반 텍스트). 역할에 안 붙은 id는 `UNKNOWN_ID`, 통과본이 없으면 `UNAVAILABLE`. 무엇을 읽게 할지·검사·언어 대체는 앱이 하고 응답에는 문서만 나간다 |
 | `xhana peers` | `agent_peers` | — → `{address, role, peers:[{address, role, state, queued, context?}]}` | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `state`는 쉬는 좌석이면 마지막 답 이후 분(`idle 6 min`, 60분부터 `idle 60+ min`: 프롬프트 캐시가 식었는지 판단용). `context`는 ACP가 알린 컨텍스트 사용률이 50% 이상일 때만(`62%`, 70%부터 `over 73%`). 왕복 한도의 남은 횟수는 보여 주지 않음(루프 방지용일 뿐) |
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `{to, queued}` | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request] Reply to: <주소>` 머리말 한 줄 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response] From: <주소>`) |
@@ -114,7 +114,7 @@
 | `xhana open <역할> --model 에이전트/모델[/강도] [--branch B]` | `agent_open` | `{role, model, branch?}` → 주소 텍스트 | 그룹 루트 아래 워커 탭을 추가하고(`workspaces-changed`) 그 역할 좌석으로 세션 시작. 모델 키는 필수이며 시스템이 대신 고르지 않음. 키의 첫 칸은 앱이 아는 에이전트, 마지막 칸은 그 에이전트가 강도로 알리는 값(강도 목록을 알리지 않은 에이전트면 그대로 강도)일 때만 강도, 아니면 나머지 전체가 모델. 에이전트를 모르거나 모델이 비면 `ARGS`. `--branch`면 그 브랜치의 worktree에서 일한다: 이미 체크아웃된 worktree가 있으면 그 폴더, 없으면 저장소 옆 `<저장소>.worktrees/<브랜치>`(`/`는 `-`)에 만들고, 브랜치가 없으면 HEAD에서 새로. 워크스페이스에 폴더가 없으면 `NO_REPO`, git을 못 돌리면 `NO_GIT`, git이 거절하면 `GIT`(git 원문). 좌석을 닫아도 worktree는 남고, 지우기는 Git 화면에서 사용자만. 병합은 하지 않음 |
 | `xhana compact <주소>` | `agent_compact` | `{address}` → `{to, queued}` | 그룹 루트만(`ROOT_ONLY`). 대상 에이전트가 광고한 `compact` 명령일 때만(`UNSUPPORTED`) `/compact`를 머리말·프레임 없이 큐에 넣는다(출처 `command`) |
 | `xhana resume <주소> [--in 분]` | `agent_resume_seat` | `{address, minutes?}` → `{to, in}` | 그룹 루트만. 사용량 한도가 풀리는 시각 또는 N분 뒤(최대 7일)에 대상을 깨운다. 풀리는 시각은 사용량을 한 번 새로 읽어 소진된 창(5시간·주간) 중 가장 늦은 해제 시각, 그게 없을 때만 에이전트가 오류에 실은 `resets_at`(둘 다 없으면 `NO_RESET`)(`schedule_retry`): 멈춘 프롬프트는 이미 대화에 있으므로 다시 보내지 않고 `Continue where you left off.` 한 줄(출처 `resume`)만 넣는다. 한 번도 일한 적 없으면 `NO_TASK` |
-| `xhana askuser [JSON\|-]` | `agent_ask_user` | `{text}` → `{asked}` | 사용자에게 질문지를 남긴다(답을 기다리지 않음). JSON 객체 `title?`·`steps`(1~8개, 각 `kind`·`question`·`direction?`; `choice`는 `suggestions?`(최대 8개, 각 `label`·`detail?`), `model`은 `role`·`pick?`), 종류 없음·모르는 키·`id`·`checked`는 `ARGS`. `model` 단계는 이 좌석이 열 수 있는 역할만(`UNWIRED`) 묻고, 세션이 관계표에서 그 역할의 체크한 모델 키와 메모를 채운다. 앱은 그 단계를 모델 창 하나로 보여 주고(모든 모델, 체크한 키와 메모 표시, 추천 `pick` 미리 선택), 답은 모델 키 하나. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
+| `xhana askuser [JSON\|-]` | `agent_ask_user` | `{text}` → 질문지 id 텍스트 | 사용자에게 질문지를 남긴다(답을 기다리지 않음). JSON 객체 `title?`·`steps`(1~8개, 각 `kind`·`question`·`direction?`; `choice`는 `suggestions?`(최대 8개, 각 `label`·`detail?`), `model`은 `role`·`pick?`), 종류 없음·모르는 키·`id`·`checked`는 `ARGS`. `model` 단계는 이 좌석이 열 수 있는 역할만(`UNWIRED`) 묻고, 세션이 관계표에서 그 역할의 체크한 모델 키와 메모를 채운다. 앱은 그 단계를 모델 창 하나로 보여 주고(모든 모델, 체크한 키와 메모 표시, 추천 `pick` 미리 선택), 답은 모델 키 하나. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `{closed}` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 
 * **본문:** `request`·`respond`는 본문과 `--file` 중 하나면 된다(둘 다 없으면 `ARGS`). 본문 자리의 `-`만 stdin을 읽는다(에이전트 셸의 stdin은 열린 채 비어 있을 수 있음).

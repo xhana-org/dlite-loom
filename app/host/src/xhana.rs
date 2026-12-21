@@ -114,7 +114,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_ask_user" => {
             let a: Ask = args(a)?;
-            agents.ask_user(tab, &a.text).map(|id| json!({ "asked": id })).map_err(refused)
+            agents.ask_user(tab, &a.text).map(Value::String).map_err(refused)
         }
         _ => Err(code("ARGS")),
     }
