@@ -1002,7 +1002,7 @@ impl<H> Inner<H> {
         self.stale.clear();
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
         let entry = talk::entry(loom, seat).map(|text| format!("{text}\n")).unwrap_or_default();
-        let brief = format!("{entry}{ENTRY_MARK} `{READ}` shows your role and its skills (several documents at once: `{READ} <id> <id>`)\n{ADDRESS}: {}\n{OUTSIDE_SANDBOX}\n\n", seat.address);
+        let brief = format!("{entry}{ENTRY_MARK} `{READ}` shows your role and lists its skills (several documents at once: `{READ} <id> <id>`)\n{ADDRESS}: {}\n{OUTSIDE_SANDBOX}\n\n", seat.address);
         self.meta.briefed = true;
         self.save_meta();
         brief
