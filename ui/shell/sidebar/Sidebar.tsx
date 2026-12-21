@@ -187,8 +187,8 @@ export function Sidebar(props:{
   }
 
   let aside!: HTMLElement;
-  const [widthScale, setWidthScale] = createSignal(readScale());
-  let currentScale = widthScale();
+  let currentScale = readScale();
+  const [widthScale, setWidthScale] = createSignal(currentScale);
   const [resizing, setResizing] = createSignal(false);
   let resizeDrag: { pointer: number; origin: number; baseWidth: number; startScale: number } | undefined;
 

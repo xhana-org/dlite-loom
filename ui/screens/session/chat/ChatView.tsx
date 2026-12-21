@@ -325,9 +325,7 @@ export function ChatView() {
     execute: setting("chat.foldExecute"),
     other: setting("chat.foldOther"),
   }), { name: "ChatView.toolFold" });
-  createEffect(toolFold, () => {
-    if (activeCopy()) setActiveCopy(() => null);
-  });
+  createEffect(toolFold, () => { setActiveCopy(() => null); });
   const metrics = () => status()?.metrics;
   const elapsed = () => {
     const sent = metrics()?.sent_ms;
