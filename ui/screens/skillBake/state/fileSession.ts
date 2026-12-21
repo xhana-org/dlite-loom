@@ -138,11 +138,8 @@ async function exitWindow() {
 
 /** Attaches autosave, layout persistence and sync watchers to the current reactive owner. */
 export function startFileSession() {
-  let lastLayout = w.state.layoutRevision;
-  createEffect(() => w.state.layoutRevision, revision => {
-    if (lastLayout === revision) return;
-    lastLayout = revision;
-    layouts.persist(w.positions());
+  createEffect(() => w.state.layoutRevision, (_, last) => {
+    if (last !== undefined) layouts.persist(w.positions());
   });
   createEffect(() => w.state.revision, () => {
     if (!textField(document.activeElement)) void commit().catch(() => {});

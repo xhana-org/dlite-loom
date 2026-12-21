@@ -1,25 +1,24 @@
-import { createSignal } from "solid-js";
-
 /** Default window (ms) within which recent input counts as active. */
 export const DEFAULT_ACTIVE_WINDOW_MS = 60_000;
 
 const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
-const [lastActive, setLastActive] = createSignal(Date.now());
-const [visible, setVisible] = createSignal(typeof document === "undefined" ? true : !document.hidden);
+// Plain values: a poll reads them when it schedules its next run, and nothing tracks them.
+let lastActive = Date.now();
+let visible = typeof document === "undefined" ? true : !document.hidden;
 const listeners = new Set<(at: number) => void>();
 let started = false;
 
 function markActive() {
   const now = Date.now();
-  setLastActive(() => now);
-  if (!visible()) return;
+  lastActive = now;
+  if (!visible) return;
   for (const fn of listeners) fn(now);
 }
 
 function handleVisibility() {
   const shown = !document.hidden;
-  setVisible(() => shown);
+  visible = shown;
   if (shown) markActive();
 }
 
@@ -27,21 +26,15 @@ function handleVisibility() {
 export function startUserActivity() {
   if (started || typeof window === "undefined") return;
   started = true;
-  setVisible(() => !document.hidden);
+  visible = !document.hidden;
   for (const event of INPUT_EVENTS) window.addEventListener(event, markActive, { passive: true });
   window.addEventListener("focus", markActive);
   document.addEventListener("visibilitychange", handleVisibility);
 }
 
-/** Timestamp (ms) of the user's most recent interaction or focus. */
-export const lastActiveAt = lastActive;
-
-/** Whether the app window/tab is currently visible. */
-export const userVisible = visible;
-
 /** True when the window is visible and the user interacted within `windowMs`. */
 export const isUserActive = (windowMs = DEFAULT_ACTIVE_WINDOW_MS) =>
-  visible() && Date.now() - lastActive() < windowMs;
+  visible && Date.now() - lastActive < windowMs;
 
 /** Subscribes to user activity events while visible. Returns an unsubscribe callback. */
 export function onUserActive(listener: (at: number) => void): () => void {
