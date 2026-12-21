@@ -78,6 +78,8 @@ export type Result = {
   issues: { code: string; key: string; line: number; column: number }[];
   /** The command seats read the node by (`xhana read <path>`), when some role's seats read it. */
   read?: string;
+  /** Its fields whose text moved past their English: the description, or a block by its place. They bake from the text. */
+  stale?: ("description" | { block: number })[];
 };
 /** Graph rules owned by skill_bake (graph-rules.json), applied as given. */
 export type GraphRules = {

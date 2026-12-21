@@ -3,7 +3,8 @@
 //! not hold yet is a new translation of the text it stands with. English it holds matches only a text
 //! it was translated from, so a text edited after its translation stays moved however many saves
 //! follow, until its English is written anew.
-use crate::model::{Block, Doc, Loom, Words};
+use crate::model::{Block, Doc, Loom, Node, Words};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Each English, with every text it was translated from.
@@ -16,6 +17,23 @@ fn english(w: &Words) -> Option<&str> {
 
 fn moved(w: &Words, matched: &Matched) -> bool {
     english(w).is_some_and(|en| !matched.get(en).is_some_and(|texts| texts.contains(&w.text)))
+}
+
+/// A field of a node whose text moved past its English: the description, or a block by its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stale {
+    Description,
+    Block(usize),
+}
+
+/// The fields of `node` whose text moved past their English, so its English says something else.
+pub(crate) fn stale(node: &Node, matched: &Matched) -> Vec<Stale> {
+    let description = moved(node.description(), matched).then_some(Stale::Description);
+    let blocks = node.blocks().iter().enumerate()
+        .filter(|(_, b)| b.words().into_iter().any(|(_, w)| moved(w, matched)))
+        .map(|(i, _)| Stale::Block(i));
+    description.into_iter().chain(blocks).collect()
 }
 
 impl Loom {

@@ -142,11 +142,13 @@ impl ServedLooms {
     }
 
     /// Node `path` of `data`, unsaved edits of loom `key`, as seats would read it once saved: words
-    /// whose text moved past their English bake from the text.
+    /// whose text moved past their English bake from the text, and the output names their fields.
     pub fn preview(&self, key: &str, data: &Loom, path: &str) -> Result<Output, &'static str> {
+        let matched = data.matched(&self.matched(key, data)?);
+        let stale = data.node(path).map(|node| crate::english::stale(&node, &matched)).unwrap_or_default();
         let mut read = data.clone();
-        read.drop_moved(&data.matched(&self.matched(key, data)?));
-        Ok(bake(&read, path))
+        read.drop_moved(&matched);
+        Ok(Output { stale, ..bake(&read, path) })
     }
 
     /// `data` as seats of loom `key` read it, baked, when it passes.

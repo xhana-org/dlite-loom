@@ -484,6 +484,11 @@ fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated
     let preview = |p: &Loom| looms.preview("p", p, "roles.lead").unwrap().text;
     assert!(preview(&project("안녕하세요", "Hello")).contains("안녕하세요"));
     assert!(preview(&project("안녕하세요", "Hi there")).contains("Hi there"));
+    // It names the block whose text moved past its English, and none while the English holds.
+    let stale = |p: &Loom| looms.preview("p", p, "roles.lead").unwrap().stale;
+    assert_eq!(stale(&project("안녕하세요", "Hello")), [crate::Stale::Block(0)]);
+    assert_eq!(stale(&project("안녕", "Hello")), []);
+    assert_eq!(serde_json::to_value([crate::Stale::Description, crate::Stale::Block(2)]).unwrap(), json!(["description", {"block": 2}]));
     // The text moves on: it bakes in place of the English, and says so, save after save.
     for _ in 0..2 {
         assert_eq!(save(&looms, &project("안녕하세요", "Hello")), ["roles.lead"]);

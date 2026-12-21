@@ -26,6 +26,9 @@ pub struct Output {
     /// The command seats read the node by (`xhana read <id>`), when some role's seats read it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read: Option<String>,
+    /// Its fields whose text moved past their English: they bake from the text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stale: Vec<crate::english::Stale>,
 }
 
 impl Output {

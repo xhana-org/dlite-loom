@@ -4,6 +4,7 @@ export { paper };
 import { responsive } from "../../../shared/tokens/responsive";
 import { style, globalStyle } from "@vanilla-extract/css";
 import { neutral, vars } from "../../../shared/tokens/theme.css";
+import { tint } from "../../../shared/tokens/color";
 
 const { color, font, radius, space, motion, stroke, zIndex } = vars;
 
@@ -71,7 +72,11 @@ export const stack = style({
  */
 const inPaper = (rules: Record<string, unknown>, state = "") => ({ [`${paper} &${state}`]: rules });
 
+/** 원문이 영문을 앞질러 원문으로 주입되는 칸: 위험색을 옅게 깐 상자. */
+const stale = { background: tint(color.danger, 8), boxShadow: `inset 0 0 0 ${stroke[1]} ${tint(color.danger, 45)}`, borderRadius: radius.md };
+
 /** A Notion-style block: borderless, revealing its handle and tools only on hover or focus. */
+
 export const block = style({
   position: "relative",
   display: "grid",
@@ -82,6 +87,7 @@ export const block = style({
   selectors: {
     /** 끌리는 모양은 drag.css 한 벌이고, 여기는 떠오른 블록의 바탕만. */
     "&[data-dragging]": { background: color.raised, borderRadius: radius.md },
+    "&[data-stale]": stale,
   },
 });
 
@@ -199,7 +205,7 @@ export const titleInput = field({
   padding: `${space[0.5]} ${space[2]}`,
 });
 
-export const descriptionInput = field({ width: "100%", color: neutral.muted });
+export const descriptionInput = style([field({ width: "100%", color: neutral.muted }), { selectors: inPaper(stale, "[data-stale]") }]);
 
 /** A user block's own heading. */
 export const headingInput = field({
