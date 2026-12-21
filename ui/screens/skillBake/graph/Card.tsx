@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { at, cardItems, idOf, kindLabel, sectionOf } from "../state/graph";
+import { at, cardItems, idOf, kindLabel } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { work as w } from "../state/workspaceStore";
 import { checkId, commitId } from "../state/idInput";
@@ -47,12 +47,12 @@ export function Card(props: {
   };
   const node = () => at(w.state.loom, props.card.id);
   /** A command list or model preferences shows no id: its card reads its kind, and a chip how many it holds. */
-  const shared = () => !sectionOf(node()?.kind ?? "Command");
+  const shared = () => node()?.kind === "Command" || node()?.kind === "Model";
   const kind = () => kindLabel(node()?.kind ?? "Skill");
   const picks = () => {
     const n = node();
-    if (n?.kind === "Command") return n.node.commands?.length ?? 0;
-    return n?.kind === "Model" ? Object.keys(n.node.modelPreferences ?? {}).length : 0;
+    if (n?.kind === "Command") return n.list.length;
+    return n?.kind === "Model" ? Object.keys(n.list).length : 0;
   };
   const stacked = () => props.card.host !== undefined || (props.ghost && props.card.height === dockHeight);
   const title = (x:number,y:number,length:number) => (

@@ -111,9 +111,9 @@ function setting(path: string, key: string, value: unknown) {
   });
 }
 /** The command list or model preferences that is the document. */
-function listOf(s: State, kind: "Command" | "Model") {
+function listOf<K extends "Command" | "Model">(s: State, kind: K) {
   const n = at(s.loom, s.session.document);
-  return n?.kind === kind ? (n.node as Role) : undefined;
+  return n?.kind === kind ? (n as Extract<At, { kind: K }>) : undefined;
 }
 
 export const work = {
@@ -325,7 +325,7 @@ export const work = {
     void shippedPreset().catch(() => {});
     const loom = shippedLoom();
     const page = loom && at(loom, path);
-    const shipped = page && "blocks" in page.node ? page.node.blocks?.find((b) => sameBlock(b, block)) : undefined;
+    const shipped = page && "node" in page ? page.node.blocks?.find((b) => sameBlock(b, block)) : undefined;
     return shipped ? structuredClone(shipped) : defaultBlocksFor(kind).find((b) => sameBlock(b, block));
   },
   presetKey: () => {
@@ -382,8 +382,8 @@ export const work = {
   addDoc() {
     set((s) => {
       const id = newDoc(s.loom);
-      const list = listOf(s, "Command");
-      if (list) list.commands = [...(list.commands ?? []), id];
+      const found = listOf(s, "Command");
+      if (found) found.holder.commands = [...found.list, id];
       transition(s.session, { type: "page", id: `commands.${id}` });
     });
   },
@@ -399,26 +399,26 @@ export const work = {
   /** Whether the command list that is the document reads command document `id`. */
   read(id: string, read: boolean) {
     set((s) => {
-      const list = listOf(s, "Command");
-      const picks = list?.commands ?? [];
-      if (!list || picks.includes(id) === read) return;
+      const found = listOf(s, "Command");
+      if (!found || found.list.includes(id) === read) return;
+      const picks = found.list;
       // A list follows the command documents' order, so every list names them the same way.
-      list.commands = Object.keys(s.loom.commands).filter((d) => d === id ? read : picks.includes(d));
+      found.holder.commands = Object.keys(s.loom.commands).filter((d) => d === id ? read : picks.includes(d));
     });
   },
   /** Checks or unchecks a model by its key; unchecking drops its note with it. */
   toggleModel(key: string) {
     set((s) => {
-      const list = listOf(s, "Model");
-      if (!list?.modelPreferences) return;
-      if (Object.hasOwn(list.modelPreferences, key)) delete list.modelPreferences[key];
-      else list.modelPreferences[key] = { text: "" };
+      const prefs = listOf(s, "Model")?.list;
+      if (!prefs) return;
+      if (Object.hasOwn(prefs, key)) delete prefs[key];
+      else prefs[key] = { text: "" };
     });
   },
   /** Writes a checked model's note. */
   modelWhen(key: string, text: string) {
     set((s) => {
-      const prefs = listOf(s, "Model")?.modelPreferences;
+      const prefs = listOf(s, "Model")?.list;
       if (prefs && Object.hasOwn(prefs, key)) prefs[key] = rewrite(prefs[key], text.trim());
     });
   },
@@ -467,7 +467,7 @@ export const work = {
   /** The setting `key` of node `path`, when it is set. */
   settingOf(path: string, key: string): unknown {
     const found = at(state.loom, path);
-    return found && "settings" in found.node ? (found.node.settings as Record<string, unknown> | undefined)?.[key] : undefined;
+    return found && "node" in found ? (found.node.settings as Record<string, unknown> | undefined)?.[key] : undefined;
   },
 };
 
