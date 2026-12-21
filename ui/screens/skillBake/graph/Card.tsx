@@ -11,8 +11,6 @@ export const dockHeight = 34;
 export const dockIndent = 10;
 export type Placement = { key: string; id: string; host?: string; parentKey?: string; root?: string; depth?: number; x: number; y: number; height: number };
 
-const loom = w.state.loom;
-
 /** The kind's icon, its top left corner at (x, y). */
 function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
   const Icon = NODE_KINDS[props.kind].icon;
@@ -47,7 +45,7 @@ export function Card(props: {
     const h = props.card.height, x = -ring, y = -ring, wd = width + ring * 2, ht = h + ring * 2;
     return `M${x} ${y}h${wd}v${ht}h${-wd}Z M0 0v${h}h${width}v${-h}Z`;
   };
-  const node = () => at(loom, props.card.id);
+  const node = () => at(w.state.loom, props.card.id);
   /** A command list or model preferences shows no id: its card reads its kind, and a chip how many it holds. */
   const shared = () => !sectionOf(node()?.kind ?? "Command");
   const kind = () => kindLabel(node()?.kind ?? "Skill");
@@ -116,7 +114,7 @@ export function Card(props: {
           <Show when={shared()}>
             <Chip value={picks()} right={width - 10} y={20} />
           </Show>
-          <For each={cardItems(loom, props.card.id)} keyed={false}>
+          <For each={cardItems(w.state.loom, props.card.id)} keyed={false}>
             {(rule, i) => <text x="12" y={76 + i * 22} class={css.feature}>─ Rule · {rule().slice(0, 9)}</text>}
           </For>
           <Show when={!props.ghost && props.onConnect}>
