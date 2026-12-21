@@ -113,6 +113,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let address = args::<Seat>(a)?.address;
             agents.close_seat(tab, &address).map(|()| json!({ "closed": address })).map_err(refused)
         }
+        "agent_quota" => Ok(json!(core.quota.for_agents())),
         "agent_ask_user" => {
             let a: Ask = args(a)?;
             agents.ask_user(tab, a.steps).map(Value::String).map_err(refused)
@@ -150,7 +151,7 @@ mod tests {
         for verb in XHANA {
             let a = sample(verb);
             let read = match verb.command {
-                "agent_peers" => true,
+                "agent_peers" | "agent_quota" => true,
                 "agent_read" => args::<Read>(a).is_ok(),
                 "agent_request" | "agent_respond" => args::<Send>(a).is_ok(),
                 "agent_peek" => args::<Peek>(a).is_ok(),

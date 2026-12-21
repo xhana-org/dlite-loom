@@ -761,6 +761,11 @@ pub const XHANA: &[XhanaVerb] = &[
         args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
     },
     XhanaVerb {
+        word: "quota",
+        command: "agent_quota",
+        args: &[],
+    },
+    XhanaVerb {
         word: "askuser",
         command: "agent_ask_user",
         args: &[
