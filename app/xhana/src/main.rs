@@ -84,7 +84,8 @@ fn parse(verb: &XhanaVerb, words: &[String], stdin: &mut impl Read) -> Option<Va
         .then_some(Value::Object(args))
 }
 
-/// An answer as indented `key: value` lines; a string as it is.
+/// An answer as indented `key: value` lines; a string as it is, and a list of plain values one to
+/// a line, bare, so each can go straight into the next command.
 fn render(value: &Value, depth: usize) -> String {
     let pad = "  ".repeat(depth);
     match value {
@@ -98,7 +99,7 @@ fn render(value: &Value, depth: usize) -> String {
                 let fields: Vec<String> = map.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| format!("{k}: {}", scalar(v))).collect();
                 format!("{pad}- {}\n", fields.join(", "))
             }
-            other => format!("{pad}- {}\n", scalar(other)),
+            other => format!("{pad}{}\n", scalar(other)),
         }).collect(),
         other => format!("{}\n", scalar(other)),
     }
@@ -138,7 +139,7 @@ fn help() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{parse, render};
     use serde_json::json;
 
     fn verb(word: &str) -> &'static loom_contract::XhanaVerb {
@@ -164,5 +165,12 @@ mod tests {
             Some(json!({"role": "worker", "model": "claude/opus/high"})));
         assert_eq!(parse(verb("open"), &words("worker --agent claude --model claude/opus"), &mut stdin), None, "one key names the agent");
         assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
+    }
+
+    #[test]
+    fn a_value_the_next_command_takes_prints_bare() {
+        // `open`'s address and `askuser`'s id: one line. `read`'s list: one path to a line.
+        assert_eq!(render(&json!("apple"), 0), "apple\n");
+        assert_eq!(render(&json!(["worker", "guide"]), 0), "worker\nguide\n");
     }
 }
