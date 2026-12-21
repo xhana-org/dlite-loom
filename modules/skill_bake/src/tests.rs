@@ -80,7 +80,7 @@ fn bakes_markdown_from_blocks() {
     assert!(entry.text.starts_with("# entry\n\n## Rules\n\n- 단독 세션이면 하위 스킬을 읽지 않는다."));
     let references = slot(AutoSlot::References);
     assert!(entry.text.contains(&format!("## {}\n\n{}\n\n- `xhana read skills.s`: 위임 절차", references.title, references.description)), "a skill an edge joins reads as if stacked: {}", entry.text);
-    assert!(entry.text.contains(&phrases::phrases().entry_rule), "the entry rule comes from instruction-phrases.json");
+    assert!(!entry.text.contains(&format!("## {}", slot(AutoSlot::Instructions).title)), "the entry carries no instruction of the app's own");
     let roles = slot(AutoSlot::Roles);
     assert!(entry.text.contains(&format!("## {}\n\n{}\n\n- roles.r: 작업 총괄", roles.title, roles.description)), "an empty description falls back to the slot's");
 

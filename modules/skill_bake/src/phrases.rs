@@ -7,8 +7,6 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Phrases {
-    /// The entry's rule for input outside the pipeline, ahead of its other instructions.
-    pub(crate) entry_rule: String,
     pub(crate) reference: String,
     pub(crate) script: String,
     pub(crate) script_action: String,

@@ -138,10 +138,6 @@ pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
             slots.models.push(Listed::bare(Entry::Model { key: key.trim().to_owned(), when: when.baked().trim().to_owned() }, None));
         }
     }
-    // Whatever does not follow a form the skill documents specify is answered where it was asked.
-    if node.kind == Kind::Entry {
-        slots.instructions.push(Listed::bare(Entry::Instruction(phrases().entry_rule.clone()), Some("EntryRule")));
-    }
     let (thinking, rules) = node.instructions();
     if !thinking.trim().is_empty() {
         slots.instructions.push(Listed::bare(Entry::Instruction(fill(&phrases().thinking, &[("lang", thinking.trim())])), Some("Thinking")));
