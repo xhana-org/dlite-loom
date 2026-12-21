@@ -60,6 +60,10 @@ function Editor() {
   const text = (field: Words | undefined) => (showingEnglish() ? field?.en ?? "" : shown(field));
   const hint = (own: string) => (showingEnglish() ? "번역 없음" : own);
   const description = () => { const n = w.page; return n && "node" in n && "description" in n.node ? n.node.description : undefined; };
+  /** Whether a field's text moved past its English, as skill_bake judges it: agents read its text. */
+  const stale = (field: "description" | number) =>
+    (result()?.stale ?? []).some((s) => (s === "description" ? field === s : field === s.block));
+  const STALE = "원문이 바뀌어 영문과 맞지 않습니다. 영문을 고치기 전까지 원문으로 주입됩니다.";
   const blocks = createMemo<Block[]>(() => {
     const n = w.page;
     if (!n || !("node" in n)) return [];
@@ -77,7 +81,8 @@ function Editor() {
    * A block is known by its place in the node, so its place is its handle. */
   function Shell(props: { index: number; label: string; icon: JSX.Element; head: JSX.Element; tools?: JSX.Element; children: JSX.Element }) {
     return (
-      <div class={css.block} role="group" aria-label={props.label} data-drag-id={String(props.index)}>
+      <div class={css.block} role="group" aria-label={props.label} data-drag-id={String(props.index)}
+        data-stale={stale(props.index) ? "" : undefined} title={stale(props.index) ? STALE : undefined}>
         <button type="button" class={css.handle} data-handle={String(props.index)}
           aria-label={`${props.label} 블록 이동 (위·아래 화살표)`}
           onPointerDown={(e) => dragSource(e, { kind: "docBlock", id: String(props.index) })}
@@ -175,6 +180,7 @@ function Editor() {
           </div>
           <Show when={!entry()}>
             <input class={css.descriptionInput} aria-label="문서 설명" placeholder={hint("상위 문서에 표시될 한 줄 설명")}
+              data-stale={stale("description") ? "" : undefined} title={stale("description") ? STALE : undefined}
               readonly={untranslatable(description())}
               value={text(description())}
               onInput={(e) => w.describe(e.currentTarget.value)} />

@@ -16,7 +16,7 @@ mod serve;
 mod slots;
 mod wiring;
 
-pub use english::Matched;
+pub use english::{Matched, Stale};
 pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Kind, Loom};

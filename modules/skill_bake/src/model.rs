@@ -367,14 +367,20 @@ impl<'a> Node<'a> {
         };
         std::iter::once(("description".to_owned(), self.description()))
             .chain(self.blocks().iter().enumerate().flat_map(|(i, b)| {
-                let at = |field: &str| format!("block {} · {field}", i + 1);
-                match b {
-                    Block::Text(t) => vec![(at("title"), &t.title), (at("body"), &t.body)],
-                    Block::Auto(a) => vec![(at("title"), &a.title), (at("description"), &a.description)],
-                    Block::Path(_) | Block::Action(_) => vec![],
-                }
+                b.words().into_iter().map(move |(field, w)| (format!("block {} · {field}", i + 1), w))
             }))
             .chain(models.into_iter().flatten().map(|(key, when)| (key.clone(), when)))
+    }
+}
+
+impl Block {
+    /// The words a block holds, by field.
+    pub(crate) fn words(&self) -> Vec<(&'static str, &Words)> {
+        match self {
+            Block::Text(t) => vec![("title", &t.title), ("body", &t.body)],
+            Block::Auto(a) => vec![("title", &a.title), ("description", &a.description)],
+            Block::Path(_) | Block::Action(_) => vec![],
+        }
     }
 }
 
