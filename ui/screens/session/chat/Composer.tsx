@@ -4,7 +4,7 @@ import OctagonX from "@lucide/solid/icons/octagon-x";
 import Plus from "@lucide/solid/icons/plus";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import type { ConfigOption } from "../../../services/agents";
+import { switchAccount, type ConfigOption } from "../../../services/agents";
 import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
@@ -51,6 +51,12 @@ export function Composer() {
     effort: String(chat.picks().thought_level ?? ""),
   });
   const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
+  /** The accounts the session's agent can go on with: its own, then the others this computer has. */
+  const accounts = createMemo(() => {
+    const agent = registry()?.agents.find(a => a.key === status()?.agent);
+    if (!agent?.accounts?.length) return [];
+    return [{ value: "0", label: agent.name }, ...agent.accounts.map(a => ({ value: String(a.n), label: `${agent.name}:${a.n}` }))];
+  }, { name: "Composer.accounts" });
   /** "model · effort" as the agent names them. */
   function label(of: ConfigOption[], picked: Picked) {
     return [picked.model && choiceName(optionOf(of, "model"), picked.model), picked.effort && choiceName(optionOf(of, "thought_level"), picked.effort)]
@@ -267,6 +273,10 @@ export function Composer() {
                 void chat.changeOption(option().id, next).then(refused => { if (refused) chat.setError(refused); });
               }} />}
           </For>
+          <Show when={accounts().length}>
+            <CompactDropdown variant="quiet" label="계정" disabled={!ready()} options={accounts()} value={String(status()?.account ?? 0)}
+              pick={value => void switchAccount(chat.tab(), Number(value)).catch(() => postNotice(sessionNotices.accountSwitchFailed()))} />
+          </Show>
           <Show when={chat.running()}>
             <button aria-label="중단" data-tip="지금 답을 중단 (Esc)" disabled={!can("manage") || status()?.state === "cancelling"}
               onClick={chat.cancel}><OctagonX /></button>

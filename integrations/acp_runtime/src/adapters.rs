@@ -16,12 +16,36 @@ pub struct Adapter {
     pub command: Vec<String>,
     pub install: Vec<String>,
     pub rules: Option<&'static CommandRules>,
+    /// How the agent is pointed at an account's folder, when it can be: the variable naming the
+    /// folder it keeps its sign-in in, and the command line that signs in there. None: it has its
+    /// own sign-in only.
+    pub accounts: Option<&'static Accounts>,
 }
+
+/// How an agent takes more than one account.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Accounts {
+    /// The variable its CLI reads the folder of its sign-in, settings and sessions from.
+    pub folder: &'static str,
+    /// What signs in, typed in a terminal whose environment points at the folder.
+    pub login: &'static [&'static str],
+}
+
+/// Claude Code keeps everything of a sign-in under `CLAUDE_CONFIG_DIR`; started there with none, it
+/// asks to sign in.
+const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: "CLAUDE_CONFIG_DIR", login: &["claude"] };
+const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["codex", "login"] };
 
 impl Adapter {
     /// The command line this computer starts: the adapter's, wrapped as `runtime` starts it.
     pub(crate) fn line(&self, runtime: Runtime) -> Vec<String> {
         crate::runtime::row(runtime).wrap.iter().map(|w| (*w).to_owned()).chain(self.command.iter().cloned()).collect()
+    }
+
+    /// The command line that signs in to an account of it, wrapped as `runtime` starts it.
+    pub fn login(&self, runtime: Runtime) -> Option<Vec<String>> {
+        let login = self.accounts?.login.iter().map(|w| (*w).to_owned());
+        Some(crate::runtime::row(runtime).wrap.iter().map(|w| (*w).to_owned()).chain(login).collect())
     }
 
     /// Whether the program that starts it in `runtime` is on this computer now.
@@ -34,18 +58,20 @@ impl Adapter {
 /// through their official adapters from npm.
 pub fn builtin() -> Vec<Adapter> {
     let words = |line: &[&str]| line.iter().map(|s| (*s).to_owned()).collect();
-    let adapter = |agent: Agent, command: &[&str], install: &[&str], rules: Option<&'static CommandRules>| Adapter {
+    let adapter = |agent: Agent, command: &[&str], install: &[&str], rules: Option<&'static CommandRules>, accounts: Option<&'static Accounts>| Adapter {
         key: agent.key().to_owned(),
         name: agent.name().to_owned(),
         command: words(command),
         install: words(install),
         rules,
+        accounts,
     };
     vec![
-        // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule.
-        adapter(Agent::Antigravity, &["agy", "acp"], &[], Some(&rules::ANTIGRAVITY)),
-        adapter(Agent::Claude, &["claude-agent-acp"], &["npm", "install", "-g", "@agentclientprotocol/claude-agent-acp"], None),
-        adapter(Agent::Codex, &["codex-acp"], &["npm", "install", "-g", "@agentclientprotocol/codex-acp"], None),
+        // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It
+        // keeps one sign-in for the whole computer, in the system key store.
+        adapter(Agent::Antigravity, &["agy", "acp"], &[], Some(&rules::ANTIGRAVITY), None),
+        adapter(Agent::Claude, &["claude-agent-acp"], &["npm", "install", "-g", "@agentclientprotocol/claude-agent-acp"], None, Some(&CLAUDE_ACCOUNTS)),
+        adapter(Agent::Codex, &["codex-acp"], &["npm", "install", "-g", "@agentclientprotocol/codex-acp"], None, Some(&CODEX_ACCOUNTS)),
     ]
 }
 

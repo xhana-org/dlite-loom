@@ -24,6 +24,8 @@ export interface SettingsDialogContext {
   allowXhana: (agent: string) => void;
   /** 실행 위치를 고를 에이전트들(전부)과 이 컴퓨터가 띄울 수 있는 실행 위치 키. */
   runtimes: AgentRuntimes;
+  /** 계정을 여럿 둘 수 있는 에이전트들과 계정 동작. */
+  accounts: AgentAccounts;
   notify: NotifyContext;
   devices: DevicesContext;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
@@ -76,7 +78,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
   ];
 }
 export type SettingsDialogItemId = "close" | "problem";
-export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile" | "devices";
+export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "accounts" | "mobile" | "devices";
 
 /** 연결된 기기 칸 문맥. 등록된 기기를 보는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
@@ -199,6 +201,65 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
       title: "에이전트 설정 파일에 규칙을 넣어, xhana 명령 하나짜리 줄은 묻지 않고 실행해요.",
     };
     return agent.xhanaMissing ? [select, allow] : [select];
+  });
+}
+
+/** 계정을 여럿 둘 수 있는 에이전트마다 자기 계정 말고 더 둔 계정들(키·번호). 동작은 계정 키로. */
+export interface AgentAccounts {
+  agents: readonly { key: string; name: string; accounts: readonly { key: string; n: number }[] }[];
+  /** 그 에이전트의 계정을 하나 더 만들고 새 터미널에서 로그인한다. */
+  add: (agent: string) => void;
+  /** 그 계정으로 로그인된 새 터미널에서 다시 로그인한다. */
+  login: (account: string) => void;
+  /** 계정과 거기 둔 로그인을 지운다. */
+  remove: (account: string) => void;
+}
+
+const ACCOUNT = "agents.account" satisfies SettingKey;
+
+/** 에이전트마다 새 세션이 쓸 계정과, 계정 추가·로그인·삭제. 계정 이름은 에이전트 이름에 번호(`Claude:1`). */
+function accountItems(ctx: SettingsDialogContext): DialogItem[] {
+  if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
+  const picked = ctx.values[ACCOUNT] ?? {};
+  return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
+    const name = (n: number) => (n ? `${agent.name}:${n}` : agent.name);
+    const value = picked[agent.key] || "0";
+    const options = [{ value: "0", label: name(0), hint: "에이전트가 원래 로그인한 계정" }, ...agent.accounts.map((a) => ({ value: String(a.n), label: name(a.n), hint: undefined }))];
+    // 지금 값이 목록에 없으면(지워진 계정) 그대로 보인다.
+    if (!options.some((o) => o.value === value)) options.push({ value, label: name(Number(value)), hint: undefined });
+    const select: DialogItem = {
+      kind: "select",
+      id: `${ACCOUNT}.${agent.key}`,
+      label: agent.name,
+      hint: "새 세션이 이 계정으로 로그인해요. 열린 세션은 채팅의 계정 칸에서 바꿔요.",
+      options,
+      value,
+      pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
+    };
+    const add: DialogItem = {
+      kind: "button",
+      id: `account-add:${agent.key}`,
+      label: `${agent.name} 계정 추가`,
+      run: () => ctx.accounts.add(agent.key),
+      title: "계정을 하나 더 만들고, 새 터미널에서 그 계정으로 로그인해요.",
+    };
+    const each = agent.accounts.flatMap((a): DialogItem[] => [
+      {
+        kind: "button",
+        id: `account-login:${a.key}`,
+        label: `${name(a.n)} 로그인`,
+        run: () => ctx.accounts.login(a.key),
+        title: "새 터미널에서 이 계정으로 다시 로그인해요.",
+      },
+      {
+        kind: "button",
+        id: `account-remove:${a.key}`,
+        label: `${name(a.n)} 삭제`,
+        run: () => ctx.accounts.remove(a.key),
+        title: "이 계정과 거기 둔 로그인을 지워요. 이 계정으로 열린 세션이 있으면 지울 수 없어요.",
+      },
+    ]);
+    return [select, ...each, add];
   });
 }
 
@@ -337,6 +398,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
     terminal: (ctx) => groupSection("terminal", ctx),
     runtimes: (ctx) => ({ id: "runtimes", title: SPECS[RUNTIME].label, icon: "agent", items: runtimeItems(ctx) }),
     agents: (ctx) => ({ id: "agents", title: SPECS[PERMISSION_MODE].label, icon: "agent", items: agentModeItems(ctx) }),
+    accounts: (ctx) => ({ id: "accounts", title: SPECS[ACCOUNT].label, icon: "agent", items: accountItems(ctx) }),
     mobile: (ctx) =>
       ctx.app
         ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }

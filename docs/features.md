@@ -28,8 +28,11 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom·xhana_rule`, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준, `xhana_rule`은 앱이 xhana 규칙을 넣을 수 있는 에이전트의 `{present, file, rule}` 아니면 null), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
+| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom·xhana_rule·accounts·login`, `accounts`는 계정을 여럿 받는 에이전트의 자기 것 말고 둔 계정 `[{key, n}]` 아니면 null, `login`은 계정에 로그인하는 명령, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준, `xhana_rule`은 앱이 xhana 규칙을 넣을 수 있는 에이전트의 `{present, file, rule}` 아니면 null), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana create`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
+| `account_add` | Manage | `{agent}` → `{key, n}` | 계정을 여럿 받는 에이전트(Claude·Codex)의 계정을 하나 더: 앱 데이터 `accounts/<agent>-<n>` 폴더. 아니면 `agent`. 로그인은 `terminal_start {account}`에서 `login` 명령으로 |
+| `account_remove` | Manage | `{account}` → registry | 계정과 그 폴더(로그인 포함)를 지움. 에이전트 자기 계정은 `NO_ACCOUNT`, 열린 세션이 쓰면 `IN_USE`. `agents.account`가 그 계정이면 비운다 |
+| `agent_switch_account` | Manage | `{tab, account}` → — | 그 탭 세션이 같은 에이전트의 계정 `account`(번호, 0은 자기 것)로 이어짐: 그 계정의 새 에이전트 세션, 대화 기록과 설정은 그대로. 돌던 턴은 끝난 뒤 바뀜. 없는 계정 `NO_ACCOUNT` |
 | `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : /`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
 | `agent_allow_xhana` | Manage | `{agent}` → registry | 사용자가 허용했을 때 에이전트 규칙 파일에 `xhana` 규칙 넣기. 규칙 파일이 없는 에이전트 `agent`, 일반 JSON이 아님 `FORMAT`, 못 씀 `WRITE` |
@@ -56,7 +59,7 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `terminal_start` | Manage | `{tab, cols, rows, directory}` → — | 탭의 셸을 폴더에서 시작(이미 실행 중이면 그대로). 세션 최대 64 |
+| `terminal_start` | Manage | `{tab, cols, rows, directory, account?}` → — | 탭의 셸을 폴더에서 시작(이미 실행 중이면 그대로). `account`면 그 계정 에이전트 CLI로 로그인되는 환경으로(없는 계정 `NO_ACCOUNT`). 세션 최대 64 |
 | `terminal_frame` | View | `{tab, revision}` → `{revision, prefix, frame}` \| null | 리더가 가진 리비전 이후의 화면. 앞쪽 같은 행은 `prefix`만큼 생략, 그대로면 `null` |
 | `terminal_rest` | View | `{tab, revision}` → bool | 화면이 그대로면 `true`, 다음 셸 출력에 `terminal-wake` 1회 |
 | `terminal_input` | Manage | `{tab, input}` → — | `Text`·`Paste`·`Submit`·`Key`·`Click`·`Wheel`·`Resize`. 다른 기기가 5초 내 입력 중이면 `held` |
@@ -91,8 +94,8 @@
 
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
-| `quota_snapshot` · `quota_refresh {agent}` · `quota_refresh_all` | View · Manage · Manage | 에이전트별 잔여 사용량 창 조회·재조회·전체 재조회 |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`). 실행 위치가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
+| `quota_snapshot` · `quota_refresh {account}` · `quota_refresh_all` | View · Manage · Manage | 계정별 잔여 사용량 창 조회·재조회·전체 재조회. 보고마다 `account`(키)·`agent`·`name`·`n` |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`), `agents.account`(에이전트별, 새 세션의 계정 번호). 실행 위치가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
 
 ### 3.7 원격 접근·푸시
 
@@ -108,7 +111,7 @@
 | CLI | 명령 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
 | `xhana read ID...` | `agent_read` | `{ids}` → 텍스트 | 내 역할이 쓰는 스킬·문서: id 하나 이상(없으면 `ARGS`). 진입 머리말이 `xhana read <내 역할 id>`를 가리키고, 역할 문서에 다음에 읽을 문서들이 `xhana read <id>`와 설명으로 실려 있다. 그 문서들을 순서대로 빈 줄 하나 사이에 두고 이어서(UTF-8 일반 텍스트). 역할에 안 붙은 id가 하나라도 있으면 아무것도 내지 않고 그 id를 담아 `UNKNOWN_ID`(열 수 있는 역할의 `modelPreferences`인데 그 역할에 모델 노드가 없으면 `NO_MODELS`: 사용자에게 `askuser --model`로 묻고 모델 노드를 붙여 달라고 하라는 안내), 통과본이 없으면 `UNAVAILABLE`. 무엇을 읽게 할지·검사·언어 대체는 앱이 하고 응답에는 문서만 나간다 |
-| `xhana peers` | `agent_peers` | — → 텍스트(`address:`·`role:` 줄, `peers:` 아래 동료마다 `- address: …, role: …, model: …, branch: …, state: …, queued: N, context: …` 한 줄, 없는 값은 뺌) | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `state`는 쉬는 좌석이면 마지막 답 이후 분(`idle 6 min`, 60분부터 `idle 60+ min`: 프롬프트 캐시가 식었는지 판단용). `model`은 좌석의 에이전트/모델/강도, `branch`는 좌석 폴더의 브랜치, `context`는 ACP가 알린 컨텍스트 사용률(`62%`, 70%부터 `over 73%`). 왕복 한도의 남은 횟수는 보여 주지 않음(루프 방지용일 뿐) |
+| `xhana peers` | `agent_peers` | — → 텍스트(`address:`·`role:` 줄, `peers:` 아래 동료마다 `- address: …, role: …, model: …, account: …, branch: …, state: …, queued: N, context: …` 한 줄, 없는 값은 뺌. `account`는 에이전트 자기 계정이 아닐 때만) | 내 좌석과, 같은 그룹에서 관계표상 대화할 수 있는 좌석. `state`는 쉬는 좌석이면 마지막 답 이후 분(`idle 6 min`, 60분부터 `idle 60+ min`: 프롬프트 캐시가 식었는지 판단용). `model`은 좌석의 에이전트/모델/강도, `branch`는 좌석 폴더의 브랜치, `context`는 ACP가 알린 컨텍스트 사용률(`62%`, 70%부터 `over 73%`). 왕복 한도의 남은 횟수는 보여 주지 않음(루프 방지용일 뿐) |
 | `xhana request <주소> [--file P]… [본문\|-]` | `agent_request` | `{to, text, files}` → `queued: N` 텍스트 | 상대 큐에 요청을 넣는다(답을 기다리지 않음). 받는 쪽에는 `[xhana request] Reply to: <주소>` 머리말 한 줄 |
 | `xhana respond <주소> …` | `agent_respond` | 위와 같음 | 응답을 넣는다(`[xhana response] From: <주소>`) |
 | `xhana peek <주소> [-n N]` | `agent_peek` | `{of, lines}` → 텍스트 | 상태 한 줄(`peers`와 같은 상태·대기 수·50% 이상이면 `context`) + 대화 마지막 N줄(기본 10, 최대 100). 입력은 `> [user]`·`> [request from …]`, 도구는 제목·상태, 생각·도구 내용은 제외 |
@@ -118,7 +121,8 @@
 | `xhana askuser --question Q [--suggest A …] [--model K …] [--why W] [--question …]` | `agent_ask_user` | `{steps:[{question, suggest?, model?, why?}]}` → 질문지 id 텍스트 | 사용자에게 질문지를 남긴다(답을 기다리지 않음). `--question`마다 질문 하나이고 그 뒤 플래그는 그 질문의 것(CLI의 `ArgForm::Group`), `--suggest`·`--model`은 다음 플래그까지의 값 목록(`ArgForm::List`, 없어도 됨). 질문 1~8개, 후보 8개까지, 첫 후보가 추천. `--model`이 있으면 `model` 질문(후보는 모델 키, 키 없이 주면 전체 모델 창만, `--suggest`와 함께 주면 `ARGS`), 없으면 `choice` 질문. 저장 모양은 종류만 다른 한 구조 `{kind, question, why?, options}`. 앱은 첫 후보를 추천으로 표시하고 미리 골라 두며, `choice`는 직접 쓰기, `model`은 직접 선택(전체 모델 창)을 둔다. 답은 `model`이면 모델 키 하나. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `closed` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
 | `xhana delete <주소>` | `agent_delete_seat` | `{address}` → `deleted` | `close`와 같고, 에이전트 쪽 세션도 지운다(ACP `session/delete`를 지원할 때, 사이드바의 세션 삭제와 같은 길) |
-| `xhana quota` | `agent_quota` | — → 텍스트 | 읽은 적 있는 에이전트마다 한 줄, 상태바와 같은 5시간·주간 창(`claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`), 읽기 실패면 `codex: EXPIRED`. 2분 넘은 답만 다시 읽고(요청할 때만 읽는 에이전트는 마지막 답), 상태바의 30초 제한·자동 조회 설정과 무관 |
+| `xhana quota` | `agent_quota` | — → 텍스트 | 읽은 적 있는 계정마다 한 줄, 맨 앞이 계정 키, 상태바와 같은 5시간·주간 창(`claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`, 다른 계정은 `claude:1: …`), 읽기 실패면 `codex: EXPIRED`. 2분 넘은 답만 다시 읽고(요청할 때만 읽는 에이전트는 마지막 답), 상태바의 30초 제한·자동 조회 설정과 무관 |
+| `xhana account <주소> <계정>` | `agent_switch_account` | `{address, account}` → 계정 키 텍스트 | 좌석이 로그인할 계정을 바꾼다(계정은 `xhana quota` 줄 맨 앞의 키). 돌던 턴이 끝난 뒤 그 계정의 새 에이전트 세션으로 이어지고 대화 기록·모델 설정은 그대로. 자기 좌석은 누구나, 다른 좌석은 그룹 루트만(`ROOT_ONLY`). 좌석 에이전트의 계정이 아니거나 이 컴퓨터에 없으면 `NO_ACCOUNT`. 한도로 이미 멈춘 좌석은 스스로 못 부르므로 루트나 사용자가 바꾼다 |
 
 * **본문:** `request`·`respond`는 본문과 `--file` 중 하나면 된다(둘 다 없으면 `ARGS`). 본문 자리의 `-`만 stdin을 읽는다(에이전트 셸의 stdin은 열린 채 비어 있을 수 있음).
 * **허용:** 같은 그룹이고, 상대(또는 열 좌석)의 역할이 룸 통과본의 배선에서 내 역할의 상대이거나 같은 역할일 때만. 아니면 `UNWIRED`, 그룹에 없는 주소는 `UNKNOWN_ADDRESS`.

@@ -48,18 +48,27 @@ struct QuotaWire {
     acp: acp_runtime::AcpRuntime,
     fallback: agent_quota::AgentQuota,
     runtime: tokio::runtime::Handle,
+    /// Where accounts' folders are.
+    data: AppData,
 }
 
 impl loom_contract::QuotaSource for QuotaWire {
     type Label = String;
     type Windows = Vec<loom_contract::QuotaWindow<String>>;
+    type Accounts = Vec<loom_contract::Account>;
 
-    fn fetch(&self, agent: loom_contract::Agent, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
-        let key = agent.key();
-        match self.runtime.block_on(self.acp.fetch_quota(agent, runtime)) {
+    fn accounts(&self) -> Self::Accounts {
+        loom_contract::Agent::ALL.into_iter().map(loom_contract::Account::own).chain(self.data.accounts()).collect()
+    }
+
+    fn fetch(&self, account: loom_contract::Account, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
+        let (agent, key) = (account.agent, account.to_string());
+        let home = self.data.account_home(account);
+        let home = home.as_deref();
+        match self.runtime.block_on(self.acp.fetch_quota(agent, runtime, home)) {
             Ok(Some(windows)) if !windows.is_empty() => Ok(windows),
             Ok(None) | Ok(Some(_)) => {
-                let res = self.fallback.fetch(agent, runtime);
+                let res = self.fallback.fetch(agent, home);
                 if let Err(err) = &res {
                     eprintln!("[quota] fallback({key}) failed: {err:?}");
                 }
@@ -71,7 +80,7 @@ impl loom_contract::QuotaSource for QuotaWire {
             }
             Err(err) => {
                 eprintln!("[quota] acp({key}) failed ({err:?}); trying fallback");
-                let res = self.fallback.fetch(agent, runtime);
+                let res = self.fallback.fetch(agent, home);
                 if let Err(fb_err) = &res {
                     eprintln!("[quota] fallback({key}) also failed: {fb_err:?}");
                 }
@@ -256,7 +265,8 @@ pub fn access(name: &str) -> Option<Access> {
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
         | "agent_forget_choice" | "agent_add" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_close"
-        | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry" => Access::Device(Manage),
+        | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry"
+        | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
         | "remote_easy_link" | "remote_easy_site" | "remote_check" => Access::Local,
@@ -469,7 +479,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
             },
         ),
         terminal: Terminal::default(),
-        quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone() }),
+        quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone(), data: AppData(data.0.clone()) }),
         git: Git::default(),
         remote: Remote::new(config.exposure, saved, keys.clone()),
         // The push services see the web app's address as the contact, never a person's.
@@ -494,9 +504,9 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     for at_s in core.push.resets() {
         core.wait_reset(at_s);
     }
-    // A session stopped on its usage limit without saying until when: its used-up window tells.
+    // A session stopped on its usage limit without saying until when: its account's used-up window tells.
     let weak = Arc::downgrade(&core);
-    core.agents.set_reset_lookup(move |agent| weak.upgrade()?.quota.exhausted_until(agent));
+    core.agents.set_reset_lookup(move |account| weak.upgrade()?.quota.exhausted_until(account));
     // Seats opened with `xhana create` sit in the sidebar's saved layout.
     let weak = Arc::downgrade(&core);
     core.agents.set_places(loom_workspace::Seats::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));

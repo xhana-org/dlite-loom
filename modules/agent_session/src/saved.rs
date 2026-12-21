@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) struct Meta {
     pub agent: String,
+    /// The account its agent signs in with: 0 for the agent's own (`loom_contract::Account`).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub account: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub directory: PathBuf,
@@ -40,6 +43,10 @@ pub(crate) struct Meta {
 }
 
 fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+fn is_zero_u8(n: &u8) -> bool {
     *n == 0
 }
 

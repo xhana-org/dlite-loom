@@ -110,6 +110,8 @@ pub struct Peer {
     pub role: String,
     /// The model key it runs on (`agent/model/effort`), as its agent last reported it.
     pub model: Option<String>,
+    /// The account its agent signs in with, by key, when it is not the agent's own.
+    pub account: Option<String>,
     /// The branch checked out where it works.
     pub branch: Option<String>,
     /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
@@ -264,6 +266,7 @@ where
                     address: f.seat.address,
                     role: f.seat.role,
                     model: status.as_deref().and_then(model_of),
+                    account: status.as_deref().filter(|s| s.account > 0).map(|s| crate::account_key(&s.agent, s.account)),
                     branch: status.as_deref().zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
                     state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
                     queued: status.as_ref().map_or(0, |s| s.queued.len()),
@@ -388,7 +391,7 @@ where
             None => {
                 let status = self.status(&other.tab);
                 let lookup = lock(&self.reset_of).clone();
-                let windows = lookup.zip(status.as_ref()).and_then(|(reset_of, s)| reset_of(&s.agent));
+                let windows = lookup.zip(status.as_ref()).and_then(|(reset_of, s)| reset_of(&crate::account_key(&s.agent, s.account)));
                 let said = match status.and_then(|s| s.error.clone()) {
                     Some(AgentError::RateLimited { resets_at: Some(at), .. }) => Some(at),
                     _ => None,
@@ -409,6 +412,30 @@ where
     pub(crate) fn awake(&self, tab: &str) -> bool {
         let open = self.get(tab).is_some_and(|s| s.lock().state != State::Ended);
         open || self.restore(tab)
+    }
+
+    /// Has the seat at `address` go on with the account `account` (its key: `claude`, `claude:1`)
+    /// once its running turn ends: a new agent session there. A seat may switch itself; another,
+    /// only the group's root may. Answers the account's key.
+    pub fn switch_seat_account(&self, from: &str, address: &str, account: &str) -> Result<String> {
+        let me = self.seat_of(from).ok_or("NO_SEAT")?;
+        let tab = if me.address == address {
+            from.to_owned()
+        } else {
+            let (me, other, _) = self.reach(from, address)?;
+            if !me.is_root(from) {
+                return Err("ROOT_ONLY".into());
+            }
+            other.tab
+        };
+        let account = loom_contract::Account::from_key(account.trim()).ok_or("NO_ACCOUNT")?;
+        let agent = self.status(&tab).map(|s| s.agent.clone())
+            .or_else(|| Saved::new(self.dir(&tab)).read_meta().map(|m| m.agent)).ok_or("ENDED")?;
+        if agent != account.agent.key() {
+            return Err("NO_ACCOUNT".into());
+        }
+        self.switch_account(&tab, account.n).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        Ok(account.to_string())
     }
 
     /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
@@ -604,8 +631,8 @@ impl Peer {
     /// One line, each field named, the ones it has not said left out.
     fn line(&self) -> String {
         let given = |key: &str, value: &Option<String>| value.as_ref().map(|v| format!(", {key}: {v}")).unwrap_or_default();
-        format!("- address: {}, role: {}{}{}, state: {}, queued: {}{}", self.address, self.role,
-            given("model", &self.model), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
+        format!("- address: {}, role: {}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("model", &self.model),
+            given("account", &self.account), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
     }
 }
 
@@ -616,12 +643,15 @@ fn peers_note(roster: &Roster) -> Option<String> {
 
 #[test]
 fn peers_and_the_idle_note_list_each_peer_the_same_way() {
-    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
+    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
     let roster = Roster { address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
     let line = "- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%";
     assert_eq!(roster.text(), format!("address: apple\nrole: orchestrator\npeers:\n{line}"));
     assert_eq!(peers_note(&roster).unwrap(), format!("{PEERS_AFTER_IDLE}:\n{line}\n\n"));
-    assert_eq!(peers_note(&Roster { peers: Vec::new(), ..roster }), None);
+    assert_eq!(peers_note(&Roster { peers: Vec::new(), ..roster.clone() }), None);
+    // Another account than the agent's own is named after the model it runs on.
+    let other = Peer { account: Some("claude:1".into()), ..roster.peers[0].clone() };
+    assert!(other.line().starts_with("- address: pear, role: worker, model: claude/opus/high, account: claude:1, state:"));
 }
 
 /// Minutes past which an idle seat reads `idle 60+ min`.

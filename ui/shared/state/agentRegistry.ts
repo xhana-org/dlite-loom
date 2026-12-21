@@ -1,5 +1,5 @@
 import { createEffect, createSignal } from "solid-js";
-import { addAgent, allowXhana, forgetChoice, loadRegistry, modelKeys, onRegistryChanged, refreshAgentOptions, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { addAccount, addAgent, allowXhana, forgetChoice, loadRegistry, removeAccount, modelKeys, onRegistryChanged, refreshAgentOptions, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
@@ -35,6 +35,19 @@ export async function refreshOptions(agent?: string, directory?: string | null) 
 /** On the user's yes: lets `xhana` run without the agent asking, through the agent's own rules file. */
 export async function allowXhanaFor(agent: string) {
   const next = await allowXhana(agent);
+  setRegistry(() => next);
+}
+
+/** One more account of `agent`; the list comes back with the host's registry change. Resolves to its key. */
+export async function addAccountFor(agent: string) {
+  const account = await addAccount(agent);
+  await refreshRegistry();
+  return account.key;
+}
+
+/** Removes an account and its sign-in. Rejects with `IN_USE` while a session is on it. */
+export async function removeAccountOf(account: string) {
+  const next = await removeAccount(account);
   setRegistry(() => next);
 }
 

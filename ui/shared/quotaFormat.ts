@@ -20,6 +20,8 @@ export function resetTime(w:QuotaWindow, nowMs = Date.now()): string | null {
   return `${parts.join(" ")} 남음`;
 }
 export const level = (w:QuotaWindow) => w.used_pct >= 90 ? "full" : w.used_pct >= 70 ? "warn" : "ok";
+/** An account as the user reads it: the agent's name, with its number when it is not the agent's own (`Claude:1`). */
+export const accountName = (r:Pick<QuotaReport,"name"|"n">) => r.n ? `${r.name}:${r.n}` : r.name;
 /** An agent with no local sign-in is one the user does not run here, so it is left out. */
 export const visible = (reports:QuotaReport[]) =>
   reports.filter(r=>r.error!=="SIGNED_OUT" && (r.manual || r.fetched_at!==null));
@@ -28,7 +30,7 @@ export function sortReports(reports: QuotaReport[], order: readonly string[]): Q
   if (!order.length) return reports;
   const rank = new Map(order.map((id, i) => [id, i]));
   return [...reports].sort((a, b) =>
-    (rank.get(a.agent) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.agent) ?? Number.MAX_SAFE_INTEGER),
+    (rank.get(a.account) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.account) ?? Number.MAX_SAFE_INTEGER),
   );
 }
 

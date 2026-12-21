@@ -52,6 +52,7 @@ export const SPECS = {
   "agents.permissionMode": { kind: "perAgent", label: "에이전트 권한", hint: "세션이 열릴 때 이 모드로 시작" },
   "agents.runtime": { kind: "perAgent", label: "에이전트 실행 위치", hint: "에이전트 어댑터가 실행될 곳" },
   "agents.xhanaRule": { kind: "perAgent", label: "xhana 허용", hint: "에이전트 설정에 xhana 허용 규칙을 넣을지 물어본 답" },
+  "agents.account": { kind: "perAgent", label: "에이전트 계정", hint: "새 세션이 로그인할 계정" },
   "terminal.rows": { kind: "count", label: "터미널 높이", unit: "줄", hint: "백그라운드 터미널 사이즈 고정 높이" },
   "terminal.fontSize": { kind: "count", label: "터미널 글자 크기", unit: "px", hint: "터미널 화면의 글자 크기" },
   "terminal.lineHeight": { kind: "count", label: "터미널 줄 높이", unit: "%", hint: "글자 크기에 대한 줄 높이 비율" },

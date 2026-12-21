@@ -32,8 +32,10 @@ export interface TerminalSessionOptions {
   directory: () => string | null;
   active: () => boolean;
   anchor: () => HTMLElement;
-  /** A command to type once the shell first shows its prompt (an adapter install). */
+  /** A command to type once the shell first shows its prompt (an adapter install, an account's login). */
   command?: () => string | null;
+  /** The key of the account whose agent CLI the shell starts signed in to (an account's login). */
+  account?: () => string | null;
   onCommandSent?: () => void;
 }
 
@@ -222,7 +224,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       setSize(() => nextSize);
       revision = 0;
       // A view-only device reads the running shell; starting one is input.
-      if (can("manage")) await start(options.tab(), nextSize, options.directory());
+      if (can("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.());
       if (disposed) return;
       setLive(() => true);
       requestAnimationFrame(requestFocus);

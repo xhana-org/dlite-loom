@@ -45,8 +45,10 @@ export function Session(props: {
   directory: string | null;
   active: boolean;
   openProject?: (path: string, name: string) => void;
-  /** A command to type once the shell is ready (an agent adapter install). */
+  /** A command to type once the shell is ready (an agent adapter install, an account's login). */
   command?: string | null;
+  /** The account whose agent CLI the shell starts signed in to. */
+  account?: string | null;
   onCommandSent?: () => void;
 }) {
   let root!: HTMLElement;
@@ -58,6 +60,7 @@ export function Session(props: {
     active: () => props.active,
     anchor: () => root,
     command: () => props.command ?? null,
+    account: () => props.account ?? null,
     onCommandSent: () => props.onCommandSent?.(),
   });
 

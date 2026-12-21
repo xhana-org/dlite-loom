@@ -1,15 +1,15 @@
-//! Keeps each agent's last quota answer and decides when to read it again.
+//! Keeps each account's last quota answer and decides when to read it again.
 
-use loom_contract::{Agent, QuotaError, QuotaSource};
+use loom_contract::{Account, QuotaError, QuotaSource};
 use serde::Serialize;
-use std::sync::Mutex;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Default cache period before a polled agent is read again.
+/// Default cache period before a polled account is read again.
 pub const POLL: Duration = Duration::from_secs(120);
 /// Small tolerance so a UI timer firing a few ms before the configured minute still triggers a read.
 const POLL_JITTER: Duration = Duration::from_secs(5);
-const COUNT: usize = Agent::ALL.len();
 /// A window this full is used up: the agent stops until it resets.
 const USED_UP_PCT: f32 = 99.5;
 
@@ -25,8 +25,12 @@ pub struct Window {
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Report {
+    /// The account's key: the agent's for its own, `<agent>:<n>` for another.
+    pub account: String,
     pub agent: &'static str,
     pub name: &'static str,
+    /// The account's number: 0 for the agent's own.
+    pub n: u8,
     pub manual: bool,
     pub fetched_at: Option<i64>,
     pub windows: Vec<Window>,
@@ -43,22 +47,41 @@ struct Slot {
 
 pub struct Meter<S> {
     source: S,
-    slots: [Mutex<Slot>; COUNT],
+    /// Each account's slot, locked on its own while it is read.
+    slots: Mutex<BTreeMap<Account, Arc<Mutex<Slot>>>>,
 }
 
 impl<S: Default> Default for Meter<S> {
     fn default() -> Self {
-        Self { source: S::default(), slots: Default::default() }
+        Self { source: S::default(), slots: Mutex::default() }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl<S: QuotaSource> Meter<S> {
     pub fn new(source: S) -> Self {
-        Self { source, slots: Default::default() }
+        Self { source, slots: Mutex::default() }
     }
 
-    /// Every agent's last answer, reading again each polled agent whose answer is older than the
-    /// configured active poll period when automatic polling is enabled.
+    /// The source's accounts in its order, each with its slot; a gone account's slot is dropped.
+    fn each(&self) -> Vec<(Account, Arc<Mutex<Slot>>)> {
+        let accounts: Vec<Account> = self.source.accounts().into_iter().collect();
+        let mut slots = lock(&self.slots);
+        slots.retain(|account, _| accounts.contains(account));
+        accounts.into_iter().map(|account| (account, slots.entry(account).or_default().clone())).collect()
+    }
+
+    /// One account's slot, when the source has that account.
+    fn one(&self, key: &str) -> Option<(Account, Arc<Mutex<Slot>>)> {
+        let account = Account::from_key(key)?;
+        self.each().into_iter().find(|(a, _)| *a == account)
+    }
+
+    /// Every account's last answer, reading again each polled account whose answer is older than
+    /// the configured active poll period when automatic polling is enabled.
     pub fn snapshot(&self) -> Vec<Report> {
         self.snapshot_with(loom_policy::store().current().usage)
     }
@@ -66,51 +89,50 @@ impl<S: QuotaSource> Meter<S> {
     fn snapshot_with(&self, usage: loom_contract::UsageSettings) -> Vec<Report> {
         let mins = usage.active_poll_minutes.max(2) as u64;
         let max_age = Duration::from_secs(mins * 60).saturating_sub(POLL_JITTER);
-        Agent::ALL.iter().zip(&self.slots).map(|(&agent, slot)| {
-            let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-            let manual = self.source.on_request(agent);
+        self.each().into_iter().map(|(account, slot)| {
+            let mut slot = lock(&slot);
+            let manual = self.source.on_request(account.agent);
             if usage.auto_poll && !manual && slot.at.is_none_or(|at| at.elapsed() >= max_age) {
-                self.read(agent, &mut slot);
+                self.read(account, &mut slot);
             }
-            report(agent, manual, &slot, now())
+            report(account, manual, &slot, now())
         }).collect()
     }
 
-    /// What `xhana quota` prints: a line for each agent read so far, with the windows the status
+    /// What `xhana quota` prints: a line for each account read so far, with the windows the status
     /// bar shows (its five-hour and weekly ones). Each answer older than `POLL` whose reading has no
     /// cost of its own is read again; the status bar's limits on the user's refreshes do not apply,
     /// and neither does automatic polling being off.
     pub fn for_agents(&self) -> String {
         let now = now();
-        Agent::ALL.iter().zip(&self.slots).filter_map(|(&agent, slot)| {
-            let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-            let manual = self.source.on_request(agent);
+        self.each().into_iter().filter_map(|(account, slot)| {
+            let mut slot = lock(&slot);
+            let manual = self.source.on_request(account.agent);
             if !manual && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
-                self.read(agent, &mut slot);
+                self.read(account, &mut slot);
             }
-            slot.result.is_some().then(|| report(agent, manual, &slot, now).line(now))
+            slot.result.is_some().then(|| report(account, manual, &slot, now).line(now))
         }).collect::<Vec<_>>().join("\n")
     }
 
-    /// Reads every agent now.
+    /// Reads every account now.
     pub fn refresh_all(&self) -> Vec<Report> {
-        Agent::ALL.iter().zip(&self.slots).map(|(&agent, slot)| {
-            let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-            self.read(agent, &mut slot);
-            report(agent, self.source.on_request(agent), &slot, now())
+        self.each().into_iter().map(|(account, slot)| {
+            let mut slot = lock(&slot);
+            self.read(account, &mut slot);
+            report(account, self.source.on_request(account.agent), &slot, now())
         }).collect()
     }
 
-    /// Reads one agent now, by its key.
+    /// Reads one account now, by its key.
     pub fn refresh(&self, key: &str) -> Option<Report> {
-        let agent = Agent::from_key(key)?;
-        let index = Agent::ALL.iter().position(|&a| a == agent)?;
-        let mut slot = self.slots[index].lock().unwrap_or_else(|e| e.into_inner());
-        self.read(agent, &mut slot);
-        Some(report(agent, self.source.on_request(agent), &slot, now()))
+        let (account, slot) = self.one(key)?;
+        let mut slot = lock(&slot);
+        self.read(account, &mut slot);
+        Some(report(account, self.source.on_request(account.agent), &slot, now()))
     }
 
-    /// When the agent `key` can work again, read now: the latest reset of its windows that are
+    /// When the account `key` can work again, read now: the latest reset of its windows that are
     /// used up. None when none is used up, or the agent does not say when one resets.
     pub fn exhausted_until(&self, key: &str) -> Option<i64> {
         let report = self.refresh(key)?;
@@ -121,8 +143,8 @@ impl<S: QuotaSource> Meter<S> {
             .max()
     }
 
-    fn read(&self, agent: Agent, slot: &mut Slot) {
-        let windows = self.source.fetch(agent, loom_policy::store().runtime(agent.key())).map(|windows| windows.into_iter().map(|w| Window {
+    fn read(&self, account: Account, slot: &mut Slot) {
+        let windows = self.source.fetch(account, loom_policy::store().runtime(account.agent.key())).map(|windows| windows.into_iter().map(|w| Window {
             label: w.label.as_ref().to_owned(),
             scope: w.scope.as_ref().map(|scope| scope.as_ref().to_owned()),
             used_pct: w.used_pct,
@@ -133,27 +155,29 @@ impl<S: QuotaSource> Meter<S> {
     }
 }
 
-fn report(agent: Agent, manual: bool, slot: &Slot, now: i64) -> Report {
+fn report(account: Account, manual: bool, slot: &Slot, now: i64) -> Report {
+    let agent = account.agent;
     let (windows, error) = match &slot.result {
         Some(Ok(windows)) => (summarize(windows.iter().map(|w| current(w, now)).collect()), None),
         Some(Err(error)) => (Vec::new(), Some(error_key(*error))),
         None => (Vec::new(), None),
     };
-    Report { agent: agent.key(), name: agent.name(), manual, fetched_at: slot.fetched_at, windows, error }
+    Report { account: account.to_string(), agent: agent.key(), name: agent.name(), n: account.n, manual, fetched_at: slot.fetched_at, windows, error }
 }
 
 impl Report {
-    /// `claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`, or its error.
+    /// `claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`, or its error;
+    /// another account by its key (`claude:1: …`).
     fn line(&self, now: i64) -> String {
         if let Some(error) = self.error {
-            return format!("{}: {error}", self.agent);
+            return format!("{}: {error}", self.account);
         }
         let windows: Vec<String> = self.windows.iter().filter(|w| w.summary).map(|w| {
             let scope = w.scope.as_ref().map(|s| format!(" ({s})")).unwrap_or_default();
             let resets = w.resets_at.map(|at| format!(" (resets in {})", span(at - now))).unwrap_or_default();
             format!("{}{scope} {}%{resets}", w.label, w.used_pct.round())
         }).collect();
-        format!("{}: {}", self.agent, windows.join(", "))
+        format!("{}: {}", self.account, windows.join(", "))
     }
 }
 
@@ -209,11 +233,17 @@ fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_contract::QuotaWindow;
+    use loom_contract::{Agent, QuotaWindow};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// Each agent's own account, and with `more` a second Claude one.
+    fn accounts(more: bool) -> Vec<Account> {
+        let second = more.then_some(Account { agent: Agent::Claude, n: 1 });
+        Agent::ALL.into_iter().map(Account::own).chain(second).collect()
+    }
+
     #[derive(Default)]
-    struct Fake(AtomicUsize);
+    struct Fake(AtomicUsize, std::sync::atomic::AtomicBool);
 
     impl QuotaSource for Fake {
         fn on_request(&self, agent: Agent) -> bool {
@@ -221,9 +251,16 @@ mod tests {
         }
         type Label = &'static str;
         type Windows = Vec<QuotaWindow<&'static str>>;
-        fn fetch(&self, agent: Agent, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
+        type Accounts = Vec<Account>;
+        fn accounts(&self) -> Vec<Account> {
+            accounts(self.1.load(Ordering::SeqCst))
+        }
+        fn fetch(&self, account: Account, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            match agent {
+            if account.n == 1 {
+                return Ok(vec![QuotaWindow { label: "five_hour", scope: None, used_pct: 10.0, resets_at: None }]);
+            }
+            match account.agent {
                 Agent::Claude => Ok(vec![
                     QuotaWindow { label: "five_hour", scope: None, used_pct: 40.0, resets_at: Some(i64::MAX) },
                     QuotaWindow { label: "seven_day", scope: None, used_pct: 90.0, resets_at: Some(1) },
@@ -302,6 +339,22 @@ mod tests {
     }
 
     #[test]
+    fn each_account_is_read_and_reported_on_its_own() {
+        let meter = Meter::<Fake>::default();
+        meter.source.1.store(true, Ordering::SeqCst);
+        let reports = meter.refresh_all();
+        let second = reports.iter().find(|r| r.account == "claude:1").unwrap();
+        assert_eq!((second.agent, second.n, second.windows[0].used_pct), ("claude", 1, 10.0));
+        assert_eq!(reports.iter().find(|r| r.account == "claude").unwrap().n, 0);
+        assert!(meter.for_agents().lines().any(|l| l.starts_with("claude:1: five_hour 10%")));
+        assert_eq!(meter.refresh("claude:1").unwrap().account, "claude:1");
+        // An account the source no longer has is gone from the reports, and cannot be read by key.
+        meter.source.1.store(false, Ordering::SeqCst);
+        assert!(meter.snapshot().iter().all(|r| r.account != "claude:1"));
+        assert!(meter.refresh("claude:1").is_none());
+    }
+
+    #[test]
     fn snapshot_skips_fetch_when_auto_poll_is_off() {
         let meter = Meter::<Fake>::default();
         let off = loom_contract::UsageSettings {
@@ -329,9 +382,13 @@ mod tests {
         impl QuotaSource for Spent {
             type Label = &'static str;
             type Windows = Vec<QuotaWindow<&'static str>>;
-            fn fetch(&self, agent: Agent, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
+            type Accounts = Vec<Account>;
+            fn accounts(&self) -> Vec<Account> {
+                accounts(false)
+            }
+            fn fetch(&self, account: Account, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
                 let at = self.0;
-                Ok(match agent {
+                Ok(match account.agent {
                     Agent::Codex => vec![
                         QuotaWindow { label: "five_hour", scope: None, used_pct: 100.0, resets_at: Some(at + 600) },
                         QuotaWindow { label: "seven_day", scope: None, used_pct: 100.0, resets_at: Some(at + 7200) },

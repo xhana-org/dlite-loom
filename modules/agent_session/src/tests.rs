@@ -69,9 +69,13 @@ impl AgentRuntime for Fake {
     type Text = String;
     type Directory = Path;
     type Handle = FakeHandle;
-    fn connect<K: AgentSink>(&self, key: &str, _: loom_contract::Runtime, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
+    fn connect<K: AgentSink>(&self, key: &str, _: loom_contract::Runtime, caller: Option<&str>, home: Option<&Path>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
         let script = self.0.clone();
-        let key = key.to_owned();
+        // An account's folder by its last part (`claude-1`), so the log reads the same anywhere.
+        let key = match home.and_then(|h| h.file_name()) {
+            Some(folder) => format!("{key} @{}", folder.to_string_lossy()),
+            None => key.to_owned(),
+        };
         let caller = caller.map(str::to_owned);
         async move {
             script.note(format!("connect {key}"));
@@ -1434,4 +1438,53 @@ async fn a_new_chat_offers_the_seats_of_the_loom_that_passed() {
         [("orchestrator", 0), ("worker", 1)],
         "the seats in order, each with the models checked for it"
     );
+}
+
+#[tokio::test]
+async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conversation_kept() {
+    let data = folder("account");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", None, vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    assert_eq!(s.status("tab").unwrap().account, 0);
+    // An account this computer does not have is refused, and nothing changes.
+    assert_eq!(s.switch_account("tab", 1), Err("NO_ACCOUNT"));
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+    // Its agent signs in from the account's folder, in a new session on the settings it had.
+    assert_eq!(script.log()[script.log().len() - 3..], ["connect claude @claude-1", "new", "set model=smart"]);
+    assert!(matches!(turns(&s).last().unwrap().entries[..], [AgentEntry::NewSession]), "the agent there does not have the turns above");
+    assert!(s.uses_account("claude", 1) && !s.uses_account("claude", 0));
+    let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data.clone()).session_dir("tab").join("meta.json")).unwrap()).unwrap();
+    assert_eq!((meta.account, meta.session.as_deref()), (1, Some("sess-1")));
+
+    // Asked while a turn runs, the switch waits for the turn to end.
+    s.prompt("tab", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("running", || state(&s) == State::Running).await;
+    s.switch_account("tab", 0).unwrap();
+    assert_eq!(s.status("tab").unwrap().account, 1);
+    s.cancel("tab");
+    until("back on its own", || state(&s) == State::Idle && s.status("tab").unwrap().account == 0).await;
+    assert_eq!(script.log().iter().filter(|l| *l == "connect claude").count(), 2);
+
+    // A session reopened later signs in with the account it was on.
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(script.log().last().map(String::as_str), Some("set model=smart"));
+    assert!(script.log().iter().rev().any(|l| l == "load sess-3"));
+    assert_eq!(s.status("tab").unwrap().account, 1);
+    // An account removed meanwhile is not swapped for the agent's own.
+    s.close_all();
+    AppData(data.clone()).remove_account(Account { agent: Agent::Claude, n: 1 }).unwrap();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("ended", || state(&s) == State::Ended).await;
+    assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Failed("NO_ACCOUNT".into())));
 }

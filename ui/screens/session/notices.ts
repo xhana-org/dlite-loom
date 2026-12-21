@@ -112,6 +112,9 @@ export const sessionNotices = {
   composerForgetFailed(): NoticeInput {
     return { slot: "global", id: "agent-action", tone: "error", summary: "목록에서 빼지 못했습니다." };
   },
+  accountSwitchFailed(): NoticeInput {
+    return { slot: "global", id: "agent-action", tone: "error", summary: "계정을 바꾸지 못했습니다." };
+  },
 
   agentMessage(summary: string): NoticeInput {
     return { slot: "global", id: "agent-action", tone: "error", summary };

@@ -25,7 +25,7 @@ blocks = [
 position = [160, 119]
 description = { text = "작업을 위임하고 질문에 답변합니다.", en = "Delegates work and answers questions." }
 stack = ["commands", "docs.user-pref", "skills.delegate", "skills.manage"]
-commands = ["create", "talk", "manage", "askuser", "resume", "quota"]
+commands = ["create", "talk", "manage", "askuser", "resume", "quota", "account"]
 blocks = [
     { title = { text = "역할", en = "Role" }, body = { text = """
 사용자의 요청을 수행하고 방향이 흐트러지지 않도록 최종 결과까지 이끈다.
@@ -478,6 +478,15 @@ description = { text = "에이전트별 사용량과 리셋까지 남은 시간�
 blocks = [
     { title = { text = "quota" }, body = { text = """
 xhana quota
+""" } },
+]
+
+[commands.account]
+description = { text = "좌석이 로그인할 계정을 바꾼다. 도는 턴이 끝난 뒤 그 계정의 새 세션으로 이어진다." }
+blocks = [
+    { title = { text = "account" }, body = { text = """
+xhana account <address> <account>
+  <account>: `xhana quota` 줄 맨 앞의 계정 키
 """ } },
 ]
 

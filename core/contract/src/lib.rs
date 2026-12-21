@@ -84,14 +84,14 @@ pub trait Shell: Sized {
     /// How the implementation names a folder (a path on a desktop).
     type Directory: ?Sized;
     /// Opens a shell of this size that starts in `directory`, or wherever the implementation
-    /// starts by default when it is None or cannot be used.
-    fn open(cols: u16, rows: u16, directory: Option<&Self::Directory>) -> Option<(Self, Self::Reader, Self::Writer)>;
+    /// starts by default when it is None or cannot be used, with `env` added to its environment.
+    fn open(cols: u16, rows: u16, directory: Option<&Self::Directory>, env: &[(&str, &str)]) -> Option<(Self, Self::Reader, Self::Writer)>;
     fn resize(&self, cols: u16, rows: u16) -> bool;
 }
 
 /// A coding agent the app knows by name: the one list of agents whose quota is read and whose ACP
 /// adapter comes with the app. Adding one here, plus its quota and adapter, is the whole change.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Agent {
     Claude,
     Codex,
@@ -124,6 +124,43 @@ impl Agent {
     }
 }
 
+/// One sign-in of an agent: `n` 0 is the agent's own (its CLI's default folder, the environment as
+/// it is), any other a folder of the app's own the agent is pointed at. Model keys and looms never
+/// name one: an account is this computer's, picked when a seat opens. Its key is the agent's key
+/// for 0, `<agent>:<n>` otherwise (`claude`, `claude:1`). Folders: `storage_io`; which agents can
+/// have more than one, and how they are pointed at a folder: `acp_runtime`'s adapter table.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Account {
+    pub agent: Agent,
+    pub n: u8,
+}
+
+impl Account {
+    /// The agent's own sign-in.
+    pub const fn own(agent: Agent) -> Account {
+        Account { agent, n: 0 }
+    }
+
+    /// `claude` or `claude:1`; a 0 written out (`claude:0`) is the agent's own too.
+    pub fn from_key(key: &str) -> Option<Account> {
+        let (agent, n) = match key.split_once(':') {
+            None => (key, 0),
+            Some((agent, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => (agent, n.parse().ok()?),
+            Some(_) => return None,
+        };
+        Some(Account { agent: Agent::from_key(agent)?, n })
+    }
+}
+
+impl core::fmt::Display for Account {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.n {
+            0 => f.write_str(self.agent.key()),
+            n => write!(f, "{}:{n}", self.agent.key()),
+        }
+    }
+}
+
 /// One quota window: how much of it is used and when it resets (Unix seconds).
 /// `label` names the window's span (`five_hour`, `seven_day`, or the agent's own word) and
 /// `scope` the models it covers, when it covers only some.
@@ -150,8 +187,12 @@ pub enum QuotaError {
 pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
+    type Accounts: IntoIterator<Item = Account>;
+    /// Every account whose quota there is to read: each agent's own, then the others this computer
+    /// has, in order.
+    fn accounts(&self) -> Self::Accounts;
     /// `runtime` is where the agent's adapter runs, when reading starts one.
-    fn fetch(&self, agent: Agent, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
+    fn fetch(&self, account: Account, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
     /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the
     /// provider's side), so it is read only when the user asks.
     fn on_request(&self, _agent: Agent) -> bool {
@@ -382,8 +423,10 @@ pub trait AgentRuntime {
     type Handle: AgentHandle<Text = Self::Text, Directory = Self::Directory>;
     /// Starts the agent `key`'s adapter where `runtime` says and connects to it. Every update goes
     /// to `sink` until the process ends. `caller`, when given, is what the agent's own commands
-    /// present to the host to be known as this session; it reaches them and nothing else.
-    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, sink: K)
+    /// present to the host to be known as this session; it reaches them and nothing else. `home`,
+    /// when given, is the folder of the account the agent signs in with (none: its own); an agent
+    /// that cannot be pointed at one is `Missing` then.
+    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, home: Option<&Self::Directory>, sink: K)
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
@@ -774,6 +817,11 @@ pub const XHANA: &[XhanaVerb] = &[
         args: &[],
     },
     XhanaVerb {
+        word: "account",
+        command: "agent_switch_account",
+        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Word, "account", true)],
+    },
+    XhanaVerb {
         word: "askuser",
         command: "agent_ask_user",
         args: &[
@@ -820,6 +868,23 @@ mod tests {
             assert_eq!(Agent::from_key(agent.key()), Some(agent));
         }
         assert_eq!(Agent::from_key("gemini"), None);
+    }
+
+    #[test]
+    fn an_account_round_trips_its_key_and_0_is_the_agents_own() {
+        use super::Account;
+        extern crate std;
+        use std::string::ToString;
+        let own = Account::own(Agent::Claude);
+        assert_eq!(own.to_string(), "claude");
+        assert_eq!(Account::from_key("claude"), Some(own));
+        assert_eq!(Account::from_key("claude:0"), Some(own));
+        let second = Account { agent: Agent::Codex, n: 2 };
+        assert_eq!(second.to_string(), "codex:2");
+        assert_eq!(Account::from_key("codex:2"), Some(second));
+        for bad in ["gemini", "claude:", "claude:x", "claude:-1", "claude:300", ":1"] {
+            assert_eq!(Account::from_key(bad), None, "{bad}");
+        }
     }
 }
 

@@ -44,6 +44,20 @@ struct Start {
     cols: u16,
     rows: u16,
     directory: Option<PathBuf>,
+    /// The account whose CLI the shell signs in to (its key), for typing an agent's login there.
+    #[serde(default)]
+    account: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AccountKey {
+    account: String,
+}
+
+#[derive(Deserialize)]
+struct SwitchAccount {
+    tab: String,
+    account: u8,
 }
 
 #[derive(Deserialize)]
@@ -122,8 +136,8 @@ struct SaveBookmarks {
 }
 
 #[derive(Deserialize)]
-struct Agent {
-    agent: String,
+struct QuotaAccount {
+    account: String,
 }
 
 #[derive(Deserialize)]
@@ -304,7 +318,7 @@ pub(crate) struct CustomAdapter {
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), rules: None }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), rules: None, accounts: None }
     }
 }
 
@@ -337,11 +351,26 @@ fn agent_registry(core: &Core) -> Answer {
         "runtime": core.agents.runtime_of(&a.key).key(),
         "installed": installed.contains(&a.key),
         "install": (!a.install.is_empty()).then(|| a.install.join(" ")),
+        // Where it can take more than one account: its accounts besides its own, and what signs in.
+        "accounts": a.accounts.and_then(|_| loom_contract::Agent::from_key(&a.key)).map(|agent| {
+            core.data().accounts().into_iter().filter(|account| account.agent == agent)
+                .map(|account| json!({ "key": account.to_string(), "n": account.n })).collect::<Vec<_>>()
+        }),
+        "login": a.login(core.agents.runtime_of(&a.key)).map(|line| line.join(" ")),
         "custom": !builtin.contains(&a.key),
         "xhana_rule": xhana_rule(core, a, installed.contains(&a.key)),
     })).collect();
     let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
     ok(json!({ "agents": agents, "options": core.agents.cached_options(), "runtimes": runtimes }))
+}
+
+/// What a shell gets so that the account `key`'s agent CLI signs in there, started where its
+/// agent's adapter runs. None for an agent's own, which needs nothing, or an account not here.
+fn account_env(core: &Core, key: &str) -> Option<Vec<(String, String)>> {
+    let account = loom_contract::Account::from_key(key)?;
+    let home = core.data().account_home(account).filter(|home| home.is_dir())?;
+    let agent = account.agent.key();
+    core.agents.runtime().account_env(agent, core.agents.runtime_of(agent), &home)
 }
 
 /// The agent's own rules file and whether it lets `xhana` run without asking yet, with the rule
@@ -519,7 +548,12 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
 
         "terminal_start" => {
             let a: Start = args(a)?;
-            done(core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref()))
+            let env = match a.account.as_deref() {
+                None => Vec::new(),
+                Some(key) => account_env(core, key).ok_or_else(|| json!("NO_ACCOUNT"))?,
+            };
+            let env: Vec<(&str, &str)> = env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+            done(core.terminal.start(&a.tab, a.cols, a.rows, a.directory.as_deref(), &env))
         }
         "terminal_input" => {
             let a: TabInput = args(a)?;
@@ -623,6 +657,40 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             rules.add_xhana(&home).map_err(|e| json!(match e { acp_runtime::RulesError::Shape => "FORMAT", acp_runtime::RulesError::Io(_) => "WRITE" }))?;
             agent_registry(core)
         }
+        // One more account of an agent that can take more than one: a folder of its own to sign in to.
+        "account_add" => {
+            let key = args::<AgentKey>(a)?.agent;
+            let can = core.agents.runtime().adapters().iter().any(|a| a.key == key && a.accounts.is_some());
+            let agent = loom_contract::Agent::from_key(&key).filter(|_| can).ok_or_else(|| json!("agent"))?;
+            let account = core.data().add_account(agent).ok_or_else(|| json!("WRITE"))?;
+            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            ok(json!({ "key": account.to_string(), "n": account.n }))
+        }
+        // An account and the sign-in kept in its folder; never an agent's own, nor one a session is on.
+        "account_remove" => {
+            let account = loom_contract::Account::from_key(&args::<AccountKey>(a)?.account)
+                .filter(|account| account.n > 0).ok_or_else(|| json!("NO_ACCOUNT"))?;
+            let agent = account.agent.key();
+            if core.agents.uses_account(agent, account.n) {
+                return Err(json!("IN_USE"));
+            }
+            core.data().remove_account(account).map_err(|_| json!("WRITE"))?;
+            // New sessions go back to the agent's own rather than to an account that is gone.
+            if loom_policy::store().account(agent) == account.n {
+                let changes = json!({ loom_policy::AGENTS_ACCOUNT: { agent: "" } });
+                let data = core.data();
+                let _ = loom_policy::store().edit::<&'static str>(changes.as_object().cloned().unwrap_or_default(), |document| {
+                    data.access(Record::Settings, |path| loom_file::write_app_json(path, document)).map_err(|_| "WRITE")
+                });
+            }
+            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            agent_registry(core)
+        }
+        // The user's pick for one session: it goes on with that account once its turn ends.
+        "agent_switch_account" => {
+            let a: SwitchAccount = args(a)?;
+            done(core.agents.switch_account(&a.tab, a.account))
+        }
         "agent_forget_choice" => {
             let a: AgentChoice = args(a)?;
             core.agents.forget_choice(&a.agent, &a.id, &a.value);
@@ -707,7 +775,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
 
         "quota_snapshot" => ok(core.quota.snapshot()),
-        "quota_refresh" => ok(core.quota.refresh(&args::<Agent>(a)?.agent)),
+        "quota_refresh" => ok(core.quota.refresh(&args::<QuotaAccount>(a)?.account)),
         "quota_refresh_all" => ok(core.quota.refresh_all()),
 
         "settings" => ok(loom_policy::store().view()),

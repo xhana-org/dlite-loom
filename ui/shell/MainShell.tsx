@@ -39,6 +39,7 @@ import { ScreenNav, type Screen } from "./nav/ScreenNav";
 import { Sidebar } from "./sidebar/Sidebar";
 import * as tabs from "./sidebar/workspaces";
 import { TitleBar } from "./titleBar/TitleBar";
+import { setTerminalRunner } from "./terminalRun";
 
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
@@ -221,21 +222,30 @@ export function MainShell() {
   const groupOf = (tab: string) => { const l = layout(); return (l && tabs.tabOf(l, tab)?.parent) || tab; };
   const kindOf = (tab: string) => { const l = layout(); return tabs.kindOf(l ? tabs.tabOf(l, tab) : undefined); };
 
-  // Commands a new terminal tab types once its shell is ready (an agent adapter's install).
-  const [commands, setCommands] = createSignal<Record<string, string>>({});
+  // Commands a new terminal tab types once its shell is ready (an agent adapter's install, an
+  // account's login in a shell signed in to that account).
+  const [commands, setCommands] = createSignal<Record<string, { text: string; account?: string }>>({});
+  /** Runs `command` in a new terminal tab of `workspace` and shows it. False when it has no room. */
+  function runInWorkspace(workspace: { id: string; tabs: readonly unknown[] }, command: string, account?: string) {
+    if (workspace.tabs.length >= tabs.MAX_TABS) {
+      postNotice(shellNotices.tabLimit(tabs.MAX_TABS));
+      return false;
+    }
+    const id = tabs.newId();
+    setCommands(all => ({ ...all, [id]: { text: command, account } }));
+    change(l => tabs.addTab(l, workspace.id, id, undefined, "terminal"));
+    openTab(id);
+    return true;
+  }
   /** Runs `command` in a new terminal tab beside `tab`, in the same workspace, and shows it. */
   function runInTerminal(tab: string, command: string) {
     const workspace = latest && tabs.ownerOf(latest, tab);
-    if (!workspace) return;
-    if (workspace.tabs.length >= tabs.MAX_TABS) {
-      postNotice(shellNotices.tabLimit(tabs.MAX_TABS));
-      return;
-    }
-    const id = tabs.newId();
-    setCommands(all => ({ ...all, [id]: command }));
-    change(l => tabs.addTab(l, workspace.id, id, undefined, "terminal"));
-    openTab(id);
+    if (workspace) runInWorkspace(workspace, command);
   }
+  setTerminalRunner((command, account) => {
+    const workspace = picked()?.workspace;
+    return !!workspace && runInWorkspace(workspace, command, account);
+  });
 
   onSettled(() => {
     const stop = watchRecord("workspaces-changed", refresh);
@@ -343,7 +353,8 @@ export function MainShell() {
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
                   compact={mobile()} openProject={openProject}
-                  command={commands()[tab] ?? null}
+                  command={commands()[tab]?.text ?? null}
+                  account={commands()[tab]?.account ?? null}
                   onCommandSent={() => setCommands(all => { const { [tab]: _, ...rest } = all; return rest; })} /></Firewall>
               </Show>
             </div>;

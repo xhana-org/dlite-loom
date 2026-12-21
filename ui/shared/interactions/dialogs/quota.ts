@@ -1,5 +1,5 @@
 import type { QuotaReport } from "../../../services/quota";
-import { ERRORS, level, percent, resetTime, windowName } from "../../quotaFormat.ts";
+import { accountName, ERRORS, level, percent, resetTime, windowName } from "../../quotaFormat.ts";
 import type { DialogButton, DialogSection } from "../dialog";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
@@ -16,7 +16,8 @@ export interface QuotaDialogContext {
   /** 디바운스 안내 등 상단 경고 배너 글. */
   notice?: string;
   choose: (used: boolean) => void;
-  refresh: (agent: string) => void;
+  /** 계정 키로 하나만 다시 조회. */
+  refresh: (account: string) => void;
   refreshAll: () => void;
   toggleAlert?: (resetsAt: number) => void;
   reorder?: (order: string[]) => void;
@@ -30,14 +31,14 @@ function agentSection(r: QuotaReport, ctx: QuotaDialogContext): DialogSection {
     kind: "button",
     id: "refresh",
     icon: "refresh",
-    label: ctx.busy === r.agent ? "조회 중…" : "다시 조회",
+    label: ctx.busy === r.account ? "조회 중…" : "다시 조회",
     disabled: ctx.busy !== null,
-    spinning: ctx.busy === r.agent,
-    run: () => ctx.refresh(r.agent),
+    spinning: ctx.busy === r.account,
+    run: () => ctx.refresh(r.account),
   };
   const head = {
-    id: r.agent,
-    title: r.name,
+    id: r.account,
+    title: accountName(r),
     provider: r.agent,
     actions: [refresh],
     aside: r.fetched_at
