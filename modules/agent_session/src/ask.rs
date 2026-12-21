@@ -29,9 +29,9 @@ pub struct AskStep {
     pub question: String,
     #[serde(default)]
     pub suggest: Vec<String>,
-    /// Candidate model keys; the question is a model question.
+    /// Candidate model keys, none for the whole picker; given, the question is a model question.
     #[serde(default)]
-    pub model: Vec<String>,
+    pub model: Option<Vec<String>>,
     pub why: Option<String>,
 }
 
@@ -86,10 +86,10 @@ pub(crate) fn read(asked: Vec<AskStep>) -> Option<Vec<Step>> {
         return None;
     }
     asked.into_iter().map(|AskStep { mut question, suggest, model, mut why }| {
-        let (kind, mut options) = match (suggest.is_empty(), model.is_empty()) {
-            (_, true) => (StepKind::Choice, suggest),
-            (true, false) => (StepKind::Model, model),
-            (false, false) => return None,
+        let (kind, mut options) = match model {
+            None => (StepKind::Choice, suggest),
+            Some(model) if suggest.is_empty() => (StepKind::Model, model),
+            Some(_) => return None,
         };
         (fit(&mut question, QUESTION) && fit_opt(&mut why, QUESTION)
             && options.len() <= MAX_OPTIONS && options.iter_mut().all(|o| fit(o, LABEL)))

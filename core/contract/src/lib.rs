@@ -55,6 +55,9 @@ pub mod head {
     pub const FROM: &str = "From";
     /// An answer's label for the questionnaire it answers.
     pub const QUESTION: &str = "Question";
+    /// Heads a group root's prompt from the user after it sat an hour or more without answering,
+    /// before what `xhana peers` would show it: `Over an hour since your last answer; xhana peers now:`.
+    pub const PEERS_AFTER_IDLE: &str = "Over an hour since your last answer; xhana peers now";
 }
 
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.
@@ -402,10 +405,13 @@ pub trait SeatPlaces: Send + Sync {
     fn remove(&self, tab: &str);
 }
 
-/// The folder a branch is worked on in, so a seat can open on its own branch. Owner: `loom_git`.
+/// The folder a branch is worked on in, so a seat can open on its own branch, and the branch a
+/// folder has checked out. Owner: `loom_git`.
 pub trait BranchWorktrees: Send + Sync {
     type Text;
     type Folder;
+    /// The branch checked out where `folder` is; None outside a repository or on a detached HEAD.
+    fn branch_of(&self, folder: &Self::Folder) -> Option<Self::Text>;
     /// The worktree of the repository holding `folder` that has `branch` checked out: the one it
     /// is checked out in, else a new one beside the main worktree, from HEAD when the branch is new.
     fn worktree_for(&self, folder: &Self::Folder, branch: &str) -> Result<Self::Folder, GitError<Self::Text>>;
@@ -665,7 +671,7 @@ pub enum ArgForm {
     Many(&'static str),
     /// `--flag N`, a whole number.
     Count(&'static str),
-    /// `--flag VALUE VALUE …`: the words up to the command's next flag, at least one, into a list.
+    /// `--flag VALUE VALUE …`: the words up to the command's next flag, none or more, into a list.
     List(&'static str),
     /// The words left, or stdin when the only one is `-`. With none it is empty: a command that
     /// takes a message also takes files, and one of the two is enough (the host checks).
@@ -734,8 +740,8 @@ pub const XHANA: &[XhanaVerb] = &[
         args: &[arg(ArgForm::Word, "of", true), arg(ArgForm::Count("-n"), "lines", false)],
     },
     XhanaVerb {
-        word: "open",
-        command: "agent_open",
+        word: "create",
+        command: "agent_create_seat",
         args: &[
             arg(ArgForm::Word, "role", true),
             arg(ArgForm::Flag("--model"), "model", true),
@@ -748,6 +754,11 @@ pub const XHANA: &[XhanaVerb] = &[
         args: &[arg(ArgForm::Word, "address", true)],
     },
     XhanaVerb {
+        word: "delete",
+        command: "agent_delete_seat",
+        args: &[arg(ArgForm::Word, "address", true)],
+    },
+    XhanaVerb {
         word: "compact",
         command: "agent_compact",
         args: &[arg(ArgForm::Word, "address", true)],
@@ -756,6 +767,11 @@ pub const XHANA: &[XhanaVerb] = &[
         word: "resume",
         command: "agent_resume_seat",
         args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Count("--in"), "minutes", false)],
+    },
+    XhanaVerb {
+        word: "quota",
+        command: "agent_quota",
+        args: &[],
     },
     XhanaVerb {
         word: "askuser",
@@ -1033,6 +1049,9 @@ pub struct ChatSettings {
     pub fold_execute: bool,
     /// `chat.foldOther`: group and collapse other tool calls (delete, move, fetch, etc.).
     pub fold_other: bool,
+    /// `chat.peersAfterIdle`: the user's prompt to a group root that has not answered for an hour
+    /// carries what `xhana peers` shows it.
+    pub peers_after_idle: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

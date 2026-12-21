@@ -76,6 +76,22 @@ impl<S: QuotaSource> Meter<S> {
         }).collect()
     }
 
+    /// What `xhana quota` prints: a line for each agent read so far, with the windows the status
+    /// bar shows (its five-hour and weekly ones). Each answer older than `POLL` whose reading has no
+    /// cost of its own is read again; the status bar's limits on the user's refreshes do not apply,
+    /// and neither does automatic polling being off.
+    pub fn for_agents(&self) -> String {
+        let now = now();
+        Agent::ALL.iter().zip(&self.slots).filter_map(|(&agent, slot)| {
+            let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+            let manual = self.source.on_request(agent);
+            if !manual && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
+                self.read(agent, &mut slot);
+            }
+            slot.result.is_some().then(|| report(agent, manual, &slot, now).line(now))
+        }).collect::<Vec<_>>().join("\n")
+    }
+
     /// Reads every agent now.
     pub fn refresh_all(&self) -> Vec<Report> {
         Agent::ALL.iter().zip(&self.slots).map(|(&agent, slot)| {
@@ -124,6 +140,31 @@ fn report(agent: Agent, manual: bool, slot: &Slot, now: i64) -> Report {
         None => (Vec::new(), None),
     };
     Report { agent: agent.key(), name: agent.name(), manual, fetched_at: slot.fetched_at, windows, error }
+}
+
+impl Report {
+    /// `claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`, or its error.
+    fn line(&self, now: i64) -> String {
+        if let Some(error) = self.error {
+            return format!("{}: {error}", self.agent);
+        }
+        let windows: Vec<String> = self.windows.iter().filter(|w| w.summary).map(|w| {
+            let scope = w.scope.as_ref().map(|s| format!(" ({s})")).unwrap_or_default();
+            let resets = w.resets_at.map(|at| format!(" (resets in {})", span(at - now))).unwrap_or_default();
+            format!("{}{scope} {}%{resets}", w.label, w.used_pct.round())
+        }).collect();
+        format!("{}: {}", self.agent, windows.join(", "))
+    }
+}
+
+/// Seconds ahead as `2d 3h`, `3h 20m` or `20m`.
+fn span(secs: i64) -> String {
+    let (d, h, m) = (secs / 86_400, secs % 86_400 / 3_600, (secs % 3_600 + 59) / 60);
+    match (d, h) {
+        (0, 0) => format!("{m}m"),
+        (0, _) => format!("{h}h {m}m"),
+        _ => format!("{d}d {h}h"),
+    }
 }
 
 /// A window whose reset time has passed since it was read starts over at zero.
@@ -226,6 +267,20 @@ mod tests {
         assert_eq!(summary, [("seven_day", Some("Gemini")), ("five_hour", Some("Claude"))]);
         let fallback = summarize(vec![Window { label: "60m".into(), scope: None, used_pct: 1.0, resets_at: None, summary: false }]);
         assert!(fallback[0].summary);
+    }
+
+    #[test]
+    fn agents_read_a_line_each_with_no_cost_and_skip_a_fresh_answer() {
+        let meter = Meter::new(Fake::default());
+        let lines = meter.for_agents();
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 2, "the agent read only on request is not read");
+        let claude = lines.lines().find(|l| l.starts_with("claude:")).unwrap();
+        assert!(claude.starts_with("claude: five_hour 40% (resets in ") && claude.ends_with(", seven_day 0%"), "a window past its reset starts over: {claude}");
+        assert!(lines.lines().any(|l| l == "codex: EXPIRED"));
+        assert!(!lines.contains("antigravity"), "never read, so nothing to say");
+        meter.for_agents();
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 2, "a fresh answer is not read again");
+        assert_eq!((span(59), span(3_600 * 3 + 1_200), span(86_400 * 2 + 3_600 * 3)), ("1m".into(), "3h 20m".into(), "2d 3h".into()));
     }
 
     #[test]

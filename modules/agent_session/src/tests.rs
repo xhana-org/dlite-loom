@@ -942,7 +942,7 @@ async fn a_request_reaches_the_seat_framed_with_who_to_answer() {
     let (script, s) = team(&data).await;
     let w1: &str = &address(&s, "w1").unwrap();
     let w2: &str = &address(&s, "w2").unwrap();
-    assert_eq!(s.request("w1", w2, "check this".into(), vec![]), Ok(1));
+    assert_eq!(s.request("w1", w2, "check this".into(), vec![]), Ok("queued: 1".into()));
     until("delivered", || s.read("w2", ChatCursor::default()).is_some_and(|r| !r.chat.history.turns.is_empty())).await;
     let turn = &s.read("w2", ChatCursor::default()).unwrap().chat.history.turns[0];
     assert_eq!(turn.entries[0], AgentEntry::User { text: "check this".into(), files: vec![], origin: Origin::Request { from: w1.into() } });
@@ -1044,7 +1044,7 @@ async fn the_root_has_a_seat_compact_with_its_agents_own_command() {
     let w2: &str = &address(&s, "w2").unwrap();
     // A worker may not; the root may, on a seat whose agent offers `compact`.
     assert_eq!(s.compact("w1", w2), Err(refused("ROOT_ONLY")));
-    assert_eq!(s.compact("g", w1), Ok(1));
+    assert_eq!(s.compact("g", w1), Ok("queued: 1".into()));
     idle_with_tab(&s, "w1", 1).await;
     // It goes as the agent's command, with no brief or frame before its slash; the brief still
     // goes with the first prompt after it.
@@ -1185,6 +1185,9 @@ struct Trees;
 impl loom_contract::BranchWorktrees for Trees {
     type Text = String;
     type Folder = PathBuf;
+    fn branch_of(&self, folder: &PathBuf) -> Option<String> {
+        folder.file_name().map(|name| name.to_string_lossy().into_owned())
+    }
     fn worktree_for(&self, folder: &PathBuf, branch: &str) -> std::result::Result<PathBuf, loom_contract::GitError<String>> {
         if branch == "taken" {
             return Err(loom_contract::GitError::Refused("already checked out".into()));
@@ -1220,6 +1223,13 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert_eq!(s.status("t3").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
     until("model", || script.log().iter().any(|l| l == "set model=smart")).await;
     until("effort", || script.log().iter().any(|l| l.starts_with("set ") && l.ends_with("=high"))).await;
+    // Its peers read the model it runs on and the branch where it works.
+    let peer = |s: &Sessions<_>| s.peers("w1").unwrap().peers.into_iter().find(|p| p.address == at).unwrap();
+    until("reported", || peer(&s).model.is_some()).await;
+    let (model, branch) = (peer(&s).model.unwrap(), peer(&s).branch);
+    assert!(model.starts_with("claude/"), "{model}");
+    let folder = s.status("t3").unwrap().directory.clone();
+    assert_eq!(branch, folder.file_name().map(|n| n.to_string_lossy().into_owned()));
     // The model dialog reads keys by the same rule, with whether the agent lists them as last reported.
     let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "unknown/fast", "claude"].map(String::from).into();
     let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.agent, k.model, k.effort, k.offered)).collect();
@@ -1234,9 +1244,15 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     // Closing takes the tab away and ends the session; never the root or the caller itself.
     assert_eq!(s.close_seat("w1", root), Err(refused("ROOT")));
     assert_eq!(s.close_seat("w1", w1), Err(refused("SELF")));
-    assert_eq!(s.close_seat("w1", &at), Ok(()));
+    assert_eq!(s.close_seat("w1", &at), Ok("closed".into()));
     assert_eq!(*lock(&removed), ["t1", "t2", "t3"]);
     assert!(s.status("t3").is_none());
+    // Deleting goes the same way, by the same rules, and deletes its saved session too.
+    let next = s.open_seat("w1", ask("worker", "claude/smart")).unwrap();
+    assert_eq!(s.delete_seat("w1", root), Err(refused("ROOT")));
+    assert_eq!(s.delete_seat("w1", &next), Ok("deleted".into()));
+    assert_eq!(*lock(&removed), ["t1", "t2", "t3", "t4"]);
+    assert!(s.status("t4").is_none());
 }
 
 #[tokio::test]
@@ -1334,7 +1350,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
 
 /// A question as `xhana askuser --question <text>` writes it, with nothing after it.
 fn step(question: &str) -> AskStep {
-    AskStep { question: question.into(), suggest: Vec::new(), model: Vec::new(), why: None }
+    AskStep { question: question.into(), suggest: Vec::new(), model: None, why: None }
 }
 
 fn words(list: &[&str]) -> Vec<String> {
@@ -1354,7 +1370,7 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(s.ask_user("w1", vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"; 9]), ..step("q") }]), Err(refused("ARGS")));
     // Options or model keys, not both.
-    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"]), model: words(&["claude/quick"]), ..step("q") }]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"]), model: Some(words(&["claude/quick"])), ..step("q") }]), Err(refused("ARGS")));
 
     assert_eq!(s.ask_user("w1", asked), Ok("q1".to_owned()));
     assert_eq!(s.ask_user("w1", vec![step("And this?")]), Ok("q2".to_owned()));
@@ -1390,11 +1406,15 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
 async fn a_model_question_offers_its_model_keys() {
     let data = folder("ask-model");
     let (_, s) = team(&data).await;
-    let ask = AskStep { model: words(&[" claude/smart/high", "claude/quick"]), ..step("Which model for the refactor worker?") };
+    let ask = AskStep { model: Some(words(&[" claude/smart/high", "claude/quick"])), ..step("Which model for the refactor worker?") };
     assert_eq!(s.ask_user("g", vec![ask]), Ok("q1".to_owned()));
     until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
     let shown = s.status("g").unwrap().questions[0].steps[0].clone();
     assert_eq!((shown.kind, shown.options), (StepKind::Model, words(&["claude/smart/high", "claude/quick"])));
+    // With no keys it is still a model question: the whole picker.
+    assert_eq!(s.ask_user("g", vec![AskStep { model: Some(Vec::new()), ..step("Which model?") }]), Ok("q2".to_owned()));
+    until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 2)).await;
+    assert_eq!(s.status("g").unwrap().questions[1].steps[0].kind, StepKind::Model);
 }
 
 #[tokio::test]

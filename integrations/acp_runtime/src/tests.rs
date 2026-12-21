@@ -383,7 +383,7 @@ fn the_xhana_rule_lets_one_call_through_and_nothing_riding_on_it() {
         "xhana",
         "xhana read",
         "xhana read roles.worker skills.ask",
-        "xhana open worker --model claude/opus/high --branch fix-1",
+        "xhana create worker --model claude/opus/high --branch fix-1",
         "xhana respond apple done, see above",
         "xhana request pear \"look at the diff, then tell me what's off\"",
         "xhana request pear --file C:/spec.md",

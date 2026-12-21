@@ -376,6 +376,11 @@ where
     type Text = String;
     type Folder = PathBuf;
 
+    fn branch_of(&self, folder: &PathBuf) -> Option<String> {
+        let root = self.repo.root(folder).ok()?;
+        self.repo.head(root.as_ref()).ok()?.branch.map(|b| owned(&b))
+    }
+
     fn worktree_for(&self, folder: &PathBuf, branch: &str) -> std::result::Result<PathBuf, GitError<String>> {
         let text = |error: GitError<R::Text>| match error {
             GitError::Refused(text) => GitError::Refused(owned(&text)),

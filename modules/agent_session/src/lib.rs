@@ -118,6 +118,13 @@ pub struct Seat {
     pub address: String,
 }
 
+impl Seat {
+    /// Whether the seat in tab `tab` is its group's root: a group is named by its root's tab.
+    pub(crate) fn is_root(&self, tab: &str) -> bool {
+        self.group == tab
+    }
+}
+
 /// Standalone sessions also have a provider, but no group address.
 #[derive(Serialize)]
 pub struct SessionIdentity {
@@ -354,12 +361,12 @@ where
         *lock(&self.reset_of) = Some(Arc::new(reset_of));
     }
 
-    /// Where seats opened with `xhana open` go: their worker tab and folder.
+    /// Where seats opened with `xhana create` go: their worker tab and folder.
     pub fn set_places(&self, places: impl SeatPlaces<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.places) = Some(Arc::new(places));
     }
 
-    /// Where a seat opened with `xhana open --branch` works: its branch's worktree.
+    /// Where a seat opened with `xhana create --branch` works: its branch's worktree.
     pub fn set_worktrees(&self, worktrees: impl BranchWorktrees<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.worktrees) = Some(Arc::new(worktrees));
     }
@@ -440,7 +447,7 @@ where
         })
     }
 
-    /// Each key as a seat would open on it, by the one rule `xhana open` uses: the model dialog reads
+    /// Each key as a seat would open on it, by the one rule `xhana create` uses: the model dialog reads
     /// its keys here rather than splitting them itself.
     pub fn model_keys(&self, keys: &[String]) -> Vec<ModelKey> {
         let options = self.cached_options();
@@ -611,7 +618,15 @@ where
     /// the exchanges of the tab's group over.
     pub fn prompt(&self, tab: &str, prompt: Prompt) -> Result<(), &'static str> {
         let user = prompt.origin.by_user();
-        self.enqueue(tab, prompt)?;
+        let shared = self.get(tab).ok_or("NO_SESSION")?;
+        // Set before the prompt is queued: idle an hour, nothing waits ahead of it to take the note.
+        if let Some(note) = user.then(|| self.peers_after_idle(tab)).flatten() {
+            shared.lock().peers_note = Some(note);
+        }
+        if let Err(code) = shared.take(prompt) {
+            shared.lock().peers_note = None;
+            return Err(code);
+        }
         if user {
             self.user_wrote(tab);
         }
@@ -919,6 +934,9 @@ struct Inner<H> {
     stale: BTreeSet<String>,
     /// What the seat's tool calls are matched against, read at its first tool call.
     reads: Option<talk::Reads>,
+    /// What `xhana peers` showed a group root idle for an hour when the user wrote: sent ahead of
+    /// that prompt only, never kept in the chat.
+    peers_note: Option<String>,
 }
 
 impl<H> Inner<H> {
@@ -953,6 +971,7 @@ impl<H> Inner<H> {
             resolver: target::Resolver::new(),
             stale: BTreeSet::new(),
             reads: None,
+            peers_note: None,
         }
     }
 
@@ -990,21 +1009,32 @@ impl<H> Inner<H> {
         self.save_meta();
     }
 
-    /// What the next prompt starts with, once per agent-side session of a seat: the entry its role
-    /// is come in by (none when no entry enters it), then [`BRIEF`] with its role and address. After that,
-    /// the documents of its role that changed since, once.
+    /// What goes ahead of a prompt's own text, each part empty when it has nothing to say: the
+    /// brief, the documents changed since, what a long-idle root's peers are doing, the letter's head.
+    fn heads(&mut self, loom: &LoomCell, origin: &Origin) -> String {
+        [self.brief(loom), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
+    }
+
+    /// Once per agent-side session of a seat: the entry its role is come in by (none when no entry
+    /// enters it), then [`BRIEF`] with its role and address. It covers every document, so none is
+    /// named as changed after it.
     fn brief(&mut self, loom: &LoomCell) -> String {
-        if self.meta.briefed && !self.stale.is_empty() {
-            let reads: Vec<String> = std::mem::take(&mut self.stale).into_iter().map(|id| format!("`{READ} {id}`")).collect();
-            return format!("{UPDATED}: {}\n\n", reads.join(", "));
-        }
-        self.stale.clear();
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
         let entry = talk::entry(loom, seat).map(|text| format!("{text}\n")).unwrap_or_default();
         let brief = format!("{entry}{}\n\n", BRIEF.replace("{role}", &seat.role).replace("{address}", &seat.address));
+        self.stale.clear();
         self.meta.briefed = true;
         self.save_meta();
         brief
+    }
+
+    /// The documents of its role that changed since it read them, once.
+    fn updated(&mut self) -> String {
+        if self.stale.is_empty() {
+            return String::new();
+        }
+        let reads: Vec<String> = std::mem::take(&mut self.stale).into_iter().map(|id| format!("`{READ} {id}`")).collect();
+        format!("{UPDATED}: {}\n\n", reads.join(", "))
     }
 
     /// What a letter starts with: one line with its kind and the seat it names under its letter's
@@ -1161,7 +1191,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
 
     /// A worker seat's root publishes again, to show what this seat waits on (or no longer does).
     fn tell_root(&self) {
-        let Some(group) = self.lock().meta.seat.as_ref().map(|s| s.group.clone()).filter(|g| *g != self.tab) else { return };
+        let Some(group) = self.lock().meta.seat.as_ref().filter(|s| !s.is_root(&self.tab)).map(|s| s.group.clone()) else { return };
         let root = self.tabs.upgrade().and_then(|tabs| lock(&tabs).get(&group).cloned());
         if let Some(root) = root {
             root.changed();
@@ -1171,7 +1201,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
     /// When this session is its group's root: the worker seats waiting on the user. Each session
     /// is locked on its own, never inside this one's lock.
     fn workers_waiting(&self) -> Vec<SeatAsks> {
-        let is_root = self.lock().meta.seat.as_ref().is_some_and(|s| s.group == self.tab);
+        let is_root = self.lock().meta.seat.as_ref().is_some_and(|s| s.is_root(&self.tab));
         let Some(tabs) = self.tabs.upgrade().filter(|_| is_root) else { return Vec::new() };
         let others: Vec<_> = lock(&tabs).values().filter(|s| s.tab != self.tab).cloned().collect();
         let mut waiting: Vec<_> = others.iter().filter_map(|other| {
@@ -1272,7 +1302,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
                 Some(AgentError::RateLimited { resets_at: Some(at), .. }) => Some(SessionFact::Limited { resets_at: *at }),
                 _ => None,
             };
-            let notice = inner.meta.seat.clone().filter(|seat| seat.group != self.tab).map(|seat| {
+            let notice = inner.meta.seat.clone().filter(|seat| !seat.is_root(&self.tab)).map(|seat| {
                 (seat.group, Prompt { text: format!("{} stopped: {why}", seat.address), files: Vec::new(), origin: Origin::Notice { from: seat.address } })
             });
             (fact, notice)
@@ -1542,7 +1572,7 @@ where
             // An agent's own command goes as written: nothing may come before its slash.
             let text = match prompt.origin {
                 Origin::Command { .. } => prompt.text.clone(),
-                _ => i.brief(&shared.loom) + &i.frame(&prompt.origin) + &prompt.text,
+                _ => i.heads(&shared.loom, &prompt.origin) + &prompt.text,
             };
             Some((prompt, text))
         });

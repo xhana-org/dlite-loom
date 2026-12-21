@@ -58,11 +58,7 @@ export function StatusBar() {
     lastLoadAt = now;
     quotaSnapshot()
       .then(next => {
-        const doneAt = Date.now();
-        if (next.some(r => !r.manual && r.fetched_at !== null)) {
-          lastAllFetch = doneAt;
-          for (const r of next) if (!r.manual && r.fetched_at !== null) lastAgentFetch.set(r.agent, doneAt);
-        }
+        // An automatic read leaves the user's refresh free: only the user's own presses wait.
         logQuotaErrors("snapshot", next);
         setReports(() => next);
       })

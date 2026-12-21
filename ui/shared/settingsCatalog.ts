@@ -43,6 +43,7 @@ export const SPECS = {
   "chat.foldEdit": { kind: "toggle", label: "수정 도구 표시", choices: FOLD, hint: "파일 수정·diff 도구 호출의 펼침 설정" },
   "chat.foldExecute": { kind: "toggle", label: "실행 도구 표시", choices: FOLD, hint: "명령 실행 도구 호출의 펼침 설정" },
   "chat.foldOther": { kind: "toggle", label: "기타 도구 표시", choices: FOLD, hint: "기타 도구 호출의 펼침 설정" },
+  "chat.peersAfterIdle": { kind: "toggle", label: "오래 쉰 뒤 워커 현황 전달", choices: OFF_ON, hint: "그룹 루트 세션이 1시간 넘게 답이 없다가 입력하면 peers 결과를 함께 보냄" },
   "links.webInBrowser": { kind: "toggle", label: "웹 링크 열기", choices: ["인앱 프리뷰", "기본 브라우저"], hint: "웹주소 클릭시 브라우저 열리는 설정, Ctrl+클릭은 반대" },
   "usage.showUsed": { kind: "toggle", label: "표시 방식", choices: ["남음", "사용됨"], hint: "사용량 표시 설정" },
   "usage.autoPoll": { kind: "toggle", label: "자동 조회", choices: OFF_ON, hint: "에이전트 사용량을 주기적으로 자동 조회" },
@@ -78,7 +79,7 @@ export const GROUPS = {
   chat: {
     title: "채팅", icon: "chat",
     keys: ["chat.historyLines", "chat.showInputTokens", "chat.showOutputTokens", "chat.showCacheHit", "chat.showTimestamp",
-      "chat.foldThought", "chat.foldRead", "chat.foldSearch", "chat.foldEdit", "chat.foldExecute", "chat.foldOther", "links.webInBrowser"],
+      "chat.foldThought", "chat.foldRead", "chat.foldSearch", "chat.foldEdit", "chat.foldExecute", "chat.foldOther", "chat.peersAfterIdle", "links.webInBrowser"],
   },
   usage: { title: "사용량", icon: "usage", keys: ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"] },
   terminal: { title: "터미널", icon: "terminal", keys: ["terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
