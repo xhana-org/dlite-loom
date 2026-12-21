@@ -41,8 +41,6 @@ pub const HOST_PROTOCOL: u32 = 3;
 pub mod head {
     /// Opens the brief's line naming the command a seat reads its role's document with.
     pub const ENTRY_MARK: &str = "**MUST READ BEFORE ACTING:**";
-    /// The brief's line with the seat's role key: `Your role: <key>`.
-    pub const ROLE: &str = "Your role";
     /// The brief's line with the seat's own address.
     pub const ADDRESS: &str = "Your address";
     /// The brief's last line: `xhana` reaches the app on the loopback address, which an agent's
