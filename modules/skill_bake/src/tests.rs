@@ -92,7 +92,7 @@ fn bakes_markdown_from_blocks() {
 
 #[test]
 fn graph_rules_answer_the_shared_cases() {
-    let cases: Value = serde_json::from_str(include_str!("../graph-cases.json")).unwrap();
+    let cases: Value = serde_json::from_str(include_str!("../tests/graph-cases.json")).unwrap();
     let p: Loom = serde_json::from_value(cases["loom"].clone()).unwrap();
     p.validate().unwrap();
     let rules = graph_rules();
@@ -113,7 +113,7 @@ fn graph_rules_answer_the_shared_cases() {
 
 #[test]
 fn saved_looms_follow_the_same_rules_and_name_where_they_break() {
-    let cases: Value = serde_json::from_str(include_str!("../graph-cases.json")).unwrap();
+    let cases: Value = serde_json::from_str(include_str!("../tests/graph-cases.json")).unwrap();
     let broken = |change: &dyn Fn(&mut Value)| {
         let mut v = cases["loom"].clone();
         change(&mut v);

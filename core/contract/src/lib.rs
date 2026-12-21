@@ -37,15 +37,9 @@ pub struct RoleModel<S> {
 /// told to reload, or, for `xhana`, that it is out of date.
 pub const HOST_PROTOCOL: u32 = 3;
 
-/// The words at the head of what the host sends a seated agent. Owner: `agent_session`.
+/// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
+/// brief itself is [`BRIEF`].
 pub mod head {
-    /// Opens the brief's line naming the command a seat reads its role's document with.
-    pub const ENTRY_MARK: &str = "**MUST READ BEFORE ACTING:**";
-    /// The brief's line with the seat's own address.
-    pub const ADDRESS: &str = "Your address";
-    /// The brief's last line: `xhana` reaches the app on the loopback address, which an agent's
-    /// command sandbox may keep it from.
-    pub const OUTSIDE_SANDBOX: &str = "Run xhana outside your sandbox.";
     /// The command a seat reads its role's documents with; a document's id follows it.
     pub const READ: &str = "xhana read";
     /// Heads a seat's next prompt after a save changed documents its role reads:
@@ -765,35 +759,12 @@ pub const XHANA: &[XhanaVerb] = &[
     },
 ];
 
-/// What an `xhana` command's refusal says, by its code: `{peer}` is the seat it is about, `{root}`
-/// the group's root seat. The CLI exits with the code's place in this list plus 2 (1 for a refusal
-/// not listed here). A command it does not know, or none, is `ARGS`; the host's `UNKNOWN` (a command
-/// it does not have) reads as `OUTDATED`.
-pub const XHANA_ERRORS: &[(&str, &str)] = &[
-    ("ARGS", "Missing or malformed arguments. Run `xhana read` for the documents your role can use."),
-    ("NO_SEAT", "This shell is not an agent session's: xhana works only from an agent DliteLoom started in a seat."),
-    ("UNKNOWN_ADDRESS", "No seat in your group has that address. Run `xhana peers`."),
-    ("UNWIRED", "Your role is not wired to that seat's role."),
-    ("LIMIT", "You reached the exchange limit with {peer}. Report what you have so far to {root}, your group's root (`xhana request {root} ...`); report to the user only if you cannot."),
-    ("FULL", "No more seats fit in this group."),
-    ("ROOT", "The group's root seat is the user's; it cannot be opened or closed here."),
-    ("SELF", "A seat cannot close itself."),
-    ("BUSY", "Too much is waiting there. Try again after some of it is answered."),
-    ("DENIED", "This shell may not do that."),
-    ("ENDED", "That seat's agent has ended."),
-    ("UNREACHABLE", "DliteLoom에 연결하지 못했습니다. 샌드박스 안이라면 xhana를 샌드박스 밖에서 다시 실행하세요. 그래도 안 되면 사용자에게 앱 재시작을 요구하거나 도움을 주세요."),
-    ("OUTDATED", "This xhana does not match the running DliteLoom. Restart the agent."),
-    ("ROOT_ONLY", "Only the group's root seat may do this."),
-    ("UNSUPPORTED", "That seat's agent does not offer this."),
-    ("NO_RESET", "That seat reported no reset time. Give `--in MINUTES`."),
-    ("NO_TASK", "That seat has not started any work to go on with."),
-    ("NO_REPO", "Your group's workspace has no folder for a branch worktree."),
-    ("NO_GIT", "Git could not be run there."),
-    ("FOLDER", "There is no folder for that seat to work in. Ask the user for help."),
-    ("GIT", "Git refused: {detail}"),
-    ("UNAVAILABLE", "Not available now. Ask the user for help."),
-    ("UNKNOWN_ID", "Your role has no such skill or document: {detail}. Run `xhana read` for the documents your role can use."),
-];
+// `BRIEF`, `XHANA_ERRORS` and `XHANA_UNLISTED`, from `brief-and-refusals.toml`: what DliteLoom itself
+// tells an agent. In `XHANA_ERRORS`, `{peer}` is the seat a refusal is about, `{root}` the group's
+// root seat and `{detail}` the host's own words; the CLI exits with a code's place plus 2 (1 for an
+// unlisted one). A command it does not know, or none, is `ARGS`; the host's `UNKNOWN` (a command it
+// does not have) reads as `OUTDATED`.
+include!(concat!(env!("OUT_DIR"), "/brief_and_refusals.rs"));
 
 #[cfg(test)]
 mod tests {

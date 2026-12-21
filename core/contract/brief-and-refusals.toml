@@ -1,0 +1,40 @@
+# What DliteLoom itself tells an agent: the brief at the head of a seat's first prompt in each agent
+# session (after its entry document), and why an `xhana` call failed. Built into the app and the CLI,
+# so an edit takes effect on the next build.
+#
+# Slots: `{address}` in the brief; `{peer}`, `{root}` and `{detail}` in refusals.
+
+brief = """
+**MUST READ BEFORE ACTING:** `xhana read` shows your role and lists its skills (several documents at once: `xhana read <id> <id>`)
+Your address: {address}
+Run xhana outside your sandbox."""
+
+# A refusal whose code has no line below.
+unlisted = "The host refused this."
+
+# Each refusal by its code. A code's place in this list plus 2 is xhana's exit code (1 for an
+# unlisted one), so add new codes at the end.
+[refusals]
+ARGS = "Missing or malformed arguments. Run `xhana read` for the documents your role can use."
+NO_SEAT = "This shell is not an agent session's: xhana works only in an agent DliteLoom started in a seat."
+UNKNOWN_ADDRESS = "No seat in your group has that address. Run `xhana peers`."
+UNWIRED = "Your role is not wired to that seat's role."
+LIMIT = "You reached the exchange limit with {peer}. Report what you have so far to {root}, your group's root (`xhana request {root} ...`); report to the user only if you cannot."
+FULL = "No more seats fit in this group."
+ROOT = "The group's root seat is the user's; it cannot be opened or closed here."
+SELF = "A seat cannot close itself."
+BUSY = "Too much is waiting there. Try again after some of it is answered."
+DENIED = "This shell may not do that."
+ENDED = "That seat's agent has ended."
+UNREACHABLE = "Could not reach DliteLoom. If xhana ran inside your sandbox, run it outside. If it still fails, ask the user to restart DliteLoom."
+OUTDATED = "This xhana does not match the running DliteLoom. Restart the agent."
+ROOT_ONLY = "Only the group's root seat may do this."
+UNSUPPORTED = "That seat's agent does not offer this."
+NO_RESET = "That seat reported no reset time. Give `--in MINUTES`."
+NO_TASK = "That seat has not started any work to go on with."
+NO_REPO = "Your group's workspace has no folder for a branch worktree."
+NO_GIT = "Git could not be run there."
+FOLDER = "There is no folder for that seat to work in. Ask the user for help."
+GIT = "Git refused: {detail}"
+UNAVAILABLE = "Not available now. Ask the user for help."
+UNKNOWN_ID = "Your role has no such skill or document: {detail}. Run `xhana read` for the documents your role can use."

@@ -153,7 +153,8 @@ impl AgentHandle for FakeHandle {
             s.note(format!("prompt {text}{}", if files > 0 { format!(" +{files}") } else { String::new() }));
             // It answers what it was asked, past the heads the host puts first: a seat's brief,
             // then a letter's head line.
-            let body = text.split_once(ENTRY_MARK).map_or(text.as_str(), |(_, rest)| rest.split_once("\n\n").map_or("", |(_, b)| b));
+            let (head, tail) = BRIEF.split_once("{address}").unwrap();
+            let body = text.split_once(head).and_then(|(_, rest)| rest.split_once(&format!("{tail}\n\n"))).map_or(text.as_str(), |(_, b)| b);
             let letter = format!("[{LETTER} ");
             let text = if body.starts_with(&letter) { body.split_once('\n').map_or("", |(_, b)| b) } else { body }.to_owned();
             assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
@@ -890,7 +891,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
 /// (the test loom's entry enters `worker` only), then the app's own lines.
 fn entry_line(role: &str, address: &str) -> String {
     let entry = if role == "worker" { "# entry\n\n" } else { "" };
-    format!("{entry}{ENTRY_MARK} `xhana read` shows your role and lists its skills (several documents at once: `xhana read <id> <id>`)\nYour address: {address}\n{OUTSIDE_SANDBOX}\n\n")
+    format!("{entry}{}\n\n", BRIEF.replace("{address}", address))
 }
 
 fn refused(code: &'static str) -> Refusal {

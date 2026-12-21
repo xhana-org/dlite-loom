@@ -3512,6 +3512,7 @@ name = "loom_contract"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "toml_edit",
 ]
 
 [[package]]

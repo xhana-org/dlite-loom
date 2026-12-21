@@ -4,7 +4,7 @@
 //! It holds no state and decides nothing: the host does. What a command is for and how to use it
 //! is the loom's to say, in the documents `xhana read` gives; this program says only why a call failed.
 
-use loom_contract::{ArgForm, HOST_PORT, XHANA, XHANA_ERRORS, XHANA_HOST, XHANA_SESSION, XhanaVerb};
+use loom_contract::{ArgForm, HOST_PORT, XHANA, XHANA_ERRORS, XHANA_HOST, XHANA_SESSION, XHANA_UNLISTED, XhanaVerb};
 use serde_json::{Map, Value};
 use std::io::Read;
 use std::process::ExitCode;
@@ -118,7 +118,7 @@ fn refuse(code: &str, named: &[(&str, String)]) -> ExitCode {
 /// command the host does not have means this xhana is newer or older than the host.
 fn refusal<'a>(code: &'a str, named: &[(&str, String)]) -> (&'a str, String) {
     let code = if code == "UNKNOWN" { "OUTDATED" } else { code };
-    let template = XHANA_ERRORS.iter().find(|(c, _)| *c == code).map_or("The host refused this.", |(_, t)| t);
+    let template = XHANA_ERRORS.iter().find(|(c, _)| *c == code).map_or(XHANA_UNLISTED, |(_, t)| t);
     let message = named.iter().fold(template.to_owned(), |text, (slot, value)| text.replace(slot, value));
     (code, format!("{code}: {message}\n"))
 }
