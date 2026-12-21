@@ -1,17 +1,17 @@
 {
   "ports": 12,
   "kinds": {
-    "Entry": { "document": true },
-    "Role": { "document": true },
-    "Skill": { "document": true, "hosts": ["Entry", "Role"] },
-    "Command": { "document": true, "hosts": ["Entry", "Role"], "perHost": 1 },
-    "Model": { "hosts": ["Role"], "perHost": 1 },
-    "Docs": { "document": true, "hosts": ["Role", "Skill"], "shared": true },
-    "Script": { "hosts": ["Entry", "Role", "Skill", "Model"], "shared": true }
+    "Entry": { "holds": ["Skill", "Docs", "Script"] },
+    "Role": { "stack": true, "holds": ["Skill", "Docs", "Script", "Command", "Model"] },
+    "Skill": { "stack": true, "holds": ["Docs", "Script"] },
+    "Docs": {},
+    "Script": {},
+    "CommandDoc": {},
+    "Command": { "stackOnly": true },
+    "Model": { "stackOnly": true }
   },
   "edges": {
-    "noTarget": ["Entry"],
-    "pairs": [["Role", "Role"]],
-    "referenceFrom": ["Entry"]
+    "enter": [["Entry", "Role"]],
+    "talk": [["Role", "Role"]]
   }
 }

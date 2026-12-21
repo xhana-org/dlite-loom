@@ -24,7 +24,9 @@
       { "slot": "scripts" },
       { "slot": "communication" },
       { "slot": "instructions" }
-    ]
+    ],
+    "commands": [{ "slot": "commands" }],
+    "models": [{ "slot": "models" }]
   },
   "slots": {
     "roles": {
@@ -60,7 +62,10 @@
     "Entry": "entry",
     "Role": "role",
     "Skill": "document",
-    "Command": "document",
-    "Docs": "document"
+    "Docs": "document",
+    "Script": "document",
+    "CommandDoc": "document",
+    "Command": "commands",
+    "Model": "models"
   }
 }

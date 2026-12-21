@@ -7,11 +7,11 @@ import { PropertyField } from "./PropertyField";
 import { properties } from "../state/blocks";
 import * as css from "./MessageSettings.css";
 
-/** How a role sends to other agents: its language, its format, and the shared folder file-delivered messages go to. */
+/** How a role sends to other agents: its language, its format, and the shared folder file-delivered messages go to
+ * (the entry's setting, one for the loom). */
 export function MessageSettings(props:{owner:string;hint?:string}) {
-  const project = w.state.project;
-  const format = () => project.nodes.find(n => n.id === props.owner)?.stack
-    .find(i => i.kind === "MessageFormat")?.value ?? properties.MessageFormat.defaultValue;
+  const format = () => w.settingOf(props.owner, "messageFormat") ?? properties.messageFormat.defaultValue;
+  const directory = () => w.settingOf("entry", "messageDirectory") as string | undefined;
   const [standard, setStandard] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal(false);
@@ -23,22 +23,22 @@ export function MessageSettings(props:{owner:string;hint?:string}) {
     setError(false);
     setBusy(true);
     try {
-      const directory = (await pickWorkspaceFolder())?.[0];
-      if (directory && generation === w.state.generation) w.messageDirectory(directory);
+      const picked = (await pickWorkspaceFolder())?.[0];
+      if (picked && generation === w.state.generation) w.setting("entry", "messageDirectory", picked);
     } catch { setError(true); }
     finally { setBusy(false); }
   }
   return <>
-    <PropertyField kind="MessageLang" owner={props.owner} hint={props.hint}/>
-    <PropertyField kind="MessageFormat" owner={props.owner} hint={props.hint}/>
+    <PropertyField kind="messageLang" owner={props.owner} hint={props.hint}/>
+    <PropertyField kind="messageFormat" owner={props.owner} hint={props.hint}/>
     <Show when={format() !== "inline"}>
       <div class={css.property}>
         <span class={css.propertyName}>통신 파일 경로<small>프로젝트 공유</small></span>
         <div class={css.propertyValue}>
-          <span class={css.directory}>{project.messageDirectory ?? standard()}</span>
+          <span class={css.directory}>{directory() ?? standard()}</span>
           <div class={css.row}>
             <button disabled={!can("manage") || busy()} onClick={() => void pick()}>폴더 선택</button>
-            <button disabled={busy() || !project.messageDirectory} onClick={() => w.messageDirectory()}>리셋</button>
+            <button disabled={busy() || !directory()} onClick={() => w.setting("entry", "messageDirectory", undefined)}>리셋</button>
           </div>
           <Show when={error()}><span role="alert">통신 파일 경로를 불러오지 못했습니다.</span></Show>
         </div>

@@ -259,19 +259,19 @@ struct Loom(Option<talk::Wired>);
 
 impl SeatLoom for Loom {
     type Text = String;
-    type Docs = Vec<SeatDoc<String>>;
+    type Docs = Vec<String>;
     type Wiring = talk::Wired;
 
     fn list(&self, _: &str, role: &str) -> std::result::Result<Self::Docs, &'static str> {
         if role == "unready" {
             return Err("UNAVAILABLE");
         }
-        Ok([role, "guide"].map(|id| SeatDoc { id: id.to_owned(), name: id.to_uppercase() }).into())
+        Ok([role, "guide"].map(str::to_owned).into())
     }
 
     fn read(&self, preset: &str, role: &str, id: &str) -> std::result::Result<String, &'static str> {
         let listed = self.list(preset, role)?;
-        listed.iter().any(|d| d.id == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
+        listed.iter().any(|d| d == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
     }
 
     fn wiring(&self, _: &str) -> Option<talk::Wired> {
@@ -1358,13 +1358,13 @@ async fn a_new_chat_offers_the_seats_of_the_loom_that_passed() {
         peers: BTreeMap::new(),
         notify: BTreeSet::new(),
         models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work"))])].into(),
-        seats: vec![loom_contract::RoleSeat { key: "orchestrator".into(), name: "오케스트레이터".into() }, loom_contract::RoleSeat { key: "worker".into(), name: "Worker".into() }],
+        seats: vec!["orchestrator".into(), "worker".into()],
         messages: None,
     };
     let roles = wired_sessions(&script, &folder("chat-roles"), Some(wiring)).chat_roles("default");
     assert_eq!(
-        roles.iter().map(|r| (r.key.as_str(), r.name.as_str(), r.models.len())).collect::<Vec<_>>(),
-        [("orchestrator", "오케스트레이터", 0), ("worker", "Worker", 1)],
+        roles.iter().map(|r| (r.key.as_str(), r.models.len())).collect::<Vec<_>>(),
+        [("orchestrator", 0), ("worker", 1)],
         "the seats in order, each with the models checked for it"
     );
 }

@@ -1,5 +1,5 @@
 //! Graph rules. The content is `graph-rules.json`; the editor receives the same data and applies it the same way.
-use crate::model::{Edge, Project};
+use crate::model::{COMMANDS, Edge, Kind, Loom, MODELS, Of};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -8,37 +8,40 @@ use std::sync::OnceLock;
 pub struct GraphRules {
     /// Connection points on each side of a card, counted around it.
     ports: u8,
-    /// Every node kind a project may hold.
-    kinds: BTreeMap<String, Kind>,
+    /// Every node kind a loom may hold.
+    kinds: BTreeMap<Kind, KindRule>,
     edges: Edges,
 }
 
 #[derive(Deserialize, Serialize)]
-struct Kind {
-    /// A node of this kind is a document a seat reads (`xhana read <id>`).
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct KindRule {
+    /// A node of this kind holds a stack.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    document: bool,
-    /// Hosts a kind stacks under. A kind with hosts never stands alone, so no edge touches it.
+    stack: bool,
+    /// Kinds it reads as its own: stacked on it, or joined to it by an edge.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    hosts: Vec<String>,
-    /// A shared child may sit under several hosts at once.
+    holds: Vec<Kind>,
+    /// A node of this kind belongs to the role it stacks on, so no edge touches it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    shared: bool,
-    /// Most children of this kind one host may hold.
-    #[serde(rename = "perHost", default, skip_serializing_if = "Option::is_none")]
-    per_host: Option<usize>,
+    stack_only: bool,
 }
 
 #[derive(Deserialize, Serialize)]
 struct Edges {
-    /// Kinds no edge may point to.
-    #[serde(rename = "noTarget")]
-    no_target: Vec<String>,
+    /// Kind pairs whose edge enters the target: the source lists it as a role to take.
+    enter: Vec<[Kind; 2]>,
     /// Kind pairs that communicate, joined by at most one edge whichever way it points.
-    pairs: Vec<[String; 2]>,
-    /// Kinds whose edges list their target as a document to read.
-    #[serde(rename = "referenceFrom")]
-    reference_from: Vec<String>,
+    talk: Vec<[Kind; 2]>,
+}
+
+/// What an edge means, by the kinds of its ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Link {
+    Enter,
+    Talk,
+    /// The target is read as if stacked on the source.
+    Attach,
 }
 
 pub fn graph_rules() -> &'static GraphRules {
@@ -51,77 +54,60 @@ impl GraphRules {
         self.ports
     }
 
-    pub(crate) fn knows(&self, kind: &str) -> bool {
-        self.kinds.contains_key(kind)
+    pub(crate) fn has_stack(&self, kind: Kind) -> bool {
+        self.kinds.get(&kind).is_some_and(|k| k.stack)
     }
 
-    /// Whether a node of `kind` is a document a seat reads.
-    pub(crate) fn is_document(&self, kind: &str) -> bool {
-        self.kinds.get(kind).is_some_and(|k| k.document)
+    pub(crate) fn holds(&self, host: Kind, child: Kind) -> bool {
+        self.kinds.get(&host).is_some_and(|k| k.holds.contains(&child))
     }
 
-    pub(crate) fn is_shared(&self, kind: &str) -> bool {
-        self.kinds.get(kind).is_some_and(|k| k.shared)
+    fn stack_only(&self, kind: Kind) -> bool {
+        self.kinds.get(&kind).is_some_and(|k| k.stack_only)
     }
 
-    pub(crate) fn per_host(&self, kind: &str) -> Option<usize> {
-        self.kinds.get(kind)?.per_host
+    /// What an edge `from → to` between these kinds means; `None` when no such edge may be drawn.
+    pub(crate) fn link(&self, from: Kind, to: Kind) -> Option<Link> {
+        if self.edges.enter.contains(&[from, to]) {
+            Some(Link::Enter)
+        } else if self.edges.talk.iter().any(|&[a, b]| (a, b) == (from, to) || (a, b) == (to, from)) {
+            Some(Link::Talk)
+        } else if self.holds(from, to) && !self.stack_only(to) && !self.stack_only(from) {
+            Some(Link::Attach)
+        } else {
+            None
+        }
     }
 
-    pub(crate) fn can_hold(&self, host: &str, child: &str) -> bool {
-        self.kinds.get(child).is_some_and(|k| k.hosts.iter().any(|h| h == host))
+    /// What edge `e` of `p` means.
+    pub(crate) fn link_of(&self, p: &Loom, e: &Edge) -> Option<Link> {
+        self.link(p.node(&e.from)?.kind, p.node(&e.to)?.kind)
     }
 
-    fn stacks(&self, kind: &str) -> bool {
-        self.kinds.get(kind).is_some_and(|k| !k.hosts.is_empty())
-    }
-
-    /// Whether an edge lists its target as a document to read. Decided by the kind it leaves: an edge that
-    /// does not reference communicates.
-    pub(crate) fn references(&self, p: &Project, e: &Edge) -> bool {
-        p.node(&e.from).is_some_and(|a| self.refers(&a.kind))
-    }
-
-    fn refers(&self, from: &str) -> bool {
-        self.edges.reference_from.iter().any(|k| k == from)
-    }
-
-    /// Whether a child of `kind` may dock under `host`. `moving` is the child itself when it is already placed.
-    pub fn can_dock(&self, p: &Project, kind: &str, host: &str, moving: Option<&str>) -> bool {
+    /// Whether a node of `kind` may stack on `host`. `moving` is the node itself when it is already placed.
+    pub fn can_dock(&self, p: &Loom, kind: Kind, host: &str, moving: Option<&str>) -> bool {
         let Some(h) = p.node(host) else { return false };
-        let Some(child) = self.kinds.get(kind) else { return false };
-        if !self.can_hold(&h.kind, kind) {
+        if !self.has_stack(h.kind) || !self.holds(h.kind, kind) {
             return false;
         }
-        child.per_host.is_none_or(|limit| {
-            h.docked.iter().filter(|d| Some(d.as_str()) != moving && p.node(d).is_some_and(|n| n.kind == kind)).count() < limit
-        })
-    }
-
-    pub(crate) fn can_end(&self, from: &str, to: &str) -> bool {
-        self.kinds.contains_key(from)
-            && self.kinds.contains_key(to)
-            && !self.stacks(from)
-            && !self.stacks(to)
-            && !self.edges.no_target.iter().any(|k| k == to)
-            && (self.refers(from) || self.paired(from, to))
-    }
-
-    pub(crate) fn paired(&self, a: &str, b: &str) -> bool {
-        self.edges.pairs.iter().any(|[x, y]| (x == a && y == b) || (x == b && y == a))
+        // A role holds one command list and one set of model preferences, its own.
+        let own = |word: &str, held: bool| !held || moving == Some(format!("{host}.{word}").as_str());
+        match (kind, h.of) {
+            (Kind::Command, Of::Role(r)) => own(COMMANDS, r.commands.is_some()),
+            (Kind::Model, Of::Role(r)) => own(MODELS, r.model_preferences.is_some()),
+            _ => true,
+        }
     }
 
     /// Whether an edge `from → to` may exist next to the other edges, leaving out the edge `except` names
     /// by its ends (the one being moved).
-    pub fn can_connect(&self, p: &Project, from: &str, to: &str, except: Option<(&str, &str)>) -> bool {
+    pub fn can_connect(&self, p: &Loom, from: &str, to: &str, except: Option<(&str, &str)>) -> bool {
         let (Some(a), Some(b)) = (p.node(from), p.node(to)) else { return false };
-        let paired = self.paired(&a.kind, &b.kind);
+        let Some(link) = self.link(a.kind, b.kind) else { return false };
         from != to
-            && self.can_end(&a.kind, &b.kind)
             && !p.edges.iter().any(|e| {
                 Some((e.from.as_str(), e.to.as_str())) != except
-                    && ((e.from == from && e.to == to) || (paired && e.from == to && e.to == from))
+                    && ((e.from == from && e.to == to) || (link == Link::Talk && e.from == to && e.to == from))
             })
     }
 }
-

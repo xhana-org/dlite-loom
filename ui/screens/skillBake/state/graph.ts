@@ -1,355 +1,383 @@
-import type { DocumentNode, Edge, GraphRules, Kind, Project } from "../../../services/bake";
-import { transition, type Point, type Session } from "./session.ts";
+import type { Doc, Edge, Entry, GraphRules, Kind, Loom, Loose, Position, Role } from "../../../services/bake";
+import { transition, type Places, type Point, type Session } from "./session.ts";
 import { defaultBlocksFor } from "./blockTemplates.ts";
 
-export function sample(rules?: GraphRules): {
-  project: Project;
-  session: Session;
-  serial: number;
-  rules?: GraphRules;
-} {
+export type State = { loom: Loom; session: Session; rules?: GraphRules };
+
+/** Each section of the loom and the kind of the nodes it holds: a node's path is `<section>.<id>`. */
+export const SECTIONS = { roles: "Role", skills: "Skill", commands: "CommandDoc", docs: "Docs", scripts: "Script" } as const;
+export type Section = keyof typeof SECTIONS;
+type DocSection = Exclude<Section, "roles">;
+/** The words a role's stack names its own command list and model preferences by. */
+export const COMMANDS = "commands";
+export const MODELS = "modelPreferences";
+
+export const sectionOf = (kind: Kind) => (Object.keys(SECTIONS) as Section[]).find((s) => SECTIONS[s] === kind);
+
+/** A node by its path: the entry, a role, a document, or a command list or model preferences with the role or loose
+ * node that holds them. */
+export type At =
+  | { kind: "Entry"; node: Entry }
+  | { kind: "Role"; node: Role; id: string }
+  | { kind: "Skill" | "Docs" | "Script" | "CommandDoc"; node: Doc; id: string }
+  | { kind: "Command" | "Model"; node: Role | Loose };
+
+export function at(loom: Loom, path: string): At | undefined {
+  if (path === "entry") return { kind: "Entry", node: loom.entry };
+  const [head, id, own, ...rest] = path.split(".");
+  if (id === undefined || rest.length) return undefined;
+  if (head === "island") {
+    const loose = own === undefined ? loom.island?.[Number(id)] : undefined;
+    return loose && { kind: loose.commands ? "Command" : "Model", node: loose };
+  }
+  if (head === "roles") {
+    const role = Object.hasOwn(loom.roles, id) ? loom.roles[id]! : undefined;
+    if (!role) return undefined;
+    if (own === undefined) return { kind: "Role", node: role, id };
+    if (own === COMMANDS && role.commands) return { kind: "Command", node: role };
+    if (own === MODELS && role.modelPreferences) return { kind: "Model", node: role };
+    return undefined;
+  }
+  const kind = (SECTIONS as Record<string, Kind>)[head ?? ""];
+  const docs = kind && (loom[head as DocSection] as Record<string, Doc>);
+  if (!docs || own !== undefined || !Object.hasOwn(docs, id)) return undefined;
+  return { kind: kind as "Skill" | "Docs" | "Script" | "CommandDoc", node: docs[id]!, id };
+}
+
+export const kindAt = (loom: Loom, path: string) => at(loom, path)?.kind;
+/** The id a path ends in: what a card shows. */
+export const idOf = (path: string) => path.slice(path.lastIndexOf(".") + 1);
+
+/** The paths stacked on `path`, in order. */
+export function children(loom: Loom, path: string): string[] {
+  const found = at(loom, path);
+  const stack = found && "stack" in found.node ? found.node.stack ?? [] : [];
+  return stack.map((item) => (item === COMMANDS || item === MODELS ? `${path}.${item}` : item));
+}
+
+/** The rules a standing card lists under its name. */
+export function cardItems(loom: Loom, path: string): string[] {
+  const found = at(loom, path);
+  return found && "settings" in found.node ? (found.node.settings as { rules?: string[] } | undefined)?.rules ?? [] : [];
+}
+
+/** Every path a stack names. */
+const stacked = (loom: Loom) =>
+  new Set([...Object.keys(loom.roles).map((id) => `roles.${id}`), ...Object.keys(loom.skills).map((id) => `skills.${id}`)]
+    .flatMap((host) => children(loom, host)));
+
+/** The cards that stand on their own: the entry, the roles, documents no stack holds, and the loose lists. */
+export function roots(loom: Loom): string[] {
+  const held = stacked(loom);
+  const free = (["skills", "docs", "scripts"] as const).flatMap((s) => Object.keys(loom[s]).map((id) => `${s}.${id}`)).filter((p) => !held.has(p));
+  return ["entry", ...Object.keys(loom.roles).map((id) => `roles.${id}`), ...free, ...(loom.island ?? []).map((_, i) => `island.${i}`)];
+}
+
+/** Where a standing card is, read from and written to the loom in whole units. */
+export function places(loom: Loom): Places {
   return {
-    rules,
-    serial: 10,
-    session: {
-      document: "r",
-      selected: ["r"],
-      gesture: { type: "idle" },
-      mode: "edit",
-      positions: {
-        e: { x: 28, y: 95 },
-        r: { x: 268, y: 65 },
-        a: { x: 520, y: 20 },
-        s: { x: 520, y: 160 },
-      },
+    get(path) {
+      const found = at(loom, path);
+      const p = found && "position" in found.node ? found.node.position : undefined;
+      return found && { x: p?.[0] ?? 0, y: p?.[1] ?? 0 };
     },
-    project: {
-      nodes: [
-        {
-          id: "e",
-          kind: "Entry",
-          stack: [],
-        },
-        {
-          id: "r",
-          kind: "Role",
-          description: { text: "Review the draft and report concrete changes." },
-          stack: [
-            { kind: "Thinking", value: "English" },
-            { kind: "Rule", value: "Quote the source." },
-            { kind: "Script", value: "check" },
-          ],
-        },
-        {
-          id: "a",
-          kind: "Role",
-          stack: [],
-        },
-        {
-          id: "s",
-          kind: "Skill",
-          description: { text: "Keep source citations with each finding." },
-          stack: [],
-        },
-      ],
-      edges: [
-        {
-          from: "e",
-          to: "r",
-        },
-        {
-          from: "r",
-          to: "a",
-        },
-        {
-          from: "r",
-          to: "s",
-        },
-      ],
-      scripts: [{ id: "check", path: "check-sources" }],
+    set(path, point) {
+      const found = at(loom, path);
+      // A role's own list sits under its role; only a loose one stands where it was left.
+      const stands = found && (found.kind === "Command" || found.kind === "Model" ? isLoose(loom, found.node) : found.kind !== "CommandDoc");
+      if (stands) (found.node as { position?: Position }).position = [Math.round(point.x), Math.round(point.y)];
     },
   };
 }
-export type State = ReturnType<typeof sample>;
-export function cardItems(node?:DocumentNode) {
-  return node?.stack.filter(item => item.kind === "Script" || item.kind === "Rule") ?? [];
-}
 
-/** Whether `id` may name a node: lowercase letters, digits and `-`, starting with a letter, up to 64, then an
- * optional `_<n>` that a copy takes (`model`, `model_1`). skill_bake checks the same rule (graph-cases.json). */
-export const isNodeId = (id: string) => /^[a-z][a-z0-9-]{0,63}(_[1-9][0-9]*)?$/.test(id);
+const isLoose = (loom: Loom, node: object): node is Loose => !!loom.island?.includes(node as Loose);
+
+/** Whether `id` may name a node in its section: lowercase letters, digits and `-`, starting with a letter, up to 64.
+ * skill_bake checks the same rule (graph-cases.json). */
+export const isNodeId = (id: string) => /^[a-z][a-z0-9-]{0,63}$/.test(id);
 
 /** What a typed name is as an id: lowercase, with spaces as `-`. */
 export const toNodeId = (text: string) => text.trim().toLowerCase().replace(/\s+/g, "-");
 
-/** Every id the project holds: nodes, command documents, scripts and their actions share one namespace. */
-export function takenIds(p: Project) {
-  const ids = new Set<string>();
-  for (const n of [...p.nodes, ...(p.commands ?? [])]) {
-    ids.add(n.id);
-  }
-  for (const sc of p.scripts) {
-    ids.add(sc.id);
-    for (const a of sc.actions ?? []) ids.add(a.id);
-  }
-  return ids;
+/** `base` when it is free in `section`, else the first free `base-<n>`. */
+export function freeId(loom: Loom, section: Section, base: string) {
+  const taken = loom[section] as Record<string, unknown>;
+  if (!Object.hasOwn(taken, base)) return base;
+  let n = 2;
+  while (Object.hasOwn(taken, `${base}-${n}`)) n++;
+  return `${base}-${n}`;
 }
 
-/** `base` when it is free, else the first free `base_<n>`: how a new node or a copy is named. */
-export function freeId(p: Project, base: string) {
-  const taken = takenIds(p);
-  if (!taken.has(base)) return base;
-  let n = 1;
-  while (taken.has(`${base}_${n}`)) n++;
-  return `${base}_${n}`;
-}
-
-/** The id a copy of `id` takes: the next free `_<n>` of the same base. */
-export const copyId = (p: Project, id: string) => freeId(p, id.replace(/_[1-9][0-9]*$/, ""));
-
-/** Why `text` cannot rename `id`, or `undefined` when it can. */
-export function idProblem(p: Project, id: string, text: string) {
+/** Why `text` cannot rename node `path`, or `undefined` when it can. */
+export function idProblem(loom: Loom, path: string, text: string) {
+  const [section, id] = path.split(".") as [Section, string];
   const next = toNodeId(text);
-  if (next === id) return undefined;
-  if (!isNodeId(next)) return "이름은 영문 소문자로 시작하고 소문자·숫자·-만 씁니다. 끝의 _숫자는 복제본 번호입니다.";
-  if (takenIds(p).has(next)) return `${next}은(는) 이미 쓰는 이름입니다.`;
+  if (next === id || !(section in SECTIONS)) return undefined;
+  if (!isNodeId(next)) return "이름은 영문 소문자로 시작하고 소문자·숫자·-만 씁니다.";
+  if (Object.hasOwn(loom[section], next)) return `${next}은(는) 이미 쓰는 이름입니다.`;
   return undefined;
 }
 
-/** Renames node or command document `id` to what `text` is as an id, and every place that names it. False when it cannot. */
-export function renameId(s: State, id: string, text: string) {
-  const p = s.project;
+/** `record` with key `from` renamed to `to`, in place. */
+function renameKey<T>(record: Record<string, T>, from: string, to: string) {
+  const entries = Object.entries(record);
+  for (const key of Object.keys(record)) delete record[key];
+  for (const [key, value] of entries) record[key === from ? to : key] = value;
+}
+
+/** Renames node `path` to what `text` is as an id, and every place that names it. False when it cannot. */
+export function renameId(s: State, path: string, text: string) {
+  const { loom, session } = s;
+  const [section, id] = path.split(".") as [Section, string];
   const next = toNodeId(text);
   if (next === id) return true;
-  if (idProblem(p, id, text)) return false;
-  const page = [...p.nodes, ...(p.commands ?? [])].find((n) => n.id === id);
-  if (!page) return false;
-  const selected = edgeOf(p, s.session.edge);
-  page.id = next;
-  const swap = (list?: string[]) => list?.map((x) => x === id ? next : x);
-  for (const n of p.nodes) {
-    if (n.docked?.includes(id)) n.docked = swap(n.docked);
-    if (n.picks?.includes(id)) n.picks = swap(n.picks);
+  if (!(section in SECTIONS) || !Object.hasOwn(loom[section], id) || idProblem(loom, path, text)) return false;
+  const selected = edgeOf(loom, session.edge);
+  renameKey(loom[section] as Record<string, unknown>, id, next);
+  const to = `${section}.${next}`;
+  // A path names the node itself, or a role's own list beneath it.
+  const swap = (p: string) => (p === path ? to : p.startsWith(path + ".") ? to + p.slice(path.length) : p);
+  for (const host of [...Object.values(loom.roles), ...Object.values(loom.skills)]) if (host.stack) host.stack = host.stack.map(swap);
+  if (section === "commands")
+    for (const list of [...Object.values(loom.roles), ...(loom.island ?? [])])
+      if (list.commands) list.commands = list.commands.map((c) => (c === id ? next : c));
+  for (const e of loom.edges ?? []) {
+    e.from = swap(e.from);
+    e.to = swap(e.to);
   }
-  for (const e of p.edges) {
-    if (e.from === id) e.from = next;
-    if (e.to === id) e.to = next;
-  }
-  const at = s.session.positions[id];
-  if (at) { s.session.positions[next] = at; delete s.session.positions[id]; }
-  if (s.session.document === id) s.session.document = next;
-  if (s.session.page === id) s.session.page = next;
-  s.session.selected = s.session.selected.map((x) => x === id ? next : x);
-  if (selected) s.session.edge = edgeKey(selected);
+  session.document = swap(session.document);
+  if (session.page) session.page = swap(session.page);
+  session.selected = session.selected.map(swap);
+  if (selected) session.edge = edgeKey(selected);
   return true;
 }
 
 /** A new command document. */
-export function newDoc(s: State): DocumentNode {
-  return { id: freeId(s.project, "command-doc"), kind: "Command", stack: [], blocks: defaultBlocksFor("Command") };
+export function newDoc(loom: Loom) {
+  const id = freeId(loom, "commands", "command-doc");
+  loom.commands[id] = { blocks: defaultBlocksFor("CommandDoc") };
+  return id;
 }
 
-/** The node or command document `id` names. */
-export const findPage = (p: Project, id: string) =>
-  p.nodes.find((n) => n.id === id) ?? p.commands?.find((d) => d.id === id);
-
-/** Adds a node of `kind`, named by its kind (`skill`, then `skill_1`) until the user renames it. */
-export function addNode(s: State, kind: Kind, base = kind.toLowerCase()) {
-  const id = freeId(s.project, base);
-  let x = 28,
-    y = 20;
-  while (
-    s.project.nodes.some((n) => {
-      const point = s.session.positions[n.id];
-      return (
-        point &&
-        Math.abs(point.x - x) < 185 &&
-        point.y < y + 90 &&
-        point.y + 90 + 22 * cardItems(n).length > y
-      );
-    })
-  ) {
+/** Where a new card goes: the first free place in rows from the top left. */
+function freePlace(loom: Loom): Position {
+  let x = 28, y = 20;
+  const taken = roots(loom).map((p) => places(loom).get(p)!);
+  while (taken.some((p) => Math.abs(p.x - x) < 185 && Math.abs(p.y - y) < 112)) {
     x += 240;
-    if (x > 510) {
-      x = 28;
-      y += 150;
-    }
+    if (x > 510) { x = 28; y += 150; }
   }
-  // A document starts from its kind's blocks; a command node has no words, and reads every command document.
-  const shared = kind === "Command";
-  s.project.nodes.push({
-    id,
-    kind,
-    blocks: s.rules?.kinds[kind]?.document && !shared ? defaultBlocksFor(kind) : undefined,
-    stack: [],
-    picks: shared ? (s.project.commands ?? []).map((d) => d.id) : undefined,
-  });
-  s.session.positions[id] = { x, y };
-  const role = s.session.selected.length === 1 ? s.session.document : "";
-  if (role && canDock(s.rules, s.project, kind, role)) dock(s, id, undefined, role, false, { x, y });
-  transition(s.session, { type: "select", id });
-  transition(s.session, { type: "edit" });
+  return [x, y];
+}
+
+/** Adds a node of `kind`: a document named by its kind (`skill`, then `skill-2`) until the user renames it, a command list
+ * reading every command document, or model preferences. On the one selected role that takes it, it stacks there. */
+export function addNode(s: State, kind: Kind) {
+  const { loom, session } = s;
+  const position = freePlace(loom);
+  const role = session.selected.length === 1 ? session.document : "";
+  const list: Partial<Loose> = kind === "Command" ? { commands: Object.keys(loom.commands) } : kind === "Model" ? { modelPreferences: {} } : {};
+  let path: string;
+  if (kind === "Command" || kind === "Model") {
+    const host = at(loom, role);
+    if (host?.kind === "Role" && canDock(s.rules, loom, kind, role)) {
+      Object.assign(host.node, list);
+      host.node.stack = [...(host.node.stack ?? []), kind === "Command" ? COMMANDS : MODELS];
+      path = `${role}.${kind === "Command" ? COMMANDS : MODELS}`;
+    } else {
+      loom.island = [...(loom.island ?? []), { position, ...list }];
+      path = `island.${loom.island.length - 1}`;
+    }
+  } else {
+    const section = sectionOf(kind);
+    if (!section || kind === "Entry" || kind === "CommandDoc") return;
+    const id = freeId(loom, section, kind.toLowerCase());
+    (loom[section] as Record<string, Role | Doc>)[id] = { position, blocks: defaultBlocksFor(kind) };
+    path = `${section}.${id}`;
+    if (role && canDock(s.rules, loom, kind, role)) dock(s, path, undefined, role, false, { x: position[0], y: position[1] });
+  }
+  transition(session, { type: "select", id: path });
+  transition(session, { type: "edit" });
 }
 
 /** What the editor knows an edge by: its two ends. A role pair holds one edge, so its key is the way it is drawn. */
 export const edgeKey = (e: Pick<Edge, "from" | "to">) => `${e.from}→${e.to}`;
-export const edgeOf = (p: Project, key?: string) => key === undefined ? undefined : p.edges.find((e) => edgeKey(e) === key);
+export const edgeOf = (loom: Loom, key?: string) => key === undefined ? undefined : loom.edges?.find((e) => edgeKey(e) === key);
 
-export const acceptsScript = (rules: GraphRules | undefined, kind?: Kind) =>
-  kind !== undefined && !!rules?.kinds.Script?.hosts?.includes(kind);
-
-export function choose(s: State, id: string) {
-  const g = s.session.gesture;
-  if (!s.project.nodes.some((n) => n.id === id)) return;
-  if (g.type !== "connect")
-    return transition(s.session, { type: "select", id });
-  if (g.source === id) return transition(s.session, { type: "cancel" });
-  const source = s.project.nodes.find(n => n.id === g.source);
-  const target = s.project.nodes.find(n => n.id === id);
-  // Stacking is done by carrying a card onto its host, never by drawing a connection.
-  if (stackable(s.rules, source?.kind) || stackable(s.rules, target?.kind))
-    return transition(s.session, {type:"cancel"});
-  const pair = !!source && !!target && paired(s.rules, source.kind, target.kind);
-  const existing = s.project.edges.find(
-    e => (e.from === g.source && e.to === id) || (pair && e.from === id && e.to === g.source),
-  );
-  if (!existing && !canConnect(s.rules, s.project, g.source, id)) return transition(s.session, {type:"cancel"});
-  const edge = existing ?? { from: g.source, to: id };
-  if (!existing) s.project.edges.push(edge);
-  transition(s.session, { type: "edge", id: edgeKey(edge), source: edge.from });
+/** What an edge between these kinds means; undefined when none may be drawn. skill_bake reads the same rules. */
+export function link(rules: GraphRules | undefined, from: Kind, to: Kind): "enter" | "talk" | "attach" | undefined {
+  if (!rules) return undefined;
+  if (rules.edges.enter.some(([a, b]) => a === from && b === to)) return "enter";
+  if (rules.edges.talk.some(([a, b]) => (a === from && b === to) || (a === to && b === from))) return "talk";
+  const only = (k: Kind) => !!rules.kinds[k]?.stackOnly;
+  return rules.kinds[from]?.holds?.includes(to) && !only(to) && !only(from) ? "attach" : undefined;
 }
 
-/** The entry node is the pipeline's one starting point, so it is never deleted. */
-export const deletable = (n: DocumentNode) => n.kind !== "Entry";
-
-export function removeSelected(s: State) {
-  const p = s.project;
-  const edge = s.session.edge;
-  if (edge) {
-    p.edges = p.edges.filter((e) => edgeKey(e) !== edge);
-    return transition(s.session, { type: "select", id: s.session.document });
-  }
-  const ids = new Set(s.session.selected.filter((id) => p.nodes.some((n) => n.id === id && deletable(n))));
-  if (!ids.size) return;
-  p.nodes = p.nodes.filter((n) => !ids.has(n.id));
-  p.edges = p.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
-  for (const n of p.nodes)
-    if (n.docked?.some((d) => ids.has(d))) n.docked = n.docked.filter((d) => !ids.has(d));
-  for (const id of ids) delete s.session.positions[id];
-  transition(s.session, { type: "select", id: p.nodes[0]?.id ?? "" });
+/** Whether an edge lists its target to read (it enters a role or attaches a document); every other edge communicates. */
+export function references(rules: GraphRules | undefined, loom: Loom, e: Pick<Edge, "from" | "to">) {
+  const a = kindAt(loom, e.from), b = kindAt(loom, e.to);
+  return !!a && !!b && link(rules, a, b) !== "talk";
 }
 
-export function removeScript(p: Project, id: string) {
-  p.scripts = p.scripts.filter((x) => x.id !== id);
-  for (const n of p.nodes)
-    n.stack = n.stack.filter((i) => i.kind !== "Script" || i.value !== id);
-}
-
-export function reorder(n: DocumentNode, index: number, delta: number) {
-  const target = index + delta;
-  if (target < 0 || target >= n.stack.length || !n.stack[index]) return;
-  const [item] = n.stack.splice(index, 1);
-  if (item) n.stack.splice(target, 0, item);
-}
-
-export { kindLabel } from "../../../shared/nodeKinds.ts";
-
-/** Kinds that stack under a host instead of standing alone. */
+/** Kinds that only stack on a role: they never take an edge. */
+export const stackOnly = (rules: GraphRules | undefined, kind?: Kind) => kind !== undefined && !!rules?.kinds[kind]?.stackOnly;
+/** Kinds that may stack on a host: carried onto it, never joined by an edge drawn to it. */
 export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
-  kind !== undefined && !!rules?.kinds[kind]?.hosts?.length;
+  kind !== undefined && Object.values(rules?.kinds ?? {}).some((k) => k.stack && k.holds?.includes(kind));
 
-export function hosts(p: Project, id: string) {
-  return p.nodes.filter((n) => n.docked?.includes(id)).map((n) => n.id);
-}
-
-const kindOf = (p: Project, id: string) => p.nodes.find((n) => n.id === id)?.kind;
-
-/** Whether an edge lists its target as a document to read, by the kind it leaves; every other edge communicates. */
-export function references(rules: GraphRules | undefined, p: Project, e: Pick<Edge, "from">) {
-  return !!rules?.edges.referenceFrom.includes(kindOf(p, e.from)!);
-}
-
-/** `moving` is the child itself when it is already placed somewhere. */
-export function canDock(rules: GraphRules | undefined, p: Project, kind: Kind, host: string, moving?: string) {
-  const target = p.nodes.find((n) => n.id === host);
-  const child = rules?.kinds[kind];
-  if (!target || !child?.hosts?.includes(target.kind)) return false;
-  return child.perHost === undefined || (target.docked ?? []).filter((d) =>
-    d !== moving && kindOf(p, d) === kind).length < child.perHost;
-}
-
-export const paired = (rules: GraphRules | undefined, a: Kind, b: Kind) =>
-  !!rules?.edges.pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
-
-/** Whether an edge from → to may exist next to the other edges, leaving out the edge `except` (the one being moved). */
-export function canConnect(rules: GraphRules | undefined, p: Project, from: string, to: string, except?: Pick<Edge, "from" | "to">) {
-  const a = kindOf(p, from), b = kindOf(p, to);
-  if (!rules || !a || !b || !rules.kinds[a] || !rules.kinds[b] || from === to) return false;
-  if (stackable(rules, a) || stackable(rules, b) || rules.edges.noTarget.includes(b)) return false;
-  const pair = paired(rules, a, b);
-  // An edge either lists its target to read or joins a pair that communicates.
-  if (!pair && !rules.edges.referenceFrom.includes(a)) return false;
-  return !p.edges.some((e) => !(except && e.from === except.from && e.to === except.to) &&
-    ((e.from === from && e.to === to) || (pair && e.from === to && e.to === from)));
-}
-
-/** A shared kind (a docked script, a docs node) can be referenced by multiple hosts. */
-export function dock(
-  s: State, id: string, from: string | undefined, to: string | undefined,
-  copy: boolean, point: Point, before?: string,
-) {
-  const p = s.project;
-  let node = p.nodes.find((n) => n.id === id);
-  if (!node || !stackable(s.rules, node.kind)) return false;
-  // A free script copies into a new one; docked, it is shared like any shared child.
-  const shared = !!s.rules?.kinds[node.kind]?.shared && (node.kind !== "Script" || !!to);
-  if (to && !canDock(s.rules, p, node.kind, to, copy && !shared ? undefined : id)) return false;
-  if (copy && shared && !to) return false;
-  if (copy && !shared) {
-    const clone: DocumentNode = JSON.parse(JSON.stringify(node));
-    clone.id = copyId(p, node.id);
-    if (node.kind === "Script") delete clone.docked;
-    p.nodes.push(clone);
-    node = p.nodes[p.nodes.length - 1]!;
-    from = undefined;
-  }
-  const key = node.id;
-  const detach = (host: DocumentNode) => {
-    if (host.docked?.includes(key)) host.docked = host.docked.filter((d) => d !== key);
-  };
-  if (from && !(copy && shared)) {
-    const origin = p.nodes.find((n) => n.id === from);
-    if (origin) detach(origin);
-  }
-  if (to) {
-    for (const host of p.nodes) if (!shared || host.id === to) detach(host);
-    const host = p.nodes.find((n) => n.id === to)!;
-    const list = [...(host.docked ?? [])];
-    const at = before ? list.indexOf(before) : -1;
-    list.splice(at < 0 ? list.length : at, 0, key);
-    host.docked = list;
-  }
-  if (!hosts(p, key).length || !s.session.positions[key])
-    s.session.positions[key] = { x: point.x, y: point.y };
-  transition(s.session, { type: "select", id: key });
+/** Whether a node of `kind` may stack on `host`. `moving` is the node itself when it is already placed. */
+export function canDock(rules: GraphRules | undefined, loom: Loom, kind: Kind, host: string, moving?: string) {
+  const h = at(loom, host);
+  if (!h || !rules?.kinds[h.kind]?.stack || !rules.kinds[h.kind]?.holds?.includes(kind)) return false;
+  // A role holds one command list and one set of model preferences, its own.
+  const own = (word: string, held: unknown) => !held || moving === `${host}.${word}`;
+  if (h.kind === "Role" && kind === "Command") return own(COMMANDS, h.node.commands);
+  if (h.kind === "Role" && kind === "Model") return own(MODELS, h.node.modelPreferences);
   return true;
 }
 
+/** Whether an edge from → to may exist next to the other edges, leaving out the edge `except` (the one being moved). */
+export function canConnect(rules: GraphRules | undefined, loom: Loom, from: string, to: string, except?: Pick<Edge, "from" | "to">) {
+  const a = kindAt(loom, from), b = kindAt(loom, to);
+  const meaning = a && b && link(rules, a, b);
+  if (!meaning || from === to) return false;
+  return !(loom.edges ?? []).some((e) => !(except && e.from === except.from && e.to === except.to) &&
+    ((e.from === from && e.to === to) || (meaning === "talk" && e.from === to && e.to === from)));
+}
+
+export function choose(s: State, id: string) {
+  const g = s.session.gesture;
+  if (!at(s.loom, id)) return;
+  if (g.type !== "connect") return transition(s.session, { type: "select", id });
+  if (g.source === id) return transition(s.session, { type: "cancel" });
+  const meaning = link(s.rules, kindAt(s.loom, g.source)!, kindAt(s.loom, id)!);
+  const existing = s.loom.edges?.find((e) => (e.from === g.source && e.to === id) || (meaning === "talk" && e.from === id && e.to === g.source));
+  if (!existing && !canConnect(s.rules, s.loom, g.source, id)) return transition(s.session, { type: "cancel" });
+  const edge = existing ?? { from: g.source, to: id };
+  if (!existing) s.loom.edges = [...(s.loom.edges ?? []), edge];
+  transition(s.session, { type: "edge", id: edgeKey(edge), source: edge.from });
+}
+
+/** The entry is the pipeline's one starting point, so it is never deleted. */
+export const deletable = (path: string) => path !== "entry";
+
+/** Takes a role's own list off it, or a loose one off the island, leaving no word for it in the stack. */
+function dropList(loom: Loom, path: string) {
+  const found = at(loom, path);
+  if (found?.kind !== "Command" && found?.kind !== "Model") return;
+  const field = found.kind === "Command" ? COMMANDS : MODELS;
+  if (isLoose(loom, found.node)) loom.island = loom.island!.filter((l) => l !== found.node);
+  else {
+    delete (found.node as Role)[field];
+    (found.node as Role).stack = (found.node as Role).stack?.filter((w) => w !== field);
+  }
+}
+
+/** Deletes `paths` and every place that names them. */
+function removeNodes(loom: Loom, paths: string[]) {
+  // Loose lists go by their node, before any index moves.
+  for (const path of paths.filter((p) => kindAt(loom, p) === "Command" || kindAt(loom, p) === "Model")) dropList(loom, path);
+  const gone = (p: string) => paths.some((path) => p === path || p.startsWith(path + "."));
+  for (const path of paths) {
+    const [section, id] = path.split(".") as [Section, string];
+    if (section in SECTIONS && id !== undefined && path.split(".").length === 2) delete (loom[section] as Record<string, unknown>)[id];
+  }
+  for (const host of [...Object.values(loom.roles), ...Object.values(loom.skills)]) if (host.stack?.some(gone)) host.stack = host.stack.filter((p) => !gone(p));
+  loom.edges = loom.edges?.filter((e) => !gone(e.from) && !gone(e.to));
+}
+
+export function removeSelected(s: State) {
+  const { loom, session } = s;
+  if (session.edge) {
+    loom.edges = loom.edges?.filter((e) => edgeKey(e) !== session.edge);
+    return transition(session, { type: "select", id: session.document });
+  }
+  const paths = session.selected.filter((p) => deletable(p) && at(loom, p));
+  if (!paths.length) return;
+  removeNodes(loom, paths);
+  transition(session, { type: "select", id: "entry" });
+}
+
+/** Deletes a user's own command document, and every list's reading of it. */
+export function removeDoc(loom: Loom, id: string) {
+  delete loom.commands[id];
+  for (const list of [...Object.values(loom.roles), ...(loom.island ?? [])])
+    if (list.commands?.includes(id)) list.commands = list.commands.filter((d) => d !== id);
+}
+
+/** Carries the card at `path` from host `from` (none when it stands alone) onto host `to`, before `before`, or onto the canvas
+ * at `point`. A document is one node wherever it is stacked: carrying moves it, a copy stacks it on one more host. A command
+ * list or model preferences belongs to its role: a copy is a list of its own. Answers where the card ended up, or undefined. */
+export function dock(s: State, path: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {
+  const { loom, rules } = s;
+  const found = at(loom, path);
+  if (!found || !stackable(rules, found.kind)) return undefined;
+  const position: Position = [Math.round(point.x), Math.round(point.y)];
+  if (found.kind === "Command" || found.kind === "Model") {
+    if (to && !canDock(rules, loom, found.kind, to, copy ? undefined : path)) return undefined;
+    if (to && path.startsWith(to + ".")) return reorder(loom, to, path, before);
+    const field = found.kind === "Command" ? COMMANDS : MODELS;
+    const list = structuredClone({ [field]: found.node[field] });
+    if (!copy) dropList(loom, path);
+    if (!to) {
+      loom.island = [...(loom.island ?? []), { position, ...list }];
+      return `island.${loom.island.length - 1}`;
+    }
+    const role = at(loom, to)!.node as Role;
+    Object.assign(role, list);
+    role.stack = insert(role.stack ?? [], field, before && children(loom, to).indexOf(before));
+    return `${to}.${field}`;
+  }
+  if (to && !canDock(rules, loom, found.kind, to)) return undefined;
+  if (to && from === to && !copy) return reorder(loom, to, path, before);
+  const host = (p: string) => at(loom, p)?.node as Role | Doc | undefined;
+  if (to && host(to)?.stack?.includes(path)) return undefined;
+  if (copy && !to) return undefined;
+  const origin = from && !copy ? host(from) : undefined;
+  if (origin) origin.stack = origin.stack?.filter((p) => p !== path);
+  const node = found.node as Doc;
+  if (to) {
+    const target = host(to)!;
+    target.stack = insert(target.stack ?? [], path, before ? children(loom, to).indexOf(before) : -1);
+    // Stacked, it is read through its host: the edges it stood with go.
+    delete node.position;
+    loom.edges = loom.edges?.filter((e) => e.from !== path && e.to !== path);
+  } else if (!stacked(loom).has(path)) node.position = position;
+  return path;
+}
+
+function insert(list: string[], item: string, at: number | "" | undefined) {
+  const next = list.filter((x) => x !== item);
+  next.splice(typeof at === "number" && at >= 0 ? at : next.length, 0, item);
+  return next;
+}
+
+/** Moves a card within its own host's stack, before `before`. */
+function reorder(loom: Loom, host: string, path: string, before?: string) {
+  const node = at(loom, host)!.node as Role | Doc;
+  const items = children(loom, host);
+  const words = node.stack ?? [];
+  const item = words[items.indexOf(path)]!;
+  const without = words.filter((w) => w !== item);
+  const target = before ? without.indexOf(words[items.indexOf(before)]!) : -1;
+  without.splice(target < 0 ? without.length : target, 0, item);
+  node.stack = without;
+  return path;
+}
 
 /** Moves one end of an edge to another node. Returns false when the result is not a valid edge. */
 export function rewire(s: State, id: string, end: "from" | "to", target: string, port?: number) {
-  const p = s.project;
-  const edge = edgeOf(p, id);
-  const node = p.nodes.find((n) => n.id === target);
-  if (!edge || !node || stackable(s.rules, node.kind)) return false;
+  const { loom, rules } = s;
+  const edge = edgeOf(loom, id);
+  if (!edge || !at(loom, target)) return false;
   const from = end === "from" ? target : edge.from;
   const to = end === "to" ? target : edge.to;
-  if (!canConnect(s.rules, p, from, to, edge)) return false;
-  const roles = [from, to].every((x) => kindOf(p, x) === "Role");
+  if (!canConnect(rules, loom, from, to, edge)) return false;
+  const talk = link(rules, kindAt(loom, from)!, kindAt(loom, to)!) === "talk";
   edge.from = from;
   edge.to = to;
   const key = end === "to" ? "targetPort" : "sourcePort";
-  if (roles) {
+  if (talk) {
     delete edge.targetPort;
     delete edge.sourcePort;
   } else if (port === undefined) delete edge[key];
@@ -359,9 +387,10 @@ export function rewire(s: State, id: string, end: "from" | "to", target: string,
 }
 
 export function detach(s: State, id: string) {
-  const edge = edgeOf(s.project, id);
+  const edge = edgeOf(s.loom, id);
   if (!edge) return;
-  s.project.edges = s.project.edges.filter((e) => edgeKey(e) !== id);
+  s.loom.edges = s.loom.edges?.filter((e) => edgeKey(e) !== id);
   transition(s.session, { type: "select", id: edge.from });
 }
 
+export { kindLabel } from "../../../shared/nodeKinds.ts";

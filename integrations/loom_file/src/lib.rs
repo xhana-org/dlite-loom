@@ -1,7 +1,7 @@
 mod preview;
 mod terminal_link;
 pub use terminal_link::{terminal_link, terminal_link_in, SourcePreview};
-mod loom_text;
+mod loom_toml;
 mod script;
 pub use script::{pick_script, confirm_and_run};
 
@@ -27,37 +27,6 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
-
-/// Why a `.loom` file could not be read, and where when a line says it.
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Unreadable {
-    pub code: &'static str,
-    /// The line, from 1, for `COMMENT`.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub at: String,
-}
-
-impl From<&'static str> for Unreadable {
-    fn from(code: &'static str) -> Self {
-        Unreadable { code, at: String::new() }
-    }
-}
-
-/// A `.loom` file is one mapping: `version` first, then the data's own fields beside it.
-fn decode<F: DeserializeOwned, T>(bytes: &[u8], version: u32, open: fn(F) -> Result<T>) -> std::result::Result<T, Unreadable> {
-    let text = std::str::from_utf8(bytes).map_err(|_| "FORMAT")?;
-    if let Some(line) = loom_text::comment(text) {
-        return Err(Unreadable { code: "COMMENT", at: line.to_string() });
-    }
-    let serde_yaml_ng::Value::Mapping(mut top) = serde_yaml_ng::from_slice(bytes).map_err(|_| "FORMAT")? else {
-        return Err("FORMAT".into());
-    };
-    if top.remove("version").and_then(|v| v.as_u64()) != Some(version.into()) {
-        return Err("VERSION".into());
-    }
-    let file = F::deserialize(serde_yaml_ng::Value::Mapping(top)).map_err(|_| "FORMAT")?;
-    Ok(open(file)?)
-}
 
 /// Reads an app-owned JSON record; a missing file is an empty record.
 pub fn read_app_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
@@ -98,22 +67,22 @@ fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A `.loom` file's bytes: plain YAML text, one-line words quoted and long words as literal blocks.
+/// A `.loom` file's bytes.
 pub fn encode_project<T: Serialize>(version: u32, data: &T) -> Result<Vec<u8>> {
-    loom_text::write(version, data).map(String::into_bytes)
+    loom_toml::write(version, data).map(String::into_bytes)
 }
 
 /// A `.loom` text held in memory, such as a bundled preset, opened into what `open` makes of it.
-pub fn decode_project<F: DeserializeOwned, T>(text: &str, version: u32, open: fn(F) -> Result<T>) -> std::result::Result<T, Unreadable> {
-    decode(text.as_bytes(), version, open)
+pub fn decode_project<F: DeserializeOwned, T>(text: &str, version: u32, open: fn(F) -> Result<T>) -> Result<T> {
+    open(loom_toml::read(text, version)?)
 }
 
 /// Reads a `.loom` project file; a missing file is `None`.
-pub fn read_project<F: DeserializeOwned, T>(path: &Path, version: u32, open: fn(F) -> Result<T>) -> std::result::Result<Option<T>, Unreadable> {
+pub fn read_project<F: DeserializeOwned, T>(path: &Path, version: u32, open: fn(F) -> Result<T>) -> Result<Option<T>> {
     match fs::read(path) {
-        Ok(bytes) => decode(&bytes, version, open).map(Some),
+        Ok(bytes) => decode_project(std::str::from_utf8(&bytes).map_err(|_| "FORMAT")?, version, open).map(Some),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("READ".into()),
+        Err(_) => Err("READ"),
     }
 }
 
@@ -125,11 +94,11 @@ pub fn write_project<T: Serialize>(path: &Path, version: u32, data: &T) -> Resul
 }
 
 /// A `.loom` file the user picks, read as a copy: nothing remembers where it came from.
-pub fn import_project<F: DeserializeOwned, T>(version: u32, open: fn(F) -> Result<T>) -> std::result::Result<Option<T>, Unreadable> {
+pub fn import_project<F: DeserializeOwned, T>(version: u32, open: fn(F) -> Result<T>) -> Result<Option<T>> {
     let Some(path) = rfd::FileDialog::new().add_filter("*.loom", &["loom"]).pick_file() else {
         return Ok(None);
     };
-    read_project(&path, version, open)?.ok_or("READ".into()).map(Some)
+    read_project(&path, version, open)?.ok_or("READ").map(Some)
 }
 
 /// Writes a copy of the project to a `.loom` file the user picks; `None` when cancelled.
@@ -219,18 +188,34 @@ fn project_files_hold_their_version_beside_the_data() {
     #[serde(deny_unknown_fields)]
     struct Data {
         names: Vec<String>,
+        words: std::collections::BTreeMap<String, Words>,
+        blocks: Vec<Words>,
+    }
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Words {
+        text: String,
     }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("presets").join("default.loom");
     let ok = |d: Data| Ok(d);
     assert_eq!(read_project(&path, 4, ok).unwrap(), None);
-    let data = Data { names: vec!["a".to_owned()] };
+    let word = |text: &str| Words { text: text.to_owned() };
+    let data = Data {
+        names: vec!["a".to_owned()],
+        words: [("b".to_owned(), word("x\ny\n"))].into(),
+        blocks: vec![word("p"), word("q")],
+    };
     write_project(&path, 4, &data).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "version: 4\nnames:\n- \"a\"\n");
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text, "version = 4\nnames = [\"a\"]\n\n[words]\nb = { text = \"\"\"\nx\ny\n\"\"\" }\n\n[[blocks]]\ntext = \"p\"\n\n[[blocks]]\ntext = \"q\"\n");
     assert_eq!(read_project(&path, 4, ok).unwrap(), Some(data));
-    assert_eq!(read_project(&path, 3, ok).unwrap_err(), "VERSION".into());
+    assert_eq!(read_project(&path, 3, ok).unwrap_err(), "VERSION");
     let reject = |_: Data| Err::<Data, _>("REFERENCE");
-    assert_eq!(read_project(&path, 4, reject).unwrap_err(), "REFERENCE".into());
-    fs::write(&path, "version: 4\nnames: []\nextra: 1\n").unwrap();
-    assert_eq!(read_project(&path, 4, ok).unwrap_err(), "FORMAT".into());
+    assert_eq!(read_project(&path, 4, reject).unwrap_err(), "REFERENCE");
+    // A comment is read past; a field the data does not have is not.
+    fs::write(&path, "# 메모\nversion = 4 # 버전\nnames = []\nblocks = []\n[words]\n").unwrap();
+    assert!(read_project(&path, 4, ok).unwrap().is_some());
+    fs::write(&path, "version = 4\nnames = []\nblocks = []\nextra = 1\n[words]\n").unwrap();
+    assert_eq!(read_project(&path, 4, ok).unwrap_err(), "FORMAT");
 }

@@ -142,7 +142,7 @@ pub(crate) struct Core {
     bookmarks: loom_storage_io::Revision,
     layouts: loom_storage_io::Revision,
     /// Every loom: as the editor opens and saves it, and as seats read it.
-    looms: skill_bake::ServedLooms<loom_file::Unreadable>,
+    looms: skill_bake::ServedLooms,
     terminal: Terminal,
     agents: Agents,
     quota: Quota,
@@ -399,13 +399,17 @@ fn wire_settings(core: &Arc<Core>) {
 }
 
 /// Looms as `.loom` files: each key's under the app data, the shipped ones from their text.
-pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles<loom_file::Unreadable> {
+pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
     let source = std::sync::Arc::new(data);
     let target = source.clone();
+    let english = source.clone();
+    let kept = source.clone();
     skill_bake::LoomFiles {
-        read: Box::new(move |key: &str| loom_file::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Document::open)),
-        write: Box::new(move |key: &str, doc: &skill_bake::Document| loom_file::write_project(&target.preset_source(key), skill_bake::VERSION, &doc.file())),
-        decode: Box::new(|text: &str| loom_file::decode_project(text, skill_bake::VERSION, skill_bake::Document::open)),
+        read: Box::new(move |key: &str| loom_file::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Loom::open)),
+        write: Box::new(move |key: &str, loom: &skill_bake::Loom| loom_file::write_project(&target.preset_source(key), skill_bake::VERSION, loom)),
+        decode: Box::new(|text: &str| loom_file::decode_project(text, skill_bake::VERSION, skill_bake::Loom::open)),
+        read_matched: Box::new(move |key: &str| loom_file::read_app_json(&english.preset_english(key))),
+        write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| loom_file::write_app_json(&kept.preset_english(key), matched)),
     }
 }
 

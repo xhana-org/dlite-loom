@@ -10,7 +10,7 @@ import { can } from "../../../services/host";
 import { pickWorkspaceFolder } from "../../../shared/components/FolderPicker";
 import { asProblem, problemText } from "../../../shared/gitFormat";
 import type { ChatRole } from "../../../services/agents";
-import { STANDALONE, standaloneLabel } from "../../../shared/state/agentLabels";
+import { roleLabel, STANDALONE, standaloneLabel } from "../../../shared/state/agentLabels";
 import * as css from "./StartPanel.css";
 
 /** What a new session starts with: the worktree's branch, the role, the agent and its model. The
@@ -53,7 +53,7 @@ export function StartPanel(props:{
   });
   const roleOptions=createMemo(()=>[
     {value:STANDALONE,label:standaloneLabel},
-    ...props.roles.map(r=>({value:r.key,label:r.name})),
+    ...props.roles.map(r=>({value:r.key,label:roleLabel(r.key)})),
   ]);
   function show(next:GitOverview|null){
     setOverview(()=>next);

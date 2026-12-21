@@ -1,6 +1,6 @@
 //! Block seeds: `block-templates.json` holds each node kind's default blocks and each auto slot's own
 //! title and lead-in, in the words documents bake in (English).
-use crate::model::{AutoSlot, Block};
+use crate::model::{AutoSlot, Block, Kind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -13,7 +13,7 @@ pub struct Templates {
     /// Auto slot → its own title and lead-in.
     slots: BTreeMap<AutoSlot, SlotWords>,
     /// Node kind → layout name.
-    kinds: BTreeMap<String, String>,
+    kinds: BTreeMap<Kind, String>,
 }
 
 /// An auto slot's own words: the title it shows and the lead-in written before its items.
@@ -51,7 +51,7 @@ pub(crate) fn slot_description(slot: AutoSlot, own: &str) -> &str {
 }
 
 /// The default blocks for a node of `kind`.
-pub fn default_blocks(kind: &str) -> Vec<Block> {
+pub fn default_blocks(kind: Kind) -> Vec<Block> {
     let t = templates();
-    t.kinds.get(kind).and_then(|name| t.layouts.get(name)).cloned().unwrap_or_default()
+    t.kinds.get(&kind).and_then(|name| t.layouts.get(name)).cloned().unwrap_or_default()
 }

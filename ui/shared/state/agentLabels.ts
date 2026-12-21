@@ -1,5 +1,3 @@
-import type { ChatRole } from "../../services/agents";
-
 export const STANDALONE = "standalone";
 export const standaloneLabel = "단독 세션";
 
@@ -11,8 +9,11 @@ const addressEmoji = new Map(Object.entries({
   shark: "🦈", pepper: "🌶️", donut: "🍩", avocado: "🥑",
 }));
 
-export function agentLabel(roles: ChatRole[], key: string, address?: string | null, showEmoji = true) {
-  const role = key === STANDALONE ? standaloneLabel : roles.find(r => r.key === key)?.name || key;
+/** A role as a label shows it: its path without the section (`roles.worker` → `worker`). */
+export const roleLabel = (key: string) => key.slice(key.indexOf(".") + 1);
+
+export function agentLabel(key: string, address?: string | null, showEmoji = true) {
+  const role = key === STANDALONE ? standaloneLabel : roleLabel(key);
   if (!address) return role;
   const emoji = showEmoji && addressEmoji.get(address);
   return role + " · " + (emoji ? emoji + " " : "") + address;

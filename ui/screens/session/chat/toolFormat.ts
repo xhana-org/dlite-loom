@@ -83,7 +83,7 @@ export function isToolFolded(kind: string | undefined, prefs: ToolFoldPrefs = DE
 function targetText(target: ToolTarget): { label: string; docLabel: string | null; isDoc: boolean } {
   switch (target.scope) {
     case "doc":
-      return { label: target.name, docLabel: target.name, isDoc: true };
+      return { label: target.id, docLabel: target.id, isDoc: true };
     case "message":
       return { label: `메시지/${target.rel}`, docLabel: null, isDoc: false };
     case "workspace_path":

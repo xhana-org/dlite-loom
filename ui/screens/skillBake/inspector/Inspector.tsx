@@ -1,175 +1,114 @@
 import { checkId, commitId, ID_RULE } from "../state/idInput";
-import { Dropdown } from "../../../shared/components/Dropdown";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
-import { acceptsScript, kindLabel } from "../state/graph";
+import { idOf, kindLabel, sectionOf } from "../state/graph";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
-import { isCommunication, parseRoundTrips, properties, property, roundTripsField, ROUND_TRIPS, type CommunicationKind, type PropertyKind } from "../state/blocks";
-import { Scripts } from "./Scripts";
+import { parseRoundTrips, properties, roundTripsField, ROUND_TRIPS } from "../state/blocks";
 import { CommandDocs } from "./CommandDocs";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
 import * as css from "./Inspector.css";
 
-const p = w.state.project;
 /** A role's seats notify the user when a turn ends, by the global toggle and quiet hours. */
 const NOTIFY_OPTIONS = [{ value: "off", label: "끔" }, { value: "on", label: "켬" }] as const;
 
-
-/** A role sets how it sends; a connection shows the same setting per direction. */
-function roleSelected() {
-  return w.node?.kind === "Role";
-}
-
-function Stack() {
-  /** The items this section lists, each with its place in the whole stack (communication settings live elsewhere). */
-  const items = () => (w.node?.stack ?? []).flatMap((item, at) => isCommunication(item.kind) ? [] : [{ ...item, at }]);
-  function move(index:number, delta:number) {
-    const current = items()[index], adjacent = items()[index+delta];
-    if (current && adjacent) w.move(current.at, adjacent.at - current.at);
+/** A node's own instructions: the language it thinks in, and its rules, in order. */
+function Instructions(props: { path: string }) {
+  const rules = () => (w.settingOf(props.path, "rules") as string[] | undefined) ?? [];
+  const thinking = () => w.settingOf(props.path, "thinking") !== undefined;
+  const put = (next: string[]) => w.setting(props.path, "rules", next);
+  function move(index: number, delta: number) {
+    const next = [...rules()];
+    const [rule] = next.splice(index, 1);
+    next.splice(index + delta, 0, rule!);
+    put(next);
   }
   return (
     <div class={css.section}>
-      <strong>기능 스택</strong>
-      <For each={items()} keyed={false}>
-        {(item, index) => (
+      <strong>지시 사항</strong>
+      <Show when={thinking()}>
+        <div class={css.row}>
+          <PropertyField owner={props.path} kind="thinking"/>
+          <button aria-label="항목 삭제" onClick={() => w.setting(props.path, "thinking", undefined)}>×</button>
+        </div>
+      </Show>
+      <For each={rules()} keyed={false}>
+        {(rule, index) => (
           <div class={css.item}>
             <div class={css.row}>
-              <Show when={property(item().kind)} fallback={
-                <span class={css.grow}>{item().kind === "Script" && p.scripts.find(s => s.id === item().value)?.reference
-                  ? "Reference" : item().kind}</span>
-              }>
-                <PropertyField owner={w.node?.id ?? ""} kind={item().kind as PropertyKind}/>
-              </Show>
-              <button
-                aria-label="위로"
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                ↑
-              </button>
-              <button
-                aria-label="아래로"
-                disabled={index + 1 === items().length}
-                onClick={() => move(index, 1)}
-              >
-                ↓
-              </button>
-              <button
-                aria-label="항목 삭제"
-                onClick={() => w.change(item().at)}
-              >
-                ×
-              </button>
+              <span class={css.grow}>Rule</span>
+              <button aria-label="위로" disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
+              <button aria-label="아래로" disabled={index + 1 === rules().length} onClick={() => move(index, 1)}>↓</button>
+              <button aria-label="항목 삭제" onClick={() => put(rules().filter((_, i) => i !== index))}>×</button>
             </div>
-            <Show
-              when={item().kind === "Script"}
-              fallback={
-                <Show when={item().kind === "Rule"}>
-                  <textarea aria-label="사용자 문장" value={item().value}
-                    onInput={e => w.change(item().at,e.currentTarget.value)}/>
-                </Show>
-              }
-            >
-              <Dropdown
-                aria-label="공용 파일 선택"
-                onChange={(e) => w.change(item().at, e.currentTarget.value)}
-              >
-                <For each={p.scripts}>
-                  {(s) => (
-                    <option value={s.id} selected={s.id === item().value}>
-                      {s.reference ? "참조" : "스크립트"} · {s.path} · {s.id}
-                    </option>
-                  )}
-                </For>
-              </Dropdown>
-              <Show when={p.scripts.find(s => s.id === item().value)?.actions?.length}>
-                <Dropdown aria-label="스크립트 기능" onChange={e => w.chooseAction(item().at,e.currentTarget.value)}>
-                  <option value="" selected={!item().action}>파일만 참조</option>
-                  <For each={p.scripts.find(s => s.id === item().value)?.actions}>
-                    {a => <option value={a.id} selected={item().action === a.id}>{a.name}</option>}
-                  </For>
-                </Dropdown>
-              </Show>
-            </Show>
+            <textarea aria-label="사용자 문장" value={rule()}
+              onInput={e => put(rules().map((r, i) => i === index ? e.currentTarget.value : r))}/>
           </div>
         )}
       </For>
       <div class={css.row}>
-        <Show when={w.node?.kind !== "Script" && w.node?.kind !== "Model"}>
-        <For each={Object.keys(properties).filter(kind => !isCommunication(kind)) as Exclude<PropertyKind,CommunicationKind>[]}>{kind =>
-          <Show when={kind === "Thinking"}>
-            <button disabled={w.node?.stack.some(i => i.kind === kind)} onClick={() => w.append(kind)}>+ {properties[kind].label}</button>
-          </Show>}
-        </For>
-        </Show>
-        <button disabled={!p.scripts.length} onClick={() => w.append("Script")}>
-          + 공용 파일
-        </button>
-        <Show when={w.node?.kind !== "Script" && w.node?.kind !== "Model"}><button onClick={() => w.append("Rule")}>+ Rule</button></Show>
+        <button disabled={thinking()} onClick={() => w.setting(props.path, "thinking", properties.thinking.options[0])}>+ {properties.thinking.label}</button>
+        <button onClick={() => put([...rules(), ""])}>+ Rule</button>
       </div>
     </div>
   );
 }
+
 export function Inspector(props:{collapse:()=>void}) {
   const count = () => w.state.session.selected.length;
-  const single = () => !w.edge && count() === 1 && w.node?.id === w.state.session.selected[0];
+  const single = () => !w.edge && count() === 1 && w.node?.path === w.state.session.selected[0];
+  const path = () => w.node?.path ?? "";
+  /** A node in a section is named by its id there; the entry and a role's own lists are named by where they are. */
+  const named = () => !!w.node && !!sectionOf(w.node.kind) && w.node.kind !== "CommandDoc";
+  const lists = () => w.node?.kind === "Command" || w.node?.kind === "Model";
   return (
     <>
       <div class={[css.bar, css.heading]}>
         <Show when={w.edge}><strong>방향 연결</strong></Show>
         <Show when={single() && w.node} fallback={<span class={css.grow} />}>
           <span class={css.muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
-          <Show when={w.node?.kind !== "Command"}>
+          <Show when={named()}>
           <div class={css.nodeHeading}>
           <input class={css.title} aria-label="노드 이름" data-tip={"클릭해서 이름 수정 · " + ID_RULE}
-            value={w.node?.id ?? ""}
-            onInput={e => { if (w.node) checkId(e.currentTarget, w.node.id); }}
-            onChange={e => { if (w.node) commitId(e.currentTarget, w.node.id); }}
+            value={idOf(path())}
+            onInput={e => checkId(e.currentTarget, path())}
+            onChange={e => commitId(e.currentTarget, path())}
             onKeyDown={e => {
               if (e.isComposing) return;
               if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") { e.currentTarget.value = w.node?.id ?? ""; e.currentTarget.blur(); }
+              if (e.key === "Escape") { e.currentTarget.value = idOf(path()); e.currentTarget.blur(); }
             }}/>
           </div>
           </Show>
           <span class={css.grow}/>
         </Show>
-        <button
-          class={css.danger}
-          disabled={!w.edge && !count()}
-          onClick={() => w.remove()}
-        >
+        <button class={css.danger} disabled={!w.edge && !count()} onClick={() => w.remove()}>
           {w.edge ? "연결 삭제" : count() > 1 ? "선택 삭제" : "노드 삭제"}
         </button>
         <button class={css.collapse} aria-label="속성 패널 접기" onClick={props.collapse}>−</button>
       </div>
       <Show when={w.edge || single()}>
-        <Show
-          when={w.edge}
-          fallback={
-            <>
-              <Show when={roleSelected()}>
-                <div class={css.section}>
-                  <MessageSettings owner={w.node?.id ?? ""}/>
-                  <PropertyField field={roundTripsField} hint="같은 역할끼리" value={String(w.node?.peerRoundTrips ?? ROUND_TRIPS)}
-                    onChange={text => { const turns = parseRoundTrips(text); if (turns && w.node) w.roundTrips({ node: w.node.id }, turns); }}/>
-                  <label>작업 완료 알림
-                    <SlideToggle label="작업 완료 알림" options={NOTIFY_OPTIONS} value={w.node?.notifyDone ? "on" : "off"}
-                      pick={value => w.notifyDone(value === "on")}/>
-                  </label>
-                </div>
-              </Show>
-              <Show when={w.node?.kind === "Command"}><CommandDocs/></Show>
-              <Show when={w.node?.kind !== "Docs" && w.node?.kind !== "Command"}><Stack/></Show>
-            </>
-          }
-        >
+        <Show when={w.edge} fallback={
+          <>
+            <Show when={w.node?.kind === "Role"}>
+              <div class={css.section}>
+                <MessageSettings owner={path()}/>
+                <PropertyField field={roundTripsField} hint="같은 역할끼리" value={String(w.settingOf(path(), "peerRoundTrips") ?? ROUND_TRIPS)}
+                  onChange={text => { const turns = parseRoundTrips(text); if (turns) w.roundTrips({ node: path() }, turns); }}/>
+                <label>작업 완료 알림
+                  <SlideToggle label="작업 완료 알림" options={NOTIFY_OPTIONS} value={w.settingOf(path(), "notifyDone") ? "on" : "off"}
+                    pick={value => w.setting(path(), "notifyDone", value === "on")}/>
+                </label>
+              </div>
+            </Show>
+            <Show when={w.node?.kind === "Command"}><CommandDocs/></Show>
+            <Show when={!lists()}><Instructions path={path()}/></Show>
+          </>
+        }>
           <Routing />
         </Show>
       </Show>
-      <Show when={single() && acceptsScript(w.state.rules,w.node?.kind)}><Scripts/></Show>
     </>
   );
 }

@@ -82,13 +82,14 @@ struct FrameArgs {
 struct SavePreset {
     revision: u64,
     key: String,
-    preset: skill_bake::Document,
+    preset: skill_bake::Loom,
 }
 
 #[derive(Deserialize)]
 struct Bake {
-    project: skill_bake::Project,
-    id: String,
+    key: String,
+    loom: skill_bake::Loom,
+    path: String,
 }
 
 #[derive(Deserialize)]
@@ -458,7 +459,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "fixed_docs" => ok(core.looms.fixed_docs()),
         "bake" => {
             let a: Bake = args(a)?;
-            ok(skill_bake::bake(&a.project, &a.id))
+            done(core.looms.preview(&a.key, &a.loom, &a.path))
         }
         "chat_roles" => ok(core.agents.chat_roles(&args::<LayoutKey>(a)?.key)),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
@@ -874,13 +875,12 @@ mod tests {
     fn the_shipped_preset_reads_and_passes_with_no_issue() {
         let shipped = skill_bake::default_preset("ko");
         assert_eq!(skill_bake::default_preset("xx"), shipped, "a language with no preset of its own gets the first one shipped");
-        let preset = loom_file::decode_project(shipped, skill_bake::VERSION, skill_bake::Document::open).unwrap();
+        let preset = loom_file::decode_project(shipped, skill_bake::VERSION, skill_bake::Loom::open).unwrap();
         // The text the app saves is the text it ships, character for character.
-        let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset.file()).unwrap()).unwrap();
+        let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
         assert_eq!(text, shipped);
-        let sections: Vec<&str> = text.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).map(|l| l.split(':').next().unwrap()).collect();
-        assert_eq!(sections, ["version", "serial", "definitions", "edges", "nodes", "commands"]);
-        assert!(text.contains("- id: \"orchestrator\"") && text.contains("- id: \"worker\""), "a role is addressed by its id");
+        assert!(text.starts_with("version = 10\n\n[entry]\n"));
+        assert!(text.contains("\n[roles.orchestrator]\n") && text.contains("\n[roles.worker]\n"), "a role lives in its section by its id");
         // Seats read it in English through and through.
         let looms = skill_bake::ServedLooms::new(crate::loom_files(loom_storage_io::AppData(std::env::temp_dir().join("loom-shipped-test"))), |_, _| {});
         assert_eq!(looms.serve("default", &preset), Ok(Vec::new()));

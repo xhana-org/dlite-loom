@@ -1,27 +1,27 @@
-import { checkId, commitId, ID_RULE } from "../state/idInput";
 import ListChecks from "@lucide/solid/icons/list-checks";
 import X from "@lucide/solid/icons/x";
 import { createMemo, For, onSettled, Show } from "solid-js";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { ensureRegistry, forget, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
-import { hosts } from "../state/graph";
+import { idOf } from "../state/graph";
 import { shown } from "../state/words";
+import type { Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./RoleModels.css";
 
 const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
 
-/** A model node: the models its role opens on, checked in the model dialog, each with a note on when it suits. */
+/** Model preferences: the models a role opens on, checked in the model dialog, each with a note on when it suits, in
+ * the order checked. Off any role, they keep their place and no seat reads them. */
 export function RoleModels() {
   onSettled(() => { void ensureRegistry(); });
   let button!: HTMLButtonElement;
   let open = () => {};
-  const entries = () => w.node?.models ?? [];
+  const entries = () => Object.entries((w.node?.node as { modelPreferences?: Record<string, Words> } | undefined)?.modelPreferences ?? {})
+    .map(([key, when]) => ({ key, when }));
   const marks = createMemo(() => new Map(entries().map((m) => [m.key, shown(m.when)])), { name: "RoleModels.marks" });
-  const host = createMemo(() => {
-    const id = w.node ? hosts(w.state.project, w.node.id)[0] : undefined;
-    return w.state.project.nodes.find((n) => n.id === id);
-  }, { name: "RoleModels.host" });
+  /** The role they belong to, when they are on one. */
+  const host = () => w.node?.path.startsWith("roles.") ? idOf(w.node.path.slice(0, w.node.path.lastIndexOf("."))) : undefined;
   const read = readModelKeys(() => entries().map((m) => m.key));
   /** Until agent_session has read the key, it counts as offered. */
   const offered = (key: string) => read().get(key)?.offered ?? true;
@@ -30,14 +30,10 @@ export function RoleModels() {
       <div class={css.stack}>
         <div class={css.pageInfo} role="group" aria-label="역할 모델">
           <div class={css.titleRow}>
-            <input class={css.titleInput} aria-label="노드 이름" placeholder="model" data-tip={ID_RULE}
-              value={w.node?.id ?? ""}
-              onInput={(e) => { if (w.node) checkId(e.currentTarget, w.node.id); }}
-              onChange={(e) => { if (w.node) commitId(e.currentTarget, w.node.id); }}
-              onKeyDown={(e) => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
+            <span class={css.titleInput}>{w.node?.path ?? ""}</span>
             <span class={css.hint}>
               <Show when={host()} fallback="역할 위에 붙이면 그 역할을 열 때 고를 모델이 됩니다.">
-                {host()?.id} 역할을 여는 문서에 들어갈 모델
+                {host()} 역할을 열 때 고를 모델
               </Show>
             </span>
           </div>

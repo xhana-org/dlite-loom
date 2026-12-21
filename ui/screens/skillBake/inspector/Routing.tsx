@@ -1,44 +1,33 @@
-import type { DocumentNode } from "../../../services/bake";
 import { PropertyField } from "./PropertyField";
-import { Show, createMemo } from "solid-js";
+import { Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
-import { references } from "../state/graph";
+import { kindAt, references } from "../state/graph";
 import { parseRoundTrips, roundTripsField, ROUND_TRIPS } from "../state/blocks";
 import * as css from "./Routing.css";
 
 export function Routing() {
-  const target = createMemo(
-    () => w.state.project.nodes.find((n) => n.id === w.edge?.to),
-    { name: "Routing.target" },
-  );
-  const reference = () => !!w.edge && references(w.state.rules, w.state.project, w.edge);
-  const source = createMemo(
-    () => w.state.project.nodes.find((n) => n.id === w.edge?.from),
-    { name: "Routing.source" },
-  );
-  /** One end of the connection: what that node writes in to every agent it talks to. Editing it edits the node. */
-  const Sender = (props: { from?: DocumentNode; to?: string }) => (
+  const edge = () => w.edge;
+  const reference = () => !!edge() && references(w.state.rules, w.state.loom, edge()!);
+  const roles = () => !!edge() && kindAt(w.state.loom, edge()!.from) === "Role" && kindAt(w.state.loom, edge()!.to) === "Role";
+  /** One end of the connection: what that role writes in to every agent it talks to. Editing it edits the role. */
+  const Sender = (props: { from: string; to: string }) => (
     <div class={css.direction}>
-      <span class={css.muted}>{props.from?.id} → {props.to}</span>
-      <Show when={props.from?.kind === "Role"}>
-        <PropertyField owner={props.from?.id ?? ""} kind="MessageLang"/>
-        <PropertyField owner={props.from?.id ?? ""} kind="MessageFormat"/>
-      </Show>
+      <span class={css.muted}>{props.from} → {props.to}</span>
+      <PropertyField owner={props.from} kind="messageLang"/>
+      <PropertyField owner={props.from} kind="messageFormat"/>
     </div>
   );
   return (
     <div class={css.section}>
-      <strong>
-        {source()?.id} → {target()?.id}
-      </strong>
+      <strong>{edge()?.from} → {edge()?.to}</strong>
       <Show when={reference()} fallback={
         <Show when={w.state.session.edge} keyed>{(_edgeKey) =>
           <div class={css.edgeFields}>
-            <Sender from={source()} to={target()?.id}/>
-            <Sender from={target()} to={source()?.id}/>
-            <Show when={source()?.kind === "Role" && target()?.kind === "Role"}>
-              <PropertyField field={roundTripsField} hint="xhana" value={String(w.edge?.roundTrips ?? ROUND_TRIPS)}
-                onChange={text => { const turns = parseRoundTrips(text); if (turns && w.edge) w.roundTrips({ edge: w.state.session.edge! }, turns); }}/>
+            <Show when={roles()}>
+              <Sender from={edge()!.from} to={edge()!.to}/>
+              <Sender from={edge()!.to} to={edge()!.from}/>
+              <PropertyField field={roundTripsField} hint="xhana" value={String(edge()?.roundTrips ?? ROUND_TRIPS)}
+                onChange={text => { const turns = parseRoundTrips(text); if (turns && edge()) w.roundTrips({ edge: w.state.session.edge! }, turns); }}/>
             </Show>
           </div>}
         </Show>
