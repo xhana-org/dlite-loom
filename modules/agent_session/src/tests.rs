@@ -1185,6 +1185,9 @@ struct Trees;
 impl loom_contract::BranchWorktrees for Trees {
     type Text = String;
     type Folder = PathBuf;
+    fn branch_of(&self, folder: &PathBuf) -> Option<String> {
+        folder.file_name().map(|name| name.to_string_lossy().into_owned())
+    }
     fn worktree_for(&self, folder: &PathBuf, branch: &str) -> std::result::Result<PathBuf, loom_contract::GitError<String>> {
         if branch == "taken" {
             return Err(loom_contract::GitError::Refused("already checked out".into()));
@@ -1220,6 +1223,13 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert_eq!(s.status("t3").and_then(|st| st.role.clone()).as_deref(), Some("worker"));
     until("model", || script.log().iter().any(|l| l == "set model=smart")).await;
     until("effort", || script.log().iter().any(|l| l.starts_with("set ") && l.ends_with("=high"))).await;
+    // Its peers read the model it runs on and the branch where it works.
+    let peer = |s: &Sessions<_>| s.peers("w1").unwrap().peers.into_iter().find(|p| p.address == at).unwrap();
+    until("reported", || peer(&s).model.is_some()).await;
+    let (model, branch) = (peer(&s).model.unwrap(), peer(&s).branch);
+    assert!(model.starts_with("claude/"), "{model}");
+    let folder = s.status("t3").unwrap().directory.clone();
+    assert_eq!(branch, folder.file_name().map(|n| n.to_string_lossy().into_owned()));
     // The model dialog reads keys by the same rule, with whether the agent lists them as last reported.
     let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "unknown/fast", "claude"].map(String::from).into();
     let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.agent, k.model, k.effort, k.offered)).collect();

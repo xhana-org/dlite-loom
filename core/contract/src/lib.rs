@@ -402,10 +402,13 @@ pub trait SeatPlaces: Send + Sync {
     fn remove(&self, tab: &str);
 }
 
-/// The folder a branch is worked on in, so a seat can open on its own branch. Owner: `loom_git`.
+/// The folder a branch is worked on in, so a seat can open on its own branch, and the branch a
+/// folder has checked out. Owner: `loom_git`.
 pub trait BranchWorktrees: Send + Sync {
     type Text;
     type Folder;
+    /// The branch checked out where `folder` is; None outside a repository or on a detached HEAD.
+    fn branch_of(&self, folder: &Self::Folder) -> Option<Self::Text>;
     /// The worktree of the repository holding `folder` that has `branch` checked out: the one it
     /// is checked out in, else a new one beside the main worktree, from HEAD when the branch is new.
     fn worktree_for(&self, folder: &Self::Folder, branch: &str) -> Result<Self::Folder, GitError<Self::Text>>;

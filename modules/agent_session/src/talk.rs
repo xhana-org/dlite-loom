@@ -110,9 +110,15 @@ pub struct Peer {
     pub role: String,
     /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
     /// whether its agent's prompt cache is likely still warm.
+    /// The model key it runs on (`agent/model/effort`), as its agent last reported it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The branch checked out where it works.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     pub state: String,
     pub queued: usize,
-    /// How full its context window is, from 50%: `62%`, and `over 73%` from 70%. None below.
+    /// How full its context window is: `34%`, and `over 73%` from 70%, where the caller should mind it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
 }
@@ -251,6 +257,7 @@ where
     /// The caller's seat and every seat of its group it may talk to.
     pub fn peers(&self, from: &str) -> Result<Roster> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
+        let worktrees = lock(&self.worktrees).clone();
         let peers = self.seats(&me.group).into_iter()
             .filter(|f| f.tab != from)
             .filter_map(|f| {
@@ -259,6 +266,8 @@ where
                 Some(Peer {
                     address: f.seat.address,
                     role: f.seat.role,
+                    model: status.as_deref().and_then(model_of),
+                    branch: status.as_deref().zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
                     state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
                     queued: status.as_ref().map_or(0, |s| s.queued.len()),
                     context: status.as_deref().and_then(context_of),
@@ -527,20 +536,27 @@ fn context_of(status: &Status) -> Option<String> {
     status.metrics.context.and_then(|(used, size)| context_text(used, size))
 }
 
-/// A context window's fill as a peer reads it: nothing below half, the share from 50%, marked
-/// `over` from 70%, where the caller should mind it.
+/// A context window's fill as a peer reads it: its share, marked `over` from 70%, where the
+/// caller should mind it.
 fn context_text(used: u64, size: u64) -> Option<String> {
     let percent = (used.saturating_mul(100)).checked_div(size)?;
-    match percent {
-        0..50 => None,
-        50..70 => Some(format!("{percent}%")),
-        _ => Some(format!("over {percent}%")),
-    }
+    Some(if percent < 70 { format!("{percent}%") } else { format!("over {percent}%") })
+}
+
+/// The model key a session runs on: its agent, then its `model` and `thought_level` options as
+/// the agent last reported them; None until the agent reports a model.
+fn model_of(status: &Status) -> Option<String> {
+    let current = |name: &str| status.options.iter().find(|o| crate::is_option(o, name)).and_then(|o| match &o.current {
+        OptionValue::Choice(value) if !value.is_empty() => Some(value.as_str()),
+        _ => None,
+    });
+    let model = current(crate::MODEL)?;
+    Some([Some(status.agent.as_str()), Some(model), current(crate::EFFORT)].into_iter().flatten().collect::<Vec<_>>().join("/"))
 }
 
 #[test]
-fn a_peers_context_shows_from_half_full_and_is_flagged_from_seventy() {
-    assert_eq!(context_text(49, 100), None);
+fn a_peers_context_shows_its_share_and_is_flagged_from_seventy() {
+    assert_eq!(context_text(49, 100), Some("49%".into()));
     assert_eq!(context_text(100_000, 200_000), Some("50%".into()));
     assert_eq!(context_text(139_000, 200_000), Some("69%".into()));
     assert_eq!(context_text(140_000, 200_000), Some("over 70%".into()));
