@@ -10,17 +10,14 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let Some(first) = words.first() else { return usage(None) };
+    let Some(first) = words.first() else { return usage() };
     if matches!(first.as_str(), "-h" | "--help" | "help") {
         print!("{}", help());
         return ExitCode::SUCCESS;
     }
-    let Some(verb) = XHANA.iter().find(|v| v.word == first) else { return usage(None) };
-    let args = match parse(verb, &words[1..], &mut std::io::stdin()) {
-        Some(args) => args,
-        None => return refuse("ARGS", &[], Some(verb)),
-    };
-    let Ok(session) = std::env::var(XHANA_SESSION) else { return refuse("NO_SEAT", &[], None) };
+    let Some(verb) = XHANA.iter().find(|v| v.word == first) else { return usage() };
+    let Some(args) = parse(verb, &words[1..], &mut std::io::stdin()) else { return refuse(verb, "ARGS", &[]) };
+    let Ok(session) = std::env::var(XHANA_SESSION) else { return refuse(verb, "NO_SEAT", &[]) };
     let host = std::env::var(XHANA_HOST).unwrap_or_else(|_| format!("127.0.0.1:{HOST_PORT}"));
     match web_host::client::call(&host, &session, verb.command, args) {
         Ok(Ok(answer)) => {
@@ -29,14 +26,12 @@ fn main() -> ExitCode {
         }
         Ok(Err(refusal)) => {
             let code = refusal.get("code").or(Some(&refusal)).and_then(Value::as_str).unwrap_or("ARGS");
-            // A command the host does not have: this xhana is newer or older than the host.
-            let code = if code == "UNKNOWN" { "OUTDATED" } else { code }.to_owned();
             let named = |key| refusal.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-            refuse(&code, &[("{peer}", named("peer")), ("{root}", named("root")), ("{detail}", named("detail"))], None)
+            refuse(verb, code, &[("{peer}", named("peer")), ("{root}", named("root")), ("{detail}", named("detail"))])
         }
-        Err(web_host::client::Unanswered::Unreachable) => refuse("UNREACHABLE", &[], None),
-        Err(web_host::client::Unanswered::Outdated) => refuse("OUTDATED", &[], None),
-        Err(web_host::client::Unanswered::Rejected) => refuse("NO_SEAT", &[], None),
+        Err(web_host::client::Unanswered::Unreachable) => refuse(verb, "UNREACHABLE", &[]),
+        Err(web_host::client::Unanswered::Outdated) => refuse(verb, "OUTDATED", &[]),
+        Err(web_host::client::Unanswered::Rejected) => refuse(verb, "NO_SEAT", &[]),
     }
 }
 
@@ -115,19 +110,26 @@ fn scalar(value: &Value) -> String {
     }
 }
 
-/// Says why, by the code's message with the addresses it names filled in, and exits with the code's number.
-fn refuse(code: &str, named: &[(&str, String)], verb: Option<&XhanaVerb>) -> ExitCode {
-    let at = XHANA_ERRORS.iter().position(|(c, _)| *c == code);
-    let template = at.map_or("The host refused this.", |i| XHANA_ERRORS[i].1);
-    let message = named.iter().fold(template.to_owned(), |text, (slot, value)| text.replace(slot, value));
-    eprintln!("{code}: {message}");
-    if let Some(verb) = verb {
-        eprintln!("usage: {}", verb.usage);
-    }
-    ExitCode::from(at.map_or(1, |i| i as u8 + 2))
+/// Says why and exits with the code's number: every refusal, the CLI's own or the host's, is said
+/// here and only here.
+fn refuse(verb: &XhanaVerb, code: &str, named: &[(&str, String)]) -> ExitCode {
+    let (code, text) = refusal(verb, code, named);
+    eprint!("{text}");
+    ExitCode::from(XHANA_ERRORS.iter().position(|(c, _)| *c == code).map_or(1, |i| i as u8 + 2))
 }
 
-fn usage(_: Option<&XhanaVerb>) -> ExitCode {
+/// A refusal as the agent reads it: the code's message with the addresses it names filled in, and
+/// the command's usage when its arguments were wrong. A command the host does not have means this
+/// xhana is newer or older than the host.
+fn refusal<'a>(verb: &XhanaVerb, code: &'a str, named: &[(&str, String)]) -> (&'a str, String) {
+    let code = if code == "UNKNOWN" { "OUTDATED" } else { code };
+    let template = XHANA_ERRORS.iter().find(|(c, _)| *c == code).map_or("The host refused this.", |(_, t)| t);
+    let message = named.iter().fold(template.to_owned(), |text, (slot, value)| text.replace(slot, value));
+    let usage = if code == "ARGS" { format!("usage: {}\n", verb.usage) } else { String::new() };
+    (code, format!("{code}: {message}\n{usage}"))
+}
+
+fn usage() -> ExitCode {
     eprint!("{}", help());
     ExitCode::from(1)
 }
@@ -142,7 +144,7 @@ fn help() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, render};
+    use super::{parse, refusal, render};
     use serde_json::json;
 
     fn verb(word: &str) -> &'static loom_contract::XhanaVerb {
@@ -170,6 +172,20 @@ mod tests {
         assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
         assert_eq!(parse(verb("read"), &[], &mut stdin), Some(json!({})));
         assert_eq!(parse(verb("read"), &words("roles.worker skills.ask"), &mut stdin), Some(json!({"ids": ["roles.worker", "skills.ask"]})));
+    }
+
+    #[test]
+    fn a_refusal_reads_the_same_whichever_side_made_it() {
+        // `respond --help` passes the parser (`--help` as the address) and the host refuses it: the
+        // usage comes with it all the same.
+        let (code, text) = refusal(verb("respond"), "ARGS", &[]);
+        assert_eq!((code, text.as_str()), ("ARGS", "ARGS: Missing or malformed arguments.\nusage: xhana respond <address> [--file PATH]... [MESSAGE | -]\n"));
+        assert_eq!(refusal(verb("open"), "UNKNOWN", &[]).0, "OUTDATED");
+        let (_, text) = refusal(verb("read"), "UNKNOWN_ID", &[("{detail}", "skills.x".into())]);
+        assert!(text.contains("skills.x") && !text.contains("usage"), "{text}");
+        for (code, _) in loom_contract::XHANA_ERRORS {
+            assert_ne!(refusal(verb("peers"), code, &[]).1.lines().next(), Some("The host refused this."));
+        }
     }
 
     #[test]

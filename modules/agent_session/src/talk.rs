@@ -149,6 +149,12 @@ where
         self.get(tab)?.lock().meta.seat.clone()
     }
 
+    /// Queues `prompt` to a seat found in the caller's group. A session gone between finding it and
+    /// queueing to it has ended.
+    fn queue_to(&self, tab: &str, prompt: Prompt) -> Result<()> {
+        self.enqueue(tab, prompt).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))
+    }
+
     /// Every seat of `group`: open ones as they are now, the others as saved.
     fn seats(&self, group: &str) -> Vec<Found> {
         let mut found: Vec<Found> = lock(&self.tabs)
@@ -221,8 +227,7 @@ where
             return Err("ENDED".into());
         }
         let origin = origin(me.address.clone());
-        // A session gone between finding it and queueing to it has ended.
-        self.enqueue(&other.tab, Prompt { text, files, origin }).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        self.queue_to(&other.tab, Prompt { text, files, origin })?;
         if workers {
             exchange.insert(key, Exchange { last: me.address, turns });
         }
@@ -257,14 +262,14 @@ where
         Ok(Roster { address: me.address, role: me.role, peers })
     }
 
-    /// What the caller's role reads: the list, or the documents `ids` name, one after another. One
-    /// it cannot read refuses them all, naming it.
+    /// What the caller's role reads: with no ids, what it reads first; else the documents `ids`
+    /// name, one after another. One it cannot read refuses them all, naming it.
     pub fn read_doc(&self, from: &str, ids: &[String]) -> Result<Value> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
         let loom = self.loom()?;
         let ids: Vec<&str> = ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).collect();
         if ids.is_empty() {
-            return Ok(serde_json::to_value(loom.list(&me.preset, &me.role)?).map_err(|_| "UNAVAILABLE")?);
+            return Ok(Value::String(loom.opening(&me.preset, &me.role)?));
         }
         let texts = ids.iter()
             .map(|id| loom.read(&me.preset, &me.role, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
@@ -336,7 +341,7 @@ where
             return Err("UNSUPPORTED".into());
         }
         let prompt = Prompt { text: format!("/{COMPACT}"), files: Vec::new(), origin: Origin::Command { from: me.address } };
-        self.enqueue(&other.tab, prompt).map_err(|code| Refusal::from(if code == "NO_SESSION" { "ENDED" } else { code }))?;
+        self.queue_to(&other.tab, prompt)?;
         Ok(self.status(&other.tab).map_or(0, |s| s.queued.len() + 1))
     }
 

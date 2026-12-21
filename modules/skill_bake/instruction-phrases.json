@@ -4,6 +4,7 @@
   "script": "Script: `{path}`",
   "scriptAction": "{name}: `{call}` {notes}",
   "thinking": "Think in {lang}.",
+  "moreToRead": "More to read",
   "formatFile": "`{path}`",
   "formatInline": "inline",
   "formats": {

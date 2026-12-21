@@ -274,6 +274,11 @@ impl SeatLoom for Loom {
         listed.iter().any(|d| d == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
     }
 
+    fn opening(&self, preset: &str, role: &str) -> std::result::Result<String, &'static str> {
+        let listed = self.list(preset, role)?;
+        Ok(format!("{}\nmore: {}\n", self.read(preset, role, &listed[0])?, listed[1..].join(" ")))
+    }
+
     fn wiring(&self, _: &str) -> Option<talk::Wired> {
         self.0.clone()
     }
@@ -895,7 +900,7 @@ async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
     let data = folder("talk-read");
     let (_, s) = team(&data).await;
     let ids = |line: &str| line.split_whitespace().map(String::from).collect::<Vec<_>>();
-    assert_eq!(s.read_doc("w1", &[]), Ok(serde_json::json!(["worker", "guide"])));
+    assert_eq!(s.read_doc("w1", &[]), Ok(serde_json::Value::String("# worker\n\nmore: guide\n".into())), "read alone is the loom's opening");
     assert_eq!(s.read_doc("w1", &ids("guide")), Ok(serde_json::Value::String("# guide\n".into())));
     assert_eq!(s.read_doc("w1", &ids("worker guide")), Ok(serde_json::Value::String("# worker\n\n# guide\n".into())));
     let unknown = Refusal { detail: Some("orchestrator".into()), ..refused("UNKNOWN_ID") };

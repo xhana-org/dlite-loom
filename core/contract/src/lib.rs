@@ -443,6 +443,9 @@ pub trait SeatLoom: Send + Sync {
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str>;
     /// Document `id` as those seats read it. `UNAVAILABLE`, or `UNKNOWN_ID` when it is not theirs.
     fn read(&self, preset: &str, role: &str, id: &str) -> Result<Self::Text, &'static str>;
+    /// What those seats read first (`xhana read` alone): the first document of `list`, then the
+    /// paths of the rest it does not name. `UNAVAILABLE` as `list`.
+    fn opening(&self, preset: &str, role: &str) -> Result<Self::Text, &'static str>;
     /// How seats of loom `preset` are wired; `None` when it has no save that passed.
     fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }
@@ -813,6 +816,7 @@ pub const XHANA_ERRORS: &[(&str, &str)] = &[
     ("NO_TASK", "That seat has not started any work to go on with."),
     ("NO_REPO", "Your group's workspace has no folder for a branch worktree."),
     ("NO_GIT", "Git could not be run there."),
+    ("FOLDER", "There is no folder for that seat to work in. Ask the user for help."),
     ("GIT", "Git refused: {detail}"),
     ("UNAVAILABLE", "Not available now. Ask the user for help."),
     ("UNKNOWN_ID", "Your role has no such skill or document: {detail}. Run `xhana read` for the list."),

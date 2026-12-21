@@ -26,6 +26,9 @@ pub struct Output {
     /// The command seats read the node by (`xhana read <id>`), when some role's seats read it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read: Option<String>,
+    /// The nodes the text names, in the slots it shows.
+    #[serde(skip)]
+    pub(crate) names: Vec<String>,
 }
 
 impl Output {
