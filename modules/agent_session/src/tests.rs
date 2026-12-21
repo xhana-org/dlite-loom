@@ -159,6 +159,8 @@ impl AgentHandle for FakeHandle {
             // then a letter's head line.
             let (head, tail) = (BRIEF.split('{').next().unwrap(), BRIEF.rsplit('}').next().unwrap());
             let body = text.split_once(head).and_then(|(_, rest)| rest.split_once(&format!("{tail}\n\n"))).map_or(text.as_str(), |(_, b)| b);
+            // A handed-off conversation comes ahead of the prompt, the prompt after its last blank line.
+            let body = if body.starts_with(loom_contract::head::HANDOFF) { body.rsplit_once("\n\n").map_or("", |(_, b)| b) } else { body };
             let letter = format!("[{LETTER} ");
             let text = if body.starts_with(&letter) { body.split_once('\n').map_or("", |(_, b)| b) } else { body }.to_owned();
             assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
@@ -1461,6 +1463,15 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data.clone()).session_dir("tab").join("meta.json")).unwrap()).unwrap();
     assert_eq!((meta.account, meta.session.as_deref()), (1, Some("sess-1")));
 
+    // The new session's first prompt starts with the conversation's last turns, once.
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 3).await;
+    let first = script.log().into_iter().find(|l| l.starts_with("prompt Earlier")).unwrap();
+    assert_eq!(first, format!("prompt {} (last 1 of 1 turns):\n> [user] a\nre: a\n· tool: Read a.rs (completed)\n— end (end_turn)\n\nb", loom_contract::head::HANDOFF));
+    s.prompt("tab", Prompt { text: "c".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 4).await;
+    assert_eq!(script.log().last().map(String::as_str), Some("prompt c"));
+
     // Asked while a turn runs, the switch waits for the turn to end.
     s.prompt("tab", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
     until("running", || state(&s) == State::Running).await;
@@ -1487,4 +1498,40 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     assert!(s.restore("tab"));
     until("ended", || state(&s) == State::Ended).await;
     assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Failed("NO_ACCOUNT".into())));
+}
+
+#[test]
+fn each_reader_gets_the_parts_of_a_turn_its_table_names() {
+    let turn = Turn { id: 0, seq: Some(0), entries: vec![
+        AgentEntry::User { text: "fix it".into(), files: vec![], origin: Origin::User },
+        AgentEntry::Thought { text: "the test reads\nthe old path".into() },
+        AgentEntry::Message { text: "fixed".into() },
+        AgentEntry::Plan { entries: serde_json::json!([]) },
+        AgentEntry::End { stop: Some(StopReason::EndTurn), usage: None, took_ms: None, at_ms: None },
+    ] };
+    let lines = |parts| { let mut out = Vec::new(); entry::transcript(&turn, parts, &mut out); out };
+    assert_eq!(lines(entry::HANDOFF), ["> [user] fix it", "~ the test reads", "~ the old path", "fixed", "— end (end_turn)"]);
+    assert_eq!(lines(entry::PEEK), ["> [user] fix it", "fixed", "— end (end_turn)"], "a glance leaves the thoughts out");
+}
+
+#[tokio::test]
+async fn a_session_stopped_at_its_limit_goes_on_from_there_on_the_switched_account_with_its_last_turns() {
+    let data = folder("account-limit");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    for (i, text) in ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"].into_iter().enumerate() {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+        idle_with(&s, i + 1).await;
+    }
+    s.prompt("tab", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
+    s.switch_account("tab", 1).unwrap();
+    until("woken there", || script.log().iter().any(|l| l.starts_with("prompt Earlier"))).await;
+    let first = script.log().into_iter().find(|l| l.starts_with("prompt Earlier")).unwrap();
+    // The last turns only, the one it stopped on among them, then the line that goes on.
+    assert!(first.starts_with(&format!("prompt {} (last {HANDOFF_TURNS} of 10 turns):\n> [user] three\n", loom_contract::head::HANDOFF)), "{first}");
+    assert!(first.contains("> [user] limit\n— end (cut off)") && first.ends_with(&format!("\n\n{WAKE}")), "{first}");
+    until("answered there", || s.status("tab").unwrap().error.is_none() && state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
 }

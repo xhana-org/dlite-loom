@@ -34,7 +34,7 @@ use entry::History;
 use loom_contract::{
     Account, Agent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, SeatPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, head::{LETTER, READ, UPDATED},
+    BRIEF, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -57,6 +57,9 @@ pub const WAKE: &str = "Continue where you left off.";
 
 /// Prompts a session holds while one runs.
 pub const MAX_QUEUE: usize = 64;
+/// The turns a new agent session of a conversation gets first: the last few exchanges carry where
+/// the work stands; more only crowds its context.
+pub const HANDOFF_TURNS: usize = 8;
 /// Readers hear of changes at most this often.
 const FLUSH: Duration = Duration::from_millis(33);
 /// The settings a seat's model and effort go in, matched as any setting is: by an option's id or its category.
@@ -561,7 +564,7 @@ where
                 Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
-        let meta = Meta { agent: agent.into(), account, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, questions: Vec::new(), asked: 0 };
+        let meta = Meta { agent: agent.into(), account, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, handoff: false, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -1058,6 +1061,10 @@ impl<H> Inner<H> {
     /// caller is that worker, to end by returning). The next worker's generation and opening.
     fn switch_to(&mut self, n: u8) -> (u64, Opening, Option<JoinHandle<()>>) {
         let worker = self.worker.take();
+        // Stopped at its usage limit: the new session goes on from there once it has the conversation.
+        if matches!(self.error, Some(AgentError::RateLimited { .. })) && self.queue.is_empty() {
+            self.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
+        }
         self.stop_worker();
         self.generation += 1;
         self.state = State::Starting;
@@ -1068,6 +1075,7 @@ impl<H> Inner<H> {
         self.identity_changed = true;
         self.meta.account = n;
         self.meta.session = None;
+        self.meta.handoff = !self.history.turns.is_empty();
         self.save_meta();
         (self.generation, Opening::Resume(None, self.meta.settings.clone()), worker)
     }
@@ -1109,7 +1117,29 @@ impl<H> Inner<H> {
     /// What goes ahead of a prompt's own text, each part empty when it has nothing to say: the
     /// brief, the documents changed since, what a long-idle root's peers are doing, the letter's head.
     fn heads(&mut self, loom: &LoomCell, origin: &Origin) -> String {
-        [self.brief(loom), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
+        [self.brief(loom), self.handoff(), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
+    }
+
+    /// Once, in the first prompt of a new agent session that goes on with this conversation: its
+    /// last [`HANDOFF_TURNS`] turns as [`entry::HANDOFF`] writes them. The markers where agent
+    /// sessions began anew are not turns of it.
+    fn handoff(&mut self) -> String {
+        if !self.meta.handoff {
+            return String::new();
+        }
+        self.meta.handoff = false;
+        self.save_meta();
+        let turns: Vec<&Turn> = self.history.turns.iter().map(|t| &**t)
+            .filter(|t| !matches!(t.entries[..], [AgentEntry::NewSession])).collect();
+        let kept = &turns[turns.len().saturating_sub(HANDOFF_TURNS)..];
+        if kept.is_empty() {
+            return String::new();
+        }
+        let mut lines = Vec::new();
+        for turn in kept {
+            entry::transcript(turn, entry::HANDOFF, &mut lines);
+        }
+        format!("{HANDOFF} (last {} of {} turns):\n{}\n\n", kept.len(), turns.len(), lines.join("\n"))
     }
 
     /// Once per agent-side session of a seat: the entry its role is come in by (none when no entry

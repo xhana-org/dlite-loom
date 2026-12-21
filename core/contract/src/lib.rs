@@ -58,6 +58,10 @@ pub mod head {
     /// Heads a group root's prompt from the user after it sat an hour or more without answering,
     /// before what `xhana peers` would show it: `Over an hour since your last answer; xhana peers now:`.
     pub const PEERS_AFTER_IDLE: &str = "Over an hour since your last answer; xhana peers now";
+    /// Heads the first prompt of a new agent session that goes on with a conversation another
+    /// session had (its account was switched), before that conversation's last turns:
+    /// `Earlier in this conversation, from your previous session (last 8 of 20 turns):`.
+    pub const HANDOFF: &str = "Earlier in this conversation, from your previous session";
 }
 
 /// Turnarounds two worker seats get when the graph sets none, and the most it may set.

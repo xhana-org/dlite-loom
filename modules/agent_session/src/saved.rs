@@ -34,6 +34,10 @@ pub(crate) struct Meta {
     /// The agent's current session got the seat's brief with its first prompt.
     #[serde(default)]
     pub briefed: bool,
+    /// The agent's current session is a new one on a conversation another session had: its first
+    /// prompt starts with that conversation's last turns.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub handoff: bool,
     /// Questionnaires waiting on the user, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Questionnaire>,

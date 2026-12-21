@@ -127,6 +127,71 @@ impl Origin {
 
 pub type Turn = ChatTurn<Vec<AgentEntry>>;
 
+/// A part of a turn a transcript can hold. Which ones a reader gets is its table ([`PEEK`],
+/// [`HANDOFF`]); what is left out of every table (other content blocks, plans) is never written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Part {
+    /// What was sent, and who sent it.
+    Input,
+    /// What the agent said.
+    Reply,
+    /// What the agent thought on the way.
+    Thought,
+    /// The tools it ran: each one's title and status.
+    Tool,
+    /// How the turn ended.
+    End,
+    /// Where the agent's own session began anew.
+    NewSession,
+}
+
+/// What another seat reads with `xhana peek`: a glance at where the seat is, thoughts left out.
+pub(crate) const PEEK: &[Part] = &[Part::Input, Part::Reply, Part::Tool, Part::End, Part::NewSession];
+/// What a new agent session of the same conversation gets first ([`crate::HANDOFF_TURNS`]): the
+/// reasoning too, which carries the most of where the work stands.
+pub(crate) const HANDOFF: &[Part] = &[Part::Input, Part::Reply, Part::Thought, Part::Tool, Part::End];
+
+/// A turn as lines another reader gets, only the parts in `parts`.
+pub(crate) fn transcript(turn: &Turn, parts: &[Part], out: &mut Vec<String>) {
+    for entry in &turn.entries {
+        let part = match entry {
+            AgentEntry::User { .. } => Part::Input,
+            AgentEntry::Message { .. } => Part::Reply,
+            AgentEntry::Thought { .. } => Part::Thought,
+            AgentEntry::Tool { .. } => Part::Tool,
+            AgentEntry::End { .. } => Part::End,
+            AgentEntry::NewSession => Part::NewSession,
+            AgentEntry::Content { .. } | AgentEntry::Plan { .. } => continue,
+        };
+        if !parts.contains(&part) {
+            continue;
+        }
+        match entry {
+            AgentEntry::User { text, origin, .. } => {
+                let who = match origin.from() {
+                    Some(from) => format!("{} from {from}", origin.kind()),
+                    None => origin.kind().to_owned(),
+                };
+                let mut lines = text.lines();
+                out.push(format!("> [{who}] {}", lines.next().unwrap_or_default()));
+                out.extend(lines.map(|l| format!("> {l}")));
+            }
+            AgentEntry::Message { text } => out.extend(text.lines().map(str::to_owned)),
+            AgentEntry::Thought { text } => out.extend(text.lines().map(|l| format!("~ {l}"))),
+            AgentEntry::Tool { call, .. } => {
+                let field = |name| call.get(name).and_then(Value::as_str).unwrap_or_default();
+                out.push(format!("· tool: {} ({})", field("title"), field("status")));
+            }
+            AgentEntry::End { stop, .. } => {
+                let why = stop.map_or("cut off".to_owned(), |s| serde_json::to_value(s).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default());
+                out.push(format!("— end ({why})"));
+            }
+            AgentEntry::NewSession => out.push("— new agent session".to_owned()),
+            AgentEntry::Content { .. } | AgentEntry::Plan { .. } => {}
+        }
+    }
+}
+
 impl AgentEntry {
     /// Lines it takes, for `chat.historyLines`.
     fn lines(&self) -> usize {

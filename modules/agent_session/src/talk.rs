@@ -2,7 +2,7 @@
 //! queue, marked with who sent it. Who may talk to whom is the wiring of the loom's save that passed, within
 //! one group; two worker seats get a number of turnarounds until a user writes to the group again.
 
-use crate::entry::{AgentEntry, Origin, Turn};
+use crate::entry::Origin;
 use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
@@ -346,7 +346,7 @@ where
         let reading = shared.store.read(ChatCursor::default());
         let mut text: Vec<String> = Vec::new();
         for turn in reading.chat.history.turns.iter().map(|t| &**t).chain(reading.chat.tail.as_deref()) {
-            transcript(turn, &mut text);
+            crate::entry::transcript(turn, crate::entry::PEEK, &mut text);
         }
         let skip = text.len().saturating_sub(lines);
         let state = state_text(&status);
@@ -511,35 +511,6 @@ where
             return Err("ROOT".into());
         }
         Ok(other.tab)
-    }
-}
-
-/// A turn as lines another seat reads: who wrote in, what the agent said, the tools it ran, how
-/// it ended. Thoughts, tool contents and other blocks are left out.
-fn transcript(turn: &Turn, out: &mut Vec<String>) {
-    for entry in &turn.entries {
-        match entry {
-            AgentEntry::User { text, origin, .. } => {
-                let who = match origin.from() {
-                    Some(from) => format!("{} from {from}", origin.kind()),
-                    None => origin.kind().to_owned(),
-                };
-                let mut lines = text.lines();
-                out.push(format!("> [{who}] {}", lines.next().unwrap_or_default()));
-                out.extend(lines.map(|l| format!("> {l}")));
-            }
-            AgentEntry::Message { text } => out.extend(text.lines().map(str::to_owned)),
-            AgentEntry::Tool { call, .. } => {
-                let field = |name| call.get(name).and_then(Value::as_str).unwrap_or_default();
-                out.push(format!("· tool: {} ({})", field("title"), field("status")));
-            }
-            AgentEntry::End { stop, .. } => {
-                let why = stop.map_or("cut off".to_owned(), |s| serde_json::to_value(s).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default());
-                out.push(format!("— end ({why})"));
-            }
-            AgentEntry::NewSession => out.push("— new agent session".to_owned()),
-            AgentEntry::Thought { .. } | AgentEntry::Content { .. } | AgentEntry::Plan { .. } => {}
-        }
     }
 }
 
