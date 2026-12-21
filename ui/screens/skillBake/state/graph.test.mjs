@@ -13,7 +13,7 @@ import { rewrite } from "./words.ts";
 // skill_bake owns these rules; the desktop app hands the same file to the UI.
 const rules = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-rules.json", import.meta.url), "utf8"));
 const blockTemplates = JSON.parse(read(new URL("../../../../modules/skill_bake/block-templates.json", import.meta.url), "utf8"));
-const cases = JSON.parse(read(new URL("../../../../modules/skill_bake/graph-cases.json", import.meta.url), "utf8"));
+const cases = JSON.parse(read(new URL("../../../../modules/skill_bake/tests/graph-cases.json", import.meta.url), "utf8"));
 
 // Node runs these tests directly, without Vite's raw text loader.
 const hooks = registerHooks({

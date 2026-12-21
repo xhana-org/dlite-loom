@@ -110,7 +110,7 @@ function stackHolder(loom: Loom, path: string): Role | Doc | undefined {
 }
 
 /** Whether `id` may name a node in its section: lowercase letters, digits and `-`, starting with a letter, up to 64.
- * skill_bake checks the same rule (graph-cases.json). */
+ * skill_bake checks the same rule (tests/graph-cases.json). */
 export const isNodeId = (id: string) => /^[a-z][a-z0-9-]{0,63}$/.test(id);
 
 /** What a typed name is as an id: lowercase, with spaces as `-`. */

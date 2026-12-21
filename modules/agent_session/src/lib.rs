@@ -34,7 +34,7 @@ use entry::History;
 use loom_contract::{
     AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, SeatPlaces, SessionFact, StopReason, TurnEnd,
-    head::{ADDRESS, ENTRY_MARK, LETTER, OUTSIDE_SANDBOX, READ, UPDATED},
+    BRIEF, head::{LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Saved, valid_external_id};
@@ -991,9 +991,8 @@ impl<H> Inner<H> {
     }
 
     /// What the next prompt starts with, once per agent-side session of a seat: the entry its role
-    /// is come in by (none when no entry enters it), the command that reads its role's document,
-    /// its address and that `xhana` runs outside a sandbox. After that, the documents of
-    /// its role that changed since, once.
+    /// is come in by (none when no entry enters it), then [`BRIEF`] with its address. After that,
+    /// the documents of its role that changed since, once.
     fn brief(&mut self, loom: &LoomCell) -> String {
         if self.meta.briefed && !self.stale.is_empty() {
             let reads: Vec<String> = std::mem::take(&mut self.stale).into_iter().map(|id| format!("`{READ} {id}`")).collect();
@@ -1002,7 +1001,7 @@ impl<H> Inner<H> {
         self.stale.clear();
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
         let entry = talk::entry(loom, seat).map(|text| format!("{text}\n")).unwrap_or_default();
-        let brief = format!("{entry}{ENTRY_MARK} `{READ}` shows your role and lists its skills (several documents at once: `{READ} <id> <id>`)\n{ADDRESS}: {}\n{OUTSIDE_SANDBOX}\n\n", seat.address);
+        let brief = format!("{entry}{}\n\n", BRIEF.replace("{address}", &seat.address));
         self.meta.briefed = true;
         self.save_meta();
         brief
