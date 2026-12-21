@@ -737,8 +737,8 @@ pub const XHANA: &[XhanaVerb] = &[
         args: &[arg(ArgForm::Word, "of", true), arg(ArgForm::Count("-n"), "lines", false)],
     },
     XhanaVerb {
-        word: "open",
-        command: "agent_open",
+        word: "create",
+        command: "agent_create_seat",
         args: &[
             arg(ArgForm::Word, "role", true),
             arg(ArgForm::Flag("--model"), "model", true),
@@ -748,6 +748,11 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "close",
         command: "agent_close_seat",
+        args: &[arg(ArgForm::Word, "address", true)],
+    },
+    XhanaVerb {
+        word: "delete",
+        command: "agent_delete_seat",
         args: &[arg(ArgForm::Word, "address", true)],
     },
     XhanaVerb {

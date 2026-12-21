@@ -1247,6 +1247,12 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert_eq!(s.close_seat("w1", &at), Ok(()));
     assert_eq!(*lock(&removed), ["t1", "t2", "t3"]);
     assert!(s.status("t3").is_none());
+    // Deleting goes the same way, by the same rules, and deletes its saved session too.
+    let next = s.open_seat("w1", ask("worker", "claude/smart")).unwrap();
+    assert_eq!(s.delete_seat("w1", root), Err(refused("ROOT")));
+    assert_eq!(s.delete_seat("w1", &next), Ok(()));
+    assert_eq!(*lock(&removed), ["t1", "t2", "t3", "t4"]);
+    assert!(s.status("t4").is_none());
 }
 
 #[tokio::test]

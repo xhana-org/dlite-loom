@@ -174,10 +174,10 @@ mod tests {
             Some(json!({"to": "apple", "text": "done, see above"})));
         assert_eq!(parse(verb("request"), &words("pear -"), &mut stdin), Some(json!({"to": "pear", "text": "from stdin"})));
         assert_eq!(parse(verb("request"), &[], &mut stdin), None, "the address is required");
-        assert_eq!(parse(verb("open"), &words("worker --branch x"), &mut stdin), None, "--model is required");
-        assert_eq!(parse(verb("open"), &words("worker --model claude/opus/high"), &mut stdin),
+        assert_eq!(parse(verb("create"), &words("worker --branch x"), &mut stdin), None, "--model is required");
+        assert_eq!(parse(verb("create"), &words("worker --model claude/opus/high"), &mut stdin),
             Some(json!({"role": "worker", "model": "claude/opus/high"})));
-        assert_eq!(parse(verb("open"), &words("worker --agent claude --model claude/opus"), &mut stdin), None, "one key names the agent");
+        assert_eq!(parse(verb("create"), &words("worker --agent claude --model claude/opus"), &mut stdin), None, "one key names the agent");
         assert_eq!(parse(verb("peek"), &words("corn -n 30"), &mut stdin), Some(json!({"of": "corn", "lines": 30})));
         assert_eq!(parse(verb("read"), &[], &mut stdin), None, "read names what it reads");
         assert_eq!(parse(verb("read"), &words("roles.worker skills.ask"), &mut stdin), Some(json!({"ids": ["roles.worker", "skills.ask"]})));
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_value_the_next_command_takes_prints_bare() {
-        // `open`'s address and `askuser`'s id: one line, nothing around it.
+        // `create`'s address and `askuser`'s id: one line, nothing around it.
         assert_eq!(render(&json!("apple"), 0), "apple\n");
     }
 }

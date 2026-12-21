@@ -497,7 +497,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     // A session stopped on its usage limit without saying until when: its used-up window tells.
     let weak = Arc::downgrade(&core);
     core.agents.set_reset_lookup(move |agent| weak.upgrade()?.quota.exhausted_until(agent));
-    // Seats opened with `xhana open` sit in the sidebar's saved layout.
+    // Seats opened with `xhana create` sit in the sidebar's saved layout.
     let weak = Arc::downgrade(&core);
     core.agents.set_places(loom_workspace::Seats::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
     // A seat opened on a branch works in that branch's worktree.

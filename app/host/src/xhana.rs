@@ -100,7 +100,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: Resume = args(a)?;
             agents.resume_later(tab, &a.address, a.minutes).map(|wait| json!({ "to": a.address, "in": wait })).map_err(refused)
         }
-        "agent_open" => {
+        "agent_create_seat" => {
             let a: Open = args(a)?;
             let seat = loom_agent_session::OpenSeat { role: a.role, model: a.model, branch: a.branch };
             agents.open_seat(tab, seat).map(Value::String).map_err(refused)
@@ -112,6 +112,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_close_seat" => {
             let address = args::<Seat>(a)?.address;
             agents.close_seat(tab, &address).map(|()| json!({ "closed": address })).map_err(refused)
+        }
+        "agent_delete_seat" => {
+            let address = args::<Seat>(a)?.address;
+            agents.delete_seat(tab, &address).map(|()| json!({ "deleted": address })).map_err(refused)
         }
         "agent_quota" => Ok(json!(core.quota.for_agents())),
         "agent_ask_user" => {
@@ -156,8 +160,8 @@ mod tests {
                 "agent_request" | "agent_respond" => args::<Send>(a).is_ok(),
                 "agent_peek" => args::<Peek>(a).is_ok(),
                 "agent_resume_seat" => args::<Resume>(a).is_ok(),
-                "agent_open" => args::<Open>(a).is_ok(),
-                "agent_compact" | "agent_close_seat" => args::<Seat>(a).is_ok(),
+                "agent_create_seat" => args::<Open>(a).is_ok(),
+                "agent_compact" | "agent_close_seat" | "agent_delete_seat" => args::<Seat>(a).is_ok(),
                 "agent_ask_user" => args::<Ask>(a).is_ok(),
                 other => panic!("{other} has no arguments to read into"),
             };

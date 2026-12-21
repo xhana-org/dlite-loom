@@ -354,12 +354,12 @@ where
         *lock(&self.reset_of) = Some(Arc::new(reset_of));
     }
 
-    /// Where seats opened with `xhana open` go: their worker tab and folder.
+    /// Where seats opened with `xhana create` go: their worker tab and folder.
     pub fn set_places(&self, places: impl SeatPlaces<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.places) = Some(Arc::new(places));
     }
 
-    /// Where a seat opened with `xhana open --branch` works: its branch's worktree.
+    /// Where a seat opened with `xhana create --branch` works: its branch's worktree.
     pub fn set_worktrees(&self, worktrees: impl BranchWorktrees<Text = String, Folder = PathBuf> + 'static) {
         *lock(&self.worktrees) = Some(Arc::new(worktrees));
     }
@@ -440,7 +440,7 @@ where
         })
     }
 
-    /// Each key as a seat would open on it, by the one rule `xhana open` uses: the model dialog reads
+    /// Each key as a seat would open on it, by the one rule `xhana create` uses: the model dialog reads
     /// its keys here rather than splitting them itself.
     pub fn model_keys(&self, keys: &[String]) -> Vec<ModelKey> {
         let options = self.cached_options();

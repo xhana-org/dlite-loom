@@ -83,7 +83,7 @@ impl From<&'static str> for Refusal {
 
 type Result<T> = std::result::Result<T, Refusal>;
 
-/// What `xhana open` asks for: a seat of `role`, its session on the model key `model`, working on
+/// What `xhana create` asks for: a seat of `role`, its session on the model key `model`, working on
 /// `branch` in its worktree when given.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct OpenSeat {
@@ -437,11 +437,20 @@ where
     /// Ends the seat at `address` in the caller's group and takes its tab away. Never the group's
     /// root or the caller itself.
     pub fn close_seat(&self, from: &str, address: &str) -> Result<()> {
+        self.end_seat(from, address, Self::close)
+    }
+
+    /// Like `close_seat`, and the seat's agent-side session is deleted too.
+    pub fn delete_seat(&self, from: &str, address: &str) -> Result<()> {
+        self.end_seat(from, address, Self::delete)
+    }
+
+    fn end_seat(&self, from: &str, address: &str, end: fn(&Self, &str)) -> Result<()> {
         let tab = self.may_close(from, address)?;
         if let Some(places) = lock(&self.places).clone() {
             places.remove(&tab);
         }
-        self.close(&tab);
+        end(self, &tab);
         Ok(())
     }
 
