@@ -9,7 +9,7 @@ import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
-import { forget, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
+import { optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
 import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
@@ -78,12 +78,6 @@ export function Composer() {
       if (now) return await chat.changeOption(now.id, picked.effort);
     }
     return null;
-  }
-
-  /** Stops offering a typed-in value: by the option its agent offers for `category`. */
-  function forgetChoice(agent: string, category: string, value: string) {
-    const option = optionOf(agent === status()?.agent ? options() : optionsOf(agent), category);
-    if (option) void forget(agent, option.id, value).catch(() => postNotice(sessionNotices.composerForgetFailed()));
   }
 
   function placeMenu(button: HTMLElement) {
@@ -210,11 +204,10 @@ export function Composer() {
       disabled={chat.starting()} anchor={chat.anchor} bind={open => { openStart = open; }}
       marks={new Map(chat.roles().find(r => r.key === chat.role())?.models.map(m => [m.key, m.when ?? ""]))}
       pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }}
-      remove={forgetChoice}
       refresh={agent => refreshOptions(agent, chat.directory())} />
     <ModelPicker agents={chat.agents()} provider={status()?.agent} options={() => options()} picked={running()}
       disabled={!ready()} anchor={chat.anchor} bind={open => { openRunning = open; }}
-      pick={applyRunning} remove={forgetChoice}
+      pick={applyRunning}
       refresh={agent => refreshOptions(agent, chat.directory())} />
     <footer class={css.footer}
       data-preparing={chat.preparing() ? "yes" : undefined}

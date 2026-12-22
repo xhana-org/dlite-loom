@@ -266,6 +266,10 @@ impl AgentRuntime for AcpRuntime {
         lock(&self.adapters).iter().any(|a| a.key == key)
     }
 
+    fn shown(&self, key: &str) -> bool {
+        lock(&self.adapters).iter().any(|a| a.key == key && a.shown)
+    }
+
     fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, mut each: F) {
         lock(&self.adapters).iter().filter(|a| a.installed(runtime(&a.key))).for_each(|a| each(&a.key));
     }

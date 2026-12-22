@@ -99,6 +99,10 @@ impl AgentRuntime for Fake {
         key != "unknown"
     }
 
+    fn shown(&self, key: &str) -> bool {
+        key != "extra"
+    }
+
     fn installed<F: FnMut(&str)>(&self, _: impl Fn(&str) -> loom_contract::Runtime, _: F) {}
     fn offers(&self, runtime: loom_contract::Runtime) -> bool {
         runtime == loom_contract::Runtime::Native
@@ -513,29 +517,29 @@ async fn a_refused_setting_is_shown_and_the_session_goes_on() {
 }
 
 #[tokio::test]
-async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
-    let (script, data) = (script(false), folder("custom"));
+async fn a_typed_in_model_is_asked_of_the_agent_and_kept_only_when_taken() {
+    let (script, data) = (script(false), folder("try"));
     let s = sessions(&script, &data);
-    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
-    until("idle", || state(&s) == State::Idle).await;
-    let custom = |s: &Sessions<Fake>| s.status("tab").unwrap().options[0].choices.iter()
-        .filter(|c| c.custom).map(|c| c.value.clone()).collect::<Vec<_>>();
-    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("preview-9[1m]".into())).await, Ok(()));
-    // A listed value and a refused one are not kept.
-    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
-    until("offered", || custom(&s) == ["preview-9[1m]"]).await;
-    assert!(s.set_option("tab", "model", OptionValue::Choice("bad".into())).await.is_err());
-    // A typed-in value set at start is kept the same way.
-    let other = sessions(&script, &data);
-    other.start("tab2", "claude", Some(Path::new("/work")), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }], None).unwrap();
-    until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].current == OptionValue::Choice("preview-10".into()))).await;
-    assert_eq!(other.set_option("tab2", "model", OptionValue::Choice("fast".into())).await, Ok(()));
-    // Kept for starting the next session too, also after a restart.
-    let later = sessions(&script, &data);
-    let offered: Vec<_> = later.cached_options()["claude"][0].choices.iter().filter(|c| c.custom).map(|c| c.value.clone()).collect();
-    assert_eq!(offered, ["preview-9[1m]", "preview-10"]);
-    s.forget_choice("claude", "model", "preview-9[1m]");
-    until("forgotten", || custom(&s).is_empty()).await;
+    let models = |s: &Sessions<Fake>| s.cached_options()["claude"][0].choices.iter().map(|c| (c.value.clone(), c.custom)).collect::<Vec<_>>();
+    let own = [("fast".to_owned(), false), ("smart".to_owned(), false)];
+    let dir = Path::new("/work");
+    // Refused: the agent's reason, and nothing added.
+    assert_eq!(s.try_model("claude", "bad", dir).await, Err(AgentError::Refused("Unknown model: bad".into())));
+    assert_eq!(models(&s), own);
+    // Taken: added as typed in, though this agent lists what it runs by itself.
+    assert_eq!(s.try_model("claude", "preview-9", dir).await, Ok("preview-9".into()));
+    assert_eq!(models(&s), [&own[..], &[("preview-9".to_owned(), true)]].concat());
+    // One it lists is not kept twice.
+    assert_eq!(s.try_model("claude", "smart", dir).await, Ok("smart".into()));
+    assert_eq!(models(&s).len(), 3);
+    // Kept for the next start of the app too.
+    assert_eq!(models(&sessions(&script, &data)).len(), 3);
+    // Taken off, it stays off while a session still runs it, though that session still shows it.
+    s.start("tab", "claude", Some(dir), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-9".into()) }], None).unwrap();
+    until("running it", || s.status("tab").is_some_and(|st| st.state == State::Idle && st.options[0].current == OptionValue::Choice("preview-9".into()))).await;
+    s.forget_choice("claude", "model", "preview-9");
+    assert_eq!(s.set_option("tab", "mode", OptionValue::Choice("auto".into())).await, Ok(()));
+    assert_eq!(models(&s), own);
 }
 
 #[tokio::test]

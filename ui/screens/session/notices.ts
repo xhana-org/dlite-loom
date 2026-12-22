@@ -109,9 +109,6 @@ export const sessionNotices = {
     return { slot: "global", id: "agent-action", tone: "error", summary: "자동 재개 예약을 설정하지 못했습니다." };
   },
 
-  composerForgetFailed(): NoticeInput {
-    return { slot: "global", id: "agent-action", tone: "error", summary: "목록에서 빼지 못했습니다." };
-  },
   accountSwitchFailed(reason: unknown): NoticeInput {
     return { slot: "global", id: "agent-action", tone: "error", summary: resolveCode(reason, "계정을 바꾸지 못했습니다.") };
   },

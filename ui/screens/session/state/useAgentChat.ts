@@ -113,7 +113,7 @@ export function useAgentChat(options: AgentChatOptions) {
   let draftCounter = 0;
 
   const agents = () => registry()?.agents ?? [];
-  const agent = createMemo(() => agents().find(a => a.key === agentKey()) ?? agents().find(a => a.installed) ?? agents()[0],
+  const agent = createMemo(() => agents().find(a => a.key === agentKey()) ?? agents().find(a => a.shown && a.installed) ?? agents()[0],
     { name: "useAgentChat.agent" });
   /** The settings the picked agent offered last, to choose from before it starts. */
   const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];

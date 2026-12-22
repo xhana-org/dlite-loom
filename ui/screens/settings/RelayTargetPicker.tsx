@@ -2,7 +2,7 @@ import { createMemo, createSignal, For } from "solid-js";
 import { can } from "../../services/host";
 import { ModelPicker } from "../../shared/components/ModelPicker";
 import { accountName, accountParts, relayParts, relayWord } from "../../shared/accounts";
-import { forget, pickedOf, readModelKeys, refreshOptions, registry } from "../../shared/state/agentRegistry";
+import { pickedOf, readModelKeys, refreshOptions, registry } from "../../shared/state/agentRegistry";
 import { changeSetting, settingsView } from "../../shared/state/settings";
 import * as css from "./RelayTargetPicker.css";
 
@@ -73,7 +73,6 @@ export function RelayTargetPicker() {
       if (!agent) return null;
       return save(agent, relayWord(account(), [p.model, p.effort].filter(Boolean).join("/")));
     }}
-    remove={(agent, category, value) => void forget(agent, category, value)}
     refresh={(agent) => refreshOptions(agent)}
     footer={(shut) => <>
       <span class={css.label}>계정</span>

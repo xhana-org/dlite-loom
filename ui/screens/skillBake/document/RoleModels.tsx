@@ -2,7 +2,7 @@ import ListChecks from "@lucide/solid/icons/list-checks";
 import X from "@lucide/solid/icons/x";
 import { createMemo, For, onSettled, Show } from "solid-js";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
-import { ensureRegistry, forget, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { idOf } from "../state/graph";
 import { shown } from "../state/words";
 import { work as w } from "../state/workspaceStore";
@@ -63,7 +63,6 @@ export function RoleModels() {
       <ModelPicker title="역할 모델 고르기" agents={registry()?.agents ?? []} options={optionsOf}
         picked={{ agent: "", model: "", effort: "" }} disabled={false} anchor={() => button}
         bind={(show) => { open = show; }} marks={marks()} toggle={(key) => w.toggleModel(key)}
-        remove={(agent, category, value) => void forget(agent, category, value)}
         refresh={(agent) => refreshOptions(agent)} />
     </div>
   );

@@ -224,7 +224,11 @@ export const track = style({
   width: "150%",
   minHeight: 0,
   transition: `translate ${slide}`,
-  selectors: { "&[data-stage='1']": { translate: "-33.3333% 0" } },
+  selectors: {
+    "&[data-stage=efforts]": { translate: "-33.3333% 0" },
+    // Settings: providers take more of the width, each with its switch, and push the models over.
+    "&[data-stage=settings]": { gridTemplateColumns: "minmax(0,11fr) minmax(0,9fr)", width: "100%" },
+  },
   "@media": { [responsive.reducedMotion]: { transition: "none" } },
 });
 export const pane = style({
@@ -234,9 +238,10 @@ export const pane = style({
   paddingInline: space[1],
 });
 // The divider sits only between the two panes in view, so none shows at the viewport's edge.
-globalStyle(`${track}[data-stage='0'] > ${pane}:nth-child(2), ${track}[data-stage='1'] > ${pane}:nth-child(3)`, {
+globalStyle(`${track}:not([data-stage=efforts]) > ${pane}:nth-child(2), ${track}[data-stage=efforts] > ${pane}:nth-child(3)`, {
   borderInlineStart: `${stroke[1]} solid ${color.line}`,
 });
+globalStyle(`${track}[data-stage=settings] > ${pane}:nth-child(3)`, { display: "none" });
 // A provider's models come in from the right as it is picked.
 globalStyle(`${pane} [data-enter]`, {
   animation: `${enter} ${slide}`,
@@ -255,6 +260,25 @@ export const memo = style({
   fontSize: font.size.xs,
   fontWeight: font.weight.normal,
 });
+/** A row's switch in settings mode. */
+export const toggle = style({
+  flex: "none",
+  display: "flex",
+  alignItems: "center",
+  width: size[8],
+  height: size[4.5],
+  padding: space[0.5],
+  border: 0,
+  cursor: "pointer",
+  selectors: { "&[aria-checked=true]": { justifyContent: "end" }, "&:disabled": { opacity: 0.5, cursor: "default" } },
+});
+// Under the dialog for the same reason as the rows: the workspace's button primitive gives way.
+globalStyle(`${sheet} ${toggle}`, { padding: space[0.5], borderRadius: radius.full, background: tint(color.text, 15) });
+globalStyle(`${sheet} ${toggle}[aria-checked=true]`, { background: color.accent });
+globalStyle(`${toggle} span`, { width: size[3.5], height: size[3.5], borderRadius: radius.full, background: color.surface });
+globalStyle(`${sheet} span${row}`, { cursor: "default" });
+globalStyle(`${sheet} ${row}[data-off]`, { opacity: 0.5 });
+globalStyle(`${sheet} ${icon}[aria-pressed=true]`, { color: color.text, background: tint(color.text, 6) });
 /** A marked row (a pointed-out leaf, or a model with one) has its name in the accent colour. */
 globalStyle(`${sheet} ${row}[data-marked] ${name}`, { color: color.accent });
 /** The space under the panes a caller fills (`footer`). */

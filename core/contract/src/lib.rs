@@ -444,6 +444,8 @@ pub trait AgentRuntime {
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
+    /// Whether the model picker shows agent `key` before the user says.
+    fn shown(&self, key: &str) -> bool;
     /// Each agent whose adapter can start where `runtime` says it runs, by key.
     fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, each: F);
     /// Whether this computer can start adapters in `runtime`.

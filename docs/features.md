@@ -28,13 +28,15 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom·xhana_rule·accounts·login`, `accounts`는 계정을 여럿 받는 에이전트의 자기 것 말고 둔 계정 `[{key, n}]` 아니면 null, `login`은 계정에 로그인하는 명령, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준, `xhana_rule`은 앱이 xhana 규칙을 넣을 수 있는 에이전트의 `{present, file, rule}` 아니면 null), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
+| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom·shown·models·xhana_rule·accounts·login`, `shown`은 모델 선택창에 보이는지(설정 `agents.shown`, 없으면 어댑터 표의 기본), `models`는 그 프로바이더 모델 ID의 앞머리(`claude-`, 없으면 null), `accounts`는 계정을 여럿 받는 에이전트의 자기 것 말고 둔 계정 `[{key, n}]` 아니면 null, `login`은 계정에 로그인하는 명령, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준, `xhana_rule`은 앱이 xhana 규칙을 넣을 수 있는 에이전트의 `{present, file, rule}` 아니면 null), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
 | `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana create`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
 | `account_add` | Manage | `{agent}` → `{key, n}` | 계정을 여럿 받는 에이전트(Claude·Codex)의 계정을 하나 더: 앱 데이터 `accounts/<agent>-<n>` 폴더. 아니면 `NO_ACCOUNT`. 로그인은 `terminal_start {account}`에서 `login` 명령으로 |
 | `account_remove` | Manage | `{account}` → registry | 계정과 그 폴더(로그인·에이전트 세션 기록 포함)를 지움. 에이전트 자기 계정은 `NO_ACCOUNT`, 새 세션의 계정(`agents.account`)이면 `DEFAULT`, 열린 세션이든 저장된 세션이든 쓰고 있으면 `IN_USE`. 화면은 두 번 눌러야 지운다 |
 | `agent_switch_account` | Manage | `{tab, account}` → — | 그 탭 세션이 같은 에이전트의 계정 `account`(번호, 0은 자기 것)로 이어짐: 그 계정의 새 에이전트 세션, 대화 기록과 설정은 그대로, 새 세션의 첫 요청 앞에 마지막 턴들(설정 `agents.relayTurns`, 기본 5, 합쳐 8000줄 안의 온전한 턴만)(입력·답·생각 전체, 도구는 접힌 한 줄(제목·상태)만, 파일 변경은 diff로 전체, 고정 머리말 `head::HANDOFF`(다른 세션에서 하던 일이고 보통 사용량 한도로 멈췄다, 맥락을 따라가고 모자라면 프로젝트 성격을 파악해 끝까지 완수하라) 다음 `Last N of M turns:`. 화면에는 머리말도 붙여 넣은 기록도 안 나오고 대화 기록 자체가 그대로 보인다, 그 요청이 답을 받을 때까지), 한도로 멈췄던 세션이면 `Continue where you left off.`로 이어 감. 턴 사이에만(턴이 도는 중이면 `RUNNING`, 화면 드롭다운도 잠김). 마지막 턴 하나가 8000줄을 넘으면 `TOO_LONG`(아무것도 안 바뀜). 없는 계정 `NO_ACCOUNT` |
-| `agent_add` | Manage | `{agent}` → registry | 프로바이더 직접 입력: ACP 어댑터 실행 파일 한 단어(영문·숫자·`. _ - : / [ ]`, `-` 시작 불가). `agent-adapters.json` 저장 후 즉시 반영 |
-| `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 옵션 값 빼기 |
+| `agent_add` | Manage | `{command}` → registry | 프로바이더 직접 입력: ACP 어댑터를 띄우는 명령(`copilot --acp`). 낱말마다 영문·숫자·`. _ - : / [ ]`, 첫 낱말은 `-` 시작 불가(`word`). 키는 실행 파일 이름, 앱에 이미 있는 이름이면 `choice`. `agent-adapters.json` 저장 후 즉시 반영, 새것이 목록 맨 끝 |
+| `agent_remove` | Manage | `{agent}` → registry | 직접 추가한 프로바이더 삭제. 돌던 세션은 에이전트가 끝날 때까지 그대로 |
+| `agent_try_model` | Manage | `{agent, model, directory?}` → 모델 | 직접 친 모델 ID를 그 에이전트에 그대로 물어본다(물어보기용 세션을 열어 모델 옵션에 넣어 봄, 40초). 받아 주면 에이전트가 지금 쓴다고 답한 모델을 돌려주고, 목록에 없던 것이면 저장해 목록에 넣는다(그 모델에서의 effort 등 옵션도 함께). 거절하면 에이전트가 말한 이유로 실패하고 아무것도 남기지 않는다 |
+| `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 모델 빼기. 그 모델로 도는 세션이 있어도 목록에 되돌아오지 않는다 |
 | `agent_allow_xhana` | Manage | `{agent}` → registry | 사용자가 허용했을 때 에이전트 규칙 파일에 `xhana` 규칙 넣기. 규칙 파일이 없는 에이전트 `agent`, 일반 JSON이 아님 `FORMAT`, 못 씀 `WRITE` |
 | `agent_start` | Manage | `{tab, agent, directory, settings:[{option, value}], seat:{preset, role, group}\|null}` → — | 탭에 새 세션. `directory`가 없거나 잘못되면 홈. `option`은 옵션 id 또는 종류(`model`·`thought_level`), 세션이 열린 직후 첫 프롬프트 전에 적용. `seat`(역할을 고른 경우)은 32개 영단어 중 그룹(루트 에이전트 탭)에서 사용하지 않는 주소를 무작위로 배정받는다(없으면 `FULL`) |
 | `agent_resume` | Manage | `{tab}` → bool | 재시작 후 저장된 세션 복원·종료된 에이전트 재연결. 외부 세션 재개 실패 시 `new_session` 표시 턴을 남기고 새 세션 |
@@ -48,12 +50,12 @@
 | `agent_link` | Manage | `{tab, target}` → 미리보기 \| null | 그 세션 대화에 나온 링크·경로만: 웹은 브라우저, 파일은 소스 미리보기(최대 2 MiB) |
 | `agent_close` | Manage | `{tab}` → — | 세션 종료 |
 | `agent_delete` | Manage | `{tab}` → — | 탭의 세션 기록을 지우고, 에이전트가 지원하면 에이전트 쪽 세션도 지운다(ACP `session/delete`) |
-| `agent_refresh_options` | Manage | `{agent?, directory?}` → registry | 세션을 열지 않고 에이전트 옵션(모델 등)을 다시 읽는다. `agent`가 없으면 설치된 모든 에이전트. `directory`가 없거나 잘못되면 홈. 끝나면 `agent-registry-changed` |
+| `agent_refresh_options` | Manage | `{agent?, directory?}` → registry | 세션을 열지 않고 에이전트 옵션(모델 등)을 다시 읽는다. `agent`가 없으면 설치돼 있고 모델 선택창에 보이는 모든 에이전트. `directory`가 없거나 잘못되면 홈. 끝나면 `agent-registry-changed` |
 | `agent_schedule_retry` | Manage | `{tab, at_s}` → — | `at_s`(Unix 초)에 세션을 깨워 `Continue where you left off.` 한 줄로 다음 턴을 연다(사용량 한도 해제 뒤 이어 하기). 한 번도 일한 적 없으면 `NO_PROMPT` |
 
 * **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·questions·workers·metrics`. `workers`는 그룹 루트에만: 답을 기다리는 워커 좌석 `{tab, role, address, permissions, questions}`(주소 순). `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, `answer` + 질문 id, 사용자 입력은 생략). `questions`는 답을 기다리는 질문지 `{id, title?, steps}`. 단계는 종류(`kind`)별: `choice` `{question, direction?, suggestions?:[{label, detail?}]}`, `model` `{question, direction?, role, pick?, checked?:[{key, when?}]}`.
 * **대화 항목:** `user`·`message`·`thought`·`content`·`tool`·`plan`·`new_session`·`end`(멈춘 이유·토큰·소요 시간). ACP 데이터를 그대로 옮긴다.
-* **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`. 미설치 시 `install` 명령을 UI가 새 터미널 탭에서 실행(사용자가 누를 때만).
+* **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`는 처음부터 보이고, 스스로 ACP를 말하는 `opencode`·`grok`·`kimi`·`kiro`·`vibe`는 모델 선택창의 톱니에서 켜야 보인다. 미설치 시 `install` 명령이 있으면 UI가 새 터미널 탭에서 실행(사용자가 누를 때만).
 
 ### 3.2 터미널 — `ui/services/terminal.ts`
 
@@ -95,7 +97,7 @@
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {account}` · `quota_refresh_all` | View · Manage · Manage | 계정별 잔여 사용량 창 조회·재조회·전체 재조회. 보고마다 `account`(키)·`agent`·`name`·`n` |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`), `agents.account`(에이전트별, 새 세션의 계정 번호), `agents.relay`(릴레이 켬/끔, 기본 끔), `agents.relayTarget`(에이전트별, 새 세션이 사용량 한도에 걸리면 넘어갈 곳: 어느 에이전트든 계정 키, 고른 모델이 있으면 그 뒤에 `codex:1/gpt-5/high`, 빈 값은 끔. 설정 창에선 모델 선택창 아래 칸의 계정 드롭다운으로 고름), `agents.relaySession`(릴레이로 이어 가는 곳: `same` 같은 창, `new` 새 창, 기본 `same`), `agents.relayTurns`(넘겨줄 마지막 턴 수, 1~100, 기본 5). 실행 위치가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`), `agents.account`(에이전트별, 새 세션의 계정 번호), `agents.shown`(모델 선택창 표시: 에이전트 키나 `에이전트/모델`에 `on`·`off`. 선택창에서만 숨기고, 룸과 돌던 세션은 그대로), `agents.relay`(릴레이 켬/끔, 기본 끔), `agents.relayTarget`(에이전트별, 새 세션이 사용량 한도에 걸리면 넘어갈 곳: 어느 에이전트든 계정 키, 고른 모델이 있으면 그 뒤에 `codex:1/gpt-5/high`, 빈 값은 끔. 설정 창에선 모델 선택창 아래 칸의 계정 드롭다운으로 고름), `agents.relaySession`(릴레이로 이어 가는 곳: `same` 같은 창, `new` 새 창, 기본 `same`), `agents.relayTurns`(넘겨줄 마지막 턴 수, 1~100, 기본 5). 실행 위치나 표시가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
 
 ### 3.7 원격 접근·푸시
 

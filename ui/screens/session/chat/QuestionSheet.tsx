@@ -9,7 +9,7 @@ import type { QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { option, Sheet, SheetButton } from "../../../shared/components/Sheet";
-import { ensureRegistry, forget, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
+import { ensureRegistry, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { useAgent } from "../state/agentContext";
 import * as css from "./QuestionSheet.css";
 
@@ -186,7 +186,6 @@ function ModelAnswer(p: Answering) {
       disabled={!can("manage")} anchor={() => line!} bind={show => { open = show; }}
       marks={new Map((p.step.options ?? []).map(key => [key, ""]))}
       pick={async picked => { p.set(modelKey(picked)); return null; }}
-      remove={(agent, category, value) => void forget(agent, category, value)}
       refresh={agent => refreshOptions(agent)}/>
   </>;
 }

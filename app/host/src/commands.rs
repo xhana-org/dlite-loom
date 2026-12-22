@@ -309,7 +309,7 @@ struct PushReset {
     at_s: i64,
 }
 
-/// An agent the user typed in: its key, and the ACP adapter program that starts it (one word).
+/// An agent the user typed in: its key, and the command line that starts its ACP adapter.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct CustomAdapter {
     key: String,
@@ -318,7 +318,7 @@ pub(crate) struct CustomAdapter {
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), rules: None, accounts: None }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), rules: None, accounts: None, models: None, shown: true }
     }
 }
 
@@ -326,6 +326,23 @@ impl CustomAdapter {
 pub(crate) fn load_custom_adapters(core: &Core) {
     let saved: Vec<CustomAdapter> = core.data().access(Record::AgentAdapters, loom_file::read_app_json).unwrap_or_default();
     core.agents.runtime().set_custom(saved.iter().map(CustomAdapter::adapter));
+}
+
+/// Changes the user's adapters; sessions started from then on use them.
+fn save_custom_adapters(core: &Core, change: impl FnOnce(&mut Vec<CustomAdapter>)) -> Answer {
+    core.data().access(Record::AgentAdapters, |path| loom_file::update_app_json(path, change)).map_err(|e| json!(e))?;
+    load_custom_adapters(core);
+    agent_registry(core)
+}
+
+/// A typed-in command line as an adapter: its key, the program's own name (the first part of a model
+/// key, so without its folder), and its words. None when a word is not one a command line takes as is.
+fn adapter_of(line: &str) -> Option<(String, Vec<String>)> {
+    let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+    let (program, rest) = words.split_first()?;
+    let plain = plain_word(program) && rest.iter().all(|w| plain_word(w.trim_start_matches('-')));
+    let key = program.rsplit('/').next().filter(|key| !key.is_empty())?.to_owned();
+    plain.then_some((key, words))
 }
 
 /// One word a command line takes as is: letters, digits and `. _ - : / [ ]`, not starting with `-`.
@@ -337,6 +354,18 @@ fn plain_word(text: &str) -> bool {
 #[derive(Deserialize)]
 struct AgentKey {
     agent: String,
+}
+
+#[derive(Deserialize)]
+struct AgentCommand {
+    command: String,
+}
+
+#[derive(Deserialize)]
+struct AgentTry {
+    agent: String,
+    model: String,
+    directory: Option<PathBuf>,
 }
 
 /// The agents the app can start, where each runs and whether it is installed there (and how to
@@ -358,6 +387,8 @@ fn agent_registry(core: &Core) -> Answer {
         }),
         "login": a.login(core.agents.runtime_of(&a.key)).map(|line| line.join(" ")),
         "custom": !builtin.contains(&a.key),
+        "shown": core.agents.shown(&a.key),
+        "models": a.models,
         "xhana_rule": xhana_rule(core, a, installed.contains(&a.key)),
     })).collect();
     let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
@@ -626,18 +657,30 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: AgentSetting = args(a)?;
             done(core.runtime.block_on(core.agents.set_option(&a.tab, &a.id, a.value)))
         }
-        // A provider typed in: an ACP adapter program, started by its name.
+        // A provider typed in: the command line that starts an ACP adapter, named by its program.
         "agent_add" => {
-            let key = args::<AgentKey>(a)?.agent;
-            if !plain_word(&key) {
-                return Err(json!("word"));
+            let line = args::<AgentCommand>(a)?.command;
+            let (key, command) = adapter_of(&line).ok_or_else(|| json!("word"))?;
+            if acp_runtime::builtin().iter().any(|a| a.key == key) {
+                return Err(json!("choice"));
             }
-            core.data().access(Record::AgentAdapters, |path| loom_file::update_app_json(path, |saved: &mut Vec<CustomAdapter>| {
+            save_custom_adapters(core, |saved| {
                 saved.retain(|c| c.key != key);
-                saved.push(CustomAdapter { key: key.clone(), command: vec![key.clone()] });
-            })).map_err(|e| json!(e))?;
-            load_custom_adapters(core);
-            agent_registry(core)
+                saved.push(CustomAdapter { key, command });
+            })
+        }
+        // A typed-in provider taken off the list; a session on it goes on until its agent ends.
+        "agent_remove" => {
+            let key = args::<AgentKey>(a)?.agent;
+            save_custom_adapters(core, |saved| saved.retain(|c| c.key != key))
+        }
+        // A model ID typed in, asked of the agent as typed: the model it says it is on, or its refusal.
+        "agent_try_model" => {
+            let a: AgentTry = args(a)?;
+            let dir = a.directory.filter(|d| d.is_absolute() && d.is_dir()).or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
+            let model = core.runtime.block_on(core.agents.try_model(&a.agent, &a.model, &dir)).map_err(|e| json!(e))?;
+            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            ok(model)
         }
         // On the user's yes: the rule that lets `xhana` run without asking, into the agent's rules file.
         "agent_allow_xhana" => {
@@ -943,6 +986,17 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_in_adapter_is_named_by_its_program() {
+        let read = |line: &str| super::adapter_of(line).map(|(key, command)| (key, command.join("|")));
+        assert_eq!(read("my-acp"), Some(("my-acp".into(), "my-acp".into())));
+        assert_eq!(read(" copilot  --acp "), Some(("copilot".into(), "copilot|--acp".into())));
+        assert_eq!(read("/opt/bin/goose acp"), Some(("goose".into(), "/opt/bin/goose|acp".into())));
+        for line in ["", "-x acp", "a;b", "a $(b)", "bin/"] {
+            assert_eq!(read(line), None, "{line}");
+        }
+    }
+
+    #[test]
     fn the_shipped_preset_reads_and_passes_with_no_issue() {
         let shipped = skill_bake::default_preset("ko");
         assert_eq!(skill_bake::default_preset("xx"), shipped, "a language with no preset of its own gets the first one shipped");
@@ -978,7 +1032,7 @@ mod tests {
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_close", "agent_delete", "agent_refresh_options", "agent_schedule_retry"] {
+        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_close", "agent_delete", "agent_refresh_options", "agent_schedule_retry", "agent_add", "agent_remove", "agent_try_model"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));
