@@ -1626,6 +1626,17 @@ async fn every_list_of_agents_and_accounts_is_the_one_the_settings_and_folders_m
     AppData(data.clone()).add_account("claude").unwrap();
     AppData(data.clone()).add_account("codex").unwrap();
     assert_eq!(read(), [("claude".into(), true, None, vec![0, 1]), ("codex".into(), true, None, vec![0]), ("extra".into(), true, Some(1797964757427), vec![0])]);
+    // Usage is followed for what is on and can be read, each account on its own; what is off comes
+    // back with a session open on it, and goes with it.
+    let metered = || s.metered().iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(metered(), ["claude", "claude:1", "codex"], "extra is on, but its usage cannot be read");
+    settings(serde_json::json!({ "agents.shown": { "claude": "off" } }));
+    assert_eq!(metered(), ["codex"]);
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    assert_eq!(metered(), ["claude", "claude:1", "codex"]);
+    s.close("tab");
+    assert_eq!(metered(), ["codex"]);
+    settings(serde_json::json!({ "agents.shown": { "claude": "on" } }));
 }
 
 #[tokio::test]

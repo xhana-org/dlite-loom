@@ -20,10 +20,6 @@ export function resetTime(w:QuotaWindow, nowMs = Date.now()): string | null {
   return `${parts.join(" ")} 남음`;
 }
 export const level = (w:QuotaWindow) => w.used_pct >= 90 ? "full" : w.used_pct >= 70 ? "warn" : "ok";
-/** An agent with no local sign-in is one the user does not run here, so it is left out. */
-export const visible = (reports:QuotaReport[]) =>
-  reports.filter(r=>r.error!=="SIGNED_OUT" && (r.manual || r.fetched_at!==null));
-
 export function sortReports(reports: QuotaReport[], order: readonly string[]): QuotaReport[] {
   if (!order.length) return reports;
   const rank = new Map(order.map((id, i) => [id, i]));

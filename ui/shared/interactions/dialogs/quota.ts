@@ -7,7 +7,7 @@ import { closeButton, type DialogSpecs } from "./shared.ts";
 // ── 에이전트 사용량 ───────────────────────────────────────────────────────────
 
 export interface QuotaDialogContext {
-  /** 보일 에이전트만(quota/format visible). */
+  /** 켠 에이전트의 계정마다 하나(호스트가 고른다). */
   reports: QuotaReport[];
   /** 계정 키를 보이는 이름으로. */
   label: (account: string) => string;

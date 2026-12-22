@@ -182,10 +182,6 @@ pub enum QuotaError {
 pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
-    type Accounts: IntoIterator<Item = Account<Self::Label>>;
-    /// Every account whose quota there is to read: each agent's own, then the others this computer
-    /// has, in order.
-    fn accounts(&self) -> Self::Accounts;
     /// `runtime` is where the agent's adapter runs, when reading starts one.
     fn fetch(&self, account: Account<&str>, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
     /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the

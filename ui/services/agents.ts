@@ -99,7 +99,7 @@ export type Reading = {
 
 /** An agent the app starts, as the host has it now. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
  * `install`: the line that installs it, null for a typed-in one; `updates`: whether the same line brings an installed one up to date;
- * `updated`: when the app last ran it, in Unix milliseconds. `custom`: typed in by the user (an ACP adapter's command line). `on`: whether the user has it on.
+ * `updated`: when the app last ran it, in Unix milliseconds. `custom`: typed in by the user (an ACP adapter's command line). `on`: whether the user has it on: in the model picker, its usage in the status bar.
  * `accounts`: its accounts by number, its own (0) first; `login`: what signs in to one, typed in a terminal pointed at it, null when it can have only its own. */
 export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; updates:boolean; updated:number|null; custom:boolean; on:boolean;
   accounts:number[]; login:string|null };

@@ -55,12 +55,6 @@ struct QuotaWire {
 impl loom_contract::QuotaSource for QuotaWire {
     type Label = String;
     type Windows = Vec<loom_contract::QuotaWindow<String>>;
-    type Accounts = Vec<loom_contract::Account<String>>;
-
-    fn accounts(&self) -> Self::Accounts {
-        let own = self.acp.adapters().into_iter().filter(|a| a.quota).map(|a| loom_contract::Account { agent: a.key, n: 0 });
-        own.chain(self.data.accounts()).collect()
-    }
 
     fn fetch(&self, account: loom_contract::Account<&str>, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
         let (agent, key) = (account.agent, account.to_string());

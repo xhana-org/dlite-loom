@@ -681,7 +681,9 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         // An account and the sign-in kept in its folder, where agent_session allows it.
         "account_remove" => {
-            core.agents.remove_account(&args::<AccountKey>(a)?.account).map_err(|code| json!(code))?;
+            let key = args::<AccountKey>(a)?.account;
+            core.agents.remove_account(&key).map_err(|code| json!(code))?;
+            core.quota.forget(&key);
             agents_changed(core);
             agent_registry(core)
         }
@@ -773,9 +775,9 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             }))
         }
 
-        "quota_snapshot" => ok(core.quota.snapshot()),
+        "quota_snapshot" => ok(core.quota.snapshot(core.agents.metered())),
         "quota_refresh" => ok(core.quota.refresh(&args::<QuotaAccount>(a)?.account)),
-        "quota_refresh_all" => ok(core.quota.refresh_all()),
+        "quota_refresh_all" => ok(core.quota.refresh_all(core.agents.metered())),
 
         "settings" => ok(loom_policy::store().view()),
         // Subscribers and `settings-changed` hear about it only once the file is written.

@@ -507,3 +507,27 @@ fn the_rules_file_is_read_and_written_where_the_agent_keeps_it() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ // mine\n \"model\": \"x\", }");
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[tokio::test]
+async fn usage_is_asked_only_of_an_agent_that_has_it_and_what_one_pushed_ends_with_its_connection() {
+    let window = || vec![QuotaWindow { label: "five_hour".to_owned(), scope: None, used_pct: 40.0, resets_at: None }];
+    let runtime = AcpRuntime::new([Adapter { quota: true, ..adapter("metered", &["no-such-adapter-dlite"]) }, adapter("plain", &["no-such-adapter-dlite"])]);
+    for key in ["metered", "plain"] {
+        lock(&runtime.pushed_quota).insert(key.into(), window());
+    }
+    assert_eq!(runtime.fetch_quota("metered", Runtime::Native, None).await, Ok(Some(window())));
+    // Refused before any connection is looked for or started.
+    assert_eq!(runtime.fetch_quota("plain", Runtime::Native, None).await, Ok(None));
+    // A new account in a removed one's folder has the same key: nothing of the old one is left there.
+    let track = ("metered".to_owned(), runtime.quota_links.clone(), runtime.pushed_quota.clone());
+    let (handle, _) = open_with_quota(mock(), Arc::new(Record::default()), Some(track)).await.unwrap();
+    assert!(lock(&runtime.pushed_quota).contains_key("metered"));
+    drop(handle);
+    for _ in 0..200 {
+        if !lock(&runtime.pushed_quota).contains_key("metered") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("what it pushed is still there");
+}

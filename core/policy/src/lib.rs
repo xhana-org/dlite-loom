@@ -58,9 +58,10 @@ pub const AGENTS_XHANA_RULE: &str = "agents.xhanaRule";
 /// The account each agent's new sessions sign in with, by agent key: its number (`1` for
 /// `claude:1`). Missing, empty or not a number: the agent's own.
 pub const AGENTS_ACCOUNT: &str = "agents.account";
-/// What the model picker shows on this computer, `on` or `off`: an agent by its key, or one of its
-/// models (`claude/opus`). Missing or empty: an agent as its adapter has it, a model shown. Hidden
-/// is hidden in the picker only: a session or a loom that names it goes on.
+/// What the user has `on` or `off` on this computer: an agent by its key, or one of its models
+/// (`claude/opus`). Missing or empty: an agent as its adapter has it, a model on. What is off is left
+/// out of the model picker, and an agent's usage out of the status bar and `xhana quota` too; a
+/// session or a loom that names it goes on.
 pub const AGENTS_SHOWN: &str = "agents.shown";
 /// When the app last ran each agent's install line to its end, by agent key: Unix milliseconds.
 /// Missing or empty: not through the app.

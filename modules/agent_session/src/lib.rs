@@ -535,6 +535,15 @@ where
         }).collect()
     }
 
+    /// The accounts whose usage the user follows (the status bar, `xhana quota`): every one of each
+    /// installed agent that is on, or off with a session still open on it, where usage can be read.
+    pub fn metered(&self) -> Vec<Account<String>> {
+        let open: Vec<_> = lock(&self.tabs).values().cloned().collect();
+        let open: Vec<String> = open.iter().map(|shared| shared.lock().meta.agent.clone()).collect();
+        self.providers().into_iter().filter(|p| p.quota && p.installed && (p.on || open.contains(&p.key)))
+            .flat_map(|p| p.accounts.into_iter().map(move |n| Account { agent: p.key.clone(), n })).collect()
+    }
+
     /// The runtimes this computer can start agents in, in the contract's order.
     pub fn runtimes(&self) -> Vec<Runtime> {
         Runtime::ALL.into_iter().filter(|r| self.runtime.offers(*r)).collect()

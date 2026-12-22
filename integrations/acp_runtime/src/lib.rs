@@ -45,7 +45,7 @@ pub struct AcpRuntime {
     adapters: Arc<Mutex<Vec<Adapter>>>,
     /// Live connections that advertised ACP `quota` capability, by agent and account (`link_key`).
     quota_links: Arc<Mutex<HashMap<String, ConnectionTo<Agent>>>>,
-    /// Latest pushed `quota/status_update` snapshot, by agent and account (`link_key`).
+    /// Latest `quota/status_update` a live connection pushed, by agent and account (`link_key`).
     pushed_quota: Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
     /// Whether an adapter advertised ACP `quota` on its last probe.
     quota_supported: Arc<Mutex<HashMap<String, bool>>>,
@@ -385,7 +385,7 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
 
     let (task_sink, task_shared, task_ready) = (sink.clone(), shared.clone(), ready.clone());
     let push_target = quota_track.as_ref().map(|(k, _, q)| (k.clone(), q.clone()));
-    let cleanup_link = quota_track.as_ref().map(|(k, links, _)| (k.clone(), links.clone()));
+    let cleanup = quota_track.clone();
     tokio::spawn(async move {
         let (notes, asks, asked) = (task_sink.clone(), task_sink.clone(), task_shared.clone());
         let result = Client
@@ -440,8 +440,10 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
                 Ok(())
             })
             .await;
-        if let Some((key, links)) = cleanup_link {
+        // What it pushed goes with it: nothing brings it up to date any more.
+        if let Some((key, links, pushed)) = cleanup {
             lock(&links).remove(&key);
+            lock(&pushed).remove(&key);
         }
         task_shared.ended.store(true, Ordering::SeqCst);
         lock(&task_shared.permissions).clear();
