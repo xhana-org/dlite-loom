@@ -32,7 +32,7 @@ position = [160, 0]
 position = [0, 184]
 description = { text = "작업을 위임한다.", en = "Delegates work." }
 stack = ["skills.delegate", "commands"]
-commands = ["open", "request"]
+commands = ["create", "request"]
 
 [roles.worker]
 position = [320, 184]
@@ -49,7 +49,7 @@ notifyDone = true
 [skills.delegate]
 description = { text = "위임하는 법", en = "How to delegate" }
 
-[commands.open]
+[commands.create]
 description = { text = "워커를 여는 법" }
 
 [commands.request]
@@ -117,7 +117,7 @@ to = "roles.worker"
 
 ## 명령 목록과 모델 선호
 
-- 역할의 `commands`는 읽을 명령 문서 id 목록이다(`["open", "request"]`). 순서대로 실린다. 없는 id나 같은 id 두 번은 `REFERENCE`.
+- 역할의 `commands`는 읽을 명령 문서 id 목록이다(`["create", "request"]`). 순서대로 실린다. 없는 id나 같은 id 두 번은 `REFERENCE`.
 - 역할의 `modelPreferences`는 `"에이전트/모델[/강도]" = { text, en }` 표다. 키는 모델 고르기 창의 맨 끝 칸이고, 값은 언제 쓰면 좋은지에 대한 메모다. 키에 `/`가 없거나 공백이 있으면 `FORMAT`. 지금 어떤 에이전트도 주지 않는 키도 지우지 않는다(편집기가 흐리게 보일 뿐).
 - 역할 A가 열 수 있는 역할 B마다 B의 모델 선호가 A의 문서에 실린다. A는 자기 자신과, 통신 연결로 이어진 역할을 열 수 있다.
 - 역할에서 뗀 목록은 `[[island]]`에 자리와 함께 남는다. 항목마다 `position`과 `commands` 또는 `modelPreferences` 중 정확히 하나. 둘 다거나 둘 다 없으면 `FORMAT`. 섬에 있는 목록은 아무에게도 실리지 않는다.

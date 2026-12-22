@@ -11,7 +11,8 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let Some(verb) = words.first().and_then(|first| XHANA.iter().find(|v| v.word == first)) else { return refuse("ARGS", &[]) };
+    let Some(first) = words.first() else { return refuse("ARGS", &[]) };
+    let Some(verb) = XHANA.iter().find(|v| v.word == first) else { return refuse("NO_COMMAND", &[("{detail}", first.clone())]) };
     let Some(args) = parse(verb, &words[1..], &mut std::io::stdin()) else { return refuse("ARGS", &[]) };
     let Ok(session) = std::env::var(XHANA_SESSION) else { return refuse("NO_SEAT", &[]) };
     let host = std::env::var(XHANA_HOST).unwrap_or_else(|_| format!("127.0.0.1:{HOST_PORT}"));
@@ -188,6 +189,7 @@ mod tests {
         assert_eq!((code, text.as_str()), ("ARGS", "ARGS: Missing or malformed arguments. Run `xhana read <your role>` for the documents your role can use.\n"));
         assert_eq!(refusal("UNKNOWN", &[]).0, "OUTDATED");
         assert!(refusal("UNKNOWN_ID", &[("{detail}", "skills.x".into())]).1.contains("skills.x"));
+        assert_eq!(refusal("NO_COMMAND", &[("{detail}", "open".into())]).1, "NO_COMMAND: xhana has no \"open\" command.\n");
     }
 
     #[test]

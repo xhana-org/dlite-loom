@@ -858,8 +858,8 @@ pub const XHANA: &[XhanaVerb] = &[
 // `BRIEF`, `XHANA_ERRORS` and `XHANA_UNLISTED`, from `brief-and-refusals.toml`: what DliteLoom itself
 // tells an agent. In `XHANA_ERRORS`, `{peer}` is the seat a refusal is about, `{root}` the group's
 // root seat and `{detail}` the host's own words; the CLI exits with a code's place plus 2 (1 for an
-// unlisted one). A command it does not know, or none, is `ARGS`; the host's `UNKNOWN` (a command it
-// does not have) reads as `OUTDATED`.
+// unlisted one). A command it does not know is `NO_COMMAND`, `{detail}` the word it was given; none
+// is `ARGS`. The host's `UNKNOWN` (a command it does not have) reads as `OUTDATED`.
 include!(concat!(env!("OUT_DIR"), "/brief_and_refusals.rs"));
 
 #[cfg(test)]
