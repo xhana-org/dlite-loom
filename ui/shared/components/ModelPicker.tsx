@@ -17,8 +17,7 @@ import * as css from "./ModelPicker.css";
 const problems:Record<string,string>={
   command:"프로바이더를 띄우는 명령을 입력하세요.",
   choice:"앱에 이미 있는 프로바이더입니다. 위에서 켜 주세요.",
-  provider:"목록에 있는 프로바이더를 고르세요. 새 프로바이더는 모델 설정(톱니)에서 추가합니다.",
-  effort:"목록에 있는 effort를 고르세요.",
+  provider:"프로바이더를 먼저 고르세요.",
   missing:"이 프로바이더는 설치되어 있지 않습니다.",
   terminal:"설치할 터미널 탭을 열지 못했습니다. 워크스페이스를 하나 연 뒤 다시 해 주세요.",
   install:"설치 명령은 끝났지만 프로그램을 찾지 못했습니다. 터미널 탭에서 결과를 보고, 설치됐으면 앱을 다시 켜 주세요.",
@@ -49,16 +48,15 @@ function Shown(props:{name:string; on:boolean; disabled:boolean; set:(on:boolean
     disabled={props.disabled} onClick={()=>props.set(!props.on)}><span aria-hidden="true"/></button>;
 }
 
-/** What the input line takes: a name for one pane, left to right, or what to add in settings mode. */
+/** Where the picker stands: a pane to pick from, left to right, or settings mode. */
 type Step="provider"|"model"|"effort"|"settings";
 /** The panes, left to right. */
 const panes:Step[]=["provider","model","effort"];
-const inputLabel:Record<Step,string>={provider:"프로바이더 이름 입력",model:"모델 이름이나 ID 입력 (예: claude-opus-5-6)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
 
 /** The model for a session, as three panes side by side: providers, models, efforts. On a phone two
- * show at a time: providers and models first; a model slides them over to models and efforts. Lists are each agent's own settings; one
- * input under the panes narrows the pane it is on to the rows whose name or ID has what is typed, and
- * takes a row's name, or a model ID no row has: the provider the picker is on is asked for it as
+ * show at a time: providers and models first; a model slides them over to models and efforts. Lists are each agent's own settings; the
+ * input under the panes is for models: it narrows them to those whose name or ID has what is typed, and
+ * takes a model ID no row has: the provider the picker is on is asked for it as
  * typed, and it is listed once taken. The gear turns the panes into settings: every
  * provider and model with a switch for whether the picker shows it, and what the user added can go. A
  * provider not installed is installed from its row. Opens
@@ -114,24 +112,22 @@ export function ModelPicker(props:{
   }
   const modelOption=()=>optionOf(props.options(provider()??""),"model");
   const effortsOn=(model:string)=>effortsOf(props.options(provider()??""),model);
-  /** A list's choices, with values picked, marked or typed in that it does not list yet. */
-  const listed=(all:Choice[]|undefined, extras:(string|undefined)[], keep:(c:Choice)=>boolean=()=>true):Choice[]=>{
-    const choices=(all??[]).filter(c=>keep(c)||extras.includes(c.value));
-    for(const extra of extras)
-      if(extra&&!choices.some(c=>c.value.toLowerCase()===extra.toLowerCase()))choices.push({value:extra,name:extra,custom:true});
-    return choices;
-  };
   /** The marked leaves as their parts. */
   const read=readModelKeys(()=>[...props.marks?.keys()??[]]);
   const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>pickedOf(read().get(key))??[]));
   /** The providers here: all of them in settings mode, else those shown and those in use. */
   const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider
     :settings()||agentShown(a)||[props.picked.agent,...marked().map(p=>p.agent)].includes(a.key)));
-  const families=createMemo(()=>settings()?modelOption()?.choices??[]
-    :listed(modelOption()?.choices,[family()||(props.picked.agent===provider()?props.picked.model:undefined),
-      ...marked().filter(p=>p.agent===provider()).map(p=>p.model)],c=>modelShown(provider()??"",c.value)));
-  const efforts=createMemo(()=>listed(effortsOn(family()??""),[props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined,
-    ...marked().filter(p=>p.agent===provider()&&p.model===family()).map(p=>p.effort)]));
+  /** The provider's models: all of them in settings mode, else those shown and those picked or marked, listed or not. */
+  const families=createMemo(():Choice[]=>{
+    const all=modelOption()?.choices??[];
+    if(settings())return all;
+    const used=[family()||(props.picked.agent===provider()?props.picked.model:undefined),...marked().filter(p=>p.agent===provider()).map(p=>p.model)];
+    const choices=all.filter(c=>used.includes(c.value)||modelShown(provider()??"",c.value));
+    for(const model of used)
+      if(model&&!choices.some(c=>c.value.toLowerCase()===model.toLowerCase()))choices.push({value:model,name:model,custom:true});
+    return choices;
+  });
   /** A model is a leaf itself when it takes no effort. */
   const modelIsLeaf=(model:string)=>effortsOn(model)?.length===0;
   const leaf=(model:string, effort="")=>modelKey({agent:provider()??"",model,effort});
@@ -159,36 +155,35 @@ export function ModelPicker(props:{
     setFamily(()=>undefined);
     go(settings()?"settings":"model");
   }
-  /** A row pressed. A leaf is the one place a choice applies: picking it closes the picker, or with
-   * `toggle` checks or unchecks it. Any other model opens its efforts, asked for when not known yet. */
+  /** A model taken, from its row or as typed: its efforts are asked for first when not known yet. */
+  async function choose(model:string){
+    const on=effortsOn(model)?model:await ask(model);
+    if(on!==undefined)await press(on);
+  }
+  /** A leaf is the one place a choice applies: picking it closes the picker, or with
+   * `toggle` checks or unchecks it. Any other model opens its efforts. */
   async function press(model:string, effort?:string){
     const agent=provider();
     if(agent===undefined)return;
     setFamily(()=>model);
     const key=leafOf(model,effort);
-    if(!key){
-      go("effort");
-      if(!effortsOn(model))await ask(model);
-      return;
-    }
+    if(!key)return go("effort");
     if(props.toggle){props.toggle(key);return}
     setProblem(()=>"");
     const refusal=await props.pick?.({agent,model,effort:effort??""});
     if(refusal)setProblem(()=>refusal);
     else dialog.close();
   }
-  /** Asks the provider the picker is on for a model and goes on with the one it takes, now that its efforts are known. */
+  /** Asks the provider the picker is on for a model, exactly as given: the one it takes, its efforts
+   * known by then. Undefined when the picker was closed meanwhile. */
   async function ask(id:string){
-    const opened=opening, agent=provider();
-    if(!agent)throw "provider";
+    const opened=opening, agent=provider()!;
     setAsking(()=>({agent,id}));
     try{
-      const model=await askModel(agent,id);
+      const on=await askModel(agent,id);
       if(opened!==opening||!dialog.open)return;
       flush();
-      if(settings())setTyped(()=>"");
-      else if(effortsOn(model))await press(model);
-      else{setFamily(()=>model);go("effort")}
+      return on;
     }finally{setAsking(()=>undefined);land()}
   }
   async function add(command:string){
@@ -196,34 +191,27 @@ export function ModelPicker(props:{
     openProvider(added.key);
     if(added.installed)await runRefresh(added.key);
   }
-  /** Each step's rows by name, and what taking one does. */
-  const steps:Record<Step,{rows:()=>{value:string; name:string}[]; take:(value:string)=>unknown}>={
-    provider:{rows:()=>tree().map(a=>({value:a.key,name:a.name})),take:openProvider},
-    model:{rows:families,take:model=>press(model)},
-    effort:{rows:efforts,take:effort=>family()===undefined?undefined:press(family()!,effort)},
-    settings:{rows:()=>[],take:()=>{}},
-  };
-  /** The row a typed name stands for, by its value or its name in any case. */
+  /** The models what is typed leaves. */
+  const left=createMemo(()=>{
+    const text=typed().trim().toLowerCase();
+    return families().filter(m=>m.value.toLowerCase().includes(text)||m.name.toLowerCase().includes(text));
+  });
+  /** The model typed in full, by its ID or its name in any case. */
   const rowOf=(text:string)=>{
-    const lower=text.toLowerCase(), rows=steps[step()].rows();
-    return rows.find(r=>r.value.toLowerCase()===lower)??rows.find(r=>r.name.toLowerCase()===lower);
+    const lower=text.toLowerCase();
+    return left().find(m=>m.value.toLowerCase()===lower)??left().find(m=>m.name.toLowerCase()===lower);
   };
-  /** Whether what is typed leaves a row in the pane of `at`: it narrows only the pane it is typed for. */
-  const left=(at:Step, row:{value:string; name:string})=>{
-    const text=step()===at?typed().trim().toLowerCase():"";
-    return row.value.toLowerCase().includes(text)||row.name.toLowerCase().includes(text);
-  };
-  const label=()=>settings()&&!props.provider?"추가할 모델 ID나 프로바이더 명령 입력":inputLabel[step()];
-  /** What typed text no row has can become, each as a row over the input; Enter takes the first. */
+  const label=()=>!settings()?"모델 이름이나 ID 입력 (예: claude-opus-5-6)":props.provider?"추가할 모델 ID 입력":"추가할 모델 ID나 프로바이더 명령 입력";
+  /** What typed text no model has can become, each as a row over the input; Enter takes the first. */
   const offers=():{label:string; take:()=>unknown}[]=>{
     const text=typed().trim();
     const asked=asking();
     if(asked)return [{label:`${name(asked.agent)}에 ${asked.id} 물어보는 중`,take:()=>{}}];
-    if(!text)return step()==="effort"&&family()?[{label:"effort 없이 쓰기",take:()=>press(family()!,"")}]:[];
-    if(step()==="provider"||step()==="effort"||rowOf(text))return [];
+    if(!text||rowOf(text))return [];
     const agent=provider();
     return [
-      ...agent?[{label:`${name(agent)}에서 ${text} ${settings()?"추가":"쓰기"}`,take:()=>ask(text)}]:[],
+      ...agent?[settings()?{label:`${name(agent)}에서 ${text} 추가`,take:async()=>{await ask(text);setTyped(()=>"")}}
+        :{label:`${name(agent)}에서 ${text} 쓰기`,take:()=>choose(text)}]:[],
       ...settings()&&!props.provider?[{label:`${text} 명령을 프로바이더로 추가`,take:()=>add(text)}]:[],
     ];
   };
@@ -232,14 +220,15 @@ export function ModelPicker(props:{
     setProblem(()=>"");
     try{await act()}catch(e){setProblem(()=>reason(e))}
   }
-  /** Takes what is typed: the row it names, else the first thing it can become. */
+  /** Takes what is typed: the model it names, else the first thing it can become. */
   function commit(){
-    if(asking())return;
-    const text=typed().trim(), row=text?rowOf(text):undefined;
-    if(row){void run(()=>steps[step()].take(row.value));return}
+    const text=typed().trim();
+    if(asking()||!text)return;
+    const row=rowOf(text);
+    if(row){if(!settings())void run(()=>choose(row.value));return}
     const offer=offers()[0];
     if(offer)void run(offer.take);
-    else if(text)setProblem(()=>problems[step()==="effort"?"effort":"provider"]!);
+    else setProblem(()=>problems.provider!);
   }
   /** Shows or hides a provider; one turned on is asked for its models. */
   const showAgent=(agent:AgentInfo, on:boolean)=>run(async()=>{
@@ -277,9 +266,9 @@ export function ModelPicker(props:{
     const row=document.activeElement?.closest("li"), pane=row?.closest("section");
     return pane&&track.contains(pane)?{pane,row,controls:[...row!.querySelectorAll<HTMLElement>("button:enabled")]}:undefined;
   };
-  /** Up and down: the same control of the next row, the input under the last one. */
+  /** Up and down: the same control of the next row, the input under the last one (over it, with a model typed, the models). */
   function along(by:number){
-    const at=document.activeElement, pane=focused()?.pane??(at===input?paneOf(step()):undefined);
+    const at=document.activeElement, pane=focused()?.pane??(at===input?paneOf(typed()?"model":step()):undefined);
     if(!pane)return land();
     const rows=[...pane.querySelectorAll("li")].flatMap(row=>{
       const controls=[...row.querySelectorAll<HTMLElement>("button:enabled")];
@@ -376,7 +365,7 @@ export function ModelPicker(props:{
       <div ref={track} class={css.track} data-stage={stage()}>
         <section class={css.pane} aria-label="프로바이더" inert={stage()==="efforts"}>
           <ul class={css.list}>
-            <For each={tree().filter(a=>left("provider",{value:a.key,name:a.name}))} keyed={agent=>agent.key}>{agent=>
+            <For each={tree()} keyed={agent=>agent.key}>{agent=>
               <li class={css.item}>
                 <button class={css.row} disabled={disabled()}
                   data-focused={provider()===agent().key?"yes":undefined}
@@ -404,14 +393,14 @@ export function ModelPicker(props:{
         <section class={css.pane} aria-label="모델">
           <Show when={provider()} keyed fallback={<p class={css.note}>프로바이더를 고르세요.</p>}>{key=>
             <ul class={css.list} data-enter>
-              <For each={families().filter(m=>left("model",m))} keyed={c=>c.value}>{m=>
+              <For each={left()} keyed={c=>c.value}>{m=>
                 <li class={css.item}>
                   <Show when={settings()} fallback={
                     <button class={css.row} disabled={disabled()} data-tip={m().description}
                       {...rowState(leafOf(m().value),family()===m().value)} data-at={family()===m().value?"":undefined}
                       data-leaf={modelIsLeaf(m().value)?"":undefined}
                       data-marked={modelMarked(m().value)?"yes":undefined}
-                      onClick={()=>void run(()=>press(m().value))}>
+                      onClick={()=>void run(()=>choose(m().value))}>
                       <Leaf name={m().name} memo={modelIsLeaf(m().value)?memo(leaf(m().value)):undefined}/>
                     </button>}>
                     <span class={css.row}><span class={css.name}>{m().name}</span></span>
@@ -430,7 +419,7 @@ export function ModelPicker(props:{
         <section class={css.pane} aria-label="Effort" inert={!effortsIn()}>
           <Show when={effortsIn()&&family()} keyed fallback={<p class={css.note}>모델을 고르세요.</p>}>{_=>
             <ul class={css.list}>
-              <For each={efforts().filter(e=>left("effort",e))} keyed={c=>c.value}>{e=>
+              <For each={effortsOn(family()!)??[]} keyed={c=>c.value}>{e=>
                 <li class={css.item}>
                   <button class={css.row} disabled={disabled()} data-tip={e().description}
                     {...rowState(leaf(family()!,e().value),isPicked(e().value))} data-at={isPicked(e().value)?"":undefined}
