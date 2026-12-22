@@ -1623,6 +1623,11 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
     let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
     assert!(woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
+    // A new agent session of the same seat: its entry and brief again, under the same address
+    // and role, then the conversation, then the line that goes on.
+    let brief = format!("prompt {}{}", entry_line("worker", w1), loom_contract::head::HANDOFF);
+    assert!(woken.starts_with(&brief), "{woken}");
+    assert_eq!(address(&s, "w1").as_deref(), Some(w1));
     assert!(logged(&script, "[xhana notice]").is_empty());
 
     // On the account it went to, its limit stops it: that is where the relay points.
