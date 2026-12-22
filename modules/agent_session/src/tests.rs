@@ -520,10 +520,10 @@ async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     until("idle", || state(&s) == State::Idle).await;
     let custom = |s: &Sessions<Fake>| s.status("tab").unwrap().options[0].choices.iter()
         .filter(|c| c.custom).map(|c| c.value.clone()).collect::<Vec<_>>();
-    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("preview-9".into())).await, Ok(()));
+    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("preview-9[1m]".into())).await, Ok(()));
     // A listed value and a refused one are not kept.
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
-    until("offered", || custom(&s) == ["preview-9"]).await;
+    until("offered", || custom(&s) == ["preview-9[1m]"]).await;
     assert!(s.set_option("tab", "model", OptionValue::Choice("bad".into())).await.is_err());
     // A typed-in value set at start is kept the same way.
     let other = sessions(&script, &data);
@@ -533,8 +533,8 @@ async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     // Kept for starting the next session too, also after a restart.
     let later = sessions(&script, &data);
     let offered: Vec<_> = later.cached_options()["claude"][0].choices.iter().filter(|c| c.custom).map(|c| c.value.clone()).collect();
-    assert_eq!(offered, ["preview-9", "preview-10"]);
-    s.forget_choice("claude", "model", "preview-9");
+    assert_eq!(offered, ["preview-9[1m]", "preview-10"]);
+    s.forget_choice("claude", "model", "preview-9[1m]");
     until("forgotten", || custom(&s).is_empty()).await;
 }
 
@@ -1256,13 +1256,15 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     let folder = s.status("t3").unwrap().directory.clone();
     assert_eq!(branch, folder.file_name().map(|n| n.to_string_lossy().into_owned()));
     // The model dialog reads keys by the same rule, with whether the agent lists them as last reported.
-    let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "unknown/fast", "claude"].map(String::from).into();
+    let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "claude/huge[1m]/high", "claude/huge[1m]", "unknown/fast", "claude"].map(String::from).into();
     let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.agent, k.model, k.effort, k.offered)).collect();
     let some = |text: &str| Some(text.to_owned());
     assert_eq!(read, [
         (some("claude"), some("smart"), some("high"), true),
         (some("claude"), some("fast"), None, true),
         (some("claude"), some("huge"), None, false),
+        (some("claude"), some("huge[1m]"), some("high"), false),
+        (some("claude"), some("huge[1m]"), None, false),
         (None, None, None, false),
         (None, None, None, false),
     ]);
@@ -1783,4 +1785,11 @@ async fn an_account_at_its_limit_too_is_not_switched_to() {
     spent.store(false, Ordering::SeqCst);
     s.switch_account("tab", 1).unwrap();
     until("on account 1", || s.status("tab").is_some_and(|st| st.account == 1 && st.state == State::Idle)).await;
+}
+
+#[test]
+fn a_relay_target_keeps_the_brackets_of_a_model_id() {
+    let (account, settings) = read_target("codex:1/huge[1m]/high", &BTreeMap::new()).unwrap();
+    assert_eq!(account.to_string(), "codex:1");
+    assert_eq!(settings, Some(model_settings("huge[1m]".into(), Some("high".into()))));
 }

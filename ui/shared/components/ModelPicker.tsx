@@ -10,7 +10,7 @@ import { addProvider, modelKey, optionOf, pickedOf, plainWord, readModelKeys, ty
 import * as css from "./ModelPicker.css";
 
 const problems:Record<string,string>={
-  word:"공백 없이 영문, 숫자, . _ - : / 로 128자 이내 (첫 글자 - 불가)",
+  word:"공백 없이 영문, 숫자, . _ - : / [ ] 로 128자 이내 (첫 글자 - 불가)",
   choice:"이 이름은 쓸 수 없습니다.",
   busy:"목록이 가득 찼습니다.",
 };

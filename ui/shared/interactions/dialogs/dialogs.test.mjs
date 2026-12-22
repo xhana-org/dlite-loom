@@ -279,8 +279,8 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   assert.equal(limit.label, "Claude 릴레이 · 끔", "off until picked");
   limit.run();
   assert.deepEqual(relayPicks, ["claude"]);
-  const set = section({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5/high", codex: "claude" } } }).items;
-  assert.equal(set.find((i) => i.id === "agents.relayTarget.claude").label, "Claude 릴레이 · Codex:1 · gpt-5/high");
+  const set = section({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5[1m]/high", codex: "claude" } } }).items;
+  assert.equal(set.find((i) => i.id === "agents.relayTarget.claude").label, "Claude 릴레이 · Codex:1 · gpt-5[1m]/high");
   assert.equal(set.find((i) => i.id === "agents.relayTarget.codex").label, "Codex 릴레이 · Claude");
   assert.equal(items[6].value, "0");
   for (const i of [2, 3, 4, 5]) items[i].run();
