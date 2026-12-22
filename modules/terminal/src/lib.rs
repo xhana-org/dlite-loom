@@ -89,6 +89,10 @@ impl Engine {
             }
             Piece::Mark(Mark::Input) => {}
             Piece::Mark(Mark::Command) => shell.at_prompt = false,
+            Piece::Mark(Mark::Done { failed }) => {
+                shell.at_prompt = false;
+                shell.failed = failed;
+            }
             Piece::Mark(Mark::Directory(path)) => shell.directory = Some(path),
         });
         self.dirty = true;
@@ -343,6 +347,7 @@ where
         }
         let mut frame = Frame::capture(&e.term, e.ended, s.frame.as_deref(), &mut s.directory);
         frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
+        frame.command_failed = e.shell.failed;
         if s.frame.as_deref() != Some(&frame) {
             s.revision = NEXT.fetch_add(1, Ordering::Relaxed);
             s.frame = Some(Arc::new(frame));

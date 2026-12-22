@@ -36,8 +36,8 @@ export interface TerminalSessionOptions {
   command?: () => string | null;
   /** The key of the account whose agent CLI the shell starts signed in to (an account's login). */
   account?: () => string | null;
-  /** The command is done: the shell shows its prompt again, or has ended. */
-  onCommandDone?: () => void;
+  /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
+  onCommandDone?: (ok: boolean) => void;
 }
 
 /** A terminal tab's shell: its screen, read by revision deltas, and what is typed into it. */
@@ -169,7 +169,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     const text = options.command?.();
     if (ran && (frame?.shell_prompt || frame?.ended)) {
       command = "done";
-      options.onCommandDone?.();
+      options.onCommandDone?.(!!frame?.shell_prompt && !frame.command_failed);
     } else if (!command && text && frame?.shell_prompt) {
       command = "typed";
       void write({ Submit: text }).then(ok => { command = ok ? "running" : undefined; });

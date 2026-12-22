@@ -12,8 +12,10 @@ pub(crate) enum Mark {
     Prompt,
     /// OSC 133;B: the prompt is drawn and the user's command starts at the cursor.
     Input,
-    /// OSC 133;C or D: a command runs or finished.
+    /// OSC 133;C: a command runs.
     Command,
+    /// OSC 133;D: it finished, `failed` with an exit status other than 0.
+    Done { failed: bool },
     /// OSC 7: the shell's working directory.
     Directory(String),
 }
@@ -92,10 +94,12 @@ impl Scanner {
 fn parse(body: &[u8]) -> Option<Mark> {
     let text = std::str::from_utf8(body).ok()?;
     if let Some(kind) = text.strip_prefix("133;") {
-        return match kind.split(';').next()? {
+        let mut parts = kind.split(';');
+        return match parts.next()? {
             "A" => Some(Mark::Prompt),
             "B" => Some(Mark::Input),
-            "C" | "D" => Some(Mark::Command),
+            "C" => Some(Mark::Command),
+            "D" => Some(Mark::Done { failed: parts.next().and_then(|code| code.parse::<i64>().ok()).is_some_and(|code| code != 0) }),
             _ => None,
         };
     }
@@ -135,6 +139,8 @@ pub(crate) struct ShellState {
     pub seen: bool,
     /// A prompt is drawn and no command was entered since.
     pub at_prompt: bool,
+    /// The last command finished with an error.
+    pub failed: bool,
     pub directory: Option<String>,
 }
 
@@ -167,7 +173,7 @@ mod tests {
         assert_eq!(
             marks,
             [
-                Mark::Command,
+                Mark::Done { failed: false },
                 Mark::Prompt,
                 Mark::Directory("/home/me x".into()),
                 Mark::Input

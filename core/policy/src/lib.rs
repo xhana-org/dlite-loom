@@ -62,6 +62,9 @@ pub const AGENTS_ACCOUNT: &str = "agents.account";
 /// models (`claude/opus`). Missing or empty: an agent as its adapter has it, a model shown. Hidden
 /// is hidden in the picker only: a session or a loom that names it goes on.
 pub const AGENTS_SHOWN: &str = "agents.shown";
+/// When the app last ran each agent's install line to its end, by agent key: Unix milliseconds.
+/// Missing or empty: not through the app.
+pub const AGENTS_UPDATED: &str = "agents.updated";
 /// Relay on this computer: a session stopped at its usage limit goes on with another account, and
 /// `xhana relay` sets which. Off: neither happens.
 pub const AGENTS_RELAY: &str = "agents.relay";
@@ -161,6 +164,7 @@ pub const KEYS: &[Key] = &[
     Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
     Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_SHOWN, kind: Kind::PerAgent { choices: &["on", "off"], default: &[] } },
+    Key { key: AGENTS_UPDATED, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_RELAY, kind: Kind::Toggle { default: false } },
     Key { key: AGENTS_RELAY_TARGET, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &[RELAY_SAME, RELAY_NEW], default: RELAY_SAME } },

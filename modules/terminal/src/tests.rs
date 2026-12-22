@@ -24,8 +24,10 @@ fn shell_marks_track_the_prompt_and_directory_without_reading_the_prompt() {
     assert_eq!(e.shell.directory.as_deref(), Some("/home/me/repo"));
     e.feed(b"\r\n\x1b]133;C\x07");
     assert!(!e.shell.at_prompt);
+    e.feed(b"\x1b]133;D;1\x07\x1b]133;A\x07$ ");
+    assert!(e.shell.at_prompt && e.shell.failed);
     e.feed(b"\x1b]133;D;0\x07\x1b]133;A\x07$ ");
-    assert!(e.shell.at_prompt);
+    assert!(e.shell.at_prompt && !e.shell.failed);
 }
 
 #[test]
