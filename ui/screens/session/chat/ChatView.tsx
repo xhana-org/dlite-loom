@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Sw
 import type { AgentProblem, Turn } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { accountKey } from "../../../shared/accounts";
+import { runInNewTerminal } from "../../../shared/state/terminalRun";
 import { PrismLoader } from "../../../shared/components/PrismLoader";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildChatFoldMenu, type ChatFoldSettingKey } from "../../../shared/interactions/menus";
@@ -313,7 +314,6 @@ export function ChatView() {
 
   const status = () => chat.status();
   const agentName = () => chat.agents().find(a => a.key === status()?.agent)?.name ?? status()?.agent ?? "";
-  const install = () => status()?.error === "missing" ? chat.agents().find(a => a.key === status()?.agent)?.install ?? null : null;
   /** What signs in again to the session's account, when it is signed out and its agent signs in by a command. */
   const signIn = () => {
     const now = status(), err = now?.error;
@@ -582,11 +582,11 @@ export function ChatView() {
               </button>
             </>;
           }}</Show>
-          <Show when={install()}>{command =>
-            <button disabled={!can("manage")} data-tip={command()} onClick={() => chat.runInTerminal(command())}>터미널에서 설치</button>}
+          <Show when={status()?.error === "missing"}>
+            <button onClick={() => chat.openModels()}>설치 필요</button>
           </Show>
           <Show when={signIn()}>{login =>
-            <button disabled={!can("manage")} data-tip={login().command} onClick={() => chat.runInTerminal(login().command, login().account)}>다시 로그인</button>}
+            <button disabled={!can("manage")} data-tip={login().command} onClick={() => runInNewTerminal(login())?.()}>다시 로그인</button>}
           </Show>
           <Show when={status()?.state === "ended"}>
             <button disabled={!can("manage")} onClick={() => void chat.reconnect()}>다시 연결</button>

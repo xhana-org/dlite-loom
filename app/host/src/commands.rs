@@ -318,7 +318,7 @@ pub(crate) struct CustomAdapter {
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: Vec::new(), rules: None, accounts: None, models: None, shown: true }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, rules: None, accounts: None, models: None, shown: true }
     }
 }
 
@@ -379,7 +379,7 @@ fn agent_registry(core: &Core) -> Answer {
         "name": a.name,
         "runtime": core.agents.runtime_of(&a.key).key(),
         "installed": installed.contains(&a.key),
-        "install": (!a.install.is_empty()).then(|| a.install.join(" ")),
+        "install": a.install,
         // Where it can take more than one account: its accounts besides its own, and what signs in.
         "accounts": a.accounts.and_then(|_| loom_contract::Agent::from_key(&a.key)).map(|agent| {
             core.data().accounts().into_iter().filter(|account| account.agent == agent)

@@ -41,8 +41,6 @@ export interface AgentChatOptions {
   /** The tab's group: its root agent tab (the tab itself, or a worker's parent). */
   group: () => string;
   anchor: () => HTMLElement;
-  /** Runs a command in a terminal tab: an agent adapter's install, or an account's login in a shell pointed at it. */
-  onTerminal?: (command: string, account?: string) => void;
   openProject?: (path: string, name: string) => void;
 }
 
@@ -106,6 +104,7 @@ export function useAgentChat(options: AgentChatOptions) {
   const roles = tabs.roles;
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
 
+  let openModels = () => {};
   const [focusSeq, setFocusSeq] = createSignal(0);
   const [draftEvent, setDraftEvent] = createSignal<DraftEvent | null>(null);
   const [chatScrollSeq, setChatScrollSeq] = createSignal(0);
@@ -393,7 +392,9 @@ export function useAgentChat(options: AgentChatOptions) {
 
     start,
     reconnect,
-    runInTerminal: (command: string, account?: string) => options.onTerminal?.(command, account),
+    /** Opens the session's model dialog, which the composer holds. */
+    openModels: () => openModels(),
+    bindModels: (open: () => void) => { openModels = open; },
     submit,
     cancel,
     answer,

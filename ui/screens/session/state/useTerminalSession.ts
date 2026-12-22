@@ -36,7 +36,8 @@ export interface TerminalSessionOptions {
   command?: () => string | null;
   /** The key of the account whose agent CLI the shell starts signed in to (an account's login). */
   account?: () => string | null;
-  onCommandSent?: () => void;
+  /** The command is done: the shell shows its prompt again, or has ended. */
+  onCommandDone?: () => void;
 }
 
 /** A terminal tab's shell: its screen, read by revision deltas, and what is typed into it. */
@@ -67,7 +68,8 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   let listening = false;
   let woken = false;
   let revision = 0;
-  let commandSent = false;
+  /** The tab's first command: typed, running in the shell, done. */
+  let command: "typed" | "running" | "done" | undefined;
 
   function wake(now = false) {
     if (now) hiddenRead = 0;
@@ -161,15 +163,17 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     return options.anchor().contains(sel.anchorNode) && !el?.closest("textarea, input");
   }
 
-  /** Types the tab's first command once the shell shows its prompt. */
-  function runCommand(frame: Frame) {
-    const command = options.command?.();
-    if (commandSent || !command || !frame.shell_prompt) return;
-    commandSent = true;
-    void write({ Submit: command }).then(ok => {
-      if (ok) options.onCommandSent?.();
-      else commandSent = false;
-    });
+  /** Types the tab's first command once the shell shows its prompt, and tells when it is done: the
+   * prompt is back, or the shell ended. `ran`: the command was running before `frame` was read. */
+  function runCommand(frame: Frame | undefined, ran: boolean) {
+    const text = options.command?.();
+    if (ran && (frame?.shell_prompt || frame?.ended)) {
+      command = "done";
+      options.onCommandDone?.();
+    } else if (!command && text && frame?.shell_prompt) {
+      command = "typed";
+      void write({ Submit: text }).then(ok => { command = ok ? "running" : undefined; });
+    }
   }
 
   async function poll() {
@@ -181,7 +185,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       if ((shown || performance.now() - hiddenRead >= HIDDEN_READ_MS) && (!isSelectingOutput() || !revision)) {
         if (!shown) hiddenRead = performance.now();
         const base = terminalFrame();
-        const asked = revision;
+        const asked = revision, ran = command === "running";
         const update = await readFrame(options.tab(), asked);
         if (disposed) return;
         if (update && asked === revision) {
@@ -189,16 +193,16 @@ export function useTerminalSession(options: TerminalSessionOptions) {
           if (update.prefix) next.rows = base!.rows.slice(0, update.prefix).concat(next.rows);
           revision = update.revision;
           setTerminalFrame(() => next);
-          runCommand(next);
+          runCommand(next, ran);
           if (next.ended) {
             setLive(() => false);
             postNotice(sessionNotices.terminalShellEnded(options.tab(), () => void connect()));
             return;
           }
-        }
-        // Caught up (a shown tab whose read brought nothing new, a hidden tab after any read) with nothing
-        // to type: rest until the shell prints again; `terminal-wake`, input and showing the tab read on.
-        if (listening && (!shown || !update) && (commandSent || !options.command?.())) {
+        } else if (!update) runCommand(base, ran);
+        // Caught up (a shown tab whose read brought nothing new, a hidden tab after any read) with no command
+        // to type or just typed: rest until the shell prints again; `terminal-wake`, input and showing the tab read on.
+        if (listening && (!shown || !update) && (ran || !options.command?.())) {
           woken = false;
           if (await rest(options.tab(), revision).catch(() => false)) {
             if (disposed) return;
