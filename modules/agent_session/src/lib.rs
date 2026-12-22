@@ -84,6 +84,8 @@ pub struct ModelKey {
     pub offered: bool,
 }
 
+/// How long an agent has to say whether it takes a typed-in model: it may ask its service first.
+const TRY_WITHIN: Duration = Duration::from_secs(40);
 /// The option category of an agent's permission mode (ACP session config `mode`).
 const MODE: &str = "mode";
 /// How often the turn in progress is saved while it grows.
@@ -308,13 +310,29 @@ impl Cache {
         }
     }
 
-    fn note(&self, agent: &str, options: &[OptionInfo]) {
+    /// Keeps what `agent` lists in a session of its own: nothing the user set is in it.
+    fn list(&self, agent: &str, options: Vec<OptionInfo>) {
         let mut saved = lock(&self.saved);
-        if saved.options.get(agent).is_some_and(|known| known == options) {
+        if saved.options.get(agent).is_some_and(|known| *known == options) {
             return;
         }
-        saved.options.insert(agent.to_owned(), options.to_vec());
+        saved.options.insert(agent.to_owned(), options);
         self.write(&saved);
+    }
+
+    /// Keeps what a session of `agent` reports. An agent may list the model it runs for as long as it
+    /// runs it: a value it is on that its own list does not have stays out of the list.
+    fn note(&self, agent: &str, options: &[OptionInfo]) {
+        let known = self.of(agent);
+        self.list(agent, options.iter().map(|option| {
+            let mut option = option.clone();
+            if let (OptionValue::Choice(on), Some(own)) = (&option.current, known.iter().find(|o| o.id == option.id))
+                && !own.choices.is_empty() && !own.choices.iter().any(|c| c.value == *on)
+            {
+                option.choices.retain(|c| c.value != *on);
+            }
+            option
+        }).collect());
     }
 
     /// Whether `agent` lists `value` for option `id`, as last reported.
@@ -356,15 +374,17 @@ impl Cache {
         lock(&self.saved).options.get(agent).cloned().unwrap_or_default()
     }
 
-    /// `options` with the agent's typed-in values added to their option's choices.
+    /// `options` with the agent's typed-in values among their option's choices, marked as typed in
+    /// also where the agent lists one itself while it runs it.
     fn with_custom(&self, agent: &str, options: &[OptionInfo]) -> Vec<OptionInfo> {
         let saved = lock(&self.saved);
         let custom = saved.custom.get(agent);
         options.iter().map(|option| {
             let mut option = option.clone();
             for value in custom.and_then(|c| c.get(&option.id)).into_iter().flatten() {
-                if !option.choices.iter().any(|c| &c.value == value) {
-                    option.choices.push(ChoiceInfo { value: value.clone(), name: value.clone(), description: None, custom: true });
+                match option.choices.iter_mut().find(|c| &c.value == value) {
+                    Some(listed) => listed.custom = true,
+                    None => option.choices.push(ChoiceInfo { value: value.clone(), name: value.clone(), description: None, custom: true }),
                 }
             }
             option
@@ -502,17 +522,23 @@ where
         agents
     }
 
+    /// Whether the model picker shows `agent`: as the user has it, else as its adapter does.
+    pub fn shown(&self, agent: &str) -> bool {
+        loom_policy::store().shown(agent).unwrap_or_else(|| self.runtime.shown(agent))
+    }
+
     /// The runtimes this computer can start agents in, in the contract's order.
     pub fn runtimes(&self) -> Vec<Runtime> {
         Runtime::ALL.into_iter().filter(|r| self.runtime.offers(*r)).collect()
     }
 
-    /// Calls `changed` each time the settings move an agent to another runtime: which agents count
-    /// as installed changes with it.
-    pub fn watch_runtimes(&self, changed: impl Fn() + Send + Sync + 'static) {
+    /// Calls `changed` each time the settings move an agent to another runtime (which agents count as
+    /// installed changes with it) or show or hide one.
+    pub fn watch_agents(&self, changed: impl Fn() + Send + Sync + 'static) {
         let seen = Mutex::new(None);
         loom_policy::store().subscribe(move |_| {
-            let now = loom_policy::store().view().values.get(loom_policy::AGENTS_RUNTIME).cloned();
+            let values = loom_policy::store().view().values;
+            let now = [loom_policy::AGENTS_RUNTIME, loom_policy::AGENTS_SHOWN].map(|key| values.get(key).cloned());
             let before = lock(&seen).replace(now.clone());
             if before.is_some_and(|before| before != now) {
                 changed();
@@ -562,6 +588,11 @@ where
     /// Stops offering a value the user typed in for an agent's option.
     pub fn forget_choice(&self, agent: &str, id: &str, value: &str) {
         self.cache.forget(agent, id, value);
+        self.republish(agent);
+    }
+
+    /// `agent`'s typed-in values changed: its sessions show them in their own lists.
+    fn republish(&self, agent: &str) {
         let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
         for shared in tabs {
             if shared.lock().meta.agent == agent {
@@ -575,9 +606,44 @@ where
         probe_one(self.runtime.clone(), self.cache.clone(), agent.to_owned(), directory.to_path_buf()).await
     }
 
-    /// Probes every installed agent concurrently to refresh their cached options; true when any changed.
+    /// Asks `agent` for a model by an ID the user typed, as typed, in a session made for the question
+    /// alone. Resolves to the model the agent says it is on: offered from then on when it does not
+    /// list it, along with the settings it has there. What it refuses is not kept.
+    pub async fn try_model(&self, agent: &str, model: &str, directory: &Path) -> Result<String, Problem> {
+        let account = loom_policy::store().account(agent);
+        let home = account_home(&self.root, agent, account).map_err(|code| AgentError::Failed(code.into()))?;
+        let seen = Seen::default();
+        let ask = async {
+            let (handle, caps) = self.runtime.connect(agent, runtime_of(agent), None, home.as_deref(), seen.clone()).await?;
+            let session = handle.new_session(directory).await?;
+            let own = seen.options();
+            let id = own.iter().find(|o| is_option(o, MODEL)).map(|o| o.id.clone())
+                .ok_or_else(|| AgentError::Refused("this agent takes no model".into()))?;
+            self.cache.list(agent, own);
+            let answer = handle.set_option(&id, ConfigValue::Choice(model)).await;
+            if caps.delete_session {
+                let _ = handle.delete_session(&session).await;
+            }
+            answer.map(|()| id)
+        };
+        let id = tokio::time::timeout(TRY_WITHIN, ask).await.map_err(|_| AgentError::Failed("no answer".into()))??;
+        let options = seen.options();
+        let on = match options.iter().find(|o| o.id == id).map(|o| &o.current) {
+            Some(OptionValue::Choice(on)) => on.clone(),
+            _ => model.to_owned(),
+        };
+        if !self.cache.lists(agent, &id, &on) {
+            self.cache.remember(agent, &id, &on);
+        }
+        self.cache.note(agent, &options);
+        self.republish(agent);
+        Ok(on)
+    }
+
+    /// Probes every installed agent the model picker shows, concurrently, to refresh their cached
+    /// options; true when any changed.
     pub async fn probe_installed(&self, directory: &Path) -> bool {
-        let agents = self.installed();
+        let agents: Vec<_> = self.installed().into_iter().filter(|key| self.shown(key)).collect();
         let tasks: Vec<_> = agents.iter().map(|key| {
             self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), key.clone(), directory.to_path_buf()))
         }).collect();
@@ -764,15 +830,11 @@ where
         }
     }
 
-    /// Changes a setting of the running session. The agent's refusal comes back as it said it; a
-    /// typed-in value it takes is offered again from then on.
+    /// Changes a setting of the running session. The agent's refusal comes back as it said it.
     pub async fn set_option(&self, tab: &str, id: &str, value: OptionValue) -> Result<(), Problem> {
         let shared = self.get(tab).ok_or(AgentError::Ended)?;
-        let (handle, agent) = {
-            let inner = shared.lock();
-            (inner.handle.clone().ok_or(AgentError::Ended)?, inner.meta.agent.clone())
-        };
-        apply(&*handle, &self.cache, &agent, id, &value).await?;
+        let handle = shared.lock().handle.clone().ok_or(AgentError::Ended)?;
+        handle.set_option(id, value.view()).await?;
         shared.lock().remember_setting(id, value);
         shared.changed();
         Ok(())
@@ -1785,39 +1847,32 @@ impl<H: Send + Sync + 'static> AgentSink for Sink<H> {
     }
 }
 
-/// Sets option `id` of `agent`'s session. A typed-in value it takes is offered again from then on:
-/// one it did not list before, as an agent may list the model it runs for as long as it runs it.
-async fn apply<H>(handle: &H, cache: &Cache, agent: &str, id: &str, value: &OptionValue) -> Result<(), Problem>
-where
-    H: AgentHandle<Text = String, Directory = Path>,
-{
-    let typed = match value {
-        OptionValue::Choice(choice) if !cache.lists(agent, id, choice) => Some(choice),
-        _ => None,
-    };
-    handle.set_option(id, value.view()).await?;
-    if let Some(choice) = typed {
-        cache.remember(agent, id, choice);
+/// The settings an agent last reported on a connection made only to ask for them.
+#[derive(Clone, Default)]
+struct Seen(Arc<Mutex<Vec<OptionInfo>>>);
+
+impl Seen {
+    fn options(&self) -> Vec<OptionInfo> {
+        lock(&self.0).clone()
     }
-    Ok(())
+}
+
+impl AgentSink for Seen {
+    fn update(&self, update: AgentUpdate<'_>) {
+        if let AgentUpdate::Options(options) = update {
+            *lock(&self.0) = options.iter().map(OptionInfo::from).collect();
+        }
+    }
 }
 
 async fn probe_one<R>(runtime: Arc<R>, cache: Arc<Cache>, agent: String, directory: PathBuf) -> bool
 where
     R: AgentRuntime<Text = String, Directory = Path>,
 {
-    struct Capture(Arc<Mutex<Option<Vec<OptionInfo>>>>);
-    impl AgentSink for Capture {
-        fn update(&self, update: AgentUpdate<'_>) {
-            if let AgentUpdate::Options(options) = update {
-                *lock(&self.0) = Some(options.iter().map(OptionInfo::from).collect());
-            }
-        }
-    }
-    let collected = Arc::new(Mutex::new(None));
+    let seen = Seen::default();
     let Ok(Ok((handle, caps))) = tokio::time::timeout(
         Duration::from_secs(12),
-        runtime.connect(&agent, runtime_of(&agent), None, None, Capture(collected.clone())),
+        runtime.connect(&agent, runtime_of(&agent), None, None, seen.clone()),
     ).await else {
         return false;
     };
@@ -1829,11 +1884,12 @@ where
         let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
     }
     drop(handle);
-    if let Some(options) = lock(&collected).take().filter(|o| !o.is_empty()) {
-        cache.note(&agent, &options);
-        return true;
+    let options = seen.options();
+    if options.is_empty() {
+        return false;
     }
-    false
+    cache.list(&agent, options);
+    true
 }
 
 /// Where a relayed session goes on (`agents.relaySession`).
@@ -2014,7 +2070,7 @@ where
         let id = shared.with(generation, |i| {
             i.options.iter().find(|o| o.id == setting.option || o.category.as_deref() == Some(setting.option.as_str())).map(|o| o.id.clone())
         }).flatten().unwrap_or(setting.option);
-        match apply(&*handle, &shared.ties.cache, &agent, &id, &setting.value).await {
+        match handle.set_option(&id, setting.value.view()).await {
             Ok(()) => shared.with(generation, |i| i.remember_setting(&id, setting.value)),
             Err(error) => shared.with(generation, |i| i.error = Some(error)),
         };

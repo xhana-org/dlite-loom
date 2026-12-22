@@ -7,7 +7,7 @@ use loom_contract::{Agent, Runtime};
 use std::path::{Path, PathBuf};
 
 /// An agent: its key, its product name, the command line that starts its ACP adapter, the
-/// command line that installs the adapter (empty when it comes with the agent itself), and where
+/// command line that installs the adapter (empty when the app has none to give), and where
 /// the agent keeps its command rules (None: the app adds none there).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Adapter {
@@ -20,6 +20,11 @@ pub struct Adapter {
     /// folder it keeps its sign-in in, and the command line that signs in there. None: it has its
     /// own sign-in only.
     pub accounts: Option<&'static Accounts>,
+    /// What its own model IDs start with (`claude-`): a model ID typed with no agent picked is asked
+    /// of this one. None: they have no start of their own.
+    pub models: Option<&'static str>,
+    /// Whether the model picker shows it before the user turns it on or off.
+    pub shown: bool,
 }
 
 /// How an agent takes more than one account.
@@ -62,24 +67,39 @@ impl Adapter {
     }
 }
 
-/// The agents that come with the app: Antigravity speaks ACP itself; Claude Code and Codex
-/// through their official adapters from npm.
+/// The agents the app knows. Shown from the start: Antigravity, which speaks ACP itself, and Claude
+/// Code and Codex through their official adapters from npm. The rest speak ACP themselves and wait
+/// to be turned on: each one's own documentation has the command and says its models come as
+/// session options, which is where the model picker reads them.
 pub fn builtin() -> Vec<Adapter> {
     let words = |line: &[&str]| line.iter().map(|s| (*s).to_owned()).collect();
-    let adapter = |agent: Agent, command: &[&str], install: &[&str], rules: Option<&'static CommandRules>, accounts: Option<&'static Accounts>| Adapter {
-        key: agent.key().to_owned(),
-        name: agent.name().to_owned(),
+    let adapter = |key: &str, name: &str, models: Option<&'static str>, command: &[&str], install: &[&str]| Adapter {
+        key: key.to_owned(),
+        name: name.to_owned(),
         command: words(command),
         install: words(install),
-        rules,
-        accounts,
+        rules: None,
+        accounts: None,
+        models,
+        shown: false,
     };
+    let first = |agent: Agent, models: &'static str, command: &[&str], install: &[&str]| Adapter { shown: true, ..adapter(agent.key(), agent.name(), Some(models), command, install) };
     vec![
         // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It
         // keeps one sign-in for the whole computer, in the system key store.
-        adapter(Agent::Antigravity, &["agy", "acp"], &[], Some(&rules::ANTIGRAVITY), None),
-        adapter(Agent::Claude, &["claude-agent-acp"], &["npm", "install", "-g", "@agentclientprotocol/claude-agent-acp"], None, Some(&CLAUDE_ACCOUNTS)),
-        adapter(Agent::Codex, &["codex-acp"], &["npm", "install", "-g", "@agentclientprotocol/codex-acp"], None, Some(&CODEX_ACCOUNTS)),
+        Adapter { rules: Some(&rules::ANTIGRAVITY), ..first(Agent::Antigravity, "gemini-", &["agy", "acp"], &[]) },
+        Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first(Agent::Claude, "claude-", &["claude-agent-acp"], &["npm", "install", "-g", "@agentclientprotocol/claude-agent-acp"]) },
+        Adapter { accounts: Some(&CODEX_ACCOUNTS), ..first(Agent::Codex, "gpt-", &["codex-acp"], &["npm", "install", "-g", "@agentclientprotocol/codex-acp"]) },
+        // https://opencode.ai/docs/cli/acp/
+        adapter("opencode", "OpenCode", None, &["opencode", "acp"], &["npm", "install", "-g", "@opencode/cli"]),
+        // https://docs.grok.com/build/cli/headless-scripting#acp
+        adapter("grok", "Grok Build", Some("grok-"), &["grok", "agent", "stdio"], &[]),
+        // https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html
+        adapter("kimi", "Kimi Code", None, &["kimi", "acp"], &["npm", "install", "-g", "@moonshot-ai/kimi-code"]),
+        // https://kiro.dev/docs/cli/acp/
+        adapter("kiro", "Kiro CLI", None, &["kiro-cli", "acp"], &[]),
+        // https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides
+        adapter("vibe", "Mistral Vibe", None, &["vibe-acp"], &[]),
     ]
 }
 

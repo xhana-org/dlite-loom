@@ -97,9 +97,10 @@ export type Reading = {
 };
 
 /** An agent the app starts. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
- * `custom`: typed in by the user (an ACP adapter program). `accounts`: its accounts besides its own, null when it
+ * `custom`: typed in by the user (an ACP adapter's command line). `shown`: whether the model picker shows it.
+ * `models`: what its own model IDs start with (`claude-`), null when they have no start of their own. `accounts`: its accounts besides its own, null when it
  * can have only its own; `login`: what signs in to one, typed in a terminal pointed at it. */
-export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean; xhana_rule:XhanaRule|null;
+export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean; shown:boolean; models:string|null; xhana_rule:XhanaRule|null;
   accounts:Account[]|null; login:string|null };
 /** One of an agent's accounts besides its own: its key (`claude:1`) and number. */
 export type Account = { key:string; n:number };
@@ -124,8 +125,12 @@ export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-re
 /** On the user's yes: adds the rule that lets `xhana` run without asking to the agent's rules file. */
 export const allowXhana = (agent:string) => call<Registry>("agent_allow_xhana",{agent});
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
-/** A provider typed in: an ACP adapter program, started by its name. */
-export const addAgent = (agent:string) => call<Registry>("agent_add",{agent});
+/** A provider typed in: the command line that starts an ACP adapter, named by its program. */
+export const addAgent = (command:string) => call<Registry>("agent_add",{command});
+export const removeAgent = (agent:string) => call<Registry>("agent_remove",{agent});
+/** Asks `agent` for a model by its ID as typed. Resolves to the model it says it is on, offered from then on;
+ * rejects with the agent's refusal (an `AgentProblem`), and nothing is kept. */
+export const tryModel = (agent:string, model:string) => call<string>("agent_try_model",{agent,model});
 /** One more account of `agent`, a folder of its own still to sign in to. */
 export const addAccount = (agent:string) => call<Account>("account_add",{agent});
 /** Removes an account and the sign-in kept for it. Refused with `IN_USE` while a session is on it. */

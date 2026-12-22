@@ -272,7 +272,7 @@ async fn an_agent_that_exits_fails_the_connect() {
 }
 
 fn adapter(key: &str, command: &[&str]) -> Adapter {
-    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new(), rules: None, accounts: None }
+    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new(), rules: None, accounts: None, models: None, shown: true }
 }
 
 #[test]
@@ -281,8 +281,10 @@ fn custom_adapters_replace_builtins_by_key() {
     assert_eq!(runtime.adapters().len(), builtin().len());
     assert_eq!(runtime.adapters().iter().find(|a| a.key == "claude").unwrap().command[0], "npx");
     assert!(!adapter("ghost", &["no-such-adapter-dlite"]).installed(Runtime::Native));
-    // npm-installed adapters say how to install them; Antigravity comes with its own.
-    assert!(builtin().iter().all(|a| a.install.is_empty() == (a.key == "antigravity")));
+    // Only the three first agents show before the user turns one on.
+    let shown: Vec<_> = builtin().into_iter().filter(|a| a.shown).map(|a| a.key).collect();
+    assert_eq!(shown, ["antigravity", "claude", "codex"]);
+    assert!(runtime.shown("codex") && !runtime.shown("opencode") && !runtime.shown("unknown"));
 }
 
 #[test]
@@ -335,7 +337,7 @@ fn live_find_resolves_npm_launchers() {
 #[test]
 fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     let exe = std::env::current_exe().unwrap();
-    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None, accounts: None }]);
+    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None, accounts: None, models: None, shown: true }]);
     let bin = exe.parent().unwrap().to_path_buf();
     let shims = std::env::temp_dir().join(format!("loom-shims-{}", std::process::id()));
     // Before the host is up, nothing is handed out.
@@ -355,7 +357,7 @@ fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
 
 #[test]
 fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
-    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: vec![], rules: None, accounts: None };
+    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: vec![], rules: None, accounts: None, models: None, shown: true };
     assert_eq!(codex.line(Runtime::Wsl), ["wsl.exe", "--", "codex-acp"]);
     assert_eq!(codex.line(Runtime::Native), ["codex-acp"]);
     // Only Windows starts WSL: elsewhere the adapter counts as not installed there.
@@ -407,7 +409,7 @@ fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
     assert_eq!(builtin().into_iter().find(|a| a.key == "antigravity").unwrap().login(Runtime::Native), None);
     // An agent with no accounts asked to start on one is not started on its own sign-in instead.
     let exe = std::env::current_exe().unwrap();
-    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None, accounts: None }]);
+    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None, accounts: None, models: None, shown: true }]);
     assert!(matches!(probe.agent_as("probe", Runtime::Native, None, Some(&home)), Err(AgentError::Missing)));
 }
 

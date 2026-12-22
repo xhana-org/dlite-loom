@@ -1,26 +1,33 @@
 import Check from "@lucide/solid/icons/check";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
+import Settings from "@lucide/solid/icons/settings";
 import X from "@lucide/solid/icons/x";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { ProviderIcon } from "./ProviderIcon";
-import { addProvider, modelKey, optionOf, pickedOf, plainWord, readModelKeys, type Picked } from "../state/agentRegistry";
+import { addProvider, agentShown, askModel, forget, modelKey, modelShown, optionOf, pickedOf, plainCommand, plainWord, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
 import * as css from "./ModelPicker.css";
 
 const problems:Record<string,string>={
-  word:"공백 없이 영문, 숫자, . _ - : / [ ] 로 128자 이내 (첫 글자 - 불가)",
-  choice:"이 이름은 쓸 수 없습니다.",
-  busy:"목록이 가득 찼습니다.",
+  word:"영문, 숫자, . _ - : / [ ] 로 낱말마다 128자 이내 (첫 글자 - 불가)",
+  choice:"앱에 이미 있는 프로바이더입니다. 위에서 켜 주세요.",
+  provider:"프로바이더를 고르세요.",
+  effort:"목록에 있는 effort를 고르세요.",
+  missing:"이 프로바이더는 설치되어 있지 않습니다.",
 };
+/** Why a step failed: a code of ours, or what the agent said (an `AgentProblem`). */
+function reason(e:unknown){
+  const said=typeof e==="object"&&e?Object.values(e).find(v=>typeof v==="string"):e;
+  return problems[String(said)]??(typeof said==="string"&&said?said:"하지 못했습니다. 잠시 뒤 다시 해 주세요.");
+}
 
 /** A value as its option names it. */
 export function choiceName(option:ConfigOption|undefined, value:string){
   return option?.choices?.find(c=>c.value===value)?.name??value;
 }
 
-/** A row's name, with its memo when it is marked and a checkbox in check mode. */
 /** A row's text; its box shows only on a row that is a checkbox. */
 function Leaf(props:{name:string; memo:string|undefined}){
   return <>
@@ -30,13 +37,21 @@ function Leaf(props:{name:string; memo:string|undefined}){
   </>;
 }
 
-/** What the input line takes: a name for one pane, left to right. */
-type Step="provider"|"model"|"effort";
-const inputLabel:Record<Step,string>={provider:"프로바이더 입력",model:"모델 입력 (목록에 없으면 전체 ID)",effort:"effort 입력"};
+/** A row's switch in settings mode: whether the picker shows it. */
+function Shown(props:{name:string; on:boolean; disabled:boolean; set:(on:boolean)=>void}){
+  return <button class={css.toggle} type="button" role="switch" aria-checked={props.on?"true":"false"} aria-label={props.name+" 보이기"}
+    disabled={props.disabled} onClick={()=>props.set(!props.on)}><span aria-hidden="true"/></button>;
+}
+
+/** What the input line takes: a name for one pane, left to right, or what to add in settings mode. */
+type Step="provider"|"model"|"effort"|"settings";
+const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모델 ID 입력",model:"모델 입력 (목록에 없으면 전체 ID)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
 
 /** The model for a session, as three panes that slide two at a time: providers and models
  * first; a model slides them over to models and efforts. Lists are each agent's own settings; one
- * input under the panes takes the step at hand, a name none of them lists as it is typed. Opens
+ * input under the panes takes a row's name, or a model ID no row has: the agent it goes to is asked
+ * for it as typed, and it is listed once taken. The gear turns the panes into settings: every
+ * provider and model with a switch for whether the picker shows it, and what the user added can go. Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it opens on models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model of an agent that has no effort. `marks` points out leaves by key,
@@ -55,33 +70,37 @@ export function ModelPicker(props:{
   marks?:ReadonlyMap<string,string>;
   /** Checks or unchecks a leaf by its key in place of picking it. */
   toggle?:(key:string)=>void;
-  remove:(agent:string, category:string, value:string)=>void;
-  /** Re-probes ACP adapters for model/effort options (manual reset button). */
+  /** Re-probes ACP adapters for model/effort options (settings mode's button, and a provider turned on). */
   refresh?:(agent?:string)=>Promise<void>;
   /** What goes under the panes; `close` closes the picker. */
   footer?:(close:()=>void)=>JSX.Element;
 }){
   let dialog!:HTMLDialogElement;
-  const tree=createMemo(()=>props.provider?props.agents.filter(a=>a.key===props.provider):props.agents);
   const [step,setStep]=createSignal<Step>("model");
-  /** 0: providers | models · 1: models | efforts. */
-  const stage=()=>props.provider||step()==="effort"?1:0;
+  const settings=()=>step()==="settings";
+  /** Two panes: providers | models, models | efforts, or providers | models as settings. */
+  const stage=()=>settings()?"settings":props.provider||step()==="effort"?"efforts":"models";
   const [provider,setProvider]=createSignal<string>();
+  /** The provider was picked by hand since the picker opened: a model typed in goes to it. */
+  const [chosen,setChosen]=createSignal(false);
+  /** What waits on an agent's answer: the model asked for. */
+  const [asking,setAsking]=createSignal("");
+  const disabled=()=>props.disabled||!!asking();
   const [family,setFamily]=createSignal<string>();
   const [typed,setTyped]=createSignal("");
   const [problem,setProblem]=createSignal("");
   const [refreshing,setRefreshing]=createSignal(false);
-  async function runRefresh(){
+  async function runRefresh(agent=props.provider){
     if(!props.refresh||refreshing())return;
     setRefreshing(()=>true);
-    try{await props.refresh(props.provider||undefined)}
+    try{await props.refresh(agent||undefined)}
     finally{setRefreshing(()=>false)}
   }
   const modelOption=()=>optionOf(props.options(provider()??""),"model");
   const effortOption=()=>optionOf(props.options(provider()??""),"thought_level");
   /** A list's choices, with values picked, marked or typed in that it does not list yet. */
-  const listed=(option:ConfigOption|undefined, extras:(string|undefined)[]):Choice[]=>{
-    const choices=[...option?.choices??[]];
+  const listed=(option:ConfigOption|undefined, extras:(string|undefined)[], keep:(c:Choice)=>boolean=()=>true):Choice[]=>{
+    const choices=(option?.choices??[]).filter(c=>keep(c)||extras.includes(c.value));
     for(const extra of extras)
       if(extra&&!choices.some(c=>c.value.toLowerCase()===extra.toLowerCase()))choices.push({value:extra,name:extra,custom:true});
     return choices;
@@ -89,8 +108,12 @@ export function ModelPicker(props:{
   /** The marked leaves as their parts. */
   const read=readModelKeys(()=>[...props.marks?.keys()??[]]);
   const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>pickedOf(read().get(key))??[]));
-  const families=createMemo(()=>listed(modelOption(),[family()||(props.picked.agent===provider()?props.picked.model:undefined),
-    ...marked().filter(p=>p.agent===provider()).map(p=>p.model)]));
+  /** The providers here: all of them in settings mode, else those shown and those in use. */
+  const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider
+    :settings()||agentShown(a)||[props.picked.agent,...marked().map(p=>p.agent)].includes(a.key)));
+  const families=createMemo(()=>settings()?modelOption()?.choices??[]
+    :listed(modelOption(),[family()||(props.picked.agent===provider()?props.picked.model:undefined),
+      ...marked().filter(p=>p.agent===provider()).map(p=>p.model)],c=>modelShown(provider()??"",c.value)));
   const efforts=createMemo(()=>listed(effortOption(),[props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined,
     ...marked().filter(p=>p.agent===provider()&&p.model===family()).map(p=>p.effort)]));
   /** A model is a leaf itself when its agent has no effort. */
@@ -117,7 +140,11 @@ export function ModelPicker(props:{
   function openProvider(key:string){
     setProvider(()=>key);
     setFamily(()=>undefined);
-    go("model");
+    go(settings()?"settings":"model");
+  }
+  function pickProvider(key:string){
+    setChosen(()=>true);
+    openProvider(key);
   }
   /** A row pressed. With `toggle` a leaf is checked or unchecked and nothing closes; otherwise a
    * model opens its efforts, and an effort is the one place a choice applies: picking it closes the picker. */
@@ -133,48 +160,83 @@ export function ModelPicker(props:{
     if(refusal)setProblem(()=>refusal);
     else dialog.close();
   }
-  /** Each step's rows, and what taking one of them, or a name that is none of them, does. */
-  const steps:Record<Step,{rows:()=>{value:string; name:string}[]; take:(value:string)=>Promise<void>}>={
-    provider:{rows:()=>tree().map(a=>({value:a.key,name:a.name})),take:async key=>{
-      if(!tree().some(a=>a.key===key))await addProvider(key);
-      openProvider(key);
-    }},
+  /** The provider a typed-in model is asked of: the one fixed or picked by hand, else the one whose
+   * model IDs start that way, else the one the picker is on. */
+  const askedOf=(id:string)=>props.provider||chosen()?provider():tree().find(a=>a.models&&id.startsWith(a.models))?.key??provider();
+  /** Asks the provider for a typed-in model and goes on with the one it takes. */
+  async function ask(id:string){
+    const agent=askedOf(id), opened=opening;
+    if(!agent)throw "provider";
+    setAsking(()=>id);
+    try{
+      const model=await askModel(agent,id);
+      if(opened!==opening||!dialog.open)return;
+      if(agent!==provider()){openProvider(agent);flush()}
+      if(settings())setTyped(()=>"");
+      else await press(model);
+    }finally{setAsking(()=>"")}
+  }
+  async function add(command:string){
+    const added=await addProvider(command);
+    openProvider(added.key);
+    if(added.installed)await runRefresh(added.key);
+  }
+  /** Each step's rows by name, and what taking one does. */
+  const steps:Record<Step,{rows:()=>{value:string; name:string}[]; take:(value:string)=>unknown}>={
+    provider:{rows:()=>tree().map(a=>({value:a.key,name:a.name})),take:pickProvider},
     model:{rows:families,take:model=>press(model)},
-    effort:{rows:efforts,take:async effort=>{
-      const model=family();
-      if(model!==undefined)await press(model,effort);
-    }},
+    effort:{rows:efforts,take:effort=>family()===undefined?undefined:press(family()!,effort)},
+    settings:{rows:()=>[],take:()=>{}},
   };
   /** The row a typed name stands for, by its value or its name in any case. */
   const rowOf=(text:string)=>{
     const lower=text.toLowerCase(), rows=steps[step()].rows();
     return rows.find(r=>r.value.toLowerCase()===lower)??rows.find(r=>r.name.toLowerCase()===lower);
   };
-  /** What Enter does when no row says it: a name taken as it is typed, or a model run at the agent's own effort. */
-  const offer=()=>{
+  const label=()=>settings()&&!props.provider?"추가할 모델 ID나 프로바이더 명령 입력":inputLabel[step()];
+  /** What typed text no row has can become, each as a row over the input; Enter takes the first. */
+  const offers=():{label:string; take:()=>unknown}[]=>{
     const text=typed().trim();
-    if(text)return rowOf(text)||!plainWord(text)?undefined:text+" 그대로 쓰기";
-    return step()==="effort"&&family()?"effort 없이 쓰기":undefined;
+    if(asking())return [{label:`${name(askedOf(asking())??"")}에 ${asking()} 물어보는 중`,take:()=>{}}];
+    if(!text)return step()==="effort"&&family()?[{label:"effort 없이 쓰기",take:()=>press(family()!,"")}]:[];
+    if(step()==="effort"||rowOf(text))return [];
+    const agent=askedOf(text);
+    return [
+      ...plainWord(text)&&agent?[{label:`${name(agent)}에서 ${text} ${settings()?"추가":"쓰기"}`,take:()=>ask(text)}]:[],
+      ...settings()&&!props.provider&&plainCommand(text)?[{label:`${text} 명령을 프로바이더로 추가`,take:()=>add(text)}]:[],
+    ];
   };
-  /** Takes what is typed: the row it names, else the text itself. */
-  async function commit(){
-    const text=typed().trim();
-    if(!text&&step()!=="effort")return;
-    const row=text?rowOf(text):undefined;
-    if(text&&!row&&!plainWord(text)){setProblem(()=>problems.word!);return}
+  /** Does one thing the user asked for here, and says why when it fails. */
+  async function run(act:()=>unknown){
     setProblem(()=>"");
-    try{
-      await steps[step()].take(row?.value??text);
-      setTyped(()=>"");
-    }catch(e){setProblem(()=>problems[String(e)]??(typeof e==="string"&&e?e:"추가하지 못했습니다."))}
+    try{await act()}catch(e){setProblem(()=>reason(e))}
   }
+  /** Takes what is typed: the row it names, else the first thing it can become. */
+  function commit(){
+    const text=typed().trim(), row=text?rowOf(text):undefined;
+    if(row){void run(()=>steps[step()].take(row.value));return}
+    const offer=offers()[0];
+    if(offer)void run(offer.take);
+    else if(text)setProblem(()=>problems[step()==="effort"?"effort":plainWord(text)?"provider":"word"]!);
+  }
+  /** Shows or hides a provider; one turned on is asked for its models. */
+  const showAgent=(agent:AgentInfo, on:boolean)=>run(async()=>{
+    await showKey(agent.key,on);
+    if(!on)return;
+    openProvider(agent.key);
+    if(agent.installed)await runRefresh(agent.key);
+  });
   function place(){
     const rect=props.anchor().getBoundingClientRect();
     dialog.style.setProperty(css.centerX,rect.left+rect.width/2+"px");
     dialog.style.setProperty(css.centerY,rect.top+rect.height/2+"px");
   }
+  /** Counts the times the picker opened: an answer that comes for an earlier one is let go. */
+  let opening=0;
   function show(){
-    const provider=props.provider??(props.picked.agent||tree()[0]?.key);
+    opening++;
+    setChosen(()=>false);
+    const provider=props.provider??(props.picked.agent||props.agents.find(agentShown)?.key);
     setProvider(()=>provider);
     setFamily(()=>props.picked.model||undefined);
     go(provider?"model":"provider");
@@ -195,6 +257,7 @@ export function ModelPicker(props:{
   return <dialog ref={dialog} class={css.sheet} aria-label={props.title??(props.provider?"실행 중인 모델":"새 세션 모델")}
     onClick={e=>{if(e.target===dialog)dialog.close()}}>
     <header class={css.bar}>
+      <Show when={!settings()} fallback={<strong class={css.crumbs}>모델 설정</strong>}>
       <nav class={css.crumbs} aria-label="선택 경로">
         <Show when={provider()} fallback={<strong>모델 선택</strong>}>{key=>
           <>
@@ -213,28 +276,41 @@ export function ModelPicker(props:{
           <span class={css.crumb}>{choiceName(effortOption(),props.picked.effort)}</span>
         </Show>
       </nav>
+      </Show>
       <div class={css.barActions}>
-        <Show when={props.refresh}>
+        <Show when={settings()&&props.refresh}>
           <button class={css.icon} type="button" aria-label="모델 목록 새로고침" data-tip="모델 목록 새로고침"
-            data-busy={refreshing()?"yes":undefined} disabled={props.disabled||refreshing()}
-            onClick={()=>void runRefresh()}><RotateCw aria-hidden="true"/></button>
+            data-busy={refreshing()?"yes":undefined} disabled={disabled()||refreshing()}
+            onClick={()=>void run(()=>runRefresh())}><RotateCw aria-hidden="true"/></button>
         </Show>
+        <button class={css.icon} type="button" aria-label="모델 설정" data-tip="모델 설정" aria-pressed={settings()?"true":"false"}
+          onClick={()=>go(settings()?provider()?"model":"provider":"settings")}><Settings aria-hidden="true"/></button>
         <button class={css.icon} type="button" aria-label="닫기" onClick={()=>dialog.close()}><X aria-hidden="true"/></button>
       </div>
     </header>
     <div class={css.viewport}>
       <div class={css.track} data-stage={stage()}>
-        <section class={css.pane} aria-label="프로바이더" inert={stage()!==0||!!props.provider}>
+        <section class={css.pane} aria-label="프로바이더" inert={stage()==="efforts"}>
           <ul class={css.list}>
             <For each={tree()} keyed={agent=>agent.key}>{agent=>
               <li class={css.item}>
-                <button class={css.row} disabled={props.disabled}
+                <button class={css.row} disabled={disabled()}
                   data-focused={provider()===agent().key?"yes":undefined}
-                  onClick={()=>openProvider(agent().key)}>
+                  data-off={settings()&&!agent().installed?"yes":undefined}
+                  onClick={()=>pickProvider(agent().key)}>
                   <ProviderIcon provider={agent().key} name={agent().name} class={css.providerIcon}/>
                   <span class={css.name}>{agent().name}</span>
-                  <ChevronRight class={css.chevron}/>
+                  <Show when={settings()} fallback={<ChevronRight class={css.chevron}/>}>
+                    <Show when={!agent().installed}><span class={css.memo}>설치 필요</span></Show>
+                  </Show>
                 </button>
+                <Show when={settings()}>
+                  <Show when={agent().custom}>
+                    <button class={css.icon} type="button" aria-label={agent().name+" 삭제"} disabled={disabled()}
+                      onClick={()=>void run(async()=>{const gone=agent().key;await removeProvider(gone);if(provider()===gone)setProvider(()=>undefined)})}><X aria-hidden="true"/></button>
+                  </Show>
+                  <Shown name={agent().name} on={agentShown(agent())} disabled={disabled()} set={on=>void showAgent(agent(),on)}/>
+                </Show>
               </li>}
             </For>
           </ul>
@@ -244,36 +320,37 @@ export function ModelPicker(props:{
             <ul class={css.list} data-enter>
               <For each={families()} keyed={c=>c.value}>{m=>
                 <li class={css.item}>
-                  <button class={css.row} disabled={props.disabled} data-tip={m().description}
-                    {...rowState(leafOf(m().value),family()===m().value)}
-                    data-marked={modelMarked(m().value)?"yes":undefined}
-                    onClick={()=>void press(m().value)}>
-                    <Leaf name={m().name} memo={modelIsLeaf()?memo(leaf(m().value)):undefined}/>
-                  </button>
-                  <Show when={m().custom&&modelOption()?.choices?.some(c=>c.value===m().value)}>
-                    <button class={css.icon} aria-label={m().name+" 빼기"} disabled={props.disabled}
-                      onClick={()=>props.remove(key,"model",m().value)}><X/></button>
+                  <Show when={settings()} fallback={
+                    <button class={css.row} disabled={disabled()} data-tip={m().description}
+                      {...rowState(leafOf(m().value),family()===m().value)}
+                      data-marked={modelMarked(m().value)?"yes":undefined}
+                      onClick={()=>void press(m().value)}>
+                      <Leaf name={m().name} memo={modelIsLeaf()?memo(leaf(m().value)):undefined}/>
+                    </button>}>
+                    <span class={css.row}><span class={css.name}>{m().name}</span></span>
+                    <Show when={m().custom}>
+                      <button class={css.icon} type="button" aria-label={m().name+" 삭제"} disabled={disabled()}
+                        onClick={()=>void run(()=>forget(key,modelOption()!.id,m().value))}><X aria-hidden="true"/></button>
+                    </Show>
+                    <Shown name={m().name} on={modelShown(key,m().value)} disabled={disabled()}
+                      set={on=>void run(()=>showKey(`${key}/${m().value}`,on))}/>
                   </Show>
                 </li>}
               </For>
             </ul>}
           </Show>
         </section>
-        <section class={css.pane} aria-label="Effort" inert={stage()!==1}>
-          <Show when={stage()===1&&family()} keyed fallback={<p class={css.note}>모델을 고르세요.</p>}>{_=>
+        <section class={css.pane} aria-label="Effort" inert={stage()!=="efforts"}>
+          <Show when={stage()==="efforts"&&family()} keyed fallback={<p class={css.note}>모델을 고르세요.</p>}>{_=>
             <ul class={css.list}>
               <For each={efforts()} keyed={c=>c.value}>{e=>
                 <li class={css.item}>
-                  <button class={css.row} disabled={props.disabled} data-tip={e().description}
+                  <button class={css.row} disabled={disabled()} data-tip={e().description}
                     {...rowState(leaf(family()!,e().value),isPicked(e().value))}
                     data-marked={memo(leaf(family()!,e().value))!==undefined?"yes":undefined}
                     onClick={()=>void press(family()!,e().value)}>
                     <Leaf name={e().name} memo={memo(leaf(family()!,e().value))}/>
                   </button>
-                  <Show when={e().custom&&effortOption()?.choices?.some(c=>c.value===e().value)}>
-                    <button class={css.icon} aria-label={e().name+" 빼기"} disabled={props.disabled}
-                      onClick={()=>props.remove(provider()!,"thought_level",e().value)}><X/></button>
-                  </Show>
                 </li>}
               </For>
             </ul>}
@@ -283,14 +360,14 @@ export function ModelPicker(props:{
     </div>
     <div class={css.entry}>
       <Show when={problem()}><span role="alert">{problem()}</span></Show>
-      <Show when={offer()}>{label=><button class={css.row} type="button" disabled={props.disabled} onClick={()=>void commit()}>
-        <span class={css.name}>{label()}</span></button>}</Show>
-      <input aria-label={inputLabel[step()]} placeholder={inputLabel[step()]} disabled={props.disabled} value={typed()}
+      <For each={offers()} keyed={o=>o.label}>{offer=><button class={css.row} type="button" disabled={disabled()} onClick={()=>void run(offer().take)}>
+        <span class={css.name}>{offer().label}</span></button>}</For>
+      <input aria-label={label()} placeholder={label()} disabled={disabled()} value={typed()}
         spellcheck={false} autocapitalize="none" autocomplete="off"
         onInput={e=>{const text=e.currentTarget.value;setTyped(()=>text);setProblem(()=>"")}}
         onKeyDown={e=>{
           if(e.isComposing)return;
-          if(e.key==="Enter"){e.preventDefault();e.stopPropagation();void commit()}
+          if(e.key==="Enter"){e.preventDefault();e.stopPropagation();commit()}
           if(e.key==="Escape"&&typed()){e.preventDefault();e.stopPropagation();setTyped(()=>"");setProblem(()=>"")}
         }}/>
     </div>

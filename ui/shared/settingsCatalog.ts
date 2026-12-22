@@ -53,6 +53,7 @@ export const SPECS = {
   "agents.runtime": { kind: "perAgent", label: "에이전트 실행 위치", hint: "에이전트 어댑터가 실행될 곳" },
   "agents.xhanaRule": { kind: "perAgent", label: "xhana 허용", hint: "에이전트 설정에 xhana 허용 규칙을 넣을지 물어본 답" },
   "agents.account": { kind: "perAgent", label: "에이전트 계정", hint: "새 세션이 로그인할 계정" },
+  "agents.shown": { kind: "perAgent", label: "모델 선택창 표시", hint: "모델 선택창에 보일 프로바이더와 모델. 선택창의 톱니에서 바꿔요" },
   "agents.relay": { kind: "toggle", label: "릴레이", hint: "사용량 한도에 걸린 세션을 다른 계정으로 넘겨 이어 가요. 꺼져 있으면 넘기지 않고, 에이전트의 xhana relay도 거절돼요" },
   "agents.relaySession": { kind: "choice", label: "릴레이 이어 가는 곳", choices: ["같은 창", "새 창"], hint: "지금 창에서 이어 갈지, 새 창을 열어 이어 갈지(지금 창은 멈춘 그대로 남아요). 좌석은 늘 같은 창", when: "agents.relay" },
   "agents.relayTurns": { kind: "count", label: "넘겨줄 턴 수", hint: "다른 계정의 새 세션이 받는 마지막 턴 수. 다 합쳐 넘겨줄 수 있는 줄 수를 넘으면 오래된 턴부터 빠져요", unit: "턴", when: "agents.relay" },

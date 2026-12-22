@@ -1,5 +1,6 @@
 import { createEffect, createSignal } from "solid-js";
-import { addAccount, addAgent, allowXhana, forgetChoice, loadRegistry, removeAccount, modelKeys, onRegistryChanged, refreshAgentOptions, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { addAccount, addAgent, allowXhana, forgetChoice, loadRegistry, removeAccount, removeAgent, modelKeys, onRegistryChanged, refreshAgentOptions, tryModel, type AgentInfo, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { changeSetting, setting } from "./settings";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
@@ -51,14 +52,44 @@ export async function removeAccountOf(account: string) {
   setRegistry(() => next);
 }
 
-/** A provider typed in by the user: an ACP adapter program. */
-export async function addProvider(agent: string) {
-  const next = await addAgent(agent);
+/** A provider typed in by the user: the command line that starts an ACP adapter. The host lists the newest last. */
+export async function addProvider(command: string) {
+  const next = await addAgent(command);
+  setRegistry(() => next);
+  return next.agents.at(-1)!;
+}
+
+/** Takes a typed-in provider off the list. */
+export async function removeProvider(agent: string) {
+  const next = await removeAgent(agent);
   setRegistry(() => next);
 }
 
+/** Asks `agent` for a model by its ID as typed; resolves to the model it is on, listed by then. */
+export async function askModel(agent: string, model: string) {
+  const on = await tryModel(agent, model);
+  await refreshRegistry();
+  return on;
+}
+
+/** Whether the model picker shows a key, as the user has it on this computer, else `usual`. */
+const shown = (key: string, usual: boolean) => {
+  const word = setting("agents.shown")?.[key];
+  return word ? word === "on" : usual;
+};
+export const agentShown = (agent: AgentInfo) => shown(agent.key, agent.shown);
+export const modelShown = (agent: string, model: string) => shown(`${agent}/${model}`, true);
+/** Shows or hides an agent (its key) or a model (`agent/model`) in the model picker. */
+export const show = (key: string, on: boolean) => changeSetting("agents.shown", { [key]: on ? "on" : "off" });
+
 /** What the command line takes as one word: letters, digits and . _ - : / [ ], not starting with -. */
 export const plainWord = (text: string) => /^(?!-)[A-Za-z0-9._:/[\]-]{1,128}$/.test(text);
+
+/** What the command line of a typed-in provider takes: a plain word, then its arguments. */
+export const plainCommand = (text: string) => {
+  const [program, ...rest] = text.split(/\s+/);
+  return plainWord(program!) && rest.every(word => plainWord(word.replace(/^-+/, "")));
+};
 
 /** Stops offering a value the user typed in for an agent's option. */
 export async function forget(agent: string, id: string, value: string) {

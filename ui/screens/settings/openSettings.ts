@@ -178,10 +178,10 @@ function agentModes(): AgentModes[] {
   }));
 }
 
-/** Every agent, and the runtimes this computer can start them in. */
+/** Every agent shown in the model picker or installed here, and the runtimes this computer can start them in. */
 function agentRuntimes(): AgentRuntimes {
   const known = registry();
-  return { agents: known?.agents ?? [], offered: known?.runtimes ?? [] };
+  return { agents: (known?.agents ?? []).filter((a) => a.shown || a.installed), offered: known?.runtimes ?? [] };
 }
 
 /** Signs in to `account` in a new terminal of the shown workspace, its shell pointed at the account. */

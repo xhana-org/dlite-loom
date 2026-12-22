@@ -58,6 +58,10 @@ pub const AGENTS_XHANA_RULE: &str = "agents.xhanaRule";
 /// The account each agent's new sessions sign in with, by agent key: its number (`1` for
 /// `claude:1`). Missing, empty or not a number: the agent's own.
 pub const AGENTS_ACCOUNT: &str = "agents.account";
+/// What the model picker shows on this computer, `on` or `off`: an agent by its key, or one of its
+/// models (`claude/opus`). Missing or empty: an agent as its adapter has it, a model shown. Hidden
+/// is hidden in the picker only: a session or a loom that names it goes on.
+pub const AGENTS_SHOWN: &str = "agents.shown";
 /// Relay on this computer: a session stopped at its usage limit goes on with another account, and
 /// `xhana relay` sets which. Off: neither happens.
 pub const AGENTS_RELAY: &str = "agents.relay";
@@ -156,6 +160,7 @@ pub const KEYS: &[Key] = &[
     Key { key: AGENTS_RUNTIME, kind: Kind::PerAgent { choices: Runtime::KEYS, default: &[] } },
     Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
     Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
+    Key { key: AGENTS_SHOWN, kind: Kind::PerAgent { choices: &["on", "off"], default: &[] } },
     Key { key: AGENTS_RELAY, kind: Kind::Toggle { default: false } },
     Key { key: AGENTS_RELAY_TARGET, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &[RELAY_SAME, RELAY_NEW], default: RELAY_SAME } },
@@ -418,6 +423,13 @@ impl Store {
         let state = self.state.lock().unwrap();
         let accounts = resolve(find(AGENTS_ACCOUNT).unwrap(), &state.document);
         accounts.get(agent).and_then(Value::as_str).and_then(|n| n.parse().ok()).unwrap_or(0)
+    }
+
+    /// Whether the user shows or hides agent `key` in the model picker ([`AGENTS_SHOWN`]); None: neither.
+    pub fn shown(&self, key: &str) -> Option<bool> {
+        let state = self.state.lock().unwrap();
+        let shown = resolve(find(AGENTS_SHOWN).unwrap(), &state.document);
+        shown.get(key).and_then(Value::as_str).filter(|w| !w.is_empty()).map(|w| w == "on")
     }
 
     /// Whether relay is on here ([`AGENTS_RELAY`]).
