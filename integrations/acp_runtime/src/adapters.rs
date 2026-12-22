@@ -116,6 +116,29 @@ pub fn builtin() -> Vec<Adapter> {
         )),
         // https://docs.augmentcode.com/cli/acp
         adapter("auggie", "Auggie", &["auggie", "--acp"], "npm install -g @augmentcode/auggie"),
+        // https://dev.meta.ai/docs/muse-code
+        adapter("muse", "Muse Code", &["muse", "acp"], os("curl -fsSL https://dev.meta.ai/install.sh | bash", "irm https://dev.meta.ai/install.ps1 | iex")),
+        // https://cursor.com/docs/cli/acp
+        adapter("cursor", "Cursor", &["cursor-agent", "acp"], os("curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex")),
+        // https://github.com/poolsideai/pool
+        adapter("poolside", "Poolside", &["pool", "acp"], os("curl -fsSL https://downloads.poolside.ai/pool/install.sh | sh", "irm https://downloads.poolside.ai/pool/install.ps1 | iex")),
+        // https://geminicli.com/docs/cli/acp-mode/
+        adapter("gemini", "Gemini CLI", &["gemini", "--acp"], "npm install -g @google/gemini-cli"),
+        // https://www.codebuddy.cn/cli/
+        adapter("codebuddy", "CodeBuddy Code", &["codebuddy", "--acp"], "npm install -g @tencent-ai/codebuddy-code"),
+        // https://www.npmjs.com/package/@minimax-ai/code
+        adapter("minimax", "MiniMax Code", &["mcode", "acp"], "npm install -g --allow-scripts=@minimax-ai/code,better-sqlite3 @minimax-ai/code"),
+        // https://junie.jetbrains.com/docs/junie-cli-acp.html
+        adapter("junie", "Junie", &["junie", "--acp=true"], os("curl -fsSL https://junie.jetbrains.com/install.sh | bash", r#"powershell -NoProfile -Command "iex (irm 'https://junie.jetbrains.com/install.ps1')""#)),
+        // https://docs.factory.ai/integrations/zed
+        adapter("droid", "Factory Droid", &["droid", "exec", "--output-format", "acp"], "npm install -g --allow-scripts=droid droid"),
+        // https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code
+        adapter("cortex", "Cortex Code", &["cortex", "acp", "serve"], os("curl -LsS https://ai.snowflake.com/static/cc-scripts/install.sh | sh", "irm https://ai.snowflake.com/static/cc-scripts/install.ps1 | iex")),
+        // https://docs.gitlab.com/user/gitlab_duo_cli/use/
+        adapter("duo", "GitLab Duo CLI", &["duo", "acp"], os(
+            r#"bash <(curl --fail --silent --show-error --location "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/raw/main/packages/cli/app/scripts/install_duo_cli.sh")"#,
+            r#"irm "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/raw/main/packages/cli/app/scripts/install_duo_cli.ps1" | iex"#,
+        )),
     ]
 }
 
