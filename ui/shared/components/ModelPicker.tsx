@@ -2,7 +2,8 @@ import Check from "@lucide/solid/icons/check";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import RotateCw from "@lucide/solid/icons/rotate-cw";
 import X from "@lucide/solid/icons/x";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { ProviderIcon } from "./ProviderIcon";
 import { addProvider, modelKey, optionOf, pickedOf, plainWord, readModelKeys, type Picked } from "../state/agentRegistry";
@@ -59,9 +60,12 @@ function AddLine(props:{label:string; disabled:boolean; step:string; blank?:bool
 /** The model for a session, as three panes that slide two at a time: providers and models
  * first; a model slides them over to models and efforts. Lists are each agent's own settings, and
  * anything it does not list can be typed in. Opens centred on `anchor`, and from the bottom on a
- * phone. With `provider` (a running agent, which cannot change) it opens on models and efforts only.
+ * phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
+ * below) it opens on models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model of an agent that has no effort. `marks` points out leaves by key,
- * each with its memo; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes. */
+ * each with its memo; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes.
+ * `footer` fills the space under the panes, for what a caller adds to a pick (an account), given
+ * a way to close the picker. */
 export function ModelPicker(props:{
   agents:AgentInfo[]; options:(agent:string)=>ConfigOption[]; picked:Picked; disabled:boolean; anchor:()=>HTMLElement;
   provider?:string;
@@ -77,6 +81,8 @@ export function ModelPicker(props:{
   remove:(agent:string, category:string, value:string)=>void;
   /** Re-probes ACP adapters for model/effort options (manual reset button). */
   refresh?:(agent?:string)=>Promise<void>;
+  /** What goes under the panes; `close` closes the picker. */
+  footer?:(close:()=>void)=>JSX.Element;
 }){
   let dialog!:HTMLDialogElement;
   const tree=createMemo(()=>props.provider?props.agents.filter(a=>a.key===props.provider):props.agents);
@@ -172,6 +178,14 @@ export function ModelPicker(props:{
     place();
     dialog.showModal();
   }
+  // A fixed provider changed while open: on to its models.
+  createEffect(()=>props.provider,key=>{
+    if(!key||!dialog?.open)return;
+    setProvider(()=>key);
+    setFamily(()=>undefined);
+    setRefused(()=>"");
+    setStage(()=>1);
+  });
   onSettled(()=>{
     props.bind(show);
     const resized=()=>{if(dialog.open)place()};
@@ -282,5 +296,6 @@ export function ModelPicker(props:{
         </section>
       </div>
     </div>
+    <Show when={props.footer}>{footer=><footer class={css.foot}>{footer()(()=>dialog.close())}</footer>}</Show>
   </dialog>;
 }

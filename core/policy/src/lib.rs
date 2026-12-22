@@ -61,9 +61,10 @@ pub const AGENTS_ACCOUNT: &str = "agents.account";
 /// Relay on this computer: a session stopped at its usage limit goes on with another account, and
 /// `xhana relay` sets which. Off: neither happens.
 pub const AGENTS_RELAY: &str = "agents.relay";
-/// The account each agent's new sessions relay to at their usage limit, by agent key: its number
-/// (`0` for the agent's own). Missing, empty or not a number: none.
-pub const AGENTS_RELAY_ACCOUNT: &str = "agents.relayAccount";
+/// Where each agent's new sessions relay to at their usage limit, by agent key: an account key of
+/// any agent (`claude`, `codex:1`), the model to run on there after it when one is picked
+/// (`codex:1/gpt-5/high`). Missing or empty: none. `agent_session` reads the word.
+pub const AGENTS_RELAY_TARGET: &str = "agents.relayTarget";
 /// Where a relayed session goes on: `same` (its own tab) or `new` (a new tab beside it, the old
 /// one left as it stopped).
 pub const AGENTS_RELAY_SESSION: &str = "agents.relaySession";
@@ -156,7 +157,7 @@ pub const KEYS: &[Key] = &[
     Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
     Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_RELAY, kind: Kind::Toggle { default: false } },
-    Key { key: AGENTS_RELAY_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
+    Key { key: AGENTS_RELAY_TARGET, kind: Kind::PerAgent { choices: &[], default: &[] } },
     Key { key: AGENTS_RELAY_SESSION, kind: Kind::Choice { choices: &[RELAY_SAME, RELAY_NEW], default: RELAY_SAME } },
     Key { key: AGENTS_RELAY_TURNS, kind: Kind::Count { min: 1, max: 100, default: 5 } },
     Key { key: TERMINAL_ROWS, kind: Kind::Count { min: 12, max: 120, default: 70 } },
@@ -425,12 +426,12 @@ impl Store {
         toggle(&values(&state.document), AGENTS_RELAY)
     }
 
-    /// The account number `agent`'s new sessions relay to at their usage limit: the settings'
-    /// `agents.relayAccount`. None when it names none.
-    pub fn relay_account(&self, agent: &str) -> Option<u8> {
+    /// Where `agent`'s new sessions relay to at their usage limit: the settings'
+    /// `agents.relayTarget`, as written. None when it names none.
+    pub fn relay_target(&self, agent: &str) -> Option<String> {
         let state = self.state.lock().unwrap();
-        let accounts = resolve(find(AGENTS_RELAY_ACCOUNT).unwrap(), &state.document);
-        accounts.get(agent).and_then(Value::as_str).and_then(|n| n.parse().ok())
+        let targets = resolve(find(AGENTS_RELAY_TARGET).unwrap(), &state.document);
+        targets.get(agent).and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty()).map(str::to_owned)
     }
 
     /// How many last turns a handed-over conversation gets ([`AGENTS_RELAY_TURNS`]).

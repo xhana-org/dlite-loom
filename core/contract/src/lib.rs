@@ -836,7 +836,7 @@ pub const XHANA: &[XhanaVerb] = &[
     XhanaVerb {
         word: "relay",
         command: "agent_relay_seat",
-        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Word, "account", true), arg(ArgForm::Count("--turn"), "turns", false)],
+        args: &[arg(ArgForm::Word, "address", true), arg(ArgForm::Word, "target", true), arg(ArgForm::Count("--turn"), "turns", false)],
     },
     XhanaVerb {
         word: "quota",

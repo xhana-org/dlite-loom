@@ -253,31 +253,35 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   const saved = [];
   const ran = [];
   const rule = { key: "agents.account", kind: "perAgent", default: {} };
-  const limitRule = { key: "agents.relayAccount", kind: "perAgent", default: {} };
+  const limitRule = { key: "agents.relayTarget", kind: "perAgent", default: {} };
+  const relayPicks = [];
   const accounts = {
     agents: [{ key: "claude", name: "Claude", accounts: [{ key: "claude:1", n: 1 }] }, { key: "codex", name: "Codex", accounts: [] }],
     add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), arming: null,
     arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
+    pickRelay: (agent) => relayPicks.push(agent),
   };
   const section = (over) => buildSettingsDialog(settings({
     rules: [rule, limitRule], accounts, values: { "agents.account": { claude: "1" }, "agents.relay": true }, save: (key, value) => saved.push([key, value]), ...over,
   })).sections.find((s) => s.id === "accounts");
   const items = section().items;
   assert.deepEqual(items.map((i) => i.id), [
-    "agents.account.claude", "agents.relayAccount.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
-    "agents.account.codex", "account-add:codex",
-  ], "an agent with one account has nowhere to go on at its limit");
+    "agents.account.claude", "agents.relayTarget.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
+    "agents.account.codex", "agents.relayTarget.codex", "account-add:codex",
+  ], "any agent's account is somewhere to go on at the limit, another provider's too");
   const [claude] = items;
   assert.deepEqual(claude.options.map((o) => [o.value, o.label]), [["0", "Claude"], ["1", "Claude:1"]]);
   assert.equal(claude.value, "1");
   claude.pick("0");
   assert.deepEqual(saved, [["agents.account", { claude: "" }]], "the agent's own is the empty word");
   const limit = items[1];
-  assert.deepEqual(limit.options.map((o) => o.value), ["off", "0", "1"]);
-  assert.equal(limit.value, "off", "off until picked");
-  limit.pick("0");
-  limit.pick("off");
-  assert.deepEqual(saved.slice(1), [["agents.relayAccount", { claude: "0" }], ["agents.relayAccount", { claude: "" }]], "off is the empty word");
+  assert.equal(limit.kind, "button", "picked in the model picker, the account under it");
+  assert.equal(limit.label, "Claude 릴레이 · 끔", "off until picked");
+  limit.run();
+  assert.deepEqual(relayPicks, ["claude"]);
+  const set = section({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5/high", codex: "claude" } } }).items;
+  assert.equal(set.find((i) => i.id === "agents.relayTarget.claude").label, "Claude 릴레이 · Codex:1 · gpt-5/high");
+  assert.equal(set.find((i) => i.id === "agents.relayTarget.codex").label, "Codex 릴레이 · Claude");
   assert.equal(items[5].value, "0");
   for (const i of [2, 3, 4]) items[i].run();
   assert.deepEqual(ran, [["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
@@ -295,7 +299,7 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
     { key: "agents.relaySession", kind: "choice", choices: ["same", "new"], default: "same" },
     { key: "agents.relayTurns", kind: "count", min: 1, max: 100, default: 5 }];
   const off = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;
-  assert.ok(!off.some((i) => i.id.startsWith("agents.relayAccount") || i.id === "agents.relaySession" || i.id === "agents.relayTurns"));
+  assert.ok(!off.some((i) => i.id.startsWith("agents.relayTarget") || i.id === "agents.relaySession" || i.id === "agents.relayTurns"));
   assert.equal(off.at(-1).id, "agents.relay");
   // On: after the agents, only while some agent has another account to relay to.
   const on = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;

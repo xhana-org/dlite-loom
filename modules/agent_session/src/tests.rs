@@ -884,7 +884,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     let wiring = Wiring {
         peers: peers(&[("orchestrator", &[("orchestrator", 5), ("worker", 5)]), ("worker", &[("worker", 2), ("orchestrator", 5)]), ("stray", &[("stray", 5)])]),
         notify: ["worker".to_owned()].into(),
-        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work")), model("claude/quick", None)])].into(),
+        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work")), model("claude/quick", None), model("codex/fast/low", None)])].into(),
         seats: Vec::new(),
         messages: None,
     };
@@ -1655,6 +1655,30 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     let said = loom_contract::XHANA_ERRORS.iter().find(|(c, _)| *c == "NO_ACCOUNT").unwrap().1;
     assert!(notice.contains(said), "{notice}");
     assert_eq!(s.status("w1").unwrap().account, 0);
+    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+
+    // Another agent's account: on the model picked with it, else the first of that agent's its
+    // role's model node checks; with neither there is nowhere to run (stopped there now: at once).
+    assert_eq!(s.relay("g", w1, "antigravity", None), Err(refused("NO_MODEL")));
+    assert_eq!(s.relay("g", w1, "codex", None), Ok("codex".into()));
+    until("on codex", || s.status("w1").is_some_and(|st| st.agent == "codex" && st.state == State::Idle && st.error.is_none())).await;
+    let log = script.log();
+    let at = log.iter().rposition(|l| l == "connect codex").expect("a codex session");
+    assert!(log[at..].iter().any(|l| l == "set model=fast") && log[at..].iter().any(|l| l == "set thought_level=low"), "{log:?}");
+    let woken = log[at..].iter().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
+    assert!(woken.starts_with(&format!("prompt {}", entry_line("worker", w1))), "the same seat, briefed again: {woken}");
+    assert_eq!(address(&s, "w1").as_deref(), Some(w1));
+    // Its target is where it is now: its limit stops it there.
+    let before = logged(&script, "[xhana notice]").len();
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("notice", || logged(&script, "[xhana notice]").len() > before).await;
+    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+    // A model picked with the account goes over that of the node.
+    assert_eq!(s.relay("g", w1, "claude/quick", None), Ok("claude/quick".into()));
+    until("back on claude", || s.status("w1").is_some_and(|st| st.agent == "claude" && st.state == State::Idle && st.error.is_none())).await;
+    let log = script.log();
+    let at = log.iter().rposition(|l| l == "connect claude").unwrap();
+    assert!(log[at..].iter().any(|l| l == "set model=quick") && !log[at..].iter().any(|l| l.starts_with("set thought_level")), "{log:?}");
 }
 
 #[tokio::test]
@@ -1671,7 +1695,7 @@ async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
     until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
     let session = s.status("tab").unwrap();
 
-    assert!(fork(&s.runtime, &s.get("tab").unwrap(), 1, 5));
+    assert!(fork(&s.runtime, &s.get("tab").unwrap(), &Hop { agent: "claude".into(), n: 1, settings: None }, 5));
     // The new tab: a new agent session on the other account, on the same settings, given the
     // conversation and woken to go on.
     until("gone on beside", || s.status("tab-next").is_some_and(|st| st.state == State::Idle && st.error.is_none() && st.metrics.answered_ms.is_some())).await;

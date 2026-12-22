@@ -4,7 +4,7 @@
 
 use crate::entry::Origin;
 use crate::saved::Saved;
-use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
+use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, Wiring, head::PEERS_AFTER_IDLE};
 use serde::Serialize;
@@ -416,11 +416,14 @@ where
         open || self.restore(tab)
     }
 
-    /// `xhana relay`: has the seat at `address` go on with the account `account` (its key: `claude`,
-    /// `claude:1`) when its own stops at its usage limit, a new agent session there that gets its
-    /// last `turns` turns (the settings' `agents.relayTurns` when not given). At once when it is stopped there now, else whenever it is. `off`: it stops at its limit. The group's root only, and only while relay is on
-    /// here (`RELAY_OFF`). Answers the account's key, `at its limit` after it when it waits for one.
-    pub fn relay(&self, from: &str, address: &str, account: &str, turns: Option<u64>) -> Result<String> {
+    /// `xhana relay`: has the seat at `address` go on where `target` says (`crate::read_target`: an
+    /// account key of any agent, `claude:1`, the model to run on there after it, `codex:1/gpt-5/high`)
+    /// when its own account stops at its usage limit, a new agent session there that gets its last
+    /// `turns` turns (the settings' `agents.relayTurns` when not given), the seat's address, role
+    /// and group kept. At once when it is stopped there now, else whenever it is. `off`: it stops
+    /// at its limit. The group's root only, and only while relay is on here (`RELAY_OFF`). Answers
+    /// the target, `at its limit` after it when it waits for one.
+    pub fn relay(&self, from: &str, address: &str, target: &str, turns: Option<u64>) -> Result<String> {
         if !loom_policy::store().relay() {
             return Err("RELAY_OFF".into());
         }
@@ -433,27 +436,23 @@ where
             Some(0) => return Err("ARGS".into()),
             turns => turns.map(|n| n.min(u32::MAX as u64) as u32),
         };
-        let account = account.trim();
-        let relay = if account == OFF {
+        let target = target.trim();
+        let relay = if target == OFF {
             None
         } else {
-            let account = loom_contract::Account::from_key(account).ok_or("NO_ACCOUNT")?;
-            let agent = self.status(&other.tab).map(|s| s.agent.clone())
-                .or_else(|| Saved::new(self.dir(&other.tab)).read_meta().map(|m| m.agent)).ok_or("ENDED")?;
-            if agent != account.agent.key() || crate::account_home(&self.root, &agent, account.n).is_err() {
-                return Err("NO_ACCOUNT".into());
-            }
-            Some(account)
+            let (account, _) = crate::read_target(target, &BTreeMap::new()).ok_or("NO_ACCOUNT")?;
+            crate::account_home(&self.root, account.agent.key(), account.n).map_err(|_| "NO_ACCOUNT")?;
+            Some(target.to_owned())
         };
-        let set = crate::Relay { account: relay.map(|a| a.n), turns };
+        let set = crate::Relay { target: relay.clone(), turns };
         let now = self.set_relay(&other.tab, set).map_err(|code| match code {
             "NO_SESSION" => Refusal::from("ENDED"),
             code => Refusal { detail: crate::refusal_detail(code), ..Refusal::from(code) },
         })?;
         Ok(match relay {
             None => OFF.to_owned(),
-            Some(account) if now => account.to_string(),
-            Some(account) => format!("{account} at its limit"),
+            Some(target) if now => target,
+            Some(target) => format!("{target} at its limit"),
         })
     }
 
@@ -466,9 +465,7 @@ where
         let (agent, model, effort) = self.split_model_key(a.model.trim()).ok_or("ARGS")?;
         let places = lock(&self.places).clone().ok_or("FULL")?;
         let place = places.place(&group, &a.role)?;
-        let choice = |value: String| OptionValue::Choice(value);
-        let mut settings = vec![Setting { option: crate::MODEL.into(), value: choice(model) }];
-        settings.extend(effort.map(|e| Setting { option: crate::EFFORT.into(), value: choice(e) }));
+        let settings = crate::model_settings(model, effort);
         let seating = Seating { preset, role: a.role.clone(), group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
         let opened = self.seat_folder(place.folder, branch)

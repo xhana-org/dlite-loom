@@ -50,12 +50,13 @@ pub(crate) struct Meta {
     pub asked: u64,
 }
 
-/// A relay at the usage limit as set for one session: the account it goes on with (None: none)
-/// and how many of its last turns that account's new agent session gets (None: the settings').
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+/// A relay at the usage limit as set for one session: where it goes on, as a relay target word
+/// (`crate::read_target`; None: nowhere), and how many of its last turns the new agent session
+/// there gets (None: the settings').
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Relay {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account: Option<u8>,
+    pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turns: Option<u32>,
 }

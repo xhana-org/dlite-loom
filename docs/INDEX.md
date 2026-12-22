@@ -46,7 +46,7 @@
         /document : 문서·코드·모델 노드 편집(Document.tsx, Code.tsx, RoleModels.tsx)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, words.ts). words.ts는 `{text, en}` 필드의 표시 글과, 글이 바뀌면 `en`을 지우는 `rewrite`
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)
-    /screens/settings : 설정 다이얼로그 진입(openSettings.ts), 등록된 기기 목록·권한·해제
+    /screens/settings : 설정 다이얼로그 진입(openSettings.ts), 등록된 기기 목록·권한·해제, 릴레이 대상 모델 선택창(RelayTargetPicker.tsx)
     /screens/remoteAccess : 원격 접근(Easy/Private Connect)·페어링 승인 다이얼로그(openRemote.ts). 등록된 기기는 설정 창에서
     /shared : 2개 이상 화면·섹션이 공유하는 자산
         /components : 공용 원자·오버레이 컴포넌트(Firewall, Dropdown, CompactDropdown, WheelPicker, Sheet, SlideToggle, Snackbar, Dialog, ContextMenu, FolderPicker, FolderEntries, ProviderIcon, Tooltip, ModelPicker)

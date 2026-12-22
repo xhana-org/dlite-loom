@@ -4,7 +4,7 @@ import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
 import type { DialogIcon, DialogItem, DialogSection } from "../dialog";
 import { SCOPES } from "./remote.ts";
-import { accountName } from "../../accounts.ts";
+import { accountName, relayName } from "../../accounts.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 설정 ──────────────────────────────────────────────────────────────────────
@@ -217,17 +217,21 @@ export interface AgentAccounts {
   arm: (account: string | null) => void;
   /** 계정과 거기 둔 로그인·대화 기록을 지운다. */
   remove: (account: string) => void;
+  /** 그 에이전트의 새 세션이 한도에서 넘어갈 곳을 모델 선택창(아래 칸에 계정)으로 고른다. */
+  pickRelay: (agent: string) => void;
 }
 
 const ACCOUNT = "agents.account" satisfies SettingKey;
 const RELAY = "agents.relay" satisfies SettingKey;
-const RELAY_ACCOUNT = "agents.relayAccount" satisfies SettingKey;
+const RELAY_TARGET = "agents.relayTarget" satisfies SettingKey;
 
 /** 에이전트마다 새 세션이 쓸 계정과, 계정 추가·로그인·삭제. 계정 이름은 에이전트 이름에 번호(`Claude:1`). */
 function accountItems(ctx: SettingsDialogContext): DialogItem[] {
   if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
   const picked = ctx.values[ACCOUNT] ?? {};
-  const relayTo = ctx.values[RELAY_ACCOUNT] ?? {};
+  const relayTo = ctx.values[RELAY_TARGET] ?? {};
+  // 넘어갈 곳은 어느 에이전트의 계정이든 된다: 계정이 모두 합쳐 둘 이상일 때만 고를 게 있다.
+  const targets = ctx.accounts.agents.reduce((sum, a) => sum + 1 + a.accounts.length, 0);
   return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
     const name = (n: number) => accountName(agent.name, n);
     const value = picked[agent.key] || "0";
@@ -243,19 +247,14 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
       value,
       pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
     };
-    // 릴레이가 켜져 있고 계정이 둘 이상일 때만 넘어갈 곳이 있다. 빈 값은 끔.
-    const limitValue = relayTo[agent.key] || "off";
-    const limitOptions = [{ value: "off", label: "끔", hint: "한도에 걸리면 멈춰요" }, ...options.map((o) => ({ ...o, hint: undefined }))];
-    if (!limitOptions.some((o) => o.value === limitValue)) limitOptions.push({ value: limitValue, label: name(Number(limitValue)), hint: undefined });
-    const limit: DialogItem[] = ctx.rules.some((r) => r.key === RELAY_ACCOUNT) && ctx.values[RELAY] && agent.accounts.length > 0
+    // 릴레이가 켜져 있을 때만. 빈 값은 끔. 고르기는 모델 선택창이다(계정이 프로바이더를 정한다).
+    const limit: DialogItem[] = ctx.rules.some((r) => r.key === RELAY_TARGET) && ctx.values[RELAY] && targets > 1
       ? [{
-          kind: "select",
-          id: `${RELAY_ACCOUNT}.${agent.key}`,
-          label: `${agent.name} 릴레이`,
-          hint: "새 세션의 계정이 사용량 한도에 걸리면 이 계정의 새 세션으로 한 번 넘어가 이어 가요. 마지막 대화가 넘어가요.",
-          options: limitOptions,
-          value: limitValue,
-          pick: (next) => ctx.save(RELAY_ACCOUNT, { [agent.key]: next === "off" ? "" : next }),
+          kind: "button",
+          id: `${RELAY_TARGET}.${agent.key}`,
+          label: `${agent.name} 릴레이 · ${relayName(relayTo[agent.key] ?? "", ctx.accounts.agents) ?? "끔"}`,
+          title: "새 세션의 계정이 사용량 한도에 걸리면 고른 계정의 새 세션으로 넘어가 마지막 대화를 받아 이어 가요. 다른 프로바이더면 고른 모델, 안 골랐으면 역할 모델 노드의 그 프로바이더 첫 모델로.",
+          run: () => ctx.accounts.pickRelay(agent.key),
         }]
       : [];
     const add: DialogItem = {

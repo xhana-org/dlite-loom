@@ -192,6 +192,61 @@ pub(crate) fn refusal_detail(code: &str) -> Option<String> {
     (code == "TOO_LONG").then(|| HANDOFF_LINES.to_string())
 }
 
+/// The rest of a model key after its agent read as the model and the effort: the last part is the
+/// effort when `agent` lists it among its efforts, or when the agent has reported none yet;
+/// otherwise it belongs to the model, whose own name may hold a `/`.
+fn split_rest(agent: &str, rest: &str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(String, Option<String>)> {
+    if rest.trim().is_empty() {
+        return None;
+    }
+    let Some((model, effort)) = rest.rsplit_once('/') else { return Some((rest.into(), None)) };
+    let efforts = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, EFFORT))).map(|o| &o.choices);
+    let is_effort = efforts.is_none_or(|choices| choices.iter().any(|c| c.value == effort));
+    Some(if is_effort && !model.is_empty() && !effort.is_empty() { (model.into(), Some(effort.into())) } else { (rest.into(), None) })
+}
+
+/// The settings a session opens on to run `model`, at `effort` or the agent's own.
+pub(crate) fn model_settings(model: String, effort: Option<String>) -> Vec<Setting> {
+    let choice = |value: String| OptionValue::Choice(value);
+    let mut settings = vec![Setting { option: MODEL.into(), value: choice(model) }];
+    settings.extend(effort.map(|e| Setting { option: EFFORT.into(), value: choice(e) }));
+    settings
+}
+
+/// A relay target as written (`agents.relayTarget`, `xhana relay`): an account key, then the model
+/// and effort picked to run on there as the rest of a model key of that account's agent
+/// (`codex:1/gpt-5/high`). The account and the picked model's settings; None when the first part
+/// is no account key.
+pub(crate) fn read_target(word: &str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(Account, Option<Vec<Setting>>)> {
+    let (account, rest) = word.trim().split_once('/').map_or((word.trim(), None), |(a, r)| (a, Some(r)));
+    let account = Account::from_key(account)?;
+    let picked = rest.and_then(|rest| split_rest(account.agent.key(), rest, options)).map(|(m, e)| model_settings(m, e));
+    Some((account, picked))
+}
+
+/// Where a relay goes on: an account of any agent, and the settings it opens on there; None keeps
+/// the session's own, as on the same agent with nothing picked.
+#[derive(Clone, PartialEq, Debug)]
+struct Hop {
+    agent: String,
+    n: u8,
+    settings: Option<Vec<Setting>>,
+}
+
+impl Hop {
+    /// The settings the session opens on after the hop: its own with nothing picked; on the same
+    /// agent its own with the picked model and effort in place of its own; on another agent the
+    /// picked ones alone, its own being that agent's.
+    fn settings_from(&self, meta: &Meta, options: &[OptionInfo]) -> Vec<Setting> {
+        let Some(picked) = &self.settings else { return meta.settings.clone() };
+        if self.agent != meta.agent {
+            return picked.clone();
+        }
+        let is_model = |id: &str| [MODEL, EFFORT].iter().any(|name| id == *name || options.iter().any(|o| o.id == id && is_option(o, name)));
+        meta.settings.iter().filter(|s| !is_model(&s.option)).cloned().chain(picked.iter().cloned()).collect()
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -281,6 +336,20 @@ impl Cache {
             values.retain(|v| v != value);
             self.write(&saved);
         }
+    }
+
+    /// Every agent's settings as last reported, with the values the user typed in.
+    fn all(&self) -> BTreeMap<String, Vec<OptionInfo>> {
+        let options = lock(&self.saved).options.clone();
+        options.into_iter().map(|(agent, options)| {
+            let options = self.with_custom(&agent, &options);
+            (agent, options)
+        }).collect()
+    }
+
+    /// `agent`'s settings as last reported.
+    fn of(&self, agent: &str) -> Vec<OptionInfo> {
+        lock(&self.saved).options.get(agent).cloned().unwrap_or_default()
     }
 
     /// `options` with the agent's typed-in values added to their option's choices.
@@ -449,11 +518,7 @@ where
 
     /// Each agent's settings as last reported, with the values the user typed in, by agent key.
     pub fn cached_options(&self) -> BTreeMap<String, Vec<OptionInfo>> {
-        let options = lock(&self.cache.saved).options.clone();
-        options.into_iter().map(|(agent, options)| {
-            let options = self.cache.with_custom(&agent, &options);
-            (agent, options)
-        }).collect()
+        self.cache.all()
     }
 
     /// A model key read as the agent, model and effort to start on: the agent is the first part and
@@ -466,17 +531,10 @@ where
 
     fn split_key(&self, key: &str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(String, String, Option<String>)> {
         let (agent, rest) = key.split_once('/')?;
-        if !self.runtime.knows(agent) || rest.trim().is_empty() {
+        if !self.runtime.knows(agent) {
             return None;
         }
-        let Some((model, effort)) = rest.rsplit_once('/') else { return Some((agent.into(), rest.into(), None)) };
-        let efforts = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, EFFORT))).map(|o| &o.choices);
-        let is_effort = efforts.is_none_or(|choices| choices.iter().any(|c| c.value == effort));
-        Some(if is_effort && !model.is_empty() && !effort.is_empty() {
-            (agent.into(), model.into(), Some(effort.into()))
-        } else {
-            (agent.into(), rest.into(), None)
-        })
+        split_rest(agent, rest, options).map(|(model, effort)| (agent.into(), model, effort))
     }
 
     /// Each key as a seat would open on it, by the one rule `xhana create` uses: the model dialog reads
@@ -844,9 +902,10 @@ where
             return Err("RUNNING");
         }
         let turns = loom_policy::store().relay_turns();
-        inner.can_go_over(&self.root, n, turns, spent)?;
+        let hop = Hop { agent, n, settings: None };
+        inner.can_go_over(&self.root, &hop, turns, spent)?;
         inner.stop_worker();
-        let (generation, opening) = inner.switch_to(n, turns);
+        let (generation, opening) = inner.switch_to(&hop, turns, &self.cache);
         drop(inner);
         self.spawn(&shared, generation, opening);
         Ok(())
@@ -854,27 +913,27 @@ where
 
     /// Sets where `tab`'s session goes on when its account stops at its usage limit. One stopped
     /// there now goes on at once: true when it did, else why it could not (`NO_ACCOUNT`,
-    /// `EXHAUSTED`, `TOO_LONG`), the relay kept as set.
+    /// `NO_MODEL`, `EXHAUSTED`, `TOO_LONG`), the relay kept as set.
     pub(crate) fn set_relay(&self, tab: &str, relay: Relay) -> Result<bool, &'static str> {
         if self.get(tab).is_none() && !self.restore(tab) {
             return Err("NO_SESSION");
         }
         let shared = self.get(tab).ok_or("NO_SESSION")?;
-        let agent = shared.lock().meta.agent.clone();
-        let spent = relay.account.is_some_and(|n| at_limit(&self.reset_of, &agent, n));
+        let target = relay.target.as_deref().and_then(|word| read_target(word, &BTreeMap::new())).map(|(a, _)| a);
+        let spent = target.is_some_and(|a| at_limit(&self.reset_of, a.agent.key(), a.n));
         let mut inner = shared.lock();
         if inner.closed {
             return Err("NO_SESSION");
         }
         inner.meta.relay = Some(relay);
         inner.save_meta();
-        let Some((n, turns)) = inner.due_relay(&self.root, spent).transpose()? else {
+        let Some((hop, turns)) = inner.due_relay(&shared.ties, spent).transpose()? else {
             drop(inner);
             shared.changed();
             return Ok(false);
         };
         inner.stop_worker();
-        let (generation, opening) = inner.switch_to(n, turns);
+        let (generation, opening) = inner.switch_to(&hop, turns, &self.cache);
         drop(inner);
         self.spawn(&shared, generation, opening);
         Ok(true)
@@ -1131,11 +1190,12 @@ impl<H> Inner<H> {
         }
     }
 
-    /// Starts the session over on account `n`, keeping its conversation: a new agent session there,
-    /// opened on the settings it had, its first prompt led by the last `turns` turns. The next worker's generation and opening.
-    /// Its worker, if any, is the caller's to end: a worker that switches its own session goes on
-    /// as the next one.
-    fn switch_to(&mut self, n: u8, turns: u32) -> (u64, Opening) {
+    /// Starts the session over where `hop` goes, keeping its conversation: a new agent session on
+    /// that account, of another agent too, opened on the settings it had or those `hop` brings, its
+    /// first prompt led by the last `turns` turns. The next worker's generation and opening. Its
+    /// worker, if any, is the caller's to end: a worker that switches its own session goes on as
+    /// the next one.
+    fn switch_to(&mut self, hop: &Hop, turns: u32, cache: &Cache) -> (u64, Opening) {
         // Stopped at its usage limit: the new session goes on from there once it has the conversation.
         if matches!(self.error, Some(AgentError::RateLimited { .. })) && self.queue.is_empty() {
             self.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
@@ -1147,33 +1207,57 @@ impl<H> Inner<H> {
         self.capabilities = None;
         self.resumed = None;
         self.identity_changed = true;
-        self.meta.account = n;
+        self.meta.settings = hop.settings_from(&self.meta, &self.options);
+        if self.meta.agent != hop.agent {
+            self.meta.agent = hop.agent.clone();
+            self.options = cache.of(&hop.agent);
+        }
+        self.meta.account = hop.n;
         self.meta.session = None;
         self.meta.handoff = if self.history.turns.is_empty() { 0 } else { turns };
         self.save_meta();
         (self.generation, Opening::Resume(None, self.meta.settings.clone()))
     }
 
-    /// Where it would go on at its usage limit: the account and how many turns, as its group's
-    /// root set it, else as the settings say. None with relay off here, or with no other account.
-    fn relay_target(&self) -> Option<(u8, u32)> {
+    /// Where it would go on at its usage limit, and how many turns it hands over, as its group's
+    /// root set it, else as the settings say. Another agent runs on the model picked with the
+    /// account, else on the first model its role's model node checks on that agent; none found
+    /// leaves the hop without settings (`NO_MODEL`). None with relay off here, or no target but
+    /// the account it is on.
+    fn relay_target(&self, ties: &Ties<H>) -> Option<(Hop, u32)> {
         let store = loom_policy::store();
         if !store.relay() {
             return None;
         }
-        let set = self.meta.relay;
-        let account = match set {
-            Some(relay) => relay.account,
-            None => store.relay_account(&self.meta.agent),
-        }.filter(|&n| n != self.meta.account)?;
-        Some((account, set.and_then(|r| r.turns).unwrap_or_else(|| store.relay_turns())))
+        let set = self.meta.relay.as_ref();
+        let word = match set {
+            Some(relay) => relay.target.clone(),
+            None => store.relay_target(&self.meta.agent),
+        }?;
+        let options = ties.cache.all();
+        let (account, picked) = read_target(&word, &options)?;
+        let agent = account.agent.key();
+        if agent == self.meta.agent && account.n == self.meta.account {
+            return None;
+        }
+        let role_model = || {
+            let seat = self.meta.seat.as_ref()?;
+            let mut wiring = talk::wiring(&ties.loom, &seat.preset)?;
+            wiring.models.remove(&seat.role)?.into_iter().find_map(|m| {
+                let rest = m.key.strip_prefix(agent)?.strip_prefix('/')?;
+                split_rest(agent, rest, &options).map(|(model, effort)| model_settings(model, effort))
+            })
+        };
+        let settings = picked.or_else(|| if agent == self.meta.agent { None } else { role_model() });
+        let turns = set.and_then(|r| r.turns).unwrap_or_else(|| store.relay_turns());
+        Some((Hop { agent: agent.to_owned(), n: account.n, settings }, turns))
     }
 
     /// The relay due now, its account stopped at its usage limit between turns: where it goes on,
     /// or why it cannot. `spent`: whether the account it goes to is at its limit too, read before.
-    fn due_relay(&self, root: &Path, spent: bool) -> Option<Result<(u8, u32), &'static str>> {
-        let (n, turns) = self.relay_target().filter(|_| self.limited())?;
-        Some(self.can_go_over(root, n, turns, spent).map(|()| (n, turns)))
+    fn due_relay(&self, ties: &Ties<H>, spent: bool) -> Option<Result<(Hop, u32), &'static str>> {
+        let (hop, turns) = self.relay_target(ties).filter(|_| self.limited())?;
+        Some(self.can_go_over(&ties.root, &hop, turns, spent).map(|()| (hop, turns)))
     }
 
     /// Stopped at its usage limit, between turns.
@@ -1181,12 +1265,15 @@ impl<H> Inner<H> {
         matches!(self.error, Some(AgentError::RateLimited { .. })) && self.state == State::Idle
     }
 
-    /// Whether it can go on with account `n`, handing over its last `turns` turns: the account is
-    /// on this computer (`NO_ACCOUNT`), not at its limit too (`spent`, `EXHAUSTED`: two used-up
-    /// accounts never hand a session back and forth), and the turns fit (`TOO_LONG`). Asked before
-    /// anything changes.
-    fn can_go_over(&self, root: &Path, n: u8, turns: u32, spent: bool) -> Result<(), &'static str> {
-        account_home(root, &self.meta.agent, n)?;
+    /// Whether it can go on where `hop` goes, handing over its last `turns` turns: the account is
+    /// on this computer (`NO_ACCOUNT`), another agent has a model to run on (`NO_MODEL`), the
+    /// account is not at its limit too (`spent`, `EXHAUSTED`: two used-up accounts never hand a
+    /// session back and forth), and the turns fit (`TOO_LONG`). Asked before anything changes.
+    fn can_go_over(&self, root: &Path, hop: &Hop, turns: u32, spent: bool) -> Result<(), &'static str> {
+        account_home(root, &hop.agent, hop.n)?;
+        if hop.agent != self.meta.agent && hop.settings.is_none() {
+            return Err("NO_MODEL");
+        }
         if spent {
             return Err("EXHAUSTED");
         }
@@ -1746,10 +1833,10 @@ impl Continuation {
     }
 }
 
-/// Opens a new tab beside `shared`'s that goes on with its conversation: a new agent session on
-/// account `n` given its last `turns` turns, woken to go on. `shared` stays as it stopped. False
+/// Opens a new tab beside `shared`'s that goes on with its conversation: a new agent session where
+/// `hop` goes, given its last `turns` turns, woken to go on. `shared` stays as it stopped. False
 /// when the sidebar has no room for the tab.
-fn fork<R>(runtime: &Arc<R>, shared: &Arc<Shared<R::Handle>>, n: u8, turns: u32) -> bool
+fn fork<R>(runtime: &Arc<R>, shared: &Arc<Shared<R::Handle>>, hop: &Hop, turns: u32) -> bool
 where
     R: AgentRuntime<Text = String, Directory = Path> + Send + Sync + 'static,
 {
@@ -1759,7 +1846,8 @@ where
     let (meta, turns) = {
         let mut inner = shared.lock();
         inner.save_meta();
-        let meta = Meta { account: n, relay: None, session: None, epoch: 0, briefed: false, handoff: turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
+        let settings = hop.settings_from(&inner.meta, &inner.options);
+        let meta = Meta { agent: hop.agent.clone(), account: hop.n, settings, relay: None, session: None, epoch: 0, briefed: false, handoff: turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
         (meta, inner.history.turns.iter().map(|t| (**t).clone()).collect::<Vec<_>>())
     };
     let opening = Opening::Resume(None, meta.settings.clone());
@@ -1772,7 +1860,7 @@ where
             let result = saved.rewrite(inner.history.turns.iter().map(|t| &**t)).and_then(|()| saved.meta(&inner.meta));
             inner.saving(result);
         }
-        inner.options = lock(&shared.ties.cache.saved).options.get(&agent).cloned().unwrap_or_default();
+        inner.options = shared.ties.cache.of(&agent);
         inner.queue.push_back(Prompt { text: WAKE.to_owned(), files: Vec::new(), origin: Origin::Resume });
         inner.generation
     };
@@ -1975,7 +2063,7 @@ where
         // in a new tab beside this one, left as it stopped. A seat goes on here: its group talks to it.
         // A relay that cannot run stops it as with none, its root told why.
         // Whether the account it would go to is at its limit too: its usage read with no lock held.
-        let target = shared.with(generation, |i| i.relay_target().filter(|_| i.limited()).map(|(n, _)| (i.meta.agent.clone(), n))).flatten();
+        let target = shared.with(generation, |i| i.relay_target(&shared.ties).filter(|_| i.limited()).map(|(hop, _)| (hop.agent, hop.n))).flatten();
         let spent = match target {
             Some((agent, n)) => {
                 let reset_of = shared.ties.reset_of.clone();
@@ -1984,13 +2072,13 @@ where
             None => false,
         };
         let due = shared.with(generation, |i| {
-            i.due_relay(&shared.ties.root, spent).map(|due| due.map(|(n, turns)| (n, turns, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside)))
+            i.due_relay(&shared.ties, spent).map(|due| due.map(|(hop, turns)| (hop, turns, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside)))
         }).flatten();
         match due {
-            Some(Ok((n, turns, true))) if fork(&runtime, &shared, n, turns) => continue,
+            Some(Ok((hop, turns, true))) if fork(&runtime, &shared, &hop, turns) => continue,
             // No room for a new tab: it goes on here all the same.
-            Some(Ok((n, turns, _))) => {
-                let switched = shared.with(generation, |i| i.switch_to(n, turns));
+            Some(Ok((hop, turns, _))) => {
+                let switched = shared.with(generation, |i| i.switch_to(&hop, turns, &shared.ties.cache));
                 shared.changed();
                 return switched;
             }

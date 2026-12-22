@@ -13,6 +13,7 @@ import type { AgentAccounts, AgentModes, AgentRuntimes, AppInstallContext } from
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
 import { addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shell/terminalRun";
+import { pickRelayTarget } from "./RelayTargetPicker";
 import {
   pushSubscribed,
   pushSupport,
@@ -222,6 +223,7 @@ function agentAccounts(): AgentAccounts {
         setFailure(() => REMOVE_REFUSED[String(reason)] ?? "계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요."),
       );
     },
+    pickRelay: (agent) => { if (manage()) pickRelayTarget(agent); },
   };
 }
 

@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 import { Git } from "../screens/git/Git";
 import { openRemote } from "../screens/remoteAccess/openRemote";
 import { openSettings } from "../screens/settings/openSettings";
+import { RelayTargetPicker } from "../screens/settings/RelayTargetPicker";
 import { SkillBake } from "../screens/skillBake/SkillBake";
 import { fileSession, startFileSession } from "../screens/skillBake/state/fileSession";
 import { work as w } from "../screens/skillBake/state/workspaceStore";
@@ -378,6 +379,7 @@ export function MainShell() {
     <Firewall label="사용량"><StatusBar /></Firewall>
     <NoticeSlot slot="global" />
     <Firewall label="다이얼로그"><Dialog /></Firewall>
+    <Firewall label="릴레이 대상"><RelayTargetPicker /></Firewall>
     <FolderPicker />
     <Tooltip />
     <ContextMenu />

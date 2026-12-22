@@ -49,7 +49,7 @@ struct Resume {
 #[serde(deny_unknown_fields)]
 struct Relay {
     address: String,
-    account: String,
+    target: String,
     turns: Option<u64>,
 }
 
@@ -110,7 +110,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "agent_relay_seat" => {
             let a: Relay = args(a)?;
-            agents.relay(tab, &a.address, &a.account, a.turns).map(Value::String).map_err(refused)
+            agents.relay(tab, &a.address, &a.target, a.turns).map(Value::String).map_err(refused)
         }
         "agent_create_seat" => {
             let a: Open = args(a)?;
