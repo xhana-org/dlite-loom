@@ -14,14 +14,14 @@ import { roleLabel, STANDALONE, standaloneLabel } from "../../../shared/state/ag
 import * as css from "./StartPanel.css";
 
 /** What a new session starts with: the worktree's branch, the role, the agent and its model. The
- * agent starts empty; the role goes in front of the first message sent to it. An agent whose
- * adapter is not installed offers its install, run in a terminal tab. */
+ * agent starts empty; the role goes in front of the first message sent to it. An agent that is not
+ * installed opens the model dialog, which installs it. */
 export function StartPanel(props:{
   folder:string|null; active:boolean; disabled:boolean; ready:boolean;
   roles:ChatRole[]; role:string; pickRole:(key:string)=>void;
   provider?:string; model:string; openModels:()=>void; start:()=>void;
-  /** The picked agent is not installed: its install command (null when the app has none for it). */
-  missing?:string|null; install:(command:string)=>void;
+  /** The picked agent is installed. */
+  installed:boolean;
   onError:(message:string)=>void;
   openProject?:(path:string,name:string)=>void;
 }){
@@ -128,11 +128,8 @@ export function StartPanel(props:{
           </span>
         </button>
       </div>
-      <Show when={props.missing===undefined} fallback={
-        <Show when={props.missing} fallback={<span class={css.muted}>설치되어 있지 않습니다</span>}>{command=>
-          <button class={css.start} data-tip={command()} disabled={props.disabled||!can("manage")}
-            onClick={()=>props.install(command())}><Download aria-hidden="true"/> 터미널에서 설치</button>}
-        </Show>}>
+      <Show when={props.installed} fallback={
+        <button class={css.start} disabled={props.disabled} onClick={()=>props.openModels()}><Download aria-hidden="true"/> 설치 필요</button>}>
         <button class={css.start} aria-label="시작" disabled={props.disabled||!props.ready} onClick={()=>props.start()}>
           <Play aria-hidden="true"/><span class={css.startLabel}>시작</span>
         </button>

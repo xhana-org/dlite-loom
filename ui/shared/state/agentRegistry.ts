@@ -1,6 +1,7 @@
 import { createEffect, createSignal } from "solid-js";
 import { addAccount, addAgent, allowXhana, forgetChoice, loadRegistry, removeAccount, removeAgent, modelKeys, onRegistryChanged, refreshAgentOptions, tryModel, type AgentInfo, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
 import { changeSetting, setting } from "./settings";
+import { runInNewTerminal } from "./terminalRun";
 
 // The agents the app starts and each one's last reported settings: one list for every tab.
 
@@ -16,7 +17,7 @@ function watch() {
   void onRegistryChanged(() => { void refreshRegistry(); });
 }
 
-/** Reads the list again (after an install, or a session that reported new settings). */
+/** Reads the list again (after a session that reported new settings). */
 export function refreshRegistry() {
   watch();
   return loading ??= loadRegistry().then(next => { setRegistry(() => next); }).finally(() => { loading = undefined; });
@@ -31,6 +32,27 @@ export async function refreshOptions(agent?: string, directory?: string | null) 
   watch();
   const next = await refreshAgentOptions(agent, directory);
   setRegistry(() => next);
+}
+
+/** The installs running now: by agent, what shows the terminal tab of each. */
+const [installs, setInstalls] = createSignal<Readonly<Record<string, () => void>>>({});
+export const installOf = (agent: string) => installs()[agent];
+
+/** Runs `agent`'s install line in a new terminal tab behind what is open; once it is done, reads whether
+ * the agent is installed, and its options. Rejects with `terminal` with no tab to run in, `install` when it is still not found. */
+export async function installAgent(agent: string, command: string) {
+  await new Promise<void>((done, reject) => {
+    const show = runInNewTerminal({ command, done });
+    if (show) setInstalls(all => ({ ...all, [agent]: show }));
+    else reject("terminal");
+  });
+  try {
+    const next = await refreshAgentOptions(agent);
+    setRegistry(() => next);
+    if (!next.agents.find(a => a.key === agent)?.installed) throw "install";
+  } finally {
+    setInstalls(({ [agent]: _, ...rest }) => rest);
+  }
 }
 
 /** On the user's yes: lets `xhana` run without the agent asking, through the agent's own rules file. */

@@ -206,7 +206,7 @@ export function Composer() {
       pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }}
       refresh={agent => refreshOptions(agent, chat.directory())} />
     <ModelPicker agents={chat.agents()} provider={status()?.agent} options={() => options()} picked={running()}
-      disabled={!ready()} anchor={chat.anchor} bind={open => { openRunning = open; }}
+      disabled={!ready()} anchor={chat.anchor} bind={open => { openRunning = open; chat.bindModels(open); }}
       pick={applyRunning}
       refresh={agent => refreshOptions(agent, chat.directory())} />
     <footer class={css.footer}
@@ -220,8 +220,7 @@ export function Composer() {
           ready={can("manage") && !!chat.agent()} disabled={chat.starting()}
           roles={chat.roles()} role={chat.role()} pickRole={chat.setRole}
           provider={chat.agent()?.name} model={startModel()} openModels={() => openStart()} start={() => void chat.start()}
-          missing={chat.agent() && !chat.agent()!.installed ? chat.agent()!.install : undefined}
-          install={command => chat.runInTerminal(command)}
+          installed={chat.agent()?.installed ?? true}
           onError={chat.setError} openProject={chat.openProject} />
       </Show>
       <div class={css.compose} hidden={chat.preparing()}>

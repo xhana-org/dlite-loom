@@ -7,6 +7,7 @@ const { color, font, radius, space, stroke, shadow, size, icon: iconSize, motion
 /** The centre of the pane the picker opens over, set when it opens (ModelPicker.tsx). */
 export const centerX = "--picker-center-x";
 export const centerY = "--picker-center-y";
+const width = "--picker-width";
 
 const rise = keyframes({ from: { transform: "translateY(100%)" }, to: { transform: "none" } });
 const appear = keyframes({ from: { opacity: 0, scale: ".98" }, to: { opacity: 1, scale: "1" } });
@@ -14,11 +15,13 @@ const appear = keyframes({ from: { opacity: 0, scale: ".98" }, to: { opacity: 1,
 export const sheet = style({
   position: "fixed",
   inset: "auto",
-  left: `var(${centerX}, 50vw)`,
+  // Centred on the pane it opens over, kept off the window's edges.
+  left: `clamp(calc((var(${width}) + ${space[6]}) / 2), var(${centerX}, 50vw), calc(100vw - (var(${width}) + ${space[6]}) / 2))`,
   top: `var(${centerY}, 50dvh)`,
   translate: "-50% -50%",
   margin: 0,
-  width: `min(calc(100vw - ${space[6]}), calc(${container["2xl"]} * .7))`,
+  vars: { [width]: `min(calc(100vw - ${space[6]}), ${container["3xl"]})` },
+  width: `var(${width})`,
   // Fixed height: switching providers never resizes the sheet, and long lists scroll inside.
   height: "min(70dvh, 520px)",
   padding: space[3],
@@ -29,6 +32,7 @@ export const sheet = style({
   boxShadow: shadow.float,
   overflow: "hidden",
   selectors: {
+    "&[data-panes='2']": { vars: { [width]: `min(calc(100vw - ${space[6]}), ${container.lg})` } },
     "&[open]": {
       display: "grid",
       gridTemplateRows: "auto minmax(0,1fr)",
@@ -216,7 +220,7 @@ globalStyle(`${sheet} ${icon}:is(:hover, :focus-visible):enabled`, { background:
 
 const slide = `${motion.duration.fast} ${motion.ease.out}`;
 const enter = keyframes({ from: { opacity: 0, translate: "24px 0" }, to: { opacity: 1, translate: "none" } });
-/** Two panes show at a time; the track of three slides by one pane. */
+/** Two of the three panes show at a time, and the track slides by one pane; with room, all three show. */
 export const viewport = style({ overflow: "clip", minHeight: 0, display: "grid" });
 export const track = style({
   display: "grid",
@@ -225,6 +229,7 @@ export const track = style({
   minHeight: 0,
   transition: `translate ${slide}`,
   selectors: {
+    "&[data-stage=all]": { width: "100%" },
     "&[data-stage=efforts]": { translate: "-33.3333% 0" },
     // Settings: providers take more of the width, each with its switch, and push the models over.
     "&[data-stage=settings]": { gridTemplateColumns: "minmax(0,11fr) minmax(0,9fr)", width: "100%" },
@@ -237,8 +242,8 @@ export const pane = style({
   minHeight: 0,
   paddingInline: space[1],
 });
-// The divider sits only between the two panes in view, so none shows at the viewport's edge.
-globalStyle(`${track}:not([data-stage=efforts]) > ${pane}:nth-child(2), ${track}[data-stage=efforts] > ${pane}:nth-child(3)`, {
+// Dividers sit only between panes in view, so none shows at the viewport's edge.
+globalStyle(`${track}:not([data-stage=efforts]) > ${pane}:nth-child(2), ${track}:is([data-stage=efforts], [data-stage=all]) > ${pane}:nth-child(3)`, {
   borderInlineStart: `${stroke[1]} solid ${color.line}`,
 });
 globalStyle(`${track}[data-stage=settings] > ${pane}:nth-child(3)`, { display: "none" });
@@ -260,6 +265,17 @@ export const memo = style({
   fontSize: font.size.xs,
   fontWeight: font.weight.normal,
 });
+/** A provider's install, on the row of one that is not installed. */
+export const install = style({ flex: "none", font: "inherit", fontSize: font.size.xs, cursor: "pointer", selectors: { "&:disabled": { opacity: 0.5, cursor: "default" } } });
+globalStyle(`${sheet} ${install}`, {
+  padding: `${space[1]} ${space[2]}`,
+  border: 0,
+  borderRadius: radius.full,
+  background: tint(color.text, 6),
+  color: color.text,
+  fontWeight: font.weight.normal,
+});
+globalStyle(`${sheet} ${install}:is(:hover, :focus-visible):enabled`, { background: tint(color.text, 12), outline: "none" });
 /** A row's switch in settings mode. */
 export const toggle = style({
   flex: "none",

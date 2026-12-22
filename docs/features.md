@@ -55,7 +55,7 @@
 
 * **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·questions·workers·metrics`. `workers`는 그룹 루트에만: 답을 기다리는 워커 좌석 `{tab, role, address, permissions, questions}`(주소 순). `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, `answer` + 질문 id, 사용자 입력은 생략). `questions`는 답을 기다리는 질문지 `{id, title?, steps}`. 단계는 종류(`kind`)별: `choice` `{question, direction?, suggestions?:[{label, detail?}]}`, `model` `{question, direction?, role, pick?, checked?:[{key, when?}]}`.
 * **대화 항목:** `user`·`message`·`thought`·`content`·`tool`·`plan`·`new_session`·`end`(멈춘 이유·토큰·소요 시간). ACP 데이터를 그대로 옮긴다.
-* **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`는 처음부터 보이고, 스스로 ACP를 말하는 `opencode`·`grok`·`kimi`·`kiro`·`vibe`는 모델 선택창의 톱니에서 켜야 보인다. 미설치 시 `install` 명령이 있으면 UI가 새 터미널 탭에서 실행(사용자가 누를 때만).
+* **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`는 처음부터 보이고, 스스로 ACP를 말하는 `opencode`·`grok`·`kimi`·`kiro`·`vibe`·`copilot`·`qwen`·`cline`·`goose`·`auggie`는 모델 선택창의 톱니에서 켜야 보인다. `install`은 만든 곳이 문서에 적은 설치 명령 한 줄(OS마다 다르면 표에 둘 다, 직접 추가한 프로바이더는 null)이고, Claude·Codex는 어댑터와 CLI를 함께 깐다. 모델 선택창의 "설치 필요"를 누를 때만 뒤에 연 새 터미널 탭에서 치고, 명령이 끝나면 `agent_refresh_options`로 다시 확인한다. 앱은 시작할 때의 PATH로 찾으므로, PATH에 새 폴더를 더하는 설치 스크립트 뒤에는 앱을 다시 켜야 잡힌다.
 
 ### 3.2 터미널 — `ui/services/terminal.ts`
 

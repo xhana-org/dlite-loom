@@ -13,7 +13,7 @@ import {
 import type { AgentAccounts, AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
 import { addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
-import { runInNewTerminal } from "../../shell/terminalRun";
+import { runInNewTerminal } from "../../shared/state/terminalRun";
 import { pickRelayTarget } from "./RelayTargetPicker";
 import {
   pushSubscribed,
@@ -188,8 +188,10 @@ function agentRuntimes(): AgentRuntimes {
 function login(account: string) {
   const agent = registry()?.agents.find((a) => a.key === accountParts(account).agent);
   if (!agent?.login) return;
-  if (!runInNewTerminal(agent.login, account)) setFailure(() => "로그인할 터미널을 열 워크스페이스가 없어요. 워크스페이스를 하나 연 뒤 다시 해 주세요.");
-  else closeDialog("settings");
+  const show = runInNewTerminal({ command: agent.login, account });
+  if (!show) { setFailure(() => "로그인할 터미널을 열 워크스페이스가 없어요. 워크스페이스를 하나 연 뒤 다시 해 주세요."); return; }
+  closeDialog("settings");
+  show();
 }
 
 /** The account whose removal waits for a second press. */
