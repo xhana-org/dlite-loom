@@ -251,13 +251,11 @@ expected: <expected result and when it is done>
     { title = { text = "규칙", en = "Rules" }, body = { text = """
 - `xhana create`로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
 - 세션 생성 시점에 적절한 에이전트 모델을 추천하고 질문한다.
-- 병렬 작업이면 워커마다 브랜치를 따로 줄지 사용자에게 먼저 묻고, 승인되면 각 워커를 `--branch`로 연다.
 - 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
 """, en = """
 - Open the worker with `xhana create`, then send the spec with `xhana request`.
 - Put only the work in the spec; do not repeat or override the rules of skill documents.
 - Use the model and reasoning effort the user approved.
-- For parallel work, first ask the user whether to give each worker its own branch; once approved, open each with `--branch`.
 - After sending, end your turn instead of waiting; the report arrives as a new message.
 """ } },
     { slot = "references", title = { text = "참조 문서", en = "References" } },

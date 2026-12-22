@@ -106,7 +106,7 @@
 
 ### 3.8 에이전트 간 통신 — `xhana` (Agent)
 
-에이전트가 자기 셸에서 실행하는 `xhana`가 부르는 명령이다. 명령 이름·인자는 `loom_contract::XHANA` 표, 거절 문구는 `core/contract/brief-and-refusals.toml`(빌드 때 `XHANA_ERRORS`로 구워짐) 하나가 정하고, CLI와 호스트가 같은 표를 쓴다. 답은 그 일을 맡은 모듈(agent_session, quota)이 에이전트가 읽을 텍스트로 내고 CLI는 그대로 찍는다. 거절은 호스트와 세션이 코드만 내고, 문구로 바꾸는 곳은 CLI의 `refusal` 하나다. CLI가 가진 글은 실패 문구뿐이다: 사용법·도움말은 없고, 명령을 모르거나 없거나 인자를 못 읽으면 어느 쪽이 거절했든 `ARGS`(`xhana read`로 역할이 쓸 수 있는 문서를 보라는 한 줄), 호스트에 없는 명령(`UNKNOWN`)은 `OUTDATED`로 읽는다. 호출자는 그 세션의 에이전트로 증명된 `agent` 주체뿐이다(§7).
+에이전트가 자기 셸에서 실행하는 `xhana`가 부르는 명령이다. 명령 이름·인자는 `loom_contract::XHANA` 표, 거절 문구는 `core/contract/brief-and-refusals.toml`(빌드 때 `XHANA_ERRORS`로 구워짐) 하나가 정하고, CLI와 호스트가 같은 표를 쓴다. 답은 그 일을 맡은 모듈(agent_session, quota)이 에이전트가 읽을 텍스트로 내고 CLI는 그대로 찍는다. 거절은 호스트와 세션이 코드만 내고, 문구로 바꾸는 곳은 CLI의 `refusal` 하나다. CLI가 가진 글은 실패 문구뿐이다: 사용법·도움말은 없고, 모르는 명령은 받은 낱말을 넣어 `NO_COMMAND`, 명령이 없거나 인자를 못 읽으면 어느 쪽이 거절했든 `ARGS`(`xhana read`로 역할이 쓸 수 있는 문서를 보라는 한 줄), 호스트에 없는 명령(`UNKNOWN`)은 `OUTDATED`로 읽는다. 호출자는 그 세션의 에이전트로 증명된 `agent` 주체뿐이다(§7).
 
 | CLI | 명령 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
