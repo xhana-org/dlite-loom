@@ -1,7 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { tint } from "../../shared/tokens/color";
-import { syntaxColors } from "../../shared/tokens/syntax";
-import { vars } from "../../shared/tokens/theme.css";
+import { tint } from "../tokens/color";
+import { syntaxColors } from "../tokens/syntax";
+import { vars } from "../tokens/theme.css";
 
 const { color, font, git, icon, motion, radius, space, stroke } = vars;
 

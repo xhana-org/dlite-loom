@@ -27,6 +27,14 @@ export type GitOverview = {
 export type GitLine = { kind:"context"|"added"|"removed"|"no-newline"; text:string; old:number|null; new:number|null };
 export type GitHunk = { old_start:number; old_lines:number; new_start:number; new_lines:number; section:string; lines:GitLine[] };
 export type GitPatch = { hunks:GitHunk[]; truncated:boolean };
+export type TimelineEntry = {
+  id:number; time:number; path:string; change:GitChange; patch:GitPatch|null; weight:number;
+};
+type TimelinePage = {
+  ready:boolean; gap:boolean; initial:number; entries:TimelineEntry[]; after:number; more:boolean;
+};
+export const gitTimeline = (folder:string, client:string, after:number, close=false) =>
+  call<TimelinePage>("git_timeline", {folder, client, after, close});
 
 /** The repository holding `folder` (the shown workspace's folder), else the saved working folder. */
 export const gitOverview = (folder:string|null) => call<GitOverview|null>("git_overview",{folder});

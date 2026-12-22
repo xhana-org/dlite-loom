@@ -33,6 +33,9 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 rust-embed = "8"
 sha2 = "0.10"
 
+[dev-dependencies]
+tempfile = "3"
+
 [features]
 # Development runner only: serves without Tauri and can fake the remote address.
 dev = []

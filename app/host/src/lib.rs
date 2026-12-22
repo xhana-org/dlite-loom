@@ -247,7 +247,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities" | "agent_activities"
-        | "git_overview" | "git_files" | "git_patch" => Access::Device(View),
+        | "git_overview" | "git_files" | "git_patch" | "git_timeline" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
         // A paired device about itself: what the desktop knows of it, and unpairing itself.

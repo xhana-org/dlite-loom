@@ -44,6 +44,7 @@
 | `Account` | — | 에이전트의 로그인 하나 `{agent, n}`. `n` 0은 에이전트 자기 것(CLI 기본 폴더, 환경 그대로), 그 밖은 앱이 가리키는 폴더. 키는 0이면 에이전트 키, 아니면 `<agent>:<n>`(`claude:1`). 모델 키·룸에는 들어가지 않는 이 컴퓨터의 층이다. 폴더와 목록은 `storage_io`(`account_home`·`accounts`·`add_account`·`remove_account`, 폴더가 있으면 계정이 있다), 어느 에이전트가 여러 계정을 받고 어떻게 폴더를 가리키는지는 `acp_runtime` 어댑터 표의 `accounts` 한 칸 |
 | `Runtime` | `acp_runtime` | 어댑터가 실행될 곳(`native`·`wsl`)의 단일 출처(`KEYS`). 설정 `agents.runtime`의 선택지, `connect`·`installed`·`offers`·`QuotaSource::fetch`가 받는 값. 실행 위치마다 시작법은 `acp_runtime` 표 한 줄 |
 | `Repository` | `git` | 로컬 저장소 루트·HEAD·브랜치·커밋 범위·층(커밋/스테이징/작업 트리)별 변경 파일과 hunk 조회, 브랜치 전환·생성, 스테이지·언스테이지·커밋, worktree 목록·추가·제거 |
+| `WorktreeWatch` · `FileImage` | `git` | 작업 트리 파일 이벤트, Git 대상 경로, 인덱스 및 디스크의 텍스트 조회 |
 | `Settings` | `policy` | 사용자 설정의 정적 타입 표현 |
 | 채팅 기록 프로토콜 | `agent_session` | `ChatTurn`·`ChatHistory`·`ChatCursor`·`ChatUpdate`. 항목 타입과 무관한 확정 턴 이어받기 형식(§6) |
 | 권한 판정 | `remote_access` | `Scope`(`view ⊂ manage`), `Principal`(anonymous·device·local·agent(탭)), `Access`(public·device(scope)·local·agent). 권한 판정은 `Principal::allows` 단일 함수로 수행. `agent`는 `Access::Agent`만 통과 |
@@ -180,6 +181,8 @@
 | 6-6 | `app → AppData + loom_file + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. UI는 첫 View를 받은 뒤에 메인 화면을 띄우며 기본값을 따로 두지 않는다 |
 | 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
 | 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), NUL 구분 `log`·`for-each-ref`, 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
+| 6-1 | `modules/git → WorktreeWatch ← git_cli::GitCli` | 폴더별 감시 공유, 이벤트 1024개 초과 시 재조회, 100ms 묶음에서 마지막 저장 순서로 직전 내용과 줄 비교. 파일당 512 KiB, 스냅샷 4096개·16 MiB, 이력 120건·2 MiB 한도. 오래된 항목부터 제거 |
+| 6-6 | `app → loom_git::Workbench` | `git_timeline`(View)으로 구독자별 마지막 번호 이후 최대 16건 조회 및 종료. 폴더 8개, 폴더당 32명, 90초 미갱신 시 구독 해제 |
 | 6-6 | `app → AppData + loom_file + loom_git::Workbench` | `git_overview`(현재 워크스페이스 폴더 우선, 없으면 저장 폴더)·`git_open`·`git_set_base`·`git_files`·`git_patch`·`git_switch`·`git_create_branch`·`git_stage`·`git_unstage`·`git_commit`·`git_remove_worktree`. `git-view.json`에 작업 폴더·저장소별 기준 저장. 브랜치 전환·생성·스테이지·커밋 후 새 스택 반환, 거절 시 `GIT_REFUSED` + git 원문 |
 
 #### 스킬 베이크 · 프로젝트 파일 · 창 상태
@@ -285,7 +288,8 @@
 
 | 파일 | 역할 |
 | --- | --- |
-| `screens/git/Git.tsx` · `Stack.tsx` · `Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
+| `screens/git/Git.tsx` · `Stack.tsx` · `shared/components/Diff.tsx` · `Worktrees.tsx` · `shared/gitFormat.ts` · `shared/codeHighlight.ts` · `services/git.ts` | 사이드바 워크스페이스 폴더 상속, 브랜치 표시·전환·생성, 커밋 입력, 기준 선택(자동=upstream), 5초 폴링(변화 없으면 그대로), 층 스택 카드(스테이징→변경 사항→커밋)·파일/전체 스테이지·언스테이지, hunk 접기, 넓은 화면 좌우·좁은 화면 통합 diff(Shiki), 연결된 worktree가 있을 때만 헤더의 작업 트리 시트(브랜치·폴더·지우기) |
+| `screens/session/preview/DiffTimeline.tsx` | 프리뷰 주소 `diff`에서 세로형 변경 이력 표시. 최근 80건·384 KiB 가중치 이내, 위로 스크롤하면 읽는 목록 고정 |
 | `screens/settings/openSettings.ts` · `catalog.ts` · `shared/state/settings.ts` · `services/settings.ts` | 설정 다이얼로그 진입, 구역·항목 정의, 전역 낙관적 상태(`setting(key)`, 실패 시 롤백), 변경 키 저장·`settings-changed` 구독 |
 
 ---

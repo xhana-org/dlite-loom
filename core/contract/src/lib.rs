@@ -1,5 +1,25 @@
 #![no_std]
 
+/// Owner: git. A missing notification asks the consumer to rescan.
+pub trait WorktreeWatch<P: ?Sized> {
+    type Guard;
+    type Text;
+    type Paths: IntoIterator<Item = Self::Text>;
+    fn watch(&self, root: &P, emit: impl Fn(Option<Self::Text>) + Send + 'static)
+        -> Result<Self::Guard, GitError<Self::Text>>;
+    /// Empty input selects initially dirty paths.
+    fn candidates(&self, root: &P, paths: &[Self::Text]) -> Result<Self::Paths, GitError<Self::Text>>;
+    fn image(&self, root: &P, path: &str, index: bool, limit: usize)
+        -> Result<FileImage<Self::Text>, GitError<Self::Text>>;
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum FileImage<T> {
+    Missing,
+    Text(T),
+    Omitted,
+}
+
 pub trait FileProbe<P: ?Sized> {
     fn is_file(&self, path: &P) -> bool;
 }

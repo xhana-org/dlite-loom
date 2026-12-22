@@ -6,6 +6,8 @@ import Box from "@lucide/solid/icons/box";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronsRight from "@lucide/solid/icons/chevrons-right";
 import FileCode from "@lucide/solid/icons/file-code";
+import FileDiff from "@lucide/solid/icons/file-diff";
+import { createTimeline, DiffTimeline } from "./DiffTimeline";
 import FileText from "@lucide/solid/icons/file-text";
 import FileX from "@lucide/solid/icons/file-x";
 import FolderIcon from "@lucide/solid/icons/folder";
@@ -69,6 +71,7 @@ const titleOf = (view: PreviewView) =>
     : view.kind === "none" ? fileName(view.path)
     : view.kind === "web" ? view.title || hostOf(view.url)
     : view.kind === "blank" ? "새 탭"
+    : view.kind === "diff" ? "변경 내역"
     : view.path ? fileName(view.path.replace(/[\\/]+$/, "")) || view.path : "내 PC";
 
 /** Why a file shows no preview, by the read's refusal code. */
@@ -84,6 +87,7 @@ const hostOf = (url: string) => { try { return new URL(url).host || url; } catch
 function TabIcon(props: { view: PreviewView }) {
   const kind = () => props.view.kind === "file" ? props.view.source.kind ?? "text" : props.view.kind;
   return <Switch fallback={<FileCode aria-hidden="true" />}>
+    <Match when={kind() === "diff"}><FileDiff aria-hidden="true" /></Match>
     <Match when={kind() === "folder"}><FolderIcon aria-hidden="true" /></Match>
     <Match when={kind() === "blank" || kind() === "web"}><Globe aria-hidden="true" /></Match>
     <Match when={kind() === "none"}><FileX aria-hidden="true" /></Match>
@@ -124,6 +128,7 @@ export function PreviewSplit(props: {
   let reopenButton: HTMLButtonElement | undefined;
   let reopenWidth: number | undefined;
   const previews = props.previews;
+  const timeline = createTimeline(() => previews.tabs().some(t => t.view.kind === "diff") ? props.home : null);
   const [resizing, setResizing] = createSignal(false);
   /** Compact: the list of tabs is up. */
   const [listing, setListing] = createSignal(false);
@@ -264,6 +269,7 @@ export function PreviewSplit(props: {
     if (tab?.view.kind === "web") { if (native) void webStep(webId(tab.id), "reload").catch(() => {}); }
     else if (tab?.view.kind === "file" || tab?.view.kind === "none") previews.go(addressOf(tab.view), { into: tab.id, replace: true, picked: true }).catch(() => setInvalid(() => true));
     else if (tab?.view.kind === "folder") void folder.browse(tab.view.path);
+    else if (tab?.view.kind === "diff") timeline.refresh();
   }
   function openBlank() {
     previews.open({ kind: "blank" });
@@ -343,7 +349,7 @@ export function PreviewSplit(props: {
             <form class={css.addressBar} data-invalid={invalid() ? "yes" : undefined} onSubmit={e => void submit(e)}>
               <Search class={css.addressIcon} aria-hidden="true" />
               <input ref={el => { addressInput = el; }} class={css.address} type="text" spellcheck={false} autocomplete="off"
-                aria-label="주소" placeholder="파일 경로 또는 웹 주소를 입력하세요" aria-invalid={invalid() ? "true" : undefined}
+                aria-label="주소" placeholder="파일 경로, 웹 주소 또는 diff" aria-invalid={invalid() ? "true" : undefined}
                 value={draft()} onInput={e => { setDraft(() => e.currentTarget.value); setInvalid(() => false); }}
                 onFocus={e => e.currentTarget.select()}
                 onKeyDown={e => { if (e.key === "Escape") { setDraft(() => address()); e.currentTarget.blur(); } }} />
@@ -420,6 +426,9 @@ export function PreviewSplit(props: {
               close={() => setMenu(() => null)} />}
           </Show>
         </div>
+        <Show when={previews.active()?.view.kind === "diff"}>
+          <DiffTimeline timeline={timeline} />
+        </Show>
         <Show when={fileView()} keyed>{view => <SourceView source={view.source} />}</Show>
         <Show when={folderTab() !== null}>
           <FolderView folder={folder} path={folderPath() ?? null} onNavigate={goFolder}
@@ -431,7 +440,7 @@ export function PreviewSplit(props: {
             shown={props.active && open() && !menu()} />}
         </Show>
         <Show when={!previews.active() || previews.active()?.view.kind === "blank"}>
-          <p class={css.blank}>주소창에 파일 경로나 웹 주소를 입력하세요</p>
+          <p class={css.blank}>파일 경로나 웹 주소를 입력하세요. 실시간 변경 내역은 주소창에 diff를 입력하면 열립니다.</p>
         </Show>
         <Show when={(() => { const view = previews.active()?.view; return view?.kind === "none" ? view : null; })()}>{view =>
           <div class={css.blank}>

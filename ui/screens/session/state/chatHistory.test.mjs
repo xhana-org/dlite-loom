@@ -4,6 +4,38 @@ import { EMPTY, keep } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { terminalCell } from "../grid/prose.ts";
+import { TimelineWindow } from "./timelineWindow.ts";
+
+test("a reader above the bottom keeps the same rows and scroll position through eviction", () => {
+  const history = new TimelineWindow();
+  const page = start => Array.from({length:16}, (_,i) => ({id:start+i, weight:1024}));
+  history.append(page(0));
+  const viewport = {scrollTop:120, clientHeight:300, scrollHeight:900};
+  history.scroll(viewport, history.live);
+  const reading = history.live;
+  for (let i=1; i<=100; i++) {
+    history.append(page(i*16));
+    history.follow(viewport);
+  }
+  assert.equal(history.held, reading);
+  assert.equal(viewport.scrollTop, 120);
+  assert.equal(history.live.length, 80);
+  assert.equal(history.live.at(-1).id, 1615);
+  history.scroll({scrollTop:0,clientHeight:0,scrollHeight:0}, reading);
+  assert.equal(history.held, reading);
+  viewport.scrollTop = 600;
+  history.scroll(viewport, reading);
+  assert.equal(history.held, null);
+  viewport.scrollHeight = 1500;
+  history.follow(viewport);
+  assert.equal(viewport.scrollTop, 1500);
+});
+
+test("large timeline entries reach the byte limit before the row limit", () => {
+  const history = new TimelineWindow();
+  history.append(Array.from({length:12}, (_,id) => ({id, weight:65536})));
+  assert.deepEqual(history.live.map(row => row.id), [6,7,8,9,10,11]);
+});
 
 test("a pointer maps to its cell from the first cell's box, scroll included",()=>{
   for(const columns of [40,90,120]){

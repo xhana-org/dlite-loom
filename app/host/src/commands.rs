@@ -168,6 +168,14 @@ struct Files {
 }
 
 #[derive(Deserialize)]
+struct TimelineArgs {
+    folder: PathBuf,
+    client: String,
+    after: u64,
+    close: bool,
+}
+
+#[derive(Deserialize)]
 struct PatchArgs {
     root: PathBuf,
     layer: loom_git::LayerKey,
@@ -810,6 +818,10 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "git_files" => {
             let a: Files = args(a)?;
             done(core.git.files(&a.root, &a.layer))
+        }
+        "git_timeline" => {
+            let a: TimelineArgs = args(a)?;
+            done(core.git.timeline(&a.folder, &a.client, a.after, a.close))
         }
         "git_patch" => {
             let a: PatchArgs = args(a)?;

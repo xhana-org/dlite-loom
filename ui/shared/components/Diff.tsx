@@ -1,7 +1,7 @@
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { GitHunk, GitLine, GitPatch } from "../../services/git";
-import { highlightLines, type ThemedToken } from "../../shared/codeHighlight";
+import { highlightLines, type ThemedToken } from "../codeHighlight";
 import * as css from "./Diff.css";
 
 type Tokens = ThemedToken[] | null;

@@ -8,6 +8,8 @@ use loom_contract::{BranchWorktrees, Change, GitError, LineKind, Repository};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+mod timeline;
+use timeline::Timelines;
 
 /// Commits shown above the base; the stack says when there are more.
 pub const COMMIT_LIMIT: usize = 50;
@@ -225,17 +227,18 @@ fn name(value: &str) -> Result<&str> {
 
 pub struct Workbench<R> {
     repo: R,
+    timelines: Timelines,
 }
 
 impl<R: Default> Default for Workbench<R> {
     fn default() -> Self {
-        Self { repo: R::default() }
+        Self { repo: R::default(), timelines: Timelines::default() }
     }
 }
 
 impl<R: Repository<Path>> Workbench<R> {
     pub fn new(repo: R) -> Self {
-        Self { repo }
+        Self { repo, timelines: Timelines::default() }
     }
 
     /// The repository root that holds `folder`.

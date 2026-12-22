@@ -8,7 +8,7 @@ import { CompactDropdown } from "../../shared/components/CompactDropdown";
 import { gitFiles, gitPatch, type GitFile, type GitLayer, type GitOverview, type GitPatch, type GitProblem, type LayerKey } from "../../services/git";
 import { asProblem, CHANGE, layerId, problemText, when } from "../../shared/gitFormat";
 import { responsive } from "../../shared/tokens/responsive";
-import { Diff } from "./Diff";
+import { Diff } from "../../shared/components/Diff";
 import * as css from "./Stack.css";
 
 type Loaded<T> = T | GitProblem | "loading";

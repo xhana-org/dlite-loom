@@ -7,6 +7,7 @@ use loom_contract::{Branch, Change, Commit, DiffLine, FileChange, GitError, Head
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+mod watch;
 
 /// Listing output larger than this is refused rather than read.
 const MAX_LISTING: u64 = 32 * 1024 * 1024;
