@@ -2,9 +2,9 @@
 //! queue, marked with who sent it. Who may talk to whom is the wiring of the loom's save that passed, within
 //! one group; two worker seats get a number of turnarounds until a user writes to the group again.
 
-use crate::entry::{AgentEntry, Origin, Turn};
+use crate::entry::Origin;
 use crate::saved::Saved;
-use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, Setting, State, Status, lock, now_ms};
+use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, State, Status, lock, now_ms};
 use loom_contract::{AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, Wiring, head::PEERS_AFTER_IDLE};
 use serde::Serialize;
@@ -61,6 +61,8 @@ pub struct ChatRole {
 /// Lines `peek` gives unless asked for another number, and the most it gives.
 const PEEK_LINES: usize = 10;
 const MAX_PEEK_LINES: usize = 100;
+/// What `xhana relay` takes for no relay at the seat's limit.
+const OFF: &str = "off";
 
 /// Why a seat's command was refused: a code from `loom_contract::XHANA_ERRORS`, and what its
 /// message names: the seat it is about, the group's root to report to, or git's own words.
@@ -110,6 +112,8 @@ pub struct Peer {
     pub role: String,
     /// The model key it runs on (`agent/model/effort`), as its agent last reported it.
     pub model: Option<String>,
+    /// The account its agent signs in with, by key, when it is not the agent's own.
+    pub account: Option<String>,
     /// The branch checked out where it works.
     pub branch: Option<String>,
     /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
@@ -264,6 +268,7 @@ where
                     address: f.seat.address,
                     role: f.seat.role,
                     model: status.as_deref().and_then(model_of),
+                    account: status.as_deref().filter(|s| s.account > 0).map(|s| crate::account_key(&s.agent, s.account)),
                     branch: status.as_deref().zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
                     state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
                     queued: status.as_ref().map_or(0, |s| s.queued.len()),
@@ -343,7 +348,7 @@ where
         let reading = shared.store.read(ChatCursor::default());
         let mut text: Vec<String> = Vec::new();
         for turn in reading.chat.history.turns.iter().map(|t| &**t).chain(reading.chat.tail.as_deref()) {
-            transcript(turn, &mut text);
+            crate::entry::transcript(turn, crate::entry::PEEK, &mut text);
         }
         let skip = text.len().saturating_sub(lines);
         let state = state_text(&status);
@@ -388,7 +393,7 @@ where
             None => {
                 let status = self.status(&other.tab);
                 let lookup = lock(&self.reset_of).clone();
-                let windows = lookup.zip(status.as_ref()).and_then(|(reset_of, s)| reset_of(&s.agent));
+                let windows = lookup.zip(status.as_ref()).and_then(|(reset_of, s)| reset_of(&crate::account_key(&s.agent, s.account)));
                 let said = match status.and_then(|s| s.error.clone()) {
                     Some(AgentError::RateLimited { resets_at: Some(at), .. }) => Some(at),
                     _ => None,
@@ -411,6 +416,46 @@ where
         open || self.restore(tab)
     }
 
+    /// `xhana relay`: has the seat at `address` go on where `target` says (`crate::read_target`: an
+    /// account key of any agent, `claude:1`, the model to run on there after it, `codex:1/gpt-5/high`)
+    /// when its own account stops at its usage limit, a new agent session there that gets its last
+    /// `turns` turns (the settings' `agents.relayTurns` when not given), the seat's address, role
+    /// and group kept. At once when it is stopped there now, else whenever it is. `off`: it stops
+    /// at its limit. The group's root only, and only while relay is on here (`RELAY_OFF`). Answers
+    /// the target, `at its limit` after it when it waits for one.
+    pub fn relay(&self, from: &str, address: &str, target: &str, turns: Option<u64>) -> Result<String> {
+        if !loom_policy::store().relay() {
+            return Err("RELAY_OFF".into());
+        }
+        let (me, other, _) = self.reach(from, address)?;
+        if !me.is_root(from) {
+            return Err("ROOT_ONLY".into());
+        }
+        // Any number: what fits in `HANDOFF_LINES` is handed over.
+        let turns = match turns {
+            Some(0) => return Err("ARGS".into()),
+            turns => turns.map(|n| n.min(u32::MAX as u64) as u32),
+        };
+        let target = target.trim();
+        let relay = if target == OFF {
+            None
+        } else {
+            let (account, _) = crate::read_target(target, &BTreeMap::new()).ok_or("NO_ACCOUNT")?;
+            crate::account_home(&self.root, account.agent.key(), account.n).map_err(|_| "NO_ACCOUNT")?;
+            Some(target.to_owned())
+        };
+        let set = crate::Relay { target: relay.clone(), turns };
+        let now = self.set_relay(&other.tab, set).map_err(|code| match code {
+            "NO_SESSION" => Refusal::from("ENDED"),
+            code => Refusal { detail: crate::refusal_detail(code), ..Refusal::from(code) },
+        })?;
+        Ok(match relay {
+            None => OFF.to_owned(),
+            Some(target) if now => target,
+            Some(target) => format!("{target} at its limit"),
+        })
+    }
+
     /// Opens a seat of `role` in the caller's group: a worker tab under the group's root (from the
     /// places set), its session started on the agent and model asked for, in the tab's folder or,
     /// with a branch, that branch's worktree. The tab is taken away again when either fails. Answers
@@ -420,9 +465,7 @@ where
         let (agent, model, effort) = self.split_model_key(a.model.trim()).ok_or("ARGS")?;
         let places = lock(&self.places).clone().ok_or("FULL")?;
         let place = places.place(&group, &a.role)?;
-        let choice = |value: String| OptionValue::Choice(value);
-        let mut settings = vec![Setting { option: crate::MODEL.into(), value: choice(model) }];
-        settings.extend(effort.map(|e| Setting { option: crate::EFFORT.into(), value: choice(e) }));
+        let settings = crate::model_settings(model, effort);
         let seating = Seating { preset, role: a.role.clone(), group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
         let opened = self.seat_folder(place.folder, branch)
@@ -484,35 +527,6 @@ where
             return Err("ROOT".into());
         }
         Ok(other.tab)
-    }
-}
-
-/// A turn as lines another seat reads: who wrote in, what the agent said, the tools it ran, how
-/// it ended. Thoughts, tool contents and other blocks are left out.
-fn transcript(turn: &Turn, out: &mut Vec<String>) {
-    for entry in &turn.entries {
-        match entry {
-            AgentEntry::User { text, origin, .. } => {
-                let who = match origin.from() {
-                    Some(from) => format!("{} from {from}", origin.kind()),
-                    None => origin.kind().to_owned(),
-                };
-                let mut lines = text.lines();
-                out.push(format!("> [{who}] {}", lines.next().unwrap_or_default()));
-                out.extend(lines.map(|l| format!("> {l}")));
-            }
-            AgentEntry::Message { text } => out.extend(text.lines().map(str::to_owned)),
-            AgentEntry::Tool { call, .. } => {
-                let field = |name| call.get(name).and_then(Value::as_str).unwrap_or_default();
-                out.push(format!("· tool: {} ({})", field("title"), field("status")));
-            }
-            AgentEntry::End { stop, .. } => {
-                let why = stop.map_or("cut off".to_owned(), |s| serde_json::to_value(s).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default());
-                out.push(format!("— end ({why})"));
-            }
-            AgentEntry::NewSession => out.push("— new agent session".to_owned()),
-            AgentEntry::Thought { .. } | AgentEntry::Content { .. } | AgentEntry::Plan { .. } => {}
-        }
     }
 }
 
@@ -604,8 +618,8 @@ impl Peer {
     /// One line, each field named, the ones it has not said left out.
     fn line(&self) -> String {
         let given = |key: &str, value: &Option<String>| value.as_ref().map(|v| format!(", {key}: {v}")).unwrap_or_default();
-        format!("- address: {}, role: {}{}{}, state: {}, queued: {}{}", self.address, self.role,
-            given("model", &self.model), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
+        format!("- address: {}, role: {}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("model", &self.model),
+            given("account", &self.account), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
     }
 }
 
@@ -616,12 +630,15 @@ fn peers_note(roster: &Roster) -> Option<String> {
 
 #[test]
 fn peers_and_the_idle_note_list_each_peer_the_same_way() {
-    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
+    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
     let roster = Roster { address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
     let line = "- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%";
     assert_eq!(roster.text(), format!("address: apple\nrole: orchestrator\npeers:\n{line}"));
     assert_eq!(peers_note(&roster).unwrap(), format!("{PEERS_AFTER_IDLE}:\n{line}\n\n"));
-    assert_eq!(peers_note(&Roster { peers: Vec::new(), ..roster }), None);
+    assert_eq!(peers_note(&Roster { peers: Vec::new(), ..roster.clone() }), None);
+    // Another account than the agent's own is named after the model it runs on.
+    let other = Peer { account: Some("claude:1".into()), ..roster.peers[0].clone() };
+    assert!(other.line().starts_with("- address: pear, role: worker, model: claude/opus/high, account: claude:1, state:"));
 }
 
 /// Minutes past which an idle seat reads `idle 60+ min`.

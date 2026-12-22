@@ -69,9 +69,13 @@ impl AgentRuntime for Fake {
     type Text = String;
     type Directory = Path;
     type Handle = FakeHandle;
-    fn connect<K: AgentSink>(&self, key: &str, _: loom_contract::Runtime, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
+    fn connect<K: AgentSink>(&self, key: &str, _: loom_contract::Runtime, caller: Option<&str>, home: Option<&Path>, sink: K) -> impl Future<Output = Result<(FakeHandle, AgentCapabilities), Problem>> + Send {
         let script = self.0.clone();
-        let key = key.to_owned();
+        // An account's folder by its last part (`claude-1`), so the log reads the same anywhere.
+        let key = match home.and_then(|h| h.file_name()) {
+            Some(folder) => format!("{key} @{}", folder.to_string_lossy()),
+            None => key.to_owned(),
+        };
         let caller = caller.map(str::to_owned);
         async move {
             script.note(format!("connect {key}"));
@@ -94,6 +98,16 @@ impl AgentRuntime for Fake {
     fn installed<F: FnMut(&str)>(&self, _: impl Fn(&str) -> loom_contract::Runtime, _: F) {}
     fn offers(&self, runtime: loom_contract::Runtime) -> bool {
         runtime == loom_contract::Runtime::Native
+    }
+    fn takes_accounts(&self, key: &str) -> bool {
+        key == "claude"
+    }
+    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, _: loom_contract::Runtime, home: &Path, mut each: F) -> bool {
+        let takes = self.takes_accounts(key);
+        if takes {
+            each("ACCOUNT_HOME", &home.display().to_string());
+        }
+        takes
     }
 }
 
@@ -155,6 +169,8 @@ impl AgentHandle for FakeHandle {
             // then a letter's head line.
             let (head, tail) = (BRIEF.split('{').next().unwrap(), BRIEF.rsplit('}').next().unwrap());
             let body = text.split_once(head).and_then(|(_, rest)| rest.split_once(&format!("{tail}\n\n"))).map_or(text.as_str(), |(_, b)| b);
+            // A handed-off conversation comes ahead of the prompt, the prompt after its last blank line.
+            let body = if body.starts_with(loom_contract::head::HANDOFF) { body.rsplit_once("\n\n").map_or("", |(_, b)| b) } else { body };
             let letter = format!("[{LETTER} ");
             let text = if body.starts_with(&letter) { body.split_once('\n').map_or("", |(_, b)| b) } else { body }.to_owned();
             assert!(!s.running.swap(true, Ordering::SeqCst), "prompts overlapped");
@@ -868,7 +884,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     let wiring = Wiring {
         peers: peers(&[("orchestrator", &[("orchestrator", 5), ("worker", 5)]), ("worker", &[("worker", 2), ("orchestrator", 5)]), ("stray", &[("stray", 5)])]),
         notify: ["worker".to_owned()].into(),
-        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work")), model("claude/quick", None)])].into(),
+        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work")), model("claude/quick", None), model("codex/fast/low", None)])].into(),
         seats: Vec::new(),
         messages: None,
     };
@@ -1155,7 +1171,8 @@ async fn a_seat_stopped_without_a_reset_time_is_woken_when_its_used_up_window_re
     until("scheduled", || s.status("w2").is_some_and(|st| st.scheduled_at == Some(at))).await;
 }
 
-/// Seat places that hand out tabs `t1`, `t2`, … in `folder`, and note the ones taken away.
+/// Tab places that hand out seat tabs `t1`, `t2`, … in `folder` and `<tab>-next` beside a tab, and
+/// note the ones taken away.
 #[derive(Default)]
 struct Places {
     given: Mutex<u32>,
@@ -1163,7 +1180,7 @@ struct Places {
     removed: Arc<Mutex<Vec<String>>>,
 }
 
-impl loom_contract::SeatPlaces for Places {
+impl loom_contract::TabPlaces for Places {
     type Text = String;
     type Folder = PathBuf;
     fn place(&self, group: &str, _role: &str) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
@@ -1173,6 +1190,9 @@ impl loom_contract::SeatPlaces for Places {
         let mut given = lock(&self.given);
         *given += 1;
         Ok(loom_contract::SeatPlace { tab: format!("t{given}"), folder: self.folder.clone() })
+    }
+    fn new_tab(&self, tab: &str) -> std::result::Result<String, &'static str> {
+        Ok(format!("{tab}-next"))
     }
     fn remove(&self, tab: &str) {
         lock(&self.removed).push(tab.to_owned());
@@ -1434,4 +1454,326 @@ async fn a_new_chat_offers_the_seats_of_the_loom_that_passed() {
         [("orchestrator", 0), ("worker", 1)],
         "the seats in order, each with the models checked for it"
     );
+}
+
+#[tokio::test]
+async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conversation_kept() {
+    let data = folder("account");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", None, vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    assert_eq!(s.status("tab").unwrap().account, 0);
+    // An account this computer does not have is refused, and nothing changes.
+    assert_eq!(s.switch_account("tab", 1), Err("NO_ACCOUNT"));
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+    // Its agent signs in from the account's folder, in a new session on the settings it had.
+    assert_eq!(script.log()[script.log().len() - 3..], ["connect claude @claude-1", "new", "set model=smart"]);
+    assert!(matches!(turns(&s).last().unwrap().entries[..], [AgentEntry::NewSession]), "the agent there does not have the turns above");
+    let meta: Meta = serde_json::from_slice(&std::fs::read(AppData(data.clone()).session_dir("tab").join("meta.json")).unwrap()).unwrap();
+    assert_eq!((meta.account, meta.session.as_deref()), (1, Some("sess-1")));
+
+    // The new session's first prompt starts with the conversation's last turns, once.
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 3).await;
+    let first = script.log().into_iter().find(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF))).unwrap();
+    assert_eq!(first, format!("prompt {}\n\nLast 1 of 1 turns:\n> [user] a\nre: a\n· tool: Read a.rs (completed)\n— end (end_turn)\n\nb", loom_contract::head::HANDOFF));
+    s.prompt("tab", Prompt { text: "c".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 4).await;
+    assert_eq!(script.log().last().map(String::as_str), Some("prompt c"));
+
+    // A turn under way is the account's own work: no switch until it ends or is stopped.
+    s.prompt("tab", Prompt { text: "slow".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("running", || state(&s) == State::Running).await;
+    assert_eq!(s.switch_account("tab", 0), Err("RUNNING"));
+    assert_eq!(s.status("tab").unwrap().account, 1);
+    s.cancel("tab");
+    until("stopped", || state(&s) == State::Idle).await;
+    s.switch_account("tab", 0).unwrap();
+    until("back on its own", || state(&s) == State::Idle && s.status("tab").unwrap().account == 0).await;
+    assert_eq!(script.log().iter().filter(|l| *l == "connect claude").count(), 2);
+
+    // A session reopened later signs in with the account it was on.
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(script.log().last().map(String::as_str), Some("set model=smart"));
+    assert!(script.log().iter().rev().any(|l| l == "load sess-3"));
+    assert_eq!(s.status("tab").unwrap().account, 1);
+    // An account removed meanwhile is not swapped for the agent's own.
+    s.close_all();
+    AppData(data.clone()).remove_account(Account { agent: Agent::Claude, n: 1 }).unwrap();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("ended", || state(&s) == State::Ended).await;
+    assert_eq!(s.status("tab").unwrap().error, Some(AgentError::Failed("NO_ACCOUNT".into())));
+}
+
+#[test]
+fn each_reader_gets_the_parts_of_a_turn_its_table_names() {
+    let turn = Turn { id: 0, seq: Some(0), entries: vec![
+        AgentEntry::User { text: "fix it".into(), files: vec![], origin: Origin::User },
+        AgentEntry::Thought { text: "the test reads\nthe old path".into() },
+        AgentEntry::Tool { id: "r".into(), target: None, call: serde_json::json!({
+            "title": "Read a.rs", "status": "completed", "kind": "read",
+            "content": [{ "type": "content", "content": { "type": "text", "text": "fn a() {}\nfn b() {}" } }],
+        }) },
+        AgentEntry::Tool { id: "e".into(), target: None, call: serde_json::json!({
+            "title": "Edit a.rs", "status": "completed", "kind": "edit",
+            "content": [
+                { "type": "diff", "path": "a.rs", "oldText": "1\n2\n3\n4\n5\nold\n6", "newText": "1\n2\n3\n4\n5\nnew\n6" },
+                { "type": "diff", "path": "b.rs", "newText": "made" },
+            ],
+        }) },
+        AgentEntry::Message { text: "fixed".into() },
+        AgentEntry::Plan { entries: serde_json::json!([]) },
+        AgentEntry::End { stop: Some(StopReason::EndTurn), usage: None, took_ms: None, at_ms: None },
+    ] };
+    let lines = |parts| { let mut out = Vec::new(); entry::transcript(&turn, parts, &mut out); out };
+    // A tool is its folded line; what it read stays out, what it changed goes in whole.
+    assert_eq!(lines(entry::HANDOFF), [
+        "> [user] fix it", "~ the test reads", "~ the old path",
+        "· tool: Read a.rs (completed)",
+        "· tool: Edit a.rs (completed)", "  --- a.rs", "   3", "   4", "   5", "  -old", "  +new", "   6", "  --- b.rs", "  +made",
+        "fixed", "— end (end_turn)",
+    ]);
+    assert_eq!(lines(entry::PEEK), ["> [user] fix it", "· tool: Read a.rs (completed)", "· tool: Edit a.rs (completed)", "fixed", "— end (end_turn)"],
+        "a glance leaves the thoughts and the changes out");
+}
+
+#[tokio::test]
+async fn a_session_stopped_at_its_limit_goes_on_from_there_on_the_switched_account_with_its_last_turns() {
+    let data = folder("account-limit");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    for (i, text) in ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"].into_iter().enumerate() {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+        idle_with(&s, i + 1).await;
+    }
+    s.prompt("tab", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
+    s.switch_account("tab", 1).unwrap();
+    until("woken there", || script.log().iter().any(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF)))).await;
+    let first = script.log().into_iter().find(|l| l.starts_with(&format!("prompt {}", loom_contract::head::HANDOFF))).unwrap();
+    // The last turns only, the one it stopped on among them, then the line that goes on.
+    assert!(first.starts_with(&format!("prompt {}\n\nLast 5 of 10 turns:\n> [user] six\n", loom_contract::head::HANDOFF)), "{first}");
+    assert!(first.contains("> [user] limit\n— end (cut off)") && first.ends_with(&format!("\n\n{WAKE}")), "{first}");
+    until("answered there", || s.status("tab").unwrap().error.is_none() && state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+}
+
+#[tokio::test]
+async fn an_account_a_saved_session_is_on_is_not_removed_and_an_unanswered_handoff_is_sent_again() {
+    let data = folder("account-saved");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    let account = AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
+    // The first prompt there fails: the conversation goes again with the next one.
+    s.prompt("tab", Prompt { text: "spent".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("failed", || s.status("tab").unwrap().error.is_some()).await;
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("answered", || script.log().last().is_some_and(|l| l.ends_with("\n\nb"))).await;
+    assert!(script.log().last().unwrap().starts_with(&format!("prompt {}", loom_contract::head::HANDOFF)));
+    s.close_all();
+    // Not open now, only saved: its account is still in use.
+    let s = sessions(&script, &data);
+    assert_eq!(s.remove_account(&account.to_string()), Err("IN_USE"));
+    assert_eq!(s.remove_account("claude"), Err("NO_ACCOUNT"), "never an agent's own");
+    assert!(AppData(data.clone()).account_home(account).unwrap().is_dir());
+    assert_eq!(s.add_account("antigravity").err(), Some("NO_ACCOUNT"));
+    let second = s.add_account("claude").unwrap();
+    assert_eq!(s.account_env(&second.to_string()).unwrap()[0].0, "ACCOUNT_HOME");
+    s.remove_account(&second.to_string()).unwrap();
+    assert!(AppData(data.clone()).account_home(second).is_some_and(|home| !home.exists()));
+}
+
+#[tokio::test]
+async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
+    let data = folder("account-relay");
+    let (script, s) = team(&data).await;
+    let w1: &str = &address(&s, "w1").unwrap();
+    // Off here, as it starts: no relay, and nothing about it to read.
+    assert_eq!(s.relay("g", w1, "claude:1", None), Err(refused("RELAY_OFF")));
+    // The only test that turns it on: the others never set a relay.
+    loom_policy::store().load(Ok(serde_json::json!({ "agents": { "relay": true } })));
+    // The root sets it, and only the root; for an account of the seat's agent this computer has.
+    assert_eq!(s.relay("w2", w1, "claude:1", None), Err(refused("ROOT_ONLY")));
+    assert_eq!(s.relay("g", w1, "claude:1", None), Err(refused("NO_ACCOUNT")));
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    assert_eq!(s.relay("g", w1, "codex:1", None), Err(refused("NO_ACCOUNT")));
+    assert_eq!(s.relay("g", w1, "claude:1", Some(0)), Err(refused("ARGS")));
+    assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
+    assert!(!s.peers("g").unwrap().text().contains("relay"), "a seat is who it is: no relay marked on it");
+
+    // At its limit it goes on there with what it was doing: no stop, nothing for the root.
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("on account 1", || s.status("w1").is_some_and(|st| st.account == 1 && st.state == State::Idle && st.error.is_none())).await;
+    assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
+    assert!(woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
+    // A new agent session of the same seat: its entry and brief again, under the same address
+    // and role, then the conversation, then the line that goes on.
+    let brief = format!("prompt {}{}", entry_line("worker", w1), loom_contract::head::HANDOFF);
+    assert!(woken.starts_with(&brief), "{woken}");
+    assert_eq!(address(&s, "w1").as_deref(), Some(w1));
+    assert!(logged(&script, "[xhana notice]").is_empty());
+
+    // On the account it went to, its limit stops it: that is where the relay points.
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
+    assert_eq!(s.status("w1").unwrap().account, 1);
+    // The fake agent answers one prompt at a time: the root's notice first.
+    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+
+    // Set now, stopped at its limit: it goes on at once, with as many turns as asked. `off` sets none.
+    assert_eq!(s.relay("g", w1, "claude", Some(2)), Ok("claude".into()));
+    until("back on its own", || s.status("w1").is_some_and(|st| st.account == 0 && st.state == State::Idle && st.error.is_none())).await;
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
+    assert!(woken.contains("\n\nLast 2 of "), "{woken}");
+    assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
+    assert_eq!(s.relay("g", w1, "off", None), Ok("off".into()));
+
+    // Its account taken away meanwhile: at its limit it stops, and its root hears why.
+    assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
+    AppData(data.clone()).remove_account(Account { agent: Agent::Claude, n: 1 }).unwrap();
+    let before = logged(&script, "[xhana notice]").len();
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("notice", || logged(&script, "[xhana notice]").len() > before).await;
+    let notice = logged(&script, "[xhana notice]").pop().unwrap();
+    let said = loom_contract::XHANA_ERRORS.iter().find(|(c, _)| *c == "NO_ACCOUNT").unwrap().1;
+    assert!(notice.contains(said), "{notice}");
+    assert_eq!(s.status("w1").unwrap().account, 0);
+    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+
+    // Another agent's account: on the model picked with it, else the first of that agent's its
+    // role's model node checks; with neither there is nowhere to run (stopped there now: at once).
+    assert_eq!(s.relay("g", w1, "antigravity", None), Err(refused("NO_MODEL")));
+    assert_eq!(s.relay("g", w1, "codex", None), Ok("codex".into()));
+    until("on codex", || s.status("w1").is_some_and(|st| st.agent == "codex" && st.state == State::Idle && st.error.is_none())).await;
+    let log = script.log();
+    let at = log.iter().rposition(|l| l == "connect codex").expect("a codex session");
+    assert!(log[at..].iter().any(|l| l == "set model=fast") && log[at..].iter().any(|l| l == "set thought_level=low"), "{log:?}");
+    let woken = log[at..].iter().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
+    assert!(woken.starts_with(&format!("prompt {}", entry_line("worker", w1))), "the same seat, briefed again: {woken}");
+    assert_eq!(address(&s, "w1").as_deref(), Some(w1));
+    // Its target is where it is now: its limit stops it there.
+    let before = logged(&script, "[xhana notice]").len();
+    s.request("g", w1, "limit".into(), vec![]).unwrap();
+    until("notice", || logged(&script, "[xhana notice]").len() > before).await;
+    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+    // A model picked with the account goes over that of the node.
+    assert_eq!(s.relay("g", w1, "claude/quick", None), Ok("claude/quick".into()));
+    until("back on claude", || s.status("w1").is_some_and(|st| st.agent == "claude" && st.state == State::Idle && st.error.is_none())).await;
+    let log = script.log();
+    let at = log.iter().rposition(|l| l == "connect claude").unwrap();
+    assert!(log[at..].iter().any(|l| l == "set model=quick") && !log[at..].iter().any(|l| l.starts_with("set thought_level")), "{log:?}");
+}
+
+#[tokio::test]
+async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
+    let data = folder("account-beside");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    s.set_places(Places::default());
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    s.prompt("tab", Prompt { text: "limit".into(), files: vec![], origin: Origin::User }).unwrap();
+    until("limited", || s.status("tab").unwrap().error.is_some() && state(&s) == State::Idle).await;
+    let session = s.status("tab").unwrap();
+
+    assert!(fork(&s.runtime, &s.get("tab").unwrap(), &Hop { agent: "claude".into(), n: 1, settings: None }, 5));
+    // The new tab: a new agent session on the other account, on the same settings, given the
+    // conversation and woken to go on.
+    until("gone on beside", || s.status("tab-next").is_some_and(|st| st.state == State::Idle && st.error.is_none() && st.metrics.answered_ms.is_some())).await;
+    let next = s.status("tab-next").unwrap();
+    assert_eq!(next.account, 1);
+    assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
+    let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
+    assert!(woken.contains("> [user] limit") && woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
+    assert!(script.log().iter().filter(|l| *l == "set model=smart").count() >= 2);
+    // Its own: as it stopped, on its account and its agent session.
+    let left = s.status("tab").unwrap();
+    assert_eq!((left.account, left.error.clone()), (0, session.error.clone()));
+    let meta: Meta = serde_json::from_slice(&std::fs::read(s.dir("tab").join("meta.json")).unwrap()).unwrap();
+    assert_eq!((meta.account, meta.session.as_deref()), (0, Some("sess-0")));
+    // The new tab is saved like any other.
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab-next"));
+    until("reopened", || s.status("tab-next").is_some_and(|st| st.state == State::Idle)).await;
+    assert_eq!(s.status("tab-next").unwrap().account, 1);
+    assert!(s.read("tab-next", ChatCursor::default()).unwrap().chat.history.turns.len() >= 3);
+}
+
+#[test]
+fn a_handed_over_conversation_keeps_the_newest_whole_turns_that_fit_in_its_lines() {
+    let turn = |id: u64, lines: usize| Turn { id, seq: Some(id), entries: vec![
+        AgentEntry::User { text: format!("t{id}"), files: vec![], origin: Origin::User },
+        AgentEntry::Message { text: vec!["x"; lines].join("\n") },
+    ] };
+    let inner = |turns: Vec<Turn>, asked: u32| {
+        let meta: Meta = serde_json::from_value(serde_json::json!({ "agent": "claude", "directory": "/w", "handoff": asked })).unwrap();
+        Inner::<()>::new(meta, History::restore(0, turns), None)
+    };
+    let handoff = |turns: Vec<Turn>, asked: u32| inner(turns, asked).handoff();
+    let head = |text: &str| text.lines().nth(2).unwrap_or_default().to_owned();
+    // As many as asked while they fit; a turn that would run over and all before it stay out.
+    let text = handoff(vec![turn(0, 10), turn(1, 3000), turn(2, 3000), turn(3, 3000)], 5);
+    assert_eq!(head(&text), "Last 2 of 4 turns:");
+    assert!(text.contains("> [user] t2\n") && !text.contains("> [user] t1\n"));
+    assert_eq!(head(&handoff(vec![turn(0, 10), turn(1, 10), turn(2, 10)], 2)), "Last 2 of 3 turns:");
+    // The newest alone runs over: never part of a turn, and with none to hand over, no relay.
+    assert!(inner(vec![turn(0, 10), turn(1, 9000)], 5).last_turns(5).is_none());
+    assert!(inner(vec![], 5).last_turns(5).is_some(), "an empty conversation has nothing to hand over, and that is fine");
+    assert_eq!(handoff(vec![turn(0, 10), turn(1, HANDOFF_LINES - 1)], 5).trim_end().lines().count(), 3 + HANDOFF_LINES, "a turn of just the lines there are room for fits");
+    assert!(handoff(vec![turn(0, 10)], 0).is_empty());
+}
+
+#[tokio::test]
+async fn a_switch_whose_newest_turn_runs_past_the_handoff_lines_is_refused_and_changes_nothing() {
+    let data = folder("account-too-long");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: vec!["line"; HANDOFF_LINES + 1].join("\n"), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    let connects = script.log().iter().filter(|l| l.starts_with("connect")).count();
+    assert_eq!(s.switch_account("tab", 1), Err("TOO_LONG"));
+    assert_eq!(s.status("tab").unwrap().account, 0);
+    assert_eq!(script.log().iter().filter(|l| l.starts_with("connect")).count(), connects, "no new agent session");
+}
+
+#[tokio::test]
+async fn an_account_at_its_limit_too_is_not_switched_to() {
+    let data = folder("account-spent");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    let spent = Arc::new(AtomicBool::new(true));
+    let reads = spent.clone();
+    s.set_reset_lookup(move |key| (key == "claude:1" && reads.load(Ordering::SeqCst)).then_some(i64::MAX));
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    assert_eq!(s.switch_account("tab", 1), Err("EXHAUSTED"));
+    assert_eq!(s.status("tab").unwrap().account, 0);
+    // Once it has room again, it is.
+    spent.store(false, Ordering::SeqCst);
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || s.status("tab").is_some_and(|st| st.account == 1 && st.state == State::Idle)).await;
 }

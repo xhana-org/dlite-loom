@@ -3,7 +3,7 @@ import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "
 import { changeSetting, setting } from "../../shared/state/settings";
 import { resetAsked, toggleResetAlert } from "../../shared/state/resetAlerts";
 import { everyWithActivity, MIN_POLL_INTERVAL_MS } from "../../shared/state/userActivity";
-import { ERRORS, level, percent, sortReports, span, visible } from "../../shared/quotaFormat";
+import { reportName, ERRORS, level, percent, sortReports, span, visible } from "../../shared/quotaFormat";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildQuotaDialog } from "../../shared/interactions/dialogs";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
@@ -27,7 +27,7 @@ function readOrder(): string[] {
 function logQuotaErrors(source: string, reports: readonly QuotaReport[]) {
   for (const r of reports) {
     if (r.error && r.error !== "SIGNED_OUT") {
-      console.warn(`[quota] ${source} ${r.agent} (${r.name}) -> ${r.error}`, r);
+      console.warn(`[quota] ${source} ${r.account} (${r.name}) -> ${r.error}`, r);
     }
   }
 }
@@ -89,18 +89,18 @@ export function StatusBar() {
     showNotice(`잠시 후 다시 시도해 주세요. (${waitSec}초 남음)`);
     return false;
   }
-  async function refresh(agent:string) {
+  async function refresh(account:string) {
     if(busy())return;
     const now = Date.now();
-    if (!guardCooldown(lastAgentFetch.get(agent) ?? 0, now)) return;
+    if (!guardCooldown(lastAgentFetch.get(account) ?? 0, now)) return;
     setNotice(() => "");
-    setBusy(()=>agent);
-    lastAgentFetch.set(agent, now);
+    setBusy(()=>account);
+    lastAgentFetch.set(account, now);
     try{
-      const next = await refreshQuota(agent);
+      const next = await refreshQuota(account);
       if(next){
         logQuotaErrors("refresh", [next]);
-        setReports(list=>list.map(r=>r.agent===agent?next:r));
+        setReports(list=>list.map(r=>r.account===account?next:r));
       }
     }catch(error){console.error(error)}
     setBusy(()=>null);
@@ -113,7 +113,7 @@ export function StatusBar() {
     setBusy(()=>"*");
     lastLoadAt = now;
     lastAllFetch = now;
-    for (const r of reports()) lastAgentFetch.set(r.agent, now);
+    for (const r of reports()) lastAgentFetch.set(r.account, now);
     try{
       const next = await refreshAllQuota();
       logQuotaErrors("refreshAll", next);
@@ -145,7 +145,7 @@ export function StatusBar() {
         <For each={shown()} fallback="사용량">{r=>(
           <span class={css.agent}>
             <ProviderIcon provider={r.agent} name={r.name} class={css.providerIcon}/>
-            <b class={css.compactHide}>{r.name}</b>
+            <b class={css.compactHide}>{reportName(r)}</b>
             <span>
               <Show when={!r.error} fallback={r.error?ERRORS[r.error]:""}>
                 <Show when={r.windows.length} fallback="조회 전">

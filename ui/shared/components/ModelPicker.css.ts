@@ -31,7 +31,7 @@ export const sheet = style({
   selectors: {
     "&[open]": {
       display: "grid",
-      gridTemplateRows: "auto minmax(0,1fr)",
+      gridTemplateRows: "auto minmax(0,1fr) auto",
       gap: space[2],
       animation: `${appear} ${motion.duration.fast} ${motion.ease.out}`,
     },
@@ -254,16 +254,17 @@ export const memo = style({
   fontSize: font.size.xs,
   fontWeight: font.weight.normal,
 });
-/** A marked row (a pointed-out leaf, or a model with one) leads with an accent dot. */
-globalStyle(`${sheet} ${row}[data-marked] ${name}::before`, {
-  content: '""',
-  display: "inline-block",
-  width: size[1.5],
-  height: size[1.5],
-  marginInlineEnd: space[1.5],
-  verticalAlign: "middle",
-  borderRadius: radius.full,
-  background: color.accent,
+/** A marked row (a pointed-out leaf, or a model with one) has its name in the accent colour. */
+globalStyle(`${sheet} ${row}[data-marked] ${name}`, { color: color.accent });
+/** The space under the panes a caller fills (`footer`). */
+export const foot = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: space[1.5],
+  paddingTop: space[2],
+  borderTop: `${stroke[1]} solid ${color.line}`,
+  fontSize: font.size.sm,
 });
 /** A leaf's checkbox in check mode. */
 export const box = style({

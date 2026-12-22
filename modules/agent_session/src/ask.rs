@@ -133,7 +133,7 @@ where
         };
         shared.changed();
         if first {
-            (shared.hear)(tab, SessionFact::WaitingOnUser);
+            (shared.ties.hear)(tab, SessionFact::WaitingOnUser);
         }
         Ok(id)
     }

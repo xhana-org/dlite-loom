@@ -4,7 +4,7 @@ import OctagonX from "@lucide/solid/icons/octagon-x";
 import Plus from "@lucide/solid/icons/plus";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import type { ConfigOption } from "../../../services/agents";
+import { switchAccount, type ConfigOption } from "../../../services/agents";
 import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
@@ -15,6 +15,7 @@ import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
 import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
+import { accountName } from "../../../shared/accounts";
 import { StartPanel } from "./StartPanel";
 import * as css from "./Composer.css";
 
@@ -51,6 +52,12 @@ export function Composer() {
     effort: String(chat.picks().thought_level ?? ""),
   });
   const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
+  /** The accounts the session's agent can go on with: its own, then the others this computer has. */
+  const accounts = createMemo(() => {
+    const agent = registry()?.agents.find(a => a.key === status()?.agent);
+    if (!agent?.accounts?.length) return [];
+    return [0, ...agent.accounts.map(a => a.n)].map(n => ({ value: String(n), label: accountName(agent.name, n) }));
+  }, { name: "Composer.accounts" });
   /** "model · effort" as the agent names them. */
   function label(of: ConfigOption[], picked: Picked) {
     return [picked.model && choiceName(optionOf(of, "model"), picked.model), picked.effort && choiceName(optionOf(of, "thought_level"), picked.effort)]
@@ -267,6 +274,11 @@ export function Composer() {
                 void chat.changeOption(option().id, next).then(refused => { if (refused) chat.setError(refused); });
               }} />}
           </For>
+          <Show when={accounts().length}>
+            {/* A turn under way is the account's own work: switching waits until it ends or is stopped. */}
+            <CompactDropdown variant="quiet" label="계정" disabled={!ready() || chat.running()} options={accounts()} value={String(status()?.account ?? 0)}
+              pick={value => void switchAccount(chat.tab(), Number(value)).catch(reason => postNotice(sessionNotices.accountSwitchFailed(reason)))} />
+          </Show>
           <Show when={chat.running()}>
             <button aria-label="중단" data-tip="지금 답을 중단 (Esc)" disabled={!can("manage") || status()?.state === "cancelling"}
               onClick={chat.cancel}><OctagonX /></button>

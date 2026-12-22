@@ -57,7 +57,7 @@ impl Shell for FakeShell {
     type Reader = std::io::PipeReader;
     type Writer = Written;
     type Directory = str;
-    fn open(_: u16, _: u16, _: Option<&str>) -> Option<(Self, Self::Reader, Self::Writer)> {
+    fn open(_: u16, _: u16, _: Option<&str>, _: &[(&str, &str)]) -> Option<(Self, Self::Reader, Self::Writer)> {
         let (reader, writer) = std::io::pipe().ok()?;
         let written = Arc::new(Mutex::new(Vec::new()));
         *FAKE.lock().unwrap() = Some((writer, written.clone()));
@@ -76,7 +76,7 @@ impl Shell for QuietShell {
     type Reader = std::io::PipeReader;
     type Writer = std::io::Sink;
     type Directory = str;
-    fn open(_: u16, _: u16, _: Option<&str>) -> Option<(Self, Self::Reader, Self::Writer)> {
+    fn open(_: u16, _: u16, _: Option<&str>, _: &[(&str, &str)]) -> Option<(Self, Self::Reader, Self::Writer)> {
         let (reader, writer) = std::io::pipe().ok()?;
         Some((QuietShell(writer), reader, std::io::sink()))
     }
@@ -90,8 +90,8 @@ const DESK: &Writer = &Writer::Desktop;
 #[test]
 fn tabs_keep_separate_sessions_and_closing_one_leaves_the_rest() {
     let console = Console::<QuietShell>::default();
-    console.start("a", 40, 6, None).unwrap();
-    console.start("b", 40, 6, None).unwrap();
+    console.start("a", 40, 6, None, &[]).unwrap();
+    console.start("b", 40, 6, None, &[]).unwrap();
     console.input("a", DESK, Input::Resize { cols: 20, rows: 4 }).unwrap();
     assert_eq!(console.session("a").unwrap().lock().unwrap().size.lock().unwrap().0, 20);
     assert_eq!(console.session("b").unwrap().lock().unwrap().size.lock().unwrap().0, 40);
@@ -100,17 +100,17 @@ fn tabs_keep_separate_sessions_and_closing_one_leaves_the_rest() {
     assert!(console.terminal_update("a", 0).is_none());
     assert!(console.input("b", DESK, Input::Text("x".into())).is_ok());
     for i in 1..MAX_SESSIONS {
-        console.start(&format!("t{i}"), 40, 6, None).unwrap();
+        console.start(&format!("t{i}"), 40, 6, None, &[]).unwrap();
     }
-    assert_eq!(console.start("one-more", 40, 6, None), Err("sessions"));
+    assert_eq!(console.start("one-more", 40, 6, None, &[]), Err("sessions"));
     // A tab already open is shown again, not counted twice.
-    assert!(console.start("b", 40, 6, None).is_ok());
+    assert!(console.start("b", 40, 6, None, &[]).is_ok());
 }
 
 #[test]
 fn terminal_updates_reuse_only_a_readers_exact_screen() {
     let console = Console::<QuietShell>::default();
-    console.start("t", 40, 6, None).unwrap();
+    console.start("t", 40, 6, None, &[]).unwrap();
     let session = console.session("t").unwrap();
     let feed = |bytes: &[u8]| session.lock().unwrap().engine.lock().unwrap().feed(bytes);
     feed(b"one\r\ntwo\r\n");
@@ -134,7 +134,7 @@ fn terminal_updates_reuse_only_a_readers_exact_screen() {
 #[test]
 fn the_prompt_shows_until_a_command_is_entered_and_links_open_only_when_shown() {
     let console = Console::<QuietShell>::default();
-    console.start("t", 60, 6, None).unwrap();
+    console.start("t", 60, 6, None, &[]).unwrap();
     let session = console.session("t").unwrap();
     let feed = |bytes: &[u8]| session.lock().unwrap().engine.lock().unwrap().feed(bytes);
     feed(b"\x1b]133;A\x07$ \x1b]133;B\x07");
@@ -151,7 +151,7 @@ fn the_prompt_shows_until_a_command_is_entered_and_links_open_only_when_shown() 
 #[test]
 fn another_writer_waits_while_one_types_and_clicks_stay_on_the_screen() {
     let console = Console::<QuietShell>::default();
-    console.start("t", 20, 4, None).unwrap();
+    console.start("t", 20, 4, None, &[]).unwrap();
     let phone = Writer::Device("phone".into());
     console.input("t", &phone, Input::Text("ls".into())).unwrap();
     assert_eq!(console.input("t", DESK, Input::Text("x".into())), Err("held"));
@@ -165,7 +165,7 @@ fn a_resting_tab_is_woken_by_its_next_output_only() {
     let _turn = FAKE_TURN.lock().unwrap_or_else(|e| e.into_inner());
     let console = Console::<FakeShell>::default();
     assert!(!console.rest("none", 0, || {}));
-    console.start("t1", 60, 8, None).unwrap();
+    console.start("t1", 60, 8, None, &[]).unwrap();
     let (mut out, written) = FAKE.lock().unwrap().take().unwrap();
     let settle = || thread::sleep(Duration::from_millis(150));
     let (tx, rx) = std::sync::mpsc::channel();

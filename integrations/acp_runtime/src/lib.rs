@@ -43,9 +43,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Clone)]
 pub struct AcpRuntime {
     adapters: Arc<Mutex<Vec<Adapter>>>,
-    /// Live connections per agent key that advertised ACP `quota` capability.
+    /// Live connections that advertised ACP `quota` capability, by agent and account (`link_key`).
     quota_links: Arc<Mutex<HashMap<String, ConnectionTo<Agent>>>>,
-    /// Latest pushed `quota/status_update` snapshot per agent key.
+    /// Latest pushed `quota/status_update` snapshot, by agent and account (`link_key`).
     pushed_quota: Arc<Mutex<HashMap<String, Vec<QuotaWindow<String>>>>>,
     /// Whether an adapter advertised ACP `quota` on its last probe.
     quota_supported: Arc<Mutex<HashMap<String, bool>>>,
@@ -92,14 +92,16 @@ impl AcpRuntime {
 
     /// Reads an agent's quota over ACP (`quota/status`). Returns `Ok(None)` when the adapter is
     /// not installed or does not advertise the ACP `quota` capability so callers can fall back.
-    pub async fn fetch_quota(&self, agent: ContractAgent, runtime: Runtime) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
-        let key = agent.key();
+    /// `home`: the folder of the account to read, None for the agent's own.
+    pub async fn fetch_quota(&self, agent: ContractAgent, runtime: Runtime, home: Option<&Path>) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
+        let link = link_key(agent.key(), home);
+        let key = link.as_str();
         // 1. Prefer an existing live connection for this agent that supports `quota/status`.
         let existing = lock(&self.quota_links).get(key).cloned();
         if let Some(cx) = existing {
             match tokio::time::timeout(Duration::from_secs(10), cx.send_request(QuotaStatusRequest::new()).block_task()).await {
                 Ok(Ok(resp)) => {
-                    lock(&self.quota_supported).insert(key.to_owned(), true);
+                    lock(&self.quota_supported).insert(agent.key().to_owned(), true);
                     let windows = quota::windows_from_pools(&resp.pools);
                     if !windows.is_empty() {
                         lock(&self.pushed_quota).insert(key.to_owned(), windows.clone());
@@ -130,13 +132,13 @@ impl AcpRuntime {
             return Ok(None);
         }
         // 3. Otherwise open a short-lived ACP connection and query `quota/status`.
-        let Ok(transport) = self.agent_as(key, runtime, None) else {
+        let Ok(transport) = self.agent_as(agent.key(), runtime, None, home) else {
             return Ok(None);
         };
         let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(key, transport)).await;
         match result {
             Ok(Ok(Some(windows))) if !windows.is_empty() => {
-                lock(&self.quota_supported).insert(key.to_owned(), true);
+                lock(&self.quota_supported).insert(agent.key().to_owned(), true);
                 Ok(Some(windows))
             }
             Ok(Ok(Some(_))) => {
@@ -144,11 +146,11 @@ impl AcpRuntime {
                 // live session exists. Mark short-lived probing unsupported so we fall back cleanly
                 // without respawning on every poll; live sessions still use `quota_links` above.
                 eprintln!("[quota] acp({key}) short-lived quota/status returned empty pools; falling back");
-                lock(&self.quota_supported).insert(key.to_owned(), false);
+                lock(&self.quota_supported).insert(agent.key().to_owned(), false);
                 Ok(None)
             }
             Ok(Ok(None)) => {
-                lock(&self.quota_supported).insert(key.to_owned(), false);
+                lock(&self.quota_supported).insert(agent.key().to_owned(), false);
                 Ok(None)
             }
             Ok(Err(e)) => Err(e),
@@ -185,43 +187,66 @@ impl AcpRuntime {
     }
 
     /// The adapter for `key`, started as `runtime` starts it; with `caller`, its environment lets
-    /// the agent's `xhana` act as that session.
-    fn agent_as(&self, key: &str, runtime: Runtime, caller: Option<&str>) -> Result<AcpAgent, Error> {
+    /// the agent's `xhana` act as that session; with `home`, its agent signs in with the account
+    /// kept there (`Missing` for an agent that cannot be pointed at one).
+    fn agent_as(&self, key: &str, runtime: Runtime, caller: Option<&str>, home: Option<&Path>) -> Result<AcpAgent, Error> {
         let adapter = lock(&self.adapters).iter().find(|a| a.key == key).cloned().ok_or(AgentError::Missing)?;
         if !runtime::offered(runtime) {
             return Err(AgentError::Missing);
         }
+        let account = match home {
+            None => None,
+            Some(home) => Some((adapter.accounts.ok_or(AgentError::Missing)?.folder, home)),
+        };
         let line = adapter.line(runtime);
         let (program, args) = line.split_first().ok_or(AgentError::Missing)?;
         let program = find(program).ok_or(AgentError::Missing)?;
-        let mut config = AcpAgentConfig::new(program).args(args);
-        if let (Some(caller), Some(xhana)) = (caller, lock(&self.xhana).clone()) {
-            for (name, value) in xhana_env(runtime, caller, xhana) {
-                config = config.env(name, value);
-            }
-        }
+        let xhana = caller.zip(lock(&self.xhana).clone());
+        let config = launch_env(runtime, xhana, account).into_iter()
+            .fold(AcpAgentConfig::new(program).args(args), |config, (name, value)| config.env(name, value));
         Ok(AcpAgent::new(config))
     }
+
 }
 
-/// What a session's adapter in `runtime` gets so that its agent's `xhana` acts as `caller`.
-fn xhana_env(runtime: Runtime, caller: &str, xhana: Xhana) -> Vec<(String, String)> {
+/// What an adapter in `runtime` is handed: with a caller and the host's `xhana`, what its agent's
+/// `xhana` needs to act as that session; with an account, the variable naming the folder its agent
+/// signs in from. A runtime that passes on only some variables is told which, each path marked.
+fn launch_env(runtime: Runtime, xhana: Option<(&str, Xhana)>, account: Option<(&str, &Path)>) -> Vec<(String, String)> {
     let row = runtime::row(runtime);
-    let mut env = vec![(XHANA_SESSION.to_owned(), caller.to_owned()), (XHANA_HOST.to_owned(), xhana.host)];
-    for (name, items) in row.env {
-        let value = std::env::var(name).ok().filter(|v| !v.is_empty()).map_or_else(|| (*items).to_owned(), |v| format!("{v}:{items}"));
-        env.push(((*name).to_owned(), value));
-    }
-    if let Some(bin) = xhana.bin {
-        let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
-        env.push((XHANA_BIN.to_owned(), exe.display().to_string()));
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let first = row.shim.then_some(xhana.shims).into_iter().chain([bin]);
-        if let Ok(path) = std::env::join_paths(first.chain(std::env::split_paths(&path))) {
-            env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+    // Each variable set, and whether it is a path.
+    let mut set: Vec<(String, String, bool)> = Vec::new();
+    let mut path_var = None;
+    if let Some((caller, xhana)) = xhana {
+        set.push((XHANA_SESSION.to_owned(), caller.to_owned(), false));
+        set.push((XHANA_HOST.to_owned(), xhana.host, false));
+        if let Some(bin) = xhana.bin {
+            let exe = bin.join(if cfg!(windows) { "xhana.exe" } else { "xhana" });
+            set.push((XHANA_BIN.to_owned(), exe.display().to_string(), true));
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let first = row.shim.then_some(xhana.shims).into_iter().chain([bin]);
+            path_var = std::env::join_paths(first.chain(std::env::split_paths(&path))).ok();
         }
     }
+    if let Some((name, home)) = account {
+        set.push((name.to_owned(), home.display().to_string(), true));
+    }
+    let mut env: Vec<(String, String)> = Vec::new();
+    if let Some(list) = row.forward.filter(|_| !set.is_empty()) {
+        let items: Vec<String> = set.iter().map(|(name, _, path)| if *path { format!("{name}/p") } else { name.clone() }).collect();
+        let items = items.join(":");
+        let value = std::env::var(list).ok().filter(|v| !v.is_empty()).map_or_else(|| items.clone(), |v| format!("{v}:{items}"));
+        env.push((list.to_owned(), value));
+    }
+    env.extend(set.into_iter().map(|(name, value, _)| (name, value)));
+    env.extend(path_var.map(|path| ("PATH".to_owned(), path.to_string_lossy().into_owned())));
     env
+}
+
+/// What a live connection and its pushed quota are kept under: the agent, and the account folder
+/// it signs in from when it is not its own.
+fn link_key(key: &str, home: Option<&Path>) -> String {
+    home.map_or_else(|| key.to_owned(), |home| format!("{key}@{}", home.display()))
 }
 
 impl AgentRuntime for AcpRuntime {
@@ -229,9 +254,9 @@ impl AgentRuntime for AcpRuntime {
     type Directory = Path;
     type Handle = AcpHandle;
 
-    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
-        let agent = self.agent_as(key, runtime, caller);
-        let key = key.to_owned();
+    fn connect<K: AgentSink>(&self, key: &str, runtime: Runtime, caller: Option<&str>, home: Option<&Path>, sink: K) -> impl Future<Output = Result<(AcpHandle, AgentCapabilities), Error>> + Send {
+        let agent = self.agent_as(key, runtime, caller, home);
+        let key = link_key(key, home);
         let quota_links = self.quota_links.clone();
         let pushed_quota = self.pushed_quota.clone();
         async move { open_with_quota(agent?, Arc::new(sink), Some((key, quota_links, pushed_quota))).await }
@@ -243,6 +268,16 @@ impl AgentRuntime for AcpRuntime {
 
     fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, mut each: F) {
         lock(&self.adapters).iter().filter(|a| a.installed(runtime(&a.key))).for_each(|a| each(&a.key));
+    }
+
+    fn takes_accounts(&self, key: &str) -> bool {
+        lock(&self.adapters).iter().any(|a| a.key == key && a.accounts.is_some())
+    }
+
+    fn account_env<F: FnMut(&str, &str)>(&self, key: &str, runtime: Runtime, home: &Path, mut each: F) -> bool {
+        let Some(folder) = lock(&self.adapters).iter().find(|a| a.key == key).and_then(|a| a.accounts).map(|a| a.folder) else { return false };
+        launch_env(runtime, None, Some((folder, home))).iter().for_each(|(name, value)| each(name, value));
+        true
     }
 
     fn offers(&self, runtime: Runtime) -> bool {

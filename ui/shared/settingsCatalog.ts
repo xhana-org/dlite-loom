@@ -52,6 +52,11 @@ export const SPECS = {
   "agents.permissionMode": { kind: "perAgent", label: "에이전트 권한", hint: "세션이 열릴 때 이 모드로 시작" },
   "agents.runtime": { kind: "perAgent", label: "에이전트 실행 위치", hint: "에이전트 어댑터가 실행될 곳" },
   "agents.xhanaRule": { kind: "perAgent", label: "xhana 허용", hint: "에이전트 설정에 xhana 허용 규칙을 넣을지 물어본 답" },
+  "agents.account": { kind: "perAgent", label: "에이전트 계정", hint: "새 세션이 로그인할 계정" },
+  "agents.relay": { kind: "toggle", label: "릴레이", hint: "사용량 한도에 걸린 세션을 다른 계정으로 넘겨 이어 가요. 꺼져 있으면 넘기지 않고, 에이전트의 xhana relay도 거절돼요" },
+  "agents.relaySession": { kind: "choice", label: "릴레이 이어 가는 곳", choices: ["같은 창", "새 창"], hint: "지금 창에서 이어 갈지, 새 창을 열어 이어 갈지(지금 창은 멈춘 그대로 남아요). 좌석은 늘 같은 창", when: "agents.relay" },
+  "agents.relayTurns": { kind: "count", label: "넘겨줄 턴 수", hint: "다른 계정의 새 세션이 받는 마지막 턴 수. 다 합쳐 넘겨줄 수 있는 줄 수를 넘으면 오래된 턴부터 빠져요", unit: "턴", when: "agents.relay" },
+  "agents.relayTarget": { kind: "perAgent", label: "릴레이 대상", hint: "새 세션의 계정이 사용량 한도에 걸리면 넘어가 이어 갈 계정(다른 프로바이더도), 고른 모델이 있으면 그 모델" },
   "terminal.rows": { kind: "count", label: "터미널 높이", unit: "줄", hint: "백그라운드 터미널 사이즈 고정 높이" },
   "terminal.fontSize": { kind: "count", label: "터미널 글자 크기", unit: "px", hint: "터미널 화면의 글자 크기" },
   "terminal.lineHeight": { kind: "count", label: "터미널 줄 높이", unit: "%", hint: "글자 크기에 대한 줄 높이 비율" },
@@ -83,6 +88,8 @@ export const GROUPS = {
   },
   usage: { title: "사용량", icon: "usage", keys: ["usage.showUsed", "usage.autoPoll", "usage.activePollMinutes", "usage.idlePollMinutes"] },
   terminal: { title: "터미널", icon: "terminal", keys: ["terminal.rows", "terminal.fontSize", "terminal.lineHeight"] },
+  /** 에이전트마다의 계정 칸 뒤에, 계정을 더 둔 에이전트가 있을 때만 선다. */
+  accounts: { title: "에이전트 계정", icon: "agent", keys: ["agents.relay", "agents.relaySession", "agents.relayTurns"] },
   /** 이 기기 구독·시험 전송 칸 뒤에 선다. */
   notify: {
     title: "알림", icon: "notify",

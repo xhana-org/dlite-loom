@@ -4,6 +4,7 @@ import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
 import type { DialogIcon, DialogItem, DialogSection } from "../dialog";
 import { SCOPES } from "./remote.ts";
+import { accountName, relayName } from "../../accounts.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 설정 ──────────────────────────────────────────────────────────────────────
@@ -24,6 +25,8 @@ export interface SettingsDialogContext {
   allowXhana: (agent: string) => void;
   /** 실행 위치를 고를 에이전트들(전부)과 이 컴퓨터가 띄울 수 있는 실행 위치 키. */
   runtimes: AgentRuntimes;
+  /** 계정을 여럿 둘 수 있는 에이전트들과 계정 동작. */
+  accounts: AgentAccounts;
   notify: NotifyContext;
   devices: DevicesContext;
   /** 이 기기의 홈 화면 앱(데스크톱 창이면 null). */
@@ -202,6 +205,98 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
   });
 }
 
+/** 계정을 여럿 둘 수 있는 에이전트마다 자기 계정 말고 더 둔 계정들(키·번호). 동작은 계정 키로. */
+export interface AgentAccounts {
+  agents: readonly { key: string; name: string; accounts: readonly { key: string; n: number }[] }[];
+  /** 그 에이전트의 계정을 하나 더 만들고 새 터미널에서 로그인한다. */
+  add: (agent: string) => void;
+  /** 그 계정으로 로그인된 새 터미널에서 다시 로그인한다. */
+  login: (account: string) => void;
+  /** 지우기를 한 번 더 확인받는 계정(없으면 null). 첫 누름은 확인을 띄울 뿐이다. */
+  arming: string | null;
+  arm: (account: string | null) => void;
+  /** 계정과 거기 둔 로그인·대화 기록을 지운다. */
+  remove: (account: string) => void;
+  /** 그 에이전트의 새 세션이 한도에서 넘어갈 곳을 모델 선택창(아래 칸에 계정)으로 고른다. */
+  pickRelay: (agent: string) => void;
+}
+
+const ACCOUNT = "agents.account" satisfies SettingKey;
+const RELAY = "agents.relay" satisfies SettingKey;
+const RELAY_TARGET = "agents.relayTarget" satisfies SettingKey;
+
+/** 에이전트마다 새 세션이 쓸 계정과, 계정 추가·로그인·삭제. 계정 이름은 에이전트 이름에 번호(`Claude:1`). */
+function accountItems(ctx: SettingsDialogContext): DialogItem[] {
+  if (!ctx.rules.some((r) => r.key === ACCOUNT)) return [];
+  const picked = ctx.values[ACCOUNT] ?? {};
+  const relayTo = ctx.values[RELAY_TARGET] ?? {};
+  // 넘어갈 곳은 어느 에이전트의 계정이든 된다: 계정이 모두 합쳐 둘 이상일 때만 고를 게 있다.
+  const targets = ctx.accounts.agents.reduce((sum, a) => sum + 1 + a.accounts.length, 0);
+  return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
+    const name = (n: number) => accountName(agent.name, n);
+    const value = picked[agent.key] || "0";
+    const options = [{ value: "0", label: name(0), hint: "에이전트가 원래 로그인한 계정" }, ...agent.accounts.map((a) => ({ value: String(a.n), label: name(a.n), hint: undefined }))];
+    // 지금 값이 목록에 없으면(지워진 계정) 그대로 보인다.
+    if (!options.some((o) => o.value === value)) options.push({ value, label: name(Number(value)), hint: undefined });
+    const select: DialogItem = {
+      kind: "select",
+      id: `${ACCOUNT}.${agent.key}`,
+      label: agent.name,
+      hint: "새 세션이 이 계정으로 로그인해요. 열린 세션은 채팅의 계정 칸에서 바꿔요.",
+      options,
+      value,
+      pick: (next) => ctx.save(ACCOUNT, { [agent.key]: next === "0" ? "" : next }),
+    };
+    // 릴레이가 켜져 있을 때만. 빈 값은 끔. 고르기는 모델 선택창이다(계정이 프로바이더를 정한다).
+    const limit: DialogItem[] = ctx.rules.some((r) => r.key === RELAY_TARGET) && ctx.values[RELAY] && targets > 1
+      ? [{
+          kind: "button",
+          id: `${RELAY_TARGET}.${agent.key}`,
+          label: `${agent.name} 릴레이 · ${relayName(relayTo[agent.key] ?? "", ctx.accounts.agents) ?? "끔"}`,
+          title: "새 세션의 계정이 사용량 한도에 걸리면 고른 계정의 새 세션으로 넘어가 마지막 대화를 받아 이어 가요. 다른 프로바이더면 고른 모델, 안 골랐으면 역할 모델 노드의 그 프로바이더 첫 모델로.",
+          run: () => ctx.accounts.pickRelay(agent.key),
+        }]
+      : [];
+    const add: DialogItem = {
+      kind: "button",
+      id: `account-add:${agent.key}`,
+      label: `${agent.name} 계정 추가`,
+      run: () => ctx.accounts.add(agent.key),
+      title: "계정을 하나 더 만들고, 새 터미널에서 그 계정으로 로그인해요.",
+    };
+    const each = agent.accounts.flatMap((a): DialogItem[] => [
+      {
+        kind: "button",
+        id: `account-login:${a.key}`,
+        label: `${name(a.n)} 로그인`,
+        run: () => ctx.accounts.login(a.key),
+        title: "새 터미널에서 이 계정으로 다시 로그인해요.",
+      },
+      ...(ctx.accounts.arming === a.key
+        ? [
+            {
+              kind: "note" as const,
+              id: `account-warn:${a.key}`,
+              tone: "danger" as const,
+              text: `${name(a.n)}의 로그인과, 이 계정으로 ${agent.name}가 남긴 대화 기록이 지워져요. 되돌릴 수 없어요.`,
+            },
+            { kind: "button" as const, id: `account-remove:${a.key}`, label: `${name(a.n)} 삭제 확정`, run: () => ctx.accounts.remove(a.key) },
+            { kind: "button" as const, id: `account-keep:${a.key}`, label: "취소", run: () => ctx.accounts.arm(null) },
+          ]
+        : [
+            {
+              kind: "button" as const,
+              id: `account-arm:${a.key}`,
+              label: `${name(a.n)} 삭제`,
+              run: () => ctx.accounts.arm(a.key),
+              title: "이 계정과 거기 둔 로그인·대화 기록을 지워요. 이 계정을 쓰는 세션이 있거나 새 세션의 계정이면 지울 수 없어요.",
+            },
+          ]),
+    ]);
+    return [select, ...limit, ...each, add];
+  });
+}
+
 /** 알림 칸 문맥. */
 export interface NotifyContext {
   /** 데스크톱 창이면 시험 알림이 연결된 모든 기기로 간다. */
@@ -337,6 +432,11 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
     terminal: (ctx) => groupSection("terminal", ctx),
     runtimes: (ctx) => ({ id: "runtimes", title: SPECS[RUNTIME].label, icon: "agent", items: runtimeItems(ctx) }),
     agents: (ctx) => ({ id: "agents", title: SPECS[PERMISSION_MODE].label, icon: "agent", items: agentModeItems(ctx) }),
+    accounts: (ctx) => {
+      const lead = accountItems(ctx);
+      const section = groupSection("accounts", ctx, lead);
+      return ctx.accounts.agents.some((a) => a.accounts.length > 0) ? section : { ...section, items: lead };
+    },
     mobile: (ctx) =>
       ctx.app
         ? { id: "mobile", title: "모바일", icon: "mobile", items: appItems(ctx.app) }

@@ -481,6 +481,17 @@ xhana quota
 """ } },
 ]
 
+[commands.relay]
+description = { text = "좌석이 사용량 한도에 걸리면 다른 계정의 새 세션으로 넘겨 이어 가게 한다." }
+blocks = [
+    { title = { text = "relay" }, body = { text = """
+xhana relay <address> <account>[/<model>[/<effort>]] [--turn N]
+  <account>: `xhana quota` 줄 맨 앞의 계정 키. 다른 프로바이더 계정도 된다. off는 끔
+  /<model>: 그 계정에서 돌릴 모델, 없으면 같은 프로바이더는 지금 모델, 다른 프로바이더는 역할 모델 노드의 그 프로바이더 첫 모델
+  --turn: 넘겨줄 마지막 턴 수, 없으면 설정값
+""" } },
+]
+
 [docs.user-pref]
 description = { text = "사용자가 반복적으로 요청하는 주요 패턴이나 핵심원칙등을 기록하고 조회하는 전역 메모리" }
 blocks = [
@@ -498,6 +509,10 @@ blocks = [
 ]
 
 [scripts]
+
+[[island]]
+position = [560, 119]
+commands = ["relay"]
 
 [[edges]]
 from = "entry"

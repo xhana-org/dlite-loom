@@ -7,7 +7,7 @@ import { XHANA_RULE_DIALOG_SPECS, type XhanaRuleDialogContext, type XhanaRuleDia
 import type { DialogSpecs } from "./shared.ts";
 
 export { parseCount } from "./shared.ts";
-export type { AgentModes, AgentRuntimes, AppInstallContext, DevicesContext, SettingsDialogContext } from "./settings.ts";
+export type { AgentAccounts, AgentModes, AgentRuntimes, AppInstallContext, DevicesContext, SettingsDialogContext } from "./settings.ts";
 export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
 export type { InstallDialogContext } from "./install.ts";
@@ -41,7 +41,7 @@ export interface DialogBlueprint<Item extends string, Section extends string> {
 const SETTINGS_DIALOG: DialogBlueprint<SettingsDialogItemId, SettingsDialogSectionId> = {
   title: "설정", icon: "settings", size: "wide", nav: true,
   header: ["close"], banner: ["problem"],
-  sections: ["general", "appearance", "chat", "usage", "terminal", "runtimes", "agents", "mobile", "notify", "devices"], footer: [],
+  sections: ["general", "appearance", "chat", "usage", "terminal", "runtimes", "agents", "accounts", "mobile", "notify", "devices"], footer: [],
 };
 
 /** 에이전트 사용량(하단바를 누르면). 섹션은 보이는 에이전트마다 하나. */

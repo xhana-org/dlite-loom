@@ -14,6 +14,13 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) struct Meta {
     pub agent: String,
+    /// The account its agent signs in with: 0 for the agent's own (`loom_contract::Account`).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub account: u8,
+    /// Where it goes on when its account stops at its usage limit, as its group's root set it.
+    /// None: as the settings say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<Relay>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub directory: PathBuf,
@@ -31,6 +38,10 @@ pub(crate) struct Meta {
     /// The agent's current session got the seat's brief with its first prompt.
     #[serde(default)]
     pub briefed: bool,
+    /// The agent's current session is a new one on a conversation another session had: its first
+    /// prompt starts with that conversation's last this many turns (0: none).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub handoff: u32,
     /// Questionnaires waiting on the user, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Questionnaire>,
@@ -39,7 +50,27 @@ pub(crate) struct Meta {
     pub asked: u64,
 }
 
+/// A relay at the usage limit as set for one session: where it goes on, as a relay target word
+/// (`crate::read_target`; None: nowhere), and how many of its last turns the new agent session
+/// there gets (None: the settings').
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Relay {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u32>,
+}
+
+
 fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_zero_u8(n: &u8) -> bool {
     *n == 0
 }
 

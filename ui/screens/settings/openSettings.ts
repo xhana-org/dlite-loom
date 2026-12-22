@@ -9,9 +9,11 @@ import {
   watchInstall,
   type InstallWay,
 } from "../../shared/platform/install";
-import type { AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
+import type { AgentAccounts, AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
-import { allowXhanaFor, ensureRegistry, registry } from "../../shared/state/agentRegistry";
+import { addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
+import { runInNewTerminal } from "../../shell/terminalRun";
+import { pickRelayTarget } from "./RelayTargetPicker";
 import {
   pushSubscribed,
   pushSupport,
@@ -181,9 +183,54 @@ function agentRuntimes(): AgentRuntimes {
   return { agents: known?.agents ?? [], offered: known?.runtimes ?? [] };
 }
 
+/** Signs in to `account` in a new terminal of the shown workspace, its shell pointed at the account. */
+function login(account: string) {
+  const agent = registry()?.agents.find((a) => a.accounts?.some((x) => x.key === account));
+  if (!agent?.login) return;
+  if (!runInNewTerminal(agent.login, account)) setFailure(() => "로그인할 터미널을 열 워크스페이스가 없어요. 워크스페이스를 하나 연 뒤 다시 해 주세요.");
+  else closeDialog("settings");
+}
+
+/** The account whose removal waits for a second press. */
+const [arming, setArming] = createSignal<string | null>(null);
+const REMOVE_REFUSED: Record<string, string> = {
+  IN_USE: "이 계정을 쓰는 세션이 있어 지울 수 없어요. 그 세션을 다른 계정으로 바꾸거나 지운 뒤 다시 해 주세요.",
+  DEFAULT: "새 세션이 쓰는 계정이라 지울 수 없어요. 위에서 다른 계정을 고른 뒤 지워 주세요.",
+};
+
+/** Agents that can take more than one account, with theirs; adding, signing in and removing one. */
+function agentAccounts(): AgentAccounts {
+  const agents = (registry()?.agents ?? []).flatMap((a) => (a.accounts ? [{ key: a.key, name: a.name, accounts: a.accounts }] : []));
+  const manage = () => {
+    setFailure(() => "");
+    if (can("manage")) return true;
+    setFailure(() => "계정 변경에는 완전 권한이 필요합니다.");
+    return false;
+  };
+  return {
+    agents,
+    add: (agent) => {
+      if (!manage()) return;
+      addAccountFor(agent).then(login, () => setFailure(() => "계정을 만들지 못했어요. 잠시 뒤 다시 해 주세요."));
+    },
+    login: (account) => { if (manage()) login(account); },
+    arming: arming(),
+    arm: (account) => { setFailure(() => ""); setArming(() => account); },
+    remove: (account) => {
+      setArming(() => null);
+      if (!manage()) return;
+      removeAccountOf(account).catch((reason) =>
+        setFailure(() => REMOVE_REFUSED[String(reason)] ?? "계정을 지우지 못했어요. 잠시 뒤 다시 해 주세요."),
+      );
+    },
+    pickRelay: (agent) => { if (manage()) pickRelayTarget(agent); },
+  };
+}
+
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
 export function openSettings() {
   setFailure(() => "");
+  setArming(() => null);
   void ensureRegistry().catch(() => {});
   setResult(() => "");
   void readPush();
@@ -220,6 +267,7 @@ export function openSettings() {
         allowXhanaFor(agent).catch(() => setFailure(() => "xhana 허용 규칙을 넣지 못했어요. 설정 파일이 주석 등으로 고칠 수 없는 모양일 수 있어요."));
       },
       runtimes: agentRuntimes(),
+      accounts: agentAccounts(),
       notify: {
         desktop,
         support: support(),

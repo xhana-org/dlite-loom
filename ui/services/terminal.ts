@@ -18,7 +18,9 @@ export type Input = { Text:string } | { Paste:string } | { Submit:string } |
   { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Every session call names its tab: each terminal tab has its own shell. */
-export const start = (tab:string, size:Size, directory:string|null) => call<void>("terminal_start",{tab,...size,directory});
+/** `account`: the key of the account whose agent CLI the shell signs in to (for typing its login there). */
+export const start = (tab:string, size:Size, directory:string|null, account?:string|null) =>
+  call<void>("terminal_start",{tab,...size,directory,account:account??undefined});
 type TerminalUpdate = { revision:number; prefix:number; frame:Frame };
 /** What a reader holding the frame of `revision` (0: none) lacks; null when it is still the screen. */
 export const readFrame = (tab:string, revision:number) =>

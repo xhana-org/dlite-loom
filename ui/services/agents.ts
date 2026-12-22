@@ -66,7 +66,8 @@ export type Metrics = {
   sent_ms:number|null; answered_ms:number|null; took_ms:number|null;
 };
 export type Status = {
-  agent:string; directory:string; state:State; error:AgentProblem|null;
+  /** `account`: the account its agent signs in with (0: the agent's own). */
+  agent:string; account:number; directory:string; state:State; error:AgentProblem|null;
   capabilities:{ load_session:boolean; delete_session:boolean; session_options:boolean; image:boolean; embedded_context:boolean }|null;
   /** After reopening: whether the agent's own session came back. */
   resumed:boolean|null;
@@ -96,8 +97,12 @@ export type Reading = {
 };
 
 /** An agent the app starts. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
- * `custom`: typed in by the user (an ACP adapter program). */
-export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean; xhana_rule:XhanaRule|null };
+ * `custom`: typed in by the user (an ACP adapter program). `accounts`: its accounts besides its own, null when it
+ * can have only its own; `login`: what signs in to one, typed in a terminal pointed at it. */
+export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean; xhana_rule:XhanaRule|null;
+  accounts:Account[]|null; login:string|null };
+/** One of an agent's accounts besides its own: its key (`claude:1`) and number. */
+export type Account = { key:string; n:number };
 /** The agent's own rules file (on the desktop), whether it already lets `xhana` run without asking, and the rule
  * the app adds there on the user's yes. Null: the app adds none for this agent here. */
 export type XhanaRule = { present:boolean; file:string; rule:string };
@@ -121,6 +126,12 @@ export const allowXhana = (agent:string) => call<Registry>("agent_allow_xhana",{
 export const forgetChoice = (agent:string, id:string, value:string) => call<Registry>("agent_forget_choice",{agent,id,value});
 /** A provider typed in: an ACP adapter program, started by its name. */
 export const addAgent = (agent:string) => call<Registry>("agent_add",{agent});
+/** One more account of `agent`, a folder of its own still to sign in to. */
+export const addAccount = (agent:string) => call<Account>("account_add",{agent});
+/** Removes an account and the sign-in kept for it. Refused with `IN_USE` while a session is on it. */
+export const removeAccount = (account:string) => call<Registry>("account_remove",{account});
+/** The tab's session goes on with account `account` of its agent (0: its own), once its running turn ends. */
+export const switchAccount = (tab:string, account:number) => call<void>("agent_switch_account",{tab,account});
 /** A new conversation in the tab with `agent`, in `directory` (the home folder when null); settings apply before the first prompt.
  * With a seat, its first prompt starts with the preset's skill entry, the role and the session's address. */
 export const startAgent = (tab:string, agent:string, directory:string|null, settings:Setting[], seat:Seat|null) =>

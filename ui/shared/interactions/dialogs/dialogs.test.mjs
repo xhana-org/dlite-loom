@@ -48,7 +48,7 @@ test("parseCount takes whole numbers within limits", () => {
 
 const settings = (over) => ({
   values: { "chat.historyLines": 5000, "usage.showUsed": false, "usage.autoPoll": true }, rules: [], problem: null,
-  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, runtimes: { agents: [], offered: ["native"] }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
+  failure: "", save() {}, close() {}, agents: [], allowXhana() {}, runtimes: { agents: [], offered: ["native"] }, accounts: { agents: [], add() {}, login() {}, arming: null, arm() {}, remove() {} }, notify: notify(), devices: { desktop: false, list: [], setScope() {}, release() {} }, app: null, ...over,
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
@@ -249,6 +249,68 @@ test("where each agent runs is picked from the runtimes this computer offers, as
   assert.equal(section({ rules: [] }), undefined);
 });
 
+test("each agent that takes more accounts picks the one new sessions use, and adds, signs in to or removes them", () => {
+  const saved = [];
+  const ran = [];
+  const rule = { key: "agents.account", kind: "perAgent", default: {} };
+  const limitRule = { key: "agents.relayTarget", kind: "perAgent", default: {} };
+  const relayPicks = [];
+  const accounts = {
+    agents: [{ key: "claude", name: "Claude", accounts: [{ key: "claude:1", n: 1 }] }, { key: "codex", name: "Codex", accounts: [] }],
+    add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), arming: null,
+    arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
+    pickRelay: (agent) => relayPicks.push(agent),
+  };
+  const section = (over) => buildSettingsDialog(settings({
+    rules: [rule, limitRule], accounts, values: { "agents.account": { claude: "1" }, "agents.relay": true }, save: (key, value) => saved.push([key, value]), ...over,
+  })).sections.find((s) => s.id === "accounts");
+  const items = section().items;
+  assert.deepEqual(items.map((i) => i.id), [
+    "agents.account.claude", "agents.relayTarget.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
+    "agents.account.codex", "agents.relayTarget.codex", "account-add:codex",
+  ], "any agent's account is somewhere to go on at the limit, another provider's too");
+  const [claude] = items;
+  assert.deepEqual(claude.options.map((o) => [o.value, o.label]), [["0", "Claude"], ["1", "Claude:1"]]);
+  assert.equal(claude.value, "1");
+  claude.pick("0");
+  assert.deepEqual(saved, [["agents.account", { claude: "" }]], "the agent's own is the empty word");
+  const limit = items[1];
+  assert.equal(limit.kind, "button", "picked in the model picker, the account under it");
+  assert.equal(limit.label, "Claude 릴레이 · 끔", "off until picked");
+  limit.run();
+  assert.deepEqual(relayPicks, ["claude"]);
+  const set = section({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5/high", codex: "claude" } } }).items;
+  assert.equal(set.find((i) => i.id === "agents.relayTarget.claude").label, "Claude 릴레이 · Codex:1 · gpt-5/high");
+  assert.equal(set.find((i) => i.id === "agents.relayTarget.codex").label, "Codex 릴레이 · Claude");
+  assert.equal(items[5].value, "0");
+  for (const i of [2, 3, 4]) items[i].run();
+  assert.deepEqual(ran, [["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
+  // Asked again: a warning, then the press that removes it or keeps it.
+  const armed = section({ accounts: { ...accounts, arming: "claude:1" } }).items;
+  assert.deepEqual(armed.slice(2, 6).map((i) => [i.id, i.kind]), [
+    ["account-login:claude:1", "button"], ["account-warn:claude:1", "note"], ["account-remove:claude:1", "button"], ["account-keep:claude:1", "button"],
+  ]);
+  armed[4].run();
+  armed[5].run();
+  assert.deepEqual(ran.slice(3), [["remove", "claude:1"], ["arm", null]]);
+  // Relay off: no account to relay to, and where it goes on is not asked.
+  const relayRules = [rule, limitRule,
+    { key: "agents.relay", kind: "toggle", default: false },
+    { key: "agents.relaySession", kind: "choice", choices: ["same", "new"], default: "same" },
+    { key: "agents.relayTurns", kind: "count", min: 1, max: 100, default: 5 }];
+  const off = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": false, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;
+  assert.ok(!off.some((i) => i.id.startsWith("agents.relayTarget") || i.id === "agents.relaySession" || i.id === "agents.relayTurns"));
+  assert.equal(off.at(-1).id, "agents.relay");
+  // On: after the agents, only while some agent has another account to relay to.
+  const on = section({ rules: relayRules, values: { "agents.account": {}, "agents.relay": true, "agents.relaySession": "same", "agents.relayTurns": 5 } }).items;
+  assert.deepEqual(on.slice(-3).map((i) => i.id), ["agents.relay", "agents.relaySession", "agents.relayTurns"]);
+  assert.deepEqual(on.at(-2).options.map((o) => o.label), ["같은 창", "새 창"]);
+  assert.equal(on.at(-1).value, 5);
+  const alone = section({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [] }] } }).items;
+  assert.ok(!alone.some((i) => i.id === "agents.relay"));
+  assert.equal(section({ rules: [] }), undefined);
+});
+
 test("usage poll interval rows collapse when usage.autoPoll is off", () => {
   const saved = [];
   const rules = [
@@ -271,7 +333,7 @@ test("usage poll interval rows collapse when usage.autoPoll is off", () => {
 });
 
 test("the quota window has one section per agent and locks refresh while one runs", () => {
-  const report = (agent, over) => ({ agent, name: agent, windows: [], error: null, manual: false, fetched_at: null, ...over });
+  const report = (agent, over) => ({ account: agent, agent, name: agent, n: 0, windows: [], error: null, manual: false, fetched_at: null, ...over });
   const nowSec = Math.floor(Date.now() / 1000);
   const windows = [
     { label: "five_hour", scope: null, used_pct: 80, resets_at: nowSec + 3720, summary: true },
@@ -282,7 +344,7 @@ test("the quota window has one section per agent and locks refresh while one run
   const toggled = [];
   let allRefreshed = 0;
   const ctx = {
-    reports: [report("claude", { windows }), report("agy", { manual: true })],
+    reports: [report("claude", { windows }), report("agy", { manual: true }), report("claude", { account: "claude:1", n: 1 })],
     used: false,
     busy: "claude",
     alerts: new Set([nowSec + 7200]),
@@ -301,9 +363,11 @@ test("the quota window has one section per agent and locks refresh while one run
   assert.deepEqual(chosen, [true]);
   assert.equal(view.header[1].icon, "refresh");
   assert.ok(view.header[1].disabled);
-  assert.deepEqual(view.sections.map((s) => s.id), ["claude", "agy"]);
-  const [claude, agy] = view.sections;
+  assert.deepEqual(view.sections.map((s) => s.id), ["claude", "agy", "claude:1"]);
+  const [claude, agy, second] = view.sections;
   assert.equal(claude.provider, "claude");
+  // Another account of an agent is its own section, named with its number, under the agent's icon.
+  assert.deepEqual([second.title, second.provider], ["claude:1", "claude"]);
   assert.deepEqual(claude.items.map((i) => [i.kind, i.percent, i.level]), [["meter", 20, "warn"], ["meter", 10, "full"], ["meter", 100, "ok"]]);
   assert.match(claude.items[0].aside, /남음$/);
   assert.equal(claude.items[0].action.icon, "notify");
@@ -342,9 +406,9 @@ test("resetTime formats remaining duration as n일 m시간 o분 남음", () => {
 });
 
 test("sortReports and moveId keep agent order consistent across dialog and footer", () => {
-  const mk = (agent) => ({ agent, name: agent, windows: [], error: null, manual: false, fetched_at: 1 });
-  const reports = [mk("claude"), mk("codex"), mk("antigravity")];
-  assert.deepEqual(sortReports(reports, ["codex", "antigravity"]).map((r) => r.agent), ["codex", "antigravity", "claude"]);
+  const mk = (account) => ({ account, agent: account.split(":")[0], name: account, n: 0, windows: [], error: null, manual: false, fetched_at: 1 });
+  const reports = [mk("claude"), mk("codex"), mk("antigravity"), mk("claude:1")];
+  assert.deepEqual(sortReports(reports, ["codex", "antigravity"]).map((r) => r.account), ["codex", "antigravity", "claude", "claude:1"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "antigravity", 0), ["antigravity", "claude", "codex"]);
   assert.deepEqual(moveId(["claude", "codex", "antigravity"], "claude", 2), ["codex", "antigravity", "claude"]);
 });

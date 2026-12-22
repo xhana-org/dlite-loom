@@ -249,8 +249,8 @@ async fn errors_say_what_the_user_can_do() {
     // No session yet: nothing to prompt.
     assert!(matches!(handle.prompt(&[PromptBlock::Text("hi")]).await, Err(AgentError::Failed(_))));
     let runtime = AcpRuntime::new([adapter("ghost", &["no-such-adapter-dlite"])]);
-    assert!(matches!(runtime.connect("ghost", Runtime::Native, None, Record::default()).await, Err(AgentError::Missing)));
-    assert!(matches!(runtime.connect("unknown", Runtime::Native, None, Record::default()).await, Err(AgentError::Missing)));
+    assert!(matches!(runtime.connect("ghost", Runtime::Native, None, None, Record::default()).await, Err(AgentError::Missing)));
+    assert!(matches!(runtime.connect("unknown", Runtime::Native, None, None, Record::default()).await, Err(AgentError::Missing)));
 }
 
 /// A process that exits at once: connecting fails instead of waiting forever.
@@ -258,12 +258,12 @@ async fn errors_say_what_the_user_can_do() {
 async fn an_agent_that_exits_fails_the_connect() {
     let command = if cfg!(windows) { ["cmd", "/c", "exit"] } else { ["sh", "-c", "exit"] };
     let runtime = AcpRuntime::new([adapter("gone", &command)]);
-    let result = tokio::time::timeout(Duration::from_secs(10), runtime.connect("gone", Runtime::Native, None, Record::default())).await;
+    let result = tokio::time::timeout(Duration::from_secs(10), runtime.connect("gone", Runtime::Native, None, None, Record::default())).await;
     assert!(matches!(result, Ok(Err(AgentError::Ended | AgentError::Failed(_)))), "{:?}", result.map(|r| r.err()));
 }
 
 fn adapter(key: &str, command: &[&str]) -> Adapter {
-    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new(), rules: None }
+    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: Vec::new(), rules: None, accounts: None }
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn prompt_files_become_file_uris() {
 #[ignore]
 async fn live_agy_connects_opens_and_cancels() {
     let record = Record::default();
-    let (handle, capabilities) = AcpRuntime::default().connect("antigravity", Runtime::Native, None, record.clone()).await.expect("agy acp");
+    let (handle, capabilities) = AcpRuntime::default().connect("antigravity", Runtime::Native, None, None, record.clone()).await.expect("agy acp");
     assert!(capabilities.load_session);
     let directory = std::env::temp_dir();
     let id = handle.new_session(&directory).await.expect("session");
@@ -326,13 +326,13 @@ fn live_find_resolves_npm_launchers() {
 #[test]
 fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     let exe = std::env::current_exe().unwrap();
-    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None }]);
+    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None, accounts: None }]);
     let bin = exe.parent().unwrap().to_path_buf();
     let shims = std::env::temp_dir().join(format!("loom-shims-{}", std::process::id()));
     // Before the host is up, nothing is handed out.
-    assert!(runtime.agent_as("probe", Runtime::Native, Some("secret")).unwrap().config().environment().is_empty());
+    assert!(runtime.agent_as("probe", Runtime::Native, Some("secret"), None).unwrap().config().environment().is_empty());
     runtime.set_xhana(Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()), shims: shims.clone() });
-    let agent = runtime.agent_as("probe", Runtime::Native, Some("secret")).unwrap();
+    let agent = runtime.agent_as("probe", Runtime::Native, Some("secret"), None).unwrap();
     let env = agent.config().environment();
     assert_eq!(env.get(XHANA_SESSION).map(String::as_str), Some("secret"));
     assert_eq!(env.get(XHANA_HOST).map(String::as_str), Some("127.0.0.1:47831"));
@@ -340,13 +340,13 @@ fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     assert_eq!(std::env::split_paths(&env["PATH"]).next(), Some(bin));
     assert!(!env.contains_key("WSLENV"), "a native adapter needs no bridge");
     // A session with no seat, or a short-lived probe, gets none of it.
-    assert!(runtime.agent_as("probe", Runtime::Native, None).unwrap().config().environment().is_empty());
+    assert!(runtime.agent_as("probe", Runtime::Native, None, None).unwrap().config().environment().is_empty());
     let _ = std::fs::remove_dir_all(&shims);
 }
 
 #[test]
 fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
-    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: vec![], rules: None };
+    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: vec![], rules: None, accounts: None };
     assert_eq!(codex.line(Runtime::Wsl), ["wsl.exe", "--", "codex-acp"]);
     assert_eq!(codex.line(Runtime::Native), ["codex-acp"]);
     // Only Windows starts WSL: elsewhere the adapter counts as not installed there.
@@ -360,7 +360,7 @@ fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
     runtime.set_xhana(Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()), shims: shims.clone() });
     assert_eq!(std::fs::read_to_string(shims.join("xhana")).unwrap(), "#!/bin/sh\nexec xhana.exe \"$@\"\n");
     let env: std::collections::HashMap<String, String> =
-        xhana_env(Runtime::Wsl, "secret", Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()), shims: shims.clone() }).into_iter().collect();
+        launch_env(Runtime::Wsl, Some(("secret", Xhana { host: "127.0.0.1:47831".into(), bin: Some(bin.clone()), shims: shims.clone() })), None).into_iter().collect();
     // WSL hands back to `xhana.exe` exactly the variables `xhana` reads, its own path turned into WSL's.
     for name in [XHANA_SESSION, XHANA_HOST] {
         assert!(env["WSLENV"].split(':').any(|item| item == name), "{name} in {}", env["WSLENV"]);
@@ -369,6 +369,37 @@ fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
     assert_eq!(env[XHANA_HOST], "127.0.0.1:47831", "xhana.exe runs on Windows, so the loopback is the host's");
     assert_eq!(std::env::split_paths(&env["PATH"]).take(2).collect::<Vec<_>>(), [shims.clone(), bin], "the shim answers to `xhana` there");
     let _ = std::fs::remove_dir_all(&shims);
+}
+
+#[test]
+fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
+    let home = std::env::temp_dir().join("loom-account-claude-1");
+    let runtime = AcpRuntime::default();
+    let env = |key| {
+        let mut env = std::collections::HashMap::new();
+        runtime.account_env(key, Runtime::Native, &home, |name, value| { env.insert(name.to_owned(), value.to_owned()); }).then_some(env)
+    };
+    let native = env("claude").unwrap();
+    assert_eq!(native.get("CLAUDE_CONFIG_DIR"), Some(&home.display().to_string()));
+    assert!(!native.contains_key("WSLENV"), "a native one needs no bridge");
+    assert!(env("codex").unwrap().contains_key("CODEX_HOME"));
+    // Antigravity keeps one sign-in for the whole computer: no account but its own.
+    assert_eq!(env("antigravity"), None);
+    assert!(runtime.takes_accounts("claude") && !runtime.takes_accounts("antigravity"));
+    // WSL passes the folder on as a path of its own, beside what `xhana` needs.
+    let wsl: std::collections::HashMap<_, _> =
+        launch_env(Runtime::Wsl, Some(("secret", Xhana { host: "127.0.0.1:47831".into(), bin: None, shims: home.clone() })), Some(("CLAUDE_CONFIG_DIR", &home)))
+            .into_iter().collect();
+    let forwarded: Vec<&str> = wsl["WSLENV"].split(':').collect();
+    assert!(forwarded.contains(&"CLAUDE_CONFIG_DIR/p") && forwarded.contains(&XHANA_SESSION), "{forwarded:?}");
+    // Signing in is typed where the adapter would run.
+    let claude = builtin().into_iter().find(|a| a.key == "claude").unwrap();
+    assert_eq!(claude.login(Runtime::Wsl).unwrap(), ["wsl.exe", "--", "claude"]);
+    assert_eq!(builtin().into_iter().find(|a| a.key == "antigravity").unwrap().login(Runtime::Native), None);
+    // An agent with no accounts asked to start on one is not started on its own sign-in instead.
+    let exe = std::env::current_exe().unwrap();
+    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: vec![], rules: None, accounts: None }]);
+    assert!(matches!(probe.agent_as("probe", Runtime::Native, None, Some(&home)), Err(AgentError::Missing)));
 }
 
 /// The rule as agy reads it: a regex over the whole command line.

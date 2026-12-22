@@ -1,3 +1,4 @@
+use loom_contract::{Account, Agent};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,6 +66,44 @@ impl AppData {
     /// The folder a sidebar tab's agent session keeps its history in.
     pub fn session_dir(&self, tab: &str) -> PathBuf {
         self.0.join("sessions").join(Self::safe_name(tab))
+    }
+
+    /// The folder account `account`'s agent keeps its sign-in, settings and sessions in; None for an
+    /// agent's own, which keeps them where its CLI does. An account is there while its folder is.
+    pub fn account_home(&self, account: Account) -> Option<PathBuf> {
+        (account.n > 0).then(|| self.0.join("accounts").join(format!("{}-{}", account.agent.key(), account.n)))
+    }
+
+    /// The accounts this computer has besides each agent's own, in order.
+    pub fn accounts(&self) -> Vec<Account> {
+        let entries = std::fs::read_dir(self.0.join("accounts")).into_iter().flatten().flatten();
+        let mut accounts: Vec<Account> = entries.filter(|e| e.path().is_dir()).filter_map(|e| {
+            let name = e.file_name();
+            let (agent, n) = name.to_str()?.rsplit_once('-')?;
+            let account = Account { agent: Agent::from_key(agent)?, n: n.parse().ok().filter(|&n| n > 0)? };
+            // Only the folder `account_home` names counts (`claude-01` is not `claude-1`'s).
+            (self.account_home(account)? == e.path()).then_some(account)
+        }).collect();
+        accounts.sort();
+        accounts
+    }
+
+    /// A folder for one more account of `agent`: the number after its highest. None when it has
+    /// as many as fit.
+    pub fn add_account(&self, agent: Agent) -> Option<Account> {
+        let last = self.accounts().into_iter().filter(|a| a.agent == agent).map(|a| a.n).max().unwrap_or(0);
+        let account = Account { agent, n: last.checked_add(1)? };
+        std::fs::create_dir_all(self.account_home(account)?).ok()?;
+        Some(account)
+    }
+
+    /// Deletes account `account`'s folder and with it the sign-in kept there. Never an agent's own.
+    pub fn remove_account(&self, account: Account) -> std::io::Result<()> {
+        let home = self.account_home(account).ok_or(std::io::ErrorKind::InvalidInput)?;
+        match std::fs::remove_dir_all(home) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
     }
 }
 
@@ -168,4 +207,32 @@ fn concurrent_snapshots_cannot_overwrite_a_commit() {
     assert_eq!(gate.commit(rev, || Err("WRITE")), Err("WRITE"));
     assert_eq!(gate.commit(rev, || Ok(())), Ok(rev + 1));
     assert_eq!(gate.commit(rev, || panic!("stale write")), Err("STALE"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accounts_are_their_folders_numbered_after_the_highest() {
+        let root = std::env::temp_dir().join(format!("loom-accounts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = AppData(root.clone());
+        assert_eq!(data.account_home(Account::own(Agent::Claude)), None);
+        assert!(data.accounts().is_empty());
+        let first = data.add_account(Agent::Claude).unwrap();
+        let second = data.add_account(Agent::Claude).unwrap();
+        let codex = data.add_account(Agent::Codex).unwrap();
+        assert_eq!((first.n, second.n, codex.n), (1, 2, 1));
+        // A stray folder that only looks like one is not an account.
+        std::fs::create_dir_all(root.join("accounts").join("claude-01")).unwrap();
+        std::fs::create_dir_all(root.join("accounts").join("gemini-1")).unwrap();
+        assert_eq!(data.accounts(), vec![first, second, codex]);
+        data.remove_account(first).unwrap();
+        assert_eq!(data.accounts(), vec![second, codex]);
+        // The next one goes after the highest, so a removed number is not given out again while a higher one is there.
+        assert_eq!(data.add_account(Agent::Claude).unwrap().n, 3);
+        assert!(data.remove_account(Account::own(Agent::Claude)).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
