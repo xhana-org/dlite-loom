@@ -264,7 +264,7 @@ export function ModelPicker(props:{
                   </Show>
                 </li>}
               </For>
-              <AddLine label="모델명 입력" step="model" disabled={props.disabled} add={async model=>{
+              <AddLine label="전체 모델 ID 입력" step="model" disabled={props.disabled} add={async model=>{
                 await press(resolveChoice(modelOption(),model));
                 typeNext("effort");
               }}/>

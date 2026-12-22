@@ -228,7 +228,7 @@ export function Composer() {
           roles={chat.roles()} role={chat.role()} pickRole={chat.setRole}
           provider={chat.agent()?.name} model={startModel()} openModels={() => openStart()} start={() => void chat.start()}
           missing={chat.agent() && !chat.agent()!.installed ? chat.agent()!.install : undefined}
-          install={command => chat.install(command)}
+          install={command => chat.runInTerminal(command)}
           onError={chat.setError} openProject={chat.openProject} />
       </Show>
       <div class={css.compose} hidden={chat.preparing()}>

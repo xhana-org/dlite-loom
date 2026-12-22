@@ -107,6 +107,10 @@ fn mock() -> impl ConnectTo<Client> {
             async move |r: SetSessionConfigOptionRequest, responder, _cx| {
                 let value = serde_json::to_value(&r).unwrap();
                 let model = value["value"].as_str().unwrap_or_default().to_owned();
+                if model == "unchecked" {
+                    let reason = serde_json::json!({ "details": "Authentication failed." });
+                    return responder.respond_with_error(agent_client_protocol::Error::internal_error().data(reason));
+                }
                 if r.config_id.0.as_ref() != "model" || !["fast", "smart"].contains(&model.as_str()) {
                     return responder.respond_with_error(agent_client_protocol::Error::invalid_params().data("Unknown model"));
                 }
@@ -238,6 +242,11 @@ async fn set_option_publishes_the_new_options_or_returns_the_refusal() {
     assert!(record.lines().last().unwrap().starts_with("options model:model=Choice(\"smart\")"));
     match handle.set_option("model", ConfigValue::Choice("imaginary")).await {
         Err(AgentError::Refused(message)) => assert!(message.contains("Unknown model"), "{message}"),
+        other => panic!("{other:?}"),
+    }
+    // An error the agent did not word itself: its reason is beside it.
+    match handle.set_option("model", ConfigValue::Choice("unchecked")).await {
+        Err(AgentError::Failed(message)) => assert!(message.ends_with(": Authentication failed."), "{message}"),
         other => panic!("{other:?}"),
     }
 }
@@ -394,7 +403,7 @@ fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
     assert!(forwarded.contains(&"CLAUDE_CONFIG_DIR/p") && forwarded.contains(&XHANA_SESSION), "{forwarded:?}");
     // Signing in is typed where the adapter would run.
     let claude = builtin().into_iter().find(|a| a.key == "claude").unwrap();
-    assert_eq!(claude.login(Runtime::Wsl).unwrap(), ["wsl.exe", "--", "claude"]);
+    assert_eq!(claude.login(Runtime::Wsl).unwrap(), ["wsl.exe", "--", "claude", "auth", "login"]);
     assert_eq!(builtin().into_iter().find(|a| a.key == "antigravity").unwrap().login(Runtime::Native), None);
     // An agent with no accounts asked to start on one is not started on its own sign-in instead.
     let exe = std::env::current_exe().unwrap();

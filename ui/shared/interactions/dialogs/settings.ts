@@ -210,7 +210,7 @@ export interface AgentAccounts {
   agents: readonly { key: string; name: string; accounts: readonly { key: string; n: number }[] }[];
   /** 그 에이전트의 계정을 하나 더 만들고 새 터미널에서 로그인한다. */
   add: (agent: string) => void;
-  /** 그 계정으로 로그인된 새 터미널에서 다시 로그인한다. */
+  /** 그 계정(에이전트 자기 계정도)으로 새 터미널에서 다시 로그인한다. */
   login: (account: string) => void;
   /** 지우기를 한 번 더 확인받는 계정(없으면 null). 첫 누름은 확인을 띄울 뿐이다. */
   arming: string | null;
@@ -264,14 +264,15 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
       run: () => ctx.accounts.add(agent.key),
       title: "계정을 하나 더 만들고, 새 터미널에서 그 계정으로 로그인해요.",
     };
+    const login = (key: string, n: number): DialogItem => ({
+      kind: "button",
+      id: `account-login:${key}`,
+      label: `${name(n)} 로그인`,
+      run: () => ctx.accounts.login(key),
+      title: "새 터미널에서 이 계정으로 다시 로그인해요.",
+    });
     const each = agent.accounts.flatMap((a): DialogItem[] => [
-      {
-        kind: "button",
-        id: `account-login:${a.key}`,
-        label: `${name(a.n)} 로그인`,
-        run: () => ctx.accounts.login(a.key),
-        title: "새 터미널에서 이 계정으로 다시 로그인해요.",
-      },
+      login(a.key, a.n),
       ...(ctx.accounts.arming === a.key
         ? [
             {
@@ -293,7 +294,7 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
             },
           ]),
     ]);
-    return [select, ...limit, ...each, add];
+    return [select, ...limit, login(agent.key, 0), ...each, add];
   });
 }
 

@@ -20,8 +20,8 @@ export function AgentSession(props: {
   presetKey: () => string;
   /** The tab's group: its root agent tab. */
   group: string;
-  /** Runs an adapter install command in a terminal tab of this workspace. */
-  onInstall?: (command: string) => void;
+  /** Runs an adapter install or an account login in a terminal tab of this workspace. */
+  onTerminal?: (command: string, account?: string) => void;
   /** Another project folder picked on the start panel opens as a new workspace. */
   openProject?: (path: string, name: string) => void;
 }) {
@@ -33,7 +33,7 @@ export function AgentSession(props: {
     presetKey: props.presetKey,
     group: () => props.group,
     anchor: () => root,
-    onInstall: command => props.onInstall?.(command),
+    onTerminal: (command, account) => props.onTerminal?.(command, account),
     openProject: props.openProject,
   });
 

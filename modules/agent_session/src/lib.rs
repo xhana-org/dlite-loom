@@ -962,13 +962,13 @@ where
     }
 
     /// What a shell gets so that the account `key`'s agent CLI, started where that agent's
-    /// adapter runs, signs in there. None for an agent's own, which needs nothing, or an account
-    /// not on this computer.
+    /// adapter runs, signs in there: nothing for an agent's own. None for an account not on this
+    /// computer.
     pub fn account_env(&self, key: &str) -> Option<Vec<(String, String)>> {
         let account = Account::from_key(key)?;
         let agent = account.agent.key();
-        let home = account_home(&self.root, agent, account.n).ok()??;
         let mut env = Vec::new();
+        let Some(home) = account_home(&self.root, agent, account.n).ok()? else { return Some(env) };
         self.runtime.account_env(agent, runtime_of(agent), &home, |name, value| env.push((name.to_owned(), value.to_owned())))
             .then_some(env)
     }

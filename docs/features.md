@@ -59,7 +59,7 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `terminal_start` | Manage | `{tab, cols, rows, directory, account?}` → — | 탭의 셸을 폴더에서 시작(이미 실행 중이면 그대로). `account`면 그 계정 에이전트 CLI로 로그인되는 환경으로(없는 계정 `NO_ACCOUNT`). 세션 최대 64 |
+| `terminal_start` | Manage | `{tab, cols, rows, directory, account?}` → — | 탭의 셸을 폴더에서 시작(이미 실행 중이면 그대로). `account`면 그 계정 에이전트 CLI로 로그인되는 환경으로(에이전트 자기 계정은 셸 그대로, 없는 계정 `NO_ACCOUNT`). 세션 최대 64 |
 | `terminal_frame` | View | `{tab, revision}` → `{revision, prefix, frame}` \| null | 리더가 가진 리비전 이후의 화면. 앞쪽 같은 행은 `prefix`만큼 생략, 그대로면 `null` |
 | `terminal_rest` | View | `{tab, revision}` → bool | 화면이 그대로면 `true`, 다음 셸 출력에 `terminal-wake` 1회 |
 | `terminal_input` | Manage | `{tab, input}` → — | `Text`·`Paste`·`Submit`·`Key`·`Click`·`Wheel`·`Resize`. 다른 기기가 5초 내 입력 중이면 `held` |
