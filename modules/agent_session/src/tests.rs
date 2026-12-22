@@ -45,7 +45,7 @@ impl Script {
         self.publish();
     }
     fn publish(&self) {
-        let models = [
+        let mut models = vec![
             ConfigChoice { value: "fast", name: "Fast", description: None },
             ConfigChoice { value: "smart", name: "Smart", description: None },
         ];
@@ -55,6 +55,10 @@ impl Script {
         ];
         let (model, mode) = (lock(&self.model).clone(), lock(&self.mode).clone());
         let mode = if mode.is_empty() { "default" } else { &mode };
+        // As claude-agent-acp does: a model it does not offer is listed for as long as it runs.
+        if !model.is_empty() && !models.iter().any(|m| m.value == model) {
+            models.push(ConfigChoice { value: &model, name: &model, description: None });
+        }
         self.emit(AgentUpdate::Options(&[
             ConfigOption { id: "model", name: "Model", description: None, category: Some("model"), current: ConfigValue::Choice(&model), choices: &models },
             ConfigOption { id: "mode", name: "Mode", description: None, category: Some("mode"), current: ConfigValue::Choice(mode), choices: &modes },
@@ -517,14 +521,15 @@ async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     let custom = |s: &Sessions<Fake>| s.status("tab").unwrap().options[0].choices.iter()
         .filter(|c| c.custom).map(|c| c.value.clone()).collect::<Vec<_>>();
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("preview-9".into())).await, Ok(()));
-    until("offered", || custom(&s) == ["preview-9"]).await;
     // A listed value and a refused one are not kept.
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
+    until("offered", || custom(&s) == ["preview-9"]).await;
     assert!(s.set_option("tab", "model", OptionValue::Choice("bad".into())).await.is_err());
     // A typed-in value set at start is kept the same way.
     let other = sessions(&script, &data);
     other.start("tab2", "claude", Some(Path::new("/work")), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }], None).unwrap();
-    until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].choices.iter().any(|c| c.custom && c.value == "preview-10"))).await;
+    until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].current == OptionValue::Choice("preview-10".into()))).await;
+    assert_eq!(other.set_option("tab2", "model", OptionValue::Choice("fast".into())).await, Ok(()));
     // Kept for starting the next session too, also after a restart.
     let later = sessions(&script, &data);
     let offered: Vec<_> = later.cached_options()["claude"][0].choices.iter().filter(|c| c.custom).map(|c| c.value.clone()).collect();

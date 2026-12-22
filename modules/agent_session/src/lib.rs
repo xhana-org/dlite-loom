@@ -317,13 +317,17 @@ impl Cache {
         self.write(&saved);
     }
 
-    /// Keeps a value the agent took for option `id`, unless the agent lists it.
+    /// Whether `agent` lists `value` for option `id`, as last reported.
+    fn lists(&self, agent: &str, id: &str, value: &str) -> bool {
+        lock(&self.saved).options.get(agent).and_then(|o| o.iter().find(|o| o.id == id))
+            .is_some_and(|o| o.choices.iter().any(|c| c.value == value))
+    }
+
+    /// Keeps a typed-in value the agent took for option `id`.
     fn remember(&self, agent: &str, id: &str, value: &str) {
         let mut saved = lock(&self.saved);
-        let listed = saved.options.get(agent).and_then(|o| o.iter().find(|o| o.id == id))
-            .is_some_and(|o| o.choices.iter().any(|c| c.value == value));
         let values = saved.custom.entry(agent.into()).or_default().entry(id.into()).or_default();
-        if listed || values.iter().any(|v| v == value) {
+        if values.iter().any(|v| v == value) {
             return;
         }
         values.push(value.into());
@@ -768,11 +772,8 @@ where
             let inner = shared.lock();
             (inner.handle.clone().ok_or(AgentError::Ended)?, inner.meta.agent.clone())
         };
-        handle.set_option(id, value.view()).await?;
-        shared.lock().remember_setting(id, value.clone());
-        if let OptionValue::Choice(choice) = &value {
-            self.cache.remember(&agent, id, choice);
-        }
+        apply(&*handle, &self.cache, &agent, id, &value).await?;
+        shared.lock().remember_setting(id, value);
         shared.changed();
         Ok(())
     }
@@ -1784,6 +1785,23 @@ impl<H: Send + Sync + 'static> AgentSink for Sink<H> {
     }
 }
 
+/// Sets option `id` of `agent`'s session. A typed-in value it takes is offered again from then on:
+/// one it did not list before, as an agent may list the model it runs for as long as it runs it.
+async fn apply<H>(handle: &H, cache: &Cache, agent: &str, id: &str, value: &OptionValue) -> Result<(), Problem>
+where
+    H: AgentHandle<Text = String, Directory = Path>,
+{
+    let typed = match value {
+        OptionValue::Choice(choice) if !cache.lists(agent, id, choice) => Some(choice),
+        _ => None,
+    };
+    handle.set_option(id, value.view()).await?;
+    if let Some(choice) = typed {
+        cache.remember(agent, id, choice);
+    }
+    Ok(())
+}
+
 async fn probe_one<R>(runtime: Arc<R>, cache: Arc<Cache>, agent: String, directory: PathBuf) -> bool
 where
     R: AgentRuntime<Text = String, Directory = Path>,
@@ -1996,18 +2014,10 @@ where
         let id = shared.with(generation, |i| {
             i.options.iter().find(|o| o.id == setting.option || o.category.as_deref() == Some(setting.option.as_str())).map(|o| o.id.clone())
         }).flatten().unwrap_or(setting.option);
-        match handle.set_option(&id, setting.value.view()).await {
-            // A typed-in value the agent takes is offered again from then on.
-            Ok(()) => {
-                if let OptionValue::Choice(value) = &setting.value {
-                    shared.ties.cache.remember(&agent, &id, value);
-                }
-                shared.with(generation, |i| i.remember_setting(&id, setting.value.clone()));
-            }
-            Err(error) => {
-                shared.with(generation, |i| i.error = Some(error));
-            }
-        }
+        match apply(&*handle, &shared.ties.cache, &agent, &id, &setting.value).await {
+            Ok(()) => shared.with(generation, |i| i.remember_setting(&id, setting.value)),
+            Err(error) => shared.with(generation, |i| i.error = Some(error)),
+        };
     }
     shared.with(generation, |i| i.state = State::Idle);
     shared.changed();
