@@ -15,6 +15,8 @@ pub struct Adapter {
     pub name: String,
     pub command: Vec<String>,
     pub install: Option<&'static str>,
+    /// Whether that line, run again, brings the newest version over the one installed.
+    pub updates: bool,
     pub rules: Option<&'static CommandRules>,
     /// How the agent is pointed at an account's folder, when it can be: the variable naming the
     /// folder it keeps its sign-in in, and the command line that signs in there. None: it has its
@@ -78,6 +80,7 @@ pub fn builtin() -> Vec<Adapter> {
         name: name.to_owned(),
         command: words(command),
         install: Some(install),
+        updates: true,
         rules: None,
         accounts: None,
         shown: false,
@@ -85,8 +88,9 @@ pub fn builtin() -> Vec<Adapter> {
     let first = |agent: Agent, command: &[&str], install: &'static str| Adapter { shown: true, ..adapter(agent.key(), agent.name(), command, install) };
     vec![
         // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It
-        // keeps one sign-in for the whole computer, in the system key store.
-        Adapter { rules: Some(&rules::ANTIGRAVITY), ..first(Agent::Antigravity, &["agy", "acp"], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
+        // keeps one sign-in for the whole computer, in the system key store. It updates itself; its
+        // line leaves an installed one alone.
+        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, ..first(Agent::Antigravity, &["agy", "acp"], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
         Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first(Agent::Claude, &["claude-agent-acp"], "npm install -g --allow-scripts=@anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp @anthropic-ai/claude-code") },
         Adapter { accounts: Some(&CODEX_ACCOUNTS), ..first(Agent::Codex, &["codex-acp"], "npm install -g @agentclientprotocol/codex-acp @openai/codex") },
         // https://opencode.ai/docs/cli/acp/
@@ -97,8 +101,8 @@ pub fn builtin() -> Vec<Adapter> {
         adapter("kimi", "Kimi Code", &["kimi", "acp"], "npm install -g --allow-scripts=@moonshot-ai/kimi-code @moonshot-ai/kimi-code"),
         // https://kiro.dev/docs/cli/acp/
         adapter("kiro", "Kiro CLI", &["kiro-cli", "acp"], os("curl -fsSL https://cli.kiro.dev/install | bash", "irm 'https://cli.kiro.dev/install.ps1' | iex")),
-        // https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides
-        adapter("vibe", "Mistral Vibe", &["vibe-acp"], os("curl -LsSf https://mistral.ai/vibe/install.sh | bash", "uv tool install --python 3.14 mistral-vibe")),
+        // https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides (`uv tool install` leaves an installed one alone)
+        Adapter { updates: !cfg!(windows), ..adapter("vibe", "Mistral Vibe", &["vibe-acp"], os("curl -LsSf https://mistral.ai/vibe/install.sh | bash", "uv tool install --python 3.14 mistral-vibe")) },
         // https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server
         adapter("copilot", "GitHub Copilot", &["copilot", "--acp"], "npm install -g @github/copilot"),
         // https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed/

@@ -59,7 +59,7 @@ const panes:Step[]=["provider","model","effort"];
  * takes a model ID no row has: the provider the picker is on is asked for it as
  * typed, and it is listed once taken. The gear turns the panes into settings: every
  * provider and model with a switch for whether the picker shows it, and what the user added can go. A
- * provider not installed is installed from its row. Opens
+ * provider not installed is installed from its row, and in settings one installed is updated there. Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it is models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model that takes none: the agent tells a model's efforts only while on it,
@@ -237,7 +237,7 @@ export function ModelPicker(props:{
     openProvider(agent.key);
     if(agent.installed)await runRefresh(agent.key);
   });
-  /** Installs a provider; pressed again while it runs, shows the terminal tab it runs in. */
+  /** Runs a provider's install line, which updates one installed; pressed again while it runs, shows the terminal tab it runs in. */
   const install=(agent:AgentInfo)=>run(()=>{
     const show=installOf(agent.key);
     if(!show)return installAgent(agent.key,agent.install!);
@@ -375,9 +375,9 @@ export function ModelPicker(props:{
                   <span class={css.name}>{agent().name}</span>
                   <Show when={!settings()&&agent().installed}><ChevronRight class={css.chevron}/></Show>
                 </button>
-                <Show when={!agent().installed}>
+                <Show when={!agent().installed||settings()&&agent().updates}>
                   <button class={css.install} type="button" data-tip={installOf(agent().key)?"터미널 보기":agent().install??undefined}
-                    disabled={!agent().install||!can("manage")} onClick={()=>void install(agent())}>{installOf(agent().key)?"설치 중":"설치 필요"}</button>
+                    disabled={!agent().install||!can("manage")} onClick={()=>void install(agent())}>{installOf(agent().key)?agent().installed?"업데이트 중":"설치 중":agent().installed?"업데이트":"설치 필요"}</button>
                 </Show>
                 <Show when={settings()}>
                   <Show when={agent().custom}>

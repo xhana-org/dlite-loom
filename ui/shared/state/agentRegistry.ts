@@ -38,7 +38,7 @@ export async function refreshOptions(agent?: string, directory?: string | null) 
 const [installs, setInstalls] = createSignal<Readonly<Record<string, () => void>>>({});
 export const installOf = (agent: string) => installs()[agent];
 
-/** Runs `agent`'s install line in a new terminal tab behind what is open; once it is done, reads whether
+/** Runs `agent`'s install line, for the first time or again to update it, in a new terminal tab behind what is open; once it is done, reads whether
  * the agent is installed, and its options. Rejects with `terminal` with no tab to run in, `install` when it is still not found. */
 export async function installAgent(agent: string, command: string) {
   await new Promise<void>((done, reject) => {

@@ -265,7 +265,7 @@ export const memo = style({
   fontSize: font.size.xs,
   fontWeight: font.weight.normal,
 });
-/** A provider's install, on the row of one that is not installed. */
+/** A provider's install or update, on its row. */
 export const install = style({ flex: "none", font: "inherit", fontSize: font.size.xs, cursor: "pointer", selectors: { "&:disabled": { opacity: 0.5, cursor: "default" } } });
 globalStyle(`${sheet} ${install}`, {
   padding: `${space[1]} ${space[2]}`,
