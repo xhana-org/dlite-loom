@@ -42,7 +42,8 @@ export type ChatCursor = { epoch:number; turn:number|null; tail:number };
 
 export type State = "starting"|"idle"|"running"|"awaiting_permission"|"cancelling"|"ended";
 export type OptionValue = string|boolean;
-export type Choice = { value:string; name:string; description?:string; custom?:boolean };
+/** `efforts`: on a model, the efforts it takes as its agent said while on it (empty: none); absent until the agent has been on it. */
+export type Choice = { value:string; name:string; description?:string; custom?:boolean; efforts?:Choice[] };
 /** A session setting. `category` says what it is (`model`, `thought_level`, `mode`, `speed`, …) whatever its id. */
 export type ConfigOption = { id:string; name:string; description?:string; category?:string; current:OptionValue; choices?:Choice[] };
 export type Command = { name:string; description:string; hint?:string };

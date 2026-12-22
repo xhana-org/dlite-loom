@@ -8,7 +8,9 @@ import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } f
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { can } from "../../services/host";
 import { ProviderIcon } from "./ProviderIcon";
-import { addProvider, agentShown, askModel, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, plainCommand, plainWord, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
+import { addProvider, agentShown, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, plainCommand, plainWord, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
+import { stepFocus } from "../interactions/arrows";
+import { register } from "../interactions/shortcuts";
 import { responsive } from "../tokens/responsive";
 import * as css from "./ModelPicker.css";
 
@@ -27,9 +29,9 @@ function reason(e:unknown){
   return problems[String(said)]??(typeof said==="string"&&said?said:"하지 못했습니다. 잠시 뒤 다시 해 주세요.");
 }
 
-/** A value as its option names it. */
-export function choiceName(option:ConfigOption|undefined, value:string){
-  return option?.choices?.find(c=>c.value===value)?.name??value;
+/** A value as its choice names it. */
+export function choiceName(choices:Choice[]|undefined, value:string){
+  return choices?.find(c=>c.value===value)?.name??value;
 }
 
 /** A row's text; its box shows only on a row that is a checkbox. */
@@ -49,6 +51,8 @@ function Shown(props:{name:string; on:boolean; disabled:boolean; set:(on:boolean
 
 /** What the input line takes: a name for one pane, left to right, or what to add in settings mode. */
 type Step="provider"|"model"|"effort"|"settings";
+/** The panes, left to right. */
+const panes:Step[]=["provider","model","effort"];
 const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모델 ID 입력",model:"모델 입력 (목록에 없으면 전체 ID)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
 
 /** The model for a session, as three panes side by side: providers, models, efforts. On a phone two
@@ -59,7 +63,8 @@ const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모
  * provider not installed is installed from its row. Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it is models and efforts only, and goes to a new one's models when it changes.
- * A leaf is an effort, or a model of an agent that has no effort. `marks` points out leaves by key,
+ * A leaf is an effort, or a model that takes none: the agent tells a model's efforts only while on it,
+ * so one it has not been on is asked for as it is picked. Arrow keys move over the rows and the panes. `marks` points out leaves by key,
  * each with its memo; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes.
  * `footer` fills the space under the panes, for what a caller adds to a pick (an account), given
  * a way to close the picker. */
@@ -81,6 +86,10 @@ export function ModelPicker(props:{
   footer?:(close:()=>void)=>JSX.Element;
 }){
   let dialog!:HTMLDialogElement;
+  let track!:HTMLDivElement;
+  let input!:HTMLInputElement;
+  /** Takes the arrow keys back, while open. */
+  let release:(()=>void)|undefined;
   const [step,setStep]=createSignal<Step>("model");
   const settings=()=>step()==="settings";
   const media=window.matchMedia(responsive.compact);
@@ -91,8 +100,8 @@ export function ModelPicker(props:{
   const [provider,setProvider]=createSignal<string>();
   /** The provider was picked by hand since the picker opened: a model typed in goes to it. */
   const [chosen,setChosen]=createSignal(false);
-  /** What waits on an agent's answer: the model asked for. */
-  const [asking,setAsking]=createSignal("");
+  /** What waits on an agent's answer: the model asked for, and of whom. */
+  const [asking,setAsking]=createSignal<{agent:string; id:string}>();
   const disabled=()=>props.disabled||!!asking();
   const [family,setFamily]=createSignal<string>();
   const [typed,setTyped]=createSignal("");
@@ -105,10 +114,10 @@ export function ModelPicker(props:{
     finally{setRefreshing(()=>false)}
   }
   const modelOption=()=>optionOf(props.options(provider()??""),"model");
-  const effortOption=()=>optionOf(props.options(provider()??""),"thought_level");
+  const effortsOn=(model:string)=>effortsOf(props.options(provider()??""),model);
   /** A list's choices, with values picked, marked or typed in that it does not list yet. */
-  const listed=(option:ConfigOption|undefined, extras:(string|undefined)[], keep:(c:Choice)=>boolean=()=>true):Choice[]=>{
-    const choices=(option?.choices??[]).filter(c=>keep(c)||extras.includes(c.value));
+  const listed=(all:Choice[]|undefined, extras:(string|undefined)[], keep:(c:Choice)=>boolean=()=>true):Choice[]=>{
+    const choices=(all??[]).filter(c=>keep(c)||extras.includes(c.value));
     for(const extra of extras)
       if(extra&&!choices.some(c=>c.value.toLowerCase()===extra.toLowerCase()))choices.push({value:extra,name:extra,custom:true});
     return choices;
@@ -120,16 +129,16 @@ export function ModelPicker(props:{
   const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider
     :settings()||agentShown(a)||[props.picked.agent,...marked().map(p=>p.agent)].includes(a.key)));
   const families=createMemo(()=>settings()?modelOption()?.choices??[]
-    :listed(modelOption(),[family()||(props.picked.agent===provider()?props.picked.model:undefined),
+    :listed(modelOption()?.choices,[family()||(props.picked.agent===provider()?props.picked.model:undefined),
       ...marked().filter(p=>p.agent===provider()).map(p=>p.model)],c=>modelShown(provider()??"",c.value)));
-  const efforts=createMemo(()=>listed(effortOption(),[props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined,
+  const efforts=createMemo(()=>listed(effortsOn(family()??""),[props.picked.agent===provider()&&props.picked.model===family()?props.picked.effort:undefined,
     ...marked().filter(p=>p.agent===provider()&&p.model===family()).map(p=>p.effort)]));
-  /** A model is a leaf itself when its agent has no effort. */
-  const modelIsLeaf=()=>!effortOption();
+  /** A model is a leaf itself when it takes no effort. */
+  const modelIsLeaf=(model:string)=>effortsOn(model)?.length===0;
   const leaf=(model:string, effort="")=>modelKey({agent:provider()??"",model,effort});
   const memo=(key:string)=>props.marks?.get(key);
-  /** The leaf a row stands for: an effort, or a model of an agent that has no effort. */
-  const leafOf=(model:string, effort?:string)=>effort!==undefined||modelIsLeaf()?leaf(model,effort??""):undefined;
+  /** The leaf a row stands for: an effort, or a model that takes none. */
+  const leafOf=(model:string, effort?:string)=>effort!==undefined||modelIsLeaf(model)?leaf(model,effort??""):undefined;
   /** A row's state, in one place: with `toggle` a leaf is a checkbox over `marks`; otherwise the row
    * is lit where the picker stands. */
   const rowState=(key:string|undefined, here:boolean)=>props.toggle
@@ -144,6 +153,7 @@ export function ModelPicker(props:{
     setStep(()=>next);
     setTyped(()=>"");
     setProblem(()=>"");
+    land();
   }
   function openProvider(key:string){
     setProvider(()=>key);
@@ -154,35 +164,41 @@ export function ModelPicker(props:{
     setChosen(()=>true);
     openProvider(key);
   }
-  /** A row pressed. With `toggle` a leaf is checked or unchecked and nothing closes; otherwise a
-   * model opens its efforts, and an effort is the one place a choice applies: picking it closes the picker. */
+  /** A row pressed. A leaf is the one place a choice applies: picking it closes the picker, or with
+   * `toggle` checks or unchecks it. Any other model opens its efforts, asked for when not known yet. */
   async function press(model:string, effort?:string){
     const agent=provider();
     if(agent===undefined)return;
     setFamily(()=>model);
     const key=leafOf(model,effort);
-    if(props.toggle&&key){props.toggle(key);return}
-    if(effort===undefined){go("effort");return}
+    if(!key){
+      go("effort");
+      if(!effortsOn(model))await ask(model,agent);
+      return;
+    }
+    if(props.toggle){props.toggle(key);return}
     setProblem(()=>"");
-    const refusal=await props.pick?.({agent,model,effort});
+    const refusal=await props.pick?.({agent,model,effort:effort??""});
     if(refusal)setProblem(()=>refusal);
     else dialog.close();
   }
   /** The provider a typed-in model is asked of: the one fixed or picked by hand, else the one whose
    * model IDs start that way, else the one the picker is on. */
   const askedOf=(id:string)=>props.provider||chosen()?provider():tree().find(a=>a.models&&id.startsWith(a.models))?.key??provider();
-  /** Asks the provider for a typed-in model and goes on with the one it takes. */
-  async function ask(id:string){
-    const agent=askedOf(id), opened=opening;
+  /** Asks the provider for a model and goes on with the one it takes, now that its efforts are known. */
+  async function ask(id:string, agent=askedOf(id)){
+    const opened=opening;
     if(!agent)throw "provider";
-    setAsking(()=>id);
+    setAsking(()=>({agent,id}));
     try{
       const model=await askModel(agent,id);
       if(opened!==opening||!dialog.open)return;
-      if(agent!==provider()){openProvider(agent);flush()}
+      if(agent!==provider())openProvider(agent);
+      flush();
       if(settings())setTyped(()=>"");
-      else await press(model);
-    }finally{setAsking(()=>"")}
+      else if(effortsOn(model))await press(model);
+      else{setFamily(()=>model);go("effort")}
+    }finally{setAsking(()=>undefined);land()}
   }
   async function add(command:string){
     const added=await addProvider(command);
@@ -205,7 +221,8 @@ export function ModelPicker(props:{
   /** What typed text no row has can become, each as a row over the input; Enter takes the first. */
   const offers=():{label:string; take:()=>unknown}[]=>{
     const text=typed().trim();
-    if(asking())return [{label:`${name(askedOf(asking())??"")}에 ${asking()} 물어보는 중`,take:()=>{}}];
+    const asked=asking();
+    if(asked)return [{label:`${name(asked.agent)}에 ${asked.id} 물어보는 중`,take:()=>{}}];
     if(!text)return step()==="effort"&&family()?[{label:"effort 없이 쓰기",take:()=>press(family()!,"")}]:[];
     if(step()==="effort"||rowOf(text))return [];
     const agent=askedOf(text);
@@ -221,6 +238,7 @@ export function ModelPicker(props:{
   }
   /** Takes what is typed: the row it names, else the first thing it can become. */
   function commit(){
+    if(asking())return;
     const text=typed().trim(), row=text?rowOf(text):undefined;
     if(row){void run(()=>steps[step()].take(row.value));return}
     const offer=offers()[0];
@@ -241,6 +259,53 @@ export function ModelPicker(props:{
     dialog.close();
     show();
   });
+  const picked="[data-focused],[data-at]";
+  /** The pane of a step; in settings the providers'. */
+  const paneOf=(step:Step)=>track.children[Math.max(0,panes.indexOf(step))]!;
+  /** Puts the focus on what a pane has picked, else on its first row; with no rows, in the pane before. */
+  function enter(pane:Element|null){
+    if(!pane)return;
+    const row=pane.querySelector<HTMLElement>(picked)??pane.querySelector<HTMLElement>("li button:enabled");
+    if(row)row.focus();
+    else enter(pane.previousElementSibling);
+  }
+  /** Puts the focus where the step is (or `to`), once drawn, unless it is there or in the input. */
+  function land(to?:Step){
+    requestAnimationFrame(()=>{
+      const pane=paneOf(to??step()), at=document.activeElement;
+      if(dialog.open&&at!==input&&!pane.contains(at))enter(pane);
+    });
+  }
+  /** Where the focus is: its pane, its row, and the row's controls. */
+  const focused=()=>{
+    const row=document.activeElement?.closest("li"), pane=row?.closest("section");
+    return pane&&track.contains(pane)?{pane,row,controls:[...row!.querySelectorAll<HTMLElement>("button:enabled")]}:undefined;
+  };
+  /** Up and down: the same control of the next row, the input under the last one. */
+  function along(by:number){
+    const at=document.activeElement, pane=focused()?.pane??(at===input?paneOf(step()):undefined);
+    if(!pane)return land();
+    const rows=[...pane.querySelectorAll("li")].flatMap(row=>{
+      const controls=[...row.querySelectorAll<HTMLElement>("button:enabled")];
+      return controls.find(c=>c===at)??controls.find(c=>c.className===at?.className)??controls[0]??[];
+    });
+    stepFocus([...rows,input],by);
+  }
+  /** Left and right: along the row's controls, then to the pane beside. On the way right a row that
+   * its pane has not picked is picked, unless that is the choice itself. */
+  function across(by:number){
+    const here=focused();
+    if(!here)return land();
+    const at=document.activeElement as HTMLElement, next=here.controls[here.controls.indexOf(at)+by];
+    if(next)return next.focus();
+    const to=panes[[...track.children].indexOf(here.pane)+by];
+    if(!to||to==="provider"&&props.provider||settings()&&to==="effort")return;
+    if(at.dataset.leaf!==undefined&&by>0)return;
+    const open=by>0&&!here.row!.querySelector(picked);
+    if(open)here.controls[0]!.click();
+    if(settings())land(to);
+    else if(!open)go(to);
+  }
   function place(){
     const rect=props.anchor().getBoundingClientRect();
     dialog.style.setProperty(css.centerX,rect.left+rect.width/2+"px");
@@ -258,6 +323,7 @@ export function ModelPicker(props:{
     go(props.provider&&tree()[0]?.installed===false?"settings":provider?"model":"provider");
     place();
     dialog.showModal();
+    release??=register({ArrowUp:()=>along(-1),ArrowDown:()=>along(1),ArrowLeft:()=>across(-1),ArrowRight:()=>across(1)});
   }
   // A fixed provider changed while open: on to its models.
   createEffect(()=>props.provider,key=>{
@@ -270,9 +336,14 @@ export function ModelPicker(props:{
     const narrowed=()=>setCompact(()=>media.matches);
     window.addEventListener("resize",resized);
     media.addEventListener("change",narrowed);
-    return ()=>{window.removeEventListener("resize",resized);media.removeEventListener("change",narrowed)};
+    return ()=>{window.removeEventListener("resize",resized);media.removeEventListener("change",narrowed);release?.()};
   });
   return <dialog ref={dialog} class={css.sheet} data-panes={props.provider?"2":"3"} aria-label={props.title??(props.provider?"실행 중인 모델":"새 세션 모델")}
+    onClose={()=>{release?.();release=undefined}}
+    onKeyDown={e=>{
+      // A letter typed on a row goes to the input.
+      if((e.target===dialog||e.target instanceof HTMLButtonElement)&&e.key.length===1&&e.key!==" "&&!e.ctrlKey&&!e.metaKey&&!e.altKey)input.focus();
+    }}
     onClick={e=>{if(e.target===dialog)dialog.close()}}>
     <header class={css.bar}>
       <Show when={!settings()} fallback={<strong class={css.crumbs}>모델 설정</strong>}>
@@ -286,12 +357,12 @@ export function ModelPicker(props:{
         <Show when={family()}>{model=>
           <>
             <ChevronRight class={css.crumbArrow} aria-hidden="true"/>
-            <button class={css.crumb} disabled={step()==="model"} onClick={()=>go("model")}>{choiceName(modelOption(),model())}</button>
+            <button class={css.crumb} disabled={step()==="model"} onClick={()=>go("model")}>{choiceName(modelOption()?.choices,model())}</button>
           </>}
         </Show>
         <Show when={family()&&props.picked.effort&&props.picked.agent===provider()&&props.picked.model===family()}>
           <ChevronRight class={css.crumbArrow} aria-hidden="true"/>
-          <span class={css.crumb}>{choiceName(effortOption(),props.picked.effort)}</span>
+          <span class={css.crumb}>{choiceName(effortsOn(props.picked.model),props.picked.effort)}</span>
         </Show>
       </nav>
       </Show>
@@ -307,7 +378,7 @@ export function ModelPicker(props:{
       </div>
     </header>
     <div class={css.viewport}>
-      <div class={css.track} data-stage={stage()}>
+      <div ref={track} class={css.track} data-stage={stage()}>
         <section class={css.pane} aria-label="프로바이더" inert={stage()==="efforts"}>
           <ul class={css.list}>
             <For each={tree()} keyed={agent=>agent.key}>{agent=>
@@ -342,10 +413,11 @@ export function ModelPicker(props:{
                 <li class={css.item}>
                   <Show when={settings()} fallback={
                     <button class={css.row} disabled={disabled()} data-tip={m().description}
-                      {...rowState(leafOf(m().value),family()===m().value)}
+                      {...rowState(leafOf(m().value),family()===m().value)} data-at={family()===m().value?"":undefined}
+                      data-leaf={modelIsLeaf(m().value)?"":undefined}
                       data-marked={modelMarked(m().value)?"yes":undefined}
-                      onClick={()=>void press(m().value)}>
-                      <Leaf name={m().name} memo={modelIsLeaf()?memo(leaf(m().value)):undefined}/>
+                      onClick={()=>void run(()=>press(m().value))}>
+                      <Leaf name={m().name} memo={modelIsLeaf(m().value)?memo(leaf(m().value)):undefined}/>
                     </button>}>
                     <span class={css.row}><span class={css.name}>{m().name}</span></span>
                     <Show when={m().custom}>
@@ -366,9 +438,9 @@ export function ModelPicker(props:{
               <For each={efforts()} keyed={c=>c.value}>{e=>
                 <li class={css.item}>
                   <button class={css.row} disabled={disabled()} data-tip={e().description}
-                    {...rowState(leaf(family()!,e().value),isPicked(e().value))}
+                    {...rowState(leaf(family()!,e().value),isPicked(e().value))} data-at={isPicked(e().value)?"":undefined}
                     data-marked={memo(leaf(family()!,e().value))!==undefined?"yes":undefined}
-                    onClick={()=>void press(family()!,e().value)}>
+                    onClick={()=>void run(()=>press(family()!,e().value))}>
                     <Leaf name={e().name} memo={memo(leaf(family()!,e().value))}/>
                   </button>
                 </li>}
@@ -382,11 +454,12 @@ export function ModelPicker(props:{
       <Show when={problem()}><span role="alert">{problem()}</span></Show>
       <For each={offers()} keyed={o=>o.label}>{offer=><button class={css.row} type="button" disabled={disabled()} onClick={()=>void run(offer().take)}>
         <span class={css.name}>{offer().label}</span></button>}</For>
-      <input aria-label={label()} placeholder={label()} disabled={disabled()} value={typed()}
+      <input ref={input} aria-label={label()} placeholder={label()} disabled={props.disabled} readonly={!!asking()} value={typed()}
         spellcheck={false} autocapitalize="none" autocomplete="off"
         onInput={e=>{const text=e.currentTarget.value;setTyped(()=>text);setProblem(()=>"")}}
         onKeyDown={e=>{
           if(e.isComposing)return;
+          if(e.key==="ArrowUp"){e.preventDefault();along(-1)}
           if(e.key==="Enter"){e.preventDefault();e.stopPropagation();commit()}
           if(e.key==="Escape"&&typed()){e.preventDefault();e.stopPropagation();setTyped(()=>"");setProblem(()=>"")}
         }}/>

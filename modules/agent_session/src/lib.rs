@@ -195,15 +195,18 @@ pub(crate) fn refusal_detail(code: &str) -> Option<String> {
 }
 
 /// The rest of a model key after its agent read as the model and the effort: the last part is the
-/// effort when `agent` lists it among its efforts, or when the agent has reported none yet;
-/// otherwise it belongs to the model, whose own name may hold a `/`.
+/// effort when what is before it is a model `agent` lists or it is an effort of any of the agent's
+/// models, or when the agent has reported none yet; otherwise it belongs to the model, whose own
+/// name may hold a `/`.
 fn split_rest(agent: &str, rest: &str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(String, Option<String>)> {
     if rest.trim().is_empty() {
         return None;
     }
     let Some((model, effort)) = rest.rsplit_once('/') else { return Some((rest.into(), None)) };
-    let efforts = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, EFFORT))).map(|o| &o.choices);
-    let is_effort = efforts.is_none_or(|choices| choices.iter().any(|c| c.value == effort));
+    let models = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, MODEL))).map_or(&[][..], |o| &o.choices);
+    let listed = |id: &str| models.iter().any(|m| m.value == id);
+    let mut known = models.iter().filter_map(|m| m.efforts.as_deref()).flatten().peekable();
+    let is_effort = !listed(rest) && (listed(model) || known.peek().is_none() || known.any(|e| e.value == effort));
     Some(if is_effort && !model.is_empty() && !effort.is_empty() { (model.into(), Some(effort.into())) } else { (rest.into(), None) })
 }
 
@@ -282,17 +285,21 @@ impl From<&ConfigOption<'_>> for OptionInfo {
                 name: c.name.into(),
                 description: c.description.map(Into::into),
                 custom: false,
+                efforts: None,
             }).collect(),
         }
     }
 }
 
-/// What is kept about each agent's settings, by agent key: what its last session reported, and the
+/// What is kept about each agent's settings, by agent key: what its last session reported, the
+/// efforts of each model it was on when it did (an agent tells them for that model alone), and the
 /// values the user typed in that the agent took though it does not list them (by option id).
 #[derive(Default, Serialize, Deserialize)]
 struct Remembered {
     #[serde(default)]
     options: BTreeMap<String, Vec<OptionInfo>>,
+    #[serde(default)]
+    efforts: BTreeMap<String, BTreeMap<String, Vec<ChoiceInfo>>>,
     #[serde(default)]
     custom: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
@@ -312,8 +319,12 @@ impl Cache {
 
     /// Keeps what `agent` lists in a session of its own: nothing the user set is in it.
     fn list(&self, agent: &str, options: Vec<OptionInfo>) {
+        let option = |name: &str| options.iter().find(|o| is_option(o, name));
+        let on = option(MODEL).and_then(|o| if let OptionValue::Choice(on) = &o.current { Some(on.clone()) } else { None });
+        let efforts = option(EFFORT).map(|o| o.choices.clone()).unwrap_or_default();
         let mut saved = lock(&self.saved);
-        if saved.options.get(agent).is_some_and(|known| *known == options) {
+        let told = on.is_none_or(|on| saved.efforts.entry(agent.into()).or_default().insert(on, efforts.clone()).is_some_and(|known| known == efforts));
+        if told && saved.options.get(agent).is_some_and(|known| *known == options) {
             return;
         }
         saved.options.insert(agent.to_owned(), options);
@@ -360,11 +371,13 @@ impl Cache {
         }
     }
 
-    /// Every agent's settings as last reported, with the values the user typed in.
+    /// Every agent's settings as last reported, with the values the user typed in. Efforts are each
+    /// model's own: the agent's option for them is only of the model it was on.
     fn all(&self) -> BTreeMap<String, Vec<OptionInfo>> {
         let options = lock(&self.saved).options.clone();
         options.into_iter().map(|(agent, options)| {
-            let options = self.with_custom(&agent, &options);
+            let mut options = self.known(&agent, &options);
+            options.retain(|o| !is_option(o, EFFORT));
             (agent, options)
         }).collect()
     }
@@ -375,16 +388,21 @@ impl Cache {
     }
 
     /// `options` with the agent's typed-in values among their option's choices, marked as typed in
-    /// also where the agent lists one itself while it runs it.
-    fn with_custom(&self, agent: &str, options: &[OptionInfo]) -> Vec<OptionInfo> {
+    /// also where the agent lists one itself while it runs it, and with each model's efforts.
+    fn known(&self, agent: &str, options: &[OptionInfo]) -> Vec<OptionInfo> {
         let saved = lock(&self.saved);
-        let custom = saved.custom.get(agent);
+        let (custom, efforts) = (saved.custom.get(agent), saved.efforts.get(agent));
         options.iter().map(|option| {
             let mut option = option.clone();
             for value in custom.and_then(|c| c.get(&option.id)).into_iter().flatten() {
                 match option.choices.iter_mut().find(|c| &c.value == value) {
                     Some(listed) => listed.custom = true,
-                    None => option.choices.push(ChoiceInfo { value: value.clone(), name: value.clone(), description: None, custom: true }),
+                    None => option.choices.push(ChoiceInfo { value: value.clone(), name: value.clone(), description: None, custom: true, efforts: None }),
+                }
+            }
+            if is_option(&option, MODEL) {
+                for model in &mut option.choices {
+                    model.efforts = efforts.and_then(|e| e.get(&model.value)).cloned();
                 }
             }
             option
@@ -552,9 +570,7 @@ where
     }
 
     /// A model key read as the agent, model and effort to start on: the agent is the first part and
-    /// must be one the app runs. The last part is the effort when the agent lists it among its
-    /// efforts, or when the agent has reported none yet; otherwise it belongs to the model, whose
-    /// own name may hold a `/`.
+    /// must be one the app runs, and [`split_rest`] reads the others.
     pub(crate) fn split_model_key(&self, key: &str) -> Option<(String, String, Option<String>)> {
         self.split_key(key, &self.cached_options())
     }
@@ -574,11 +590,10 @@ where
         keys.iter().map(|key| {
             let parts = self.split_key(key.trim(), &options);
             let offered = parts.as_ref().is_some_and(|(agent, model, effort)| {
-                let listed = |name: &str, value: &str| {
-                    let option = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, name)));
-                    option.is_none_or(|o| o.choices.is_empty() || o.choices.iter().any(|c| c.value == value))
-                };
-                listed(MODEL, model) && effort.as_deref().is_none_or(|e| listed(EFFORT, e))
+                let models = options.get(agent).and_then(|o| o.iter().find(|o| is_option(o, MODEL))).map_or(&[][..], |o| &o.choices);
+                let listed = models.iter().find(|m| m.value == *model);
+                let takes = |effort: &String| listed.and_then(|m| m.efforts.as_ref()).is_none_or(|all| all.iter().any(|e| e.value == *effort));
+                (models.is_empty() || listed.is_some()) && effort.as_ref().is_none_or(takes)
             });
             let (agent, model, effort) = parts.map_or((None, None, None), |(a, m, e)| (Some(a), Some(m), e));
             ModelKey { key: key.clone(), agent, model, effort, offered }
@@ -830,12 +845,17 @@ where
         }
     }
 
-    /// Changes a setting of the running session. The agent's refusal comes back as it said it.
+    /// Changes a setting of the running session, by its id or its category. The agent's refusal
+    /// comes back as it said it.
     pub async fn set_option(&self, tab: &str, id: &str, value: OptionValue) -> Result<(), Problem> {
         let shared = self.get(tab).ok_or(AgentError::Ended)?;
-        let handle = shared.lock().handle.clone().ok_or(AgentError::Ended)?;
-        handle.set_option(id, value.view()).await?;
-        shared.lock().remember_setting(id, value);
+        let (handle, id) = {
+            let inner = shared.lock();
+            let id = inner.options.iter().find(|o| is_option(o, id)).map_or_else(|| id.to_owned(), |o| o.id.clone());
+            (inner.handle.clone().ok_or(AgentError::Ended)?, id)
+        };
+        handle.set_option(&id, value.view()).await?;
+        shared.lock().remember_setting(&id, value);
         shared.changed();
         Ok(())
     }
@@ -1655,7 +1675,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
         let mut inner = self.lock();
         inner.seq += 1;
         let mut status = inner.status();
-        status.options = self.ties.cache.with_custom(&status.agent, &status.options);
+        status.options = self.ties.cache.known(&status.agent, &status.options);
         status.workers = workers;
         let activity = Activity::of(&status);
         let asks = (status.permissions.iter().map(|p| p.request).collect(), status.questions.iter().map(|q| q.id.clone()).collect());

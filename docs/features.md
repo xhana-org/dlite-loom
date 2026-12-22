@@ -28,14 +28,14 @@
 
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
-| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom·shown·models·xhana_rule·accounts·login`, `shown`은 모델 선택창에 보이는지(설정 `agents.shown`, 없으면 어댑터 표의 기본), `models`는 그 프로바이더 모델 ID의 앞머리(`claude-`, 없으면 null), `accounts`는 계정을 여럿 받는 에이전트의 자기 것 말고 둔 계정 `[{key, n}]` 아니면 null, `login`은 계정에 로그인하는 명령, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준, `xhana_rule`은 앱이 xhana 규칙을 넣을 수 있는 에이전트의 `{present, file, rule}` 아니면 null), 에이전트별 마지막 설정 옵션(직접 입력 값 포함), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
-| `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana create`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델·강도가 있는지(목록을 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
+| `agent_registry` | View | — → `{agents, options, runtimes}` | 시작 가능한 에이전트(`key·name·runtime·installed·install·custom·shown·models·xhana_rule·accounts·login`, `shown`은 모델 선택창에 보이는지(설정 `agents.shown`, 없으면 어댑터 표의 기본), `models`는 그 프로바이더 모델 ID의 앞머리(`claude-`, 없으면 null), `accounts`는 계정을 여럿 받는 에이전트의 자기 것 말고 둔 계정 `[{key, n}]` 아니면 null, `login`은 계정에 로그인하는 명령, `runtime`은 설정의 실행 위치 키, `installed`는 그 실행 위치 기준, `xhana_rule`은 앱이 xhana 규칙을 넣을 수 있는 에이전트의 `{present, file, rule}` 아니면 null), 에이전트별 마지막 설정 옵션(직접 입력 값 포함. effort는 옵션이 아니라 모델마다 `efforts`로: 에이전트가 그 모델일 때 알린 것, 없으면 `[]`, 아직 모르면 생략), 이 컴퓨터가 띄울 수 있는 실행 위치 키 |
+| `model_keys` | View | `{keys}` → `[{key, agent?, model?, effort?, offered}]` | 모델 키를 `xhana create`과 같은 규칙으로 나눈 결과(앱이 모르는 에이전트거나 모델이 비면 나눈 값 없음)와, 그 에이전트가 마지막으로 알린 목록에 모델이 있고 그 모델이 그 강도를 받는지(아직 알리지 않았으면 있음). 모델 창·모델 노드·새 대화가 키를 직접 나누지 않고 이걸 읽는다 |
 | `account_add` | Manage | `{agent}` → `{key, n}` | 계정을 여럿 받는 에이전트(Claude·Codex)의 계정을 하나 더: 앱 데이터 `accounts/<agent>-<n>` 폴더. 아니면 `NO_ACCOUNT`. 로그인은 `terminal_start {account}`에서 `login` 명령으로 |
 | `account_remove` | Manage | `{account}` → registry | 계정과 그 폴더(로그인·에이전트 세션 기록 포함)를 지움. 에이전트 자기 계정은 `NO_ACCOUNT`, 새 세션의 계정(`agents.account`)이면 `DEFAULT`, 열린 세션이든 저장된 세션이든 쓰고 있으면 `IN_USE`. 화면은 두 번 눌러야 지운다 |
 | `agent_switch_account` | Manage | `{tab, account}` → — | 그 탭 세션이 같은 에이전트의 계정 `account`(번호, 0은 자기 것)로 이어짐: 그 계정의 새 에이전트 세션, 대화 기록과 설정은 그대로, 새 세션의 첫 요청 앞에 마지막 턴들(설정 `agents.relayTurns`, 기본 5, 합쳐 8000줄 안의 온전한 턴만)(입력·답·생각 전체, 도구는 접힌 한 줄(제목·상태)만, 파일 변경은 diff로 전체, 고정 머리말 `head::HANDOFF`(다른 세션에서 하던 일이고 보통 사용량 한도로 멈췄다, 맥락을 따라가고 모자라면 프로젝트 성격을 파악해 끝까지 완수하라) 다음 `Last N of M turns:`. 화면에는 머리말도 붙여 넣은 기록도 안 나오고 대화 기록 자체가 그대로 보인다, 그 요청이 답을 받을 때까지), 한도로 멈췄던 세션이면 `Continue where you left off.`로 이어 감. 턴 사이에만(턴이 도는 중이면 `RUNNING`, 화면 드롭다운도 잠김). 마지막 턴 하나가 8000줄을 넘으면 `TOO_LONG`(아무것도 안 바뀜). 없는 계정 `NO_ACCOUNT` |
 | `agent_add` | Manage | `{command}` → registry | 프로바이더 직접 입력: ACP 어댑터를 띄우는 명령(`copilot --acp`). 낱말마다 영문·숫자·`. _ - : / [ ]`, 첫 낱말은 `-` 시작 불가(`word`). 키는 실행 파일 이름, 앱에 이미 있는 이름이면 `choice`. `agent-adapters.json` 저장 후 즉시 반영, 새것이 목록 맨 끝 |
 | `agent_remove` | Manage | `{agent}` → registry | 직접 추가한 프로바이더 삭제. 돌던 세션은 에이전트가 끝날 때까지 그대로 |
-| `agent_try_model` | Manage | `{agent, model, directory?}` → 모델 | 직접 친 모델 ID를 그 에이전트에 그대로 물어본다(물어보기용 세션을 열어 모델 옵션에 넣어 봄, 40초). 받아 주면 에이전트가 지금 쓴다고 답한 모델을 돌려주고, 목록에 없던 것이면 저장해 목록에 넣는다(그 모델에서의 effort 등 옵션도 함께). 거절하면 에이전트가 말한 이유로 실패하고 아무것도 남기지 않는다 |
+| `agent_try_model` | Manage | `{agent, model, directory?}` → 모델 | 직접 친 모델이나 effort를 아직 모르는 모델을 그 에이전트에 그대로 물어본다(물어보기용 세션을 열어 모델 옵션에 넣어 봄, 40초). 받아 주면 에이전트가 지금 쓴다고 답한 모델을 돌려주고, 목록에 없던 것이면 저장해 목록에 넣는다(그 모델에서의 effort 등 옵션도 함께). 거절하면 에이전트가 말한 이유로 실패하고 아무것도 남기지 않는다 |
 | `agent_forget_choice` | Manage | `{agent, id, value}` → registry | 직접 입력해 저장된 모델 빼기. 그 모델로 도는 세션이 있어도 목록에 되돌아오지 않는다 |
 | `agent_allow_xhana` | Manage | `{agent}` → registry | 사용자가 허용했을 때 에이전트 규칙 파일에 `xhana` 규칙 넣기. 규칙 파일이 없는 에이전트 `agent`, 일반 JSON이 아님 `FORMAT`, 못 씀 `WRITE` |
 | `agent_start` | Manage | `{tab, agent, directory, settings:[{option, value}], seat:{preset, role, group}\|null}` → — | 탭에 새 세션. `directory`가 없거나 잘못되면 홈. `option`은 옵션 id 또는 종류(`model`·`thought_level`), 세션이 열린 직후 첫 프롬프트 전에 적용. `seat`(역할을 고른 경우)은 32개 영단어 중 그룹(루트 에이전트 탭)에서 사용하지 않는 주소를 무작위로 배정받는다(없으면 `FULL`) |
@@ -44,7 +44,7 @@
 | `agent_cancel` | Manage | `{tab}` → — | 진행 중 턴 취소(대기 중 권한 요청은 거절) |
 | `agent_permission` | Manage | `{tab, request, choice}` → — | 권한 요청에 선택지 id로 응답, `null`은 거절 |
 | `agent_answer` | Manage | `{tab, question, answers}` → `{sent}` | 좌석이 `xhana askuser`로 남긴 질문지에 단계마다 답 하나씩(`null`은 답하지 않기). 답은 그 좌석에 편지로 간다(§7). 없는 질문 `NO_QUESTION`, 단계 수와 다르거나 빈 답 `ARGS`, 되살릴 수 없으면 `ENDED`. 보내지 못하면 질문지는 제자리에 남는다 |
-| `agent_set_config` | Manage | `{tab, id, value}` → — | 실행 중 세션 옵션 변경. 거절 시 `{"refused": 에이전트 메시지}` |
+| `agent_set_config` | Manage | `{tab, id, value}` → — | 실행 중 세션 옵션 변경(`id`는 옵션 id 또는 종류). 거절 시 `{"refused": 에이전트 메시지}` |
 | `agent_chat` | View | `{tab, cursor}` → `{history, seq, tail, status}` \| null | 커서 이후 확정 턴, 바뀐 경우 진행 중 턴·세션 상태. `null`은 세션 없음 |
 | `agent_attach` | Manage | `{directory, name, data(base64)}` → path | 첨부를 프로젝트 `.loom/attachments`에 저장 |
 | `agent_link` | Manage | `{tab, target}` → 미리보기 \| null | 그 세션 대화에 나온 링크·경로만: 웹은 브라우저, 파일은 소스 미리보기(최대 2 MiB) |
@@ -152,7 +152,7 @@
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 

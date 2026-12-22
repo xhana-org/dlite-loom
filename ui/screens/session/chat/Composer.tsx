@@ -9,7 +9,7 @@ import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
-import { optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
+import { effortsOf, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
 import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
@@ -60,24 +60,17 @@ export function Composer() {
   }, { name: "Composer.accounts" });
   /** "model · effort" as the agent names them. */
   function label(of: ConfigOption[], picked: Picked) {
-    return [picked.model && choiceName(optionOf(of, "model"), picked.model), picked.effort && choiceName(optionOf(of, "thought_level"), picked.effort)]
+    return [picked.model && choiceName(optionOf(of, "model")?.choices, picked.model), picked.effort && choiceName(effortsOf(of, picked.model), picked.effort)]
       .filter(Boolean).join(" · ");
   }
   const startModel = () => label(chat.startOptions(), starting()) || "기본 모델";
 
   /** A pick for the running session: the model, then the effort, each as the agent takes it. */
   async function applyRunning(picked: Picked) {
-    const model = optionOf(options(), "model"), effort = optionOf(options(), "thought_level");
-    if (model && picked.model !== running().model) {
-      const refused = await chat.changeOption(model.id, picked.model);
-      if (refused) return refused;
-    }
-    if (picked.effort && picked.effort !== running().effort) {
-      // The model may have changed which effort option it has: read it again from the session.
-      const now = optionOf(chat.status()?.options ?? [], "thought_level") ?? effort;
-      if (now) return await chat.changeOption(now.id, picked.effort);
-    }
-    return null;
+    const { model, effort } = running();
+    const refused = picked.model !== model ? await chat.changeOption("model", picked.model) : null;
+    if (refused || !picked.effort || picked.model === model && picked.effort === effort) return refused;
+    return chat.changeOption("thought_level", picked.effort);
   }
 
   function placeMenu(button: HTMLElement) {
