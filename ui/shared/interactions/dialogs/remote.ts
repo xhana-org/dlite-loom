@@ -1,6 +1,7 @@
 import type { Scope } from "../../../services/host";
 import type { EasyLink, KeyProtection, RemoteCode, RemoteRequest, RemoteView } from "../../../services/remote";
 import { closeButton, type DialogSpecs } from "./shared.ts";
+import { ago } from "../../ago.ts";
 
 // ── 원격 접근 ─────────────────────────────────────────────────────────────────
 
@@ -83,13 +84,6 @@ export function exposeProblem(
 const KEY_PROTECTION: Record<KeyProtection, { text: string; tone?: "muted" | "warn" }> = {
   os: { text: "운영체제 키 저장소에 보관 중이에요(Windows 자격 증명 관리자·macOS 키체인·Linux Secret Service).", tone: "muted" },
   file: { text: "이 컴퓨터에 키 저장소가 없어 나만 읽을 수 있는 파일에 보관 중이에요. Linux라면 GNOME 키링이나 KWallet을 켜면 다음부터 키 저장소를 써요.", tone: "warn" },
-};
-
-const ago = (ms: number, now: number) => {
-  const minutes = Math.max(0, Math.round((now - ms) / 60000));
-  if (minutes < 60) return minutes < 1 ? "방금" : `${minutes}분 전`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}시간 전` : `${Math.round(hours / 24)}일 전`;
 };
 
 export const REMOTE_DIALOG_SPECS: DialogSpecs<

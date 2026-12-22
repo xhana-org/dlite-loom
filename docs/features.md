@@ -68,7 +68,7 @@
 | `terminal_link` | Manage | `{tab, target}` → 미리보기 \| null | 현재 화면에 링크로 보이는 대상만 열기 |
 | `terminal_close` | Manage | `{tab}` → — | 셸 종료 |
 
-* **프레임:** `first`(세션 줄 번호), `shell_prompt`(OSC 133 프롬프트 표시 중), `mouse_start`, `rows[{runs[{text,width,fg,bg,style,link}], wrap}]`, `cursor`, `ended`.
+* **프레임:** `first`(세션 줄 번호), `shell_prompt`(OSC 133 프롬프트 표시 중), `command_failed`(마지막 명령이 실패로 끝났다고 셸이 알림, OSC 133;D), `mouse_start`, `rows[{runs[{text,width,fg,bg,style,link}], wrap}]`, `cursor`, `ended`.
 
 ### 3.3 워크스페이스·폴더 — `ui/services/workspaces.ts`
 
@@ -97,7 +97,7 @@
 | 명령 | 권한 | 설명 |
 | --- | --- | --- |
 | `quota_snapshot` · `quota_refresh {account}` · `quota_refresh_all` | View · Manage · Manage | 계정별 잔여 사용량 창 조회·재조회·전체 재조회. 보고마다 `account`(키)·`agent`·`name`·`n` |
-| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`), `agents.account`(에이전트별, 새 세션의 계정 번호), `agents.shown`(모델 선택창 표시: 에이전트 키나 `에이전트/모델`에 `on`·`off`. 선택창에서만 숨기고, 룸과 돌던 세션은 그대로), `agents.relay`(릴레이 켬/끔, 기본 끔), `agents.relayTarget`(에이전트별, 새 세션이 사용량 한도에 걸리면 넘어갈 곳: 어느 에이전트든 계정 키, 고른 모델이 있으면 그 뒤에 `codex:1/gpt-5/high`, 빈 값은 끔. 설정 창에선 모델 선택창 아래 칸의 계정 드롭다운으로 고름), `agents.relaySession`(릴레이로 이어 가는 곳: `same` 같은 창, `new` 새 창, 기본 `same`), `agents.relayTurns`(넘겨줄 마지막 턴 수, 1~100, 기본 5). 실행 위치나 표시가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
+| `settings` · `save_settings {changes}` | View · Manage | 사용자 설정 조회·변경(`settings-changed`). 키: `language`(기본 파이프라인 파일만 고름, `ko`·`en`), `appearance.*`, `chat.historyLines`, `usage.showUsed`, `terminal.rows·fontSize·lineHeight`, `agents.permissionMode`(에이전트별, 바꿀 에이전트만 `{agent: mode}`로 전송), `agents.runtime`(에이전트별 실행 위치, 같은 방식), `agents.xhanaRule`(에이전트별, xhana 규칙 제안에 `declined`), `agents.account`(에이전트별, 새 세션의 계정 번호), `agents.shown`(모델 선택창 표시: 에이전트 키나 `에이전트/모델`에 `on`·`off`. 선택창에서만 숨기고, 룸과 돌던 세션은 그대로), `agents.updated`(에이전트별, 앱에서 설치 명령을 끝까지 돌린 때, Unix 밀리초. 톱니의 "업데이트" 옆에 "2일 전"처럼 보이고 없으면 안 보임. 셸이 실패를 알렸거나 끝나기 전에 탭이 닫혔으면 안 적음), `agents.relay`(릴레이 켬/끔, 기본 끔), `agents.relayTarget`(에이전트별, 새 세션이 사용량 한도에 걸리면 넘어갈 곳: 어느 에이전트든 계정 키, 고른 모델이 있으면 그 뒤에 `codex:1/gpt-5/high`, 빈 값은 끔. 설정 창에선 모델 선택창 아래 칸의 계정 드롭다운으로 고름), `agents.relaySession`(릴레이로 이어 가는 곳: `same` 같은 창, `new` 새 창, 기본 `same`), `agents.relayTurns`(넘겨줄 마지막 턴 수, 1~100, 기본 5). 실행 위치나 표시가 바뀌면 `agent-registry-changed`도 보낸다(설치 여부가 실행 위치를 따름) |
 
 ### 3.7 원격 접근·푸시
 

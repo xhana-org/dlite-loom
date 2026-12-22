@@ -8,7 +8,8 @@ import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } f
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { can } from "../../services/host";
 import { ProviderIcon } from "./ProviderIcon";
-import { addProvider, agentShown, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
+import { ago } from "../ago";
+import { addProvider, agentShown, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, updatedAt, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
 import { register } from "../interactions/shortcuts";
 import { responsive } from "../tokens/responsive";
@@ -59,7 +60,7 @@ const panes:Step[]=["provider","model","effort"];
  * takes a model ID no row has: the provider the picker is on is asked for it as
  * typed, and it is listed once taken. The gear turns the panes into settings: every
  * provider and model with a switch for whether the picker shows it, and what the user added can go. A
- * provider not installed is installed from its row, and in settings one installed is updated there. Opens
+ * provider not installed is installed from its row, and in settings one installed is updated there, beside when the app last did. Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it is models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model that takes none: the agent tells a model's efforts only while on it,
@@ -298,8 +299,10 @@ export function ModelPicker(props:{
   }
   /** Counts the times the picker opened: an answer that comes for an earlier one is let go. */
   let opening=0;
+  const [openedAt,setOpenedAt]=createSignal(0);
   function show(){
     opening++;
+    setOpenedAt(()=>Date.now());
     const provider=props.provider??(props.picked.agent||props.agents.find(agentShown)?.key);
     setProvider(()=>provider);
     setFamily(()=>props.picked.model||undefined);
@@ -375,6 +378,9 @@ export function ModelPicker(props:{
                   <span class={css.name}>{agent().name}</span>
                   <Show when={!settings()&&agent().installed}><ChevronRight class={css.chevron}/></Show>
                 </button>
+                <Show when={settings()&&agent().installed&&agent().updates&&updatedAt(agent().key)}>{at=>
+                  <span class={css.memo}>{ago(at(),openedAt())}</span>}
+                </Show>
                 <Show when={!agent().installed||settings()&&agent().updates}>
                   <button class={css.install} type="button" data-tip={installOf(agent().key)?"터미널 보기":agent().install??undefined}
                     disabled={!agent().install||!can("manage")} onClick={()=>void install(agent())}>{installOf(agent().key)?agent().installed?"업데이트 중":"설치 중":agent().installed?"업데이트":"설치 필요"}</button>

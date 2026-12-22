@@ -39,9 +39,9 @@ const [installs, setInstalls] = createSignal<Readonly<Record<string, () => void>
 export const installOf = (agent: string) => installs()[agent];
 
 /** Runs `agent`'s install line, for the first time or again to update it, in a new terminal tab behind what is open; once it is done, reads whether
- * the agent is installed, and its options. Rejects with `terminal` with no tab to run in, `install` when it is still not found. */
+ * the agent is installed, and its options, and keeps the time unless the shell said the line failed. Rejects with `terminal` with no tab to run in, `install` when it is still not found. */
 export async function installAgent(agent: string, command: string) {
-  await new Promise<void>((done, reject) => {
+  const ok = await new Promise<boolean>((done, reject) => {
     const show = runInNewTerminal({ command, done });
     if (show) setInstalls(all => ({ ...all, [agent]: show }));
     else reject("terminal");
@@ -50,10 +50,14 @@ export async function installAgent(agent: string, command: string) {
     const next = await refreshAgentOptions(agent);
     setRegistry(() => next);
     if (!next.agents.find(a => a.key === agent)?.installed) throw "install";
+    if (ok) await changeSetting("agents.updated", { [agent]: String(Date.now()) });
   } finally {
     setInstalls(({ [agent]: _, ...rest }) => rest);
   }
 }
+
+/** When the app last installed or updated `agent`, in Unix milliseconds; undefined when it has not. */
+export const updatedAt = (agent: string) => Number(setting("agents.updated")?.[agent]) || undefined;
 
 /** On the user's yes: lets `xhana` run without the agent asking, through the agent's own rules file. */
 export async function allowXhanaFor(agent: string) {
