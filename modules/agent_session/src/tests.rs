@@ -27,6 +27,8 @@ struct Script {
     /// The session's `mode` option; a new session starts in `default`.
     mode: Mutex<String>,
     model: Mutex<String>,
+    /// `smart` takes an effort, `fast` takes none: told only while on it, as agents do.
+    efforts: bool,
 }
 
 impl Script {
@@ -59,10 +61,15 @@ impl Script {
         if !model.is_empty() && !models.iter().any(|m| m.value == model) {
             models.push(ConfigChoice { value: &model, name: &model, description: None });
         }
-        self.emit(AgentUpdate::Options(&[
+        let efforts = [ConfigChoice { value: "low", name: "Low", description: None }, ConfigChoice { value: "high", name: "High", description: None }];
+        let mut options = vec![
             ConfigOption { id: "model", name: "Model", description: None, category: Some("model"), current: ConfigValue::Choice(&model), choices: &models },
             ConfigOption { id: "mode", name: "Mode", description: None, category: Some("mode"), current: ConfigValue::Choice(mode), choices: &modes },
-        ]));
+        ];
+        if self.efforts && model == "smart" {
+            options.push(ConfigOption { id: "effort", name: "Effort", description: None, category: Some("thought_level"), current: ConfigValue::Choice("low"), choices: &efforts });
+        }
+        self.emit(AgentUpdate::Options(&options));
     }
 }
 
@@ -540,6 +547,28 @@ async fn a_typed_in_model_is_asked_of_the_agent_and_kept_only_when_taken() {
     s.forget_choice("claude", "model", "preview-9");
     assert_eq!(s.set_option("tab", "mode", OptionValue::Choice("auto".into())).await, Ok(()));
     assert_eq!(models(&s), own);
+}
+
+#[tokio::test]
+async fn an_effort_is_only_of_the_model_the_agent_told_it_on() {
+    let (script, data) = (Arc::new(Script { efforts: true, ..Script::default() }), folder("efforts"));
+    let s = sessions(&script, &data);
+    let efforts = |s: &Sessions<Fake>| {
+        let options = s.cached_options().remove("claude").unwrap();
+        assert!(options.iter().all(|o| o.id != "effort"), "no effort list stands for every model");
+        options[0].choices.iter().map(|m| m.efforts.as_ref().map(|all| all.iter().map(|e| e.value.clone()).collect::<Vec<_>>())).collect::<Vec<_>>()
+    };
+    let dir = Path::new("/work");
+    let levels = Some(vec!["low".to_owned(), "high".to_owned()]);
+    assert_eq!(s.try_model("claude", "smart", dir).await, Ok("smart".into()));
+    assert_eq!(efforts(&s)[1], levels);
+    assert_eq!(s.try_model("claude", "fast", dir).await, Ok("fast".into()));
+    assert_eq!(efforts(&s), [Some(vec![]), levels.clone()]);
+    // Kept for the next start of the app too.
+    assert_eq!(efforts(&sessions(&script, &data)), [Some(vec![]), levels]);
+    let keys: Vec<String> = ["claude/smart/high", "claude/smart/max", "claude/fast/high"].map(String::from).into();
+    let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.model.unwrap(), k.effort.unwrap(), k.offered)).collect();
+    assert_eq!(read, [("smart".into(), "high".into(), true), ("smart".into(), "max".into(), false), ("fast".into(), "high".into(), false)]);
 }
 
 #[tokio::test]
@@ -1259,12 +1288,13 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert!(model.starts_with("claude/"), "{model}");
     let folder = s.status("t3").unwrap().directory.clone();
     assert_eq!(branch, folder.file_name().map(|n| n.to_string_lossy().into_owned()));
-    // The model dialog reads keys by the same rule, with whether the agent lists them as last reported.
+    // The model dialog reads keys by the same rule, with whether the agent lists them as last
+    // reported: it has said that `smart` takes no effort.
     let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "claude/huge[1m]/high", "claude/huge[1m]", "unknown/fast", "claude"].map(String::from).into();
     let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.agent, k.model, k.effort, k.offered)).collect();
     let some = |text: &str| Some(text.to_owned());
     assert_eq!(read, [
-        (some("claude"), some("smart"), some("high"), true),
+        (some("claude"), some("smart"), some("high"), false),
         (some("claude"), some("fast"), None, true),
         (some("claude"), some("huge"), None, false),
         (some("claude"), some("huge[1m]"), some("high"), false),

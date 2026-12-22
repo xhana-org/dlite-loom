@@ -62,6 +62,10 @@ pub struct ChoiceInfo {
     /// Typed in by the user and accepted by the agent, though the agent does not list it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub custom: bool,
+    /// On a model, for reading: the efforts it takes, as the agent said while on it (empty: none).
+    /// None until the agent has been on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub efforts: Option<Vec<ChoiceInfo>>,
 }
 
 /// A setting's value: one of its choices, or on/off.

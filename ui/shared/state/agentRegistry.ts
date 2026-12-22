@@ -122,6 +122,9 @@ export async function forget(agent: string, id: string, value: string) {
 /** The option a session offers for `name` (`model`, `thought_level`): by its id or its category, as agent_session matches it. */
 export const optionOf=(options:ConfigOption[], name:string)=>options.find(o=>o.id===name||o.category===name);
 
+/** The efforts `model` takes: empty when none, undefined when its agent has not said yet. */
+export const effortsOf=(options:ConfigOption[], model:string)=>optionOf(options,"model")?.choices?.find(c=>c.value===model)?.efforts;
+
 /** The agent, model and effort picked: model and effort by value, empty for the agent's own default. */
 export type Picked={ agent:string; model:string; effort:string };
 
