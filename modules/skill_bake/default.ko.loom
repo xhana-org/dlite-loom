@@ -264,9 +264,9 @@ expected: <expected result and when it is done>
 ]
 
 [skills.manage]
-description = { text = "워커 세션을 관리하는 규칙", en = "Read when checking workers, answering their questions or closing them." }
+description = { text = "워커 세션을 관리하는 규칙" }
 blocks = [
-    { title = { text = "규칙", en = "Rules" }, body = { text = """
+    { title = { text = "규칙" }, body = { text = """
 - 연속 작업 시 세션을 관리하는 규칙이다.
 - 별다른 사항이 없으면 질문하지 않고 기존 세션을 활용한다.
 - 별도 role 투입이 적절하면 제안한다.
@@ -288,14 +288,10 @@ blocks = [
 - 그 외 → 제안
 - expiry && bulky, 또는 지속적인 에이전트 드리프트 관찰됨 → 권고
   - 드리프트 원인: 우유부단한 작업 변경 또는 과도한 컨텍스트 노이즈가 원인일 수 있다. 신규 세션을 권고한다.  
-""", en = """
-- Close a worker only when the user asks.
-- Ignore messages from a worker that is already closed.
-- Close a worker only after its branch is merged; the user removes its worktree in the Git screen.
 """ } },
-    { slot = "references", title = { text = "참조 문서", en = "References" } },
-    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트", en = "Available custom scripts" } },
-    { slot = "instructions", title = { text = "지시 사항", en = "Instructions" } },
+    { slot = "references", title = { text = "참조 문서" } },
+    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트" } },
+    { slot = "instructions", title = { text = "지시 사항" } },
 ]
 
 [skills.report]
