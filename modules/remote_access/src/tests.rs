@@ -457,12 +457,6 @@ fn offers_are_read_strictly() {
 fn the_link_keeps_its_secrets_after_the_hash() {
     let link = easy_link("https://me.github.io/loom/#old", "ab", "cd", &["wss://r.example/x".into()]);
     assert_eq!(link, "https://me.github.io/loom/#h=ab&t=cd&r=wss%3A%2F%2Fr.example%2Fx");
-    let remote = easy();
-    assert_eq!(remote.set_site(Some("ftp://x"), ok), Err("SITE"));
-    assert_eq!(remote.set_site(Some("http://evil.example"), ok), Err("SITE"));
-    assert!(remote.set_site(Some("http://localhost:4173/"), ok).is_ok());
-    assert!(remote.set_site(Some(" https://me.github.io/loom/ "), ok).is_ok());
-    assert_eq!(remote.easy_status().site.as_deref(), Some("https://me.github.io/loom/"));
 }
 
 #[test]

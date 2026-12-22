@@ -174,7 +174,7 @@ pub fn run() {
                 extra_local: if cfg!(debug_assertions) { vec!["localhost:1420".into()] } else { vec![] },
                 app_version: app.package_info().version.to_string(),
                 exposure: loom_host::Exposure::Tailscale(Default::default()),
-                easy_site: loom_host::EASY_SITE.map(Into::into),
+                easy_site: loom_host::EASY_SITE.into(),
                 stun: loom_host::default_stun(),
                 // The bundle installs `xhana` beside the app (`externalBin`).
                 cli_dir: std::env::current_exe().ok().and_then(|exe| exe.parent().map(Into::into)),

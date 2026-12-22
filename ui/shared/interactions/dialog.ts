@@ -96,6 +96,8 @@ export interface NoteField {
   hint?: string;
   /** 글 앞의 작은 그림과 그 뜻(읽어 주는 이름이자 말풍선). */
   badge?: { icon: DialogIcon; label: string };
+  /** 글 오른쪽에 붙는 작은 동작 버튼(QR 링크 복사 등). */
+  action?: DialogButton;
 }
 
 /** 0~100 막대. */
@@ -161,6 +163,8 @@ export interface DialogView {
 
 export interface OpenDialog {
   id: string;
+  /** 처음 열릴 때 고를 섹션 id(wide + nav 창에서). */
+  section?: string;
   /** 반응형으로 다시 읽힌다 — 값이 바뀌면 껍데기가 같은 자리 칸을 고쳐 그린다. */
   view: () => DialogView;
 }
@@ -171,8 +175,8 @@ const [opened, setOpened] = createSignal<OpenDialog | null>(null);
 export const openedDialog = opened;
 
 /** 다이얼로그를 띄운다. 이미 떠 있으면 바꿔 띄운다(한 번에 하나). */
-export function openDialog(id: string, view: () => DialogView) {
-  setOpened(() => ({ id, view }));
+export function openDialog(id: string, view: () => DialogView, section?: string) {
+  setOpened(() => ({ id, section, view }));
 }
 
 /** 닫는다. id를 주면 그 다이얼로그가 떠 있을 때만 닫는다. */

@@ -1,7 +1,7 @@
 import type { Scope } from "../../../services/host";
-import type { EasyLink, KeyProtection, RemoteCode, RemoteRequest, RemoteView } from "../../../services/remote";
+import type { EasyLink, KeyProtection, RemoteCode, RemoteDevice, RemoteView, RemoteWay } from "../../../services/remote";
+import type { DialogIcon } from "../dialog";
 import { closeButton, type DialogSpecs } from "./shared.ts";
-import { ago } from "../../ago.ts";
 
 // ── 원격 접근 ─────────────────────────────────────────────────────────────────
 
@@ -9,36 +9,31 @@ import { ago } from "../../ago.ts";
 export interface RemoteDialogContext {
   view: RemoteView | null;
   code: RemoteCode | null;
-  requests: RemoteRequest[];
-  /** 요청마다 고른 권한(고르기 전엔 view). */
-  chosen: Record<string, Scope>;
+  devices: readonly RemoteDevice[];
   /** 켜고 끄는 중. */
   busy: boolean;
   /** Easy Connect의 일회용 QR 링크(받은 뒤). */
   easyLink: EasyLink | null;
+  /** 링크 복사 직후 표시. */
+  copied: boolean;
   toggleEasy: (on: boolean) => void;
   newEasyLink: () => void;
-  /** Easy Connect 웹 앱 주소(빈 글이면 이 빌드의 기본 주소로). */
-  saveSite: (site: string) => void;
+  openDeviceSettings: () => void;
   failure: string;
   now: number;
   toggle: (on: boolean) => void;
-  /** Copies the page the user must open to allow serving. */
+  /** Copies the page or pairing link to the clipboard. */
   copy: (text: string) => void;
   newCode: () => void;
-  choose: (request: string, scope: Scope) => void;
-  approve: (request: string) => void;
-  deny: (request: string) => void;
   close: () => void;
 }
-export type RemoteDialogItemId = "close" | "problem" | "copy-link";
+export type RemoteDialogItemId = "close" | "problem" | "copy-link" | "keys";
 export type RemoteDialogSectionId =
   | "easy"
   | "access"
   | "address"
   | "code"
-  | "requests"
-  | "keys";
+  | "devices";
 
 export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
   [
@@ -46,9 +41,23 @@ export const SCOPES: readonly { value: Scope; label: string; hint: string }[] =
     {
       value: "manage",
       label: "완전 권한",
-      hint: "PC 폴더 탐색, 터미널 입력, 저장 및 설정 변경을 허용합니다. 기기 관리는 PC에서만 가능합니다.",
+      hint: "터미널 입력, 저장 및 설정 변경을 허용합니다. 기기 관리는 PC에서만 가능합니다.",
     },
   ];
+
+/** 기기가 마지막으로 들어온 길: 그림과 이름. 원격 접근 창의 두 길 이름 그대로. */
+export const WAYS: Record<RemoteWay, { icon: DialogIcon; label: string }> = {
+  private: { icon: "tailnet", label: "Private Connect (Tailscale)" },
+  easy: { icon: "direct", label: "Fast Connect" },
+};
+
+/** 남은 시간을 mm:ss 형식으로. */
+function countdown(expiresMs: number, now: number): string {
+  const seconds = Math.max(0, Math.ceil((expiresMs - now) / 1000));
+  const min = Math.floor(seconds / 60);
+  const sec = seconds % 60;
+  return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")} 남음`;
+}
 
 const SERVE = (port: number) =>
   `tailscale serve --bg --https=443 http://127.0.0.1:${port}`;
@@ -82,8 +91,8 @@ export function exposeProblem(
 
 /** 서명 키(Easy Connect 키·VAPID 알림 키)가 있는 곳. 호스트가 키로 알려 준다. */
 const KEY_PROTECTION: Record<KeyProtection, { text: string; tone?: "muted" | "warn" }> = {
-  os: { text: "운영체제 키 저장소에 보관 중이에요(Windows 자격 증명 관리자·macOS 키체인·Linux Secret Service).", tone: "muted" },
-  file: { text: "이 컴퓨터에 키 저장소가 없어 나만 읽을 수 있는 파일에 보관 중이에요. Linux라면 GNOME 키링이나 KWallet을 켜면 다음부터 키 저장소를 써요.", tone: "warn" },
+  os: { text: "서명 키는 디바이스 운영체제 암호화를 거쳐 저장됩니다.", tone: "muted" },
+  file: { text: "이 컴퓨터에 키 저장소가 없어 로컬 파일에 보관 중입니다.", tone: "warn" },
 };
 
 export const REMOTE_DIALOG_SPECS: DialogSpecs<
@@ -115,6 +124,10 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
           }
         : null;
     },
+    keys: (ctx) =>
+      ctx.view?.keys
+        ? { kind: "note", id: "keys", ...KEY_PROTECTION[ctx.view.keys] }
+        : null,
   },
   sections: {
     easy: (ctx) => {
@@ -129,8 +142,7 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
               {
                 kind: "button",
                 id: "new-link",
-                label: link ? "새 QR" : "QR 만들기",
-                disabled: !easy.site,
+                label: "QR 재생성",
                 run: ctx.newEasyLink,
               },
             ]
@@ -150,27 +162,16 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
           },
           ...(easy?.enabled
             ? [
-                {
-                  kind: "text" as const,
-                  id: "site",
-                  label: "웹 앱 주소",
-                  value: easy.custom_site ?? "",
-                  placeholder: easy.site ?? "https://…",
-                  save: ctx.saveSite,
-                  hint: easy.custom_site
-                    ? "직접 올린 DliteLoom 웹 앱 주소예요. 비우면 기본 주소로 돌아가요."
-                    : easy.site
-                      ? `QR이 여는 DliteLoom 웹 앱이에요. 직접 올렸다면 그 주소를 적으세요.`
-                      : "이 빌드에는 기본 웹 앱 주소가 없어요. DliteLoom 웹 앱을 올린 https 주소를 적어 주세요.",
-                },
-                {
-                  kind: "note" as const,
-                  id: "relays",
-                  tone: easy.relays ? ("muted" as const) : ("warn" as const),
-                  text: easy.relays
-                    ? `중계 ${easy.relays}곳에 연결됨`
-                    : "중계에 연결하는 중이에요. 오래 걸리면 인터넷 연결을 확인해 주세요.",
-                },
+                ...(!easy.relays
+                  ? [
+                      {
+                        kind: "note" as const,
+                        id: "relays",
+                        tone: "warn" as const,
+                        text: "중계에 연결하는 중이에요. 오래 걸리면 인터넷 연결을 확인해 주세요.",
+                      },
+                    ]
+                  : []),
                 ...(link
                   ? [
                       {
@@ -182,13 +183,13 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
                       {
                         kind: "note" as const,
                         id: "easy-expiry",
-                        text: `${Math.max(1, Math.ceil((link.expires_ms - ctx.now) / 60000))}분 안에 휴대폰 카메라로 찍어 여세요. 등록 요청이 아래에 뜨면 승인하세요. 홈 화면에 추가하면 다음부터 바로 연결돼요.`,
-                      },
-                      {
-                        kind: "button" as const,
-                        id: "copy-easy",
-                        label: "링크 복사",
-                        run: () => ctx.copy(link.url),
+                        text: countdown(link.expires_ms, ctx.now),
+                        action: {
+                          kind: "button" as const,
+                          id: "copy-easy",
+                          label: ctx.copied ? "복사됨" : "링크 복사",
+                          run: () => ctx.copy(link.url),
+                        },
                       },
                     ]
                   : []),
@@ -275,53 +276,35 @@ export const REMOTE_DIALOG_SPECS: DialogSpecs<
                       kind: "note",
                       id: "code",
                       label: ctx.code.code,
-                      text: `${Math.max(1, Math.ceil((ctx.code.expires_ms - ctx.now) / 60000))}분 안에 입력`,
-                      hint: "홈 화면 앱에서 이 코드를 입력하면 아래에 요청이 떠요. 한 번만 쓸 수 있어요.",
+                      text: countdown(ctx.code.expires_ms, ctx.now),
+                      hint: "홈 화면 앱에서 이 코드를 입력하면 승인 창이 떠요. 한 번만 쓸 수 있어요.",
                     },
                   ]
                 : [],
             empty: "코드를 받아 휴대폰의 홈 화면 앱에 입력하세요. 등록된 기기는 설정 → 연결된 기기에서 관리해요.",
           }
         : null,
-    requests: (ctx) =>
-      ctx.requests.map((r) => ({
-        id: `request:${r.id}`,
-        title: r.name || "이름 없는 기기",
-        aside: `${ago(r.created_ms, ctx.now)} 요청`,
-        actions: [
-          {
-            kind: "button",
-            id: "deny",
-            label: "거절",
-            run: () => ctx.deny(r.id),
-          },
-          {
-            kind: "button",
-            id: "approve",
-            label: "승인",
-            primary: true,
-            run: () => ctx.approve(r.id),
-          },
-        ],
-        items: [
-          {
-            kind: "select",
-            id: "scope",
-            label: "권한",
-            options: SCOPES,
-            value: ctx.chosen[r.id] ?? "view",
-            pick: (value) => ctx.choose(r.id, value as Scope),
-          },
-        ],
+    devices: (ctx) => ({
+      id: "devices",
+      title: `연결된 기기 ${ctx.devices.length}개`,
+      icon: "mobile",
+      actions: [
+        {
+          kind: "button",
+          id: "device-settings",
+          icon: "settings",
+          label: "연결된 기기 설정",
+          run: ctx.openDeviceSettings,
+        },
+      ],
+      items: ctx.devices.map((device) => ({
+        kind: "note",
+        id: `device:${device.id}`,
+        text: device.name || "이름 없는 기기",
+        badge: device.way ? WAYS[device.way] : undefined,
       })),
-    keys: (ctx) =>
-      ctx.view?.keys
-        ? {
-            id: "keys",
-            title: "서명 키 보관",
-            items: [{ kind: "note", id: "keys", ...KEY_PROTECTION[ctx.view.keys] }],
-          }
-        : null,
+      empty: "아직 등록된 기기가 없어요.",
+    }),
   },
   status: (ctx) => ctx.failure || undefined,
 };

@@ -231,7 +231,7 @@ function agentAccounts(): AgentAccounts {
 }
 
 /** The settings window (title bar gear). Values and limits follow state/settings as they change. */
-export function openSettings() {
+export function openSettings(section?: string) {
   setFailure(() => "");
   setArming(() => null);
   void ensureRegistry().catch(() => {});
@@ -290,5 +290,6 @@ export function openSettings() {
       app: native ? null : appInstall(install()),
       close: () => closeDialog("settings"),
     }),
+    section,
   );
 }

@@ -21,10 +21,10 @@ pub use web_host::PROTOCOL_VERSION;
 /// Builds), the same address for every release.
 pub const OFFICIAL_SITE: &str = "https://app.dliteloom.com/";
 /// The web app Easy Connect's links open: the official site, or another one named at build time
-/// (`LOOM_EASY_SITE`). The user can name their own in the remote access dialog.
-pub const EASY_SITE: Option<&str> = match option_env!("LOOM_EASY_SITE") {
-    Some(site) => Some(site),
-    None => Some(OFFICIAL_SITE),
+/// (`LOOM_EASY_SITE`).
+pub const EASY_SITE: &str = match option_env!("LOOM_EASY_SITE") {
+    Some(site) => site,
+    None => OFFICIAL_SITE,
 };
 
 /// Public STUN servers for Easy Connect.
@@ -130,9 +130,8 @@ pub struct Config {
     pub extra_local: Vec<String>,
     pub app_version: String,
     pub exposure: Exposure,
-    /// Where the web app for Easy Connect is hosted, unless the user set another (a release
-    /// build names the site it publishes; a user may host their own).
-    pub easy_site: Option<String>,
+    /// Where the web app for Easy Connect is hosted.
+    pub easy_site: String,
     /// STUN servers for Easy Connect ([`rtc_host::DEFAULT_STUN`] normally).
     pub stun: Vec<String>,
     /// The folder the `xhana` program is in, put on every seated agent's PATH; None when there is none.
@@ -160,7 +159,7 @@ pub(crate) struct Core {
     host: OnceLock<Host<Hub>>,
     versions: Versions,
     easy: easy::Slot,
-    easy_site: Option<String>,
+    easy_site: String,
     stun: Vec<String>,
     runtime: tokio::runtime::Handle,
 }
@@ -264,7 +263,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"
-        | "remote_easy_link" | "remote_easy_site" | "remote_check" => Access::Local,
+        | "remote_easy_link" | "remote_check" => Access::Local,
         _ => return None,
     })
 }

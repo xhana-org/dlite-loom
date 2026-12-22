@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { Git } from "../screens/git/Git";
 import { openRemote } from "../screens/remoteAccess/openRemote";
+import { PairingRequestDialog } from "../screens/remoteAccess/PairingRequestDialog";
 import { openSettings } from "../screens/settings/openSettings";
 import { RelayTargetPicker } from "../screens/settings/RelayTargetPicker";
 import { SkillBake } from "../screens/skillBake/SkillBake";
@@ -380,6 +381,9 @@ export function MainShell() {
     <Firewall label="사용량"><StatusBar /></Firewall>
     <NoticeSlot slot="global" />
     <Firewall label="다이얼로그"><Dialog /></Firewall>
+    <Show when={currentStatus().principal.kind === "local"}>
+      <Firewall label="기기 등록 요청"><PairingRequestDialog /></Firewall>
+    </Show>
     <Firewall label="릴레이 대상"><RelayTargetPicker /></Firewall>
     <FolderPicker />
     <Tooltip />

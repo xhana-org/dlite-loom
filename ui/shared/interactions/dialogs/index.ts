@@ -51,11 +51,11 @@ const QUOTA_DIALOG: DialogBlueprint<QuotaDialogItemId, QuotaDialogSectionId> = {
   empty: "로그인된 에이전트가 없거나, 설정에서 비활성 되어 있습니다.",
 };
 
-/** 원격 접근(타이틀바, 데스크톱에서만). Easy Connect(QR 직접 연결)와 Private Connect(Tailscale) 두 길. 조건부: problem(노출·철회에 실패했을 때), copy-link(tailnet 허용이 필요할 때), address(주소가 있을 때),
- * code(켜져 있을 때). 섹션 requests는 요청마다 하나, keys는 서명 키가 어디 있는지. 등록된 기기는 설정의 devices 칸에서 본다. */
+/** 원격 접근(타이틀바, 데스크톱에서만). Easy Connect(QR 직접 연결)와 Private Connect(Tailscale) 두 길, 그리고 연결된 기기 관리. 조건부: problem(노출·철회에 실패했을 때), copy-link(tailnet 허용이 필요할 때), address(주소가 있을 때),
+ * code(켜져 있을 때), keys(서명 키가 어디 있는지, 바닥줄 한 줄). 등록 요청 승인은 별도 모달에서 처리한다. */
 const REMOTE_DIALOG: DialogBlueprint<RemoteDialogItemId, RemoteDialogSectionId> = {
   title: "원격 접근", size: "narrow", nav: false,
-  header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "requests", "keys"], footer: [],
+  header: ["close"], banner: ["problem", "copy-link"], sections: ["easy", "access", "address", "code", "devices"], footer: ["keys"],
 };
 
 /** 앱 설치 안내(브라우저 탭에서 연 등록 기기, 앱이 없을 때 한 번). iOS는 따라 할 순서를, 그 밖은 브라우저 설치 창 버튼을. */

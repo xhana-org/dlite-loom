@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildInstallDialog, buildQuotaDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
+import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -52,16 +52,16 @@ const settings = (over) => ({
 });
 const notify = (over) => ({ desktop: false, support: "ok", subscribed: false, busy: false, result: "", toggle() {}, test() {}, ...over });
 
-test("the desktop lists paired devices with their dates and scope; a device sees and releases only itself", () => {
+test("the desktop manages paired devices in settings, while remote dialog lists names with a settings shortcut", () => {
   const released = [];
   const changed = [];
-  const phone = { id: "d1", name: "폰", scope: "view", way: "easy", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
+  let openedSettings = 0;
+  const phone = { id: "d1", name: "SM-S928N", scope: "view", way: "easy", created_ms: new Date(2026, 11, 1).getTime(), last_seen_ms: new Date(2026, 11, 19).getTime() };
   const devices = (desktop, list) => ({ desktop, list, setScope: (id, scope) => changed.push([id, scope]), release: (id) => released.push(id) });
   const view = (desktop, list) => buildSettingsDialog(settings({ devices: devices(desktop, list) })).sections.find((s) => s.id === "devices");
   const desktop = view(true, [phone]);
   assert.equal(desktop.title, "연결된 기기");
   assert.equal(desktop.items[0].text, "처음 연결 2026-12-01 · 마지막 접속 2026-12-19");
-  // The way it last came in, from the one table of ways.
   assert.deepEqual(desktop.items[0].badge, { icon: "direct", label: "Fast Connect" });
   assert.equal(view(true, [{ ...phone, way: null }]).items[0].badge, undefined);
   const scope = desktop.items[1];
@@ -71,13 +71,58 @@ test("the desktop lists paired devices with their dates and scope; a device sees
   assert.deepEqual(changed, [["d1", "manage"]]);
   assert.equal(desktop.items[2].label, "해제");
   assert.equal(view(true, []).empty, "아직 등록된 기기가 없어요.");
+  // Remote dialog shows compact device count + settings gear button + name-only lines.
+  const remoteDevicesSection = buildRemoteDialog({
+    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: false, relays: 2 }, keys: "os" },
+    code: null, devices: [phone], busy: false, easyLink: null, copied: false,
+    toggleEasy() {}, newEasyLink() {}, openDeviceSettings: () => { openedSettings += 1; }, failure: "", now: 1_000_000,
+    toggle() {}, copy() {}, newCode() {}, close() {},
+  }).sections.find((s) => s.id === "devices");
+  assert.equal(remoteDevicesSection.title, "연결된 기기 1개");
+  assert.equal(remoteDevicesSection.actions[0].icon, "settings");
+  remoteDevicesSection.actions[0].run();
+  assert.equal(openedSettings, 1);
+  assert.deepEqual(remoteDevicesSection.items.map((i) => i.text), ["SM-S928N"]);
+  // Mobile settings shows only "이 기기".
   const self = view(false, [phone]);
   assert.equal(self.title, "이 기기");
-  assert.deepEqual(self.items.map((i) => i.label), ["폰", "연결 해제"]);
+  assert.deepEqual(self.items.map((i) => i.label), ["SM-S928N", "연결 해제"]);
   self.items[1].run();
   assert.deepEqual(released, ["d1"]);
-  // A device that is no longer paired shows no section at all.
   assert.equal(view(false, []), undefined);
+});
+
+test("remote dialog shows QR countdown + copy button, hides healthy relays, and puts key note in footer", () => {
+  const copiedUrls = [];
+  const now = 1_000_000;
+  const view = buildRemoteDialog({
+    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: true, relays: 2 }, keys: "os" },
+    code: null, devices: [],
+    busy: false, easyLink: { url: "https://app.dliteloom.com/#t=1", qr: "<svg/>", expires_ms: now + 118_000 }, copied: false,
+    toggleEasy() {}, newEasyLink() {}, openDeviceSettings() {}, failure: "", now,
+    toggle() {}, copy: (u) => copiedUrls.push(u), newCode() {}, close() {},
+  });
+  const easy = view.sections.find((s) => s.id === "easy");
+  assert.equal(easy.actions[0].label, "QR 재생성");
+  assert.equal(easy.items.find((i) => i.id === "site"), undefined);
+  assert.equal(easy.items.find((i) => i.id === "relays"), undefined);
+  const expiry = easy.items.find((i) => i.id === "easy-expiry");
+  assert.equal(expiry.text, "01:58 남음");
+  assert.equal(expiry.action.label, "링크 복사");
+  expiry.action.run();
+  assert.deepEqual(copiedUrls, ["https://app.dliteloom.com/#t=1"]);
+  assert.equal(view.sections.find((s) => s.id === "keys"), undefined);
+  assert.equal(view.footer[0].id, "keys");
+  assert.equal(view.footer[0].text, "서명 키는 디바이스 운영체제 암호화를 거쳐 저장됩니다.");
+  // When relays === 0, the warning note is shown.
+  const noRelays = buildRemoteDialog({
+    view: { status: { enabled: false, host: null, problem: null, detail: null }, url: null, qr: null, port: 7777, easy: { enabled: true, relays: 0 }, keys: "file" },
+    code: null, devices: [],
+    busy: false, easyLink: null, copied: false, toggleEasy() {}, newEasyLink() {}, openDeviceSettings() {}, failure: "", now,
+    toggle() {}, copy() {}, newCode() {}, close() {},
+  });
+  assert.equal(noRelays.sections.find((s) => s.id === "easy").items.find((i) => i.id === "relays").tone, "warn");
+  assert.equal(noRelays.footer[0].tone, "warn");
 });
 
 test("the screen's table and the backend's KEYS name the same keys with the same kinds", () => {

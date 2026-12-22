@@ -1,10 +1,10 @@
 import { createSignal } from "solid-js";
-import type { Scope } from "../../services/host";
 import {
-  approveDevice, denyDevice, disableEasy, disableRemote, enableEasy, enableRemote, newEasyLink, newPairingCode,
-  checkRemote, pairingRequests, remoteStatus, setEasySite, watchRemote,
-  type EasyLink, type RemoteCode, type RemoteRequest, type RemoteView,
+  checkRemote, disableEasy, disableRemote, enableEasy, enableRemote, newEasyLink, newPairingCode,
+  remoteDevices, remoteStatus, watchRemote,
+  type EasyLink, type RemoteCode, type RemoteDevice, type RemoteView,
 } from "../../services/remote";
+import { openSettings } from "../settings/openSettings";
 import { closeDialog, openDialog, openedDialog } from "../../shared/interactions/dialog";
 import { buildRemoteDialog } from "../../shared/interactions/dialogs";
 
@@ -12,29 +12,41 @@ const ID = "remote";
 const [view,setView] = createSignal<RemoteView|null>(null);
 const [code,setCode] = createSignal<RemoteCode|null>(null);
 const [easyLink,setEasyLink] = createSignal<EasyLink|null>(null);
-const [requests,setRequests] = createSignal<RemoteRequest[]>([]);
-const [chosen,setChosen] = createSignal<Record<string,Scope>>({});
+const [devices,setDevices] = createSignal<RemoteDevice[]>([]);
+const [copied,setCopied] = createSignal(false);
 const [busy,setBusy] = createSignal(false);
 const [failure,setFailure] = createSignal("");
 const [now,setNow] = createSignal(Date.now());
 
 const FAILED = "처리하지 못했어요. 잠시 뒤 다시 해 주세요.";
 const FAILURES: Record<string,string> = {
-  NO_SITE: "웹 앱 주소가 없어요. Easy Connect의 웹 앱 주소를 적어 주세요.",
-  SITE: "웹 앱 주소는 https://로 시작해야 해요.",
   KEY_STORE: "이 컴퓨터의 키 저장소(자격 증명 관리자·키체인·키링)를 읽지 못했어요. 잠겨 있으면 풀고 다시 해 주세요.",
 };
 let clock: number|undefined;
+let copyTimer: number|undefined;
 let stop: (()=>void)|undefined;
 const fail = (reason?:unknown) => setFailure(()=>FAILURES[String(reason)] ?? FAILED);
 
-async function refresh() {
+async function generateEasyLink() {
   try {
-    const [nextView,nextRequests] = await Promise.all([remoteStatus(),pairingRequests()]);
+    const next = await newEasyLink();
+    setFailure(()=>"");
+    setNow(()=>Date.now());
+    setEasyLink(()=>next);
+  } catch(reason) { fail(reason); }
+}
+
+async function refresh(autoQr = false) {
+  try {
+    const [nextView,nextDevices] = await Promise.all([remoteStatus(),remoteDevices()]);
     setView(()=>nextView);
-    setRequests(()=>nextRequests);
+    setDevices(()=>nextDevices);
     if(!nextView.status.enabled)setCode(()=>null);
     if(!nextView.easy.enabled)setEasyLink(()=>null);
+    else if(autoQr) {
+      const current = easyLink();
+      if(!current || current.expires_ms <= Date.now()) void generateEasyLink();
+    }
   } catch { fail(); }
 }
 
@@ -48,42 +60,54 @@ async function toggle(on:boolean) {
 async function toggleEasy(on:boolean) {
   setBusy(()=>true);
   setFailure(()=>"");
-  try { setView(await (on?enableEasy():disableEasy())); if(!on)setEasyLink(()=>null); } catch(reason) { fail(reason); }
+  try {
+    const next = await (on?enableEasy():disableEasy());
+    setView(()=>next);
+    if(on) await generateEasyLink();
+    else setEasyLink(()=>null);
+  } catch(reason) { fail(reason); }
   finally { setBusy(()=>false); }
+}
+
+function copyText(text:string) {
+  void navigator.clipboard.writeText(text).then(() => {
+    setCopied(()=>true);
+    clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(()=>setCopied(()=>false), 1500);
+  }, fail);
 }
 
 /** The remote access window (title bar, desktop only). Follows the host's "remote-changed". */
 export function openRemote() {
   setFailure(()=>"");
-  void refresh();
+  setCopied(()=>false);
+  void refresh(true);
   // The address shown is checked against Tailscale each time the window opens; the host's
   // "remote-changed" brings the answer, so a toggle made meanwhile is never overwritten.
   void checkRemote().catch(()=>{});
   clearInterval(clock);
   stop?.();
   void watchRemote(()=>void refresh()).then(unsubscribe=>{ stop = unsubscribe; });
-  // Relays connect in the background, with no event: re-read the status while the window is up,
-  // often while Easy Connect is still finding them.
+  // Tick every second while a QR link or pairing code countdown is live; poll relays/status every 15s.
   let ticks = 0;
   clock = window.setInterval(()=>{
     if(openedDialog()?.id!==ID){ clearInterval(clock); stop?.(); stop = undefined; return; }
     const easy = view()?.easy;
+    const currentNow = Date.now();
+    const hasCountdown = (easyLink()?.expires_ms ?? 0) > currentNow || (code()?.expires_ms ?? 0) > currentNow;
     if(++ticks%15===0 || (easy?.enabled && !easy.relays))void refresh();
-    if(ticks%15===0)setNow(()=>Date.now());
+    if(hasCountdown || ticks%15===0)setNow(()=>currentNow);
   },1000);
   openDialog(ID,()=>buildRemoteDialog({
-    view:view(), code:code(), requests:requests(), chosen:chosen(),
-    busy:busy(), failure:failure(), now:now(),
+    view:view(), code:code(), devices:devices(),
+    busy:busy(), failure:failure(), now:now(), copied:copied(),
     toggle:on=>void toggle(on),
     easyLink:easyLink(),
     toggleEasy:on=>void toggleEasy(on),
-    newEasyLink:()=>void newEasyLink().then(next=>{ setFailure(()=>""); setNow(()=>Date.now()); setEasyLink(()=>next); },fail),
-    saveSite:site=>void setEasySite(site||null).then(next=>{ setFailure(()=>""); setView(()=>next); setEasyLink(()=>null); },fail),
-    copy:text=>void navigator.clipboard.writeText(text).catch(fail),
+    newEasyLink:()=>void generateEasyLink(),
+    openDeviceSettings:()=>openSettings("devices"),
+    copy:copyText,
     newCode:()=>void newPairingCode().then(next=>{ setNow(()=>Date.now()); setCode(()=>next); },fail),
-    choose:(request,scope)=>setChosen(current=>({...current,[request]:scope})),
-    approve:request=>void approveDevice(request,chosen()[request] ?? "view").then(()=>setCode(()=>null),fail),
-    deny:request=>void denyDevice(request).catch(fail),
     close:()=>closeDialog(ID),
   }));
 }

@@ -63,8 +63,6 @@ pub struct Saved {
     pub enabled: bool,
     /// Easy Connect is on.
     pub easy: bool,
-    /// Where the web app is hosted; the QR link opens it.
-    pub easy_site: Option<String>,
     /// Relays Easy Connect negotiates over; empty means [`DEFAULT_RELAYS`].
     pub relays: Vec<String>,
     /// Paired devices, each with the public key it signs in with.
@@ -194,7 +192,6 @@ struct Pending {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EasyStatus {
     pub enabled: bool,
-    pub site: Option<String>,
 }
 
 /// What the app needs to run Easy Connect's signaling.
@@ -298,15 +295,6 @@ fn percent(text: &str) -> String {
         b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
         _ => format!("%{b:02X}"),
     }).collect()
-}
-
-/// A web app address the QR link may point at: `https`, or `http` on this computer for trying a
-/// local build.
-fn site_ok(site: &str) -> bool {
-    let rest = site.strip_prefix("https://").or_else(|| {
-        site.strip_prefix("http://").filter(|r| r.starts_with("localhost") || r.starts_with("127.0.0.1"))
-    });
-    rest.is_some_and(|r| !r.is_empty() && !r.contains(char::is_whitespace))
 }
 
 struct LiveCode {
@@ -734,7 +722,7 @@ impl<E: RemoteExposure> Remote<E> {
 
     pub fn easy_status(&self) -> EasyStatus {
         let state = self.lock();
-        EasyStatus { enabled: state.saved.easy, site: state.saved.easy_site.clone() }
+        EasyStatus { enabled: state.saved.easy }
     }
 
     /// Key and relays for the signaling, while Easy Connect is on and its key can be read (a key
@@ -781,17 +769,6 @@ impl<E: RemoteExposure> Remote<E> {
             state.requests.clear();
         }
         saved
-    }
-
-    /// Sets where the web app is hosted (`None` to forget it).
-    pub fn set_site(&self, site: Option<&str>, save: impl FnOnce(&Saved) -> Result<()>) -> Result<()> {
-        let site = site.map(str::trim).filter(|s| !s.is_empty());
-        if site.is_some_and(|s| !site_ok(s)) {
-            return Err("SITE");
-        }
-        let mut state = self.lock();
-        let next = Saved { easy_site: site.map(|s| s.split('#').next().unwrap_or(s).to_owned()), ..state.saved.clone() };
-        Self::commit(&mut state, next, save)
     }
 
     /// A new ticket for the QR link, replacing any earlier one. Only while Easy Connect is on.

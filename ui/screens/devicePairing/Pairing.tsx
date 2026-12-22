@@ -36,18 +36,23 @@ const failure = (code: unknown) => FAILURES[String(code)] ?? "등록하지 못�
 
 function defaultName(): string {
   const agent = navigator.userAgent;
-  const model = /iPad|Macintosh/.test(agent) && navigator.maxTouchPoints > 1 ? "iPad"
+  return /iPad|Macintosh/.test(agent) && navigator.maxTouchPoints > 1 ? "iPad"
     : /iPhone/.test(agent) ? "iPhone" : /Android/.test(agent) ? "Android" : "브라우저";
-  const browser = /Firefox|FxiOS/.test(agent) ? "Firefox" : /EdgA?|EdgiOS/.test(agent) ? "Edge"
-    : /CriOS|Chrome/.test(agent) ? "Chrome" : /Safari/.test(agent) ? "Safari" : "";
-  return browser ? `${model} · ${browser}` : model;
 }
+
+type UserAgentData = { getHighEntropyValues?: (hints: string[]) => Promise<{ model?: string }> };
 
 export function Pairing(props: { revoked: boolean }) {
   const [way, setWay] = createSignal<InstallWay>(installWay());
   const [here, setHere] = createSignal(false);
   const [code, setCode] = createSignal("");
   const [name, setName] = createSignal(defaultName());
+  let nameEdited = false;
+  const uaData = (navigator as Navigator & { userAgentData?: UserAgentData }).userAgentData;
+  void uaData?.getHighEntropyValues?.(["model"]).then(({ model }) => {
+    const trimmed = model?.trim();
+    if (trimmed && !nameEdited) setName(() => trimmed);
+  }).catch(() => {});
   const [problem, setProblem] = createSignal("");
   const resumed = sessionStorage.getItem(WAITING_KEY);
   const [waiting, setWaiting] = createSignal<string | null>(resumed);
@@ -146,7 +151,7 @@ export function Pairing(props: { revoked: boolean }) {
                 </label>
               </Show>
               <label>기기 이름
-                <input maxlength={40} required value={name()} onInput={(event) => setName(() => event.currentTarget.value)}/>
+                <input maxlength={40} required value={name()} onInput={(event) => { nameEdited = true; setName(() => event.currentTarget.value); }}/>
               </label>
               <button class={css.primary} type="submit" disabled={(!easyTicket && code().length !== 6) || !name().trim()}>등록 요청</button>
             </form>

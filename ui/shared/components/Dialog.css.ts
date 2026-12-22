@@ -416,13 +416,33 @@ globalStyle(`${root} ${card} > button:hover:enabled`, { background: color.select
 globalStyle(`${card} > button + *, ${card} > * + button`, { borderTop: "none" });
 globalStyle(`${card} > p`, { paddingBlock: space[3] });
 
+export const noteRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: space[3],
+  paddingBlock: space[2.5],
+});
+globalStyle(`${noteRow} > p`, {
+  fontVariantNumeric: "tabular-nums",
+});
+globalStyle(`${root} ${noteRow} > button`, {
+  flex: "0 0 auto",
+  background: soft,
+  color: color.text,
+  padding: `${space[1.5]} ${space[3]}`,
+});
+globalStyle(`${root} ${noteRow} > button:hover:enabled`, { background: color.selected });
+
 export const footer = style({
   display: "flex",
+  alignItems: "center",
   justifyContent: "flex-end",
   gap: space[2],
   padding: `${space[3]} ${space[5]}`,
   borderTop: divide,
 });
+globalStyle(`${footer} > p`, { flex: 1, margin: 0 });
 export const primary = style({});
 globalStyle(`button.${primary}:enabled`, {
   background: color.accent,

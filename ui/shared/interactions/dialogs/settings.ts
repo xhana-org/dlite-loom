@@ -2,8 +2,8 @@ import type { Scope } from "../../../services/host";
 import type { RemoteWay } from "../../../services/remote";
 import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
-import type { DialogIcon, DialogItem, DialogSection } from "../dialog";
-import { SCOPES } from "./remote.ts";
+import type { DialogItem, DialogSection } from "../dialog";
+import { SCOPES, WAYS } from "./remote.ts";
 import { accountKey, relayName } from "../../accounts.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
@@ -81,7 +81,7 @@ function appItems(app: AppInstallContext): DialogItem[] {
 export type SettingsDialogItemId = "close" | "problem";
 export type SettingsDialogSectionId = GroupId | "runtimes" | "agents" | "mobile" | "devices";
 
-/** 연결된 기기 칸 문맥. 등록된 기기를 보는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
+/** 연결된 기기 칸 문맥. 등록된 기기를 관리하는 곳은 여기 하나다: 데스크톱 창은 모두를 보고 권한을 바꾸며, 기기는 자기 자신만 본다. */
 export interface DevicesContext {
   desktop: boolean;
   /** 데스크톱: 등록된 기기들. 기기: 자기 하나(아직 모르면 빈 목록). */
@@ -91,12 +91,6 @@ export interface DevicesContext {
   /** 데스크톱이 그 기기를, 기기가 자기를 해제한다. */
   release: (id: string) => void;
 }
-
-/** 기기가 마지막으로 들어온 길: 그림과 이름. 원격 접근 창의 두 길 이름 그대로. */
-const WAYS: Record<RemoteWay, { icon: DialogIcon; label: string }> = {
-  private: { icon: "tailnet", label: "Private Connect (Tailscale)" },
-  easy: { icon: "direct", label: "Fast Connect" },
-};
 
 /** 이 컴퓨터 시계로 그날(YYYY-MM-DD). */
 const day = (ms: number) => {

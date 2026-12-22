@@ -55,7 +55,7 @@ function Panel(props:{open:OpenDialog}) {
   let panel:HTMLDialogElement|undefined;
   let list:HTMLDivElement|undefined;
   const view = createMemo(() => props.open.view());
-  const [shown,setShown] = createSignal("");
+  const [shown,setShown] = createSignal(untrack(()=>props.open.section ?? ""));
   const heading = `dialog-${props.open.id}`;
   // 목차가 있는 넓은 창은 섹션 하나씩 넘겨 본다. 좁은 화면에서는 목차 → 섹션 두 단계로 들어간다.
   const media = window.matchMedia(responsive.compact);
@@ -459,7 +459,14 @@ function Note(props:{item:Accessor<NoteField>}) {
     return <span class={css.noteBadge} title={badge.label} role="img" aria-label={badge.label}><Icon aria-hidden="true"/></span>;
   }}</Show>;
   return (
-    <Show when={props.item().label} fallback={<p class={tone()}>{badge()}{props.item().text}</p>}>{label=>(
+    <Show when={props.item().label} fallback={
+      <Show when={props.item().action} fallback={<p class={tone()}>{badge()}{props.item().text}</p>}>{action=>(
+        <div class={css.noteRow}>
+          <p class={tone()}>{badge()}{props.item().text}</p>
+          <Button item={action}/>
+        </div>
+      )}</Show>
+    }>{label=>(
       <Labeled id={props.item().id} label={label()} hint={props.item().hint}>
         <span class={tone()}>{badge()}{props.item().text}</span>
       </Labeled>

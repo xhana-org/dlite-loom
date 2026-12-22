@@ -405,25 +405,17 @@ fn remote_status(core: &Core) -> Answer {
     let easy = core.remote.easy_status();
     let easy = json!({
         "enabled": easy.enabled,
-        "site": easy_site(core),
-        "custom_site": easy.site,
         "relays": easy::relays(core),
     });
     ok(json!({ "status": status, "url": url, "qr": qr, "port": core.port(), "easy": easy, "keys": core.keys.protection() }))
 }
 
-/// The site Easy Connect's links open: the user's own, or the one this build names.
-fn easy_site(core: &Core) -> Option<String> {
-    core.remote.easy_status().site.or_else(|| core.easy_site.clone())
-}
-
 /// A new one-time link (and its QR) that lets a device in and pairs it.
 fn easy_link(core: &Core) -> Answer {
-    let site = easy_site(core).ok_or_else(|| json!("NO_SITE"))?;
     let public = easy::public(core).ok_or_else(|| json!("REMOTE_OFF"))?;
     let relays = core.remote.easy().map(|setup| setup.relays).unwrap_or_default();
     let ticket = core.remote.ticket(now_ms()).map_err(|e| json!(e))?;
-    let url = loom_remote::easy_link(&site, &public, &ticket.ticket, &relays);
+    let url = loom_remote::easy_link(&core.easy_site, &public, &ticket.ticket, &relays);
     let qr = loom_remote::address_qr(&url).map_err(|e| json!(e))?;
     ok(json!({ "url": url, "qr": qr, "expires_ms": ticket.expires_ms }))
 }
@@ -440,11 +432,6 @@ fn forget_device(core: &Core, device: &str) -> Answer {
 
 fn remote_changed(core: &Core) {
     core.publish("remote-changed", Access::Local, Value::Null);
-}
-
-#[derive(Deserialize)]
-struct Site {
-    site: Option<String>,
 }
 
 /// Whose notifications a caller manages: its device, or the desktop.
@@ -945,12 +932,6 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             remote_status(core)
         }
         "remote_easy_link" => easy_link(core),
-        "remote_easy_site" => {
-            let a: Site = args(a)?;
-            core.remote.set_site(a.site.as_deref(), core.save_remote()).map_err(|e| json!(e))?;
-            remote_changed(core);
-            remote_status(core)
-        }
         _ => Err(json!("UNKNOWN")),
     }
 }
