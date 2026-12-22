@@ -180,6 +180,13 @@ fn account_home(root: &Path, agent: &str, n: u8) -> Result<Option<PathBuf>, &'st
     if home.is_dir() { Ok(Some(home)) } else { Err("NO_ACCOUNT") }
 }
 
+/// Whether account `n` of `agent` is at its usage limit now, as its usage reads (it may read it
+/// afresh, so never under a session's lock). False when nothing says so.
+fn at_limit(reset_of: &ResetCell, agent: &str, n: u8) -> bool {
+    let lookup = lock(reset_of).clone();
+    lookup.is_some_and(|reset_of| reset_of(&account_key(agent, n)).is_some())
+}
+
 /// What fills a refusal's `{detail}` that this module gives: the handoff's line limit.
 pub(crate) fn refusal_detail(code: &str) -> Option<String> {
     (code == "TOO_LONG").then(|| HANDOFF_LINES.to_string())
@@ -327,10 +334,11 @@ pub struct Sessions<R: AgentRuntime> {
     /// Where worker seats' exchanges stand, by group; a user writing to the group clears it.
     exchanges: Mutex<talk::Exchanges>,
     /// When an account (by key) can work again after a usage limit: read from its usage windows.
-    reset_of: Mutex<Option<ResetOf>>,
+    reset_of: ResetCell,
 }
 
 type ResetOf = Arc<dyn Fn(&str) -> Option<i64> + Send + Sync>;
+type ResetCell = Arc<Mutex<Option<ResetOf>>>;
 
 /// How a worker opens its session.
 enum Opening {
@@ -367,7 +375,7 @@ where
             worktrees: Mutex::default(),
             loom: LoomCell::default(),
             exchanges: Mutex::default(),
-            reset_of: Mutex::default(),
+            reset_of: ResetCell::default(),
         }
     }
 
@@ -824,6 +832,7 @@ where
         let shared = self.get(tab).ok_or("NO_SESSION")?;
         let agent = shared.lock().meta.agent.clone();
         account_home(&self.root, &agent, n)?;
+        let spent = at_limit(&self.reset_of, &agent, n);
         let mut inner = shared.lock();
         if inner.closed {
             return Err("NO_SESSION");
@@ -835,7 +844,7 @@ where
             return Err("RUNNING");
         }
         let turns = loom_policy::store().relay_turns();
-        inner.can_go_over(&self.root, n, turns)?;
+        inner.can_go_over(&self.root, n, turns, spent)?;
         inner.stop_worker();
         let (generation, opening) = inner.switch_to(n, turns);
         drop(inner);
@@ -845,19 +854,21 @@ where
 
     /// Sets where `tab`'s session goes on when its account stops at its usage limit. One stopped
     /// there now goes on at once: true when it did, else why it could not (`NO_ACCOUNT`,
-    /// `TOO_LONG`); nothing changes then but the relay, used up.
+    /// `EXHAUSTED`, `TOO_LONG`), the relay kept as set.
     pub(crate) fn set_relay(&self, tab: &str, relay: Relay) -> Result<bool, &'static str> {
         if self.get(tab).is_none() && !self.restore(tab) {
             return Err("NO_SESSION");
         }
         let shared = self.get(tab).ok_or("NO_SESSION")?;
+        let agent = shared.lock().meta.agent.clone();
+        let spent = relay.account.is_some_and(|n| at_limit(&self.reset_of, &agent, n));
         let mut inner = shared.lock();
         if inner.closed {
             return Err("NO_SESSION");
         }
         inner.meta.relay = Some(relay);
         inner.save_meta();
-        let Some((n, turns)) = inner.due_relay(&self.root).transpose()? else {
+        let Some((n, turns)) = inner.due_relay(&self.root, spent).transpose()? else {
             drop(inner);
             shared.changed();
             return Ok(false);
@@ -1000,6 +1011,8 @@ struct Ties<H> {
     root: PathBuf,
     /// Where a tab it opens goes in the sidebar.
     places: PlacesCell,
+    /// When an account can work again after a usage limit.
+    reset_of: ResetCell,
 }
 
 impl<H> Clone for Ties<H> {
@@ -1013,6 +1026,7 @@ impl<H> Clone for Ties<H> {
             loom: self.loom.clone(),
             root: self.root.clone(),
             places: self.places.clone(),
+            reset_of: self.reset_of.clone(),
         }
     }
 }
@@ -1156,20 +1170,26 @@ impl<H> Inner<H> {
     }
 
     /// The relay due now, its account stopped at its usage limit between turns: where it goes on,
-    /// or why it cannot. Used up either way, so a second limit stops it (two accounts used up do
-    /// not hand it back and forth).
-    fn due_relay(&mut self, root: &Path) -> Option<Result<(u8, u32), &'static str>> {
-        let limited = matches!(self.error, Some(AgentError::RateLimited { .. })) && self.state == State::Idle;
-        let (n, turns) = self.relay_target().filter(|_| limited)?;
-        self.meta.relay = Some(Relay::OFF);
-        self.save_meta();
-        Some(self.can_go_over(root, n, turns).map(|()| (n, turns)))
+    /// or why it cannot. `spent`: whether the account it goes to is at its limit too, read before.
+    fn due_relay(&self, root: &Path, spent: bool) -> Option<Result<(u8, u32), &'static str>> {
+        let (n, turns) = self.relay_target().filter(|_| self.limited())?;
+        Some(self.can_go_over(root, n, turns, spent).map(|()| (n, turns)))
+    }
+
+    /// Stopped at its usage limit, between turns.
+    fn limited(&self) -> bool {
+        matches!(self.error, Some(AgentError::RateLimited { .. })) && self.state == State::Idle
     }
 
     /// Whether it can go on with account `n`, handing over its last `turns` turns: the account is
-    /// on this computer (`NO_ACCOUNT`) and they fit (`TOO_LONG`). Asked before anything changes.
-    fn can_go_over(&self, root: &Path, n: u8, turns: u32) -> Result<(), &'static str> {
+    /// on this computer (`NO_ACCOUNT`), not at its limit too (`spent`, `EXHAUSTED`: two used-up
+    /// accounts never hand a session back and forth), and the turns fit (`TOO_LONG`). Asked before
+    /// anything changes.
+    fn can_go_over(&self, root: &Path, n: u8, turns: u32, spent: bool) -> Result<(), &'static str> {
         account_home(root, &self.meta.agent, n)?;
+        if spent {
+            return Err("EXHAUSTED");
+        }
         self.last_turns(turns).map(drop).ok_or("TOO_LONG")
     }
 
@@ -1354,7 +1374,6 @@ impl<H> Inner<H> {
         Status {
             agent: self.meta.agent.clone(),
             account: self.meta.account,
-            relay: self.relay_target().map(|(n, _)| n),
             directory: self.meta.directory.clone(),
             state: self.state,
             error: self.error.clone(),
@@ -1387,6 +1406,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
             loom: sessions.loom.clone(),
             root: sessions.root.clone(),
             places: sessions.places.clone(),
+            reset_of: sessions.reset_of.clone(),
         };
         Self::tied(tab, ties, meta, history)
     }
@@ -1735,11 +1755,11 @@ where
 {
     let Some(places) = lock(&shared.ties.places).clone() else { return false };
     let Some(tabs) = shared.ties.tabs.upgrade() else { return false };
-    let Ok(tab) = places.beside(&shared.tab) else { return false };
+    let Ok(tab) = places.new_tab(&shared.tab) else { return false };
     let (meta, turns) = {
         let mut inner = shared.lock();
         inner.save_meta();
-        let meta = Meta { account: n, relay: Some(Relay::OFF), session: None, epoch: 0, briefed: false, handoff: turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
+        let meta = Meta { account: n, relay: None, session: None, epoch: 0, briefed: false, handoff: turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
         (meta, inner.history.turns.iter().map(|t| (**t).clone()).collect::<Vec<_>>())
     };
     let opening = Opening::Resume(None, meta.settings.clone());
@@ -1954,8 +1974,17 @@ where
         // At its usage limit, on to the account set for it, the conversation handed over: here, or
         // in a new tab beside this one, left as it stopped. A seat goes on here: its group talks to it.
         // A relay that cannot run stops it as with none, its root told why.
+        // Whether the account it would go to is at its limit too: its usage read with no lock held.
+        let target = shared.with(generation, |i| i.relay_target().filter(|_| i.limited()).map(|(n, _)| (i.meta.agent.clone(), n))).flatten();
+        let spent = match target {
+            Some((agent, n)) => {
+                let reset_of = shared.ties.reset_of.clone();
+                tokio::task::spawn_blocking(move || at_limit(&reset_of, &agent, n)).await.unwrap_or(false)
+            }
+            None => false,
+        };
         let due = shared.with(generation, |i| {
-            i.due_relay(&shared.ties.root).map(|due| due.map(|(n, turns)| (n, turns, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside)))
+            i.due_relay(&shared.ties.root, spent).map(|due| due.map(|(n, turns)| (n, turns, i.meta.seat.is_none() && Continuation::chosen() == Continuation::Beside)))
         }).flatten();
         match due {
             Some(Ok((n, turns, true))) if fork(&runtime, &shared, n, turns) => continue,

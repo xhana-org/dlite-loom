@@ -1191,7 +1191,7 @@ impl loom_contract::TabPlaces for Places {
         *given += 1;
         Ok(loom_contract::SeatPlace { tab: format!("t{given}"), folder: self.folder.clone() })
     }
-    fn beside(&self, tab: &str) -> std::result::Result<String, &'static str> {
+    fn new_tab(&self, tab: &str) -> std::result::Result<String, &'static str> {
         Ok(format!("{tab}-next"))
     }
     fn remove(&self, tab: &str) {
@@ -1615,17 +1615,17 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert_eq!(s.relay("g", w1, "codex:1", None), Err(refused("NO_ACCOUNT")));
     assert_eq!(s.relay("g", w1, "claude:1", Some(0)), Err(refused("ARGS")));
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
-    until("shown to the root", || s.peers("g").unwrap().text().lines().any(|l| l.contains(&format!("address: {w1},")) && l.contains(", relay: claude:1,"))).await;
+    assert!(!s.peers("g").unwrap().text().contains("relay"), "a seat is who it is: no relay marked on it");
 
     // At its limit it goes on there with what it was doing: no stop, nothing for the root.
     s.request("g", w1, "limit".into(), vec![]).unwrap();
-    until("on account 1", || s.status("w1").is_some_and(|st| st.account == 1 && st.state == State::Idle && st.error.is_none() && st.relay.is_none())).await;
+    until("on account 1", || s.status("w1").is_some_and(|st| st.account == 1 && st.state == State::Idle && st.error.is_none())).await;
     assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
     let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
     assert!(woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
     assert!(logged(&script, "[xhana notice]").is_empty());
 
-    // Once: its limit there stops it, as one with none set.
+    // On the account it went to, its limit stops it: that is where the relay points.
     s.request("g", w1, "limit".into(), vec![]).unwrap();
     until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
     assert_eq!(s.status("w1").unwrap().account, 1);
@@ -1639,7 +1639,6 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     assert!(woken.contains("\n\nLast 2 of "), "{woken}");
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
     assert_eq!(s.relay("g", w1, "off", None), Ok("off".into()));
-    until("off", || s.status("w1").is_some_and(|st| st.relay.is_none())).await;
 
     // Its account taken away meanwhile: at its limit it stops, and its root hears why.
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
@@ -1672,7 +1671,7 @@ async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
     // conversation and woken to go on.
     until("gone on beside", || s.status("tab-next").is_some_and(|st| st.state == State::Idle && st.error.is_none() && st.metrics.answered_ms.is_some())).await;
     let next = s.status("tab-next").unwrap();
-    assert_eq!((next.account, next.relay), (1, None));
+    assert_eq!(next.account, 1);
     assert!(script.log().iter().any(|l| l == "connect claude @claude-1"));
     let woken = script.log().into_iter().rev().find(|l| l.contains(loom_contract::head::HANDOFF)).unwrap();
     assert!(woken.contains("> [user] limit") && woken.ends_with(&format!("\n\n{WAKE}")), "{woken}");
@@ -1728,4 +1727,24 @@ async fn a_switch_whose_newest_turn_runs_past_the_handoff_lines_is_refused_and_c
     assert_eq!(s.switch_account("tab", 1), Err("TOO_LONG"));
     assert_eq!(s.status("tab").unwrap().account, 0);
     assert_eq!(script.log().iter().filter(|l| l.starts_with("connect")).count(), connects, "no new agent session");
+}
+
+#[tokio::test]
+async fn an_account_at_its_limit_too_is_not_switched_to() {
+    let data = folder("account-spent");
+    let script = script(true);
+    let s = sessions(&script, &data);
+    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    let spent = Arc::new(AtomicBool::new(true));
+    let reads = spent.clone();
+    s.set_reset_lookup(move |key| (key == "claude:1" && reads.load(Ordering::SeqCst)).then_some(i64::MAX));
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    assert_eq!(s.switch_account("tab", 1), Err("EXHAUSTED"));
+    assert_eq!(s.status("tab").unwrap().account, 0);
+    // Once it has room again, it is.
+    spent.store(false, Ordering::SeqCst);
+    s.switch_account("tab", 1).unwrap();
+    until("on account 1", || s.status("tab").is_some_and(|st| st.account == 1 && st.state == State::Idle)).await;
 }

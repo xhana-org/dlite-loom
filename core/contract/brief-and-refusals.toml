@@ -43,3 +43,4 @@ NO_ACCOUNT = "That seat's agent has no such account on this computer. `xhana quo
 RUNNING = "That seat is in the middle of a turn. Switch its account once the turn has finished or been stopped."
 RELAY_OFF = "Relay is turned off on this computer."
 TOO_LONG = "Abnormal session: its newest turn alone runs past the {detail} lines a handoff can carry, so the relay was not run."
+EXHAUSTED = "That account is at its usage limit too, so the relay was not run."

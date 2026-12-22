@@ -456,7 +456,7 @@ pub trait AgentRuntime {
 }
 
 /// Where the tabs `agent_session` opens sit (owner: `workspace`): a new worker tab under a group's
-/// root agent tab, a session's next tab beside it, and taking one away. `agent_session` asks; the
+/// root agent tab, a new agent tab, and taking one away. `agent_session` asks; the
 /// sidebar's layout answers.
 pub trait TabPlaces: Send + Sync {
     type Text;
@@ -464,8 +464,8 @@ pub trait TabPlaces: Send + Sync {
     /// A new worker tab for `role` under `group`, and the folder its workspace works in (None:
     /// it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`).
     fn place(&self, group: &str, role: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
-    /// A new agent tab right after `tab` (and its workers), named after it. `FULL` when it cannot.
-    fn beside(&self, tab: &str) -> Result<Self::Text, &'static str>;
+    /// A new agent tab in the workspace `near` is in, as the sidebar's + adds one. `FULL` when it cannot.
+    fn new_tab(&self, near: &str) -> Result<Self::Text, &'static str>;
     /// Takes worker tab `tab` away.
     fn remove(&self, tab: &str);
 }

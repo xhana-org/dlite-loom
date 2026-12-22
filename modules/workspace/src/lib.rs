@@ -1,7 +1,7 @@
 //! The sidebar's saved layout: workspaces (a working folder each) and the tabs under them.
 //! A tab is an agent session or a plain terminal; its id is the session key, so a tab's session
 //! never mixes with another's. Workers group under an agent tab; a terminal stands alone.
-//! [`Places`] places the tabs agent sessions open: seats as worker tabs, and a session's next tab ([`TabPlaces`]).
+//! [`Places`] places the tabs agent sessions open: seats as worker tabs, and a new agent tab ([`TabPlaces`]).
 
 use loom_contract::{SeatPlace, TabPlaces};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,8 @@ use std::path::PathBuf;
 
 pub const MAX_WORKSPACES: usize = 64;
 pub const MAX_TABS: usize = 16;
+/// What a new agent tab is named after, a number following, as the sidebar's + names it.
+const AGENT_TAB: &str = "에이전트";
 const MAX_NAME: usize = 48;
 const MAX_ID: usize = 64;
 
@@ -94,7 +96,7 @@ impl Layout {
                 collapsed: false,
                 tabs: vec![Tab {
                     id: "t1".into(),
-                    name: "에이전트 1".into(),
+                    name: format!("{AGENT_TAB} 1"),
                     ..Default::default()
                 }],
                 active: Some("t1".into()),
@@ -172,23 +174,15 @@ impl Layout {
         Some(())
     }
 
-    /// Adds agent tab `id` right after tab `after` (and its workers), under the same parent,
-    /// named after it with the first number no tab there has.
-    pub fn add_beside(&mut self, after: &str, id: &str) -> Option<()> {
-        let w = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == after))?;
+    /// Adds agent tab `id` to the workspace tab `near` is in, as the sidebar's + does: last,
+    /// named `에이전트` with the first number no tab there has.
+    pub fn add_agent_tab(&mut self, near: &str, id: &str) -> Option<()> {
+        let w = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == near))?;
         if w.tabs.len() >= MAX_TABS || !plain_id(id) {
             return None;
         }
-        let at = w.tabs.iter().rposition(|t| t.id == after || t.parent.as_deref() == Some(after))? + 1;
-        let next = w.tabs.iter().find(|t| t.id == after)?;
-        let parent = next.parent.clone();
-        // `name 2` beside `name 2` is `name 3`, not `name 2 2`.
-        let stem = match next.name.rsplit_once(' ') {
-            Some((stem, n)) if !stem.is_empty() && n.parse::<u32>().is_ok() => stem.to_owned(),
-            _ => next.name.clone(),
-        };
-        let name = (2..).map(|n| tidy_name(&format!("{stem} {n}"), String::new)).find(|n| !w.tabs.iter().any(|t| &t.name == n))?;
-        w.tabs.insert(at, Tab { kind: TabKind::Agent, parent, folded: false, id: id.to_owned(), name });
+        let name = (1..).map(|n| format!("{AGENT_TAB} {n}")).find(|n| !w.tabs.iter().any(|t| &t.name == n))?;
+        w.tabs.push(Tab { kind: TabKind::Agent, parent: None, folded: false, id: id.to_owned(), name });
         Some(())
     }
 
@@ -245,9 +239,9 @@ where
         Ok(SeatPlace { tab, folder })
     }
 
-    fn beside(&self, tab: &str) -> Result<String, &'static str> {
+    fn new_tab(&self, near: &str) -> Result<String, &'static str> {
         let id = new_id().ok_or("FULL")?;
-        (self.change)(&mut |layout| layout.add_beside(tab, &id).is_some())?;
+        (self.change)(&mut |layout| layout.add_agent_tab(near, &id).is_some())?;
         Ok(id)
     }
 
@@ -433,17 +427,11 @@ mod tests {
         assert_eq!(seats.place("nowhere", "worker"), Err("FULL"));
         seats.remove(&place.tab);
         assert_eq!(named(&place.tab), None);
-        // A session's next tab: right after it and its workers, named after it.
-        let worker = seats.place("t1", "worker").unwrap().tab;
-        let next = seats.beside("t1").unwrap();
-        let ids: Vec<String> = saved.lock().unwrap().workspaces[0].tabs.iter().map(|t| t.id.clone()).collect();
-        let at = |id: &str| ids.iter().position(|t| t == id).unwrap();
-        assert_eq!(at(&next), at(&worker) + 1);
-        // The starter tab is `에이전트 1`: its number gives way to the next free one.
-        assert_eq!(saved.lock().unwrap().workspaces[0].tabs[0].name, "에이전트 1");
+        // A session's new tab: as the + button adds one, last in its workspace.
+        let next = seats.new_tab("t1").unwrap();
+        let tabs: Vec<(String, String)> = saved.lock().unwrap().workspaces[0].tabs.iter().map(|t| (t.id.clone(), t.name.clone())).collect();
+        assert_eq!(tabs.last(), Some(&(next.clone(), "에이전트 2".into())));
         assert_eq!(named(&next), Some(("에이전트 2".into(), None)));
-        let again = seats.beside(&next).unwrap();
-        assert_eq!(named(&again), Some(("에이전트 3".into(), None)), "not `에이전트 2 2`");
-        assert_eq!(seats.beside("nowhere"), Err("FULL"));
+        assert_eq!(seats.new_tab("nowhere"), Err("FULL"));
     }
 }

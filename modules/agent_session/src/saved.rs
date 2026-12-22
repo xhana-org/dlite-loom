@@ -60,10 +60,6 @@ pub(crate) struct Relay {
     pub turns: Option<u32>,
 }
 
-impl Relay {
-    /// No relay: what `off` sets, and what a relay leaves, so a second limit stops it.
-    pub const OFF: Relay = Relay { account: None, turns: None };
-}
 
 fn is_zero(n: &u64) -> bool {
     *n == 0

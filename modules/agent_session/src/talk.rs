@@ -114,8 +114,6 @@ pub struct Peer {
     pub model: Option<String>,
     /// The account its agent signs in with, by key, when it is not the agent's own.
     pub account: Option<String>,
-    /// The account it relays to at its usage limit, by key.
-    pub relay: Option<String>,
     /// The branch checked out where it works.
     pub branch: Option<String>,
     /// How it is doing; an idle one says for how long (`idle 6 min`, `idle 60+ min`), which tells
@@ -271,7 +269,6 @@ where
                     role: f.seat.role,
                     model: status.as_deref().and_then(model_of),
                     account: status.as_deref().filter(|s| s.account > 0).map(|s| crate::account_key(&s.agent, s.account)),
-                    relay: status.as_deref().and_then(|s| Some(crate::account_key(&s.agent, s.relay?))),
                     branch: status.as_deref().zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
                     state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
                     queued: status.as_ref().map_or(0, |s| s.queued.len()),
@@ -421,8 +418,7 @@ where
 
     /// `xhana relay`: has the seat at `address` go on with the account `account` (its key: `claude`,
     /// `claude:1`) when its own stops at its usage limit, a new agent session there that gets its
-    /// last `turns` turns (the settings' `agents.relayTurns` when not given). At once when it is stopped there now, else once it is,
-    /// one time. `off`: it stops at its limit. The group's root only, and only while relay is on
+    /// last `turns` turns (the settings' `agents.relayTurns` when not given). At once when it is stopped there now, else whenever it is. `off`: it stops at its limit. The group's root only, and only while relay is on
     /// here (`RELAY_OFF`). Answers the account's key, `at its limit` after it when it waits for one.
     pub fn relay(&self, from: &str, address: &str, account: &str, turns: Option<u64>) -> Result<String> {
         if !loom_policy::store().relay() {
@@ -625,8 +621,8 @@ impl Peer {
     /// One line, each field named, the ones it has not said left out.
     fn line(&self) -> String {
         let given = |key: &str, value: &Option<String>| value.as_ref().map(|v| format!(", {key}: {v}")).unwrap_or_default();
-        format!("- address: {}, role: {}{}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("model", &self.model),
-            given("account", &self.account), given("relay", &self.relay), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
+        format!("- address: {}, role: {}{}{}{}, state: {}, queued: {}{}", self.address, self.role, given("model", &self.model),
+            given("account", &self.account), given("branch", &self.branch), self.state, self.queued, given("context", &self.context))
     }
 }
 
@@ -637,7 +633,7 @@ fn peers_note(roster: &Roster) -> Option<String> {
 
 #[test]
 fn peers_and_the_idle_note_list_each_peer_the_same_way() {
-    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, relay: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
+    let peer = Peer { address: "pear".into(), role: "worker".into(), model: Some("claude/opus/high".into()), account: None, branch: None, state: "idle 3 min".into(), queued: 0, context: Some("40%".into()) };
     let roster = Roster { address: "apple".into(), role: "orchestrator".into(), peers: vec![peer] };
     let line = "- address: pear, role: worker, model: claude/opus/high, state: idle 3 min, queued: 0, context: 40%";
     assert_eq!(roster.text(), format!("address: apple\nrole: orchestrator\npeers:\n{line}"));

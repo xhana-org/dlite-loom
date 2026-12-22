@@ -162,8 +162,6 @@ pub struct Status {
     pub agent: String,
     /// The account its agent signs in with: 0 for the agent's own.
     pub account: u8,
-    /// The account it relays to, once, when its own stops at its usage limit.
-    pub relay: Option<u8>,
     pub directory: PathBuf,
     pub state: State,
     pub error: Option<AgentError<String>>,
