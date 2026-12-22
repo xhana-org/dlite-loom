@@ -1,5 +1,6 @@
 import { createEffect, createSignal } from "solid-js";
-import { addAccount, addAgent, allowXhana, forgetChoice, loadRegistry, removeAccount, removeAgent, modelKeys, onRegistryChanged, refreshAgentOptions, tryModel, type AgentInfo, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { addAccount, addAgent, allowXhana, forgetChoice, loadRegistry, removeAccount, removeAgent, modelKeys, onRegistryChanged, refreshAgentOptions, tryModel, type ConfigOption, type ModelKey, type Registry } from "../../services/agents";
+import { accountKey, accountName } from "../accounts";
 import { changeSetting, setting } from "./settings";
 import { runInNewTerminal } from "./terminalRun";
 
@@ -56,8 +57,11 @@ export async function installAgent(agent: string, command: string) {
   }
 }
 
-/** When the app last installed or updated `agent`, in Unix milliseconds; undefined when it has not. */
-export const updatedAt = (agent: string) => Number(setting("agents.updated")?.[agent]) || undefined;
+/** Every account of every agent, as the user reads and picks one: `value` its key, `label` its name (`Claude:1`). */
+export const accounts = () => (registry()?.agents ?? []).flatMap(agent =>
+  agent.accounts.map(n => ({ value: accountKey(agent.key, n), label: accountName(agent.name, n), n, agent })));
+/** The account `key` by its name; one no longer there by its key. */
+export const accountLabel = (key: string) => accounts().find(a => a.value === key)?.label ?? key;
 
 /** On the user's yes: lets `xhana` run without the agent asking, through the agent's own rules file. */
 export async function allowXhanaFor(agent: string) {
@@ -69,7 +73,7 @@ export async function allowXhanaFor(agent: string) {
 export async function addAccountFor(agent: string) {
   const account = await addAccount(agent);
   await refreshRegistry();
-  return account.key;
+  return account;
 }
 
 /** Removes an account and its sign-in. Rejects with `IN_USE` while a session is on it. */
@@ -98,14 +102,9 @@ export async function askModel(agent: string, model: string) {
   return on;
 }
 
-/** Whether the model picker shows a key, as the user has it on this computer, else `usual`. */
-const shown = (key: string, usual: boolean) => {
-  const word = setting("agents.shown")?.[key];
-  return word ? word === "on" : usual;
-};
-export const agentShown = (agent: AgentInfo) => shown(agent.key, agent.shown);
-export const modelShown = (agent: string, model: string) => shown(`${agent}/${model}`, true);
-/** Shows or hides an agent (its key) or a model (`agent/model`) in the model picker. */
+/** Whether the model picker shows a model. */
+export const modelShown = (agent: string, model: string) => setting("agents.shown")?.[`${agent}/${model}`] !== "off";
+/** Turns an agent (its key) or a model (`agent/model`) on or off on this computer. */
 export const show = (key: string, on: boolean) => changeSetting("agents.shown", { [key]: on ? "on" : "off" });
 
 /** Stops offering a value the user typed in for an agent's option. */

@@ -32,7 +32,7 @@ pub use store::{
 
 use entry::History;
 use loom_contract::{
-    Account, Agent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
+    Account, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, TabPlaces, SessionFact, StopReason, TurnEnd,
     BRIEF, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
 };
@@ -166,27 +166,18 @@ fn runtime_of(agent: &str) -> Runtime {
     loom_policy::store().runtime(agent)
 }
 
-/// The account `n` of `agent` by its key: the agent's own key for 0, `<agent>:<n>` otherwise.
-fn account_key(agent: &str, n: u8) -> String {
-    Agent::from_key(agent).map_or_else(|| agent.to_owned(), |agent| Account { agent, n }.to_string())
-}
-
 /// The folder account `n` of `agent` signs in from: None for the agent's own; `NO_ACCOUNT` when
 /// this computer has no such account.
 fn account_home(root: &Path, agent: &str, n: u8) -> Result<Option<PathBuf>, &'static str> {
-    if n == 0 {
-        return Ok(None);
-    }
-    let agent = Agent::from_key(agent).ok_or("NO_ACCOUNT")?;
-    let home = AppData(root.to_path_buf()).account_home(Account { agent, n }).ok_or("NO_ACCOUNT")?;
-    if home.is_dir() { Ok(Some(home)) } else { Err("NO_ACCOUNT") }
+    let home = AppData(root.to_path_buf()).account_home(Account { agent, n });
+    if home.as_ref().is_none_or(|home| home.is_dir()) { Ok(home) } else { Err("NO_ACCOUNT") }
 }
 
 /// Whether account `n` of `agent` is at its usage limit now, as its usage reads (it may read it
 /// afresh, so never under a session's lock). False when nothing says so.
 fn at_limit(reset_of: &ResetCell, agent: &str, n: u8) -> bool {
     let lookup = lock(reset_of).clone();
-    lookup.is_some_and(|reset_of| reset_of(&account_key(agent, n)).is_some())
+    lookup.is_some_and(|reset_of| reset_of(&Account { agent, n }.to_string()).is_some())
 }
 
 /// What fills a refusal's `{detail}` that this module gives: the handoff's line limit.
@@ -222,10 +213,10 @@ pub(crate) fn model_settings(model: String, effort: Option<String>) -> Vec<Setti
 /// and effort picked to run on there as the rest of a model key of that account's agent
 /// (`codex:1/gpt-5/high`). The account and the picked model's settings; None when the first part
 /// is no account key.
-pub(crate) fn read_target(word: &str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(Account, Option<Vec<Setting>>)> {
+pub(crate) fn read_target<'a>(word: &'a str, options: &BTreeMap<String, Vec<OptionInfo>>) -> Option<(Account<&'a str>, Option<Vec<Setting>>)> {
     let (account, rest) = word.trim().split_once('/').map_or((word.trim(), None), |(a, r)| (a, Some(r)));
     let account = Account::from_key(account)?;
-    let picked = rest.and_then(|rest| split_rest(account.agent.key(), rest, options)).map(|(m, e)| model_settings(m, e));
+    let picked = rest.and_then(|rest| split_rest(account.agent, rest, options)).map(|(m, e)| model_settings(m, e));
     Some((account, picked))
 }
 
@@ -448,6 +439,9 @@ pub struct Sessions<R: AgentRuntime> {
     reset_of: ResetCell,
 }
 
+/// An agent the app can start ([`Sessions::providers`]).
+pub type Provider = loom_contract::Provider<String, Vec<u8>>;
+
 type ResetOf = Arc<dyn Fn(&str) -> Option<i64> + Send + Sync>;
 type ResetCell = Arc<Mutex<Option<ResetOf>>>;
 
@@ -528,21 +522,17 @@ where
         &self.runtime
     }
 
-    /// Where `agent`'s adapter runs, as the settings say.
-    pub fn runtime_of(&self, agent: &str) -> Runtime {
-        runtime_of(agent)
-    }
-
-    /// The agents whose adapters can start where each runs, by key.
-    pub fn installed(&self) -> Vec<String> {
-        let mut agents = Vec::new();
-        self.runtime.installed(runtime_of, |key| agents.push(key.to_owned()));
-        agents
-    }
-
-    /// Whether the model picker shows `agent`: as the user has it, else as its adapter does.
-    pub fn shown(&self, agent: &str) -> bool {
-        loom_policy::store().shown(agent).unwrap_or_else(|| self.runtime.shown(agent))
+    /// Every agent the app can start, as this computer has it now, the runtime's first ones first:
+    /// the one list of agents and their accounts, which every reader takes from.
+    pub fn providers(&self) -> Vec<Provider> {
+        let store = loom_policy::store();
+        let kept = AppData(self.root.clone()).accounts();
+        self.runtime.providers(runtime_of).map(|p: Provider| Provider {
+            on: store.on(&p.key).unwrap_or(p.on),
+            updated: store.updated(&p.key),
+            accounts: std::iter::once(0).chain(kept.iter().filter(|a| p.login.is_some() && a.agent == p.key).map(|a| a.n)).collect(),
+            ..p
+        }).collect()
     }
 
     /// The runtimes this computer can start agents in, in the contract's order.
@@ -550,13 +540,13 @@ where
         Runtime::ALL.into_iter().filter(|r| self.runtime.offers(*r)).collect()
     }
 
-    /// Calls `changed` each time the settings move an agent to another runtime (which agents count as
-    /// installed changes with it) or show or hide one.
+    /// Calls `changed` each time the settings change what [`Sessions::providers`] says of an agent:
+    /// where it runs (and so whether it is installed), whether it is on, when it was updated.
     pub fn watch_agents(&self, changed: impl Fn() + Send + Sync + 'static) {
         let seen = Mutex::new(None);
         loom_policy::store().subscribe(move |_| {
             let values = loom_policy::store().view().values;
-            let now = [loom_policy::AGENTS_RUNTIME, loom_policy::AGENTS_SHOWN].map(|key| values.get(key).cloned());
+            let now = [loom_policy::AGENTS_RUNTIME, loom_policy::AGENTS_SHOWN, loom_policy::AGENTS_UPDATED].map(|key| values.get(key).cloned());
             let before = lock(&seen).replace(now.clone());
             if before.is_some_and(|before| before != now) {
                 changed();
@@ -655,12 +645,11 @@ where
         Ok(on)
     }
 
-    /// Probes every installed agent the model picker shows, concurrently, to refresh their cached
-    /// options; true when any changed.
+    /// Probes every installed agent that is on, concurrently, to refresh their cached options; true
+    /// when any changed.
     pub async fn probe_installed(&self, directory: &Path) -> bool {
-        let agents: Vec<_> = self.installed().into_iter().filter(|key| self.shown(key)).collect();
-        let tasks: Vec<_> = agents.iter().map(|key| {
-            self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), key.clone(), directory.to_path_buf()))
+        let tasks: Vec<_> = self.providers().into_iter().filter(|p| p.installed && p.on).map(|p| {
+            self.rt.spawn(probe_one(self.runtime.clone(), self.cache.clone(), p.key, directory.to_path_buf()))
         }).collect();
         let mut updated = false;
         for task in tasks {
@@ -1003,7 +992,7 @@ where
         }
         let shared = self.get(tab).ok_or("NO_SESSION")?;
         let target = relay.target.as_deref().and_then(|word| read_target(word, &BTreeMap::new())).map(|(a, _)| a);
-        let spent = target.is_some_and(|a| at_limit(&self.reset_of, a.agent.key(), a.n));
+        let spent = target.is_some_and(|a| at_limit(&self.reset_of, a.agent, a.n));
         let mut inner = shared.lock();
         if inner.closed {
             return Err("NO_SESSION");
@@ -1024,8 +1013,8 @@ where
 
     /// One more account of `agent`, when its adapter can be pointed at one: a folder of its own
     /// to sign in to. `NO_ACCOUNT` for an agent with its own sign-in only.
-    pub fn add_account(&self, agent: &str) -> Result<Account, &'static str> {
-        let agent = Agent::from_key(agent).filter(|a| self.runtime.takes_accounts(a.key())).ok_or("NO_ACCOUNT")?;
+    pub fn add_account<'a>(&self, agent: &'a str) -> Result<Account<&'a str>, &'static str> {
+        self.providers().iter().find(|p| p.key == agent && p.login.is_some()).ok_or("NO_ACCOUNT")?;
         AppData(self.root.clone()).add_account(agent).ok_or("WRITE")
     }
 
@@ -1034,7 +1023,7 @@ where
     /// one a session is on, open or saved (`IN_USE`).
     pub fn remove_account(&self, key: &str) -> Result<(), &'static str> {
         let account = Account::from_key(key).filter(|a| a.n > 0).ok_or("NO_ACCOUNT")?;
-        let agent = account.agent.key();
+        let agent = account.agent;
         if loom_policy::store().account(agent) == account.n {
             return Err("DEFAULT");
         }
@@ -1049,7 +1038,7 @@ where
     /// computer.
     pub fn account_env(&self, key: &str) -> Option<Vec<(String, String)>> {
         let account = Account::from_key(key)?;
-        let agent = account.agent.key();
+        let agent = account.agent;
         let mut env = Vec::new();
         let Some(home) = account_home(&self.root, agent, account.n).ok()? else { return Some(env) };
         self.runtime.account_env(agent, runtime_of(agent), &home, |name, value| env.push((name.to_owned(), value.to_owned())))
@@ -1319,7 +1308,7 @@ impl<H> Inner<H> {
         }?;
         let options = ties.cache.all();
         let (account, picked) = read_target(&word, &options)?;
-        let agent = account.agent.key();
+        let agent = account.agent;
         if agent == self.meta.agent && account.n == self.meta.account {
             return None;
         }

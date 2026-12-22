@@ -3,7 +3,7 @@
 //! shell (the app types it in a terminal tab when the user asks).
 
 use crate::rules::{self, CommandRules};
-use loom_contract::{Agent, Runtime};
+use loom_contract::Runtime;
 use std::path::{Path, PathBuf};
 
 /// An agent: its key, its product name, the command line that starts its ACP adapter, the
@@ -22,8 +22,10 @@ pub struct Adapter {
     /// folder it keeps its sign-in in, and the command line that signs in there. None: it has its
     /// own sign-in only.
     pub accounts: Option<&'static Accounts>,
-    /// Whether the model picker shows it before the user turns it on or off.
-    pub shown: bool,
+    /// Whether it is on before the user turns it on or off.
+    pub on: bool,
+    /// Whether its usage can be read: over ACP, or from what its CLI keeps (`agent_quota`).
+    pub quota: bool,
 }
 
 /// How an agent takes more than one account.
@@ -37,16 +39,8 @@ pub struct Accounts {
 
 /// Claude Code keeps everything of a sign-in under its account folder. Signing in is a command of its
 /// own: `claude` alone opens on a sign-in that has run out without asking for a new one.
-const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: folder_of(Agent::Claude), login: &["claude", "auth", "login"] };
-const CODEX_ACCOUNTS: Accounts = Accounts { folder: folder_of(Agent::Codex), login: &["codex", "login"] };
-
-/// The account folder variable of an agent that has one ([`Agent::account_folder`]).
-const fn folder_of(agent: Agent) -> &'static str {
-    match agent.account_folder() {
-        Some(var) => var,
-        None => panic!("an agent with one sign-in has no account folder"),
-    }
-}
+const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: "CLAUDE_CONFIG_DIR", login: &["claude", "auth", "login"] };
+const CODEX_ACCOUNTS: Accounts = Accounts { folder: "CODEX_HOME", login: &["codex", "login"] };
 
 impl Adapter {
     /// The command line this computer starts: the adapter's, wrapped as `runtime` starts it.
@@ -66,7 +60,7 @@ impl Adapter {
     }
 }
 
-/// The agents the app knows. Shown from the start: Antigravity, which speaks ACP itself, and Claude
+/// The agents the app knows. On from the start, their usage read: Antigravity, which speaks ACP itself, and Claude
 /// Code and Codex through their official adapters from npm. The rest speak ACP themselves and wait
 /// to be turned on: their models come as session options, which is where the model picker reads them.
 ///
@@ -83,16 +77,17 @@ pub fn builtin() -> Vec<Adapter> {
         updates: true,
         rules: None,
         accounts: None,
-        shown: false,
+        on: false,
+        quota: false,
     };
-    let first = |agent: Agent, command: &[&str], install: &'static str| Adapter { shown: true, ..adapter(agent.key(), agent.name(), command, install) };
+    let first = |key: &str, name: &str, command: &[&str], install: &'static str| Adapter { on: true, quota: true, ..adapter(key, name, command, install) };
     vec![
         // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It
         // keeps one sign-in for the whole computer, in the system key store. It updates itself; its
         // line leaves an installed one alone.
-        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, ..first(Agent::Antigravity, &["agy", "acp"], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
-        Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first(Agent::Claude, &["claude-agent-acp"], "npm install -g --allow-scripts=@anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp @anthropic-ai/claude-code") },
-        Adapter { accounts: Some(&CODEX_ACCOUNTS), ..first(Agent::Codex, &["codex-acp"], "npm install -g @agentclientprotocol/codex-acp @openai/codex") },
+        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, ..first("antigravity", "Antigravity", &["agy", "acp"], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
+        Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first("claude", "Claude", &["claude-agent-acp"], "npm install -g --allow-scripts=@anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp @anthropic-ai/claude-code") },
+        Adapter { accounts: Some(&CODEX_ACCOUNTS), ..first("codex", "Codex", &["codex-acp"], "npm install -g @agentclientprotocol/codex-acp @openai/codex") },
         // https://opencode.ai/docs/cli/acp/
         adapter("opencode", "OpenCode", &["opencode", "acp"], "npm install -g --allow-scripts=@opencode/cli @opencode/cli"),
         // https://docs.grok.com/build/cli/headless-scripting#acp

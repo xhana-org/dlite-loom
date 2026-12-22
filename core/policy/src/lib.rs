@@ -6,7 +6,7 @@
 //! (`SPECS` and a place in `GROUPS`, `ui/shared/settingsCatalog.ts`). A per-agent setting
 //! ([`Kind::PerAgent`]) is not in `Settings`: modules ask the store for it by agent.
 
-use loom_contract::{Agent, AppearanceSettings, Runtime, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
+use loom_contract::{AppearanceSettings, Runtime, ChatSettings, LinkSettings, NotificationSettings, Settings, TerminalSettings, UsageSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
@@ -159,7 +159,7 @@ pub const KEYS: &[Key] = &[
     Key { key: USAGE_ACTIVE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 60, default: 2 } },
     Key { key: USAGE_IDLE_POLL_MINUTES, kind: Kind::Count { min: 2, max: 240, default: 20 } },
     // Antigravity opens in `default`, which asks before every edit outside its trusted folders.
-    Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { choices: &[], default: &[(Agent::Antigravity.key(), "auto")] } },
+    Key { key: AGENTS_PERMISSION_MODE, kind: Kind::PerAgent { choices: &[], default: &[("antigravity", "auto")] } },
     Key { key: AGENTS_RUNTIME, kind: Kind::PerAgent { choices: Runtime::KEYS, default: &[] } },
     Key { key: AGENTS_XHANA_RULE, kind: Kind::PerAgent { choices: &["declined"], default: &[] } },
     Key { key: AGENTS_ACCOUNT, kind: Kind::PerAgent { choices: &[], default: &[] } },
@@ -408,32 +408,36 @@ impl Store {
         self.state.lock().unwrap().settings
     }
 
+    /// The word the per-agent setting `key` holds for `agent`; None when it holds none or an empty one.
+    fn word(&self, key: &str, agent: &str) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        let words = resolve(find(key).unwrap(), &state.document);
+        words.get(agent).and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty()).map(str::to_owned)
+    }
+
     /// The mode `agent`'s sessions open in ([`AGENTS_PERMISSION_MODE`]); None: the agent's own.
     pub fn permission_mode(&self, agent: &str) -> Option<String> {
-        let state = self.state.lock().unwrap();
-        let modes = resolve(find(AGENTS_PERMISSION_MODE).unwrap(), &state.document);
-        modes.get(agent).and_then(Value::as_str).filter(|w| !w.is_empty()).map(str::to_owned)
+        self.word(AGENTS_PERMISSION_MODE, agent)
     }
 
     /// Where `agent`'s adapter runs ([`AGENTS_RUNTIME`]).
     pub fn runtime(&self, agent: &str) -> Runtime {
-        let state = self.state.lock().unwrap();
-        let runtimes = resolve(find(AGENTS_RUNTIME).unwrap(), &state.document);
-        runtimes.get(agent).and_then(Value::as_str).and_then(Runtime::from_key).unwrap_or_default()
+        self.word(AGENTS_RUNTIME, agent).and_then(|w| Runtime::from_key(&w)).unwrap_or_default()
     }
 
     /// The account number `agent`'s new sessions sign in with: the settings' `agents.account`.
     pub fn account(&self, agent: &str) -> u8 {
-        let state = self.state.lock().unwrap();
-        let accounts = resolve(find(AGENTS_ACCOUNT).unwrap(), &state.document);
-        accounts.get(agent).and_then(Value::as_str).and_then(|n| n.parse().ok()).unwrap_or(0)
+        self.word(AGENTS_ACCOUNT, agent).and_then(|n| n.parse().ok()).unwrap_or(0)
     }
 
-    /// Whether the user shows or hides agent `key` in the model picker ([`AGENTS_SHOWN`]); None: neither.
-    pub fn shown(&self, key: &str) -> Option<bool> {
-        let state = self.state.lock().unwrap();
-        let shown = resolve(find(AGENTS_SHOWN).unwrap(), &state.document);
-        shown.get(key).and_then(Value::as_str).filter(|w| !w.is_empty()).map(|w| w == "on")
+    /// Whether the user has `agent` on or off ([`AGENTS_SHOWN`]); None: neither.
+    pub fn on(&self, agent: &str) -> Option<bool> {
+        self.word(AGENTS_SHOWN, agent).map(|w| w == "on")
+    }
+
+    /// When the app last ran `agent`'s install line to its end ([`AGENTS_UPDATED`]), in Unix milliseconds.
+    pub fn updated(&self, agent: &str) -> Option<i64> {
+        self.word(AGENTS_UPDATED, agent).and_then(|at| at.parse().ok())
     }
 
     /// Whether relay is on here ([`AGENTS_RELAY`]).
@@ -445,9 +449,7 @@ impl Store {
     /// Where `agent`'s new sessions relay to at their usage limit: the settings'
     /// `agents.relayTarget`, as written. None when it names none.
     pub fn relay_target(&self, agent: &str) -> Option<String> {
-        let state = self.state.lock().unwrap();
-        let targets = resolve(find(AGENTS_RELAY_TARGET).unwrap(), &state.document);
-        targets.get(agent).and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty()).map(str::to_owned)
+        self.word(AGENTS_RELAY_TARGET, agent)
     }
 
     /// How many last turns a handed-over conversation gets ([`AGENTS_RELAY_TURNS`]).

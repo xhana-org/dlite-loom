@@ -20,11 +20,11 @@ const [failure, setFailure] = createSignal<string | null>(null);
 /** The first installed agent whose rules file lacks the rule, not declined and not asked this run. */
 function waiting(): AgentInfo | undefined {
   const declined = setting(KEY) ?? {};
-  return registry()?.agents.find(a => a.xhana_rule && !a.xhana_rule.present && declined[a.key] !== "declined" && !asked.has(a.key));
+  return registry()?.agents.find(a => registry()?.rules[a.key]?.present === false && declined[a.key] !== "declined" && !asked.has(a.key));
 }
 
 function offer(agent: AgentInfo) {
-  const rule = agent.xhana_rule!;
+  const rule = registry()!.rules[agent.key]!;
   asked.add(agent.key);
   setFailure(() => null);
   const close = () => closeDialog(ID);

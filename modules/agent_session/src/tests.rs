@@ -106,19 +106,17 @@ impl AgentRuntime for Fake {
         key != "unknown"
     }
 
-    fn shown(&self, key: &str) -> bool {
-        key != "extra"
+    fn providers<N: Default>(&self, runtime: impl Fn(&str) -> loom_contract::Runtime) -> impl Iterator<Item = loom_contract::Provider<String, N>> {
+        ["claude", "codex", "extra"].into_iter().map(move |key| loom_contract::Provider {
+            key: key.into(), name: key.into(), custom: false, install: None, updates: false, updated: None, on: key != "extra",
+            runtime: runtime(key), installed: true, login: (key == "claude").then(|| "login".into()), quota: key != "extra", accounts: N::default(),
+        })
     }
-
-    fn installed<F: FnMut(&str)>(&self, _: impl Fn(&str) -> loom_contract::Runtime, _: F) {}
     fn offers(&self, runtime: loom_contract::Runtime) -> bool {
         runtime == loom_contract::Runtime::Native
     }
-    fn takes_accounts(&self, key: &str) -> bool {
-        key == "claude"
-    }
     fn account_env<F: FnMut(&str, &str)>(&self, key: &str, _: loom_contract::Runtime, home: &Path, mut each: F) -> bool {
-        let takes = self.takes_accounts(key);
+        let takes = key == "claude";
         if takes {
             each("ACCOUNT_HOME", &home.display().to_string());
         }
@@ -1508,7 +1506,7 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     assert_eq!(s.status("tab").unwrap().account, 0);
     // An account this computer does not have is refused, and nothing changes.
     assert_eq!(s.switch_account("tab", 1), Err("NO_ACCOUNT"));
-    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    AppData(data.clone()).add_account("claude").unwrap();
     s.switch_account("tab", 1).unwrap();
     until("on account 1", || state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
     // Its agent signs in from the account's folder, in a new session on the settings it had.
@@ -1549,7 +1547,7 @@ async fn a_switched_account_goes_on_in_a_new_agent_session_there_with_the_conver
     assert_eq!(s.status("tab").unwrap().account, 1);
     // An account removed meanwhile is not swapped for the agent's own.
     s.close_all();
-    AppData(data.clone()).remove_account(Account { agent: Agent::Claude, n: 1 }).unwrap();
+    AppData(data.clone()).remove_account(Account { agent: "claude", n: 1 }).unwrap();
     let s = sessions(&script, &data);
     assert!(s.restore("tab"));
     until("ended", || state(&s) == State::Ended).await;
@@ -1593,7 +1591,7 @@ async fn a_session_stopped_at_its_limit_goes_on_from_there_on_the_switched_accou
     let data = folder("account-limit");
     let script = script(true);
     let s = sessions(&script, &data);
-    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    AppData(data.clone()).add_account("claude").unwrap();
     s.start("tab", "claude", None, vec![], None).unwrap();
     for (i, text) in ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"].into_iter().enumerate() {
         s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
@@ -1610,12 +1608,32 @@ async fn a_session_stopped_at_its_limit_goes_on_from_there_on_the_switched_accou
     until("answered there", || s.status("tab").unwrap().error.is_none() && state(&s) == State::Idle && s.status("tab").unwrap().account == 1).await;
 }
 
+/// Changes the settings every test here shares, each its own keys.
+fn settings(changes: serde_json::Value) {
+    let changes = changes.as_object().unwrap().clone();
+    loom_policy::store().edit(changes, |_| Ok::<_, &str>(())).unwrap();
+}
+
+#[tokio::test]
+async fn every_list_of_agents_and_accounts_is_the_one_the_settings_and_folders_make() {
+    let data = folder("providers");
+    let s = sessions(&script(true), &data);
+    let read = || s.providers().into_iter().map(|p| (p.key, p.on, p.updated, p.accounts)).collect::<Vec<_>>();
+    assert_eq!(read(), [("claude".into(), true, None, vec![0]), ("codex".into(), true, None, vec![0]), ("extra".into(), false, None, vec![0])]);
+    // Read afresh: what the user turns on or updates and the accounts they keep show at once. An
+    // agent that takes no account has none, whatever folder there is.
+    settings(serde_json::json!({ "agents.shown": { "extra": "on", "claude/opus": "off" }, "agents.updated": { "extra": "1797964757427" } }));
+    AppData(data.clone()).add_account("claude").unwrap();
+    AppData(data.clone()).add_account("codex").unwrap();
+    assert_eq!(read(), [("claude".into(), true, None, vec![0, 1]), ("codex".into(), true, None, vec![0]), ("extra".into(), true, Some(1797964757427), vec![0])]);
+}
+
 #[tokio::test]
 async fn an_account_a_saved_session_is_on_is_not_removed_and_an_unanswered_handoff_is_sent_again() {
     let data = folder("account-saved");
     let script = script(true);
     let s = sessions(&script, &data);
-    let account = AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    let account = AppData(data.clone()).add_account("claude").unwrap();
     s.start("tab", "claude", None, vec![], None).unwrap();
     s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
@@ -1650,12 +1668,14 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     // Off here, as it starts: no relay, and nothing about it to read.
     assert_eq!(s.relay("g", w1, "claude:1", None), Err(refused("RELAY_OFF")));
     // The only test that turns it on: the others never set a relay.
-    loom_policy::store().load(Ok(serde_json::json!({ "agents": { "relay": true } })));
+    settings(serde_json::json!({ "agents.relay": true }));
     // The root sets it, and only the root; for an account of the seat's agent this computer has.
     assert_eq!(s.relay("w2", w1, "claude:1", None), Err(refused("ROOT_ONLY")));
     assert_eq!(s.relay("g", w1, "claude:1", None), Err(refused("NO_ACCOUNT")));
-    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    AppData(data.clone()).add_account("claude").unwrap();
     assert_eq!(s.relay("g", w1, "codex:1", None), Err(refused("NO_ACCOUNT")));
+    // An agent's own account has no folder to look for, so the name itself is looked up.
+    assert_eq!(s.relay("g", w1, "unknown", None), Err(refused("NO_ACCOUNT")));
     assert_eq!(s.relay("g", w1, "claude:1", Some(0)), Err(refused("ARGS")));
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
     assert!(!s.peers("g").unwrap().text().contains("relay"), "a seat is who it is: no relay marked on it");
@@ -1690,7 +1710,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
 
     // Its account taken away meanwhile: at its limit it stops, and its root hears why.
     assert_eq!(s.relay("g", w1, "claude:1", None), Ok("claude:1 at its limit".into()));
-    AppData(data.clone()).remove_account(Account { agent: Agent::Claude, n: 1 }).unwrap();
+    AppData(data.clone()).remove_account(Account { agent: "claude", n: 1 }).unwrap();
     let before = logged(&script, "[xhana notice]").len();
     s.request("g", w1, "limit".into(), vec![]).unwrap();
     until("notice", || logged(&script, "[xhana notice]").len() > before).await;
@@ -1730,7 +1750,7 @@ async fn a_session_going_on_in_a_new_tab_leaves_its_own_as_it_stopped() {
     let script = script(true);
     let s = sessions(&script, &data);
     s.set_places(Places::default());
-    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    AppData(data.clone()).add_account("claude").unwrap();
     s.start("tab", "claude", None, vec![Setting { option: "model".into(), value: OptionValue::Choice("smart".into()) }], None).unwrap();
     s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
@@ -1791,7 +1811,7 @@ async fn a_switch_whose_newest_turn_runs_past_the_handoff_lines_is_refused_and_c
     let data = folder("account-too-long");
     let script = script(true);
     let s = sessions(&script, &data);
-    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    AppData(data.clone()).add_account("claude").unwrap();
     s.start("tab", "claude", None, vec![], None).unwrap();
     s.prompt("tab", Prompt { text: vec!["line"; HANDOFF_LINES + 1].join("\n"), files: vec![], origin: Origin::User }).unwrap();
     idle_with(&s, 1).await;
@@ -1806,7 +1826,7 @@ async fn an_account_at_its_limit_too_is_not_switched_to() {
     let data = folder("account-spent");
     let script = script(true);
     let s = sessions(&script, &data);
-    AppData(data.clone()).add_account(Agent::Claude).unwrap();
+    AppData(data.clone()).add_account("claude").unwrap();
     let spent = Arc::new(AtomicBool::new(true));
     let reads = spent.clone();
     s.set_reset_lookup(move |key| (key == "claude:1" && reads.load(Ordering::SeqCst)).then_some(i64::MAX));

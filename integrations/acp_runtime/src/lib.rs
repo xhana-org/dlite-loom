@@ -23,8 +23,8 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
 use loom_contract::{
-    Agent as ContractAgent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
-    ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, Runtime, TurnEnd, XHANA_BIN, XHANA_HOST, XHANA_SESSION,
+    AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
+    ConfigValue, PermissionChoice, PromptBlock, Provider, QuotaError, QuotaWindow, Runtime, TurnEnd, XHANA_BIN, XHANA_HOST, XHANA_SESSION,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -86,22 +86,26 @@ impl AcpRuntime {
     }
 
     /// True if this agent was probed and did not advertise ACP `quota`.
-    pub fn quota_unsupported(&self, agent: ContractAgent) -> bool {
-        lock(&self.quota_supported).get(agent.key()) == Some(&false)
+    pub fn quota_unsupported(&self, agent: &str) -> bool {
+        lock(&self.quota_supported).get(agent) == Some(&false)
     }
 
     /// Reads an agent's quota over ACP (`quota/status`). Returns `Ok(None)` when the adapter is
-    /// not installed or does not advertise the ACP `quota` capability so callers can fall back.
+    /// not installed or does not advertise the ACP `quota` capability so callers can fall back, and
+    /// at once for an agent whose usage cannot be read (the table's `quota`).
     /// `home`: the folder of the account to read, None for the agent's own.
-    pub async fn fetch_quota(&self, agent: ContractAgent, runtime: Runtime, home: Option<&Path>) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
-        let link = link_key(agent.key(), home);
+    pub async fn fetch_quota(&self, agent: &str, runtime: Runtime, home: Option<&Path>) -> Result<Option<Vec<QuotaWindow<String>>>, QuotaError> {
+        if !lock(&self.adapters).iter().any(|a| a.key == agent && a.quota) {
+            return Ok(None);
+        }
+        let link = link_key(agent, home);
         let key = link.as_str();
         // 1. Prefer an existing live connection for this agent that supports `quota/status`.
         let existing = lock(&self.quota_links).get(key).cloned();
         if let Some(cx) = existing {
             match tokio::time::timeout(Duration::from_secs(10), cx.send_request(QuotaStatusRequest::new()).block_task()).await {
                 Ok(Ok(resp)) => {
-                    lock(&self.quota_supported).insert(agent.key().to_owned(), true);
+                    lock(&self.quota_supported).insert(agent.to_owned(), true);
                     let windows = quota::windows_from_pools(&resp.pools);
                     if !windows.is_empty() {
                         lock(&self.pushed_quota).insert(key.to_owned(), windows.clone());
@@ -132,13 +136,13 @@ impl AcpRuntime {
             return Ok(None);
         }
         // 3. Otherwise open a short-lived ACP connection and query `quota/status`.
-        let Ok(transport) = self.agent_as(agent.key(), runtime, None, home) else {
+        let Ok(transport) = self.agent_as(agent, runtime, None, home) else {
             return Ok(None);
         };
         let result = tokio::time::timeout(Duration::from_secs(12), fetch_quota_over(key, transport)).await;
         match result {
             Ok(Ok(Some(windows))) if !windows.is_empty() => {
-                lock(&self.quota_supported).insert(agent.key().to_owned(), true);
+                lock(&self.quota_supported).insert(agent.to_owned(), true);
                 Ok(Some(windows))
             }
             Ok(Ok(Some(_))) => {
@@ -146,11 +150,11 @@ impl AcpRuntime {
                 // live session exists. Mark short-lived probing unsupported so we fall back cleanly
                 // without respawning on every poll; live sessions still use `quota_links` above.
                 eprintln!("[quota] acp({key}) short-lived quota/status returned empty pools; falling back");
-                lock(&self.quota_supported).insert(agent.key().to_owned(), false);
+                lock(&self.quota_supported).insert(agent.to_owned(), false);
                 Ok(None)
             }
             Ok(Ok(None)) => {
-                lock(&self.quota_supported).insert(agent.key().to_owned(), false);
+                lock(&self.quota_supported).insert(agent.to_owned(), false);
                 Ok(None)
             }
             Ok(Err(e)) => Err(e),
@@ -266,16 +270,24 @@ impl AgentRuntime for AcpRuntime {
         lock(&self.adapters).iter().any(|a| a.key == key)
     }
 
-    fn shown(&self, key: &str) -> bool {
-        lock(&self.adapters).iter().any(|a| a.key == key && a.shown)
-    }
-
-    fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, mut each: F) {
-        lock(&self.adapters).iter().filter(|a| a.installed(runtime(&a.key))).for_each(|a| each(&a.key));
-    }
-
-    fn takes_accounts(&self, key: &str) -> bool {
-        lock(&self.adapters).iter().any(|a| a.key == key && a.accounts.is_some())
+    fn providers<N: Default>(&self, runtime: impl Fn(&str) -> Runtime) -> impl Iterator<Item = Provider<String, N>> {
+        self.adapters().into_iter().map(move |a| {
+            let runtime = runtime(&a.key);
+            Provider {
+                custom: a.install.is_none(),
+                install: a.install,
+                updates: a.updates,
+                updated: None,
+                on: a.on,
+                runtime,
+                installed: a.installed(runtime),
+                login: a.login(runtime).map(|line| line.join(" ")),
+                quota: a.quota,
+                accounts: N::default(),
+                key: a.key,
+                name: a.name,
+            }
+        })
     }
 
     fn account_env<F: FnMut(&str, &str)>(&self, key: &str, runtime: Runtime, home: &Path, mut each: F) -> bool {

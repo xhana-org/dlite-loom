@@ -1,7 +1,7 @@
 //! Reads each agent's remaining subscription quota from what its own CLI keeps on this machine.
 //! Tokens are only read, never refreshed: the CLI that wrote them owns them.
 
-use loom_contract::{Agent, QuotaError, QuotaWindow};
+use loom_contract::{QuotaError, QuotaWindow};
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,18 +17,15 @@ pub struct AgentQuota;
 impl AgentQuota {
     /// Reads this computer's own files: an adapter in another runtime keeps its sign-in elsewhere.
     /// `home`: the folder of the account to read, None for the agent's own (where its CLI keeps it).
-    pub fn fetch(&self, agent: Agent, home: Option<&Path>) -> Result<Vec<Window>, QuotaError> {
-        // One sign-in for the whole computer: no account but its own.
-        if home.is_some() && agent.account_folder().is_none() {
-            return Err(SignedOut);
-        }
+    pub fn fetch(&self, agent: &str, home: Option<&Path>) -> Result<Vec<Window>, QuotaError> {
         let windows = match agent {
-            Agent::Claude => claude(home)?,
-            Agent::Codex => codex(home)?,
-            Agent::Antigravity => antigravity()?,
+            "claude" => claude(home)?,
+            "codex" => codex(home)?,
+            "antigravity" => antigravity()?,
+            _ => return Err(Failed),
         };
         if windows.is_empty() {
-            eprintln!("[quota] fallback({}) returned empty windows", agent.key());
+            eprintln!("[quota] fallback({agent}) returned empty windows");
             Err(Failed)
         } else {
             Ok(windows)
@@ -36,14 +33,14 @@ impl AgentQuota {
     }
 
     /// Each `agy /usage` refreshes the quota on Google's side, so Antigravity waits to be asked.
-    pub fn on_request(&self, agent: Agent) -> bool {
-        matches!(agent, Agent::Antigravity)
+    pub fn on_request(&self, agent: &str) -> bool {
+        agent == "antigravity"
     }
 }
 
 /// `~/.claude/.credentials.json` token → Claude's OAuth usage endpoint (undocumented).
 fn claude(home: Option<&Path>) -> Result<Vec<Window>, QuotaError> {
-    let creds = read_json(&config_dir(home, Agent::Claude, ".claude")?.join(".credentials.json"))?;
+    let creds = read_json(&config_dir(home, "CLAUDE_CONFIG_DIR", ".claude")?.join(".credentials.json"))?;
     let oauth = &creds["claudeAiOauth"];
     let token = oauth["accessToken"].as_str().ok_or(SignedOut)?;
     if oauth["expiresAt"].as_i64().is_some_and(|ms| ms <= now() * 1000) {
@@ -74,7 +71,7 @@ fn claude_windows(usage: &Value) -> Vec<Window> {
 /// Newest Codex session log with rate limits; the usage endpoint (undocumented) only when the
 /// log's windows have all reset since.
 fn codex(home: Option<&Path>) -> Result<Vec<Window>, QuotaError> {
-    let root = config_dir(home, Agent::Codex, ".codex")?;
+    let root = config_dir(home, "CODEX_HOME", ".codex")?;
     let logged = codex_log(&root.join("sessions")).unwrap_or_default();
     if logged.iter().any(|w| w.resets_at.is_some_and(|at| at > now())) {
         return Ok(logged);
@@ -251,10 +248,10 @@ fn window(label: String, scope: Option<String>, used_pct: &Value, resets_at: Opt
     Some(Window { label, scope, used_pct: used_pct.as_f64()? as f32, resets_at: resets_at.filter(|&at| at > 0) })
 }
 
-/// An account's folder; for the agent's own, where its CLI looks: its account folder variable, else
+/// An account's folder; for the agent's own, where its CLI looks: the folder variable `var`, else
 /// `default` under home.
-fn config_dir(home: Option<&Path>, agent: Agent, default: &str) -> Result<PathBuf, QuotaError> {
-    home.map(Path::to_path_buf).or_else(|| agent.account_folder().and_then(std::env::var_os).map(PathBuf::from))
+fn config_dir(home: Option<&Path>, var: &str, default: &str) -> Result<PathBuf, QuotaError> {
+    home.map(Path::to_path_buf).or_else(|| std::env::var_os(var).map(PathBuf::from))
         .or_else(|| std::env::home_dir().map(|home| home.join(default)))
         .ok_or(SignedOut)
 }

@@ -27,10 +27,6 @@ pub struct Window {
 pub struct Report {
     /// The account's key: the agent's for its own, `<agent>:<n>` for another.
     pub account: String,
-    pub agent: &'static str,
-    pub name: &'static str,
-    /// The account's number: 0 for the agent's own.
-    pub n: u8,
     pub manual: bool,
     pub fetched_at: Option<i64>,
     pub windows: Vec<Window>,
@@ -48,7 +44,7 @@ struct Slot {
 pub struct Meter<S> {
     source: S,
     /// Each account's slot, locked on its own while it is read.
-    slots: Mutex<BTreeMap<Account, Arc<Mutex<Slot>>>>,
+    slots: Mutex<BTreeMap<Account<String>, Arc<Mutex<Slot>>>>,
 }
 
 impl<S: Default> Default for Meter<S> {
@@ -67,17 +63,17 @@ impl<S: QuotaSource> Meter<S> {
     }
 
     /// The source's accounts in its order, each with its slot; a gone account's slot is dropped.
-    fn each(&self) -> Vec<(Account, Arc<Mutex<Slot>>)> {
-        let accounts: Vec<Account> = self.source.accounts().into_iter().collect();
+    fn each(&self) -> Vec<(Account<String>, Arc<Mutex<Slot>>)> {
+        let accounts: Vec<Account<String>> = self.source.accounts().into_iter().map(|a| Account { agent: a.agent.as_ref().to_owned(), n: a.n }).collect();
         let mut slots = lock(&self.slots);
         slots.retain(|account, _| accounts.contains(account));
-        accounts.into_iter().map(|account| (account, slots.entry(account).or_default().clone())).collect()
+        accounts.into_iter().map(|account| (account.clone(), slots.entry(account).or_default().clone())).collect()
     }
 
     /// One account's slot, when the source has that account.
-    fn one(&self, key: &str) -> Option<(Account, Arc<Mutex<Slot>>)> {
+    fn one(&self, key: &str) -> Option<(Account<String>, Arc<Mutex<Slot>>)> {
         let account = Account::from_key(key)?;
-        self.each().into_iter().find(|(a, _)| *a == account)
+        self.each().into_iter().find(|(a, _)| a.agent == account.agent && a.n == account.n)
     }
 
     /// Every account's last answer, reading again each polled account whose answer is older than
@@ -91,11 +87,11 @@ impl<S: QuotaSource> Meter<S> {
         let max_age = Duration::from_secs(mins * 60).saturating_sub(POLL_JITTER);
         self.each().into_iter().map(|(account, slot)| {
             let mut slot = lock(&slot);
-            let manual = self.source.on_request(account.agent);
+            let manual = self.source.on_request(&account.agent);
             if usage.auto_poll && !manual && slot.at.is_none_or(|at| at.elapsed() >= max_age) {
-                self.read(account, &mut slot);
+                self.read(&account, &mut slot);
             }
-            report(account, manual, &slot, now())
+            report(&account, manual, &slot, now())
         }).collect()
     }
 
@@ -107,11 +103,11 @@ impl<S: QuotaSource> Meter<S> {
         let now = now();
         self.each().into_iter().filter_map(|(account, slot)| {
             let mut slot = lock(&slot);
-            let manual = self.source.on_request(account.agent);
+            let manual = self.source.on_request(&account.agent);
             if !manual && slot.at.is_none_or(|at| at.elapsed() >= POLL) {
-                self.read(account, &mut slot);
+                self.read(&account, &mut slot);
             }
-            slot.result.is_some().then(|| report(account, manual, &slot, now).line(now))
+            slot.result.is_some().then(|| report(&account, manual, &slot, now).line(now))
         }).collect::<Vec<_>>().join("\n")
     }
 
@@ -119,8 +115,8 @@ impl<S: QuotaSource> Meter<S> {
     pub fn refresh_all(&self) -> Vec<Report> {
         self.each().into_iter().map(|(account, slot)| {
             let mut slot = lock(&slot);
-            self.read(account, &mut slot);
-            report(account, self.source.on_request(account.agent), &slot, now())
+            self.read(&account, &mut slot);
+            report(&account, self.source.on_request(&account.agent), &slot, now())
         }).collect()
     }
 
@@ -128,8 +124,8 @@ impl<S: QuotaSource> Meter<S> {
     pub fn refresh(&self, key: &str) -> Option<Report> {
         let (account, slot) = self.one(key)?;
         let mut slot = lock(&slot);
-        self.read(account, &mut slot);
-        Some(report(account, self.source.on_request(account.agent), &slot, now()))
+        self.read(&account, &mut slot);
+        Some(report(&account, self.source.on_request(&account.agent), &slot, now()))
     }
 
     /// When the account `key` can work again, read now: the latest reset of its windows that are
@@ -143,8 +139,8 @@ impl<S: QuotaSource> Meter<S> {
             .max()
     }
 
-    fn read(&self, account: Account, slot: &mut Slot) {
-        let windows = self.source.fetch(account, loom_policy::store().runtime(account.agent.key())).map(|windows| windows.into_iter().map(|w| Window {
+    fn read(&self, account: &Account<String>, slot: &mut Slot) {
+        let windows = self.source.fetch(Account { agent: &account.agent, n: account.n }, loom_policy::store().runtime(&account.agent)).map(|windows| windows.into_iter().map(|w| Window {
             label: w.label.as_ref().to_owned(),
             scope: w.scope.as_ref().map(|scope| scope.as_ref().to_owned()),
             used_pct: w.used_pct,
@@ -155,14 +151,13 @@ impl<S: QuotaSource> Meter<S> {
     }
 }
 
-fn report(account: Account, manual: bool, slot: &Slot, now: i64) -> Report {
-    let agent = account.agent;
+fn report(account: &Account<String>, manual: bool, slot: &Slot, now: i64) -> Report {
     let (windows, error) = match &slot.result {
         Some(Ok(windows)) => (summarize(windows.iter().map(|w| current(w, now)).collect()), None),
         Some(Err(error)) => (Vec::new(), Some(error_key(*error))),
         None => (Vec::new(), None),
     };
-    Report { account: account.to_string(), agent: agent.key(), name: agent.name(), n: account.n, manual, fetched_at: slot.fetched_at, windows, error }
+    Report { account: account.to_string(), manual, fetched_at: slot.fetched_at, windows, error }
 }
 
 impl Report {
@@ -233,40 +228,39 @@ fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_contract::{Agent, QuotaWindow};
+    use loom_contract::QuotaWindow;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Each agent's own account, and with `more` a second Claude one.
-    fn accounts(more: bool) -> Vec<Account> {
-        let second = more.then_some(Account { agent: Agent::Claude, n: 1 });
-        Agent::ALL.into_iter().map(Account::own).chain(second).collect()
+    fn accounts(more: bool) -> Vec<Account<&'static str>> {
+        ["claude", "codex", "antigravity"].map(|agent| Account { agent, n: 0 }).into_iter().chain(more.then_some(Account { agent: "claude", n: 1 })).collect()
     }
 
     #[derive(Default)]
     struct Fake(AtomicUsize, std::sync::atomic::AtomicBool);
 
     impl QuotaSource for Fake {
-        fn on_request(&self, agent: Agent) -> bool {
-            agent == Agent::Antigravity
+        fn on_request(&self, agent: &str) -> bool {
+            agent == "antigravity"
         }
         type Label = &'static str;
         type Windows = Vec<QuotaWindow<&'static str>>;
-        type Accounts = Vec<Account>;
-        fn accounts(&self) -> Vec<Account> {
+        type Accounts = Vec<Account<&'static str>>;
+        fn accounts(&self) -> Vec<Account<&'static str>> {
             accounts(self.1.load(Ordering::SeqCst))
         }
-        fn fetch(&self, account: Account, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
+        fn fetch(&self, account: Account<&str>, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
             self.0.fetch_add(1, Ordering::SeqCst);
             if account.n == 1 {
                 return Ok(vec![QuotaWindow { label: "five_hour", scope: None, used_pct: 10.0, resets_at: None }]);
             }
             match account.agent {
-                Agent::Claude => Ok(vec![
+                "claude" => Ok(vec![
                     QuotaWindow { label: "five_hour", scope: None, used_pct: 40.0, resets_at: Some(i64::MAX) },
                     QuotaWindow { label: "seven_day", scope: None, used_pct: 90.0, resets_at: Some(1) },
                 ]),
-                Agent::Codex => Err(QuotaError::Expired),
-                Agent::Antigravity => Ok(vec![
+                "codex" => Err(QuotaError::Expired),
+                _ => Ok(vec![
                     QuotaWindow { label: "five_hour", scope: Some("Gemini"), used_pct: 5.0, resets_at: None },
                     QuotaWindow { label: "seven_day", scope: Some("Gemini"), used_pct: 30.0, resets_at: None },
                     QuotaWindow { label: "five_hour", scope: Some("Claude"), used_pct: 50.0, resets_at: None },
@@ -333,8 +327,8 @@ mod tests {
     fn refresh_all_reads_every_agent() {
         let meter = Meter::<Fake>::default();
         let reports = meter.refresh_all();
-        assert_eq!(reports.len(), Agent::ALL.len());
-        assert_eq!(meter.source.0.load(Ordering::SeqCst), Agent::ALL.len());
+        assert_eq!(reports.len(), 3);
+        assert_eq!(meter.source.0.load(Ordering::SeqCst), 3);
         assert_eq!(reports[2].windows.len(), 4);
     }
 
@@ -344,8 +338,8 @@ mod tests {
         meter.source.1.store(true, Ordering::SeqCst);
         let reports = meter.refresh_all();
         let second = reports.iter().find(|r| r.account == "claude:1").unwrap();
-        assert_eq!((second.agent, second.n, second.windows[0].used_pct), ("claude", 1, 10.0));
-        assert_eq!(reports.iter().find(|r| r.account == "claude").unwrap().n, 0);
+        assert_eq!(second.windows[0].used_pct, 10.0);
+        assert_eq!(reports.iter().find(|r| r.account == "claude").unwrap().windows[0].used_pct, 40.0);
         assert!(meter.for_agents().lines().any(|l| l.starts_with("claude:1: five_hour 10%")));
         assert_eq!(meter.refresh("claude:1").unwrap().account, "claude:1");
         // An account the source no longer has is gone from the reports, and cannot be read by key.
@@ -382,27 +376,27 @@ mod tests {
         impl QuotaSource for Spent {
             type Label = &'static str;
             type Windows = Vec<QuotaWindow<&'static str>>;
-            type Accounts = Vec<Account>;
-            fn accounts(&self) -> Vec<Account> {
+            type Accounts = Vec<Account<&'static str>>;
+            fn accounts(&self) -> Vec<Account<&'static str>> {
                 accounts(false)
             }
-            fn fetch(&self, account: Account, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
+            fn fetch(&self, account: Account<&str>, _: loom_contract::Runtime) -> Result<Self::Windows, QuotaError> {
                 let at = self.0;
                 Ok(match account.agent {
-                    Agent::Codex => vec![
+                    "codex" => vec![
                         QuotaWindow { label: "five_hour", scope: None, used_pct: 100.0, resets_at: Some(at + 600) },
                         QuotaWindow { label: "seven_day", scope: None, used_pct: 100.0, resets_at: Some(at + 7200) },
                         QuotaWindow { label: "other", scope: None, used_pct: 40.0, resets_at: Some(at + 99_999) },
                     ],
                     // Used up, but the reset is past or unknown: not held.
-                    Agent::Claude => vec![
+                    "claude" => vec![
                         QuotaWindow { label: "five_hour", scope: None, used_pct: 100.0, resets_at: Some(1) },
                         QuotaWindow { label: "seven_day", scope: None, used_pct: 100.0, resets_at: None },
                     ],
-                    Agent::Antigravity => vec![QuotaWindow { label: "five_hour", scope: None, used_pct: 80.0, resets_at: Some(at + 60) }],
+                    _ => vec![QuotaWindow { label: "five_hour", scope: None, used_pct: 80.0, resets_at: Some(at + 60) }],
                 })
             }
-            fn on_request(&self, _: Agent) -> bool {
+            fn on_request(&self, _: &str) -> bool {
                 false
             }
         }

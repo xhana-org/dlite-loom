@@ -4,7 +4,7 @@ import type { SettingRule } from "../../../services/settings";
 import { GROUPS, SPECS, type GroupId, type SettingKey, type SettingValues, type Spec } from "../../settingsCatalog.ts";
 import type { DialogIcon, DialogItem, DialogSection } from "../dialog";
 import { SCOPES } from "./remote.ts";
-import { accountName, relayName } from "../../accounts.ts";
+import { accountKey, relayName } from "../../accounts.ts";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 설정 ──────────────────────────────────────────────────────────────────────
@@ -205,9 +205,11 @@ function agentModeItems(ctx: SettingsDialogContext): DialogItem[] {
   });
 }
 
-/** 계정을 여럿 둘 수 있는 에이전트마다 자기 계정 말고 더 둔 계정들(키·번호). 동작은 계정 키로. */
+/** 계정을 여럿 둘 수 있는 에이전트마다 그 계정 번호들(자기 계정 0이 맨 앞). 동작은 계정 키로. */
 export interface AgentAccounts {
-  agents: readonly { key: string; name: string; accounts: readonly { key: string; n: number }[] }[];
+  agents: readonly { key: string; name: string; accounts: readonly number[] }[];
+  /** 계정 키를 보이는 이름으로. */
+  label: (account: string) => string;
   /** 그 에이전트의 계정을 하나 더 만들고 새 터미널에서 로그인한다. */
   add: (agent: string) => void;
   /** 그 계정(에이전트 자기 계정도)으로 새 터미널에서 다시 로그인한다. */
@@ -231,11 +233,11 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
   const picked = ctx.values[ACCOUNT] ?? {};
   const relayTo = ctx.values[RELAY_TARGET] ?? {};
   // 넘어갈 곳은 어느 에이전트의 계정이든 된다: 계정이 모두 합쳐 둘 이상일 때만 고를 게 있다.
-  const targets = ctx.accounts.agents.reduce((sum, a) => sum + 1 + a.accounts.length, 0);
+  const targets = ctx.accounts.agents.reduce((sum, a) => sum + a.accounts.length, 0);
   return ctx.accounts.agents.flatMap((agent): DialogItem[] => {
-    const name = (n: number) => accountName(agent.name, n);
+    const name = (n: number) => ctx.accounts.label(accountKey(agent.key, n));
     const value = picked[agent.key] || "0";
-    const options = [{ value: "0", label: name(0), hint: "에이전트가 원래 로그인한 계정" }, ...agent.accounts.map((a) => ({ value: String(a.n), label: name(a.n), hint: undefined }))];
+    const options = agent.accounts.map((n) => ({ value: String(n), label: name(n), hint: n ? undefined : "에이전트가 원래 로그인한 계정" }));
     // 지금 값이 목록에 없으면(지워진 계정) 그대로 보인다.
     if (!options.some((o) => o.value === value)) options.push({ value, label: name(Number(value)), hint: undefined });
     const select: DialogItem = {
@@ -252,7 +254,7 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
       ? [{
           kind: "button",
           id: `${RELAY_TARGET}.${agent.key}`,
-          label: `${agent.name} 릴레이 · ${relayName(relayTo[agent.key] ?? "", ctx.accounts.agents) ?? "끔"}`,
+          label: `${agent.name} 릴레이 · ${relayName(relayTo[agent.key] ?? "", ctx.accounts.label) ?? "끔"}`,
           title: "새 세션의 계정이 사용량 한도에 걸리면 고른 계정의 새 세션으로 넘어가 마지막 대화를 받아 이어 가요. 다른 프로바이더면 고른 모델, 안 골랐으면 역할 모델 노드의 그 프로바이더 첫 모델로.",
           run: () => ctx.accounts.pickRelay(agent.key),
         }]
@@ -264,37 +266,37 @@ function accountItems(ctx: SettingsDialogContext): DialogItem[] {
       run: () => ctx.accounts.add(agent.key),
       title: "계정을 하나 더 만들고, 새 터미널에서 그 계정으로 로그인해요.",
     };
-    const login = (key: string, n: number): DialogItem => ({
+    const login = (key: string): DialogItem => ({
       kind: "button",
       id: `account-login:${key}`,
-      label: `${name(n)} 로그인`,
+      label: `${ctx.accounts.label(key)} 로그인`,
       run: () => ctx.accounts.login(key),
       title: "새 터미널에서 이 계정으로 다시 로그인해요.",
     });
-    const each = agent.accounts.flatMap((a): DialogItem[] => [
-      login(a.key, a.n),
-      ...(ctx.accounts.arming === a.key
+    const each = agent.accounts.filter(Boolean).map((n) => accountKey(agent.key, n)).flatMap((key): DialogItem[] => [
+      login(key),
+      ...(ctx.accounts.arming === key
         ? [
             {
               kind: "note" as const,
-              id: `account-warn:${a.key}`,
+              id: `account-warn:${key}`,
               tone: "danger" as const,
-              text: `${name(a.n)}의 로그인과, 이 계정으로 ${agent.name}가 남긴 대화 기록이 지워져요. 되돌릴 수 없어요.`,
+              text: `${ctx.accounts.label(key)}의 로그인과, 이 계정으로 ${agent.name}가 남긴 대화 기록이 지워져요. 되돌릴 수 없어요.`,
             },
-            { kind: "button" as const, id: `account-remove:${a.key}`, label: `${name(a.n)} 삭제 확정`, run: () => ctx.accounts.remove(a.key) },
-            { kind: "button" as const, id: `account-keep:${a.key}`, label: "취소", run: () => ctx.accounts.arm(null) },
+            { kind: "button" as const, id: `account-remove:${key}`, label: `${ctx.accounts.label(key)} 삭제 확정`, run: () => ctx.accounts.remove(key) },
+            { kind: "button" as const, id: `account-keep:${key}`, label: "취소", run: () => ctx.accounts.arm(null) },
           ]
         : [
             {
               kind: "button" as const,
-              id: `account-arm:${a.key}`,
-              label: `${name(a.n)} 삭제`,
-              run: () => ctx.accounts.arm(a.key),
+              id: `account-arm:${key}`,
+              label: `${ctx.accounts.label(key)} 삭제`,
+              run: () => ctx.accounts.arm(key),
               title: "이 계정과 거기 둔 로그인·대화 기록을 지워요. 이 계정을 쓰는 세션이 있거나 새 세션의 계정이면 지울 수 없어요.",
             },
           ]),
     ]);
-    return [select, ...limit, login(agent.key, 0), ...each, add];
+    return [select, ...limit, login(agent.key), ...each, add];
   });
 }
 
@@ -436,7 +438,7 @@ export const SETTINGS_DIALOG_SPECS: DialogSpecs<
     accounts: (ctx) => {
       const lead = accountItems(ctx);
       const section = groupSection("accounts", ctx, lead);
-      return ctx.accounts.agents.some((a) => a.accounts.length > 0) ? section : { ...section, items: lead };
+      return ctx.accounts.agents.some((a) => a.accounts.length > 1) ? section : { ...section, items: lead };
     },
     mobile: (ctx) =>
       ctx.app

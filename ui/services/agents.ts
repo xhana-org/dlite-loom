@@ -97,21 +97,18 @@ export type Reading = {
   history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Turn|null; status:Status|null;
 };
 
-/** An agent the app starts. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
- * `install`: the line that installs it, null for a typed-in one; `updates`: whether the same line brings an installed one up to date.
- * `custom`: typed in by the user (an ACP adapter's command line). `shown`: whether the model picker shows it.
- * `accounts`: its accounts besides its own, null when it
- * can have only its own; `login`: what signs in to one, typed in a terminal pointed at it. */
-export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; updates:boolean; custom:boolean; shown:boolean; xhana_rule:XhanaRule|null;
-  accounts:Account[]|null; login:string|null };
-/** One of an agent's accounts besides its own: its key (`claude:1`) and number. */
-export type Account = { key:string; n:number };
+/** An agent the app starts, as the host has it now. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
+ * `install`: the line that installs it, null for a typed-in one; `updates`: whether the same line brings an installed one up to date;
+ * `updated`: when the app last ran it, in Unix milliseconds. `custom`: typed in by the user (an ACP adapter's command line). `on`: whether the user has it on.
+ * `accounts`: its accounts by number, its own (0) first; `login`: what signs in to one, typed in a terminal pointed at it, null when it can have only its own. */
+export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; updates:boolean; updated:number|null; custom:boolean; on:boolean;
+  accounts:number[]; login:string|null };
 /** The agent's own rules file (on the desktop), whether it already lets `xhana` run without asking, and the rule
- * the app adds there on the user's yes. Null: the app adds none for this agent here. */
+ * the app adds there on the user's yes. */
 export type XhanaRule = { present:boolean; file:string; rule:string };
-/** The agents the app starts (`installed` where each runs), each one's settings as its last session reported them,
- * and the runtimes this computer can start agents in. */
-export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; runtimes:string[] };
+/** The agents the app starts, each one's settings as its last session reported them, the rules file of each that
+ * keeps one, and the runtimes this computer can start agents in. */
+export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; rules:Record<string, XhanaRule>; runtimes:string[] };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
@@ -133,8 +130,8 @@ export const removeAgent = (agent:string) => call<Registry>("agent_remove",{agen
 /** Asks `agent` for a model by its ID as typed. Resolves to the model it says it is on, offered from then on;
  * rejects with the agent's refusal (an `AgentProblem`), and nothing is kept. */
 export const tryModel = (agent:string, model:string) => call<string>("agent_try_model",{agent,model});
-/** One more account of `agent`, a folder of its own still to sign in to. */
-export const addAccount = (agent:string) => call<Account>("account_add",{agent});
+/** One more account of `agent`, a folder of its own still to sign in to. Resolves to its key. */
+export const addAccount = (agent:string) => call<string>("account_add",{agent});
 /** Removes an account and the sign-in kept for it. Refused with `IN_USE` while a session is on it. */
 export const removeAccount = (account:string) => call<Registry>("account_remove",{account});
 /** The tab's session goes on with account `account` of its agent (0: its own), once its running turn ends. */

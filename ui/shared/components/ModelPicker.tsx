@@ -9,7 +9,7 @@ import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { can } from "../../services/host";
 import { ProviderIcon } from "./ProviderIcon";
 import { ago } from "../ago";
-import { addProvider, agentShown, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, updatedAt, type Picked } from "../state/agentRegistry";
+import { addProvider, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
 import { register } from "../interactions/shortcuts";
 import { responsive } from "../tokens/responsive";
@@ -118,7 +118,7 @@ export function ModelPicker(props:{
   const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>pickedOf(read().get(key))??[]));
   /** The providers here: all of them in settings mode, else those shown and those in use. */
   const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider
-    :settings()||agentShown(a)||[props.picked.agent,...marked().map(p=>p.agent)].includes(a.key)));
+    :settings()||a.on||[props.picked.agent,...marked().map(p=>p.agent)].includes(a.key)));
   /** The provider's models: all of them in settings mode, else those shown and those picked or marked, listed or not. */
   const families=createMemo(():Choice[]=>{
     const all=modelOption()?.choices??[];
@@ -303,7 +303,7 @@ export function ModelPicker(props:{
   function show(){
     opening++;
     setOpenedAt(()=>Date.now());
-    const provider=props.provider??(props.picked.agent||props.agents.find(agentShown)?.key);
+    const provider=props.provider??(props.picked.agent||props.agents.find(a=>a.on)?.key);
     setProvider(()=>provider);
     setFamily(()=>props.picked.model||undefined);
     // A fixed provider's row, where it is installed, is in settings only.
@@ -378,7 +378,7 @@ export function ModelPicker(props:{
                   <span class={css.name}>{agent().name}</span>
                   <Show when={!settings()&&agent().installed}><ChevronRight class={css.chevron}/></Show>
                 </button>
-                <Show when={settings()&&agent().installed&&agent().updates&&updatedAt(agent().key)}>{at=>
+                <Show when={settings()&&agent().installed&&agent().updates&&agent().updated}>{at=>
                   <span class={css.memo}>{ago(at(),openedAt())}</span>}
                 </Show>
                 <Show when={!agent().installed||settings()&&agent().updates}>
@@ -390,7 +390,7 @@ export function ModelPicker(props:{
                     <button class={css.icon} type="button" aria-label={agent().name+" 삭제"} disabled={disabled()}
                       onClick={()=>void run(async()=>{const gone=agent().key;await removeProvider(gone);if(provider()===gone)setProvider(()=>undefined)})}><X aria-hidden="true"/></button>
                   </Show>
-                  <Shown name={agent().name} on={agentShown(agent())} disabled={disabled()} set={on=>void showAgent(agent(),on)}/>
+                  <Shown name={agent().name} on={agent().on} disabled={disabled()} set={on=>void showAgent(agent(),on)}/>
                 </Show>
               </li>}
             </For>
