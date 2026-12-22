@@ -1,17 +1,7 @@
 import { createContext, createEffect, createMemo, createSignal, onSettled, useContext } from "solid-js";
-import { agentActivities, agentIdentities, chatRoles, onAgentChanged, onAgentIdentityChanged, type Activity, type ChatRole, type OptionValue, type SessionIdentity } from "../../services/agents";
+import { agentActivities, agentIdentities, chatRoles, onAgentChanged, onAgentIdentityChanged, type Activity, type ChatRole, type SessionIdentity } from "../../services/agents";
 import { watchRecord, watchStatus } from "../../services/host";
 import { agentLabel, STANDALONE } from "./agentLabels";
-
-const LAST_PICK_KEY = "loom.lastAgentPick";
-type SavedPick = { agent?: string; role?: string; picks?: Record<string, Record<string, OptionValue>> };
-function readLastPick(): SavedPick {
-  try {
-    return JSON.parse(localStorage.getItem(LAST_PICK_KEY) || "{}") ?? {};
-  } catch {
-    return {};
-  }
-}
 
 export const AgentTabs = createContext<ReturnType<typeof createAgentTabs>>();
 export const useAgentTabs = () => useContext(AgentTabs);
@@ -19,10 +9,6 @@ export const useAgentTabs = () => useContext(AgentTabs);
 /** Tab identity is independent of the conversation reader and survives switching screens. Every agent tab's
  * activity goes to `activity`, opened or not, as its session publishes and when the tab is first seen. */
 export function createAgentTabs(preset: () => string, activity: (tab: string, now: Activity) => void) {
-  const saved = readLastPick();
-  let lastAgent = typeof saved.agent === "string" ? saved.agent : "";
-  let lastRole = typeof saved.role === "string" ? saved.role : STANDALONE;
-  const picks = new Map(Object.entries(saved.picks ?? {}));
   const [drafts, setDrafts] = createSignal(new Map<string, { role: string; agent?: string }>());
   const [identities, setIdentities] = createSignal(new Map<string, SessionIdentity>());
   const [catalog, setCatalog] = createSignal(new Map<string, ChatRole[]>());
@@ -81,7 +67,7 @@ export function createAgentTabs(preset: () => string, activity: (tab: string, no
     for (const id of pending) if (!tabs.has(id)) pending.delete(id);
     known = new Map([...known].filter(([id]) => tabs.has(id)));
     setIdentities(() => known);
-    setDrafts(old => new Map(ids.map(id => [id, old.get(id) ?? { role: lastRole }])));
+    setDrafts(old => new Map(ids.map(id => [id, old.get(id) ?? { role: STANDALONE }])));
     void read(added);
   }
 
@@ -112,7 +98,7 @@ export function createAgentTabs(preset: () => string, activity: (tab: string, no
 
   const roles = () => catalog().get(preset()) ?? [];
   function role(id: string) {
-    const key = drafts().get(id)?.role ?? lastRole;
+    const key = drafts().get(id)?.role ?? STANDALONE;
     const rows = catalog().get(preset());
     return rows && !rows.some(row => row.key === key) ? STANDALONE : key;
   }
@@ -136,16 +122,5 @@ export function createAgentTabs(preset: () => string, activity: (tab: string, no
     }),
     provider: (id: string) => identities().get(id)?.agent ?? drafts().get(id)?.agent,
     title: (id: string) => identities().get(id)?.title,
-    lastAgent: () => lastAgent,
-    lastPicks: () => ({ ...picks.get(lastAgent) }),
-    started(id: string, agent: string, key: string, options: Record<string, OptionValue>) {
-      lastAgent = agent;
-      lastRole = key;
-      picks.set(agent, options);
-      try {
-        localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ agent, role: key, picks: Object.fromEntries(picks) }));
-      } catch {}
-      void read([id]);
-    },
   };
 }

@@ -98,8 +98,6 @@ export function useAgentChat(options: AgentChatOptions) {
   // The start panel's picks.
   const [starting, setStarting] = createSignal(false);
   const tabs = useAgentTabs();
-  const defaultAgent = tabs.lastAgent();
-  const agentKey = () => tabs.provider(options.tab()) ?? defaultAgent;
   const role = () => tabs.role(options.tab());
   const roles = tabs.roles;
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
@@ -112,7 +110,7 @@ export function useAgentChat(options: AgentChatOptions) {
   let draftCounter = 0;
 
   const agents = () => registry()?.agents ?? [];
-  const agent = createMemo(() => agents().find(a => a.key === agentKey()) ?? agents().find(a => a.shown && a.installed) ?? agents()[0],
+  const agent = createMemo(() => agents().find(a => a.key === tabs.provider(options.tab())) ?? agents().find(a => a.shown && a.installed) ?? agents()[0],
     { name: "useAgentChat.agent" });
   /** The settings the picked agent offered last, to choose from before it starts. */
   const startOptions = () => registry()?.options[agent()?.key ?? ""] ?? [];
@@ -199,11 +197,9 @@ export function useAgentChat(options: AgentChatOptions) {
     setStarting(() => true);
     clearAgentNotice();
     try {
-      const chosen = picks();
-      const settings = Object.entries(chosen).map(([option, value]) => ({ option, value }));
+      const settings = Object.entries(picks()).map(([option, value]) => ({ option, value }));
       const seat = role() === STANDALONE ? null : { preset: options.presetKey(), role: role(), group: options.group() };
       await startAgent(options.tab(), picked.key, options.directory(), settings, seat);
-      tabs.started(options.tab(), picked.key, seat?.role ?? STANDALONE, chosen);
       void read();
     } catch (e) {
       reportNotice(sessionNotices.agentStartFailed(e), e);
@@ -344,7 +340,6 @@ export function useAgentChat(options: AgentChatOptions) {
   });
 
   onSettled(() => {
-    setPicks(tabs.lastPicks);
     const stopChanged = tabs.subscribe(options.tab(), read);
     void connect();
     return () => {
