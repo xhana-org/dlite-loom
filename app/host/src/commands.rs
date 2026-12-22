@@ -318,7 +318,7 @@ pub(crate) struct CustomAdapter {
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, rules: None, accounts: None, models: None, shown: true }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, updates: false, rules: None, accounts: None, shown: true }
     }
 }
 
@@ -336,19 +336,12 @@ fn save_custom_adapters(core: &Core, change: impl FnOnce(&mut Vec<CustomAdapter>
 }
 
 /// A typed-in command line as an adapter: its key, the program's own name (the first part of a model
-/// key, so without its folder), and its words. None when a word is not one a command line takes as is.
+/// key, so without its folder), and its words. They start the program as they are, with no shell of
+/// ours to read them. None when no program is named.
 fn adapter_of(line: &str) -> Option<(String, Vec<String>)> {
     let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-    let (program, rest) = words.split_first()?;
-    let plain = plain_word(program) && rest.iter().all(|w| plain_word(w.trim_start_matches('-')));
-    let key = program.rsplit('/').next().filter(|key| !key.is_empty())?.to_owned();
-    plain.then_some((key, words))
-}
-
-/// One word a command line takes as is: letters, digits and `. _ - : / [ ]`, not starting with `-`.
-fn plain_word(text: &str) -> bool {
-    (1..=128).contains(&text.len()) && !text.starts_with('-')
-        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-:/[]".contains(&b))
+    let key = words.first()?.rsplit(std::path::is_separator).next().filter(|key| !key.is_empty())?.to_owned();
+    Some((key, words))
 }
 
 #[derive(Deserialize)]
@@ -380,6 +373,7 @@ fn agent_registry(core: &Core) -> Answer {
         "runtime": core.agents.runtime_of(&a.key).key(),
         "installed": installed.contains(&a.key),
         "install": a.install,
+        "updates": a.updates,
         // Where it can take more than one account: its accounts besides its own, and what signs in.
         "accounts": a.accounts.and_then(|_| loom_contract::Agent::from_key(&a.key)).map(|agent| {
             core.data().accounts().into_iter().filter(|account| account.agent == agent)
@@ -388,7 +382,6 @@ fn agent_registry(core: &Core) -> Answer {
         "login": a.login(core.agents.runtime_of(&a.key)).map(|line| line.join(" ")),
         "custom": !builtin.contains(&a.key),
         "shown": core.agents.shown(&a.key),
-        "models": a.models,
         "xhana_rule": xhana_rule(core, a, installed.contains(&a.key)),
     })).collect();
     let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
@@ -660,7 +653,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         // A provider typed in: the command line that starts an ACP adapter, named by its program.
         "agent_add" => {
             let line = args::<AgentCommand>(a)?.command;
-            let (key, command) = adapter_of(&line).ok_or_else(|| json!("word"))?;
+            let (key, command) = adapter_of(&line).ok_or_else(|| json!("command"))?;
             if acp_runtime::builtin().iter().any(|a| a.key == key) {
                 return Err(json!("choice"));
             }
@@ -991,7 +984,9 @@ mod tests {
         assert_eq!(read("my-acp"), Some(("my-acp".into(), "my-acp".into())));
         assert_eq!(read(" copilot  --acp "), Some(("copilot".into(), "copilot|--acp".into())));
         assert_eq!(read("/opt/bin/goose acp"), Some(("goose".into(), "/opt/bin/goose|acp".into())));
-        for line in ["", "-x acp", "a;b", "a $(b)", "bin/"] {
+        // What the program is given is the user's business.
+        assert_eq!(read("my-acp --flag=a;b"), Some(("my-acp".into(), "my-acp|--flag=a;b".into())));
+        for line in ["", " ", "bin/"] {
             assert_eq!(read(line), None, "{line}");
         }
     }

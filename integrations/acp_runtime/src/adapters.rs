@@ -15,14 +15,13 @@ pub struct Adapter {
     pub name: String,
     pub command: Vec<String>,
     pub install: Option<&'static str>,
+    /// Whether that line, run again, brings the newest version over the one installed.
+    pub updates: bool,
     pub rules: Option<&'static CommandRules>,
     /// How the agent is pointed at an account's folder, when it can be: the variable naming the
     /// folder it keeps its sign-in in, and the command line that signs in there. None: it has its
     /// own sign-in only.
     pub accounts: Option<&'static Accounts>,
-    /// What its own model IDs start with (`claude-`): a model ID typed with no agent picked is asked
-    /// of this one. None: they have no start of their own.
-    pub models: Option<&'static str>,
     /// Whether the model picker shows it before the user turns it on or off.
     pub shown: bool,
 }
@@ -76,46 +75,70 @@ impl Adapter {
 /// of packages that have one name it.
 pub fn builtin() -> Vec<Adapter> {
     let words = |line: &[&str]| line.iter().map(|s| (*s).to_owned()).collect();
-    let adapter = |key: &str, name: &str, models: Option<&'static str>, command: &[&str], install: &'static str| Adapter {
+    let adapter = |key: &str, name: &str, command: &[&str], install: &'static str| Adapter {
         key: key.to_owned(),
         name: name.to_owned(),
         command: words(command),
         install: Some(install),
+        updates: true,
         rules: None,
         accounts: None,
-        models,
         shown: false,
     };
-    let first = |agent: Agent, models: &'static str, command: &[&str], install: &'static str| Adapter { shown: true, ..adapter(agent.key(), agent.name(), Some(models), command, install) };
+    let first = |agent: Agent, command: &[&str], install: &'static str| Adapter { shown: true, ..adapter(agent.key(), agent.name(), command, install) };
     vec![
         // Its terminal sandbox (on in `auto` mode) blocks loopback, so `xhana` needs its rule. It
-        // keeps one sign-in for the whole computer, in the system key store.
-        Adapter { rules: Some(&rules::ANTIGRAVITY), ..first(Agent::Antigravity, "gemini-", &["agy", "acp"], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
-        Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first(Agent::Claude, "claude-", &["claude-agent-acp"], "npm install -g --allow-scripts=@anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp @anthropic-ai/claude-code") },
-        Adapter { accounts: Some(&CODEX_ACCOUNTS), ..first(Agent::Codex, "gpt-", &["codex-acp"], "npm install -g @agentclientprotocol/codex-acp @openai/codex") },
+        // keeps one sign-in for the whole computer, in the system key store. It updates itself; its
+        // line leaves an installed one alone.
+        Adapter { rules: Some(&rules::ANTIGRAVITY), updates: false, ..first(Agent::Antigravity, &["agy", "acp"], os("curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex")) },
+        Adapter { accounts: Some(&CLAUDE_ACCOUNTS), ..first(Agent::Claude, &["claude-agent-acp"], "npm install -g --allow-scripts=@anthropic-ai/claude-code @agentclientprotocol/claude-agent-acp @anthropic-ai/claude-code") },
+        Adapter { accounts: Some(&CODEX_ACCOUNTS), ..first(Agent::Codex, &["codex-acp"], "npm install -g @agentclientprotocol/codex-acp @openai/codex") },
         // https://opencode.ai/docs/cli/acp/
-        adapter("opencode", "OpenCode", None, &["opencode", "acp"], "npm install -g --allow-scripts=@opencode/cli @opencode/cli"),
+        adapter("opencode", "OpenCode", &["opencode", "acp"], "npm install -g --allow-scripts=@opencode/cli @opencode/cli"),
         // https://docs.grok.com/build/cli/headless-scripting#acp
-        adapter("grok", "Grok Build", Some("grok-"), &["grok", "agent", "stdio"], os("curl -fsSL https://x.ai/cli/unified/install.sh | bash", "irm https://x.ai/cli/unified/install.ps1 | iex")),
+        adapter("grok", "Grok Build", &["grok", "agent", "stdio"], os("curl -fsSL https://x.ai/cli/unified/install.sh | bash", "irm https://x.ai/cli/unified/install.ps1 | iex")),
         // https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html
-        adapter("kimi", "Kimi Code", None, &["kimi", "acp"], "npm install -g --allow-scripts=@moonshot-ai/kimi-code @moonshot-ai/kimi-code"),
+        adapter("kimi", "Kimi Code", &["kimi", "acp"], "npm install -g --allow-scripts=@moonshot-ai/kimi-code @moonshot-ai/kimi-code"),
         // https://kiro.dev/docs/cli/acp/
-        adapter("kiro", "Kiro CLI", None, &["kiro-cli", "acp"], os("curl -fsSL https://cli.kiro.dev/install | bash", "irm 'https://cli.kiro.dev/install.ps1' | iex")),
-        // https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides
-        adapter("vibe", "Mistral Vibe", None, &["vibe-acp"], os("curl -LsSf https://mistral.ai/vibe/install.sh | bash", "uv tool install --python 3.14 mistral-vibe")),
+        adapter("kiro", "Kiro CLI", &["kiro-cli", "acp"], os("curl -fsSL https://cli.kiro.dev/install | bash", "irm 'https://cli.kiro.dev/install.ps1' | iex")),
+        // https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides (`uv tool install` leaves an installed one alone)
+        Adapter { updates: !cfg!(windows), ..adapter("vibe", "Mistral Vibe", &["vibe-acp"], os("curl -LsSf https://mistral.ai/vibe/install.sh | bash", "uv tool install --python 3.14 mistral-vibe")) },
         // https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server
-        adapter("copilot", "GitHub Copilot", None, &["copilot", "--acp"], "npm install -g @github/copilot"),
+        adapter("copilot", "GitHub Copilot", &["copilot", "--acp"], "npm install -g @github/copilot"),
         // https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed/
-        adapter("qwen", "Qwen Code", None, &["qwen", "--acp"], "npm install -g @qwen-code/qwen-code"),
+        adapter("qwen", "Qwen Code", &["qwen", "--acp"], "npm install -g @qwen-code/qwen-code"),
         // https://docs.cline.bot/usage/acp
-        adapter("cline", "Cline", None, &["cline", "--acp"], "npm install -g --allow-scripts=cline cline"),
+        adapter("cline", "Cline", &["cline", "--acp"], "npm install -g --allow-scripts=cline cline"),
         // https://goose-docs.ai/docs/guides/acp-clients
-        adapter("goose", "Goose", None, &["goose", "acp"], os(
+        adapter("goose", "Goose", &["goose", "acp"], os(
             "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash",
             r#"Invoke-WebRequest -Uri "https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1" -OutFile "download_cli.ps1"; .\download_cli.ps1"#,
         )),
         // https://docs.augmentcode.com/cli/acp
-        adapter("auggie", "Auggie", None, &["auggie", "--acp"], "npm install -g @augmentcode/auggie"),
+        adapter("auggie", "Auggie", &["auggie", "--acp"], "npm install -g @augmentcode/auggie"),
+        // https://dev.meta.ai/docs/muse-code
+        adapter("muse", "Muse Code", &["muse", "acp"], os("curl -fsSL https://dev.meta.ai/install.sh | bash", "irm https://dev.meta.ai/install.ps1 | iex")),
+        // https://cursor.com/docs/cli/acp
+        adapter("cursor", "Cursor", &["cursor-agent", "acp"], os("curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex")),
+        // https://github.com/poolsideai/pool
+        adapter("poolside", "Poolside", &["pool", "acp"], os("curl -fsSL https://downloads.poolside.ai/pool/install.sh | sh", "irm https://downloads.poolside.ai/pool/install.ps1 | iex")),
+        // https://geminicli.com/docs/cli/acp-mode/
+        adapter("gemini", "Gemini CLI", &["gemini", "--acp"], "npm install -g @google/gemini-cli"),
+        // https://www.codebuddy.cn/cli/
+        adapter("codebuddy", "CodeBuddy Code", &["codebuddy", "--acp"], "npm install -g @tencent-ai/codebuddy-code"),
+        // https://www.npmjs.com/package/@minimax-ai/code
+        adapter("minimax", "MiniMax Code", &["mcode", "acp"], "npm install -g --allow-scripts=@minimax-ai/code,better-sqlite3 @minimax-ai/code"),
+        // https://junie.jetbrains.com/docs/junie-cli-acp.html
+        adapter("junie", "Junie", &["junie", "--acp=true"], os("curl -fsSL https://junie.jetbrains.com/install.sh | bash", r#"powershell -NoProfile -Command "iex (irm 'https://junie.jetbrains.com/install.ps1')""#)),
+        // https://docs.factory.ai/integrations/zed
+        adapter("droid", "Factory Droid", &["droid", "exec", "--output-format", "acp"], "npm install -g --allow-scripts=droid droid"),
+        // https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code
+        adapter("cortex", "Cortex Code", &["cortex", "acp", "serve"], os("curl -LsS https://ai.snowflake.com/static/cc-scripts/install.sh | sh", "irm https://ai.snowflake.com/static/cc-scripts/install.ps1 | iex")),
+        // https://docs.gitlab.com/user/gitlab_duo_cli/use/
+        adapter("duo", "GitLab Duo CLI", &["duo", "acp"], os(
+            r#"bash <(curl --fail --silent --show-error --location "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/raw/main/packages/cli/app/scripts/install_duo_cli.sh")"#,
+            r#"irm "https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/raw/main/packages/cli/app/scripts/install_duo_cli.ps1" | iex"#,
+        )),
     ]
 }
 

@@ -3,6 +3,7 @@
 //! Implements `AgentRuntime`; which session to open and what to send is the caller's.
 
 mod adapters;
+mod models;
 mod quota;
 mod rules;
 mod runtime;
@@ -17,15 +18,17 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, DeleteSessionRequest, ImageContent, InitializeRequest, LoadSessionRequest,
-    NewSessionRequest, PromptRequest, QuotaStatusRequest, QuotaStatusUpdateNotification, RequestPermissionOutcome,
+    LoadSessionResponse, NewSessionRequest, NewSessionResponse, PromptRequest, QuotaStatusRequest, QuotaStatusUpdateNotification, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, ResourceLink, SelectedPermissionOutcome,
-    SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest, TextContent,
+    SessionConfigOption, SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest, TextContent,
 };
-use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
+use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode, UntypedMessage};
 use loom_contract::{
     Agent as ContractAgent, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate,
     ConfigValue, PermissionChoice, PromptBlock, QuotaError, QuotaWindow, Runtime, TurnEnd, XHANA_BIN, XHANA_HOST, XHANA_SESSION,
 };
+use models::Models;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -455,7 +458,7 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
         image: caps.prompt_capabilities.image,
         embedded_context: caps.prompt_capabilities.embedded_context,
     };
-    Ok((AcpHandle { cx, sink, shared, session: Mutex::new(None), _close: close }, capabilities))
+    Ok((AcpHandle { cx, sink, shared, session: Mutex::new(None), models: Mutex::new(None), _close: close }, capabilities))
 }
 
 async fn fetch_quota_over<T: ConnectTo<Client> + Send + 'static>(
@@ -519,12 +522,46 @@ pub struct AcpHandle {
     sink: Arc<dyn AgentSink>,
     shared: Arc<Shared>,
     session: Mutex<Option<SessionId>>,
+    /// The session's models, from an agent that gives them in place of config options.
+    models: Mutex<Option<Models>>,
     _close: oneshot::Sender<()>,
 }
 
 impl AcpHandle {
     fn session(&self) -> Result<SessionId, Error> {
         lock(&self.session).clone().ok_or_else(|| AgentError::Failed("no session".into()))
+    }
+
+    async fn ask(&self, method: &str, params: impl Serialize) -> Result<serde_json::Value, Error> {
+        let request = UntypedMessage::new(method, params).map_err(|e| self.shared.error(e))?;
+        self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))
+    }
+
+    /// Sends a request that opens a session: its answer, with the models that came in place of config options.
+    async fn open<T: DeserializeOwned>(&self, method: &str, request: impl Serialize) -> Result<(T, Option<Models>), Error> {
+        let answer = self.ask(method, request).await?;
+        let models = answer.get("models").and_then(|m| Models::deserialize(m).ok());
+        Ok((serde_json::from_value(answer).map_err(|e| AgentError::Failed(e.to_string()))?, models))
+    }
+
+    /// Keeps the session that opened and passes on its options.
+    fn opened(&self, session: SessionId, options: Option<Vec<SessionConfigOption>>, models: Option<Models>) {
+        *lock(&self.session) = Some(session);
+        let models = models.filter(|_| options.is_none());
+        if let Some(options) = options.or_else(|| models.as_ref().map(|m| vec![m.option()])) {
+            updates::options(&*self.sink, &options);
+        }
+        *lock(&self.models) = models;
+    }
+
+    /// Puts the session on a model of an agent that gives [`Models`].
+    async fn set_model(&self, session: SessionId, model: &str) -> Result<(), Error> {
+        self.ask("session/set_model", serde_json::json!({ "sessionId": session, "modelId": model })).await?;
+        if let Some(models) = &mut *lock(&self.models) {
+            models.current_model_id = model.to_owned();
+            updates::options(&*self.sink, &[models.option()]);
+        }
+        Ok(())
     }
 }
 
@@ -549,11 +586,8 @@ impl AgentHandle for AcpHandle {
     fn new_session(&self, directory: &Path) -> impl Future<Output = Result<String, Error>> + Send {
         let request = NewSessionRequest::new(directory);
         async move {
-            let opened = self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;
-            *lock(&self.session) = Some(opened.session_id.clone());
-            if let Some(options) = &opened.config_options {
-                updates::options(&*self.sink, options);
-            }
+            let (opened, models): (NewSessionResponse, _) = self.open("session/new", request).await?;
+            self.opened(opened.session_id.clone(), opened.config_options, models);
             Ok(opened.session_id.0.to_string())
         }
     }
@@ -561,12 +595,8 @@ impl AgentHandle for AcpHandle {
     fn load_session(&self, id: &str, directory: &Path) -> impl Future<Output = Result<(), Error>> + Send {
         let request = LoadSessionRequest::new(id.to_owned(), directory);
         async move {
-            let session = request.session_id.clone();
-            let loaded = self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;
-            *lock(&self.session) = Some(session);
-            if let Some(options) = &loaded.config_options {
-                updates::options(&*self.sink, options);
-            }
+            let (loaded, models): (LoadSessionResponse, _) = self.open("session/load", &request).await?;
+            self.opened(request.session_id, loaded.config_options, models);
             Ok(())
         }
     }
@@ -621,7 +651,11 @@ impl AgentHandle for AcpHandle {
             ConfigValue::Flag(flag) => flag.into(),
         };
         async move {
-            let request = SetSessionConfigOptionRequest::new(session?, id, value);
+            let (session, own_list) = (session?, lock(&self.models).is_some());
+            if let Some(model) = value.as_value_id().filter(|_| own_list) {
+                return self.set_model(session, &model.0).await;
+            }
+            let request = SetSessionConfigOptionRequest::new(session, id, value);
             let set = self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;
             updates::options(&*self.sink, &set.config_options);
             Ok(())

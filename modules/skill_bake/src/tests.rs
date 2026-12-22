@@ -129,6 +129,8 @@ fn saved_looms_follow_the_same_rules_and_name_where_they_break() {
     assert_eq!(broken(&|v| v["skills"]["s"]["stack"] = json!(["roles.lead.commands"])), err("REFERENCE", "skills.s · roles.lead.commands"));
     assert_eq!(broken(&|v| v["roles"]["worker"]["commands"] = json!(["open", "open"])), err("REFERENCE", "roles.worker · open"));
     assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"]["codex sol"] = json!({"text": ""})), err("FORMAT", "roles.worker · codex sol"));
+    assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"]["codex/ "] = json!({"text": ""})), err("FORMAT", "roles.worker · codex/ "));
+    assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"]["codex/My Model"] = json!({"text": ""})), Ok(()), "a model goes by whatever ID its agent takes");
     assert_eq!(broken(&|v| v["island"][0]["modelPreferences"] = json!({})), err("FORMAT", "island 1"), "a loose node is one list");
     assert_eq!(broken(&|v| v["skills"]["s"]["blocks"] = json!([{"path": "run.sh"}])), err("FORMAT", "skills.s"), "only a script holds a file");
     assert_eq!(broken(&|v| v["roles"]["Lead"] = json!({})), err("ID", "roles.Lead"));

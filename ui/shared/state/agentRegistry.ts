@@ -38,7 +38,7 @@ export async function refreshOptions(agent?: string, directory?: string | null) 
 const [installs, setInstalls] = createSignal<Readonly<Record<string, () => void>>>({});
 export const installOf = (agent: string) => installs()[agent];
 
-/** Runs `agent`'s install line in a new terminal tab behind what is open; once it is done, reads whether
+/** Runs `agent`'s install line, for the first time or again to update it, in a new terminal tab behind what is open; once it is done, reads whether
  * the agent is installed, and its options. Rejects with `terminal` with no tab to run in, `install` when it is still not found. */
 export async function installAgent(agent: string, command: string) {
   await new Promise<void>((done, reject) => {
@@ -103,15 +103,6 @@ export const agentShown = (agent: AgentInfo) => shown(agent.key, agent.shown);
 export const modelShown = (agent: string, model: string) => shown(`${agent}/${model}`, true);
 /** Shows or hides an agent (its key) or a model (`agent/model`) in the model picker. */
 export const show = (key: string, on: boolean) => changeSetting("agents.shown", { [key]: on ? "on" : "off" });
-
-/** What the command line takes as one word: letters, digits and . _ - : / [ ], not starting with -. */
-export const plainWord = (text: string) => /^(?!-)[A-Za-z0-9._:/[\]-]{1,128}$/.test(text);
-
-/** What the command line of a typed-in provider takes: a plain word, then its arguments. */
-export const plainCommand = (text: string) => {
-  const [program, ...rest] = text.split(/\s+/);
-  return plainWord(program!) && rest.every(word => plainWord(word.replace(/^-+/, "")));
-};
 
 /** Stops offering a value the user typed in for an agent's option. */
 export async function forget(agent: string, id: string, value: string) {
