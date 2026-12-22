@@ -251,6 +251,41 @@ async fn set_option_publishes_the_new_options_or_returns_the_refusal() {
     }
 }
 
+/// An agent that lists its models beside the session, with no config options.
+fn models_beside_the_session() -> impl ConnectTo<Client> {
+    let opened = |id: Option<&str>, current: &str| serde_json::json!({ "sessionId": id, "models": {
+        "availableModels": [{ "modelId": "auto", "name": "Auto" }, { "modelId": "big-3", "name": "Big 3", "description": "the big one" }],
+        "currentModelId": current,
+    } });
+    agent_client_protocol::Agent
+        .v1()
+        .on_receive_request(
+            async move |r: InitializeRequest, responder, _cx| responder.respond(InitializeResponse::new(r.protocol_version)),
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |r: agent_client_protocol::UntypedMessage, responder, _cx| match (r.method.as_str(), r.params["modelId"].as_str()) {
+                ("session/new", _) => responder.respond(opened(Some("s1"), "auto")),
+                ("session/load", _) => responder.respond(opened(None, "big-3")),
+                ("session/set_model", Some("auto" | "big-3")) if r.params["sessionId"] == "s1" => responder.respond(serde_json::json!({})),
+                _ => responder.respond_with_error(agent_client_protocol::Error::invalid_params().data("Unknown model")),
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+}
+
+#[tokio::test]
+async fn models_listed_beside_the_session_are_its_model_option() {
+    let record = Record::default();
+    let (handle, _) = open(models_beside_the_session(), Arc::new(record.clone())).await.expect("connects");
+    assert_eq!(handle.new_session(Path::new("/work")).await.unwrap(), "s1");
+    handle.set_option("model", ConfigValue::Choice("big-3")).await.unwrap();
+    assert!(matches!(handle.set_option("model", ConfigValue::Choice("imaginary")).await, Err(AgentError::Refused(_))));
+    handle.load_session("s1", Path::new("/work")).await.unwrap();
+    let on = |model: &str| format!("options model:model=Choice({model:?})[2]");
+    assert_eq!(record.lines(), [on("auto"), on("big-3"), on("big-3")]);
+}
+
 #[tokio::test]
 async fn errors_say_what_the_user_can_do() {
     let (handle, _, _) = connected().await;

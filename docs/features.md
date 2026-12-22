@@ -55,7 +55,7 @@
 
 * **세션 상태(`status`):** `agent·directory·state(starting|idle|running|awaiting_permission|cancelling|ended)·error·capabilities·resumed·title·options·commands·permissions·role·address·queued·unsent·questions·workers·metrics`. `workers`는 그룹 루트에만: 답을 기다리는 워커 좌석 `{tab, role, address, permissions, questions}`(주소 순). `queued`·`unsent.prompts`는 `{text, origin?}`(`origin`: `request`·`response` + 보낸 주소, `answer` + 질문 id, 사용자 입력은 생략). `questions`는 답을 기다리는 질문지 `{id, title?, steps}`. 단계는 종류(`kind`)별: `choice` `{question, direction?, suggestions?:[{label, detail?}]}`, `model` `{question, direction?, role, pick?, checked?:[{key, when?}]}`.
 * **대화 항목:** `user`·`message`·`thought`·`content`·`tool`·`plan`·`new_session`·`end`(멈춘 이유·토큰·소요 시간). ACP 데이터를 그대로 옮긴다.
-* **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`는 처음부터 보이고, 스스로 ACP를 말하는 `opencode`·`grok`·`kimi`·`kiro`·`vibe`·`copilot`·`qwen`·`cline`·`goose`·`auggie`는 모델 선택창의 톱니에서 켜야 보인다. `install`은 만든 곳이 문서에 적은 설치 명령 한 줄(OS마다 다르면 표에 둘 다, 직접 추가한 프로바이더는 null)이고, Claude·Codex는 어댑터와 CLI를 함께 깐다. 모델 선택창의 "설치 필요"나, 톱니에서 설치된 프로바이더의 "업데이트"를 누를 때만 뒤에 연 새 터미널 탭에서 치고, 명령이 끝나면 `agent_refresh_options`로 다시 확인한다. 업데이트도 같은 명령이고, 다시 쳐도 새 버전이 되지 않는 프로바이더(표의 `updates`가 false: 스스로 업데이트하는 Antigravity, Windows의 Vibe)와 직접 추가한 프로바이더에는 "업데이트"가 없다. 돌던 세션은 다시 열 때 새 버전으로 뜬다. 앱은 시작할 때의 PATH로 찾으므로, PATH에 새 폴더를 더하는 설치 스크립트 뒤에는 앱을 다시 켜야 잡힌다.
+* **내장 어댑터** (`integrations/acp_runtime/src/adapters.rs`): `antigravity` = `agy acp`, `claude` = `claude-agent-acp`, `codex` = `codex-acp`는 처음부터 보이고, 스스로 ACP를 말하는 `opencode`·`grok`·`kimi`·`kiro`·`vibe`·`copilot`·`qwen`·`cline`·`goose`·`auggie`·`muse`·`cursor`·`poolside`·`gemini`·`codebuddy`·`minimax`·`junie`·`droid`·`cortex`·`duo`는 모델 선택창의 톱니에서 켜야 보인다. `install`은 만든 곳이 문서에 적은 설치 명령 한 줄(OS마다 다르면 표에 둘 다, 직접 추가한 프로바이더는 null)이고, Claude·Codex는 어댑터와 CLI를 함께 깐다. 모델 선택창의 "설치 필요"나, 톱니에서 설치된 프로바이더의 "업데이트"를 누를 때만 뒤에 연 새 터미널 탭에서 치고, 명령이 끝나면 `agent_refresh_options`로 다시 확인한다. 업데이트도 같은 명령이고, 다시 쳐도 새 버전이 되지 않는 프로바이더(표의 `updates`가 false: 스스로 업데이트하는 Antigravity, Windows의 Vibe)와 직접 추가한 프로바이더에는 "업데이트"가 없다. 돌던 세션은 다시 열 때 새 버전으로 뜬다. 앱은 시작할 때의 PATH로 찾으므로, PATH에 새 폴더를 더하는 설치 스크립트 뒤에는 앱을 다시 켜야 잡힌다.
 
 ### 3.2 터미널 — `ui/services/terminal.ts`
 
@@ -161,6 +161,7 @@
 | `initialize` | 프로토콜 버전만(클라이언트 fs·terminal 기능 선언 없음) | 연결 시 1회 |
 | `session/new` · `session/load` | 작업 폴더만(MCP 서버 없음, 시스템 프롬프트·`_meta` 없음) | 세션 시작·재개 |
 | `session/set_config_option` | 고른 모델·effort 등 | 시작 직후·사용자가 바꿀 때 |
+| `session/set_model` | 고른 모델 | 위와 같음, 설정 옵션 없이 모델 목록(`models`)만 주는 에이전트일 때 |
 | `session/prompt` | 사용자 텍스트 + 첨부 파일 링크. 역할을 가진 세션은 에이전트 쪽 세션마다 **첫 요청에만** 앞머리(대화 기록에는 남지 않음): 그 역할로 들어가는 진입점이 있으면 진입점 문서 전체(진입점→역할 연결이 없는 역할은 없음), 그다음 앱이 붙이는 고정 줄들(`core/contract/brief-and-refusals.toml`의 `brief`, 좌석 주소만 채움) | 보낼 때마다(그 외 덧붙임 없음) |
 | 오래 쉰 루트의 워커 현황 | 그룹 루트 좌석이 1시간 이상 답이 없다가(사이드바 LED 빨강과 같은 기준) 사용자가 그 좌석에 입력하면, 그 요청 앞에 `Over an hour since your last answer; xhana peers now:`와 `xhana peers`의 동료 줄들(대화 기록에는 남지 않음). 동료가 없으면 없음. 설정 `chat.peersAfterIdle`(기본 켬) | 그 사용자 요청이 보내질 때 1회 |
 | 다른 좌석의 편지 | 본문 앞 한 줄 `[xhana request] Reply to: <주소>`(또는 `[xhana response] From: <주소>`) (대화 기록에는 출처만 구조로 남음) | 편지가 차례가 되어 보내질 때 |
