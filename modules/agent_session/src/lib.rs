@@ -1028,11 +1028,12 @@ where
     }
 
     /// Removes the account `key` and the sign-in and agent sessions kept in its folder. Never an
-    /// agent's own (`NO_ACCOUNT`), nor the one its agent's new sessions open on (`DEFAULT`), nor
-    /// one a session is on, open or saved (`IN_USE`).
+    /// agent's own or one not here (`NO_ACCOUNT`), nor the one its agent's new sessions open on
+    /// (`DEFAULT`), nor one a session is on, open or saved (`IN_USE`).
     pub fn remove_account(&self, key: &str) -> Result<(), &'static str> {
         let account = Account::from_key(key).filter(|a| a.n > 0).ok_or("NO_ACCOUNT")?;
         let agent = account.agent;
+        account_home(&self.root, agent, account.n)?;
         if loom_policy::store().account(agent) == account.n {
             return Err("DEFAULT");
         }

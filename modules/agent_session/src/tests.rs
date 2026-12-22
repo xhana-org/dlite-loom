@@ -1668,6 +1668,7 @@ async fn an_account_a_saved_session_is_on_is_not_removed_and_an_unanswered_hando
     assert_eq!(s.account_env("claude"), Some(vec![]), "an agent's own signs in with the shell as it is");
     s.remove_account(&second.to_string()).unwrap();
     assert_eq!(s.account_env(&second.to_string()), None);
+    assert_eq!(s.remove_account(&second.to_string()), Err("NO_ACCOUNT"));
     assert!(AppData(data.clone()).account_home(second).is_some_and(|home| !home.exists()));
 }
 

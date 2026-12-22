@@ -332,6 +332,7 @@ pub(crate) fn load_custom_adapters(core: &Core) {
 fn save_custom_adapters(core: &Core, change: impl FnOnce(&mut Vec<CustomAdapter>)) -> Answer {
     core.data().access(Record::AgentAdapters, |path| loom_file::update_app_json(path, change)).map_err(|e| json!(e))?;
     load_custom_adapters(core);
+    agents_changed(core);
     agent_registry(core)
 }
 
@@ -670,6 +671,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let rules = adapter.and_then(|a| a.rules).ok_or_else(|| json!("agent"))?;
             let home = std::env::home_dir().ok_or_else(|| json!("FOLDER"))?;
             rules.add_xhana(&home).map_err(|e| json!(match e { acp_runtime::RulesError::Shape => "FORMAT", acp_runtime::RulesError::Io(_) => "WRITE" }))?;
+            agents_changed(core);
             agent_registry(core)
         }
         // One more account of an agent that can take more than one: a folder of its own to sign in to.
@@ -695,6 +697,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_forget_choice" => {
             let a: AgentChoice = args(a)?;
             core.agents.forget_choice(&a.agent, &a.id, &a.value);
+            agents_changed(core);
             agent_registry(core)
         }
         // Turns since the reader's cursor, and the session's status when it changed; null: no session.
