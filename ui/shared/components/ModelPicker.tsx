@@ -10,7 +10,7 @@ import { addProvider, modelKey, optionOf, pickedOf, plainWord, readModelKeys, ty
 import * as css from "./ModelPicker.css";
 
 const problems:Record<string,string>={
-  word:"공백 없이 영문, 숫자, . _ - : / 로 128자 이내 (첫 글자 - 불가)",
+  word:"공백 없이 영문, 숫자, . _ - : / [ ] 로 128자 이내 (첫 글자 - 불가)",
   choice:"이 이름은 쓸 수 없습니다.",
   busy:"목록이 가득 찼습니다.",
 };
@@ -30,37 +30,14 @@ function Leaf(props:{name:string; memo:string|undefined}){
   </>;
 }
 
-/** One line that takes a name as soon as it is typed; Enter adds it. `blank` lets Enter go with
- * nothing typed. */
-function AddLine(props:{label:string; disabled:boolean; step:string; blank?:boolean; add:(text:string)=>Promise<void>}){
-  const [problem,setProblem]=createSignal("");
-  async function commit(field:HTMLInputElement){
-    const text=field.value.trim();
-    if(!text&&!props.blank)return;
-    if(text&&!plainWord(text)){setProblem(()=>problems.word!);return}
-    try{
-      await props.add(text);
-      field.value="";
-      setProblem(()=>"");
-    }catch(e){setProblem(()=>problems[String(e)]??(typeof e==="string"&&e?e:"추가하지 못했습니다."))}
-  }
-  return <li class={css.add}>
-    <input aria-label={props.label} placeholder={"+ "+props.label} disabled={props.disabled} data-step={props.step}
-      spellcheck={false} autocapitalize="none" autocomplete="off"
-      onInput={()=>setProblem(()=>"")}
-      onKeyDown={e=>{
-        if(e.isComposing)return;
-        if(e.key==="Enter"){e.preventDefault();e.stopPropagation();void commit(e.currentTarget)}
-        if(e.key==="Escape"&&e.currentTarget.value){e.preventDefault();e.stopPropagation();e.currentTarget.value=""}
-      }}/>
-    <Show when={problem()}><span role="alert">{problem()}</span></Show>
-  </li>;
-}
+/** What the input line takes: a name for one pane, left to right. */
+type Step="provider"|"model"|"effort";
+const inputLabel:Record<Step,string>={provider:"프로바이더 입력",model:"모델 입력 (목록에 없으면 전체 ID)",effort:"effort 입력"};
 
 /** The model for a session, as three panes that slide two at a time: providers and models
- * first; a model slides them over to models and efforts. Lists are each agent's own settings, and
- * anything it does not list can be typed in. Opens centred on `anchor`, and from the bottom on a
- * phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
+ * first; a model slides them over to models and efforts. Lists are each agent's own settings; one
+ * input under the panes takes the step at hand, a name none of them lists as it is typed. Opens
+ * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it opens on models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model of an agent that has no effort. `marks` points out leaves by key,
  * each with its memo; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes.
@@ -86,11 +63,13 @@ export function ModelPicker(props:{
 }){
   let dialog!:HTMLDialogElement;
   const tree=createMemo(()=>props.provider?props.agents.filter(a=>a.key===props.provider):props.agents);
+  const [step,setStep]=createSignal<Step>("model");
   /** 0: providers | models · 1: models | efforts. */
-  const [stage,setStage]=createSignal<0|1>(0);
+  const stage=()=>props.provider||step()==="effort"?1:0;
   const [provider,setProvider]=createSignal<string>();
   const [family,setFamily]=createSignal<string>();
-  const [refused,setRefused]=createSignal("");
+  const [typed,setTyped]=createSignal("");
+  const [problem,setProblem]=createSignal("");
   const [refreshing,setRefreshing]=createSignal(false);
   async function runRefresh(){
     if(!props.refresh||refreshing())return;
@@ -100,14 +79,6 @@ export function ModelPicker(props:{
   }
   const modelOption=()=>optionOf(props.options(provider()??""),"model");
   const effortOption=()=>optionOf(props.options(provider()??""),"thought_level");
-  /** Resolves a typed value case-insensitively against known choices, falling back to lowercase. */
-  const resolveChoice=(option:ConfigOption|undefined, raw:string)=>{
-    const lower=raw.toLowerCase();
-    const choices=option?.choices??[];
-    return choices.find(c=>c.value.toLowerCase()===lower)?.value
-      ?? choices.find(c=>c.name.toLowerCase()===lower)?.value
-      ?? lower;
-  };
   /** A list's choices, with values picked, marked or typed in that it does not list yet. */
   const listed=(option:ConfigOption|undefined, extras:(string|undefined)[]):Choice[]=>{
     const choices=[...option?.choices??[]];
@@ -137,14 +108,16 @@ export function ModelPicker(props:{
   const modelMarked=(model:string)=>marked().some(p=>p.agent===provider()&&p.model===model);
   const name=(key:string)=>props.agents.find(a=>a.key===key)?.name??key;
   const isPicked=(effort:string)=>props.picked.agent===provider()&&props.picked.model===family()&&props.picked.effort===effort;
+  /** On to `next`, with nothing typed for it yet. */
+  function go(next:Step){
+    setStep(()=>next);
+    setTyped(()=>"");
+    setProblem(()=>"");
+  }
   function openProvider(key:string){
     setProvider(()=>key);
     setFamily(()=>undefined);
-    setStage(()=>0);
-  }
-  /** Typing goes on in the next input line: provider → its model → that model's effort. */
-  function typeNext(step:string){
-    requestAnimationFrame(()=>dialog.querySelector<HTMLInputElement>(`input[data-step="${CSS.escape(step)}"]`)?.focus({preventScroll:true}));
+    go("model");
   }
   /** A row pressed. With `toggle` a leaf is checked or unchecked and nothing closes; otherwise a
    * model opens its efforts, and an effort is the one place a choice applies: picking it closes the picker. */
@@ -154,16 +127,46 @@ export function ModelPicker(props:{
     setFamily(()=>model);
     const key=leafOf(model,effort);
     if(props.toggle&&key){props.toggle(key);return}
-    setRefused(()=>"");
-    if(effort===undefined){setStage(()=>1);return}
-    const problem=await props.pick?.({agent,model,effort});
-    if(problem)setRefused(()=>problem);
+    if(effort===undefined){go("effort");return}
+    setProblem(()=>"");
+    const refusal=await props.pick?.({agent,model,effort});
+    if(refusal)setProblem(()=>refusal);
     else dialog.close();
   }
-  /** Enter in the effort line: a typed effort applies; nothing typed runs the model at the agent's own effort. */
-  async function typedEffort(effort:string){
-    const model=family();
-    if(model!==undefined)await press(model,effort?resolveChoice(effortOption(),effort):"");
+  /** Each step's rows, and what taking one of them, or a name that is none of them, does. */
+  const steps:Record<Step,{rows:()=>{value:string; name:string}[]; take:(value:string)=>Promise<void>}>={
+    provider:{rows:()=>tree().map(a=>({value:a.key,name:a.name})),take:async key=>{
+      if(!tree().some(a=>a.key===key))await addProvider(key);
+      openProvider(key);
+    }},
+    model:{rows:families,take:model=>press(model)},
+    effort:{rows:efforts,take:async effort=>{
+      const model=family();
+      if(model!==undefined)await press(model,effort);
+    }},
+  };
+  /** The row a typed name stands for, by its value or its name in any case. */
+  const rowOf=(text:string)=>{
+    const lower=text.toLowerCase(), rows=steps[step()].rows();
+    return rows.find(r=>r.value.toLowerCase()===lower)??rows.find(r=>r.name.toLowerCase()===lower);
+  };
+  /** What Enter does when no row says it: a name taken as it is typed, or a model run at the agent's own effort. */
+  const offer=()=>{
+    const text=typed().trim();
+    if(text)return rowOf(text)||!plainWord(text)?undefined:text+" 그대로 쓰기";
+    return step()==="effort"&&family()?"effort 없이 쓰기":undefined;
+  };
+  /** Takes what is typed: the row it names, else the text itself. */
+  async function commit(){
+    const text=typed().trim();
+    if(!text&&step()!=="effort")return;
+    const row=text?rowOf(text):undefined;
+    if(text&&!row&&!plainWord(text)){setProblem(()=>problems.word!);return}
+    setProblem(()=>"");
+    try{
+      await steps[step()].take(row?.value??text);
+      setTyped(()=>"");
+    }catch(e){setProblem(()=>problems[String(e)]??(typeof e==="string"&&e?e:"추가하지 못했습니다."))}
   }
   function place(){
     const rect=props.anchor().getBoundingClientRect();
@@ -171,20 +174,17 @@ export function ModelPicker(props:{
     dialog.style.setProperty(css.centerY,rect.top+rect.height/2+"px");
   }
   function show(){
-    setProvider(()=>props.provider??(props.picked.agent||tree()[0]?.key));
+    const provider=props.provider??(props.picked.agent||tree()[0]?.key);
+    setProvider(()=>provider);
     setFamily(()=>props.picked.model||undefined);
-    setRefused(()=>"");
-    setStage(()=>props.provider?1:0);
+    go(provider?"model":"provider");
     place();
     dialog.showModal();
   }
   // A fixed provider changed while open: on to its models.
   createEffect(()=>props.provider,key=>{
     if(!key||!dialog?.open)return;
-    setProvider(()=>key);
-    setFamily(()=>undefined);
-    setRefused(()=>"");
-    setStage(()=>1);
+    openProvider(key);
   });
   onSettled(()=>{
     props.bind(show);
@@ -199,13 +199,13 @@ export function ModelPicker(props:{
         <Show when={provider()} fallback={<strong>모델 선택</strong>}>{key=>
           <>
             <ProviderIcon provider={key()} name={name(key())} class={css.crumbIcon}/>
-            <button class={css.crumb} disabled={stage()===0||!!props.provider} onClick={()=>setStage(()=>0)}>{name(key())}</button>
+            <button class={css.crumb} disabled={step()==="provider"||!!props.provider} onClick={()=>go("provider")}>{name(key())}</button>
           </>}
         </Show>
         <Show when={family()}>{model=>
           <>
             <ChevronRight class={css.crumbArrow} aria-hidden="true"/>
-            <button class={css.crumb} disabled={stage()===1} onClick={()=>setStage(()=>1)}>{choiceName(modelOption(),model())}</button>
+            <button class={css.crumb} disabled={step()==="model"} onClick={()=>go("model")}>{choiceName(modelOption(),model())}</button>
           </>}
         </Show>
         <Show when={family()&&props.picked.effort&&props.picked.agent===provider()&&props.picked.model===family()}>
@@ -237,14 +237,6 @@ export function ModelPicker(props:{
                 </button>
               </li>}
             </For>
-            <AddLine label="프로바이더 입력" step="provider" disabled={props.disabled} add={async raw=>{
-              const lower=raw.toLowerCase();
-              const existing=tree().find(a=>a.key.toLowerCase()===lower||a.name.toLowerCase()===lower);
-              const key=existing?existing.key:lower;
-              if(!existing)await addProvider(key);
-              openProvider(key);
-              typeNext("model");
-            }}/>
           </ul>
         </section>
         <section class={css.pane} aria-label="모델">
@@ -264,10 +256,6 @@ export function ModelPicker(props:{
                   </Show>
                 </li>}
               </For>
-              <AddLine label="모델명 입력" step="model" disabled={props.disabled} add={async model=>{
-                await press(resolveChoice(modelOption(),model));
-                typeNext("effort");
-              }}/>
             </ul>}
           </Show>
         </section>
@@ -288,13 +276,23 @@ export function ModelPicker(props:{
                   </Show>
                 </li>}
               </For>
-              <AddLine label="effort 입력" step="effort" blank disabled={props.disabled}
-                add={typedEffort}/>
-              <Show when={refused()}><li role="alert" class={css.note}>{refused()}</li></Show>
             </ul>}
           </Show>
         </section>
       </div>
+    </div>
+    <div class={css.entry}>
+      <Show when={problem()}><span role="alert">{problem()}</span></Show>
+      <Show when={offer()}>{label=><button class={css.row} type="button" disabled={props.disabled} onClick={()=>void commit()}>
+        <span class={css.name}>{label()}</span></button>}</Show>
+      <input aria-label={inputLabel[step()]} placeholder={inputLabel[step()]} disabled={props.disabled} value={typed()}
+        spellcheck={false} autocapitalize="none" autocomplete="off"
+        onInput={e=>{const text=e.currentTarget.value;setTyped(()=>text);setProblem(()=>"")}}
+        onKeyDown={e=>{
+          if(e.isComposing)return;
+          if(e.key==="Enter"){e.preventDefault();e.stopPropagation();void commit()}
+          if(e.key==="Escape"&&typed()){e.preventDefault();e.stopPropagation();setTyped(()=>"");setProblem(()=>"")}
+        }}/>
     </div>
     <Show when={props.footer}>{footer=><footer class={css.foot}>{footer()(()=>dialog.close())}</footer>}</Show>
   </dialog>;

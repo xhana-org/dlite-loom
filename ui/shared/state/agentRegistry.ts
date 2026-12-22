@@ -57,8 +57,8 @@ export async function addProvider(agent: string) {
   setRegistry(() => next);
 }
 
-/** What the command line takes as one word: letters, digits and . _ - : /, not starting with -. */
-export const plainWord = (text: string) => /^(?!-)[A-Za-z0-9._:/-]{1,128}$/.test(text);
+/** What the command line takes as one word: letters, digits and . _ - : / [ ], not starting with -. */
+export const plainWord = (text: string) => /^(?!-)[A-Za-z0-9._:/[\]-]{1,128}$/.test(text);
 
 /** Stops offering a value the user typed in for an agent's option. */
 export async function forget(agent: string, id: string, value: string) {

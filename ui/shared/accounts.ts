@@ -9,6 +9,9 @@ export function accountParts(key: string): { agent: string; n: number } {
   return { agent, n: Number(n) || 0 };
 }
 
+/** 에이전트 키와 번호를 계정 키로. */
+export const accountKey = (agent: string, n: number) => (n ? `${agent}:${n}` : agent);
+
 /** 릴레이 대상 낱말(`codex:1/gpt-5/high`): 계정 키, 그 뒤에 고른 모델·effort가 있으면 그것. 읽는 판단은
  * 백엔드(agent_session)이고 여기선 보이고 짓기만 한다. */
 export function relayParts(word: string): { account: string; model: string } {

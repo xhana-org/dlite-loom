@@ -41,8 +41,8 @@ export interface AgentChatOptions {
   /** The tab's group: its root agent tab (the tab itself, or a worker's parent). */
   group: () => string;
   anchor: () => HTMLElement;
-  /** Runs an agent adapter's install command in a terminal tab. */
-  onInstall?: (command: string) => void;
+  /** Runs a command in a terminal tab: an agent adapter's install, or an account's login in a shell pointed at it. */
+  onTerminal?: (command: string, account?: string) => void;
   openProject?: (path: string, name: string) => void;
 }
 
@@ -393,7 +393,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
     start,
     reconnect,
-    install: (command: string) => options.onInstall?.(command),
+    runInTerminal: (command: string, account?: string) => options.onTerminal?.(command, account),
     submit,
     cancel,
     answer,

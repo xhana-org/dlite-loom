@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { accountParts } from "../../shared/accounts";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
 import { changeSetting, settingsView } from "../../shared/state/settings";
@@ -185,7 +186,7 @@ function agentRuntimes(): AgentRuntimes {
 
 /** Signs in to `account` in a new terminal of the shown workspace, its shell pointed at the account. */
 function login(account: string) {
-  const agent = registry()?.agents.find((a) => a.accounts?.some((x) => x.key === account));
+  const agent = registry()?.agents.find((a) => a.key === accountParts(account).agent);
   if (!agent?.login) return;
   if (!runInNewTerminal(agent.login, account)) setFailure(() => "로그인할 터미널을 열 워크스페이스가 없어요. 워크스페이스를 하나 연 뒤 다시 해 주세요.");
   else closeDialog("settings");

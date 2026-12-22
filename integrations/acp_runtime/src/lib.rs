@@ -334,10 +334,13 @@ fn rate_limit_error(e: &agent_client_protocol::Error) -> Option<Error> {
     Some(AgentError::RateLimited { resets_at, window })
 }
 
+/// What the agent said went wrong. An error it did not word itself comes as its kind alone
+/// ("Internal error"), the reason beside it: a string, or the `details` of an object.
 fn message(e: &agent_client_protocol::Error) -> String {
-    match &e.data {
-        Some(serde_json::Value::String(data)) if !data.is_empty() => format!("{}: {data}", e.message),
-        _ => e.message.clone(),
+    let reason = e.data.as_ref().and_then(|data| data.as_str().or_else(|| data.get("details")?.as_str()));
+    match reason.filter(|reason| !reason.is_empty()) {
+        Some(reason) => format!("{}: {reason}", e.message),
+        None => e.message.clone(),
     }
 }
 

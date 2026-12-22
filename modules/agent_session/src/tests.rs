@@ -45,7 +45,7 @@ impl Script {
         self.publish();
     }
     fn publish(&self) {
-        let models = [
+        let mut models = vec![
             ConfigChoice { value: "fast", name: "Fast", description: None },
             ConfigChoice { value: "smart", name: "Smart", description: None },
         ];
@@ -55,6 +55,10 @@ impl Script {
         ];
         let (model, mode) = (lock(&self.model).clone(), lock(&self.mode).clone());
         let mode = if mode.is_empty() { "default" } else { &mode };
+        // As claude-agent-acp does: a model it does not offer is listed for as long as it runs.
+        if !model.is_empty() && !models.iter().any(|m| m.value == model) {
+            models.push(ConfigChoice { value: &model, name: &model, description: None });
+        }
         self.emit(AgentUpdate::Options(&[
             ConfigOption { id: "model", name: "Model", description: None, category: Some("model"), current: ConfigValue::Choice(&model), choices: &models },
             ConfigOption { id: "mode", name: "Mode", description: None, category: Some("mode"), current: ConfigValue::Choice(mode), choices: &modes },
@@ -516,20 +520,21 @@ async fn a_typed_in_value_the_agent_takes_is_offered_again_until_forgotten() {
     until("idle", || state(&s) == State::Idle).await;
     let custom = |s: &Sessions<Fake>| s.status("tab").unwrap().options[0].choices.iter()
         .filter(|c| c.custom).map(|c| c.value.clone()).collect::<Vec<_>>();
-    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("preview-9".into())).await, Ok(()));
-    until("offered", || custom(&s) == ["preview-9"]).await;
+    assert_eq!(s.set_option("tab", "model", OptionValue::Choice("preview-9[1m]".into())).await, Ok(()));
     // A listed value and a refused one are not kept.
     assert_eq!(s.set_option("tab", "model", OptionValue::Choice("smart".into())).await, Ok(()));
+    until("offered", || custom(&s) == ["preview-9[1m]"]).await;
     assert!(s.set_option("tab", "model", OptionValue::Choice("bad".into())).await.is_err());
     // A typed-in value set at start is kept the same way.
     let other = sessions(&script, &data);
     other.start("tab2", "claude", Some(Path::new("/work")), vec![Setting { option: "model".into(), value: OptionValue::Choice("preview-10".into()) }], None).unwrap();
-    until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].choices.iter().any(|c| c.custom && c.value == "preview-10"))).await;
+    until("taken", || other.status("tab2").is_some_and(|st| st.state == State::Idle && st.options[0].current == OptionValue::Choice("preview-10".into()))).await;
+    assert_eq!(other.set_option("tab2", "model", OptionValue::Choice("fast".into())).await, Ok(()));
     // Kept for starting the next session too, also after a restart.
     let later = sessions(&script, &data);
     let offered: Vec<_> = later.cached_options()["claude"][0].choices.iter().filter(|c| c.custom).map(|c| c.value.clone()).collect();
-    assert_eq!(offered, ["preview-9", "preview-10"]);
-    s.forget_choice("claude", "model", "preview-9");
+    assert_eq!(offered, ["preview-9[1m]", "preview-10"]);
+    s.forget_choice("claude", "model", "preview-9[1m]");
     until("forgotten", || custom(&s).is_empty()).await;
 }
 
@@ -1251,13 +1256,15 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     let folder = s.status("t3").unwrap().directory.clone();
     assert_eq!(branch, folder.file_name().map(|n| n.to_string_lossy().into_owned()));
     // The model dialog reads keys by the same rule, with whether the agent lists them as last reported.
-    let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "unknown/fast", "claude"].map(String::from).into();
+    let keys: Vec<String> = ["claude/smart/high", "claude/fast", "claude/huge", "claude/huge[1m]/high", "claude/huge[1m]", "unknown/fast", "claude"].map(String::from).into();
     let read: Vec<_> = s.model_keys(&keys).into_iter().map(|k| (k.agent, k.model, k.effort, k.offered)).collect();
     let some = |text: &str| Some(text.to_owned());
     assert_eq!(read, [
         (some("claude"), some("smart"), some("high"), true),
         (some("claude"), some("fast"), None, true),
         (some("claude"), some("huge"), None, false),
+        (some("claude"), some("huge[1m]"), some("high"), false),
+        (some("claude"), some("huge[1m]"), None, false),
         (None, None, None, false),
         (None, None, None, false),
     ]);
@@ -1595,7 +1602,9 @@ async fn an_account_a_saved_session_is_on_is_not_removed_and_an_unanswered_hando
     assert_eq!(s.add_account("antigravity").err(), Some("NO_ACCOUNT"));
     let second = s.add_account("claude").unwrap();
     assert_eq!(s.account_env(&second.to_string()).unwrap()[0].0, "ACCOUNT_HOME");
+    assert_eq!(s.account_env("claude"), Some(vec![]), "an agent's own signs in with the shell as it is");
     s.remove_account(&second.to_string()).unwrap();
+    assert_eq!(s.account_env(&second.to_string()), None);
     assert!(AppData(data.clone()).account_home(second).is_some_and(|home| !home.exists()));
 }
 
@@ -1776,4 +1785,11 @@ async fn an_account_at_its_limit_too_is_not_switched_to() {
     spent.store(false, Ordering::SeqCst);
     s.switch_account("tab", 1).unwrap();
     until("on account 1", || s.status("tab").is_some_and(|st| st.account == 1 && st.state == State::Idle)).await;
+}
+
+#[test]
+fn a_relay_target_keeps_the_brackets_of_a_model_id() {
+    let (account, settings) = read_target("codex:1/huge[1m]/high", &BTreeMap::new()).unwrap();
+    assert_eq!(account.to_string(), "codex:1");
+    assert_eq!(settings, Some(model_settings("huge[1m]".into(), Some("high".into()))));
 }

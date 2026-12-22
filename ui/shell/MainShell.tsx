@@ -239,9 +239,9 @@ export function MainShell() {
     return true;
   }
   /** Runs `command` in a new terminal tab beside `tab`, in the same workspace, and shows it. */
-  function runInTerminal(tab: string, command: string) {
+  function runInTerminal(tab: string, command: string, account?: string) {
     const workspace = latest && tabs.ownerOf(latest, tab);
-    if (workspace) runInWorkspace(workspace, command);
+    if (workspace) runInWorkspace(workspace, command, account);
   }
   setTerminalRunner((command, account) => {
     const workspace = picked()?.workspace;
@@ -350,7 +350,7 @@ export function MainShell() {
               <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
                   presetKey={w.presetKey} group={group()} compact={mobile()}
-                  onInstall={command => runInTerminal(tab, command)}
+                  onTerminal={(command, account) => runInTerminal(tab, command, account)}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
                   compact={mobile()} openProject={openProject}

@@ -2,6 +2,7 @@ import Check from "@lucide/solid/icons/check";
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { AgentProblem, Turn } from "../../../services/agents";
 import { can } from "../../../services/host";
+import { accountKey } from "../../../shared/accounts";
 import { PrismLoader } from "../../../shared/components/PrismLoader";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildChatFoldMenu, type ChatFoldSettingKey } from "../../../shared/interactions/menus";
@@ -313,6 +314,13 @@ export function ChatView() {
   const status = () => chat.status();
   const agentName = () => chat.agents().find(a => a.key === status()?.agent)?.name ?? status()?.agent ?? "";
   const install = () => status()?.error === "missing" ? chat.agents().find(a => a.key === status()?.agent)?.install ?? null : null;
+  /** What signs in again to the session's account, when it is signed out and its agent signs in by a command. */
+  const signIn = () => {
+    const now = status(), err = now?.error;
+    if (!now || !err || typeof err !== "object" || !("signed_out" in err)) return null;
+    const command = chat.agents().find(a => a.key === now.agent)?.login;
+    return command ? { command, account: accountKey(now.agent, now.account) } : null;
+  };
   const rateLimited = () => {
     const err = status()?.error;
     return err && typeof err === "object" && "rate_limited" in err ? err.rate_limited : null;
@@ -575,7 +583,10 @@ export function ChatView() {
             </>;
           }}</Show>
           <Show when={install()}>{command =>
-            <button disabled={!can("manage")} data-tip={command()} onClick={() => chat.install(command())}>터미널에서 설치</button>}
+            <button disabled={!can("manage")} data-tip={command()} onClick={() => chat.runInTerminal(command())}>터미널에서 설치</button>}
+          </Show>
+          <Show when={signIn()}>{login =>
+            <button disabled={!can("manage")} data-tip={login().command} onClick={() => chat.runInTerminal(login().command, login().account)}>다시 로그인</button>}
           </Show>
           <Show when={status()?.state === "ended"}>
             <button disabled={!can("manage")} onClick={() => void chat.reconnect()}>다시 연결</button>

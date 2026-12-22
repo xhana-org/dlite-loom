@@ -31,7 +31,7 @@ export const sheet = style({
   selectors: {
     "&[open]": {
       display: "grid",
-      gridTemplateRows: "auto minmax(0,1fr) auto",
+      gridTemplateRows: "auto minmax(0,1fr)",
       gap: space[2],
       animation: `${appear} ${motion.duration.fast} ${motion.ease.out}`,
     },
@@ -170,8 +170,9 @@ globalStyle(`${icon}[data-busy=yes] svg`, {
   animation: `${spin} ${motion.duration.loop} linear infinite`,
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
 });
-export const add = style({ display: "grid", gap: space[1] });
-globalStyle(`${sheet} ${add} input`, {
+/** The one input under the panes, with what it offers and what went wrong above it. */
+export const entry = style({ display: "grid", gap: space[1] });
+globalStyle(`${sheet} ${entry} input`, {
   width: "100%",
   minHeight: size[10],
   padding: `${space[1.5]} ${space[2.5]}`,
@@ -184,13 +185,13 @@ globalStyle(`${sheet} ${add} input`, {
   outline: "none",
   transition: `background ${motion.duration.fast} ${motion.ease.standard}`,
 });
-globalStyle(`${sheet} ${add} input::placeholder`, { color: color.textMuted });
-globalStyle(`${sheet} ${add} input:is(:hover, :focus, :focus-visible)`, {
+globalStyle(`${sheet} ${entry} input::placeholder`, { color: color.textMuted });
+globalStyle(`${sheet} ${entry} input:is(:hover, :focus, :focus-visible)`, {
   background: tint(color.text, 5),
   border: 0,
   outline: "none",
 });
-globalStyle(`${add} [role=alert]`, {
+globalStyle(`${entry} [role=alert]`, {
   color: color.danger,
   fontSize: font.size.xs,
   paddingInline: space[2],

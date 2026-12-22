@@ -31,9 +31,9 @@ pub struct Accounts {
     pub login: &'static [&'static str],
 }
 
-/// Claude Code keeps everything of a sign-in under its account folder; started there with none, it
-/// asks to sign in.
-const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: folder_of(Agent::Claude), login: &["claude"] };
+/// Claude Code keeps everything of a sign-in under its account folder. Signing in is a command of its
+/// own: `claude` alone opens on a sign-in that has run out without asking for a new one.
+const CLAUDE_ACCOUNTS: Accounts = Accounts { folder: folder_of(Agent::Claude), login: &["claude", "auth", "login"] };
 const CODEX_ACCOUNTS: Accounts = Accounts { folder: folder_of(Agent::Codex), login: &["codex", "login"] };
 
 /// The account folder variable of an agent that has one ([`Agent::account_folder`]).

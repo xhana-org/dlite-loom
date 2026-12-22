@@ -203,12 +203,12 @@ fn project_files_hold_their_version_beside_the_data() {
     let word = |text: &str| Words { text: text.to_owned() };
     let data = Data {
         names: vec!["a".to_owned()],
-        words: [("b".to_owned(), word("x\ny\n"))].into(),
+        words: [("b".to_owned(), word("x\ny\n")), ("claude/opus[1m]/high".to_owned(), word("z"))].into(),
         blocks: vec![word("p"), word("q")],
     };
     write_project(&path, 4, &data).unwrap();
     let text = fs::read_to_string(&path).unwrap();
-    assert_eq!(text, "version = 4\nnames = [\"a\"]\n\n[words]\nb = { text = \"\"\"\nx\ny\n\"\"\" }\n\n[[blocks]]\ntext = \"p\"\n\n[[blocks]]\ntext = \"q\"\n");
+    assert_eq!(text, "version = 4\nnames = [\"a\"]\n\n[words]\nb = { text = \"\"\"\nx\ny\n\"\"\" }\n\"claude/opus[1m]/high\" = { text = \"z\" }\n\n[[blocks]]\ntext = \"p\"\n\n[[blocks]]\ntext = \"q\"\n");
     assert_eq!(read_project(&path, 4, ok).unwrap(), Some(data));
     assert_eq!(read_project(&path, 3, ok).unwrap_err(), "VERSION");
     let reject = |_: Data| Err::<Data, _>("REFERENCE");

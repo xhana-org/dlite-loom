@@ -328,10 +328,10 @@ pub(crate) fn load_custom_adapters(core: &Core) {
     core.agents.runtime().set_custom(saved.iter().map(CustomAdapter::adapter));
 }
 
-/// One word a command line takes as is: letters, digits and `. _ - : /`, not starting with `-`.
+/// One word a command line takes as is: letters, digits and `. _ - : / [ ]`, not starting with `-`.
 fn plain_word(text: &str) -> bool {
     (1..=128).contains(&text.len()) && !text.starts_with('-')
-        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-:/".contains(&b))
+        && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-:/[]".contains(&b))
 }
 
 #[derive(Deserialize)]

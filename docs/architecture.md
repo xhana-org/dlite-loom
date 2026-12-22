@@ -248,7 +248,7 @@
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
 | `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
-| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도, 직접 입력; `marks`로 키와 메모 표시(이름을 강조색으로), `toggle`이면 끝 칸이 체크박스, `provider`를 주면 모델·강도 두 칸만이고 열린 채로 바뀌면 그 프로바이더로, `footer`는 칸 아래를 부르는 쪽이 채우는 자리(닫기 함수를 받음). 부르는 곳: 입력줄 두 개, askuser 모델 답, 역할 모델 노드, 설정의 릴레이 대상(`screens/settings/RelayTargetPicker.tsx`: 아래 칸에 계정 드롭다운·계정만 정하기·끄기, 계정이 프로바이더를 정함, 셸에 하나 붙어 있고 설정이 연다)), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않는다: `readModelKeys`가 화면에 보이는 키 목록을 호스트 `model_keys`로 읽고, 키 목록이나 에이전트 목록이 바뀌면 다시 읽는다(실패하면 다음 변화까지 그대로) |
+| `shared/components/ModelPicker.tsx` · `shared/state/agentRegistry.ts` | 3단 모델 창(프로바이더·모델·강도; 칸 아래 입력칸 하나가 지금 단계의 이름을 받고, 목록에 없으면 친 그대로 쓴다; `marks`로 키와 메모 표시(이름을 강조색으로), `toggle`이면 끝 칸이 체크박스, `provider`를 주면 모델·강도 두 칸만이고 열린 채로 바뀌면 그 프로바이더로, `footer`는 칸 아래를 부르는 쪽이 채우는 자리(닫기 함수를 받음). 부르는 곳: 입력줄 두 개, askuser 모델 답, 역할 모델 노드, 설정의 릴레이 대상(`screens/settings/RelayTargetPicker.tsx`: 아래 칸에 계정 드롭다운·계정만 정하기·끄기, 계정이 프로바이더를 정함, 셸에 하나 붙어 있고 설정이 연다)), 앱 전역 에이전트 목록·옵션 저장소와 모델 키 조립(`modelKey`). 키를 나누거나 제공 여부를 판단하지 않는다: `readModelKeys`가 화면에 보이는 키 목록을 호스트 `model_keys`로 읽고, 키 목록이나 에이전트 목록이 바뀌면 다시 읽는다(실패하면 다음 변화까지 그대로) |
 | `shared/interactions/shortcuts.ts` | 물리 키 기반 단축키 창구 및 스코프 계층 |
 | `shared/interactions/contextMenu.ts` · `shared/components/ContextMenu.tsx` | 단일 우클릭 메뉴 창구, 화면 안쪽 보정·바깥 클릭/Esc 닫기·화살표 이동·하위 메뉴 |
 | `shared/interactions/press.ts` | 누르기 제스처 하나: 마우스는 조금 움직이면, 터치는 길게 누른 뒤 진동과 함께 잡힘, 잡고 그냥 떼면 길게 누르기(메뉴), Esc·두 번째 손가락·취소 이벤트로 거둠. 대기·임계값·진동 상수 한 곳 |

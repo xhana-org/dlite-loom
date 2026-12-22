@@ -266,8 +266,8 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   })).sections.find((s) => s.id === "accounts");
   const items = section().items;
   assert.deepEqual(items.map((i) => i.id), [
-    "agents.account.claude", "agents.relayTarget.claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
-    "agents.account.codex", "agents.relayTarget.codex", "account-add:codex",
+    "agents.account.claude", "agents.relayTarget.claude", "account-login:claude", "account-login:claude:1", "account-arm:claude:1", "account-add:claude",
+    "agents.account.codex", "agents.relayTarget.codex", "account-login:codex", "account-add:codex",
   ], "any agent's account is somewhere to go on at the limit, another provider's too");
   const [claude] = items;
   assert.deepEqual(claude.options.map((o) => [o.value, o.label]), [["0", "Claude"], ["1", "Claude:1"]]);
@@ -279,20 +279,20 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   assert.equal(limit.label, "Claude 릴레이 · 끔", "off until picked");
   limit.run();
   assert.deepEqual(relayPicks, ["claude"]);
-  const set = section({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5/high", codex: "claude" } } }).items;
-  assert.equal(set.find((i) => i.id === "agents.relayTarget.claude").label, "Claude 릴레이 · Codex:1 · gpt-5/high");
+  const set = section({ values: { "agents.account": {}, "agents.relay": true, "agents.relayTarget": { claude: "codex:1/gpt-5[1m]/high", codex: "claude" } } }).items;
+  assert.equal(set.find((i) => i.id === "agents.relayTarget.claude").label, "Claude 릴레이 · Codex:1 · gpt-5[1m]/high");
   assert.equal(set.find((i) => i.id === "agents.relayTarget.codex").label, "Codex 릴레이 · Claude");
-  assert.equal(items[5].value, "0");
-  for (const i of [2, 3, 4]) items[i].run();
-  assert.deepEqual(ran, [["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
+  assert.equal(items[6].value, "0");
+  for (const i of [2, 3, 4, 5]) items[i].run();
+  assert.deepEqual(ran, [["login", "claude"], ["login", "claude:1"], ["arm", "claude:1"], ["add", "claude"]], "the first press only asks again");
   // Asked again: a warning, then the press that removes it or keeps it.
   const armed = section({ accounts: { ...accounts, arming: "claude:1" } }).items;
-  assert.deepEqual(armed.slice(2, 6).map((i) => [i.id, i.kind]), [
+  assert.deepEqual(armed.slice(3, 7).map((i) => [i.id, i.kind]), [
     ["account-login:claude:1", "button"], ["account-warn:claude:1", "note"], ["account-remove:claude:1", "button"], ["account-keep:claude:1", "button"],
   ]);
-  armed[4].run();
   armed[5].run();
-  assert.deepEqual(ran.slice(3), [["remove", "claude:1"], ["arm", null]]);
+  armed[6].run();
+  assert.deepEqual(ran.slice(4), [["remove", "claude:1"], ["arm", null]]);
   // Relay off: no account to relay to, and where it goes on is not asked.
   const relayRules = [rule, limitRule,
     { key: "agents.relay", kind: "toggle", default: false },
