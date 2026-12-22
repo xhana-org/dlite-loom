@@ -318,7 +318,7 @@ pub(crate) struct CustomAdapter {
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, rules: None, accounts: None, models: None, shown: true }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, rules: None, accounts: None, shown: true }
     }
 }
 
@@ -381,7 +381,6 @@ fn agent_registry(core: &Core) -> Answer {
         "login": a.login(core.agents.runtime_of(&a.key)).map(|line| line.join(" ")),
         "custom": !builtin.contains(&a.key),
         "shown": core.agents.shown(&a.key),
-        "models": a.models,
         "xhana_rule": xhana_rule(core, a, installed.contains(&a.key)),
     })).collect();
     let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();

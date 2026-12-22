@@ -99,9 +99,9 @@ export type Reading = {
 
 /** An agent the app starts. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
  * `custom`: typed in by the user (an ACP adapter's command line). `shown`: whether the model picker shows it.
- * `models`: what its own model IDs start with (`claude-`), null when they have no start of their own. `accounts`: its accounts besides its own, null when it
+ * `accounts`: its accounts besides its own, null when it
  * can have only its own; `login`: what signs in to one, typed in a terminal pointed at it. */
-export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean; shown:boolean; models:string|null; xhana_rule:XhanaRule|null;
+export type AgentInfo = { key:string; name:string; runtime:string; installed:boolean; install:string|null; custom:boolean; shown:boolean; xhana_rule:XhanaRule|null;
   accounts:Account[]|null; login:string|null };
 /** One of an agent's accounts besides its own: its key (`claude:1`) and number. */
 export type Account = { key:string; n:number };

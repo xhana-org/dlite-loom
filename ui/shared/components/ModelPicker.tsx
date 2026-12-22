@@ -17,7 +17,7 @@ import * as css from "./ModelPicker.css";
 const problems:Record<string,string>={
   command:"프로바이더를 띄우는 명령을 입력하세요.",
   choice:"앱에 이미 있는 프로바이더입니다. 위에서 켜 주세요.",
-  provider:"프로바이더를 고르세요.",
+  provider:"목록에 있는 프로바이더를 고르세요. 새 프로바이더는 모델 설정(톱니)에서 추가합니다.",
   effort:"목록에 있는 effort를 고르세요.",
   missing:"이 프로바이더는 설치되어 있지 않습니다.",
   terminal:"설치할 터미널 탭을 열지 못했습니다. 워크스페이스를 하나 연 뒤 다시 해 주세요.",
@@ -53,13 +53,13 @@ function Shown(props:{name:string; on:boolean; disabled:boolean; set:(on:boolean
 type Step="provider"|"model"|"effort"|"settings";
 /** The panes, left to right. */
 const panes:Step[]=["provider","model","effort"];
-const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모델 ID 입력",model:"모델 이름이나 ID 입력 (예: claude-opus-5-6)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
+const inputLabel:Record<Step,string>={provider:"프로바이더 이름 입력",model:"모델 이름이나 ID 입력 (예: claude-opus-5-6)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
 
 /** The model for a session, as three panes side by side: providers, models, efforts. On a phone two
  * show at a time: providers and models first; a model slides them over to models and efforts. Lists are each agent's own settings; one
  * input under the panes narrows the pane it is on to the rows whose name or ID has what is typed, and
- * takes a row's name, or a model ID no row has: the agent it goes to is asked for it as typed, and it
- * is listed once taken. The gear turns the panes into settings: every
+ * takes a row's name, or a model ID no row has: the provider the picker is on is asked for it as
+ * typed, and it is listed once taken. The gear turns the panes into settings: every
  * provider and model with a switch for whether the picker shows it, and what the user added can go. A
  * provider not installed is installed from its row. Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
@@ -99,8 +99,6 @@ export function ModelPicker(props:{
   const stage=()=>settings()?"settings":props.provider?"efforts":!compact()?"all":step()==="effort"?"efforts":"models";
   const effortsIn=()=>stage()==="efforts"||stage()==="all";
   const [provider,setProvider]=createSignal<string>();
-  /** The provider was picked by hand since the picker opened: a model typed in goes to it. */
-  const [chosen,setChosen]=createSignal(false);
   /** What waits on an agent's answer: the model asked for, and of whom. */
   const [asking,setAsking]=createSignal<{agent:string; id:string}>();
   const disabled=()=>props.disabled||!!asking();
@@ -161,10 +159,6 @@ export function ModelPicker(props:{
     setFamily(()=>undefined);
     go(settings()?"settings":"model");
   }
-  function pickProvider(key:string){
-    setChosen(()=>true);
-    openProvider(key);
-  }
   /** A row pressed. A leaf is the one place a choice applies: picking it closes the picker, or with
    * `toggle` checks or unchecks it. Any other model opens its efforts, asked for when not known yet. */
   async function press(model:string, effort?:string){
@@ -174,7 +168,7 @@ export function ModelPicker(props:{
     const key=leafOf(model,effort);
     if(!key){
       go("effort");
-      if(!effortsOn(model))await ask(model,agent);
+      if(!effortsOn(model))await ask(model);
       return;
     }
     if(props.toggle){props.toggle(key);return}
@@ -183,18 +177,14 @@ export function ModelPicker(props:{
     if(refusal)setProblem(()=>refusal);
     else dialog.close();
   }
-  /** The provider a typed-in model is asked of: the one fixed or picked by hand, else the one whose
-   * model IDs start that way, else the one the picker is on. */
-  const askedOf=(id:string)=>props.provider||chosen()?provider():tree().find(a=>a.models&&id.startsWith(a.models))?.key??provider();
-  /** Asks the provider for a model and goes on with the one it takes, now that its efforts are known. */
-  async function ask(id:string, agent=askedOf(id)){
-    const opened=opening;
+  /** Asks the provider the picker is on for a model and goes on with the one it takes, now that its efforts are known. */
+  async function ask(id:string){
+    const opened=opening, agent=provider();
     if(!agent)throw "provider";
     setAsking(()=>({agent,id}));
     try{
       const model=await askModel(agent,id);
       if(opened!==opening||!dialog.open)return;
-      if(agent!==provider())openProvider(agent);
       flush();
       if(settings())setTyped(()=>"");
       else if(effortsOn(model))await press(model);
@@ -208,7 +198,7 @@ export function ModelPicker(props:{
   }
   /** Each step's rows by name, and what taking one does. */
   const steps:Record<Step,{rows:()=>{value:string; name:string}[]; take:(value:string)=>unknown}>={
-    provider:{rows:()=>tree().map(a=>({value:a.key,name:a.name})),take:pickProvider},
+    provider:{rows:()=>tree().map(a=>({value:a.key,name:a.name})),take:openProvider},
     model:{rows:families,take:model=>press(model)},
     effort:{rows:efforts,take:effort=>family()===undefined?undefined:press(family()!,effort)},
     settings:{rows:()=>[],take:()=>{}},
@@ -230,8 +220,8 @@ export function ModelPicker(props:{
     const asked=asking();
     if(asked)return [{label:`${name(asked.agent)}에 ${asked.id} 물어보는 중`,take:()=>{}}];
     if(!text)return step()==="effort"&&family()?[{label:"effort 없이 쓰기",take:()=>press(family()!,"")}]:[];
-    if(step()==="effort"||rowOf(text))return [];
-    const agent=askedOf(text);
+    if(step()==="provider"||step()==="effort"||rowOf(text))return [];
+    const agent=provider();
     return [
       ...agent?[{label:`${name(agent)}에서 ${text} ${settings()?"추가":"쓰기"}`,take:()=>ask(text)}]:[],
       ...settings()&&!props.provider?[{label:`${text} 명령을 프로바이더로 추가`,take:()=>add(text)}]:[],
@@ -321,7 +311,6 @@ export function ModelPicker(props:{
   let opening=0;
   function show(){
     opening++;
-    setChosen(()=>false);
     const provider=props.provider??(props.picked.agent||props.agents.find(agentShown)?.key);
     setProvider(()=>provider);
     setFamily(()=>props.picked.model||undefined);
@@ -392,7 +381,7 @@ export function ModelPicker(props:{
                 <button class={css.row} disabled={disabled()}
                   data-focused={provider()===agent().key?"yes":undefined}
                   data-off={settings()&&!agent().installed?"yes":undefined}
-                  onClick={()=>pickProvider(agent().key)}>
+                  onClick={()=>openProvider(agent().key)}>
                   <ProviderIcon provider={agent().key} name={agent().name} class={css.providerIcon}/>
                   <span class={css.name}>{agent().name}</span>
                   <Show when={!settings()&&agent().installed}><ChevronRight class={css.chevron}/></Show>
