@@ -49,8 +49,8 @@ export function Session(props: {
   command?: string | null;
   /** The account whose agent CLI the shell starts signed in to. */
   account?: string | null;
-  /** The command is done: the shell shows its prompt again, or has ended. */
-  onCommandDone?: () => void;
+  /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
+  onCommandDone?: (ok: boolean) => void;
 }) {
   let root!: HTMLElement;
   let output!: HTMLDivElement;
@@ -62,7 +62,7 @@ export function Session(props: {
     anchor: () => root,
     command: () => props.command ?? null,
     account: () => props.account ?? null,
-    onCommandDone: () => props.onCommandDone?.(),
+    onCommandDone: ok => props.onCommandDone?.(ok),
   });
 
   /** The terminal view draws at terminal.fontSize px on lines of terminal.lineHeight % of it, apart from the app's text size. */

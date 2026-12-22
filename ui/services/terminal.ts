@@ -11,6 +11,8 @@ export type Frame = {
   first:number;
   /** The shell shows its prompt with nothing typed (OSC 133). */
   shell_prompt:boolean;
+  /** The last command ended with an error, as the shell said (OSC 133). */
+  command_failed:boolean;
   mouse_start:number|null; rows:Row[]; cursor:[number,number]|null; ended:boolean;
 };
 type Size = { cols:number; rows:number };

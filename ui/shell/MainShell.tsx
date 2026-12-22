@@ -115,7 +115,7 @@ export function MainShell() {
     setLayout(() => next);
     const tab = tabs.current(next)?.tab?.id;
     for (const id of removed) {
-      commandDone(id);
+      commandDone(id, false);
       dot(id, undefined);
       noteAnswered(id, null);
     }
@@ -226,11 +226,11 @@ export function MainShell() {
 
   // Commands new terminal tabs type once their shell is ready, until each is done.
   const [commands, setCommands] = createSignal<Record<string, TerminalRun>>({});
-  function commandDone(tab: string) {
+  function commandDone(tab: string, ok: boolean) {
     const run = commands()[tab];
     if (!run) return;
     setCommands(({ [tab]: _, ...rest }) => rest);
-    run.done?.();
+    run.done?.(ok);
   }
   setTerminalRunner(run => {
     const { workspace, tab } = picked() ?? {};
@@ -357,7 +357,7 @@ export function MainShell() {
                   compact={mobile()} openProject={openProject}
                   command={commands()[tab]?.command ?? null}
                   account={commands()[tab]?.account ?? null}
-                  onCommandDone={() => commandDone(tab)} /></Firewall>
+                  onCommandDone={ok => commandDone(tab, ok)} /></Firewall>
               </Show>
             </div>;
           }}

@@ -1,5 +1,5 @@
 //! Shell integration: the shell marks its prompt (OSC 133;A, and 133;B where the prompt
-//! can be wrapped) and reports its working directory (OSC 7), so the terminal module
+//! can be wrapped), says how the command before it ended (OSC 133;D) and reports its working directory (OSC 7), so the terminal module
 //! reads those marks instead of guessing from the prompt's text. A shell or prompt that
 //! replaces these hooks simply sends no marks, and the module falls back to the text.
 
@@ -7,14 +7,15 @@
 /// It runs after the user's profile, so it wraps whatever prompt the profile set.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn powershell() -> String {
-    // The original prompt runs first so it still sees the last command's `$?`.
+    // The last command's `$?` is put back for the original prompt, which may show it.
     let script = concat!(
         "$global:__LoomPrompt=$function:prompt;",
         "function global:prompt{",
+        "$ok=$?;if(!$ok){Write-Error 'failed' -ErrorAction Ignore};",
         "$p=(& $global:__LoomPrompt) -join '';",
         "$e=[char]27;$b=[char]7;",
         "$l=$executionContext.SessionState.Path.CurrentLocation;",
-        "$m=\"$e]133;A$b\";",
+        "$m=\"$e]133;D;$([int]!$ok)$b$e]133;A$b\";",
         "if($l.Provider.Name -eq 'FileSystem'){",
         "$m+=\"$e]7;file://localhost/\"+($l.ProviderPath -replace '\\\\','/')+$b};",
         "\"$m$p$e]133;B$b\"}",
@@ -50,7 +51,7 @@ pub fn unix(cmd: &mut portable_pty::CommandBuilder) {
     match shell.rsplit('/').next().unwrap_or_default() {
         "bash" => {
             // Read before the user's PROMPT_COMMAND, restoring `$?` for it and for PS1.
-            let marks = r#"__loom_s=$?; printf '\e]133;A\a\e]7;file://%s%s\a' "$HOSTNAME" "$PWD"; (exit $__loom_s)"#;
+            let marks = r#"__loom_s=$?; printf '\e]133;D;%s\a\e]133;A\a\e]7;file://%s%s\a' "$__loom_s" "$HOSTNAME" "$PWD"; (exit $__loom_s)"#;
             let value = match std::env::var("PROMPT_COMMAND") {
                 Ok(existing) if !existing.is_empty() => format!("{marks}; {existing}"),
                 _ => marks.to_owned(),
@@ -92,7 +93,7 @@ fn zsh_dir() -> Option<std::path::PathBuf> {
         (
             ".zshrc",
             format!(
-                "{}ZDOTDIR=$LOOM_ZDOTDIR\nunset LOOM_ZDOTDIR\n__loom_precmd() {{ local s=$?; printf '\\e]133;A\\a\\e]7;file://%s%s\\a' \"$HOST\" \"$PWD\"; return $s }}\nprecmd_functions+=(__loom_precmd)\n",
+                "{}ZDOTDIR=$LOOM_ZDOTDIR\nunset LOOM_ZDOTDIR\n__loom_precmd() {{ local s=$?; printf '\\e]133;D;%s\\a\\e]133;A\\a\\e]7;file://%s%s\\a' \"$s\" \"$HOST\" \"$PWD\"; return $s }}\nprecmd_functions+=(__loom_precmd)\n",
                 user(".zshrc")
             ),
         ),
@@ -154,7 +155,7 @@ fn bash_prompts_send_marks_and_keep_the_exit_status() {
     let output = rx.recv_timeout(Duration::from_secs(10)).unwrap();
     let _ = child.kill();
     let text = String::from_utf8_lossy(&output);
-    assert!(text.contains("\x1b]133;A\x07"), "{text:?}");
+    assert!(text.contains("\x1b]133;D;3\x07\x1b]133;A\x07"), "{text:?}");
     assert!(text.contains("/tmp\x07"), "{text:?}");
     assert!(text.contains("[3] "), "{text:?}");
 }
