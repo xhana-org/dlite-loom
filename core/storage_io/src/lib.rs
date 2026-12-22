@@ -1,4 +1,4 @@
-use loom_contract::{Account, Agent};
+use loom_contract::Account;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -70,19 +70,19 @@ impl AppData {
 
     /// The folder account `account`'s agent keeps its sign-in, settings and sessions in; None for an
     /// agent's own, which keeps them where its CLI does. An account is there while its folder is.
-    pub fn account_home(&self, account: Account) -> Option<PathBuf> {
-        (account.n > 0).then(|| self.0.join("accounts").join(format!("{}-{}", account.agent.key(), account.n)))
+    pub fn account_home(&self, account: Account<&str>) -> Option<PathBuf> {
+        (account.n > 0).then(|| self.0.join("accounts").join(format!("{}-{}", Self::safe_name(account.agent), account.n)))
     }
 
     /// The accounts this computer has besides each agent's own, in order.
-    pub fn accounts(&self) -> Vec<Account> {
+    pub fn accounts(&self) -> Vec<Account<String>> {
         let entries = std::fs::read_dir(self.0.join("accounts")).into_iter().flatten().flatten();
-        let mut accounts: Vec<Account> = entries.filter(|e| e.path().is_dir()).filter_map(|e| {
+        let mut accounts: Vec<Account<String>> = entries.filter(|e| e.path().is_dir()).filter_map(|e| {
             let name = e.file_name();
             let (agent, n) = name.to_str()?.rsplit_once('-')?;
-            let account = Account { agent: Agent::from_key(agent)?, n: n.parse().ok().filter(|&n| n > 0)? };
+            let account = Account { agent, n: n.parse().ok().filter(|&n| n > 0)? };
             // Only the folder `account_home` names counts (`claude-01` is not `claude-1`'s).
-            (self.account_home(account)? == e.path()).then_some(account)
+            (self.account_home(account)? == e.path()).then(|| Account { agent: agent.to_owned(), n: account.n })
         }).collect();
         accounts.sort();
         accounts
@@ -90,7 +90,7 @@ impl AppData {
 
     /// A folder for one more account of `agent`: the number after its highest. None when it has
     /// as many as fit.
-    pub fn add_account(&self, agent: Agent) -> Option<Account> {
+    pub fn add_account<'a>(&self, agent: &'a str) -> Option<Account<&'a str>> {
         let last = self.accounts().into_iter().filter(|a| a.agent == agent).map(|a| a.n).max().unwrap_or(0);
         let account = Account { agent, n: last.checked_add(1)? };
         std::fs::create_dir_all(self.account_home(account)?).ok()?;
@@ -98,7 +98,7 @@ impl AppData {
     }
 
     /// Deletes account `account`'s folder and with it the sign-in kept there. Never an agent's own.
-    pub fn remove_account(&self, account: Account) -> std::io::Result<()> {
+    pub fn remove_account(&self, account: Account<&str>) -> std::io::Result<()> {
         let home = self.account_home(account).ok_or(std::io::ErrorKind::InvalidInput)?;
         match std::fs::remove_dir_all(home) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -218,21 +218,24 @@ mod tests {
         let root = std::env::temp_dir().join(format!("loom-accounts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let data = AppData(root.clone());
-        assert_eq!(data.account_home(Account::own(Agent::Claude)), None);
+        let own = Account { agent: "claude", n: 0 };
+        assert_eq!(data.account_home(own), None);
         assert!(data.accounts().is_empty());
-        let first = data.add_account(Agent::Claude).unwrap();
-        let second = data.add_account(Agent::Claude).unwrap();
-        let codex = data.add_account(Agent::Codex).unwrap();
+        let first = data.add_account("claude").unwrap();
+        let second = data.add_account("claude").unwrap();
+        let codex = data.add_account("codex").unwrap();
         assert_eq!((first.n, second.n, codex.n), (1, 2, 1));
         // A stray folder that only looks like one is not an account.
         std::fs::create_dir_all(root.join("accounts").join("claude-01")).unwrap();
-        std::fs::create_dir_all(root.join("accounts").join("gemini-1")).unwrap();
-        assert_eq!(data.accounts(), vec![first, second, codex]);
+        let keys = || data.accounts().iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(keys(), ["claude:1", "claude:2", "codex:1"]);
         data.remove_account(first).unwrap();
-        assert_eq!(data.accounts(), vec![second, codex]);
+        assert_eq!(keys(), ["claude:2", "codex:1"]);
         // The next one goes after the highest, so a removed number is not given out again while a higher one is there.
-        assert_eq!(data.add_account(Agent::Claude).unwrap().n, 3);
-        assert!(data.remove_account(Account::own(Agent::Claude)).is_err());
+        assert_eq!(data.add_account("claude").unwrap().n, 3);
+        assert!(data.remove_account(own).is_err());
+        // An agent's name never leads out of the accounts' folder.
+        assert_eq!(data.account_home(Account { agent: "../../x", n: 1 }).unwrap().parent(), Some(root.join("accounts").as_path()));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

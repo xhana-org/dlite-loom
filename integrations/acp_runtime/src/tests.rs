@@ -272,7 +272,7 @@ async fn an_agent_that_exits_fails_the_connect() {
 }
 
 fn adapter(key: &str, command: &[&str]) -> Adapter {
-    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: None, updates: false, rules: None, accounts: None, shown: true }
+    Adapter { key: key.into(), name: key.into(), command: command.iter().map(|s| (*s).to_owned()).collect(), install: None, updates: false, rules: None, accounts: None, on: true, quota: false }
 }
 
 #[test]
@@ -281,10 +281,12 @@ fn custom_adapters_replace_builtins_by_key() {
     assert_eq!(runtime.adapters().len(), builtin().len());
     assert_eq!(runtime.adapters().iter().find(|a| a.key == "claude").unwrap().command[0], "npx");
     assert!(!adapter("ghost", &["no-such-adapter-dlite"]).installed(Runtime::Native));
-    // Only the three first agents show before the user turns one on.
-    let shown: Vec<_> = builtin().into_iter().filter(|a| a.shown).map(|a| a.key).collect();
-    assert_eq!(shown, ["antigravity", "claude", "codex"]);
-    assert!(runtime.shown("codex") && !runtime.shown("opencode") && !runtime.shown("unknown"));
+    // Only the three first agents are on before the user turns one on.
+    let named = |keep: fn(&Provider<String, Vec<u8>>) -> bool| runtime.providers(|_| Runtime::Native).filter(keep).map(|p| p.key).collect::<Vec<_>>();
+    assert_eq!(named(|p| p.on), ["antigravity", "codex", "claude"]);
+    // The typed-in one took the built-in's place: no install line, no account but its own.
+    assert_eq!(named(|p| p.custom), ["claude"]);
+    assert_eq!(named(|p| p.login.is_some()), ["codex"]);
 }
 
 #[test]
@@ -337,7 +339,7 @@ fn live_find_resolves_npm_launchers() {
 #[test]
 fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
     let exe = std::env::current_exe().unwrap();
-    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: None, updates: false, rules: None, accounts: None, shown: true }]);
+    let runtime = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: None, updates: false, rules: None, accounts: None, on: true, quota: false }]);
     let bin = exe.parent().unwrap().to_path_buf();
     let shims = std::env::temp_dir().join(format!("loom-shims-{}", std::process::id()));
     // Before the host is up, nothing is handed out.
@@ -357,7 +359,7 @@ fn a_seated_session_gets_what_its_xhana_needs_and_nothing_else_does() {
 
 #[test]
 fn a_wsl_adapter_starts_through_wsl_and_its_xhana_calls_the_windows_one() {
-    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: None, updates: false, rules: None, accounts: None, shown: true };
+    let codex = Adapter { key: "codex".into(), name: "Codex".into(), command: vec!["codex-acp".into()], install: None, updates: false, rules: None, accounts: None, on: true, quota: false };
     assert_eq!(codex.line(Runtime::Wsl), ["wsl.exe", "--", "codex-acp"]);
     assert_eq!(codex.line(Runtime::Native), ["codex-acp"]);
     // Only Windows starts WSL: elsewhere the adapter counts as not installed there.
@@ -396,7 +398,6 @@ fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
     assert!(env("codex").unwrap().contains_key("CODEX_HOME"));
     // Antigravity keeps one sign-in for the whole computer: no account but its own.
     assert_eq!(env("antigravity"), None);
-    assert!(runtime.takes_accounts("claude") && !runtime.takes_accounts("antigravity"));
     // WSL passes the folder on as a path of its own, beside what `xhana` needs.
     let wsl: std::collections::HashMap<_, _> =
         launch_env(Runtime::Wsl, Some(("secret", Xhana { host: "127.0.0.1:47831".into(), bin: None, shims: home.clone() })), Some(("CLAUDE_CONFIG_DIR", &home)))
@@ -409,7 +410,7 @@ fn an_account_points_the_agent_at_its_folder_where_the_agent_can_be() {
     assert_eq!(builtin().into_iter().find(|a| a.key == "antigravity").unwrap().login(Runtime::Native), None);
     // An agent with no accounts asked to start on one is not started on its own sign-in instead.
     let exe = std::env::current_exe().unwrap();
-    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: None, updates: false, rules: None, accounts: None, shown: true }]);
+    let probe = AcpRuntime::new([Adapter { key: "probe".into(), name: "Probe".into(), command: vec![exe.display().to_string()], install: None, updates: false, rules: None, accounts: None, on: true, quota: false }]);
     assert!(matches!(probe.agent_as("probe", Runtime::Native, None, Some(&home)), Err(AgentError::Missing)));
 }
 
@@ -505,4 +506,28 @@ fn the_rules_file_is_read_and_written_where_the_agent_keeps_it() {
     assert_eq!(agy.add_xhana(&home), Err(crate::RulesError::Shape));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ // mine\n \"model\": \"x\", }");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[tokio::test]
+async fn usage_is_asked_only_of_an_agent_that_has_it_and_what_one_pushed_ends_with_its_connection() {
+    let window = || vec![QuotaWindow { label: "five_hour".to_owned(), scope: None, used_pct: 40.0, resets_at: None }];
+    let runtime = AcpRuntime::new([Adapter { quota: true, ..adapter("metered", &["no-such-adapter-dlite"]) }, adapter("plain", &["no-such-adapter-dlite"])]);
+    for key in ["metered", "plain"] {
+        lock(&runtime.pushed_quota).insert(key.into(), window());
+    }
+    assert_eq!(runtime.fetch_quota("metered", Runtime::Native, None).await, Ok(Some(window())));
+    // Refused before any connection is looked for or started.
+    assert_eq!(runtime.fetch_quota("plain", Runtime::Native, None).await, Ok(None));
+    // A new account in a removed one's folder has the same key: nothing of the old one is left there.
+    let track = ("metered".to_owned(), runtime.quota_links.clone(), runtime.pushed_quota.clone());
+    let (handle, _) = open_with_quota(mock(), Arc::new(Record::default()), Some(track)).await.unwrap();
+    assert!(lock(&runtime.pushed_quota).contains_key("metered"));
+    drop(handle);
+    for _ in 0..200 {
+        if !lock(&runtime.pushed_quota).contains_key("metered") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("what it pushed is still there");
 }

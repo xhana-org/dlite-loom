@@ -93,49 +93,34 @@ pub trait Shell: Sized {
     fn resize(&self, cols: u16, rows: u16) -> bool;
 }
 
-/// A coding agent the app knows by name: the one list of agents whose quota is read and whose ACP
-/// adapter comes with the app. Adding one here, plus its quota and adapter, is the whole change.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum Agent {
-    Claude,
-    Codex,
-    Antigravity,
-}
-
-impl Agent {
-    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Antigravity];
-
-    /// Stable key the UI and saved data use.
-    pub const fn key(self) -> &'static str {
-        match self {
-            Agent::Claude => "claude",
-            Agent::Codex => "codex",
-            Agent::Antigravity => "antigravity",
-        }
-    }
-
+/// An agent the app can start, as this computer has it now: its row in the runtime's table, what the
+/// user's settings say of it, and the accounts kept here. Made afresh at each read, never kept, so
+/// there is no copy to bring up to date. Owner: `agent_session`; every list of agents is this one.
+#[derive(Clone, PartialEq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct Provider<S, Numbers> {
+    /// Stable key the settings, model keys and saved data use.
+    pub key: S,
     /// Product name; a proper noun, so it is not translated.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Agent::Claude => "Claude",
-            Agent::Codex => "Codex",
-            Agent::Antigravity => "Antigravity",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Agent> {
-        Agent::ALL.into_iter().find(|agent| agent.key() == key)
-    }
-
-    /// The environment variable its CLI reads the folder of its sign-in, settings and sessions
-    /// from: what an account of it points at. None for one with a single sign-in on a computer.
-    pub const fn account_folder(self) -> Option<&'static str> {
-        match self {
-            Agent::Claude => Some("CLAUDE_CONFIG_DIR"),
-            Agent::Codex => Some("CODEX_HOME"),
-            Agent::Antigravity => None,
-        }
-    }
+    pub name: S,
+    /// The user typed it in.
+    pub custom: bool,
+    /// The line that installs it, whether that line updates one installed, and when the app last ran
+    /// it to its end (Unix milliseconds).
+    pub install: Option<&'static str>,
+    pub updates: bool,
+    pub updated: Option<i64>,
+    /// Whether the user has it on: as they set it, else as the table does.
+    pub on: bool,
+    /// Where its adapter runs, and whether it is installed there.
+    pub runtime: Runtime,
+    pub installed: bool,
+    /// The command line that signs in to an account of it. None: it has its own sign-in only.
+    pub login: Option<S>,
+    /// Whether its usage can be read.
+    pub quota: bool,
+    /// Its accounts by number, its own (0) first ([`Account`]).
+    pub accounts: Numbers,
 }
 
 /// One sign-in of an agent: `n` 0 is the agent's own (its CLI's default folder, the environment as
@@ -144,33 +129,29 @@ impl Agent {
 /// for 0, `<agent>:<n>` otherwise (`claude`, `claude:1`). Folders: `storage_io`; which agents can
 /// have more than one, and how they are pointed at a folder: `acp_runtime`'s adapter table.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Account {
-    pub agent: Agent,
+pub struct Account<S> {
+    pub agent: S,
     pub n: u8,
 }
 
-impl Account {
-    /// The agent's own sign-in.
-    pub const fn own(agent: Agent) -> Account {
-        Account { agent, n: 0 }
-    }
-
-    /// `claude` or `claude:1`; a 0 written out (`claude:0`) is the agent's own too.
-    pub fn from_key(key: &str) -> Option<Account> {
+impl<'a> Account<&'a str> {
+    /// `claude` or `claude:1`; a 0 written out (`claude:0`) is the agent's own too. Whether there is
+    /// such an agent or account is not read here.
+    pub fn from_key(key: &'a str) -> Option<Self> {
         let (agent, n) = match key.split_once(':') {
             None => (key, 0),
             Some((agent, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => (agent, n.parse().ok()?),
             Some(_) => return None,
         };
-        Some(Account { agent: Agent::from_key(agent)?, n })
+        (!agent.is_empty()).then_some(Account { agent, n })
     }
 }
 
-impl core::fmt::Display for Account {
+impl<S: AsRef<str>> core::fmt::Display for Account<S> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self.n {
-            0 => f.write_str(self.agent.key()),
-            n => write!(f, "{}:{n}", self.agent.key()),
+            0 => f.write_str(self.agent.as_ref()),
+            n => write!(f, "{}:{n}", self.agent.as_ref()),
         }
     }
 }
@@ -201,15 +182,11 @@ pub enum QuotaError {
 pub trait QuotaSource {
     type Label: AsRef<str>;
     type Windows: IntoIterator<Item = QuotaWindow<Self::Label>>;
-    type Accounts: IntoIterator<Item = Account>;
-    /// Every account whose quota there is to read: each agent's own, then the others this computer
-    /// has, in order.
-    fn accounts(&self) -> Self::Accounts;
     /// `runtime` is where the agent's adapter runs, when reading starts one.
-    fn fetch(&self, account: Account, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
+    fn fetch(&self, account: Account<&str>, runtime: Runtime) -> Result<Self::Windows, QuotaError>;
     /// True when reading this agent's quota has a cost of its own (it refreshes the quota on the
     /// provider's side), so it is read only when the user asks.
-    fn on_request(&self, _agent: Agent) -> bool {
+    fn on_request(&self, _agent: &str) -> bool {
         false
     }
 }
@@ -408,6 +385,7 @@ pub trait AgentSink: Send + Sync + 'static {
 /// Where an agent's adapter runs, chosen per agent in the settings (`loom_policy`). How each one
 /// starts and reaches the host is a row of `acp_runtime`'s runtime table, its owner.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "snake_case"))]
 pub enum Runtime {
     /// On this computer, as any other program.
     #[default]
@@ -444,14 +422,11 @@ pub trait AgentRuntime {
         -> impl core::future::Future<Output = Result<(Self::Handle, AgentCapabilities), AgentError<Self::Text>>> + Send;
     /// Whether `key` names an agent it can start.
     fn knows(&self, key: &str) -> bool;
-    /// Whether the model picker shows agent `key` before the user says.
-    fn shown(&self, key: &str) -> bool;
-    /// Each agent whose adapter can start where `runtime` says it runs, by key.
-    fn installed<F: FnMut(&str)>(&self, runtime: impl Fn(&str) -> Runtime, each: F);
+    /// Every agent it can start, each running where `runtime` says: what its table knows of one,
+    /// `accounts` left empty and `updated` unset.
+    fn providers<N: Default>(&self, runtime: impl Fn(&str) -> Runtime) -> impl Iterator<Item = Provider<Self::Text, N>>;
     /// Whether this computer can start adapters in `runtime`.
     fn offers(&self, runtime: Runtime) -> bool;
-    /// Whether agent `key` can be pointed at an account's folder (`connect`'s `home`).
-    fn takes_accounts(&self, key: &str) -> bool;
     /// Each variable a shell needs so that agent `key`'s CLI, started where `runtime` says, signs
     /// in to the account kept in `home`, by name and value. False for an agent that takes no account.
     fn account_env<F: FnMut(&str, &str)>(&self, key: &str, runtime: Runtime, home: &Self::Directory, each: F) -> bool;
@@ -866,7 +841,6 @@ include!(concat!(env!("OUT_DIR"), "/brief_and_refusals.rs"));
 
 #[cfg(test)]
 mod tests {
-    use super::Agent;
 
     #[test]
     fn scopes_include_the_ones_below_and_local_reaches_everything() {
@@ -887,26 +861,18 @@ mod tests {
     }
 
     #[test]
-    fn every_agent_round_trips_its_key() {
-        for agent in Agent::ALL {
-            assert_eq!(Agent::from_key(agent.key()), Some(agent));
-        }
-        assert_eq!(Agent::from_key("gemini"), None);
-    }
-
-    #[test]
     fn an_account_round_trips_its_key_and_0_is_the_agents_own() {
         use super::Account;
         extern crate std;
         use std::string::ToString;
-        let own = Account::own(Agent::Claude);
+        let own = Account { agent: "claude", n: 0 };
         assert_eq!(own.to_string(), "claude");
         assert_eq!(Account::from_key("claude"), Some(own));
         assert_eq!(Account::from_key("claude:0"), Some(own));
-        let second = Account { agent: Agent::Codex, n: 2 };
+        let second = Account { agent: "codex", n: 2 };
         assert_eq!(second.to_string(), "codex:2");
         assert_eq!(Account::from_key("codex:2"), Some(second));
-        for bad in ["gemini", "claude:", "claude:x", "claude:-1", "claude:300", ":1"] {
+        for bad in ["", "claude:", "claude:x", "claude:-1", "claude:300", ":1"] {
             assert_eq!(Account::from_key(bad), None, "{bad}");
         }
     }

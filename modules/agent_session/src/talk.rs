@@ -5,7 +5,7 @@
 use crate::entry::Origin;
 use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, State, Status, lock, now_ms};
-use loom_contract::{AgentError, GitError};
+use loom_contract::{Account, AgentError, GitError};
 use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, Wiring, head::PEERS_AFTER_IDLE};
 use serde::Serialize;
 use serde_json::Value;
@@ -268,7 +268,7 @@ where
                     address: f.seat.address,
                     role: f.seat.role,
                     model: status.as_deref().and_then(model_of),
-                    account: status.as_deref().filter(|s| s.account > 0).map(|s| crate::account_key(&s.agent, s.account)),
+                    account: status.as_deref().filter(|s| s.account > 0).map(|s| Account { agent: &s.agent, n: s.account }.to_string()),
                     branch: status.as_deref().zip(worktrees.as_ref()).and_then(|(s, trees)| trees.branch_of(&s.directory)),
                     state: status.as_deref().map_or_else(|| "ended".to_owned(), state_text),
                     queued: status.as_ref().map_or(0, |s| s.queued.len()),
@@ -393,7 +393,7 @@ where
             None => {
                 let status = self.status(&other.tab);
                 let lookup = lock(&self.reset_of).clone();
-                let windows = lookup.zip(status.as_ref()).and_then(|(reset_of, s)| reset_of(&crate::account_key(&s.agent, s.account)));
+                let windows = lookup.zip(status.as_ref()).and_then(|(reset_of, s)| reset_of(&Account { agent: &s.agent, n: s.account }.to_string()));
                 let said = match status.and_then(|s| s.error.clone()) {
                     Some(AgentError::RateLimited { resets_at: Some(at), .. }) => Some(at),
                     _ => None,
@@ -440,8 +440,8 @@ where
         let relay = if target == OFF {
             None
         } else {
-            let (account, _) = crate::read_target(target, &BTreeMap::new()).ok_or("NO_ACCOUNT")?;
-            crate::account_home(&self.root, account.agent.key(), account.n).map_err(|_| "NO_ACCOUNT")?;
+            let (account, _) = crate::read_target(target, &BTreeMap::new()).filter(|(a, _)| self.runtime.knows(a.agent)).ok_or("NO_ACCOUNT")?;
+            crate::account_home(&self.root, account.agent, account.n).map_err(|_| "NO_ACCOUNT")?;
             Some(target.to_owned())
         };
         let set = crate::Relay { target: relay.clone(), turns };

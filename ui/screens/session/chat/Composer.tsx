@@ -9,13 +9,13 @@ import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
-import { effortsOf, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
+import { accounts, effortsOf, optionOf, refreshOptions, registry, type Picked } from "../../../shared/state/agentRegistry";
 import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { sessionNotices } from "../notices";
 import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
 import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
-import { accountName } from "../../../shared/accounts";
+import { accountKey, accountParts } from "../../../shared/accounts";
 import { StartPanel } from "./StartPanel";
 import * as css from "./Composer.css";
 
@@ -52,12 +52,8 @@ export function Composer() {
     effort: String(chat.picks().thought_level ?? ""),
   });
   const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
-  /** The accounts the session's agent can go on with: its own, then the others this computer has. */
-  const accounts = createMemo(() => {
-    const agent = registry()?.agents.find(a => a.key === status()?.agent);
-    if (!agent?.accounts?.length) return [];
-    return [0, ...agent.accounts.map(a => a.n)].map(n => ({ value: String(n), label: accountName(agent.name, n) }));
-  }, { name: "Composer.accounts" });
+  /** The accounts the session's agent can go on with. */
+  const signIns = createMemo(() => accounts().filter(a => a.agent.key === status()?.agent), { name: "Composer.signIns" });
   /** "model · effort" as the agent names them. */
   function label(of: ConfigOption[], picked: Picked) {
     return [picked.model && choiceName(optionOf(of, "model")?.choices, picked.model), picked.effort && choiceName(effortsOf(of, picked.model), picked.effort)]
@@ -259,10 +255,10 @@ export function Composer() {
                 void chat.changeOption(option().id, next).then(refused => { if (refused) chat.setError(refused); });
               }} />}
           </For>
-          <Show when={accounts().length}>
+          <Show when={signIns().length > 1}>
             {/* A turn under way is the account's own work: switching waits until it ends or is stopped. */}
-            <CompactDropdown variant="quiet" label="계정" disabled={!ready() || chat.running()} options={accounts()} value={String(status()?.account ?? 0)}
-              pick={value => void switchAccount(chat.tab(), Number(value)).catch(reason => postNotice(sessionNotices.accountSwitchFailed(reason)))} />
+            <CompactDropdown variant="quiet" label="계정" disabled={!ready() || chat.running()} options={signIns()} value={accountKey(status()?.agent ?? "", status()?.account ?? 0)}
+              pick={value => void switchAccount(chat.tab(), accountParts(value).n).catch(reason => postNotice(sessionNotices.accountSwitchFailed(reason)))} />
           </Show>
           <Show when={chat.running()}>
             <button aria-label="중단" data-tip="지금 답을 중단 (Esc)" disabled={!can("manage") || status()?.state === "cancelling"}

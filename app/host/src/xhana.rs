@@ -126,7 +126,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_delete_seat" => {
             agents.delete_seat(tab, &args::<Seat>(a)?.address).map(Value::String).map_err(refused)
         }
-        "agent_quota" => Ok(Value::String(core.quota.for_agents())),
+        "agent_quota" => Ok(Value::String(core.quota.for_agents(core.agents.metered()))),
         "agent_ask_user" => {
             let a: Ask = args(a)?;
             agents.ask_user(tab, a.steps).map(Value::String).map_err(refused)

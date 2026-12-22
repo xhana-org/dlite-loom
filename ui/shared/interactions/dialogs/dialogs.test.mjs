@@ -256,7 +256,8 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   const limitRule = { key: "agents.relayTarget", kind: "perAgent", default: {} };
   const relayPicks = [];
   const accounts = {
-    agents: [{ key: "claude", name: "Claude", accounts: [{ key: "claude:1", n: 1 }] }, { key: "codex", name: "Codex", accounts: [] }],
+    agents: [{ key: "claude", name: "Claude", accounts: [0, 1] }, { key: "codex", name: "Codex", accounts: [0] }],
+    label: (key) => key.replace(/^./, (c) => c.toUpperCase()),
     add: (agent) => ran.push(["add", agent]), login: (key) => ran.push(["login", key]), arming: null,
     arm: (key) => ran.push(["arm", key]), remove: (key) => ran.push(["remove", key]),
     pickRelay: (agent) => relayPicks.push(agent),
@@ -306,7 +307,7 @@ test("each agent that takes more accounts picks the one new sessions use, and ad
   assert.deepEqual(on.slice(-3).map((i) => i.id), ["agents.relay", "agents.relaySession", "agents.relayTurns"]);
   assert.deepEqual(on.at(-2).options.map((o) => o.label), ["같은 창", "새 창"]);
   assert.equal(on.at(-1).value, 5);
-  const alone = section({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [] }] } }).items;
+  const alone = section({ rules: relayRules, accounts: { ...accounts, agents: [{ key: "codex", name: "Codex", accounts: [0] }] } }).items;
   assert.ok(!alone.some((i) => i.id === "agents.relay"));
   assert.equal(section({ rules: [] }), undefined);
 });
@@ -333,7 +334,7 @@ test("usage poll interval rows collapse when usage.autoPoll is off", () => {
 });
 
 test("the quota window has one section per agent and locks refresh while one runs", () => {
-  const report = (agent, over) => ({ account: agent, agent, name: agent, n: 0, windows: [], error: null, manual: false, fetched_at: null, ...over });
+  const report = (agent, over) => ({ account: agent, windows: [], error: null, manual: false, fetched_at: null, ...over });
   const nowSec = Math.floor(Date.now() / 1000);
   const windows = [
     { label: "five_hour", scope: null, used_pct: 80, resets_at: nowSec + 3720, summary: true },
@@ -344,7 +345,8 @@ test("the quota window has one section per agent and locks refresh while one run
   const toggled = [];
   let allRefreshed = 0;
   const ctx = {
-    reports: [report("claude", { windows }), report("agy", { manual: true }), report("claude", { account: "claude:1", n: 1 })],
+    reports: [report("claude", { windows }), report("agy", { manual: true }), report("claude:1", {})],
+    label: (key) => key,
     used: false,
     busy: "claude",
     alerts: new Set([nowSec + 7200]),

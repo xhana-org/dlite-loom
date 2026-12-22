@@ -318,7 +318,7 @@ pub(crate) struct CustomAdapter {
 
 impl CustomAdapter {
     fn adapter(&self) -> acp_runtime::Adapter {
-        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, updates: false, rules: None, accounts: None, shown: true }
+        acp_runtime::Adapter { key: self.key.clone(), name: self.key.clone(), command: self.command.clone(), install: None, updates: false, rules: None, accounts: None, on: true, quota: false }
     }
 }
 
@@ -332,6 +332,7 @@ pub(crate) fn load_custom_adapters(core: &Core) {
 fn save_custom_adapters(core: &Core, change: impl FnOnce(&mut Vec<CustomAdapter>)) -> Answer {
     core.data().access(Record::AgentAdapters, |path| loom_file::update_app_json(path, change)).map_err(|e| json!(e))?;
     load_custom_adapters(core);
+    agents_changed(core);
     agent_registry(core)
 }
 
@@ -361,39 +362,27 @@ struct AgentTry {
     directory: Option<PathBuf>,
 }
 
-/// The agents the app can start, where each runs and whether it is installed there (and how to
-/// install it), the settings each offered last, for choosing before a session opens, and the
-/// runtimes this computer can start agents in.
+/// The agents the app can start, the settings each offered last, for choosing before a session
+/// opens, each one's own rules file, and the runtimes this computer can start agents in.
 fn agent_registry(core: &Core) -> Answer {
-    let builtin: Vec<String> = acp_runtime::builtin().into_iter().map(|a| a.key).collect();
-    let installed = core.agents.installed();
-    let agents: Vec<Value> = core.agents.runtime().adapters().iter().map(|a| json!({
-        "key": a.key,
-        "name": a.name,
-        "runtime": core.agents.runtime_of(&a.key).key(),
-        "installed": installed.contains(&a.key),
-        "install": a.install,
-        "updates": a.updates,
-        // Where it can take more than one account: its accounts besides its own, and what signs in.
-        "accounts": a.accounts.and_then(|_| loom_contract::Agent::from_key(&a.key)).map(|agent| {
-            core.data().accounts().into_iter().filter(|account| account.agent == agent)
-                .map(|account| json!({ "key": account.to_string(), "n": account.n })).collect::<Vec<_>>()
-        }),
-        "login": a.login(core.agents.runtime_of(&a.key)).map(|line| line.join(" ")),
-        "custom": !builtin.contains(&a.key),
-        "shown": core.agents.shown(&a.key),
-        "xhana_rule": xhana_rule(core, a, installed.contains(&a.key)),
-    })).collect();
+    let agents = core.agents.providers();
+    let rules: std::collections::BTreeMap<String, Value> = core.agents.runtime().adapters().into_iter()
+        .filter_map(|a| Some((a.key.clone(), xhana_rule(&a, agents.iter().find(|p| p.key == a.key)?)?))).collect();
     let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
-    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "runtimes": runtimes }))
+    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "rules": rules, "runtimes": runtimes }))
+}
+
+/// Every client hears that the agents, or what they offer, changed.
+pub(crate) fn agents_changed(core: &Core) {
+    core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
 }
 
 /// The agent's own rules file and whether it lets `xhana` run without asking yet, with the rule
 /// the app would add. None when the app adds no rule there: the agent keeps none, is not
 /// installed, runs elsewhere than this computer's home folder (WSL), or its file is not one the
 /// app can read and keep.
-fn xhana_rule(core: &Core, adapter: &acp_runtime::Adapter, installed: bool) -> Option<Value> {
-    let rules = adapter.rules.filter(|_| installed && core.agents.runtime_of(&adapter.key) == Runtime::Native)?;
+fn xhana_rule(adapter: &acp_runtime::Adapter, agent: &loom_agent_session::Provider) -> Option<Value> {
+    let rules = adapter.rules.filter(|_| agent.installed && agent.runtime == Runtime::Native)?;
     let home = std::env::home_dir()?;
     let present = rules.has_xhana(&home).ok()?;
     Some(json!({ "present": present, "file": rules.path(&home).display().to_string(), "rule": acp_runtime::XHANA_RULE }))
@@ -672,7 +661,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: AgentTry = args(a)?;
             let dir = a.directory.filter(|d| d.is_absolute() && d.is_dir()).or_else(std::env::home_dir).ok_or_else(|| json!("FOLDER"))?;
             let model = core.runtime.block_on(core.agents.try_model(&a.agent, &a.model, &dir)).map_err(|e| json!(e))?;
-            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            agents_changed(core);
             ok(model)
         }
         // On the user's yes: the rule that lets `xhana` run without asking, into the agent's rules file.
@@ -682,18 +671,22 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let rules = adapter.and_then(|a| a.rules).ok_or_else(|| json!("agent"))?;
             let home = std::env::home_dir().ok_or_else(|| json!("FOLDER"))?;
             rules.add_xhana(&home).map_err(|e| json!(match e { acp_runtime::RulesError::Shape => "FORMAT", acp_runtime::RulesError::Io(_) => "WRITE" }))?;
+            agents_changed(core);
             agent_registry(core)
         }
         // One more account of an agent that can take more than one: a folder of its own to sign in to.
         "account_add" => {
-            let account = core.agents.add_account(&args::<AgentKey>(a)?.agent).map_err(|code| json!(code))?;
-            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
-            ok(json!({ "key": account.to_string(), "n": account.n }))
+            let agent = args::<AgentKey>(a)?.agent;
+            let account = core.agents.add_account(&agent).map_err(|code| json!(code))?;
+            agents_changed(core);
+            ok(account.to_string())
         }
         // An account and the sign-in kept in its folder, where agent_session allows it.
         "account_remove" => {
-            core.agents.remove_account(&args::<AccountKey>(a)?.account).map_err(|code| json!(code))?;
-            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            let key = args::<AccountKey>(a)?.account;
+            core.agents.remove_account(&key).map_err(|code| json!(code))?;
+            core.quota.forget(&key);
+            agents_changed(core);
             agent_registry(core)
         }
         // The user's pick for one session, between its turns.
@@ -704,6 +697,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "agent_forget_choice" => {
             let a: AgentChoice = args(a)?;
             core.agents.forget_choice(&a.agent, &a.id, &a.value);
+            agents_changed(core);
             agent_registry(core)
         }
         // Turns since the reader's cursor, and the session's status when it changed; null: no session.
@@ -742,7 +736,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             } else {
                 let _ = core.runtime.block_on(core.agents.probe_installed(&dir));
             }
-            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            agents_changed(core);
             agent_registry(core)
         }
         "agent_schedule_retry" => {
@@ -784,9 +778,9 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             }))
         }
 
-        "quota_snapshot" => ok(core.quota.snapshot()),
+        "quota_snapshot" => ok(core.quota.snapshot(core.agents.metered())),
         "quota_refresh" => ok(core.quota.refresh(&args::<QuotaAccount>(a)?.account)),
-        "quota_refresh_all" => ok(core.quota.refresh_all()),
+        "quota_refresh_all" => ok(core.quota.refresh_all(core.agents.metered())),
 
         "settings" => ok(loom_policy::store().view()),
         // Subscribers and `settings-changed` hear about it only once the file is written.

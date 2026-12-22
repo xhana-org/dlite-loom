@@ -1,13 +1,16 @@
 import type { QuotaReport } from "../../../services/quota";
-import { reportName, ERRORS, level, percent, resetTime, windowName } from "../../quotaFormat.ts";
+import { accountParts } from "../../accounts.ts";
+import { ERRORS, level, percent, resetTime, windowName } from "../../quotaFormat.ts";
 import type { DialogButton, DialogSection } from "../dialog";
 import { closeButton, type DialogSpecs } from "./shared.ts";
 
 // ── 에이전트 사용량 ───────────────────────────────────────────────────────────
 
 export interface QuotaDialogContext {
-  /** 보일 에이전트만(quota/format visible). */
+  /** 켠 에이전트의 계정마다 하나(호스트가 고른다). */
   reports: QuotaReport[];
+  /** 계정 키를 보이는 이름으로. */
+  label: (account: string) => string;
   used: boolean;
   /** 다시 조회 중인 에이전트("*"는 전체). 하나가 도는 동안 다른 조회 버튼은 잠긴다. */
   busy: string | null;
@@ -38,8 +41,8 @@ function agentSection(r: QuotaReport, ctx: QuotaDialogContext): DialogSection {
   };
   const head = {
     id: r.account,
-    title: reportName(r),
-    provider: r.agent,
+    title: ctx.label(r.account),
+    provider: accountParts(r.account).agent,
     actions: [refresh],
     aside: r.fetched_at
       ? `${new Date(r.fetched_at * 1000).toLocaleTimeString()} 조회`

@@ -1,8 +1,8 @@
 import { createMemo, createSignal, For } from "solid-js";
 import { can } from "../../services/host";
 import { ModelPicker } from "../../shared/components/ModelPicker";
-import { accountName, accountParts, relayParts, relayWord } from "../../shared/accounts";
-import { pickedOf, readModelKeys, refreshOptions, registry } from "../../shared/state/agentRegistry";
+import { accountParts, relayParts, relayWord } from "../../shared/accounts";
+import { accounts, pickedOf, readModelKeys, refreshOptions, registry } from "../../shared/state/agentRegistry";
 import { changeSetting, settingsView } from "../../shared/state/settings";
 import * as css from "./RelayTargetPicker.css";
 
@@ -19,19 +19,15 @@ const targetOf = (agent: string): string => {
   return targets?.[agent] ?? "";
 };
 
-/** Every account a relay can go to: each agent that takes accounts, its own and its others. */
-function accounts() {
-  return (registry()?.agents ?? []).flatMap((a) => a.accounts
-    ? [{ key: a.key, label: accountName(a.name, 0) }, ...a.accounts.map((x) => ({ key: x.key, label: accountName(a.name, x.n) }))]
-    : []);
-}
+/** Every account a relay can go to: those of each agent that takes more than its own. */
+const targets = () => accounts().filter((a) => a.agent.login !== null);
 
 /** Opens the picker for where `agent`'s new sessions relay to, from the button just pressed. */
 export function pickRelayTarget(agent: string) {
   const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const word = targetOf(agent);
   setAsked(() => ({ agent, from }));
-  setAccount(() => relayParts(word).account || (accounts().find((a) => a.key !== agent)?.key ?? agent));
+  setAccount(() => relayParts(word).account || (targets().find((a) => a.value !== agent)?.value ?? agent));
   setFailure(() => "");
   open();
 }
@@ -78,7 +74,7 @@ export function RelayTargetPicker() {
       <span class={css.label}>계정</span>
       <select class={css.account} aria-label="릴레이 계정" value={account()} disabled={!can("manage")}
         onChange={(e) => { setAccount(() => e.currentTarget.value); setFailure(() => ""); }}>
-        <For each={accounts()} keyed={(a) => a.key}>{(a) => <option value={a().key}>{a().label}</option>}</For>
+        <For each={targets()} keyed={(a) => a.value}>{(a) => <option value={a().value}>{a().label}</option>}</For>
       </select>
       <button class={css.action} type="button" disabled={!can("manage")}
         data-tip="모델을 고르지 않아요. 같은 프로바이더면 세션의 모델 그대로, 다른 프로바이더면 역할 모델 노드의 그 프로바이더 첫 모델"

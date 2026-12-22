@@ -22,11 +22,8 @@ export function relayParts(word: string): { account: string; model: string } {
 /** 계정 키와 고른 모델(에이전트 뒤 `model/effort`, 없으면 "")로 릴레이 대상 낱말. */
 export const relayWord = (account: string, model: string) => (model ? `${account}/${model}` : account);
 
-/** 보이는 이름: `Codex:1 · gpt-5/high`. 빈 낱말은 null. */
-export function relayName(word: string, agents: readonly { key: string; name: string }[]): string | null {
-  if (!word) return null;
+/** 보이는 이름: `Codex:1 · gpt-5/high`. `label`은 계정 키를 이름으로. 빈 낱말은 null. */
+export function relayName(word: string, label: (account: string) => string): string | null {
   const { account, model } = relayParts(word);
-  const { agent, n } = accountParts(account);
-  const name = accountName(agents.find((a) => a.key === agent)?.name ?? agent, n);
-  return model ? `${name} · ${model}` : name;
+  return word ? [label(account), model].filter(Boolean).join(" · ") : null;
 }

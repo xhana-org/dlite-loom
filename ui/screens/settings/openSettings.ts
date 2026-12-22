@@ -12,7 +12,7 @@ import {
 } from "../../shared/platform/install";
 import type { AgentAccounts, AgentModes, AgentRuntimes, AppInstallContext } from "../../shared/interactions/dialogs";
 import { leave, remoteDevices, revokeDevice, setDeviceScope, thisDevice, watchRemote, type RemoteDevice } from "../../services/remote";
-import { addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
+import { accountLabel, addAccountFor, allowXhanaFor, ensureRegistry, registry, removeAccountOf } from "../../shared/state/agentRegistry";
 import { runInNewTerminal } from "../../shared/state/terminalRun";
 import { pickRelayTarget } from "./RelayTargetPicker";
 import {
@@ -174,14 +174,14 @@ function agentModes(): AgentModes[] {
     key: a.key,
     name: a.name,
     modes: (known?.options[a.key] ?? []).find((o) => o.category === "mode")?.choices ?? [],
-    xhanaMissing: a.xhana_rule?.present === false,
+    xhanaMissing: known?.rules[a.key]?.present === false,
   }));
 }
 
-/** Every agent shown in the model picker or installed here, and the runtimes this computer can start them in. */
+/** Every agent on or installed here, and the runtimes this computer can start them in. */
 function agentRuntimes(): AgentRuntimes {
   const known = registry();
-  return { agents: (known?.agents ?? []).filter((a) => a.shown || a.installed), offered: known?.runtimes ?? [] };
+  return { agents: (known?.agents ?? []).filter((a) => a.on || a.installed), offered: known?.runtimes ?? [] };
 }
 
 /** Signs in to `account` in a new terminal of the shown workspace, its shell pointed at the account. */
@@ -203,7 +203,6 @@ const REMOVE_REFUSED: Record<string, string> = {
 
 /** Agents that can take more than one account, with theirs; adding, signing in and removing one. */
 function agentAccounts(): AgentAccounts {
-  const agents = (registry()?.agents ?? []).flatMap((a) => (a.accounts ? [{ key: a.key, name: a.name, accounts: a.accounts }] : []));
   const manage = () => {
     setFailure(() => "");
     if (can("manage")) return true;
@@ -211,7 +210,8 @@ function agentAccounts(): AgentAccounts {
     return false;
   };
   return {
-    agents,
+    agents: (registry()?.agents ?? []).filter((a) => a.login !== null),
+    label: accountLabel,
     add: (agent) => {
       if (!manage()) return;
       addAccountFor(agent).then(login, () => setFailure(() => "계정을 만들지 못했어요. 잠시 뒤 다시 해 주세요."));

@@ -1,9 +1,11 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "../../services/quota";
 import { changeSetting, setting } from "../../shared/state/settings";
+import { accountParts } from "../../shared/accounts";
+import { accountLabel, ensureRegistry, registry } from "../../shared/state/agentRegistry";
 import { resetAsked, toggleResetAlert } from "../../shared/state/resetAlerts";
 import { everyWithActivity, MIN_POLL_INTERVAL_MS } from "../../shared/state/userActivity";
-import { reportName, ERRORS, level, percent, sortReports, span, visible } from "../../shared/quotaFormat";
+import { ERRORS, level, percent, sortReports, span } from "../../shared/quotaFormat";
 import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildQuotaDialog } from "../../shared/interactions/dialogs";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
@@ -27,7 +29,7 @@ function readOrder(): string[] {
 function logQuotaErrors(source: string, reports: readonly QuotaReport[]) {
   for (const r of reports) {
     if (r.error && r.error !== "SIGNED_OUT") {
-      console.warn(`[quota] ${source} ${r.account} (${r.name}) -> ${r.error}`, r);
+      console.warn(`[quota] ${source} ${r.account} -> ${r.error}`, r);
     }
   }
 }
@@ -68,12 +70,7 @@ export function StatusBar() {
   createEffect(
     () => [setting("usage.autoPoll"), setting("usage.activePollMinutes"), setting("usage.idlePollMinutes")] as const,
     ([autoPoll, activeMins, idleMins]) => {
-      if (!autoPoll) {
-        if (!reports().length) {
-          quotaSnapshot().then(next => setReports(() => next)).catch(console.error);
-        }
-        return;
-      }
+      if (!autoPoll) return;
       return everyWithActivity(
         Math.max(MIN_AUTO_POLL_MINUTES, activeMins) * 60_000,
         Math.max(MIN_AUTO_POLL_MINUTES, idleMins) * 60_000,
@@ -82,6 +79,11 @@ export function StatusBar() {
       );
     },
   );
+  // Which accounts are followed changes with the agents: one turned on or off, an account more or less.
+  void ensureRegistry().catch(console.error);
+  createEffect(() => JSON.stringify(registry()?.agents), () => {
+    quotaSnapshot().then(next => setReports(() => next)).catch(console.error);
+  });
   function guardCooldown(lastAt:number, now:number) {
     const elapsed = now - lastAt;
     if (elapsed >= MIN_POLL_INTERVAL_MS) return true;
@@ -135,17 +137,17 @@ export function StatusBar() {
   function choose(next:boolean) {
     changeSetting("usage.showUsed",next).catch(console.error);
   }
-  const shown = () => sortReports(visible(reports()), order());
+  const shown = () => sortReports(reports(), order());
   const open = () => openDialog("quota",()=>buildQuotaDialog({
-    reports:shown(), used:used(), busy:busy(), alerts:alerts(), notice:notice() || undefined, choose, refresh, refreshAll, toggleAlert, reorder, close:()=>closeDialog("quota"),
+    reports:shown(), label:accountLabel, used:used(), busy:busy(), alerts:alerts(), notice:notice() || undefined, choose, refresh, refreshAll, toggleAlert, reorder, close:()=>closeDialog("quota"),
   }));
   return (
     <footer class={css.bar}>
       <button class={css.summary} data-tip="사용량 자세히 보기" onClick={open}>
         <For each={shown()} fallback="사용량">{r=>(
           <span class={css.agent}>
-            <ProviderIcon provider={r.agent} name={r.name} class={css.providerIcon}/>
-            <b class={css.compactHide}>{reportName(r)}</b>
+            <ProviderIcon provider={accountParts(r.account).agent} name={accountLabel(r.account)} class={css.providerIcon}/>
+            <b class={css.compactHide}>{accountLabel(r.account)}</b>
             <span>
               <Show when={!r.error} fallback={r.error?ERRORS[r.error]:""}>
                 <Show when={r.windows.length} fallback="조회 전">

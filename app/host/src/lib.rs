@@ -55,13 +55,8 @@ struct QuotaWire {
 impl loom_contract::QuotaSource for QuotaWire {
     type Label = String;
     type Windows = Vec<loom_contract::QuotaWindow<String>>;
-    type Accounts = Vec<loom_contract::Account>;
 
-    fn accounts(&self) -> Self::Accounts {
-        loom_contract::Agent::ALL.into_iter().map(loom_contract::Account::own).chain(self.data.accounts()).collect()
-    }
-
-    fn fetch(&self, account: loom_contract::Account, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
+    fn fetch(&self, account: loom_contract::Account<&str>, runtime: loom_contract::Runtime) -> Result<Self::Windows, loom_contract::QuotaError> {
         let (agent, key) = (account.agent, account.to_string());
         let home = self.data.account_home(account);
         let home = home.as_deref();
@@ -89,7 +84,7 @@ impl loom_contract::QuotaSource for QuotaWire {
         }
     }
 
-    fn on_request(&self, agent: loom_contract::Agent) -> bool {
+    fn on_request(&self, agent: &str) -> bool {
         self.acp.quota_unsupported(agent) && self.fallback.on_request(agent)
     }
 }
@@ -405,7 +400,7 @@ fn wire_settings(core: &Arc<Core>) {
     let weak = Arc::downgrade(core);
     core.agents.watch_agents(move || {
         if let Some(core) = weak.upgrade() {
-            core.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            commands::agents_changed(&core);
         }
     });
 }
@@ -531,7 +526,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     tokio::spawn(async move {
         let Some(dir) = std::env::home_dir() else { return };
         if probe.agents.probe_installed(&dir).await {
-            probe.publish("agent-registry-changed", Access::Device(Scope::View), Value::Null);
+            commands::agents_changed(&probe);
         }
     });
     Ok((Running { core }, server))
