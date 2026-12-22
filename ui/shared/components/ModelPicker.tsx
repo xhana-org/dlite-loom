@@ -8,14 +8,14 @@ import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } f
 import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { can } from "../../services/host";
 import { ProviderIcon } from "./ProviderIcon";
-import { addProvider, agentShown, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, plainCommand, plainWord, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
+import { addProvider, agentShown, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
 import { register } from "../interactions/shortcuts";
 import { responsive } from "../tokens/responsive";
 import * as css from "./ModelPicker.css";
 
 const problems:Record<string,string>={
-  word:"영문, 숫자, . _ - : / [ ] 로 낱말마다 128자 이내 (첫 글자 - 불가)",
+  command:"프로바이더를 띄우는 명령을 입력하세요.",
   choice:"앱에 이미 있는 프로바이더입니다. 위에서 켜 주세요.",
   provider:"프로바이더를 고르세요.",
   effort:"목록에 있는 effort를 고르세요.",
@@ -53,12 +53,13 @@ function Shown(props:{name:string; on:boolean; disabled:boolean; set:(on:boolean
 type Step="provider"|"model"|"effort"|"settings";
 /** The panes, left to right. */
 const panes:Step[]=["provider","model","effort"];
-const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모델 ID 입력",model:"모델 입력 (목록에 없으면 전체 ID)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
+const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모델 ID 입력",model:"모델 이름이나 ID 입력 (예: claude-opus-5-6)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
 
 /** The model for a session, as three panes side by side: providers, models, efforts. On a phone two
  * show at a time: providers and models first; a model slides them over to models and efforts. Lists are each agent's own settings; one
- * input under the panes takes a row's name, or a model ID no row has: the agent it goes to is asked
- * for it as typed, and it is listed once taken. The gear turns the panes into settings: every
+ * input under the panes narrows the pane it is on to the rows whose name or ID has what is typed, and
+ * takes a row's name, or a model ID no row has: the agent it goes to is asked for it as typed, and it
+ * is listed once taken. The gear turns the panes into settings: every
  * provider and model with a switch for whether the picker shows it, and what the user added can go. A
  * provider not installed is installed from its row. Opens
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
@@ -217,6 +218,11 @@ export function ModelPicker(props:{
     const lower=text.toLowerCase(), rows=steps[step()].rows();
     return rows.find(r=>r.value.toLowerCase()===lower)??rows.find(r=>r.name.toLowerCase()===lower);
   };
+  /** Whether what is typed leaves a row in the pane of `at`: it narrows only the pane it is typed for. */
+  const left=(at:Step, row:{value:string; name:string})=>{
+    const text=step()===at?typed().trim().toLowerCase():"";
+    return row.value.toLowerCase().includes(text)||row.name.toLowerCase().includes(text);
+  };
   const label=()=>settings()&&!props.provider?"추가할 모델 ID나 프로바이더 명령 입력":inputLabel[step()];
   /** What typed text no row has can become, each as a row over the input; Enter takes the first. */
   const offers=():{label:string; take:()=>unknown}[]=>{
@@ -227,8 +233,8 @@ export function ModelPicker(props:{
     if(step()==="effort"||rowOf(text))return [];
     const agent=askedOf(text);
     return [
-      ...plainWord(text)&&agent?[{label:`${name(agent)}에서 ${text} ${settings()?"추가":"쓰기"}`,take:()=>ask(text)}]:[],
-      ...settings()&&!props.provider&&plainCommand(text)?[{label:`${text} 명령을 프로바이더로 추가`,take:()=>add(text)}]:[],
+      ...agent?[{label:`${name(agent)}에서 ${text} ${settings()?"추가":"쓰기"}`,take:()=>ask(text)}]:[],
+      ...settings()&&!props.provider?[{label:`${text} 명령을 프로바이더로 추가`,take:()=>add(text)}]:[],
     ];
   };
   /** Does one thing the user asked for here, and says why when it fails. */
@@ -243,7 +249,7 @@ export function ModelPicker(props:{
     if(row){void run(()=>steps[step()].take(row.value));return}
     const offer=offers()[0];
     if(offer)void run(offer.take);
-    else if(text)setProblem(()=>problems[step()==="effort"?"effort":plainWord(text)?"provider":"word"]!);
+    else if(text)setProblem(()=>problems[step()==="effort"?"effort":"provider"]!);
   }
   /** Shows or hides a provider; one turned on is asked for its models. */
   const showAgent=(agent:AgentInfo, on:boolean)=>run(async()=>{
@@ -381,7 +387,7 @@ export function ModelPicker(props:{
       <div ref={track} class={css.track} data-stage={stage()}>
         <section class={css.pane} aria-label="프로바이더" inert={stage()==="efforts"}>
           <ul class={css.list}>
-            <For each={tree()} keyed={agent=>agent.key}>{agent=>
+            <For each={tree().filter(a=>left("provider",{value:a.key,name:a.name}))} keyed={agent=>agent.key}>{agent=>
               <li class={css.item}>
                 <button class={css.row} disabled={disabled()}
                   data-focused={provider()===agent().key?"yes":undefined}
@@ -409,7 +415,7 @@ export function ModelPicker(props:{
         <section class={css.pane} aria-label="모델">
           <Show when={provider()} keyed fallback={<p class={css.note}>프로바이더를 고르세요.</p>}>{key=>
             <ul class={css.list} data-enter>
-              <For each={families()} keyed={c=>c.value}>{m=>
+              <For each={families().filter(m=>left("model",m))} keyed={c=>c.value}>{m=>
                 <li class={css.item}>
                   <Show when={settings()} fallback={
                     <button class={css.row} disabled={disabled()} data-tip={m().description}
@@ -435,7 +441,7 @@ export function ModelPicker(props:{
         <section class={css.pane} aria-label="Effort" inert={!effortsIn()}>
           <Show when={effortsIn()&&family()} keyed fallback={<p class={css.note}>모델을 고르세요.</p>}>{_=>
             <ul class={css.list}>
-              <For each={efforts()} keyed={c=>c.value}>{e=>
+              <For each={efforts().filter(e=>left("effort",e))} keyed={c=>c.value}>{e=>
                 <li class={css.item}>
                   <button class={css.row} disabled={disabled()} data-tip={e().description}
                     {...rowState(leaf(family()!,e().value),isPicked(e().value))} data-at={isPicked(e().value)?"":undefined}

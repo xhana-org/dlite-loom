@@ -22,9 +22,10 @@ fn invalid(code: &'static str, at: impl Into<String>) -> Invalid {
     Invalid { code, at: at.into() }
 }
 
-/// A key the model dialog could show (`agent/model[/effort]`).
+/// A key the model dialog could show (`agent/model[/effort]`): an agent, then a model under whatever
+/// ID the agent takes.
 fn model_key(key: &str) -> bool {
-    key.contains('/') && !key.contains(char::is_whitespace)
+    key.split_once('/').is_some_and(|(agent, model)| ![agent, model].iter().any(|part| part.trim().is_empty()))
 }
 
 /// Command documents that exist, each once; then model keys the dialog could show, each memo with text.
