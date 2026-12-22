@@ -43,8 +43,7 @@ const slotIcons: Record<AutoSlot, () => JSX.Element> = {
   instructions: () => <ListChecks />,
 };
 
-function Editor() {
-  const id = w.page?.path ?? "";
+function Editor(props: { id: string }) {
   const preview = () => w.state.session.mode === "preview";
   /** The entry node is the starting point: no parent document reads its description. */
   const entry = () => w.page?.kind === "Entry";
@@ -109,6 +108,7 @@ function Editor() {
   }
 
   async function refresh() {
+    const id = props.id;
     const ticket = ++revision;
     const loom = w.capture();
     if (!at(loom, id)) return;
@@ -172,9 +172,9 @@ function Editor() {
         <div class={css.pageInfo} role="group" aria-label="문서 정보">
           <div class={css.titleRow}>
             <input class={css.titleInput} aria-label="문서 이름" placeholder="이름" data-tip={ID_RULE}
-              readonly={showingEnglish() || entry()} value={idOf(id)}
-              onInput={(e) => checkId(e.currentTarget, id)}
-              onChange={(e) => commitId(e.currentTarget, id)}
+              readonly={showingEnglish() || entry()} value={idOf(props.id)}
+              onInput={(e) => checkId(e.currentTarget, props.id)}
+              onChange={(e) => commitId(e.currentTarget, props.id)}
               onKeyDown={(e) => { if (!e.isComposing && e.key === "Enter") e.currentTarget.blur(); }} />
             <span class={css.hint}>{entry() ? "작업을 분배하는 진입점 노드" : "에이전트가 읽는 이름(`xhana read`)과 상위 문서에 주입되는 설명"}</span>
           </div>
@@ -296,9 +296,9 @@ function Editor() {
 
 export function Document() {
   return <Show when={w.page?.path} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
-    {(_id) => <Show when={w.page?.kind === "Model"} fallback={
+    {(id) => <Show when={w.page?.kind === "Model"} fallback={
       <Show when={w.page?.kind !== "Command"} fallback={<p class={css.hint}>속성에서 편집할 문서를 고르세요.</p>}>
-        <Editor />
+        <Editor id={id} />
       </Show>}><RoleModels /></Show>}
   </Show>;
 }

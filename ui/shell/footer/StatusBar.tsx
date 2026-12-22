@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "../../services/quota";
 import { changeSetting, setting } from "../../shared/state/settings";
 import { accountParts } from "../../shared/accounts";
@@ -80,7 +80,7 @@ export function StatusBar() {
     },
   );
   // Which accounts are followed changes with the agents: one turned on or off, an account more or less.
-  void ensureRegistry().catch(console.error);
+  onSettled(() => { void ensureRegistry().catch(console.error); });
   createEffect(() => JSON.stringify(registry()?.agents), () => {
     quotaSnapshot().then(next => setReports(() => next)).catch(console.error);
   });

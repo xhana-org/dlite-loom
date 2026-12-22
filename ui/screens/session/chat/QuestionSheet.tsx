@@ -1,10 +1,10 @@
 import Check from "@lucide/solid/icons/check";
-import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronRight from "@lucide/solid/icons/chevron-right";
 import MessageCircleQuestionMark from "@lucide/solid/icons/message-circle-question-mark";
-import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { dynamic, type JSX } from "@solidjs/web";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import type { Ask } from "../state/useAgentChat";
 import type { QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
@@ -33,34 +33,40 @@ const KINDS: { [K in QuestionStep["kind"]]: (p: Answering) => JSX.Element } = {
 };
 
 /** Questions the agent put to the user, one step at a time over the conversation: the question, the way
- * the agent leans, and the step's answer area. The check goes to the next step and sends on the last;
- * Esc or a press outside puts it aside. */
+ * the agent leans, and the step's answer area. The check goes to the next step and sends on the last. */
 export function QuestionSheet() {
+  const chat = useAgent();
+  const waiting = () => { const ask = chat.awaiting(); return ask && "question" in ask ? ask : undefined; };
+  const key = () => {
+    const q = waiting();
+    return q && JSON.stringify([q.tab, q.question.id]);
+  };
+  return <Show when={key()} keyed>{_ => <QuestionForm waiting={waiting}/>}</Show>;
+}
+
+function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }> | undefined }) {
   const chat = useAgent();
   let dialog!: HTMLDialogElement;
   let group: HTMLDivElement | undefined;
-  const waiting = () => { const ask = chat.awaiting(); return ask && "question" in ask ? ask : undefined; };
-  const asked = () => waiting()?.question;
+  const steps = () => props.waiting()?.question.steps ?? [];
   const [step, setStep] = createSignal(0);
-  const [answers, setAnswers] = createSignal<string[]>([]);
+  const [edits, setEdits] = createSignal<string[]>([]);
+  const answers = createMemo(() => steps().map((s, i) => edits()[i] ?? s.options?.[0] ?? ""), { name: "QuestionForm.answers" });
   const [writing, setWriting] = createSignal<boolean[]>([]);
   const [sending, setSending] = createSignal(false);
 
-  createEffect(() => { const current = waiting(); return current && `${current.tab}:${current.question.id}`; }, key => {
-    if (key === undefined) return;
-    setStep(() => 0);
-    const all = asked()?.steps ?? [];
-    setAnswers(() => all.map(s => s.options?.[0] ?? ""));
-    setWriting(() => all.map(() => false));
-    if (all.some(s => s.kind === "model")) void ensureRegistry();
-    setSending(() => false);
+  onSettled(() => {
+    if (steps().some(s => s.kind === "model")) void ensureRegistry().catch(console.error);
     dialog.showModal();
     focusPicked();
     return () => dialog.close();
   });
 
-  const steps = () => asked()?.steps ?? [];
   const current = () => steps()[step()];
+  const Answer = dynamic(() => {
+    const s = current();
+    return s && KINDS[s.kind];
+  });
   const last = () => step() >= steps().length - 1;
   const ready = () => !!current() && (answers()[step()] ?? "").trim() !== "" && !sending() && can("manage");
 
@@ -74,14 +80,14 @@ export function QuestionSheet() {
     focusPicked();
   }
   async function next() {
-    const q = waiting();
+    const q = props.waiting();
     if (!q || !ready()) return;
     if (!last()) return go(step() + 1);
     setSending(() => true);
     if (!await chat.answerQuestion(q, answers().map(a => a.trim()))) setSending(() => false);
   }
   async function decline() {
-    const q = waiting();
+    const q = props.waiting();
     if (!q || sending()) return;
     setSending(() => true);
     if (!await chat.answerQuestion(q, null)) setSending(() => false);
@@ -94,14 +100,13 @@ export function QuestionSheet() {
     e.preventDefault();
   }
 
-  return <Sheet ref={el => { dialog = el; }} dismiss={chat.putAside} icon={<MessageCircleQuestionMark/>}
+  return <Sheet ref={el => { dialog = el; }} dismiss={() => {}} icon={<MessageCircleQuestionMark/>}
     title="질문" aside={steps().length > 1 ? `${step() + 1}/${steps().length}` : undefined}
-    by={waiting()?.by ?? undefined}
+    by={props.waiting()?.by ?? undefined}
     actions={<>
       <Show when={step() > 0}>
         <SheetButton label="이전" run={() => go(step() - 1)}><ChevronLeft aria-hidden="true"/></SheetButton>
       </Show>
-      <SheetButton label="대화에서 보기" run={chat.putAside}><ChevronDown aria-hidden="true"/></SheetButton>
     </>}
     confirm={{
       label: last() ? "보내기" : "다음",
@@ -111,20 +116,17 @@ export function QuestionSheet() {
     }}>
     <div ref={group} class={css.step} role="radiogroup" aria-label={current()?.question} onKeyDown={arrows}>
       {/* Keyed by the step, not by its object (each status read is a new one): a step brings its own answer area. */}
-      <Show when={current() && `${waiting()?.tab}:${asked()?.id}:${step()}`} keyed>{_ => <>
+      <Show when={current() && step() + 1} keyed>{_ => <>
         <p class={css.question}>{current()?.question}</p>
         <Show when={current()?.why}><p class={css.why}>{current()?.why}</p></Show>
-        {KINDS[current()!.kind]({
-          get step() { return current()!; },
-          get answer() { return answers()[step()] ?? ""; },
-          set: answer => setAnswers(list => set(list, step(), answer)),
-          get writing() { return writing()[step()] ?? false; },
-          write: on => {
+        <Answer step={current()!} answer={answers()[step()] ?? ""}
+          set={answer => setEdits(list => set(list, step(), answer))}
+          writing={writing()[step()] ?? false}
+          write={on => {
             setWriting(list => set(list, step(), on));
             if (on) queueMicrotask(() => group?.querySelector("textarea")?.focus());
-          },
-          next: () => void next(),
-        })}
+          }}
+          next={() => void next()}/>
       </>}
       </Show>
     </div>

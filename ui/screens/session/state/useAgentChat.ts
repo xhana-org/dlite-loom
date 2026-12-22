@@ -52,7 +52,6 @@ export interface DraftEvent {
 /** Something waiting on the user in this tab: its own, or a worker seat's of its group (`by` names the seat,
  * `tab` is where the answer goes). */
 export type Ask = { tab: string; by: string | null } & ({ permission: PermissionAsk } | { question: Questionnaire });
-const askKey = (ask: Ask) => "permission" in ask ? `${ask.tab}:permission:${ask.permission.request}` : `${ask.tab}:question:${ask.question.id}`;
 
 /** One agent tab's session: its conversation as the host published it, its status, and what the
  * user does with it. Reads only when the host says the tab's session changed. */
@@ -90,9 +89,6 @@ export function useAgentChat(options: AgentChatOptions) {
   });
   /** Files dropped on the tab, for the composer to attach. */
   const [dropped, setDropped] = createSignal<string[]>([]);
-  /** What waited on the user when they put it aside to read the conversation: permission requests
-   * and questionnaires, by key. Only something new comes up over the conversation again. */
-  const [aside, setAside] = createSignal<ReadonlySet<string>>(new Set());
   let openingLink = false;
 
   // The start panel's picks.
@@ -262,12 +258,8 @@ export function useAgentChat(options: AgentChatOptions) {
     ];
   }, { name: "useAgentChat.asks" });
 
-  /** The sheet over the conversation: the first ask the user did not put aside. */
-  const awaiting = createMemo(() => options.active() ? asks().find(ask => !aside().has(askKey(ask))) ?? null : null,
+  const awaiting = createMemo(() => options.active() && can("manage") ? asks()[0] ?? null : null,
     { name: "useAgentChat.awaiting" });
-
-  /** Something waits on the user that they put aside. */
-  const waitingAside = () => !awaiting() && asks().length > 0;
 
   /** Sends the user's answers to a questionnaire (null declines it); false when it did not go. */
   async function answerQuestion(ask: Ask & { question: Questionnaire }, answers: string[] | null): Promise<boolean> {
@@ -417,9 +409,6 @@ export function useAgentChat(options: AgentChatOptions) {
     dropFiles: (paths: string[]) => setDropped(() => [...paths]),
     awaiting,
     answerQuestion,
-    waitingAside,
-    putAside: () => setAside(new Set(asks().map(askKey))),
-    review: () => setAside(new Set<string>()),
     openLink,
   };
 }

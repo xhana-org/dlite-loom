@@ -1,9 +1,9 @@
 import { createEffect, createSignal } from "solid-js";
 import { can } from "../../services/host";
-import type { AgentInfo } from "../../services/agents";
+import type { AgentInfo, XhanaRule } from "../../services/agents";
 import { closeDialog, openDialog, openedDialog } from "../../shared/interactions/dialog";
 import { buildXhanaRuleDialog } from "../../shared/interactions/dialogs";
-import { allowXhanaFor, ensureRegistry, registry } from "../../shared/state/agentRegistry";
+import { allowXhanaFor, refreshRegistry, registry } from "../../shared/state/agentRegistry";
 import { changeSetting, setting } from "../../shared/state/settings";
 
 // Offers, once a run, to add the rule that lets `xhana` run without asking to an installed agent's
@@ -18,13 +18,17 @@ const asked = new Set<string>();
 const [failure, setFailure] = createSignal<string | null>(null);
 
 /** The first installed agent whose rules file lacks the rule, not declined and not asked this run. */
-function waiting(): AgentInfo | undefined {
+function waiting() {
+  const current = registry();
+  if (!current) return;
   const declined = setting(KEY) ?? {};
-  return registry()?.agents.find(a => registry()?.rules[a.key]?.present === false && declined[a.key] !== "declined" && !asked.has(a.key));
+  for (const agent of current.agents) {
+    const rule = current.rules[agent.key];
+    if (rule?.present === false && declined[agent.key] !== "declined" && !asked.has(agent.key)) return { agent, rule };
+  }
 }
 
-function offer(agent: AgentInfo) {
-  const rule = registry()!.rules[agent.key]!;
+function offer(agent: AgentInfo, rule: XhanaRule) {
   asked.add(agent.key);
   setFailure(() => null);
   const close = () => closeDialog(ID);
@@ -42,9 +46,13 @@ function offer(agent: AgentInfo) {
 /** Watches the agents from the calling component; only a caller who may change things is offered.
  * Another dialog on screen holds the offer back until it closes. */
 export function offerXhanaRule() {
-  if (!can("manage")) return;
-  void ensureRegistry().catch(() => {});
-  createEffect(() => openedDialog() ? undefined : waiting(), (agent) => {
-    if (agent) offer(agent);
+  createEffect(() => can("manage") && !registry(), needed => {
+    if (needed) void refreshRegistry().catch(() => {});
+  });
+  createEffect(() => can("manage"), allowed => {
+    if (!allowed) closeDialog(ID);
+  });
+  createEffect(() => can("manage") && !openedDialog() ? waiting() : undefined, candidate => {
+    if (candidate) offer(candidate.agent, candidate.rule);
   });
 }

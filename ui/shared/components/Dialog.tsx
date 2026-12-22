@@ -41,7 +41,10 @@ const ICONS: Record<DialogIcon, Component<{"aria-hidden"?:"true"}>> = {
 };
 /** 섹션 그림(없으면 아무것도). */
 function SectionIcon(props:{icon?:DialogIcon}) {
-  return <Show when={props.icon}>{icon=>{ const Icon = ICONS[icon()]; return <span class={css.sectionIcon}><Icon aria-hidden="true"/></span>; }}</Show>;
+  return <Show when={props.icon} keyed>{icon=>{
+    const Icon = ICONS[icon];
+    return <span class={css.sectionIcon}><Icon aria-hidden="true"/></span>;
+  }}</Show>;
 }
 
 const number = (n:number) => n.toLocaleString("ko-KR");
@@ -131,7 +134,10 @@ function Panel(props:{open:OpenDialog}) {
         <Show when={navigable() && compact() && current()}>
           <button class={css.back} aria-label={`${view().title} 목록`} onClick={()=>open("")}><ChevronLeft/></button>
         </Show>
-        <Show when={!(navigable() && compact() && current()) && view().icon}>{icon=>{ const Icon = ICONS[icon()]; return <span class={css.titleIcon}><Icon aria-hidden="true"/></span>; }}</Show>
+        <Show when={!(navigable() && compact() && current()) && view().icon} keyed>{icon=>{
+          const Icon = ICONS[icon];
+          return <span class={css.titleIcon}><Icon aria-hidden="true"/></span>;
+        }}</Show>
         <strong id={heading}>{navigable() && compact() ? current()?.title ?? view().title : view().title}</strong>
         <Show when={view().status}>{status=><span class={css.danger} role="status">{status()}</span>}</Show>
         <Items items={view().header}/>
@@ -448,7 +454,10 @@ function Text(props:{item:Accessor<TextField>}) {
 
 function Note(props:{item:Accessor<NoteField>}) {
   const tone = () => ({warn:css.warn, danger:css.danger, muted:css.muted})[props.item().tone ?? "muted"];
-  const badge = () => <Show when={props.item().badge}>{badge=>{ const Icon = ICONS[badge().icon]; return <span class={css.noteBadge} title={badge().label} role="img" aria-label={badge().label}><Icon aria-hidden="true"/></span>; }}</Show>;
+  const badge = () => <Show when={props.item().badge} keyed>{badge=>{
+    const Icon = ICONS[badge.icon];
+    return <span class={css.noteBadge} title={badge.label} role="img" aria-label={badge.label}><Icon aria-hidden="true"/></span>;
+  }}</Show>;
   return (
     <Show when={props.item().label} fallback={<p class={tone()}>{badge()}{props.item().text}</p>}>{label=>(
       <Labeled id={props.item().id} label={label()} hint={props.item().hint}>

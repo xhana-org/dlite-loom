@@ -46,9 +46,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
 
   const [terminalFrame, setTerminalFrame] = createSignal<Frame>();
   const [live, setLive] = createSignal(false);
-  const [size, setSize] = createSignal({ cols: FALLBACK_COLUMNS, rows: setting("terminal.rows") });
-  /** Columns that fit the view's width, once it has been measured. */
-  let fitted: number | null = null;
+  const [columns, setColumns] = createSignal(FALLBACK_COLUMNS);
+  const size = () => ({ cols: columns(), rows: setting("terminal.rows") });
+  let sentSize: ReturnType<typeof size> | undefined;
   const [focusSeq, setFocusSeq] = createSignal(0);
   const requestFocus = () => setFocusSeq(n => n + 1);
   const previews = createPreviewTabs({
@@ -101,6 +101,10 @@ export function useTerminalSession(options: TerminalSessionOptions) {
 
   function write(input: Input) {
     if (!live()) return Promise.resolve(false);
+    return queueInput(input);
+  }
+
+  function queueInput(input: Input) {
     if (pending >= 64) {
       postNotice(sessionNotices.terminalQueueFull());
       return Promise.resolve(false);
@@ -134,17 +138,8 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     requestFocus();
   }
 
-  /** The shell's size follows the view: the width in columns, the rows from settings. */
-  function resize(next: { cols: number; rows: number }) {
-    const cur = size();
-    if (disposed || !live() || next.cols === cur.cols && next.rows === cur.rows) return;
-    setSize(() => next);
-    void write({ Resize: next });
-  }
-
   function fitColumns(cols: number) {
-    fitted = Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, cols));
-    resize({ cols: fitted, rows: size().rows });
+    setColumns(() => Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, cols)));
   }
 
   function fail(reason?: unknown) {
@@ -224,14 +219,13 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   async function connect() {
     clearNotice("terminal", options.tab(), "shell");
     try {
-      const nextSize = { cols: fitted ?? size().cols, rows: setting("terminal.rows") };
-      setSize(() => nextSize);
+      const nextSize = size();
+      sentSize = nextSize;
       revision = 0;
       // A view-only device reads the running shell; starting one is input.
       if (can("manage")) await start(options.tab(), nextSize, options.directory(), options.account?.());
       if (disposed) return;
       setLive(() => true);
-      requestAnimationFrame(requestFocus);
       resting = false;
       void poll();
     } catch (reason) {
@@ -240,15 +234,22 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   }
 
   // The first width measurement may arrive while the shell is starting.
-  createEffect(() => live() ? setting("terminal.rows") : null, rows => {
-    if (rows !== null) resize({ cols: fitted ?? size().cols, rows });
+  createEffect(() => live() ? size() : null, next => {
+    if (!next || disposed || (next.cols === sentSize?.cols && next.rows === sentSize.rows)) return;
+    sentSize = next;
+    void queueInput({ Resize: next });
+  });
+
+  createEffect(() => options.active() && live(), ready => {
+    if (!ready) return;
+    const frame = requestAnimationFrame(requestFocus);
+    return () => cancelAnimationFrame(frame);
   });
 
   // Shown again: take the keyboard, read at once, and bind pull-to-refresh while active.
   createEffect(options.active, active => {
     if (!active) return;
     wake(true);
-    if (live()) requestAnimationFrame(requestFocus);
     return registerPullRefresh(async () => {
       if (!live()) {
         await connect();

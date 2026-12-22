@@ -47,7 +47,7 @@ const CACHE_HIT_TIP: TooltipContent = {
 };
 const ANSWERED_TIP: TooltipContent = {
   title: "마지막 응답",
-  description: "5분이 지나면 노란색, 1시간이 지나면 빨간색으로 표시됩니다.\n시간이 오래 지날수록 프롬프트 캐시가 만료될 수 있습니다.",
+  description: "5분이 지나면 노랑, 1시간이 지나면 빨강.\nKV 캐시가 만료될 수 있습니다.",
   icon: Clock,
 };
 const TIMESTAMP_TIP: TooltipContent = {

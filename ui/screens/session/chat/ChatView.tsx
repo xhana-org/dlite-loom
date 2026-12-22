@@ -557,12 +557,6 @@ export function ChatView() {
           </div>
         </div>}
       </Show>
-      <Show when={chat.waitingAside()}>
-        <div class={css.delivery}>
-          <span>에이전트가 답을 기다리고 있습니다</span>
-          <button onClick={chat.review}>다시 보기</button>
-        </div>
-      </Show>
       <Show when={problem() || status()?.state === "ended"}>
         <div class={css.notice} role="alert">
           <span>{problem() ?? "에이전트가 종료되었습니다."}</span>

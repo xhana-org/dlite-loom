@@ -1,13 +1,18 @@
 import antigravity from "./providers/antigravity-color.svg?raw";
+import auggie from "./providers/auggie.svg?raw";
 import claude from "./providers/claude-color.svg?raw";
 import claudecode from "./providers/claudecode-color.svg?raw";
 import cline from "./providers/cline.svg?raw";
+import codebuddy from "./providers/codebuddy-color.svg?raw";
 import codex from "./providers/codex-color.svg?raw";
 import cursor from "./providers/cursor.svg?raw";
 import deepseek from "./providers/deepseek-color.svg?raw";
+import droid from "./providers/droid.svg?raw";
 import gemini from "./providers/gemini-color.svg?raw";
 import geminicli from "./providers/geminicli-color.svg?raw";
 import githubcopilot from "./providers/githubcopilot.svg?raw";
+import gitlab from "./providers/gitlab-color.svg?raw";
+import goose from "./providers/goose.svg?raw";
 import grok from "./providers/grok.svg?raw";
 import junie from "./providers/junie-color.svg?raw";
 import kilocode from "./providers/kilocode.svg?raw";
@@ -15,12 +20,15 @@ import kimi from "./providers/kimi-color.svg?raw";
 import kiro from "./providers/kiro-color.svg?raw";
 import minimax from "./providers/minimax-color.svg?raw";
 import mistral from "./providers/mistral-color.svg?raw";
+import muse from "./providers/muse-color.svg?raw";
 import ollama from "./providers/ollama.svg?raw";
 import openai from "./providers/openai.svg?raw";
 import opencode from "./providers/opencode.svg?raw";
 import openhands from "./providers/openhands-color.svg?raw";
 import openrouter from "./providers/openrouter-color.svg?raw";
+import poolside from "./providers/poolside-color.svg?raw";
 import qwen from "./providers/qwen-color.svg?raw";
+import snowflake from "./providers/snowflake-color.svg?raw";
 import zai from "./providers/zai.svg?raw";
 import zhipu from "./providers/zhipu-color.svg?raw";
 
@@ -49,6 +57,14 @@ export const AI_PROVIDER_ICONS: readonly ProviderIconSpec[] = [
   ["Ollama", "ollama", null],
   ["OpenRouter", "openrouter", null],
   ["Antigravity", "antigravity", null],
+  ["Goose", "goose", null],
+  ["Auggie", "auggie", null],
+  ["Muse Code", "muse", null],
+  ["Poolside", "poolside", null],
+  ["CodeBuddy", "codebuddy", null],
+  ["Factory Droid", "droid", null],
+  ["Cortex Code", "snowflake", null],
+  ["GitLab Duo", "gitlab", null],
 ];
 
 const ICONS: Record<string, string> = {
@@ -77,14 +93,27 @@ const ICONS: Record<string, string> = {
   ollama,
   openrouter,
   antigravity,
+  goose,
+  auggie,
+  muse,
+  poolside,
+  codebuddy,
+  droid,
+  snowflake,
+  gitlab,
 };
 
 const ALIASES: Record<string, string> = {
   agy: "antigravity",
+  augment: "auggie",
   copilot: "githubcopilot",
+  cortex: "snowflake",
+  duo: "gitlab",
+  factory: "droid",
   kilo: "kilocode",
   glm: "zhipu",
   chatglm: "zhipu",
+  vibe: "mistral",
 };
 
 const MATCH_KEYS = [...Object.keys(ICONS), ...Object.keys(ALIASES)].sort((a, b) => b.length - a.length);

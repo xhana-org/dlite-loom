@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
+import { dynamic } from "@solidjs/web";
 import { at, cardItems, idOf, kindLabel } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { work as w } from "../state/workspaceStore";
@@ -13,7 +14,7 @@ export type Placement = { key: string; id: string; host?: string; parentKey?: st
 
 /** The kind's icon, its top left corner at (x, y). */
 function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
-  const Icon = NODE_KINDS[props.kind].icon;
+  const Icon = dynamic(() => NODE_KINDS[props.kind].icon);
   return <Icon class={css.icon} x={props.x} y={props.y} size={props.size} aria-hidden="true" />;
 }
 

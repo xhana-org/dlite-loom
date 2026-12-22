@@ -92,8 +92,7 @@ export function Git(props:{active:boolean; folder:string|null}) {
     if(again){ again = false; void refresh(true); }
     return outcome;
   }
-  async function refresh(quiet=false) {
-    const folder = props.folder;
+  async function refresh(quiet=false, folder=props.folder) {
     if(!folder){ show(null); clearNotice("git", undefined, "git"); return; }
     if(await act(()=>gitOverview(folder),quiet) === "busy")again = true;
   }
@@ -112,8 +111,8 @@ export function Git(props:{active:boolean; folder:string|null}) {
     return registerPullRefresh(() => refresh());
   });
 
-  createEffect(()=>[props.active, folder()] as const, ([active])=>{
-    if(active)void refresh();
+  createEffect(()=>[props.active, folder()] as const, ([active, path])=>{
+    if(active)void refresh(false, path);
   });
 
   function switchTo(branch:string) {

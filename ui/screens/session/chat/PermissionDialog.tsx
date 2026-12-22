@@ -1,8 +1,7 @@
-import ChevronDown from "@lucide/solid/icons/chevron-down";
 import ShieldQuestionMark from "@lucide/solid/icons/shield-question-mark";
 import { createEffect, For, Show } from "solid-js";
 import { can } from "../../../services/host";
-import { Sheet, SheetButton } from "../../../shared/components/Sheet";
+import { Sheet } from "../../../shared/components/Sheet";
 import { useAgent } from "../state/agentContext";
 import { ToolDetail } from "./Message";
 import * as css from "./PermissionDialog.css";
@@ -11,8 +10,7 @@ import * as css from "./PermissionDialog.css";
 const ORDER = ["reject_always", "reject_once", "allow_always", "allow_once"];
 
 /** A tool waiting for the user's answer, over the conversation: what it will do, the check for the
- * plain allow and the agent's other choices beside it. Esc or a press outside puts it aside; the
- * feed keeps a way back to it. */
+ * plain allow and the agent's other choices beside it. */
 export function PermissionDialog() {
   const chat = useAgent();
   let dialog!: HTMLDialogElement;
@@ -28,9 +26,8 @@ export function PermissionDialog() {
     return () => dialog.close();
   });
 
-  return <Sheet ref={el => { dialog = el; }} wide dismiss={chat.putAside} icon={<ShieldQuestionMark/>}
+  return <Sheet ref={el => { dialog = el; }} wide dismiss={() => {}} icon={<ShieldQuestionMark/>}
     title={ask()?.tool.title || ask()?.tool.name || "도구"} aside={ask()?.tool.kind} by={waiting()?.by ?? undefined}
-    actions={<SheetButton label="대화에서 보기" run={chat.putAside}><ChevronDown aria-hidden="true"/></SheetButton>}
     confirm={primary() ? { label: primary()!.name, run: () => answer(primary()!.id) } : undefined}>
     <Show when={ask()}>{current =>
       <div class={css.detail} aria-live="polite"><ToolDetail call={current().tool}/></div>}
