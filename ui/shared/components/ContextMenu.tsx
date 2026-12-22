@@ -1,4 +1,5 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
+import { stepFocus } from "../interactions/arrows";
 import { closeMenu, openedMenu, type ContextMenuEntry, type OpenMenu } from "../interactions/contextMenu";
 import ClipboardCopy from "@lucide/solid/icons/clipboard-copy";
 import ClipboardPaste from "@lucide/solid/icons/clipboard-paste";
@@ -61,9 +62,7 @@ function Panel(props: { open: OpenMenu }) {
 function step(from: HTMLElement, delta: number) {
   const list = from.closest('[role="menu"]');
   if (!list) return;
-  const buttons = [...list.querySelectorAll<HTMLButtonElement>(":scope > div > button:enabled")];
-  const i = buttons.indexOf(from as HTMLButtonElement);
-  buttons[(i + delta + buttons.length) % buttons.length]?.focus();
+  stepFocus([...list.querySelectorAll<HTMLButtonElement>(":scope > div > button:enabled")], delta, true);
 }
 
 function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void }) {

@@ -8,6 +8,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import type { QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
+import { stepFocus } from "../../../shared/interactions/arrows";
 import { option, Sheet, SheetButton } from "../../../shared/components/Sheet";
 import { ensureRegistry, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { useAgent } from "../state/agentContext";
@@ -89,9 +90,7 @@ export function QuestionSheet() {
   /** Up and down move between the choices, as on a list. */
   function arrows(e: KeyboardEvent) {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" || e.target instanceof HTMLTextAreaElement) return;
-    const radios = [...group?.querySelectorAll<HTMLElement>("[role=radio]") ?? []];
-    const at = radios.indexOf(document.activeElement as HTMLElement);
-    radios[Math.max(0, Math.min(radios.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
+    stepFocus([...group?.querySelectorAll<HTMLElement>("[role=radio]") ?? []], e.key === "ArrowDown" ? 1 : -1);
     e.preventDefault();
   }
 

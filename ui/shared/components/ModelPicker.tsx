@@ -9,6 +9,8 @@ import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { can } from "../../services/host";
 import { ProviderIcon } from "./ProviderIcon";
 import { addProvider, agentShown, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, plainCommand, plainWord, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
+import { stepFocus } from "../interactions/arrows";
+import { register } from "../interactions/shortcuts";
 import { responsive } from "../tokens/responsive";
 import * as css from "./ModelPicker.css";
 
@@ -49,6 +51,8 @@ function Shown(props:{name:string; on:boolean; disabled:boolean; set:(on:boolean
 
 /** What the input line takes: a name for one pane, left to right, or what to add in settings mode. */
 type Step="provider"|"model"|"effort"|"settings";
+/** The panes, left to right. */
+const panes:Step[]=["provider","model","effort"];
 const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모델 ID 입력",model:"모델 입력 (목록에 없으면 전체 ID)",effort:"effort 입력",settings:"추가할 모델 ID 입력"};
 
 /** The model for a session, as three panes side by side: providers, models, efforts. On a phone two
@@ -60,7 +64,7 @@ const inputLabel:Record<Step,string>={provider:"프로바이더 이름이나 모
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it is models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model that takes none: the agent tells a model's efforts only while on it,
- * so one it has not been on is asked for as it is picked. `marks` points out leaves by key,
+ * so one it has not been on is asked for as it is picked. Arrow keys move over the rows and the panes. `marks` points out leaves by key,
  * each with its memo; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes.
  * `footer` fills the space under the panes, for what a caller adds to a pick (an account), given
  * a way to close the picker. */
@@ -82,6 +86,10 @@ export function ModelPicker(props:{
   footer?:(close:()=>void)=>JSX.Element;
 }){
   let dialog!:HTMLDialogElement;
+  let track!:HTMLDivElement;
+  let input!:HTMLInputElement;
+  /** Takes the arrow keys back, while open. */
+  let release:(()=>void)|undefined;
   const [step,setStep]=createSignal<Step>("model");
   const settings=()=>step()==="settings";
   const media=window.matchMedia(responsive.compact);
@@ -145,6 +153,7 @@ export function ModelPicker(props:{
     setStep(()=>next);
     setTyped(()=>"");
     setProblem(()=>"");
+    land();
   }
   function openProvider(key:string){
     setProvider(()=>key);
@@ -189,7 +198,7 @@ export function ModelPicker(props:{
       if(settings())setTyped(()=>"");
       else if(effortsOn(model))await press(model);
       else{setFamily(()=>model);go("effort")}
-    }finally{setAsking(()=>undefined)}
+    }finally{setAsking(()=>undefined);land()}
   }
   async function add(command:string){
     const added=await addProvider(command);
@@ -250,6 +259,53 @@ export function ModelPicker(props:{
     dialog.close();
     show();
   });
+  const picked="[data-focused],[data-at]";
+  /** The pane of a step; in settings the providers'. */
+  const paneOf=(step:Step)=>track.children[Math.max(0,panes.indexOf(step))]!;
+  /** Puts the focus on what a pane has picked, else on its first row; with no rows, in the pane before. */
+  function enter(pane:Element|null){
+    if(!pane)return;
+    const row=pane.querySelector<HTMLElement>(picked)??pane.querySelector<HTMLElement>("li button:enabled");
+    if(row)row.focus();
+    else enter(pane.previousElementSibling);
+  }
+  /** Puts the focus where the step is (or `to`), once drawn, unless it is there or in the input. */
+  function land(to?:Step){
+    requestAnimationFrame(()=>{
+      const pane=paneOf(to??step()), at=document.activeElement;
+      if(dialog.open&&at!==input&&!pane.contains(at))enter(pane);
+    });
+  }
+  /** Where the focus is: its pane, its row, and the row's controls. */
+  const focused=()=>{
+    const row=document.activeElement?.closest("li"), pane=row?.closest("section");
+    return pane&&track.contains(pane)?{pane,row,controls:[...row!.querySelectorAll<HTMLElement>("button:enabled")]}:undefined;
+  };
+  /** Up and down: the same control of the next row, the input under the last one. */
+  function along(by:number){
+    const at=document.activeElement, pane=focused()?.pane??(at===input?paneOf(step()):undefined);
+    if(!pane)return land();
+    const rows=[...pane.querySelectorAll("li")].flatMap(row=>{
+      const controls=[...row.querySelectorAll<HTMLElement>("button:enabled")];
+      return controls.find(c=>c===at)??controls.find(c=>c.className===at?.className)??controls[0]??[];
+    });
+    stepFocus([...rows,input],by);
+  }
+  /** Left and right: along the row's controls, then to the pane beside. On the way right a row that
+   * its pane has not picked is picked, unless that is the choice itself. */
+  function across(by:number){
+    const here=focused();
+    if(!here)return land();
+    const at=document.activeElement as HTMLElement, next=here.controls[here.controls.indexOf(at)+by];
+    if(next)return next.focus();
+    const to=panes[[...track.children].indexOf(here.pane)+by];
+    if(!to||to==="provider"&&props.provider||settings()&&to==="effort")return;
+    if(at.dataset.leaf!==undefined&&by>0)return;
+    const open=by>0&&!here.row!.querySelector(picked);
+    if(open)here.controls[0]!.click();
+    if(settings())land(to);
+    else if(!open)go(to);
+  }
   function place(){
     const rect=props.anchor().getBoundingClientRect();
     dialog.style.setProperty(css.centerX,rect.left+rect.width/2+"px");
@@ -267,6 +323,7 @@ export function ModelPicker(props:{
     go(props.provider&&tree()[0]?.installed===false?"settings":provider?"model":"provider");
     place();
     dialog.showModal();
+    release??=register({ArrowUp:()=>along(-1),ArrowDown:()=>along(1),ArrowLeft:()=>across(-1),ArrowRight:()=>across(1)});
   }
   // A fixed provider changed while open: on to its models.
   createEffect(()=>props.provider,key=>{
@@ -279,9 +336,14 @@ export function ModelPicker(props:{
     const narrowed=()=>setCompact(()=>media.matches);
     window.addEventListener("resize",resized);
     media.addEventListener("change",narrowed);
-    return ()=>{window.removeEventListener("resize",resized);media.removeEventListener("change",narrowed)};
+    return ()=>{window.removeEventListener("resize",resized);media.removeEventListener("change",narrowed);release?.()};
   });
   return <dialog ref={dialog} class={css.sheet} data-panes={props.provider?"2":"3"} aria-label={props.title??(props.provider?"실행 중인 모델":"새 세션 모델")}
+    onClose={()=>{release?.();release=undefined}}
+    onKeyDown={e=>{
+      // A letter typed on a row goes to the input.
+      if((e.target===dialog||e.target instanceof HTMLButtonElement)&&e.key.length===1&&e.key!==" "&&!e.ctrlKey&&!e.metaKey&&!e.altKey)input.focus();
+    }}
     onClick={e=>{if(e.target===dialog)dialog.close()}}>
     <header class={css.bar}>
       <Show when={!settings()} fallback={<strong class={css.crumbs}>모델 설정</strong>}>
@@ -316,7 +378,7 @@ export function ModelPicker(props:{
       </div>
     </header>
     <div class={css.viewport}>
-      <div class={css.track} data-stage={stage()}>
+      <div ref={track} class={css.track} data-stage={stage()}>
         <section class={css.pane} aria-label="프로바이더" inert={stage()==="efforts"}>
           <ul class={css.list}>
             <For each={tree()} keyed={agent=>agent.key}>{agent=>
@@ -351,7 +413,8 @@ export function ModelPicker(props:{
                 <li class={css.item}>
                   <Show when={settings()} fallback={
                     <button class={css.row} disabled={disabled()} data-tip={m().description}
-                      {...rowState(leafOf(m().value),family()===m().value)}
+                      {...rowState(leafOf(m().value),family()===m().value)} data-at={family()===m().value?"":undefined}
+                      data-leaf={modelIsLeaf(m().value)?"":undefined}
                       data-marked={modelMarked(m().value)?"yes":undefined}
                       onClick={()=>void run(()=>press(m().value))}>
                       <Leaf name={m().name} memo={modelIsLeaf(m().value)?memo(leaf(m().value)):undefined}/>
@@ -375,7 +438,7 @@ export function ModelPicker(props:{
               <For each={efforts()} keyed={c=>c.value}>{e=>
                 <li class={css.item}>
                   <button class={css.row} disabled={disabled()} data-tip={e().description}
-                    {...rowState(leaf(family()!,e().value),isPicked(e().value))}
+                    {...rowState(leaf(family()!,e().value),isPicked(e().value))} data-at={isPicked(e().value)?"":undefined}
                     data-marked={memo(leaf(family()!,e().value))!==undefined?"yes":undefined}
                     onClick={()=>void run(()=>press(family()!,e().value))}>
                     <Leaf name={e().name} memo={memo(leaf(family()!,e().value))}/>
@@ -391,11 +454,12 @@ export function ModelPicker(props:{
       <Show when={problem()}><span role="alert">{problem()}</span></Show>
       <For each={offers()} keyed={o=>o.label}>{offer=><button class={css.row} type="button" disabled={disabled()} onClick={()=>void run(offer().take)}>
         <span class={css.name}>{offer().label}</span></button>}</For>
-      <input aria-label={label()} placeholder={label()} disabled={props.disabled} readonly={!!asking()} value={typed()}
+      <input ref={input} aria-label={label()} placeholder={label()} disabled={props.disabled} readonly={!!asking()} value={typed()}
         spellcheck={false} autocapitalize="none" autocomplete="off"
         onInput={e=>{const text=e.currentTarget.value;setTyped(()=>text);setProblem(()=>"")}}
         onKeyDown={e=>{
           if(e.isComposing)return;
+          if(e.key==="ArrowUp"){e.preventDefault();along(-1)}
           if(e.key==="Enter"){e.preventDefault();e.stopPropagation();commit()}
           if(e.key==="Escape"&&typed()){e.preventDefault();e.stopPropagation();setTyped(()=>"");setProblem(()=>"")}
         }}/>
