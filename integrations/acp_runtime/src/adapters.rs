@@ -122,8 +122,6 @@ pub fn builtin() -> Vec<Adapter> {
         adapter("cursor", "Cursor", &["cursor-agent", "acp"], os("curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex")),
         // https://github.com/poolsideai/pool
         adapter("poolside", "Poolside", &["pool", "acp"], os("curl -fsSL https://downloads.poolside.ai/pool/install.sh | sh", "irm https://downloads.poolside.ai/pool/install.ps1 | iex")),
-        // https://geminicli.com/docs/cli/acp-mode/
-        adapter("gemini", "Gemini CLI", &["gemini", "--acp"], "npm install -g @google/gemini-cli"),
         // https://www.codebuddy.cn/cli/
         adapter("codebuddy", "CodeBuddy Code", &["codebuddy", "--acp"], "npm install -g @tencent-ai/codebuddy-code"),
         // https://www.npmjs.com/package/@minimax-ai/code
