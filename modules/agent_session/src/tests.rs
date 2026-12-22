@@ -1520,13 +1520,31 @@ fn each_reader_gets_the_parts_of_a_turn_its_table_names() {
     let turn = Turn { id: 0, seq: Some(0), entries: vec![
         AgentEntry::User { text: "fix it".into(), files: vec![], origin: Origin::User },
         AgentEntry::Thought { text: "the test reads\nthe old path".into() },
+        AgentEntry::Tool { id: "r".into(), target: None, call: serde_json::json!({
+            "title": "Read a.rs", "status": "completed", "kind": "read",
+            "content": [{ "type": "content", "content": { "type": "text", "text": "fn a() {}\nfn b() {}" } }],
+        }) },
+        AgentEntry::Tool { id: "e".into(), target: None, call: serde_json::json!({
+            "title": "Edit a.rs", "status": "completed", "kind": "edit",
+            "content": [
+                { "type": "diff", "path": "a.rs", "oldText": "1\n2\n3\n4\n5\nold\n6", "newText": "1\n2\n3\n4\n5\nnew\n6" },
+                { "type": "diff", "path": "b.rs", "newText": "made" },
+            ],
+        }) },
         AgentEntry::Message { text: "fixed".into() },
         AgentEntry::Plan { entries: serde_json::json!([]) },
         AgentEntry::End { stop: Some(StopReason::EndTurn), usage: None, took_ms: None, at_ms: None },
     ] };
     let lines = |parts| { let mut out = Vec::new(); entry::transcript(&turn, parts, &mut out); out };
-    assert_eq!(lines(entry::HANDOFF), ["> [user] fix it", "~ the test reads", "~ the old path", "fixed", "— end (end_turn)"]);
-    assert_eq!(lines(entry::PEEK), ["> [user] fix it", "fixed", "— end (end_turn)"], "a glance leaves the thoughts out");
+    // A tool is its folded line; what it read stays out, what it changed goes in whole.
+    assert_eq!(lines(entry::HANDOFF), [
+        "> [user] fix it", "~ the test reads", "~ the old path",
+        "· tool: Read a.rs (completed)",
+        "· tool: Edit a.rs (completed)", "  --- a.rs", "   3", "   4", "   5", "  -old", "  +new", "   6", "  --- b.rs", "  +made",
+        "fixed", "— end (end_turn)",
+    ]);
+    assert_eq!(lines(entry::PEEK), ["> [user] fix it", "· tool: Read a.rs (completed)", "· tool: Edit a.rs (completed)", "fixed", "— end (end_turn)"],
+        "a glance leaves the thoughts and the changes out");
 }
 
 #[tokio::test]

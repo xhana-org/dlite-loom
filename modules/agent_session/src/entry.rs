@@ -137,8 +137,11 @@ pub(crate) enum Part {
     Reply,
     /// What the agent thought on the way.
     Thought,
-    /// The tools it ran: each one's title and status.
+    /// The tools it ran: each one's title and status, the line a folded tool shows. What a tool
+    /// read or printed is never written.
     Tool,
+    /// The changes its tools made to files, as lines removed and added.
+    Diff,
     /// How the turn ended.
     End,
     /// Where the agent's own session began anew.
@@ -149,7 +152,7 @@ pub(crate) enum Part {
 pub(crate) const PEEK: &[Part] = &[Part::Input, Part::Reply, Part::Tool, Part::End, Part::NewSession];
 /// What a new agent session of the same conversation gets first (`meta.handoff` turns, within [`crate::HANDOFF_LINES`]): the
 /// reasoning too, which carries the most of where the work stands.
-pub(crate) const HANDOFF: &[Part] = &[Part::Input, Part::Reply, Part::Thought, Part::Tool, Part::End];
+pub(crate) const HANDOFF: &[Part] = &[Part::Input, Part::Reply, Part::Thought, Part::Tool, Part::Diff, Part::End];
 
 /// A turn as lines another reader gets, only the parts in `parts`.
 pub(crate) fn transcript(turn: &Turn, parts: &[Part], out: &mut Vec<String>) {
@@ -158,7 +161,17 @@ pub(crate) fn transcript(turn: &Turn, parts: &[Part], out: &mut Vec<String>) {
             AgentEntry::User { .. } => Part::Input,
             AgentEntry::Message { .. } => Part::Reply,
             AgentEntry::Thought { .. } => Part::Thought,
-            AgentEntry::Tool { .. } => Part::Tool,
+            // A tool is its line, then what it changed: each its own part.
+            AgentEntry::Tool { call, .. } => {
+                if parts.contains(&Part::Tool) {
+                    let field = |name| call.get(name).and_then(Value::as_str).unwrap_or_default();
+                    out.push(format!("· tool: {} ({})", field("title"), field("status")));
+                }
+                if parts.contains(&Part::Diff) {
+                    diffs(call, out);
+                }
+                continue;
+            }
             AgentEntry::End { .. } => Part::End,
             AgentEntry::NewSession => Part::NewSession,
             AgentEntry::Content { .. } | AgentEntry::Plan { .. } => continue,
@@ -178,10 +191,7 @@ pub(crate) fn transcript(turn: &Turn, parts: &[Part], out: &mut Vec<String>) {
             }
             AgentEntry::Message { text } => out.extend(text.lines().map(str::to_owned)),
             AgentEntry::Thought { text } => out.extend(text.lines().map(|l| format!("~ {l}"))),
-            AgentEntry::Tool { call, .. } => {
-                let field = |name| call.get(name).and_then(Value::as_str).unwrap_or_default();
-                out.push(format!("· tool: {} ({})", field("title"), field("status")));
-            }
+            AgentEntry::Tool { .. } => {}
             AgentEntry::End { stop, .. } => {
                 let why = stop.map_or("cut off".to_owned(), |s| serde_json::to_value(s).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default());
                 out.push(format!("— end ({why})"));
@@ -189,6 +199,35 @@ pub(crate) fn transcript(turn: &Turn, parts: &[Part], out: &mut Vec<String>) {
             AgentEntry::NewSession => out.push("— new agent session".to_owned()),
             AgentEntry::Content { .. } | AgentEntry::Plan { .. } => {}
         }
+    }
+}
+
+/// Lines of context kept around a change.
+const DIFF_CONTEXT: usize = 3;
+
+/// The file changes in a tool call's content, each as its path, then the lines it changed between
+/// the lines both versions share at the start and end, with a few unchanged ones around. No old
+/// text: the whole file is new.
+fn diffs(call: &Value, out: &mut Vec<String>) {
+    let Some(content) = call.get("content").and_then(Value::as_array) else { return };
+    for item in content.iter().filter(|c| c.get("type").and_then(Value::as_str) == Some("diff")) {
+        let text = |name| item.get(name).and_then(Value::as_str);
+        let Some(after) = text("newText") else { continue };
+        out.push(format!("  --- {}", text("path").unwrap_or_default()));
+        let after: Vec<&str> = after.split('\n').collect();
+        let Some(before) = text("oldText") else {
+            out.extend(after.iter().map(|l| format!("  +{l}")));
+            continue;
+        };
+        let before: Vec<&str> = before.split('\n').collect();
+        let start = before.iter().zip(&after).take_while(|(b, a)| b == a).count();
+        let same_end = before[start..].iter().rev().zip(after[start..].iter().rev()).take_while(|(b, a)| b == a).count();
+        let (end_before, end_after) = (before.len() - same_end, after.len() - same_end);
+        let line = |mark: char| move |l: &&str| format!("  {mark}{l}");
+        out.extend(before[start.saturating_sub(DIFF_CONTEXT)..start].iter().map(line(' ')));
+        out.extend(before[start..end_before].iter().map(line('-')));
+        out.extend(after[start..end_after].iter().map(line('+')));
+        out.extend(before[end_before..(end_before + DIFF_CONTEXT).min(before.len())].iter().map(line(' ')));
     }
 }
 
