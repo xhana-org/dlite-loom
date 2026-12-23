@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicU64;
 struct Script {
     log: Mutex<Vec<String>>,
     load: bool,
+    system_prompt: bool,
     /// The id `new_session` gives; numbered when None.
     session_id: Option<String>,
     sessions: AtomicU64,
@@ -97,7 +98,7 @@ impl AgentRuntime for Fake {
                 return Err(AgentError::Missing);
             }
             *lock(&script.sink) = Some(Arc::new(sink));
-            let capabilities = AgentCapabilities { load_session: script.load, ..Default::default() };
+            let capabilities = AgentCapabilities { load_session: script.load, system_prompt: script.system_prompt, ..Default::default() };
             Ok((FakeHandle(script), capabilities))
         }
     }
@@ -128,7 +129,10 @@ impl AgentHandle for FakeHandle {
     type Text = String;
     type Directory = Path;
 
-    fn new_session(&self, _: &Path) -> impl Future<Output = Result<String, Problem>> + Send {
+    fn new_session(&self, _: &Path, system: Option<&str>) -> impl Future<Output = Result<String, Problem>> + Send {
+        if let Some(text) = system {
+            self.0.note(format!("new system {text}"));
+        }
         let s = self.0.clone();
         async move {
             s.note("new".into());
@@ -140,7 +144,10 @@ impl AgentHandle for FakeHandle {
         }
     }
 
-    fn load_session(&self, id: &str, _: &Path) -> impl Future<Output = Result<(), Problem>> + Send {
+    fn load_session(&self, id: &str, _: &Path, system: Option<&str>) -> impl Future<Output = Result<(), Problem>> + Send {
+        if let Some(text) = system {
+            self.0.note(format!("load system {text}"));
+        }
         let (s, id) = (self.0.clone(), id.to_owned());
         async move {
             s.note(format!("load {id}"));
@@ -182,6 +189,10 @@ impl AgentHandle for FakeHandle {
             // then a letter's head line.
             let (head, tail) = (BRIEF.split('{').next().unwrap(), BRIEF.rsplit('}').next().unwrap());
             let body = text.split_once(head).and_then(|(_, rest)| rest.split_once(&format!("{tail}\n\n"))).map_or(text.as_str(), |(_, b)| b);
+            let body = if text.starts_with(head) {
+                let docs = body.strip_prefix("# entry\n\n").unwrap_or(body);
+                docs.split_once("\n\n").map_or(body, |(_, rest)| rest)
+            } else { body };
             // A handed-off conversation comes ahead of the prompt, the prompt after its last blank line.
             let body = if body.starts_with(loom_contract::head::HANDOFF) { body.rsplit_once("\n\n").map_or("", |(_, b)| b) } else { body };
             let letter = format!("[{LETTER} ");
@@ -558,6 +569,25 @@ async fn a_typed_in_model_is_asked_of_the_agent_and_kept_only_when_taken() {
 }
 
 #[tokio::test]
+async fn agy_picker_filters_orchestrators_from_live_and_cached_choices() {
+    let data = folder("agy-picker");
+    let s = sessions(&script(false), &data);
+    let ids = ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator-neon"];
+    let choices = ids.map(|value| ConfigChoice { value, name: value, description: None });
+    let options = vec![OptionInfo::from(&ConfigOption {
+        id: "engine", name: "Model", description: None, category: Some("model"),
+        current: ConfigValue::Choice(ids[2]), choices: &choices,
+    })];
+    s.cache.list("antigravity", options.clone());
+    s.cache.remember("antigravity", "engine", "gemini-pro-orchestrator");
+    let live = s.cache.known("antigravity", &options);
+    assert_eq!(live, s.cached_options()["antigravity"]);
+    assert_eq!(live[0].choices.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), ids[..2]);
+    assert!(live[0].excluded.iter().any(|id| id == ids[2]));
+    assert_eq!(s.cache.known("claude", &options), options);
+}
+
+#[tokio::test]
 async fn an_effort_is_only_of_the_model_the_agent_told_it_on() {
     let (script, data) = (Arc::new(Script { efforts: true, ..Script::default() }), folder("efforts"));
     let s = sessions(&script, &data);
@@ -901,6 +931,25 @@ async fn the_brief_goes_once_with_the_first_prompt_of_each_agent_session() {
 }
 
 #[tokio::test]
+async fn a_system_brief_is_sent_on_setup_and_load_only() {
+    let script = Arc::new(Script { load: true, system_prompt: true, ..Script::default() });
+    let data = folder("system-brief");
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
+    s.prompt("tab", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    let brief = entry_line("worker", &address(&s, "tab").unwrap());
+    s.close_all();
+    let s = sessions(&script, &data);
+    assert!(s.restore("tab"));
+    until("idle", || state(&s) == State::Idle).await;
+    s.prompt("tab", Prompt { text: "b".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 2).await;
+    assert_eq!(logged(&script, " system "), [format!("new system {brief}"), format!("load system {brief}")]);
+    assert_eq!(logged(&script, "prompt "), ["prompt a", "prompt b"]);
+}
+
+#[tokio::test]
 async fn a_resumed_agent_session_is_not_briefed_again() {
     let (script, data) = (script(true), folder("brief-resume"));
     let s = sessions(&script, &data);
@@ -949,11 +998,10 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     (script, s)
 }
 
-/// What a seat's first prompt in an agent session starts with: the entry its role is come in by
-/// (the test loom's entry enters `worker` only), then the app's own lines.
+/// The test loom connects only worker to the entry.
 fn entry_line(role: &str, address: &str) -> String {
     let entry = if role == "worker" { "# entry\n\n" } else { "" };
-    format!("{entry}{}\n\n", BRIEF.replace("{role}", role).replace("{address}", address))
+    format!("{}\n\n{entry}# {role}\n\n", BRIEF.replace("{role}", role).replace("{address}", address))
 }
 
 fn refused(code: &'static str) -> Refusal {
@@ -1765,7 +1813,10 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     until("notice", || !logged(&script, "[xhana notice]").is_empty()).await;
     assert_eq!(s.status("w1").unwrap().account, 1);
     // The fake agent answers one prompt at a time: the root's notice first.
-    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+    let root_answered = || {
+        !script.running.load(Ordering::SeqCst) && s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())
+    };
+    until("root answered", root_answered).await;
 
     // Set now, stopped at its limit: it goes on at once, with as many turns as asked. `off` sets none.
     assert_eq!(s.relay("g", w1, "claude", Some(2)), Ok("claude".into()));
@@ -1785,7 +1836,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     let said = loom_contract::XHANA_ERRORS.iter().find(|(c, _)| *c == "NO_ACCOUNT").unwrap().1;
     assert!(notice.contains(said), "{notice}");
     assert_eq!(s.status("w1").unwrap().account, 0);
-    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+    until("root answered", root_answered).await;
 
     // Another agent's account: on the model picked with it, else the first of that agent's its
     // role's model node checks; with neither there is nowhere to run (stopped there now: at once).
@@ -1802,7 +1853,7 @@ async fn a_seat_relayed_at_its_limit_goes_on_with_the_other_account_once() {
     let before = logged(&script, "[xhana notice]").len();
     s.request("g", w1, "limit".into(), vec![]).unwrap();
     until("notice", || logged(&script, "[xhana notice]").len() > before).await;
-    until("root answered", || s.status("g").is_some_and(|st| st.state == State::Idle && st.queued.is_empty())).await;
+    until("root answered", root_answered).await;
     // A model picked with the account goes over that of the node.
     assert_eq!(s.relay("g", w1, "claude/quick", None), Ok("claude/quick".into()));
     until("back on claude", || s.status("w1").is_some_and(|st| st.agent == "claude" && st.state == State::Idle && st.error.is_none())).await;

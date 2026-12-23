@@ -14,7 +14,7 @@ fn main() {
         .map(|(code, line)| format!("    ({code:?}, {:?}),\n", line.as_str().unwrap_or_else(|| panic!("{SOURCE}: refusal `{code}` is not text"))))
         .collect();
     let out = format!(
-        "/// The brief a seat's first prompt in each agent session starts with, after its entry document; `{{role}}` and `{{address}}` are the seat's.\n\
+        "/// The brief a seat's first prompt in each agent session starts with. `{{role}}` and `{{address}}` are the seat's.\n\
          pub const BRIEF: &str = {:?};\n\
          /// What an `xhana` command's refusal says, by its code (see `{SOURCE}`).\n\
          pub const XHANA_ERRORS: &[(&str, &str)] = &[\n{rows}];\n\

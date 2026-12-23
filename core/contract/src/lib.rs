@@ -260,6 +260,9 @@ pub enum AgentError<S> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct AgentCapabilities {
+    /// Accepts additional system instructions when opening a session.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub system_prompt: bool,
     /// It can load a session it made before (`AgentHandle::load_session`).
     pub load_session: bool,
     /// It can delete a session (`AgentHandle::delete_session`).
@@ -551,10 +554,11 @@ pub trait AgentHandle: Send + Sync + 'static {
     type Text: AsRef<str>;
     type Directory: ?Sized;
     /// Opens a new session working in `directory` (absolute) and returns its id.
-    fn new_session(&self, directory: &Self::Directory)
+    /// Optional system instructions are appended only when advertised by the agent.
+    fn new_session(&self, directory: &Self::Directory, system_prompt: Option<&str>)
         -> impl core::future::Future<Output = Result<Self::Text, AgentError<Self::Text>>> + Send;
     /// Opens session `id` made before. Its history replays as updates before this resolves.
-    fn load_session(&self, id: &str, directory: &Self::Directory)
+    fn load_session(&self, id: &str, directory: &Self::Directory, system_prompt: Option<&str>)
         -> impl core::future::Future<Output = Result<(), AgentError<Self::Text>>> + Send;
     /// Deletes session `id` on the agent side (only when `AgentCapabilities::delete_session`).
     fn delete_session(&self, id: &str)

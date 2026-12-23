@@ -1,6 +1,6 @@
 import type { Doc, Edge, Entry, GraphRules, Kind, Loom, Loose, Position, Role, Words } from "../../../services/bake";
 import { transition, type Places, type Point, type Session } from "./session.ts";
-import { defaultBlocksFor } from "./blockTemplates.ts";
+import { defaultBlocksFor, defaultInlineCommands } from "./blockTemplates.ts";
 import { isSystemNode } from "../../../shared/state/systemNodes.ts";
 
 export type State = { loom: Loom; session: Session; rules?: GraphRules };
@@ -169,7 +169,8 @@ export function renameId(s: State, path: string, text: string) {
   for (const host of [...Object.values(loom.roles), ...Object.values(loom.skills)]) if (host.stack) host.stack = host.stack.map(swap);
   if (section === "commands")
     for (const list of [...Object.values(loom.roles), ...(loom.island ?? [])])
-      if (list.commands) list.commands = list.commands.map((c) => (c === id ? next : c));
+      for (const key of ["commands", "inlineCommands"] as const)
+        if (list[key]) list[key] = list[key].map((c) => (c === id ? next : c));
   for (const e of loom.edges ?? []) {
     e.from = swap(e.from);
     e.to = swap(e.to);
@@ -226,7 +227,9 @@ export function addNode(s: State, kind: Kind) {
   let path: string;
   if (isOwn(kind)) {
     const first: OwnList = { Command: Object.keys(loom.commands), Model: {} };
-    const list = { [OWN[kind]]: first[kind] };
+    const list = kind === "Command"
+      ? { commands: first.Command, inlineCommands: defaultInlineCommands(first.Command) }
+      : { modelPreferences: first.Model };
     const host = at(loom, role);
     if (host?.kind === "Role" && canDock(s.rules, loom, kind, role)) {
       Object.assign(host.node, list);
@@ -319,6 +322,7 @@ function dropList(loom: Loom, path: string) {
   if (isLoose(loom, holder)) loom.island = loom.island!.filter((l) => l !== holder);
   else {
     delete holder[field];
+    if (field === "commands") delete holder.inlineCommands;
     holder.stack = holder.stack?.filter((w) => w !== field);
   }
 }
@@ -352,7 +356,8 @@ export function removeSelected(s: State) {
 export function removeDoc(loom: Loom, id: string) {
   delete loom.commands[id];
   for (const list of [...Object.values(loom.roles), ...(loom.island ?? [])])
-    if (list.commands?.includes(id)) list.commands = list.commands.filter((d) => d !== id);
+    for (const key of ["commands", "inlineCommands"] as const)
+      if (list[key]?.includes(id)) list[key] = list[key].filter((d) => d !== id);
 }
 
 /** Carries the card at `path` from host `from` (none when it stands alone) onto host `to`, before `before`, or onto the canvas
@@ -369,6 +374,8 @@ export function dock(s: State, path: string, from: string | undefined, to: strin
     const field = OWN[found.kind];
     // A plain copy: the list may be a live store value, which structuredClone cannot read.
     const list = { [field]: Array.isArray(found.list) ? [...found.list] : Object.fromEntries(Object.entries(found.list).map(([key, w]) => [key, { ...w }])) };
+    if (found.kind === "Command" && found.holder.inlineCommands?.length)
+      Object.assign(list, { inlineCommands: [...found.holder.inlineCommands] });
     if (!copy) dropList(loom, path);
     if (!to) {
       loom.island = [...(loom.island ?? []), { position, ...list }];

@@ -120,20 +120,16 @@ fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
         role: a.role.as_deref().map(|word| role_named(core, tab, word)).transpose()?,
         used: core.looms.plugins().iter().any(|p| p.name == name),
     };
-    let mut granted = Err(code("NO_SEAT"));
-    let saved = crate::pins::change(core, None, |layout, pins| {
+    let changed = crate::pins::change(core, None, |layout, pins| {
         let home = |session: &str| layout.here(session).map(|here| here.workspace.to_owned());
-        if let Some(here) = layout.root_of(tab) {
-            granted = pins.grant(wish, here, &home).map_err(|why| match why {
-                Refused::NotPlaced => refusal("NOT_PLACED", name),
-                Refused::Role => refusal("WHICH_ROLE", name),
-                Refused::Taken(there) => refusal("PLACE_TAKEN", ["name", "path", "url", "kind"].iter().find_map(|key| there[key].as_str()).unwrap_or_default()),
-            });
-        }
-        granted.is_ok().then_some(()).ok_or("SAME")
+        let here = layout.root_of(tab).ok_or_else(|| code("NO_SEAT"))?;
+        pins.grant(wish, here, &home).map_err(|why| match why {
+            Refused::NotPlaced => refusal("NOT_PLACED", name),
+            Refused::Role => refusal("WHICH_ROLE", name),
+            Refused::Taken(there) => refusal("PLACE_TAKEN", ["name", "path", "url", "kind"].iter().find_map(|key| there[key].as_str()).unwrap_or_default()),
+        })
     });
-    let pin = granted?;
-    saved.map_err(|failed| refusal("UNAVAILABLE", failed))?;
+    let (_, pin) = changed.map_err(|failed| refusal("NO_RECORD", failed))??;
     let state = a.place.as_ref().map_or("off".to_owned(), |place| format!("placed at {place}"));
     let sessions = match pin.audience.scope {
         Scope::Session(_) => "this session",

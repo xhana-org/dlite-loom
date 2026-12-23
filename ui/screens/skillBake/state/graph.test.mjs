@@ -184,12 +184,29 @@ test("a document is one node wherever it is stacked: carried it moves, copied it
   assert.equal(dock(s, "skills.delegate", undefined, "entry", false, { x: 0, y: 0 }), undefined, "the entry holds no stack");
 });
 
+test("new command lists inline only the default documents present in the loom", () => {
+  const s = state();
+  s.loom.commands = { create: {}, talk: {}, manage: {}, askuser: {}, quota: {}, plugin: {}, resume: {} };
+  s.session.selected = [];
+  addNode(s, "Command");
+  assert.deepEqual(s.loom.island.at(-1).inlineCommands, ["create", "talk", "manage", "askuser", "plugin"]);
+  s.loom.commands = { talk: {}, quota: {} };
+  s.session.selected = ["roles.lead"];
+  s.session.document = "roles.lead";
+  addNode(s, "Command");
+  assert.deepEqual(s.loom.roles.lead.inlineCommands, ["talk"]);
+});
+
 test("a command list or model preferences belongs to its role, and off any role keeps its place", () => {
   const s = state();
+  s.loom.roles.worker.inlineCommands = ["open"];
   assert.equal(dock(s, "roles.worker.commands", "roles.worker", "roles.lead", false, { x: 0, y: 0 }), "roles.lead.commands");
   assert.deepEqual([s.loom.roles.lead.commands, s.loom.roles.worker.commands], [["open"], undefined]);
+  assert.deepEqual([s.loom.roles.lead.inlineCommands, s.loom.roles.worker.inlineCommands], [["open"], undefined]);
   assert.deepEqual(s.loom.roles.worker.stack, ["skills.ask", "modelPreferences"], "it takes its word in the stack with it");
   assert.equal(dock(s, "roles.lead.commands", "roles.lead", "roles.worker", true, { x: 0, y: 0 }), "roles.worker.commands", "a copy is a list of its own");
+  assert.deepEqual(s.loom.roles.worker.inlineCommands, ["open"]);
+  assert.notEqual(s.loom.roles.worker.inlineCommands, s.loom.roles.lead.inlineCommands);
   assert.equal(dock(s, "roles.lead.commands", "roles.lead", "roles.worker", false, { x: 0, y: 0 }), undefined, "one list a role");
   assert.equal(dock(s, "roles.worker.modelPreferences", "roles.worker", undefined, false, { x: 10, y: 20 }), "island.0");
   assert.deepEqual(s.loom.island, [{ position: [10, 20], modelPreferences: { "claude/opus/high": { text: "" }, "codex/gpt-6.2-sol/medium": { text: "" } } }]);
@@ -248,9 +265,13 @@ test("each command list reads the command documents it picks", () => {
     work.load(routing(), "roles.worker.commands");
     flush();
     const picks = () => work.capture().roles.worker.commands;
+    work.inlineCommand("open", true);
+    flush();
+    assert.deepEqual(work.capture().roles.worker.inlineCommands, ["open"]);
     work.check("send", true);
     work.check("open", false);
     flush();
+    assert.deepEqual(work.capture().roles.worker.inlineCommands, []);
     assert.deepEqual(picks(), ["send"]);
     work.check("open", true);
     flush();

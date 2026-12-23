@@ -35,9 +35,12 @@ pub(crate) struct Meta {
     /// Where the session sits among the agents that talk; None for a session on its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<Seat>,
-    /// The agent's current session got the seat's brief with its first prompt.
+    /// The agent's current session received the seat's brief.
     #[serde(default)]
     pub briefed: bool,
+    /// Reapply a setup brief on load. A brief in conversation history stays there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub system_brief: bool,
     /// The agent's current session is a new one on a conversation another session had: its first
     /// prompt starts with that conversation's last this many turns (0: none).
     #[serde(default, skip_serializing_if = "is_zero_u32")]

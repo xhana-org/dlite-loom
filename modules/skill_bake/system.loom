@@ -12,7 +12,7 @@ blocks = [
 
 [roles.system_builder]
 position = [-260, 8]
-description = { text = '사용자 또는 에이전트의 요구에 맞춰 스크립트 자동화, intelligence GUI 출력등 복합적 classless HTML기반 플러그인을 제작할 수 있고, 커스텀 스킬 구성(`.loom`)을 만들고 고칠때 호출한다.' }
+description = { text = '사용자 또는 에이전트의 요구에 맞춰 스크립트 자동화, intelligence GUI 출력등 복합적 classless HTML기반 dliteloom플러그인을 제작 및 배치할 수 있고, 커스텀 스킬 구성(`.loom`)을 만들거나 수정할 때, 모든 사전지식을 가진 에이전트' }
 stack = ['commands', 'skills.system_plugin-authoring', 'skills.system_loom-authoring']
 commands = ['system_talk', 'system_plugin']
 blocks = [

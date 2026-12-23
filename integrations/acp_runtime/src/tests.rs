@@ -79,13 +79,20 @@ fn mock() -> impl ConnectTo<Client> {
         .on_receive_request(
             async move |r: InitializeRequest, responder, _cx| {
                 responder.respond(InitializeResponse::new(r.protocol_version).agent_capabilities(
-                    AcpCapabilities::new().load_session(true).prompt_capabilities(PromptCapabilities::new().image(true)),
+                    AcpCapabilities::new().load_session(true).prompt_capabilities(PromptCapabilities::new().image(true))
+                        .session_capabilities(agent_client_protocol::v1::schema::SessionCapabilities::new()
+                            .system_prompt(agent_client_protocol::v1::schema::SessionSystemPromptCapabilities::new())),
                 ))
             },
             agent_client_protocol::on_receive_request!(),
         )
         .on_receive_request(
             async move |r: NewSessionRequest, responder, _cx| {
+                if r.cwd.ends_with("seated") {
+                    assert_eq!(r.system_prompt, Some(SystemPrompt::new(vec![text("seat instructions")]).mode(SystemPromptMode::Append)));
+                } else {
+                    assert!(r.system_prompt.is_none());
+                }
                 if r.cwd.ends_with("locked") {
                     return responder.respond_with_error(agent_client_protocol::Error::auth_required().data("sign in"));
                 }
@@ -95,6 +102,7 @@ fn mock() -> impl ConnectTo<Client> {
         )
         .on_receive_request(
             async move |r: LoadSessionRequest, responder, cx| {
+                assert_eq!(r.system_prompt, Some(SystemPrompt::new(vec![text("seat instructions")]).mode(SystemPromptMode::Append)));
                 // The history replays before the answer.
                 let sid = r.session_id.clone();
                 cx.send_notification(SessionNotification::new(sid.clone(), SessionUpdate::UserMessageChunk(ContentChunk::new(text("before")))))?;
@@ -169,13 +177,13 @@ async fn connected() -> (AcpHandle, AgentCapabilities, Record) {
 #[tokio::test]
 async fn connects_and_reports_capabilities() {
     let (_handle, capabilities, _) = connected().await;
-    assert_eq!(capabilities, AgentCapabilities { load_session: true, delete_session: false, session_options: false, image: true, embedded_context: false });
+    assert_eq!(capabilities, AgentCapabilities { system_prompt: true, load_session: true, delete_session: false, session_options: false, image: true, embedded_context: false });
 }
 
 #[tokio::test]
 async fn a_new_session_gives_its_id_and_options_by_category() {
     let (handle, _, record) = connected().await;
-    assert_eq!(handle.new_session(Path::new("/work")).await.unwrap(), "s1");
+    assert_eq!(handle.new_session(Path::new("/seated"), Some("seat instructions")).await.unwrap(), "s1");
     assert_eq!(record.lines(), [
         "options model:model=Choice(\"fast\")[2] reasoning_effort:thought_level=Choice(\"low\")[2] fast-mode:-=Flag(false)[0]",
     ]);
@@ -184,7 +192,7 @@ async fn a_new_session_gives_its_id_and_options_by_category() {
 #[tokio::test]
 async fn a_prompt_streams_updates_then_ends_with_usage() {
     let (handle, _, record) = connected().await;
-    handle.new_session(Path::new("/work")).await.unwrap();
+    handle.new_session(Path::new("/work"), None).await.unwrap();
     let end = handle.prompt(&[PromptBlock::Text("hi")]).await.unwrap();
     assert_eq!(end.stop, StopReason::EndTurn);
     let usage = end.usage.unwrap();
@@ -199,7 +207,7 @@ async fn a_prompt_streams_updates_then_ends_with_usage() {
 #[tokio::test]
 async fn a_loaded_session_replays_its_history_before_it_resolves() {
     let (handle, _, record) = connected().await;
-    handle.load_session("s0", Path::new("/work")).await.unwrap();
+    handle.load_session("s0", Path::new("/seated"), Some("seat instructions")).await.unwrap();
     let lines = record.lines();
     assert_eq!(lines[0], "chunk User None before");
     assert_eq!(lines[1], "chunk Agent None reply");
@@ -211,7 +219,7 @@ async fn a_loaded_session_replays_its_history_before_it_resolves() {
 #[tokio::test]
 async fn a_permission_is_answered_with_the_choice() {
     let (handle, _, record) = connected().await;
-    handle.new_session(Path::new("/work")).await.unwrap();
+    handle.new_session(Path::new("/work"), None).await.unwrap();
     let (end, ()) = tokio::join!(handle.prompt(&[PromptBlock::Text("ask")]), async {
         let request = record.wait_for_permission().await;
         handle.answer(request, Some("allow"));
@@ -225,7 +233,7 @@ async fn a_permission_is_answered_with_the_choice() {
 #[tokio::test]
 async fn cancel_declines_waiting_permissions_and_the_turn_ends_cancelled() {
     let (handle, _, record) = connected().await;
-    handle.new_session(Path::new("/work")).await.unwrap();
+    handle.new_session(Path::new("/work"), None).await.unwrap();
     let (end, ()) = tokio::join!(handle.prompt(&[PromptBlock::Text("ask")]), async {
         record.wait_for_permission().await;
         handle.cancel();
@@ -237,7 +245,7 @@ async fn cancel_declines_waiting_permissions_and_the_turn_ends_cancelled() {
 #[tokio::test]
 async fn set_option_publishes_the_new_options_or_returns_the_refusal() {
     let (handle, _, record) = connected().await;
-    handle.new_session(Path::new("/work")).await.unwrap();
+    handle.new_session(Path::new("/work"), None).await.unwrap();
     handle.set_option("model", ConfigValue::Choice("smart")).await.unwrap();
     assert!(record.lines().last().unwrap().starts_with("options model:model=Choice(\"smart\")"));
     match handle.set_option("model", ConfigValue::Choice("imaginary")).await {
@@ -254,7 +262,7 @@ async fn set_option_publishes_the_new_options_or_returns_the_refusal() {
 #[tokio::test]
 async fn errors_say_what_the_user_can_do() {
     let (handle, _, _) = connected().await;
-    assert!(matches!(handle.new_session(Path::new("/locked")).await, Err(AgentError::SignedOut(_))));
+    assert!(matches!(handle.new_session(Path::new("/locked"), None).await, Err(AgentError::SignedOut(_))));
     // No session yet: nothing to prompt.
     assert!(matches!(handle.prompt(&[PromptBlock::Text("hi")]).await, Err(AgentError::Failed(_))));
     let runtime = AcpRuntime::new([adapter("ghost", &["no-such-adapter-dlite"])]);
@@ -311,7 +319,7 @@ async fn live_agy_connects_opens_and_cancels() {
     let (handle, capabilities) = AcpRuntime::default().connect("antigravity", Runtime::Native, None, None, record.clone()).await.expect("agy acp");
     assert!(capabilities.load_session);
     let directory = std::env::temp_dir();
-    let id = handle.new_session(&directory).await.expect("session");
+    let id = handle.new_session(&directory, None).await.expect("session");
     assert!(!id.is_empty());
     let (end, ()) = tokio::join!(
         handle.prompt(&[PromptBlock::Text("Write the numbers from 1 to 400, one per line. Do not use any tools.")]),

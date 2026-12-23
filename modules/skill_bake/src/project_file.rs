@@ -32,8 +32,14 @@ fn model_key(key: &str) -> bool {
 /// A role's own list: names, each once, of command documents the loom holds; or model keys the dialog could show, each memo with text.
 fn list(p: &Loom, at: &str, of: Of) -> Result<(), Invalid> {
     match of {
-        Of::Commands(ids) => {
+        Of::Commands(ids, inline) => {
             let mut seen = HashSet::new();
+            for id in inline {
+                if !ids.contains(id) || !seen.insert(id) {
+                    return Err(invalid("REFERENCE", format!("{at} · {id}")));
+                }
+            }
+            seen.clear();
             ids.iter().find(|id| !seen.insert(*id) || !p.commands.contains_key(*id)).map_or(Ok(()), |id| Err(invalid("REFERENCE", format!("{at} · {id}"))))
         }
         Of::Models(models) => models.iter().find(|(key, when)| !model_key(key) || (when.en.is_some() && when.text.trim().is_empty()))
@@ -78,6 +84,9 @@ impl Loom {
                 }
             }
             if let Of::Role(r) = node.of {
+                if r.commands.is_none() && !r.inline_commands.is_empty() {
+                    return Err(invalid("REFERENCE", at()));
+                }
                 // A role's own lists are stacked on it, each once.
                 if OWN.iter().any(|(word, kind)| r.own(*kind).is_some() != r.stack.iter().any(|s| s == word)) {
                     return Err(invalid("REFERENCE", at()));
@@ -90,6 +99,9 @@ impl Loom {
         }
         for (i, loose) in self.island.iter().enumerate() {
             let at = format!("island {}", i + 1);
+            if loose.commands.is_none() && !loose.inline_commands.is_empty() {
+                return Err(invalid("REFERENCE", at));
+            }
             let held: Vec<_> = OWN.iter().filter_map(|(_, kind)| loose.own(*kind)).collect();
             let [of] = held[..] else { return Err(invalid("FORMAT", at)) };
             list(self, &at, of)?;

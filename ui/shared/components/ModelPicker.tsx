@@ -112,6 +112,7 @@ export function ModelPicker(props:{
     finally{setRefreshing(()=>false)}
   }
   const modelOption=()=>optionOf(props.options(provider()??""),"model");
+  const excluded=(id:string)=>modelOption()?.excluded?.includes(id);
   const effortsOn=(model:string)=>effortsOf(props.options(provider()??""),model);
   /** The marked leaves as their parts. */
   const read=readModelKeys(()=>[...props.marks?.keys()??[]]);
@@ -126,7 +127,7 @@ export function ModelPicker(props:{
     const used=[family()||(props.picked.agent===provider()?props.picked.model:undefined),...marked().filter(p=>p.agent===provider()).map(p=>p.model)];
     const choices=all.filter(c=>used.includes(c.value)||modelShown(provider()??"",c.value));
     for(const model of used)
-      if(model&&!choices.some(c=>c.value.toLowerCase()===model.toLowerCase()))choices.push({value:model,name:model,custom:true});
+      if(model&&!excluded(model)&&!choices.some(c=>c.value.toLowerCase()===model.toLowerCase()))choices.push({value:model,name:model,custom:true});
     return choices;
   });
   /** A model is a leaf itself when it takes no effort. */
@@ -208,7 +209,7 @@ export function ModelPicker(props:{
     const text=typed().trim();
     const asked=asking();
     if(asked)return [{label:`${name(asked.agent)}에 ${asked.id} 물어보는 중`,take:()=>{}}];
-    if(!text||rowOf(text))return [];
+    if(!text||rowOf(text)||excluded(text))return [];
     const agent=provider();
     return [
       ...agent?[settings()?{label:`${name(agent)}에서 ${text} 추가`,take:async()=>{await ask(text);setTyped(()=>"")}}

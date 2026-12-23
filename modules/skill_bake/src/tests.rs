@@ -467,6 +467,30 @@ fn a_role_reads_the_model_preferences_of_every_role_it_can_open() {
 }
 
 #[test]
+fn inline_commands_are_scoped_to_a_list_and_keep_all_usage_blocks() {
+    let mut p = loom(json!({
+        "roles": {
+            "lead": {"stack":["commands"], "commands":["quota","talk","manage","plugin"], "inlineCommands":["plugin","talk"]},
+            "worker": {"stack":["commands"], "commands":["talk"]}
+        },
+        "commands": {"talk":{"description":"메시지", "blocks":[
+            {"title":"request","body":"xhana request ..."}, {"title":"respond","body":"xhana respond ..."}
+        ]}, "manage":{}, "quota":{}, "plugin":{"description":"Plugins"}}
+    }));
+    p.validate().unwrap();
+    for path in ["roles.lead", "roles.lead.commands"] {
+        let text = bake(&p, path).text;
+        assert!(text.contains("### Ready to use\n\n#### commands.talk\n\n메시지\n\n##### request\n\nxhana request ...\n\n##### respond\n\nxhana respond ..."), "{text}");
+        assert!(text.contains("xhana respond ...\n\n#### commands.plugin\n\nPlugins\n\n### Read before first use\n\n- `xhana read commands.quota`\n- `xhana read commands.manage`"), "{text}");
+        assert!(!text.contains("xhana read commands.talk"));
+        assert!(text.contains("xhana read commands.manage"));
+    }
+    assert!(bake(&p, "roles.worker").text.contains("xhana read commands.talk"));
+    p.roles["lead"].inline_commands.push("missing".into());
+    assert!(p.validate().is_err());
+}
+
+#[test]
 fn a_role_lists_its_command_documents_and_a_list_previews_them() {
     let p = loom(json!({
         "roles": {
@@ -486,12 +510,12 @@ fn a_role_lists_its_command_documents_and_a_list_previews_them() {
     assert_eq!(ids("roles.worker"), ["roles.worker", "commands.send"]);
     assert_eq!(looms.read("p", "roles.lead", "tab", "commands.unused"), Err("UNKNOWN_ID"), "a list on no role is read by no one");
     let lead = bake(&p, "roles.lead");
-    assert_eq!(texts(&lead, "commands"), "- `xhana read commands.open`: How to open\n- `xhana read commands.send`", "the role lists its command documents themselves");
+    assert_eq!(texts(&lead, "commands"), "### Read before first use\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`");
     assert_eq!(looms.read("p", "roles.lead", "tab", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
     assert_eq!(looms.read("p", "roles.lead", "tab", "roles.lead.modelPreferences"), Err("NO_MODELS"), "a role it opens has no model node to read");
     assert_eq!(looms.read("p", "roles.worker", "tab", "roles.lead.modelPreferences"), Err("UNKNOWN_ID"), "a role it cannot open is none of its business");
     let list = bake(&p, "roles.lead.commands");
-    assert!(list.text.contains(&format!("## {}\n\n{}\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`",
+    assert!(list.text.contains(&format!("## {}\n\n{}\n\n### Read before first use\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`",
         slot(AutoSlot::Commands).title, slot(AutoSlot::Commands).description)), "{}", list.text);
     assert_eq!(bake(&p, "commands.open").read.as_deref(), Some("xhana read commands.open"));
     assert_eq!(bake(&p, "commands.unused").read, None);

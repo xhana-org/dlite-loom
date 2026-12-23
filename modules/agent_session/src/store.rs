@@ -51,6 +51,9 @@ pub struct OptionInfo {
     pub current: OptionValue,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<ChoiceInfo>,
+    /// IDs the picker must also omit when restoring a previously picked model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

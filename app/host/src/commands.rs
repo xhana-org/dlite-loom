@@ -946,7 +946,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "pins" => done(crate::pins::read(core)),
         "save_pins" => {
             let a: SavePins = args(a)?;
-            done(crate::pins::change(core, Some(a.revision), |_, pins| { *pins = a.pins; Ok(()) }))
+            done(crate::pins::change(core, Some(a.revision), |_, pins| { *pins = a.pins; Ok(()) }).flatten().map(|(revision, ())| revision))
         }
         "bookmarks" => done(core.bookmarks.read(|| {
             core.data().access(Record::Bookmarks, loom_file::read_app_json).map(loom_bookmarks::Bookmarks::normalized)

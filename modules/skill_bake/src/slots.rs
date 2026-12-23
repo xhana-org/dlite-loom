@@ -14,6 +14,7 @@ pub(crate) enum Entry {
     Role { path: String, description: String },
     /// A document to read when needed, by the path `xhana read` takes.
     Document { path: String, description: String },
+    InlineCommand { path: String, description: String, usage: String },
     /// A peer this node talks to, with the language and format it writes to that peer in.
     Peer { path: String, description: String, lang: String, format: String },
     /// A model the role may open on, and when it suits.
@@ -65,7 +66,7 @@ pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
     }
     paths.extend(p.edges.iter().filter(|e| e.from == n.path && rules.link_of(p, e) == Some(Link::Attach)).map(|e| e.to.clone()));
     match n.of {
-        Of::Commands(_) => paths.extend(named(n)),
+        Of::Commands(..) => paths.extend(named(n)),
         Of::Role(_) => {
             // What a system role reads is the app's alone.
             let plugins = p.plugins.keys().filter(|_| !is_system(&n.path));
@@ -87,7 +88,7 @@ pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
 /// The documents a list names.
 fn named(list: &Node) -> Vec<String> {
     match list.of {
-        Of::Commands(ids) => ids.iter().map(|id| Kind::CommandDoc.path(id)).collect(),
+        Of::Commands(ids, _) => ids.iter().map(|id| Kind::CommandDoc.path(id)).collect(),
         _ => Vec::new(),
     }
 }
@@ -129,8 +130,22 @@ pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
             out.issue("DOCK", item, i + 1, 1);
         }
     }
+    let inline: &[String] = match node.of {
+        Of::Role(role) => &role.inline_commands,
+        Of::Commands(_, inline) => inline,
+        _ => &[],
+    };
     for doc in attached(p, node) {
-        let listed = Listed::of(Entry::Document { path: doc.path.clone(), description: summary(&doc) }, &doc);
+        let path = doc.path.clone();
+        let description = summary(&doc);
+        let entry = if doc.kind == Kind::CommandDoc && inline.iter().any(|id| Kind::CommandDoc.path(id) == path) {
+            let items = crate::render::slot_items(collect(p, &doc, out));
+            let usage = crate::render::sections(&doc, &items, "#####");
+            Entry::InlineCommand { path, description, usage }
+        } else {
+            Entry::Document { path, description }
+        };
+        let listed = Listed::of(entry, &doc);
         match doc.kind {
             Kind::Skill | Kind::Docs => slots.references.push(listed),
             Kind::PluginDoc => slots.plugins.push(listed),

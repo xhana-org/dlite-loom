@@ -48,15 +48,8 @@ pub(crate) fn bake_node(loom: &Loom, path: &str) -> Output {
         out.issue("NODE", path, 1, 1);
         return out;
     };
-    let defaults;
-    let blocks = if node.blocks().is_empty() {
-        defaults = default_blocks(node.kind);
-        &defaults
-    } else {
-        node.blocks()
-    };
     let slots = render::slot_items(slots::collect(loom, &node, &mut out));
-    out.text = render::document(&node, blocks, &slots);
+    out.text = render::document(&node, &slots);
     out.slots = slots;
     out
 }

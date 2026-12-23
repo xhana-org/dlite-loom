@@ -1,4 +1,5 @@
 {
+  "inlineCommands": ["create", "talk", "manage", "askuser", "plugin"],
   "layouts": {
     "entry": [
       { "title": { "text": "Rules" } },
@@ -37,7 +38,7 @@
     },
     "commands": {
       "title": "Available xhana CLI commands",
-      "description": "Before using a command for the first time, read its document, then run it as written."
+      "description": "Use commands with inline instructions directly. For other commands, read the linked document before first use."
     },
     "plugins": {
       "title": "Available plugins",

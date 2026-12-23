@@ -38,13 +38,14 @@ export type Role = {
   stack?: string[];
   /** The command documents it reads, in order. */
   commands?: string[];
+  inlineCommands?: string[];
   blocks?: Block[];
   settings?: RoleSettings;
   modelPreferences?: Preferences;
 };
 export type Doc = { position?: Position; description?: Words; stack?: string[]; blocks?: Block[]; settings?: DocSettings };
 /** One of a role's own lists stacked on no role: kept where the user left it, read by no seat. */
-export type Loose = { position: Position } & Pick<Role, "commands" | "modelPreferences">;
+export type Loose = { position: Position } & Pick<Role, "commands" | "inlineCommands" | "modelPreferences">;
 /** An edge, known by its two ends: one edge a way, and one a pair for roles. */
 export type Edge = {
   from: string;
@@ -88,6 +89,7 @@ export type GraphRules = {
 /** Default block layouts owned by skill_bake (block-templates.json): a kind names its layout, and each auto slot
  * has its own title and lead-in for a block that holds none, in the words documents bake in. */
 export type BlockTemplates = {
+  inlineCommands: string[];
   layouts: Record<string, Block[]>;
   slots: Partial<Record<AutoSlot, { title: string; description: string }>>;
   kinds: Partial<Record<Kind, string>>;

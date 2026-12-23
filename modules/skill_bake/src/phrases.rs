@@ -7,6 +7,8 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Phrases {
+    pub(crate) inline_commands: String,
+    pub(crate) linked_commands: String,
     pub(crate) thinking: String,
     /// What a role's model preferences hold, beside the command that reads them.
     pub(crate) models: String,

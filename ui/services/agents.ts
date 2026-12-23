@@ -45,7 +45,7 @@ export type OptionValue = string|boolean;
 /** `efforts`: on a model, the efforts it takes as its agent said while on it (empty: none); absent until the agent has been on it. */
 export type Choice = { value:string; name:string; description?:string; custom?:boolean; efforts?:Choice[] };
 /** A session setting. `category` says what it is (`model`, `thought_level`, `mode`, `speed`, …) whatever its id. */
-export type ConfigOption = { id:string; name:string; description?:string; category?:string; current:OptionValue; choices?:Choice[] };
+export type ConfigOption = { id:string; name:string; description?:string; category?:string; current:OptionValue; choices?:Choice[]; excluded?:string[] };
 export type Command = { name:string; description:string; hint?:string };
 export type PermissionKind = "allow_once"|"allow_always"|"reject_once"|"reject_always";
 export type PermissionAsk = { request:number; tool:ToolCall; choices:{ id:string; name:string; kind:PermissionKind }[] };

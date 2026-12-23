@@ -2,7 +2,7 @@ import { responsive } from "../../shared/tokens/responsive";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, space, stroke, size, icon } = vars;
+const { color, font, space, size, icon } = vars;
 
 export const bar = style({
   display:"flex",alignItems:"center",padding:`${space[0.5]} ${space[2]}`,

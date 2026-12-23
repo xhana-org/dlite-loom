@@ -136,10 +136,21 @@ impl Seat {
         self.group == tab
     }
 
-    /// Whether it plays one of the app's own roles: it has its document in its first prompt and no
+    /// Whether it plays one of the app's own roles: it has its document in its brief and no
     /// one to talk to, so it is told nothing of `xhana` and gets no credential for it.
     fn is_builtin(&self) -> bool {
         self.preset == BUILTIN
+    }
+
+    fn brief(&self, loom: &LoomCell, tab: &str) -> String {
+        let entry = talk::entry(loom, self).map(|text| format!("{text}\n")).unwrap_or_default();
+        if self.is_builtin() {
+            return format!("{entry}\n");
+        }
+        let header = BRIEF.replace("{role}", &self.role).replace("{address}", &self.address);
+        let role = lock(loom).clone().and_then(|docs| docs.read(&self.preset, &self.role, tab, &self.role).ok())
+            .unwrap_or_else(|| format!("Read your role before acting: `{READ} {}`\n", self.role));
+        format!("{header}\n\n{entry}{role}\n")
     }
 }
 
@@ -281,6 +292,7 @@ impl From<&ConfigOption<'_>> for OptionInfo {
             name: o.name.into(),
             description: o.description.map(Into::into),
             category: o.category.map(Into::into),
+            excluded: Vec::new(),
             current: match o.current {
                 ConfigValue::Choice(choice) => OptionValue::Choice(choice.into()),
                 ConfigValue::Flag(flag) => OptionValue::Flag(flag),
@@ -406,6 +418,8 @@ impl Cache {
                 }
             }
             if is_option(&option, MODEL) {
+                option.excluded = loom_policy::excluded_models(agent).to_vec();
+                option.choices.retain(|m| !option.excluded.contains(&m.value));
                 for model in &mut option.choices {
                     model.efforts = efforts.and_then(|e| e.get(&model.value)).cloned();
                 }
@@ -643,7 +657,7 @@ where
         let seen = Seen::default();
         let ask = async {
             let (handle, caps) = self.runtime.connect(agent, runtime_of(agent), None, home.as_deref(), seen.clone()).await?;
-            let session = handle.new_session(directory).await?;
+            let session = handle.new_session(directory, None).await?;
             let own = seen.options();
             let id = own.iter().find(|o| is_option(o, MODEL)).map(|o| o.id.clone())
                 .ok_or_else(|| AgentError::Refused("this agent takes no model".into()))?;
@@ -710,7 +724,7 @@ where
                 Some(Seat { preset: s.preset, role: s.role, group: s.group, address })
             }
         };
-        let meta = Meta { agent: agent.into(), account, relay: None, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, handoff: 0, questions: Vec::new(), asked: 0 };
+        let meta = Meta { agent: agent.into(), account, relay: None, title: None, directory: directory.into(), session: None, epoch: 0, settings: settings.clone(), seat, briefed: false, system_brief: false, handoff: 0, questions: Vec::new(), asked: 0 };
         let shared = tabs.entry(tab.to_owned()).or_insert_with(|| Shared::new(tab, self, meta.clone(), History::default())).clone();
         drop(tabs);
         let generation = {
@@ -1311,6 +1325,8 @@ impl<H> Inner<H> {
         }
         self.meta.account = hop.n;
         self.meta.session = None;
+        self.meta.briefed = false;
+        self.meta.system_brief = false;
         self.meta.handoff = if self.history.turns.is_empty() { 0 } else { turns };
         self.save_meta();
         (self.generation, Opening::Resume(None, self.meta.settings.clone()))
@@ -1418,8 +1434,8 @@ impl<H> Inner<H> {
 
     /// What goes ahead of a prompt's own text, each part empty when it has nothing to say: the
     /// brief, the documents changed since, what a long-idle root's peers are doing, the letter's head.
-    fn heads(&mut self, loom: &LoomCell, origin: &Origin) -> String {
-        [self.brief(loom), self.handoff(), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
+    fn heads(&mut self, loom: &LoomCell, tab: &str, origin: &Origin) -> String {
+        [self.brief(loom, tab), self.handoff(), self.updated(), self.peers_note.take().unwrap_or_default(), self.frame(origin)].concat()
     }
 
     /// In the first prompt of a new agent session that goes on with this conversation, until a turn
@@ -1460,17 +1476,10 @@ impl<H> Inner<H> {
         Some((kept.iter().rev().flatten().cloned().collect(), kept.len(), turns.len()))
     }
 
-    /// Once per agent-side session of a seat: the entry its role is come in by (none when no entry
-    /// enters it), then [`BRIEF`] with its role and address, unless the role is the app's own. It
-    /// covers every document, so none is named as changed after it.
-    fn brief(&mut self, loom: &LoomCell) -> String {
+    /// Fall back to the first ordinary prompt when setup did not deliver the brief.
+    fn brief(&mut self, loom: &LoomCell, tab: &str) -> String {
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
-        let entry = talk::entry(loom, seat).map(|text| format!("{text}\n")).unwrap_or_default();
-        let brief = if seat.is_builtin() {
-            format!("{entry}\n")
-        } else {
-            format!("{entry}{}\n\n", BRIEF.replace("{role}", &seat.role).replace("{address}", &seat.address))
-        };
+        let brief = seat.brief(loom, tab);
         self.stale.clear();
         self.meta.briefed = true;
         self.save_meta();
@@ -1931,7 +1940,7 @@ where
     };
     if caps.session_options {
         let _ = tokio::time::timeout(Duration::from_secs(10), handle.session_options(&directory)).await;
-    } else if let Ok(Ok(session_id)) = tokio::time::timeout(Duration::from_secs(10), handle.new_session(&directory)).await
+    } else if let Ok(Ok(session_id)) = tokio::time::timeout(Duration::from_secs(10), handle.new_session(&directory, None)).await
         && caps.delete_session
     {
         let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
@@ -1974,7 +1983,7 @@ where
         let mut inner = shared.lock();
         inner.save_meta();
         let settings = hop.settings_from(&inner.meta, &inner.options);
-        let meta = Meta { agent: hop.agent.clone(), account: hop.n, settings, relay: None, session: None, epoch: 0, briefed: false, handoff: turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
+        let meta = Meta { agent: hop.agent.clone(), account: hop.n, settings, relay: None, session: None, epoch: 0, briefed: false, system_brief: false, handoff: turns, questions: Vec::new(), asked: 0, ..inner.meta.clone() };
         (meta, inner.history.turns.iter().map(|t| (**t).clone()).collect::<Vec<_>>())
     };
     let opening = Opening::Resume(None, meta.settings.clone());
@@ -2055,11 +2064,15 @@ where
     })?;
     shared.changed();
 
-    // `fresh`: the agent-side session is a new one, which has not had the seat's brief.
+    let (seat, in_history) = shared.with(generation, |i| (i.meta.seat.clone(), i.meta.briefed && !i.meta.system_brief))?;
+    let instructions = seat.filter(|_| capabilities.system_prompt)
+        .map(|seat| seat.brief(&shared.ties.loom, &shared.tab))
+        .filter(|text| !text.trim().is_empty());
+    let system = instructions.as_deref();
     let (settings, opened, fresh) = match opening {
         Opening::Resume(Some(id), settings) if capabilities.load_session => {
             shared.with(generation, |i| i.replay = if i.history.turns.is_empty() { Replay::Seed } else { Replay::Skip });
-            let loaded = handle.load_session(&id, &directory).await;
+            let loaded = handle.load_session(&id, &directory, if in_history { None } else { system }).await;
             shared.with(generation, |i| {
                 if i.replay == Replay::Seed {
                     i.history.freeze(None);
@@ -2076,15 +2089,15 @@ where
                 Ok(()) => Ok(id),
                 Err(AgentError::Ended) => Err(AgentError::Ended),
                 // The agent no longer has it: a new session, the kept history still shown.
-                Err(_) => handle.new_session(&directory).await,
+                Err(_) => handle.new_session(&directory, system).await,
             };
             (settings, opened, fresh)
         }
         Opening::Resume(_, settings) => {
             shared.with(generation, |i| i.resumed = Some(false));
-            (settings, handle.new_session(&directory).await, true)
+            (settings, handle.new_session(&directory, system).await, true)
         }
-        Opening::New(settings) => (settings, handle.new_session(&directory).await, true),
+        Opening::New(settings) => (settings, handle.new_session(&directory, system).await, true),
     };
     let session = match opened {
         Ok(session) => session,
@@ -2100,11 +2113,13 @@ where
             }
         }
         i.meta.session = valid_external_id(&session).then_some(session);
-        if fresh {
-            i.meta.briefed = false;
+        if fresh || !in_history {
+            i.meta.system_brief = system.is_some();
+            i.meta.briefed = i.meta.system_brief;
         }
         i.save_meta();
     });
+    drop(instructions);
     // The permission mode the user set for this agent (policy), unless the session's own
     // settings name a mode. Applied each time a session opens and never kept in its meta, so a
     // changed policy reaches the next opening. The app's own roles have one of theirs instead.
@@ -2155,7 +2170,7 @@ where
             // An agent's own command goes as written: nothing may come before its slash.
             let text = match prompt.origin {
                 Origin::Command { .. } => prompt.text.clone(),
-                _ => i.heads(&shared.ties.loom, &prompt.origin) + &prompt.text,
+                _ => i.heads(&shared.ties.loom, &shared.tab, &prompt.origin) + &prompt.text,
             };
             Some((prompt, text))
         });

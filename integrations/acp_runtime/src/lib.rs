@@ -19,7 +19,8 @@ use agent_client_protocol::v1::schema::{
     CancelNotification, ContentBlock, DeleteSessionRequest, ImageContent, InitializeRequest, LoadSessionRequest,
     NewSessionRequest, PromptRequest, QuotaStatusRequest, QuotaStatusUpdateNotification, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, ResourceLink, SelectedPermissionOutcome,
-    SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest, TextContent,
+    SessionConfigOptionValue, SessionId, SessionNotification, SessionOptionsRequest, SetSessionConfigOptionRequest,
+    SystemPrompt, SystemPromptMode, TextContent,
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo, ErrorCode};
 use loom_contract::{
@@ -463,6 +464,7 @@ async fn open_with_quota<T: ConnectTo<Client> + Send + 'static>(
         lock(&links).insert(key, cx.clone());
     }
     let capabilities = AgentCapabilities {
+        system_prompt: caps.session_capabilities.system_prompt.is_some(),
         load_session: caps.load_session,
         delete_session: caps.session_capabilities.delete.is_some(),
         session_options: caps.session_capabilities.options.is_some(),
@@ -548,6 +550,10 @@ fn file_uri(path: &str) -> String {
     if path.starts_with('/') { format!("file://{path}") } else { format!("file:///{path}") }
 }
 
+fn append_instructions(text: &str) -> SystemPrompt {
+    SystemPrompt::new(vec![ContentBlock::Text(TextContent::new(text))]).mode(SystemPromptMode::Append)
+}
+
 fn content(block: &PromptBlock<'_>) -> ContentBlock {
     match *block {
         PromptBlock::Text(text) => ContentBlock::Text(TextContent::new(text)),
@@ -560,8 +566,8 @@ impl AgentHandle for AcpHandle {
     type Text = String;
     type Directory = Path;
 
-    fn new_session(&self, directory: &Path) -> impl Future<Output = Result<String, Error>> + Send {
-        let request = NewSessionRequest::new(directory);
+    fn new_session(&self, directory: &Path, system_prompt: Option<&str>) -> impl Future<Output = Result<String, Error>> + Send {
+        let request = NewSessionRequest::new(directory).system_prompt(system_prompt.map(append_instructions));
         async move {
             let opened = self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;
             *lock(&self.session) = Some(opened.session_id.clone());
@@ -572,8 +578,8 @@ impl AgentHandle for AcpHandle {
         }
     }
 
-    fn load_session(&self, id: &str, directory: &Path) -> impl Future<Output = Result<(), Error>> + Send {
-        let request = LoadSessionRequest::new(id.to_owned(), directory);
+    fn load_session(&self, id: &str, directory: &Path, system_prompt: Option<&str>) -> impl Future<Output = Result<(), Error>> + Send {
+        let request = LoadSessionRequest::new(id.to_owned(), directory).system_prompt(system_prompt.map(append_instructions));
         async move {
             let session = request.session_id.clone();
             let loaded = self.cx.send_request(request).block_task().await.map_err(|e| self.shared.error(e))?;

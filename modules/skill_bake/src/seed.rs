@@ -9,6 +9,8 @@ use std::sync::OnceLock;
 /// shows. The editor receives the same data.
 #[derive(Deserialize, Serialize)]
 pub struct Templates {
+    #[serde(rename = "inlineCommands")]
+    inline_commands: Vec<String>,
     layouts: BTreeMap<String, Vec<Block>>,
     /// Auto slot → its own title and lead-in.
     slots: BTreeMap<AutoSlot, SlotWords>,

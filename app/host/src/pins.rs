@@ -2,7 +2,7 @@
 //! screens and to the seat that reads it.
 use crate::Core;
 use loom_contract::{Access, Scope as Level};
-use loom_storage_io::{AppData, Record};
+use loom_storage_io::{AppData, Record, Revision};
 use loom_workspace::{Audience, Here, Layout, Pin, Pins, Scope, Side};
 use serde_json::json;
 
@@ -26,33 +26,78 @@ pub(crate) fn read(core: &Core) -> Result<(u64, Pins), &'static str> {
     core.pins.read(|| kept(&core.data()))
 }
 
-/// Changes the record, on version `on` when one is named, tells the screens, and has each seat it is
-/// another for read its documents again. `Err("SAME")` from `change` leaves it as it is.
-pub(crate) fn change(core: &Core, on: Option<u64>, change: impl FnOnce(&Layout, &mut Pins) -> Result<(), &'static str>) -> Result<u64, &'static str> {
-    let data = core.data();
-    let layout = layout(&data)?;
-    let mut both = None;
+/// The record before and after a change, and what the change answered.
+struct Edited<T> {
+    revision: u64,
+    layout: Layout,
+    before: Pins,
+    after: Pins,
+    answer: T,
+}
+
+/// Changes the record, on version `on` when one is named. The outer error is the record's, which cannot be
+/// read or kept; the inner one is `change`'s own, which leaves the record as it is.
+fn edit<T, E>(data: &AppData, record: &Revision, on: Option<u64>, change: impl FnOnce(&Layout, &mut Pins) -> Result<T, E>) -> Result<Result<Edited<T>, E>, &'static str> {
+    let layout = layout(data)?;
+    let mut answer = None;
+    let mut both = (Pins::default(), Pins::default());
     let write = || {
-        let before = kept(&data)?;
+        let before = kept(data)?;
         let mut after = before.clone();
-        change(&layout, &mut after)?;
+        let refused = answer.insert(change(&layout, &mut after)).is_err();
+        if refused {
+            return Err("REFUSED");
+        }
         data.access(Record::Pins, |path| loom_file::write_app_json(path, &after))?;
-        both = Some((before, after));
+        both = (before, after);
         Ok(())
     };
-    let revision = match on {
-        Some(on) => core.pins.commit(on, write),
-        None => core.pins.change(write),
-    }?;
-    core.publish("pins-changed", Access::Device(Level::View), json!(revision));
-    let Some((before, after)) = both else { return Ok(revision) };
+    let kept = match on {
+        Some(on) => record.commit(on, write),
+        None => record.change(write),
+    };
+    match (kept, answer) {
+        (_, Some(Err(refused))) => Ok(Err(refused)),
+        (Ok(revision), Some(Ok(answer))) => Ok(Ok(Edited { revision, layout, before: both.0, after: both.1, answer })),
+        (Err(failed), _) => Err(failed),
+        (Ok(_), None) => Err("WRITE"),
+    }
+}
+
+/// Changes the record (`edit`), tells the screens, and has each seat that shows other plugins by it read its
+/// documents again. Answers the new version with what `change` did.
+pub(crate) fn change<T, E>(core: &Core, on: Option<u64>, change: impl FnOnce(&Layout, &mut Pins) -> Result<T, E>) -> Result<Result<(u64, T), E>, &'static str> {
+    let edited = match edit(&core.data(), &core.pins, on, change)? {
+        Ok(edited) => edited,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    core.publish("pins-changed", Access::Device(Level::View), json!(edited.revision));
     for (tab, loom, role) in core.agents.seated() {
-        let Some(here) = layout.here(&tab) else { continue };
+        let Some(here) = edited.layout.here(&tab) else { continue };
         let here = Here { role: Some(&role), ..here };
-        let (before, after) = (before.plugins(here), after.plugins(here));
+        let (before, after) = (edited.before.plugins(here), edited.after.plugins(here));
         if before != after {
             core.agents.reread_by(&tab, &core.looms.rebaked(&loom, &role, before, after));
         }
     }
-    Ok(revision)
+    Ok(Ok((edited.revision, edited.answer)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_record_that_cannot_be_read_is_told_apart_from_a_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, record) = (AppData(dir.path().to_path_buf()), Revision::default());
+        let write = |text: &str| std::fs::write(dir.path().join("pins.json"), text).unwrap();
+        let edit = |change: Result<(), &'static str>| edit(&data, &record, None, |_, _| change).map(|edited| edited.map(|edited| edited.after.0.len()));
+        assert_eq!(edit(Err("no seat")), Ok(Err("no seat")));
+        assert!(!dir.path().join("pins.json").exists(), "refused, nothing is written");
+        assert_eq!(edit(Ok(())), Ok(Ok(1)), "the first is the bundled plugin's");
+        write("[{}]");
+        assert_eq!(edit(Err("no seat")), Err("FORMAT"), "and is not what the change would say");
+        assert_eq!(std::fs::read_to_string(dir.path().join("pins.json")).unwrap(), "[{}]", "nor is it written over");
+    }
 }

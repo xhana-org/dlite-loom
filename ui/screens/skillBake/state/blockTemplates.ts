@@ -11,6 +11,9 @@ export function useTemplates(next: BlockTemplates) {
 /** The title and lead-in auto slot `slot` shows when its block holds none of its own. */
 export const slotWords = (slot: AutoSlot) => templates()?.slots[slot];
 
+export const defaultInlineCommands = (ids: string[]) =>
+  ids.filter((id) => templates()?.inlineCommands.includes(id));
+
 /** The default blocks for a node of `kind`, with no text yet. */
 export function defaultBlocksFor(kind: Kind): Block[] {
   const t = templates();

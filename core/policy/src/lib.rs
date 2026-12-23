@@ -11,6 +11,15 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::sync::Mutex;
 
+/// ACP model IDs excluded from the picker, keyed by provider.
+pub fn excluded_models(agent: &str) -> &'static [String] {
+    static MODELS: std::sync::LazyLock<std::collections::BTreeMap<String, Vec<String>>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../excluded-models.json")).expect("invalid excluded-models.json")
+        });
+    MODELS.get(agent).map_or(&[], Vec::as_slice)
+}
+
 /// Format version written to settings.json. Bump it together with a step in `migrate`.
 pub const VERSION: u64 = 1;
 

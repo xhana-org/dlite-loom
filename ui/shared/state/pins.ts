@@ -1,6 +1,7 @@
 import { createSignal, onSettled } from "solid-js";
 import { can, watchRecord } from "../../services/host";
 import { loadPins, savePins, type KeptPin } from "../../services/workspaces";
+import { postNotice } from "../interactions/notices";
 import { shownWorkspace } from "./looms";
 import { shown, signOf, turned } from "./pinRules.ts";
 
@@ -38,7 +39,10 @@ async function read(version?: number) {
     if (saving || next === revision) return;
     revision = next;
     set(kept);
-  } catch { /* the link's own notice says why; the record as last read stays */ }
+  } catch (reason) {
+    // Of a lost link the link's own notice tells; the record as last read stays.
+    if (reason === "FORMAT") postNotice({ slot: "global", id: "pins", tone: "error", summary: "고정한 화면의 기록(pins.json)을 읽을 수 없어 표시하지 못했습니다. 앱 데이터 폴더에서 이 파일을 지우면 처음 상태로 시작합니다." });
+  }
 }
 
 /** Follows the host's record, for as long as the current owner lives. */

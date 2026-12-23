@@ -444,6 +444,15 @@ export const work = {
       if (!found || found.list.includes(id) === on) return;
       const picks = [...found.list];
       found.holder.commands = Object.keys(s.loom.commands).filter((d) => d === id ? on : picks.includes(d));
+      if (!on && found.holder.inlineCommands) found.holder.inlineCommands = found.holder.inlineCommands.filter((d) => d !== id);
+    });
+  },
+  inlineCommand(id: string, on: boolean) {
+    set((s) => {
+      const found = listOf(s, "Command");
+      if (!found?.list.includes(id)) return;
+      const selected = found.holder.inlineCommands ?? [];
+      found.holder.inlineCommands = found.list.filter((d) => d === id ? on : selected.includes(d));
     });
   },
   /** Checks or unchecks a model by its key; unchecking drops its note with it. */

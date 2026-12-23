@@ -206,6 +206,8 @@ pub(crate) struct Role {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) commands: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) inline_commands: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) blocks: Vec<Block>,
     #[serde(default, skip_serializing_if = "RoleSettings::is_unset")]
     pub(crate) settings: RoleSettings,
@@ -266,6 +268,8 @@ pub(crate) struct Loose {
     pub(crate) position: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) commands: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) inline_commands: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) model_preferences: Option<Preferences>,
 }
@@ -296,7 +300,7 @@ macro_rules! own {
         /// Its own list of `kind`, when it holds one.
         pub(crate) fn own(&self, kind: Kind) -> Option<Of<'_>> {
             match kind {
-                Kind::Command => self.commands.as_deref().map(Of::Commands),
+                Kind::Command => self.commands.as_deref().map(|ids| Of::Commands(ids, &self.inline_commands)),
                 Kind::Model => self.model_preferences.as_ref().map(Of::Models),
                 _ => None,
             }
@@ -312,7 +316,7 @@ pub(crate) enum Of<'a> {
     Role(&'a Role),
     Doc(&'a Doc),
     /// A role's list of command documents, by their ids.
-    Commands(&'a [String]),
+    Commands(&'a [String], &'a [String]),
     /// A role's model preferences.
     Models(&'a Preferences),
 }

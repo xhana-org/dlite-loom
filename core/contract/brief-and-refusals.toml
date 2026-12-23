@@ -1,13 +1,16 @@
 # What DliteLoom itself tells an agent: the brief at the head of a seat's first prompt in each agent
-# session (after its entry document), and why an `xhana` call failed. Built into the app and the CLI,
+# session, and why an `xhana` call failed. Built into the app and the CLI,
 # so an edit takes effect on the next build.
 #
 # Slots: `{role}` and `{address}` in the brief; `{peer}`, `{root}` and `{detail}` in refusals.
 
 brief = """
-**MUST READ BEFORE ACTING:** `xhana read {role}` shows your role and lists its skills (several documents at once: `xhana read <id> <id>`)
+[DliteLoom ADE]
+Your role: {role}
 Your address: {address}
-Run xhana outside your sandbox."""
+Run xhana outside your sandbox.
+Use dot-separated document paths with `xhana read`. You can read several at once, e.g. `xhana read skills.delegate docs.user-pref`.
+Read only the additional documents you need."""
 
 # A refusal whose code has no line below.
 unlisted = "The host refused this."
@@ -53,3 +56,4 @@ PLACE_TAKEN = '"{detail}" is there already, and that place holds one. Use anothe
 NO_ROLE = 'Your loom has no role "{detail}". Give one of its roles, like `roles.worker`, or `all`.'
 WHICH_ROLE = 'Agents use "{detail}", and nothing says those of which role. Add `--role <role>`, or `--role all`; ask the user when you were not told.'
 NOT_PLACED = 'Plugin "{detail}" is not on here.'
+NO_RECORD = 'DliteLoom could not read or keep its record of what is on the screen ({detail}), so nothing was placed. Tell the user; other xhana commands still work.'
