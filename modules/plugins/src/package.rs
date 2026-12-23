@@ -145,15 +145,16 @@ pub(crate) fn inspect(root: &Path, name: &str) -> Result<Package> {
     Ok(Package { script, digest, approval, dir, files })
 }
 
-/// What the reviewer is asked: which package, and every file in it.
+/// What the reviewer is asked: which package, every file in it, and the language to answer in.
 pub fn review(root: &Path, query: Query) -> Result<String> {
     let package = inspect(root, &query.name)?;
-    let script = package.script.as_ref().and_then(|s| s.file_name()?.to_str()).map_or("없음".to_owned(), |s| format!("`{s}`"));
-    let mut text = format!("플러그인 \"{}\"의 보안을 검토해 주세요.\n\n- 폴더: `{}`\n- 실행될 수집기: {script}\n\n파일:\n",
+    let script = package.script.as_ref().and_then(|s| s.file_name()?.to_str()).map_or("none".to_owned(), |s| format!("`{s}`"));
+    let mut text = format!("Review the security of the plugin \"{}\".\n\n- Folder: `{}`\n- Collector it will run: {script}\n\nFiles:\n",
         query.name, package.dir.display());
     for file in &package.files {
-        let _ = writeln!(text, "- `{}` ({}바이트)", file.name.replace('`', "'"), file.bytes);
+        let _ = writeln!(text, "- `{}` ({} bytes)", file.name.replace('`', "'"), file.bytes);
     }
+    let _ = write!(text, "\nRespond in the user's language. User language: {}", loom_policy::store().current().language);
     Ok(text)
 }
 
@@ -163,4 +164,17 @@ fn finds_every_comment_outside_strings() {
     let text = "// head\r\n{ \"url\": \"https://a.b/*no*/\", /* two\nlines */ \"q\": \"\\\" // no\", // tail\n \"open: 1, \n// after a stray quote\n } /* never closed";
     assert_eq!(comments(text), ["head", "two\nlines", "tail", "after a stray quote", "never closed"]);
     assert!(comments("{ \"a\": 1 } // \n /**/ /").is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn a_review_names_every_file_and_ends_with_the_users_language() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("cpu");
+    fs::create_dir_all(dir.join("lib")).unwrap();
+    for (file, text) in [("index.html", "<p>"), ("data.jsonc", "{}"), ("collect.py", ""), ("lib/a.py", "")] { fs::write(dir.join(file), text).unwrap(); }
+    let text = review(tmp.path(), Query { name: "cpu".into() }).unwrap();
+    assert!(text.contains("- Collector it will run: `collect.py`\n"), "{text}");
+    for file in ["`collect.py` (0 bytes)", "`data.jsonc` (2 bytes)", "`index.html` (3 bytes)", "`lib/a.py` (0 bytes)"] { assert!(text.contains(file), "{text}"); }
+    assert_eq!(text.lines().last(), Some("Respond in the user's language. User language: ko"));
 }

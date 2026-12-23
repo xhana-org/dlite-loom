@@ -1269,7 +1269,7 @@ struct Places {
 impl loom_contract::TabPlaces for Places {
     type Text = String;
     type Folder = PathBuf;
-    fn place(&self, group: &str, _role: &str) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
+    fn place(&self, group: &str) -> std::result::Result<loom_contract::SeatPlace<String, PathBuf>, &'static str> {
         if group != "g" {
             return Err("FULL");
         }

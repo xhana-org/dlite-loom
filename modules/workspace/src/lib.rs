@@ -10,8 +10,6 @@ use std::path::PathBuf;
 
 pub const MAX_WORKSPACES: usize = 64;
 pub const MAX_TABS: usize = 16;
-/// What a new agent tab is named after, a number following, as the sidebar's + names it.
-const AGENT_TAB: &str = "에이전트";
 const MAX_NAME: usize = 48;
 const MAX_ID: usize = 64;
 
@@ -35,12 +33,16 @@ pub struct Tab {
     #[serde(default)]
     pub folded: bool,
     pub id: String,
-    pub name: String,
+    /// Tells a terminal from the others in its workspace; none for the first. An agent tab is known
+    /// by its session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Workspace {
     pub id: String,
+    /// Its folder's name; empty when there is none to show.
     pub name: String,
     /// The folder its new shells start in and the Git screen reads. None: the home folder.
     #[serde(default)]
@@ -73,14 +75,9 @@ fn plain_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn tidy_name(name: &str, fallback: impl FnOnce() -> String) -> String {
+fn tidy_name(name: &str) -> String {
     let name: String = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let name: String = name
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_NAME)
-        .collect();
-    if name.is_empty() { fallback() } else { name }
+    name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect()
 }
 
 impl Layout {
@@ -91,12 +88,11 @@ impl Layout {
                 id: "w1".into(),
                 name: std::env::home_dir()
                     .and_then(|home| home.file_name().map(|name| name.to_string_lossy().into_owned()))
-                    .unwrap_or_else(|| "홈".into()),
+                    .unwrap_or_default(),
                 folder: None,
                 collapsed: false,
                 tabs: vec![Tab {
                     id: "t1".into(),
-                    name: format!("{AGENT_TAB} 1"),
                     ..Default::default()
                 }],
                 active: Some("t1".into()),
@@ -114,8 +110,8 @@ impl Layout {
         self.workspaces
             .retain(|w| plain_id(&w.id) && workspace_ids.insert(w.id.clone()));
         self.workspaces.truncate(MAX_WORKSPACES);
-        for (index, w) in self.workspaces.iter_mut().enumerate() {
-            w.name = tidy_name(&w.name, || format!("작업 {}", index + 1));
+        for w in &mut self.workspaces {
+            w.name = tidy_name(&w.name);
             if w.folder.as_ref().is_some_and(|f| !f.is_absolute()) {
                 w.folder = None;
             }
@@ -131,10 +127,9 @@ impl Layout {
                 t.parent = t.parent.take().filter(|id| t.kind == TabKind::Agent && roots.contains(id));
             }
             let parents: HashSet<_> = w.tabs.iter().filter_map(|t| t.parent.clone()).collect();
-            for (n, t) in w.tabs.iter_mut().enumerate() {
+            for t in &mut w.tabs {
                 t.folded &= parents.contains(&t.id);
-                let stem = match t.kind { TabKind::Agent => "에이전트", TabKind::Terminal => "터미널" };
-                t.name = tidy_name(&t.name, || format!("{stem} {}", n + 1));
+                t.number = t.number.filter(|n| *n > 1 && t.kind == TabKind::Terminal);
             }
             if !w
                 .active
@@ -157,32 +152,29 @@ impl Layout {
         self
     }
 
-    /// Adds worker `id` under the top-level agent tab `parent`, after its last worker, named `stem n`
-    /// with the first free n. `None` when there is no such parent or its workspace is full.
-    pub fn add_worker(&mut self, parent: &str, id: &str, stem: &str) -> Option<()> {
+    /// Adds worker `id` under the top-level agent tab `parent`, after its last
+    /// worker. `None` when there is no such parent or its workspace is full.
+    pub fn add_worker(&mut self, parent: &str, id: &str) -> Option<()> {
         let w = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == parent))?;
         let owner = w.tabs.iter().find(|t| t.id == parent)?;
         if owner.parent.is_some() || owner.kind != TabKind::Agent || w.tabs.len() >= MAX_TABS || !plain_id(id) {
             return None;
         }
         let at = w.tabs.iter().rposition(|t| t.id == parent || t.parent.as_deref() == Some(parent))? + 1;
-        let name = (1..).map(|n| tidy_name(&format!("{stem} {n}"), String::new)).find(|n| !w.tabs.iter().any(|t| &t.name == n))?;
-        w.tabs.insert(at, Tab { kind: TabKind::Agent, parent: Some(parent.to_owned()), folded: false, id: id.to_owned(), name });
+        w.tabs.insert(at, Tab { parent: Some(parent.to_owned()), id: id.to_owned(), ..Default::default() });
         if let Some(owner) = w.tabs.iter_mut().find(|t| t.id == parent) {
             owner.folded = false;
         }
         Some(())
     }
 
-    /// Adds agent tab `id` to the workspace tab `near` is in, as the sidebar's + does: last,
-    /// named `에이전트` with the first number no tab there has.
+    /// Adds agent tab `id` to the workspace tab `near` is in, as the sidebar's + does: last.
     pub fn add_agent_tab(&mut self, near: &str, id: &str) -> Option<()> {
         let w = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == near))?;
         if w.tabs.len() >= MAX_TABS || !plain_id(id) {
             return None;
         }
-        let name = (1..).map(|n| format!("{AGENT_TAB} {n}")).find(|n| !w.tabs.iter().any(|t| &t.name == n))?;
-        w.tabs.push(Tab { kind: TabKind::Agent, parent: None, folded: false, id: id.to_owned(), name });
+        w.tabs.push(Tab { id: id.to_owned(), ..Default::default() });
         Some(())
     }
 
@@ -228,13 +220,13 @@ where
     type Text = String;
     type Folder = PathBuf;
 
-    /// A worker tab named after `role` under the group's root, with a fresh id.
-    fn place(&self, group: &str, role: &str) -> Result<SeatPlace<String, PathBuf>, &'static str> {
+    /// A worker tab under the group's root, with a fresh id.
+    fn place(&self, group: &str) -> Result<SeatPlace<String, PathBuf>, &'static str> {
         let tab = new_id().ok_or("FULL")?;
         let mut folder = None;
         (self.change)(&mut |layout| {
             folder = layout.folder_of(group);
-            layout.add_worker(group, &tab, role).is_some()
+            layout.add_worker(group, &tab).is_some()
         })?;
         Ok(SeatPlace { tab, folder })
     }
@@ -264,7 +256,6 @@ mod tests {
     fn tab(id: &str) -> Tab {
         Tab {
             id: id.into(),
-            name: String::new(),
             ..Default::default()
         }
     }
@@ -321,14 +312,13 @@ mod tests {
         }
         .normalized();
         let names: Vec<_> = layout.workspaces.iter().map(|w| w.name.as_str()).collect();
-        assert_eq!(names, ["my repo", "작업 2"]);
+        assert_eq!(names, ["my repo", ""]);
         let a = &layout.workspaces[0];
         assert_eq!(a.folder, None);
         assert_eq!(
             a.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             ["x", "y"]
         );
-        assert_eq!(a.tabs[1].name, "에이전트 2");
         assert_eq!(a.active.as_deref(), Some("x"));
         assert_eq!(
             layout.workspaces[1]
@@ -384,31 +374,37 @@ mod tests {
         tabs.push(Tab { parent: Some("shell".into()), ..tab("lost") });
         tabs.push(Tab { kind: TabKind::Terminal, parent: Some("t1".into()), ..tab("cmd") });
         tabs.push(Tab { parent: Some("t1".into()), ..tab("worker") });
+        // A number tells terminals apart; the first has none, and neither has an agent.
+        for (id, number) in [("shell", 2), ("cmd", 1), ("worker", 3)] {
+            tabs.iter_mut().find(|t| t.id == id).unwrap().number = Some(number);
+        }
         let normalized = layout.normalized();
+        let numbers: Vec<_> = normalized.workspaces[0].tabs.iter().filter_map(|t| Some((t.id.as_str(), t.number?))).collect();
+        assert_eq!(numbers, [("shell", 2)]);
         let parent = |id: &str| normalized.workspaces[0].tabs.iter().find(|t| t.id == id).unwrap().parent.clone();
         assert_eq!((parent("lost"), parent("cmd"), parent("worker")), (None, None, Some("t1".into())));
         // A tab saved without a kind is an agent tab.
-        let saved: Tab = serde_json::from_str(r#"{"id":"x","name":"x"}"#).unwrap();
+        let saved: Tab = serde_json::from_str(r#"{"id":"x"}"#).unwrap();
         assert_eq!(saved.kind, TabKind::Agent);
     }
 
     #[test]
     fn a_worker_joins_its_agent_after_the_last_worker_and_leaves_alone() {
         let mut layout = Layout::starter();
-        layout.workspaces[0].tabs.push(Tab { kind: TabKind::Terminal, name: "터미널 1".into(), ..tab("term") });
+        layout.workspaces[0].tabs.push(Tab { kind: TabKind::Terminal, number: Some(2), ..tab("term") });
         layout.workspaces[0].tabs[0].folded = true;
-        layout.add_worker("t1", "w-a", "modeling").unwrap();
-        layout.add_worker("t1", "w-b", "modeling").unwrap();
+        layout.add_worker("t1", "w-a").unwrap();
+        layout.add_worker("t1", "w-b").unwrap();
         let tabs = &layout.workspaces[0].tabs;
-        let order: Vec<(&str, &str)> = tabs.iter().map(|t| (t.id.as_str(), t.name.as_str())).collect();
-        assert_eq!(order, [("t1", "에이전트 1"), ("w-a", "modeling 1"), ("w-b", "modeling 2"), ("term", "터미널 1")]);
+        let order: Vec<&str> = tabs.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(order, ["t1", "w-a", "w-b", "term"]);
         assert!(!tabs[0].folded && tabs[1].parent.as_deref() == Some("t1"));
         // Not under a worker or a terminal, not past the limit.
-        assert!(layout.add_worker("w-a", "x", "m").is_none() && layout.add_worker("term", "x", "m").is_none());
+        assert!(layout.add_worker("w-a", "x").is_none() && layout.add_worker("term", "x").is_none());
         for n in 0..12 {
-            layout.add_worker("t1", &format!("n{n}"), "m").unwrap();
+            layout.add_worker("t1", &format!("n{n}")).unwrap();
         }
-        assert!(layout.add_worker("t1", "over", "m").is_none());
+        assert!(layout.add_worker("t1", "over").is_none());
         assert!(layout.remove_tab("w-a") && !layout.remove_tab("w-a"));
         assert!(!layout.workspaces[0].tabs.iter().any(|t| t.id == "w-a"));
         assert_eq!(layout.clone().normalized(), layout);
@@ -419,19 +415,18 @@ mod tests {
         let saved = std::sync::Mutex::new(Layout::starter());
         saved.lock().unwrap().workspaces[0].folder = Some(std::env::temp_dir());
         let seats = Places::new(|edit: Edit<'_>| if edit(&mut saved.lock().unwrap()) { Ok(()) } else { Err("FULL") });
-        let place = seats.place("t1", "worker").unwrap();
+        let place = seats.place("t1").unwrap();
         assert_eq!(place.folder, Some(std::env::temp_dir()));
         assert_eq!(place.tab.len(), 32);
-        let named = |id: &str| saved.lock().unwrap().workspaces[0].tabs.iter().find(|t| t.id == id).map(|t| (t.name.clone(), t.parent.clone()));
-        assert_eq!(named(&place.tab), Some(("worker 1".into(), Some("t1".into()))));
-        assert_eq!(seats.place("nowhere", "worker"), Err("FULL"));
+        let parent = |id: &str| saved.lock().unwrap().workspaces[0].tabs.iter().find(|t| t.id == id).map(|t| t.parent.clone());
+        assert_eq!(parent(&place.tab), Some(Some("t1".into())));
+        assert_eq!(seats.place("nowhere"), Err("FULL"));
         seats.remove(&place.tab);
-        assert_eq!(named(&place.tab), None);
+        assert_eq!(parent(&place.tab), None);
         // A session's new tab: as the + button adds one, last in its workspace.
         let next = seats.new_tab("t1").unwrap();
-        let tabs: Vec<(String, String)> = saved.lock().unwrap().workspaces[0].tabs.iter().map(|t| (t.id.clone(), t.name.clone())).collect();
-        assert_eq!(tabs.last(), Some(&(next.clone(), "에이전트 2".into())));
-        assert_eq!(named(&next), Some(("에이전트 2".into(), None)));
+        assert_eq!(saved.lock().unwrap().workspaces[0].tabs.last().map(|t| t.id.clone()), Some(next.clone()));
+        assert_eq!(parent(&next), Some(None));
         assert_eq!(seats.new_tab("nowhere"), Err("FULL"));
     }
 }

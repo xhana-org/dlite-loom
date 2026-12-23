@@ -5,6 +5,7 @@ version.workspace = true
 
 [dependencies]
 loom_contract = { path = "../../core/contract" }
+loom_policy = { path = "../../core/policy" }
 serde.workspace = true
 sha2 = "0.10"
 

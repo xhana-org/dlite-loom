@@ -6,8 +6,7 @@ import { agentLabel, STANDALONE } from "../../shared/state/agentLabels.ts";
 import {
   addTab, addWorkspace, closeTab, closeWorkspace, current, MAX_TABS,
   moveTab, moveWorkspace,
-  visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf,
-} from "./workspaces.ts";
+  visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf, terminalName, workspaceName } from "./workspaces.ts";
 
 test("identity preview follows one parent group or just the selected worker", () => {
   const tabs = [{ id: "a" }, { id: "x", parent: "a" }, { id: "y", parent: "a" },
@@ -94,7 +93,7 @@ test("agent labels show the role without its section and only append assigned ad
 });
 
 const starter = {
-  workspaces:[{ id:"w1", name:"작업 1", folder:null, collapsed:false, tabs:[{ id:"t1", name:"에이전트 1", kind:"agent" }], active:"t1" }],
+  workspaces:[{ id:"w1", name:"me", folder:null, collapsed:false, tabs:[{ id:"t1", kind:"agent" }], active:"t1" }],
   active:"w1",
 };
 const tabIds = (layout, ws) => layout.workspaces.find(w => w.id === ws).tabs.map(t => t.id);
@@ -105,19 +104,22 @@ test("a new workspace takes the folder's name and opens with one tab", () => {
   assert.deepEqual(current(next).workspace.folder, "/home/me/repo");
   assert.equal(current(next).workspace.name, "repo");
   assert.equal(current(next).tab.id, "t2");
-  assert.equal(addWorkspace(next, "w3", "t3", null).workspaces[2].name, "작업 2");
+  assert.equal(workspaceName(addWorkspace(next, "w3", "t3", null).workspaces[2]), "홈 폴더");
 });
 
-test("tabs get fresh names, expand the workspace and stop at the limit", () => {
+test("tabs expand the workspace and stop at the limit; only terminals past the first are numbered", () => {
   let layout = toggleCollapsed(starter, "w1");
   layout = addTab(layout, "w1", "t2");
   assert.equal(layout.workspaces[0].collapsed, false);
-  assert.deepEqual(layout.workspaces[0].tabs.map(t => t.name), ["에이전트 1", "에이전트 2"]);
-  layout = closeTab(layout, "t1");
-  layout = addTab(layout, "w1", "t3");
-  assert.deepEqual(layout.workspaces[0].tabs.map(t => t.name), ["에이전트 2", "에이전트 1"]);
-  layout = addTab(layout, "w1", "s1", undefined, "terminal");
-  assert.deepEqual(layout.workspaces[0].tabs.at(-1), { id:"s1", name:"터미널 1", kind:"terminal" });
+  assert.deepEqual(layout.workspaces[0].tabs.at(-1), { id:"t2", kind:"agent" });
+  const terminals = l => l.workspaces[0].tabs.filter(t => kindOf(t) === "terminal").map(terminalName);
+  for(const id of ["s1", "s2", "s3"]) layout = addTab(layout, "w1", id, undefined, "terminal");
+  assert.deepEqual(layout.workspaces[0].tabs.at(-3), { id:"s1", kind:"terminal" });
+  assert.deepEqual(terminals(layout), ["터미널", "터미널 2", "터미널 3"]);
+  // Closing one renames no other, and its number is free again.
+  layout = closeTab(layout, "s1");
+  assert.deepEqual(terminals(layout), ["터미널 2", "터미널 3"]);
+  assert.deepEqual(terminals(addTab(layout, "w1", "s4", undefined, "terminal")), ["터미널 2", "터미널 3", "터미널"]);
   for(let i = 0; i < 20; i++) layout = addTab(layout, "w1", "x" + i);
   assert.equal(layout.workspaces[0].tabs.length, MAX_TABS);
 });
@@ -164,9 +166,9 @@ test("workers group under an agent tab, never under a terminal", () => {
   assert.equal(addTab(withShell, "w1", "lost", "s1"), withShell);
   assert.equal(addTab(withShell, "w1", "shell-worker", "t1", "terminal"), withShell);
   const worker = addTab(withShell, "w1", "a", "t1");
-  assert.deepEqual(current(worker).workspace.tabs.find(t => t.id === "a"), { id:"a", name:"워커 1", kind:"agent", parent:"t1" });
+  assert.deepEqual(current(worker).workspace.tabs.find(t => t.id === "a"), { id:"a", kind:"agent", parent:"t1" });
   assert.equal(kindOf(tabOf(worker, "s1")), "terminal");
-  assert.equal(kindOf({ id:"x", name:"x" }), "agent");
+  assert.equal(kindOf({ id:"x" }), "agent");
 });
 
 test("workers group under their agent and close with the parent", () => {

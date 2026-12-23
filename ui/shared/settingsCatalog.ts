@@ -28,7 +28,7 @@ const OFF_ON = ["끔", "켬"] as const;
 const FOLD = ["펼치기", "접기"] as const;
 
 export const SPECS = {
-  "language": { kind: "choice", label: "언어", choices: ["한국어", "English"], hint: "새 파이프라인을 이 언어의 기본 구성으로 시작" },
+  "language": { kind: "choice", label: "언어", choices: ["한국어", "English"], hint: "새 파이프라인의 기본 구성과 플러그인 보안 검토의 응답 언어" },
   "appearance.textSize": { kind: "count", label: "글자 크기", steps: ["작게", "보통", "크게", "매우 크게"], hint: "글자와 아이콘 크기 변경" },
   "appearance.highContrast": { kind: "toggle", label: "대비", choices: ["기본", "높게"], hint: "글자를 선명하게 표시" },
   "appearance.reduceMotion": { kind: "toggle", label: "애니메이션 감소", choices: OFF_ON, hint: "화면 전환과 버튼 효과 감소" },

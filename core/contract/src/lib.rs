@@ -478,9 +478,9 @@ pub trait AgentRuntime {
 pub trait TabPlaces: Send + Sync {
     type Text;
     type Folder;
-    /// A new worker tab for `role` under `group`, and the folder its workspace works in (None:
+    /// A new worker tab under `group`, and the folder its workspace works in (None:
     /// it has none). A code from [`XHANA_ERRORS`] when it cannot (`FULL`).
-    fn place(&self, group: &str, role: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
+    fn place(&self, group: &str) -> Result<SeatPlace<Self::Text, Self::Folder>, &'static str>;
     /// A new agent tab in the workspace `near` is in, as the sidebar's + adds one. `FULL` when it cannot.
     fn new_tab(&self, near: &str) -> Result<Self::Text, &'static str>;
     /// Takes worker tab `tab` away.

@@ -3,9 +3,10 @@ import { call } from "./host";
 
 /** What a tab runs: an agent session (the default, also when absent) or a plain terminal. */
 export type TabKind = "agent"|"terminal";
-/** A tab is one agent session or one terminal; its id is the session key. Workers (`parent`) hang under an agent tab. */
-export type Tab = { id:string; name:string; kind?:TabKind; parent?:string; folded?:boolean };
-/** A workspace is a working folder (null: home) with its own tabs. */
+/** A tab is one agent session or one terminal; its id is the session key. Workers (`parent`) hang under an agent tab.
+ * `number` tells a terminal from the others in its workspace; the first has none. */
+export type Tab = { id:string; number?:number; kind?:TabKind; parent?:string; folded?:boolean };
+/** A workspace is a working folder (null: home) with its own tabs. `name` is the folder's; empty when there is none to show. */
 export type WorkspaceEntry = { id:string; name:string; folder:string|null; collapsed:boolean; tabs:Tab[]; active:string|null };
 export type Layout = { workspaces:WorkspaceEntry[]; active:string|null };
 

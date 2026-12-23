@@ -18,8 +18,8 @@ pub fn confirm_and_run(
     }
     command.arg(path).args(args).stdin(Stdio::null());
     let accepted = rfd::MessageDialog::new()
-        .set_title("로컬 스크립트 실행")
-        .set_description(format!("신뢰하는 파일과 인자만 실행하세요.\n{command:?}"))
+        .set_title("Run local script")
+        .set_description(format!("Only run files and arguments you trust.\n{command:?}"))
         .set_buttons(rfd::MessageButtons::OkCancel)
         .set_level(rfd::MessageLevel::Warning)
         .show();

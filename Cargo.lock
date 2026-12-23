@@ -3646,6 +3646,7 @@ name = "loom_plugins"
 version = "0.1.0"
 dependencies = [
  "loom_contract",
+ "loom_policy",
  "serde",
  "sha2 0.10.9",
  "tempfile",

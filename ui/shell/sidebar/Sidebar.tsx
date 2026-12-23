@@ -286,7 +286,7 @@ export function Sidebar(props:{
             <span class={css.fold} aria-hidden="true" data-expanded={!w().collapsed ? "" : undefined}><Chevron/></span>
             <span class={css.glyph} aria-hidden="true"><Box/></span>
             <button class={css.label} aria-expanded={w().collapsed ? "false" : "true"}
-              title={w().folder ?? "홈 폴더"}>{w().name}</button>
+              title={w().folder ?? "홈 폴더"}>{ops.workspaceName(w())}</button>
             <Show when={w().collapsed}><Dot state={ops.strongest(w().tabs.map(t => props.activity[t.id]))}/></Show>
             <button class={css.icon} data-tip="새 터미널" aria-label="새 터미널" disabled={!can("manage") || w().tabs.length >= ops.MAX_TABS}
               onClick={e => { e.stopPropagation(); addTab(w().id, undefined, "terminal"); }}><SquareTerminal/></button>
@@ -294,7 +294,7 @@ export function Sidebar(props:{
               onClick={e => { e.stopPropagation(); addTab(w().id); }}><Plus/></button>
           </div>
           <Show when={!w().collapsed && w().tabs.length}>
-            <ul class={css.children} aria-label={w().name + " 탭"} ref={tabZones}>
+            <ul class={css.children} aria-label={ops.workspaceName(w()) + " 탭"} ref={tabZones}>
               <For each={ops.visibleTabs(w().tabs)} keyed={row => row.tab.id}>{row => {
                 const t = () => row().tab;
                 const children = () => row().children;
@@ -303,7 +303,7 @@ export function Sidebar(props:{
                 const provider = createMemo(() => agents.provider(t().id));
                 const identity = () => agents.label(t().id, { showEmoji: false });
                 const title = () => terminal() ? undefined : agents.title(t().id);
-                const tabLabel = () => terminal() ? t().name : title() || identity();
+                const tabLabel = () => terminal() ? ops.terminalName(t()) : title() || identity();
                 const preview = () => roles.visible(t());
                 const canPeek = () => !!title() || children().some(child => !!agents.title(child.id));
                 const foldedActive = () => t().folded && children().some(child => child.id === w().active);

@@ -47,7 +47,7 @@ import { BUILTIN, setBuiltinRunner } from "../shared/state/builtinRole";
 
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
-  workspaces: [{ id: "w1", name: "홈", folder: null, collapsed: false, tabs: [{ id: "t1", name: "에이전트 1", kind: "agent" }], active: "t1" }],
+  workspaces: [{ id: "w1", name: "", folder: null, collapsed: false, tabs: [{ id: "t1", kind: "agent" }], active: "t1" }],
   active: "w1",
 };
 
@@ -382,7 +382,7 @@ export function MainShell() {
           </For>
           <Show when={layout() && !shownTab()}>
             <div class={css.noTab}>
-              <p>{picked()?.workspace.name}에 열린 탭이 없어요.</p>
+              <p>{picked() && tabs.workspaceName(picked()!.workspace)}에 열린 탭이 없어요.</p>
               <button disabled={!can("manage")} onClick={() => { const ws = picked()?.workspace; if (ws) openTab(newTab(ws.id)); }}>＋ 새 에이전트</button>
             </div>
           </Show>

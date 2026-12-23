@@ -212,8 +212,8 @@ pub fn run() {
                 window.center()?;
             }
 
-            let open = MenuItem::with_id(app, "open", "열기", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("DliteLoom")

@@ -150,7 +150,7 @@ pub fn dropped_documents(paths: Vec<PathBuf>) -> Result<Vec<(String, String)>> {
 
 /// A picked folder and its display name (the last part, or the whole path for a drive root).
 pub fn pick_workspace_folder() -> Option<(PathBuf, String)> {
-    let folder = rfd::FileDialog::new().set_title("작업 폴더").pick_folder()?;
+    let folder = rfd::FileDialog::new().set_title("Workspace folder").pick_folder()?;
     let name = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned();
     Some((folder, name))
 }

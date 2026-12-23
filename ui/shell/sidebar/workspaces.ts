@@ -36,17 +36,22 @@ function edit(layout:Layout, id:string, change:(w:WorkspaceEntry)=>WorkspaceEntr
   return { ...layout, workspaces:layout.workspaces.map(w => w.id === id ? change(w) : w) };
 }
 
-/** 같은 이름이 없도록 "터미널 N"의 가장 작은 N. */
-function freshName(taken:string[], stem:string) {
-  for(let n = 1; ; n++) if(!taken.includes(`${stem} ${n}`)) return `${stem} ${n}`;
+export const workspaceName = (workspace:WorkspaceEntry) => workspace.name || "홈 폴더";
+export const terminalName = (tab:Tab) => tab.number ? `터미널 ${tab.number}` : "터미널";
+
+/** 다른 터미널과 겹치지 않는 가장 작은 번호. 1이면 번호를 두지 않는다. */
+function terminalNumber(tabs:Tab[]) {
+  const taken = new Set(tabs.filter(t => kindOf(t) === "terminal").map(t => t.number ?? 1));
+  let n = 1;
+  while(taken.has(n)) n++;
+  return n > 1 ? { number:n } : {};
 }
 
 export function addWorkspace(layout:Layout, id:string, tab:string, folder:{path:string; name:string}|null): Layout {
   if(layout.workspaces.length >= MAX_WORKSPACES)return layout;
-  const name = folder?.name || freshName(layout.workspaces.map(w => w.name), "작업");
   const workspace:WorkspaceEntry = {
-    id, name, folder:folder?.path ?? null, collapsed:false,
-    tabs:[{ id:tab, name:"에이전트 1", kind:"agent" }], active:tab,
+    id, name:folder?.name ?? "", folder:folder?.path ?? null, collapsed:false,
+    tabs:[{ id:tab, kind:"agent" }], active:tab,
   };
   return { workspaces:[...layout.workspaces, workspace], active:id };
 }
@@ -56,12 +61,11 @@ export function addTab(layout:Layout, workspace:string, id:string, parent?:strin
   const owner = layout.workspaces.find(w => w.id === workspace);
   if(!owner || owner.tabs.length >= MAX_TABS)return layout;
   if(parent && (kind !== "agent" || !owner.tabs.some(t => t.id === parent && !t.parent && kindOf(t) === "agent")))return layout;
-  const name = freshName(owner.tabs.map(t => t.name), parent ? "워커" : kind === "terminal" ? "터미널" : "에이전트");
   const tabs = owner.tabs.map(t => t.id === parent ? {...t, folded:false} : t);
   if(parent) {
     const last = tabs.reduce((at,t,i) => t.id === parent || t.parent === parent ? i : at, -1);
-    tabs.splice(last + 1, 0, {id, name, kind, parent});
-  } else tabs.push({id, name, kind});
+    tabs.splice(last + 1, 0, {id, kind, parent});
+  } else tabs.push({id, kind, ...kind === "terminal" ? terminalNumber(owner.tabs) : {}});
   return { ...edit(layout, workspace, w => ({ ...w, collapsed:false, tabs, active:id })), active:workspace };
 }
 

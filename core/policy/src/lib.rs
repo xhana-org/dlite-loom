@@ -14,7 +14,7 @@ use std::sync::Mutex;
 /// Format version written to settings.json. Bump it together with a step in `migrate`.
 pub const VERSION: u64 = 1;
 
-/// The language the user works in: picks which shipped preset a new user starts from (default `ko`).
+/// The language the user works in: picks which shipped preset a new user starts from (default `ko`), and is told to agents the app itself asks.
 pub const LANGUAGE: &str = "language";
 /// Lines an agent session's chat history keeps (default 20000).
 pub const CHAT_HISTORY_LINES: &str = "chat.historyLines";

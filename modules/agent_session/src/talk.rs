@@ -464,7 +464,7 @@ where
         let (preset, group) = self.may_open(from, &a.role)?;
         let (agent, model, effort) = self.split_model_key(a.model.trim()).ok_or("ARGS")?;
         let places = lock(&self.places).clone().ok_or("FULL")?;
-        let place = places.place(&group, &a.role)?;
+        let place = places.place(&group)?;
         let settings = crate::model_settings(model, effort);
         let seating = Seating { preset, role: a.role.clone(), group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
