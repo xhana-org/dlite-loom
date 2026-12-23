@@ -34,7 +34,7 @@ use entry::History;
 use loom_contract::{
     Account, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, TabPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, BUILTIN, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
+    BRIEF, BUILTIN, PermissionKind, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Relay, Saved, valid_external_id};
@@ -88,6 +88,14 @@ pub struct ModelKey {
 const TRY_WITHIN: Duration = Duration::from_secs(40);
 /// The option category of an agent's permission mode (ACP session config `mode`).
 const MODE: &str = "mode";
+/// The mode a seat of the app's own role opens in, whatever the user set for the agent: the first of
+/// these the agent has. In each it asks before it acts, and [`only_reads`] decides.
+const ASKING_MODES: [&str; 3] = ["read-only", "default", "plan"];
+
+/// Whether a tool call, by its ACP kind, only reads files. One that names no kind does not count.
+fn only_reads(call: Option<&serde_json::Value>) -> bool {
+    matches!(call.and_then(|c| c["kind"].as_str()), Some("read" | "search" | "think"))
+}
 /// How often the turn in progress is saved while it grows.
 const PENDING_EVERY: Duration = Duration::from_secs(1);
 
@@ -1574,7 +1582,7 @@ impl<H> Inner<H> {
     }
 }
 
-impl<H: Send + Sync + 'static> Shared<H> {
+impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
     fn new<R: AgentRuntime<Handle = H>>(tab: &str, sessions: &Sessions<R>, meta: Meta, history: History) -> Arc<Self> {
         let ties = Ties {
             wake: sessions.wake.clone(),
@@ -1781,6 +1789,7 @@ impl<H: Send + Sync + 'static> Shared<H> {
 
     fn update(self: &Arc<Self>, generation: u64, update: AgentUpdate<'_>) {
         let mut waiting = false;
+        let mut refused = None;
         let applied = self.with(generation, |inner| {
             let conversation = inner.replay != Replay::Skip;
             match update {
@@ -1826,9 +1835,20 @@ impl<H: Send + Sync + 'static> Shared<H> {
                     }
                 }
                 AgentUpdate::Permission { request, tool, choices } => {
+                    let tool: serde_json::Value = serde_json::from_str(tool).unwrap_or_default();
+                    // The app's own roles read what nobody vouched for: whatever does more is
+                    // refused here, so nothing they read can bring the user to allow it.
+                    if inner.meta.seat.as_ref().is_some_and(Seat::is_builtin) {
+                        let told = tool["toolCallId"].as_str().and_then(|id| inner.history.call(id));
+                        if !only_reads(if tool["kind"].is_string() { Some(&tool) } else { told }) {
+                            let no = choices.iter().find(|c| c.kind == PermissionKind::RejectOnce).map(|c| c.id.to_owned());
+                            refused = inner.handle.clone().map(|handle| (handle, request, no));
+                            return false;
+                        }
+                    }
                     inner.permissions.push(PermissionAsk {
                         request,
-                        tool: serde_json::from_str(tool).unwrap_or_default(),
+                        tool,
                         choices: choices.iter().map(|c| PermissionChoiceInfo { id: c.id.into(), name: c.name.into(), kind: c.kind }).collect(),
                     });
                     if inner.state == State::Running {
@@ -1848,6 +1868,9 @@ impl<H: Send + Sync + 'static> Shared<H> {
             }
             matches!(update, AgentUpdate::Ended { .. })
         });
+        if let Some((handle, request, no)) = refused {
+            handle.answer(request, no.as_deref());
+        }
         if let Some(ended) = applied {
             // An idle worker wakes to see the session ended.
             self.ready.notify_one();
@@ -1868,7 +1891,7 @@ struct Sink<H> {
     generation: u64,
 }
 
-impl<H: Send + Sync + 'static> AgentSink for Sink<H> {
+impl<H: AgentHandle<Text = String, Directory = Path>> AgentSink for Sink<H> {
     fn update(&self, update: AgentUpdate<'_>) {
         if let Some(shared) = self.shared.upgrade() {
             shared.update(self.generation, update);
@@ -2083,16 +2106,25 @@ where
     });
     // The permission mode the user set for this agent (policy), unless the session's own
     // settings name a mode. Applied each time a session opens and never kept in its meta, so a
-    // changed policy reaches the next opening.
+    // changed policy reaches the next opening. The app's own roles have one of theirs instead.
+    let builtin = shared.with(generation, |i| i.meta.seat.as_ref().is_some_and(Seat::is_builtin))?;
     let policy_mode = shared.with(generation, |i| {
         let mode = i.options.iter().find(|o| o.category.as_deref() == Some(MODE))?;
         let named = settings.iter().any(|s| s.option == MODE || s.option == mode.id);
-        let wanted = (!named).then(|| loom_policy::store().permission_mode(&agent)).flatten()?;
+        let wanted = if builtin {
+            ASKING_MODES.iter().find(|m| mode.choices.iter().any(|c| c.value == **m)).map(|m| (*m).to_owned())
+        } else {
+            loom_policy::store().permission_mode(&agent)
+        }.filter(|_| !named)?;
         (mode.current != OptionValue::Choice(wanted.clone())).then(|| (mode.id.clone(), wanted))
     }).flatten();
     if let Some((id, wanted)) = policy_mode
         && let Err(error) = handle.set_option(&id, ConfigValue::Choice(&wanted)).await
     {
+        if builtin {
+            shared.stop(generation, error);
+            return None;
+        }
         shared.with(generation, |i| i.error = Some(error));
     }
     for setting in settings {

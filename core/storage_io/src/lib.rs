@@ -24,6 +24,13 @@ impl AppData {
         self.0.join("plugins")
     }
 
+    /// The empty folder sessions of the app's own roles work in, away from the user's projects.
+    pub fn builtin_work(&self) -> std::io::Result<PathBuf> {
+        let dir = self.0.join("builtin");
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
     pub fn access<T>(&self, record: Record, operation: impl FnOnce(&Path) -> T) -> T {
         let name = match record {
             Record::Layouts => "layouts.json",

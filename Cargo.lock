@@ -6265,7 +6265,6 @@ dependencies = [
  "loom_contract",
  "loom_policy",
  "loom_storage_io",
- "rust-embed",
  "serde",
  "serde_json",
  "shlex",

@@ -324,6 +324,14 @@ impl History {
     }
 
     /// A tool call starts, or what changed in it is merged over what it had; returns the merged call.
+    /// The running turn's tool call `id`, as last told.
+    pub fn call(&self, id: &str) -> Option<&Value> {
+        self.live.as_ref()?.entries.iter().rev().find_map(|e| match e {
+            AgentEntry::Tool { id: known, call, .. } if known == id => Some(call),
+            _ => None,
+        })
+    }
+
     pub fn tool(&mut self, id: &str, fields: &str, resolve: impl FnOnce(&Value) -> Option<ToolTarget<String, Vec<String>>>) {
         let fields: Value = serde_json::from_str(fields).unwrap_or(Value::Null);
         let entries = &mut self.live().entries;

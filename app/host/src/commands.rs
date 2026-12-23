@@ -669,7 +669,10 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "model_keys" => ok(core.agents.model_keys(&args::<Keys>(a)?.keys)),
         // A new conversation in the tab, working in its workspace's folder.
         "agent_start" => {
-            let a: AgentStart = args(a)?;
+            let mut a: AgentStart = args(a)?;
+            if a.seat.as_ref().is_some_and(|s| s.preset == loom_contract::BUILTIN) {
+                a.directory = Some(core.data().builtin_work().map_err(|_| json!("FOLDER"))?);
+            }
             done(core.agents.start(&a.tab, &a.agent, a.directory.as_deref(), a.settings, a.seat))
         }
         // The tab's session after a restart (or an agent that ended): false when it has none.

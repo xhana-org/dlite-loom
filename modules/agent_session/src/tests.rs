@@ -190,12 +190,22 @@ impl AgentHandle for FakeHandle {
             s.cancelled.store(false, Ordering::SeqCst);
             let end = |stop| Ok(TurnEnd { stop, usage: None });
             let result = match text.as_str() {
-                "ask" => {
+                "ask" | "ask read" | "ask run" | "ask told" => {
                     let choices = [
                         PermissionChoice { id: "allow", name: "Yes", kind: PermissionKind::AllowOnce },
                         PermissionChoice { id: "reject", name: "No", kind: PermissionKind::RejectOnce },
                     ];
-                    s.emit(AgentUpdate::Permission { request: 7, tool: r#"{"title":"Write b.rs"}"#, choices: &choices });
+                    // `ask told`: the kind came with the call, not with the request.
+                    let tool = match text.as_str() {
+                        "ask read" => r#"{"toolCallId":"c","kind":"read"}"#,
+                        "ask run" => r#"{"toolCallId":"c","kind":"execute"}"#,
+                        "ask told" => {
+                            s.emit(AgentUpdate::Tool { id: "c", started: true, status: None, fields: r#"{"toolCallId":"c","kind":"read"}"# });
+                            r#"{"toolCallId":"c"}"#
+                        }
+                        _ => r#"{"title":"Write b.rs"}"#,
+                    };
+                    s.emit(AgentUpdate::Permission { request: 7, tool, choices: &choices });
                     loop {
                         if s.cancelled.load(Ordering::SeqCst) {
                             break end(StopReason::Cancelled);
@@ -978,6 +988,32 @@ async fn a_seat_of_the_apps_own_role_gets_its_document_and_no_way_to_other_seats
     idle_with_tab(&s, "r", 1).await;
     assert!(script.log().contains(&"prompt # entry\n\n\nlook".to_owned()), "{:?}", script.log());
     assert!(lock(&script.callers).is_empty());
+}
+
+#[tokio::test]
+async fn the_apps_own_role_may_only_read() {
+    let data = folder("builtin-reads");
+    let script = script(false);
+    *lock(&script.mode) = "auto".into();
+    let s = sessions(&script, &data);
+    let seat = Some(Seating { preset: loom_contract::BUILTIN.into(), role: "worker".into(), group: "tab".into() });
+    s.start("tab", "antigravity", Some(Path::new("/work")), vec![], seat).unwrap();
+    until("idle", || state(&s) == State::Idle).await;
+    assert_eq!(mode_of(&s, "tab"), Some(OptionValue::Choice("default".into())), "not the mode policy sets");
+    // The scripted agent knows a request by its text alone, which the first prompt's document precedes.
+    s.prompt("tab", Prompt { text: "hello".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with(&s, 1).await;
+    for (done, text) in [(2, "ask run"), (3, "ask")] {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+        idle_with(&s, done).await;
+        assert_eq!(script.log().iter().filter(|l| *l == "answer 7 reject").count(), done - 1, "{text}");
+    }
+    for (done, text) in [(4, "ask read"), (5, "ask told")] {
+        s.prompt("tab", Prompt { text: text.into(), files: vec![], origin: Origin::User }).unwrap();
+        until("the user is asked", || state(&s) == State::AwaitingPermission).await;
+        s.answer("tab", 7, Some("allow"));
+        idle_with(&s, done).await;
+    }
 }
 
 #[tokio::test]

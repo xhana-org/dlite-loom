@@ -9,7 +9,6 @@ loom_policy = { path = "../../core/policy" }
 loom_contract = { path = "../../core/contract", features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
-rust-embed = "8"
 # Sections and model preferences keep the order the user wrote them in.
 indexmap = { version = "2", features = ["serde"] }
 
