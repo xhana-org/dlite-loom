@@ -5,7 +5,7 @@
 /app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, icons; IPC 권한은 기동 시 `lib.rs`가 부여), build.rs가 `xhana`를 소스에서 빌드해 `app/binaries/xhana-<타깃 트리플>`로 넘김(`bundle.externalBin`)
 /app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, src/xhana.rs 에이전트용 `xhana` 명령 배선, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /app/xhana : 에이전트가 셸에서 실행하는 `xhana` CLI(계약 명령 표로 인자 해석 → 호스트 호출 1회 → 출력). Tauri 사이드카로 번들
-/core/contract : FileProbe 선언, ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 탭 자리 TabPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
+/core/contract : ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 탭 자리 TabPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
 /core/storage_io : 앱 데이터 레코드(Record)별 경로와 낙관적 잠금 리비전, 에이전트 계정 폴더(accounts/<agent>-<n>: 목록·추가·삭제)
 /modules/remote_access : 원격 접근 켬/끔, 페어링 코드·요청·승인, 기기 공개키 등록부와 챌린지 서명 인증·철회·마지막으로 들어온 길(remote.json), 주소 QR, Easy Connect 키·티켓·협상 수락
@@ -14,6 +14,7 @@
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
 /integrations/agent_quota : 각 에이전트 CLI가 이 PC에 둔 정보로 남은 구독 사용량 읽기(토큰은 읽기만)
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), 어댑터가 도는 곳의 표(src/runtime.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
+/modules/plugins : 플러그인 목록·화면·값 구독·수집기·승인 지문, bundled/ 앱에 든 플러그인
 /integrations/script_process : 플러그인 수집기 스크립트 실행, 하위 프로세스까지 종료
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)
 /integrations/web_host : 루프백 HTTP/WebSocket 호스트(src/server.rs: Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일, WebSocket·DataChannel 공통 세션)와 `client` 기능의 동기 1회 호출 클라이언트(src/client.rs, `xhana`용)
@@ -26,8 +27,8 @@
 /modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
-/integrations/loom_file : 외부 파일 여부 조회, 네이티브 파일 선택, `.loom` TOML 읽기·쓰기(`loom_toml.rs`), 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
-/modules/skill_bake : 룸 모델·검사·굽기·서빙 — src/model.rs `Loom`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/external.rs 드롭 분류와 경로 재사용, default.<언어>.loom 기본 파이프라인, src/tests.rs 검증
+/integrations/loom_file : `.loom` TOML 읽기·쓰기(`loom_toml.rs`), 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
+/modules/skill_bake : 룸 모델·검사·굽기·서빙 — src/model.rs `Loom`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/plugins.rs 플러그인 노드에 사용법 끼우기, builtin/ 앱에 컴파일되는 비공개 역할 문서(security-review.md), src/system.rs·system.loom 앱에 내장된 시스템 룸(제작 역할, 플러그인·`.loom` 작성 규격 스킬), default.<언어>.loom 기본 파이프라인, src/tests.rs 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
@@ -43,7 +44,7 @@
         /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts), 열린 뷰 목록과 배치(views.ts, viewList.ts, dockSizes.ts)
     /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, Divider.tsx, workspaceParts.css.ts)
         /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, ports.ts)
-        /inspector : 선택 노드 속성·통신·스크립트 편집(Inspector.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx, Scripts.tsx)
+        /inspector : 선택 노드 속성·통신 편집(Inspector.tsx, CommandDocs.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx)
         /document : 문서·코드·모델 노드 편집(Document.tsx, Code.tsx, RoleModels.tsx)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, words.ts). words.ts는 `{text, en}` 필드의 표시 글과, 글이 바뀌면 `en`을 지우는 `rewrite`
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)
@@ -64,9 +65,7 @@
 /docs : 프로젝트 문서들
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
     /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
-    /loom-editing.md : 스킬빌더 AI가 `.loom`(TOML)을 고칠 때의 규칙 — 섹션과 경로, 쌓기, 명령 목록·모델 선호, 연결, 블록, 좌표, text·en, 오류 코드
-    /plugin-guide.md : 플러그인 개발 안내서 — 보고형·수집기형 예제, data.jsonc 주석 규칙, 에이전트 요청문
-    /preview-plugins.md : 프리뷰 플러그인 규격 — 화면·데이터·수집기·실행 승인의 보장과 제한
+    /plugin-architecture.md : 플러그인 기능의 구조·종류 분기·승인·불변 조건 (앱 개발용, 플러그인에 관한 유일한 구조 문서)
     /todo.md : 할 일 목록
     /acp-rust-sdk-reference.md : ACP Rust SDK 참고
     /ui : 프론트엔드 메타 헌법서

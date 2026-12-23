@@ -1,11 +1,11 @@
 {
   "ports": 12,
   "kinds": {
-    "Entry": { "holds": ["Skill", "Docs", "Script"] },
-    "Role": { "stack": true, "holds": ["Skill", "Docs", "Script", "Command", "Model"] },
-    "Skill": { "stack": true, "holds": ["Docs", "Script"] },
+    "Entry": { "holds": ["Skill", "Docs", "Plugin"] },
+    "Role": { "stack": true, "holds": ["Skill", "Docs", "Plugin", "Command", "Model"] },
+    "Skill": { "stack": true, "holds": ["Docs", "Plugin"] },
     "Docs": {},
-    "Script": {},
+    "Plugin": {},
     "CommandDoc": {},
     "Command": { "stackOnly": true },
     "Model": { "stackOnly": true }

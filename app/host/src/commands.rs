@@ -490,15 +490,19 @@ macro_rules! plugin_host {
             root: &$core.data().plugins(),
             launcher: script_process::ScriptProcess,
             approved: |name: &str| $core.data().access(Record::PluginApprovals, loom_file::read_app_json::<Approvals>).map(|kept| kept.get(name).cloned()),
-            approve: |name: &str, approval: &loom_plugins::Approval| $core.data().access(Record::PluginApprovals, |path| {
-                loom_file::update_app_json(path, |kept: &mut Approvals| { kept.insert(name.into(), approval.clone()); })
-            }),
+            approve: |name: &str, approval: &loom_plugins::Approval| approve_plugin(&$core.data(), name, approval).inspect(|()| $core.looms.refresh()),
             changed: plugin_state($core),
         }
     };
 }
 /// What the user approved, by plugin.
-type Approvals = std::collections::BTreeMap<String, loom_plugins::Approval>;
+pub(crate) type Approvals = std::collections::BTreeMap<String, loom_plugins::Approval>;
+
+pub(crate) fn approve_plugin(data: &loom_storage_io::AppData, name: &str, approval: &loom_plugins::Approval) -> Result<(), &'static str> {
+    data.access(Record::PluginApprovals, |path| {
+        loom_file::update_app_json(path, |kept: &mut Approvals| { kept.insert(name.into(), approval.clone()); })
+    })
+}
 
 pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal<String>, name: &str, a: Value) -> Answer {
     if crate::xhana::is_command(name) {
@@ -532,8 +536,10 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         }
         "templates" => ok(skill_bake::templates()),
         "graph_rules" => ok(skill_bake::graph_rules()),
-        "default_preset" => done(core.looms.shipped()),
+        "default_preset" => done(core.looms.shipped().map(|loom| core.looms.fresh(loom))),
         "fixed_docs" => ok(core.looms.fixed_docs()),
+        "system_loom" => ok(core.looms.system()),
+        "loom_plugins" => ok(core.looms.plugins()),
         "bake" => {
             let a: Bake = args(a)?;
             done(core.looms.preview(&a.key, &a.loom, &a.path))
@@ -1055,11 +1061,65 @@ mod tests {
         // The text the app saves is the text it ships, character for character.
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
         assert_eq!(text, shipped);
-        assert!(text.starts_with("version = 10\n\n[entry]\n"));
+        assert!(text.starts_with("version = 11\n\n[entry]\n"));
         assert!(text.contains("\n[roles.orchestrator]\n") && text.contains("\n[roles.worker]\n"), "a role lives in its section by its id");
         // Seats can read it; it is written in Korean, so parts of it reach them untranslated.
-        let looms = skill_bake::ServedLooms::new(crate::loom_files(loom_storage_io::AppData(std::env::temp_dir().join("loom-shipped-test"))), |_, _| {});
-        assert!(looms.serve("default", &preset).is_ok());
+        let looms = |data: &std::path::Path| skill_bake::ServedLooms::new(crate::loom_files(loom_storage_io::AppData(data.to_path_buf())), |_, _| {});
+        assert!(looms(&std::env::temp_dir().join("loom-shipped-test")).serve("default", &preset).is_ok(), "with no plugin on the computer");
+        // With the plugins the app installs, its orchestrator reads the one stacked on it.
+        use loom_contract::SeatLoom;
+        let dir = tempfile::tempdir().unwrap();
+        let data = loom_storage_io::AppData(dir.path().to_path_buf());
+        loom_plugins::install(&data.plugins(), |name, approval| super::approve_plugin(&data, name, approval)).unwrap();
+        let looms = looms(dir.path());
+        looms.serve("default", &preset).unwrap();
+        let read = |id: &str| looms.read("default", "roles.orchestrator", "host-test-seat", id).unwrap();
+        assert!(read("roles.orchestrator").contains("`xhana read plugins.next-task`: "));
+        let text = read("plugins.next-task");
+        let folder = loom_storage_io::seat_values("host-test-seat");
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(text.contains("\"tasks\": []") && text.contains(&folder.join("next-task.jsonc").display().to_string()), "{text}");
+        println!("{text}");
+    }
+
+    #[test]
+    fn the_system_skills_say_what_the_app_takes() {
+        // The first example of a language in a skill, as a reader copies it.
+        let example = |guide: &'static str, lang: &str| guide.split_once(&format!("```{lang}\n")).unwrap().1.split_once("```").unwrap().0;
+        let (plugin, loom) = skill_bake::SYSTEM.split_once("[skills.system_plugin-authoring]").unwrap().1.split_once("[skills.system_loom-authoring]").unwrap();
+        let opened = loom_file::decode_project(example(loom, "toml"), skill_bake::VERSION, skill_bake::Loom::open).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let looms = skill_bake::ServedLooms::new(crate::loom_files(loom_storage_io::AppData(dir.path().to_path_buf())), |_, _| {});
+        assert!(looms.serve("guide", &opened).is_ok());
+        for verb in loom_contract::XHANA {
+            assert!(loom.contains(&format!("| `xhana {}", verb.word)), "{} is not told", verb.word);
+            for arg in verb.args {
+                use loom_contract::ArgForm::{Count, Flag, Group, List, Many};
+                if let Flag(flag) | Many(flag) | Count(flag) | List(flag) | Group(flag, _) = arg.form {
+                    assert!(loom.contains(&format!("{flag} ")), "{} {flag} is not told", verb.word);
+                }
+            }
+        }
+        assert!(loom_file::decode_project(example(plugin, "toml"), skill_bake::GUIDE_VERSION, skill_bake::Guide::open).is_ok());
+        for (lang, file) in [
+            ("toml", include_str!("../../../modules/plugins/bundled/next-task/plugin.loom")),
+            ("jsonc", include_str!("../../../modules/plugins/bundled/next-task/data.jsonc")),
+            ("html", include_str!("../../../modules/plugins/bundled/next-task/index.html")),
+        ] {
+            assert_eq!(example(plugin, lang), file, "the example is the plugin the app comes with");
+        }
+        // The app's own bakes and is read, whatever loom the workspace has.
+        use loom_contract::SeatLoom;
+        let read = |id: &str| looms.read("guide", "roles.system_builder", "tab", id).unwrap();
+        for skill in ["skills.system_plugin-authoring", "skills.system_loom-authoring"] {
+            assert!(read("roles.system_builder").contains(&format!("- `xhana read {skill}`: ")));
+            assert!(read(skill).len() > 5000);
+        }
+        // The loom the app ships is joined by its orchestrator, though its own file says nothing of it.
+        assert!(!skill_bake::default_preset("ko").contains("system_"));
+        assert!(looms.read("new", "roles.orchestrator", "tab", "roles.orchestrator").unwrap().contains("- roles.system_builder · "));
+        assert!(!looms.read("new", "roles.worker", "tab", "roles.worker").unwrap().contains("system_builder"));
+        assert!(read("commands.system_talk").contains("xhana respond"));
     }
 
     #[test]
@@ -1098,8 +1158,8 @@ mod tests {
         // A view-only device may still see itself and unpair itself.
         assert_eq!(crate::access("remote_leave"), Some(Access::Device(Scope::View)));
         // Native features never go over the network.
-        for native in ["import_project", "export_project", "run_script", "pick_script",
-            "import_documents", "inspect_files", "workspace_pick_folder", "save_window"] {
+        for native in ["import_project", "export_project",
+            "import_documents", "workspace_pick_folder", "save_window"] {
             assert_eq!(crate::access(native), None, "{native}");
         }
     }

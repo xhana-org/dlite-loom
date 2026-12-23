@@ -74,7 +74,7 @@ export const sessionNotices = {
   },
 
   pluginFailed(reason: unknown): NoticeInput {
-    return { slot: "global", id: "plugin", tone: "error", summary: resolveCode(reason, "플러그인의 수집기를 켜거나 끄지 못했습니다.") };
+    return { slot: "global", id: "plugin", tone: "error", summary: resolveCode(reason, "플러그인의 스크립트를 켜거나 끄지 못했습니다.") };
   },
 
   pluginReviewFailed(reason: unknown): NoticeInput {

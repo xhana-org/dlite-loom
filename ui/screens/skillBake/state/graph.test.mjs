@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addNode, at, canConnect, cardItems, canDock, choose, children, deletable, detach, dock, idOf, isNodeId, places, removeSelected, renameId, rewire, roots } from "./graph.ts";
+import { addNode, at, canConnect, cardItems, canDock, choose, children, deletable, detach, dock, idOf, isNodeId, places, removeSelected, renameId, rewire, roots, idProblem, showSystem, withoutSystem } from "./graph.ts";
 import { transition } from "./session.ts";
 import { readFileSync as read } from "node:fs";
 import { createMemo, createRoot, deep, flush } from "solid-js";
@@ -35,7 +35,7 @@ const { useTemplates, defaultBlocksFor } = await import("./blockTemplates.ts");
 useTemplates(blockTemplates);
 flush();
 
-const empty = () => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {}, scripts: {} });
+const empty = () => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {}, plugins: {} });
 /** A small pipeline in the shape the shipped one has: the entry, two roles, skills, a command list and model preferences. */
 const routing = () => ({
   ...empty(),
@@ -269,18 +269,23 @@ test("each command list reads the command documents it picks", () => {
   });
 });
 
-test("a dropped file is a script node of its own, stacked where it was dropped", () => {
+test("a plugin node is its folder's name, held once and stacked wherever it is added", () => {
   createRoot((dispose) => {
     work.load(routing(), "roles.worker");
-    work.addScripts([{ path: "/tools/build.sh", exists: true, reference: false, reuse: null }, { path: "/x", exists: false, reference: false, reuse: null }], "roles.worker");
+    work.add("Plugin", "next-task");
     flush();
-    const loom = work.capture();
-    assert.deepEqual(loom.scripts.build.blocks.at(-1), { path: "/tools/build.sh" });
-    assert.ok(loom.roles.worker.stack.includes("scripts.build") && !loom.scripts.build.position);
-    work.addScripts([{ path: "/tools/build.sh", exists: true, reference: false, reuse: "scripts.build" }], "roles.lead");
+    assert.deepEqual(work.capture().plugins, { "next-task": {} }, "the loom keeps none of its words");
+    assert.ok(work.capture().roles.worker.stack.includes("plugins.next-task"));
+    work.pick("roles.lead");
+    work.add("Plugin", "next-task");
     flush();
-    assert.deepEqual(Object.keys(work.capture().scripts), ["build"], "a file already pointed at is the same node");
-    assert.ok(work.capture().roles.lead.stack.includes("scripts.build"));
+    assert.deepEqual(Object.keys(work.capture().plugins), ["next-task"]);
+    assert.ok(work.capture().roles.lead.stack.includes("plugins.next-task"));
+    assert.ok(work.idProblem("plugins.next-task", "other"), "its folder names it");
+    work.describe("a");
+    work.setting("plugins.next-task", "thinking", "English");
+    flush();
+    assert.deepEqual(work.capture().plugins, { "next-task": {} });
     dispose();
   });
 });
@@ -417,4 +422,25 @@ test("copying a command list in the store gives the other role a list of its own
     assert.deepEqual(loom.roles.lead.commands, ["open"], "a copy leaves the first role its list");
     dispose();
   });
+});
+
+test("system nodes are drawn beside the loom's, never edited and never saved", () => {
+  const system = { entry: {}, roles: { system_b: { stack: ["commands", "skills.system_g"], commands: ["system_t"] } }, skills: { system_g: {} }, commands: { system_t: {} }, edges: [{ from: "entry", to: "roles.system_b" }] };
+  const s = state();
+  const before = structuredClone(s.loom);
+  showSystem(s.loom, system);
+  const builder = "roles.system_b", guide = "skills.system_g";
+  assert.ok(roots(s.loom).includes(builder) && !roots(s.loom).includes(guide));
+  assert.deepEqual(withoutSystem(s.loom), before);
+  assert.equal(canConnect(rules, s.loom, "roles.lead", guide), false);
+  assert.equal(canDock(rules, s.loom, "Skill", builder), false);
+  assert.ok(idProblem(s.loom, builder, "mine"));
+  for (const copy of [false, true]) assert.equal(dock(s, guide, builder, "roles.lead", copy, { x: 0, y: 0 }), undefined);
+  removeSelected({ ...s, session: { ...s.session, document: builder, selected: [builder, guide] } });
+  assert.ok(s.loom.roles.system_b && s.loom.skills.system_g);
+  assert.deepEqual(withoutSystem(s.loom), before);
+  // An edge from a role of the user's is the user's: it is saved.
+  s.loom.edges.push({ from: "roles.lead", to: builder });
+  const saved = structuredClone(withoutSystem(s.loom));
+  assert.deepEqual(saved, { ...before, edges: [...before.edges, { from: "roles.lead", to: builder }] });
 });

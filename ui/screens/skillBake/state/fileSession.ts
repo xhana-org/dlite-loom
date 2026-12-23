@@ -9,7 +9,7 @@ import { work as w } from "./workspaceStore";
 // The preset is saved when an edit is committed: a text field losing focus, or any other change
 // (graph actions, pickers) at once. Saves run one after another; each saves only if still behind.
 
-/** What went wrong: a code, where it is (a schema error names its node, script or edge), and whether the preset was left unsaved. */
+/** What went wrong: a code, where it is (a schema error names its node or edge), and whether the preset was left unsaved. */
 export type Problem = { code: string; at?: string; unsaved?: boolean };
 
 const [saving, setSaving] = createSignal(false);

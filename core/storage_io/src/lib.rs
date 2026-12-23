@@ -61,6 +61,11 @@ impl AppData {
         self.0.join("sources").join("presets").join(format!("{}.loom", Self::safe_name(key)))
     }
 
+    /// Beside preset `key`: which of its roles the user joined to the app's own.
+    pub fn preset_joined(&self, key: &str) -> PathBuf {
+        self.0.join("sources").join("presets").join(format!("{}.system.json", Self::safe_name(key)))
+    }
+
     /// Beside preset `key`: each English of it with the texts it was translated from.
     pub fn preset_english(&self, key: &str) -> PathBuf {
         self.0.join("sources").join("presets").join(format!("{}.english.json", Self::safe_name(key)))
@@ -158,6 +163,12 @@ pub fn default_message_directory() -> PathBuf {
         .filter(|path| path.is_absolute())
         .unwrap_or_else(std::env::temp_dir)
         .join("xhana.dliteloom")
+}
+
+/// The folder a sidebar tab's agent writes its plugins' values in, one file for each. Beside the
+/// messages, not in the app's data: an agent's sandbox may write there.
+pub fn seat_values(tab: &str) -> PathBuf {
+    default_message_directory().join("plugins").join(AppData::safe_name(tab))
 }
 
 /// A record's version and its I/O share the same lock. A fresh host epoch

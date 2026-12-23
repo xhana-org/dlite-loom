@@ -31,13 +31,13 @@ export function ViewIcon(props: { view: PreviewView }) {
   </Switch>;
 }
 
-/** The plugin a view shows, when it has a collector to run or comments to approve. */
+/** The plugin a view shows, when it has a collector to run or words for agents to approve. */
 export const collecting = (view: PreviewView) => {
   const state = view.kind === "plugin" && view.name ? collectorOf(view.name) : undefined;
   return view.kind === "plugin" && state && state.kind !== "static" ? view.name : null;
 };
 
-/** The plugin's collector in place of the view's icon: runs it, or stops it. With only data comments
+/** The plugin's collector in place of the view's icon: runs it, or stops it. With only words for agents
  * to approve, it asks about them. */
 export function CollectorButton(props: { name: string }) {
   const running = () => collectorOf(props.name)?.kind === "running";
@@ -45,7 +45,7 @@ export function CollectorButton(props: { name: string }) {
     const state = collectorOf(props.name);
     return state?.kind === "review" && !state.runs;
   };
-  const label = () => running() ? "수집기 정지" : asks() ? "주석 확인" : "수집기 실행";
+  const label = () => running() ? "스크립트 정지" : asks() ? "사용법 확인" : "스크립트 실행";
   return <button type="button" class={css.collector} data-collector aria-label={`${props.name} ${label()}`} data-tip={label()}
     data-running={running() ? "" : undefined} onClick={() => toggleCollector(props.name)}>
     <Show when={running()} fallback={asks() ? <ShieldQuestionMark aria-hidden="true" /> : <Play aria-hidden="true" />}><Square aria-hidden="true" /></Show>

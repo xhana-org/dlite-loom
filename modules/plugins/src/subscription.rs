@@ -1,6 +1,7 @@
 //! The data files connections follow: one watcher for each file, shared by every connection on it.
-use super::{Result, Snapshot, data, lock, metadata, package, valid};
-use loom_contract::{FileWatch, WatchScope};
+use super::package::{DATA, seated};
+use super::{Result, Snapshot, data, lock, metadata, package, read, snapshot};
+use loom_contract::{FileWatch, WatchScope, is_node_id};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -16,6 +17,16 @@ const MAX_WATCHES: usize = 32;
 pub struct Source {
     name: String,
     file: String,
+    /// The session whose values are shown, where each writes its own.
+    session: Option<String>,
+}
+
+impl Source {
+    /// The folder and file of the session's own values, when the package in `dir` has sessions write them.
+    fn own(&self, dir: &Path) -> Option<(PathBuf, String)> {
+        let session = self.session.as_ref().filter(|_| self.file == DATA && seated(dir))?;
+        Some((loom_storage_io::seat_values(session), format!("{}.jsonc", self.name)))
+    }
 }
 
 #[derive(Deserialize)]
@@ -56,6 +67,13 @@ impl<G> Followed<G> {
         let Read { source, revision } = request;
         // Rearm before opening the file so a concurrent replacement triggers another read.
         lock(&self.0).get_mut(&source).ok_or("PLUGIN_INACTIVE")?.armed = true;
+        // Until the session writes its own, the form is what there is to show.
+        if let Some((folder, file)) = source.own(&package(root, &source.name)?) {
+            match read(&folder, &file, 256 * 1024) {
+                Err("PLUGIN_MISSING") => {}
+                text => return snapshot(text?, revision),
+            }
+        }
         data(root, &source.name, &source.file, revision)
     }
 
@@ -71,7 +89,7 @@ impl<G> Watches<G> {
         &self, followed: &Followed<G>, root: &Path, source: Source,
         watcher: impl FileWatch<Path, Guard = G>, changed: impl Fn(&Source) + Send + 'static,
     ) -> Result<()> {
-        if !source.file.strip_suffix(".jsonc").is_some_and(valid) { return Err("PLUGIN_NAME"); }
+        if !source.file.strip_suffix(".jsonc").is_some_and(is_node_id) { return Err("PLUGIN_NAME"); }
         let dir = package(root, &source.name)?;
         if !metadata(&dir.join("index.html"))?.is_file() { return Err("PLUGIN_MISSING"); }
         let watch = self.watch(&dir, &source, watcher, changed)?;
@@ -87,10 +105,13 @@ impl<G> Watches<G> {
         all.retain(|_, weak| weak.strong_count() > 0);
         if let Some(watch) = all.get(source).and_then(Weak::upgrade) { return Ok(watch); }
         if all.len() >= MAX_WATCHES { return Err("PLUGIN_LIMIT"); }
-        let target = PathBuf::from(&source.file);
+        let own = source.own(dir);
+        // Its folder must be there to be watched.
+        if let Some((folder, _)) = &own { std::fs::create_dir_all(folder).map_err(|_| "PLUGIN_WATCH")?; }
+        let (dir, target) = own.map_or_else(|| (dir.to_path_buf(), PathBuf::from(&source.file)), |(folder, file)| (folder, file.into()));
         let (tx, rx) = mpsc::sync_channel(1);
         // Watch the parent so atomic rename, deletion and recreation all work.
-        let guard = watcher.watch(dir, WatchScope::Directory, move |path| {
+        let guard = watcher.watch(&dir, WatchScope::Directory, move |path| {
             if path.is_none_or(|p| p == target) {
                 let _ = tx.try_send(());
             }
@@ -130,7 +151,7 @@ mod tests {
         }
     }
 
-    fn source(name: &str) -> Source { Source { name: name.into(), file: "data.jsonc".into() } }
+    fn source(name: &str) -> Source { Source { name: name.into(), file: "data.jsonc".into(), session: None } }
 
     #[test]
     fn follows_several_files_each_on_its_own() {
@@ -172,6 +193,33 @@ mod tests {
         drop(a);
         assert_eq!(alive(), 0);
 
-        assert_eq!(all.follow(&Followed::default(), root, Source { name: "cpu".into(), file: "../x.jsonc".into() }, fake.clone(), |_| {}), Err("PLUGIN_NAME"));
+        assert_eq!(all.follow(&Followed::default(), root, Source { name: "cpu".into(), file: "../x.jsonc".into(), session: None }, fake.clone(), |_| {}), Err("PLUGIN_NAME"));
+    }
+
+    #[test]
+    fn a_session_shows_its_own_values_once_it_wrote_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for name in ["next", "cpu"] {
+            fs::create_dir(root.join(name)).unwrap();
+            for (file, text) in [("index.html", "<p>"), ("data.jsonc", "form"), ("plugin.loom", "")] { fs::write(root.join(name).join(file), text).unwrap(); }
+        }
+        fs::write(root.join("cpu/collect.py"), "").unwrap();
+        let (all, by) = (Watches::default(), Followed::default());
+        let read = |name: &str, session: &str| {
+            let of = Source { session: Some(session.into()), ..source(name) };
+            all.follow(&by, root, of.clone(), Fake::default(), |_| {}).unwrap();
+            by.read(root, Read { source: of, revision: None }).unwrap().unwrap().text
+        };
+        let [a, b] = ["plugins-test-a", "plugins-test-b"];
+        let folder = loom_storage_io::seat_values(a);
+        assert_eq!(read("next", a), "form");
+        // Some shells put a mark at the head of a UTF-8 file.
+        fs::write(folder.join("next.jsonc"), "\u{feff}mine").unwrap();
+        fs::write(folder.join("cpu.jsonc"), "not read").unwrap();
+        assert_eq!(read("next", a), "mine");
+        assert_eq!(read("next", b), "form", "another session's stay its own");
+        assert_eq!(read("cpu", a), "form", "a collector's values are one for all");
+        for tab in [a, b] { fs::remove_dir_all(loom_storage_io::seat_values(tab)).unwrap(); }
     }
 }

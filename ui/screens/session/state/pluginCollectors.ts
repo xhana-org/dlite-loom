@@ -20,6 +20,7 @@ import { createHolds } from "./hostHolds";
 // One record for every session tab.
 
 const DIALOG = "plugin";
+const SCRIPT_PROBLEMS = ["PLUGIN_RUN", "PLUGIN_FILE", "PLUGIN_CODE_LARGE"];
 const [states, setStates] = createSignal<Readonly<Record<string, CollectorState>>>({});
 /** How a plugin's collector stands; undefined until the host answered. */
 export const collectorOf = (name: string): CollectorState | undefined => states()[name];
@@ -45,8 +46,8 @@ const holds = createHolds({
     if (state.kind === "review") ask(name, state);
   },
   failed(name, problem) {
-    // The view itself says what is wrong with a package it cannot read.
-    if (problem !== "PLUGIN_RUN") return;
+    // The view itself says what else is wrong with the package; only this hold hears of its scripts.
+    if (!SCRIPT_PROBLEMS.includes(String(problem))) return;
     postNotice(sessionNotices.pluginFailed(problem));
     keep(name, { kind: "stopped", code: null });
   },

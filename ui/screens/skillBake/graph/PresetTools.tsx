@@ -4,7 +4,9 @@ import { can } from "../../../services/host";
 import { native } from "../../../services/native";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildPresetMenu } from "../../../shared/interactions/menus";
+import { systemShown } from "../../../shared/state/systemNodes";
 import { fileSession, type Problem } from "../state/fileSession";
+import { work } from "../state/workspaceStore";
 import * as css from "./PresetTools.css";
 
 function message(code: string) {
@@ -37,7 +39,9 @@ function menu(anchor: HTMLElement) {
   openMenu(box.left, box.bottom, buildPresetMenu({
     canManage: can("manage"),
     native,
+    system: systemShown(),
     handlers: {
+      showSystem: on => void work.showSystem(on).catch(e => fileSession.fail(e)),
       newPipeline: () => void fileSession.newPipeline(),
       importLoom: () => void fileSession.importLoom(),
       exportLoom: () => void fileSession.exportLoom(),

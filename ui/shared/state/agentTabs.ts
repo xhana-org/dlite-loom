@@ -2,6 +2,7 @@ import { createContext, createEffect, createMemo, createSignal, onSettled, useCo
 import { agentActivities, agentIdentities, chatRoles, onAgentChanged, onAgentIdentityChanged, type Activity, type ChatRole, type SessionIdentity } from "../../services/agents";
 import { watchRecord, watchStatus } from "../../services/host";
 import { agentLabel, STANDALONE } from "./agentLabels";
+import { isSystemNode, systemShown } from "./systemNodes";
 
 export const AgentTabs = createContext<ReturnType<typeof createAgentTabs>>();
 export const useAgentTabs = () => useContext(AgentTabs);
@@ -96,11 +97,11 @@ export function createAgentTabs(preset: () => string, activity: (tab: string, no
     };
   });
 
-  const roles = () => catalog().get(preset()) ?? [];
+  /** The roles a new session can take; the system one only while this device shows them. */
+  const roles = () => (catalog().get(preset()) ?? []).filter(row => systemShown() || !isSystemNode(row.key));
   function role(id: string) {
     const key = drafts().get(id)?.role ?? STANDALONE;
-    const rows = catalog().get(preset());
-    return rows && !rows.some(row => row.key === key) ? STANDALONE : key;
+    return catalog().has(preset()) && !roles().some(row => row.key === key) ? STANDALONE : key;
   }
   function label(id: string, { showEmoji = true } = {}) {
     const identity = identities().get(id);

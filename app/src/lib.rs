@@ -96,26 +96,16 @@ fn save_size(app: &tauri::AppHandle, window: &tauri::Window) {
 }
 
 #[tauri::command]
-async fn import_project() -> Result<Option<skill_bake::Loom>, &'static str> {
-    loom_file::import_project(skill_bake::VERSION, skill_bake::Loom::open)
+async fn import_project(host: tauri::State<'_, Host>) -> Result<Option<skill_bake::Loom>, &'static str> {
+    Ok(loom_file::import_project(skill_bake::VERSION, skill_bake::Loom::open)?.map(|loom| host.running.fresh_loom(loom)))
 }
 
 #[tauri::command]
 async fn export_project(data: skill_bake::Loom) -> Result<Option<std::path::PathBuf>, &'static str> {
+    // Which roles are joined to the app's own stays on this computer.
+    let (data, _) = data.split();
     data.check()?;
     loom_file::export_project(&data, skill_bake::VERSION)
-}
-
-#[tauri::command]
-async fn pick_script() -> Result<Option<std::path::PathBuf>, &'static str> {
-    tauri::async_runtime::spawn_blocking(loom_file::pick_script).await.map_err(|_| "PICK")
-}
-
-#[tauri::command]
-async fn run_script(path: std::path::PathBuf, args: Vec<String>) -> Result<Option<i32>, &'static str> {
-    tauri::async_runtime::spawn_blocking(move || skill_bake::run_local(path, args, loom_file::confirm_and_run))
-        .await
-        .map_err(|_| "SCRIPT_RUN")?
 }
 
 /// Markdown/YAML among dropped paths, read for import. The screen calls this only for drops
@@ -123,11 +113,6 @@ async fn run_script(path: std::path::PathBuf, args: Vec<String>) -> Result<Optio
 #[tauri::command]
 async fn import_documents(paths: Vec<std::path::PathBuf>) -> Result<Vec<(String, String)>, &'static str> {
     tauri::async_runtime::spawn_blocking(move || loom_file::dropped_documents(paths)).await.map_err(|_| "READ")?
-}
-
-#[tauri::command]
-async fn inspect_files(paths: Vec<std::path::PathBuf>, registered: Vec<(String, std::path::PathBuf)>) -> Vec<skill_bake::External> {
-    skill_bake::inspect_files(paths, registered, loom_file::NativeFiles)
 }
 
 /// Dropped paths typed the way the local shell reads them; the screen decides where they go.

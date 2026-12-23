@@ -1,11 +1,12 @@
 import type { Doc, Edge, Entry, GraphRules, Kind, Loom, Loose, Position, Role, Words } from "../../../services/bake";
 import { transition, type Places, type Point, type Session } from "./session.ts";
 import { defaultBlocksFor } from "./blockTemplates.ts";
+import { isSystemNode } from "../../../shared/state/systemNodes.ts";
 
 export type State = { loom: Loom; session: Session; rules?: GraphRules };
 
 /** Each section of the loom and the kind of the nodes it holds: a node's path is `<section>.<id>`. */
-export const SECTIONS = { roles: "Role", skills: "Skill", commands: "CommandDoc", docs: "Docs", scripts: "Script" } as const;
+export const SECTIONS = { roles: "Role", skills: "Skill", commands: "CommandDoc", docs: "Docs", plugins: "Plugin" } as const;
 export type Section = keyof typeof SECTIONS;
 type DocSection = Exclude<Section, "roles">;
 /** The words a role's stack names its own command list and model preferences by. */
@@ -19,7 +20,7 @@ export const sectionOf = (kind: Kind) => (Object.keys(SECTIONS) as Section[]).fi
 export type At =
   | { kind: "Entry"; node: Entry }
   | { kind: "Role"; node: Role; id: string }
-  | { kind: "Skill" | "Docs" | "Script" | "CommandDoc"; node: Doc; id: string }
+  | { kind: "Skill" | "Docs" | "Plugin" | "CommandDoc"; node: Doc; id: string }
   | { kind: "Command"; list: string[]; holder: Role | Loose }
   | { kind: "Model"; list: Record<string, Words>; holder: Role | Loose };
 
@@ -43,7 +44,7 @@ export function at(loom: Loom, path: string): At | undefined {
   const kind = (SECTIONS as Record<string, Kind>)[head ?? ""];
   const docs = kind && (loom[head as DocSection] as Record<string, Doc>);
   if (!docs || own !== undefined || !Object.hasOwn(docs, id)) return undefined;
-  return { kind: kind as "Skill" | "Docs" | "Script" | "CommandDoc", node: docs[id]!, id };
+  return { kind: kind as "Skill" | "Docs" | "Plugin" | "CommandDoc", node: docs[id]!, id };
 }
 
 export const kindAt = (loom: Loom, path: string) => at(loom, path)?.kind;
@@ -70,7 +71,7 @@ const stacked = (loom: Loom) =>
 /** The cards that stand on their own: the entry, the roles, documents no stack holds, and the loose lists. */
 export function roots(loom: Loom): string[] {
   const held = stacked(loom);
-  const free = (["skills", "docs", "scripts"] as const).flatMap((s) => Object.keys(loom[s]).map((id) => `${s}.${id}`)).filter((p) => !held.has(p));
+  const free = (["skills", "docs", "plugins"] as const).flatMap((s) => Object.keys(loom[s]).map((id) => `${s}.${id}`)).filter((p) => !held.has(p));
   return ["entry", ...Object.keys(loom.roles).map((id) => `roles.${id}`), ...free, ...(loom.island ?? []).map((_, i) => `island.${i}`)];
 }
 
@@ -130,6 +131,8 @@ export function idProblem(loom: Loom, path: string, text: string) {
   const [section, id] = path.split(".") as [Section, string];
   const next = toNodeId(text);
   if (next === id || !(section in SECTIONS)) return undefined;
+  if (isSystemNode(path)) return "시스템 노드의 이름은 바꿀 수 없습니다.";
+  if (section === "plugins") return "플러그인 노드의 이름은 폴더 이름입니다.";
   if (!isNodeId(next)) return "이름은 영문 소문자로 시작하고 소문자·숫자·-만 씁니다.";
   if (Object.hasOwn(loom[section], next)) return `${next}은(는) 이미 쓰는 이름입니다.`;
   return undefined;
@@ -176,6 +179,24 @@ export function newDoc(loom: Loom) {
   return id;
 }
 
+/** Shows the nodes of `system`, the app's own loom, beside the user's. They are drawn like any other and never edited
+ * or saved; only an edge joining one to a role of the user's is the user's. Its entry stays out: the user's is not the
+ * one its roles come in by. */
+export function showSystem(loom: Loom, system: Loom) {
+  for (const [id, role] of Object.entries(system.roles)) {
+    loom.roles[id] = { ...role, position: role.position ? [...role.position] : freePlace(loom) };
+    for (const [section, item] of (role.stack ?? []).map((p) => p.split("."))) if (section === "skills" && item && system.skills[item]) loom.skills[item] = { ...system.skills[item] };
+    for (const doc of role.commands ?? []) if (system.commands[doc]) loom.commands[doc] = { ...system.commands[doc] };
+  }
+}
+
+/** `loom` with none of their nodes. The edges to them stay: the host keeps those beside the loom. */
+export function withoutSystem(loom: Loom): Loom {
+  const own = <T>(section: Section, nodes: Record<string, T>) =>
+    Object.fromEntries(Object.entries(nodes).filter(([id]) => !isSystemNode(`${section}.${id}`)));
+  return { ...loom, roles: own("roles", loom.roles), skills: own("skills", loom.skills), commands: own("commands", loom.commands) };
+}
+
 /** Where a new card goes: the first free place in rows from the top left. */
 function freePlace(loom: Loom): Position {
   let x = 28, y = 20;
@@ -188,8 +209,9 @@ function freePlace(loom: Loom): Position {
 }
 
 /** Adds a node of `kind`: a document named by its kind (`skill`, then `skill-2`) until the user renames it, a command list
- * reading every command document, or model preferences. On the one selected role that takes it, it stacks there. */
-export function addNode(s: State, kind: Kind) {
+ * reading every command document, or model preferences. A plugin is named `name`, its folder, and one the loom holds is
+ * taken as it is. On the one selected role that takes it, it stacks there. */
+export function addNode(s: State, kind: Kind, name?: string) {
   const { loom, session } = s;
   const position = freePlace(loom);
   const role = session.selected.length === 1 ? session.document : "";
@@ -208,8 +230,9 @@ export function addNode(s: State, kind: Kind) {
   } else {
     const section = sectionOf(kind);
     if (!section || kind === "Entry" || kind === "CommandDoc") return;
-    const id = freeId(loom, section, kind.toLowerCase());
-    (loom[section] as Record<string, Role | Doc>)[id] = { position, blocks: defaultBlocksFor(kind) };
+    const nodes = loom[section] as Record<string, Role | Doc>;
+    const id = name ?? freeId(loom, section, kind.toLowerCase());
+    if (!Object.hasOwn(nodes, id)) nodes[id] = kind === "Plugin" ? { position } : { position, blocks: defaultBlocksFor(kind) };
     path = `${section}.${id}`;
     if (role && canDock(s.rules, loom, kind, role)) dock(s, path, undefined, role, false, { x: position[0], y: position[1] });
   }
@@ -245,7 +268,7 @@ export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
 /** Whether a node of `kind` may stack on `host`. `moving` is the node itself when it is already placed. */
 export function canDock(rules: GraphRules | undefined, loom: Loom, kind: Kind, host: string, moving?: string) {
   const h = at(loom, host);
-  if (!h || !rules?.kinds[h.kind]?.stack || !rules.kinds[h.kind]?.holds?.includes(kind)) return false;
+  if (!h || isSystemNode(host) || !rules?.kinds[h.kind]?.stack || !rules.kinds[h.kind]?.holds?.includes(kind)) return false;
   // A role holds one command list and one set of model preferences, its own.
   const own = (word: string, held: unknown) => !held || moving === `${host}.${word}`;
   if (h.kind === "Role" && kind === "Command") return own(COMMANDS, h.node.commands);
@@ -258,6 +281,9 @@ export function canConnect(rules: GraphRules | undefined, loom: Loom, from: stri
   const a = kindAt(loom, from), b = kindAt(loom, to);
   const meaning = a && b && link(rules, a, b);
   if (!meaning || from === to) return false;
+  // A system role only talks, with a role of the user's.
+  const system = [from, to].filter(isSystemNode).length;
+  if (system === 2 || (system && meaning !== "talk")) return false;
   return !(loom.edges ?? []).some((e) => !(except && e.from === except.from && e.to === except.to) &&
     ((e.from === from && e.to === to) || (meaning === "talk" && e.from === to && e.to === from)));
 }
@@ -275,8 +301,8 @@ export function choose(s: State, id: string) {
   transition(s.session, { type: "edge", id: edgeKey(edge), source: edge.from });
 }
 
-/** The entry is the pipeline's one starting point, so it is never deleted. */
-export const deletable = (path: string) => path !== "entry";
+/** The entry is the pipeline's one starting point and the system nodes are the app's, so they are never deleted. */
+export const deletable = (path: string) => path !== "entry" && !isSystemNode(path);
 
 /** Takes a role's own list off it, or a loose one off the island, leaving no word for it in the stack. */
 function dropList(loom: Loom, path: string) {
@@ -329,7 +355,7 @@ export function removeDoc(loom: Loom, id: string) {
 export function dock(s: State, path: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {
   const { loom, rules } = s;
   const found = at(loom, path);
-  if (!found || !stackable(rules, found.kind)) return undefined;
+  if (!found || !stackable(rules, found.kind) || isSystemNode(path)) return undefined;
   const position: Position = [Math.round(point.x), Math.round(point.y)];
   if (found.kind === "Command" || found.kind === "Model") {
     if (to && !canDock(rules, loom, found.kind, to, copy ? undefined : path)) return undefined;

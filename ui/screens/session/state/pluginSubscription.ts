@@ -24,11 +24,10 @@ type Reading = {
 const readings = new Map<string, Reading>();
 let listening = false;
 
-// A plugin's name has no slash, so the first one ends it.
-const keyOf = ({ name, file }: PluginSource) => name + "/" + file;
+const keyOf = ({ name, file, session }: PluginSource) => JSON.stringify([name, file, session]);
 function sourceOf(key: string): PluginSource {
-  const end = key.indexOf("/");
-  return { name: key.slice(0, end), file: key.slice(end + 1) };
+  const [name, file, session] = JSON.parse(key);
+  return { name, file, session };
 }
 
 const follows = createHolds({

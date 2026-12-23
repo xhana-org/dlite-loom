@@ -8,11 +8,11 @@ import * as css from "./PluginView.css";
 const errors: Record<string, string> = {
   PLUGIN_WATCH: "데이터 파일을 감시할 수 없어요. 새로 고침해 주세요.",
   PLUGIN_LIMIT: "동시에 감시할 수 있는 파일 수를 초과했습니다.",
-  PLUGIN_NAME: "플러그인 이름에는 글자, 숫자, 공백, - 또는 _를 사용할 수 있어요.",
+  PLUGIN_NAME: "플러그인 이름은 영어 소문자로 시작하고 소문자, 숫자, -만 쓸 수 있어요.",
   PLUGIN_LINK: "바로가기나 연결된 경로는 열 수 없어요.",
   PLUGIN_MISSING: "설치 폴더와 index.html 파일을 확인하세요.",
   PLUGIN_READ: "플러그인 파일을 읽을 수 없어요.",
-  PLUGIN_LARGE: "파일 크기 제한을 넘었어요. HTML은 1 MiB, JSONC는 256 KiB까지 지원합니다.",
+  PLUGIN_LARGE: "파일 크기 제한을 넘었어요. HTML은 2 MiB, JSONC는 256 KiB까지 지원합니다.",
   PLUGIN_FORMAT: "UTF-8 파일로 저장하세요.",
   PLUGIN_SYNTAX: "데이터 파일의 JSONC 문법이 잘못되어 갱신하지 못했습니다.",
   DENIED: "플러그인을 열려면 관리 권한이 필요합니다.",
@@ -22,15 +22,15 @@ const errors: Record<string, string> = {
 /** Why the data stands still, when the collector does not run. */
 function idle(name: string): string {
   const state = collectorOf(name);
-  if (state?.kind === "review" && !state.runs) return "데이터 파일에 승인하지 않은 주석이 있습니다. 탭의 버튼을 눌러 확인하세요.";
+  if (state?.kind === "review" && !state.runs) return "승인하지 않은 사용법이나 데이터 주석이 있습니다. 탭의 버튼을 눌러 확인하세요.";
   if (state?.kind === "review") return "실행을 승인하지 않아 데이터가 갱신되지 않습니다. 탭의 실행 버튼을 누르세요.";
   if (state?.kind !== "stopped") return "";
-  return state.code ? `수집기가 오류로 종료되었습니다(코드 ${state.code}). 탭의 실행 버튼으로 다시 켤 수 있습니다.`
-    : "수집기가 꺼져 있습니다. 탭의 실행 버튼으로 켤 수 있습니다.";
+  return state.code ? `스크립트가 오류로 종료되었습니다(코드 ${state.code}). 탭의 실행 버튼으로 다시 켤 수 있습니다.`
+    : "스크립트가 꺼져 있습니다. 탭의 실행 버튼으로 켤 수 있습니다.";
 }
 const problem = (e: unknown) => errors[String(e)] ?? "플러그인을 열 수 없어요.";
 
-export function PluginView(props: { name: string; active: boolean; onOpen: (name: string) => void }) {
+export function PluginView(props: { name: string; session: string | null; active: boolean; onOpen: (name: string) => void }) {
   const [catalog, setCatalog] = createSignal<PluginCatalog | null>(null);
   const [html, setHtml] = createSignal<string | null>(null);
   const [error, setError] = createSignal("");
@@ -71,7 +71,7 @@ export function PluginView(props: { name: string; active: boolean; onOpen: (name
       </Show>
     </div>
   }>
-    <Show when={props.active}><Frame name={name} html={html()!} /></Show>
+    <Show when={props.active}><Frame name={name} session={props.session} html={html()!} /></Show>
   </Show>;
 }
 
@@ -102,7 +102,8 @@ function repeatTouches(frame: () => HTMLIFrameElement) {
   };
 }
 
-function Frame(props: { name: string; html: string }) {
+/** The view runs on as `session` changes; only its values do. */
+function Frame(props: { name: string; session: string | null; html: string }) {
   const [error, setError] = createSignal("");
   const [file, setFile] = createSignal<string | null>(null);
   const [visible, setVisible] = createSignal(document.visibilityState === "visible");
@@ -154,12 +155,12 @@ function Frame(props: { name: string; html: string }) {
       channel.port2.close();
     };
   });
-  createEffect(() => visible() && file(), source => {
-    if (!source) return;
-    return subscribePlugin({ name: props.name, file: source }, {
+  createEffect(() => ({ file: visible() ? file() : null, session: props.session }), ({ file, session }) => {
+    if (!file) return;
+    return subscribePlugin({ name: props.name, file, session }, {
       deliver: value => channel.port1.postMessage({ kind: "snapshot", value }),
       status: e => setError(() => !e ? "" :
-        e === "PLUGIN_MISSING" ? source + " 파일을 기다리고 있습니다." : problem(e)),
+        e === "PLUGIN_MISSING" ? file + " 파일을 기다리고 있습니다." : problem(e)),
     });
   });
   return <>

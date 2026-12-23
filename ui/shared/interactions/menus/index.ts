@@ -127,7 +127,7 @@ const FILE_ITEM_MENU: Blueprint<FileItemMenuItemId> = [
 const FOLDER_EMPTY_MENU: Blueprint<FolderEmptyMenuItemId> = ["paste"];
 
 /** 스킬 베이크 그래프 툴바 ⋯ 버튼. 조건부: import-loom·export-loom(데스크톱에서만). */
-const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-loom", "export-loom"];
+const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-loom", "export-loom", "|", "system-nodes"];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(

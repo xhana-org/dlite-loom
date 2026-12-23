@@ -27,7 +27,7 @@ export function ViewBody(props: {
   /** A plugin's frame runs, shown or not. */
   running: boolean;
   timeline: Timeline;
-  /** Where a file picked here opens: the shown session's tabs. */
+  /** The shown session's tabs: where a file picked here opens, and whose values a plugin shows. */
   previews: SessionPreviews | null;
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
@@ -44,7 +44,7 @@ export function ViewBody(props: {
 
   return <div class={css.body}>
     <Show when={plugin()} keyed>{key =>
-      <PluginView name={key.slice(key.indexOf("/") + 1)} active={props.running}
+      <PluginView name={key.slice(key.indexOf("/") + 1)} session={props.previews?.session ?? null} active={props.running}
         onOpen={name => navigate(props.id, { kind: "plugin", name })} />}
     </Show>
     <Show when={kind() === "diff"}><DiffTimeline timeline={props.timeline} /></Show>

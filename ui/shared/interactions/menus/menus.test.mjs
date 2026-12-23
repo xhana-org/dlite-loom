@@ -146,13 +146,14 @@ test("chord labels", () => {
 
 test("preset menu opens new pipelines and offers .loom copies on the desktop", () => {
   const calls = [];
-  const handlers = Object.fromEntries(["newPipeline", "importLoom", "exportLoom"].map((k) => [k, () => calls.push(k)]));
-  const desktop = buildPresetMenu({ canManage: true, native: true, handlers });
-  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-loom", "export-loom"]);
+  const handlers = Object.fromEntries(["newPipeline", "importLoom", "exportLoom", "showSystem"].map((k) => [k, (on) => calls.push(on === undefined ? k : `${k} ${on}`)]));
+  const desktop = buildPresetMenu({ canManage: true, native: true, system: false, handlers });
+  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-loom", "export-loom", "|system-nodes"]);
   desktop.forEach((e) => e.run());
-  assert.deepEqual(calls, ["newPipeline", "importLoom", "exportLoom"]);
-  const web = buildPresetMenu({ canManage: false, native: false, handlers });
-  assert.deepEqual(ids(web), ["new-pipeline"]);
+  assert.deepEqual(calls, ["newPipeline", "importLoom", "exportLoom", "showSystem true"]);
+  const web = buildPresetMenu({ canManage: false, native: false, system: true, handlers });
+  assert.deepEqual(ids(web), ["new-pipeline", "|system-nodes"]);
+  assert.ok(web[1].checked);
   assert.ok(web[0].disabled);
 });
 

@@ -479,15 +479,18 @@ export interface PresetMenuHandlers {
   newPipeline: () => void;
   importLoom: () => void;
   exportLoom: () => void;
+  showSystem: (on: boolean) => void;
 }
 
-export type PresetMenuItemId = "new-pipeline" | "import-loom" | "export-loom";
+export type PresetMenuItemId = "new-pipeline" | "import-loom" | "export-loom" | "system-nodes";
 
 export interface PresetMenuContext {
   /** 프리셋을 바꿀 권한이 있는지. */
   canManage: boolean;
   /** 데스크톱 파일 대화상자를 쓸 수 있는지(.loom 가져오기·내보내기). */
   native: boolean;
+  /** 앱이 넣은 시스템 노드가 보이는지. */
+  system: boolean;
   handlers: PresetMenuHandlers;
 }
 
@@ -499,4 +502,5 @@ export const PRESET_ITEM_SPECS: Record<PresetMenuItemId, (ctx: PresetMenuContext
     !native ? null : { id: "import-loom", label: ".loom 가져오기…", disabled: !canManage, run: handlers.importLoom },
   "export-loom": ({ native, handlers }) =>
     !native ? null : { id: "export-loom", label: ".loom 내보내기…", run: handlers.exportLoom },
+  "system-nodes": ({ system, handlers }) => ({ id: "system-nodes", label: "시스템 노드 표시", checked: system, run: () => handlers.showSystem(!system) }),
 };

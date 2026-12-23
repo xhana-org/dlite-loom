@@ -6,8 +6,10 @@ version.workspace = true
 [dependencies]
 loom_contract = { path = "../../core/contract" }
 loom_policy = { path = "../../core/policy" }
+loom_storage_io = { path = "../../core/storage_io" }
 serde.workspace = true
 sha2 = "0.10"
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile = "3"

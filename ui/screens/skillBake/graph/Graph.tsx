@@ -1,7 +1,6 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
 import { at, cardItems, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, references, roots, stackable, stackOnly } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
-import { inspectFiles, watchDrop } from "../../../services/external";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
 import { bind, register } from "../../../shared/interactions/shortcuts";
 import { openMenu } from "../../../shared/interactions/contextMenu";
@@ -36,6 +35,9 @@ function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 
+/** Those drawn: an end that is no node here is a system role, hidden or not in this app. */
+const edges = () => (w.state.loom.edges ?? []).filter(e => at(w.state.loom, e.from) && at(w.state.loom, e.to));
+
 export function Graph(props: { edit: (id: string) => void }) {
   let svg!: SVGSVGElement;
   const [camera, setCamera] = createSignal({x:0,y:0,width:710,height:380});
@@ -43,7 +45,8 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [area, setArea] = createSignal<{x:number;y:number;width:number;height:number} | null>(null);
   const [carry, setCarry] = createSignal<Placement | null>(null);
   const [hovered, setHovered] = createSignal<string | null>(null);
-  const [adding, setAdding] = createSignal(false);
+  const [adding, setAdding] = createSignal<"kind" | "plugin" | null>(null);
+  const [notice, setNotice] = createSignal("");
   let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; tap?:string; button?:number; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
   const cards = createMemo(() => {
@@ -336,13 +339,15 @@ export function Graph(props: { edit: (id: string) => void }) {
     setDraft(() => null);
     if (mode !== "area" && mode !== "carry" && mode !== "rewire") w.send({ type: "cancel" });
   }
+  function add(kind: Kind, name?: string) {
+    w.add(kind, name);
+    requestAnimationFrame(fit);
+  }
   const menuHandlers: GraphMenuHandlers = {
     edit: (id) => props.edit(id),
     remove: () => w.remove(),
-    add: (kind) => {
-      w.add(kind);
-      requestAnimationFrame(fit);
-    },
+    // Which plugin is the user's to pick; the other kinds need no more.
+    add: (kind) => { if (kind === "Plugin") setAdding(() => "plugin"); else add(kind); },
     selectAll: () => w.selectAll(),
     fit: () => fit(),
     zoomIn: () => zoom(0.8),
@@ -383,56 +388,18 @@ export function Graph(props: { edit: (id: string) => void }) {
     return () => viewport?.removeEventListener("wheel", wheel);
   });
   onSettled(() => { fit(); });
-  const [notice, setNotice] = createSignal("");
-  let checking = false;
-  const failed = () => setNotice(() => "파일을 확인할 수 없습니다.");
-  /** Each script node's file, by the node's path. */
-  const registry = () => Object.entries(w.state.loom.scripts).flatMap(([id, doc]) =>
-    (doc.blocks ?? []).flatMap((b): [string, string][] => "path" in b ? [[`scripts.${id}`, b.path]] : []));
-  onSettled(() => {
-    let active = true;
-    const stop = watchDrop(async (paths, at) => {
-      if (!active || w.state.opening || !viewport) return;
-      paths = paths.filter(path => !/\.(md|ya?ml)$/i.test(path));
-      if (!paths.length) return;
-      const scale = window.devicePixelRatio;
-      const hit = document.elementFromPoint(at.x / scale, at.y / scale);
-      if (!hit || !viewport.contains(hit)) return;
-      if (checking) return;
-      const target = hit.closest("[data-node]")?.getAttribute("data-node") ?? undefined;
-      const before = registry();
-      checking = true;
-      setNotice(() => "파일 확인 중…");
-      try {
-        const files = await inspectFiles(paths, before);
-        if (!active || w.state.opening) return;
-        if (JSON.stringify(before) !== JSON.stringify(registry()) || (target && !kind(target))) {
-          setNotice(() => "스크립트나 노드가 바뀌었습니다. 다시 놓아 주세요.");
-          return;
-        }
-        w.addScripts(files, target, toSvg({ x: at.x / scale, y: at.y / scale }));
-        const skipped = files.filter(f => !f.exists).length;
-        setNotice(() => skipped ? "누락 파일 또는 폴더 제외 " + skipped + "개" : "");
-      } catch {
-        if (active) failed();
-      } finally {
-        checking = false;
-      }
-    }, failed);
-    return () => { active = false; stop?.(); };
-  });
   let viewport: HTMLDivElement | undefined;
   return (
     <>
       <div class={[css.bar, css.toolbar]}>
         <span class={css.grow} />
-        <button class={css.tool} aria-label="노드 추가" aria-haspopup="dialog" onClick={() => setAdding(true)}>
+        <button class={css.tool} aria-label="노드 추가" aria-haspopup="dialog" onClick={() => setAdding(() => "kind")}>
           <Plus /><span class={css.toolLabel}>노드 추가</span>
         </button>
         <PresetMenu tool={css.tool} />
       </div>
       <Show when={adding()}>
-        <AddNodeDialog kinds={addable()} add={menuHandlers.add} close={() => setAdding(false)} />
+        <AddNodeDialog kinds={addable()} step={adding()!} add={menuHandlers.add} addPlugin={name => add("Plugin", name)} close={() => setAdding(() => null)} />
       </Show>
       <div class={css.canvas} ref={viewport} tabindex={-1}
         onFocusIn={() => setFocused(true)}
@@ -460,7 +427,7 @@ export function Graph(props: { edit: (id: string) => void }) {
               <path d="M0 0 L6 3 L0 6Z" fill="context-stroke" />
             </marker>
           </defs>
-          <For each={w.state.loom.edges ?? []} keyed={edgeKey}>
+          <For each={edges()} keyed={edgeKey}>
             {(edge) => (
               <g
                 class={css.wire}
@@ -491,7 +458,7 @@ export function Graph(props: { edit: (id: string) => void }) {
             )}
           </For>
           {/* Arrow-end handles sit above the cards so a card never hides them. */}
-          <For each={w.state.loom.edges ?? []} keyed={edgeKey}>
+          <For each={edges()} keyed={edgeKey}>
             {(edge) => (
               <g class={css.handles}
                 data-active={session.edge === edgeKey(edge()) || hovered() === edgeKey(edge()) ? "true" : "false"}

@@ -71,7 +71,7 @@ impl Loom {
             blocks(&mut role.blocks, &mut all);
             all.extend(role.model_preferences.iter_mut().flat_map(|p| p.values_mut()));
         }
-        for doc in [&mut self.skills, &mut self.commands, &mut self.docs, &mut self.scripts].into_iter().flat_map(|s| s.values_mut()) {
+        for doc in [&mut self.skills, &mut self.commands, &mut self.docs].into_iter().flat_map(|s| s.values_mut()) {
             let Doc { description, blocks: own, .. } = doc;
             all.push(description);
             blocks(own, &mut all);
@@ -85,7 +85,6 @@ fn blocks<'a>(list: &'a mut [Block], all: &mut Vec<&'a mut Words>) {
         match block {
             Block::Text(t) => all.extend([&mut t.title, &mut t.body]),
             Block::Auto(a) => all.extend([&mut a.title, &mut a.description]),
-            Block::Path(_) | Block::Action(_) => {}
         }
     }
 }

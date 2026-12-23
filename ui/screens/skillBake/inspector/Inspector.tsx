@@ -1,6 +1,7 @@
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
-import { idOf, kindLabel, sectionOf } from "../state/graph";
+import { deletable, idOf, kindLabel, sectionOf } from "../state/graph";
+import { isSystemNode } from "../../../shared/state/systemNodes";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
 import { parseRoundTrips, properties, roundTripsField, ROUND_TRIPS } from "../state/blocks";
@@ -61,6 +62,10 @@ export function Inspector(props:{collapse:()=>void}) {
   const path = () => w.node?.path ?? "";
   /** A node in a section is named by its id there; the entry and a role's own lists are named by where they are. */
   const named = () => !!w.node && !!sectionOf(w.node.kind) && w.node.kind !== "CommandDoc";
+  /** Its folder names a plugin and says what it does. */
+  const plugin = () => w.node?.kind === "Plugin";
+  /** Built into the app: shown, never edited. */
+  const system = () => isSystemNode(path());
   const lists = () => w.node?.kind === "Command" || w.node?.kind === "Model";
   return (
     <>
@@ -70,7 +75,7 @@ export function Inspector(props:{collapse:()=>void}) {
           <span class={css.muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
           <Show when={named()}>
           <div class={css.nodeHeading}>
-          <input class={css.title} aria-label="노드 이름" data-tip={"클릭해서 이름 수정 · " + ID_RULE}
+          <input class={css.title} aria-label="노드 이름" readonly={plugin() || system()} data-tip={system() ? "앱에 내장된 시스템 노드" : plugin() ? "플러그인 폴더 이름" : "클릭해서 이름 수정 · " + ID_RULE}
             value={idOf(path())}
             onInput={e => checkId(e.currentTarget, path())}
             onChange={e => commitId(e.currentTarget, path())}
@@ -83,12 +88,12 @@ export function Inspector(props:{collapse:()=>void}) {
           </Show>
           <span class={css.grow}/>
         </Show>
-        <button class={css.danger} disabled={!w.edge && !count()} onClick={() => w.remove()}>
+        <button class={css.danger} disabled={!w.edge && !w.state.session.selected.some(deletable)} onClick={() => w.remove()}>
           {w.edge ? "연결 삭제" : count() > 1 ? "선택 삭제" : "노드 삭제"}
         </button>
         <button class={css.collapse} aria-label="속성 패널 접기" onClick={props.collapse}>−</button>
       </div>
-      <Show when={w.edge || single()}>
+      <Show when={w.edge || single() && !system()}>
         <Show when={w.edge} fallback={
           <>
             <Show when={w.node?.kind === "Role"}>
@@ -103,7 +108,7 @@ export function Inspector(props:{collapse:()=>void}) {
               </div>
             </Show>
             <Show when={w.node?.kind === "Command"}><CommandDocs/></Show>
-            <Show when={!lists()}><Instructions path={path()}/></Show>
+            <Show when={!lists() && !plugin()}><Instructions path={path()}/></Show>
           </>
         }>
           <Routing />

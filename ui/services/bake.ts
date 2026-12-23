@@ -1,23 +1,17 @@
 import { call } from "./host";
 
 /** Node kinds, as skill_bake names them. A command document (`CommandDoc`) is a page, never a card. */
-export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "Script" | "CommandDoc" | "Command" | "Model";
-export type AutoSlot = "roles" | "references" | "commands" | "scripts" | "communication" | "models" | "instructions";
+export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "Plugin" | "CommandDoc" | "Command" | "Model";
+export type AutoSlot = "roles" | "references" | "commands" | "plugins" | "communication" | "models" | "instructions";
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
 /** Text the user writes: a title (none for a bare body) and a body, both words. */
 export type TextBlock = { title?: Words; body?: Words };
 /** Items the graph fills in. No `title` means the slot's own; no `description` means the slot's lead-in. A node holds one per slot. */
 export type AutoBlock = { slot: AutoSlot; title?: Words; description?: Words };
-/** Script only: the file agents run, or read when it is a `reference`. */
-export type PathBlock = { path: string; reference?: boolean };
-/** Script only: one way to run its file, named `action`. */
-export type ActionBlock = { action: string; command?: string; flags?: string; args?: string; notes?: string };
-export type Block = TextBlock | AutoBlock | PathBlock | ActionBlock;
+export type Block = TextBlock | AutoBlock;
 export const isAuto = (b: Block): b is AutoBlock => "slot" in b;
-export const isPath = (b: Block): b is PathBlock => "path" in b;
-export const isAction = (b: Block): b is ActionBlock => "action" in b;
-export const isText = (b: Block): b is TextBlock => !isAuto(b) && !isPath(b) && !isAction(b);
+export const isText = (b: Block): b is TextBlock => !isAuto(b);
 /** Whether two blocks are the same block of a node: auto blocks of one slot. The others are known by their place. */
 export const sameBlock = (a: Block, b: Block) => isAuto(a) && isAuto(b) && a.slot === b.slot;
 
@@ -67,7 +61,8 @@ export type Loom = {
   skills: Record<string, Doc>;
   commands: Record<string, Doc>;
   docs: Record<string, Doc>;
-  scripts: Record<string, Doc>;
+  /** Only where each stands: what it says is its folder's. */
+  plugins: Record<string, Doc>;
   island?: Loose[];
   edges?: Edge[];
 };
@@ -99,6 +94,12 @@ export type BlockTemplates = {
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
+/** The system loom built into the app: shown, never edited. */
+export const systemLoom = () => call<Loom>("system_loom");
+/** A plugin on the host with a guide for agents, which a node of its name stands for. `review`: the guide waits for the
+ * user's approval. `broken`: it cannot be read. */
+export type LoomPlugin = { name: string; description: Words; state: "ready" | "review" | "broken" };
+export const loomPlugins = () => call<LoomPlugin[]>("loom_plugins");
 /** Node `path` of unsaved loom `key` as seats would read it once saved. */
 export const bake = (key: string, loom: Loom, path: string) => call<Result>("bake", { key, loom, path });
 

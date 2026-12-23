@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import GripVertical from "@lucide/solid/icons/grip-vertical";
 import Users from "@lucide/solid/icons/users";
@@ -7,27 +7,29 @@ import MessagesSquare from "@lucide/solid/icons/messages-square";
 import Cpu from "@lucide/solid/icons/cpu";
 import ListChecks from "@lucide/solid/icons/list-checks";
 import Terminal from "@lucide/solid/icons/terminal";
-import FileCode from "@lucide/solid/icons/file-code";
+import Puzzle from "@lucide/solid/icons/puzzle";
 import AlignLeft from "@lucide/solid/icons/text-align-start";
 import Pencil from "@lucide/solid/icons/pencil";
 import RotateCcw from "@lucide/solid/icons/rotate-ccw";
-import { bake, isAction, isAuto, isPath, type AutoSlot, type Block, type Result, type Words } from "../../../services/bake";
+import { bake, isAuto, type AutoSlot, type Block, type Result, type Words } from "../../../services/bake";
 import { work as w } from "../state/workspaceStore";
 import { at, idOf } from "../state/graph";
-import { ScriptAction, ScriptFile } from "./ScriptBlocks";
 import { defaultBlocksFor, slotWords } from "../state/blockTemplates";
 import { shown } from "../state/words";
 import { instructionLabel } from "../state/blocks";
 import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import * as css from "./Document.css";
+import { PluginPage } from "./PluginPage";
 import { RoleModels } from "./RoleModels";
+import { SystemPage } from "./SystemPage";
+import { isSystemNode } from "../../../shared/state/systemNodes";
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 
 const slotLabels: Record<AutoSlot, string> = {
   roles: "역할 목록",
   references: "참조 문서",
   commands: "CLI 명령",
-  scripts: "사용자 스크립트",
+  plugins: "플러그인",
   communication: "통신",
   models: "모델 규칙",
   instructions: "기능 스택",
@@ -37,7 +39,7 @@ const slotIcons: Record<AutoSlot, () => JSX.Element> = {
   roles: () => <Users />,
   references: () => <BookOpen />,
   commands: () => <Terminal />,
-  scripts: () => <FileCode />,
+  plugins: () => <Puzzle />,
   communication: () => <MessagesSquare />,
   models: () => <Cpu />,
   instructions: () => <ListChecks />,
@@ -138,9 +140,6 @@ function Editor(props: { id: string }) {
       <Show when={!preview()}>
         <Show when={!showingEnglish()}>
           <button type="button" onClick={() => w.addBlock()}>＋ 본문 블록</button>
-          <Show when={w.page?.kind === "Script"}>
-            <button type="button" onClick={() => w.addAction()}>＋ 기능</button>
-          </Show>
         </Show>
         <div role="group" aria-label="표시 언어" class={css.toggle} data-second={showingEnglish() ? "true" : "false"}>
           <button aria-pressed={showingEnglish() ? "false" : "true"} onClick={() => w.showEnglish(false)}>원문</button>
@@ -189,16 +188,6 @@ function Editor(props: { id: string }) {
 
         <For each={blocks()}>
           {(block, index) => {
-            if (isPath(block) || isAction(block)) {
-              const remove = <button type="button" class={css.tool} onClick={() => w.removeBlock(index())}>삭제</button>;
-              return isPath(block)
-                ? <Shell index={index()} label="스크립트 파일" icon={<FileCode />} tools={remove} head={<span class={css.heading}>스크립트 파일</span>}>
-                    <ScriptFile index={index()} block={block} />
-                  </Shell>
-                : <Shell index={index()} label={block.action} icon={<Terminal />} tools={remove} head={<span class={css.heading}>{block.action}</span>}>
-                    <ScriptAction index={index()} block={block} file={blocks().find(isPath)?.path} />
-                  </Shell>;
-            }
             if (!isAuto(block)) {
               const body = () => text(block.body);
               const remove = <Show when={!showingEnglish()}>
@@ -296,9 +285,11 @@ function Editor(props: { id: string }) {
 
 export function Document() {
   return <Show when={w.page?.path} keyed fallback={<p>그래프에 노드를 추가하세요.</p>}>
-    {(id) => <Show when={w.page?.kind === "Model"} fallback={
-      <Show when={w.page?.kind !== "Command"} fallback={<p class={css.hint}>속성에서 편집할 문서를 고르세요.</p>}>
-        <Editor id={id} />
-      </Show>}><RoleModels /></Show>}
+    {(id) => <Switch fallback={<Editor id={id} />}>
+      <Match when={isSystemNode(id)}><SystemPage path={id} /></Match>
+      <Match when={w.page?.kind === "Model"}><RoleModels /></Match>
+      <Match when={w.page?.kind === "Command"}><p class={css.hint}>속성에서 편집할 문서를 고르세요.</p></Match>
+      <Match when={w.page?.kind === "Plugin"}><PluginPage path={id} /></Match>
+    </Switch>}
   </Show>;
 }

@@ -4,7 +4,6 @@ import { createSignal, createStore, snapshot } from "solid-js";
 import {
   addNode,
   at,
-  canDock,
   choose,
   COMMANDS,
   dock,
@@ -21,16 +20,18 @@ import {
   removeSelected,
   renameId,
   rewire,
+  showSystem,
+  withoutSystem,
   roots,
   toNodeId,
   type At,
   type State,
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
-import type { ActionBlock, Block, Doc, Edge, Entry, Kind, Loom, PathBlock, Role, TextBlock, Words } from "../../../services/bake";
-import type { External } from "../../../services/external";
-import { graphRules, isAuto, isText, sameBlock, templates, type GraphRules } from "../../../services/bake";
+import type { Block, Doc, Edge, Entry, Kind, Loom, Role, TextBlock, Words } from "../../../services/bake";
+import { graphRules, isAuto, isText, sameBlock, systemLoom, templates, type GraphRules } from "../../../services/bake";
 import { defaultPreset, fixedDocs, loadPreset, savePreset, type Positions } from "../../../services/files";
+import { isSystemNode, keepSystemShown, systemShown } from "../../../shared/state/systemNodes.ts";
 import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset";
 const DEFAULT_PRESET = "default";
@@ -57,7 +58,10 @@ const put = (w: Words | undefined, value: string) => english() ? translate(w, va
 let presetRevision:number|undefined;
 let publishing = false;
 let presetRead = 0;
-const emptyLoom = (): Loom => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {}, scripts: {} });
+/** The app's own loom, once asked for, and whether its nodes are shown, as last set. */
+let system: Loom | undefined;
+let showing = systemShown();
+const emptyLoom = (): Loom => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {}, plugins: {} });
 const [state, update] = createStore({
   loom: emptyLoom(),
   session: { document: "", selected: [], mode: "edit", gesture: { type: "idle" } } as import("./session").Session,
@@ -95,14 +99,14 @@ function pageOf(s: { loom: Loom; session: import("./session").Session }): (At & 
 function write(fn: (n: Page, kind: Kind) => void) {
   set((s) => {
     const page = pageOf(s);
-    if (page && page.kind !== "Command" && page.kind !== "Model") fn(page.node, page.kind);
+    if (page && page.kind !== "Command" && page.kind !== "Model" && page.kind !== "Plugin" && !isSystemNode(page.path)) fn(page.node, page.kind);
   });
 }
 /** Edits node `path`'s settings, leaving out what is unset. */
 function setting(path: string, key: string, value: unknown) {
   set((s) => {
     const found = at(s.loom, path);
-    if (!found || found.kind === "Command" || found.kind === "Model") return;
+    if (!found || found.kind === "Command" || found.kind === "Model" || found.kind === "Plugin" || isSystemNode(path)) return;
     const settings: Record<string, unknown> = { ...(found.node as Page).settings };
     if (value === undefined || value === "" || value === false || (Array.isArray(value) && !value.length)) delete settings[key];
     else settings[key] = value;
@@ -118,6 +122,17 @@ function listOf<K extends "Command" | "Model">(s: State, kind: K) {
 
 export const work = {
   state,
+  /** Shows the app's own nodes in the graph, or hides them. They work either way. */
+  async showSystem(on: boolean) {
+    showing = on;
+    keepSystemShown(on);
+    if (on) system ??= await systemLoom();
+    update((s) => {
+      s.loom = withoutSystem(snapshot(s.loom));
+      if (system && showing) showSystem(s.loom, system);
+      if (!at(s.loom, s.session.document) || s.session.selected.some((p) => !at(s.loom, p))) transition(s.session, { type: "select", id: "entry" });
+    });
+  },
   opening(value: boolean) {
     update((s) => { s.opening = value; });
   },
@@ -135,11 +150,12 @@ export const work = {
   },
   /** The loom as its `.loom` file holds it. */
   capture(): Loom {
-    return snapshot(state.loom);
+    return withoutSystem(snapshot(state.loom));
   },
   load(loom: Loom, selected = "entry") {
     update((s) => {
       s.loom = { ...emptyLoom(), ...loom };
+      if (system && showing) showSystem(s.loom, system);
       transition(s.session, { type: "select", id: selected });
       transition(s.session, { type: "edit" });
       s.revision = 0;
@@ -167,8 +183,9 @@ export const work = {
       transition(s.session, e, at);
     });
   },
-  add(kind: Kind) {
-    set((s) => { addNode(s, kind); });
+  /** `name`: which plugin, for a plugin node. */
+  add(kind: Kind, name?: string) {
+    set((s) => { addNode(s, kind, name); });
   },
   pick(id: string, point?: Point, additive = false) {
     update((s) => {
@@ -263,24 +280,6 @@ export const work = {
       if (patch.body !== undefined) block.body = put(block.body, patch.body);
     });
   },
-  /** Writes a script's file block or one of its action blocks at `index`. */
-  updateScriptBlock(index: number, patch: Partial<PathBlock> | Partial<ActionBlock>) {
-    write((n) => {
-      const block = n.blocks?.[index];
-      if (!block) return;
-      for (const [key, value] of Object.entries(patch)) {
-        if (value === "" || value === false) delete (block as Record<string, unknown>)[key];
-        else (block as Record<string, unknown>)[key] = value;
-      }
-    });
-  },
-  /** Adds an action to the script that is the document. */
-  addAction() {
-    write((n, kind) => {
-      const blocks = blocksOf(n, kind);
-      blocks.push({ action: "기능 " + (blocks.filter((b) => "action" in b).length + 1) });
-    });
-  },
   /** Puts an auto block's lead-in back as the shipped pipeline has it, its English included. */
   resetGuide(index: number) {
     const page = pageOf(state);
@@ -311,7 +310,9 @@ export const work = {
   async loadUserPreset(accept:()=>boolean, version?:number) {
     if (publishing || (version !== undefined && version === presetRevision)) return false;
     const ticket = ++presetRead;
-    const [revision, data] = await loadPreset(presetKey);
+    // Without the system loom the user's still opens.
+    const [[revision, data], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? systemLoom().catch(() => undefined) : undefined)]);
+    system ??= own;
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
     if (!accept()) throw "STALE";
     presetRevision = revision;
@@ -432,24 +433,6 @@ export const work = {
       else s.revision++;
     });
     return done !== undefined;
-  },
-  /** Adds a script node for each file that exists, or takes the one already pointing at it, and stacks them on `target`
-   * when it takes scripts; the others stand where they were dropped. */
-  addScripts(files: External[], target?: string, point: Point = { x: 28, y: 20 }) {
-    update((s) => {
-      for (const file of files.filter((f) => f.exists)) {
-        let path = file.reuse ?? undefined;
-        if (!path) {
-          const base = toNodeId((file.path.split(/[\\/]/).pop() ?? "").replace(/\.[^.]+$/, ""));
-          const id = freeId(s.loom, "scripts", isNodeId(base) ? base : "script");
-          const blocks: Block[] = [...defaultBlocksFor("Script"), { path: file.path, ...(file.reference ? { reference: true } : {}) }];
-          s.loom.scripts[id] = { position: [Math.round(point.x), Math.round(point.y)], blocks };
-          path = `scripts.${id}`;
-        }
-        if (target && canDock(s.rules, s.loom, "Script", target)) dock(s, path, undefined, target, true, point);
-        s.revision++;
-      }
-    });
   },
   /** Sets the turnarounds worker seats get on a role-to-role edge, or of one role among themselves. */
   roundTrips(target: { edge: string } | { node: string }, turns: number) {

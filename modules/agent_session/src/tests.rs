@@ -309,7 +309,7 @@ impl SeatLoom for Loom {
         Ok([role, "guide"].map(str::to_owned).into())
     }
 
-    fn read(&self, preset: &str, role: &str, id: &str) -> std::result::Result<String, &'static str> {
+    fn read(&self, preset: &str, role: &str, _: &str, id: &str) -> std::result::Result<String, &'static str> {
         let listed = self.list(preset, role)?;
         listed.iter().any(|d| d == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
     }

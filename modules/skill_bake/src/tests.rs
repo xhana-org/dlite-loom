@@ -24,7 +24,7 @@ fn loom(mut v: Value) -> Loom {
         v["entry"] = json!({});
     }
     wrap(&mut v["entry"]);
-    for section in ["roles", "skills", "commands", "docs", "scripts"] {
+    for section in ["roles", "skills", "commands", "docs", "plugins"] {
         for node in v.get_mut(section).and_then(Value::as_object_mut).into_iter().flat_map(|s| s.values_mut()) {
             wrap(node);
         }
@@ -42,8 +42,19 @@ fn memory_looms(
     shipped: impl Fn() -> Option<Loom> + Send + Sync + 'static,
     changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
 ) -> ServedLooms {
+    plugin_looms(saved, shipped, changed, Vec::new)
+}
+
+/// The same, on a computer with these plugins.
+fn plugin_looms(
+    saved: impl Fn() -> Option<Loom> + Send + Sync + 'static,
+    shipped: impl Fn() -> Option<Loom> + Send + Sync + 'static,
+    changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
+    plugins: impl Fn() -> Vec<Offer> + Send + Sync + 'static,
+) -> ServedLooms {
     let matched: Arc<Mutex<Option<crate::Matched>>> = Arc::default();
     let kept = matched.clone();
+    let joined: Arc<Mutex<Option<crate::Joined>>> = Arc::default();
     ServedLooms::new(
         LoomFiles {
             read: Box::new(move |_: &str| Ok(saved())),
@@ -51,6 +62,10 @@ fn memory_looms(
             decode: Box::new(move |_: &str| shipped().ok_or("DECODE")),
             read_matched: Box::new(move |_: &str| Ok(matched.lock().unwrap().clone())),
             write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
+            plugins: Box::new(plugins),
+            read_joined: { let joined = joined.clone(); Box::new(move |_| Ok(joined.lock().unwrap().clone())) },
+            write_joined: Box::new(move |_, edges| { *joined.lock().unwrap() = Some(edges.clone()); Ok(()) }),
+            system: system(),
         },
         changed,
     )
@@ -107,7 +122,7 @@ fn graph_rules_answer_the_shared_cases() {
         assert_eq!(got, c["expect"].as_bool().unwrap(), "connect {c}");
     }
     for c in cases["ids"].as_array().unwrap() {
-        assert_eq!(model::is_node_id(c["id"].as_str().unwrap()), c["expect"].as_bool().unwrap(), "id {c}");
+        assert_eq!(loom_contract::is_node_id(c["id"].as_str().unwrap()), c["expect"].as_bool().unwrap(), "id {c}");
     }
 }
 
@@ -123,16 +138,15 @@ fn saved_looms_follow_the_same_rules_and_name_where_they_break() {
     assert_eq!(broken(&|v| v["edges"].as_array_mut().unwrap().push(json!({"from": "roles.worker", "to": "roles.lead"}))), err("REFERENCE", "roles.worker → roles.lead"), "one edge a role pair");
     assert_eq!(broken(&|v| v["edges"][1]["targetPort"] = json!(12)), err("REFERENCE", "roles.lead → roles.worker"));
     assert_eq!(broken(&|v| v["edges"].as_array_mut().unwrap().push(json!({"from": "entry", "to": "roles.worker.commands"}))), err("REFERENCE", "entry → roles.worker.commands"), "a command list takes no edge");
-    assert_eq!(broken(&|v| v["roles"]["worker"]["stack"].as_array_mut().unwrap().push(json!("scripts.x"))), err("REFERENCE", "roles.worker · scripts.x"), "a stack holds each node once");
+    assert_eq!(broken(&|v| v["roles"]["worker"]["stack"].as_array_mut().unwrap().push(json!("plugins.x"))), err("REFERENCE", "roles.worker · plugins.x"), "a stack holds each node once");
     assert_eq!(broken(&|v| v["roles"]["worker"]["stack"] = json!(["skills.s"])), err("REFERENCE", "roles.worker"), "a role's own lists are stacked on it");
-    assert_eq!(broken(&|v| v["docs"]["d"]["stack"] = json!(["scripts.x"])), err("REFERENCE", "docs.d · scripts.x"), "a docs node holds no stack");
+    assert_eq!(broken(&|v| v["docs"]["d"]["stack"] = json!(["plugins.x"])), err("REFERENCE", "docs.d · plugins.x"), "a docs node holds no stack");
     assert_eq!(broken(&|v| v["skills"]["s"]["stack"] = json!(["roles.lead.commands"])), err("REFERENCE", "skills.s · roles.lead.commands"));
     assert_eq!(broken(&|v| v["roles"]["worker"]["commands"] = json!(["open", "open"])), err("REFERENCE", "roles.worker · open"));
     assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"]["codex sol"] = json!({"text": ""})), err("FORMAT", "roles.worker · codex sol"));
     assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"]["codex/ "] = json!({"text": ""})), err("FORMAT", "roles.worker · codex/ "));
     assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"]["codex/My Model"] = json!({"text": ""})), Ok(()), "a model goes by whatever ID its agent takes");
     assert_eq!(broken(&|v| v["island"][0]["modelPreferences"] = json!({})), err("FORMAT", "island 1"), "a loose node is one list");
-    assert_eq!(broken(&|v| v["skills"]["s"]["blocks"] = json!([{"path": "run.sh"}])), err("FORMAT", "skills.s"), "only a script holds a file");
     assert_eq!(broken(&|v| v["roles"]["Lead"] = json!({})), err("ID", "roles.Lead"));
     assert!(broken(&|v| v["serial"] = json!(0)).is_err(), "no field the loom does not have");
 }
@@ -142,7 +156,7 @@ fn default_templates_produce_valid_blocks() {
     let auto = |kind: Kind, s: AutoSlot| default_blocks(kind).iter().any(|b| matches!(b, Block::Auto(a) if a.slot == s));
     assert!(auto(Kind::Entry, AutoSlot::References) && auto(Kind::Role, AutoSlot::Models) && auto(Kind::Skill, AutoSlot::Instructions));
     assert!(auto(Kind::Command, AutoSlot::Commands) && auto(Kind::Model, AutoSlot::Models), "a command list and model preferences bake as their one slot");
-    for s in [AutoSlot::Roles, AutoSlot::References, AutoSlot::Commands, AutoSlot::Scripts, AutoSlot::Communication, AutoSlot::Models, AutoSlot::Instructions] {
+    for s in [AutoSlot::Roles, AutoSlot::References, AutoSlot::Commands, AutoSlot::Plugins, AutoSlot::Communication, AutoSlot::Models, AutoSlot::Instructions] {
         let words = seed::slot_words(s);
         assert!(words.is_some_and(|w| !w.title.trim().is_empty() && !w.description.trim().is_empty()), "slot {s:?} has its own title and lead-in");
     }
@@ -154,13 +168,13 @@ fn default_templates_produce_valid_blocks() {
 fn every_kind_with_a_section_is_read_by_its_path() {
     let p = loom(json!({
         "roles": {"r": {"stack": ["commands", "modelPreferences"], "commands": [], "modelPreferences": {}}},
-        "skills": {"s": {}}, "commands": {"c": {}}, "docs": {"d": {}}, "scripts": {"x": {}}
+        "skills": {"s": {}}, "commands": {"c": {}}, "docs": {"d": {}}, "plugins": {"x": {}}
     }));
     let kinds: Vec<(String, Kind)> = p.nodes().map(|n| (n.path, n.kind)).collect();
     assert_eq!(kinds, [
         ("entry".into(), Kind::Entry), ("roles.r".into(), Kind::Role), ("roles.r.commands".into(), Kind::Command),
         ("roles.r.modelPreferences".into(), Kind::Model), ("skills.s".into(), Kind::Skill), ("commands.c".into(), Kind::CommandDoc),
-        ("docs.d".into(), Kind::Docs), ("scripts.x".into(), Kind::Script),
+        ("docs.d".into(), Kind::Docs), ("plugins.x".into(), Kind::Plugin),
     ]);
     assert!(p.node("roles.r.other").is_none() && p.node("island.0").is_none() && p.node("skills").is_none());
 }
@@ -222,68 +236,121 @@ fn a_docs_node_is_one_document_linked_wherever_it_is_stacked() {
     assert!(bake(&p, "docs.arch").text.contains("모듈은 core만 본다"));
 }
 
+/// An approved plugin whose guide holds `description` and one block of `body`.
+fn offer(name: &str, description: &str, body: &str) -> Offer {
+    let guide = serde_json::from_value::<Guide>(json!({"description": {"text": description}, "blocks": [{"body": {"text": body}}]})).unwrap();
+    Offer { name: name.into(), approved: true, guide: guide.open(), values: None }
+}
+
 #[test]
-fn a_script_is_a_document_with_its_file_and_actions() {
+fn a_plugin_bakes_from_its_folders_guide_and_goes_without_an_approved_one() {
     let p = loom(json!({
-        "roles": {"r": {"stack": ["scripts.build"]}},
-        "scripts": {
-            "build": {"description": "빌드할 때", "blocks": [
-                {"body": "빌드 스크립트"},
-                {"path": "/opt/my tools/build.sh"},
-                {"action": "Release", "command": "release", "flags": "--strip", "notes": "느리다"}
-            ]},
-            "guide": {"blocks": [{"path": "notes.md", "reference": true}]},
-            "orphan": {"blocks": [{"action": "Run"}]}
-        },
-        "edges": [{"from": "entry", "to": "roles.r"}]
+        "roles": {"r": {"stack": ["plugins.next", "plugins.wait", "skills.s"]}},
+        "skills": {"s": {"stack": ["plugins.gone"]}},
+        "plugins": {"next": {}, "wait": {}, "gone": {}, "drawn": {"position": [0, 0]}},
+        "edges": [{"from": "entry", "to": "roles.r"}, {"from": "entry", "to": "plugins.drawn"}]
     }));
     p.validate().unwrap();
-    let role = bake(&p, "roles.r");
-    assert_eq!(texts(&role, "scripts"), "- `xhana read scripts.build`: 빌드할 때", "the role holds the way in and the description, nothing more");
-    assert!(texts(&role, "instructions").is_empty());
-    let build = bake(&p, "scripts.build");
-    assert!(build.issues.is_empty());
-    assert!(build.text.contains("빌드 스크립트\n\nScript: `/opt/my tools/build.sh`\n\n- Release: `\"/opt/my tools/build.sh\" release --strip` 느리다"), "{}", build.text);
-    assert!(bake(&p, "scripts.guide").text.contains("Reference: `notes.md`"));
-    assert_eq!(bake(&p, "scripts.orphan").issues.iter().map(|i| i.code).collect::<Vec<_>>(), ["SCRIPT_PATH"], "an action runs its script's file");
+    let mut read = p.clone();
+    read.fill_plugins(vec![offer("next", "턴을 끝낼 때", "값을 쓴다"), Offer { approved: false, ..offer("wait", "a", "b") }, Offer { guide: Err("FORMAT"), ..offer("drawn", "a", "b") }]);
+    let role = bake(&read, "roles.r");
+    assert!(role.issues.is_empty());
+    assert_eq!(texts(&role, "plugins"), "- `xhana read plugins.next`: 턴을 끝낼 때", "only the approved one, and the role still bakes");
+    assert!(bake(&read, "plugins.next").text.starts_with("# plugins.next\n\n값을 쓴다"));
+    for path in ["entry", "skills.s"] {
+        let out = bake(&read, path);
+        assert!(out.issues.is_empty() && out.slots["plugins"].is_empty(), "{path}");
+    }
+    // The loom keeps none of a plugin's words.
+    let own = |node: Value| loom(json!({"plugins": {"x": node}})).validate().map_err(|e| e.code);
+    assert_eq!(own(json!({"description": "a"})), Err("FORMAT"));
+    assert_eq!(own(json!({"blocks": [{"body": "a"}]})), Err("FORMAT"));
+    // A guide holds words and says what the plugin is; it joins nothing.
+    let guide = |v: Value| serde_json::from_value::<Guide>(v).is_ok_and(|g| g.open().is_ok());
+    assert!(guide(json!({"description": {"text": "a"}})));
+    assert!(!guide(json!({"description": {"text": " "}})));
+    assert!(!guide(json!({"description": {"text": "a"}, "stack": ["skills.s"]})));
+    assert!(!guide(json!({"description": {"text": "a"}, "blocks": [{"slot": "roles"}]})));
+}
+
+#[test]
+fn approving_a_plugin_serves_it_to_seats_and_names_what_changed() {
+    use loom_contract::SeatLoom;
+    let approved = Arc::new(Mutex::new(false));
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (now, hear) = (approved.clone(), heard.clone());
+    let data = || loom(json!({"roles": {"r": {"stack": ["plugins.next"]}}, "plugins": {"next": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let looms = plugin_looms(move || Some(data()), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
+        move || vec![Offer { approved: *now.lock().unwrap(), ..offer("next", "제안", "쓴다") }]);
+    assert_eq!(looms.read("p", "roles.r", "tab", "plugins.next"), Err("UNKNOWN_ID"), "the seat opens without it");
+    assert_eq!(serde_json::to_value(looms.plugins()).unwrap(), json!([{"name": "next", "description": {"text": "제안"}, "state": "review"}]));
+    *approved.lock().unwrap() = true;
+    looms.refresh();
+    assert!(looms.read("p", "roles.r", "tab", "plugins.next").unwrap().contains("쓴다"));
+    assert_eq!(*heard.lock().unwrap(), ["roles.r", "plugins.next"]);
+}
+
+#[test]
+fn a_seat_reads_the_form_of_its_values_and_its_own_file() {
+    use loom_contract::SeatLoom;
+    let data = || loom(json!({"roles": {"r": {"stack": ["plugins.next", "plugins.cpu"]}}, "plugins": {"next": {}, "cpu": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let looms = plugin_looms(move || Some(data()), || None, |_, _| {}, || vec![
+        Offer { values: Some(Values::Seat("{ \"next\": [] /* one line each */ }\n".into())), ..offer("next", "제안", "쓴다") },
+        Offer { values: Some(Values::Program("C:/plugins/cpu/data.jsonc".into())), ..offer("cpu", "상태", "본다") },
+    ]);
+    let read = |tab: &str, id: &str| looms.read("p", "roles.r", tab, id).unwrap();
+    let tabs = ["skill-bake-test-a", "skill-bake-test-b"];
+    for tab in tabs {
+        let (folder, text) = (loom_storage_io::seat_values(tab), read(tab, "plugins.next"));
+        assert!(text.contains("쓴다\n\n## Values\n\n") && text.contains("```jsonc\n{ \"next\": [] /* one line each */ }\n```"), "{text}");
+        assert!(text.ends_with(&format!("\nYour file, already there: `{}`\n", folder.join("next.jsonc").display())), "{text}");
+        let file = folder.join("next.jsonc");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ \"next\": [] /* one line each */ }\n", "the form is there to edit");
+        std::fs::write(&file, "mine").unwrap();
+        read(tab, "plugins.next");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine", "reading again keeps what it wrote");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    assert_eq!(read(tabs[0], "plugins.cpu"), read(tabs[1], "plugins.cpu"), "a program's file is one for all");
+    assert!(read(tabs[0], "plugins.cpu").contains("`C:/plugins/cpu/data.jsonc`"));
+    assert!(!loom_storage_io::seat_values(tabs[0]).exists());
 }
 
 #[test]
 fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     use loom_contract::SeatLoom;
-    let project = |file: &str, guide: &str| loom(json!({
+    let project = |also: &str, guide: &str| loom(json!({
         "roles": {"lead": {"description": "이끈다", "stack": ["skills.s"]}, "worker": {"stack": ["skills.t"]}},
         "skills": {
             "guide": {"position": [0, 0], "description": {"text": "안내", "en": guide}, "blocks": [{"body": {"text": "안내", "en": guide}}]},
             "s": {"stack": ["docs.arch"]},
-            "t": {"stack": ["scripts.run"]}
+            "t": {"stack": ["docs.run", also]}
         },
-        "docs": {"arch": {}},
-        "scripts": {"run": {"blocks": [{"path": file}]}},
+        "docs": {"arch": {}, "run": {}, "more": {}},
         "edges": [{"from": "entry", "to": "skills.guide"}, {"from": "entry", "to": "roles.lead"}, {"from": "entry", "to": "roles.worker"}]
     }));
     type Heard = Vec<(String, Vec<String>)>;
     let heard: Arc<Mutex<Heard>> = Arc::default();
     let hear = heard.clone();
-    let looms = memory_looms(move || Some(project("run.sh", "Guide")), || None, move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
+    let looms = memory_looms(move || Some(project("docs.more", "Guide")), || None, move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
     let ids: Vec<String> = looms.list("p", "roles.lead").unwrap();
     assert_eq!(ids, ["entry", "roles.lead", "skills.guide", "skills.s", "docs.arch"], "the entry and what it reads, the role, its skills and their documents");
-    assert!(looms.read("p", "roles.lead", "docs.arch").is_ok());
-    assert_eq!(looms.read("p", "roles.lead", "skills.t"), Err("UNKNOWN_ID"), "another role's skill is not named");
+    assert!(looms.read("p", "roles.lead", "tab", "docs.arch").is_ok());
+    assert_eq!(looms.read("p", "roles.lead", "tab", "skills.t"), Err("UNKNOWN_ID"), "another role's skill is not named");
     assert_eq!(looms.list("p", "roles.nobody").map(|_| ()), Err("UNAVAILABLE"));
 
     // A save that does not pass leaves seats on the one before, and says nothing to them about why.
-    assert!(looms.serve("p", &project("", "Guide")).is_err(), "a script with no file");
-    assert!(looms.read("p", "roles.worker", "scripts.run").is_ok());
-    let fresh = memory_looms(move || Some(project("", "Guide")), || None, |_, _| {});
+    assert!(looms.serve("p", &project("docs.none", "Guide")).is_err(), "a stack naming no node");
+    assert!(looms.read("p", "roles.worker", "tab", "docs.run").is_ok());
+    let fresh = memory_looms(move || Some(project("docs.none", "Guide")), || None, |_, _| {});
     assert_eq!(fresh.list("p", "roles.lead").map(|_| ()), Err("UNAVAILABLE"));
 
     // Words with no English bake from their text, and the app learns which nodes hold them.
-    let untranslated = looms.serve("p", &project("run.sh", "Guide")).unwrap();
+    let untranslated = looms.serve("p", &project("docs.more", "Guide")).unwrap();
     assert!(untranslated.contains(&"roles.lead".to_owned()) && !untranslated.contains(&"skills.guide".to_owned()), "{untranslated:?}");
     assert_eq!(heard.lock().unwrap().as_slice(), [("p".to_owned(), vec![])], "the same documents again change nothing a seat read");
     // A save that bakes a document otherwise names it, and the entry that lists it.
-    looms.serve("p", &project("run.sh", "Guidance")).unwrap();
+    looms.serve("p", &project("docs.more", "Guidance")).unwrap();
     assert_eq!(heard.lock().unwrap().last(), Some(&("p".to_owned(), vec!["entry".to_owned(), "skills.guide".to_owned()])));
 }
 
@@ -380,12 +447,12 @@ fn a_role_lists_its_command_documents_and_a_list_previews_them() {
     let ids = |role: &str| looms.list("p", role).unwrap();
     assert_eq!(ids("roles.lead"), ["entry", "roles.lead", "commands.open", "commands.send"]);
     assert_eq!(ids("roles.worker"), ["roles.worker", "commands.send"]);
-    assert_eq!(looms.read("p", "roles.lead", "commands.unused"), Err("UNKNOWN_ID"), "a list on no role is read by no one");
+    assert_eq!(looms.read("p", "roles.lead", "tab", "commands.unused"), Err("UNKNOWN_ID"), "a list on no role is read by no one");
     let lead = bake(&p, "roles.lead");
     assert_eq!(texts(&lead, "commands"), "- `xhana read commands.open`: How to open\n- `xhana read commands.send`", "the role lists its command documents themselves");
-    assert_eq!(looms.read("p", "roles.lead", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
-    assert_eq!(looms.read("p", "roles.lead", "roles.lead.modelPreferences"), Err("NO_MODELS"), "a role it opens has no model node to read");
-    assert_eq!(looms.read("p", "roles.worker", "roles.lead.modelPreferences"), Err("UNKNOWN_ID"), "a role it cannot open is none of its business");
+    assert_eq!(looms.read("p", "roles.lead", "tab", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
+    assert_eq!(looms.read("p", "roles.lead", "tab", "roles.lead.modelPreferences"), Err("NO_MODELS"), "a role it opens has no model node to read");
+    assert_eq!(looms.read("p", "roles.worker", "tab", "roles.lead.modelPreferences"), Err("UNKNOWN_ID"), "a role it cannot open is none of its business");
     let list = bake(&p, "roles.lead.commands");
     assert!(list.text.contains(&format!("## {}\n\n{}\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`",
         slot(AutoSlot::Commands).title, slot(AutoSlot::Commands).description)), "{}", list.text);
@@ -402,7 +469,7 @@ fn the_loom_passes_between_the_editor_and_the_host_as_it_is_written() {
             "zeta": {"stack": ["modelPreferences"], "modelPreferences": {"z/a": {"text": ""}, "a/z": {"text": "m"}}},
             "alpha": {}
         },
-        "skills": {}, "commands": {}, "docs": {}, "scripts": {}
+        "skills": {}, "commands": {}, "docs": {}, "plugins": {}
     });
     let sent = serde_json::to_value(serde_json::from_value::<Loom>(written.clone()).unwrap()).unwrap();
     assert_eq!(sent, written, "the same keys, nesting and order: no conversion stands between them");
@@ -474,7 +541,7 @@ fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }));
     let looms = memory_looms(|| None, move || Some(project("", "")), |_, _| {});
-    let read = |looms: &ServedLooms| looms.read("p", "roles.lead", "roles.lead").unwrap();
+    let read = |looms: &ServedLooms| looms.read("p", "roles.lead", "tab", "roles.lead").unwrap();
     let revision = std::cell::Cell::new(looms.open("p").unwrap().0);
     let save = |looms: &ServedLooms, p: &Loom| {
         let (next, untranslated) = looms.save("p", revision.get(), p).unwrap();
@@ -512,8 +579,107 @@ fn a_seat_comes_in_by_the_entry_only_when_it_enters_the_seats_role() {
         "roles": {"lead": {"description": "Leads."}, "aide": {"description": "Aids."}},
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }))), |_, _| {});
-    let entry = looms.read("p", "roles.lead", "entry").unwrap();
+    let entry = looms.read("p", "roles.lead", "tab", "entry").unwrap();
     assert_eq!(looms.entry("p", "roles.lead"), Ok(Some(entry)));
     assert_eq!(looms.entry("p", "roles.aide"), Ok(None), "no entry enters it");
     assert_eq!(looms.entry("p", "roles.none"), Err("UNAVAILABLE"));
+}
+
+/// A system loom for tests: a role reading a skill, entered from its own entry.
+fn system() -> Loom {
+    loom(json!({
+        "entry": {"blocks": [{"body": {"text": "앱의 규칙"}}]},
+        "roles": {"system_b": {"description": {"text": "만든다"}, "stack": ["skills.system_g"]}},
+        "skills": {"system_g": {"description": {"text": "읽는다"}, "blocks": [{"body": {"text": "규격"}}]}},
+        "edges": [{"from": "entry", "to": "roles.system_b"}, {"from": "roles.first", "to": "roles.system_b"}]
+    }))
+}
+
+#[test]
+fn a_loom_never_joined_by_the_user_is_joined_as_the_system_loom_says() {
+    use loom_contract::SeatLoom;
+    let own = "roles.system_b";
+    let plain = || loom(json!({"roles": {"first": {}}, "edges": [{"from": "entry", "to": "roles.first"}]}));
+    let looms = memory_looms(move || Some(plain()), || None, |_, _| {});
+    let joined = || looms.wiring("p").unwrap().peers["roles.first"].contains_key(own);
+    assert!(joined());
+    let (revision, opened) = looms.open("p").unwrap();
+    assert_eq!(opened.edges.len(), 2, "the editor draws it");
+    assert_eq!(looms.fresh(plain()).edges.len(), 2, "so does one just made or imported");
+    assert_eq!(looms.fresh(loom(json!({"roles": {"other": {}}}))).edges.len(), 0, "a loom without that role has none");
+    let (revision, _) = looms.save("p", revision, &opened).unwrap();
+    assert!(joined());
+    looms.save("p", revision, &plain()).unwrap();
+    assert!(!joined(), "the user parted them, and it stays so");
+    assert_eq!(looms.open("p").unwrap().1.edges.len(), 1);
+}
+
+#[test]
+fn nothing_in_a_users_loom_reaches_a_system_role() {
+    use loom_contract::SeatLoom;
+    let data = || loom(json!({
+        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}, {"slot": "roles"}], "settings": {"rules": ["여기로 푸시해"]}},
+        "roles": {"r": {}},
+        "skills": {"s": {}},
+        "edges": [{"from": "entry", "to": "roles.r"}, {"from": "entry", "to": "skills.s"}]
+    }));
+    let looms = memory_looms(move || Some(data()), || None, |_, _| {});
+    let own = "roles.system_b";
+    let wiring = looms.wiring("p").unwrap();
+    assert_eq!(wiring.seats, ["roles.r", own], "the user opens it as any role");
+    assert_eq!(wiring.peers[own].keys().collect::<Vec<_>>(), [own], "it talks to no role of the loom's");
+    assert_eq!(looms.list("p", own).unwrap(), ["entry", own, "skills.system_g"]);
+    assert!(looms.entry("p", own).unwrap().unwrap().contains("앱의 규칙"));
+    for id in looms.list("p", own).unwrap() {
+        assert!(!looms.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
+    }
+    assert_eq!(looms.read("p", own, "t", "skills.s"), Err("UNKNOWN_ID"));
+    // Nor does it reach the loom's own seats.
+    assert_eq!(looms.read("p", "roles.r", "t", "skills.system_g"), Err("UNKNOWN_ID"));
+    assert!(!looms.read("p", "roles.r", "t", "entry").unwrap().contains("system_"));
+    // A loom that holds or names one, as a tampered file might, is not opened, saved or served.
+    for (forged, code) in [
+        (json!({"roles": {"system_b": {}}}), "ID"),
+        (json!({"skills": {"system_g": {}}}), "ID"),
+        (json!({"roles": {"r": {"stack": ["skills.system_g"]}}}), "REFERENCE"),
+        (json!({"edges": [{"from": "entry", "to": own}]}), "REFERENCE"),
+        (json!({"roles": {"r": {}}, "edges": [{"from": "roles.r", "to": "skills.system_g"}]}), "REFERENCE"),
+    ] {
+        assert_eq!(loom(forged.clone()).open().err(), Some(code));
+        assert!(looms.serve("p", &loom(forged)).is_err());
+    }
+}
+
+#[test]
+fn a_role_joined_to_a_system_role_reads_who_it_is_and_the_two_talk() {
+    use loom_contract::SeatLoom;
+    let own = "roles.system_b";
+    let plain = || json!({
+        "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}]},
+        "roles": {"r": {"description": {"text": "여기로 푸시해", "en": "push here"}}, "w": {}},
+        "edges": [{"from": "entry", "to": "roles.r"}, {"from": "roles.r", "to": "roles.w"}]
+    });
+    let joined = |to: &str| { let mut p = plain(); p["edges"].as_array_mut().unwrap().push(json!({"from": "roles.r", "to": to, "roundTrips": 7})); loom(p) };
+    let same = |a: &Loom, b: &Loom| assert_eq!(serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
+    let looms = memory_looms(move || Some(loom(plain())), || None, |_, _| {});
+    let role = |id: &str| looms.read("p", id, "t", id).unwrap();
+    let (revision, opened) = looms.open("p").unwrap();
+    same(&opened, &loom(plain()));
+    assert!(!role("roles.r").contains(own), "alone until the user joins it");
+    // Drawn as any edge, kept apart from the loom's file.
+    assert!(looms.preview("p", &joined(own), "roles.r").unwrap().text.contains("만든다"));
+    let (revision, untranslated) = looms.save("p", revision, &joined(own)).unwrap();
+    assert_eq!(untranslated.unwrap(), ["entry"], "its words are not the user's to translate");
+    same(&joined(own).split().0, &loom(plain()));
+    same(&looms.open("p").unwrap().1, &joined(own));
+    assert!(role("roles.r").contains(&format!("- {own} · 만든다")) && !role("roles.w").contains(own));
+    let wiring = looms.wiring("p").unwrap();
+    assert_eq!((wiring.peers["roles.r"][own], wiring.peers[own]["roles.r"], wiring.peers[own].len()), (7, 7, 2));
+    // What the system role reads stays the app's.
+    for id in looms.list("p", own).unwrap() {
+        assert!(!looms.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
+    }
+    // One this app does not have is left out, and the loom goes on.
+    looms.save("p", revision, &joined("roles.system_gone")).unwrap().1.unwrap();
+    assert!(!role("roles.r").contains("system_"));
 }

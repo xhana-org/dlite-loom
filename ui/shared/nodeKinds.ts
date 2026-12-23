@@ -1,6 +1,6 @@
 import BookOpenText from "@lucide/solid/icons/book-open-text";
 import Cpu from "@lucide/solid/icons/cpu";
-import FileCode from "@lucide/solid/icons/file-code";
+import Puzzle from "@lucide/solid/icons/puzzle";
 import Terminal from "@lucide/solid/icons/terminal";
 import Sparkles from "@lucide/solid/icons/sparkles";
 import UserRound from "@lucide/solid/icons/user-round";
@@ -27,7 +27,7 @@ export const NODE_KINDS: Record<Kind, { label: string; icon: typeof Cpu; tone: K
   CommandDoc: { label: "명령 문서", icon: Terminal, tone: "violet" },
   Docs: { label: "Docs", icon: BookOpenText, tone: "mint" },
   Model: { label: "Model", icon: Cpu, tone: "violet" },
-  Script: { label: "Script", icon: FileCode, tone: "gold" },
+  Plugin: { label: "Plugin", icon: Puzzle, tone: "gold" },
 };
 
 export const kindLabel = (kind: Kind) => NODE_KINDS[kind].label;

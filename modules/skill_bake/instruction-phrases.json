@@ -1,11 +1,12 @@
 {
-  "reference": "Reference: `{path}`",
-  "script": "Script: `{path}`",
-  "scriptAction": "{name}: `{call}` {notes}",
   "thinking": "Think in {lang}.",
   "models": "The models `{role}` may open on, and when each suits",
   "formatFile": "`{path}`",
   "formatInline": "inline",
+  "pluginValues": "Values",
+  "pluginWrite": "Write the whole file in the form below, its values filled in as its comments say. The user watches this session's view of it.\n\n```jsonc\n{form}\n```",
+  "pluginFile": "Your file, already there: `{path}`",
+  "pluginRead": "They are in `{path}`. Only read it: a program writes it while the user has the view open.",
   "formats": {
     "md": "md",
     "markdown": "md",

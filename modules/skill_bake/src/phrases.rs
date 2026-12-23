@@ -7,9 +7,6 @@ use std::sync::OnceLock;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Phrases {
-    pub(crate) reference: String,
-    pub(crate) script: String,
-    pub(crate) script_action: String,
     pub(crate) thinking: String,
     /// What a role's model preferences hold, beside the command that reads them.
     pub(crate) models: String,
@@ -17,6 +14,12 @@ pub(crate) struct Phrases {
     /// format's extension, which says all), or inline.
     pub(crate) format_file: String,
     pub(crate) format_inline: String,
+    /// A plugin's values: their title, how a seat writes its own in `{form}` and to which file, and
+    /// where it reads those a program writes.
+    pub(crate) plugin_values: String,
+    pub(crate) plugin_write: String,
+    pub(crate) plugin_file: String,
+    pub(crate) plugin_read: String,
     /// The file extension of each message format.
     pub(crate) formats: BTreeMap<String, String>,
 }

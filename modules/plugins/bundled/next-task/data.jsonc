@@ -1,0 +1,8 @@
+// Values shown by a Loom plugin view as plain text: no HTML, no Markdown. Write them in the user's language.
+{
+  // What the user could ask for next, the most useful first. Up to 3; [] when there is nothing to suggest.
+  // One task: { "title": "Add a test for the retry", "why": "The fix has none and the path is easy to break" }
+  //   "title": the task as a short request, one line, up to 60 characters.
+  //   "why": what this conversation showed that makes it worth doing, up to 120 characters.
+  "tasks": []
+}

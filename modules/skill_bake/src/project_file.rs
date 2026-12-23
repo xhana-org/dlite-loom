@@ -1,9 +1,10 @@
 use crate::graph::Link;
-use crate::model::{Block, COMMANDS, Kind, Loom, MODELS, Of, Point, Preferences, is_node_id};
+use loom_contract::is_node_id;
+use crate::model::{Block, COMMANDS, Kind, Loom, MODELS, Of, Point, Preferences};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// Why a loom breaks the schema, and where: the node or edge as the user names it.
 #[derive(Debug, PartialEq, Serialize)]
@@ -48,7 +49,7 @@ impl Loom {
 
     pub fn validate(&self) -> Result<(), Invalid> {
         let rules = crate::graph_rules();
-        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Script].into_iter();
+        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Plugin].into_iter();
         let mut ids = self.roles.keys().map(|id| (Kind::Role, id)).chain(docs.flat_map(|k| self.section(k).into_iter().flat_map(|s| s.keys()).map(move |id| (k, id))));
         if let Some((kind, id)) = ids.find(|(_, id)| !is_node_id(id)) {
             return Err(invalid("ID", kind.path(id)));
@@ -59,19 +60,15 @@ impl Loom {
             if let Some((field, _)) = node.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
                 return Err(invalid("FORMAT", format!("{} · {field}", at())));
             }
-            // A node holds one block per slot, and only a script holds its file, once, and its actions.
+            // A plugin's words are its folder's, never the loom's.
+            if let (Kind::Plugin, Of::Doc(d)) = (node.kind, node.of)
+                && !(d.description.is_empty() && d.stack.is_empty() && d.blocks.is_empty() && d.settings.is_unset())
+            {
+                return Err(invalid("FORMAT", at()));
+            }
             let mut slots = HashSet::new();
-            let mut files = 0;
-            for block in node.blocks() {
-                let fits = match block {
-                    Block::Auto(a) => slots.insert(a.slot),
-                    Block::Path(_) => node.kind == Kind::Script && { files += 1; files == 1 },
-                    Block::Action(_) => node.kind == Kind::Script,
-                    Block::Text(_) => true,
-                };
-                if !fits {
-                    return Err(invalid("FORMAT", at()));
-                }
+            if !node.blocks().iter().all(|b| if let Block::Auto(a) = b { slots.insert(a.slot) } else { true }) {
+                return Err(invalid("FORMAT", at()));
             }
             let mut stacked = HashSet::new();
             for item in node.stack() {

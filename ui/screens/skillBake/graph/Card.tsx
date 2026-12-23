@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { dynamic } from "@solidjs/web";
 import { at, cardItems, idOf, kindLabel } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
+import { isSystemNode } from "../../../shared/state/systemNodes";
 import { work as w } from "../state/workspaceStore";
 import { checkId, commitId } from "../state/idInput";
 import type { Kind } from "../../../services/bake";
@@ -61,7 +62,7 @@ export function Card(props: {
     <Show when={editing() && w.node?.path === props.card.id} fallback={
       <text x={x} y={y} class={stacked() ? css.feature : css.name}
         onPointerDown={e => {
-          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || w.state.session.selected.length !== 1) return;
+          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || node()?.kind === "Plugin" || isSystemNode(props.card.id) || w.state.session.selected.length !== 1) return;
           e.stopPropagation();
           edit(true);
         }}>{idOf(props.card.id).slice(0,length)}</text>
@@ -87,6 +88,7 @@ export function Card(props: {
         data-receiving={props.receiving ? "true" : "false"}
         data-connecting={props.connecting ? "true" : "false"}
         data-host={props.card.host}
+        data-system={isSystemNode(props.card.id) ? "" : undefined}
         class={[css.card({ tone: NODE_KINDS[node()?.kind ?? "Skill"].tone }), { [css.ghost]: !!props.ghost }]}
         data-active={!props.ghost && w.state.session.selected.includes(props.card.id) && !w.state.session.edge
           ? "true" : "false"}

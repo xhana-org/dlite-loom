@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="loom-data" content="data.jsonc">
+<title>다음 작업 제안</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font: 14px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); overflow-wrap: anywhere; }
+  h1 { margin: 0 0 12px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+  li { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  strong { display: block; font-weight: 500; }
+  .why, #note { margin: 0; color: var(--muted); font-size: 12px; }
+  #note:empty { display: none; }
+  @media (max-height: 140px) {
+    body { padding: 8px 12px; }
+    h1 { display: none; }
+    li { padding: 8px 12px; }
+  }
+  @media (max-height: 60px) {
+    body { height: 100vh; padding: 0 8px; display: flex; align-items: center; gap: 12px; overflow: hidden; white-space: nowrap; }
+    h1 { display: block; flex: none; margin: 0; }
+    ol { display: flex; gap: 16px; min-width: 0; }
+    li { padding: 0; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; }
+    li + li, .why { display: none; }
+    strong { display: inline; }
+  }
+</style>
+<h1>다음 작업</h1>
+<ol id="tasks"></ol>
+<p id="note" role="status">아직 제안이 없습니다.</p>
+<script>
+  const text = (value, max) => typeof value === "string" ? [...value.trim()].slice(0, max).join("") : "";
+  const make = (tag, value, className = "") => Object.assign(document.createElement(tag), { textContent: value, className });
+
+  window.addEventListener("loom:data", ({ detail }) => {
+    const tasks = Array.isArray(detail?.tasks) ? detail.tasks.slice(0, 3) : [];
+    const shown = tasks.filter(task => text(task?.title, 60));
+    document.getElementById("tasks").replaceChildren(...shown.map(task => {
+      const row = make("li", "");
+      row.append(make("strong", text(task.title, 60)));
+      if (text(task.why, 120)) row.append(make("p", text(task.why, 120), "why"));
+      return row;
+    }));
+    document.getElementById("note").textContent = !Array.isArray(detail?.tasks) || shown.length < tasks.length
+      ? "형식이 맞지 않는 제안은 표시하지 않았습니다." : shown.length ? "" : "아직 제안이 없습니다.";
+  });
+</script>
+</html>

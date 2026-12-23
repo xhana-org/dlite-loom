@@ -10,6 +10,12 @@ pub trait FileWatch<P: ?Sized> {
         -> Result<Self::Guard, Self::Error>;
 }
 
+/// Whether `id` may name a loom's node within its section, and so a plugin, whose folder a node goes
+/// by: lowercase letters, digits and `-`, starting with a letter, up to 64. Owner: `skill_bake`.
+pub fn is_node_id(id: &str) -> bool {
+    id.len() <= 64 && id.starts_with(|c: char| c.is_ascii_lowercase()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// Runs a plugin's collector script. Owner: plugins.
 pub trait CollectorLaunch<P: ?Sized> {
     /// Dropping it ends the script and everything the script started.
@@ -38,10 +44,6 @@ pub enum FileImage<T> {
     Missing,
     Text(T),
     Omitted,
-}
-
-pub trait FileProbe<P: ?Sized> {
-    fn is_file(&self, path: &P) -> bool;
 }
 
 /// Who may message whom among a loom's seated agents, from its save that passed ([`SeatLoom`]).
@@ -519,8 +521,9 @@ pub trait SeatLoom: Send + Sync {
     /// What seats of role `role` in loom `preset` read, the entry first. `UNAVAILABLE` when the
     /// loom has no save that passed, or no such role.
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str>;
-    /// Document `id` as those seats read it. `UNAVAILABLE`, or `UNKNOWN_ID` when it is not theirs.
-    fn read(&self, preset: &str, role: &str, id: &str) -> Result<Self::Text, &'static str>;
+    /// Document `id` as the seat on `tab`, one of those, reads it. `UNAVAILABLE`, or `UNKNOWN_ID`
+    /// when it is not theirs.
+    fn read(&self, preset: &str, role: &str, tab: &str, id: &str) -> Result<Self::Text, &'static str>;
     /// The entry those seats come in by, as they read it: what goes ahead of their first prompt.
     /// `None` when no entry enters the role. `UNAVAILABLE` as `list`.
     fn entry(&self, preset: &str, role: &str) -> Result<Option<Self::Text>, &'static str>;

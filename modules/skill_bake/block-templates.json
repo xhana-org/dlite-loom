@@ -4,7 +4,7 @@
       { "title": { "text": "Rules" } },
       { "slot": "references" },
       { "slot": "commands" },
-      { "slot": "scripts" },
+      { "slot": "plugins" },
       { "slot": "communication" },
       { "slot": "instructions" }
     ],
@@ -13,7 +13,7 @@
       { "title": { "text": "Rules" } },
       { "slot": "references", "title": { "text": "Available skills" } },
       { "slot": "commands" },
-      { "slot": "scripts" },
+      { "slot": "plugins" },
       { "slot": "communication" },
       { "slot": "models" },
       { "slot": "instructions" }
@@ -21,7 +21,7 @@
     "document": [
       {},
       { "slot": "references" },
-      { "slot": "scripts" },
+      { "slot": "plugins" },
       { "slot": "communication" },
       { "slot": "instructions" }
     ],
@@ -41,9 +41,9 @@
       "title": "Available xhana CLI commands",
       "description": "Before using a command for the first time, read its document, then run it as written."
     },
-    "scripts": {
-      "title": "Available custom scripts",
-      "description": "Use the scripts below as each line says."
+    "plugins": {
+      "title": "Available plugins",
+      "description": "Views the user watches. Use each when its line says so; read its document first."
     },
     "communication": {
       "title": "Communication",
@@ -63,7 +63,7 @@
     "Role": "role",
     "Skill": "document",
     "Docs": "document",
-    "Script": "document",
+    "Plugin": "document",
     "CommandDoc": "document",
     "Command": "commands",
     "Model": "models"

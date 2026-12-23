@@ -1,8 +1,8 @@
 //! A plugin's collector runs while a connection holds the plugin open, and only as the user approved
 //! the package.
 use super::package::{Approval, inspect};
-use super::{Result, lock, valid};
-use loom_contract::CollectorLaunch;
+use super::{Result, lock};
+use loom_contract::{CollectorLaunch, is_node_id};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,7 +15,7 @@ const MAX_COLLECTORS: usize = 32;
 pub enum State {
     /// The package has no collector for this system, and nothing left to approve.
     Static,
-    /// The package, by this digest, has code or data comments never approved on this computer.
+    /// The package, by this digest, has code or words for agents never approved on this computer.
     /// `runs`: it has a collector.
     Review { digest: String, runs: bool },
     Running,
@@ -98,7 +98,7 @@ impl<G: Send + 'static> Collectors<G> {
         W: Fn(&str, &Approval) -> Result<()>,
         C: Fn(&str, &State) + Send + 'static,
     {
-        if !valid(name) { return Err("PLUGIN_NAME"); }
+        if !is_node_id(name) { return Err("PLUGIN_NAME"); }
         let (collector, first) = {
             let mut all = lock(&self.0);
             all.retain(|_, weak| weak.strong_count() > 0);
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(desk.open(&held), State::Running);
         held.close("cpu");
         fs::create_dir(desk.tmp.path().join("cpu/lib")).unwrap();
-        desk.write("lib/code.jsonc", "x");
+        desk.write("lib/code.py", "x");
         digest(desk.open(&held));
     }
 
@@ -281,6 +281,39 @@ mod tests {
         desk.write("data.jsonc", "// new\n{}");
         assert!(matches!(desk.open(&held), State::Review { .. }));
         assert_eq!(desk.alive(), 0);
+    }
+
+    #[test]
+    fn asks_about_a_guide_whenever_its_words_change() {
+        let desk = Desk::new();
+        let held = Held::default();
+        desk.write("data.jsonc", "// one\n{}");
+        desk.write("plugin.loom", "description = { text = \"a\" }");
+        let State::Review { digest: first, runs: false } = desk.open(&held) else { panic!() };
+        let approved = || {
+            let kept = desk.approvals.borrow();
+            let guides = crate::guides(desk.tmp.path(), |n| kept.get(n));
+            assert_eq!(guides.len(), 1);
+            guides[0].approved
+        };
+        assert!(!approved());
+        assert_eq!(desk.run(&held, Some(first)), State::Static);
+        assert!(approved());
+        // Any of its text goes to agents, not only comments.
+        desk.write("plugin.loom", "description = { text = \"b\" }");
+        assert!(!approved());
+        let changed = digest(desk.open(&held));
+        assert_eq!(desk.run(&held, Some(changed)), State::Static);
+        // It is no code: with a collector approved, only the guide is asked about.
+        desk.write("collect.py", "");
+        let both = digest(desk.open(&held));
+        assert_eq!(desk.run(&held, Some(both)), State::Running);
+        held.close("cpu");
+        desk.write("plugin.loom", "description = { text = \"a\" }");
+        assert!(matches!(desk.open(&held), State::Review { .. }));
+        held.close("cpu");
+        fs::remove_file(desk.tmp.path().join("cpu/plugin.loom")).unwrap();
+        assert_eq!(desk.open(&held), State::Running);
     }
 
     #[test]

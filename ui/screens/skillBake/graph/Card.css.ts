@@ -30,6 +30,8 @@ globalStyle(`${base}:is(:hover,[data-active=true]) > rect`, {
   stroke: "currentColor",
   fill: color.selected,
 });
+// A system node.
+globalStyle(`${base}[data-system] > rect`, { strokeDasharray: "4 3" });
 export const kind = style({ fontSize: font.size.xs, fontWeight: font.weight.semibold });
 export const icon = style({ fill: "none", stroke: "currentColor", pointerEvents: "none" });
 export const chip = style({ pointerEvents: "none" });

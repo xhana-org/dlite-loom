@@ -1144,6 +1144,7 @@ fn delete_tab_entry<H>(
         None
     };
     saved::remove(&AppData(root.to_path_buf()).session_dir(tab));
+    saved::remove(&loom_storage_io::seat_values(tab));
     wake(tab, Change { identity: true, activity: Activity::default() });
     if let Some((handle, session_id)) = remote {
         rt.spawn(async move {

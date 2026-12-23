@@ -254,7 +254,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "bake" | "chat_roles" | "default_message_directory"
+        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "loom_plugins" | "system_loom" | "bake" | "chat_roles" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities" | "agent_activities"
@@ -376,6 +376,11 @@ pub struct Running {
 }
 
 impl Running {
+    /// `loom`, read from a file, as the editor opens a new one.
+    pub fn fresh_loom(&self, loom: skill_bake::Loom) -> skill_bake::Loom {
+        self.core.looms.fresh(loom)
+    }
+
     pub fn port(&self) -> u16 {
         self.core.port()
     }
@@ -428,12 +433,32 @@ pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
     let target = source.clone();
     let english = source.clone();
     let kept = source.clone();
+    let installed = source.clone();
+    let joins = source.clone();
+    let joined = source.clone();
     skill_bake::LoomFiles {
         read: Box::new(move |key: &str| loom_file::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Loom::open)),
         write: Box::new(move |key: &str, loom: &skill_bake::Loom| loom_file::write_project(&target.preset_source(key), skill_bake::VERSION, loom)),
         decode: Box::new(|text: &str| loom_file::decode_project(text, skill_bake::VERSION, skill_bake::Loom::open)),
+        // Its ids are ones the schema gives no user's loom.
+        system: loom_file::decode_project(skill_bake::SYSTEM, skill_bake::VERSION, |loom: skill_bake::Loom| Ok(loom)).expect("system.loom"),
         read_matched: Box::new(move |key: &str| loom_file::read_app_json(&english.preset_english(key))),
         write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| loom_file::write_app_json(&kept.preset_english(key), matched)),
+        read_joined: Box::new(move |key: &str| loom_file::read_app_json(&joins.preset_joined(key))),
+        write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| loom_file::write_app_json(&joined.preset_joined(key), edges)),
+        plugins: Box::new(move || {
+            let approved: commands::Approvals = installed.access(Record::PluginApprovals, loom_file::read_app_json).unwrap_or_default();
+            let guides = loom_plugins::guides(&installed.plugins(), |name| approved.get(name));
+            guides.into_iter().map(|g| skill_bake::Offer {
+                name: g.name,
+                approved: g.approved,
+                values: g.values.map(|v| match v {
+                    loom_plugins::Values::Seat(form) => skill_bake::Values::Seat(form),
+                    loom_plugins::Values::Program(path) => skill_bake::Values::Program(path),
+                }),
+                guide: g.text.and_then(|text| loom_file::decode_project(&text, skill_bake::GUIDE_VERSION, skill_bake::Guide::open)),
+            }).collect()
+        }),
     }
 }
 
@@ -507,6 +532,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         runtime: rt_handle,
     });
     wire_settings(&core);
+    // Before any seat reads: the shipped loom's roles have it stacked. Without it they go on.
+    let _ = loom_plugins::install(&core.data().plugins(), |name, approval| commands::approve_plugin(&core.data(), name, approval));
     // Clients hear the asked quota resets whenever push changes them, and the asks wait again
     // across a restart.
     let weak = Arc::downgrade(&core);

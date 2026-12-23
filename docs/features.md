@@ -90,7 +90,7 @@
 
 ### 3.5 스킬 굽기 — `ui/services/bake.ts`
 
-`templates`(기본 블록과 슬롯 기본 제목·도입 문장)·`graph_rules`·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`fixed_docs`(지울 수 없는 명령 문서 id: 기본본의 명령 문서)·`bake {project, id}`(`{text, slots, issues, read?}`, `read`는 좌석이 그 노드를 읽는 명령 `xhana read <id>`이며 어느 역할도 안 읽으면 없음)·`chat_roles {key}`(그 룸의 통과본 배선의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 통과하지 못한 편집은 반영하지 않는다)·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View, `[버전, 데이터]`: 저장본, 없으면 기본본), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로, 지난 저장에 있던 기본본 명령 문서를 빼면 `{code: "FIXED_DOC"}`로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 그 저장이 좌석에 제공된다: 좌석이 `xhana read`로 읽는 문서와 관계표(`Wiring`: 역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`, 파일 메시지 폴더). 디스크에 쓰는 문서는 없다. 새 통과본이 다르게 굽는 문서는 그 문서를 읽는 역할의 좌석(이미 첫 요청을 받은 좌석)에게 다음 요청 맨 앞 한 줄로 알린다(`` Updated, read again: `xhana read <id>`, … ``).
+`templates`(기본 블록과 슬롯 기본 제목·도입 문장)·`graph_rules`·`default_preset`(설정 `language`의 앱 기본 파이프라인)·`fixed_docs`(지울 수 없는 명령 문서 id: 기본본의 명령 문서)·`system_loom`(앱에 내장된 룸)·`loom_plugins`(사용법이 있는 플러그인: 이름, 설명, `ready`·`review`·`broken`)·`bake {project, id}`(`{text, slots, issues, read?}`, `read`는 좌석이 그 노드를 읽는 명령 `xhana read <id>`이며 어느 역할도 안 읽으면 없음)·`chat_roles {key}`(그 룸의 통과본 배선의 `seats`: 진입점에 이어진 역할의 키와 이름, 그 역할에 체크한 모델 키와 메모. 통과하지 못한 편집은 반영하지 않는다)·`default_message_directory`·`load_layout {key}`·`load_preset {key}`(View, `[버전, 데이터]`: 저장본, 없으면 기본본), `save_layout {revision, key, layout}`·`save_preset {revision, key, preset}`(Manage, 성공 시 `layouts-changed`·`presets-changed`). Role 노드의 `notifyDone`(인스펙터 "작업 완료 알림", 기본 끔)은 관계표 `notify`로 구워진다. `save_preset`은 `[버전, 영문 없는 노드 id 목록 | null]`을 반환하고(null = 검사를 통과하지 못해 좌석은 이전 통과본을 계속 읽음), 스키마 검증에 걸리면 `{code, at}`(걸린 노드·스크립트·연결)으로, 지난 저장에 있던 기본본 명령 문서를 빼면 `{code: "FIXED_DOC"}`로 거부한다. 원본은 형식이 맞으면 항상 저장하고, 진단 없이 bake될 때만 그 저장이 좌석에 제공된다: 좌석이 `xhana read`로 읽는 문서와 관계표(`Wiring`: 역할별 통신 상대, 워커 쌍 왕복 한도, 체크한 모델 키와 메모, 새 대화가 앉을 수 있는 역할 `seats`, 파일 메시지 폴더). 디스크에 쓰는 문서는 없다. 새 통과본이 다르게 굽는 문서는 그 문서를 읽는 역할의 좌석(이미 첫 요청을 받은 좌석)에게 다음 요청 맨 앞 한 줄로 알린다(`` Updated, read again: `xhana read <id>`, … ``).
 
 ### 3.6 사용량·설정
 
@@ -148,11 +148,11 @@
 
 ## 5. 네이티브 IPC (데스크톱만, `app/src/lib.rs`)
 
-`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기), `pick_script`·`run_script`, `import_documents`·`inspect_files`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
+`local_session`(호스트 주소·시크릿), `quit_app`·`quit_cancelled`, `import_project`·`export_project`(`.loom` 사본 가져오기·내보내기), `import_documents`, `terminal_drop_text`(드롭 경로를 셸 규칙으로 인용), `workspace_pick_folder`, 웹 탭 자식 웹뷰 `web_open {id,url,bounds}`·`web_bounds`·`web_show {visible}`·`web_step {back|forward|reload}`·`web_close`(이벤트 `web-moved {id,url,title}`).
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `plugin-approvals.json`(플러그인별로 승인한 코드와 데이터 주석의 지문), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `plugin-approvals.json`(플러그인별로 승인한 코드, 사용법, 데이터 주석의 지문), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 

@@ -5,8 +5,8 @@ type Snapshot = { revision: string; text: string };
 
 export const listPlugins = () => call<PluginCatalog>("plugin_list");
 export const pluginView = (name: string) => call<string>("plugin_view", { name });
-/** A plugin's data file. */
-export type PluginSource = { name: string; file: string };
+/** A plugin's data file. `session`: whose values, when each session's agent writes its own. */
+export type PluginSource = { name: string; file: string; session: string | null };
 /** Tells this connection of the file's changes, once after each read of it. */
 export const followPlugin = (source: PluginSource) => call<void>("plugin_follow", source);
 export const unfollowPlugin = (source: PluginSource) => call<void>("plugin_unfollow", source);
@@ -17,7 +17,7 @@ export const onPluginChange = (changed: (source: PluginSource) => void) => liste
 export const onPluginLink = (changed: (open: boolean) => void) =>
   watchStatus(status => changed(status.link === "open"));
 
-/** How a plugin's collector stands. `static`: it has none. `review`: its code or data comments, by
+/** How a plugin's collector stands. `static`: it has none. `review`: its code or words for agents, by
  * this digest, were never approved on the host; `runs`: it has a collector. `code`: it ended by itself with this exit code. */
 export type CollectorState =
   | { kind: "static" }

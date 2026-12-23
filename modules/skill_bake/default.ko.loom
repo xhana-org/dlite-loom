@@ -1,4 +1,4 @@
-version = 10
+version = 11
 
 [entry]
 position = [159, 6]
@@ -12,7 +12,7 @@ blocks = [
 """ } },
     { slot = "references", title = { text = "참조 문서" } },
     { slot = "commands", title = { text = "사용 가능한 xhana CLI 명령" } },
-    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트" } },
+    { slot = "plugins", title = { text = "사용 가능한 플러그인" } },
     { slot = "communication", title = { text = "통신" } },
     { slot = "instructions", title = { text = "지시 사항" } },
 ]
@@ -20,7 +20,7 @@ blocks = [
 [roles.orchestrator]
 position = [160, 119]
 description = { text = "작업을 위임하고 질문에 답변합니다." }
-stack = ["commands", "docs.user-pref", "skills.delegate", "skills.manage"]
+stack = ["commands", "docs.user-pref", "skills.delegate", "skills.manage", "plugins.next-task"]
 commands = ["create", "talk", "manage", "askuser", "resume", "quota"]
 blocks = [
     { title = { text = "역할" }, body = { text = """
@@ -45,7 +45,7 @@ blocks = [
 """ } },
     { slot = "references", title = { text = "사용 가능한 스킬" } },
     { slot = "commands", title = { text = "사용 가능한 xhana CLI 명령" } },
-    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트" } },
+    { slot = "plugins", title = { text = "사용 가능한 플러그인" } },
     { slot = "communication", title = { text = "통신" } },
     { slot = "models", title = { text = "모델 규칙" }, description = { text = "역할에 작업을 배정할 때는 사용자가 관찰한 강점을 바탕으로 아래 기준에 따라 모델을 추천한다. 최종 지시는 사용자가 내리고 오케스트레이터는 추천만 한다." } },
     { slot = "instructions", title = { text = "지시 사항" } },
@@ -86,7 +86,7 @@ blocks = [
 - 작업이 완료되거나 실패하면 결과를 상세히 보고하고 턴을 종료한다.""" } },
     { slot = "references", title = { text = "사용 가능한 스킬" } },
     { slot = "commands", title = { text = "사용 가능한 xhana CLI 명령" } },
-    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트" } },
+    { slot = "plugins", title = { text = "사용 가능한 플러그인" } },
     { slot = "communication", title = { text = "통신" } },
     { slot = "instructions", title = { text = "지시 사항" } },
 ]
@@ -133,7 +133,7 @@ blocks = [
  """ } },
     { slot = "references", title = { text = "Available skills" } },
     { slot = "commands" },
-    { slot = "scripts" },
+    { slot = "plugins" },
     { slot = "communication" },
     { slot = "models" },
     { slot = "instructions" },
@@ -161,7 +161,7 @@ blocks = [
 """ } },
     { slot = "references", title = { text = "Available skills" } },
     { slot = "commands" },
-    { slot = "scripts" },
+    { slot = "plugins" },
     { slot = "communication" },
     { slot = "models" },
     { slot = "instructions" },
@@ -193,7 +193,7 @@ blocks = [
 - 완료 시 변경된 구조를 문서에 반영한다. 작업 범위 밖에서 후속 대응이 필요한 사항(외부 참조, 미병합 브랜치, 하네스·문서 경로 등)은 변경 전후 대응표와 함께 보고한다.""" } },
     { slot = "references", title = { text = "Available skills" } },
     { slot = "commands" },
-    { slot = "scripts" },
+    { slot = "plugins" },
     { slot = "communication" },
     { slot = "models" },
     { slot = "instructions" },
@@ -215,7 +215,7 @@ expected: <기대 결과 및 완료 조건>
 - 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
 """ } },
     { slot = "references", title = { text = "참조 문서" } },
-    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트" } },
+    { slot = "plugins", title = { text = "사용 가능한 플러그인" } },
     { slot = "instructions", title = { text = "지시 사항" } },
 ]
 
@@ -246,7 +246,7 @@ blocks = [
   - 드리프트 원인: 우유부단한 작업 변경 또는 과도한 컨텍스트 노이즈가 원인일 수 있다. 신규 세션을 권고한다.  
 """ } },
     { slot = "references", title = { text = "참조 문서" } },
-    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트" } },
+    { slot = "plugins", title = { text = "사용 가능한 플러그인" } },
     { slot = "instructions", title = { text = "지시 사항" } },
 ]
 
@@ -268,7 +268,7 @@ blocks = [
 - 보고 후에는 보고 내용을 요약하지 말고 "작업 완료"만 답한다.
 """ } },
     { slot = "references", title = { text = "참조 문서" } },
-    { slot = "scripts", title = { text = "사용 가능한 사용자 스크립트" } },
+    { slot = "plugins", title = { text = "사용 가능한 플러그인" } },
     { slot = "instructions", title = { text = "지시 사항" } },
 ]
 
@@ -392,12 +392,12 @@ blocks = [
 - 세션 교체시 사용자의 성향에 대한 단서가 된다.""" } },
     { title = { text = "Meta-preference" } },
     { slot = "references" },
-    { slot = "scripts" },
+    { slot = "plugins" },
     { slot = "communication" },
     { slot = "instructions" },
 ]
 
-[scripts]
+[plugins.next-task]
 
 [[island]]
 position = [560, 119]

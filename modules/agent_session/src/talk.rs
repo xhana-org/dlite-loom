@@ -304,7 +304,7 @@ where
             return Err("ARGS".into());
         }
         let texts = ids.iter()
-            .map(|id| loom.read(&me.preset, &me.role, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
+            .map(|id| loom.read(&me.preset, &me.role, from, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
             .collect::<Result<Vec<_>>>()?;
         Ok(Value::String(texts.join("\n")))
     }

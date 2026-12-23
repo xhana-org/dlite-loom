@@ -2,17 +2,6 @@ mod preview;
 mod terminal_link;
 pub use terminal_link::{terminal_link, terminal_link_in, SourcePreview};
 mod loom_toml;
-mod script;
-pub use script::{pick_script, confirm_and_run};
-
-pub struct NativeFiles;
-
-impl loom_contract::FileProbe<Path> for NativeFiles {
-    fn is_file(&self, path: &Path) -> bool {
-        path.is_file()
-    }
-}
-
 mod folders;
 mod attachment;
 pub use attachment::save_attachment;

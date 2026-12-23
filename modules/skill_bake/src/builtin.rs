@@ -11,7 +11,7 @@ const ROLES: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn roles() -> Served {
-    let mut served = Served { texts: Default::default(), reads: HashMap::new(), entries: HashMap::new(), wiring: LoomWiring::default() };
+    let mut served = Served { texts: Default::default(), reads: HashMap::new(), entries: HashMap::new(), wiring: LoomWiring::default(), written: Default::default() };
     for (role, text) in ROLES {
         served.texts.insert(role.to_string(), text.to_string());
         served.reads.insert(role.to_string(), vec![role.to_string()]);

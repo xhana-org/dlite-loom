@@ -1,6 +1,6 @@
 //! The loom: one shape for the `.loom` file, the editor and the bake. Each node lives in the section
 //! of its kind and is named by its path there (`entry`, `roles.worker`, `skills.ask`, `commands.open`,
-//! `docs.<id>`, `scripts.<id>`); a role's command list and model preferences are read as
+//! `docs.<id>`, `plugins.<id>`); a role's command list and model preferences are read as
 //! `roles.<id>.commands` and `roles.<id>.modelPreferences`.
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -19,7 +19,8 @@ pub enum Kind {
     Role,
     Skill,
     Docs,
-    Script,
+    /// A plugin on the user's computer, by its folder's name.
+    Plugin,
     /// A command document (`commands.<id>`).
     CommandDoc,
     /// A role's list of command documents (`roles.<id>.commands`).
@@ -30,7 +31,7 @@ pub enum Kind {
 
 /// Each section of the loom and the kind of the nodes it holds: a node's path is `<section>.<id>`.
 const SECTIONS: [(&str, Kind); 5] =
-    [("roles", Kind::Role), ("skills", Kind::Skill), ("commands", Kind::CommandDoc), ("docs", Kind::Docs), ("scripts", Kind::Script)];
+    [("roles", Kind::Role), ("skills", Kind::Skill), ("commands", Kind::CommandDoc), ("docs", Kind::Docs), ("plugins", Kind::Plugin)];
 
 impl Kind {
     /// The section its nodes are written in; none for the kinds that live inside a role.
@@ -50,7 +51,7 @@ pub enum AutoSlot {
     Roles,
     References,
     Commands,
-    Scripts,
+    Plugins,
     Communication,
     Models,
     Instructions,
@@ -62,7 +63,7 @@ impl AutoSlot {
             Self::Roles => "roles",
             Self::References => "references",
             Self::Commands => "commands",
-            Self::Scripts => "scripts",
+            Self::Plugins => "plugins",
             Self::Communication => "communication",
             Self::Models => "models",
             Self::Instructions => "instructions",
@@ -98,14 +99,11 @@ impl Words {
     }
 }
 
-/// A block of a document: one the graph fills in (`slot`), a script's file or one of its actions, or
-/// text the user writes. A node holds one block per slot; the others are known by their place.
+/// A block of a document: one the graph fills in (`slot`), or text the user writes. A node holds one block per slot; the others are known by their place.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Block {
     Auto(AutoBlock),
-    Path(PathBlock),
-    Action(ActionBlock),
     Text(TextBlock),
 }
 
@@ -120,31 +118,6 @@ pub struct AutoBlock {
     /// Lead-in written before the injected items; empty means the slot's description from the locale.
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub description: Words,
-}
-
-/// Script only: the file on disk agents run, or read when it is a `reference`. Only its path is held,
-/// never its content.
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PathBlock {
-    pub path: PathBuf,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub reference: bool,
-}
-
-/// Script only: one way to run its file, named `action`.
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ActionBlock {
-    pub action: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub command: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub flags: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub args: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub notes: String,
 }
 
 /// Text the user writes: a title (none for a bare body) and a body, both words like any other.
@@ -171,7 +144,8 @@ pub struct Loom {
     #[serde(default)]
     pub(crate) docs: IndexMap<String, Doc>,
     #[serde(default)]
-    pub(crate) scripts: IndexMap<String, Doc>,
+    /// Only where each stands: what it says comes from its folder (`plugins`).
+    pub(crate) plugins: IndexMap<String, Doc>,
     /// Command lists and model preferences stacked on no role: kept with their place, read by no seat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) island: Vec<Loose>,
@@ -246,7 +220,7 @@ pub(crate) struct RoleSettings {
     pub(crate) rules: Vec<String>,
 }
 
-/// A skill, a command document, a docs node or a script: words, blocks, and for a skill what is stacked on it.
+/// A skill, a command document, a docs node or a plugin: words, blocks, and for a skill what is stacked on it.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Doc {
@@ -299,7 +273,7 @@ pub(crate) struct Edge {
 }
 
 macro_rules! unset {
-    ($($t:ty),*) => {$(impl $t { fn is_unset(&self) -> bool { *self == Self::default() } })*};
+    ($($t:ty),*) => {$(impl $t { pub(crate) fn is_unset(&self) -> bool { *self == Self::default() } })*};
 }
 unset!(EntrySettings, RoleSettings, DocSettings);
 
@@ -379,14 +353,8 @@ impl Block {
         match self {
             Block::Text(t) => vec![("title", &t.title), ("body", &t.body)],
             Block::Auto(a) => vec![("title", &a.title), ("description", &a.description)],
-            Block::Path(_) | Block::Action(_) => vec![],
         }
     }
-}
-
-/// Whether `id` may name a node in its section: lowercase letters, digits and `-`, starting with a letter, up to 64.
-pub(crate) fn is_node_id(id: &str) -> bool {
-    id.len() <= 64 && id.starts_with(|c: char| c.is_ascii_lowercase()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// The stack word for a role's own command list.
@@ -401,7 +369,7 @@ impl Loom {
             Kind::Skill => Some(&self.skills),
             Kind::CommandDoc => Some(&self.commands),
             Kind::Docs => Some(&self.docs),
-            Kind::Script => Some(&self.scripts),
+            Kind::Plugin => Some(&self.plugins),
             _ => None,
         }
     }
@@ -434,7 +402,7 @@ impl Loom {
             let path = Kind::Role.path(id);
             [path.clone(), format!("{path}.{COMMANDS}"), format!("{path}.{MODELS}")]
         });
-        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Script]
+        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Plugin]
             .into_iter()
             .flat_map(move |kind| self.section(kind).into_iter().flat_map(|s| s.keys()).map(move |id| kind.path(id)));
         std::iter::once("entry".to_owned()).chain(roles).chain(docs).filter_map(move |path| self.node(&path))

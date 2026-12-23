@@ -5,25 +5,27 @@
 mod builtin;
 mod communication;
 mod english;
-mod external;
 mod graph;
 mod model;
 mod output;
 mod phrases;
+mod plugins;
 mod project_file;
 mod render;
 mod seed;
 mod serve;
 mod slots;
+mod system;
 mod wiring;
 
 pub use english::{Matched, Stale};
-pub use external::{External, inspect_files, run_local};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Kind, Loom};
 pub use output::{Output, SlotItem};
+pub use plugins::{GUIDE_VERSION, Guide, Offer, Values};
 pub use project_file::{Invalid, Layout, Layouts, VERSION};
 pub use serve::{LoomFiles, Refused, ServedLooms};
+pub use system::{Joined, SYSTEM};
 pub use seed::{Templates, default_blocks, templates};
 
 /// The presets the app ships, by the language their text is written in: `default.<lang>.loom`.
@@ -53,12 +55,6 @@ pub(crate) fn bake_node(loom: &Loom, path: &str) -> Output {
     } else {
         node.blocks()
     };
-    // A script's actions run its file, so they need one.
-    let file = blocks.iter().find_map(|b| if let Block::Path(p) = b { Some(p) } else { None });
-    let acts = blocks.iter().any(|b| matches!(b, Block::Action(_)));
-    if file.is_some_and(|f| f.path.as_os_str().is_empty()) || (acts && file.is_none()) {
-        out.issue("SCRIPT_PATH", path, 1, 1);
-    }
     let slots = render::slot_items(slots::collect(loom, &node, &mut out));
     out.text = render::document(&node, blocks, &slots);
     out.slots = slots;

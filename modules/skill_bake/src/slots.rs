@@ -42,7 +42,7 @@ pub(crate) struct Slots {
     pub(crate) roles: Vec<Listed>,
     pub(crate) references: Vec<Listed>,
     pub(crate) commands: Vec<Listed>,
-    pub(crate) scripts: Vec<Listed>,
+    pub(crate) plugins: Vec<Listed>,
     pub(crate) communication: Vec<Listed>,
     pub(crate) models: Vec<Listed>,
     pub(crate) instructions: Vec<Listed>,
@@ -127,7 +127,7 @@ pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
         let listed = Listed::of(Entry::Document { path: doc.path.clone(), description: summary(&doc) }, &doc);
         match doc.kind {
             Kind::Skill | Kind::Docs => slots.references.push(listed),
-            Kind::Script => slots.scripts.push(listed),
+            Kind::Plugin => slots.plugins.push(listed),
             Kind::Command | Kind::CommandDoc => slots.commands.push(listed),
             Kind::Model => slots.models.push(listed),
             Kind::Entry | Kind::Role => {}

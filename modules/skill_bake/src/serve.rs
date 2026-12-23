@@ -5,7 +5,9 @@
 use crate::english::Matched;
 use crate::graph::Link;
 use crate::model::{Kind, Loom, MODELS, Node, Words};
+use crate::plugins::{Listed, Offer, listed, seat_file};
 use crate::project_file::Invalid;
+use crate::system::{Joined, is_system};
 use crate::slots::attached;
 use crate::wiring::{LoomWiring, wiring};
 use crate::output::Output;
@@ -23,6 +25,8 @@ type Write = dyn Fn(&str, &Loom) -> Result<(), &'static str> + Send + Sync;
 type Decode = dyn Fn(&str) -> Result<Loom, &'static str> + Send + Sync;
 type ReadMatched = dyn Fn(&str) -> Result<Option<Matched>, &'static str> + Send + Sync;
 type WriteMatched = dyn Fn(&str, &Matched) -> Result<(), &'static str> + Send + Sync;
+type ReadJoined = dyn Fn(&str) -> Result<Option<Joined>, &'static str> + Send + Sync;
+type WriteJoined = dyn Fn(&str, &Joined) -> Result<(), &'static str> + Send + Sync;
 
 /// How looms are kept as files: the app injects `loom_file`'s.
 pub struct LoomFiles {
@@ -35,6 +39,13 @@ pub struct LoomFiles {
     /// Loom `key`'s English with the texts each was translated from; `None` when none was kept.
     pub read_matched: Box<ReadMatched>,
     pub write_matched: Box<WriteMatched>,
+    /// The edges the user drew from loom `key`'s roles to system roles; none when none was kept.
+    pub read_joined: Box<ReadJoined>,
+    pub write_joined: Box<WriteJoined>,
+    /// The system loom (`SYSTEM`).
+    pub system: Loom,
+    /// The plugins on this computer that have a guide.
+    pub plugins: Box<dyn Fn() -> Vec<Offer> + Send + Sync>,
 }
 /// Why a save was not stored: the schema does not hold, or the store refused (`STALE`, `WRITE`, …).
 #[derive(Debug, PartialEq, Serialize)]
@@ -54,6 +65,10 @@ pub struct ServedLooms {
     revision: Arc<Revision>,
     changed: Arc<Changed>,
     served: Arc<Mutex<HashMap<String, Arc<Served>>>>,
+    /// The system loom, baked once: beside every user's loom, and none of it.
+    system: Arc<Served>,
+    /// How a loom whose edges to system roles were never saved is joined to them.
+    joined: Joined,
 }
 
 /// A save that passed, as seats read it.
@@ -65,18 +80,28 @@ pub(crate) struct Served {
     /// The entry each role's seats come in by, by the role's path; roles no entry enters have none.
     pub(crate) entries: HashMap<String, String>,
     pub(crate) wiring: LoomWiring,
+    /// The plugins each seat writes its own values for: reading one names its file. With the form it starts as.
+    pub(crate) written: HashMap<String, String>,
 }
 
 impl ServedLooms {
     /// `changed(key, ids)` hears each newly served save of loom `key`, with the documents it bakes
     /// otherwise than the save served before (none for the first).
-    pub fn new(files: LoomFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
-        Self { files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default() }
+    pub fn new(mut files: LoomFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
+        // It ships with the app, whose tests bake it.
+        let joined = files.system.take_joined();
+        let system = Arc::new(passed(&files.system).expect("system.loom"));
+        Self { system, joined, files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default() }
     }
 
     /// The loom the app ships, in the language set in the settings (else the first one shipped).
     pub fn shipped(&self) -> Result<Loom, &'static str> {
         (self.files.decode)(default_preset(loom_policy::store().current().language))
+    }
+
+    /// `loom` as the editor opens a new one.
+    pub fn fresh(&self, loom: Loom) -> Loom {
+        loom.join(self.joined.clone())
     }
 
     /// Loom `key` as it stands: its last save, else the shipped loom.
@@ -86,7 +111,7 @@ impl ServedLooms {
 
     /// Loom `key` as the editor opens it, with the version a save must name.
     pub fn open(&self, key: &str) -> Result<(u64, Loom), &'static str> {
-        self.revision.read(|| self.current(key))
+        self.revision.read(|| Ok(self.current(key)?.join(self.joined(key)?)))
     }
 
     /// The shipped loom's command documents: the user's own documents may go, these stay.
@@ -101,12 +126,15 @@ impl ServedLooms {
         if key == BUILTIN {
             return Err(Refused::Store("ARGS"));
         }
+        let (own, joined) = data.clone().split();
+        let data = &own;
         data.validate().map_err(Refused::Invalid)?;
         let revision = self.revision.commit(revision, || {
             self.keeps_fixed_docs(key, data)?;
             let current = self.current(key).ok();
             let matched = data.matched(&self.matched(key, current.as_ref().unwrap_or(data))?);
             (self.files.write)(key, data)?;
+            (self.files.write_joined)(key, &joined)?;
             (self.files.write_matched)(key, &matched)
         });
         let revision = revision.map_err(|code| match code {
@@ -139,6 +167,24 @@ impl ServedLooms {
         Ok(untranslated(data, &read))
     }
 
+    /// The plugins a node can stand for.
+    pub fn plugins(&self) -> Vec<Listed> {
+        listed((self.files.plugins)())
+    }
+
+    /// The user approved a plugin: every loom seats read is served again with its guide.
+    pub fn refresh(&self) {
+        let keys: Vec<String> = self.served.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
+        for key in keys {
+            // A save that does not pass leaves seats on the one before, as when it was made.
+            let _ = self.current(&key).and_then(|data| self.serve(&key, &data));
+        }
+    }
+
+    fn joined(&self, key: &str) -> Result<Joined, &'static str> {
+        Ok((self.files.read_joined)(key)?.unwrap_or_else(|| self.joined.clone()))
+    }
+
     /// Loom `key`'s English with the texts each was translated from: as kept, else as `now` holds them.
     fn matched(&self, key: &str, now: &Loom) -> Result<Matched, &'static str> {
         Ok((self.files.read_matched)(key)?.unwrap_or_else(|| now.matched(&Matched::new())))
@@ -147,18 +193,28 @@ impl ServedLooms {
     /// Node `path` of `data`, unsaved edits of loom `key`, as seats would read it once saved: words
     /// whose text moved past their English bake from the text, and the output names their fields.
     pub fn preview(&self, key: &str, data: &Loom, path: &str) -> Result<Output, &'static str> {
+        if is_system(path) {
+            return Ok(bake(&self.files.system, path));
+        }
+        let (own, joined) = data.clone().split();
+        let data = &own;
         let matched = data.matched(&self.matched(key, data)?);
         let stale = data.node(path).map(|node| crate::english::stale(&node, &matched)).unwrap_or_default();
         let mut read = data.clone();
         read.drop_moved(&matched);
+        read.fill_plugins((self.files.plugins)());
+        read.fill_system(&self.files.system, joined);
         Ok(Output { stale, ..bake(&read, path) })
     }
 
     /// `data` as seats of loom `key` read it, baked, when it passes.
     fn as_read(&self, key: &str, data: &Loom) -> Result<(Served, Loom), &'static str> {
+        data.check()?;
         let mut read = data.clone();
         read.drop_moved(&self.matched(key, data)?);
-        Ok((passed(&read)?, read))
+        let written = read.fill_plugins((self.files.plugins)());
+        read.fill_system(&self.files.system, self.joined(key)?);
+        Ok((Served { written, ..passed(&read)? }, read))
     }
 
     fn served(&self, key: &str) -> Result<Arc<Served>, &'static str> {
@@ -177,17 +233,29 @@ impl ServedLooms {
     }
 }
 
+impl ServedLooms {
+    /// The system loom, for the editor to show.
+    pub fn system(&self) -> &Loom {
+        &self.files.system
+    }
+
+    /// What seats of `role` in loom `preset` read from.
+    fn read_from(&self, preset: &str, role: &str) -> Result<Arc<Served>, &'static str> {
+        if is_system(role) { Ok(self.system.clone()) } else { self.served(preset) }
+    }
+}
+
 impl SeatLoom for ServedLooms {
     type Text = String;
     type Docs = Vec<String>;
     type Wiring = LoomWiring;
 
     fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str> {
-        self.served(preset)?.reads.get(role).cloned().ok_or("UNAVAILABLE")
+        self.read_from(preset, role)?.reads.get(role).cloned().ok_or("UNAVAILABLE")
     }
 
-    fn read(&self, preset: &str, role: &str, id: &str) -> Result<String, &'static str> {
-        let served = self.served(preset)?;
+    fn read(&self, preset: &str, role: &str, tab: &str, id: &str) -> Result<String, &'static str> {
+        let served = self.read_from(preset, role)?;
         let docs = served.reads.get(role).ok_or("UNAVAILABLE")?;
         if !docs.iter().any(|d| d == id) {
             // The model preferences of a role it can open that has none: a model node to attach.
@@ -195,17 +263,29 @@ impl SeatLoom for ServedLooms {
             let unattached = id.strip_suffix(&format!(".{MODELS}")).is_some_and(opens);
             return Err(if unattached { "NO_MODELS" } else { "UNKNOWN_ID" });
         }
-        served.texts.get(id).cloned().ok_or("UNKNOWN_ID")
+        let mut text = served.texts.get(id).cloned().ok_or("UNKNOWN_ID")?;
+        if let Some(form) = served.written.get(id) {
+            text.push_str(&format!("\n{}\n", seat_file(tab, id, form)));
+        }
+        Ok(text)
     }
 
     fn entry(&self, preset: &str, role: &str) -> Result<Option<String>, &'static str> {
-        let served = self.served(preset)?;
+        let served = self.read_from(preset, role)?;
         served.reads.get(role).ok_or("UNAVAILABLE")?;
         Ok(served.entries.get(role).and_then(|path| served.texts.get(path)).cloned())
     }
 
     fn wiring(&self, preset: &str) -> Option<LoomWiring> {
-        self.served(preset).ok().map(|s| s.wiring.clone())
+        let mut wiring = self.served(preset).ok()?.wiring.clone();
+        if preset != BUILTIN {
+            // Its roles are the user's to open in any loom; they talk to those an edge joins them to.
+            wiring.seats.extend(self.system.wiring.seats.iter().cloned());
+            for (role, peers) in &self.system.wiring.peers {
+                wiring.peers.entry(role.clone()).or_default().extend(peers.clone());
+            }
+        }
+        Some(wiring)
     }
 }
 
@@ -214,9 +294,8 @@ fn command_docs(p: &Loom) -> Vec<String> {
     p.commands.keys().cloned().collect()
 }
 
-/// `data` as seats read it, when its schema holds and every document bakes with no issue.
+/// `data`, a loom whose schema held, as seats read it, when every document bakes with no issue.
 fn passed(data: &Loom) -> Result<Served, &'static str> {
-    data.check()?;
     let mut texts = IndexMap::new();
     for node in data.nodes() {
         let out = bake_node(data, &node.path);
@@ -227,7 +306,7 @@ fn passed(data: &Loom) -> Result<Served, &'static str> {
     }
     let reads = data.roles().filter_map(|(role, _)| Some((role.clone(), read_by(data, &role)?.into_iter().map(|n| n.path).collect()))).collect();
     let entries = data.roles().filter_map(|(role, _)| Some((role.clone(), entry_of(data, &role)?.path))).collect();
-    Ok(Served { texts, reads, entries, wiring: wiring(data) })
+    Ok(Served { texts, reads, entries, wiring: wiring(data), written: HashMap::new() })
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.
@@ -271,5 +350,6 @@ fn untranslated(written: &Loom, read: &Loom) -> Vec<String> {
     if !written.nodes().any(|n| texts(&n).any(english)) {
         return Vec::new();
     }
-    read.nodes().filter(|n| texts(n).any(|w| !english(w))).map(|n| n.path).collect()
+    // A plugin's words are its author's to translate, a system role's the app's.
+    read.nodes().filter(|n| n.kind != Kind::Plugin && !is_system(&n.path) && texts(n).any(|w| !english(w))).map(|n| n.path).collect()
 }
