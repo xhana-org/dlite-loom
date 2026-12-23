@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+<script>
+  // Only a sandboxed frame can receive a view. The port carries data for this instance alone.
+  if (window !== parent && self.origin === "null") {
+    const policy = document.querySelector("meta[http-equiv]").outerHTML;
+    window.addEventListener("message", event => {
+      const port = event.ports[0];
+      if (event.source !== parent || event.origin !== location.origin || !port || typeof event.data !== "string") return;
+      document.open();
+      // Register before close can fire load. The reply arrives after plugin load handlers run.
+      window.addEventListener("load", () => {
+        port.postMessage(document.querySelector('meta[name="loom-data"]')?.content || null);
+      }, { once: true });
+      document.write("<!doctype html>" + policy + event.data);
+      document.close();
+      // The document is installed once. Snapshots and theme changes leave the DOM intact.
+      port.onmessage = ({ data }) => {
+        if (data.kind === "theme") {
+          for (const [key, color] of Object.entries(data.colors)) {
+            document.documentElement.style.setProperty("--" + key, color);
+          }
+        } else if (data.kind === "snapshot") {
+          window.dispatchEvent(new CustomEvent("loom:data", { detail: data.value }));
+        }
+      };
+    }, { once: true });
+  }
+</script>

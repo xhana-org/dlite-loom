@@ -11,7 +11,7 @@ use crate::wiring::{LoomWiring, wiring};
 use crate::output::Output;
 use crate::{bake, bake_node, default_preset, graph_rules};
 use loom_contract::head::READ;
-use loom_contract::SeatLoom;
+use loom_contract::{BUILTIN, SeatLoom};
 use loom_storage_io::Revision;
 use indexmap::IndexMap;
 use serde::Serialize;
@@ -57,14 +57,14 @@ pub struct ServedLooms {
 }
 
 /// A save that passed, as seats read it.
-struct Served {
+pub(crate) struct Served {
     /// Every node's document, by its path, in file order.
-    texts: IndexMap<String, String>,
+    pub(crate) texts: IndexMap<String, String>,
     /// What each role's seats read, by the role's path.
-    reads: HashMap<String, Vec<String>>,
+    pub(crate) reads: HashMap<String, Vec<String>>,
     /// The entry each role's seats come in by, by the role's path; roles no entry enters have none.
-    entries: HashMap<String, String>,
-    wiring: LoomWiring,
+    pub(crate) entries: HashMap<String, String>,
+    pub(crate) wiring: LoomWiring,
 }
 
 impl ServedLooms {
@@ -98,6 +98,9 @@ impl ServedLooms {
     /// serves it to seats when it passes. Answers the new version and, when seats read this save, the
     /// nodes that reach them untranslated.
     pub fn save(&self, key: &str, revision: u64, data: &Loom) -> Result<(u64, Option<Vec<String>>), Refused> {
+        if key == BUILTIN {
+            return Err(Refused::Store("ARGS"));
+        }
         data.validate().map_err(Refused::Invalid)?;
         let revision = self.revision.commit(revision, || {
             self.keeps_fixed_docs(key, data)?;
@@ -159,6 +162,9 @@ impl ServedLooms {
     }
 
     fn served(&self, key: &str) -> Result<Arc<Served>, &'static str> {
+        if key == BUILTIN {
+            return Ok(Arc::new(crate::builtin::roles()));
+        }
         let mut served = self.served.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(loom) = served.get(key) {
             return Ok(loom.clone());

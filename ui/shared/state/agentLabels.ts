@@ -9,8 +9,11 @@ const addressEmoji = new Map(Object.entries({
   shark: "🦈", pepper: "🌶️", donut: "🍩", avocado: "🥑",
 }));
 
+/** The app's own roles, by key. */
+const builtinLabels: Readonly<Record<string, string>> = { "builtin.security-review": "보안 검토" };
+
 /** A role as a label shows it: its path without the section (`roles.worker` → `worker`). */
-export const roleLabel = (key: string) => key.slice(key.indexOf(".") + 1);
+export const roleLabel = (key: string) => builtinLabels[key] ?? key.slice(key.indexOf(".") + 1);
 
 export function agentLabel(key: string, address?: string | null, showEmoji = true) {
   const role = key === STANDALONE ? standaloneLabel : roleLabel(key);

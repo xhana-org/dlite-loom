@@ -78,10 +78,14 @@ pub struct Asset {
     pub mime: &'static str,
     /// Content-hashed file that never changes under its name.
     pub immutable: bool,
+    /// An isolated script document embedded by the shell.
+    pub sandboxed_frame: bool,
 }
 
 /// What the host serves; implemented by the composition root.
 pub trait Service: Send + Sync + 'static {
+    /// State owned by one authenticated connection, released on disconnect.
+    type Session: Default + Send + Sync + 'static;
     type Id: Clone + PartialEq + Serialize + Send + Sync + 'static;
     /// Who holds `credential`, given the `challenge` this connection opened with and how the
     /// client reached the host.
@@ -89,7 +93,7 @@ pub trait Service: Send + Sync + 'static {
     /// What command `name` needs; `None` for a command the host does not serve.
     fn access(&self, name: &str) -> Option<Access>;
     /// Runs a command whose access was already checked. Errors are data the client shows.
-    fn call(&self, caller: &Principal<Self::Id>, name: &str, args: Value) -> impl Future<Output = Result<Value, Value>> + Send;
+    fn call(&self, session: Arc<Self::Session>, caller: &Principal<Self::Id>, name: &str, args: Value) -> impl Future<Output = Result<Value, Value>> + Send;
     /// The remote host name while remote access is on, lowercase as `Host` headers are compared.
     fn remote_host(&self) -> Option<String>;
     fn asset(&self, path: &str) -> Option<Asset>;
@@ -103,7 +107,8 @@ pub struct Event {
     pub data: Value,
 }
 
-struct Conn<Id> {
+struct Conn<Id, Session> {
+    session: Arc<Session>,
     id: u64,
     reach: Reach<String>,
     principal: Principal<Id>,
@@ -128,7 +133,7 @@ impl Kill {
 struct Inner<S: Service> {
     service: S,
     local_hosts: Vec<String>,
-    conns: Mutex<Vec<Conn<S::Id>>>,
+    conns: Mutex<Vec<Conn<S::Id, S::Session>>>,
     next: AtomicU64,
     shutdown: watch::Receiver<bool>,
 }
@@ -197,9 +202,13 @@ impl<S: Service> Host<S> {
     }
 
     pub fn publish(&self, event: Event) {
+        self.publish_where(event, |_| true);
+    }
+
+    pub fn publish_where(&self, event: Event, subscribed: impl Fn(&S::Session) -> bool) {
         let text = json!({"t":"event","name":event.name,"data":event.data}).to_string();
         let conns = lock(&self.inner.conns);
-        for conn in conns.iter().filter(|c| c.principal.allows(event.access)) {
+        for conn in conns.iter().filter(|c| c.principal.allows(event.access) && subscribed(&c.session)) {
             send(conn, text.clone());
         }
     }
@@ -237,7 +246,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// A full queue means the client is too slow: drop it so it reconnects and reads afresh.
-fn send<Id>(conn: &Conn<Id>, text: String) {
+fn send<Id, Session>(conn: &Conn<Id, Session>, text: String) {
     if conn.tx.try_send(text).is_err() {
         conn.kill.fire(CLOSE_SLOW);
     }
@@ -323,6 +332,15 @@ async fn static_file<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: He
     let h = response.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(asset.mime));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    if asset.sandboxed_frame {
+        let mut frame = secure(response, &host);
+        let headers = frame.headers_mut();
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
+        headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+        ));
+        return frame;
+    }
     secure(response, &host)
 }
 
@@ -409,7 +427,8 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
     let (tx, mut rx) = mpsc::channel::<String>(SEND_QUEUE);
     let kill = Arc::new(Kill::default());
     let id = inner.next.fetch_add(1, Ordering::Relaxed);
-    let conn = || Conn { id, reach: reach.clone(), principal: principal.clone(), tx: tx.clone(), kill: kill.clone() };
+    let session = Arc::new(S::Session::default());
+    let conn = || Conn { id, session: session.clone(), reach: reach.clone(), principal: principal.clone(), tx: tx.clone(), kill: kill.clone() };
     lock(&inner.conns).push(conn());
     let in_flight = Arc::new(tokio::sync::Semaphore::new(CALLS_IN_FLIGHT));
     let mut shutdown = inner.shutdown.clone();
@@ -436,7 +455,7 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
     }
 }
 
-fn handle<S: Service>(inner: &Arc<Inner<S>>, conn: Conn<S::Id>, text: &str, in_flight: &Arc<tokio::sync::Semaphore>) {
+fn handle<S: Service>(inner: &Arc<Inner<S>>, conn: Conn<S::Id, S::Session>, text: &str, in_flight: &Arc<tokio::sync::Semaphore>) {
     let Ok(message) = serde_json::from_str::<Value>(text) else { return };
     if message.get("t").and_then(Value::as_str) != Some("call") {
         return;
@@ -455,7 +474,7 @@ fn handle<S: Service>(inner: &Arc<Inner<S>>, conn: Conn<S::Id>, text: &str, in_f
     let Ok(permit) = in_flight.clone().try_acquire_owned() else { return send(&conn, reply(Err(json!("BUSY")))) };
     let inner = inner.clone();
     tokio::spawn(async move {
-        let result = inner.service.call(&conn.principal, &name, args).await;
+        let result = inner.service.call(conn.session.clone(), &conn.principal, &name, args).await;
         drop(permit);
         send(&conn, reply(result));
     });

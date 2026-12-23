@@ -1,6 +1,5 @@
 use super::{GitCli, Result, fields, git, listing, run};
-use loom_contract::{FileImage, GitError, WorktreeWatch};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use loom_contract::{FileImage, GitError, WorktreeFiles};
 use std::{
     fs,
     io::{ErrorKind, Read},
@@ -14,42 +13,9 @@ fn relative(path: &Path) -> bool {
             .all(|c| matches!(c, Component::Normal(name) if !name.eq_ignore_ascii_case(".git")))
 }
 
-impl WorktreeWatch<Path> for GitCli {
-    type Guard = RecommendedWatcher;
+impl WorktreeFiles<Path> for GitCli {
     type Text = String;
     type Paths = Vec<String>;
-
-    fn watch(
-        &self,
-        root: &Path,
-        emit: impl Fn(Option<String>) + Send + 'static,
-    ) -> Result<Self::Guard> {
-        let base = root.to_owned();
-        let mut watcher =
-            notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
-                let Ok(event) = result else { return emit(None) };
-                if event.need_rescan() {
-                    return emit(None);
-                }
-                if matches!(event.kind, EventKind::Access(_)) {
-                    return;
-                }
-                for path in event.paths {
-                    if let Ok(p) = path.strip_prefix(&base) {
-                        if relative(p) && !path.is_dir() {
-                            if let Some(name) = p.to_str() {
-                                emit(Some(name.replace(std::path::MAIN_SEPARATOR, "/")));
-                            }
-                        }
-                    }
-                }
-            })
-            .map_err(|_| GitError::Failed)?;
-        watcher
-            .watch(root, RecursiveMode::Recursive)
-            .map_err(|_| GitError::Failed)?;
-        Ok(watcher)
-    }
 
     fn candidates(&self, root: &Path, paths: &[String]) -> Result<Self::Paths> {
         let mut cmd = git(root);

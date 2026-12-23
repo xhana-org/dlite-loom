@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildInstallDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
+import { assemble, buildInstallDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -486,4 +486,17 @@ test("the settings window's mobile section installs the app, or says it is insta
   section({ way: "prompt", steps: [], install: () => ran.push("install") }).items[0].run();
   assert.deepEqual(ran, ["install"]);
   assert.deepEqual(section({ way: "steps", steps: ["a"], install() {} }).items.map((i) => i.id), ["app", "app-step-0"]);
+});
+
+test("a plugin's first run recommends the review, and running once a review was asked for", () => {
+  const ran = [];
+  const view = (reviewed, runs = true) => buildPluginDialog({ name: "cpu", runs, reviewed, review: () => ran.push("review"), run: () => ran.push("run"), cancel: () => ran.push("cancel") });
+  const primary = (v) => v.footer.filter((i) => i.primary).map((i) => i.id);
+  assert.deepEqual(view(false).footer.map((i) => i.id), ["cancel", "run", "review"]);
+  assert.deepEqual(primary(view(false)), ["review"]);
+  assert.deepEqual(primary(view(true)), ["run"]);
+  for (const item of view(false).footer) item.run();
+  assert.deepEqual(ran, ["cancel", "run", "review"]);
+  // With no collector, only the data comments are approved: nothing speaks of running.
+  for (const reviewed of [false, true]) assert.doesNotMatch(JSON.stringify(view(reviewed, false)), /실행/);
 });

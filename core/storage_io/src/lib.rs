@@ -14,11 +14,16 @@ pub enum Record {
     Settings,
     Remote,
     Push,
+    PluginApprovals,
 }
 
 pub struct AppData(pub PathBuf);
 
 impl AppData {
+    pub fn plugins(&self) -> PathBuf {
+        self.0.join("plugins")
+    }
+
     pub fn access<T>(&self, record: Record, operation: impl FnOnce(&Path) -> T) -> T {
         let name = match record {
             Record::Layouts => "layouts.json",
@@ -31,6 +36,7 @@ impl AppData {
             Record::Settings => "settings.json",
             Record::Remote => "remote.json",
             Record::Push => "push.json",
+            Record::PluginApprovals => "plugin-approvals.json",
         };
         operation(&self.0.join(name))
     }

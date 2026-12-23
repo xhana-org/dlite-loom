@@ -1,5 +1,5 @@
 use super::{HunkView, LineView, Patch, Problem, Result, Workbench};
-use loom_contract::{FileImage, Repository, WorktreeWatch};
+use loom_contract::{FileImage, FileWatch, Repository, WatchScope, WorktreeFiles};
 use serde::Serialize;
 use similar::{ChangeTag, TextDiff};
 use std::{
@@ -94,9 +94,9 @@ impl Feed {
 
 impl<R> Workbench<R>
 where
-    R: Repository<Path> + WorktreeWatch<Path, Text = String> + Clone + Send + 'static,
+    R: Repository<Path> + WorktreeFiles<Path, Text = String> + Clone + Send + 'static,
 {
-    pub fn timeline(&self, folder: &Path, client: &str, after: u64, close: bool) -> Result<Page> {
+    pub fn timeline(&self, watch: impl FileWatch<Path> + Send + 'static, folder: &Path, client: &str, after: u64, close: bool) -> Result<Page> {
         if client.is_empty() || client.len() > 100 {
             return Err("GIT_FAILED".into());
         }
@@ -120,7 +120,7 @@ where
                 std::thread::Builder::new()
                     .name("git-timeline".into())
                     .spawn(move || {
-                        if let Err(e) = observe(repo, &root, &worker) {
+                        if let Err(e) = observe(repo, watch, &root, &worker) {
                             worker.lock().unwrap().error = Some(e);
                             // Keep the failure available until the next read.
                             while alive(&worker) {
@@ -204,22 +204,25 @@ impl Snapshots {
     }
 }
 
-fn observe<R: WorktreeWatch<Path, Text = String>>(
+fn observe<R: WorktreeFiles<Path, Text = String>>(
     repo: R,
+    watch: impl FileWatch<Path>,
     root: &Path,
     feed: &Shared,
 ) -> Result<()> {
     let (tx, rx) = mpsc::sync_channel(1024);
     let overflow = Arc::new(AtomicBool::new(false));
     let lost = overflow.clone();
-    let _watch = repo.watch(root, move |p| {
+    let _watch = watch.watch(root, WatchScope::Tree, move |p| {
         if let Some(p) = p {
-            if p.len() <= 4096 && tx.try_send(p).is_ok() {
+            if p.components().any(|part| part.as_os_str().eq_ignore_ascii_case(".git")) { return; }
+            let Some(name) = p.to_str() else { return };
+            if name.len() <= 4096 && tx.try_send(name.replace(std::path::MAIN_SEPARATOR, "/")).is_ok() {
                 return;
             }
         }
         lost.store(true, Ordering::Relaxed);
-    })?;
+    }).map_err(|_| Problem::from("GIT_FAILED"))?;
     let mut cache = Snapshots::default();
     let mut initial = 0;
     for p in repo.candidates(root, &[])? {

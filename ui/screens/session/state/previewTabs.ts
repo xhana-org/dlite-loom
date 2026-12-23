@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { previewAddress } from "./previewAddress";
 import { previewPath } from "../../../services/files";
 import { native } from "../../../services/native";
 import type { SourcePreview } from "../../../services/terminal";
@@ -6,7 +7,7 @@ import type { SourcePreview } from "../../../services/terminal";
 /** What a tab shows. A folder at `path` null is the home and drives list; a blank tab waits for an
  * address; `none` is a file there is no preview of (`reason`: the read's refusal, as `binary` or `large`). */
 export type PreviewView =
-  | { kind: "diff" }
+  | NonNullable<ReturnType<typeof previewAddress>>
   | { kind: "file"; source: SourcePreview }
   | { kind: "folder"; path: string | null }
   | { kind: "none"; path: string; reason: string }
@@ -41,6 +42,7 @@ export const addressOf = (view: PreviewView) =>
     : view.kind === "none" ? view.path
     : view.kind === "web" ? view.url
     : view.kind === "diff" ? "diff"
+    : view.kind === "plugin" ? "plugin/" + view.name
     : "";
 
 /** The tabs a session tab has open beside it, and which one shows. `resolve` reads a link from the
@@ -100,7 +102,8 @@ export function createPreviewTabs(options: {
   async function go(target: string, how: { into?: number; replace?: boolean; browser?: boolean; picked?: boolean } = {}) {
     const { into, replace = false, browser = false, picked = false } = how;
     let view: PreviewView;
-    if (picked && target.trim().toLowerCase() === "diff") view = { kind: "diff" };
+    const reserved = picked ? previewAddress(target) : null;
+    if (reserved) view = reserved;
     else if (isWeb(target) && !browser) view = { kind: "web", url: target.trim(), title: "" };
     else if (isWeb(target) && !native) {
       // A remote device's browser is its own; the host's would open on the PC.

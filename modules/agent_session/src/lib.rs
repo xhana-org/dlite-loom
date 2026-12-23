@@ -34,7 +34,7 @@ use entry::History;
 use loom_contract::{
     Account, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatLoom, TabPlaces, SessionFact, StopReason, TurnEnd,
-    BRIEF, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
+    BRIEF, BUILTIN, XHANA_ERRORS, head::{HANDOFF, LETTER, READ, UPDATED},
 };
 use loom_storage_io::{AppData, Record};
 use saved::{Meta, Relay, Saved, valid_external_id};
@@ -126,6 +126,12 @@ impl Seat {
     /// Whether the seat in tab `tab` is its group's root: a group is named by its root's tab.
     pub(crate) fn is_root(&self, tab: &str) -> bool {
         self.group == tab
+    }
+
+    /// Whether it plays one of the app's own roles: it has its document in its first prompt and no
+    /// one to talk to, so it is told nothing of `xhana` and gets no credential for it.
+    fn is_builtin(&self) -> bool {
+        self.preset == BUILTIN
     }
 }
 
@@ -1446,12 +1452,16 @@ impl<H> Inner<H> {
     }
 
     /// Once per agent-side session of a seat: the entry its role is come in by (none when no entry
-    /// enters it), then [`BRIEF`] with its role and address. It covers every document, so none is
-    /// named as changed after it.
+    /// enters it), then [`BRIEF`] with its role and address, unless the role is the app's own. It
+    /// covers every document, so none is named as changed after it.
     fn brief(&mut self, loom: &LoomCell) -> String {
         let Some(seat) = self.meta.seat.as_ref().filter(|_| !self.meta.briefed) else { return String::new() };
         let entry = talk::entry(loom, seat).map(|text| format!("{text}\n")).unwrap_or_default();
-        let brief = format!("{entry}{}\n\n", BRIEF.replace("{role}", &seat.role).replace("{address}", &seat.address));
+        let brief = if seat.is_builtin() {
+            format!("{entry}\n")
+        } else {
+            format!("{entry}{}\n\n", BRIEF.replace("{role}", &seat.role).replace("{address}", &seat.address))
+        };
         self.stale.clear();
         self.meta.briefed = true;
         self.save_meta();
@@ -2002,7 +2012,7 @@ where
     let sink = Sink { shared: Arc::downgrade(&shared), generation };
     // A seated session's agent gets a credential of its own, good while this worker runs.
     let caller = shared.with(generation, |i| {
-        i.caller = i.meta.seat.as_ref().and_then(|_| talk::credential());
+        i.caller = i.meta.seat.as_ref().filter(|seat| !seat.is_builtin()).and_then(|_| talk::credential());
         i.caller.clone()
     }).flatten();
     // An account removed since the session opened is not swapped for the agent's own.

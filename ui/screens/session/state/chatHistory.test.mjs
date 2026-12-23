@@ -5,6 +5,54 @@ import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { terminalCell } from "../grid/prose.ts";
 import { TimelineWindow } from "./timelineWindow.ts";
+import { previewAddress } from "./previewAddress.ts";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+test("plugin data and theme updates reuse one document and dispatch only the payload", () => {
+  const source = readFileSync(new URL("../preview/plugin-frame.html", import.meta.url), "utf8");
+  const script = source.split("<script>")[1].split("</script>")[0];
+  const parent = {}, location = { origin: "https://example.test" };
+  const writes = [], colors = new Map(), received = [];
+  let connect, loaded, requested;
+  const document = {
+    querySelector: selector => selector.includes("http-equiv") ? {outerHTML:"<meta>"} : {content:"metrics.json"},
+    documentElement: {style:{setProperty:(key, value) => colors.set(key, value)}},
+    open: () => writes.push("open"), write: text => writes.push(text), close: () => writes.push("close"),
+  };
+  const window = {
+    addEventListener: (type, handler) => {
+      if (type === "message") connect = handler;
+      if (type === "load") loaded = handler;
+    },
+    dispatchEvent: e => received.push([e.type, e.detail]),
+  };
+  runInNewContext(script, { window, self:{origin:"null"}, parent, location, document, CustomEvent });
+  const port = { postMessage: value => { requested = value; } };
+  connect({source:parent, origin:location.origin, ports:[port], data:"<input>"});
+  assert.equal(requested, undefined);
+  loaded();
+  assert.equal(requested, "metrics.json");
+  for (let n=0; n<100; n++) {
+    port.onmessage({data:{kind:"theme", colors:{accent:String(n)}}});
+    port.onmessage({data:{kind:"snapshot", value:{n}}});
+  }
+  assert.deepEqual(writes, ["open", "<!doctype html><meta><input>", "close"]);
+  assert.equal(colors.get("--accent"), "99");
+  assert.equal(received.length, 100);
+  assert.deepEqual(received[0], ["loom:data", {n:0}]);
+  assert.deepEqual(received.at(-1), ["loom:data", {n:99}]);
+});
+
+test("preview addresses reserve the plugin namespace and preserve native diff and paths", () => {
+  assert.deepEqual(previewAddress(" plugin/ "), {kind:"plugin", name:""});
+  assert.deepEqual(previewAddress("PLUGIN/System Monitor"), {kind:"plugin", name:"System Monitor"});
+  assert.deepEqual(previewAddress("plugin/diff"), {kind:"plugin", name:"diff"});
+  assert.deepEqual(previewAddress(" Diff "), {kind:"diff"});
+  for (const path of ["plugin", "./plugin/a", "E:/plugin/test", "https://example.com/plugin/demo"]) {
+    assert.equal(previewAddress(path), null);
+  }
+});
 
 test("a reader above the bottom keeps the same rows and scroll position through eviction", () => {
   const history = new TimelineWindow();

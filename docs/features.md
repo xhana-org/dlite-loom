@@ -152,7 +152,7 @@
 
 ## 6. 앱 데이터 (`core/storage_io` `Record`)
 
-`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
+`workspaces.json`, `settings.json`, `agent-options.json`(에이전트별 마지막 옵션·모델마다의 effort·직접 입력 값), `agent-adapters.json`(사용자 추가 프로바이더), `plugin-approvals.json`(플러그인별로 승인한 코드와 데이터 주석의 지문), `layouts.json`, `git-view.json`, `window.json`, `remote.json`, `push.json`(구독·받기로 한 리셋 알림 시각). 서명 키(Easy Connect `easy-key`, VAPID `vapid`)는 json에 없고 운영체제 키 저장소에, 저장소가 없는 Linux 등에서만 `keys/<이름>`(나만 읽는 파일)에 둔다. 에이전트 세션은 `sessions/<탭>/`의 `meta.json`·`turns.jsonl`·`pending.json`. `shims/xhana`는 `wsl` 어댑터용으로 앱이 쓰는 파일.
 
 ## 7. 에이전트에 보내는 것 (컨텍스트 주입 여부)
 

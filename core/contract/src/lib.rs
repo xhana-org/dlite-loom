@@ -1,12 +1,32 @@
 #![no_std]
 
-/// Owner: git. A missing notification asks the consumer to rescan.
-pub trait WorktreeWatch<P: ?Sized> {
+/// Owner: file_watch. Paths are relative to the watched directory. None requests a rescan.
+pub enum WatchScope { Directory, Tree }
+
+pub trait FileWatch<P: ?Sized> {
     type Guard;
+    type Error;
+    fn watch(&self, dir: &P, scope: WatchScope, emit: impl Fn(Option<&P>) + Send + 'static)
+        -> Result<Self::Guard, Self::Error>;
+}
+
+/// Runs a plugin's collector script. Owner: plugins.
+pub trait CollectorLaunch<P: ?Sized> {
+    /// Dropping it ends the script and everything the script started.
+    type Guard;
+    /// Starts `script` in its own folder. `ended` hears once that it is over, with its exit code when
+    /// it had one, also when the guard ended it.
+    fn launch(&self, script: &P, ended: impl FnOnce(Option<i32>) + Send + 'static)
+        -> Result<Self::Guard, &'static str>;
+}
+
+/// The loom key of the roles the app itself ships ([`SeatLoom`]). No user loom has it. Owner: `skill_bake`.
+pub const BUILTIN: &str = "builtin";
+
+/// Owner: git.
+pub trait WorktreeFiles<P: ?Sized> {
     type Text;
     type Paths: IntoIterator<Item = Self::Text>;
-    fn watch(&self, root: &P, emit: impl Fn(Option<Self::Text>) + Send + 'static)
-        -> Result<Self::Guard, GitError<Self::Text>>;
     /// Empty input selects initially dirty paths.
     fn candidates(&self, root: &P, paths: &[Self::Text]) -> Result<Self::Paths, GitError<Self::Text>>;
     fn image(&self, root: &P, path: &str, index: bool, limit: usize)

@@ -258,6 +258,27 @@ globalStyle(`button.${tabClose}${tabClose}`, {
 globalStyle(`button.${tabClose}${tabClose}:hover`, { background: tint(color.text, 12) });
 globalStyle(`button.${tabClose}${tabClose}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm });
 
+/** Runs or stops a plugin's collector, where the tab's icon would be. */
+export const collector = style({});
+globalStyle(`button.${collector}${collector}`, {
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+  width: size[5.5],
+  height: size[5.5],
+  marginLeft: space[1.5],
+  padding: 0,
+  border: "none",
+  borderRadius: radius.full,
+  background: "transparent",
+  color: "inherit",
+  cursor: "pointer",
+});
+globalStyle(`button.${collector}${collector}:hover`, { background: tint(color.text, 12) });
+globalStyle(`button.${collector}${collector}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm, fill: "currentColor" });
+globalStyle(`button.${collector}${collector}[data-running]`, { color: color.accent });
+globalStyle(`button.${collector}${collector} + button.${tabLabel}${tabLabel}`, { paddingLeft: space[1] });
+
 export const newTab = style({});
 globalStyle(`button.${newTab}${newTab}`, {
   display: "grid",

@@ -1,5 +1,6 @@
 import type { DialogItem, DialogSection, DialogView } from "../dialog";
 import { INSTALL_DIALOG_SPECS, type InstallDialogContext, type InstallDialogItemId, type InstallDialogSectionId } from "./install.ts";
+import { PLUGIN_DIALOG_SPECS, type PluginDialogContext, type PluginDialogItemId, type PluginDialogSectionId } from "./plugin.ts";
 import { QUOTA_DIALOG_SPECS, type QuotaDialogContext, type QuotaDialogItemId, type QuotaDialogSectionId } from "./quota.ts";
 import { REMOTE_DIALOG_SPECS, type RemoteDialogContext, type RemoteDialogItemId, type RemoteDialogSectionId } from "./remote.ts";
 import { SETTINGS_DIALOG_SPECS, type SettingsDialogContext, type SettingsDialogItemId, type SettingsDialogSectionId } from "./settings.ts";
@@ -12,6 +13,7 @@ export type { QuotaDialogContext } from "./quota.ts";
 export type { RemoteDialogContext } from "./remote.ts";
 export type { InstallDialogContext } from "./install.ts";
 export type { XhanaRuleDialogContext } from "./xhanaRule.ts";
+export type { PluginDialogContext } from "./plugin.ts";
 export { exposeProblem, SCOPES } from "./remote.ts";
 
 // 조립부 — 앱 전역의 다이얼로그 목록은 전부 여기 있다(흩지 않는다). 칸 정의는 items.ts,
@@ -70,6 +72,12 @@ const XHANA_RULE_DIALOG: DialogBlueprint<XhanaRuleDialogItemId, XhanaRuleDialogS
   header: ["close"], banner: [], sections: ["why"], footer: ["decline", "allow"],
 };
 
+/** 플러그인 첫 실행(승인한 적 없는 코드의 수집기를 켤 때). 닫으면 실행하지 않는다. */
+const PLUGIN_DIALOG: DialogBlueprint<PluginDialogItemId, PluginDialogSectionId> = {
+  title: "플러그인 확인", size: "narrow", nav: false,
+  header: [], banner: [], sections: ["why"], footer: ["cancel", "run", "review"],
+};
+
 /** 모든 다이얼로그가 지나는 유일한 조립 경로. null인 칸·섹션과, 빈 글이 없는 빈 섹션은 빠진다. */
 export function assemble<Item extends string, Section extends string, Ctx>(
   blueprint: DialogBlueprint<Item, Section>,
@@ -108,4 +116,8 @@ export function buildInstallDialog(ctx: InstallDialogContext): DialogView {
 
 export function buildXhanaRuleDialog(ctx: XhanaRuleDialogContext): DialogView {
   return assemble(XHANA_RULE_DIALOG, XHANA_RULE_DIALOG_SPECS, ctx);
+}
+
+export function buildPluginDialog(ctx: PluginDialogContext): DialogView {
+  return assemble(PLUGIN_DIALOG, PLUGIN_DIALOG_SPECS, ctx);
 }

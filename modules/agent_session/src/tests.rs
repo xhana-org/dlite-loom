@@ -967,6 +967,20 @@ async fn a_seat_reads_what_its_role_uses_and_opens_only_when_there_is_some() {
 }
 
 #[tokio::test]
+async fn a_seat_of_the_apps_own_role_gets_its_document_and_no_way_to_other_seats() {
+    let data = folder("builtin-seat");
+    let script = script(false);
+    let s = sessions(&script, &data);
+    let seat = Some(Seating { preset: loom_contract::BUILTIN.into(), role: "worker".into(), group: "r".into() });
+    s.start("r", "claude", Some(Path::new("/work")), vec![], seat).unwrap();
+    until("idle", || s.status("r").is_some_and(|st| st.state == State::Idle)).await;
+    s.prompt("r", Prompt { text: "look".into(), files: vec![], origin: Origin::User }).unwrap();
+    idle_with_tab(&s, "r", 1).await;
+    assert!(script.log().contains(&"prompt # entry\n\n\nlook".to_owned()), "{:?}", script.log());
+    assert!(lock(&script.callers).is_empty());
+}
+
+#[tokio::test]
 async fn a_seat_that_read_a_changed_document_is_told_once_in_its_next_prompt() {
     let data = folder("talk-reread");
     let (script, s) = team(&data).await;

@@ -14,6 +14,7 @@
 /modules/quota : 에이전트별 마지막 사용량 답을 두고 다시 읽을 때를 정함
 /integrations/agent_quota : 각 에이전트 CLI가 이 PC에 둔 정보로 남은 구독 사용량 읽기(토큰은 읽기만)
 /integrations/acp_runtime : 공식 ACP Rust SDK로 에이전트 어댑터 시작·연결(src/lib.rs), 내장·사용자 어댑터와 PATHEXT 실행 파일 해석(src/adapters.rs), 어댑터가 도는 곳의 표(src/runtime.rs), ACP 메시지 → 계약 업데이트 변환(src/updates.rs), 모의 에이전트 테스트(src/tests.rs)
+/integrations/script_process : 플러그인 수집기 스크립트 실행, 하위 프로세스까지 종료
 /integrations/web_push : Web Push 암호화(RFC 8291)·VAPID 서명(RFC 8292)과 푸시 서비스로만 가는 전송(SSRF 차단)
 /integrations/web_host : 루프백 HTTP/WebSocket 호스트(src/server.rs: Host·Origin 검사, 핸드셰이크, 권한 검사, 이벤트 발행, 정적 파일, WebSocket·DataChannel 공통 세션)와 `client` 기능의 동기 1회 호출 클라이언트(src/client.rs, `xhana`용)
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
@@ -64,6 +65,8 @@
     /architecture.md : FSA·UI 인스턴스 문서 (스택 핀, 세그먼트 사전, 호출 경계)
     /features.md : 현재 기능 명세 — 진입점, 호출 방식, 명령·이벤트·네이티브 IPC 표, 앱 데이터, 에이전트에 보내는 것
     /loom-editing.md : 스킬빌더 AI가 `.loom`(TOML)을 고칠 때의 규칙 — 섹션과 경로, 쌓기, 명령 목록·모델 선호, 연결, 블록, 좌표, text·en, 오류 코드
+    /plugin-guide.md : 플러그인 개발 안내서 — 보고형·수집기형 예제, data.jsonc 주석 규칙, 에이전트 요청문
+    /preview-plugins.md : 프리뷰 플러그인 규격 — 화면·데이터·수집기·실행 승인의 보장과 제한
     /todo.md : 할 일 목록
     /acp-rust-sdk-reference.md : ACP Rust SDK 참고
     /ui : 프론트엔드 메타 헌법서

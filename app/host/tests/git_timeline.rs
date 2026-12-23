@@ -32,7 +32,7 @@ fn observes_external_writes_against_the_last_saved_contents() {
         let until = Instant::now() + Duration::from_secs(8);
         loop {
             let page =
-                serde_json::to_value(bench.timeline(dir, "test", cursor, false).unwrap()).unwrap();
+                serde_json::to_value(bench.timeline(file_watch::NativeWatch, dir, "test", cursor, false).unwrap()).unwrap();
             assert!(!page["gap"].as_bool().unwrap(), "{page}");
             cursor = page["after"].as_u64().unwrap();
             if ready && page["ready"] == true {
@@ -62,5 +62,5 @@ fn observes_external_writes_against_the_last_saved_contents() {
     assert_eq!(wait(false)["change"], "added");
     fs::remove_file(other).unwrap();
     assert_eq!(wait(false)["change"], "deleted");
-    bench.timeline(dir, "test", 0, true).unwrap();
+    bench.timeline(file_watch::NativeWatch, dir, "test", 0, true).unwrap();
 }

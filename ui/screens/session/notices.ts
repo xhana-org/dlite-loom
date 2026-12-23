@@ -73,6 +73,14 @@ export const sessionNotices = {
     return { slot: "global", id: "agent-action", tone: "error", summary: resolveCode(reason, "에이전트를 시작하지 못했습니다.") };
   },
 
+  pluginFailed(reason: unknown): NoticeInput {
+    return { slot: "global", id: "plugin", tone: "error", summary: resolveCode(reason, "플러그인의 수집기를 켜거나 끄지 못했습니다.") };
+  },
+
+  pluginReviewFailed(reason: unknown): NoticeInput {
+    return { slot: "global", id: "plugin", tone: "error", summary: resolveCode(reason, "검토할 에이전트를 시작하지 못했습니다.") };
+  },
+
   agentSendFailed(reason: unknown): NoticeInput {
     return { slot: "global", id: "agent-action", tone: "error", summary: resolveCode(reason, "메시지를 보내지 못했습니다.") };
   },

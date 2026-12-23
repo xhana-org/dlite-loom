@@ -14,7 +14,7 @@ import { can, currentStatus, watchRecord } from "../services/host";
 import { watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs } from "../shared/state/agentTabs";
-import { closeAgent, deleteAgent } from "../services/agents";
+import { closeAgent, deleteAgent, sendPrompt, startAgent } from "../services/agents";
 import { close as closeTerminal } from "../services/terminal";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
 import { ContextMenu } from "../shared/components/ContextMenu";
@@ -42,6 +42,8 @@ import { Sidebar } from "./sidebar/Sidebar";
 import * as tabs from "./sidebar/workspaces";
 import { TitleBar } from "./titleBar/TitleBar";
 import { setTerminalRunner, type TerminalRun } from "../shared/state/terminalRun";
+import { ensureRegistry, optionOf, registry } from "../shared/state/agentRegistry";
+import { BUILTIN, setBuiltinRunner } from "../shared/state/builtinRole";
 
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
@@ -249,6 +251,23 @@ export function MainShell() {
     });
     setOpened(list => list.includes(id) ? list : [...list, id]);
     return () => openTab(id);
+  });
+
+  // One of the app's own roles takes a new tab of the shown workspace, with the shown tab's agent when it has one.
+  setBuiltinRunner(async (role, prompt) => {
+    const { workspace, tab } = picked() ?? {};
+    if (!workspace || workspace.tabs.length >= tabs.MAX_TABS) throw "TABS";
+    await ensureRegistry();
+    const installed = registry()?.agents.filter(a => a.on && a.installed) ?? [];
+    const agent = installed.find(a => tab && a.key === agents.provider(tab.id)) ?? installed[0];
+    if (!agent) throw "NO_AGENT";
+    // It reads code nobody vouched for, so it starts in the mode that asks before acting, whatever the user set for other sessions.
+    const modes = optionOf(registry()?.options[agent.key] ?? [], "mode")?.choices?.map(c => c.value) ?? [];
+    const mode = ["read-only", "default", "plan"].find(m => modes.includes(m));
+    const id = newTab(workspace.id);
+    openTab(id);
+    await startAgent(id, agent.key, workspace.folder, mode ? [{ option: "mode", value: mode }] : [], { preset: BUILTIN, role, group: id });
+    await sendPrompt(id, { text: prompt, files: [] });
   });
 
   onSettled(() => {

@@ -1,0 +1,12 @@
+[package]
+name = "loom_plugins"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+loom_contract = { path = "../../core/contract" }
+serde.workspace = true
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

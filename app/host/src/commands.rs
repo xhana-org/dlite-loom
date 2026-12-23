@@ -463,7 +463,44 @@ struct PushEndpoint {
     endpoint: String,
 }
 
-pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: Value) -> Answer {
+#[derive(Deserialize)]
+struct PluginName {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct PluginOpen {
+    name: String,
+    /// False for a client coming back to a collector it saw stopped.
+    start: bool,
+}
+
+/// Tells every client that may run plugins how a collector stands.
+fn plugin_state(core: &Arc<Core>) -> impl Fn(&str, &loom_plugins::State) + Send + 'static {
+    let weak = Arc::downgrade(core);
+    move |name, state| if let Some(core) = weak.upgrade() {
+        core.publish("plugin-state", Access::Device(Scope::Manage), json!({ "name": name, "state": state }));
+    }
+}
+
+/// What collectors run on: the plugin folder, the scripts' processes and the approvals record.
+macro_rules! plugin_host {
+    ($core:expr) => {
+        loom_plugins::Host {
+            root: &$core.data().plugins(),
+            launcher: script_process::ScriptProcess,
+            approved: |name: &str| $core.data().access(Record::PluginApprovals, loom_file::read_app_json::<Approvals>).map(|kept| kept.get(name).cloned()),
+            approve: |name: &str, approval: &loom_plugins::Approval| $core.data().access(Record::PluginApprovals, |path| {
+                loom_file::update_app_json(path, |kept: &mut Approvals| { kept.insert(name.into(), approval.clone()); })
+            }),
+            changed: plugin_state($core),
+        }
+    };
+}
+/// What the user approved, by plugin.
+type Approvals = std::collections::BTreeMap<String, loom_plugins::Approval>;
+
+pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal<String>, name: &str, a: Value) -> Answer {
     if crate::xhana::is_command(name) {
         return crate::xhana::run(core, caller, name, a);
     }
@@ -509,6 +546,31 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         "fs_paste" => done(loom_file::paste_entry(args(a)?)),
         // Unlike a chat or terminal link, a path picked in a folder tab or typed in the address bar
         // need not appear anywhere first: browsing the host's folders already reaches it.
+        "plugin_list" => done(loom_plugins::list(&core.data().plugins())),
+        "plugin_view" => done(loom_plugins::view(&core.data().plugins(), args(a)?)),
+        "plugin_watch" => {
+            let weak = Arc::downgrade(core);
+            done(core.plugins.subscribe(&session.data, &core.data().plugins(), args(a)?, file_watch::NativeWatch, move |id| {
+                if let Some(core) = weak.upgrade() {
+                    if let Some(host) = core.host.get() {
+                        host.publish_where(web_host::Event { name: "plugin-changed", access: Access::Device(Scope::Manage), data: json!(id) },
+                            |subscriber| subscriber.data.notify(id));
+                    }
+                }
+            }))
+        }
+        "plugin_data" => done(session.data.read(args(a)?)),
+        "plugin_open" => {
+            let a: PluginOpen = args(a)?;
+            done(core.collectors.open(&session.collectors, plugin_host!(core), &a.name, a.start))
+        }
+        "plugin_run" => done(core.collectors.run(&session.collectors, plugin_host!(core), args(a)?)),
+        "plugin_stop" => done(session.collectors.stop(&args::<PluginName>(a)?.name, plugin_state(core))),
+        "plugin_close" => {
+            session.collectors.close(&args::<PluginName>(a)?.name);
+            ok(())
+        }
+        "plugin_review" => done(loom_plugins::review(&core.data().plugins(), args(a)?)),
         "file_preview" => {
             let a: PreviewPath = args(a)?;
             let lower = a.path.trim_start().to_ascii_lowercase();
@@ -821,7 +883,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
         }
         "git_timeline" => {
             let a: TimelineArgs = args(a)?;
-            done(core.git.timeline(&a.folder, &a.client, a.after, a.close))
+            done(core.git.timeline(file_watch::NativeWatch, &a.folder, &a.client, a.after, a.close))
         }
         "git_patch" => {
             let a: PatchArgs = args(a)?;
@@ -1005,6 +1067,9 @@ mod tests {
     #[test]
     fn levels() {
         use loom_contract::{Access, Scope};
+        for name in ["plugin_list", "plugin_view", "plugin_watch", "plugin_data", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
+            assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
+        }
         for name in ["host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }

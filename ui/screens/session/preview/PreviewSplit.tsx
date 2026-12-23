@@ -7,6 +7,11 @@ import ChevronLeft from "@lucide/solid/icons/chevron-left";
 import ChevronsRight from "@lucide/solid/icons/chevrons-right";
 import FileCode from "@lucide/solid/icons/file-code";
 import FileDiff from "@lucide/solid/icons/file-diff";
+import Puzzle from "@lucide/solid/icons/puzzle";
+import Play from "@lucide/solid/icons/play";
+import ShieldQuestionMark from "@lucide/solid/icons/shield-question-mark";
+import Square from "@lucide/solid/icons/square";
+import { PluginView } from "./PluginView";
 import { createTimeline, DiffTimeline } from "./DiffTimeline";
 import FileText from "@lucide/solid/icons/file-text";
 import FileX from "@lucide/solid/icons/file-x";
@@ -27,6 +32,7 @@ import { shouldReduceMotion } from "../../../shared/state/settings";
 import { animation } from "../../../shared/tokens/theme.css";
 import { createFolderPage } from "../../../shared/components/FolderEntries";
 import { isBookmarked } from "../state/bookmarks";
+import { collectorOf, showPlugin, toggleCollector } from "../state/pluginCollectors";
 import { closeWeb, webMoved } from "../state/webViews";
 import { addressOf, type PreviewTabs, type PreviewView, webGuess } from "../state/previewTabs";
 import { fileName, SourceView } from "../SourcePreview";
@@ -72,6 +78,7 @@ const titleOf = (view: PreviewView) =>
     : view.kind === "web" ? view.title || hostOf(view.url)
     : view.kind === "blank" ? "새 탭"
     : view.kind === "diff" ? "변경 내역"
+    : view.kind === "plugin" ? view.name || "플러그인"
     : view.path ? fileName(view.path.replace(/[\\/]+$/, "")) || view.path : "내 PC";
 
 /** Why a file shows no preview, by the read's refusal code. */
@@ -88,6 +95,7 @@ function TabIcon(props: { view: PreviewView }) {
   const kind = () => props.view.kind === "file" ? props.view.source.kind ?? "text" : props.view.kind;
   return <Switch fallback={<FileCode aria-hidden="true" />}>
     <Match when={kind() === "diff"}><FileDiff aria-hidden="true" /></Match>
+    <Match when={kind() === "plugin"}><Puzzle aria-hidden="true" /></Match>
     <Match when={kind() === "folder"}><FolderIcon aria-hidden="true" /></Match>
     <Match when={kind() === "blank" || kind() === "web"}><Globe aria-hidden="true" /></Match>
     <Match when={kind() === "none"}><FileX aria-hidden="true" /></Match>
@@ -97,6 +105,27 @@ function TabIcon(props: { view: PreviewView }) {
     <Match when={kind() === "pdf"}><FileText aria-hidden="true" /></Match>
   </Switch>;
 }
+
+/** The plugin's collector in place of the tab's icon: runs it, or stops it. With only data comments
+ * to approve, it asks about them. */
+function CollectorButton(props: { name: string }) {
+  const running = () => collectorOf(props.name)?.kind === "running";
+  const asks = () => {
+    const state = collectorOf(props.name);
+    return state?.kind === "review" && !state.runs;
+  };
+  const label = () => running() ? "수집기 정지" : asks() ? "주석 확인" : "수집기 실행";
+  return <button type="button" class={css.collector} aria-label={`${props.name} ${label()}`} data-tip={label()}
+    data-running={running() ? "" : undefined} onClick={() => toggleCollector(props.name)}>
+    <Show when={running()} fallback={asks() ? <ShieldQuestionMark aria-hidden="true" /> : <Play aria-hidden="true" />}><Square aria-hidden="true" /></Show>
+  </button>;
+}
+
+/** The plugin a tab shows, when it has a collector to run or comments to approve. */
+const collecting = (view: PreviewView) => {
+  const state = view.kind === "plugin" && view.name ? collectorOf(view.name) : undefined;
+  return view.kind === "plugin" && state && state.kind !== "static" ? view.name : null;
+};
 
 /** A session tab with its preview tabs beside it on the right. In the compact layout the shown tab
  * takes the whole screen without a tab strip; the tab-count button opens the list of tabs. */
@@ -220,6 +249,7 @@ export function PreviewSplit(props: {
   }
 
   const fileView = () => { const view = previews.active()?.view; return view?.kind === "file" ? view : null; };
+  const plugin = () => { const view = previews.active()?.view; return view?.kind === "plugin" ? view : null; };
   const folderTab = () => { const tab = previews.active(); return tab?.view.kind === "folder" ? tab.id : null; };
   // Web tabs: a native webview each on the desktop, named by session and tab.
   const webId = (id: number) => `${props.session.replace(/[^A-Za-z0-9_-]/g, "_")}-${id}`;
@@ -231,6 +261,14 @@ export function PreviewSplit(props: {
     for (const id of webIds) if (!now.has(id)) closeWeb(id);
     webIds = now;
   });
+  // Plugins shown in any tab, in front or not, run until the last of their tabs is gone.
+  const plugins = new Map<string, () => void>();
+  createEffect(() => JSON.stringify([...new Set(previews.tabs().flatMap(t => t.view.kind === "plugin" && t.view.name ? [t.view.name] : []))]), names => {
+    const now = new Set(JSON.parse(names) as string[]);
+    for (const [name, release] of plugins) if (!now.has(name)) { plugins.delete(name); release(); }
+    for (const name of now) if (!plugins.has(name)) plugins.set(name, showPlugin(name));
+  });
+  onSettled(() => () => { for (const release of plugins.values()) release(); plugins.clear(); });
   onSettled(() => {
     if (!native) return;
     const stop = onWebMoved(moved => {
@@ -270,6 +308,7 @@ export function PreviewSplit(props: {
     else if (tab?.view.kind === "file" || tab?.view.kind === "none") previews.go(addressOf(tab.view), { into: tab.id, replace: true, picked: true }).catch(() => setInvalid(() => true));
     else if (tab?.view.kind === "folder") void folder.browse(tab.view.path);
     else if (tab?.view.kind === "diff") timeline.refresh();
+    else if (tab?.view.kind === "plugin") void previews.go(addressOf(tab.view), { into: tab.id, picked: true, replace: true });
   }
   function openBlank() {
     previews.open({ kind: "blank" });
@@ -349,7 +388,7 @@ export function PreviewSplit(props: {
             <form class={css.addressBar} data-invalid={invalid() ? "yes" : undefined} onSubmit={e => void submit(e)}>
               <Search class={css.addressIcon} aria-hidden="true" />
               <input ref={el => { addressInput = el; }} class={css.address} type="text" spellcheck={false} autocomplete="off"
-                aria-label="주소" placeholder="파일 경로, 웹 주소 또는 diff" aria-invalid={invalid() ? "true" : undefined}
+                aria-label="주소" placeholder="파일 경로, 웹 주소, diff, plugin/" aria-invalid={invalid() ? "true" : undefined}
                 value={draft()} onInput={e => { setDraft(() => e.currentTarget.value); setInvalid(() => false); }}
                 onFocus={e => e.currentTarget.select()}
                 onKeyDown={e => { if (e.key === "Escape") { setDraft(() => address()); e.currentTarget.blur(); } }} />
@@ -395,11 +434,12 @@ export function PreviewSplit(props: {
               <div ref={el => tabZone(el, "x")} class={css.tabs} role="tablist" aria-label="열린 탭">
                 <For each={previews.tabs()}>{tab =>
                   <div class={css.tab} data-drag-id={tab.id} data-active={tab.id === previews.active()?.id ? "yes" : undefined}>
+                    <Show when={collecting(tab.view)}>{name => <CollectorButton name={name()} />}</Show>
                     <button type="button" class={css.tabLabel} onPointerDown={e => dragTab(e, tab.id)} role="tab" data-tip={addressOf(tab.view) || titleOf(tab.view)}
                       aria-selected={tab.id === previews.active()?.id ? "true" : "false"}
                       onClick={() => previews.select(tab.id)}
                       onAuxClick={e => { if (e.button === 1) previews.close(tab.id); }}>
-                      <TabIcon view={tab.view} />
+                      <Show when={!collecting(tab.view)}><TabIcon view={tab.view} /></Show>
                       <span>{titleOf(tab.view)}</span>
                     </button>
                     <button type="button" class={css.tabClose} aria-label={titleOf(tab.view) + " 닫기"}
@@ -426,6 +466,10 @@ export function PreviewSplit(props: {
               close={() => setMenu(() => null)} />}
           </Show>
         </div>
+        <Show when={plugin()} keyed>{view =>
+          <PluginView name={view.name} active={props.active && open()}
+            onOpen={name => void previews.go("plugin/" + name, { into: previews.active()?.id, picked: true })} />}
+        </Show>
         <Show when={previews.active()?.view.kind === "diff"}>
           <DiffTimeline timeline={timeline} />
         </Show>
@@ -440,7 +484,7 @@ export function PreviewSplit(props: {
             shown={props.active && open() && !menu()} />}
         </Show>
         <Show when={!previews.active() || previews.active()?.view.kind === "blank"}>
-          <p class={css.blank}>파일 경로나 웹 주소를 입력하세요. 실시간 변경 내역은 주소창에 diff를 입력하면 열립니다.</p>
+          <p class={css.blank}>파일 경로나 웹 주소를 입력하세요.<span>실시간 변경 내역은 diff, 플러그인 목록은 plugin/</span></p>
         </Show>
         <Show when={(() => { const view = previews.active()?.view; return view?.kind === "none" ? view : null; })()}>{view =>
           <div class={css.blank}>
@@ -464,8 +508,9 @@ export function PreviewSplit(props: {
         <ul ref={el => tabZone(el, "y")} class={css.cards}>
           <For each={previews.tabs()}>{tab =>
             <li class={css.card} data-drag-id={tab.id} data-active={tab.id === previews.active()?.id ? "yes" : undefined}>
+              <Show when={collecting(tab.view)}>{name => <CollectorButton name={name()} />}</Show>
               <button type="button" class={css.cardOpen} onPointerDown={e => dragTab(e, tab.id)} onClick={() => pick(tab.id)}>
-                <TabIcon view={tab.view} />
+                <Show when={!collecting(tab.view)}><TabIcon view={tab.view} /></Show>
                 <span class={css.cardText}>
                   <strong>{titleOf(tab.view)}</strong>
                   <small>{addressOf(tab.view) || (tab.view.kind === "folder" ? "내 PC" : "주소 없음")}</small>

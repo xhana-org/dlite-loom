@@ -12,6 +12,7 @@ struct Fake {
 
 impl Service for Fake {
     type Id = u32;
+    type Session = ();
     fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>) -> Principal<u32> {
         match credential {
             signed if signed == format!("signed:{challenge}") => Principal::Device { id: 4, scope: Scope::View },
@@ -33,14 +34,17 @@ impl Service for Fake {
             _ => return None,
         })
     }
-    async fn call(&self, _caller: &Principal<u32>, name: &str, args: Value) -> Result<Value, Value> {
+    async fn call(&self, _: std::sync::Arc<()>, _caller: &Principal<u32>, name: &str, args: Value) -> Result<Value, Value> {
         Ok(json!({"name":name,"args":args}))
     }
     fn remote_host(&self) -> Option<String> {
         lock(&self.remote).clone()
     }
     fn asset(&self, path: &str) -> Option<Asset> {
-        (path == "index.html").then(|| Asset { bytes: Cow::Borrowed(b"<!doctype html>"), mime: "text/html", immutable: false })
+        matches!(path, "index.html" | "frame.html").then(|| Asset {
+            bytes: Cow::Borrowed(b"<!doctype html>"), mime: "text/html", immutable: false,
+            sandboxed_frame: path == "frame.html",
+        })
     }
     fn versions(&self) -> Versions {
         Versions { app: "0.1.0".into(), protocol: PROTOCOL_VERSION, asset: "abc".into() }
@@ -128,6 +132,11 @@ async fn only_allowed_hosts_are_served() {
     assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
     assert!(ok.to_ascii_lowercase().contains("content-security-policy"));
     assert!(ok.to_ascii_lowercase().contains("frame-ancestors 'none'"));
+    let frame = get(port, "/frame.html", &format!("127.0.0.1:{port}")).await;
+    assert!(frame.contains("sandbox allow-scripts; default-src 'none'"));
+    assert!(frame.contains("frame-ancestors 'self'"));
+    assert!(!frame.contains("allow-same-origin"));
+    assert!(!ok.contains("script-src 'unsafe-inline'"));
     // A rebinding name pointing at 127.0.0.1 is refused.
     assert!(get(port, "/", "evil.example:80").await.starts_with("HTTP/1.1 421"));
     // The remote host only while remote access is on.

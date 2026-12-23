@@ -152,6 +152,8 @@ pub(crate) struct Core {
     agents: Agents,
     quota: Quota,
     git: Git,
+    plugins: loom_plugins::Watches<file_watch::Guard>,
+    collectors: loom_plugins::Collectors<Collector>,
     remote: Remote,
     push: Push,
     /// Where remote's and push's signing keys rest; Settings shows how well it guards them.
@@ -226,6 +228,15 @@ impl Core {
     }
 }
 
+type Collector = <script_process::ScriptProcess as loom_contract::CollectorLaunch<std::path::Path>>::Guard;
+
+/// What one connection keeps going: the plugin data it follows and the collectors it holds.
+#[derive(Default)]
+pub struct Session {
+    pub(crate) data: loom_plugins::Subscription<file_watch::Guard>,
+    pub(crate) collectors: loom_plugins::Held<Collector>,
+}
+
 /// The service the web host runs.
 pub struct Hub(Arc<Core>);
 
@@ -254,6 +265,8 @@ pub fn access(name: &str) -> Option<Access> {
         "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
+        | "plugin_list" | "plugin_view" | "plugin_watch" | "plugin_data"
+        | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
@@ -269,6 +282,7 @@ pub fn access(name: &str) -> Option<Access> {
 }
 
 impl Service for Hub {
+    type Session = Session;
     type Id = String;
 
     fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>) -> Principal<String> {
@@ -291,11 +305,11 @@ impl Service for Hub {
         access(name)
     }
 
-    async fn call(&self, caller: &Principal<String>, name: &str, args: Value) -> Result<Value, Value> {
+    async fn call(&self, session: Arc<Self::Session>, caller: &Principal<String>, name: &str, args: Value) -> Result<Value, Value> {
         let core = self.0.clone();
         let caller = caller.clone();
         let name = name.to_owned();
-        tokio::task::spawn_blocking(move || commands::run(&core, &caller, &name, args))
+        tokio::task::spawn_blocking(move || commands::run(&core, &session, &caller, &name, args))
             .await
             .unwrap_or_else(|_| Err(json!("FAILED")))
     }
@@ -306,7 +320,10 @@ impl Service for Hub {
 
     fn asset(&self, path: &str) -> Option<Asset> {
         let file = Ui::get(path)?;
-        Some(Asset { bytes: file.data, mime: mime(path), immutable: path.starts_with("assets/") })
+        Some(Asset {
+            bytes: file.data, mime: mime(path), immutable: path.starts_with("assets/"),
+            sandboxed_frame: path == "ui/screens/session/preview/plugin-frame.html",
+        })
     }
 
     fn versions(&self) -> Versions {
@@ -373,10 +390,11 @@ impl Running {
         format!("http://127.0.0.1:{}/", self.port())
     }
 
-    /// Ends every shell, then stops the server and closes every socket.
+    /// Ends every shell, agent and collector, then stops the server and closes every socket.
     pub fn shutdown(&self) {
         self.core.terminal.close_all();
         self.core.agents.close_all();
+        self.core.collectors.stop_all();
         easy::stop(&self.core);
         if let Some(host) = self.core.host.get() {
             host.shutdown();
@@ -475,6 +493,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         terminal: Terminal::default(),
         quota: Quota::new(QuotaWire { acp, fallback: agent_quota::AgentQuota, runtime: rt_handle.clone(), data: AppData(data.0.clone()) }),
         git: Git::default(),
+        plugins: loom_plugins::Watches::default(),
+        collectors: loom_plugins::Collectors::default(),
         remote: Remote::new(config.exposure, saved, keys.clone()),
         // The push services see the web app's address as the contact, never a person's.
         push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes, keys.clone()),

@@ -2,6 +2,7 @@
 //!
 //! Baking one node: `slots` gathers what its auto blocks list (connections, what it reads as its own,
 //! its own settings), then `render` writes the entries and the blocks as Markdown.
+mod builtin;
 mod communication;
 mod english;
 mod external;
