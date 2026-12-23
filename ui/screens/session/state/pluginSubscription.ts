@@ -1,88 +1,99 @@
+import { followPlugin, onPluginChange, onPluginLink, pluginData, unfollowPlugin, type PluginSource } from "../../../services/plugins";
+import { createHolds } from "./hostHolds";
 import { parseJsonc } from "./jsonc";
-import { onPluginChange, onPluginLink, pluginData, selectPlugin } from "../../../services/plugins";
 
-let latest = 0;
+// Each data file some frame shows is followed once on the host and read once per change, however
+// many frames show it.
 
-async function release(ticket: number) {
-  if (ticket !== latest) return;
+type Viewer = {
+  deliver: (value: unknown) => void;
+  /** What keeps the data from updating; undefined once it does. */
+  status: (problem?: unknown) => void;
+};
+type Reading = {
+  viewers: Set<Viewer>;
+  /** The last value read, with the host's name for it. */
+  latest?: { value: unknown; revision: string };
+  problem?: unknown;
+  busy: boolean;
+  /** It changed during the read under way. */
+  again: boolean;
+  retry: number;
+};
+
+const readings = new Map<string, Reading>();
+let listening = false;
+
+// A plugin's name has no slash, so the first one ends it.
+const keyOf = ({ name, file }: PluginSource) => name + "/" + file;
+function sourceOf(key: string): PluginSource {
+  const end = key.indexOf("/");
+  return { name: key.slice(0, end), file: key.slice(end + 1) };
+}
+
+const follows = createHolds({
+  link: onPluginLink,
+  open: key => followPlugin(sourceOf(key)),
+  close: key => unfollowPlugin(sourceOf(key)),
+  opened: key => { void read(key); },
+  failed: (key, problem) => tell(readings.get(key), problem),
+});
+
+function tell(reading: Reading | undefined, problem?: unknown) {
+  if (!reading) return;
+  clearTimeout(reading.retry);
+  reading.problem = problem;
+  for (const viewer of reading.viewers) viewer.status(problem);
+}
+
+async function read(key: string, attempt = 0) {
+  const reading = readings.get(key);
+  if (!reading) return;
+  if (reading.busy) { reading.again = true; return; }
+  reading.busy = true;
+  clearTimeout(reading.retry);
+  const current = () => readings.get(key) === reading;
   try {
-    await selectPlugin(ticket);
+    const snapshot = await pluginData(sourceOf(key), reading.latest?.revision);
+    if (!current()) return;
+    if (snapshot) {
+      const value = parseJsonc(snapshot.text);
+      reading.latest = { value, revision: snapshot.revision };
+      for (const viewer of reading.viewers) viewer.deliver(value);
+    }
+    tell(reading);
   } catch (e) {
-    // A disconnected socket drops its subscription on the host.
-    if (e === "BUSY") window.setTimeout(() => void release(ticket), 300);
+    if (!current()) return;
+    // A producer can briefly truncate or lock its file during a save.
+    const incomplete = e instanceof SyntaxError || e === "PLUGIN_FORMAT";
+    if (e === "BUSY" || (attempt < 2 && (e === "PLUGIN_READ" || e === "PLUGIN_MISSING" || incomplete))) {
+      reading.retry = window.setTimeout(() => void read(key, attempt + 1), 250);
+    } else tell(reading, e instanceof SyntaxError ? "PLUGIN_SYNTAX" : e);
+  } finally {
+    reading.busy = false;
+    if (reading.again) { reading.again = false; void read(key); }
   }
 }
 
-/** One active frame per connection. Coalesce events while the current read is in flight. */
-export function subscribePlugin(name: string, file: string, deliver: (value: unknown) => void,
-  status: (error?: unknown) => void) {
-  let revision: string | undefined;
-  let source: number | null = null;
-  let serial = 0, retry = 0;
-  let linked = false, stopped = false, reading = false, pending = false;
-  const current = (ticket: number) => !stopped && linked && ticket === serial && serial === latest;
-
-  async function read(ticket: number, attempt = 0) {
-    if (!current(ticket)) return;
-    if (reading) { pending = true; return; }
-    reading = true;
-    clearTimeout(retry);
-    try {
-      const snapshot = await pluginData(ticket, revision);
-      if (!current(ticket)) return;
-      if (snapshot) {
-        deliver(parseJsonc(snapshot.text));
-        revision = snapshot.revision;
-      }
-      status();
-    } catch (e) {
-      if (!current(ticket)) return;
-      // A producer can briefly truncate or lock its file during a save.
-      const incomplete = e instanceof SyntaxError || e === "PLUGIN_FORMAT";
-      if (e === "BUSY" || (attempt < 2 && (e === "PLUGIN_READ" || e === "PLUGIN_MISSING" || incomplete))) {
-        retry = window.setTimeout(() => void read(ticket, attempt + 1), 250);
-      } else status(e instanceof SyntaxError ? "PLUGIN_SYNTAX" : e);
-    } finally {
-      if (current(ticket)) {
-        reading = false;
-        if (pending) { pending = false; void read(ticket); }
-      }
-    }
+/** Gives `viewer` the data file's value, now and after each change, until the returned function is called. */
+export function subscribePlugin(source: PluginSource, viewer: Viewer) {
+  if (!listening) {
+    listening = true;
+    void onPluginChange(changed => void read(keyOf(changed)));
   }
-
-  async function start(ticket: number) {
-    if (!current(ticket)) return;
-    try {
-      const id = await selectPlugin(ticket, name, file);
-      if (!current(ticket) || id === null) return;
-      source = id;
-      void read(ticket);
-    } catch (e) {
-      if (!current(ticket)) return;
-      if (e === "BUSY") retry = window.setTimeout(() => void start(ticket), 300);
-      else status(e);
-    }
-  }
-
-  const off = onPluginChange(id => {
-    if (id === source) void read(serial);
-  });
-  const unlink = onPluginLink(open => {
-    if (open === linked) return;
-    linked = open;
-    source = null;
-    reading = pending = false;
-    clearTimeout(retry);
-    if (open) {
-      serial = ++latest;
-      void start(serial);
-    } else status("OFFLINE");
-  });
+  const key = keyOf(source);
+  const reading = readings.get(key) ?? { viewers: new Set<Viewer>(), busy: false, again: false, retry: 0 };
+  readings.set(key, reading);
+  reading.viewers.add(viewer);
+  if (reading.latest) viewer.deliver(reading.latest.value);
+  if (reading.problem !== undefined) viewer.status(reading.problem);
+  const release = follows.want(key);
   return () => {
-    stopped = true;
-    clearTimeout(retry);
-    unlink();
-    void off.then(remove => remove());
-    if (linked && serial === latest) void release(++latest);
+    reading.viewers.delete(viewer);
+    if (!reading.viewers.size) {
+      clearTimeout(reading.retry);
+      readings.delete(key);
+    }
+    release();
   };
 }

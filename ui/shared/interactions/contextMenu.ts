@@ -20,6 +20,8 @@ export interface ContextMenuEntry {
   /** 오른쪽에 흐리게 붙는 단축키 안내. 표시일 뿐이고 키 연결은 shortcuts.ts 층이 한다. */
   keys?: string;
   disabled?: boolean;
+  /** 여럿 중 하나를 고르는 항목인지, 지금 고른 것인지. */
+  checked?: boolean;
   /** 조립(assemble)이 붙인다 — 항목 정의에서 직접 쓰지 않는다. */
   separatorBefore?: boolean;
   run?: () => void;

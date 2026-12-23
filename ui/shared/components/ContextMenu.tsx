@@ -1,6 +1,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { stepFocus } from "../interactions/arrows";
 import { closeMenu, openedMenu, type ContextMenuEntry, type OpenMenu } from "../interactions/contextMenu";
+import Check from "@lucide/solid/icons/check";
 import ClipboardCopy from "@lucide/solid/icons/clipboard-copy";
 import ClipboardPaste from "@lucide/solid/icons/clipboard-paste";
 import Copy from "@lucide/solid/icons/copy";
@@ -82,7 +83,8 @@ function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void }) {
     return <>
       <Show when={entry.separatorBefore}><div class={css.separator} role="separator" /></Show>
       <div class={css.row} onPointerEnter={() => entry.submenu ? expand(false) : setExpanded(() => null)}>
-        <button ref={button} class={css.item} role="menuitem" disabled={entry.disabled}
+        <button ref={button} class={css.item} role={entry.checked === undefined ? "menuitem" : "menuitemradio"}
+          aria-checked={entry.checked === undefined ? undefined : entry.checked ? "true" : "false"} disabled={entry.disabled}
           aria-haspopup={entry.submenu ? "menu" : undefined}
           aria-expanded={entry.submenu ? (open() ? "true" : "false") : undefined}
           onClick={() => {
@@ -111,6 +113,7 @@ function Items(props: { entries: ContextMenuEntry[]; collapse?: () => void }) {
           {entry.icon === "folder-plus" && <FolderPlus aria-hidden="true"/>}
           {entry.icon === "scissors" && <Scissors aria-hidden="true"/>}
           {entry.label}
+          {entry.checked && <span class={css.keys}><Check aria-hidden="true"/></span>}
           <Show when={entry.submenu} fallback={<Show when={entry.keys}><span class={css.keys}>{entry.keys}</span></Show>}>
             <span class={css.keys}>▸</span>
           </Show>

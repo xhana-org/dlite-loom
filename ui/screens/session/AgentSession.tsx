@@ -3,10 +3,10 @@ import { watchDropZone, type Point } from "../../services/external";
 import { Firewall } from "../../shared/components/Firewall";
 import { postNotice } from "../../shared/interactions/notices";
 import { ChatView } from "./chat/ChatView";
-import { PreviewSplit } from "./preview/PreviewSplit";
 import { sessionNotices } from "./notices";
 import { AgentContext } from "./state/agentContext";
 import { useAgentChat } from "./state/useAgentChat";
+import type { SessionPreviews } from "./state/views";
 import * as css from "./AgentSession.css";
 
 /** An agent tab: one ACP agent session and its conversation. A hidden tab keeps its session; it
@@ -16,6 +16,8 @@ export function AgentSession(props: {
   directory: string | null;
   active: boolean;
   compact: boolean;
+  /** The tab's preview, where its links open. */
+  previews: SessionPreviews;
   /** The key of the preset a seated session follows. */
   presetKey: () => string;
   /** The tab's group: its root agent tab. */
@@ -32,12 +34,13 @@ export function AgentSession(props: {
     group: () => props.group,
     anchor: () => root,
     openProject: props.openProject,
+    previews: props.previews,
   });
 
   // Files dropped on the tab are attached to the next prompt.
   const [dropping, setDropping] = createSignal(false);
   const over = (p: Point) => {
-    if (!chat.status() || (props.compact && chat.previews.visible()) || !root.clientHeight) return false;
+    if (!chat.status() || (props.compact && props.previews.visible()) || !root.clientHeight) return false;
     const hit = document.elementFromPoint(p.x, p.y);
     return !!hit && root.contains(hit);
   };
@@ -50,12 +53,12 @@ export function AgentSession(props: {
     },
   }, () => postNotice(sessionNotices.dropZoneFailed("agent"))));
 
-  return <AgentContext value={chat}><PreviewSplit compact={props.compact} previews={chat.previews} home={props.directory} session={props.tab} active={props.active} onAddWorkspace={props.openProject}>
+  return <AgentContext value={chat}>
     <section ref={root} class={css.session} aria-label="에이전트">
       <div class={css.output}>
         <Show when={dropping()}><div class={css.dropHint} aria-hidden="true">놓으면 다음 메시지에 첨부합니다</div></Show>
         <Firewall label="대화"><ChatView /></Firewall>
       </div>
     </section>
-  </PreviewSplit></AgentContext>;
+  </AgentContext>;
 }

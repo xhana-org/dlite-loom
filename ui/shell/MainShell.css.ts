@@ -22,9 +22,11 @@ export const shade = style({
   selectors: { "[data-pull] > &": { opacity: pull, transition: "none" } },
   "@media": { [responsive.mediumUp]: { display: "none" } },
 });
+/** How far the pane pinned above the chat pushes the drawer button down, set from the stage (MainShell.tsx). */
+export const triggerInset = "--trigger-inset";
 export const drawerTrigger = style({
   position: "absolute",
-  top: space[2.5],
+  top: `calc(${space[2.5]} + var(${triggerInset}, 0px))`,
   left: space[2.5],
   zIndex: zIndex.above,
   display: "grid",
@@ -50,7 +52,6 @@ export const sessionPane = style({
   color: color.text,
   height: "100%",
 });
-export const tabPane = style({ height: "100%" });
 // 전역 기본 컨트롤 스타일은 :where()로 명시도를 0으로 유지해 컴포넌트 자체 스타일이 우회 없이 우선하도록 한다.
 globalStyle(
   `:where(${layout} :is(button,input,select,textarea):not([data-dropdown]))`,

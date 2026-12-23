@@ -5,7 +5,6 @@ import {
   attachFile,
   cancelTurn,
   modelKeys,
-  openAgentLink,
   readAgent,
   resumeAgent,
   scheduleRetry,
@@ -29,7 +28,7 @@ import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state
 import { EMPTY, keep, type Held } from "./chatHistory";
 import { agentLabel, STANDALONE } from "../../../shared/state/agentLabels";
 import { useAgentTabs } from "../../../shared/state/agentTabs";
-import { createPreviewTabs } from "./previewTabs";
+import type { SessionPreviews } from "./views";
 
 export interface AgentChatOptions {
   tab: () => string;
@@ -42,6 +41,7 @@ export interface AgentChatOptions {
   group: () => string;
   anchor: () => HTMLElement;
   openProject?: (path: string, name: string) => void;
+  previews: SessionPreviews;
 }
 
 export interface DraftEvent {
@@ -83,10 +83,6 @@ export function useAgentChat(options: AgentChatOptions) {
   }
   let unsentSeq: number | undefined;
   const [now, setNow] = createSignal(Date.now());
-  const previews = createPreviewTabs({
-    resolve: target => openAgentLink(options.tab(), target),
-    base: options.directory,
-  });
   /** Files dropped on the tab, for the composer to attach. */
   const [dropped, setDropped] = createSignal<string[]>([]);
   let openingLink = false;
@@ -305,7 +301,7 @@ export function useAgentChat(options: AgentChatOptions) {
     if (openingLink) return;
     openingLink = true;
     try {
-      await previews.go(target, { browser: setting("links.webInBrowser") !== flip });
+      await options.previews.go(target, { browser: setting("links.webInBrowser") !== flip });
     } catch (e) {
       reportNotice(sessionNotices.agentLinkFailed(e, target), e);
     } finally {
@@ -404,7 +400,6 @@ export function useAgentChat(options: AgentChatOptions) {
       }
     },
     attach,
-    previews,
     dropped,
     dropFiles: (paths: string[]) => setDropped(() => [...paths]),
     awaiting,

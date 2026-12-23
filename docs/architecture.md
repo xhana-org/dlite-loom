@@ -11,7 +11,7 @@
 * **세그먼트 계층 (3-2, 3-5):** 백엔드는 Rust 단일 언어이므로 세그먼트 계층을 전역 생략한다. `ui/`는 TypeScript 별도 트리로 관리한다(3-1 면제).
 * **컴포지션 루트:** `app/host`(`loom_host`, Tauri 비의존)가 코어·모듈·HTTP/WS 호스트를 조립하고 전체 명령 표면을 관리한다. `app/`(Tauri 실행 크레이트)은 `loom_host`를 구동하고 창·트레이·OS 네이티브 기능만 연결한다. 새 Rust 크레이트는 루트 `Cargo.toml`의 `members`에 등록한다.
 * **호출 경계 (5-4):** 데스크톱 창과 원격 기기 모두 공통 호스트 세션(WebSocket / WebRTC)으로 명령(`call`→`reply`)과 이벤트(`event`)를 주고받는다(§7). Tauri IPC는 기동(`local_session`), 종료 확인(`quit_app`·`quit_cancelled`·`quit-requested`), 창 조작, 네이티브 전용 기능(`import_project`·`export_project`·`pick_script`·`run_script`·`import_documents`·`inspect_files`·`terminal_drop_text`·`workspace_pick_folder`, 웹 탭 `web_open`·`web_bounds`·`web_show`·`web_step`·`web_close`·`web-moved`)에만 사용한다. 하나의 기능은 단일 전송 경로만 가진다.
-* **웹 탭 (데스크톱):** 미리보기 패널의 웹 탭마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 두고, 화면이 패널 본문 영역의 위치·표시 여부를 맞춘다. 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)의 번들·개발 서버 페이지와 호스트의 실제 주소(`http://127.0.0.1:<바인딩된 포트>`)에만, 포트가 정해지는 기동 시점에 준다. 다른 루프백 포트의 페이지와 웹 탭은 앱 명령을 호출할 수 없다. 앱 명령 목록은 `app/src/commands.rs` 한 곳에 있고 핸들러와 ACL 선언(`build.rs`)이 함께 쓴다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
+* **웹 탭 (데스크톱):** 미리보기와 고정 패널의 웹 뷰마다 메인 창에 자식 웹뷰(Tauri `unstable` 기능의 `Window::add_child`)를 하나씩 두고, 화면이 패널 본문 영역의 위치·표시 여부를 맞춘다(끌기 중이거나 다른 층에 덮이면 숨김). 웹뷰 안으로 들어간 포커스는 메인 문서에 이벤트로 오지 않으므로 `web-focused`로 알린다(Windows). 자식 웹뷰는 `http(s)`만 열고 새 창 요청은 같은 탭으로 연다. IPC 권한(capability)은 메인 웹뷰(`webviews: ["main"]`)의 번들·개발 서버 페이지와 호스트의 실제 주소(`http://127.0.0.1:<바인딩된 포트>`)에만, 포트가 정해지는 기동 시점에 준다. 다른 루프백 포트의 페이지와 웹 탭은 앱 명령을 호출할 수 없다. 앱 명령 목록은 `app/src/commands.rs` 한 곳에 있고 핸들러와 ACL 선언(`build.rs`)이 함께 쓴다. 원격 클라이언트는 웹뷰가 없고 대부분의 사이트가 프레임 삽입을 막으므로, 웹 탭에 주소와 "브라우저에서 열기"만 보여 기기 자신의 브라우저로 연다(외부 브라우저로 여는 웹 링크도 호스트가 아닌 기기에서 연다).
 * **생명주기:** 앱은 시스템 트레이에 상주한다.
 * 창 닫기: 창 크기를 저장하고 숨김 처리(코어·서버 유지).
 * 트레이 열기/클릭: 창 재표시.
@@ -182,7 +182,7 @@
 | 6-6 | `app → AppData + loom_file + loom_workspace::Layout` | `workspace_layout`·`save_workspace_layout`·`host_folders`·`file_preview`·`workspace_pick_folder`. `workspaces.json` 읽기·저장 전 정규화(잘못된·중복 ID, 상대 경로, 한도 초과, 유실된 선택 제거, 비면 기본 배치) |
 | 6-1 | `modules/plugins → FileWatch ← file_watch::NativeWatch` | 활성 JSONC 경로당 상위 폴더 감시 공유, 경로 32개 한도, 변경 신호 한 칸에 125ms 동안 병합 |
 | 6-1 | `modules/plugins → CollectorLaunch ← script_process::ScriptProcess` | 확장자별 인터프리터로 창 없이 실행. Windows는 작업 개체, Unix는 프로세스 그룹으로 하위 프로세스까지 종료 |
-| 6-6 | `app → AppData + loom_plugins + web_host` | `plugin_list`·`plugin_view`·`plugin_watch`·`plugin_data`(Manage). 연결별 활성 구독 하나, `plugin-changed` 전송 후 읽기 전까지 추가 알림 병합, 연결 종료 시 해제 |
+| 6-6 | `app → AppData + loom_plugins + web_host` | `plugin_list`·`plugin_view`·`plugin_follow`·`plugin_unfollow`·`plugin_data`(Manage). 연결마다 `{name, file}`을 키로 여러 파일을 구독, 파일별로 `plugin-changed` 전송 후 읽기 전까지 추가 알림 병합, 연결 종료 시 모두 해제 |
 | 6-6 | `app → AppData + loom_file + loom_plugins::Collectors` | `plugin_open`·`plugin_run`·`plugin_stop`·`plugin_close`·`plugin_review`(Manage). 승인 기록 주입, 상태가 바뀌면 `plugin-state`. 검토는 화면이 내장 역할 좌석을 새 탭에 열어 맡기고, 승인은 사용자만 한다 |
 | 6-6 | `app → AppData + loom_file + loom_bookmarks::Bookmarks` | `bookmarks`·`save_bookmarks`. `bookmarks.json` 읽기·저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `bookmarks-changed` |
 | 6-1 | `modules/quota → QuotaSource ← app::QuotaWire(acp_runtime + agent_quota::AgentQuota)` | 계정마다 ACP `quota/status` 먼저, 안 되면 CLI 파일: Claude Code(계정 폴더 또는 기본 폴더의 `.credentials.json` → OAuth usage), Codex(같은 폴더의 최근 세션 로그 끝에서 역순으로 `rate_limits` 탐색, 모든 창 경과 시 `auth.json` → wham usage), Antigravity(자기 계정만, `agy -p /usage --output-format json`). 계정 폴더는 `AppData::account_home`. 토큰은 읽기 전용(미갱신) |
@@ -276,7 +276,12 @@
 | 파일 | 역할 |
 | --- | --- |
 | `state/previewAddress.ts` · `preview/PluginView.tsx` · `preview/plugin-frame.html` | 주소창·북마크의 예약 주소 해석, 설치 목록 및 격리된 HTML 프레임. MessageChannel로 현재 뷰의 데이터만 전달. `state/jsonc.ts`가 주석과 끝 쉼표를 걷어 읽는다 |
-| `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기, 소스 미리보기) |
+| `SessionStage.tsx` | 채팅과 그 둘레의 배치: 세션마다 대화와 미리보기, 앱 전체에 하나인 고정 패널(대화 위·아래와 입력창 위에 하나씩, 오른쪽 열에 여럿). 넓은 화면에서 미리보기는 오른쪽 열을 덮는 층이고 경계선 하나를 함께 쓴다. 좁은 화면에서는 대화·오른쪽 열·미리보기가 페이지다: 대화에서 왼쪽으로 밀면 오른쪽 열(비었으면 미리보기), 미리보기는 탭 수 버튼으로도 연다. 상자는 좌표로만 옮기고 DOM에서 자리를 바꾸지 않아 프레임이 다시 열리지 않는다 |
+| `state/views.ts` · `viewList.ts` · `previewView.ts` | 열린 뷰 전부의 목록 하나(세션 탭과 고정 패널)와 이동 규칙(순수 함수). 네이티브 웹뷰와 플러그인 수집기의 수명은 이 목록에서 나온다. 고정 패널은 보일 범위(모든 화면·워크스페이스·세션)를 갖고, 하나만 들어가는 자리에서는 범위가 가장 좁은 것이 보인다. 가려진 것은 남아 다른 화면에서 보인다. 없어진 워크스페이스와 세션의 것은 함께 닫힌다. 기기에 저장된다(`loom.pins`) |
+| `state/composerSlot.ts` · `chat/ComposerSlot.tsx` | 입력창 위 상태 표시 왼쪽의 빈자리. 화면의 대화가 좌표를 알리고 배치가 고정 패널을 그 위에 놓는다. 대화 DOM에는 들어가지 않는다 |
+| `state/dockSizes.ts` · `stageInsets.ts` · `pinFocus.ts` | 패널 크기(기기별 `loom.dockSizes`), 대화 위·아래가 차지하는 높이, 사용자가 들어가 있는 고정 패널과 상단바 |
+| `preview/PreviewPane.tsx` · `PinPane.tsx` · `PinHandle.tsx` · `ViewBody.tsx` | 주소창과 탭을 단 세션 미리보기, 제목 없는 고정 패널, 포커스된 패널 왼쪽 가장자리 가운데에 붙는 손잡이 하나(끌면 옮기고 누르면 상단바), 둘이 함께 쓰는 뷰 본문 |
+| `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기) |
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기, 오류 문구 |
 | `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`agent-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 역할을 고르면 그 역할의 첫 모델 키), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
 | `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행과 끝남 알림(`shared/state/terminalRun.ts`로 온 계정 로그인·프로바이더 설치; 프롬프트가 돌아오거나 셸이 끝나면 끝), 입력 직렬화 큐 |

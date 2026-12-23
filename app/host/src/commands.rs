@@ -548,18 +548,22 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         // need not appear anywhere first: browsing the host's folders already reaches it.
         "plugin_list" => done(loom_plugins::list(&core.data().plugins())),
         "plugin_view" => done(loom_plugins::view(&core.data().plugins(), args(a)?)),
-        "plugin_watch" => {
+        "plugin_follow" => {
             let weak = Arc::downgrade(core);
-            done(core.plugins.subscribe(&session.data, &core.data().plugins(), args(a)?, file_watch::NativeWatch, move |id| {
+            done(core.plugins.follow(&session.data, &core.data().plugins(), args(a)?, file_watch::NativeWatch, move |source| {
                 if let Some(core) = weak.upgrade() {
                     if let Some(host) = core.host.get() {
-                        host.publish_where(web_host::Event { name: "plugin-changed", access: Access::Device(Scope::Manage), data: json!(id) },
-                            |subscriber| subscriber.data.notify(id));
+                        host.publish_where(web_host::Event { name: "plugin-changed", access: Access::Device(Scope::Manage), data: json!(source) },
+                            |subscriber| subscriber.data.notify(source));
                     }
                 }
             }))
         }
-        "plugin_data" => done(session.data.read(args(a)?)),
+        "plugin_unfollow" => {
+            session.data.unfollow(&args::<loom_plugins::Source>(a)?);
+            ok(())
+        }
+        "plugin_data" => done(session.data.read(&core.data().plugins(), args(a)?)),
         "plugin_open" => {
             let a: PluginOpen = args(a)?;
             done(core.collectors.open(&session.collectors, plugin_host!(core), &a.name, a.start))
@@ -1070,7 +1074,7 @@ mod tests {
     #[test]
     fn levels() {
         use loom_contract::{Access, Scope};
-        for name in ["plugin_list", "plugin_view", "plugin_watch", "plugin_data", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
+        for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         for name in ["host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset"] {

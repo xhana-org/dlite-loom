@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { press } from "../press";
 import { DROP_ZONES, type DragKind, type ZoneName } from "./specs";
 import { edgeSpeed, insertionIndex, listIndex, listShifts } from "./list";
@@ -9,7 +10,9 @@ import "./drag.css";
 //
 // - 자리: dropZone(목록 요소, 표의 이름, { onDrop, accept?, blocks? }). 한 요소에 kind가 다른 자리 여럿을 달 수 있다.
 //   항목은 기본으로 그 요소의 직계 자식 중 data-drag-id를 단 것. 여러 줄이 한 덩어리로 움직이면 blocks가 묶음을 준다.
+// - 영역: dropArea(요소, 표의 이름, { over, leave, drop }). 순서가 아니라 위치로 받는 넓은 자리. 놓일 곳의 판정과 표시는 영역이 한다.
 // - 출처: onPointerDown에서 dragSource(e, { kind, id }). 출처 목록은 누른 곳에서 위로 올라가며 그 kind를 받는 첫 자리.
+//   목록에 서지 않는 것은 손잡이로 끈다: options.float이 준 요소가 그대로 떠서 따라간다.
 // - 미리보기: 출처 목록 안에서는 이웃이 비켜서고, 그 kind를 받는 다른 자리 위에서는 그 자리에 테두리만.
 //   받는 자리가 없는 곳에서는 출처 목록이 받는다(목록 밖으로 살짝 나가도 놓친 게 되지 않게).
 
@@ -31,43 +34,74 @@ export interface SourceOptions {
   lift?: () => void;
   /** 터치로 길게 누른 뒤 움직이지 않고 뗐다(그 행의 메뉴). */
   hold?: (x: number, y: number) => void;
+  /** 누른 것이 목록의 항목이 아니라 손잡이일 때, 떠서 끌릴 요소. */
+  float?: () => HTMLElement | null;
 }
 
-type Zone = { name: ZoneName; el: HTMLElement; binding: ZoneBinding };
+export type Point = { x: number; y: number };
+export interface AreaBinding {
+  /** 끌린 것이 위에 있다: 놓일 곳을 표시한다. 그 위치에서는 받지 않으면 표시 없이 false. */
+  over: (item: DragItem, point: Point) => boolean;
+  /** 떠났거나 끝났다: 표시를 거둔다. */
+  leave: () => void;
+  /** 마지막 over가 받은 위치에 놓였다. */
+  drop: (item: DragItem, point: Point) => void;
+}
+
+type List = { name: ZoneName; el: HTMLElement; binding: ZoneBinding };
+type Area = { name: ZoneName; el: HTMLElement; area: AreaBinding };
+type Zone = List | Area;
+
+/** 잡혀 있는 것: 잡힌 때부터 놓을 때까지. */
+const [lifted, setLifted] = createSignal<DragItem | null>(null);
+/** 출처 목록을 벗어나 끌리고 있는 것. */
+const [carried, setCarried] = createSignal<DragItem | null>(null);
+export { carried, lifted };
 const zones = new WeakMap<Element, Zone[]>();
 
 /** 목록 요소를 받는 자리로 단다. ref에서 부른다. */
 export function dropZone(el: HTMLElement, name: ZoneName, binding: ZoneBinding) {
-  zones.set(el, [...(zones.get(el) ?? []), { name, el, binding }]);
-  el.dataset.dropZone = "";
+  bind({ name, el, binding });
+}
+
+/** 요소를 위치로 받는 영역으로 단다. ref에서 부른다. */
+export function dropArea(el: HTMLElement, name: ZoneName, area: AreaBinding) {
+  bind({ name, el, area });
+}
+
+function bind(zone: Zone) {
+  zones.set(zone.el, [...(zones.get(zone.el) ?? []), zone]);
+  zone.el.dataset.dropZone = "";
 }
 
 /** 누른 항목을 끌기 시작한다(마우스는 조금 움직이면, 터치는 길게 누르면). */
 export function dragSource(e: PointerEvent, item: DragItem, options: SourceOptions = {}) {
-  const home = zoneFor(e.currentTarget as Element, item);
-  if (!home) return;
+  const home = zonesFrom(e.currentTarget as Element, item).find(zone => "binding" in zone);
+  if (!home && !options.float) return;
   let session: ReturnType<typeof lift>;
+  const grab = { x: e.clientX, y: e.clientY };
   press(e, {
     start: () => {
-      session = lift(home, item);
+      session = lift(home, item, grab, home ? null : options.float?.() ?? null);
       if (session) options.lift?.();
       return session !== undefined;
     },
-    move: (ev, dx, dy) => session?.move(ev, home.binding.axis === "x" ? dx : dy),
+    move: (ev, dx, dy) => session?.move(ev, dx, dy),
     end: commit => session?.end(commit),
     hold: options.hold,
   });
 }
 
-function zoneFor(from: Element | null, item: DragItem): Zone | undefined {
+/** 그 kind를 받는 자리, 안쪽부터. */
+function zonesFrom(from: Element | null, item: DragItem): Zone[] {
+  const found: Zone[] = [];
   for (let at = from?.closest("[data-drop-zone]"); at; at = at.parentElement?.closest("[data-drop-zone]")) {
-    const zone = zones.get(at)?.find(z => (DROP_ZONES[z.name].accepts as readonly DragKind[]).includes(item.kind));
-    if (zone) return zone;
+    found.push(...zones.get(at)?.filter(z => (DROP_ZONES[z.name].accepts as readonly DragKind[]).includes(item.kind)) ?? []);
   }
-  return undefined;
+  return found;
 }
 
-const blocksOf = (zone: Zone, item: DragItem) =>
+const blocksOf = (zone: List, item: DragItem) =>
   zone.binding.blocks?.(item) ?? [...zone.el.querySelectorAll<HTMLElement>(":scope > [data-drag-id]")].map(el => [el]);
 const idOf = (block: HTMLElement[]) => block[0]?.dataset.dragId ?? "";
 const spanOf = (block: HTMLElement[], horizontal: boolean) => {
@@ -85,7 +119,100 @@ function scrollerOf(el: HTMLElement, horizontal: boolean): HTMLElement {
   return document.scrollingElement as HTMLElement ?? document.documentElement;
 }
 
-function lift(home: Zone, item: DragItem) {
+/** 떠서 끌리는 요소의 최대 크기(px): 큰 것은 놓을 곳을 가리지 않게 줄어든다. */
+const FLOAT = { width: 360, height: 240 };
+
+/** 요소를 제자리에서 띄워 포인터가 온 만큼 옮긴다. 줄어들어도 잡은 점(grab)은 포인터에 붙어 있다. */
+function float(el: HTMLElement, grab: Point) {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  el.dataset.afloat = "";
+  el.style.transformOrigin = `${grab.x - left}px ${grab.y - top}px`;
+  el.style.scale = String(Math.min(1, FLOAT.width / width, FLOAT.height / height));
+  return {
+    move(dx: number, dy: number) { el.style.translate = `${dx}px ${dy}px`; },
+    land() {
+      delete el.dataset.afloat;
+      el.style.removeProperty("transform-origin");
+      el.style.removeProperty("scale");
+      el.style.removeProperty("translate");
+    },
+  };
+}
+
+/** 목록은 제 항목을 잘라 내고 가려지기도 하니, 밖에서는 잡힌 모습 그대로의 사본이 뜬다. from은 잡힐 때의 자리.
+ * 물려받는 모양이 같도록 가장 바깥 자리 안에 둔다. */
+function floatCopy(row: HTMLElement, from: DOMRect, grab: Point) {
+  const copy = row.cloneNode(true) as HTMLElement;
+  delete copy.dataset.dragId;
+  copy.inert = true;
+  copy.style.cssText = `position: fixed; left: ${from.left}px; top: ${from.top}px; width: ${from.width}px; height: ${from.height}px`;
+  let host = row.closest("[data-drop-zone]")!;
+  for (let at: Element | null | undefined = host; at; at = at.parentElement?.closest("[data-drop-zone]")) host = at;
+  host.append(copy);
+  return { ...float(copy, grab), land: () => copy.remove() };
+}
+
+/** 끌기 하나: 포인터 아래의 자리를 찾아 알리고, 출처 목록이 있으면 그 안의 순서 바꾸기를 겸한다. */
+function lift(home: List | undefined, item: DragItem, grab: Point, held: HTMLElement | null) {
+  const row = home && liftRow(home, item);
+  if (home ? !row : !held) return undefined;
+  let target: Zone | undefined = home;
+  let point: Point = { x: 0, y: 0 };
+  let at = 0;
+  let afloat = held ? float(held, grab) : undefined;
+
+  const aim = (next: Zone | undefined) => {
+    if (next === target) return;
+    if (target && "area" in target) target.area.leave();
+    else if (target && target !== home) delete target.el.dataset.dropTarget;
+    if (next && "binding" in next && next !== home) next.el.dataset.dropTarget = "";
+    target = next;
+  };
+  let out = false;
+  const carry = (next: boolean) => {
+    if (next === out) return;
+    out = next;
+    if (!out) { afloat?.land(); afloat = undefined; }
+    if (out) document.documentElement.dataset.carrying = "";
+    else delete document.documentElement.dataset.carrying;
+    setCarried(() => out ? item : null);
+  };
+  /** 안쪽부터 묻는다. 아무도 받지 않으면 출처 목록이 받는다. */
+  const zoneAt = () => zonesFrom(document.elementFromPoint(point.x, point.y), item).find(zone =>
+    zone === home || ("area" in zone ? zone.area.over(item, point) : zone.binding.accept?.(item, false) ?? true)) ?? home;
+
+  setLifted(() => item);
+  if (!home) carry(true);
+  return {
+    move(ev: PointerEvent, dx: number, dy: number) {
+      point = { x: ev.clientX, y: ev.clientY };
+      aim(zoneAt());
+      // 끄는 동안 출처 목록이 가려지면 그 안에 있는 것이 아니다.
+      carry(!home || target !== home || !home.el.checkVisibility({ visibilityProperty: true }));
+      // 다른 목록으로 가는 항목은 제 목록에서 따라간다. 영역 위이거나 제 목록이 가려졌으면 사본이 뜬다.
+      if (out && row && !afloat && (target === home || "area" in target!)) afloat = row.copy(grab);
+      afloat?.move(dx, dy);
+      row?.move(point, dx, dy, !out);
+      if (target && "binding" in target && target !== home) {
+        const across = target.binding.axis === "x";
+        at = insertionIndex(blocksOf(target, item).map(b => spanOf(b, across).mid), across ? point.x : point.y);
+      }
+    },
+    end(commit: boolean) {
+      const dest = target, within = !out;
+      aim(home);
+      carry(false);
+      setLifted(() => null);
+      row?.end(commit && within);
+      if (!commit || !dest || dest === home || !dest.el.isConnected) return;
+      if ("area" in dest) dest.area.drop(item, point);
+      else dest.binding.onDrop(item, at, blocksOf(dest, item).map(idOf));
+    },
+  };
+}
+
+/** 출처 목록 안의 움직임: 잡힌 항목은 따라가고 이웃은 비켜선다. */
+function liftRow(home: List, item: DragItem) {
   if (!home.el.isConnected) return undefined;
   const blocks = blocksOf(home, item);
   const ids = blocks.map(idOf);
@@ -94,6 +221,7 @@ function lift(home: Zone, item: DragItem) {
   const axis = home.binding.axis ?? "y";
   const horizontal = axis === "x";
   const spans = blocks.map(block => spanOf(block, horizontal));
+  const start = blocks[from]![0]!.getBoundingClientRect();
   const mids = spans.map(s => s.mid);
   const gap = spans.length > 1 ? Math.max(0, spans[1]!.start - spans[0]!.end) : 0;
   const step = spans[from]!.end - spans[from]!.start + gap;
@@ -105,7 +233,7 @@ function lift(home: Zone, item: DragItem) {
     : 0;
   let frame = 0;
   const dragged = blocks[from]!;
-  let target: Zone = home;
+  let inside = true;
   let at = from;
   // 묶음의 첫 줄이 테두리를 받고, 나머지 줄은 함께 따라만 간다.
   dragged.forEach((el, i) => { el.dataset.dragging = i ? "follow" : ""; });
@@ -117,17 +245,11 @@ function lift(home: Zone, item: DragItem) {
       else el.style.removeProperty(`--shift-${axis}`);
     }
   });
-  const aim = (next: Zone) => {
-    if (next === target) return;
-    if (target !== home) delete target.el.dataset.dropTarget;
-    if (next !== home) next.el.dataset.dropTarget = "";
-    target = next;
-  };
 
   function position(delta: number) {
     const offset = delta + scroller[scroll] - scrollStart;
     for (const el of dragged) el.style.setProperty(`--drag-${axis}`, `${offset}px`);
-    if (target !== home) return;
+    if (!inside) return;
     const next = listIndex(mids, from, mids[from]! + offset);
     shift(next);
     at = next;
@@ -148,7 +270,7 @@ function lift(home: Zone, item: DragItem) {
   }
   function tick(now: number) {
     frame = 0;
-    if (!speed || target !== home || !home.el.isConnected) return;
+    if (!speed || !inside || !home.el.isConnected) return;
     const elapsed = Math.max(0, Math.min(32, now - last));
     last = now;
     const next = Math.max(0, Math.min(limit, scrollPosition + speed * elapsed));
@@ -160,31 +282,24 @@ function lift(home: Zone, item: DragItem) {
   }
 
   return {
-    move(ev: PointerEvent, delta: number) {
-      const hit = zoneFor(document.elementFromPoint(ev.clientX, ev.clientY), item);
-      aim(hit && hit !== home && (hit.binding.accept?.(item, false) ?? true) ? hit : home);
+    copy: (grab: Point) => floatCopy(dragged[0]!, start, grab),
+    /** `within`: 출처 목록이 받는 중이다. */
+    move(point: Point, dx: number, dy: number, within: boolean) {
+      inside = within;
+      const delta = horizontal ? dx : dy;
       position(delta);
-      if (target === home) {
-        if (limit) scrollEdge(horizontal ? ev.clientX : ev.clientY, delta);
-      } else {
-        shift(from);
-        const across = target.binding.axis === "x";
-        at = insertionIndex(blocksOf(target, item).map(b => spanOf(b, across).mid), across ? ev.clientX : ev.clientY);
-      }
+      if (!inside) shift(from);
+      else if (limit) scrollEdge(horizontal ? point.x : point.y, delta);
     },
     end(commit: boolean) {
       if (frame) cancelAnimationFrame(frame);
-      const dest = target;
       shift(from);
-      aim(home);
       for (const el of dragged) {
         el.style.removeProperty(`--drag-${axis}`);
         delete el.dataset.dragging;
       }
       delete home.el.dataset.reordering;
-      if (!commit || !dest.el.isConnected) return;
-      if (dest !== home) dest.binding.onDrop(item, at, blocksOf(dest, item).map(idOf));
-      else if (at !== from && (home.binding.accept?.(item, true) ?? true)) home.binding.onDrop(item, at, ids);
+      if (commit && home.el.isConnected && at !== from && (home.binding.accept?.(item, true) ?? true)) home.binding.onDrop(item, at, ids);
     },
   };
 }

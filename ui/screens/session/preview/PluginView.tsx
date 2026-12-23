@@ -75,6 +75,33 @@ export function PluginView(props: { name: string; active: boolean; onOpen: (name
   </Show>;
 }
 
+/** A finger in the frame's document. */
+type FrameTouch = { id: number; x: number; y: number; screenX: number; screenY: number };
+/** What the frame tells: its document is up and names its data file, the user came in, or a touch. */
+type FrameMessage =
+  | { kind: "ready"; data: string | null }
+  | { kind: "focus" }
+  | { kind: "touch"; type: string; touches: FrameTouch[] };
+
+/** Repeats the frame's touches on the frame element, so the pages around it handle them like any other.
+ * They follow the finger on the screen: the frame moves under it as the page slides. */
+function repeatTouches(frame: () => HTMLIFrameElement) {
+  const origins = new Map<number, { x: number; y: number }>();
+  return ({ type, touches }: Extract<FrameMessage, { kind: "touch" }>) => {
+    const box = frame().getBoundingClientRect();
+    for (const id of origins.keys()) if (!touches.some(t => t.id === id)) origins.delete(id);
+    const repeated = touches.map(t => {
+      const origin = origins.get(t.id) ?? { x: box.left + t.x - t.screenX, y: box.top + t.y - t.screenY };
+      origins.set(t.id, origin);
+      return { identifier: t.id, target: frame(), clientX: origin.x + t.screenX, clientY: origin.y + t.screenY };
+    });
+    // Not every browser lets a page make a TouchEvent; the listeners read only its touches.
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "touches", { value: repeated });
+    frame().dispatchEvent(event);
+  };
+}
+
 function Frame(props: { name: string; html: string }) {
   const [error, setError] = createSignal("");
   const [file, setFile] = createSignal<string | null>(null);
@@ -82,6 +109,7 @@ function Frame(props: { name: string; html: string }) {
   const visibility = () => setVisible(() => document.visibilityState === "visible");
   const channel = new MessageChannel();
   let frame!: HTMLIFrameElement;
+  const touch = repeatTouches(() => frame);
   const theme = () => {
     const style = getComputedStyle(frame);
     const read = (token: string) => style.getPropertyValue(token.slice(4, -1)).trim();
@@ -99,12 +127,15 @@ function Frame(props: { name: string; html: string }) {
     if (sent || !child) return;
     sent = true;
     timeout = window.setTimeout(() => setError(() => "플러그인이 응답하지 않습니다."), 5000);
-    channel.port1.onmessage = ({ data }) => {
-      clearTimeout(timeout);
-      channel.port1.onmessage = null;
-      setError(() => "");
-      theme();
-      if (typeof data === "string") setFile(() => data);
+    channel.port1.onmessage = ({ data }: MessageEvent<FrameMessage>) => {
+      if (data.kind === "focus") frame.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      else if (data.kind === "touch") touch(data);
+      else {
+        clearTimeout(timeout);
+        setError(() => "");
+        theme();
+        if (typeof data.data === "string") setFile(() => data.data);
+      }
     };
     child.postMessage(props.html, "*", [channel.port2]);
   }
@@ -125,10 +156,11 @@ function Frame(props: { name: string; html: string }) {
   });
   createEffect(() => visible() && file(), source => {
     if (!source) return;
-    return subscribePlugin(props.name, source,
-      value => channel.port1.postMessage({ kind: "snapshot", value }),
-      e => setError(() => !e ? "" :
-        e === "PLUGIN_MISSING" ? source + " 파일을 기다리고 있습니다." : problem(e)));
+    return subscribePlugin({ name: props.name, file: source }, {
+      deliver: value => channel.port1.postMessage({ kind: "snapshot", value }),
+      status: e => setError(() => !e ? "" :
+        e === "PLUGIN_MISSING" ? source + " 파일을 기다리고 있습니다." : problem(e)),
+    });
   });
   return <>
     <iframe ref={frame} title={props.name} class={css.frame} sandbox="allow-scripts" referrerpolicy="no-referrer"

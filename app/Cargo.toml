@@ -19,5 +19,9 @@ local_shell = { path = "../integrations/local_shell" }
 tauri = { version = "2.13", features = ["tray-icon", "unstable"] }
 serde.workspace = true
 
+# The focus of a web tab's page (browser.rs). The version tauri itself uses.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+
 [dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }

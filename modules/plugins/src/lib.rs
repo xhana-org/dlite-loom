@@ -4,12 +4,13 @@ mod package;
 mod subscription;
 pub use collector::{Collectors, Held, Host, Run, State};
 pub use package::{Approval, review};
-pub use subscription::{Subscription, Watches};
+pub use subscription::{Followed, Source, Watches};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, Metadata};
 use std::hash::{DefaultHasher, Hasher};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -28,6 +29,10 @@ pub struct Catalog {
 pub struct Snapshot {
     revision: String,
     text: String,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn valid(name: &str) -> bool {

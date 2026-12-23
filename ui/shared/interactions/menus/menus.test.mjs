@@ -12,6 +12,7 @@ import {
   buildSidebarMenu,
   buildTabMenu,
   buildTerminalMenu,
+  buildPinMenu, buildViewMenu,
   buildWorkspaceMenu,
   GRAPH_KEYS,
 } from "./index.ts";
@@ -183,4 +184,19 @@ test("chat fold menu shows only target fold settings and toggles them", () => {
     ["chat.foldRead", false],
     ["chat.foldSearch", false],
   ]);
+});
+
+test("a tab offers the sides to pin it to; a pinned view only the way back", () => {
+  const handlers = { pin() {}, unpin() {}, close() {} };
+  const menu = (pinned, more = {}) => ids(buildViewMenu({ pinned, pinnable: true, hasSession: true, handlers, ...more }));
+  assert.deepEqual(menu(false), ["pin-top", "pin-bottom", "pin-composer", "pin-right", "|close-view"]);
+  assert.deepEqual(menu(false, { pinnable: false }), ["close-view"]);
+  assert.deepEqual(menu(true), ["unpin", "close-view"]);
+  assert.deepEqual(menu(true, { hasSession: false }), ["close-view"]);
+});
+
+test("the pin button offers every reach, with the present one checked", () => {
+  const menu = buildPinMenu({ reach: "workspace", hasSession: false, handlers: { reach() {} } });
+  assert.deepEqual(menu.map(e => [e.id, e.checked, e.disabled]),
+    [["reach-all", false, false], ["reach-workspace", true, false], ["reach-session", false, true]]);
 });

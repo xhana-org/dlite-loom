@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { Git } from "../screens/git/Git";
 import { openRemote } from "../screens/remoteAccess/openRemote";
 import { PairingRequestDialog } from "../screens/remoteAccess/PairingRequestDialog";
@@ -9,6 +9,8 @@ import { fileSession, startFileSession } from "../screens/skillBake/state/fileSe
 import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
+import { SessionStage } from "../screens/session/SessionStage";
+import { topInset } from "../screens/session/state/stageInsets";
 import { importDocuments, watchDropZone } from "../services/external";
 import { can, currentStatus, watchRecord } from "../services/host";
 import { watchQuit } from "../services/native";
@@ -294,6 +296,9 @@ export function MainShell() {
   }
 
   let terminalBox!: HTMLDivElement;
+  let panes!: HTMLDivElement;
+  // The drawer button sits on the chat, below a pane pinned above it.
+  createEffect(() => screen() === "session" ? topInset() : "0px", inset => { panes.style.setProperty(css.triggerInset, inset); });
   // Drops on the visible terminal type paths there (Terminal handles them); elsewhere they import documents.
   onSettled(() => watchDropZone({
     over() {},
@@ -341,7 +346,7 @@ export function MainShell() {
         openRemote={openRemote}
       />
     </Show>
-    <div class={css.panes} data-drawer={drawer.open() ? "open" : undefined} data-pull={drawer.pulling() ? "" : undefined}
+    <div ref={panes} class={css.panes} data-drawer={drawer.open() ? "open" : undefined} data-pull={drawer.pulling() ? "" : undefined}
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
       <Show when={mobile() && !drawer.open()}>
         <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
@@ -362,30 +367,30 @@ export function MainShell() {
       </Show>
       <div ref={drawer.pageRef} inert={drawer.behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
-          <For each={opened()}>{tab => {
-            const folder = createMemo(() => folderOf(tab));
-            const group = createMemo(() => groupOf(tab));
-            const active = createMemo(() => screen() === "session" && tab === shownTab());
-            return <div hidden={tab !== shownTab()} class={css.tabPane}>
-              <Show when={kindOf(tab) === "terminal"} fallback={
+          <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} workspaces={layout()?.workspaces ?? null} active={screen() === "session"} compact={mobile()}
+            isTerminal={tab => kindOf(tab) === "terminal"} folderOf={folderOf} onAddWorkspace={openProject}
+            empty={<Show when={layout()}>
+              <div class={css.noTab}>
+                <p>{picked() && tabs.workspaceName(picked()!.workspace)}에 열린 탭이 없어요.</p>
+                <button disabled={!can("manage")} onClick={() => { const ws = picked()?.workspace; if (ws) openTab(newTab(ws.id)); }}>＋ 새 에이전트</button>
+              </div>
+            </Show>}>
+            {(tab, previews) => {
+              const folder = createMemo(() => folderOf(tab));
+              const group = createMemo(() => groupOf(tab));
+              const active = createMemo(() => screen() === "session" && tab === shownTab());
+              return <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
-                  presetKey={w.presetKey} group={group()} compact={mobile()}
+                  presetKey={w.presetKey} group={group()} compact={mobile()} previews={previews}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
-                  compact={mobile()} openProject={openProject}
+                  compact={mobile()} previews={previews}
                   command={commands()[tab]?.command ?? null}
                   account={commands()[tab]?.account ?? null}
                   onCommandDone={ok => commandDone(tab, ok)} /></Firewall>
-              </Show>
-            </div>;
-          }}
-          </For>
-          <Show when={layout() && !shownTab()}>
-            <div class={css.noTab}>
-              <p>{picked() && tabs.workspaceName(picked()!.workspace)}에 열린 탭이 없어요.</p>
-              <button disabled={!can("manage")} onClick={() => { const ws = picked()?.workspace; if (ws) openTab(newTab(ws.id)); }}>＋ 새 에이전트</button>
-            </div>
-          </Show>
+              </Show>;
+            }}
+          </SessionStage>
         </div>
         <div hidden={screen() !== "git"} class={css.sessionPane} data-drawer-surface="">
           <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} /></Firewall>

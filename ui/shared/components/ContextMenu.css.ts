@@ -56,3 +56,4 @@ globalStyle(`${menu} button.${item} > svg.lucide`, {
   height: vars.icon.md,
   marginRight: space[2],
 });
+globalStyle(`${keys} > svg.lucide`, { display: "block", width: vars.icon.md, height: vars.icon.md });

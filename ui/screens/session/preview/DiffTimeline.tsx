@@ -5,7 +5,7 @@ import { asProblem, CHANGE, problemText } from "../../../shared/gitFormat";
 import { TimelineWindow } from "../state/timelineWindow";
 import * as css from "./DiffTimeline.css";
 
-/** One subscription per session, including while the preview pane is folded. */
+/** One subscription for each place that shows changes, going on while its pane is folded. */
 export function createTimeline(source: () => string | null) {
   const folder = createMemo(source);
   const [entries, setEntries] = createSignal<TimelineEntry[]>([]);
@@ -70,9 +70,11 @@ export function createTimeline(source: () => string | null) {
   return { entries, status, gap, trimmed, initial, get history() { return history; }, refresh: () => refresh() };
 }
 
+export type Timeline = ReturnType<typeof createTimeline>;
+
 const clock = new Intl.DateTimeFormat("ko-KR", {hourCycle:"h23", hour:"2-digit", minute:"2-digit", second:"2-digit"});
 
-export function DiffTimeline(props: {timeline: ReturnType<typeof createTimeline>}) {
+export function DiffTimeline(props: {timeline: Timeline}) {
   const feed = props.timeline;
   let viewport!: HTMLDivElement, content!: HTMLDivElement;
   // Hold a single bounded snapshot while reading. Eviction cannot move the visible rows.

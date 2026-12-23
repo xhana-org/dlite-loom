@@ -11,8 +11,13 @@
       document.open();
       // Register before close can fire load. The reply arrives after plugin load handlers run.
       window.addEventListener("load", () => {
-        port.postMessage(document.querySelector('meta[name="loom-data"]')?.content || null);
+        port.postMessage({ kind: "ready", data: document.querySelector('meta[name="loom-data"]')?.content || null });
       }, { once: true });
+      // The app sees nothing that happens in here, so it is told when the user comes in and where a finger goes.
+      const entered = () => port.postMessage({ kind: "focus" });
+      window.addEventListener("focus", entered);
+      window.addEventListener("pointerdown", entered, true);
+      forwardTouches(port);
       document.write("<!doctype html>" + policy + event.data);
       document.close();
       // The document is installed once. Snapshots and theme changes leave the DOM intact.
@@ -26,5 +31,26 @@
         }
       };
     }, { once: true });
+  }
+
+  // A sideways drag turns the app's pages from in here too. The view keeps the touches it has a use for:
+  // on a field, on anything that scrolls sideways, and under [data-gesture].
+  function forwardTouches(port) {
+    let sending = false;
+    const own = event => event.composedPath().some(node => node instanceof Element &&
+      (node.matches("input,textarea,select,[contenteditable],[data-gesture]") ||
+        (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))));
+    const send = event => port.postMessage({
+      kind: "touch", type: event.type,
+      touches: Array.from(event.touches, t => ({ id: t.identifier, x: t.clientX, y: t.clientY, screenX: t.screenX, screenY: t.screenY })),
+    });
+    window.addEventListener("touchstart", event => { if (sending || !own(event)) { sending = true; send(event); } }, { passive: true });
+    for (const type of ["touchmove", "touchend", "touchcancel"]) window.addEventListener(type, event => {
+      if (!sending) return;
+      send(event);
+      if (!event.touches.length) sending = false;
+    }, { passive: true });
+    // Up and down scrolls the view; sideways is left to the touches above.
+    if (window.matchMedia("(pointer: coarse)").matches) document.documentElement.style.touchAction = "pan-y pinch-zoom";
   }
 </script>

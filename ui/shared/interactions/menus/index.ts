@@ -11,6 +11,8 @@ import {
   SIDEBAR_ITEM_SPECS,
   TAB_ITEM_SPECS,
   TERMINAL_ITEM_SPECS,
+  PIN_ITEM_SPECS,
+  VIEW_ITEM_SPECS,
   WORKSPACE_ITEM_SPECS,
   type ChatFoldMenuContext,
   type ChatFoldMenuItemId,
@@ -33,7 +35,11 @@ import {
   type TabMenuContext,
   type TabMenuItemId,
   type TerminalMenuContext,
+  type PinMenuContext,
+  type PinReach,
   type TerminalMenuItemId,
+  type ViewMenuContext,
+  type ViewMenuItemId,
   type WorkspaceMenuContext,
   type WorkspaceMenuItemId,
 } from "./items.ts";
@@ -86,6 +92,13 @@ const SIDEBAR_MENU: Blueprint<SidebarMenuItemId> = ["add-workspace-folder", "add
 const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["close-workspace"];
 
 const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "delete-tab", "copy-id"];
+
+/** 미리보기 탭 우클릭·길게 누르기, 고정 패널의 상단바 ⋯. 조건부: pin-*(이미 그 자리거나 고정할 수 없으면 빠짐),
+ * unpin(고정된 것만). */
+const VIEW_MENU: Blueprint<ViewMenuItemId> = ["pin-top", "pin-bottom", "pin-composer", "pin-right", "|", "unpin", "close-view"];
+
+/** 고정 패널의 핀 버튼: 어디에서 보일지. */
+const PIN_MENU: Blueprint<PinReach> = ["all", "workspace", "session"];
 
 /** 파일 브라우저 폴더 항목 우클릭. */
 const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [
@@ -175,6 +188,16 @@ export function buildWorkspaceMenu(ctx: WorkspaceMenuContext): ContextMenuEntry[
 /** 탭 칩 우클릭. */
 export function buildTabMenu(ctx: TabMenuContext): ContextMenuEntry[] {
   return assemble(TAB_MENU, TAB_ITEM_SPECS, ctx);
+}
+
+/** 미리보기 탭과 고정 패널. */
+export function buildViewMenu(ctx: ViewMenuContext): ContextMenuEntry[] {
+  return assemble(VIEW_MENU, VIEW_ITEM_SPECS, ctx);
+}
+
+/** 고정 패널의 핀 버튼. */
+export function buildPinMenu(ctx: PinMenuContext): ContextMenuEntry[] {
+  return assemble(PIN_MENU, PIN_ITEM_SPECS, ctx);
 }
 
 /** 파일 브라우저 폴더 우클릭. */

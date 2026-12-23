@@ -11,7 +11,9 @@ import { changeSetting, setting, shouldReduceMotion } from "../../../shared/stat
 import { animation as timing } from "../../../shared/tokens/theme.css";
 import { byUser, originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
+import { composerInset } from "../state/stageInsets";
 import { Composer } from "./Composer";
+import { ComposerSlot } from "./ComposerSlot";
 import {
   buildCopyBlocks,
   buildReplyCopyBlocks,
@@ -500,6 +502,9 @@ export function ChatView() {
     </section>;
   }
 
+  const [dock, setDock] = createSignal<HTMLElement>();
+  createEffect(() => [dock(), composerInset()] as const, ([line, height]) => { if (line) line.style.height = height; });
+
   return <div class={css.chatPage} data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
       <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"}>
@@ -589,7 +594,8 @@ export function ChatView() {
       </Show>
     </div></div>
     <Show when={status() && !chat.preparing()}>
-      <div class={css.statusDock}>
+      <div ref={el => { setDock(() => el); }} class={css.statusDock}>
+        <ComposerSlot active={chat.active()} feed={() => feed} />
         <div class={css.status}>
           <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
           <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>

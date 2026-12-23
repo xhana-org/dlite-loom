@@ -48,22 +48,26 @@ export const feed = style({
   lineHeight: 1.75,
 });
 
-/** Holds the status overlay just above the composer, taking no height of its own. */
+/** The line just above the composer: the place for a pinned view, then the state. With nothing pinned it
+ * takes no height and the state floats over the feed; ChatView.tsx sets it. */
 export const statusDock = style({
   position: "relative",
-  height: 0,
+  display: "flex",
+  alignItems: "flex-end",
+  gap: space[2],
+  flexShrink: 0,
   width: `min(100%, ${container["4xl"]})`,
   marginInline: "auto",
   zIndex: zIndex.raised,
+  // The pinned view lies under it, not in it.
+  pointerEvents: "none",
 });
 
 /** The session's state, floating at the feed's bottom-right corner. */
 export const status = style({
-  position: "absolute",
-  right: 0,
-  bottom: 0,
   display: "flex",
   alignItems: "center",
+  flexShrink: 0,
   gap: space[2],
   maxWidth: "100%",
   padding: `${space[1]} ${space[3]}`,

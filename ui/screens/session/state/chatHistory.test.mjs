@@ -13,8 +13,8 @@ test("plugin data and theme updates reuse one document and dispatch only the pay
   const source = readFileSync(new URL("../preview/plugin-frame.html", import.meta.url), "utf8");
   const script = source.split("<script>")[1].split("</script>")[0];
   const parent = {}, location = { origin: "https://example.test" };
-  const writes = [], colors = new Map(), received = [];
-  let connect, loaded, requested;
+  const writes = [], colors = new Map(), received = [], sent = [], heard = {};
+  let connect;
   const document = {
     querySelector: selector => selector.includes("http-equiv") ? {outerHTML:"<meta>"} : {content:"metrics.json"},
     documentElement: {style:{setProperty:(key, value) => colors.set(key, value)}},
@@ -23,16 +23,27 @@ test("plugin data and theme updates reuse one document and dispatch only the pay
   const window = {
     addEventListener: (type, handler) => {
       if (type === "message") connect = handler;
-      if (type === "load") loaded = handler;
+      else heard[type] = handler;
     },
+    matchMedia: () => ({matches:false}),
     dispatchEvent: e => received.push([e.type, e.detail]),
   };
-  runInNewContext(script, { window, self:{origin:"null"}, parent, location, document, CustomEvent });
-  const port = { postMessage: value => { requested = value; } };
+  runInNewContext(script, { window, self:{origin:"null"}, parent, location, document, CustomEvent, Element:class {} });
+  const port = { postMessage: value => sent.push(JSON.parse(JSON.stringify(value))) };
   connect({source:parent, origin:location.origin, ports:[port], data:"<input>"});
-  assert.equal(requested, undefined);
-  loaded();
-  assert.equal(requested, "metrics.json");
+  assert.deepEqual(sent, []);
+  heard.load();
+  heard.pointerdown();
+  const finger = {identifier:7, clientX:1, clientY:2, screenX:11, screenY:12};
+  heard.touchmove({type:"touchmove", touches:[finger]});
+  heard.touchstart({type:"touchstart", touches:[finger], composedPath:() => []});
+  heard.touchend({type:"touchend", touches:[]});
+  heard.touchmove({type:"touchmove", touches:[finger]});
+  assert.deepEqual(sent, [
+    {kind:"ready", data:"metrics.json"}, {kind:"focus"},
+    {kind:"touch", type:"touchstart", touches:[{id:7, x:1, y:2, screenX:11, screenY:12}]},
+    {kind:"touch", type:"touchend", touches:[]},
+  ]);
   for (let n=0; n<100; n++) {
     port.onmessage({data:{kind:"theme", colors:{accent:String(n)}}});
     port.onmessage({data:{kind:"snapshot", value:{n}}});

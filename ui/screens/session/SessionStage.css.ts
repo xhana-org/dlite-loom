@@ -1,0 +1,141 @@
+import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
+import { tint } from "../../shared/tokens/color";
+import { responsive } from "../../shared/tokens/responsive";
+import { neutral, vars } from "../../shared/tokens/theme.css";
+
+const { color, font, icon, motion, radius, shadow, size, space, stroke, zIndex } = vars;
+const ease = `${motion.duration.fast} ${motion.ease.standard}`;
+const compact = responsive.compact;
+/** The line between the chat and the panes: plain enough to sit back, strong enough to see. */
+const divider = tint(color.text, 22);
+
+// Every box sits in the stage by its own `inset`, set from the arrangement (SessionStage.tsx). No box
+// changes its parent or order when it moves, so a frame in it is not loaded again.
+//
+// Compact: three pages. The chat with the panes above and below it, the right column, and the preview
+// over both. `data-page` says whose page a box is on.
+
+/** How far the pages have gone. A length: a box narrower than its page goes as far as the page. */
+const pageShift = createGlobalVar("page-shift", { syntax: "<length>", inherits: false, initialValue: "0px" });
+const slide = `transform ${motion.duration.base} ${motion.ease.out}`;
+
+export const stage = style({
+  position: "relative",
+  height: "100%",
+  minWidth: 0,
+  "@media": { [compact]: { overflow: "clip" } },
+  selectors: { "&[data-resizing]": { userSelect: "none" } },
+});
+// A frame under the pointer would take the drag's moves.
+globalStyle(`${stage}[data-resizing] iframe`, { pointerEvents: "none" });
+
+export const box = style({
+  position: "absolute",
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  selectors: {
+    "&[hidden]": { display: "none" },
+    // Under the preview: out of sight, its plugins still running.
+    "&[data-covered]:not([data-afloat])": { visibility: "hidden" },
+    "&[data-page=preview]": { borderLeft: `${stroke[1]} solid ${divider}` },
+  },
+  "@media": {
+    [compact]: {
+      transition: `${slide}, visibility ${motion.duration.base}`,
+      selectors: {
+        [`${stage}:is([data-column], [data-preview]) > &[data-page=chat]`]: { transform: "translateX(-100vw)" },
+        "&:is([data-page=column], [data-page=preview])": {
+          zIndex: zIndex.drawer, transform: "translateX(100%)", visibility: "hidden", background: color.bg,
+        },
+        "&[data-page=preview]": { position: "fixed", borderLeft: "none" },
+        [`${stage}[data-column] > &[data-page=column]`]: { transform: "none", visibility: "visible" },
+        [`${stage}[data-preview] > &[data-page=preview]`]: { transform: "none", visibility: "visible" },
+        [`${stage} > &[data-page=chat][data-sliding]`]: { transform: `translateX(${pageShift})`, transition: "none" },
+        [`${stage} > &:is([data-page=column], [data-page=preview])[data-sliding]`]: {
+          visibility: "visible", transform: `translateX(calc(100% + ${pageShift}))`, transition: "none",
+        },
+      },
+    },
+    [responsive.reducedMotion]: { transition: "none" },
+  },
+});
+
+/** A session's own content fills the chat's box. */
+export const chat = style({ flex: 1, minHeight: 0, minWidth: 0 });
+
+export const resizeHandle = style({
+  position: "absolute",
+  insetBlock: 0,
+  zIndex: zIndex.above,
+  width: size[2],
+  transform: "translateX(50%)",
+  touchAction: "none",
+  userSelect: "none",
+});
+globalStyle(`button.${resizeHandle}${resizeHandle}`, {
+  padding: 0,
+  border: "none",
+  borderRadius: 0,
+  background: "transparent",
+  cursor: "col-resize",
+  outline: "none",
+});
+globalStyle(`${resizeHandle}::before`, {
+  content: '""',
+  position: "absolute",
+  insetBlock: 0,
+  left: "50%",
+  width: stroke[2],
+  transform: "translateX(-50%)",
+  background: "transparent",
+  transition: `background ${ease}`,
+});
+globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before`, { background: neutral.muted });
+
+/** Where what is being dragged would land. */
+export const landing = style({
+  position: "absolute",
+  zIndex: zIndex.drawer,
+  pointerEvents: "none",
+  border: `${stroke[2]} dashed ${color.textMuted}`,
+  background: tint(color.textMuted, 12),
+});
+
+/** Compact, on the session: placed and sized as the drawer button on the other side (MainShell drawerTrigger). */
+export const badge = style({ position: "absolute", top: space[2.5], right: space[2.5], zIndex: zIndex.above });
+
+/** Where the preview's fold button is (PreviewPane.css.ts): its card's margin, padding and border. */
+const foldOffset = `calc(${space[2]} + ${space[1.5]} + ${stroke[1]})`;
+
+/** Desktop, while folded: anchored at `fold`'s exact spot, a circle by default (fits 1-digit count) and expanding leftward for 2+ digits. */
+export const reopen = style({});
+globalStyle(`button.${reopen}${reopen}`, {
+  position: "absolute",
+  top: foldOffset,
+  right: foldOffset,
+  zIndex: zIndex.above,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 0,
+  minWidth: size[10],
+  height: size[10],
+  padding: 0,
+  overflow: "hidden",
+  whiteSpace: "nowrap",
+  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
+  borderRadius: radius.full,
+  background: color.raised,
+  color: color.text,
+  fontSize: font.size.xs,
+  fontWeight: font.weight.semibold,
+  fontVariantNumeric: "tabular-nums",
+  boxShadow: shadow.float,
+  cursor: "pointer",
+  transition: `background ${ease}`,
+});
+globalStyle(`button.${reopen}${reopen}[data-count]`, { padding: `0 ${space[1.5]}` });
+globalStyle(`button.${reopen}${reopen}[data-count] > svg.lucide`, { marginLeft: "-3px", marginRight: "-2px" });
+globalStyle(`button.${reopen}${reopen}:hover`, { background: tint(color.text, 10) });
+globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md, flexShrink: 0 });

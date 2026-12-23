@@ -1,113 +1,24 @@
-import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { mix, tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
-import { neutral, vars } from "../../../shared/tokens/theme.css";
+import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, icon, motion, radius, shadow, size, space, stroke, zIndex } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const compact = responsive.compact;
 /** The shown tab and the toolbar under it share this, so the tab reads as part of the page. */
 const page = mix(color.surface, 45, color.bg);
-/** The line between the session and the pane: plain enough to sit back, strong enough to see. */
-const divider = tint(color.text, 22);
 /** The strip behind the tabs: a step darker than the page, lighter than the session beside it. */
 const strip = mix(color.surface, 22, color.bg);
 
-/** The pane's share of the split's width, set from the saved share (PreviewSplit.tsx). */
-export const shareVar = "--preview-share";
-
-const pageShift = createGlobalVar("page-shift", { syntax: "<percentage>", inherits: false, initialValue: "0%" });
-const slide = `transform ${motion.duration.base} ${motion.ease.out}`;
-
-export const split = style({
-  position: "relative",
-  display: "flex",
-  height: "100%",
-  minWidth: 0,
-  "@media": { [compact]: { overflow: "clip" } },
-  selectors: { "&[data-resizing]": { cursor: "col-resize", userSelect: "none" } },
-});
-// A frame under the pointer (PDF) would take the drag's moves.
-globalStyle(`${split}[data-resizing] iframe`, { pointerEvents: "none" });
-
-export const main = style({
-  "@media": {
-    [compact]: {
-      position: "relative",
-      transition: slide,
-      selectors: {
-        [`${split}[data-preview] > &`]: { transform: "translateX(-100%)" },
-        [`${split}[data-sliding] > &`]: { transform: `translateX(${pageShift})`, transition: "none" },
-      },
-    },
-    [responsive.reducedMotion]: { transition: "none" },
-  },
-  flex: "1 1 0",
-  minWidth: 0,
-  height: "100%",
-});
-
+/** The preview's own ground, so the header card floats on the content rather than on a band. */
 export const pane = style({
-  flex: `0 0 var(${shareVar})`,
+  flex: 1,
   minWidth: 0,
-  height: "100%",
+  minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  borderLeft: `${stroke[1]} solid ${divider}`,
-  // The previews' own ground, so the header card floats on the content rather than on a band.
   background: color.bg,
-  "@media": {
-    [compact]: {
-      position: "fixed",
-      inset: 0,
-      zIndex: zIndex.drawer,
-      height: "auto",
-      borderLeft: "none",
-      transform: "translateX(100%)",
-      visibility: "hidden",
-      transition: `${slide}, visibility ${motion.duration.base}`,
-      selectors: {
-        [`${split}[data-preview] > &`]: { visibility: "visible", transform: "translateX(0)" },
-        [`${split}[data-sliding] > &`]: {
-          visibility: "visible", transform: `translateX(calc(100% + ${pageShift}))`, transition: "none",
-        },
-      },
-    },
-    [responsive.reducedMotion]: {
-      transition: "none",
-    },
-  },
-});
-
-export const resizeHandle = style({
-  position: "relative",
-  zIndex: zIndex.above,
-  flex: `0 0 ${size[2]}`,
-  width: size[2],
-  marginInline: `calc(${size[2]} / -2)`,
-  touchAction: "none",
-  userSelect: "none",
-});
-globalStyle(`button.${resizeHandle}${resizeHandle}`, {
-  padding: 0,
-  border: "none",
-  borderRadius: 0,
-  background: "transparent",
-  cursor: "col-resize",
-  outline: "none",
-});
-globalStyle(`${resizeHandle}::before`, {
-  content: '""',
-  position: "absolute",
-  insetBlock: 0,
-  left: "50%",
-  width: stroke[2],
-  transform: "translateX(-50%)",
-  background: "transparent",
-  transition: `background ${ease}`,
-});
-globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before`, {
-  background: neutral.muted,
 });
 
 /** The address bar and the tabs in one rounded card (desktop); compact keeps a plain bar. */
@@ -189,7 +100,7 @@ export const tab = style({
   },
 });
 
-globalStyle(`${tabs} > ${tab}[data-dragging]`, {
+globalStyle(`${tab}${tab}[data-dragging]`, {
   background: color.surface,
   outlineOffset: `calc(-1 * ${stroke[1]})`,
 });
@@ -257,27 +168,6 @@ globalStyle(`button.${tabClose}${tabClose}`, {
 });
 globalStyle(`button.${tabClose}${tabClose}:hover`, { background: tint(color.text, 12) });
 globalStyle(`button.${tabClose}${tabClose}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm });
-
-/** Runs or stops a plugin's collector, where the tab's icon would be. */
-export const collector = style({});
-globalStyle(`button.${collector}${collector}`, {
-  display: "grid",
-  placeItems: "center",
-  flexShrink: 0,
-  width: size[5.5],
-  height: size[5.5],
-  marginLeft: space[1.5],
-  padding: 0,
-  border: "none",
-  borderRadius: radius.full,
-  background: "transparent",
-  color: "inherit",
-  cursor: "pointer",
-});
-globalStyle(`button.${collector}${collector}:hover`, { background: tint(color.text, 12) });
-globalStyle(`button.${collector}${collector}[aria-label] > svg.lucide`, { width: icon.sm, height: icon.sm, fill: "currentColor" });
-globalStyle(`button.${collector}${collector}[data-running]`, { color: color.accent });
-globalStyle(`button.${collector}${collector} + button.${tabLabel}${tabLabel}`, { paddingLeft: space[1] });
 
 export const newTab = style({});
 globalStyle(`button.${newTab}${newTab}`, {
@@ -402,61 +292,6 @@ globalStyle(`button.${tool}${tool}:hover:enabled`, { background: tint(color.text
 globalStyle(`button.${tool}${tool}:disabled`, { opacity: 0.35, cursor: "default" });
 globalStyle(`button.${tool}${tool}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
-/** The tab count, as a browser shows it: on the session (badge) and in the pane's toolbar. */
-export const count = style({});
-globalStyle(`button.${count}${count}`, {
-  display: "grid",
-  placeItems: "center",
-  flexShrink: 0,
-  width: size[12],
-  height: size[12],
-  padding: 0,
-  border: "none",
-  borderRadius: radius.full,
-  background: "transparent",
-  color: color.text,
-  cursor: "pointer",
-});
-globalStyle(`button.${count}${count} > span`, {
-  display: "grid",
-  placeItems: "center",
-  minWidth: size[6.5],
-  height: size[6.5],
-  paddingInline: space[0.5],
-  border: `${stroke[2]} solid currentColor`,
-  borderRadius: radius.md,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.semibold,
-  lineHeight: 1,
-  fontVariantNumeric: "tabular-nums",
-});
-
-globalStyle(`${toolbar} button.${count}`, { width: size[10], height: size[10] });
-
-/** Compact, on the session: placed and sized as the drawer button on the other side (MainShell drawerTrigger). */
-export const badge = style({});
-globalStyle(`button.${count}.${badge}`, {
-  position: "absolute",
-  top: space[2.5],
-  right: space[2.5],
-  zIndex: zIndex.above,
-});
-
-/** A blank tab, until an address is entered; also a file with no preview. */
-export const blank = style({
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: space[1.5],
-  margin: 0,
-  padding: space[4],
-  color: color.textMuted,
-  fontSize: font.size.sm,
-  textAlign: "center",
-});
-
 /** Compact: the open tabs as cards over the session. */
 export const switcher = style({
   position: "fixed",
@@ -522,13 +357,7 @@ export const cardText = style({ display: "flex", flexDirection: "column", minWid
 globalStyle(`${cardText} > *`, { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
 globalStyle(`${cardText} > strong`, { fontSize: font.size.sm, fontWeight: font.weight.medium });
 globalStyle(`${cardText} > small`, { fontSize: font.size.xs, color: color.textMuted, fontFamily: font.family.mono });
-globalStyle(`${blank} > strong`, { color: color.text, fontSize: font.size.base, fontWeight: font.weight.semibold });
-
-export const noneIcon = style({ width: size[10], height: size[10], color: color.textMuted, strokeWidth: 1.5 });
-
 /** Desktop: folds the pane away; a circle at the toolbar's right end, matching the folded button's base shape. */
-const foldOffset = `calc(${space[2]} + ${space[1.5]} + ${stroke[1]})`;
-
 export const fold = style({});
 globalStyle(`button.${fold}${fold}`, {
   display: "inline-flex",
@@ -548,34 +377,6 @@ globalStyle(`button.${fold}${fold}`, {
 globalStyle(`button.${fold}${fold}:hover`, { background: tint(color.text, 8) });
 globalStyle(`button.${fold}${fold}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
-/** Desktop, while folded: anchored at `fold`'s exact spot, a circle by default (fits 1-digit count) and expanding leftward for 2+ digits. */
-export const reopen = style({});
-globalStyle(`button.${reopen}${reopen}`, {
-  position: "absolute",
-  top: foldOffset,
-  right: foldOffset,
-  zIndex: zIndex.above,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 0,
-  minWidth: size[10],
-  height: size[10],
-  padding: 0,
-  overflow: "hidden",
-  whiteSpace: "nowrap",
-  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
-  borderRadius: radius.full,
-  background: color.raised,
-  color: color.text,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.semibold,
-  fontVariantNumeric: "tabular-nums",
-  boxShadow: shadow.float,
-  cursor: "pointer",
-  transition: `background ${ease}`,
-});
-globalStyle(`button.${reopen}${reopen}[data-count]`, { padding: `0 ${space[1.5]}` });
-globalStyle(`button.${reopen}${reopen}[data-count] > svg.lucide`, { marginLeft: "-3px", marginRight: "-2px" });
-globalStyle(`button.${reopen}${reopen}:hover`, { background: tint(color.text, 10) });
-globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md, flexShrink: 0 });
+/** A collector's button takes the tab icon's place, and its margins. */
+globalStyle(`${tab} > [data-collector]`, { marginLeft: space[1.5] });
+globalStyle(`[data-collector] + button.${tabLabel}${tabLabel}`, { paddingLeft: space[1] });

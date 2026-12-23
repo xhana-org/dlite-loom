@@ -40,3 +40,14 @@ globalStyle(`${zone}[data-drop-target]`, {
   outline: `${stroke[1]} dashed ${color.accent}`,
   outlineOffset: `calc(-1 * ${stroke[1]})`,
 });
+/** 목록 밖에서 떠다니는 것(손잡이로 잡은 요소, 항목의 사본). 옮기고 줄이는 값은 index.ts가 준다.
+ * 요소가 제 transform을 쓰고 있어도 겹치지 않게 translate·scale을 쓴다. */
+globalStyle("[data-afloat][data-afloat]", {
+  zIndex: zIndex.banner,
+  opacity: 0.86,
+  transition: "none",
+  pointerEvents: "none",
+  boxShadow: shadow.float,
+  outline: `${stroke[1]} solid ${color.textMuted}`,
+});
+globalStyle("[data-carrying], [data-carrying] *", { cursor: "grabbing", userSelect: "none" });

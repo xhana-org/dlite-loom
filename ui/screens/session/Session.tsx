@@ -6,7 +6,7 @@ import { setting } from "../../shared/state/settings";
 import { sessionNotices } from "./notices";
 import { TerminalContext } from "./state/terminalContext";
 import { useTerminalSession } from "./state/useTerminalSession";
-import { PreviewSplit } from "./preview/PreviewSplit";
+import type { SessionPreviews } from "./state/views";
 import { TerminalSurface } from "./terminal/TerminalSurface";
 import { SessionHeading } from "./SessionHeading";
 import * as css from "./Session.css";
@@ -44,7 +44,8 @@ export function Session(props: {
   tab: string;
   directory: string | null;
   active: boolean;
-  openProject?: (path: string, name: string) => void;
+  /** The tab's preview, where its links open. */
+  previews: SessionPreviews;
   /** A command to type once the shell is ready (an agent adapter install, an account's login). */
   command?: string | null;
   /** The account whose agent CLI the shell starts signed in to. */
@@ -63,6 +64,7 @@ export function Session(props: {
     command: () => props.command ?? null,
     account: () => props.account ?? null,
     onCommandDone: ok => props.onCommandDone?.(ok),
+    previews: props.previews,
   });
 
   /** The terminal view draws at terminal.fontSize px on lines of terminal.lineHeight % of it, apart from the app's text size. */
@@ -76,7 +78,7 @@ export function Session(props: {
   // Dropped files go in as their paths, quoted for the local shell.
   const [dropping, setDropping] = createSignal(false);
   const over = (p: Point) => {
-    if (!session.live() || (props.compact && session.previews.visible()) || !root.clientHeight) return false;
+    if (!session.live() || (props.compact && props.previews.visible()) || !root.clientHeight) return false;
     const hit = document.elementFromPoint(p.x, p.y);
     return !!hit && root.contains(hit);
   };
@@ -106,7 +108,7 @@ export function Session(props: {
     }
   }
 
-  return <TerminalContext value={session}><PreviewSplit compact={props.compact} previews={session.previews} home={props.directory} session={props.tab} active={props.active} onAddWorkspace={props.openProject}>
+  return <TerminalContext value={session}>
     <section ref={root} class={css.session} aria-label="터미널" data-dropping={dropping() ? "yes" : undefined}>
       <SessionHeading connected={session.live()}>
         <strong>{session.terminalFrame()?.directory || props.directory || "~"}</strong>
@@ -132,5 +134,5 @@ export function Session(props: {
         </div>
       </Show>
     </section>
-  </PreviewSplit></TerminalContext>;
+  </TerminalContext>;
 }

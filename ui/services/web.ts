@@ -15,3 +15,5 @@ export const webShow = (id:string, visible:boolean) => invoke<void>("web_show",{
 export const webStep = (id:string, step:"back"|"forward"|"reload") => invoke<void>("web_step",{id,step});
 export const webClose = (id:string) => invoke<void>("web_close",{id});
 export const onWebMoved = (heard:(moved:WebMoved)=>void) => listen<WebMoved>("web-moved", e => heard(e.payload));
+/** The user went into web view `id`. */
+export const onWebFocused = (heard:(id:string)=>void) => listen<string>("web-focused", e => heard(e.payload));

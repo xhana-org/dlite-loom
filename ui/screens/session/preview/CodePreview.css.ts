@@ -1,6 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
-import { responsive } from "../../../shared/tokens/responsive";
+import { container, responsive } from "../../../shared/tokens/responsive";
 import { syntaxColors } from "../../../shared/tokens/syntax";
 import { vars } from "../../../shared/tokens/theme.css";
 
@@ -33,6 +33,12 @@ export const code = style({
   },
   "@media": {
     [compactMedia]: {
+      fontSize: font.size.xs,
+      lineHeight: 1.6,
+    },
+  },
+  "@container": {
+    [container.narrow]: {
       fontSize: font.size.xs,
       lineHeight: 1.6,
     },
@@ -70,6 +76,12 @@ export const row = style({
       paddingRight: space[3],
     },
   },
+  "@container": {
+    [container.narrow]: {
+      gridTemplateColumns: "2.75rem minmax(0, 1fr)",
+      paddingRight: space[3],
+    },
+  },
 });
 
 globalStyle(`${code}[data-wrap=no] .${row}`, {
@@ -103,6 +115,11 @@ export const gutter = style({
   },
   "@media": {
     [compactMedia]: {
+      paddingRight: space[2],
+    },
+  },
+  "@container": {
+    [container.narrow]: {
       paddingRight: space[2],
     },
   },

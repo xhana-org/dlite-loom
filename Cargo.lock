@@ -14,6 +14,7 @@ dependencies = [
  "skill_bake",
  "tauri",
  "tauri-build",
+ "webview2-com",
 ]
 
 [[package]]

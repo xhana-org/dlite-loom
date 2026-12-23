@@ -13,3 +13,6 @@ export const responsive = {
   finePointer: "(hover: hover) and (pointer: fine)",
   reducedMotion: "(prefers-reduced-motion: reduce)",
 } as const;
+
+/** The width of the box a view is drawn in (its nearest `containerType` ancestor), whatever the window's. */
+export const container = { narrow: "(width < 480px)" } as const;

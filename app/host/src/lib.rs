@@ -233,7 +233,7 @@ type Collector = <script_process::ScriptProcess as loom_contract::CollectorLaunc
 /// What one connection keeps going: the plugin data it follows and the collectors it holds.
 #[derive(Default)]
 pub struct Session {
-    pub(crate) data: loom_plugins::Subscription<file_watch::Guard>,
+    pub(crate) data: loom_plugins::Followed<file_watch::Guard>,
     pub(crate) collectors: loom_plugins::Held<Collector>,
 }
 
@@ -265,7 +265,7 @@ pub fn access(name: &str) -> Option<Access> {
         "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
-        | "plugin_list" | "plugin_view" | "plugin_watch" | "plugin_data"
+        | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
         | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"

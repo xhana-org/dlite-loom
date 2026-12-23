@@ -1,6 +1,6 @@
 //! Web pages in the preview pane: one child webview per web tab, laid over the pane's content area
 //! of the main window. The screen owns where it sits and when it shows; here are only the native
-//! webview and what it reports back (the address it moved to and its title).
+//! webview and what it reports back (the address it moved to, its title, and the user going into it).
 //!
 //! A page here never gets the app's IPC: the capability covers the main webview only. Commands are
 //! async so a webview is never made on the main thread (WebView2 deadlocks there).
@@ -84,9 +84,27 @@ pub async fn web_open(app: tauri::AppHandle, id: String, url: String, bounds: Bo
             tauri::webview::NewWindowResponse::Deny
         });
     let Rect { position, size } = bounds.rect();
-    window.add_child(builder, position, size).map_err(|_| "WEBVIEW")?;
+    let webview = window.add_child(builder, position, size).map_err(|_| "WEBVIEW")?;
+    report_focus(&webview, app, id);
     Ok(())
 }
+
+/// Tells the screen each time the user goes into the page: focus in a webview of its own is no event
+/// in the main one.
+#[cfg(windows)]
+fn report_focus(webview: &Webview, app: tauri::AppHandle, id: String) {
+    let _ = webview.with_webview(move |platform| {
+        let heard = webview2_com::FocusChangedEventHandler::create(Box::new(move |_, _| {
+            let _ = app.emit_to("main", "web-focused", &id);
+            Ok(())
+        }));
+        let mut token = 0;
+        // SAFETY: called on the webview's own thread with its live controller, which keeps the handler.
+        let _ = unsafe { platform.controller().add_GotFocus(&heard, &mut token) };
+    });
+}
+#[cfg(not(windows))]
+fn report_focus(_: &Webview, _: tauri::AppHandle, _: String) {}
 
 /// Moves web tab `id` (the pane was resized or scrolled into a new place).
 #[tauri::command]

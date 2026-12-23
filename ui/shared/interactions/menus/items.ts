@@ -295,6 +295,52 @@ export interface FileBrowserMenuHandlers {
   remove: (path: string, name: string, isDir: boolean) => void;
 }
 
+export type ViewSide = "top" | "bottom" | "composer" | "right";
+export type ViewMenuItemId = "pin-top" | "pin-bottom" | "pin-composer" | "pin-right" | "unpin" | "close-view";
+
+/** 미리보기 탭과 고정 패널이 같이 쓴다. */
+export interface ViewMenuContext {
+  /** 고정된 패널인지. 아니면 탭이다. 고정된 것은 끌어서 옮긴다. */
+  pinned: boolean;
+  /** 고정할 수 있는 보기인지(빈 탭, 원격 기기의 웹 탭은 아니다). */
+  pinnable: boolean;
+  /** 탭으로 받아 줄 세션이 화면에 있는지. */
+  hasSession: boolean;
+  handlers: { pin: (side: ViewSide) => void; unpin: () => void; close: () => void };
+}
+
+const pinSpec = (side: ViewSide, label: string) => ({ pinned, pinnable, handlers }: ViewMenuContext): ContextMenuEntry | null =>
+  pinned || !pinnable ? null : { id: "pin-" + side, label, run: () => handlers.pin(side) };
+
+export const VIEW_ITEM_SPECS: Record<ViewMenuItemId, (ctx: ViewMenuContext) => ContextMenuEntry | null> = {
+  "pin-top": pinSpec("top", "채팅 위에 고정"),
+  "pin-bottom": pinSpec("bottom", "채팅 아래에 고정"),
+  "pin-composer": pinSpec("composer", "입력창 위에 고정"),
+  "pin-right": pinSpec("right", "오른쪽에 고정"),
+  unpin: ({ pinned, hasSession, handlers }) =>
+    !pinned || !hasSession ? null : { id: "unpin", label: "탭으로 되돌리기", run: () => handlers.unpin() },
+  "close-view": ({ handlers }) => ({ id: "close-view", label: "닫기", icon: "close", run: () => handlers.close() }),
+};
+
+export type PinReach = "session" | "workspace" | "all";
+
+export interface PinMenuContext {
+  /** 지금 고정된 범위. */
+  reach: PinReach;
+  /** 화면에 세션이 있는지. */
+  hasSession: boolean;
+  handlers: { reach: (reach: PinReach) => void };
+}
+
+const reachSpec = (to: PinReach, label: string) => ({ reach, hasSession, handlers }: PinMenuContext): ContextMenuEntry =>
+  ({ id: "reach-" + to, label, checked: reach === to, disabled: to === "session" && !hasSession, run: () => handlers.reach(to) });
+
+export const PIN_ITEM_SPECS: Record<PinReach, (ctx: PinMenuContext) => ContextMenuEntry | null> = {
+  all: reachSpec("all", "모든 화면에 고정"),
+  workspace: reachSpec("workspace", "현재 워크스페이스에 고정"),
+  session: reachSpec("session", "현재 화면에만 고정"),
+};
+
 export type FolderItemMenuItemId =
   | "copy-path"
   | "rename"

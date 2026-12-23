@@ -1,0 +1,84 @@
+import FileX from "@lucide/solid/icons/file-x";
+import { createEffect, createMemo, Show } from "solid-js";
+import { createFolderPage } from "../../../shared/components/FolderEntries";
+import { titleOf } from "../state/previewView";
+import { navigate, viewOf, type SessionPreviews } from "../state/views";
+import { SourceView } from "../SourcePreview";
+import { DiffTimeline, type Timeline } from "./DiffTimeline";
+import { FolderView } from "./FolderView";
+import { PluginView } from "./PluginView";
+import { WebView } from "./WebView";
+import * as css from "./ViewBody.css";
+
+/** Why a file shows no preview, by the read's refusal code. */
+const NONE_REASON: Record<string, string> = {
+  binary: "이 형식은 미리 볼 수 없습니다.",
+  large: "파일이 너무 커서 미리 볼 수 없습니다.",
+  path: "파일을 찾거나 읽을 수 없습니다.",
+  reading: "파일을 읽는 중…",
+  DENIED: "이 기기에는 파일을 열 권한이 없습니다.",
+};
+
+/** What an open view shows, in the preview or pinned beside the chat alike. */
+export function ViewBody(props: {
+  id: string;
+  /** On screen, with nothing over it. */
+  shown: boolean;
+  /** A plugin's frame runs, shown or not. */
+  running: boolean;
+  timeline: Timeline;
+  /** Where a file picked here opens: the shown session's tabs. */
+  previews: SessionPreviews | null;
+  onAddWorkspace?: (path: string, name: string) => void;
+}) {
+  const open = createMemo(() => viewOf(props.id), { name: "ViewBody.open" });
+  const view = createMemo(() => open()?.view ?? null, { name: "ViewBody.view" });
+  const loads = createMemo(() => open()?.loads ?? 0, { name: "ViewBody.loads" });
+  /** A plugin's frame starts over with its name and each reload. */
+  const plugin = createMemo(() => { const v = view(); return v?.kind === "plugin" ? loads() + "/" + v.name : null; }, { name: "ViewBody.plugin" });
+  const file = () => { const v = view(); return v?.kind === "file" ? v.source : null; };
+  const web = () => { const v = view(); return v?.kind === "web" ? v : null; };
+  const none = () => { const v = view(); return v?.kind === "none" ? v : null; };
+  const kind = () => view()?.kind ?? "blank";
+  createEffect(loads, count => { if (count && kind() === "diff") props.timeline.refresh(); });
+
+  return <div class={css.body}>
+    <Show when={plugin()} keyed>{key =>
+      <PluginView name={key.slice(key.indexOf("/") + 1)} active={props.running}
+        onOpen={name => navigate(props.id, { kind: "plugin", name })} />}
+    </Show>
+    <Show when={kind() === "diff"}><DiffTimeline timeline={props.timeline} /></Show>
+    <Show when={file()} keyed>{source => <SourceView source={source} />}</Show>
+    <Show when={kind() === "folder"}>
+      <Folder id={props.id} loads={loads()} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />
+    </Show>
+    <Show when={kind() === "web"}>
+      <WebView id={props.id} url={web()?.url ?? ""} title={titleOf(web() ?? { kind: "blank" })} shown={props.shown} />
+    </Show>
+    <Show when={kind() === "blank"}>
+      <p class={css.blank}>파일 경로나 웹 주소를 입력하세요.<span>실시간 변경 내역은 diff, 플러그인 목록은 plugin/</span></p>
+    </Show>
+    <Show when={none()}>{lost =>
+      <div class={css.blank}>
+        <FileX class={css.noneIcon} aria-hidden="true" />
+        <strong>{titleOf(lost())}</strong>
+        <span>{NONE_REASON[lost().reason] ?? "파일을 읽을 수 없습니다."}</span>
+      </div>}
+    </Show>
+  </div>;
+}
+
+function Folder(props: {
+  id: string;
+  loads: number;
+  previews: SessionPreviews | null;
+  onAddWorkspace?: (path: string, name: string) => void;
+}) {
+  const page = createFolderPage(true);
+  const path = createMemo(() => { const v = viewOf(props.id)?.view; return v?.kind === "folder" ? v.path : null; }, { name: "Folder.path" });
+  createEffect(() => [path(), props.loads] as const, ([at]) => { void page.browse(at); });
+  return <FolderView folder={page} path={path()}
+    onNavigate={next => navigate(props.id, { kind: "folder", path: next })}
+    onOpenFile={file => { void props.previews?.openPicked(file); }}
+    onAddWorkspace={props.onAddWorkspace} />;
+}

@@ -2,14 +2,17 @@
 // 끌리는 건 { kind, id } 하나뿐이고, 놓이면 받는 자리의 onDrop이 그걸 어떻게 읽을지 정한다(순서 변경·복제 등).
 // 기계장치는 index.ts, 모양은 drag.css.ts.
 
-export type DragKind = "dialogSection" | "docBlock" | "workspace" | "tab" | "worker" | "previewTab";
+export type DragKind = "dialogSection" | "docBlock" | "workspace" | "tab" | "worker" | "view";
 
 export interface ZoneSpec {
   accepts: readonly DragKind[];
 }
 
 export const DROP_ZONES = {
-  previewTabs: { accepts: ["previewTab"] },
+  /** 한 세션의 미리보기 탭 목록. */
+  previewTabs: { accepts: ["view"] },
+  /** 채팅을 둘러싼 고정 자리(위·아래·오른쪽). 목록이 아니라 영역이다(dropArea). */
+  stageSides: { accepts: ["view"] },
   /** 다이얼로그의 섹션 목록(사용량 창의 에이전트 박스). */
   dialogSections: { accepts: ["dialogSection"] },
   /** 노드 문서의 본문 블록. */

@@ -1,6 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../tokens/color";
-import { responsive } from "../tokens/responsive";
+import { container, responsive } from "../tokens/responsive";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, icon, motion, radius, size, space, stroke } = vars;
@@ -16,6 +16,11 @@ export const body = style({
   padding: `${space[1]} ${space[4]} ${space[3]}`,
   "@media": {
     [compact]: {
+      padding: `${space[1]} ${space[3]} ${space[3]}`,
+    },
+  },
+  "@container": {
+    [container.narrow]: {
       padding: `${space[1]} ${space[3]} ${space[3]}`,
     },
   },

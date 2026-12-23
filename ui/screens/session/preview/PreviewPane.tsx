@@ -1,0 +1,238 @@
+import { dragSource, dropZone } from "../../../shared/interactions/drag";
+import ArrowLeft from "@lucide/solid/icons/arrow-left";
+import ArrowRight from "@lucide/solid/icons/arrow-right";
+import ChevronsRight from "@lucide/solid/icons/chevrons-right";
+import FolderIcon from "@lucide/solid/icons/folder";
+import Plus from "@lucide/solid/icons/plus";
+import RotateCw from "@lucide/solid/icons/rotate-cw";
+import Search from "@lucide/solid/icons/search";
+import Star from "@lucide/solid/icons/star";
+import X from "@lucide/solid/icons/x";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { openMenu as openContextMenu } from "../../../shared/interactions/contextMenu";
+import { buildViewMenu } from "../../../shared/interactions/menus";
+import { isBookmarked } from "../state/bookmarks";
+import { addressOf, titleOf, webGuess, type PreviewView } from "../state/previewView";
+import type { Side } from "../state/viewList";
+import { canPin, canStep, close, reload, step, viewOf, type SessionPreviews } from "../state/views";
+import { BookmarkMenu } from "./BookmarkMenu";
+import { createTimeline } from "./DiffTimeline";
+import { TabCount } from "./TabCount";
+import { ViewBody } from "./ViewBody";
+import { collecting, CollectorButton, ViewIcon } from "./ViewLabel";
+import * as css from "./PreviewPane.css";
+
+const BLANK: PreviewView = { kind: "blank" };
+
+/** A session's preview tabs, under one address bar. In the compact layout the shown tab takes the
+ * whole screen without a tab strip; the tab-count button opens the list of tabs. */
+export function PreviewPane(props: {
+  compact: boolean;
+  previews: SessionPreviews;
+  /** The session's folder: what the folder button opens and `diff` follows (null: home and drives). */
+  home: string | null;
+  /** The pane is up, on the session on screen. */
+  shown: boolean;
+  onPin: (id: string, side: Side) => void;
+  /** Opens a browsed folder as a new workspace. */
+  onAddWorkspace?: (path: string, name: string) => void;
+}) {
+  let addressInput: HTMLInputElement | undefined;
+  let chromeBox!: HTMLDivElement;
+  let starButton: HTMLButtonElement | undefined;
+  const previews = props.previews;
+  const active = previews.active;
+  const ids = createMemo(() => previews.tabs().map(t => t.id), { name: "PreviewPane.ids" });
+  const timeline = createTimeline(() => previews.tabs().some(t => t.view.kind === "diff") ? props.home : null);
+
+  /** The bookmark menu, anchored under the right-aligned star button. */
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  function openMenu(star: HTMLElement) {
+    if (menu()) return setMenu(() => null);
+    const box = chromeBox.getBoundingClientRect();
+    const at = star.getBoundingClientRect();
+    setMenu(() => ({ x: at.right - box.left, y: at.bottom - box.top + 6 }));
+  }
+  /** Compact: the list of tabs is up. */
+  const [listing, setListing] = createSignal(false);
+  createEffect(() => props.compact && props.shown, shown => {
+    if (!shown) setListing(() => false);
+  });
+
+  // The address bar edits a draft of the shown tab's address; Enter opens it in that tab.
+  const address = () => { const tab = active(); return tab ? addressOf(tab.view) : ""; };
+  const [draft, setDraft] = createSignal("");
+  const [invalid, setInvalid] = createSignal(false);
+  createEffect(address, value => {
+    setDraft(() => value);
+    setInvalid(() => false);
+  });
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    const target = draft().trim();
+    if (!target) return;
+    const into = active()?.id;
+    try {
+      if (!(await previews.go(target, { into, picked: true }))) setDraft(() => address());
+    } catch (problem) {
+      // No such file here: a host name typed without its scheme is a web address.
+      const web = String(problem) === "path" ? webGuess(target) : null;
+      if (web) await previews.go(web, { into }).catch(() => setInvalid(() => true));
+      else setInvalid(() => true);
+    }
+  }
+
+  function stepActive(direction: "back" | "forward") {
+    const tab = active();
+    if (tab) step(tab.id, direction);
+  }
+  function openBlank() {
+    previews.open(BLANK);
+    setListing(() => false);
+    requestAnimationFrame(() => addressInput?.focus());
+  }
+
+  function tabZone(el: HTMLElement, axis: "x" | "y") {
+    dropZone(el, "previewTabs", { axis, onDrop: (item, at) => previews.move(item.id, at) });
+  }
+  function dragTab(e: PointerEvent, id: string) {
+    if (e.isPrimary) dragSource(e, { kind: "view", id }, {
+      hold: (x, y) => tabMenu(id, x, y),
+    });
+  }
+  function tabMenu(id: string, x: number, y: number) {
+    const tab = viewOf(id);
+    if (tab) openContextMenu(x, y, buildViewMenu({
+      pinned: false, pinnable: canPin(tab.view), hasSession: true,
+      handlers: { pin: side => props.onPin(id, side), unpin() {}, close: () => close(id) },
+    }));
+  }
+  function pick(id: string) {
+    previews.select(id);
+    setListing(() => false);
+  }
+
+  return <>
+    <aside class={css.pane} aria-label="미리보기">
+      {/* Desktop: the address bar over the tabs, rounded into one card. */}
+      <div ref={chromeBox} class={css.chrome}>
+        <div class={css.toolbar}>
+          <button type="button" class={`${css.tool} ${css.strong}`} aria-label="폴더 열기" data-tip="폴더 열기"
+            onClick={() => previews.open({ kind: "folder", path: props.home })}>
+            <FolderIcon aria-hidden="true" />
+          </button>
+          <form class={css.addressBar} data-invalid={invalid() ? "yes" : undefined} onSubmit={e => void submit(e)}>
+            <Search class={css.addressIcon} aria-hidden="true" />
+            <input ref={el => { addressInput = el; }} class={css.address} type="text" spellcheck={false} autocomplete="off"
+              aria-label="주소" placeholder="파일 경로, 웹 주소, diff, plugin/" aria-invalid={invalid() ? "true" : undefined}
+              value={draft()} onInput={e => { setDraft(() => e.currentTarget.value); setInvalid(() => false); }}
+              onFocus={e => e.currentTarget.select()}
+              onKeyDown={e => { if (e.key === "Escape") { setDraft(() => address()); e.currentTarget.blur(); } }} />
+            <div class={css.addressTools}>
+              <button type="button" class={css.addressTool} data-history aria-label="뒤로" data-tip="뒤로"
+                disabled={!canStep(active(), "back")} onClick={() => stepActive("back")}>
+                <ArrowLeft aria-hidden="true" />
+              </button>
+              <button type="button" class={css.addressTool} data-history aria-label="앞으로" data-tip="앞으로"
+                disabled={!canStep(active(), "forward")} onClick={() => stepActive("forward")}>
+                <ArrowRight aria-hidden="true" />
+              </button>
+              <span class={css.addressDivider} data-history aria-hidden="true" />
+              <button type="button" class={css.addressTool} aria-label="새로 고침" data-tip="새로 고침"
+                disabled={!previews.active() || previews.active()?.view.kind === "blank"} onClick={() => { const tab = active(); if (tab) void reload(tab.id); }}>
+                <RotateCw aria-hidden="true" />
+              </button>
+            </div>
+          </form>
+          <Show when={!props.compact}>
+            <button type="button" class={css.fold} aria-label="미리보기 접기" data-tip="미리보기 접기"
+              onClick={() => { setMenu(() => null); previews.hide(); }}>
+              <ChevronsRight aria-hidden="true" />
+            </button>
+          </Show>
+          {/* Compact: the tab count opens the list of tabs; the back button takes the spot the count had on the session. */}
+          <Show when={props.compact}>
+            <Show when={previews.tabs().length} fallback={
+              <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
+            }>{count =>
+              <TabCount small count={count()} label={`열린 탭 ${count()}개 보기`} onClick={() => setListing(() => true)} />}
+            </Show>
+            <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={previews.hide}>
+              <ArrowLeft aria-hidden="true" />
+            </button>
+          </Show>
+        </div>
+        <Show when={!props.compact}>
+          <div class={css.tabStrip}>
+            <div ref={el => tabZone(el, "x")} class={css.tabs} role="tablist" aria-label="열린 탭">
+              <For each={ids()}>{id => {
+                const view = () => viewOf(id)?.view ?? BLANK;
+                return <div class={css.tab} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}>
+                  <Show when={collecting(view())}>{name => <CollectorButton name={name()} />}</Show>
+                  <button type="button" class={css.tabLabel} onPointerDown={e => dragTab(e, id)} role="tab" data-tip={addressOf(view()) || titleOf(view())}
+                    onContextMenu={e => { e.preventDefault(); tabMenu(id, e.clientX, e.clientY); }}
+                    aria-selected={id === previews.active()?.id ? "true" : "false"}
+                    onClick={() => previews.select(id)}
+                    onAuxClick={e => { if (e.button === 1) close(id); }}>
+                    <Show when={!collecting(view())}><ViewIcon view={view()} /></Show>
+                    <span>{titleOf(view())}</span>
+                  </button>
+                  <button type="button" class={css.tabClose} aria-label={titleOf(view()) + " 닫기"}
+                    onClick={() => close(id)}>
+                    <X aria-hidden="true" />
+                  </button>
+                </div>;
+              }}</For>
+              <button type="button" class={css.newTab} aria-label="새 탭" data-tip="새 탭" onClick={openBlank}>
+                <Plus aria-hidden="true" />
+              </button>
+            </div>
+            <button ref={el => { starButton = el; }} type="button" class={css.bookmarkBtn}
+              aria-label="북마크" data-tip="북마크"
+              data-on={isBookmarked(address()) ? "yes" : undefined}
+              onClick={e => openMenu(e.currentTarget)}>
+              <Star aria-hidden="true" />
+            </button>
+          </div>
+        </Show>
+        <Show when={menu()} keyed>{at =>
+          <BookmarkMenu address={address()} title={titleOf(previews.active()?.view ?? BLANK)} at={at} anchor={starButton}
+            onOpen={address => void previews.go(address, { into: previews.active()?.id, picked: true }).catch(() => setInvalid(() => true))}
+            close={() => setMenu(() => null)} />}
+        </Show>
+      </div>
+      <Show when={active()?.id} keyed fallback={<ViewBody id="" shown={false} running={false} timeline={timeline} previews={previews} />}>{id =>
+        <ViewBody id={id} shown={props.shown && !menu()} running={props.shown} timeline={timeline} previews={previews} onAddWorkspace={props.onAddWorkspace} />}
+      </Show>
+    </aside>
+    <Show when={props.compact && props.shown && listing()}>
+      <section class={css.switcher} data-gesture="" aria-label="열린 탭">
+        <header class={css.switcherBar}>
+          <strong>탭 {previews.tabs().length}개</strong>
+          <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
+          <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={() => setListing(() => false)}>
+            <ArrowLeft aria-hidden="true" />
+          </button>
+        </header>
+        <ul ref={el => tabZone(el, "y")} class={css.cards}>
+          <For each={ids()}>{id => {
+            const view = () => viewOf(id)?.view ?? BLANK;
+            return <li class={css.card} data-drag-id={id} data-active={id === previews.active()?.id ? "yes" : undefined}>
+              <Show when={collecting(view())}>{name => <CollectorButton name={name()} />}</Show>
+              <button type="button" class={css.cardOpen} onPointerDown={e => dragTab(e, id)} onClick={() => pick(id)}>
+                <Show when={!collecting(view())}><ViewIcon view={view()} /></Show>
+                <span class={css.cardText}>
+                  <strong>{titleOf(view())}</strong>
+                  <small>{addressOf(view()) || (view().kind === "folder" ? "내 PC" : "주소 없음")}</small>
+                </span>
+              </button>
+              <button type="button" class={css.tool} aria-label={titleOf(view()) + " 닫기"} onClick={() => close(id)}>
+                <X aria-hidden="true" />
+              </button>
+            </li>;
+          }}</For>
+        </ul>
+      </section>
+    </Show>
+  </>;
+}

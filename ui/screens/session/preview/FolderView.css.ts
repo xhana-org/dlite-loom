@@ -1,6 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
-import { responsive } from "../../../shared/tokens/responsive";
+import { container, responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, icon, motion, radius, size, space } = vars;
@@ -16,6 +16,11 @@ export const frame = style({
   gap: space[1.5],
   "@media": {
     [responsive.compact]: {
+      paddingTop: space[2],
+    },
+  },
+  "@container": {
+    [container.narrow]: {
       paddingTop: space[2],
     },
   },

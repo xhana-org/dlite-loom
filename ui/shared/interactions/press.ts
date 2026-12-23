@@ -1,3 +1,5 @@
+import "./press.css";
+
 // 누르기 제스처 기계장치 하나 — 끌기와 길게 누르기가 같은 길로 시작하고 끝난다.
 // 무엇을 끄는지, 놓이면 무엇이 되는지는 부르는 쪽(drag/, 그래프)이 정한다.
 //
@@ -97,6 +99,7 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
   function finish(commit: boolean) {
     if (phase === "done") return;
     phase = "done";
+    delete document.documentElement.dataset.pressing;
     if (timer !== undefined) window.clearTimeout(timer);
     window.removeEventListener("pointermove", onMove, true);
     window.removeEventListener("pointerup", onUp, true);
@@ -109,6 +112,7 @@ export function press(e: PointerEvent, h: PressHandlers): () => void {
     if (started) h.end?.(commit);
   }
 
+  document.documentElement.dataset.pressing = "";
   window.addEventListener("pointermove", onMove, true);
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onCancel, true);

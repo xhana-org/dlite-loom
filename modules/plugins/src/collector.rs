@@ -1,12 +1,12 @@
 //! A plugin's collector runs while a connection holds the plugin open, and only as the user approved
 //! the package.
 use super::package::{Approval, inspect};
-use super::{Result, valid};
+use super::{Result, lock, valid};
 use loom_contract::CollectorLaunch;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 const MAX_COLLECTORS: usize = 32;
 
@@ -64,10 +64,6 @@ impl<G> Default for Collectors<G> {
 
 impl<G> Default for Held<G> {
     fn default() -> Self { Self(Mutex::default()) }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl<G> Held<G> {

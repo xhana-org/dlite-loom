@@ -5,11 +5,15 @@ type Snapshot = { revision: string; text: string };
 
 export const listPlugins = () => call<PluginCatalog>("plugin_list");
 export const pluginView = (name: string) => call<string>("plugin_view", { name });
-export const pluginData = (serial: number, revision?: string) =>
-  call<Snapshot | null>("plugin_data", { serial, revision });
-export const selectPlugin = (serial: number, name?: string, file?: string) =>
-  call<number | null>("plugin_watch", { serial, name, file });
-export const onPluginChange = (changed: (id: number) => void) => listen("plugin-changed", changed);
+/** A plugin's data file. */
+export type PluginSource = { name: string; file: string };
+/** Tells this connection of the file's changes, once after each read of it. */
+export const followPlugin = (source: PluginSource) => call<void>("plugin_follow", source);
+export const unfollowPlugin = (source: PluginSource) => call<void>("plugin_unfollow", source);
+/** The followed file as it is now; null while it is still at `revision`. */
+export const pluginData = (source: PluginSource, revision?: string) =>
+  call<Snapshot | null>("plugin_data", { ...source, revision });
+export const onPluginChange = (changed: (source: PluginSource) => void) => listen("plugin-changed", changed);
 export const onPluginLink = (changed: (open: boolean) => void) =>
   watchStatus(status => changed(status.link === "open"));
 

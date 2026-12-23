@@ -3,7 +3,6 @@ import { can, currentStatus, watchStatus } from "../../../services/host";
 import {
   dropText,
   onWake,
-  openTarget,
   readFrame,
   rest,
   send,
@@ -16,7 +15,7 @@ import { registerPullRefresh } from "../../../shared/interactions/pullRefresh";
 import { setting } from "../../../shared/state/settings";
 import { sessionNotices } from "../notices";
 import { inputQueue } from "./inputQueue";
-import { createPreviewTabs } from "./previewTabs";
+import type { SessionPreviews } from "./views";
 
 /** The width the shell starts at before the view has been measured. */
 const FALLBACK_COLUMNS = 80;
@@ -38,6 +37,7 @@ export interface TerminalSessionOptions {
   account?: () => string | null;
   /** The command is done: the shell shows its prompt again (`ok` unless it said the command failed), or has ended. */
   onCommandDone?: (ok: boolean) => void;
+  previews: SessionPreviews;
 }
 
 /** A terminal tab's shell: its screen, read by revision deltas, and what is typed into it. */
@@ -51,10 +51,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   let sentSize: ReturnType<typeof size> | undefined;
   const [focusSeq, setFocusSeq] = createSignal(0);
   const requestFocus = () => setFocusSeq(n => n + 1);
-  const previews = createPreviewTabs({
-    resolve: target => openTarget(options.tab(), target),
-    base: options.directory,
-    onEmpty: () => requestAnimationFrame(requestFocus),
+  const { previews } = options;
+  // The last preview tab closed: back to typing.
+  let previewed = 0;
+  createEffect(() => previews.tabs().length, count => {
+    if (previewed && !count) requestAnimationFrame(requestFocus);
+    previewed = count;
   });
 
   let timer = 0;
@@ -293,7 +295,6 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     clearCtrl: () => setCtrlMod(() => false),
     terminalFrame,
     live,
-    previews,
     size,
     pending: () => pending,
     focusSeq,
