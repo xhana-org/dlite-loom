@@ -80,6 +80,74 @@ struct Seat {
     address: String,
 }
 
+/// A plugin to place, or with no place to turn off, and for whom.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Placing {
+    plugin: String,
+    place: Option<String>,
+    scope: Option<String>,
+    role: Option<String>,
+}
+
+fn refusal(code: &'static str, detail: &str) -> Value {
+    json!({ "code": code, "detail": detail })
+}
+
+/// The role an agent names (`all`: any), one of its own loom.
+fn role_named(core: &Core, tab: &str, word: &str) -> Result<Option<String>, Value> {
+    if word == "all" {
+        return Ok(None);
+    }
+    let roles = core.looms.roles(&core.agents.preset_of(tab).map_err(refused)?);
+    roles.into_iter().find(|role| role == word).map(Some).ok_or_else(|| refusal("NO_ROLE", word))
+}
+
+/// What `word`, when one is said, names; `code` refuses one that names nothing.
+fn named<T: serde::de::DeserializeOwned>(word: Option<&str>, code: &'static str) -> Result<Option<T>, Value> {
+    word.map(|word| serde_json::from_value(json!(word)).map_err(|_| refusal(code, word))).transpose()
+}
+
+/// Places a plugin for the sessions the caller says, or turns it off for them, as the session it works for has it.
+fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
+    use loom_workspace::{Refused, Scope, Wish};
+    let name = a.plugin.strip_prefix("plugins.").unwrap_or(&a.plugin);
+    let waits = crate::commands::plugin_waits(core, name).map_err(|()| refusal("NOT_INSTALLED", name))?;
+    let wish = Wish {
+        name,
+        side: named(a.place.as_deref(), "NO_PLACE")?,
+        reach: named(a.scope.as_deref(), "NO_SCOPE")?,
+        role: a.role.as_deref().map(|word| role_named(core, tab, word)).transpose()?,
+        used: core.looms.plugins().iter().any(|p| p.name == name),
+    };
+    let mut granted = Err(code("NO_SEAT"));
+    let saved = crate::pins::change(core, None, |layout, pins| {
+        let home = |session: &str| layout.here(session).map(|here| here.workspace.to_owned());
+        if let Some(here) = layout.root_of(tab) {
+            granted = pins.grant(wish, here, &home).map_err(|why| match why {
+                Refused::NotPlaced => refusal("NOT_PLACED", name),
+                Refused::Role => refusal("WHICH_ROLE", name),
+                Refused::Taken(there) => refusal("PLACE_TAKEN", ["name", "path", "url", "kind"].iter().find_map(|key| there[key].as_str()).unwrap_or_default()),
+            });
+        }
+        granted.is_ok().then_some(()).ok_or("SAME")
+    });
+    let pin = granted?;
+    saved.map_err(|failed| refusal("UNAVAILABLE", failed))?;
+    let state = a.place.as_ref().map_or("off".to_owned(), |place| format!("placed at {place}"));
+    let sessions = match pin.audience.scope {
+        Scope::Session(_) => "this session",
+        Scope::Workspace(_) => "this workspace",
+        Scope::All => "all workspaces",
+    };
+    let lines = [
+        Some(format!("{name}: {state} in {sessions}, for {}", pin.audience.role.as_deref().unwrap_or("every role"))),
+        (pin.on && waits == Ok(true)).then(|| "Next: the app asks the user to approve it; until then it shows no new values, and agents do not read it.".into()),
+        waits.err().filter(|_| pin.on).map(|why| format!("Its scripts are refused: {why}.")),
+    ];
+    Ok(Value::String(lines.into_iter().flatten().collect::<Vec<_>>().join("\n")))
+}
+
 pub(crate) fn is_command(name: &str) -> bool {
     loom_contract::XHANA.iter().any(|verb| verb.command == name)
 }
@@ -131,6 +199,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             let a: Ask = args(a)?;
             agents.ask_user(tab, a.steps).map(Value::String).map_err(refused)
         }
+        "agent_place_plugin" | "agent_unplace_plugin" => place(core, tab, &args(a)?),
         _ => Err(code("ARGS")),
     }
 }
@@ -173,6 +242,7 @@ mod tests {
                 "agent_create_seat" => args::<Open>(a).is_ok(),
                 "agent_compact" | "agent_close_seat" | "agent_delete_seat" => args::<Seat>(a).is_ok(),
                 "agent_ask_user" => args::<Ask>(a).is_ok(),
+                "agent_place_plugin" | "agent_unplace_plugin" => args::<Placing>(a).is_ok(),
                 other => panic!("{other} has no arguments to read into"),
             };
             assert!(read, "{} does not read the keys its table names", verb.command);

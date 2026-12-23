@@ -1,11 +1,12 @@
 import { checkId, commitId, ID_RULE } from "../state/idInput";
 import { SlideToggle } from "../../../shared/components/SlideToggle";
-import { deletable, idOf, kindLabel, sectionOf } from "../state/graph";
+import { deletable, idOf, isOwn, kindLabel, sectionOf } from "../state/graph";
 import { isSystemNode } from "../../../shared/state/systemNodes";
 import { MessageSettings } from "./MessageSettings";
 import { PropertyField } from "./PropertyField";
 import { parseRoundTrips, properties, roundTripsField, ROUND_TRIPS } from "../state/blocks";
 import { CommandDocs } from "./CommandDocs";
+import { PluginDocs } from "./PluginDocs";
 import { For, Show } from "solid-js";
 import { work as w } from "../state/workspaceStore";
 import { Routing } from "./Routing";
@@ -62,11 +63,9 @@ export function Inspector(props:{collapse:()=>void}) {
   const path = () => w.node?.path ?? "";
   /** A node in a section is named by its id there; the entry and a role's own lists are named by where they are. */
   const named = () => !!w.node && !!sectionOf(w.node.kind) && w.node.kind !== "CommandDoc";
-  /** Its folder names a plugin and says what it does. */
-  const plugin = () => w.node?.kind === "Plugin";
   /** Built into the app: shown, never edited. */
   const system = () => isSystemNode(path());
-  const lists = () => w.node?.kind === "Command" || w.node?.kind === "Model";
+  const lists = () => isOwn(w.node?.kind);
   return (
     <>
       <div class={[css.bar, css.heading]}>
@@ -75,7 +74,7 @@ export function Inspector(props:{collapse:()=>void}) {
           <span class={css.muted}>{kindLabel(w.node?.kind ?? "Role")}</span>
           <Show when={named()}>
           <div class={css.nodeHeading}>
-          <input class={css.title} aria-label="노드 이름" readonly={plugin() || system()} data-tip={system() ? "앱에 내장된 시스템 노드" : plugin() ? "플러그인 폴더 이름" : "클릭해서 이름 수정 · " + ID_RULE}
+          <input class={css.title} aria-label="노드 이름" readonly={system()} data-tip={system() ? "앱에 내장된 시스템 노드" : "클릭해서 이름 수정 · " + ID_RULE}
             value={idOf(path())}
             onInput={e => checkId(e.currentTarget, path())}
             onChange={e => commitId(e.currentTarget, path())}
@@ -107,8 +106,9 @@ export function Inspector(props:{collapse:()=>void}) {
                 </label>
               </div>
             </Show>
+            <Show when={w.node?.kind === "Role"}><PluginDocs role={path()}/></Show>
             <Show when={w.node?.kind === "Command"}><CommandDocs/></Show>
-            <Show when={!lists() && !plugin()}><Instructions path={path()}/></Show>
+            <Show when={!lists()}><Instructions path={path()}/></Show>
           </>
         }>
           <Routing />

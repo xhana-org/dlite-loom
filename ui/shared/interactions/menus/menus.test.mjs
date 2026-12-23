@@ -8,7 +8,7 @@ import {
   buildFolderItemMenu,
   buildGraphCanvasMenu,
   buildGraphNodeMenu,
-  buildPresetMenu,
+  buildLoomListMenu, buildLoomUseMenu, buildPresetMenu,
   buildSidebarMenu,
   buildTabMenu,
   buildTerminalMenu,
@@ -190,14 +190,33 @@ test("chat fold menu shows only target fold settings and toggles them", () => {
 test("a tab offers the sides to pin it to; a pinned view only the way back", () => {
   const handlers = { pin() {}, unpin() {}, close() {} };
   const menu = (pinned, more = {}) => ids(buildViewMenu({ pinned, pinnable: true, hasSession: true, handlers, ...more }));
-  assert.deepEqual(menu(false), ["pin-top", "pin-bottom", "pin-composer", "pin-right", "|close-view"]);
+  assert.deepEqual(menu(false), ["pin-header", "pin-footer", "pin-composer", "pin-sidebar_right", "|close-view"]);
   assert.deepEqual(menu(false, { pinnable: false }), ["close-view"]);
   assert.deepEqual(menu(true), ["unpin", "close-view"]);
   assert.deepEqual(menu(true, { hasSession: false }), ["close-view"]);
 });
 
 test("the pin button offers every reach, with the present one checked", () => {
-  const menu = buildPinMenu({ reach: "workspace", hasSession: false, handlers: { reach() {} } });
+  const menu = buildPinMenu({ reach: "workspace", hasSession: false, handlers: { reach() {}, role() {} } });
   assert.deepEqual(menu.map(e => [e.id, e.checked, e.disabled]),
-    [["reach-all", false, false], ["reach-workspace", true, false], ["reach-session", false, true]]);
+    [["reach-all", false, false], ["reach-workspace", true, false], ["reach-session", false, true], ["any-role", true, undefined]]);
+  const picked = [];
+  const roles = buildPinMenu({ reach: "all", hasSession: true, role: "roles.worker", shownRole: "roles.lead", handlers: { reach() {}, role: (r) => picked.push(r) } }).slice(3);
+  assert.deepEqual(roles.map(e => [e.label, e.checked]), [["모든 역할", false], ["worker 역할만", true]]);
+  for (const entry of roles) entry.run();
+  assert.deepEqual(picked, [undefined, "roles.worker"]);
+  assert.equal(buildPinMenu({ reach: "session", hasSession: true, shownRole: "roles.lead", handlers: { reach() {}, role() {} } }).length, 3, "a session has one role");
+});
+
+test("opening a loom and applying it are two menus", () => {
+  const calls = [];
+  const looms = [{ key: "a", label: "기본", readable: true }, { key: "b", label: "기본 2", readable: true }, { key: "c", label: "c", readable: false }];
+  const list = buildLoomListMenu({ looms, open: "b", canManage: false, handlers: { open: (k) => calls.push(k), rename() {}, duplicate() {} } });
+  assert.deepEqual(ids(list), ["loom-a", "loom-b", "loom-c", "|rename-loom", "duplicate-loom"]);
+  assert.deepEqual(list.map((e) => [!!e.checked, !!e.disabled]), [[false, false], [true, false], [false, true], [false, true], [false, true]]);
+  list[0].run();
+  assert.deepEqual(calls, ["a"]);
+  const use = (ctx) => buildLoomUseMenu({ workspace: "demo", chosen: false, own: false, isDefault: true, canManage: true, handlers: {}, ...ctx });
+  assert.deepEqual(use({}).map((e) => e.checked), [false, true, true]);
+  assert.deepEqual(ids(use({ workspace: null })), ["make-default"]);
 });

@@ -45,21 +45,6 @@ export const grid = style({
   padding: space[4],
 });
 
-export const list = style({ display: "grid", gap: space[2], padding: space[4], maxHeight: "60vh", overflowY: "auto" });
-export const note = style({ color: color.textMuted, fontSize: font.size.xs });
-export const plugin = style({});
-globalStyle(`${list} > button.${plugin}`, {
-  display: "grid",
-  gap: space[1],
-  padding: space[3],
-  background: "transparent",
-  border: `${stroke[1]} solid ${color.border}`,
-  borderRadius: radius.xl,
-  color: color.text,
-  textAlign: "left",
-});
-globalStyle(`${list} > button.${plugin}:hover:enabled`, { background: tint(color.text, 5) });
-
 export const badge = style({
   display: "grid",
   placeItems: "center",

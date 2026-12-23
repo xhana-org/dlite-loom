@@ -136,6 +136,13 @@ pub fn guides<'a>(root: &Path, approved: impl Fn(&str) -> Option<&'a Approval>) 
     }).collect()
 }
 
+/// Whether package `name` holds anything the user has not approved. `PLUGIN_MISSING` or `PLUGIN_NAME`
+/// when there is none to show, else why its scripts are refused.
+pub fn waits(root: &Path, name: &str, approved: Option<&Approval>) -> Result<bool> {
+    if !metadata(&package(root, name)?.join("index.html"))?.is_file() { return Err("PLUGIN_MISSING"); }
+    Ok(package::inspect(root, name)?.unapproved(approved))
+}
+
 fn data(root: &Path, name: &str, file: &str, revision: Option<String>) -> Result<Option<Snapshot>> {
     let dir = package(root, name)?;
     if !metadata(&dir.join("index.html"))?.is_file() { return Err("PLUGIN_MISSING"); }

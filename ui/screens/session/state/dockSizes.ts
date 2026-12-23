@@ -6,17 +6,17 @@ export type Sizes = {
   /** The preview's width, in % of the stage. */
   preview: number;
   /** The right column's width, in % of the stage. */
-  right: number;
+  sidebar_right: number;
   /** Heights in px. */
-  top: number;
-  bottom: number;
+  header: number;
+  footer: number;
   composer: number;
 };
 
 const KEY = "loom.dockSizes";
-const FIRST: Sizes = { preview: 50, right: 30, top: 120, bottom: 120, composer: 36 };
+const FIRST: Sizes = { preview: 50, sidebar_right: 30, header: 120, footer: 120, composer: 36 };
 export const LIMITS: Record<keyof Sizes, readonly [min: number, max: number]> = {
-  preview: [25, 75], right: [15, 75], top: [40, 600], bottom: [40, 600], composer: [28, 160],
+  preview: [25, 75], sidebar_right: [15, 75], header: [40, 600], footer: [40, 600], composer: [28, 160],
 };
 
 const clamp = (key: keyof Sizes, value: number) => Math.min(LIMITS[key][1], Math.max(LIMITS[key][0], value));

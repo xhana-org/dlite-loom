@@ -32,10 +32,10 @@ pub(crate) struct Reads {
     pub(crate) messages: Option<PathBuf>,
 }
 
-/// What `seat` reads; nothing for no seat, or when its loom has no save that passed.
-pub(crate) fn reads(loom: &crate::LoomCell, seat: Option<&Seat>) -> Reads {
+/// What `seat`, on `tab`, reads; nothing for no seat, or when its loom has no save that passed.
+pub(crate) fn reads(loom: &crate::LoomCell, seat: Option<&Seat>, tab: &str) -> Reads {
     let Some(seat) = seat else { return Reads::default() };
-    let docs = lock(loom).clone().and_then(|l| l.list(&seat.preset, &seat.role).ok()).unwrap_or_default();
+    let docs = lock(loom).clone().and_then(|l| l.list(&seat.preset, &seat.role, tab).ok()).unwrap_or_default();
     Reads { docs, messages: wiring(loom, &seat.preset).and_then(|w| w.messages) }
 }
 
@@ -198,6 +198,11 @@ where
         Ok((me, other, turns))
     }
 
+    /// The loom the caller's seat is of.
+    pub fn preset_of(&self, from: &str) -> Result<String> {
+        Ok(self.seat_of(from).ok_or("NO_SEAT")?.preset)
+    }
+
     /// The turnarounds `me`'s role has with `role` in its preset's wiring, if they are wired.
     fn wired(&self, me: &Seat, role: &str) -> Option<u8> {
         let wiring = wiring(&self.loom, &me.preset)?;
@@ -332,8 +337,25 @@ where
             if !inner.meta.briefed || changed.is_empty() {
                 continue;
             }
-            let Ok(reads) = loom.list(preset, &seat.role) else { continue };
+            let Ok(reads) = loom.list(preset, &seat.role, &shared.tab) else { continue };
             inner.stale.extend(reads.into_iter().filter(|id| changed.contains(id)));
+        }
+    }
+
+    /// Every seat: its tab, its loom and its role.
+    pub fn seated(&self) -> Vec<(String, String, String)> {
+        let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
+        tabs.iter().filter_map(|shared| shared.lock().meta.seat.clone().map(|seat| (shared.tab.clone(), seat.preset, seat.role))).collect()
+    }
+
+    /// The seat on `tab` reads other documents than before, `changed` of those it had saying otherwise: it
+    /// reads them afresh, and names those in its next prompt.
+    pub fn reread_by(&self, tab: &str, changed: &[String]) {
+        let Some(shared) = lock(&self.tabs).get(tab).cloned() else { return };
+        let mut inner = shared.lock();
+        inner.reads = None;
+        if inner.meta.briefed {
+            inner.stale.extend(changed.iter().cloned());
         }
     }
 

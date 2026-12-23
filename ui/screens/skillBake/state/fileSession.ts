@@ -3,6 +3,9 @@ import { exportProject, importProject } from "../../../services/files";
 import type { Loom } from "../../../services/bake";
 import { can, watchRecord } from "../../../services/host";
 import { quitApp, quitCancelled } from "../../../services/native";
+import { applyLoom } from "../../../services/looms";
+import { closeDialog, openDialog } from "../../../shared/interactions/dialog";
+import { buildFinishDialog } from "../../../shared/interactions/dialogs";
 import { layoutSession } from "./layout";
 import { work as w } from "./workspaceStore";
 
@@ -13,7 +16,7 @@ import { work as w } from "./workspaceStore";
 export type Problem = { code: string; at?: string; unsaved?: boolean };
 
 const [saving, setSaving] = createSignal(false);
-/** What agents read of the last save: the nodes that reach them untranslated, or null when that save did not pass. */
+/** What agents would read of the last save: the nodes that reach them untranslated, or null when it cannot be finished. */
 const [served, setServed] = createSignal<string[] | null>([]);
 const [error, setError] = createSignal<Problem>();
 
@@ -21,6 +24,8 @@ const [error, setError] = createSignal<Problem>();
 let savedRevision = 0;
 let chain = Promise.resolve();
 let exiting = false;
+
+const FINISH = "finish-loom";
 
 const dirty = () => w.state.revision !== savedRevision;
 
@@ -92,26 +97,70 @@ async function refreshPreset(version?: number, discard = false) {
   }
 }
 
-/** Opens `next` (a `.loom` copy or the bundled pipeline) as a new preset once the open one is stored.
- * If that save fails, nothing opens and the save's error says where. */
-async function openNew(next: () => Promise<Loom | null>) {
-  if (!can("manage") || w.state.opening) return;
+/** Opens another loom in the editor once the open one is stored. If that save fails, nothing opens and the save's error
+ * says where. `open` answers whether there was one. */
+async function turnTo(open: () => Promise<boolean>) {
+  if (w.state.opening) return;
   try { await commit(); } catch { return; }
   setError(() => undefined);
   w.opening(true);
   try {
-    const data = await next();
-    if (!data) return;
-    w.openNewPreset(data);
+    if (!await open()) return;
+    setServed(() => []);
     await layouts.restore(w.positions());
-    savedRevision = -1;
   } catch (failure) {
     setError(() => problem(failure));
-    return;
   } finally {
     w.opening(false);
   }
-  await commit().catch(() => {});
+}
+
+/** Opens `next` as a loom of its own, called `name`. No workspace follows it until it is applied. */
+async function openNew(next: () => Promise<Loom | null>, name: (loom: Loom) => string) {
+  if (!can("manage")) return;
+  await turnTo(async () => {
+    const data = await next();
+    if (!data) return false;
+    await w.openPreset(await w.createPreset({ ...data, name: name(data) }));
+    savedRevision = 0;
+    return true;
+  });
+}
+
+/** Opens loom `key` to look at or edit. */
+const openLoom = (key: string) => key === w.presetKey() ? Promise.resolve() : turnTo(async () => {
+  await w.openPreset(key);
+  savedRevision = 0;
+  return true;
+});
+
+/** Points a workspace (null: every one that names none) at a loom as last finished (null: at none of its own). */
+async function apply(key: string | null, workspace: string | null) {
+  try { await applyLoom(key, workspace); } catch (failure) { setError(() => problem(failure)); }
+}
+
+const copyName = (loom: Loom) => `${loom.name || "이름 없음"} 사본`;
+
+/** The user is done editing: agents read the edits from here on, as this loom, or `asNew` as one of its own. */
+async function finish(asNew: boolean) {
+  try { await commit(); } catch { return; }
+  try {
+    const key = await w.finish(asNew ? copyName(w.capture()) : undefined);
+    if (key) await openLoom(key);
+  } catch (failure) { setError(() => problem(failure)); }
+}
+
+/** Finishes at once a loom nobody follows; else asks first, saying how many workspaces do. */
+function askFinish(workspaces: number) {
+  if (!workspaces) return void finish(false);
+  const close = () => closeDialog(FINISH);
+  openDialog(FINISH, () => buildFinishDialog({
+    name: w.state.loom.name ?? "",
+    workspaces,
+    overwrite: () => { close(); void finish(false); },
+    create: () => { close(); void finish(true); },
+    cancel: close,
+  }));
 }
 
 /** Writes a `.loom` copy of the pipeline. */
@@ -163,9 +212,13 @@ export const fileSession = {
   error,
   refreshPreset,
   exitWindow,
-  importLoom: () => openNew(importProject),
+  openLoom,
+  apply,
+  askFinish,
+  duplicate: () => openNew(async () => w.capture(), copyName),
+  importLoom: () => openNew(importProject, loom => loom.name || "가져온 구성"),
   exportLoom,
-  newPipeline: () => openNew(w.shippedPreset),
+  newPipeline: () => openNew(w.shippedPreset, () => "새 구성"),
   fail(failure: unknown) { setError(() => problem(failure)); },
   clearError() { setError(() => undefined); },
 };

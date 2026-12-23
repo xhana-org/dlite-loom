@@ -13,7 +13,7 @@ import { openMenu as openContextMenu } from "../../../shared/interactions/contex
 import { buildViewMenu } from "../../../shared/interactions/menus";
 import { isBookmarked } from "../state/bookmarks";
 import { addressOf, titleOf, webGuess, type PreviewView } from "../state/previewView";
-import type { Side } from "../state/viewList";
+import type { Side } from "../../../services/workspaces";
 import { canPin, canStep, close, reload, step, viewOf, type SessionPreviews } from "../state/views";
 import { BookmarkMenu } from "./BookmarkMenu";
 import { createTimeline } from "./DiffTimeline";

@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { listPlugins, pluginView, type PluginCatalog } from "../../../services/plugins";
-import { collectorOf } from "../state/pluginCollectors";
+import { collectorOf, reports } from "../state/pluginCollectors";
+import { placedHere } from "../state/views";
 import { subscribePlugin } from "../state/pluginSubscription";
 import { vars } from "../../../shared/tokens/theme.css";
 import * as css from "./PluginView.css";
@@ -24,6 +25,7 @@ function idle(name: string): string {
   const state = collectorOf(name);
   if (state?.kind === "review" && !state.runs) return "승인하지 않은 사용법이나 데이터 주석이 있습니다. 탭의 버튼을 눌러 확인하세요.";
   if (state?.kind === "review") return "실행을 승인하지 않아 데이터가 갱신되지 않습니다. 탭의 실행 버튼을 누르세요.";
+  if (reports(name) && !placedHere(name)) return "견본 값입니다. 역할이 있는 세션에 고정하면 그 에이전트가 값을 씁니다.";
   if (state?.kind !== "stopped") return "";
   return state.code ? `스크립트가 오류로 종료되었습니다(코드 ${state.code}). 탭의 실행 버튼으로 다시 켤 수 있습니다.`
     : "스크립트가 꺼져 있습니다. 탭의 실행 버튼으로 켤 수 있습니다.";

@@ -1,7 +1,7 @@
 import { call } from "./host";
 
 /** Node kinds, as skill_bake names them. A command document (`CommandDoc`) is a page, never a card. */
-export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "Plugin" | "CommandDoc" | "Command" | "Model";
+export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "CommandDoc" | "PluginDoc" | "Command" | "Model";
 export type AutoSlot = "roles" | "references" | "commands" | "plugins" | "communication" | "models" | "instructions";
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
@@ -34,7 +34,7 @@ export type Entry = { position?: Position; blocks?: Block[]; settings?: EntrySet
 export type Role = {
   position?: Position;
   description?: Words;
-  /** What is stacked on it, in order: node paths, and `commands` / `modelPreferences` for its own. */
+  /** What is stacked on it, in order: node paths, and the words of its own lists. */
   stack?: string[];
   /** The command documents it reads, in order. */
   commands?: string[];
@@ -43,8 +43,8 @@ export type Role = {
   modelPreferences?: Preferences;
 };
 export type Doc = { position?: Position; description?: Words; stack?: string[]; blocks?: Block[]; settings?: DocSettings };
-/** A command list or model preferences stacked on no role: kept where the user left it, read by no seat. */
-export type Loose = { position: Position; commands?: string[]; modelPreferences?: Preferences };
+/** One of a role's own lists stacked on no role: kept where the user left it, read by no seat. */
+export type Loose = { position: Position } & Pick<Role, "commands" | "modelPreferences">;
 /** An edge, known by its two ends: one edge a way, and one a pair for roles. */
 export type Edge = {
   from: string;
@@ -56,13 +56,13 @@ export type Edge = {
 };
 /** The loom, exactly as the `.loom` file writes it and the host passes it. */
 export type Loom = {
+  /** What the user calls it; no other loom has it. */
+  name?: string;
   entry: Entry;
   roles: Record<string, Role>;
   skills: Record<string, Doc>;
   commands: Record<string, Doc>;
   docs: Record<string, Doc>;
-  /** Only where each stands: what it says is its folder's. */
-  plugins: Record<string, Doc>;
   island?: Loose[];
   edges?: Edge[];
 };
@@ -96,12 +96,12 @@ export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
 /** The system loom built into the app: shown, never edited. */
 export const systemLoom = () => call<Loom>("system_loom");
-/** A plugin on the host with a guide for agents, which a node of its name stands for. `review`: the guide waits for the
- * user's approval. `broken`: it cannot be read. */
-export type LoomPlugin = { name: string; description: Words; state: "ready" | "review" | "broken" };
+/** A plugin on the host with a guide for agents, which a role uses by its name. `review`: the guide waits for the
+ * user's approval. `broken`: it cannot be read. `reports`: each session's agent writes the values its view shows. */
+export type LoomPlugin = { name: string; description: Words; state: "ready" | "review" | "broken"; reports: boolean };
 export const loomPlugins = () => call<LoomPlugin[]>("loom_plugins");
 /** Node `path` of unsaved loom `key` as seats would read it once saved. */
-export const bake = (key: string, loom: Loom, path: string) => call<Result>("bake", { key, loom, path });
+export const bake = (key: string, loom: Loom, path: string, workspace?: string) => call<Result>("bake", { key, loom, path, workspace });
 
 /** A model a role prefers: its key, and the note as it bakes. */
 export type RoleModel = { key: string; when?: string };

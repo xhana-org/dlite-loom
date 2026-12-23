@@ -15,6 +15,8 @@ pub enum Record {
     Remote,
     Push,
     PluginApprovals,
+    /// The views pinned around the chat.
+    Pins,
 }
 
 pub struct AppData(pub PathBuf);
@@ -44,6 +46,7 @@ impl AppData {
             Record::Remote => "remote.json",
             Record::Push => "push.json",
             Record::PluginApprovals => "plugin-approvals.json",
+            Record::Pins => "pins.json",
         };
         operation(&self.0.join(name))
     }
@@ -57,8 +60,17 @@ impl AppData {
         if cleaned.is_empty() { "default".to_owned() } else { cleaned }
     }
 
+    pub fn presets(&self) -> PathBuf {
+        self.0.join("sources").join("presets")
+    }
+
     pub fn preset_source(&self, key: &str) -> PathBuf {
-        self.0.join("sources").join("presets").join(format!("{}.loom", Self::safe_name(key)))
+        self.presets().join(format!("{}.loom", Self::safe_name(key)))
+    }
+
+    /// The edits of preset `key` the user has not finished.
+    pub fn preset_draft(&self, key: &str) -> PathBuf {
+        self.0.join("sources").join("drafts").join(format!("{}.json", Self::safe_name(key)))
     }
 
     /// Beside preset `key`: which of its roles the user joined to the app's own.

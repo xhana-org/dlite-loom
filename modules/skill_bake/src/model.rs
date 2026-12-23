@@ -1,7 +1,7 @@
 //! The loom: one shape for the `.loom` file, the editor and the bake. Each node lives in the section
 //! of its kind and is named by its path there (`entry`, `roles.worker`, `skills.ask`, `commands.open`,
-//! `docs.<id>`, `plugins.<id>`); a role's command list and model preferences are read as
-//! `roles.<id>.commands` and `roles.<id>.modelPreferences`.
+//! `docs.<id>`, `plugins.<id>`); the lists a role holds of its own (`OWN`) are
+//! read as `roles.<id>.<word>`.
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -19,8 +19,8 @@ pub enum Kind {
     Role,
     Skill,
     Docs,
-    /// A plugin on the user's computer, by its folder's name.
-    Plugin,
+    /// The document of a plugin on the user's computer, by its folder's name (`plugins.<name>`).
+    PluginDoc,
     /// A command document (`commands.<id>`).
     CommandDoc,
     /// A role's list of command documents (`roles.<id>.commands`).
@@ -31,7 +31,18 @@ pub enum Kind {
 
 /// Each section of the loom and the kind of the nodes it holds: a node's path is `<section>.<id>`.
 const SECTIONS: [(&str, Kind); 5] =
-    [("roles", Kind::Role), ("skills", Kind::Skill), ("commands", Kind::CommandDoc), ("docs", Kind::Docs), ("plugins", Kind::Plugin)];
+    [("roles", Kind::Role), ("skills", Kind::Skill), ("commands", Kind::CommandDoc), ("docs", Kind::Docs), ("plugins", Kind::PluginDoc)];
+
+/// The stack word for a role's own model preferences.
+pub(crate) const MODELS: &str = "modelPreferences";
+/// The lists a role holds of its own, one of each: the word for it in the role's stack, which is also its
+/// field, and its kind.
+pub(crate) const OWN: [(&str, Kind); 2] = [("commands", Kind::Command), (MODELS, Kind::Model)];
+
+/// The kind of list a stack's word stands for; `None` for a path.
+pub(crate) fn own_kind(word: &str) -> Option<Kind> {
+    OWN.iter().find(|(w, _)| *w == word).map(|(_, kind)| *kind)
+}
 
 impl Kind {
     /// The section its nodes are written in; none for the kinds that live inside a role.
@@ -134,6 +145,9 @@ pub struct TextBlock {
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Loom {
+    /// What the user calls it, a name no other loom has. Others point at a loom by its key, so it may change.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) name: String,
     pub(crate) entry: Entry,
     #[serde(default)]
     pub(crate) roles: IndexMap<String, Role>,
@@ -143,10 +157,10 @@ pub struct Loom {
     pub(crate) commands: IndexMap<String, Doc>,
     #[serde(default)]
     pub(crate) docs: IndexMap<String, Doc>,
-    #[serde(default)]
-    /// Only where each stands: what it says comes from its folder (`plugins`).
+    /// The plugins placed where a seat is, which its role reads: only in the copy that bakes (`fill_plugins`).
+    #[serde(skip)]
     pub(crate) plugins: IndexMap<String, Doc>,
-    /// Command lists and model preferences stacked on no role: kept with their place, read by no seat.
+    /// Lists stacked on no role: kept with their place, read by no seat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) island: Vec<Loose>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -185,7 +199,7 @@ pub(crate) struct Role {
     pub(crate) position: Option<Point>,
     #[serde(default, skip_serializing_if = "Words::is_empty")]
     pub(crate) description: Words,
-    /// What is stacked on it, in order: node paths, and `commands` / `modelPreferences` for its own.
+    /// What is stacked on it, in order: node paths, and the words of its own lists (`OWN`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) stack: Vec<String>,
     /// The command documents it reads, in order.
@@ -245,7 +259,7 @@ pub(crate) struct DocSettings {
     pub(crate) rules: Vec<String>,
 }
 
-/// A command list or model preferences off any role: exactly one of the two, where the user left it.
+/// A list off any role: exactly one of them, where the user left it.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Loose {
@@ -277,13 +291,27 @@ macro_rules! unset {
 }
 unset!(EntrySettings, RoleSettings, DocSettings);
 
+macro_rules! own {
+    ($($t:ty),*) => {$(impl $t {
+        /// Its own list of `kind`, when it holds one.
+        pub(crate) fn own(&self, kind: Kind) -> Option<Of<'_>> {
+            match kind {
+                Kind::Command => self.commands.as_deref().map(Of::Commands),
+                Kind::Model => self.model_preferences.as_ref().map(Of::Models),
+                _ => None,
+            }
+        }
+    })*};
+}
+own!(Role, Loose);
+
 /// What a node is, as the bake reads it.
 #[derive(Clone, Copy)]
 pub(crate) enum Of<'a> {
     Entry(&'a Entry),
     Role(&'a Role),
     Doc(&'a Doc),
-    /// A role's command list.
+    /// A role's list of command documents, by their ids.
     Commands(&'a [String]),
     /// A role's model preferences.
     Models(&'a Preferences),
@@ -357,11 +385,6 @@ impl Block {
     }
 }
 
-/// The stack word for a role's own command list.
-pub(crate) const COMMANDS: &str = "commands";
-/// The stack word for a role's own model preferences.
-pub(crate) const MODELS: &str = "modelPreferences";
-
 impl Loom {
     /// The section of documents of `kind`, for the kinds that have one.
     pub(crate) fn section(&self, kind: Kind) -> Option<&IndexMap<String, Doc>> {
@@ -369,7 +392,7 @@ impl Loom {
             Kind::Skill => Some(&self.skills),
             Kind::CommandDoc => Some(&self.commands),
             Kind::Docs => Some(&self.docs),
-            Kind::Plugin => Some(&self.plugins),
+            Kind::PluginDoc => Some(&self.plugins),
             _ => None,
         }
     }
@@ -389,20 +412,18 @@ impl Loom {
         let role = self.roles.get(id)?;
         match own {
             None => node(Kind::Role, Of::Role(role)),
-            Some(COMMANDS) => node(Kind::Command, Of::Commands(role.commands.as_deref()?)),
-            Some(MODELS) => node(Kind::Model, Of::Models(role.model_preferences.as_ref()?)),
-            Some(_) => None,
+            Some(word) => own_kind(word).and_then(|kind| node(kind, role.own(kind)?)),
         }
     }
 
-    /// Every node in file order: the entry, each role with its command list and model preferences,
+    /// Every node in file order: the entry, each role with its own lists,
     /// then each section's documents.
     pub(crate) fn nodes(&self) -> impl Iterator<Item = Node<'_>> + '_ {
         let roles = self.roles.keys().flat_map(move |id| {
             let path = Kind::Role.path(id);
-            [path.clone(), format!("{path}.{COMMANDS}"), format!("{path}.{MODELS}")]
+            std::iter::once(path.clone()).chain(OWN.map(|(word, _)| format!("{path}.{word}")))
         });
-        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Plugin]
+        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::PluginDoc]
             .into_iter()
             .flat_map(move |kind| self.section(kind).into_iter().flat_map(|s| s.keys()).map(move |id| kind.path(id)));
         std::iter::once("entry".to_owned()).chain(roles).chain(docs).filter_map(move |path| self.node(&path))
@@ -411,5 +432,10 @@ impl Loom {
     /// The roles, each by its path.
     pub(crate) fn roles(&self) -> impl Iterator<Item = (String, &Role)> + '_ {
         self.roles.iter().map(|(id, role)| (Kind::Role.path(id), role))
+    }
+
+    /// Whether the two are written the same.
+    pub(crate) fn same_as(&self, other: &Loom) -> bool {
+        serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
     }
 }

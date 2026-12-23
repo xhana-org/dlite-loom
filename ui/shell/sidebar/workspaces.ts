@@ -53,7 +53,7 @@ export function addWorkspace(layout:Layout, id:string, tab:string, folder:{path:
     id, name:folder?.name ?? "", folder:folder?.path ?? null, collapsed:false,
     tabs:[{ id:tab, kind:"agent" }], active:tab,
   };
-  return { workspaces:[...layout.workspaces, workspace], active:id };
+  return { ...layout, workspaces:[...layout.workspaces, workspace], active:id };
 }
 
 /** 새 탭: 에이전트(기본), 터미널, 또는 에이전트 탭 아래의 워커 에이전트. 터미널에는 워커가 붙지 않는다. */
@@ -112,7 +112,7 @@ export function closeWorkspace(layout:Layout, workspace:string): Layout {
   if(at < 0 || layout.workspaces.length === 1)return layout;
   const workspaces = layout.workspaces.filter(w => w.id !== workspace);
   const active = layout.active === workspace ? (workspaces[at] ?? workspaces[at-1])!.id : layout.active;
-  return { workspaces, active };
+  return { ...layout, workspaces, active };
 }
 
 export function toggleCollapsed(layout:Layout, workspace:string): Layout {

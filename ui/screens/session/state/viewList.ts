@@ -1,19 +1,14 @@
+import type { Audience, KeptPin, Scope, Side } from "../../../services/workspaces";
+import { besides, holds, shown, width, type Here, type Home } from "../../../shared/state/pinRules.ts";
 import type { PreviewView } from "./previewView";
 
 // Every open view and where it sits, as plain values. What the changes mean to the host and the
 // screen is views.ts.
 
-/** Where a pinned view sits: above or below the chat or just above its composer (one each), or stacked
- * in the right column. */
-export const SIDES = ["top", "bottom", "composer", "right"] as const;
-export type Side = typeof SIDES[number];
-/** Where a pinned view shows: with every session, with the sessions of a workspace, or with one session. */
-export type Scope = "all" | { workspace: string } | { session: string };
-/** A view is a tab in a session's preview, or pinned to a side. */
-export type Pin = { side: Side; scope: Scope };
+export const SIDES = ["header", "footer", "composer", "sidebar_right"] as const satisfies readonly Side[];
+/** A view is a tab in a session's preview, or pinned to a side for an audience. */
+export type Pin = Audience & { side: Side };
 export type Place = { session: string } | Pin;
-/** What the stage shows now. */
-export interface Scene { workspace: string | null; session: string | null }
 
 /** An open view and the views it went through: `back` newest last, `forward` the ones stepped back from. */
 export interface OpenView {
@@ -33,26 +28,45 @@ export interface Room { active: string | null; visible: boolean }
 
 export interface Views {
   list: readonly OpenView[];
+  /** The pins with no view open here: turned off, or of a kind this device cannot show. */
+  rest: readonly KeptPin[];
   rooms: Readonly<Record<string, Room>>;
 }
 
 const CLOSED: Room = { active: null, visible: false };
-export const EMPTY: Views = { list: [], rooms: {} };
+export const EMPTY: Views = { list: [], rest: [], rooms: {} };
 
 export const tabsOf = (views: Views, session: string) => views.list.filter(v => "session" in v.place && v.place.session === session);
 const pinOf = (view: OpenView): Pin | null => "side" in view.place ? view.place : null;
 
-const width = (scope: Scope) => scope === "all" ? 2 : "workspace" in scope ? 1 : 0;
-const showsIn = (scope: Scope, scene: Scene) => scope === "all" ||
-  ("workspace" in scope ? scope.workspace === scene.workspace : scope.session === scene.session);
-/** The pinned views `scene` has on a side, in order, seen or not. */
-const pinsIn = (views: Views, side: Side, scene: Scene) =>
-  views.list.filter(v => { const pin = pinOf(v); return pin?.side === side && showsIn(pin.scope, scene); });
-/** The pinned views to see on a side. Where one fits, the one pinned for the least shows, over the others. */
-export function pinned(views: Views, side: Side, scene: Scene): OpenView[] {
-  const pins = pinsIn(views, side, scene);
-  if (side === "right" || pins.length < 2) return pins;
-  return [pins.reduce((a, b) => width(pinOf(b)!.scope) < width(pinOf(a)!.scope) ? b : a)];
+/** A pinned view as it is kept: a file by its path, read again where it shows. */
+const keptAs = ({ view, weight }: OpenView, pin: Pin, on = true): KeptPin => ({ ...pin, on, weight,
+  view: view.kind === "file" ? { kind: "none", path: view.source.path, reason: "reading" } as PreviewView : view });
+const standing = (views: Views) => views.list.flatMap(v => { const pin = pinOf(v); return pin ? [{ ...keptAs(v, pin), id: v.id }] : []; });
+/** The record of pins these views make. */
+export const record = (views: Views): KeptPin[] => [...standing(views).map(({ id: _, ...pin }) => pin), ...views.rest];
+
+/** The pins the scene shows, over those turned off for it. */
+const shownIn = (views: Views, scene: Here) => shown<KeptPin & { id?: string }>([...standing(views), ...views.rest.filter(p => !p.on)], scene);
+/** The pinned views to see on a side, in order. */
+export const pinned = (views: Views, side: Side, scene: Here): OpenView[] =>
+  shownIn(views, scene).filter(p => p.side === side).flatMap(p => views.list.find(v => v.id === p.id) ?? []);
+/** Whether the scene's agent works with plugin `name`: its session has a role, and shows it. */
+export const placedIn = (views: Views, name: string, scene: Here) =>
+  scene.role !== undefined && shownIn(views, scene).some(p => p.view.kind === "plugin" && p.view.name === name);
+/** Drops what view `id`, pinned as `pin`, has the last word on. */
+function claim(views: Views, id: string, pin: KeptPin, home: Home): Views {
+  const left = new Set(besides(standing(views), pin, home).map(p => p.id));
+  return { ...views, list: views.list.filter(v => v.id === id || !pinOf(v) || left.has(v.id)), rest: besides(views.rest, pin, home) };
+}
+/** A pinned plugin that leaves its place keeps it, for when it is on again. */
+export function turnOff(views: Views, id: string, home: Home): Views {
+  const view = views.list.find(v => v.id === id);
+  const pin = view && pinOf(view);
+  if (!pin || view.view.kind !== "plugin") return views;
+  const off = keptAs(view, pin, false);
+  const next = claim(views, id, off, home);
+  return { ...next, rest: [...next.rest, off] };
 }
 export const roomOf = (views: Views, session: string) => views.rooms[session] ?? CLOSED;
 export const setRoom = (views: Views, session: string, room: Partial<Room>): Views =>
@@ -98,21 +112,22 @@ export function toTab(views: Views, id: string, session: string, at = Infinity):
 
 /** Pins a view, so that `scene` shows it there. Where one fits, those that would hide it or be on the
  * same terms go: to the side the newcomer leaves if that holds one too, or else to the scene's tabs.
- * One pinned for more stays under it, for the other sessions. */
-export function toPin(views: Views, id: string, pin: Pin, scene: Scene, before?: string): Views {
-  const view = views.list.find(v => v.id === id);
-  if (!view) return views;
+ * One pinned for more stays under it, for the other sessions. It goes before the view `before`, or last of all (null). */
+export function toPin(all: Views, id: string, pin: Pin, scene: Here, home: Home, before?: string | null): Views {
+  const view = all.list.find(v => v.id === id);
+  if (!view) return all;
+  const views = claim(all, id, keptAs(view, pin), home);
   const from = pinOf(view);
-  let next = from?.side === pin.side && pin.side === "right" && before === undefined
+  let next = from?.side === pin.side && pin.side === "sidebar_right" && before === undefined
     ? change(views, id, v => ({ ...v, place: pin }))
-    : add(remove(views, id), { ...view, place: pin, weight: from?.side === pin.side ? view.weight : 1 }, before);
-  if (pin.side === "right") return next;
-  const free = from && from.side !== "right" && from.side !== pin.side ? from.side : null;
-  for (const other of pinsIn(next, pin.side, scene)) {
-    const { scope } = pinOf(other)!;
-    if (other.id === id || width(scope) > width(pin.scope)) continue;
-    if (free) next = change(next, other.id, v => ({ ...v, place: { side: free, scope } }));
-    else if (scene.session === null) return views;
+    : add(remove(views, id), { ...view, place: pin, weight: from?.side === pin.side ? view.weight : 1 }, before ?? undefined);
+  if (pin.side === "sidebar_right") return next;
+  const free = from && from.side !== "sidebar_right" && from.side !== pin.side ? from.side : null;
+  for (const other of next.list) {
+    const own = pinOf(other);
+    if (other.id === id || own?.side !== pin.side || !holds(own, scene) || width(own) > width(pin)) continue;
+    if (free) next = change(next, other.id, v => ({ ...v, place: { ...own, side: free } }));
+    else if (scene.session === null) return all;
     else {
       const { session } = scene;
       next = add(remove(next, other.id), { ...other, place: { session } });
@@ -124,12 +139,13 @@ export function toPin(views: Views, id: string, pin: Pin, scene: Scene, before?:
 
 /** Takes out the views pinned for workspaces and sessions that are gone. */
 export function prune(views: Views, exists: (scope: Exclude<Scope, "all">) => boolean): Views {
-  const list = views.list.filter(v => { const scope = pinOf(v)?.scope ?? "all"; return scope === "all" || exists(scope); });
-  return list.length === views.list.length ? views : { ...views, list };
+  const stays = (pin: Audience | null) => !pin || pin.scope === "all" || exists(pin.scope);
+  const list = views.list.filter(v => stays(pinOf(v))), rest = views.rest.filter(stays);
+  return list.length === views.list.length && rest.length === views.rest.length ? views : { ...views, list, rest };
 }
 
 /** A session closed: its tabs go with it. */
 export function closeRoom(views: Views, session: string): Views {
   const { [session]: _, ...rooms } = views.rooms;
-  return { list: views.list.filter(v => !("session" in v.place) || v.place.session !== session), rooms };
+  return { ...views, list: views.list.filter(v => !("session" in v.place) || v.place.session !== session), rooms };
 }

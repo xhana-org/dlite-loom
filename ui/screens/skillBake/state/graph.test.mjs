@@ -35,7 +35,7 @@ const { useTemplates, defaultBlocksFor } = await import("./blockTemplates.ts");
 useTemplates(blockTemplates);
 flush();
 
-const empty = () => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {}, plugins: {} });
+const empty = () => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {} });
 /** A small pipeline in the shape the shipped one has: the entry, two roles, skills, a command list and model preferences. */
 const routing = () => ({
   ...empty(),
@@ -248,11 +248,11 @@ test("each command list reads the command documents it picks", () => {
     work.load(routing(), "roles.worker.commands");
     flush();
     const picks = () => work.capture().roles.worker.commands;
-    work.read("send", true);
-    work.read("open", false);
+    work.check("send", true);
+    work.check("open", false);
     flush();
     assert.deepEqual(picks(), ["send"]);
-    work.read("open", true);
+    work.check("open", true);
     flush();
     assert.deepEqual(picks(), ["open", "send"], "a list follows the command documents' order");
     work.addDoc();
@@ -265,27 +265,6 @@ test("each command list reads the command documents it picks", () => {
     work.removeDoc("mine");
     flush();
     assert.deepEqual(picks(), ["open", "send"]);
-    dispose();
-  });
-});
-
-test("a plugin node is its folder's name, held once and stacked wherever it is added", () => {
-  createRoot((dispose) => {
-    work.load(routing(), "roles.worker");
-    work.add("Plugin", "next-task");
-    flush();
-    assert.deepEqual(work.capture().plugins, { "next-task": {} }, "the loom keeps none of its words");
-    assert.ok(work.capture().roles.worker.stack.includes("plugins.next-task"));
-    work.pick("roles.lead");
-    work.add("Plugin", "next-task");
-    flush();
-    assert.deepEqual(Object.keys(work.capture().plugins), ["next-task"]);
-    assert.ok(work.capture().roles.lead.stack.includes("plugins.next-task"));
-    assert.ok(work.idProblem("plugins.next-task", "other"), "its folder names it");
-    work.describe("a");
-    work.setting("plugins.next-task", "thinking", "English");
-    flush();
-    assert.deepEqual(work.capture().plugins, { "next-task": {} });
     dispose();
   });
 });

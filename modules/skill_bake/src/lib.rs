@@ -22,9 +22,9 @@ pub use english::{Matched, Stale};
 pub use graph::{GraphRules, graph_rules};
 pub use model::{AutoSlot, Block, Kind, Loom};
 pub use output::{Output, SlotItem};
-pub use plugins::{GUIDE_VERSION, Guide, Offer, Values};
+pub use plugins::{GUIDE_VERSION, Guide, Listed, Offer, Standing, Values};
 pub use project_file::{Invalid, Layout, Layouts, VERSION};
-pub use serve::{LoomFiles, Refused, ServedLooms};
+pub use serve::{Draft, LoomFiles, Refused, SHIPPED, ServedLooms};
 pub use system::{Joined, SYSTEM};
 pub use seed::{Templates, default_blocks, templates};
 

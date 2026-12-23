@@ -9,13 +9,14 @@ export const useAgentTabs = () => useContext(AgentTabs);
 
 /** Tab identity is independent of the conversation reader and survives switching screens. Every agent tab's
  * activity goes to `activity`, opened or not, as its session publishes and when the tab is first seen. */
-export function createAgentTabs(preset: () => string, activity: (tab: string, now: Activity) => void) {
+/** `loomOf`: the loom a tab's session follows once it starts. */
+export function createAgentTabs(loomOf: (tab: string) => string, activity: (tab: string, now: Activity) => void) {
   const [drafts, setDrafts] = createSignal(new Map<string, { role: string; agent?: string }>());
   const [identities, setIdentities] = createSignal(new Map<string, SessionIdentity>());
   const [catalog, setCatalog] = createSignal(new Map<string, ChatRole[]>());
   const [revision, bump] = createSignal(0);
   const presets = createMemo<Set<string>>(previous => {
-    const keys = new Set([preset()]);
+    const keys = new Set([...drafts().keys()].map(loomOf));
     for (const { seat } of identities().values()) if (seat) keys.add(seat.preset);
     return previous && previous.size === keys.size && [...keys].every(key => previous.has(key)) ? previous : keys;
   });
@@ -98,10 +99,10 @@ export function createAgentTabs(preset: () => string, activity: (tab: string, no
   });
 
   /** The roles a new session can take; the system one only while this device shows them. */
-  const roles = () => (catalog().get(preset()) ?? []).filter(row => systemShown() || !isSystemNode(row.key));
+  const roles = (id: string) => (catalog().get(loomOf(id)) ?? []).filter(row => systemShown() || !isSystemNode(row.key));
   function role(id: string) {
     const key = drafts().get(id)?.role ?? STANDALONE;
-    return catalog().has(preset()) && !roles().some(row => row.key === key) ? STANDALONE : key;
+    return catalog().has(loomOf(id)) && !roles(id).some(row => row.key === key) ? STANDALONE : key;
   }
   function label(id: string, { showEmoji = true } = {}) {
     const identity = identities().get(id);
@@ -109,8 +110,14 @@ export function createAgentTabs(preset: () => string, activity: (tab: string, no
     const { seat } = identity;
     return agentLabel(seat?.role ?? STANDALONE, seat?.address, showEmoji);
   }
+  /** The path of the role the session in tab `id` has, or will once it starts; none for one that stands alone. */
+  function roleOf(id: string): string | undefined {
+    const identity = identities().get(id);
+    const key = identity ? identity.seat?.role : role(id);
+    return key === STANDALONE ? undefined : key;
+  }
   return {
-    roles, role, label,
+    roles, role, roleOf, label,
     sync,
     subscribe(id: string, refresh: () => void) {
       readers.set(id, refresh);

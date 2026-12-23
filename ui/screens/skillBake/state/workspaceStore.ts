@@ -5,7 +5,6 @@ import {
   addNode,
   at,
   choose,
-  COMMANDS,
   dock,
   detach,
   edgeKey,
@@ -13,7 +12,8 @@ import {
   freeId,
   idProblem,
   isNodeId,
-  MODELS,
+  PLUGINS,
+  type OwnKind,
   newDoc,
   places,
   removeDoc,
@@ -30,13 +30,19 @@ import {
 import { transition, type Event, type Point } from "./session.ts";
 import type { Block, Doc, Edge, Entry, Kind, Loom, Role, TextBlock, Words } from "../../../services/bake";
 import { graphRules, isAuto, isText, sameBlock, systemLoom, templates, type GraphRules } from "../../../services/bake";
-import { defaultPreset, fixedDocs, loadPreset, savePreset, type Positions } from "../../../services/files";
+import { createPreset, defaultPreset, finishPreset, fixedDocs, loadPreset, savePreset, type Positions } from "../../../services/files";
 import { isSystemNode, keepSystemShown, systemShown } from "../../../shared/state/systemNodes.ts";
+import { listLooms } from "../../../services/looms";
 import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset";
 const DEFAULT_PRESET = "default";
 /** The preset this editor has open (remembered per device); the shipped pipeline's key until another is opened. */
 let presetKey = (() => { try { return localStorage.getItem(OPEN_PRESET) || DEFAULT_PRESET; } catch { return DEFAULT_PRESET; } })();
+const newKey = () => "p-" + Date.now().toString(36);
+function remember(key: string) {
+  presetKey = key;
+  try { localStorage.setItem(OPEN_PRESET, key); } catch { /* not remembered: this device reopens the bundled key */ }
+}
 let shipped: Promise<Loom> | undefined;
 /** The shipped pipeline, read once. */
 function shippedPreset() {
@@ -61,7 +67,7 @@ let presetRead = 0;
 /** The app's own loom, once asked for, and whether its nodes are shown, as last set. */
 let system: Loom | undefined;
 let showing = systemShown();
-const emptyLoom = (): Loom => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {}, plugins: {} });
+const emptyLoom = (): Loom => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {} });
 const [state, update] = createStore({
   loom: emptyLoom(),
   session: { document: "", selected: [], mode: "edit", gesture: { type: "idle" } } as import("./session").Session,
@@ -71,6 +77,8 @@ const [state, update] = createStore({
   generation: 0,
   layoutRevision: 0,
   opening: false,
+  /** The loom has edits the user has not finished: no agent reads them. */
+  edited: false,
 });
 {
   void graphRules().then((rules) => work.useRules(rules), () => {});
@@ -88,25 +96,27 @@ function blocksOf(n: Page, kind: Kind): Block[] {
   if (!n.blocks || !n.blocks.length) n.blocks = defaultBlocksFor(kind);
   return n.blocks;
 }
-/** The document the editor shows: the open command document while a command list is the document, else the node. */
+/** The section whose documents open from a node of this kind: a command list's, a role's plugins. */
+const PAGES: Partial<Record<Kind, string>> = { Command: "commands", Role: PLUGINS };
+/** The document the editor shows: the open one of those listed at the node, else the node. */
 function pageOf(s: { loom: Loom; session: import("./session").Session }): (At & { path: string }) | undefined {
   const n = at(s.loom, s.session.document);
-  const page = n?.kind === "Command" && s.session.page ? at(s.loom, s.session.page) : n;
-  const path = page === n ? s.session.document : s.session.page!;
-  return page && { ...page, path };
+  const open = n && PAGES[n.kind] && s.session.page?.startsWith(PAGES[n.kind] + ".") ? s.session.page : undefined;
+  const page = open ? at(s.loom, open) : n;
+  return page && { ...page, path: open ?? s.session.document };
 }
 /** Edits the document the editor shows. */
 function write(fn: (n: Page, kind: Kind) => void) {
   set((s) => {
     const page = pageOf(s);
-    if (page && page.kind !== "Command" && page.kind !== "Model" && page.kind !== "Plugin" && !isSystemNode(page.path)) fn(page.node, page.kind);
+    if (page && "node" in page && !isSystemNode(page.path)) fn(page.node, page.kind);
   });
 }
 /** Edits node `path`'s settings, leaving out what is unset. */
 function setting(path: string, key: string, value: unknown) {
   set((s) => {
     const found = at(s.loom, path);
-    if (!found || found.kind === "Command" || found.kind === "Model" || found.kind === "Plugin" || isSystemNode(path)) return;
+    if (!found || !("node" in found) || isSystemNode(path)) return;
     const settings: Record<string, unknown> = { ...(found.node as Page).settings };
     if (value === undefined || value === "" || value === false || (Array.isArray(value) && !value.length)) delete settings[key];
     else settings[key] = value;
@@ -114,8 +124,8 @@ function setting(path: string, key: string, value: unknown) {
     else delete (found.node as Page).settings;
   });
 }
-/** The command list or model preferences that is the document. */
-function listOf<K extends "Command" | "Model">(s: State, kind: K) {
+/** The list of `kind` that is the document. */
+function listOf<K extends OwnKind>(s: State, kind: K) {
   const n = at(s.loom, s.session.document);
   return n?.kind === kind ? (n as Extract<At, { kind: K }>) : undefined;
 }
@@ -183,9 +193,8 @@ export const work = {
       transition(s.session, e, at);
     });
   },
-  /** `name`: which plugin, for a plugin node. */
-  add(kind: Kind, name?: string) {
-    set((s) => { addNode(s, kind, name); });
+  add(kind: Kind) {
+    set((s) => { addNode(s, kind); });
   },
   pick(id: string, point?: Point, additive = false) {
     update((s) => {
@@ -310,13 +319,20 @@ export const work = {
   async loadUserPreset(accept:()=>boolean, version?:number) {
     if (publishing || (version !== undefined && version === presetRevision)) return false;
     const ticket = ++presetRead;
+    // The loom this device had open may be gone since: the one every workspace falls back to opens then.
+    if (presetRevision === undefined) {
+      const all = await listLooms();
+      if (ticket !== presetRead || publishing) return false;
+      if (!all.looms.some((l) => l.key === presetKey)) remember(all.default);
+    }
     // Without the system loom the user's still opens.
-    const [[revision, data], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? systemLoom().catch(() => undefined) : undefined)]);
+    const [[revision, data, edited], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? systemLoom().catch(() => undefined) : undefined)]);
     system ??= own;
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
     if (!accept()) throw "STALE";
     presetRevision = revision;
     work.load(data);
+    update((s) => { s.edited = edited; });
     return true;
   },
   shippedPreset,
@@ -333,20 +349,44 @@ export const work = {
     work.state.generation;
     return presetKey;
   },
-  /** Opens `data` as a new preset under a fresh key; storing it is the caller's next step. */
-  openNewPreset(data: Loom) {
-    presetKey = "p-" + Date.now().toString(36);
-    try { localStorage.setItem(OPEN_PRESET, presetKey); } catch { /* not remembered: this device reopens the bundled key */ }
-    work.load(data);
+  /** Keeps `data` as a new loom under a key of its own, and answers that. */
+  async createPreset(data: Loom) {
+    const key = newKey();
+    await createPreset(key, data);
+    return key;
   },
-  /** Stores the preset; resolves the nodes that reach agents untranslated, or null when agents go on reading the save before. */
+  /** Opens loom `key`, stored on the host, to look at or edit; no workspace follows it for that. The one open stays when
+   * it cannot be read. */
+  async openPreset(key: string) {
+    const [revision, data, edited] = await loadPreset(key);
+    presetRead++;
+    presetRevision = revision;
+    remember(key);
+    work.load(data);
+    update((s) => { s.edited = edited; });
+  },
+  /** Names the open loom. */
+  rename(name: string) {
+    const next = name.trim();
+    if (next && next !== state.loom.name) set((s) => { s.loom.name = next; });
+  },
+  /** Finishes the edits kept so far, as this loom or as a new one called `name`, whose key it answers. */
+  async finish(name?: string) {
+    if (presetRevision === undefined || publishing) throw "BUSY";
+    const as = name === undefined ? null : { key: newKey(), name };
+    presetRevision = await finishPreset(presetKey, presetRevision, as);
+    update((s) => { s.edited = false; });
+    return as?.key;
+  },
+  /** Keeps the edits; resolves the nodes that would reach agents untranslated, or null when they cannot be finished. */
   async saveUserPreset() {
     if (presetRevision === undefined || publishing) throw "BUSY";
     publishing = true;
     presetRead++;
     try {
-      const [revision, served] = await savePreset(presetKey, work.capture(), presetRevision);
+      const [revision, served, edited] = await savePreset(presetKey, work.capture(), presetRevision);
       presetRevision = revision;
+      update((s) => { s.edited = edited; });
       return served;
     }
     finally { publishing = false; }
@@ -374,7 +414,7 @@ export const work = {
   showEnglish(on: boolean) {
     setEnglish(on);
   },
-  /** Opens one of the command documents in the editor, by its path. */
+  /** Opens one of the documents a list names in the editor, by its path. */
   openDoc(path: string) {
     update((s) => { transition(s.session, { type: "page", id: path }); });
   },
@@ -396,14 +436,14 @@ export const work = {
   removeDoc(id: string) {
     set((s) => { if (!work.fixed(id)) removeDoc(s.loom, id); });
   },
-  /** Whether the command list that is the document reads command document `id`. */
-  read(id: string, read: boolean) {
+  /** Checks or unchecks command document `id` on the list that is the document. It follows the documents' order, so
+   * every list names them the same way. */
+  check(id: string, on: boolean) {
     set((s) => {
       const found = listOf(s, "Command");
-      if (!found || found.list.includes(id) === read) return;
-      const picks = found.list;
-      // A list follows the command documents' order, so every list names them the same way.
-      found.holder.commands = Object.keys(s.loom.commands).filter((d) => d === id ? read : picks.includes(d));
+      if (!found || found.list.includes(id) === on) return;
+      const picks = [...found.list];
+      found.holder.commands = Object.keys(s.loom.commands).filter((d) => d === id ? on : picks.includes(d));
     });
   },
   /** Checks or unchecks a model by its key; unchecking drops its note with it. */
@@ -452,5 +492,3 @@ export const work = {
     return found && "node" in found ? (found.node.settings as Record<string, unknown> | undefined)?.[key] : undefined;
   },
 };
-
-export { COMMANDS, MODELS };

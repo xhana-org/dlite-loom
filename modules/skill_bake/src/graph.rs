@@ -1,5 +1,5 @@
 //! Graph rules. The content is `graph-rules.json`; the editor receives the same data and applies it the same way.
-use crate::model::{COMMANDS, Edge, Kind, Loom, MODELS, Of};
+use crate::model::{Edge, Kind, Loom, Of, OWN};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -90,11 +90,9 @@ impl GraphRules {
         if !self.has_stack(h.kind) || !self.holds(h.kind, kind) {
             return false;
         }
-        // A role holds one command list and one set of model preferences, its own.
-        let own = |word: &str, held: bool| !held || moving == Some(format!("{host}.{word}").as_str());
-        match (kind, h.of) {
-            (Kind::Command, Of::Role(r)) => own(COMMANDS, r.commands.is_some()),
-            (Kind::Model, Of::Role(r)) => own(MODELS, r.model_preferences.is_some()),
+        // A role holds one list of each kind, its own.
+        match (OWN.iter().find(|(_, own)| *own == kind), h.of) {
+            (Some((word, _)), Of::Role(r)) => r.own(kind).is_none() || moving == Some(format!("{host}.{word}").as_str()),
             _ => true,
         }
     }

@@ -20,6 +20,8 @@ import { instructionLabel } from "../state/blocks";
 import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import * as css from "./Document.css";
 import { PluginPage } from "./PluginPage";
+import { shownWorkspace } from "../../../shared/state/looms";
+import { pluginsOf } from "../../../shared/state/pins";
 import { RoleModels } from "./RoleModels";
 import { SystemPage } from "./SystemPage";
 import { isSystemNode } from "../../../shared/state/systemNodes";
@@ -115,7 +117,7 @@ function Editor(props: { id: string }) {
     const loom = w.capture();
     if (!at(loom, id)) return;
     try {
-      const next = await bake(w.presetKey(), loom, id);
+      const next = await bake(w.presetKey(), loom, id, shownWorkspace()?.id);
       if (ticket !== revision || w.page?.path !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));
@@ -124,7 +126,7 @@ function Editor(props: { id: string }) {
     }
   }
 
-  createEffect(() => [w.state.revision, preview()], () => {
+  createEffect(() => [w.state.revision, preview(), shownWorkspace()?.id, pluginsOf(props.id).join()], () => {
     const timer = setTimeout(() => void refresh(), 50);
     return () => clearTimeout(timer);
   });
@@ -289,7 +291,7 @@ export function Document() {
       <Match when={isSystemNode(id)}><SystemPage path={id} /></Match>
       <Match when={w.page?.kind === "Model"}><RoleModels /></Match>
       <Match when={w.page?.kind === "Command"}><p class={css.hint}>속성에서 편집할 문서를 고르세요.</p></Match>
-      <Match when={w.page?.kind === "Plugin"}><PluginPage path={id} /></Match>
+      <Match when={w.page?.kind === "PluginDoc"}><PluginPage path={id} /></Match>
     </Switch>}
   </Show>;
 }

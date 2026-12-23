@@ -1,6 +1,6 @@
 use crate::graph::Link;
 use loom_contract::is_node_id;
-use crate::model::{Block, COMMANDS, Kind, Loom, MODELS, Of, Point, Preferences};
+use crate::model::{Block, Kind, Loom, OWN, Of, Point, own_kind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -29,15 +29,16 @@ fn model_key(key: &str) -> bool {
     key.split_once('/').is_some_and(|(agent, model)| ![agent, model].iter().any(|part| part.trim().is_empty()))
 }
 
-/// Command documents that exist, each once; then model keys the dialog could show, each memo with text.
-fn lists(p: &Loom, at: &str, commands: Option<&[String]>, models: Option<&Preferences>) -> Result<(), Invalid> {
-    let mut seen = HashSet::new();
-    if let Some(id) = commands.into_iter().flatten().find(|id| !seen.insert(*id) || !p.commands.contains_key(*id)) {
-        return Err(invalid("REFERENCE", format!("{at} · {id}")));
-    }
-    match models.into_iter().flatten().find(|(key, when)| !model_key(key) || (when.en.is_some() && when.text.trim().is_empty())) {
-        Some((key, _)) => Err(invalid("FORMAT", format!("{at} · {key}"))),
-        None => Ok(()),
+/// A role's own list: names, each once, of command documents the loom holds; or model keys the dialog could show, each memo with text.
+fn list(p: &Loom, at: &str, of: Of) -> Result<(), Invalid> {
+    match of {
+        Of::Commands(ids) => {
+            let mut seen = HashSet::new();
+            ids.iter().find(|id| !seen.insert(*id) || !p.commands.contains_key(*id)).map_or(Ok(()), |id| Err(invalid("REFERENCE", format!("{at} · {id}"))))
+        }
+        Of::Models(models) => models.iter().find(|(key, when)| !model_key(key) || (when.en.is_some() && when.text.trim().is_empty()))
+            .map_or(Ok(()), |(key, _)| Err(invalid("FORMAT", format!("{at} · {key}")))),
+        _ => Ok(()),
     }
 }
 
@@ -49,7 +50,7 @@ impl Loom {
 
     pub fn validate(&self) -> Result<(), Invalid> {
         let rules = crate::graph_rules();
-        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs, Kind::Plugin].into_iter();
+        let docs = [Kind::Skill, Kind::CommandDoc, Kind::Docs].into_iter();
         let mut ids = self.roles.keys().map(|id| (Kind::Role, id)).chain(docs.flat_map(|k| self.section(k).into_iter().flat_map(|s| s.keys()).map(move |id| (k, id))));
         if let Some((kind, id)) = ids.find(|(_, id)| !is_node_id(id)) {
             return Err(invalid("ID", kind.path(id)));
@@ -60,22 +61,15 @@ impl Loom {
             if let Some((field, _)) = node.words().find(|(_, w)| w.en.is_some() && w.text.trim().is_empty()) {
                 return Err(invalid("FORMAT", format!("{} · {field}", at())));
             }
-            // A plugin's words are its folder's, never the loom's.
-            if let (Kind::Plugin, Of::Doc(d)) = (node.kind, node.of)
-                && !(d.description.is_empty() && d.stack.is_empty() && d.blocks.is_empty() && d.settings.is_unset())
-            {
-                return Err(invalid("FORMAT", at()));
-            }
             let mut slots = HashSet::new();
             if !node.blocks().iter().all(|b| if let Block::Auto(a) = b { slots.insert(a.slot) } else { true }) {
                 return Err(invalid("FORMAT", at()));
             }
             let mut stacked = HashSet::new();
             for item in node.stack() {
-                let held = match (item.as_str(), node.of) {
-                    (COMMANDS, Of::Role(r)) => r.commands.is_some(),
-                    (MODELS, Of::Role(r)) => r.model_preferences.is_some(),
-                    (path, _) => self.node(path).is_some_and(|child| {
+                let held = match (own_kind(item), node.of) {
+                    (Some(kind), Of::Role(r)) => r.own(kind).is_some(),
+                    _ => self.node(item).is_some_and(|child| {
                         child.kind.section().is_some() && rules.has_stack(node.kind) && rules.holds(node.kind, child.kind)
                     }),
                 };
@@ -84,23 +78,21 @@ impl Loom {
                 }
             }
             if let Of::Role(r) = node.of {
-                // A role's own command list and model preferences are stacked on it, each once.
-                let own = |word: &str| r.stack.iter().any(|s| s == word);
-                if r.commands.is_some() != own(COMMANDS) || r.model_preferences.is_some() != own(MODELS) {
+                // A role's own lists are stacked on it, each once.
+                if OWN.iter().any(|(word, kind)| r.own(*kind).is_some() != r.stack.iter().any(|s| s == word)) {
                     return Err(invalid("REFERENCE", at()));
                 }
                 if r.settings.peer_round_trips.is_some_and(|turns| !round_trips(turns)) {
                     return Err(invalid("FORMAT", at()));
                 }
-                lists(self, &at(), r.commands.as_deref(), r.model_preferences.as_ref())?;
+                OWN.iter().filter_map(|(_, kind)| r.own(*kind)).try_for_each(|of| list(self, &at(), of))?;
             }
         }
         for (i, loose) in self.island.iter().enumerate() {
             let at = format!("island {}", i + 1);
-            if loose.commands.is_some() == loose.model_preferences.is_some() {
-                return Err(invalid("FORMAT", at));
-            }
-            lists(self, &at, loose.commands.as_deref(), loose.model_preferences.as_ref())?;
+            let held: Vec<_> = OWN.iter().filter_map(|(_, kind)| loose.own(*kind)).collect();
+            let [of] = held[..] else { return Err(invalid("FORMAT", at)) };
+            list(self, &at, of)?;
         }
         let mut pairs = HashSet::new();
         for edge in &self.edges {

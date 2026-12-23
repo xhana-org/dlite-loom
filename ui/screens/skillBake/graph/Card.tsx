@@ -1,7 +1,9 @@
+import Puzzle from "@lucide/solid/icons/puzzle";
 import { createSignal, For, Show } from "solid-js";
 import { dynamic } from "@solidjs/web";
-import { at, cardItems, idOf, kindLabel } from "../state/graph";
+import { at, cardItems, idOf, isOwn, kindLabel } from "../state/graph";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
+import { pluginsOf } from "../../../shared/state/pins";
 import { isSystemNode } from "../../../shared/state/systemNodes";
 import { work as w } from "../state/workspaceStore";
 import { checkId, commitId } from "../state/idInput";
@@ -48,13 +50,12 @@ export function Card(props: {
     return `M${x} ${y}h${wd}v${ht}h${-wd}Z M0 0v${h}h${width}v${-h}Z`;
   };
   const node = () => at(w.state.loom, props.card.id);
-  /** A command list or model preferences shows no id: its card reads its kind, and a chip how many it holds. */
-  const shared = () => node()?.kind === "Command" || node()?.kind === "Model";
+  /** A role's own list shows no id: its card reads its kind, and a chip how many it holds. */
+  const shared = () => isOwn(node()?.kind);
   const kind = () => kindLabel(node()?.kind ?? "Skill");
   const picks = () => {
     const n = node();
-    if (n?.kind === "Command") return n.list.length;
-    return n?.kind === "Model" ? Object.keys(n.list).length : 0;
+    return n && "list" in n ? Object.keys(n.list).length : 0;
   };
   const stacked = () => props.card.host !== undefined || (props.ghost && props.card.height === dockHeight);
   const title = (x:number,y:number,length:number) => (
@@ -62,7 +63,7 @@ export function Card(props: {
     <Show when={editing() && w.node?.path === props.card.id} fallback={
       <text x={x} y={y} class={stacked() ? css.feature : css.name}
         onPointerDown={e => {
-          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || node()?.kind === "Plugin" || isSystemNode(props.card.id) || w.state.session.selected.length !== 1) return;
+          if (e.button || e.pointerType === "touch" || props.ghost || w.node?.path !== props.card.id || isSystemNode(props.card.id) || w.state.session.selected.length !== 1) return;
           e.stopPropagation();
           edit(true);
         }}>{idOf(props.card.id).slice(0,length)}</text>
@@ -114,6 +115,12 @@ export function Card(props: {
           <KindIcon kind={node()!.kind} x={10} y={12} size={13} />
           <text x="28" y="24" class={css.kind}>{kind()}</text>
           {title(12,49,16)}
+          <Show when={node()?.kind === "Role" && pluginsOf(props.card.id).length}>{count =>
+            <g class={css.kind}>
+              <Puzzle class={css.icon} x={width - 38} y={12} size={13} aria-hidden="true" />
+              <Chip value={count()} right={width - 8} y={19} />
+            </g>}
+          </Show>
           <Show when={shared()}>
             <Chip value={picks()} right={width - 10} y={20} />
           </Show>

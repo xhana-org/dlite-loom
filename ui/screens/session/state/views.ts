@@ -1,12 +1,16 @@
 import { createSignal } from "solid-js";
 import { previewPath } from "../../../services/files";
+import { can } from "../../../services/host";
 import { native } from "../../../services/native";
 import type { SourcePreview } from "../../../services/terminal";
 import { onWebMoved, webStep } from "../../../services/web";
-import { showPlugin } from "./pluginCollectors";
+import type { Audience, KeptPin, Side } from "../../../services/workspaces";
+import { signOf, type Here } from "../../../shared/state/pinRules";
+import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
+import { showPlugin, usedByAgents } from "./pluginCollectors";
 import { previewAddress } from "./previewAddress";
 import { addressOf, isWeb, type PreviewView } from "./previewView";
-import { add, change, closeRoom, EMPTY, pinned as pinnedIn, prune, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, type OpenView, type Place, type Room, type Scene, type Scope, type Side, type Views } from "./viewList";
+import { add, change, closeRoom, EMPTY, pinned as pinnedIn, placedIn, prune, record, remove, roomOf, setRoom, SIDES, tabsOf, toPin, toTab, turnOff, type OpenView, type Place, type Room, type Views } from "./viewList";
 import { closeWeb, webMoved } from "./webViews";
 
 // Every open view of the app in one list: the sessions' preview tabs and the views pinned around
@@ -15,26 +19,24 @@ import { closeWeb, webMoved } from "./webViews";
 
 /** Views a tab remembers each way. */
 const HISTORY = 50;
-const PINS_KEY = "loom.pins";
 
 // `latest` is the same value outside signals, so changes chain without reading back (UI 4-2).
 let latest: Views = EMPTY;
 const [views, publish] = createSignal<Views>(latest);
 // What the stage shows, which decides the pinned views to see.
-let scene: Scene = { workspace: null, session: null };
+let scene: Here = { workspace: null, session: null };
 const [shownScene, publishScene] = createSignal(scene);
 let nextId = 1;
-let restored = false;
 
 function commit(next: Views) {
   if (next === latest) return;
-  const moved = next.list !== latest.list;
+  const moved = next.list !== latest.list || next.rest !== latest.rest;
   latest = next;
   publish(() => next);
   if (!moved) return;
   settleWebs();
   settlePlugins();
-  if (restored) keepPins();
+  keepPins(record(latest));
 }
 
 // What the list keeps alive.
@@ -57,6 +59,8 @@ function settlePlugins() {
 // Reading.
 
 export const viewOf = (id: string) => views().list.find(v => v.id === id);
+/** Whether the shown session's agent works with plugin `name`. */
+export const placedHere = (name: string) => placedIn(views(), name, shownScene());
 /** The pinned views the scene shows on a side. */
 export const pinned = (side: Side) => pinnedIn(views(), side, shownScene());
 /** Every pinned view, the ones of other scenes too: they go on running. */
@@ -107,8 +111,6 @@ export async function reload(id: string) {
   } else commit(change(latest, id, v => ({ ...v, loads: v.loads + 1 })));
 }
 
-export const close = (id: string) => commit(remove(latest, id));
-
 /** What is at `path` on the host; null when there is nothing to show here. */
 async function readPath(path: string, base: string | null): Promise<PreviewView | null> {
   return read(await previewPath(path, base));
@@ -122,42 +124,55 @@ const read = (found: SourcePreview | null): PreviewView | null =>
 export const canPin = (view: PreviewView) => view.kind !== "blank" && (view.kind !== "web" || native);
 
 /** The stage shows another session. */
-export function setScene(next: Scene) {
+export function setScene(next: Here) {
   scene = next;
   publishScene(() => next);
 }
 
-/** Pins a view to a side, for the shown workspace, or moves a pinned one there as it is; `at` counts
- * among the others of the right column. That column lies under the preview, which folds to show it. */
+/** Whom a view is pinned for at first: the shown workspace, and for a plugin agents use, the sessions of the shown one's
+ * role; a session with no role keeps such a one to itself. */
+function firstFor(view: PreviewView): Audience {
+  const { session, workspace, role } = scene;
+  const used = view.kind === "plugin" && usedByAgents(view.name);
+  if (used && role === undefined && session !== null) return { scope: { session } };
+  return { scope: workspace === null ? "all" : { workspace }, role: used ? role : undefined };
+}
+const pinAt = (open: OpenView | undefined) => open && "side" in open.place ? open.place : null;
+const find = (id: string) => latest.list.find(v => v.id === id);
+
+/** Pins a view to a side, or moves a pinned one there as it is; `at` counts among the others of the right column. That
+ * column lies under the preview, which folds to show it. */
 export function pin(id: string, side: Side, at?: number) {
-  const open = latest.list.find(v => v.id === id);
+  const open = find(id);
   if (!open || !canPin(open.view)) return;
-  const { session, workspace } = scene;
-  const scope: Scope = "side" in open.place ? open.place.scope : workspace === null ? "all" : { workspace };
-  const others = at === undefined ? [] : pinnedIn(latest, side, scene).filter(v => v.id !== id);
-  // Dropped last, it goes past the views of other scenes too.
-  const base = at !== undefined && at >= others.length && side === "right" ? remove(latest, id) : latest;
-  const next = base === latest ? toPin(latest, id, { side, scope }, scene, at === undefined ? undefined : others[at]?.id)
-    : add(base, { ...open, place: { side, scope }, weight: "side" in open.place && open.place.side === side ? open.weight : 1 });
-  commit(side === "right" && session !== null ? setRoom(next, session, { visible: false }) : next);
+  const others = pinnedIn(latest, side, scene).filter(v => v.id !== id);
+  const next = toPin(latest, id, { ...(pinAt(open) ?? firstFor(open.view)), side }, scene, homeOf, at === undefined ? undefined : others[at]?.id ?? null);
+  commit(side === "sidebar_right" && scene.session !== null ? setRoom(next, scene.session, { visible: false }) : next);
 }
 /** Puts a pinned view back among a session's tabs. */
-export const unpin = (id: string, session: string, at?: number) => commit(toTab(latest, id, session, at));
+export const unpin = (id: string, session: string, at?: number) => commit(toTab(turnOff(latest, id, homeOf), id, session, at));
+export const close = (id: string) => commit(remove(turnOff(latest, id, homeOf), id));
 
 /** For whom a view can be pinned, by the narrowest first. */
 export type Reach = "session" | "workspace" | "all";
-export const reachOf = (view: OpenView | undefined): Reach | null =>
-  !view || !("side" in view.place) ? null : view.place.scope === "all" ? "all" : "workspace" in view.place.scope ? "workspace" : "session";
-/** Shows a pinned view with every session, or only with the shown workspace or session. */
-export function setReach(id: string, reach: Reach) {
-  const open = latest.list.find(v => v.id === id);
-  if (!open || !("side" in open.place)) return;
+/** Whom a pinned view is for: how far it reaches, and its role beside that of the shown session. */
+export function audienceOf(view: OpenView | undefined): { reach: Reach; role?: string; shownRole?: string } {
+  const { scope = "all", role } = pinAt(view) ?? {};
+  return { reach: scope === "all" ? "all" : "workspace" in scope ? "workspace" : "session", role, shownRole: shownScene().role };
+}
+/** Pins a pinned view where it is for others: as far as `reach`, or for one role (undefined: any). */
+export function aim(id: string, to: { reach: Reach } | { role: string | undefined }) {
+  const open = find(id), own = pinAt(open);
+  if (!open || !own) return;
   const { session, workspace } = scene;
-  const scope: Scope | null = reach === "all" ? "all" : reach === "workspace" ? workspace === null ? null : { workspace } : session === null ? null : { session };
-  if (scope) commit(toPin(latest, id, { side: open.place.side, scope }, scene));
+  // A session has one role, so a pin for one says none; for more again, it says whose as at first.
+  const role = "role" in to ? to.role : to.reach === "session" ? undefined : audienceOf(open).reach === "session" ? firstFor(open.view).role : own.role;
+  const scope = "role" in to ? own.scope : to.reach === "all" ? "all" : to.reach === "workspace" ? workspace !== null && { workspace } : session !== null && { session };
+  if (scope) commit(toPin(latest, id, { side: own.side, scope, role }, scene, homeOf));
 }
 /** Closes the views pinned for a workspace or a session that is no more. */
 export function keepPinsFor(workspaces: readonly { id: string; tabs: readonly { id: string }[] }[]) {
+  keepHomes(workspaces);
   commit(prune(latest, scope => workspaces.some(w => "workspace" in scope ? w.id === scope.workspace : w.tabs.some(t => t.id === scope.session))));
 }
 
@@ -170,41 +185,28 @@ export function share(first: string, second: string, part: number) {
   commit(change(change(latest, first, v => ({ ...v, weight })), second, v => ({ ...v, weight: both - weight })));
 }
 
-/** A pinned view as this device keeps it: a file by its path, read again when it comes back. */
-type Kept = { side: Side; scope: Scope; weight: number; view: PreviewView };
-
-let keeping = 0;
-function keepPins() {
-  clearTimeout(keeping);
-  keeping = window.setTimeout(() => {
-    const pins = latest.list.flatMap(({ place, weight, view }): Kept[] => "side" in place
-      ? [{ ...place, weight, view: view.kind === "file" ? { kind: "none", path: view.source.path, reason: "reading" } : view }] : []);
-    try { localStorage.setItem(PINS_KEY, JSON.stringify(pins)); } catch {}
-  }, 200);
+/** Shows the record as it is now. A pin that is still there keeps its view, running on as it was. */
+export function showPins(pins: readonly KeptPin[]) {
+  if (signOf(pins) === signOf(record(latest))) return;
+  const shows = (pin: KeptPin) => pin.on && canPin(pin.view as PreviewView) && (pin.view.kind !== "plugin" || can("manage"));
+  const before = latest.list.filter(pinAt);
+  const files: string[] = [];
+  const now = pins.filter(shows).map(({ side, scope, role, weight, view: kept }) => {
+    const view = kept as PreviewView, place = { side, scope, role };
+    const at = before.findIndex(v => (v.view.kind === view.kind || view.kind === "none") && addressOf(v.view) === addressOf(view));
+    const own = at < 0 ? made(view, place) : before.splice(at, 1)[0]!;
+    if (at < 0 && view.kind === "none") files.push(own.id);
+    return { ...own, place, weight };
+  });
+  commit({ ...latest, list: [...latest.list.filter(v => !pinAt(v)), ...now], rest: pins.filter(pin => !shows(pin)) });
+  for (const id of files) void reload(id);
 }
 
-const isScope = (scope: unknown): scope is Scope => scope === "all" || (typeof scope === "object" && scope !== null &&
-  ("workspace" in scope ? typeof scope.workspace : "session" in scope ? typeof scope.session : null) === "string");
-
-/** Brings back the pinned views and starts hearing the web pages. Once, as the stage comes up. */
+let started = false;
+/** Starts hearing the web pages. Once, as the stage comes up. */
 export function startViews() {
-  if (restored) return;
-  let kept: Kept[] = [];
-  try {
-    const read = JSON.parse(localStorage.getItem(PINS_KEY) ?? "[]");
-    if (Array.isArray(read)) kept = read.filter(p => SIDES.includes(p?.side) && isScope(p.scope) && typeof p.view?.kind === "string");
-  } catch {}
-  let next = latest;
-  const files: string[] = [];
-  for (const { side, scope, weight, view } of kept) {
-    if (!canPin(view)) continue;
-    const open = made(view, { side, scope });
-    next = add(next, { ...open, weight: weight > 0 ? weight : 1 });
-    if (view.kind === "none") files.push(open.id);
-  }
-  commit(next);
-  restored = true;
-  for (const id of files) void reload(id);
+  if (started) return;
+  started = true;
   if (native) void onWebMoved(({ id, url, title }) => {
     if (url) webMoved(id, url);
     commit(change(latest, id, v => v.view.kind !== "web" ? v

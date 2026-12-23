@@ -35,7 +35,7 @@ export interface AgentChatOptions {
   /** The workspace's folder (the home folder when null). */
   directory: () => string | null;
   active: () => boolean;
-  /** The key of the preset whose published skills and wiring a seated session follows. */
+  /** The key of the loom a session started now takes its seat in. */
   presetKey: () => string;
   /** The tab's group: its root agent tab (the tab itself, or a worker's parent). */
   group: () => string;
@@ -91,7 +91,7 @@ export function useAgentChat(options: AgentChatOptions) {
   const [starting, setStarting] = createSignal(false);
   const tabs = useAgentTabs();
   const role = () => tabs.role(options.tab());
-  const roles = tabs.roles;
+  const roles = () => tabs.roles(options.tab());
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
 
   let openModels = () => {};

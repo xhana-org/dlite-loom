@@ -1,4 +1,5 @@
 import type { Kind } from "../../../services/bake";
+import type { Side } from "../../../services/workspaces";
 import { kindLabel } from "../../nodeKinds.ts";
 import type { ContextMenuEntry } from "../contextMenu";
 import { chordLabel } from "../shortcuts.ts";
@@ -295,8 +296,7 @@ export interface FileBrowserMenuHandlers {
   remove: (path: string, name: string, isDir: boolean) => void;
 }
 
-export type ViewSide = "top" | "bottom" | "composer" | "right";
-export type ViewMenuItemId = "pin-top" | "pin-bottom" | "pin-composer" | "pin-right" | "unpin" | "close-view";
+export type ViewMenuItemId = `pin-${Side}` | "unpin" | "close-view";
 
 /** 미리보기 탭과 고정 패널이 같이 쓴다. */
 export interface ViewMenuContext {
@@ -306,17 +306,17 @@ export interface ViewMenuContext {
   pinnable: boolean;
   /** 탭으로 받아 줄 세션이 화면에 있는지. */
   hasSession: boolean;
-  handlers: { pin: (side: ViewSide) => void; unpin: () => void; close: () => void };
+  handlers: { pin: (side: Side) => void; unpin: () => void; close: () => void };
 }
 
-const pinSpec = (side: ViewSide, label: string) => ({ pinned, pinnable, handlers }: ViewMenuContext): ContextMenuEntry | null =>
+const pinSpec = (side: Side, label: string) => ({ pinned, pinnable, handlers }: ViewMenuContext): ContextMenuEntry | null =>
   pinned || !pinnable ? null : { id: "pin-" + side, label, run: () => handlers.pin(side) };
 
 export const VIEW_ITEM_SPECS: Record<ViewMenuItemId, (ctx: ViewMenuContext) => ContextMenuEntry | null> = {
-  "pin-top": pinSpec("top", "채팅 위에 고정"),
-  "pin-bottom": pinSpec("bottom", "채팅 아래에 고정"),
+  "pin-header": pinSpec("header", "채팅 위에 고정"),
+  "pin-footer": pinSpec("footer", "채팅 아래에 고정"),
   "pin-composer": pinSpec("composer", "입력창 위에 고정"),
-  "pin-right": pinSpec("right", "오른쪽에 고정"),
+  "pin-sidebar_right": pinSpec("sidebar_right", "오른쪽에 고정"),
   unpin: ({ pinned, hasSession, handlers }) =>
     !pinned || !hasSession ? null : { id: "unpin", label: "탭으로 되돌리기", run: () => handlers.unpin() },
   "close-view": ({ handlers }) => ({ id: "close-view", label: "닫기", icon: "close", run: () => handlers.close() }),
@@ -329,16 +329,29 @@ export interface PinMenuContext {
   reach: PinReach;
   /** 화면에 세션이 있는지. */
   hasSession: boolean;
-  handlers: { reach: (reach: PinReach) => void };
+  /** 이 역할의 세션에만 보인다. 없으면 모든 역할. */
+  role?: string;
+  /** 화면에 있는 세션의 역할. */
+  shownRole?: string;
+  handlers: { reach: (reach: PinReach) => void; role: (role?: string) => void };
 }
+export type PinMenuItemId = PinReach | "any-role" | "one-role";
+
 
 const reachSpec = (to: PinReach, label: string) => ({ reach, hasSession, handlers }: PinMenuContext): ContextMenuEntry =>
   ({ id: "reach-" + to, label, checked: reach === to, disabled: to === "session" && !hasSession, run: () => handlers.reach(to) });
 
-export const PIN_ITEM_SPECS: Record<PinReach, (ctx: PinMenuContext) => ContextMenuEntry | null> = {
+export const PIN_ITEM_SPECS: Record<PinMenuItemId, (ctx: PinMenuContext) => ContextMenuEntry | null> = {
   all: reachSpec("all", "모든 화면에 고정"),
   workspace: reachSpec("workspace", "현재 워크스페이스에 고정"),
   session: reachSpec("session", "현재 화면에만 고정"),
+  "any-role": ({ reach, role, handlers }) => reach === "session" ? null
+    : { id: "any-role", label: "모든 역할", checked: role === undefined, run: () => handlers.role() },
+  "one-role": ({ reach, role, shownRole, handlers }) => {
+    const one = role ?? shownRole;
+    return reach === "session" || one === undefined ? null
+      : { id: "one-role", label: `${one.replace(/^roles\./, "")} 역할만`, checked: role !== undefined, run: () => handlers.role(one) };
+  },
 };
 
 export type FolderItemMenuItemId =
@@ -503,4 +516,40 @@ export const PRESET_ITEM_SPECS: Record<PresetMenuItemId, (ctx: PresetMenuContext
   "export-loom": ({ native, handlers }) =>
     !native ? null : { id: "export-loom", label: ".loom 내보내기…", run: handlers.exportLoom },
   "system-nodes": ({ system, handlers }) => ({ id: "system-nodes", label: "시스템 노드 표시", checked: system, run: () => handlers.showSystem(!system) }),
+};
+
+/** 스킬 화면이 여는 loom 고르기 메뉴. 여기서는 열어 보기만 하고, 워크스페이스에 적용하는 것은 `LoomUseContext`의 메뉴다. */
+export interface LoomListContext {
+  looms: readonly { key: string; label: string; readable: boolean }[];
+  /** 편집기에 열려 있는 것. */
+  open: string;
+  canManage: boolean;
+  handlers: { open: (key: string) => void; rename: () => void; duplicate: () => void };
+}
+export type LoomListItemId = "rename-loom" | "duplicate-loom";
+export const LOOM_LIST_ITEM_SPECS: Record<LoomListItemId, (ctx: LoomListContext) => ContextMenuEntry | null> = {
+  "rename-loom": ({ canManage, handlers }) => ({ id: "rename-loom", label: "이름 바꾸기", icon: "pencil", disabled: !canManage, run: handlers.rename }),
+  "duplicate-loom": ({ canManage, handlers }) => ({ id: "duplicate-loom", label: "복제", icon: "copy", disabled: !canManage, run: handlers.duplicate }),
+};
+
+/** 열려 있는 loom을 어디에 쓸지 정하는 메뉴. */
+export interface LoomUseContext {
+  /** 보고 있는 워크스페이스. 없으면 전체 기본만 정한다. */
+  workspace: string | null;
+  /** 그 워크스페이스가 열려 있는 loom을 스스로 골랐는지, 다른 것이라도 골랐는지. */
+  chosen: boolean;
+  own: boolean;
+  /** 열려 있는 loom이 전체 기본인지. */
+  isDefault: boolean;
+  canManage: boolean;
+  handlers: { workspace: () => void; inherit: () => void; all: () => void };
+}
+export type LoomUseItemId = "use-here" | "use-default" | "make-default";
+export const LOOM_USE_ITEM_SPECS: Record<LoomUseItemId, (ctx: LoomUseContext) => ContextMenuEntry | null> = {
+  "use-here": ({ workspace, chosen, canManage, handlers }) => workspace === null ? null
+    : { id: "use-here", label: `${workspace}에 적용`, checked: chosen, disabled: !canManage, run: handlers.workspace },
+  "use-default": ({ workspace, own, canManage, handlers }) => workspace === null ? null
+    : { id: "use-default", label: `${workspace}에서 전체 기본 따르기`, checked: !own, disabled: !canManage, run: handlers.inherit },
+  "make-default": ({ isDefault, canManage, handlers }) =>
+    ({ id: "make-default", label: "전체 기본으로 지정", checked: isDefault, disabled: !canManage, run: handlers.all }),
 };

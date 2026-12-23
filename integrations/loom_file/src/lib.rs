@@ -75,6 +75,16 @@ pub fn read_project<F: DeserializeOwned, T>(path: &Path, version: u32, open: fn(
     }
 }
 
+/// The names, without the extension, of the `.loom` files in `folder`, in order.
+pub fn project_keys(folder: &Path) -> Vec<String> {
+    let mut keys: Vec<String> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "loom"))
+        .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
+        .collect();
+    keys.sort();
+    keys
+}
+
 /// Replaces a `.loom` project file atomically, creating its folder on first use.
 pub fn write_project<T: Serialize>(path: &Path, version: u32, data: &T) -> Result<()> {
     let bytes = encode_project(version, data)?;

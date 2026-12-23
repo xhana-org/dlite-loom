@@ -211,3 +211,13 @@ test("workspaces, root tabs (agent/terminal), and sibling workers reorder within
   assert.deepEqual(shown(movedWorker), ["t1", "b", "a", "t2", "c", "s1"]);
   assert.equal(moveTab(movedWorker, "c", 5), movedWorker);
 });
+
+test("the looms the layout and a workspace name outlast every other change", () => {
+  const named = { ...starter, loom: "a", workspaces: starter.workspaces.map(w => ({ ...w, loom: "b" })) };
+  const { id } = named.workspaces[0];
+  const more = addTab(addWorkspace(named, "w9", "t9", null), id, "t8");
+  for (const next of [more, closeWorkspace(more, "w9"), closeTab(more, "t8")]) {
+    assert.equal(next.loom, "a");
+    assert.equal(next.workspaces.find(w => w.id === id).loom, "b");
+  }
+});

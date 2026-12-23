@@ -10,12 +10,14 @@ import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
 import { SessionStage } from "../screens/session/SessionStage";
-import { topInset } from "../screens/session/state/stageInsets";
+import { headerInset } from "../screens/session/state/stageInsets";
 import { importDocuments, watchDropZone } from "../services/external";
 import { can, currentStatus, watchRecord } from "../services/host";
 import { watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs } from "../shared/state/agentTabs";
+import { loomOf, setShownWorkspace, startLooms } from "../shared/state/looms";
+import { followPins } from "../shared/state/pins";
 import { closeAgent, deleteAgent, sendPrompt, startAgent } from "../services/agents";
 import { close as closeTerminal } from "../services/terminal";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
@@ -57,7 +59,11 @@ export function MainShell() {
   const [screen, setScreen] = createSignal<Screen>("session");
   const compact = window.matchMedia(responsive.compact);
   const [mobile, setMobile] = createSignal(compact.matches);
-  const agents = createAgentTabs(w.presetKey, (tab, now) => {
+  const [layout, setLayout] = createSignal<Layout | null>(null);
+  const loomOfTab = (tab: string) => { const l = layout(); return loomOf(l ? tabs.ownerOf(l, tab)?.id : undefined); };
+  startLooms();
+  followPins();
+  const agents = createAgentTabs(loomOfTab, (tab, now) => {
     report(tab, now.waiting ? "choice" : now.busy ? "busy" : null);
     noteAnswered(tab, now.answered_ms);
   });
@@ -74,7 +80,6 @@ export function MainShell() {
   });
 
   // Sidebar layout. `latest` is the same value outside signals, so edits chain without reading back (UI 4-2).
-  const [layout, setLayout] = createSignal<Layout | null>(null);
   let latest: Layout | null = null;
   // Tabs shown in this run: a restored tab starts its shell, or brings its agent session back, when first opened.
   const [opened, setOpened] = createSignal<string[]>([]);
@@ -277,6 +282,7 @@ export function MainShell() {
   });
 
   const editing = () => screen() === "bake";
+  createEffect(() => { const ws = picked()?.workspace; return ws ? { id: ws.id, name: tabs.workspaceName(ws) } : null; }, ws => { setShownWorkspace(() => ws); });
   startFileSession();
   onSettled(() => subscribe(() => watchQuit(() => void fileSession.exitWindow()), () => fileSession.fail("IPC")));
   onSettled(() => startUserActivity());
@@ -298,7 +304,7 @@ export function MainShell() {
   let terminalBox!: HTMLDivElement;
   let panes!: HTMLDivElement;
   // The drawer button sits on the chat, below a pane pinned above it.
-  createEffect(() => screen() === "session" ? topInset() : "0px", inset => { panes.style.setProperty(css.triggerInset, inset); });
+  createEffect(() => screen() === "session" ? headerInset() : "0px", inset => { panes.style.setProperty(css.triggerInset, inset); });
   // Drops on the visible terminal type paths there (Terminal handles them); elsewhere they import documents.
   onSettled(() => watchDropZone({
     over() {},
@@ -368,7 +374,7 @@ export function MainShell() {
       <div ref={drawer.pageRef} inert={drawer.behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
           <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} workspaces={layout()?.workspaces ?? null} active={screen() === "session"} compact={mobile()}
-            isTerminal={tab => kindOf(tab) === "terminal"} folderOf={folderOf} onAddWorkspace={openProject}
+            isTerminal={tab => kindOf(tab) === "terminal"} roleOf={tab => kindOf(tab) === "terminal" ? undefined : agents.roleOf(tab)} folderOf={folderOf} onAddWorkspace={openProject}
             empty={<Show when={layout()}>
               <div class={css.noTab}>
                 <p>{picked() && tabs.workspaceName(picked()!.workspace)}에 열린 탭이 없어요.</p>
@@ -381,7 +387,7 @@ export function MainShell() {
               const active = createMemo(() => screen() === "session" && tab === shownTab());
               return <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
-                  presetKey={w.presetKey} group={group()} compact={mobile()} previews={previews}
+                  presetKey={() => loomOfTab(tab)} group={group()} compact={mobile()} previews={previews}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
                   compact={mobile()} previews={previews}

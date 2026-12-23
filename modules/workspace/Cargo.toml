@@ -7,6 +7,4 @@ edition.workspace = true
 loom_contract = { path = "../../core/contract" }
 serde.workspace = true
 getrandom = "0.3"
-
-[dev-dependencies]
 serde_json.workspace = true

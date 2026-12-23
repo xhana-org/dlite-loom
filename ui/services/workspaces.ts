@@ -6,9 +6,10 @@ export type TabKind = "agent"|"terminal";
 /** A tab is one agent session or one terminal; its id is the session key. Workers (`parent`) hang under an agent tab.
  * `number` tells a terminal from the others in its workspace; the first has none. */
 export type Tab = { id:string; number?:number; kind?:TabKind; parent?:string; folded?:boolean };
-/** A workspace is a working folder (null: home) with its own tabs. `name` is the folder's; empty when there is none to show. */
-export type WorkspaceEntry = { id:string; name:string; folder:string|null; collapsed:boolean; tabs:Tab[]; active:string|null };
-export type Layout = { workspaces:WorkspaceEntry[]; active:string|null };
+/** A workspace is a working folder (null: home) with its own tabs. `name` is the folder's; empty when there is none to show.
+ * `loom`: the key of the loom it names, set by `apply_loom` alone; what it follows is `looms`' to say. */
+export type WorkspaceEntry = { id:string; name:string; folder:string|null; collapsed:boolean; tabs:Tab[]; active:string|null; loom?:string };
+export type Layout = { workspaces:WorkspaceEntry[]; active:string|null; loom?:string };
 
 /** The saved sidebar (the starter layout on first run). */
 export const loadLayout = () => call<[number,Layout]>("workspace_layout");
@@ -21,3 +22,13 @@ export type Folder = [path:string, name:string];
 export type FolderPage = { current:Folder|null; parent:string|null; entries:Folder[]; files?:Folder[]; more:boolean };
 export const hostFolders = (path:string|null, offset:number, includeFiles=false) =>
   call<FolderPage>("host_folders",{path,offset,include_files:includeFiles});
+
+/** Where a pinned view sits: above or below the chat or just above its composer (one each), or stacked in the right column. */
+export type Side = "header" | "footer" | "composer" | "sidebar_right";
+export type Scope = "all" | { workspace: string } | { session: string };
+/** Whom a pinned view is for: every session, those of a workspace, or one; of any role, or of one, by its path. */
+export type Audience = { scope: Scope; role?: string };
+/** A pinned view as the host keeps it for every device. Off, it keeps its place and shows to none of its audience. */
+export type KeptPin = Audience & { side: Side; on: boolean; weight: number; view: { kind: string; name?: string; path?: string | null; url?: string } };
+export const loadPins = () => call<[number, KeptPin[]]>("pins");
+export const savePins = (pins: readonly KeptPin[], revision: number) => call<number>("save_pins", { pins, revision });

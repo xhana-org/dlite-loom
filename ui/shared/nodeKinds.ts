@@ -27,7 +27,7 @@ export const NODE_KINDS: Record<Kind, { label: string; icon: typeof Cpu; tone: K
   CommandDoc: { label: "명령 문서", icon: Terminal, tone: "violet" },
   Docs: { label: "Docs", icon: BookOpenText, tone: "mint" },
   Model: { label: "Model", icon: Cpu, tone: "violet" },
-  Plugin: { label: "Plugin", icon: Puzzle, tone: "gold" },
+  PluginDoc: { label: "플러그인", icon: Puzzle, tone: "gold" },
 };
 
 export const kindLabel = (kind: Kind) => NODE_KINDS[kind].label;

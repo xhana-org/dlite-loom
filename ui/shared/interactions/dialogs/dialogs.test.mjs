@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assemble, buildInstallDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
+import { assemble, buildFinishDialog, buildInstallDialog, buildPluginDialog, buildQuotaDialog, buildRemoteDialog, buildSettingsDialog, buildXhanaRuleDialog, parseCount } from "./index.ts";
 import { moveId, resetTime, sortReports } from "../../quotaFormat.ts";
 import { readFileSync } from "node:fs";
 import { GROUPS, SPECS } from "../../settingsCatalog.ts";
@@ -499,4 +499,12 @@ test("a plugin's first run recommends the review, and running once a review was 
   assert.deepEqual(ran, ["cancel", "run", "review"]);
   // With no collector, only the data comments are approved: nothing speaks of running.
   for (const reviewed of [false, true]) assert.doesNotMatch(JSON.stringify(view(reviewed, false)), /실행/);
+});
+
+test("finishing a loom in use asks with its count, and each answer does its own thing", () => {
+  const ran = [];
+  const view = buildFinishDialog({ name: "기본", workspaces: 3, overwrite: () => ran.push("overwrite"), create: () => ran.push("create"), cancel: () => ran.push("cancel") });
+  assert.match(view.sections[0].items[0].text, /3개 워크스페이스/);
+  for (const item of view.footer) item.run();
+  assert.deepEqual(ran, ["cancel", "create", "overwrite"]);
 });

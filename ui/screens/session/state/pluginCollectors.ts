@@ -9,6 +9,7 @@ import {
   stopPlugin,
   type CollectorState,
 } from "../../../services/plugins";
+import { loomPlugins, type LoomPlugin } from "../../../services/bake";
 import { closeDialog, openDialog } from "../../../shared/interactions/dialog";
 import { buildPluginDialog } from "../../../shared/interactions/dialogs";
 import { postNotice } from "../../../shared/interactions/notices";
@@ -24,6 +25,12 @@ const SCRIPT_PROBLEMS = ["PLUGIN_RUN", "PLUGIN_FILE", "PLUGIN_CODE_LARGE"];
 const [states, setStates] = createSignal<Readonly<Record<string, CollectorState>>>({});
 /** How a plugin's collector stands; undefined until the host answered. */
 export const collectorOf = (name: string): CollectorState | undefined => states()[name];
+
+/** The plugins agents use, and those of them whose values each session's agent writes. */
+const [used, setUsed] = createSignal<readonly LoomPlugin[]>([]);
+const readUsed = () => void loomPlugins().then(list => { setUsed(() => list); }, () => {});
+export const usedByAgents = (name: string) => used().some(p => p.name === name);
+export const reports = (name: string) => used().some(p => p.name === name && p.reports);
 
 /** Collectors seen stopped, not started again by a reconnection. */
 const stopped = new Set<string>();
@@ -43,6 +50,7 @@ const holds = createHolds({
   close: closePlugin,
   opened(name, state) {
     keep(name, state);
+    readUsed();
     if (state.kind === "review") ask(name, state);
   },
   failed(name, problem) {

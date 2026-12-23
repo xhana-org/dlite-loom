@@ -16,7 +16,7 @@ export const pin = style({
   background: color.bg,
   outline: "none",
   position: "relative",
-  selectors: { "&[data-side=right]": { borderLeft: divider } },
+  selectors: { "&[data-side=sidebar_right]": { borderLeft: divider } },
 });
 
 /** The edge's line at rest. */

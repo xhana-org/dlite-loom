@@ -10,8 +10,8 @@ import { buildPinMenu, buildViewMenu } from "../../../shared/interactions/menus"
 import { firstSize, keepSizes, resize, sizes } from "../state/dockSizes";
 import { barred } from "../state/pinFocus";
 import { addressOf, titleOf } from "../state/previewView";
-import type { Side } from "../state/viewList";
-import { canPin, canStep, close, pinned, reachOf, reload, setReach, share, step, viewOf, type Reach, type SessionPreviews } from "../state/views";
+import type { Side } from "../../../services/workspaces";
+import { aim, audienceOf, canPin, canStep, close, pinned, reload, share, step, viewOf, type Reach, type SessionPreviews } from "../state/views";
 import { createTimeline } from "./DiffTimeline";
 import { ViewBody } from "./ViewBody";
 import { collecting, CollectorButton, ViewIcon } from "./ViewLabel";
@@ -38,8 +38,8 @@ export function PinPane(props: {
 
   /** The one below in the right column, whose height the lower edge trades with. */
   const below = createMemo(() => {
-    if (props.side !== "right") return null;
-    const column = pinned("right");
+    if (props.side !== "sidebar_right") return null;
+    const column = pinned("sidebar_right");
     return column[column.findIndex(v => v.id === props.id) + 1] ?? null;
   }, { name: "PinPane.below" });
 
@@ -48,7 +48,7 @@ export function PinPane(props: {
   function startResize(e: PointerEvent) {
     if (drag || e.button !== 0) return;
     const side = props.side, next = below();
-    if (side === "right") {
+    if (side === "sidebar_right") {
       if (!next) return;
       const mine = open()!.weight, both = mine + next.weight;
       // The two boxes' height, by what this one's share of it is now.
@@ -56,7 +56,7 @@ export function PinPane(props: {
       const set = (part: number) => share(props.id, next.id, part);
       drag = { pointer: e.pointerId, from: e.clientY, move: dy => set(mine / both + dy / height), undo: () => set(mine / both) };
     } else {
-      const start = pane.offsetHeight, kept = sizes()[side], way = side === "top" ? 1 : -1;
+      const start = pane.offsetHeight, kept = sizes()[side], way = side === "header" ? 1 : -1;
       drag = { pointer: e.pointerId, from: e.clientY, move: dy => resize(side, start + dy * way), undo: () => resize(side, kept) };
     }
     setResizing(() => true);
@@ -74,12 +74,12 @@ export function PinPane(props: {
     if (!way) return;
     e.preventDefault();
     const side = props.side, next = below();
-    if (side !== "right") { resize(side, sizes()[side] + way * (side === "top" ? 12 : -12)); keepSizes(); }
+    if (side !== "sidebar_right") { resize(side, sizes()[side] + way * (side === "header" ? 12 : -12)); keepSizes(); }
     else if (next) share(props.id, next.id, open()!.weight / (open()!.weight + next.weight) + way * 0.03);
   }
   function level() {
     const side = props.side, next = below();
-    if (side !== "right") { resize(side, firstSize(side)); keepSizes(); }
+    if (side !== "sidebar_right") { resize(side, firstSize(side)); keepSizes(); }
     else if (next) share(props.id, next.id, 0.5);
   }
   const Edge = () => <button type="button" class={css.edge} role="separator" aria-orientation="horizontal"
@@ -97,17 +97,18 @@ export function PinPane(props: {
     }));
   }
 
-  const reach = () => reachOf(open()) ?? "workspace";
+  const reach = () => audienceOf(open()).reach;
   function choose(e: MouseEvent) {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const id = props.id;
     openMenu(at.left, at.bottom, buildPinMenu({
-      reach: reach(), hasSession: props.previews !== null, handlers: { reach: to => setReach(id, to) },
+      ...audienceOf(open()), hasSession: props.previews !== null,
+      handlers: { reach: reach => aim(id, { reach }), role: role => aim(id, { role }) },
     }));
   }
 
   return <section ref={pane} class={css.pin} data-pin={props.id} data-side={props.side} tabindex={-1} aria-label={titleOf(view())}>
-    <Show when={props.side === "bottom" || props.side === "composer"}><Edge /></Show>
+    <Show when={props.side === "footer" || props.side === "composer"}><Edge /></Show>
     <Show when={barred() === props.id}>
       <div class={css.bar} role="toolbar" aria-label={titleOf(view())}>
         <Show when={collecting(view())} fallback={<ViewIcon view={view()} />}>{name => <CollectorButton name={name()} />}</Show>
@@ -121,6 +122,6 @@ export function PinPane(props: {
       </div>
     </Show>
     <ViewBody id={props.id} shown={props.shown} running timeline={timeline} previews={props.previews} onAddWorkspace={props.onAddWorkspace} />
-    <Show when={props.side === "top" || below()}><Edge /></Show>
+    <Show when={props.side === "header" || below()}><Edge /></Show>
   </section>;
 }

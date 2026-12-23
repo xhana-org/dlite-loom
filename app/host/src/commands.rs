@@ -100,10 +100,38 @@ struct SavePreset {
 }
 
 #[derive(Deserialize)]
+struct SavePins {
+    revision: u64,
+    pins: loom_workspace::Pins,
+}
+
+#[derive(Deserialize)]
+struct FinishPreset {
+    revision: u64,
+    key: String,
+    /// The edits become this loom instead, and the one edited stays as it was.
+    new: Option<NewLoom>,
+}
+
+#[derive(Deserialize)]
+struct NewLoom {
+    key: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct CreatePreset {
+    key: String,
+    preset: skill_bake::Loom,
+}
+
+#[derive(Deserialize)]
 struct Bake {
     key: String,
     loom: skill_bake::Loom,
     path: String,
+    /// Where the role is read: the plugins placed there are its own.
+    workspace: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -498,10 +526,63 @@ macro_rules! plugin_host {
 /// What the user approved, by plugin.
 pub(crate) type Approvals = std::collections::BTreeMap<String, loom_plugins::Approval>;
 
+/// Whether installed plugin `name` waits for approval, or why its scripts are refused; `Err`: not installed.
+pub(crate) fn plugin_waits(core: &Core, name: &str) -> Result<Result<bool, &'static str>, ()> {
+    let data = core.data();
+    let approved: Approvals = data.access(Record::PluginApprovals, loom_file::read_app_json).unwrap_or_default();
+    match loom_plugins::waits(&data.plugins(), name, approved.get(name)) {
+        Err("PLUGIN_MISSING" | "PLUGIN_NAME") => Err(()),
+        waits => Ok(waits),
+    }
+}
+
 pub(crate) fn approve_plugin(data: &loom_storage_io::AppData, name: &str, approval: &loom_plugins::Approval) -> Result<(), &'static str> {
     data.access(Record::PluginApprovals, |path| {
         loom_file::update_app_json(path, |kept: &mut Approvals| { kept.insert(name.into(), approval.clone()); })
     })
+}
+
+/// A loom as the screens list it.
+#[derive(serde::Serialize)]
+pub(crate) struct LoomEntry {
+    pub key: String,
+    /// `None` when its file cannot be read.
+    pub name: Option<String>,
+    /// The workspaces whose new sessions follow it, by their own choice or the layout's.
+    pub workspaces: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct Looms {
+    /// The loom of every workspace that names none.
+    default: String,
+    pub looms: Vec<LoomEntry>,
+    /// The workspaces that name one of their own.
+    own: Vec<String>,
+}
+
+/// Every loom and who follows it. Only here is it settled which loom a workspace follows.
+pub(crate) fn looms(core: &Core) -> Result<Looms, &'static str> {
+    let layout = core.data().access(Record::Workspaces, loom_file::read_app_json::<loom_workspace::Layout>)?.normalized();
+    let mut looms: Vec<_> = core.looms.names().into_iter().map(|(key, name)| LoomEntry { key, name, workspaces: Vec::new() }).collect();
+    let keys: Vec<String> = looms.iter().map(|l| l.key.clone()).collect();
+    let there = |key: &str| keys.iter().any(|k| k == key);
+    for w in &layout.workspaces {
+        let follows = layout.loom_of(Some(&w.id), there).unwrap_or(skill_bake::SHIPPED);
+        if let Some(loom) = looms.iter_mut().find(|l| l.key == follows) {
+            loom.workspaces.push(w.id.clone());
+        }
+    }
+    let own = layout.workspaces.iter().filter(|w| w.loom.as_deref().is_some_and(there)).map(|w| w.id.clone()).collect();
+    Ok(Looms { default: layout.loom_of(None, there).unwrap_or(skill_bake::SHIPPED).to_owned(), looms, own })
+}
+
+#[derive(Deserialize)]
+struct ApplyLoom {
+    /// `None`: the workspace follows the layout's again, or the layout the app's.
+    key: Option<String>,
+    /// `None`: every workspace that names none.
+    workspace: Option<String>,
 }
 
 pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal<String>, name: &str, a: Value) -> Answer {
@@ -542,7 +623,19 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "loom_plugins" => ok(core.looms.plugins()),
         "bake" => {
             let a: Bake = args(a)?;
-            done(core.looms.preview(&a.key, &a.loom, &a.path))
+            let placed = a.workspace.and_then(|workspace| {
+                let (_, pins) = crate::pins::read(core).ok()?;
+                Some(pins.plugins(loom_workspace::Here { session: None, workspace: &workspace, role: Some(&a.path) }))
+            });
+            done(core.looms.preview(&a.key, &a.loom, &a.path, placed.unwrap_or_default()))
+        }
+        "looms" => done(looms(core)),
+        "apply_loom" => {
+            let a: ApplyLoom = args(a)?;
+            if a.key.as_ref().is_some_and(|key| core.looms.names().iter().all(|(k, _)| k != key)) {
+                return Err(json!("MISSING"));
+            }
+            done(core.change_workspaces(&mut |layout| layout.point(a.workspace.as_deref(), a.key.clone())))
         }
         "chat_roles" => ok(core.agents.chat_roles(&args::<LayoutKey>(a)?.key)),
         "default_message_directory" => ok(loom_storage_io::default_message_directory()),
@@ -612,9 +705,22 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         "load_preset" => done(core.looms.open(&args::<LayoutKey>(a)?.key)),
         "save_preset" => {
             let a: SavePreset = args(a)?;
-            let (revision, served) = core.looms.save(&a.key, a.revision, &a.preset).map_err(|e| json!(e))?;
+            let saved = core.looms.save(&a.key, a.revision, &a.preset).map_err(|e| json!(e))?;
+            core.publish("presets-changed", Access::Device(Scope::View), json!(saved.0));
+            ok(saved)
+        }
+        "finish_preset" => {
+            let a: FinishPreset = args(a)?;
+            let new = a.new.as_ref().map(|new| (&*new.key, &*new.name));
+            let revision = core.looms.finish(&a.key, a.revision, new).map_err(|e| json!(e))?;
             core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
-            ok((revision, served))
+            ok(revision)
+        }
+        "create_preset" => {
+            let a: CreatePreset = args(a)?;
+            let revision = core.looms.create(&a.key, &a.preset).map_err(|e| json!(e))?;
+            core.publish("presets-changed", Access::Device(Scope::View), json!(revision));
+            ok(revision)
         }
 
         "terminal_start" => {
@@ -837,6 +943,11 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             }))
         }
 
+        "pins" => done(crate::pins::read(core)),
+        "save_pins" => {
+            let a: SavePins = args(a)?;
+            done(crate::pins::change(core, Some(a.revision), |_, pins| { *pins = a.pins; Ok(()) }))
+        }
         "bookmarks" => done(core.bookmarks.read(|| {
             core.data().access(Record::Bookmarks, loom_file::read_app_json).map(loom_bookmarks::Bookmarks::normalized)
         })),
@@ -1061,18 +1172,21 @@ mod tests {
         // The text the app saves is the text it ships, character for character.
         let text = String::from_utf8(loom_file::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
         assert_eq!(text, shipped);
-        assert!(text.starts_with("version = 11\n\n[entry]\n"));
+        assert!(text.starts_with("version = 11\nname = \"기본\"\n\n[entry]\n"));
         assert!(text.contains("\n[roles.orchestrator]\n") && text.contains("\n[roles.worker]\n"), "a role lives in its section by its id");
         // Seats can read it; it is written in Korean, so parts of it reach them untranslated.
         let looms = |data: &std::path::Path| skill_bake::ServedLooms::new(crate::loom_files(loom_storage_io::AppData(data.to_path_buf())), |_, _| {});
         assert!(looms(&std::env::temp_dir().join("loom-shipped-test")).serve("default", &preset).is_ok(), "with no plugin on the computer");
-        // With the plugins the app installs, its orchestrator reads the one stacked on it.
+        // With the plugins the app installs, its orchestrator reads the one placed for it at first, and no other role does.
         use loom_contract::SeatLoom;
         let dir = tempfile::tempdir().unwrap();
         let data = loom_storage_io::AppData(dir.path().to_path_buf());
         loom_plugins::install(&data.plugins(), |name, approval| super::approve_plugin(&data, name, approval)).unwrap();
         let looms = looms(dir.path());
         looms.serve("default", &preset).unwrap();
+        let layout = serde_json::json!({"workspaces": [{"id": "w1", "name": "w", "tabs": [{"id": "host-test-seat"}]}]});
+        data.access(loom_storage_io::Record::Workspaces, |path| loom_file::write_app_json(path, &layout)).unwrap();
+        assert!(!looms.list("default", "roles.worker", "host-test-seat").unwrap().contains(&"plugins.next-task".to_owned()));
         let read = |id: &str| looms.read("default", "roles.orchestrator", "host-test-seat", id).unwrap();
         assert!(read("roles.orchestrator").contains("`xhana read plugins.next-task`: "));
         let text = read("plugins.next-task");
@@ -1137,7 +1251,7 @@ mod tests {
         for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
-        for name in ["host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset"] {
+        for name in ["host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset", "finish_preset", "create_preset", "apply_loom", "save_pins"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));

@@ -4,7 +4,6 @@
       { "title": { "text": "Rules" } },
       { "slot": "references" },
       { "slot": "commands" },
-      { "slot": "plugins" },
       { "slot": "communication" },
       { "slot": "instructions" }
     ],
@@ -21,7 +20,6 @@
     "document": [
       {},
       { "slot": "references" },
-      { "slot": "plugins" },
       { "slot": "communication" },
       { "slot": "instructions" }
     ],
@@ -63,7 +61,7 @@
     "Role": "role",
     "Skill": "document",
     "Docs": "document",
-    "Plugin": "document",
+    "PluginDoc": "document",
     "CommandDoc": "document",
     "Command": "commands",
     "Model": "models"

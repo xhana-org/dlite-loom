@@ -47,17 +47,21 @@ plugins/<이름>/
 | 수집기 수명과 승인 대기 | `modules/plugins/src/collector.rs` `Collectors` `Held` |
 | 파일 구독 | `modules/plugins/src/subscription.rs` `Watches` `Followed` `Source` |
 | 앱에 든 플러그인 | `modules/plugins/src/bundled.rs` `install`, 내용은 `modules/plugins/bundled/` |
-| 노드에 사용법 끼우기, 세션 파일 놓기 | `modules/skill_bake/src/plugins.rs` `fill_plugins` `seat_file` |
+| 놓인 플러그인을 역할의 문서로 넣기, 세션 파일 놓기 | `modules/skill_bake/src/plugins.rs` `fill_plugins` `seat_file` |
 | 앱이 붙이는 문장 | `modules/skill_bake/instruction-phrases.json` `plugin*` |
 | 두 모듈 잇기, 승인 기록 | `app/host/src/lib.rs` `loom_files`, `app/host/src/commands.rs` `plugin_*` `approve_plugin` |
 | 스크립트 실행 | `integrations/script_process` |
 | 프레임, 값 구독, 수집기 상태 | `ui/screens/session/preview/PluginView.tsx` `plugin-frame.html`, `state/pluginSubscription.ts` `pluginCollectors.ts` `jsonc.ts` |
+| **무엇이 어느 세션에 놓였나** | `modules/workspace/src/pins.rs` `Pins::shown`(`pins.json`, 모든 기기가 공유). 화면, 에이전트가 읽는 문서, 스킬 화면의 체크가 모두 여기서 나온다. 화면은 같은 판정을 `ui/shared/state/pinRules.ts`로 하고, `modules/workspace/tests/pin-cases.json`이 둘을 맞춘다 |
+| 기록을 세션에 잇기, 처음 놓인 핀 | `app/host/src/pins.rs` `placed` → `LoomFiles::placed`, `change` → `pins-changed`와 `Sessions::reread_by` |
+| 화면의 핀 | `ui/shared/state/pins.ts`가 기록 하나를 읽고 저장한다. 그리기는 `ui/screens/session/state/views.ts` `showPins`, `viewList.ts` `pinned`. 자리 이름은 `viewList.test.mjs`가 어긋남을 막는다 |
+| 에이전트가 놓기 | `app/host/src/xhana.rs` `place`(말을 값으로, 답을 말로) → `Pins::grant` |
 | 고정한 자리의 크기 | `ui/screens/session/state/dockSizes.ts` |
-| 노드 고르기, 읽기 전용 문서 | `ui/screens/skillBake/graph/AddNodeDialog.tsx`, `document/PluginPage.tsx` |
+| 역할의 체크 목록, 읽기 전용 문서 | `ui/shared/state/pins.ts` `pluginsOf` `turnPlugin`, `ui/screens/skillBake/inspector/PluginDocs.tsx`, `document/PluginPage.tsx` |
 
 ## 4. 명령과 이벤트
 
-모두 `Manage` 권한이다.
+따로 적지 않은 것은 `Manage` 권한이다.
 
 | 이름 | 인자 → 결과 |
 |---|---|
@@ -69,7 +73,9 @@ plugins/<이름>/
 | `plugin_run` | `{name, approve?}` → 상태. `approve`는 사용자가 승인한 지문 |
 | `plugin_stop`, `plugin_close` | `{name}` |
 | `plugin_review` | `{name}` → 검토 요청문 |
-| `loom_plugins` | → `{name, description, state}[]`. `state`는 `ready`·`review`·`broken` |
+| `loom_plugins` | → `{name, description, state, reports}[]`. `state`는 `ready`·`review`·`broken`, `reports`는 세션마다 에이전트가 값을 쓰는지 |
+| `agent_place_plugin`, `agent_unplace_plugin` | `{plugin, place?, scope?, role?}`. `place`가 없으면 끈다. 권한은 `Agent` |
+| `pins`, `save_pins` | → `[버전, Pin[]]`, `{revision, pins}`. 권한은 `View`, `Manage`. 바뀌면 `pins-changed` |
 | 이벤트 `plugin-changed` | `{name, file, session}`. 읽기 전까지 한 번만 |
 | 이벤트 `plugin-state` | `{name, state}`. `static`·`review`·`running`·`stopped` |
 
@@ -93,15 +99,20 @@ plugins/<이름>/
 
 1. 에이전트에게 가는 플러그인의 글은 승인된 것뿐이다.
 2. `skill_bake`와 `plugins`는 서로를 모른다. 앱이 `LoomFiles::plugins`로 잇는다.
-3. 룸은 플러그인의 이름과 자리만 저장한다. 글이 있으면 `FORMAT`.
-4. 없거나 승인되지 않았거나 깨진 플러그인은 구울 사본에서 노드, 쌓기, 연결을 함께 뺀다. 역할은 열린다. 이유는 편집기에만 보인다.
-5. 구운 글은 좌석마다 같다. 다른 것은 읽을 때 붙이는 파일 경로 한 줄뿐이다.
+3. 플러그인이 놓인 세션만 그것을 보여 주고 읽는다. 원본은 `Pins` 하나다: `Pin { side, scope, role, on, weight, view }`에서 범위와 역할이 그 세션과 맞는 것 중 가장 좁은 핀이 켜져 있으면 놓인 것이다. 네 종류가 같은 규칙을 따르고, `.loom`에는 아무것도 적지 않는다.
+4. 없거나 승인되지 않았거나 깨진 플러그인은 역할의 문서에서 그 항목만 빠진다. 역할은 열린다. 이유는 편집기에만 보인다.
+5. 룸은 (키, 놓인 플러그인)마다 한 벌 굽는다. 같은 조합의 좌석은 같은 글을 읽고, 다른 것은 읽을 때 붙이는 파일 경로 한 줄뿐이다.
 6. 세션 파일은 `xhana read` 때 없을 때만 견본으로 만든다. 있는 값은 덮어쓰지 않는다.
 7. 세션 파일은 앱 데이터가 아니라 메시지 폴더 아래에 둔다. Codex 샌드박스가 앱 데이터 쓰기를 막는다. 세션을 삭제하면 함께 지운다.
 8. 프레임은 앱의 명령을 부를 수 없다. 값은 앱에서 프레임으로만 간다.
 9. 세션이 바뀌어도 고정한 프레임은 다시 열지 않는다. 구독만 바꾼다.
 10. 수집기는 그 플러그인을 쥔 연결이 하나라도 있는 동안만 돈다. 놓으면 하위 프로세스까지 끝난다.
 11. 앱에 든 플러그인은 폴더가 없을 때만 설치하고 그때만 승인으로 적는다. 있는 폴더는 사용자의 것이다.
+12. **쓰기는 `.loom`, 보기는 핀이다.** 서로를 저장하지 않는다. 화면을 닫아도 에이전트는 값을 쓴다.
+13. 에이전트가 값을 쓰는 플러그인(`reports`)을 모든 세션이나 워크스페이스에 고정하면, 보고 있는 세션의 역할이 쓸 때만 보이고 아니면 자리를 비운다. 그 세션에만 고정했거나 승인 전이면 늘 보인다. 수집기형은 역할을 보지 않는다.
+14. **좁은 핀이 이긴다**(세션 < 워크스페이스 < 전체, 역할 하나 < 모든 역할). 같은 플러그인은 가장 좁은 핀 하나만 듣고, 그것이 꺼져 있으면 꺼진 것이다. `sidebar_right` 말고는 한 자리에 하나만 보인다. 에이전트가 놓을 때 가리거나 가려질 것이 있으면 `PLACE_TAKEN`으로 거절한다.
+15. **마지막 말이 남는다.** 핀을 놓거나 끄면 그 대상 안에 따로 있던 같은 플러그인의 핀은 지워진다(`put`, `besides`). 끈 핀은 `on: false`로 자리를 남긴다.
+16. 에이전트가 쓰는 플러그인은 역할을 정해 놓는다. 에이전트가 말하지 않으면 `WHICH_ROLE`, 사용자가 끌어 놓으면 그 세션의 역할이다. 시스템 역할은 플러그인을 읽지 않는다.
 
 한도: 감시 32개, 변경 신호는 125ms 동안 합친다.
 

@@ -1,6 +1,6 @@
-//! Plugins as nodes. A loom holds only which plugin stands where; what seats read of it is the guide
-//! its folder holds, once the user approved it. The two meet in the copy that bakes.
-use crate::model::{Block, Doc, Kind, Loom, TextBlock, Words};
+//! Plugins for seats. What seats read of one is the guide its folder holds, once the user approved it and
+//! while it is placed where they are. A loom knows none of them: they join the copy that bakes.
+use crate::model::{AutoBlock, AutoSlot, Block, Doc, Kind, Loom, TextBlock, Words};
 use crate::phrases::{fill, phrases};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -67,7 +67,7 @@ pub(crate) fn seat_file(tab: &str, path: &str, form: &str) -> String {
 
 /// A plugin on this computer that has a guide.
 pub struct Offer {
-    /// Its folder, and so its node's id.
+    /// Its folder, and so its document's id.
     pub name: String,
     pub approved: bool,
     /// The guide, or why it cannot be read.
@@ -79,14 +79,16 @@ pub struct Offer {
 /// An offer as the editor lists it.
 #[derive(Serialize)]
 pub struct Listed {
-    name: String,
+    pub name: String,
     description: Words,
-    state: Standing,
+    pub state: Standing,
+    /// Each session's agent writes the values its view shows.
+    pub reports: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Standing {
+pub enum Standing {
     Ready,
     /// Its guide waits for the user's approval.
     Review,
@@ -95,37 +97,33 @@ enum Standing {
 }
 
 pub(crate) fn listed(offers: Vec<Offer>) -> Vec<Listed> {
-    offers.into_iter().map(|Offer { name, approved, guide, .. }| match guide {
-        Ok(guide) => Listed { name, description: guide.description, state: if approved { Standing::Ready } else { Standing::Review } },
-        Err(_) => Listed { name, description: Words::default(), state: Standing::Broken },
+    offers.into_iter().map(|Offer { name, approved, guide, values }| {
+        let reports = matches!(values, Some(Values::Seat(_)));
+        match guide {
+            Ok(guide) => Listed { name, description: guide.description, state: if approved { Standing::Ready } else { Standing::Review }, reports },
+            Err(_) => Listed { name, description: Words::default(), state: Standing::Broken, reports },
+        }
     }).collect()
 }
 
 impl Loom {
-    /// Gives each plugin node its approved guide. A node with none goes, with every place that names
-    /// it, so the roles that hold it bake without it. Returns the nodes each seat has a
-    /// file for, with its form.
-    pub(crate) fn fill_plugins(&mut self, offers: Vec<Offer>) -> HashMap<String, String> {
-        let mut guides: HashMap<_, _> =
-            offers.into_iter().filter(|o| o.approved).filter_map(|o| Some((o.name, (o.guide.ok()?, o.values)))).collect();
+    /// Gives the user's roles a document for each plugin of `placed` that is approved, with a place in their
+    /// own to list it. Returns the plugins each seat has a file for, with its form.
+    pub(crate) fn fill_plugins(&mut self, offers: Vec<Offer>, placed: &[String]) -> HashMap<String, String> {
         let mut written = HashMap::new();
-        let mut gone = Vec::new();
-        self.plugins.retain(|id, node| {
-            let Some((Guide { description, blocks }, values)) = guides.remove(id) else {
-                gone.push(Kind::Plugin.path(id));
-                return false;
-            };
+        for Offer { name, guide, values, .. } in offers.into_iter().filter(|o| o.approved && placed.contains(&o.name)) {
+            let Ok(Guide { description, blocks }) = guide else { continue };
             if let Some(Values::Seat(form)) = &values {
-                written.insert(Kind::Plugin.path(id), form.clone());
+                written.insert(Kind::PluginDoc.path(&name), form.clone());
             }
             let blocks = blocks.into_iter().map(Block::Text).chain(values.map(|v| v.block())).collect();
-            *node = Doc { position: node.position, description, blocks, ..Doc::default() };
-            true
-        });
-        for stack in self.roles.values_mut().map(|r| &mut r.stack).chain(self.skills.values_mut().map(|s| &mut s.stack)) {
-            stack.retain(|path| !gone.contains(path));
+            self.plugins.insert(name, Doc { description, blocks, ..Doc::default() });
         }
-        self.edges.retain(|e| !gone.contains(&e.from) && !gone.contains(&e.to));
+        // A role written without the block would not list them.
+        let unlisted = |blocks: &[Block]| !blocks.is_empty() && !blocks.iter().any(|b| matches!(b, Block::Auto(a) if a.slot == AutoSlot::Plugins));
+        for role in self.roles.values_mut().filter(|r| !self.plugins.is_empty() && unlisted(&r.blocks)) {
+            role.blocks.push(Block::Auto(AutoBlock { slot: AutoSlot::Plugins, title: Words::default(), description: Words::default() }));
+        }
         written
     }
 }

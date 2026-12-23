@@ -518,9 +518,9 @@ pub trait SeatLoom: Send + Sync {
     type Docs;
     /// The loom's [`Wiring`].
     type Wiring;
-    /// What seats of role `role` in loom `preset` read, the entry first. `UNAVAILABLE` when the
-    /// loom has no save that passed, or no such role.
-    fn list(&self, preset: &str, role: &str) -> Result<Self::Docs, &'static str>;
+    /// What the seat of role `role` in loom `preset` on `tab` reads, the entry first. `UNAVAILABLE` when
+    /// the loom has no save that passed, or no such role.
+    fn list(&self, preset: &str, role: &str, tab: &str) -> Result<Self::Docs, &'static str>;
     /// Document `id` as the seat on `tab`, one of those, reads it. `UNAVAILABLE`, or `UNKNOWN_ID`
     /// when it is not theirs.
     fn read(&self, preset: &str, role: &str, tab: &str, id: &str) -> Result<Self::Text, &'static str>;
@@ -872,6 +872,16 @@ pub const XHANA: &[XhanaVerb] = &[
             arg(ArgForm::List("--model"), "model", false),
             arg(ArgForm::Flag("--why"), "why", false),
         ],
+    },
+    XhanaVerb {
+        word: "place-plugin",
+        command: "agent_place_plugin",
+        args: &[arg(ArgForm::Word, "plugin", true), arg(ArgForm::Word, "place", true), arg(ArgForm::Flag("--scope"), "scope", false), arg(ArgForm::Flag("--role"), "role", false)],
+    },
+    XhanaVerb {
+        word: "unplace-plugin",
+        command: "agent_unplace_plugin",
+        args: &[arg(ArgForm::Word, "plugin", true), arg(ArgForm::Flag("--scope"), "scope", false), arg(ArgForm::Flag("--role"), "role", false)],
     },
 ];
 

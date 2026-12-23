@@ -5,6 +5,7 @@
 mod commands;
 mod easy;
 mod xhana;
+mod pins;
 
 use loom_contract::{Access, Principal, Reach, Scope, SessionFact};
 use loom_storage_io::{AppData, Record};
@@ -146,6 +147,7 @@ pub(crate) struct Core {
     workspaces: loom_storage_io::Revision,
     bookmarks: loom_storage_io::Revision,
     layouts: loom_storage_io::Revision,
+    pins: loom_storage_io::Revision,
     /// Every loom: as the editor opens and saves it, and as seats read it.
     looms: skill_bake::ServedLooms,
     terminal: Terminal,
@@ -254,7 +256,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "loom_plugins" | "system_loom" | "bake" | "chat_roles" | "default_message_directory"
+        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "loom_plugins" | "system_loom" | "bake" | "chat_roles" | "looms" | "pins" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities" | "agent_activities"
@@ -267,7 +269,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
-        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset"
+        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "finish_preset" | "create_preset" | "apply_loom" | "save_pins"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
@@ -436,6 +438,9 @@ pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
     let installed = source.clone();
     let joins = source.clone();
     let joined = source.clone();
+    let (kept_keys, layout) = (source.clone(), source.clone());
+    let (draft, drafted) = (source.clone(), source.clone());
+    let places = source.clone();
     skill_bake::LoomFiles {
         read: Box::new(move |key: &str| loom_file::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Loom::open)),
         write: Box::new(move |key: &str, loom: &skill_bake::Loom| loom_file::write_project(&target.preset_source(key), skill_bake::VERSION, loom)),
@@ -444,8 +449,16 @@ pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
         system: loom_file::decode_project(skill_bake::SYSTEM, skill_bake::VERSION, |loom: skill_bake::Loom| Ok(loom)).expect("system.loom"),
         read_matched: Box::new(move |key: &str| loom_file::read_app_json(&english.preset_english(key))),
         write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| loom_file::write_app_json(&kept.preset_english(key), matched)),
+        read_draft: Box::new(move |key: &str| loom_file::read_app_json(&draft.preset_draft(key))),
+        write_draft: Box::new(move |key: &str, edits: Option<&skill_bake::Draft>| loom_file::write_app_json(&drafted.preset_draft(key), &edits)),
+        keys: Box::new(move || loom_file::project_keys(&kept_keys.presets())),
+        stand_in: Box::new(move || {
+            let layout: loom_workspace::Layout = layout.access(Record::Workspaces, loom_file::read_app_json).unwrap_or_default();
+            layout.loom.unwrap_or_else(|| skill_bake::SHIPPED.to_owned())
+        }),
         read_joined: Box::new(move |key: &str| loom_file::read_app_json(&joins.preset_joined(key))),
         write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| loom_file::write_app_json(&joined.preset_joined(key), edges)),
+        placed: Box::new(move |tab: &str, role: &str| pins::placed(&places, tab, role)),
         plugins: Box::new(move || {
             let approved: commands::Approvals = installed.access(Record::PluginApprovals, loom_file::read_app_json).unwrap_or_default();
             let guides = loom_plugins::guides(&installed.plugins(), |name| approved.get(name));
@@ -503,6 +516,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         workspaces: Default::default(),
         bookmarks: Default::default(),
         layouts: Default::default(),
+        pins: Default::default(),
         looms: skill_bake::ServedLooms::new(
             loom_files(AppData(data.0.clone())),
             // Seats whose role reads a document a save changed are told in their next prompt.

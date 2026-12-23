@@ -3,7 +3,7 @@
 
 
 /app : Tauri 실행 크레이트 — 창·트레이·네이티브 IPC (tauri.conf.json, icons; IPC 권한은 기동 시 `lib.rs`가 부여), build.rs가 `xhana`를 소스에서 빌드해 `app/binaries/xhana-<타깃 트리플>`로 넘김(`bundle.externalBin`)
-/app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, src/xhana.rs 에이전트용 `xhana` 명령 배선, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
+/app/host : 컴포지션 루트(Tauri 없음) — 코어 조립, 호스트 명령 표면과 권한 표, src/xhana.rs 에이전트용 `xhana` 명령 배선, src/pins.rs 고정한 화면을 세션과 좌석에 잇기, 내장 UI 서빙, examples/serve.rs 창 없는 개발 러너
 /app/xhana : 에이전트가 셸에서 실행하는 `xhana` CLI(계약 명령 표로 인자 해석 → 호스트 호출 1회 → 출력). Tauri 사이드카로 번들
 /core/contract : ACP 에이전트 런타임 계약(AgentRuntime·AgentHandle·AgentSink·AgentUpdate), 탭 자리 TabPlaces·브랜치 폴더 BranchWorktrees 계약과 세션 사실 SessionFact, `xhana` 명령·거절 표(XHANA·XHANA_ERRORS), git Repository 계약(worktree 포함), 호스트 권한(Scope·Principal·Access), RemoteExposure 계약, 연결 경로 Reach와 연결 Link 계약, Web Push 전송 PushTransport 계약
 /core/policy : 사용자 설정 키 표(기본값·한도), settings.json 읽기·쓰기, 모듈이 구독하는 설정 스토어
@@ -23,12 +23,12 @@
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
 /modules/terminal : 터미널 탭 셸(src/lib.rs 세션·입력 점유·리비전 델타·휴면), 화면 캡처와 링크(src/display.rs, src/display/links.rs), OSC 133/7 마크 분리(src/shell_marks.rs), 키·붙여넣기·마우스 인코딩(src/input.rs)
 /integrations/local_shell : OS 셸 PTY 열기·크기 조절, 셸 통합 훅(OSC 133/7), 드롭 경로 인용
-/modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래) 정리와 기본값, 좌석 워커 탭(Seats)
+/modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래)과 각자 따르는 룸, 고정한 화면(src/pins.rs), 정리와 기본값, 좌석 워커 탭(Seats)
 /modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
 /integrations/loom_file : `.loom` TOML 읽기·쓰기(`loom_toml.rs`), 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
-/modules/skill_bake : 룸 모델·검사·굽기·서빙 — src/model.rs `Loom`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/plugins.rs 플러그인 노드에 사용법 끼우기, builtin/ 앱에 컴파일되는 비공개 역할 문서(security-review.md), src/system.rs·system.loom 앱에 내장된 시스템 룸(제작 역할, 플러그인·`.loom` 작성 규격 스킬), default.<언어>.loom 기본 파이프라인, src/tests.rs 검증
+/modules/skill_bake : 룸 모델·검사·굽기·서빙 — src/model.rs `Loom`과 경로·종류 표, src/project_file.rs 스키마 검사·기기 자리 기록, src/graph.rs 그래프 규칙(연결 뜻·쌓기 판정), src/slots.rs 한 노드의 슬롯 항목 수집(`attached`), src/render.rs Markdown 작성, src/communication.rs 통신 언어·포맷, src/english.rs 영어가 원문에서 어긋났는지, src/phrases.rs 지시 문구, src/seed.rs 기본 블록, src/output.rs 결과·진단, src/wiring.rs 역할 배선과 열 수 있는 역할, src/serve.rs 통과본(한 번 구운 문서·역할별 읽기·배선)과 바뀐 문서, src/plugins.rs 승인된 플러그인을 문서로 넣기와 역할의 플러그인 목록, builtin/ 앱에 컴파일되는 비공개 역할 문서(security-review.md), src/system.rs·system.loom 앱에 내장된 시스템 룸(제작 역할, 플러그인·`.loom` 작성 규격 스킬), default.<언어>.loom 기본 파이프라인, src/tests.rs 검증
 /ui : Solid.js 프론트엔드 (UI Constitution v1)
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
@@ -43,8 +43,8 @@
         /grid : 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
         /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts), 열린 뷰 목록과 배치(views.ts, viewList.ts, dockSizes.ts)
     /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, Divider.tsx, workspaceParts.css.ts)
-        /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, ports.ts)
-        /inspector : 선택 노드 속성·통신 편집(Inspector.tsx, CommandDocs.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx)
+        /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, LoomBar.tsx 룸 고르기와 적용, ports.ts)
+        /inspector : 선택 노드 속성·통신 편집(Inspector.tsx, Checks.tsx 체크 목록, CommandDocs.tsx, PluginDocs.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx)
         /document : 문서·코드·모델 노드 편집(Document.tsx, Code.tsx, RoleModels.tsx)
         /state : 그래프·문서·모델 상태 스토어(workspaceStore.ts, graph.ts, session.ts, blocks.ts, blockTemplates.ts, layout.ts, words.ts). words.ts는 `{text, en}` 필드의 표시 글과, 글이 바뀌면 `en`을 지우는 `rewrite`
     /screens/git : Git 변경 이력 층 스택 및 브랜치 전환 화면(Git.tsx, Stack.tsx, Diff.tsx), 작업 트리 시트(Worktrees.tsx)

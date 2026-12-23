@@ -302,7 +302,7 @@ impl SeatLoom for Loom {
     type Docs = Vec<String>;
     type Wiring = talk::Wired;
 
-    fn list(&self, _: &str, role: &str) -> std::result::Result<Self::Docs, &'static str> {
+    fn list(&self, _: &str, role: &str, _: &str) -> std::result::Result<Self::Docs, &'static str> {
         if role == "unready" {
             return Err("UNAVAILABLE");
         }
@@ -310,12 +310,12 @@ impl SeatLoom for Loom {
     }
 
     fn read(&self, preset: &str, role: &str, _: &str, id: &str) -> std::result::Result<String, &'static str> {
-        let listed = self.list(preset, role)?;
+        let listed = self.list(preset, role, "")?;
         listed.iter().any(|d| d == id).then(|| format!("# {id}\n")).ok_or("UNKNOWN_ID")
     }
 
     fn entry(&self, preset: &str, role: &str) -> std::result::Result<Option<String>, &'static str> {
-        self.list(preset, role)?;
+        self.list(preset, role, "")?;
         Ok((role == "worker").then(|| "# entry\n".to_owned()))
     }
 
@@ -1030,11 +1030,16 @@ async fn a_seat_that_read_a_changed_document_is_told_once_in_its_next_prompt() {
     idle_with_tab(&s, "w1", 2).await;
     say("w1", "c");
     idle_with_tab(&s, "w1", 3).await;
+    // What is read on its tab alone changed.
+    s.reread_by("w1", &["guide".to_owned()]);
+    say("w1", "e");
+    idle_with_tab(&s, "w1", 4).await;
     say("w2", "d");
     idle_with_tab(&s, "w2", 1).await;
     let log = script.log();
     assert!(log.contains(&"prompt Updated, read again: `xhana read worker`\n\nb".to_owned()), "{log:?}");
     assert!(log.contains(&"prompt c".to_owned()), "once: {log:?}");
+    assert!(log.contains(&"prompt Updated, read again: `xhana read guide`\n\ne".to_owned()), "{log:?}");
     assert!(log.contains(&format!("prompt {}d", entry_line("worker", w2))), "{log:?}");
 }
 

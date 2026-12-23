@@ -1,5 +1,5 @@
 import { anchors, height, looseCurve, nearest, ports, routes, snap, width } from "./ports";
-import { at, cardItems, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, references, roots, stackable, stackOnly } from "../state/graph";
+import { isOwn, at, cardItems, canDock, children, deletable, edgeKey, edgeOf, kindAt, kindLabel, places, references, roots, stackable, stackOnly } from "../state/graph";
 import { Card, dockHeight, dockIndent, type Placement } from "./Card";
 import { createSignal, createEffect, onSettled, createMemo, For, Show } from "solid-js";
 import { bind, register } from "../../../shared/interactions/shortcuts";
@@ -11,6 +11,7 @@ import type { Point } from "../state/session";
 import type { Edge, Kind } from "../../../services/bake";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { AddNodeDialog } from "./AddNodeDialog";
+import { LoomBar } from "./LoomBar";
 import { PresetMenu, SaveState } from "./PresetTools";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import Plus from "@lucide/solid/icons/plus";
@@ -30,7 +31,7 @@ function ends(edge: Edge) {
   return anchors(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
 /** 툴바 '노드 추가' 창과 빈 곳 메뉴의 '노드 추가'가 같은 목록을 쓴다. 진입점은 하나뿐이라 더하지 않는다. */
-const addable = () => (Object.keys(NODE_KINDS) as Kind[]).filter((kind) => kind !== "Entry" && kind !== "CommandDoc");
+const addable = () => (Object.keys(NODE_KINDS) as Kind[]).filter((kind) => !["Entry", "CommandDoc", "PluginDoc"].includes(kind));
 function paths(edge: Edge) {
   return routes(box(edge.from), box(edge.to), rolePair(edge.from,edge.to), edge.targetPort, edge.sourcePort);
 }
@@ -45,7 +46,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [area, setArea] = createSignal<{x:number;y:number;width:number;height:number} | null>(null);
   const [carry, setCarry] = createSignal<Placement | null>(null);
   const [hovered, setHovered] = createSignal<string | null>(null);
-  const [adding, setAdding] = createSignal<"kind" | "plugin" | null>(null);
+  const [adding, setAdding] = createSignal(false);
   const [notice, setNotice] = createSignal("");
   let drag: {mode:"move"|"connect"|"pan"|"area"|"carry"|"rewire"; pointer:number; port?:number; edge?:string; end?:"from"|"to"; id?:string; host?:string; copy?:boolean; offset?:Point; additive?:boolean; clear?:boolean; tap?:string; button?:number; start:Point; client:Point; view:ReturnType<typeof camera>} | undefined;
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
@@ -339,15 +340,14 @@ export function Graph(props: { edit: (id: string) => void }) {
     setDraft(() => null);
     if (mode !== "area" && mode !== "carry" && mode !== "rewire") w.send({ type: "cancel" });
   }
-  function add(kind: Kind, name?: string) {
-    w.add(kind, name);
+  function add(kind: Kind) {
+    w.add(kind);
     requestAnimationFrame(fit);
   }
   const menuHandlers: GraphMenuHandlers = {
     edit: (id) => props.edit(id),
     remove: () => w.remove(),
-    // Which plugin is the user's to pick; the other kinds need no more.
-    add: (kind) => { if (kind === "Plugin") setAdding(() => "plugin"); else add(kind); },
+    add,
     selectAll: () => w.selectAll(),
     fit: () => fit(),
     zoomIn: () => zoom(0.8),
@@ -366,7 +366,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     const p = point(e), gap = insertion(p,id);
     const done = w.dock(id, from, gap?.host, copy, { x: p.x - offset.x, y: p.y - offset.y }, gap?.before);
     const carried = kind(id);
-    if (!done) setNotice(() => carried === "Command" || carried === "Model"
+    if (!done) setNotice(() => isOwn(carried)
       ? `${kindLabel(carried)} 노드는 역할에 하나만 붙일 수 있습니다.`
       : copy ? "복사본은 붙일 노드 위에 놓아야 합니다." : "이 위치에는 놓을 수 없습니다.");
   }
@@ -392,14 +392,15 @@ export function Graph(props: { edit: (id: string) => void }) {
   return (
     <>
       <div class={[css.bar, css.toolbar]}>
+        <LoomBar />
         <span class={css.grow} />
-        <button class={css.tool} aria-label="노드 추가" aria-haspopup="dialog" onClick={() => setAdding(() => "kind")}>
+        <button class={css.tool} aria-label="노드 추가" aria-haspopup="dialog" onClick={() => setAdding(() => true)}>
           <Plus /><span class={css.toolLabel}>노드 추가</span>
         </button>
         <PresetMenu tool={css.tool} />
       </div>
       <Show when={adding()}>
-        <AddNodeDialog kinds={addable()} step={adding()!} add={menuHandlers.add} addPlugin={name => add("Plugin", name)} close={() => setAdding(() => null)} />
+        <AddNodeDialog kinds={addable()} add={menuHandlers.add} close={() => setAdding(() => false)} />
       </Show>
       <div class={css.canvas} ref={viewport} tabindex={-1}
         onFocusIn={() => setFocused(true)}

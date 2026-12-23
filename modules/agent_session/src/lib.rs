@@ -694,7 +694,7 @@ where
     /// has something to read (`UNAVAILABLE` when its loom has no save that passed).
     pub fn start(&self, tab: &str, agent: &str, directory: Option<&Path>, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
         if let Some(s) = &seating {
-            self.loom()?.list(&s.preset, &s.role)?;
+            self.loom()?.list(&s.preset, &s.role, tab)?;
         }
         let directory = directory.filter(|d| d.is_absolute() && d.is_dir()).map(Path::to_path_buf)
             .or_else(std::env::home_dir).ok_or("FOLDER")?;
@@ -1800,7 +1800,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
                 }
                 AgentUpdate::Tool { id, fields, .. } if conversation => {
                     let seat = inner.meta.seat.as_ref();
-                    let reads = inner.reads.get_or_insert_with(|| talk::reads(&self.ties.loom, seat));
+                    let reads = inner.reads.get_or_insert_with(|| talk::reads(&self.ties.loom, seat, &self.tab));
                     let (workspace, resolver) = (&inner.meta.directory, &inner.resolver);
                     inner.history.tool(id, fields, |call| resolver.resolve(call, workspace, reads.messages.as_deref(), &reads.docs));
                     inner.keep_pending(false);

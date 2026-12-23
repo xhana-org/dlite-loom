@@ -2,9 +2,10 @@
 //! its own settings. Nothing here decides how an entry is written; `render` does.
 use crate::communication::{message_format, message_language};
 use crate::graph::Link;
-use crate::model::{COMMANDS, Kind, Loom, MODELS, Node, Of};
+use crate::model::{Kind, Loom, MODELS, Node, Of, own_kind};
 use crate::output::Output;
 use crate::phrases::{fill, phrases};
+use crate::system::is_system;
 use crate::{graph_rules, wiring};
 
 /// Every entry names a node by its path.
@@ -49,23 +50,28 @@ pub(crate) struct Slots {
 }
 
 /// The documents `n` reads as its own, each once and in order: what is stacked on it, then what its
-/// edges attach; a command list, its command documents, and a role its own list's documents in its
-/// place; a role, the model preferences of each role it can open.
+/// edges attach; a list, the documents it names, and a role those of its own lists in their
+/// place; a role, the plugins placed for it and the model preferences of each role it can open.
 pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
     let rules = graph_rules();
     let mut paths: Vec<String> = Vec::new();
     for item in n.stack() {
-        match item.as_str() {
-            COMMANDS => paths.extend(p.node(&format!("{}.{COMMANDS}", n.path)).into_iter().flat_map(|list| command_docs(&list))),
+        match own_kind(item) {
             // A role's own preferences are listed with every role it can open, itself first.
-            MODELS => {}
-            path => paths.push(path.to_owned()),
+            Some(Kind::Model) => {}
+            Some(_) => paths.extend(p.node(&format!("{}.{item}", n.path)).into_iter().flat_map(|list| named(&list))),
+            None => paths.push(item.clone()),
         }
     }
     paths.extend(p.edges.iter().filter(|e| e.from == n.path && rules.link_of(p, e) == Some(Link::Attach)).map(|e| e.to.clone()));
     match n.of {
-        Of::Commands(_) => paths.extend(command_docs(n)),
-        Of::Role(_) => paths.extend(wiring::openable(p, &n.path).into_iter().map(|role| format!("{role}.{MODELS}"))),
+        Of::Commands(_) => paths.extend(named(n)),
+        Of::Role(_) => {
+            // What a system role reads is the app's alone.
+            let plugins = p.plugins.keys().filter(|_| !is_system(&n.path));
+            paths.extend(plugins.map(|name| Kind::PluginDoc.path(name)));
+            paths.extend(wiring::openable(p, &n.path).into_iter().map(|role| format!("{role}.{MODELS}")));
+        }
         _ => {}
     }
     let mut list: Vec<Node<'a>> = Vec::new();
@@ -78,8 +84,8 @@ pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
     list
 }
 
-/// The command documents a command list names.
-fn command_docs(list: &Node) -> Vec<String> {
+/// The documents a list names.
+fn named(list: &Node) -> Vec<String> {
     match list.of {
         Of::Commands(ids) => ids.iter().map(|id| Kind::CommandDoc.path(id)).collect(),
         _ => Vec::new(),
@@ -119,7 +125,7 @@ pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
         }
     }
     for (i, item) in node.stack().iter().enumerate() {
-        if item != COMMANDS && item != MODELS && p.node(item).is_none() {
+        if own_kind(item).is_none() && p.node(item).is_none() {
             out.issue("DOCK", item, i + 1, 1);
         }
     }
@@ -127,7 +133,7 @@ pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
         let listed = Listed::of(Entry::Document { path: doc.path.clone(), description: summary(&doc) }, &doc);
         match doc.kind {
             Kind::Skill | Kind::Docs => slots.references.push(listed),
-            Kind::Plugin => slots.plugins.push(listed),
+            Kind::PluginDoc => slots.plugins.push(listed),
             Kind::Command | Kind::CommandDoc => slots.commands.push(listed),
             Kind::Model => slots.models.push(listed),
             Kind::Entry | Kind::Role => {}

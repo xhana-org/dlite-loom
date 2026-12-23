@@ -23,6 +23,9 @@ function message(code: string) {
     case "CONFLICT": return "같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.";
     case "EXTENSION": return ".loom 확장자로 저장하세요.";
     case "FIXED_DOC": return "앱이 기본으로 주는 명령 문서는 지울 수 없습니다.";
+    case "INVALID": return "진단을 해결해야 수정을 완료할 수 있습니다.";
+    case "NAME": return "같은 이름의 구성이 있습니다. 이름을 바꾼 뒤 수정을 완료하세요.";
+    case "MISSING": return "그 구성이 PC에 없습니다. 목록에서 다시 고르세요.";
     case "READ": return "파일을 읽을 수 없습니다.";
     case "WRITE": return "파일을 저장할 수 없습니다.";
     default: return "작업을 완료하지 못했습니다. 다시 시도하세요.";
@@ -49,12 +52,13 @@ function menu(anchor: HTMLElement) {
   }));
 }
 
-/** What the last save means for agents: held back until its diagnostics are fixed, or how many nodes reach them untranslated. */
+/** What the last save means for agents: whether it waits to be finished, or cannot be, and how many nodes reach them untranslated. */
 function saved() {
   const served = fileSession.served();
-  if (!served) return "저장됨 · 적용 보류 — 진단을 해결하면 에이전트에게 적용됩니다";
-  if (!served.length) return "저장됨";
-  return `저장됨 · 원문 ${served.length}곳 — 영문이 없거나 원문이 바뀌어 원문으로 들어갑니다: ${served.join(", ")}`;
+  if (!served) return "초안 저장됨 · 진단을 해결하면 수정을 완료할 수 있습니다";
+  const saved = work.state.edited ? "초안 저장됨" : "저장됨";
+  if (!served.length) return saved;
+  return `${saved} · 원문 ${served.length}곳 — 영문이 없거나 원문이 바뀌어 원문으로 들어갑니다: ${served.join(", ")}`;
 }
 
 /** The save state as a light: yellow while saving, red when the save failed, green once saved. */

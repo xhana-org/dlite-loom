@@ -6,23 +6,33 @@ import { isSystemNode } from "../../../shared/state/systemNodes.ts";
 export type State = { loom: Loom; session: Session; rules?: GraphRules };
 
 /** Each section of the loom and the kind of the nodes it holds: a node's path is `<section>.<id>`. */
-export const SECTIONS = { roles: "Role", skills: "Skill", commands: "CommandDoc", docs: "Docs", plugins: "Plugin" } as const;
+export const SECTIONS = { roles: "Role", skills: "Skill", commands: "CommandDoc", docs: "Docs" } as const;
 export type Section = keyof typeof SECTIONS;
 type DocSection = Exclude<Section, "roles">;
-/** The words a role's stack names its own command list and model preferences by. */
-export const COMMANDS = "commands";
-export const MODELS = "modelPreferences";
+/** The lists a role holds of its own, one of each, by kind: the field, which is also the word for it in the role's stack. */
+export const OWN = { Command: "commands", Model: "modelPreferences" } as const;
+export type OwnKind = keyof typeof OWN;
+const OWN_KINDS = Object.keys(OWN) as OwnKind[];
+export const isOwn = (kind?: Kind): kind is OwnKind => kind !== undefined && Object.hasOwn(OWN, kind);
+const isOwnWord = (word: string) => OWN_KINDS.some((kind) => OWN[kind] === word);
+type OwnList = { Command: string[]; Model: Record<string, Words> };
+/** The section a plugin's document is read in: its words are its folder's, so the loom holds none. */
+export const PLUGINS = "plugins";
 
 export const sectionOf = (kind: Kind) => (Object.keys(SECTIONS) as Section[]).find((s) => SECTIONS[s] === kind);
 
-/** A node by its path: the entry, a role, a document, or a command list or model preferences. A list is the list
+/** A node by its path: the entry, a role, a document, or one of a role's own lists. A list is the list
  * itself; `holder` is the role or loose card it is a field of, so nothing reads the role's own fields as the list's. */
 export type At =
   | { kind: "Entry"; node: Entry }
   | { kind: "Role"; node: Role; id: string }
-  | { kind: "Skill" | "Docs" | "Plugin" | "CommandDoc"; node: Doc; id: string }
-  | { kind: "Command"; list: string[]; holder: Role | Loose }
-  | { kind: "Model"; list: Record<string, Words>; holder: Role | Loose };
+  | { kind: "Skill" | "Docs" | "CommandDoc"; node: Doc; id: string }
+  | { kind: "PluginDoc"; id: string }
+  | { [K in OwnKind]: { kind: K; list: OwnList[K]; holder: Role | Loose } }[OwnKind];
+
+/** The list of `kind` that `holder` holds. */
+const listIn = (holder: Role | Loose, kind: OwnKind) =>
+  holder[OWN[kind]] && ({ kind, list: holder[OWN[kind]], holder } as Extract<At, { kind: OwnKind }>);
 
 export function at(loom: Loom, path: string): At | undefined {
   if (path === "entry") return { kind: "Entry", node: loom.entry };
@@ -31,20 +41,20 @@ export function at(loom: Loom, path: string): At | undefined {
   if (head === "island") {
     const loose = own === undefined ? loom.island?.[Number(id)] : undefined;
     if (!loose) return undefined;
-    return loose.commands ? { kind: "Command", list: loose.commands, holder: loose } : { kind: "Model", list: loose.modelPreferences ?? {}, holder: loose };
+    return OWN_KINDS.map((kind) => listIn(loose, kind)).find(Boolean);
   }
   if (head === "roles") {
     const role = Object.hasOwn(loom.roles, id) ? loom.roles[id]! : undefined;
     if (!role) return undefined;
     if (own === undefined) return { kind: "Role", node: role, id };
-    if (own === COMMANDS && role.commands) return { kind: "Command", list: role.commands, holder: role };
-    if (own === MODELS && role.modelPreferences) return { kind: "Model", list: role.modelPreferences, holder: role };
-    return undefined;
+    const kind = OWN_KINDS.find((k) => OWN[k] === own);
+    return kind && listIn(role, kind);
   }
+  if (head === PLUGINS) return own === undefined ? { kind: "PluginDoc", id } : undefined;
   const kind = (SECTIONS as Record<string, Kind>)[head ?? ""];
   const docs = kind && (loom[head as DocSection] as Record<string, Doc>);
   if (!docs || own !== undefined || !Object.hasOwn(docs, id)) return undefined;
-  return { kind: kind as "Skill" | "Docs" | "Plugin" | "CommandDoc", node: docs[id]!, id };
+  return { kind: kind as "Skill" | "Docs" | "CommandDoc", node: docs[id]!, id };
 }
 
 export const kindAt = (loom: Loom, path: string) => at(loom, path)?.kind;
@@ -54,7 +64,7 @@ export const idOf = (path: string) => path.slice(path.lastIndexOf(".") + 1);
 /** The paths stacked on `path`, in order. */
 export function children(loom: Loom, path: string): string[] {
   const stack = stackHolder(loom, path)?.stack ?? [];
-  return stack.map((item) => (item === COMMANDS || item === MODELS ? `${path}.${item}` : item));
+  return stack.map((item) => (isOwnWord(item) ? `${path}.${item}` : item));
 }
 
 /** The rules a standing card lists under its name. */
@@ -71,7 +81,7 @@ const stacked = (loom: Loom) =>
 /** The cards that stand on their own: the entry, the roles, documents no stack holds, and the loose lists. */
 export function roots(loom: Loom): string[] {
   const held = stacked(loom);
-  const free = (["skills", "docs", "plugins"] as const).flatMap((s) => Object.keys(loom[s]).map((id) => `${s}.${id}`)).filter((p) => !held.has(p));
+  const free = (["skills", "docs"] as const).flatMap((s) => Object.keys(loom[s]).map((id) => `${s}.${id}`)).filter((p) => !held.has(p));
   return ["entry", ...Object.keys(loom.roles).map((id) => `roles.${id}`), ...free, ...(loom.island ?? []).map((_, i) => `island.${i}`)];
 }
 
@@ -100,8 +110,8 @@ const isLoose = (loom: Loom, node: object): node is Loose => !!loom.island?.incl
 /** What holds the `position` of the card at `found`: the node itself, or a loose list's own card. A role's list and a
  * command document have none: one sits under its role, the other never stands. */
 function standing(loom: Loom, found: At): { position?: Position } | undefined {
-  if (found.kind === "Command" || found.kind === "Model") return isLoose(loom, found.holder) ? found.holder : undefined;
-  return found.kind === "CommandDoc" ? undefined : found.node;
+  if ("list" in found) return isLoose(loom, found.holder) ? found.holder : undefined;
+  return found.kind === "CommandDoc" || found.kind === "PluginDoc" ? undefined : found.node;
 }
 
 /** The role or skill at `path`, the two kinds that hold a stack. */
@@ -132,7 +142,6 @@ export function idProblem(loom: Loom, path: string, text: string) {
   const next = toNodeId(text);
   if (next === id || !(section in SECTIONS)) return undefined;
   if (isSystemNode(path)) return "시스템 노드의 이름은 바꿀 수 없습니다.";
-  if (section === "plugins") return "플러그인 노드의 이름은 폴더 이름입니다.";
   if (!isNodeId(next)) return "이름은 영문 소문자로 시작하고 소문자·숫자·-만 씁니다.";
   if (Object.hasOwn(loom[section], next)) return `${next}은(는) 이미 쓰는 이름입니다.`;
   return undefined;
@@ -208,21 +217,21 @@ function freePlace(loom: Loom): Position {
   return [x, y];
 }
 
-/** Adds a node of `kind`: a document named by its kind (`skill`, then `skill-2`) until the user renames it, a command list
- * reading every command document, or model preferences. A plugin is named `name`, its folder, and one the loom holds is
- * taken as it is. On the one selected role that takes it, it stacks there. */
-export function addNode(s: State, kind: Kind, name?: string) {
+/** Adds a node of `kind`: a document named by its kind (`skill`, then `skill-2`) until the user renames it, or a role's own
+ * list: every command document, or no model yet. On the one selected role that takes it, it stacks there. */
+export function addNode(s: State, kind: Kind) {
   const { loom, session } = s;
   const position = freePlace(loom);
   const role = session.selected.length === 1 ? session.document : "";
-  const list: Partial<Loose> = kind === "Command" ? { commands: Object.keys(loom.commands) } : kind === "Model" ? { modelPreferences: {} } : {};
   let path: string;
-  if (kind === "Command" || kind === "Model") {
+  if (isOwn(kind)) {
+    const first: OwnList = { Command: Object.keys(loom.commands), Model: {} };
+    const list = { [OWN[kind]]: first[kind] };
     const host = at(loom, role);
     if (host?.kind === "Role" && canDock(s.rules, loom, kind, role)) {
       Object.assign(host.node, list);
-      host.node.stack = [...(host.node.stack ?? []), kind === "Command" ? COMMANDS : MODELS];
-      path = `${role}.${kind === "Command" ? COMMANDS : MODELS}`;
+      host.node.stack = [...(host.node.stack ?? []), OWN[kind]];
+      path = `${role}.${OWN[kind]}`;
     } else {
       loom.island = [...(loom.island ?? []), { position, ...list }];
       path = `island.${loom.island.length - 1}`;
@@ -231,8 +240,8 @@ export function addNode(s: State, kind: Kind, name?: string) {
     const section = sectionOf(kind);
     if (!section || kind === "Entry" || kind === "CommandDoc") return;
     const nodes = loom[section] as Record<string, Role | Doc>;
-    const id = name ?? freeId(loom, section, kind.toLowerCase());
-    if (!Object.hasOwn(nodes, id)) nodes[id] = kind === "Plugin" ? { position } : { position, blocks: defaultBlocksFor(kind) };
+    const id = freeId(loom, section, kind.toLowerCase());
+    nodes[id] = { position, blocks: defaultBlocksFor(kind) };
     path = `${section}.${id}`;
     if (role && canDock(s.rules, loom, kind, role)) dock(s, path, undefined, role, false, { x: position[0], y: position[1] });
   }
@@ -269,11 +278,8 @@ export const stackable = (rules: GraphRules | undefined, kind?: Kind) =>
 export function canDock(rules: GraphRules | undefined, loom: Loom, kind: Kind, host: string, moving?: string) {
   const h = at(loom, host);
   if (!h || isSystemNode(host) || !rules?.kinds[h.kind]?.stack || !rules.kinds[h.kind]?.holds?.includes(kind)) return false;
-  // A role holds one command list and one set of model preferences, its own.
-  const own = (word: string, held: unknown) => !held || moving === `${host}.${word}`;
-  if (h.kind === "Role" && kind === "Command") return own(COMMANDS, h.node.commands);
-  if (h.kind === "Role" && kind === "Model") return own(MODELS, h.node.modelPreferences);
-  return true;
+  // A role holds one list of each kind, its own.
+  return h.kind !== "Role" || !isOwn(kind) || !h.node[OWN[kind]] || moving === `${host}.${OWN[kind]}`;
 }
 
 /** Whether an edge from → to may exist next to the other edges, leaving out the edge `except` (the one being moved). */
@@ -307,8 +313,8 @@ export const deletable = (path: string) => path !== "entry" && !isSystemNode(pat
 /** Takes a role's own list off it, or a loose one off the island, leaving no word for it in the stack. */
 function dropList(loom: Loom, path: string) {
   const found = at(loom, path);
-  if (found?.kind !== "Command" && found?.kind !== "Model") return;
-  const field = found.kind === "Command" ? COMMANDS : MODELS;
+  if (!found || !("list" in found)) return;
+  const field = OWN[found.kind];
   const holder = found.holder;
   if (isLoose(loom, holder)) loom.island = loom.island!.filter((l) => l !== holder);
   else {
@@ -320,7 +326,7 @@ function dropList(loom: Loom, path: string) {
 /** Deletes `paths` and every place that names them. */
 function removeNodes(loom: Loom, paths: string[]) {
   // Loose lists go by their node, before any index moves.
-  for (const path of paths.filter((p) => kindAt(loom, p) === "Command" || kindAt(loom, p) === "Model")) dropList(loom, path);
+  for (const path of paths.filter((p) => isOwn(kindAt(loom, p)))) dropList(loom, path);
   const gone = (p: string) => paths.some((path) => p === path || p.startsWith(path + "."));
   for (const path of paths) {
     const [section, id] = path.split(".") as [Section, string];
@@ -350,20 +356,19 @@ export function removeDoc(loom: Loom, id: string) {
 }
 
 /** Carries the card at `path` from host `from` (none when it stands alone) onto host `to`, before `before`, or onto the canvas
- * at `point`. A document is one node wherever it is stacked: carrying moves it, a copy stacks it on one more host. A command
- * list or model preferences belongs to its role: a copy is a list of its own. Answers where the card ended up, or undefined. */
+ * at `point`. A document is one node wherever it is stacked: carrying moves it, a copy stacks it on one more host. A role's
+ * own list belongs to it: a copy is a list of its own. Answers where the card ended up, or undefined. */
 export function dock(s: State, path: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {
   const { loom, rules } = s;
   const found = at(loom, path);
-  if (!found || !stackable(rules, found.kind) || isSystemNode(path)) return undefined;
+  if (!found || found.kind === "PluginDoc" || !stackable(rules, found.kind) || isSystemNode(path)) return undefined;
   const position: Position = [Math.round(point.x), Math.round(point.y)];
-  if (found.kind === "Command" || found.kind === "Model") {
+  if ("list" in found) {
     if (to && !canDock(rules, loom, found.kind, to, copy ? undefined : path)) return undefined;
     if (to && path.startsWith(to + ".")) return reorder(loom, to, path, before);
-    const field = found.kind === "Command" ? COMMANDS : MODELS;
+    const field = OWN[found.kind];
     // A plain copy: the list may be a live store value, which structuredClone cannot read.
-    const list = found.kind === "Command" ? { commands: [...found.list] }
-      : { modelPreferences: Object.fromEntries(Object.entries(found.list).map(([key, w]) => [key, { ...w }])) };
+    const list = { [field]: Array.isArray(found.list) ? [...found.list] : Object.fromEntries(Object.entries(found.list).map(([key, w]) => [key, { ...w }])) };
     if (!copy) dropList(loom, path);
     if (!to) {
       loom.island = [...(loom.island ?? []), { position, ...list }];

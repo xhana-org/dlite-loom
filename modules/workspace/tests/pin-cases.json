@@ -1,0 +1,43 @@
+{
+  "homes": { "t1": "w1", "t2": "w1", "t9": "w9" },
+  "shown": [
+    { "why": "scope and role both have to hold", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a header all any on", "b footer workspace:w9 any on", "c sidebar_right workspace:w1 roles.worker on", "d sidebar_right all roles.lead on", "e composer session:t2 any on"],
+      "expect": ["a header all any on", "c sidebar_right workspace:w1 roles.worker on"] },
+    { "why": "a session with no role has none of a role's", "here": { "session": "t1", "workspace": "w1" },
+      "pins": ["a header all any on", "c footer all roles.worker on"],
+      "expect": ["a header all any on"] },
+    { "why": "a workspace as a whole has no session's own", "here": { "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a header session:t1 any on", "b header workspace:w1 roles.worker on"],
+      "expect": ["b header workspace:w1 roles.worker on"] },
+    { "why": "a view shows once, as said for the fewest", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a footer all any on", "a header workspace:w1 any on"],
+      "expect": ["a header workspace:w1 any on"] },
+    { "why": "off for a few is off, though on for all", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a footer all any on", "a footer workspace:w1 roles.worker off"],
+      "expect": [] },
+    { "why": "and stays on for the others", "here": { "session": "t2", "workspace": "w1", "role": "roles.lead" },
+      "pins": ["a footer all any on", "a footer workspace:w1 roles.worker off"],
+      "expect": ["a footer all any on"] },
+    { "why": "a side holds one, for the fewest; the column any number", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a header workspace:w1 any on", "b header workspace:w1 roles.worker on", "c sidebar_right all any on", "d sidebar_right all any on"],
+      "expect": ["b header workspace:w1 roles.worker on", "c sidebar_right all any on", "d sidebar_right all any on"] },
+    { "why": "one off holds no side", "here": { "session": "t1", "workspace": "w1", "role": "roles.worker" },
+      "pins": ["a header all any on", "b header workspace:w1 any off"],
+      "expect": ["a header all any on"] }
+  ],
+  "put": [
+    { "why": "said for more, what was said for some of them goes", "put": "a footer all any on",
+      "pins": ["b header all any on", "a header workspace:w1 any on", "a footer workspace:w9 roles.worker off", "a header session:t1 any on"],
+      "expect": ["b header all any on", "a footer all any on"] },
+    { "why": "said for fewer, it is an exception", "put": "a header workspace:w1 any on",
+      "pins": ["a footer all any on"],
+      "expect": ["a footer all any on", "a header workspace:w1 any on"] },
+    { "why": "a workspace has its own sessions", "put": "a footer workspace:w1 any on",
+      "pins": ["a header session:t9 any on", "a header session:t2 any on", "a header workspace:w9 any on"],
+      "expect": ["a header session:t9 any on", "a footer workspace:w1 any on", "a header workspace:w9 any on"] },
+    { "why": "a role has its own, in any scope", "put": "a footer all roles.worker off",
+      "pins": ["a header workspace:w1 roles.worker on", "a header workspace:w1 roles.lead on", "a header workspace:w1 any on"],
+      "expect": ["a footer all roles.worker off", "a header workspace:w1 roles.lead on", "a header workspace:w1 any on"] }
+  ]
+}

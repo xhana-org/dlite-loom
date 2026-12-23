@@ -5,6 +5,8 @@ import {
   FOLDER_EMPTY_SPECS,
   FOLDER_ITEM_SPECS,
   GRAPH_CANVAS_ITEM_SPECS,
+  LOOM_LIST_ITEM_SPECS,
+  LOOM_USE_ITEM_SPECS,
   PRESET_ITEM_SPECS,
   GRAPH_EDGE_ITEM_SPECS,
   GRAPH_NODE_ITEM_SPECS,
@@ -28,6 +30,10 @@ import {
   type GraphEdgeMenuItemId,
   type GraphNodeMenuContext,
   type GraphNodeMenuItemId,
+  type LoomListContext,
+  type LoomListItemId,
+  type LoomUseContext,
+  type LoomUseItemId,
   type PresetMenuContext,
   type PresetMenuItemId,
   type SidebarMenuContext,
@@ -36,7 +42,7 @@ import {
   type TabMenuItemId,
   type TerminalMenuContext,
   type PinMenuContext,
-  type PinReach,
+  type PinMenuItemId,
   type TerminalMenuItemId,
   type ViewMenuContext,
   type ViewMenuItemId,
@@ -95,10 +101,10 @@ const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "delete-tab", "copy-id"
 
 /** 미리보기 탭 우클릭·길게 누르기, 고정 패널의 상단바 ⋯. 조건부: pin-*(이미 그 자리거나 고정할 수 없으면 빠짐),
  * unpin(고정된 것만). */
-const VIEW_MENU: Blueprint<ViewMenuItemId> = ["pin-top", "pin-bottom", "pin-composer", "pin-right", "|", "unpin", "close-view"];
+const VIEW_MENU: Blueprint<ViewMenuItemId> = ["pin-header", "pin-footer", "pin-composer", "pin-sidebar_right", "|", "unpin", "close-view"];
 
 /** 고정 패널의 핀 버튼: 어디에서 보일지. */
-const PIN_MENU: Blueprint<PinReach> = ["all", "workspace", "session"];
+const PIN_MENU: Blueprint<PinMenuItemId> = ["all", "workspace", "session", "|", "any-role", "one-role"];
 
 /** 파일 브라우저 폴더 항목 우클릭. */
 const FOLDER_ITEM_MENU: Blueprint<FolderItemMenuItemId> = [
@@ -128,6 +134,11 @@ const FOLDER_EMPTY_MENU: Blueprint<FolderEmptyMenuItemId> = ["paste"];
 
 /** 스킬 베이크 그래프 툴바 ⋯ 버튼. 조건부: import-loom·export-loom(데스크톱에서만). */
 const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-loom", "export-loom", "|", "system-nodes"];
+
+/** 스킬 화면의 loom 이름 버튼: loom 목록 아래에 붙는다. */
+const LOOM_LIST_MENU: Blueprint<LoomListItemId> = ["rename-loom", "duplicate-loom"];
+/** 그 옆의 사용처 버튼. */
+const LOOM_USE_MENU: Blueprint<LoomUseItemId> = ["use-here", "use-default", "|", "make-default"];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(
@@ -219,3 +230,14 @@ export function buildFolderEmptyMenu(ctx: FolderEmptyMenuContext): ContextMenuEn
 export function buildPresetMenu(ctx: PresetMenuContext): ContextMenuEntry[] {
   return assemble(PRESET_MENU, PRESET_ITEM_SPECS, ctx);
 }
+
+export function buildLoomListMenu(ctx: LoomListContext): ContextMenuEntry[] {
+  const [first, ...rest] = assemble(LOOM_LIST_MENU, LOOM_LIST_ITEM_SPECS, ctx);
+  return [
+    ...ctx.looms.map(({ key, label, readable }): ContextMenuEntry =>
+      ({ id: "loom-" + key, label, checked: key === ctx.open, disabled: !readable, run: () => ctx.handlers.open(key) })),
+    { ...first!, separatorBefore: true }, ...rest,
+  ];
+}
+
+export const buildLoomUseMenu = (ctx: LoomUseContext): ContextMenuEntry[] => assemble(LOOM_USE_MENU, LOOM_USE_ITEM_SPECS, ctx);

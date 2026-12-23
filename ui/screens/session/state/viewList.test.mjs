@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { add, closeRoom, EMPTY, pinned, prune, remove, roomOf, setRoom, tabsOf, toPin, toTab } from "./viewList.ts";
+import { add, closeRoom, EMPTY, pinned, prune, remove, roomOf, setRoom, SIDES, placedIn, record, tabsOf, toPin, toTab, turnOff } from "./viewList.ts";
 
-const view = (id, place) => ({ id, place, view: { kind: "blank" }, back: [], forward: [], loads: 0, weight: 1 });
+const view = (id, place) => ({ id, place, view: { kind: "folder", path: id }, back: [], forward: [], loads: 0, weight: 1 });
 const S = { session: "s" }, T = { session: "t" };
 const W = { workspace: "w" }, scene = { workspace: "w", session: "s" };
+const home = (session) => ({ s: "w" })[session];
 const at = (side, scope = W) => ({ side, scope });
 const ids = (views, place, now = scene) => (typeof place === "string" ? pinned(views, place, now) : tabsOf(views, place.session)).map(v => v.id).join("");
 const open = (...entries) => entries.reduce((all, [id, place]) => add(all, view(id, place)), EMPTY);
@@ -27,46 +29,81 @@ test("tabs reorder among their own, without touching what shows", () => {
 });
 
 test("a tab pinned to the right leaves its session and stacks where it is dropped", () => {
-  let views = setRoom(open(["a", S], ["b", S], ["p", at("right")], ["q", at("right", "all")]), "s", { active: "a", visible: true });
-  views = toPin(views, "a", at("right"), scene, "q");
-  assert.equal(ids(views, "right"), "paq");
+  let views = setRoom(open(["a", S], ["b", S], ["p", at("sidebar_right")], ["q", at("sidebar_right", "all")]), "s", { active: "a", visible: true });
+  views = toPin(views, "a", at("sidebar_right"), scene, home, "q");
+  assert.equal(ids(views, "sidebar_right"), "paq");
   assert.deepEqual(roomOf(views, "s"), { active: "b", visible: true });
   // A new reach keeps its place in the column.
-  views = toPin(views, "p", at("right", S), scene);
-  assert.equal(ids(views, "right"), "paq");
-  assert.equal(ids(views, "right", { workspace: "w", session: "t" }), "aq");
+  views = toPin(views, "p", at("sidebar_right", S), scene, home);
+  assert.equal(ids(views, "sidebar_right"), "paq");
+  assert.equal(ids(views, "sidebar_right", { workspace: "w", session: "t" }), "aq");
   views = toTab(views, "a", "s");
   assert.equal(ids(views, S), "ba");
   assert.deepEqual(roomOf(views, "s"), { active: "a", visible: true });
 });
 
 test("the other sides show one view: pinned alike, the newcomer takes the place", () => {
-  const views = open(["a", S], ["t", at("top")], ["b", at("bottom")]);
-  const swapped = toPin(views, "t", at("bottom"), scene);
-  assert.equal(ids(swapped, "bottom") + ids(swapped, "top"), "tb");
-  const pushed = toPin(views, "a", at("top"), scene);
-  assert.equal(ids(pushed, "top") + ids(pushed, S), "at");
+  const views = open(["a", S], ["t", at("header")], ["b", at("footer")]);
+  const swapped = toPin(views, "t", at("footer"), scene, home);
+  assert.equal(ids(swapped, "footer") + ids(swapped, "header"), "tb");
+  const pushed = toPin(views, "a", at("header"), scene, home);
+  assert.equal(ids(pushed, "header") + ids(pushed, S), "at");
   assert.deepEqual(roomOf(pushed, "s"), { active: "t", visible: false });
-  assert.equal(toPin(views, "b", at("top", "all"), { workspace: "w", session: null }).list.length, 3);
+  assert.equal(toPin(views, "b", at("header", "all"), { workspace: "w", session: null }, home).list.length, 3);
 });
 
 test("a view pinned for less shows over one pinned for more, which the others keep", () => {
-  let views = open(["h", at("top", "all")], ["a", S], ["o", at("top", { workspace: "o" })]);
+  let views = open(["h", at("header", "all")], ["a", S], ["o", at("header", { workspace: "o" })]);
   const other = { workspace: "o", session: "t" }, third = { workspace: "x", session: "u" };
-  views = toPin(views, "a", at("top"), scene);
-  assert.equal(ids(views, "top") + ids(views, "top", other) + ids(views, "top", third), "aoh");
-  assert.equal(ids(remove(views, "a"), "top"), "h");
+  views = toPin(views, "a", at("header"), scene, home);
+  assert.equal(ids(views, "header") + ids(views, "header", other) + ids(views, "header", third), "aoh");
+  assert.equal(ids(remove(views, "a"), "header"), "h");
   // Pinned for all, it takes the place of the other one for all, and the scene goes on showing it.
-  const wide = toPin(views, "a", at("top", "all"), scene);
-  assert.equal(ids(wide, "top") + ids(wide, "top", other) + ids(wide, "top", third) + ids(wide, S), "aoah");
+  const wide = toPin(views, "a", at("header", "all"), scene, home);
+  assert.equal(ids(wide, "header") + ids(wide, "header", other) + ids(wide, "header", third) + ids(wide, S), "aoah");
   // One that would hide it goes too.
-  const over = toPin(open(["n", at("top", S)], ["b", at("bottom", "all")]), "b", at("top", "all"), scene);
-  assert.equal(ids(over, "top") + ids(over, "bottom"), "bn");
+  const over = toPin(open(["n", at("header", S)], ["b", at("footer", "all")]), "b", at("header", "all"), scene);
+  assert.equal(ids(over, "header") + ids(over, "footer"), "bn");
 });
 
 test("a closed session takes its tabs, and one that is gone the views pinned for it", () => {
-  const views = closeRoom(open(["a", S], ["x", T], ["p", at("right")], ["q", at("right", S)]), "s");
+  const views = closeRoom(open(["a", S], ["x", T], ["p", at("sidebar_right")], ["q", at("sidebar_right", S)]), "s");
   assert.equal(views.list.map(v => v.id).join(""), "xpq");
   assert.equal(prune(views, scope => "workspace" in scope).list.map(v => v.id).join(""), "xp");
   assert.equal(prune(views, () => true), views);
+});
+
+test("the places go by one set of names, in the screens, the host and what agents read", () => {
+  const read = (file) => readFileSync(new URL("../../../../" + file, import.meta.url), "utf8");
+  for (const side of SIDES) {
+    for (const file of ["core/contract/brief-and-refusals.toml", "modules/skill_bake/default.ko.loom"]) assert.ok(read(file).includes("`" + side + "`"), `${file}: ${side}`);
+    const variant = side.split("_").map((word) => word[0].toUpperCase() + word.slice(1)).join("");
+    assert.match(read("modules/workspace/src/pins.rs"), new RegExp(`^    ${variant},$`, "m"));
+  }
+});
+
+test("a pin for a role shows with its sessions alone, over one for any", () => {
+  const plugin = (id, place) => ({ ...view(id, place), view: { kind: "plugin", name: "next" } });
+  const worker = { ...scene, role: "roles.worker" };
+  const all = add(open(["b", at("header")]), plugin("n", { ...at("header"), role: "roles.worker" }));
+  assert.equal(ids(all, "header", worker), "n");
+  assert.equal(ids(all, "header", { ...scene, role: "roles.lead" }), "b");
+  assert.equal(ids(all, "header", scene), "b", "a session with no role");
+  assert.deepEqual([worker, scene].map((s) => placedIn(all, "next", s)), [true, false]);
+  // Pinned for the same role and place, the newcomer takes it; what is for any role stays under it.
+  const next = toPin(add(all, view("c", { session: S.session })), "c", { ...at("header"), role: "roles.worker" }, worker, home);
+  assert.equal(ids(next, "header", worker), "c");
+  assert.equal(ids(next, "header", scene), "b");
+});
+
+test("a plugin closed is off for whom it was, and pinned again the last word holds", () => {
+  const plugin = (id, place) => ({ ...view(id, place), view: { kind: "plugin", name: "next" } });
+  let views = add(add(EMPTY, plugin("all", at("footer", "all"))), plugin("own", at("header")));
+  assert.equal(ids(views, "header") + ids(views, "footer"), "own", "a view shows once");
+  views = remove(turnOff(views, "own", home), "own");
+  assert.equal(ids(views, "footer"), "", "off here, though on for all");
+  assert.equal(ids(views, "footer", { workspace: "x", session: "u" }), "all");
+  assert.deepEqual(record(views).map((p) => [p.side, p.on]), [["footer", true], ["header", false]]);
+  views = toPin(views, "all", at("header", "all"), scene, home);
+  assert.deepEqual([ids(views, "header"), views.rest.length], ["all", 0]);
 });

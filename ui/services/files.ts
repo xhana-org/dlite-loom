@@ -19,11 +19,17 @@ export type Positions = Record<string, Position>;
 export type Layout = { positions: Positions; baseline: Positions };
 export const loadLayout = (key:string) => call<[number,Layout | null]>("load_layout",{key});
 export const saveLayout = (key:string, layout:Layout | null, revision:number) => call<number>("save_layout",{key,layout,revision});
-/** Loom `key` as it stands (its last save, else the shipped loom), with the revision a save names. */
-export const loadPreset = (key:string) => call<[number,Loom]>("load_preset",{key});
-/** Stores the loom; answers its new revision and, when agents read this save (a bake with issues they do not),
- * the nodes that reach them untranslated. */
-export const savePreset = (key:string, preset:Loom, revision:number) => call<[number,string[]|null]>("save_preset",{key,preset,revision});
+/** Loom `key` as the editor goes on with it, with the revision a save names: its edits when some are not finished (then
+ * true), else as last finished. */
+export const loadPreset = (key:string) => call<[number,Loom,boolean]>("load_preset",{key});
+/** Keeps the loom's edits, which no agent reads yet; answers the new revision, the nodes that would reach agents
+ * untranslated (null: a bake with issues, which cannot be finished), and whether there are edits to finish. */
+export const savePreset = (key:string, preset:Loom, revision:number) => call<[number,string[]|null,boolean]>("save_preset",{key,preset,revision});
+/** Finishes the edits of loom `key`: agents read them from here on. With `as` they become a loom of their own instead. */
+export const finishPreset = (key:string, revision:number, as:{ key:string; name:string }|null) =>
+  call<number>("finish_preset",{key,revision,new:as});
+/** Keeps a new loom, finished as it is. */
+export const createPreset = (key:string, preset:Loom) => call<number>("create_preset",{key,preset});
 
 /** The pipeline the app ships with: the shipped loom in the language set in settings. */
 export const defaultPreset = () => call<Loom>("default_preset");
