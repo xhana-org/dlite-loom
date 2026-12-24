@@ -56,6 +56,7 @@ export const shellStage = style({
 });
 
 export const splash = style({
+  flex: 1,
   height: "100%",
   display: "grid",
   placeItems: "center",

@@ -98,7 +98,7 @@ export function App() {
         <Match when={entered()}>
           <Loading fallback={<Splash />}>
             <div class={css.shellStage}>
-              <MainShell/>
+              <MainShell splash={<Splash />} />
             </div>
           </Loading>
         </Match>

@@ -18,7 +18,13 @@ export type Placement = { key: string; id: string; host?: string; parentKey?: st
 /** The kind's icon, its top left corner at (x, y). */
 function KindIcon(props: { kind: Kind; x: number; y: number; size: number }) {
   const Icon = dynamic(() => NODE_KINDS[props.kind].icon);
-  return <Icon class={css.icon} x={props.x} y={props.y} size={props.size} aria-hidden="true" />;
+  // Entry fans out downwards from the top of the graph.
+  const turn = () => props.kind === "Entry"
+    ? `rotate(180 ${props.x + props.size / 2} ${props.y + props.size / 2})`
+    : undefined;
+  return <g transform={turn()}>
+    <Icon class={css.icon} x={props.x} y={props.y} size={props.size} aria-hidden="true" />
+  </g>;
 }
 
 /** A count in a pill whose right edge is `right`, centred on `y`. */

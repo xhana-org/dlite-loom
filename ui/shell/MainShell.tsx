@@ -1,10 +1,10 @@
-import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, lazy, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Git } from "../screens/git/Git";
 import { openRemote } from "../screens/remoteAccess/openRemote";
 import { PairingRequestDialog } from "../screens/remoteAccess/PairingRequestDialog";
 import { openSettings } from "../screens/settings/openSettings";
 import { RelayTargetPicker } from "../screens/settings/RelayTargetPicker";
-import { SkillBake } from "../screens/skillBake/SkillBake";
 import { fileSession, startFileSession } from "../screens/skillBake/state/fileSession";
 import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
@@ -52,13 +52,15 @@ import { setTerminalRunner, type TerminalRun } from "../shared/state/terminalRun
 import { ensureRegistry, registry } from "../shared/state/agentRegistry";
 import { BUILTIN, setBuiltinRunner } from "../shared/state/builtinRole";
 
+const SkillBake = lazy(() => import("../screens/skillBake/SkillBake"), { export: "SkillBake" });
+
 /** Shown when workspaces.json cannot be read; nothing is saved then (the host owns the real starter). */
 const PREVIEW_LAYOUT: Layout = {
   workspaces: [{ id: "w1", name: "", folder: null, collapsed: false, tabs: [{ id: "t1", kind: "agent" }], active: "t1" }],
   active: "w1",
 };
 
-export function MainShell() {
+export function MainShell(props: { splash: JSX.Element }) {
   const [screen, setScreen] = createSignal<Screen>("session");
   const compact = window.matchMedia(responsive.compact);
   const [mobile, setMobile] = createSignal(compact.matches);
@@ -420,7 +422,7 @@ export function MainShell() {
           <Firewall label="Git"><Git active={screen() === "git"} folder={picked()?.workspace.folder ?? null} /></Firewall>
         </div>
         <Show when={editing()}>
-          <SkillBake />
+          <Firewall label="스킬" loading={props.splash}><SkillBake /></Firewall>
         </Show>
       </div>
     </div>
