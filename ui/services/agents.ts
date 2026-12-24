@@ -151,7 +151,7 @@ export const sendPrompt = (tab:string, prompt:Prompt) => call<void>("agent_promp
 export const cancelTurn = (tab:string) => call<void>("agent_cancel",{tab});
 /** Answers a permission request with a choice's id, or declines it (null). */
 export const answerPermission = (tab:string, request:number, choice:string|null) => call<void>("agent_permission",{tab,request,choice});
-/** Answers the agent's questionnaire, one answer per step, or declines it (null). */
+/** Answers the agent's questionnaire, one answer per step, or cancels it without messaging the agent (null). */
 export const answerQuestions = (tab:string, question:string, answers:string[]|null) => call<void>("agent_answer",{tab,question,answers});
 export const setOption = (tab:string, id:string, value:OptionValue) => call<void>("agent_set_config",{tab,id,value});
 export const readAgent = (tab:string, cursor:ChatCursor) => call<Reading|null>("agent_chat",{tab,cursor});

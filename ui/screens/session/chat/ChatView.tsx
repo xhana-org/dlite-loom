@@ -26,7 +26,6 @@ import {
 } from "./copySelection";
 import { ActivityGroup, Message, type AnsweredStamp, type CopyItemState, type TurnCopyActions } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
-import { QuestionSheet } from "./QuestionSheet";
 import { groupEntries, type DisplayItem, type ToolFoldPrefs } from "./toolFormat";
 import { SessionHeading } from "../SessionHeading";
 import * as css from "./ChatView.css";
@@ -608,7 +607,6 @@ export function ChatView() {
       </div>
     </Show>
     <PermissionDialog />
-    <QuestionSheet />
     <Composer />
   </div>;
 }

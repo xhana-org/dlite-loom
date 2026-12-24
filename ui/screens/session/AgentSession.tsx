@@ -3,6 +3,7 @@ import { watchDropZone, type Point } from "../../services/external";
 import { Firewall } from "../../shared/components/Firewall";
 import { postNotice } from "../../shared/interactions/notices";
 import { ChatView } from "./chat/ChatView";
+import { QuestionSheet } from "./chat/QuestionSheet";
 import { sessionNotices } from "./notices";
 import { AgentContext } from "./state/agentContext";
 import { useAgentChat } from "./state/useAgentChat";
@@ -59,6 +60,7 @@ export function AgentSession(props: {
         <Show when={dropping()}><div class={css.dropHint} aria-hidden="true">놓으면 다음 메시지에 첨부합니다</div></Show>
         <Firewall label="대화"><ChatView /></Firewall>
       </div>
+      <QuestionSheet />
     </section>
   </AgentContext>;
 }

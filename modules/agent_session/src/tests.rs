@@ -1555,13 +1555,16 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     // An answer given twice goes once.
     assert_eq!(s.answer_questions("w1", "q1", Some(vec!["main".into(), "no".into()])), Err("NO_QUESTION"));
 
-    // What still waits is kept with the session, and a declined one says so.
+    // What still waits is kept with the session; cancelling drops it without messaging the agent.
     s.close_all();
     let s = sessions(&script, &data);
     assert!(s.restore("w1"));
-    until("restored", || s.status("w1").is_some_and(|st| st.questions.iter().map(|q| q.id.as_str()).eq(["q2"]))).await;
+    until("restored", || s.status("w1").is_some_and(|st| st.state == State::Idle && st.questions.iter().map(|q| q.id.as_str()).eq(["q2"]))).await;
+    let logged_before = script.log().len();
     s.answer_questions("w1", "q2", None).unwrap();
-    until("declined", || script.log().iter().any(|l| l.ends_with("[xhana answer] Question: q2\ndeclined"))).await;
+    until("dismissed", || s.status("w1").is_some_and(|st| st.questions.is_empty())).await;
+    assert_eq!(script.log().len(), logged_before, "cancelling a questionnaire sends no prompt to the agent");
+    assert!(!script.log().iter().any(|l| l.contains("Question: q2") || l.contains("declined")));
     // Ids go on from where they were.
     assert_eq!(s.ask_user("w1", vec![step("Next?")]), Ok("q3".to_owned()));
 }

@@ -841,7 +841,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             core.agents.answer(&a.tab, a.request, a.choice.as_deref());
             ok(())
         }
-        // The user's answers to a questionnaire the tab's agent put to them, or null to decline it.
+        // The user's answers to a questionnaire the tab's agent put to them, or null to cancel it without messaging the agent.
         "agent_answer" => {
             let a: QuestionAnswer = args(a)?;
             done(core.agents.answer_questions(&a.tab, &a.question, a.answers))

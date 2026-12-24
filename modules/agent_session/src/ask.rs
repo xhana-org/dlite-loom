@@ -2,8 +2,9 @@
 //! `--question` offers its options, the first recommended, and says why (`--why`); the user may always
 //! write their own. A `--model` names a role alone, and the user picks the model a seat of it opens on:
 //! the role's model node says which are pointed out, never the agent. It is kept
-//! with the session until the user answers or declines it; the answer goes back as a letter that
-//! starts the agent's next turn. The agent never waits on it.
+//! with the session until the user answers or cancels it; an answer goes back as a letter that
+//! starts the agent's next turn, while cancelling simply dismisses it without messaging the agent.
+//! The agent never waits on it.
 
 use crate::entry::Origin;
 use crate::talk::Refusal;
@@ -120,10 +121,8 @@ fn read(asked: Vec<AskStep>, models: impl Fn(&str) -> Result<Vec<String>, Refusa
     }).collect()
 }
 
-/// The answer's letter body: a line per step, `1. <question> → <answer>`, `1. model for <role> → <model key>`; `declined` when the
-/// user closed it unanswered.
-pub(crate) fn letter(questionnaire: &Questionnaire, answers: Option<&[String]>) -> String {
-    let Some(answers) = answers else { return "declined".to_owned() };
+/// The answer's letter body: a line per step, `1. <question> → <answer>`, `1. model for <role> → <model key>`.
+pub(crate) fn letter(questionnaire: &Questionnaire, answers: &[String]) -> String {
     questionnaire.steps.iter().zip(answers).enumerate()
         .map(|(n, (step, answer))| format!("{}. {} → {}", n + 1, step.asks(), answer.trim()))
         .collect::<Vec<_>>()
@@ -165,20 +164,31 @@ where
     }
 
     /// The user answers the questionnaire `question` in `tab`, one answer per step in order, or
-    /// declines it (`None`). The answer goes to the agent as the user's own prompt, after what
-    /// waits in its queue. `NO_QUESTION` when there is no such questionnaire, `ARGS` when the
-    /// answers do not match its steps.
+    /// cancels it (`None`). An answer goes to the agent as the user's own prompt, after what
+    /// waits in its queue; cancelling drops the questionnaire without messaging the agent.
+    /// `NO_QUESTION` when there is no such questionnaire, `ARGS` when the answers do not match its steps.
     pub fn answer_questions(&self, tab: &str, question: &str, answers: Option<Vec<String>>) -> Result<(), &'static str> {
+        let Some(answers) = answers else {
+            let shared = self.get(tab).ok_or("NO_SESSION")?;
+            {
+                let mut inner = shared.lock();
+                let at = inner.meta.questions.iter().position(|q| q.id == question).ok_or("NO_QUESTION")?;
+                inner.meta.questions.remove(at);
+                inner.save_meta();
+            }
+            shared.changed();
+            return Ok(());
+        };
         let text = {
             let shared = self.get(tab).ok_or("NO_SESSION")?;
             let inner = shared.lock();
             let questionnaire = inner.meta.questions.iter().find(|q| q.id == question).ok_or("NO_QUESTION")?;
-            if let Some(answers) = &answers
-                && (answers.len() != questionnaire.steps.len() || !answers.iter().all(|a| !a.trim().is_empty() && a.chars().count() <= ANSWER))
+            if answers.len() != questionnaire.steps.len()
+                || !answers.iter().all(|a| !a.trim().is_empty() && a.chars().count() <= ANSWER)
             {
                 return Err("ARGS");
             }
-            letter(questionnaire, answers.as_deref())
+            letter(questionnaire, &answers)
         };
         // A seat whose agent ended is brought back to hear it.
         if !self.awake(tab) {

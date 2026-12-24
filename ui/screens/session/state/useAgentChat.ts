@@ -277,7 +277,7 @@ export function useAgentChat(options: AgentChatOptions) {
   const awaiting = createMemo(() => options.active() && can("manage") ? asks()[0] ?? null : null,
     { name: "useAgentChat.awaiting" });
 
-  /** Sends the user's answers to a questionnaire (null declines it); false when it did not go. */
+  /** Sends the user's answers to a questionnaire (null cancels it without messaging the agent); false when it did not go. */
   async function answerQuestion(ask: Ask & { question: Questionnaire }, answers: string[] | null): Promise<boolean> {
     try {
       await answerQuestions(ask.tab, ask.question.id, answers);
