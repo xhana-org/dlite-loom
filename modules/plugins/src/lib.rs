@@ -1,10 +1,12 @@
 //! HTML views, package-local JSONC snapshots and the collector scripts that write them.
 mod bundled;
 mod collector;
+mod folders;
 mod package;
 mod subscription;
 pub use bundled::install;
 pub use collector::{Collectors, Held, Host, Run, State};
+pub use folders::{removed, watch_folders};
 pub use package::{Approval, review};
 pub use subscription::{Followed, Source, Watches};
 use loom_contract::is_node_id;

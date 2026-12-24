@@ -2,10 +2,10 @@
 //! its own settings. Nothing here decides how an entry is written; `render` does.
 use crate::communication::{message_format, message_language};
 use crate::graph::Link;
-use crate::model::{Kind, Loom, MODELS, Node, Of, own_kind};
+use crate::model::{Kind, Preset, MODELS, Node, Of, own_kind};
 use crate::output::Output;
 use crate::phrases::{fill, phrases};
-use crate::system::is_system;
+use crate::extension_builder::is_system;
 use crate::{graph_rules, wiring};
 
 /// Every entry names a node by its path.
@@ -53,7 +53,7 @@ pub(crate) struct Slots {
 /// The documents `n` reads as its own, each once and in order: what is stacked on it, then what its
 /// edges attach; a list, the documents it names, and a role those of its own lists in their
 /// place; a role, the plugins placed for it and the model preferences of each role it can open.
-pub(crate) fn attached<'a>(p: &'a Loom, n: &Node<'a>) -> Vec<Node<'a>> {
+pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
     let rules = graph_rules();
     let mut paths: Vec<String> = Vec::new();
     for item in n.stack() {
@@ -102,7 +102,7 @@ fn summary(doc: &Node) -> String {
     }
 }
 
-pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
+pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
     let rules = graph_rules();
     let mut slots = Slots::default();
     for (i, e) in p.edges.iter().enumerate() {
@@ -169,7 +169,7 @@ pub(crate) fn collect(p: &Loom, node: &Node, out: &mut Output) -> Slots {
     slots
 }
 
-fn talk(p: &Loom, node: &Node, peer: &Node, outgoing: bool) -> Entry {
+fn talk(p: &Preset, node: &Node, peer: &Node, outgoing: bool) -> Entry {
     // A peer this node sends work to is described.
     let description = if outgoing { peer.description().baked().trim() } else { "" };
     Entry::Peer {

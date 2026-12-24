@@ -3,7 +3,7 @@
 // the public half goes to the desktop, once, when pairing; each connection is then signed in by
 // signing the challenge it opens with. Kept per desktop under `name`.
 
-const DB = "loom";
+const DB = "preset";
 const STORE = "device-keys";
 const ALGORITHM = { name:"ECDSA", namedCurve:"P-256" } as const;
 

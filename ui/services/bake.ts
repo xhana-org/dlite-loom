@@ -55,9 +55,9 @@ export type Edge = {
   /** Role to role only: turnarounds two worker seats of these roles get before a user writes again (5 when unset). */
   roundTrips?: number;
 };
-/** The loom, exactly as the `.loom` file writes it and the host passes it. */
-export type Loom = {
-  /** What the user calls it; no other loom has it. */
+/** The preset, exactly as the `.toml` file writes it and the host passes it. */
+export type Preset = {
+  /** What the user calls it; no other preset has it. */
   name?: string;
   entry: Entry;
   roles: Record<string, Role>;
@@ -96,14 +96,14 @@ export type BlockTemplates = {
 };
 export const templates = () => call<BlockTemplates>("templates");
 export const graphRules = () => call<GraphRules>("graph_rules");
-/** The system loom built into the app: shown, never edited. */
-export const systemLoom = () => call<Loom>("system_loom");
+/** The system preset built into the app: shown, never edited. */
+export const extensionBuilder = () => call<Preset>("extension_builder");
 /** A plugin on the host with a guide for agents, which a role uses by its name. `review`: the guide waits for the
  * user's approval. `broken`: it cannot be read. `reports`: each session's agent writes the values its view shows. */
-export type LoomPlugin = { name: string; description: Words; state: "ready" | "review" | "broken"; reports: boolean };
-export const loomPlugins = () => call<LoomPlugin[]>("loom_plugins");
-/** Node `path` of unsaved loom `key` as seats would read it once saved. */
-export const bake = (key: string, loom: Loom, path: string, workspace?: string) => call<Result>("bake", { key, loom, path, workspace });
+export type PresetPlugin = { name: string; description: Words; state: "ready" | "review" | "broken"; reports: boolean };
+export const presetPlugins = () => call<PresetPlugin[]>("preset_plugins");
+/** Node `path` of unsaved preset `key` as seats would read it once saved. */
+export const bake = (key: string, preset: Preset, path: string, workspace?: string) => call<Result>("bake", { key, preset, path, workspace });
 
 /** A model a role prefers: its key, and the note as it bakes. */
 export type RoleModel = { key: string; when?: string };

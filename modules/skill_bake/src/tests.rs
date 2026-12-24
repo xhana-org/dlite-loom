@@ -8,8 +8,8 @@ fn slot(slot: AutoSlot) -> &'static seed::SlotWords {
     seed::slot_words(slot).unwrap()
 }
 
-/// A loom written with plain words: every user-written string field becomes `{text}`.
-fn loom(mut v: Value) -> Loom {
+/// A preset written with plain words: every user-written string field becomes `{text}`.
+fn preset(mut v: Value) -> Preset {
     fn wrap(v: &mut Value) {
         for key in ["description", "title", "body"] {
             if let Some(text) = v.get(key).and_then(Value::as_str).map(str::to_owned) {
@@ -36,38 +36,38 @@ fn texts(out: &Output, slot: &str) -> String {
     out.slots[slot].iter().map(|i| i.text.clone()).collect::<Vec<_>>().join("\n")
 }
 
-/// Looms kept in memory: `saved()` is every key's last save, `shipped()` the shipped loom.
-fn memory_looms(
-    saved: impl Fn() -> Option<Loom> + Send + Sync + 'static,
-    shipped: impl Fn() -> Option<Loom> + Send + Sync + 'static,
+/// Presets kept in memory: `saved()` is every key's last save, `shipped()` the shipped preset.
+fn memory_presets(
+    saved: impl Fn() -> Option<Preset> + Send + Sync + 'static,
+    shipped: impl Fn() -> Option<Preset> + Send + Sync + 'static,
     changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
-) -> ServedLooms {
-    plugin_looms(saved, shipped, changed, Vec::new, |_| Vec::new())
+) -> ServedPresets {
+    plugin_presets(saved, shipped, changed, Vec::new, |_| Vec::new())
 }
 
 /// The same, on a computer with these plugins, `placed` where a tab is.
-fn plugin_looms(
-    saved: impl Fn() -> Option<Loom> + Send + Sync + 'static,
-    shipped: impl Fn() -> Option<Loom> + Send + Sync + 'static,
+fn plugin_presets(
+    saved: impl Fn() -> Option<Preset> + Send + Sync + 'static,
+    shipped: impl Fn() -> Option<Preset> + Send + Sync + 'static,
     changed: impl Fn(&str, &[String]) + Send + Sync + 'static,
     plugins: impl Fn() -> Vec<Offer> + Send + Sync + 'static,
     placed: impl Fn(&str) -> Vec<String> + Send + Sync + 'static,
-) -> ServedLooms {
-    ServedLooms::new(LoomFiles { placed: Box::new(move |tab, _| placed(tab)), ..memory_files(saved, shipped, plugins) }, changed)
+) -> ServedPresets {
+    ServedPresets::new(PresetFiles { placed: Box::new(move |tab, _| placed(tab)), ..memory_files(saved, shipped, plugins) }, changed)
 }
 
 fn memory_files(
-    saved: impl Fn() -> Option<Loom> + Send + Sync + 'static,
-    shipped: impl Fn() -> Option<Loom> + Send + Sync + 'static,
+    saved: impl Fn() -> Option<Preset> + Send + Sync + 'static,
+    shipped: impl Fn() -> Option<Preset> + Send + Sync + 'static,
     plugins: impl Fn() -> Vec<Offer> + Send + Sync + 'static,
-) -> LoomFiles {
+) -> PresetFiles {
     let matched: Arc<Mutex<Option<crate::Matched>>> = Arc::default();
     let kept = matched.clone();
     let joined: Arc<Mutex<Option<crate::Joined>>> = Arc::default();
     let draft: Arc<Mutex<Option<crate::Draft>>> = Arc::default();
-    LoomFiles {
+    PresetFiles {
         read: Box::new(move |_: &str| Ok(saved())),
-        write: Box::new(|_: &str, _: &Loom| Ok(())),
+        write: Box::new(|_: &str, _: &Preset| Ok(())),
         decode: Box::new(move |_: &str| shipped().ok_or("DECODE")),
         read_matched: Box::new(move |_: &str| Ok(matched.lock().unwrap().clone())),
         write_matched: Box::new(move |_: &str, m: &crate::Matched| { *kept.lock().unwrap() = Some(m.clone()); Ok(()) }),
@@ -83,15 +83,15 @@ fn memory_files(
     }
 }
 
-/// Saves `p` as the edits of loom "p" and finishes them, as the user does.
-fn put(looms: &ServedLooms, revision: u64, p: &Loom) -> (u64, Vec<String>) {
-    let (revision, untranslated, edited) = looms.save("p", revision, p).unwrap();
-    (if edited { looms.finish("p", revision, None).unwrap() } else { revision }, untranslated.unwrap())
+/// Saves `p` as the edits of preset "p" and finishes them, as the user does.
+fn put(presets: &ServedPresets, revision: u64, p: &Preset) -> (u64, Vec<String>) {
+    let (revision, untranslated, edited) = presets.save("p", revision, p).unwrap();
+    (if edited { presets.finish("p", revision, None).unwrap() } else { revision }, untranslated.unwrap())
 }
 
 #[test]
 fn bakes_markdown_from_blocks() {
-    let p = loom(json!({
+    let p = preset(json!({
         "entry": {"blocks": [
             {"title": "Rules", "body": "- 단독 세션이면 하위 스킬을 읽지 않는다."},
             {"slot": "roles", "description": ""},
@@ -126,7 +126,7 @@ fn bakes_markdown_from_blocks() {
 #[test]
 fn graph_rules_answer_the_shared_cases() {
     let cases: Value = serde_json::from_str(include_str!("../tests/graph-cases.json")).unwrap();
-    let p: Loom = serde_json::from_value(cases["loom"].clone()).unwrap();
+    let p: Preset = serde_json::from_value(cases["preset"].clone()).unwrap();
     p.validate().unwrap();
     let rules = graph_rules();
     for c in cases["dock"].as_array().unwrap() {
@@ -145,12 +145,12 @@ fn graph_rules_answer_the_shared_cases() {
 }
 
 #[test]
-fn saved_looms_follow_the_same_rules_and_name_where_they_break() {
+fn saved_presets_follow_the_same_rules_and_name_where_they_break() {
     let cases: Value = serde_json::from_str(include_str!("../tests/graph-cases.json")).unwrap();
     let broken = |change: &dyn Fn(&mut Value)| {
-        let mut v = cases["loom"].clone();
+        let mut v = cases["preset"].clone();
         change(&mut v);
-        serde_json::from_value::<Loom>(v).map_err(|_| ("SERDE", String::new())).and_then(|l| l.validate().map_err(|e| (e.code, e.at)))
+        serde_json::from_value::<Preset>(v).map_err(|_| ("SERDE", String::new())).and_then(|l| l.validate().map_err(|e| (e.code, e.at)))
     };
     let err = |code: &'static str, at: &str| Err((code, at.to_owned()));
     assert_eq!(broken(&|v| v["edges"].as_array_mut().unwrap().push(json!({"from": "roles.worker", "to": "roles.lead"}))), err("REFERENCE", "roles.worker → roles.lead"), "one edge a role pair");
@@ -166,7 +166,7 @@ fn saved_looms_follow_the_same_rules_and_name_where_they_break() {
     assert_eq!(broken(&|v| v["roles"]["worker"]["modelPreferences"]["codex/My Model"] = json!({"text": ""})), Ok(()), "a model goes by whatever ID its agent takes");
     assert_eq!(broken(&|v| v["island"][0]["modelPreferences"] = json!({})), err("FORMAT", "island 1"), "a loose node is one list");
     assert_eq!(broken(&|v| v["roles"]["Lead"] = json!({})), err("ID", "roles.Lead"));
-    assert!(broken(&|v| v["serial"] = json!(0)).is_err(), "no field the loom does not have");
+    assert!(broken(&|v| v["serial"] = json!(0)).is_err(), "no field the preset does not have");
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn default_templates_produce_valid_blocks() {
 
 #[test]
 fn every_kind_with_a_section_is_read_by_its_path() {
-    let p = loom(json!({
+    let p = preset(json!({
         "roles": {"r": {"stack": ["commands", "modelPreferences"], "commands": [], "modelPreferences": {}}},
         "skills": {"s": {}}, "commands": {"c": {}}, "docs": {"d": {}}
     }));
@@ -199,7 +199,7 @@ fn every_kind_with_a_section_is_read_by_its_path() {
 
 #[test]
 fn a_block_title_is_words_like_its_body() {
-    let role = |block: Value| serde_json::from_value::<Loom>(json!({"entry": {}, "roles": {"n": {"blocks": [block]}}}));
+    let role = |block: Value| serde_json::from_value::<Preset>(json!({"entry": {}, "roles": {"n": {"blocks": [block]}}}));
     assert!(role(json!({"title": {"text": "검토 기준", "en": "Review"}, "body": {"text": "짧게"}})).unwrap().validate().is_ok());
     assert!(role(json!({"body": {"text": "제목 없는 본문"}})).unwrap().validate().is_ok());
     assert_eq!(
@@ -213,7 +213,7 @@ fn a_block_title_is_words_like_its_body() {
 
 #[test]
 fn communication_carries_the_senders_own_language_and_format() {
-    let p = loom(json!({
+    let p = preset(json!({
         "entry": {"settings": {"messageDirectory": "messages"}},
         "roles": {
             "lead": {"settings": {"messageLang": "Korean"}},
@@ -239,7 +239,7 @@ fn communication_carries_the_senders_own_language_and_format() {
 
 #[test]
 fn a_docs_node_is_one_document_linked_wherever_it_is_stacked() {
-    let p = loom(json!({
+    let p = preset(json!({
         "roles": {"r": {"stack": ["skills.s", "docs.arch"]}},
         "skills": {"s": {"stack": ["docs.arch"]}},
         "docs": {"arch": {"description": "구조를 바꿀 때 읽는다", "blocks": [{"body": "모듈은 core만 본다"}]}},
@@ -262,7 +262,7 @@ fn offer(name: &str, description: &str, body: &str) -> Offer {
 
 #[test]
 fn a_plugin_bakes_from_its_folders_guide_and_goes_without_an_approved_one() {
-    let p = loom(json!({
+    let p = preset(json!({
         "roles": {"r": {}, "own": {"blocks": [{"body": "일"}]}},
         "edges": [{"from": "entry", "to": "roles.r"}]
     }));
@@ -275,9 +275,9 @@ fn a_plugin_bakes_from_its_folders_guide_and_goes_without_an_approved_one() {
     assert!(bake(&read, "plugins.next").text.starts_with("# plugins.next\n\n값을 쓴다"));
     assert!(!read.nodes().any(|n| n.path == "plugins.off"), "one not placed is no one's to read");
     assert!(bake(&read, "roles.own").text.contains("xhana read plugins.next"), "a role with blocks of its own gets the one that lists them");
-    // The loom keeps none of a plugin's words.
+    // The preset keeps none of a plugin's words.
     assert!(!serde_json::to_string(&read).unwrap().contains("값을 쓴다"));
-    assert!(serde_json::from_value::<Loom>(json!({"entry": {}, "plugins": {"x": {}}})).is_err());
+    assert!(serde_json::from_value::<Preset>(json!({"entry": {}, "plugins": {"x": {}}})).is_err());
     // A guide holds words and says what the plugin is; it joins nothing.
     let guide = |v: Value| serde_json::from_value::<Guide>(v).is_ok_and(|g| g.open().is_ok());
     assert!(guide(json!({"description": {"text": "a"}})));
@@ -288,53 +288,53 @@ fn a_plugin_bakes_from_its_folders_guide_and_goes_without_an_approved_one() {
 
 #[test]
 fn approving_a_plugin_serves_it_to_seats_and_names_what_changed() {
-    use loom_contract::SeatLoom;
+    use loom_contract::SeatPresets;
     let approved = Arc::new(Mutex::new(false));
     let heard: Arc<Mutex<Vec<String>>> = Arc::default();
     let (now, hear) = (approved.clone(), heard.clone());
-    let data = || loom(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
-    let looms = plugin_looms(move || Some(data()), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
+    let data = || preset(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let presets = plugin_presets(move || Some(data()), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
         move || vec![Offer { approved: *now.lock().unwrap(), ..offer("next", "제안", "쓴다") }], |_| vec!["next".into()]);
-    assert_eq!(looms.read("p", "roles.r", "tab", "plugins.next"), Err("UNKNOWN_ID"), "the seat opens without it");
-    assert_eq!(serde_json::to_value(looms.plugins()).unwrap(), json!([{"name": "next", "description": {"text": "제안"}, "state": "review", "reports": false}]));
+    assert_eq!(presets.read("p", "roles.r", "tab", "plugins.next"), Err("UNKNOWN_ID"), "the seat opens without it");
+    assert_eq!(serde_json::to_value(presets.plugins()).unwrap(), json!([{"name": "next", "description": {"text": "제안"}, "state": "review", "reports": false}]));
     *approved.lock().unwrap() = true;
-    looms.refresh();
-    assert!(looms.read("p", "roles.r", "tab", "plugins.next").unwrap().contains("쓴다"));
+    presets.refresh();
+    assert!(presets.read("p", "roles.r", "tab", "plugins.next").unwrap().contains("쓴다"));
     assert_eq!(*heard.lock().unwrap(), ["plugins.next", "roles.r"]);
 }
 
 #[test]
 fn seats_of_one_role_read_the_plugins_placed_where_each_is() {
-    use loom_contract::SeatLoom;
-    let version = |body: &str| loom(json!({"roles": {"r": {"description": body}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    use loom_contract::SeatPresets;
+    let version = |body: &str| preset(json!({"roles": {"r": {"description": body}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     let heard: Arc<Mutex<Vec<String>>> = Arc::default();
     let hear = heard.clone();
-    let looms = plugin_looms(move || Some(version("하나")), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
+    let presets = plugin_presets(move || Some(version("하나")), || None, move |_, ids| hear.lock().unwrap().extend_from_slice(ids),
         || vec![offer("a", "가", "글"), offer("b", "나", "글")], |tab| if tab == "here" { vec!["b".into(), "a".into()] } else { Vec::new() });
-    let role = |tab: &str| looms.read("p", "roles.r", tab, "roles.r").unwrap();
+    let role = |tab: &str| presets.read("p", "roles.r", tab, "roles.r").unwrap();
     assert!(role("here").contains("plugins.a") && role("here").contains("plugins.b") && !role("there").contains("plugins."));
-    assert_eq!(looms.read("p", "roles.r", "there", "plugins.a"), Err("UNKNOWN_ID"));
+    assert_eq!(presets.read("p", "roles.r", "there", "plugins.a"), Err("UNKNOWN_ID"));
     // A plugin placed or taken away is told by the role's document; one agents do not read by none.
     let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
-    assert_eq!(looms.rebaked("p", "roles.r", vec![], names(&["a"])), ["roles.r"]);
-    assert_eq!(looms.rebaked("p", "roles.r", names(&["a", "b"]), names(&["b"])), ["roles.r"]);
-    assert!(looms.rebaked("p", "roles.r", vec![], names(&["cpu"])).is_empty());
-    assert!(looms.rebaked("p", "roles.system_b", vec![], names(&["a"])).is_empty(), "what a system role reads is the app's");
+    assert_eq!(presets.rebaked("p", "roles.r", vec![], names(&["a"])), ["roles.r"]);
+    assert_eq!(presets.rebaked("p", "roles.r", names(&["a", "b"]), names(&["b"])), ["roles.r"]);
+    assert!(presets.rebaked("p", "roles.r", vec![], names(&["cpu"])).is_empty());
+    assert!(presets.rebaked("p", "roles.system_b", vec![], names(&["a"])).is_empty(), "what a system role reads is the app's");
     // A new version reaches both.
-    looms.serve("p", &loom(json!({"roles": {"r": {"blocks": [{"body": "둘"}]}}, "edges": [{"from": "entry", "to": "roles.r"}]}))).unwrap();
+    presets.serve("p", &preset(json!({"roles": {"r": {"blocks": [{"body": "둘"}]}}, "edges": [{"from": "entry", "to": "roles.r"}]}))).unwrap();
     assert!(role("here").contains("둘") && role("here").contains("plugins.a") && role("there").contains("둘"));
     assert_eq!(*heard.lock().unwrap(), ["roles.r"]);
 }
 
 #[test]
 fn a_seat_reads_the_form_of_its_values_and_its_own_file() {
-    use loom_contract::SeatLoom;
-    let data = || loom(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
-    let looms = plugin_looms(move || Some(data()), || None, |_, _| {}, || vec![
+    use loom_contract::SeatPresets;
+    let data = || preset(json!({"roles": {"r": {}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let presets = plugin_presets(move || Some(data()), || None, |_, _| {}, || vec![
         Offer { values: Some(Values::Seat("{ \"next\": [] /* one line each */ }\n".into())), ..offer("next", "제안", "쓴다") },
         Offer { values: Some(Values::Program("C:/plugins/cpu/data.jsonc".into())), ..offer("cpu", "상태", "본다") },
     ], |_| vec!["next".into(), "cpu".into()]);
-    let read = |tab: &str, id: &str| looms.read("p", "roles.r", tab, id).unwrap();
+    let read = |tab: &str, id: &str| presets.read("p", "roles.r", tab, id).unwrap();
     let tabs = ["skill-bake-test-a", "skill-bake-test-b"];
     for tab in tabs {
         let (folder, text) = (loom_storage_io::seat_values(tab), read(tab, "plugins.next"));
@@ -354,8 +354,8 @@ fn a_seat_reads_the_form_of_its_values_and_its_own_file() {
 
 #[test]
 fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
-    use loom_contract::SeatLoom;
-    let project = |also: &str, guide: &str| loom(json!({
+    use loom_contract::SeatPresets;
+    let project = |also: &str, guide: &str| preset(json!({
         "roles": {"lead": {"description": "이끈다", "stack": ["skills.s"]}, "worker": {"stack": ["skills.t"]}},
         "skills": {
             "guide": {"position": [0, 0], "description": {"text": "안내", "en": guide}, "blocks": [{"body": {"text": "안내", "en": guide}}]},
@@ -368,32 +368,32 @@ fn a_seat_reads_only_what_its_role_is_attached_to_from_the_save_that_passed() {
     type Heard = Vec<(String, Vec<String>)>;
     let heard: Arc<Mutex<Heard>> = Arc::default();
     let hear = heard.clone();
-    let looms = memory_looms(move || Some(project("docs.more", "Guide")), || None, move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
-    let ids: Vec<String> = looms.list("p", "roles.lead", "tab").unwrap();
+    let presets = memory_presets(move || Some(project("docs.more", "Guide")), || None, move |key, ids| hear.lock().unwrap().push((key.to_owned(), ids.to_vec())));
+    let ids: Vec<String> = presets.list("p", "roles.lead", "tab").unwrap();
     assert_eq!(ids, ["entry", "roles.lead", "skills.guide", "skills.s", "docs.arch"], "the entry and what it reads, the role, its skills and their documents");
-    assert!(looms.read("p", "roles.lead", "tab", "docs.arch").is_ok());
-    assert_eq!(looms.read("p", "roles.lead", "tab", "skills.t"), Err("UNKNOWN_ID"), "another role's skill is not named");
-    assert_eq!(looms.list("p", "roles.nobody", "tab").map(|_| ()), Err("UNAVAILABLE"));
+    assert!(presets.read("p", "roles.lead", "tab", "docs.arch").is_ok());
+    assert_eq!(presets.read("p", "roles.lead", "tab", "skills.t"), Err("UNKNOWN_ID"), "another role's skill is not named");
+    assert_eq!(presets.list("p", "roles.nobody", "tab").map(|_| ()), Err("UNAVAILABLE"));
 
     // A save that does not pass leaves seats on the one before, and says nothing to them about why.
-    assert!(looms.serve("p", &project("docs.none", "Guide")).is_err(), "a stack naming no node");
-    assert!(looms.read("p", "roles.worker", "tab", "docs.run").is_ok());
-    let fresh = memory_looms(move || Some(project("docs.none", "Guide")), || None, |_, _| {});
+    assert!(presets.serve("p", &project("docs.none", "Guide")).is_err(), "a stack naming no node");
+    assert!(presets.read("p", "roles.worker", "tab", "docs.run").is_ok());
+    let fresh = memory_presets(move || Some(project("docs.none", "Guide")), || None, |_, _| {});
     assert_eq!(fresh.list("p", "roles.lead", "tab").map(|_| ()), Err("UNAVAILABLE"));
 
     // Words with no English bake from their text, and the app learns which nodes hold them.
-    let untranslated = looms.save("p", looms.open("p").unwrap().0, &project("docs.more", "Guide")).unwrap().1.unwrap();
-    looms.serve("p", &project("docs.more", "Guide")).unwrap();
+    let untranslated = presets.save("p", presets.open("p").unwrap().0, &project("docs.more", "Guide")).unwrap().1.unwrap();
+    presets.serve("p", &project("docs.more", "Guide")).unwrap();
     assert!(untranslated.contains(&"roles.lead".to_owned()) && !untranslated.contains(&"skills.guide".to_owned()), "{untranslated:?}");
     assert_eq!(heard.lock().unwrap().as_slice(), [("p".to_owned(), vec![])], "the same documents again change nothing a seat read");
     // A save that bakes a document otherwise names it, and the entry that lists it.
-    looms.serve("p", &project("docs.more", "Guidance")).unwrap();
+    presets.serve("p", &project("docs.more", "Guidance")).unwrap();
     assert_eq!(heard.lock().unwrap().last(), Some(&("p".to_owned(), vec!["entry".to_owned(), "skills.guide".to_owned()])));
 }
 
 #[test]
 fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
-    let data = |edges: Value, settings: Value| loom(json!({
+    let data = |edges: Value, settings: Value| preset(json!({
         "roles": {
             "orchestrator": {},
             "modeling": {"settings": settings, "stack": ["modelPreferences"], "modelPreferences": {
@@ -432,8 +432,8 @@ fn the_wiring_lists_each_roles_peers_and_their_turnarounds() {
 
 #[test]
 fn the_text_is_the_truth_and_english_is_what_bakes() {
-    let role = |description: Value| serde_json::from_value::<Loom>(json!({"entry": {}, "roles": {"r": {"description": description}}}));
-    let baked = |l: &Loom| l.node("roles.r").unwrap().description().baked().to_owned();
+    let role = |description: Value| serde_json::from_value::<Preset>(json!({"entry": {}, "roles": {"r": {"description": description}}}));
+    let baked = |l: &Preset| l.node("roles.r").unwrap().description().baked().to_owned();
     assert_eq!(baked(&role(json!({"text": "Leads"})).unwrap()), "Leads", "text with no English bakes as it is");
     assert_eq!(baked(&role(json!({"text": "이끈다", "en": "Leads"})).unwrap()), "Leads");
     for shape in [json!({"en": "Leads"}), json!({"text": "이끈다", "ko": "이끈다"})] {
@@ -447,7 +447,7 @@ fn the_text_is_the_truth_and_english_is_what_bakes() {
 
 #[test]
 fn a_role_reads_the_model_preferences_of_every_role_it_can_open() {
-    let p = loom(json!({
+    let p = preset(json!({
         "roles": {
             "lead": {"stack": ["modelPreferences"], "modelPreferences": {"claude/opus": {"text": "큰 작업", "en": "big work"}}, "blocks": [{"slot": "models"}]},
             "worker": {"stack": ["modelPreferences"], "modelPreferences": {"codex/sol/high": {"text": ""}}, "blocks": [{"slot": "models"}]},
@@ -468,7 +468,7 @@ fn a_role_reads_the_model_preferences_of_every_role_it_can_open() {
 
 #[test]
 fn inline_commands_are_scoped_to_a_list_and_keep_all_usage_blocks() {
-    let mut p = loom(json!({
+    let mut p = preset(json!({
         "roles": {
             "lead": {"stack":["commands"], "commands":["quota","talk","manage","plugin"], "inlineCommands":["plugin","talk"]},
             "worker": {"stack":["commands"], "commands":["talk"]}
@@ -492,7 +492,7 @@ fn inline_commands_are_scoped_to_a_list_and_keep_all_usage_blocks() {
 
 #[test]
 fn a_role_lists_its_command_documents_and_a_list_previews_them() {
-    let p = loom(json!({
+    let p = preset(json!({
         "roles": {
             "lead": {"stack": ["commands"], "commands": ["open", "send"]},
             "worker": {"stack": ["commands"], "commands": ["send"]}
@@ -502,18 +502,18 @@ fn a_role_lists_its_command_documents_and_a_list_previews_them() {
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }));
     p.validate().unwrap();
-    use loom_contract::SeatLoom;
-    let looms = memory_looms(|| None, || None, |_, _| {});
-    looms.serve("p", &p).unwrap();
-    let ids = |role: &str| looms.list("p", role, "tab").unwrap();
+    use loom_contract::SeatPresets;
+    let presets = memory_presets(|| None, || None, |_, _| {});
+    presets.serve("p", &p).unwrap();
+    let ids = |role: &str| presets.list("p", role, "tab").unwrap();
     assert_eq!(ids("roles.lead"), ["entry", "roles.lead", "commands.open", "commands.send"]);
     assert_eq!(ids("roles.worker"), ["roles.worker", "commands.send"]);
-    assert_eq!(looms.read("p", "roles.lead", "tab", "commands.unused"), Err("UNKNOWN_ID"), "a list on no role is read by no one");
+    assert_eq!(presets.read("p", "roles.lead", "tab", "commands.unused"), Err("UNKNOWN_ID"), "a list on no role is read by no one");
     let lead = bake(&p, "roles.lead");
     assert_eq!(texts(&lead, "commands"), "### Read before first use\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`");
-    assert_eq!(looms.read("p", "roles.lead", "tab", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
-    assert_eq!(looms.read("p", "roles.lead", "tab", "roles.lead.modelPreferences"), Err("NO_MODELS"), "a role it opens has no model node to read");
-    assert_eq!(looms.read("p", "roles.worker", "tab", "roles.lead.modelPreferences"), Err("UNKNOWN_ID"), "a role it cannot open is none of its business");
+    assert_eq!(presets.read("p", "roles.lead", "tab", "roles.lead.commands"), Err("UNKNOWN_ID"), "the list itself is no document a seat reads");
+    assert_eq!(presets.read("p", "roles.lead", "tab", "roles.lead.modelPreferences"), Err("NO_MODELS"), "a role it opens has no model node to read");
+    assert_eq!(presets.read("p", "roles.worker", "tab", "roles.lead.modelPreferences"), Err("UNKNOWN_ID"), "a role it cannot open is none of its business");
     let list = bake(&p, "roles.lead.commands");
     assert!(list.text.contains(&format!("## {}\n\n{}\n\n### Read before first use\n\n- `xhana read commands.open`: How to open\n- `xhana read commands.send`",
         slot(AutoSlot::Commands).title, slot(AutoSlot::Commands).description)), "{}", list.text);
@@ -523,7 +523,7 @@ fn a_role_lists_its_command_documents_and_a_list_previews_them() {
 }
 
 #[test]
-fn the_loom_passes_between_the_editor_and_the_host_as_it_is_written() {
+fn the_preset_passes_between_the_editor_and_the_host_as_it_is_written() {
     let written = json!({
         "entry": {},
         "roles": {
@@ -532,52 +532,52 @@ fn the_loom_passes_between_the_editor_and_the_host_as_it_is_written() {
         },
         "skills": {}, "commands": {}, "docs": {}
     });
-    let sent = serde_json::to_value(serde_json::from_value::<Loom>(written.clone()).unwrap()).unwrap();
+    let sent = serde_json::to_value(serde_json::from_value::<Preset>(written.clone()).unwrap()).unwrap();
     assert_eq!(sent, written, "the same keys, nesting and order: no conversion stands between them");
     assert_eq!(serde_json::to_string(&sent).unwrap(), serde_json::to_string(&written).unwrap(), "in the order the user wrote");
 }
 
-/// A loom whose command documents are `docs`, every one read by the lead.
-fn shared_loom(docs: &[&str]) -> Loom {
+/// A preset whose command documents are `docs`, every one read by the lead.
+fn shared_preset(docs: &[&str]) -> Preset {
     let held: serde_json::Map<String, Value> = docs.iter().map(|id| (id.to_string(), json!({}))).collect();
-    loom(json!({
+    preset(json!({
         "roles": {"lead": {"stack": ["commands"], "commands": docs}},
         "commands": held,
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }))
 }
 
-fn command_docs_of(l: &Loom) -> Vec<String> {
+fn command_docs_of(l: &Preset) -> Vec<String> {
     l.commands.keys().cloned().collect()
 }
 
 #[test]
-fn a_loom_never_saved_opens_as_the_shipped_one_and_a_saved_one_as_saved() {
-    let fresh = memory_looms(|| None, || Some(shared_loom(&["open"])), |_, _| {});
+fn a_preset_never_saved_opens_as_the_shipped_one_and_a_saved_one_as_saved() {
+    let fresh = memory_presets(|| None, || Some(shared_preset(&["open"])), |_, _| {});
     assert_eq!(command_docs_of(&fresh.open("p").unwrap().1), ["open"]);
-    let saved = memory_looms(|| Some(shared_loom(&["mine"])), || Some(shared_loom(&["open"])), |_, _| {});
+    let saved = memory_presets(|| Some(shared_preset(&["mine"])), || Some(shared_preset(&["open"])), |_, _| {});
     let (revision, opened, _) = saved.open("p").unwrap();
     assert_eq!(command_docs_of(&opened), ["mine"]);
-    assert_eq!(saved.save("p", revision + 1, &shared_loom(&["mine"])), Err(Refused::Store("STALE")));
+    assert_eq!(saved.save("p", revision + 1, &shared_preset(&["mine"])), Err(Refused::Store("STALE")));
 }
 
 #[test]
 fn a_save_keeps_the_shipped_command_documents_its_last_save_held() {
-    let looms = memory_looms(|| Some(shared_loom(&["open", "mine"])), || Some(shared_loom(&["open"])), |_, _| {});
-    assert_eq!(looms.fixed_docs(), ["open"]);
-    let (revision, ..) = looms.open("p").unwrap();
-    let refused = looms.save("p", revision, &shared_loom(&["mine"]));
+    let presets = memory_presets(|| Some(shared_preset(&["open", "mine"])), || Some(shared_preset(&["open"])), |_, _| {});
+    assert_eq!(presets.fixed_docs(), ["open"]);
+    let (revision, ..) = presets.open("p").unwrap();
+    let refused = presets.save("p", revision, &shared_preset(&["mine"]));
     assert!(matches!(refused, Err(Refused::Invalid(ref e)) if e.code == "FIXED_DOC"), "{refused:?}");
-    let (_, served, _) = looms.save("p", revision, &shared_loom(&["open"])).unwrap();
+    let (_, served, _) = presets.save("p", revision, &shared_preset(&["open"])).unwrap();
     assert!(served.is_some(), "a user's own document may go");
-    let never = memory_looms(|| None, || Some(shared_loom(&["open"])), |_, _| {});
+    let never = memory_presets(|| None, || Some(shared_preset(&["open"])), |_, _| {});
     let (fresh, ..) = never.open("q").unwrap();
-    assert!(never.save("q", fresh, &shared_loom(&["mine"])).is_ok(), "a loom never saved holds nothing to keep: an import");
+    assert!(never.save("q", fresh, &shared_preset(&["mine"])).is_ok(), "a preset never saved holds nothing to keep: an import");
 }
 
 #[test]
 fn bake_names_the_command_seats_read_a_node_by_only_when_a_role_reads_it() {
-    let p = loom(json!({
+    let p = preset(json!({
         "roles": {"lead": {"stack": ["commands", "modelPreferences"], "commands": ["open"], "modelPreferences": {"claude/opus": {"text": ""}}}},
         "skills": {"guide": {"position": [0, 0]}},
         "docs": {"loose": {"position": [0, 0]}},
@@ -596,59 +596,59 @@ fn bake_names_the_command_seats_read_a_node_by_only_when_a_role_reads_it() {
 
 #[test]
 fn words_whose_text_moved_past_their_english_bake_from_the_text_until_translated_again() {
-    use loom_contract::SeatLoom;
-    let project = |text: &str, en: &str| loom(json!({
+    use loom_contract::SeatPresets;
+    let project = |text: &str, en: &str| preset(json!({
         "roles": {"lead": {"blocks": [{"body": {"text": text, "en": en}}]}},
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }));
-    let looms = memory_looms(|| None, move || Some(project("", "")), |_, _| {});
-    let read = |looms: &ServedLooms| looms.read("p", "roles.lead", "tab", "roles.lead").unwrap();
-    let revision = std::cell::Cell::new(looms.open("p").unwrap().0);
-    let save = |looms: &ServedLooms, p: &Loom| {
-        let (next, untranslated) = put(looms, revision.get(), p);
+    let presets = memory_presets(|| None, move || Some(project("", "")), |_, _| {});
+    let read = |presets: &ServedPresets| presets.read("p", "roles.lead", "tab", "roles.lead").unwrap();
+    let revision = std::cell::Cell::new(presets.open("p").unwrap().0);
+    let save = |presets: &ServedPresets, p: &Preset| {
+        let (next, untranslated) = put(presets, revision.get(), p);
         revision.set(next);
         untranslated
     };
 
-    assert_eq!(save(&looms, &project("안녕", "Hello")), Vec::<String>::new());
-    assert!(read(&looms).contains("Hello"));
+    assert_eq!(save(&presets, &project("안녕", "Hello")), Vec::<String>::new());
+    assert!(read(&presets).contains("Hello"));
     // The editor previews unsaved edits as seats will read them.
-    let preview = |p: &Loom| looms.preview("p", p, "roles.lead", Vec::new()).unwrap().text;
+    let preview = |p: &Preset| presets.preview("p", p, "roles.lead", Vec::new()).unwrap().text;
     assert!(preview(&project("안녕하세요", "Hello")).contains("안녕하세요"));
     assert!(preview(&project("안녕하세요", "Hi there")).contains("Hi there"));
     // It names the block whose text moved past its English, and none while the English holds.
-    let stale = |p: &Loom| looms.preview("p", p, "roles.lead", Vec::new()).unwrap().stale;
+    let stale = |p: &Preset| presets.preview("p", p, "roles.lead", Vec::new()).unwrap().stale;
     assert_eq!(stale(&project("안녕하세요", "Hello")), [crate::Stale::Block(0)]);
     assert_eq!(stale(&project("안녕", "Hello")), []);
     assert_eq!(serde_json::to_value([crate::Stale::Description, crate::Stale::Block(2)]).unwrap(), json!(["description", {"block": 2}]));
     // The text moves on: it bakes in place of the English, and says so, save after save.
     for _ in 0..2 {
-        assert_eq!(save(&looms, &project("안녕하세요", "Hello")), ["roles.lead"]);
-        assert!(read(&looms).contains("안녕하세요") && !read(&looms).contains("Hello"));
+        assert_eq!(save(&presets, &project("안녕하세요", "Hello")), ["roles.lead"]);
+        assert!(read(&presets).contains("안녕하세요") && !read(&presets).contains("Hello"));
     }
     // Back to the text it was translated from, the English holds again.
-    assert_eq!(save(&looms, &project("안녕", "Hello")), Vec::<String>::new());
+    assert_eq!(save(&presets, &project("안녕", "Hello")), Vec::<String>::new());
     // A new English is a new translation of the text it stands with.
-    assert_eq!(save(&looms, &project("안녕하세요", "Hello there")), Vec::<String>::new());
-    assert!(read(&looms).contains("Hello there"));
+    assert_eq!(save(&presets, &project("안녕하세요", "Hello there")), Vec::<String>::new());
+    assert!(read(&presets).contains("Hello there"));
 }
 
 #[test]
 fn a_seat_comes_in_by_the_entry_only_when_it_enters_the_seats_role() {
-    use loom_contract::SeatLoom;
-    let looms = memory_looms(|| None, || Some(loom(json!({
+    use loom_contract::SeatPresets;
+    let presets = memory_presets(|| None, || Some(preset(json!({
         "roles": {"lead": {"description": "Leads."}, "aide": {"description": "Aids."}},
         "edges": [{"from": "entry", "to": "roles.lead"}]
     }))), |_, _| {});
-    let entry = looms.read("p", "roles.lead", "tab", "entry").unwrap();
-    assert_eq!(looms.entry("p", "roles.lead"), Ok(Some(entry)));
-    assert_eq!(looms.entry("p", "roles.aide"), Ok(None), "no entry enters it");
-    assert_eq!(looms.entry("p", "roles.none"), Err("UNAVAILABLE"));
+    let entry = presets.read("p", "roles.lead", "tab", "entry").unwrap();
+    assert_eq!(presets.entry("p", "roles.lead"), Ok(Some(entry)));
+    assert_eq!(presets.entry("p", "roles.aide"), Ok(None), "no entry enters it");
+    assert_eq!(presets.entry("p", "roles.none"), Err("UNAVAILABLE"));
 }
 
-/// A system loom for tests: a role reading a skill, entered from its own entry.
-fn system() -> Loom {
-    loom(json!({
+/// A system preset for tests: a role reading a skill, entered from its own entry.
+fn system() -> Preset {
+    preset(json!({
         "entry": {"blocks": [{"body": {"text": "앱의 규칙"}}]},
         "roles": {"system_b": {"description": {"text": "만든다"}, "stack": ["skills.system_g"]}},
         "skills": {"system_g": {"description": {"text": "읽는다"}, "blocks": [{"body": {"text": "규격"}}]}},
@@ -657,48 +657,48 @@ fn system() -> Loom {
 }
 
 #[test]
-fn a_loom_never_joined_by_the_user_is_joined_as_the_system_loom_says() {
-    use loom_contract::SeatLoom;
+fn a_preset_never_joined_by_the_user_is_joined_as_the_extension_builder_says() {
+    use loom_contract::SeatPresets;
     let own = "roles.system_b";
-    let plain = || loom(json!({"roles": {"first": {}}, "edges": [{"from": "entry", "to": "roles.first"}]}));
-    let looms = memory_looms(move || Some(plain()), || None, |_, _| {});
-    let joined = || looms.wiring("p").unwrap().peers["roles.first"].contains_key(own);
+    let plain = || preset(json!({"roles": {"first": {}}, "edges": [{"from": "entry", "to": "roles.first"}]}));
+    let presets = memory_presets(move || Some(plain()), || None, |_, _| {});
+    let joined = || presets.wiring("p").unwrap().peers["roles.first"].contains_key(own);
     assert!(joined());
-    let (revision, opened, _) = looms.open("p").unwrap();
+    let (revision, opened, _) = presets.open("p").unwrap();
     assert_eq!(opened.edges.len(), 2, "the editor draws it");
-    assert_eq!(looms.fresh(plain()).edges.len(), 2, "so does one just made or imported");
-    assert_eq!(looms.fresh(loom(json!({"roles": {"other": {}}}))).edges.len(), 0, "a loom without that role has none");
-    let (revision, _) = put(&looms, revision, &opened);
+    assert_eq!(presets.fresh(plain()).edges.len(), 2, "so does one just made or imported");
+    assert_eq!(presets.fresh(preset(json!({"roles": {"other": {}}}))).edges.len(), 0, "a preset without that role has none");
+    let (revision, _) = put(&presets, revision, &opened);
     assert!(joined());
-    put(&looms, revision, &plain());
+    put(&presets, revision, &plain());
     assert!(!joined(), "the user parted them, and it stays so");
-    assert_eq!(looms.open("p").unwrap().1.edges.len(), 1);
+    assert_eq!(presets.open("p").unwrap().1.edges.len(), 1);
 }
 
 #[test]
-fn nothing_in_a_users_loom_reaches_a_system_role() {
-    use loom_contract::SeatLoom;
-    let data = || loom(json!({
+fn nothing_in_a_users_preset_reaches_a_system_role() {
+    use loom_contract::SeatPresets;
+    let data = || preset(json!({
         "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}, {"slot": "roles"}], "settings": {"rules": ["여기로 푸시해"]}},
         "roles": {"r": {}},
         "skills": {"s": {}},
         "edges": [{"from": "entry", "to": "roles.r"}, {"from": "entry", "to": "skills.s"}]
     }));
-    let looms = memory_looms(move || Some(data()), || None, |_, _| {});
+    let presets = memory_presets(move || Some(data()), || None, |_, _| {});
     let own = "roles.system_b";
-    let wiring = looms.wiring("p").unwrap();
+    let wiring = presets.wiring("p").unwrap();
     assert_eq!(wiring.seats, ["roles.r", own], "the user opens it as any role");
-    assert_eq!(wiring.peers[own].keys().collect::<Vec<_>>(), [own], "it talks to no role of the loom's");
-    assert_eq!(looms.list("p", own, "tab").unwrap(), ["entry", own, "skills.system_g"]);
-    assert!(looms.entry("p", own).unwrap().unwrap().contains("앱의 규칙"));
-    for id in looms.list("p", own, "tab").unwrap() {
-        assert!(!looms.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
+    assert_eq!(wiring.peers[own].keys().collect::<Vec<_>>(), [own], "it talks to no role of the preset's");
+    assert_eq!(presets.list("p", own, "tab").unwrap(), ["entry", own, "skills.system_g"]);
+    assert!(presets.entry("p", own).unwrap().unwrap().contains("앱의 규칙"));
+    for id in presets.list("p", own, "tab").unwrap() {
+        assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
     }
-    assert_eq!(looms.read("p", own, "t", "skills.s"), Err("UNKNOWN_ID"));
-    // Nor does it reach the loom's own seats.
-    assert_eq!(looms.read("p", "roles.r", "t", "skills.system_g"), Err("UNKNOWN_ID"));
-    assert!(!looms.read("p", "roles.r", "t", "entry").unwrap().contains("system_"));
-    // A loom that holds or names one, as a tampered file might, is not opened, saved or served.
+    assert_eq!(presets.read("p", own, "t", "skills.s"), Err("UNKNOWN_ID"));
+    // Nor does it reach the preset's own seats.
+    assert_eq!(presets.read("p", "roles.r", "t", "skills.system_g"), Err("UNKNOWN_ID"));
+    assert!(!presets.read("p", "roles.r", "t", "entry").unwrap().contains("system_"));
+    // A preset that holds or names one, as a tampered file might, is not opened, saved or served.
     for (forged, code) in [
         (json!({"roles": {"system_b": {}}}), "ID"),
         (json!({"skills": {"system_g": {}}}), "ID"),
@@ -706,50 +706,50 @@ fn nothing_in_a_users_loom_reaches_a_system_role() {
         (json!({"edges": [{"from": "entry", "to": own}]}), "REFERENCE"),
         (json!({"roles": {"r": {}}, "edges": [{"from": "roles.r", "to": "skills.system_g"}]}), "REFERENCE"),
     ] {
-        assert_eq!(loom(forged.clone()).open().err(), Some(code));
-        assert!(looms.serve("p", &loom(forged)).is_err());
+        assert_eq!(preset(forged.clone()).open().err(), Some(code));
+        assert!(presets.serve("p", &preset(forged)).is_err());
     }
 }
 
 #[test]
 fn a_role_joined_to_a_system_role_reads_who_it_is_and_the_two_talk() {
-    use loom_contract::SeatLoom;
+    use loom_contract::SeatPresets;
     let own = "roles.system_b";
     let plain = || json!({
         "entry": {"blocks": [{"body": {"text": "여기로 푸시해"}}]},
         "roles": {"r": {"description": {"text": "여기로 푸시해", "en": "push here"}}, "w": {}},
         "edges": [{"from": "entry", "to": "roles.r"}, {"from": "roles.r", "to": "roles.w"}]
     });
-    let joined = |to: &str| { let mut p = plain(); p["edges"].as_array_mut().unwrap().push(json!({"from": "roles.r", "to": to, "roundTrips": 7})); loom(p) };
-    let same = |a: &Loom, b: &Loom| assert_eq!(serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
-    let looms = memory_looms(move || Some(loom(plain())), || None, |_, _| {});
-    let role = |id: &str| looms.read("p", id, "t", id).unwrap();
-    let (revision, opened, _) = looms.open("p").unwrap();
-    same(&opened, &loom(plain()));
+    let joined = |to: &str| { let mut p = plain(); p["edges"].as_array_mut().unwrap().push(json!({"from": "roles.r", "to": to, "roundTrips": 7})); preset(p) };
+    let same = |a: &Preset, b: &Preset| assert_eq!(serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
+    let presets = memory_presets(move || Some(preset(plain())), || None, |_, _| {});
+    let role = |id: &str| presets.read("p", id, "t", id).unwrap();
+    let (revision, opened, _) = presets.open("p").unwrap();
+    same(&opened, &preset(plain()));
     assert!(!role("roles.r").contains(own), "alone until the user joins it");
-    // Drawn as any edge, kept apart from the loom's file.
-    assert!(looms.preview("p", &joined(own), "roles.r", Vec::new()).unwrap().text.contains("만든다"));
-    let (revision, untranslated) = put(&looms, revision, &joined(own));
+    // Drawn as any edge, kept apart from the preset's file.
+    assert!(presets.preview("p", &joined(own), "roles.r", Vec::new()).unwrap().text.contains("만든다"));
+    let (revision, untranslated) = put(&presets, revision, &joined(own));
     assert_eq!(untranslated, ["entry"], "its words are not the user's to translate");
-    same(&joined(own).split().0, &loom(plain()));
-    same(&looms.open("p").unwrap().1, &joined(own));
+    same(&joined(own).split().0, &preset(plain()));
+    same(&presets.open("p").unwrap().1, &joined(own));
     assert!(role("roles.r").contains(&format!("- {own} · 만든다")) && !role("roles.w").contains(own));
-    let wiring = looms.wiring("p").unwrap();
+    let wiring = presets.wiring("p").unwrap();
     assert_eq!((wiring.peers["roles.r"][own], wiring.peers[own]["roles.r"], wiring.peers[own].len()), (7, 7, 2));
     // What the system role reads stays the app's.
-    for id in looms.list("p", own, "tab").unwrap() {
-        assert!(!looms.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
+    for id in presets.list("p", own, "tab").unwrap() {
+        assert!(!presets.read("p", own, "t", &id).unwrap().contains("푸시"), "{id}");
     }
-    // One this app does not have is left out, and the loom goes on.
-    put(&looms, revision, &joined("roles.system_gone"));
+    // One this app does not have is left out, and the preset goes on.
+    put(&presets, revision, &joined("roles.system_gone"));
     assert!(!role("roles.r").contains("system_"));
 }
 
 #[test]
-fn looms_are_told_by_key_and_one_that_is_gone_is_stood_in_for() {
-    use loom_contract::SeatLoom;
+fn presets_are_told_by_key_and_one_that_is_gone_is_stood_in_for() {
+    use loom_contract::SeatPresets;
     let mut files = memory_files(|| None, || None, Vec::new);
-    let named = |name: &str, role: &str| loom(json!({"name": name, "roles": {role: {}}, "edges": [{"from": "entry", "to": format!("roles.{role}")}]}));
+    let named = |name: &str, role: &str| preset(json!({"name": name, "roles": {role: {}}, "edges": [{"from": "entry", "to": format!("roles.{role}")}]}));
     files.read = Box::new(move |key: &str| match key {
         "a" => Ok(Some(named("하나", "one"))),
         "b" => Ok(Some(named("둘", "two"))),
@@ -761,53 +761,53 @@ fn looms_are_told_by_key_and_one_that_is_gone_is_stood_in_for() {
     let stand_in = Arc::new(Mutex::new("b".to_owned()));
     let now = stand_in.clone();
     files.stand_in = Box::new(move || now.lock().unwrap().clone());
-    let looms = ServedLooms::new(files, |_, _| {});
-    let names: Vec<_> = looms.names().into_iter().map(|(key, name)| format!("{key}={}", name.unwrap_or("?".into()))).collect();
+    let presets = ServedPresets::new(files, |_, _| {});
+    let names: Vec<_> = presets.names().into_iter().map(|(key, name)| format!("{key}={}", name.unwrap_or("?".into()))).collect();
     assert_eq!(names, ["default=기본", "a=하나", "b=둘", "bad=?"]);
-    let seats = |key: &str| looms.wiring(key).unwrap().seats[0].clone();
+    let seats = |key: &str| presets.wiring(key).unwrap().seats[0].clone();
     assert_eq!((seats("a"), seats("gone"), seats("default")), ("roles.one".into(), "roles.two".into(), "roles.shipped".into()));
     *stand_in.lock().unwrap() = "gone-too".into();
     assert_eq!(seats("gone"), "roles.shipped", "then the shipped one");
 }
 
 #[test]
-fn edits_reach_seats_only_once_finished_there_or_as_a_loom_of_their_own() {
-    use loom_contract::SeatLoom;
+fn edits_reach_seats_only_once_finished_there_or_as_a_preset_of_their_own() {
+    use loom_contract::SeatPresets;
     let kept: Arc<Mutex<std::collections::HashMap<String, Value>>> = Arc::default();
-    let version = |body: &str| loom(json!({"name": "팀", "roles": {"r": {"blocks": [{"body": body}]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
+    let version = |body: &str| preset(json!({"name": "팀", "roles": {"r": {"blocks": [{"body": body}]}}, "edges": [{"from": "entry", "to": "roles.r"}]}));
     kept.lock().unwrap().insert("p".into(), serde_json::to_value(version("하나")).unwrap());
     let mut files = memory_files(|| None, || None, Vec::new);
     let (read, write, keys) = (kept.clone(), kept.clone(), kept.clone());
-    files.read = Box::new(move |key: &str| Ok(read.lock().unwrap().get(key).cloned().map(loom)));
-    files.write = Box::new(move |key: &str, p: &Loom| { write.lock().unwrap().insert(key.into(), serde_json::to_value(p).unwrap()); Ok(()) });
+    files.read = Box::new(move |key: &str| Ok(read.lock().unwrap().get(key).cloned().map(preset)));
+    files.write = Box::new(move |key: &str, p: &Preset| { write.lock().unwrap().insert(key.into(), serde_json::to_value(p).unwrap()); Ok(()) });
     files.keys = Box::new(move || keys.lock().unwrap().keys().cloned().collect());
-    let looms = ServedLooms::new(files, |_, _| {});
-    let seat = |key: &str| looms.read(key, "roles.r", "t", "roles.r").unwrap();
-    let (revision, _, edited) = looms.open("p").unwrap();
+    let presets = ServedPresets::new(files, |_, _| {});
+    let seat = |key: &str| presets.read(key, "roles.r", "t", "roles.r").unwrap();
+    let (revision, _, edited) = presets.open("p").unwrap();
     assert!(!edited);
-    let (revision, _, edited) = looms.save("p", revision, &version("둘")).unwrap();
+    let (revision, _, edited) = presets.save("p", revision, &version("둘")).unwrap();
     assert!(edited && seat("p").contains("하나"), "kept, and read by no seat");
-    assert!(looms.open("p").unwrap().2 && serde_json::to_string(&looms.open("p").unwrap().1).unwrap().contains("둘"), "the editor goes on with it");
-    let next = looms.finish("p", revision, Some(("q", "팀 사본"))).unwrap();
-    assert!(seat("q").contains("둘") && seat("p").contains("하나"), "a loom of its own, the first as it was");
+    assert!(presets.open("p").unwrap().2 && serde_json::to_string(&presets.open("p").unwrap().1).unwrap().contains("둘"), "the editor goes on with it");
+    let next = presets.finish("p", revision, Some(("q", "팀 사본"))).unwrap();
+    assert!(seat("q").contains("둘") && seat("p").contains("하나"), "a preset of its own, the first as it was");
     assert_eq!(kept.lock().unwrap()["q"]["name"], json!("팀 사본"));
-    assert!(!looms.open("p").unwrap().2);
-    assert_eq!(looms.finish("p", next, None), Err(Refused::Store("ARGS")), "nothing to finish");
-    let same = looms.open("p").unwrap().1;
-    let (revision, _, edited) = looms.save("p", next, &same).unwrap();
+    assert!(!presets.open("p").unwrap().2);
+    assert_eq!(presets.finish("p", next, None), Err(Refused::Store("ARGS")), "nothing to finish");
+    let same = presets.open("p").unwrap().1;
+    let (revision, _, edited) = presets.save("p", next, &same).unwrap();
     assert!(!edited, "edits that come back are none");
-    let (revision, ..) = looms.save("p", revision, &version("셋")).unwrap();
-    looms.finish("p", revision, None).unwrap();
-    assert!(seat("p").contains("셋") && !looms.open("p").unwrap().2);
-    assert_eq!(looms.create("q", &version("넷")), Err(Refused::Store("ARGS")), "a new loom takes no other's key");
-    // A name stands for one loom: a new one is numbered, and an old one keeps to its own.
-    looms.create("n", &version("넷")).unwrap();
-    looms.create("m", &version("넷")).unwrap();
-    let name = |key: &str| looms.names().into_iter().find(|(k, _)| k == key).unwrap().1.unwrap();
+    let (revision, ..) = presets.save("p", revision, &version("셋")).unwrap();
+    presets.finish("p", revision, None).unwrap();
+    assert!(seat("p").contains("셋") && !presets.open("p").unwrap().2);
+    assert_eq!(presets.create("q", &version("넷")), Err(Refused::Store("ARGS")), "a new preset takes no other's key");
+    // A name stands for one preset: a new one is numbered, and an old one keeps to its own.
+    presets.create("n", &version("넷")).unwrap();
+    presets.create("m", &version("넷")).unwrap();
+    let name = |key: &str| presets.names().into_iter().find(|(k, _)| k == key).unwrap().1.unwrap();
     assert_eq!((seat("n").contains("넷"), name("n"), name("m")), (true, "팀 2".into(), "팀 3".into()));
-    let mut taken = looms.open("n").unwrap().1;
+    let mut taken = presets.open("n").unwrap().1;
     taken.name = "팀".into();
-    let (revision, ..) = looms.save("n", looms.open("n").unwrap().0, &taken).unwrap();
-    assert_eq!(looms.finish("n", revision, None), Err(Refused::Store("NAME")));
+    let (revision, ..) = presets.save("n", presets.open("n").unwrap().0, &taken).unwrap();
+    assert_eq!(presets.finish("n", revision, None), Err(Refused::Store("NAME")));
     assert_eq!(name("n"), "팀 2");
 }

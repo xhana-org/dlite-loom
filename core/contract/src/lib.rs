@@ -10,7 +10,7 @@ pub trait FileWatch<P: ?Sized> {
         -> Result<Self::Guard, Self::Error>;
 }
 
-/// Whether `id` may name a loom's node within its section, and so a plugin, whose folder a node goes
+/// Whether `id` may name a preset's node within its section, and so a plugin, whose folder a node goes
 /// by: lowercase letters, digits and `-`, starting with a letter, up to 64. Owner: `skill_bake`.
 pub fn is_node_id(id: &str) -> bool {
     id.len() <= 64 && id.starts_with(|c: char| c.is_ascii_lowercase()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -26,7 +26,7 @@ pub trait CollectorLaunch<P: ?Sized> {
         -> Result<Self::Guard, &'static str>;
 }
 
-/// The loom key of the roles the app itself ships ([`SeatLoom`]). No user loom has it. Owner: `skill_bake`.
+/// The preset key of the roles the app itself ships ([`SeatPresets`]). No user preset has it. Owner: `skill_bake`.
 pub const BUILTIN: &str = "builtin";
 
 /// Owner: git.
@@ -46,14 +46,14 @@ pub enum FileImage<T> {
     Omitted,
 }
 
-/// Who may message whom among a loom's seated agents, from its save that passed ([`SeatLoom`]).
+/// Who may message whom among a preset's seated agents, from its save that passed ([`SeatPresets`]).
 /// `Peers` maps each role key to the roles its seats may talk to, each with
 /// how many times two worker seats may turn the exchange around before a user writes again.
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
 /// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
 /// the models checked for it, as [`RoleModel`]s. `Seats` lists the roles a new chat may take a
 /// seat as, the entry's roles in order, by key. `messages` is the folder seats write
-/// file messages in, when the loom names one. Owner: `skill_bake`.
+/// file messages in, when the preset names one. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Wiring<Peers, Roles, Models, Seats, Folder> {
     pub peers: Peers,
@@ -166,7 +166,7 @@ pub struct Provider<S, Numbers> {
 }
 
 /// One sign-in of an agent: `n` 0 is the agent's own (its CLI's default folder, the environment as
-/// it is), any other a folder of the app's own the agent is pointed at. Model keys and looms never
+/// it is), any other a folder of the app's own the agent is pointed at. Model keys and presets never
 /// name one: an account is this computer's, picked when a seat opens. Its key is the agent's key
 /// for 0, `<agent>:<n>` otherwise (`claude`, `claude:1`). Folders: `storage_io`; which agents can
 /// have more than one, and how they are pointed at a folder: `acp_runtime`'s adapter table.
@@ -511,18 +511,18 @@ pub struct SeatPlace<T, F> {
     pub folder: Option<F>,
 }
 
-/// What seats get from their workspace's loom, as its last save that passed the app's checks
+/// What seats get from their workspace's preset, as its last save that passed the app's checks
 /// (owner: `skill_bake`): what each role reads, and how its seats are wired. `agent_session` asks
 /// when a seat opens, at `xhana read` and whenever it needs the wiring. Only what is attached to
 /// a seat's role is there for it; nothing else is named.
-pub trait SeatLoom: Send + Sync {
+pub trait SeatPresets: Send + Sync {
     type Text;
     /// The documents a seat reads, each by the path `xhana read` takes.
     type Docs;
-    /// The loom's [`Wiring`].
+    /// The preset's [`Wiring`].
     type Wiring;
-    /// What the seat of role `role` in loom `preset` on `tab` reads, the entry first. `UNAVAILABLE` when
-    /// the loom has no save that passed, or no such role.
+    /// What the seat of role `role` in the preset of key `preset` on `tab` reads, the entry first. `UNAVAILABLE` when
+    /// the preset has no save that passed, or no such role.
     fn list(&self, preset: &str, role: &str, tab: &str) -> Result<Self::Docs, &'static str>;
     /// Document `id` as the seat on `tab`, one of those, reads it. `UNAVAILABLE`, or `UNKNOWN_ID`
     /// when it is not theirs.
@@ -530,7 +530,7 @@ pub trait SeatLoom: Send + Sync {
     /// The entry those seats come in by, as they read it: what goes ahead of their first prompt.
     /// `None` when no entry enters the role. `UNAVAILABLE` as `list`.
     fn entry(&self, preset: &str, role: &str) -> Result<Option<Self::Text>, &'static str>;
-    /// How seats of loom `preset` are wired; `None` when it has no save that passed.
+    /// How seats of the preset of key `preset` are wired; `None` when it has no save that passed.
     fn wiring(&self, preset: &str) -> Option<Self::Wiring>;
 }
 
@@ -781,7 +781,7 @@ pub struct XhanaArg {
 }
 
 /// One `xhana` command: the word an agent types, the host command it runs and how its arguments
-/// are written. What it is for and how to use it is the loom's to say, in the documents a role reads.
+/// are written. What it is for and how to use it is the preset's to say, in the documents a role reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct XhanaVerb {
     pub word: &'static str,

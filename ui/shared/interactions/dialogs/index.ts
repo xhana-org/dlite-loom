@@ -79,7 +79,7 @@ const PLUGIN_DIALOG: DialogBlueprint<PluginDialogItemId, PluginDialogSectionId> 
   header: [], banner: [], sections: ["why"], footer: ["cancel", "run", "review"],
 };
 
-/** loom 수정 완료(스킬 화면, 쓰는 워크스페이스가 있을 때만). 닫으면 수정은 초안으로 남는다. */
+/** preset 수정 완료(스킬 화면, 쓰는 워크스페이스가 있을 때만). 닫으면 수정은 초안으로 남는다. */
 const FINISH_DIALOG: DialogBlueprint<FinishDialogItemId, FinishDialogSectionId> = {
   title: "수정 완료", size: "narrow", nav: false,
   header: [], banner: [], sections: ["ask"], footer: ["cancel", "create", "overwrite"],

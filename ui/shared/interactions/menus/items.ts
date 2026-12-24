@@ -490,17 +490,17 @@ export const FOLDER_EMPTY_SPECS: Record<
  * 지금 프리셋을 저장한 뒤 새 프리셋으로 연다. */
 export interface PresetMenuHandlers {
   newPipeline: () => void;
-  importLoom: () => void;
-  exportLoom: () => void;
+  importPreset: () => void;
+  exportPreset: () => void;
   showSystem: (on: boolean) => void;
 }
 
-export type PresetMenuItemId = "new-pipeline" | "import-loom" | "export-loom" | "system-nodes";
+export type PresetMenuItemId = "new-pipeline" | "import-preset" | "export-preset" | "system-nodes";
 
 export interface PresetMenuContext {
   /** 프리셋을 바꿀 권한이 있는지. */
   canManage: boolean;
-  /** 데스크톱 파일 대화상자를 쓸 수 있는지(.loom 가져오기·내보내기). */
+  /** 데스크톱 파일 대화상자를 쓸 수 있는지(.toml 가져오기·내보내기). */
   native: boolean;
   /** 앱이 넣은 시스템 노드가 보이는지. */
   system: boolean;
@@ -511,41 +511,41 @@ export const PRESET_ITEM_SPECS: Record<PresetMenuItemId, (ctx: PresetMenuContext
   "new-pipeline": ({ canManage, handlers }) => ({
     id: "new-pipeline", label: "새 파이프라인", disabled: !canManage, run: handlers.newPipeline,
   }),
-  "import-loom": ({ native, canManage, handlers }) =>
-    !native ? null : { id: "import-loom", label: ".loom 가져오기…", disabled: !canManage, run: handlers.importLoom },
-  "export-loom": ({ native, handlers }) =>
-    !native ? null : { id: "export-loom", label: ".loom 내보내기…", run: handlers.exportLoom },
+  "import-preset": ({ native, canManage, handlers }) =>
+    !native ? null : { id: "import-preset", label: ".toml 가져오기…", disabled: !canManage, run: handlers.importPreset },
+  "export-preset": ({ native, handlers }) =>
+    !native ? null : { id: "export-preset", label: ".toml 내보내기…", run: handlers.exportPreset },
   "system-nodes": ({ system, handlers }) => ({ id: "system-nodes", label: "시스템 노드 표시", checked: system, run: () => handlers.showSystem(!system) }),
 };
 
-/** 스킬 화면이 여는 loom 고르기 메뉴. 여기서는 열어 보기만 하고, 워크스페이스에 적용하는 것은 `LoomUseContext`의 메뉴다. */
-export interface LoomListContext {
-  looms: readonly { key: string; label: string; readable: boolean }[];
+/** 스킬 화면이 여는 preset 고르기 메뉴. 여기서는 열어 보기만 하고, 워크스페이스에 적용하는 것은 `PresetUseContext`의 메뉴다. */
+export interface PresetListContext {
+  presets: readonly { key: string; label: string; readable: boolean }[];
   /** 편집기에 열려 있는 것. */
   open: string;
   canManage: boolean;
   handlers: { open: (key: string) => void; rename: () => void; duplicate: () => void };
 }
-export type LoomListItemId = "rename-loom" | "duplicate-loom";
-export const LOOM_LIST_ITEM_SPECS: Record<LoomListItemId, (ctx: LoomListContext) => ContextMenuEntry | null> = {
-  "rename-loom": ({ canManage, handlers }) => ({ id: "rename-loom", label: "이름 바꾸기", icon: "pencil", disabled: !canManage, run: handlers.rename }),
-  "duplicate-loom": ({ canManage, handlers }) => ({ id: "duplicate-loom", label: "복제", icon: "copy", disabled: !canManage, run: handlers.duplicate }),
+export type PresetListItemId = "rename-preset" | "duplicate-preset";
+export const PRESET_LIST_ITEM_SPECS: Record<PresetListItemId, (ctx: PresetListContext) => ContextMenuEntry | null> = {
+  "rename-preset": ({ canManage, handlers }) => ({ id: "rename-preset", label: "이름 바꾸기", icon: "pencil", disabled: !canManage, run: handlers.rename }),
+  "duplicate-preset": ({ canManage, handlers }) => ({ id: "duplicate-preset", label: "복제", icon: "copy", disabled: !canManage, run: handlers.duplicate }),
 };
 
-/** 열려 있는 loom을 어디에 쓸지 정하는 메뉴. */
-export interface LoomUseContext {
+/** 열려 있는 preset을 어디에 쓸지 정하는 메뉴. */
+export interface PresetUseContext {
   /** 보고 있는 워크스페이스. 없으면 전체 기본만 정한다. */
   workspace: string | null;
-  /** 그 워크스페이스가 열려 있는 loom을 스스로 골랐는지, 다른 것이라도 골랐는지. */
+  /** 그 워크스페이스가 열려 있는 preset을 스스로 골랐는지, 다른 것이라도 골랐는지. */
   chosen: boolean;
   own: boolean;
-  /** 열려 있는 loom이 전체 기본인지. */
+  /** 열려 있는 preset이 전체 기본인지. */
   isDefault: boolean;
   canManage: boolean;
   handlers: { workspace: () => void; inherit: () => void; all: () => void };
 }
-export type LoomUseItemId = "use-here" | "use-default" | "make-default";
-export const LOOM_USE_ITEM_SPECS: Record<LoomUseItemId, (ctx: LoomUseContext) => ContextMenuEntry | null> = {
+export type PresetUseItemId = "use-here" | "use-default" | "make-default";
+export const PRESET_USE_ITEM_SPECS: Record<PresetUseItemId, (ctx: PresetUseContext) => ContextMenuEntry | null> = {
   "use-here": ({ workspace, chosen, canManage, handlers }) => workspace === null ? null
     : { id: "use-here", label: `${workspace}에 적용`, checked: chosen, disabled: !canManage, run: handlers.workspace },
   "use-default": ({ workspace, own, canManage, handlers }) => workspace === null ? null

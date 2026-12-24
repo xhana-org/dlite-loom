@@ -1,8 +1,8 @@
-//! The roles the app itself ships, apart from every user loom. Each reads one document of the
+//! The roles the app itself ships, apart from every user preset. Each reads one document of the
 //! `builtin` folder, compiled into the app and placed ahead of its first prompt, and is wired to no
 //! other seat.
 use crate::serve::Served;
-use crate::wiring::LoomWiring;
+use crate::wiring::PresetWiring;
 use std::collections::HashMap;
 
 /// Each role's key and the document injected into its seats.
@@ -11,7 +11,7 @@ const ROLES: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn roles() -> Served {
-    let mut served = Served { texts: Default::default(), reads: HashMap::new(), entries: HashMap::new(), wiring: LoomWiring::default(), written: Default::default() };
+    let mut served = Served { texts: Default::default(), reads: HashMap::new(), entries: HashMap::new(), wiring: PresetWiring::default(), written: Default::default() };
     for (role, text) in ROLES {
         served.texts.insert(role.to_string(), text.to_string());
         served.reads.insert(role.to_string(), vec![role.to_string()]);

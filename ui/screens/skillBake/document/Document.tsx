@@ -20,7 +20,7 @@ import { instructionLabel } from "../state/blocks";
 import { dragSource, dropZone } from "../../../shared/interactions/drag";
 import * as css from "./Document.css";
 import { PluginPage } from "./PluginPage";
-import { shownWorkspace } from "../../../shared/state/looms";
+import { shownWorkspace } from "../../../shared/state/presets";
 import { pluginsOf } from "../../../shared/state/pins";
 import { RoleModels } from "./RoleModels";
 import { SystemPage } from "./SystemPage";
@@ -106,7 +106,7 @@ function Editor(props: { id: string }) {
   }
 
   function openDocument(target: string) {
-    if (!at(w.state.loom, target)) return;
+    if (!at(w.state.preset, target)) return;
     w.send({ type: "select", id: target });
     w.send({ type: "edit" });
   }
@@ -114,10 +114,10 @@ function Editor(props: { id: string }) {
   async function refresh() {
     const id = props.id;
     const ticket = ++revision;
-    const loom = w.capture();
-    if (!at(loom, id)) return;
+    const preset = w.capture();
+    if (!at(preset, id)) return;
     try {
-      const next = await bake(w.presetKey(), loom, id, shownWorkspace()?.id);
+      const next = await bake(w.presetKey(), preset, id, shownWorkspace()?.id);
       if (ticket !== revision || w.page?.path !== id) return;
       setResult(() => next);
       setError(() => (next?.issues.length ? "연결 또는 문서 값을 확인하세요" : ""));

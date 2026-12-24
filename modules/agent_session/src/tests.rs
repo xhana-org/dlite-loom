@@ -304,11 +304,11 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// Every role reads its role document and `guide`, except a role named `unready`, whose loom has
+/// Every role reads its role document and `guide`, except a role named `unready`, whose preset has
 /// no save that passed. The wiring is whatever the test gives.
-struct Loom(Option<talk::Wired>);
+struct Presets(Option<talk::Wired>);
 
-impl SeatLoom for Loom {
+impl SeatPresets for Presets {
     type Text = String;
     type Docs = Vec<String>;
     type Wiring = talk::Wired;
@@ -342,7 +342,7 @@ fn sessions(script: &Arc<Script>, data: &Path) -> Sessions<Fake> {
 fn wired_sessions(script: &Arc<Script>, data: &Path, wiring: Option<talk::Wired>) -> Sessions<Fake> {
     let heard = script.clone();
     let s = Sessions::new(Fake(script.clone()), AppData(data.to_path_buf()), |_, _: Change| {}, move |tab, fact| lock(&heard.facts).push((tab.to_owned(), fact)));
-    s.set_loom(Loom(wiring));
+    s.set_presets(Presets(wiring));
     s
 }
 
@@ -998,7 +998,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     (script, s)
 }
 
-/// The test loom connects only worker to the entry.
+/// The test preset connects only worker to the entry.
 fn entry_line(role: &str, address: &str) -> String {
     let entry = if role == "worker" { "# entry\n\n" } else { "" };
     format!("{}\n\n{entry}# {role}\n\n", BRIEF.replace("{role}", role).replace("{address}", address))
@@ -1580,9 +1580,9 @@ async fn a_model_question_offers_its_model_keys() {
 }
 
 #[tokio::test]
-async fn a_new_chat_offers_the_seats_of_the_loom_that_passed() {
+async fn a_new_chat_offers_the_seats_of_the_preset_that_passed() {
     let script = script(false);
-    assert_eq!(sessions(&script, &folder("chat-roles-none")).chat_roles("default"), [], "a loom with no save that passed offers no role");
+    assert_eq!(sessions(&script, &folder("chat-roles-none")).chat_roles("default"), [], "a preset with no save that passed offers no role");
     let wiring = Wiring {
         peers: BTreeMap::new(),
         notify: BTreeSet::new(),

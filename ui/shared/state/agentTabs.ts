@@ -9,14 +9,14 @@ export const useAgentTabs = () => useContext(AgentTabs);
 
 /** Tab identity is independent of the conversation reader and survives switching screens. Every agent tab's
  * activity goes to `activity`, opened or not, as its session publishes and when the tab is first seen. */
-/** `loomOf`: the loom a tab's session follows once it starts. */
-export function createAgentTabs(loomOf: (tab: string) => string, activity: (tab: string, now: Activity) => void) {
+/** `presetOf`: the preset a tab's session follows once it starts. */
+export function createAgentTabs(presetOf: (tab: string) => string, activity: (tab: string, now: Activity) => void) {
   const [drafts, setDrafts] = createSignal(new Map<string, { role: string; agent?: string }>());
   const [identities, setIdentities] = createSignal(new Map<string, SessionIdentity>());
   const [catalog, setCatalog] = createSignal(new Map<string, ChatRole[]>());
   const [revision, bump] = createSignal(0);
   const presets = createMemo<Set<string>>(previous => {
-    const keys = new Set([...drafts().keys()].map(loomOf));
+    const keys = new Set([...drafts().keys()].map(presetOf));
     for (const { seat } of identities().values()) if (seat) keys.add(seat.preset);
     return previous && previous.size === keys.size && [...keys].every(key => previous.has(key)) ? previous : keys;
   });
@@ -99,10 +99,10 @@ export function createAgentTabs(loomOf: (tab: string) => string, activity: (tab:
   });
 
   /** The roles a new session can take; the system one only while this device shows them. */
-  const roles = (id: string) => (catalog().get(loomOf(id)) ?? []).filter(row => systemShown() || !isSystemNode(row.key));
+  const roles = (id: string) => (catalog().get(presetOf(id)) ?? []).filter(row => systemShown() || !isSystemNode(row.key));
   function role(id: string) {
     const key = drafts().get(id)?.role ?? STANDALONE;
-    return catalog().has(loomOf(id)) && !roles(id).some(row => row.key === key) ? STANDALONE : key;
+    return catalog().has(presetOf(id)) && !roles(id).some(row => row.key === key) ? STANDALONE : key;
   }
   function label(id: string, { showEmoji = true } = {}) {
     const identity = identities().get(id);

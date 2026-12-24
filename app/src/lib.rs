@@ -91,28 +91,28 @@ fn save_size(app: &tauri::AppHandle, window: &tauri::Window) {
     let size = size.to_logical::<f64>(scale);
     let size = (size.width.round() as u32, size.height.round() as u32);
     if let Ok(data) = app_data(app) {
-        let _ = data.access(Record::Window, |path| loom_file::write_app_json(path, &size));
+        let _ = data.access(Record::Window, |path| local_files::write_app_json(path, &size));
     }
 }
 
 #[tauri::command]
-async fn import_project(host: tauri::State<'_, Host>) -> Result<Option<skill_bake::Loom>, &'static str> {
-    Ok(loom_file::import_project(skill_bake::VERSION, skill_bake::Loom::open)?.map(|loom| host.running.fresh_loom(loom)))
+async fn import_project(host: tauri::State<'_, Host>) -> Result<Option<skill_bake::Preset>, &'static str> {
+    Ok(local_files::import_project(skill_bake::VERSION, skill_bake::Preset::open)?.map(|preset| host.running.fresh_preset(preset)))
 }
 
 #[tauri::command]
-async fn export_project(data: skill_bake::Loom) -> Result<Option<std::path::PathBuf>, &'static str> {
+async fn export_project(data: skill_bake::Preset) -> Result<Option<std::path::PathBuf>, &'static str> {
     // Which roles are joined to the app's own stays on this computer.
     let (data, _) = data.split();
     data.check()?;
-    loom_file::export_project(&data, skill_bake::VERSION)
+    local_files::export_project(&data, skill_bake::VERSION)
 }
 
 /// Markdown/YAML among dropped paths, read for import. The screen calls this only for drops
 /// outside the terminal, so a path dropped there is typed instead of imported.
 #[tauri::command]
 async fn import_documents(paths: Vec<std::path::PathBuf>) -> Result<Vec<(String, String)>, &'static str> {
-    tauri::async_runtime::spawn_blocking(move || loom_file::dropped_documents(paths)).await.map_err(|_| "READ")?
+    tauri::async_runtime::spawn_blocking(move || local_files::dropped_documents(paths)).await.map_err(|_| "READ")?
 }
 
 /// Dropped paths typed the way the local shell reads them; the screen decides where they go.
@@ -123,7 +123,7 @@ fn terminal_drop_text(paths: Vec<std::path::PathBuf>) -> Result<String, &'static
 
 #[tauri::command]
 async fn workspace_pick_folder() -> Result<Option<(std::path::PathBuf, String)>, &'static str> {
-    tauri::async_runtime::spawn_blocking(loom_file::pick_workspace_folder).await.map_err(|_| "PICK")
+    tauri::async_runtime::spawn_blocking(local_files::pick_workspace_folder).await.map_err(|_| "PICK")
 }
 
 /// What the window's page may call: the app's commands and the window's own controls, on the
@@ -181,7 +181,7 @@ pub fn run() {
             app.add_capability(window_capability(host_port))?;
 
             let size = app_data(app.handle())
-                .and_then(|data| data.access(Record::Window, loom_file::read_app_json::<(u32, u32)>))
+                .and_then(|data| data.access(Record::Window, local_files::read_app_json::<(u32, u32)>))
                 .unwrap_or_default();
             let (width, height) = if size.0 >= 360 && size.1 >= 480 { size } else { (1664, 1040) };
             let window = WebviewWindowBuilder::new(app, "main", url)
@@ -276,7 +276,8 @@ mod tests {
         let window = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
         assert!(call(&window, "http://127.0.0.1:47831/"));
         assert!(call(&window, "http://127.0.0.1:47831/pair?x=1"));
-        assert!(call(&window, "tauri://localhost/"));
+        // The bundled page, at the address each system's webview has it.
+        assert!(call(&window, if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" }));
         for other in ["http://127.0.0.1:47832/", "http://127.0.0.1:3000/", "http://localhost:47831/", "https://evil.example/"] {
             assert!(!call(&window, other), "{other}");
         }

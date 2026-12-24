@@ -148,14 +148,16 @@ pub(crate) struct Core {
     bookmarks: loom_storage_io::Revision,
     layouts: loom_storage_io::Revision,
     pins: loom_storage_io::Revision,
-    /// Every loom: as the editor opens and saves it, and as seats read it.
-    looms: skill_bake::ServedLooms,
+    /// Every preset: as the editor opens and saves it, and as seats read it.
+    presets: skill_bake::ServedPresets,
     terminal: Terminal,
     agents: Agents,
     quota: Quota,
     git: Git,
     plugins: loom_plugins::Watches<file_watch::Guard>,
     collectors: loom_plugins::Collectors<Collector>,
+    /// Hears of plugin folders coming and going.
+    plugin_folders: OnceLock<file_watch::Guard>,
     remote: Remote,
     push: Push,
     /// Where remote's and push's signing keys rest; Settings shows how well it guards them.
@@ -188,11 +190,11 @@ impl Core {
     pub(crate) fn change_workspaces(&self, edit: loom_workspace::Edit<'_>) -> Result<(), &'static str> {
         let revision = self.workspaces.change(|| {
             self.data().access(Record::Workspaces, |path| {
-                let mut layout = loom_file::read_app_json::<loom_workspace::Layout>(path)?.normalized();
+                let mut layout = local_files::read_app_json::<loom_workspace::Layout>(path)?.normalized();
                 if !edit(&mut layout) {
                     return Err("FULL");
                 }
-                loom_file::write_app_json(path, &layout.normalized())
+                local_files::write_app_json(path, &layout.normalized())
             })
         })?;
         self.publish("workspaces-changed", Access::Device(Scope::View), json!(revision));
@@ -200,7 +202,7 @@ impl Core {
     }
 
     pub(crate) fn save_push(&self) -> impl Fn(&loom_push::Saved) -> loom_push::Result<()> + '_ {
-        move |saved| self.data().access(Record::Push, |path| loom_file::write_app_json(path, saved))
+        move |saved| self.data().access(Record::Push, |path| local_files::write_app_json(path, saved))
     }
 
     /// Waits for the quota reset at `at_s` in the background.
@@ -212,7 +214,7 @@ impl Core {
     }
 
     pub(crate) fn save_remote(&self) -> impl Fn(&loom_remote::Saved) -> loom_remote::Result<()> + '_ {
-        move |saved| self.data().access(Record::Remote, |path| loom_file::write_app_json(path, saved))
+        move |saved| self.data().access(Record::Remote, |path| local_files::write_app_json(path, saved))
     }
 
     /// Ends the connections `drop` picks (a revoked device, or a way in that was turned off).
@@ -256,7 +258,7 @@ pub fn access(name: &str) -> Option<Access> {
     }
     Some(match name {
         "pair_claim" | "pair_collect" => Access::Public,
-        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "loom_plugins" | "system_loom" | "bake" | "chat_roles" | "looms" | "pins" | "default_message_directory"
+        "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "preset_plugins" | "extension_builder" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
         | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities" | "agent_activities"
@@ -269,7 +271,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
-        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "finish_preset" | "create_preset" | "apply_loom" | "save_pins"
+        | "save_settings" | "save_workspace_layout" | "save_bookmarks" | "save_layout" | "save_preset" | "finish_preset" | "create_preset" | "apply_preset" | "save_pins"
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
@@ -378,9 +380,9 @@ pub struct Running {
 }
 
 impl Running {
-    /// `loom`, read from a file, as the editor opens a new one.
-    pub fn fresh_loom(&self, loom: skill_bake::Loom) -> skill_bake::Loom {
-        self.core.looms.fresh(loom)
+    /// `preset`, read from a file, as the editor opens a new one.
+    pub fn fresh_preset(&self, preset: skill_bake::Preset) -> skill_bake::Preset {
+        self.core.presets.fresh(preset)
     }
 
     pub fn port(&self) -> u16 {
@@ -414,7 +416,7 @@ impl Running {
 fn wire_settings(core: &Arc<Core>) {
     let store = loom_policy::store();
     let data = core.data();
-    store.load(data.access(Record::Settings, loom_file::read_app_json::<Value>));
+    store.load(data.access(Record::Settings, local_files::read_app_json::<Value>));
     let weak = Arc::downgrade(core);
     store.subscribe(move |_| {
         if let Some(core) = weak.upgrade() {
@@ -429,8 +431,8 @@ fn wire_settings(core: &Arc<Core>) {
     });
 }
 
-/// Looms as `.loom` files: each key's under the app data, the shipped ones from their text.
-pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
+/// Presets as `.toml` files: each key's under the app data, the shipped ones from their text.
+pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let source = std::sync::Arc::new(data);
     let target = source.clone();
     let english = source.clone();
@@ -441,26 +443,26 @@ pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
     let (kept_keys, layout) = (source.clone(), source.clone());
     let (draft, drafted) = (source.clone(), source.clone());
     let places = source.clone();
-    skill_bake::LoomFiles {
-        read: Box::new(move |key: &str| loom_file::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Loom::open)),
-        write: Box::new(move |key: &str, loom: &skill_bake::Loom| loom_file::write_project(&target.preset_source(key), skill_bake::VERSION, loom)),
-        decode: Box::new(|text: &str| loom_file::decode_project(text, skill_bake::VERSION, skill_bake::Loom::open)),
-        // Its ids are ones the schema gives no user's loom.
-        system: loom_file::decode_project(skill_bake::SYSTEM, skill_bake::VERSION, |loom: skill_bake::Loom| Ok(loom)).expect("system.loom"),
-        read_matched: Box::new(move |key: &str| loom_file::read_app_json(&english.preset_english(key))),
-        write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| loom_file::write_app_json(&kept.preset_english(key), matched)),
-        read_draft: Box::new(move |key: &str| loom_file::read_app_json(&draft.preset_draft(key))),
-        write_draft: Box::new(move |key: &str, edits: Option<&skill_bake::Draft>| loom_file::write_app_json(&drafted.preset_draft(key), &edits)),
-        keys: Box::new(move || loom_file::project_keys(&kept_keys.presets())),
+    skill_bake::PresetFiles {
+        read: Box::new(move |key: &str| local_files::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Preset::open)),
+        write: Box::new(move |key: &str, preset: &skill_bake::Preset| local_files::write_project(&target.preset_source(key), skill_bake::VERSION, preset)),
+        decode: Box::new(|text: &str| local_files::decode_project(text, skill_bake::VERSION, skill_bake::Preset::open)),
+        // Its ids are ones the schema gives no user's preset.
+        system: local_files::decode_project(skill_bake::EXTENSION_BUILDER, skill_bake::VERSION, |preset: skill_bake::Preset| Ok(preset)).expect("extension_builder.toml"),
+        read_matched: Box::new(move |key: &str| local_files::read_app_json(&english.preset_english(key))),
+        write_matched: Box::new(move |key: &str, matched: &skill_bake::Matched| local_files::write_app_json(&kept.preset_english(key), matched)),
+        read_draft: Box::new(move |key: &str| local_files::read_app_json(&draft.preset_draft(key))),
+        write_draft: Box::new(move |key: &str, edits: Option<&skill_bake::Draft>| local_files::write_app_json(&drafted.preset_draft(key), &edits)),
+        keys: Box::new(move || local_files::project_keys(&kept_keys.presets())),
         stand_in: Box::new(move || {
-            let layout: loom_workspace::Layout = layout.access(Record::Workspaces, loom_file::read_app_json).unwrap_or_default();
-            layout.loom.unwrap_or_else(|| skill_bake::SHIPPED.to_owned())
+            let layout: loom_workspace::Layout = layout.access(Record::Workspaces, local_files::read_app_json).unwrap_or_default();
+            layout.preset.unwrap_or_else(|| skill_bake::SHIPPED.to_owned())
         }),
-        read_joined: Box::new(move |key: &str| loom_file::read_app_json(&joins.preset_joined(key))),
-        write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| loom_file::write_app_json(&joined.preset_joined(key), edges)),
+        read_joined: Box::new(move |key: &str| local_files::read_app_json(&joins.preset_joined(key))),
+        write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| local_files::write_app_json(&joined.preset_joined(key), edges)),
         placed: Box::new(move |tab: &str, role: &str| pins::placed(&places, tab, role)),
         plugins: Box::new(move || {
-            let approved: commands::Approvals = installed.access(Record::PluginApprovals, loom_file::read_app_json).unwrap_or_default();
+            let approved: commands::Approvals = installed.access(Record::PluginApprovals, local_files::read_app_json).unwrap_or_default();
             let guides = loom_plugins::guides(&installed.plugins(), |name| approved.get(name));
             guides.into_iter().map(|g| skill_bake::Offer {
                 name: g.name,
@@ -469,7 +471,7 @@ pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
                     loom_plugins::Values::Seat(form) => skill_bake::Values::Seat(form),
                     loom_plugins::Values::Program(path) => skill_bake::Values::Program(path),
                 }),
-                guide: g.text.and_then(|text| loom_file::decode_project(&text, skill_bake::GUIDE_VERSION, skill_bake::Guide::open)),
+                guide: g.text.and_then(|text| local_files::decode_project(&text, skill_bake::GUIDE_VERSION, skill_bake::Guide::open)),
             }).collect()
         }),
     }
@@ -480,8 +482,8 @@ pub(crate) fn loom_files(data: AppData) -> skill_bake::LoomFiles {
 pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future::Future<Output = ()> + Send + 'static)> {
     let secret = loom_remote::secret::<32>().map_err(|_| std::io::Error::other("random"))?;
     let data = AppData(config.data.clone());
-    let saved: loom_remote::Saved = data.access(Record::Remote, loom_file::read_app_json).unwrap_or_default();
-    let pushes: loom_push::Saved = data.access(Record::Push, loom_file::read_app_json).unwrap_or_default();
+    let saved: loom_remote::Saved = data.access(Record::Remote, local_files::read_app_json).unwrap_or_default();
+    let pushes: loom_push::Saved = data.access(Record::Push, local_files::read_app_json).unwrap_or_default();
     let keys: Arc<dyn loom_contract::KeyStore + Send + Sync> = Arc::new(os_keystore::OsKeystore::new(KEY_SERVICE, data.keys()));
     let agents_data = AppData(config.data.clone());
     let acp = acp_runtime::AcpRuntime::default();
@@ -517,8 +519,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         bookmarks: Default::default(),
         layouts: Default::default(),
         pins: Default::default(),
-        looms: skill_bake::ServedLooms::new(
-            loom_files(AppData(data.0.clone())),
+        presets: skill_bake::ServedPresets::new(
+            preset_files(AppData(data.0.clone())),
             // Seats whose role reads a document a save changed are told in their next prompt.
             {
                 let weak = weak.clone();
@@ -534,6 +536,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         git: Git::default(),
         plugins: loom_plugins::Watches::default(),
         collectors: loom_plugins::Collectors::default(),
+        plugin_folders: OnceLock::new(),
         remote: Remote::new(config.exposure, saved, keys.clone()),
         // The push services see the web app's address as the contact, never a person's.
         push: Push::new(web_push::WebPush, OFFICIAL_SITE.to_owned(), pushes, keys.clone()),
@@ -546,8 +549,18 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         runtime: rt_handle,
     });
     wire_settings(&core);
-    // Before any seat reads: the shipped loom's roles have it stacked. Without it they go on.
-    let _ = loom_plugins::install(&core.data().plugins(), |name, approval| commands::approve_plugin(&core.data(), name, approval));
+    // Before any seat reads: the shipped preset's roles have it stacked. Without it they go on.
+    let _ = commands::install_plugins(&core.data());
+    let _ = commands::forget_removed(&core.data());
+    let weak = Arc::downgrade(&core);
+    let folders = loom_plugins::watch_folders(&core.data().plugins(), file_watch::NativeWatch, move || {
+        if let Some(core) = weak.upgrade() {
+            commands::plugins_changed(&core);
+        }
+    });
+    if let Ok(guard) = folders {
+        let _ = core.plugin_folders.set(guard);
+    }
     // Clients hear the asked quota resets whenever push changes them, and the asks wait again
     // across a restart.
     let weak = Arc::downgrade(&core);
@@ -567,8 +580,8 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
     core.agents.set_places(loom_workspace::Places::new(move |edit| weak.upgrade().ok_or("FULL")?.change_workspaces(edit)));
     // A seat opened on a branch works in that branch's worktree.
     core.agents.set_worktrees(Git::default());
-    // Seats read and are wired by their workspace's loom as it last passed.
-    core.agents.set_loom(core.looms.clone());
+    // Seats read and are wired by their workspace's preset as it last passed.
+    core.agents.set_presets(core.presets.clone());
     commands::load_custom_adapters(&core);
     let listener = web_host::bind(config.port, PORT_TRIES).await?;
     let (host, server) = Host::start(listener, Hub(core.clone()), &config.extra_local)?;

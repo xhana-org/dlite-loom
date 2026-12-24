@@ -1,8 +1,8 @@
 import { createEffect, createSignal, Show } from "solid-js";
-import { loomPlugins, type LoomPlugin } from "../../../services/bake";
+import { presetPlugins, type PresetPlugin } from "../../../services/bake";
 import { can } from "../../../services/host";
-import { shownWorkspace } from "../../../shared/state/looms";
-import { pluginsOf, turnPlugin } from "../../../shared/state/pins";
+import { shownWorkspace } from "../../../shared/state/presets";
+import { pins, pluginsOf, turnPlugin } from "../../../shared/state/pins";
 import { PLUGINS } from "../state/graph";
 import { Checks, Note } from "./Checks";
 import * as css from "./PluginDocs.css";
@@ -10,12 +10,13 @@ import * as css from "./PluginDocs.css";
 const NOTES = { ready: "", review: "승인 필요", broken: "형식 오류" };
 
 /** The plugins the role at `role` works with in the shown workspace: those pinned there for its sessions. A box turns the
- * pin on, where it was last, or off; the loom stays as it is. */
+ * pin on, where it was last, or off; the preset stays as it is. */
 export function PluginDocs(props: { role: string }) {
-  const [plugins, setPlugins] = createSignal<LoomPlugin[] | null>(null);
-  createEffect(() => props.role, () => {
+  const [plugins, setPlugins] = createSignal<PresetPlugin[] | null>(null);
+  // The pins are read anew when a plugin was deleted or installed.
+  createEffect(() => [props.role, pins()] as const, () => {
     let gone = false;
-    loomPlugins().then(list => { if (!gone) setPlugins(() => list); }, () => {});
+    presetPlugins().then(list => { if (!gone) setPlugins(() => list); }, () => {});
     return () => { gone = true; };
   });
   const state = (id: string) => plugins()?.find(p => p.name === id)?.state ?? "ready";

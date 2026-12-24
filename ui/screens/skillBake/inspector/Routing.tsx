@@ -7,8 +7,8 @@ import * as css from "./Routing.css";
 
 export function Routing() {
   const edge = () => w.edge;
-  const reference = () => !!edge() && references(w.state.rules, w.state.loom, edge()!);
-  const roles = () => !!edge() && kindAt(w.state.loom, edge()!.from) === "Role" && kindAt(w.state.loom, edge()!.to) === "Role";
+  const reference = () => !!edge() && references(w.state.rules, w.state.preset, edge()!);
+  const roles = () => !!edge() && kindAt(w.state.preset, edge()!.from) === "Role" && kindAt(w.state.preset, edge()!.to) === "Role";
   /** One end of the connection: what that role writes in to every agent it talks to. Editing it edits the role. */
   const Sender = (props: { from: string; to: string }) => (
     <div class={css.direction}>

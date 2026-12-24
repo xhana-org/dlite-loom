@@ -30,7 +30,7 @@ use webrtc::{
     },
 };
 
-pub const CHANNEL: &str = "loom";
+pub const CHANNEL: &str = "preset";
 pub const MAX_PEERS: usize = 16;
 pub const OPEN_WAIT: Duration = Duration::from_secs(30);
 pub const GATHER_WAIT: Duration = Duration::from_secs(5);

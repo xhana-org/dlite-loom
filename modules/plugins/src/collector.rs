@@ -288,7 +288,7 @@ mod tests {
         let desk = Desk::new();
         let held = Held::default();
         desk.write("data.jsonc", "// one\n{}");
-        desk.write("plugin.loom", "description = { text = \"a\" }");
+        desk.write("plugin.toml", "description = { text = \"a\" }");
         let State::Review { digest: first, runs: false } = desk.open(&held) else { panic!() };
         let approved = || {
             let kept = desk.approvals.borrow();
@@ -300,7 +300,7 @@ mod tests {
         assert_eq!(desk.run(&held, Some(first)), State::Static);
         assert!(approved());
         // Any of its text goes to agents, not only comments.
-        desk.write("plugin.loom", "description = { text = \"b\" }");
+        desk.write("plugin.toml", "description = { text = \"b\" }");
         assert!(!approved());
         let changed = digest(desk.open(&held));
         assert_eq!(desk.run(&held, Some(changed)), State::Static);
@@ -309,10 +309,10 @@ mod tests {
         let both = digest(desk.open(&held));
         assert_eq!(desk.run(&held, Some(both)), State::Running);
         held.close("cpu");
-        desk.write("plugin.loom", "description = { text = \"a\" }");
+        desk.write("plugin.toml", "description = { text = \"a\" }");
         assert!(matches!(desk.open(&held), State::Review { .. }));
         held.close("cpu");
-        fs::remove_file(desk.tmp.path().join("cpu/plugin.loom")).unwrap();
+        fs::remove_file(desk.tmp.path().join("cpu/plugin.toml")).unwrap();
         assert_eq!(desk.open(&held), State::Running);
     }
 

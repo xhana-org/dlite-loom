@@ -59,9 +59,9 @@ pub struct Workspace {
     /// The tab shown when this workspace is picked.
     #[serde(default)]
     pub active: Option<String>,
-    /// The key of the loom its new sessions follow; none: the layout's.
+    /// The key of the preset its new sessions follow; none: the layout's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loom: Option<String>,
+    pub preset: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -71,9 +71,9 @@ pub struct Layout {
     /// The workspace shown now.
     #[serde(default)]
     pub active: Option<String>,
-    /// The key of the loom of every workspace that names none; none: the app's.
+    /// The key of the preset of every workspace that names none; none: the app's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loom: Option<String>,
+    pub preset: Option<String>,
 }
 
 /// Ids name sessions and DOM keys, so they stay short and plain.
@@ -106,10 +106,10 @@ impl Layout {
                     ..Default::default()
                 }],
                 active: Some("t1".into()),
-                loom: None,
+                preset: None,
             }],
             active: Some("w1".into()),
-            loom: None,
+            preset: None,
         }
     }
 
@@ -190,20 +190,20 @@ impl Layout {
         Some(())
     }
 
-    /// The loom new sessions of workspace `id` follow: its own, else the layout's (also with no `id`), each
+    /// The preset new sessions of workspace `id` follow: its own, else the layout's (also with no `id`), each
     /// only while it is `there`; `None`: the app's.
-    pub fn loom_of(&self, id: Option<&str>, there: impl Fn(&str) -> bool) -> Option<&str> {
-        let own = id.and_then(|id| self.workspaces.iter().find(|w| w.id == id)?.loom.as_deref());
-        own.filter(|key| there(key)).or(self.loom.as_deref().filter(|key| there(key)))
+    pub fn preset_of(&self, id: Option<&str>, there: impl Fn(&str) -> bool) -> Option<&str> {
+        let own = id.and_then(|id| self.workspaces.iter().find(|w| w.id == id)?.preset.as_deref());
+        own.filter(|key| there(key)).or(self.preset.as_deref().filter(|key| there(key)))
     }
 
-    /// Points workspace `id`, or with none the whole layout, at loom `key`, or at none of its own. False
+    /// Points workspace `id`, or with none the whole layout, at preset `key`, or at none of its own. False
     /// when there is no such workspace.
     pub fn point(&mut self, id: Option<&str>, key: Option<String>) -> bool {
         match id {
-            None => self.loom = key,
+            None => self.preset = key,
             Some(id) => match self.workspaces.iter_mut().find(|w| w.id == id) {
-                Some(w) => w.loom = key,
+                Some(w) => w.preset = key,
                 None => return false,
             },
         }
@@ -304,14 +304,14 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_follows_its_own_loom_then_the_layouts_while_each_is_there() {
+    fn a_workspace_follows_its_own_preset_then_the_layouts_while_each_is_there() {
         let mut l = Layout::starter().normalized();
-        assert_eq!(l.loom_of(Some("w1"), |_| true), None);
+        assert_eq!(l.preset_of(Some("w1"), |_| true), None);
         assert!(l.point(None, Some("a".into())) && l.point(Some("w1"), Some("b".into())) && !l.point(Some("w9"), None));
         let l = l.normalized();
-        assert_eq!((l.loom_of(Some("w1"), |_| true), l.loom_of(None, |_| true)), (Some("b"), Some("a")));
-        assert_eq!(l.loom_of(Some("w1"), |key| key != "b"), Some("a"));
-        assert_eq!(l.loom_of(Some("w1"), |_| false), None);
+        assert_eq!((l.preset_of(Some("w1"), |_| true), l.preset_of(None, |_| true)), (Some("b"), Some("a")));
+        assert_eq!(l.preset_of(Some("w1"), |key| key != "b"), Some("a"));
+        assert_eq!(l.preset_of(Some("w1"), |_| false), None);
     }
 
     #[test]
@@ -363,7 +363,7 @@ mod tests {
                 },
             ],
             active: Some("nowhere".into()),
-            loom: None,
+            preset: None,
         }
         .normalized();
         let names: Vec<_> = layout.workspaces.iter().map(|w| w.name.as_str()).collect();
@@ -401,7 +401,7 @@ mod tests {
                 }])
                 .collect(),
             active: Some("w3".into()),
-            loom: None,
+            preset: None,
         }
         .normalized();
         assert_eq!(many.workspaces.len(), MAX_WORKSPACES);
@@ -415,7 +415,7 @@ mod tests {
                 ..Default::default()
             }],
             active: None,
-            loom: None,
+            preset: None,
         }
         .normalized();
         assert!(empty.workspaces[0].tabs.is_empty() && empty.workspaces[0].active.is_none());

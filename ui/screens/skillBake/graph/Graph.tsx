@@ -11,7 +11,7 @@ import type { Point } from "../state/session";
 import type { Edge, Kind } from "../../../services/bake";
 import { NODE_KINDS } from "../../../shared/nodeKinds";
 import { AddNodeDialog } from "./AddNodeDialog";
-import { LoomBar } from "./LoomBar";
+import { PresetBar } from "./PresetBar";
 import { PresetMenu, SaveState } from "./PresetTools";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import Plus from "@lucide/solid/icons/plus";
@@ -19,10 +19,10 @@ import * as css from "./Graph.css";
 
 const session = w.state.session;
 
-const pos = (id: string): Point => places(w.state.loom).get(id) ?? { x: 0, y: 0 };
-const kind = (id: string) => kindAt(w.state.loom, id);
+const pos = (id: string): Point => places(w.state.preset).get(id) ?? { x: 0, y: 0 };
+const kind = (id: string) => kindAt(w.state.preset, id);
 function box(id: string) {
-  return { ...pos(id), height: height(cardItems(w.state.loom, id).length) };
+  return { ...pos(id), height: height(cardItems(w.state.preset, id).length) };
 }
 function rolePair(from: string, to: string) {
   return kind(from) === "Role" && kind(to) === "Role";
@@ -37,7 +37,7 @@ function paths(edge: Edge) {
 }
 
 /** Those drawn: an end that is no node here is a system role, hidden or not in this app. */
-const edges = () => (w.state.loom.edges ?? []).filter(e => at(w.state.loom, e.from) && at(w.state.loom, e.to));
+const edges = () => (w.state.preset.edges ?? []).filter(e => at(w.state.preset, e.from) && at(w.state.preset, e.to));
 
 export function Graph(props: { edit: (id: string) => void }) {
   let svg!: SVGSVGElement;
@@ -52,16 +52,16 @@ export function Graph(props: { edit: (id: string) => void }) {
   const [slot, setSlot] = createSignal<{host:string; before?:string; parentKey:string; root?:string; gapY:number}>();
   const cards = createMemo(() => {
     const list:Placement[] = [];
-    for (const root of roots(w.state.loom)) {
+    for (const root of roots(w.state.preset)) {
       const p = pos(root);
       let y = p.y;
       function place(id:string,depth:number,host?:string,parentKey?:string) {
-        if (!at(w.state.loom, id) || depth > 2) return;
+        if (!at(w.state.preset, id) || depth > 2) return;
         const key = parentKey ? parentKey+"/"+id : id;
-        const h = depth ? dockHeight : height(cardItems(w.state.loom, id).length);
+        const h = depth ? dockHeight : height(cardItems(w.state.preset, id).length);
         list.push({key,id,host,parentKey,root,depth,x:p.x+depth*dockIndent,y,height:h});
         y += h+4;
-        for (const child of children(w.state.loom, id)) place(child,depth+1,id,key);
+        for (const child of children(w.state.preset, id)) place(child,depth+1,id,key);
       }
       place(root,0);
     }
@@ -75,7 +75,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     let best = 52 / (svg.getScreenCTM()?.a || 1);
     let key: string | undefined;
     const list = cards();
-    const takes = (c?: Placement) => c && canDock(w.state.rules, w.state.loom, carried, c.id, drag?.copy ? undefined : id) ? c : undefined;
+    const takes = (c?: Placement) => c && canDock(w.state.rules, w.state.preset, carried, c.id, drag?.copy ? undefined : id) ? c : undefined;
     for (const c of list) {
       const withinRow = p.y > c.y + 4 && p.y < c.y + c.height - 4;
       // The card under the pointer takes it when it can; else the card it is stacked on.
@@ -241,7 +241,7 @@ export function Graph(props: { edit: (id: string) => void }) {
     if (!target || target === source || !svg.contains(hit)) return {};
     // A role's own list never joins by a connection, and an edge meets a card that stands on its own.
     if (stackOnly(w.state.rules, kind(target)) || stackOnly(w.state.rules, kind(source))) return {};
-    if (!roots(w.state.loom).includes(target)) return {};
+    if (!roots(w.state.preset).includes(target)) return {};
     if (target === "entry" && drag?.end !== "from") return {};
     const port = rolePair(source,target) ? undefined : snap(box(target),point(e));
     return {target,port};
@@ -268,13 +268,13 @@ export function Graph(props: { edit: (id: string) => void }) {
     } else if (drag.mode === "move") {
       w.send({ type: "move", point: point(e) });
     } else if (drag.mode === "rewire" && drag.id && drag.end && Math.hypot(dx, dy) > 4) {
-      const edge = edgeOf(w.state.loom, drag.edge);
+      const edge = edgeOf(w.state.preset, drag.edge);
       if (edge) setDraft(rewireDraft(e, edge, drag.end, drag.id));
     } else if (drag.mode === "carry" && drag.id && drag.offset && Math.hypot(dx, dy) > 4) {
       const p = point(e), host = drag.host;
       setSlot(insertion(p, drag.id));
       setCarry(() => ({ key: "carry", id: drag!.id!, x: p.x - drag!.offset!.x, y: p.y - drag!.offset!.y,
-        height: host === undefined ? height(cardItems(w.state.loom, drag!.id!).length) : dockHeight }));
+        height: host === undefined ? height(cardItems(w.state.preset, drag!.id!).length) : dockHeight }));
     } else if (drag.id && Math.hypot(dx, dy) > 4) {
       const source = drag.id;
       const { target,port } = destination(e,source);
@@ -392,7 +392,7 @@ export function Graph(props: { edit: (id: string) => void }) {
   return (
     <>
       <div class={[css.bar, css.toolbar]}>
-        <LoomBar />
+        <PresetBar />
         <span class={css.grow} />
         <button class={css.tool} aria-label="노드 추가" aria-haspopup="dialog" onClick={() => setAdding(() => true)}>
           <Plus /><span class={css.toolLabel}>노드 추가</span>
@@ -443,7 +443,7 @@ export function Graph(props: { edit: (id: string) => void }) {
                   {line => <>
                     <path d={line()} stroke="transparent" stroke-width={rolePair(edge().from,edge().to) ? 36 : 18}/>
                     <path d={line()} stroke="currentColor" stroke-width="1.1"
-                      stroke-dasharray={references(w.state.rules, w.state.loom, edge()) ? "6 4" : "none"}
+                      stroke-dasharray={references(w.state.rules, w.state.preset, edge()) ? "6 4" : "none"}
                       marker-end="url(#tip)"/>
                   </>}
                 </For>

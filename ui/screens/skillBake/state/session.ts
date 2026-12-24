@@ -1,5 +1,5 @@
 export type Point = { x: number; y: number };
-/** Where the cards a gesture moves stand: read and written in the loom itself. */
+/** Where the cards a gesture moves stand: read and written in the preset itself. */
 export type Places = { get(id: string): Point | undefined; set(id: string, point: Point): void };
 export type Session = {
   /** The node open in the editor, by path. */

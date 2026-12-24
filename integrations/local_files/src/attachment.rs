@@ -4,7 +4,7 @@ use base64::Engine;
 /// The largest file a device may attach; base64 in a JSON call still fits the host's 16 MiB message.
 pub const ATTACHMENT_LIMIT: usize = 10 << 20;
 
-/// Saves a file sent from a device under `folder/.loom/attachments`, a folder that ignores itself
+/// Saves a file sent from a device under `folder/.dliteloom/attachments`, a folder that ignores itself
 /// in git, and returns where it went. `data` is base64; `name` keeps only its safe characters.
 pub fn save_attachment(folder: &Path, name: &str, data: &str) -> Result<PathBuf> {
     if !folder.is_dir() {
@@ -14,7 +14,7 @@ pub fn save_attachment(folder: &Path, name: &str, data: &str) -> Result<PathBuf>
         return Err("SIZE");
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "FORMAT")?;
-    let dir = folder.join(".loom").join("attachments");
+    let dir = folder.join(".dliteloom").join("attachments");
     fs::create_dir_all(&dir).map_err(|_| "WRITE")?;
     let ignore = dir.join(".gitignore");
     if !ignore.exists() {
@@ -71,7 +71,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = save_attachment(folder.path(), "a b.txt", "aGk=").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"hi");
-        assert!(path.starts_with(folder.path().join(".loom").join("attachments")));
+        assert!(path.starts_with(folder.path().join(".dliteloom").join("attachments")));
         assert_eq!(fs::read_to_string(path.with_file_name(".gitignore")).unwrap(), "*\n");
         assert_ne!(save_attachment(folder.path(), "a b.txt", "aGk=").unwrap(), path);
         assert_eq!(save_attachment(folder.path(), "x", "!!"), Err("FORMAT"));

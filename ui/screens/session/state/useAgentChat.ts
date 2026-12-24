@@ -35,7 +35,7 @@ export interface AgentChatOptions {
   /** The workspace's folder (the home folder when null). */
   directory: () => string | null;
   active: () => boolean;
-  /** The key of the loom a session started now takes its seat in. */
+  /** The key of the preset a session started now takes its seat in. */
   presetKey: () => string;
   /** The tab's group: its root agent tab (the tab itself, or a worker's parent). */
   group: () => string;

@@ -18,7 +18,7 @@ async fn relay() -> String {
                             Some(Ok(Frame::Text(text))) => {
                                 let parts: Vec<Value> = serde_json::from_str(text.as_str()).unwrap();
                                 if parts[0] == "EVENT" {
-                                    let _ = tx.send(json!(["EVENT", "loom", parts[1]]).to_string());
+                                    let _ = tx.send(json!(["EVENT", "preset", parts[1]]).to_string());
                                 }
                             }
                             _ => return,

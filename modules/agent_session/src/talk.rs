@@ -1,5 +1,5 @@
 //! Seats talking to each other (`xhana`): a request or a response is a prompt in the other seat's
-//! queue, marked with who sent it. Who may talk to whom is the wiring of the loom's save that passed, within
+//! queue, marked with who sent it. Who may talk to whom is the wiring of the preset's save that passed, within
 //! one group; two worker seats get a number of turnarounds until a user writes to the group again.
 
 use crate::entry::Origin;
@@ -16,38 +16,38 @@ type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
 pub(crate) type Models = BTreeMap<String, Vec<RoleModel<String>>>;
 type Seats = Vec<String>;
-/// A loom's wiring as `agent_session` reads it.
+/// A preset's wiring as `agent_session` reads it.
 pub(crate) type Wired = Wiring<Peers, Roles, Models, Seats, PathBuf>;
 
-/// How seats of loom `preset` are wired, by its save that passed.
-pub(crate) fn wiring(loom: &crate::LoomCell, preset: &str) -> Option<Wired> {
-    lock(loom).clone()?.wiring(preset)
+/// How seats of the preset of key `preset` are wired, by its save that passed.
+pub(crate) fn wiring(presets: &crate::PresetsCell, preset: &str) -> Option<Wired> {
+    lock(presets).clone()?.wiring(preset)
 }
 
-/// What a seat reads and the folder its file messages go in, by its loom's save that passed: what
-/// its tool calls are matched against. A session keeps it until a new save of its loom is served.
+/// What a seat reads and the folder its file messages go in, by its preset's save that passed: what
+/// its tool calls are matched against. A session keeps it until a new save of its preset is served.
 #[derive(Default)]
 pub(crate) struct Reads {
     pub(crate) docs: Vec<String>,
     pub(crate) messages: Option<PathBuf>,
 }
 
-/// What `seat`, on `tab`, reads; nothing for no seat, or when its loom has no save that passed.
-pub(crate) fn reads(loom: &crate::LoomCell, seat: Option<&Seat>, tab: &str) -> Reads {
+/// What `seat`, on `tab`, reads; nothing for no seat, or when its preset has no save that passed.
+pub(crate) fn reads(presets: &crate::PresetsCell, seat: Option<&Seat>, tab: &str) -> Reads {
     let Some(seat) = seat else { return Reads::default() };
-    let docs = lock(loom).clone().and_then(|l| l.list(&seat.preset, &seat.role, tab).ok()).unwrap_or_default();
-    Reads { docs, messages: wiring(loom, &seat.preset).and_then(|w| w.messages) }
+    let docs = lock(presets).clone().and_then(|l| l.list(&seat.preset, &seat.role, tab).ok()).unwrap_or_default();
+    Reads { docs, messages: wiring(presets, &seat.preset).and_then(|w| w.messages) }
 }
 
 /// The entry `seat`'s role is come in by, as it goes ahead of the seat's first prompt; none when no
-/// entry enters the role, or its loom has no save that passed.
-pub(crate) fn entry(loom: &crate::LoomCell, seat: &Seat) -> Option<String> {
-    lock(loom).clone()?.entry(&seat.preset, &seat.role).ok().flatten()
+/// entry enters the role, or its preset has no save that passed.
+pub(crate) fn entry(presets: &crate::PresetsCell, seat: &Seat) -> Option<String> {
+    lock(presets).clone()?.entry(&seat.preset, &seat.role).ok().flatten()
 }
 
-/// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its loom's wiring).
-pub(crate) fn notifies(loom: &crate::LoomCell, seat: &Seat) -> bool {
-    wiring(loom, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
+/// Whether `seat`'s role notifies the user when a turn ends (`notifyDone` in its preset's wiring).
+pub(crate) fn notifies(presets: &crate::PresetsCell, seat: &Seat) -> bool {
+    wiring(presets, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
 }
 
 /// A role a new chat can take a seat as: the key the wiring calls it, and the models it prefers.
@@ -198,14 +198,14 @@ where
         Ok((me, other, turns))
     }
 
-    /// The loom the caller's seat is of.
+    /// The preset the caller's seat is of.
     pub fn preset_of(&self, from: &str) -> Result<String> {
         Ok(self.seat_of(from).ok_or("NO_SEAT")?.preset)
     }
 
     /// The turnarounds `me`'s role has with `role` in its preset's wiring, if they are wired.
     fn wired(&self, me: &Seat, role: &str) -> Option<u8> {
-        let wiring = wiring(&self.loom, &me.preset)?;
+        let wiring = wiring(&self.presets, &me.preset)?;
         wiring.peers.get(&me.role)?.get(role).map(|turns| (*turns).min(MAX_ROUND_TRIPS))
     }
 
@@ -303,21 +303,21 @@ where
     /// One it cannot read refuses them all, naming it.
     pub fn read_doc(&self, from: &str, ids: &[String]) -> Result<Value> {
         let me = self.seat_of(from).ok_or("NO_SEAT")?;
-        let loom = self.loom()?;
+        let presets = self.presets()?;
         let ids: Vec<&str> = ids.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).collect();
         if ids.is_empty() {
             return Err("ARGS".into());
         }
         let texts = ids.iter()
-            .map(|id| loom.read(&me.preset, &me.role, from, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
+            .map(|id| presets.read(&me.preset, &me.role, from, id).map_err(|code| Refusal { detail: Some((*id).to_owned()), ..Refusal::from(code) }))
             .collect::<Result<Vec<_>>>()?;
         Ok(Value::String(texts.join("\n")))
     }
 
-    /// The roles a new chat can take a seat as in loom `preset`, by its save that passed: what a seat
+    /// The roles a new chat can take a seat as in the preset of key `preset`, by its save that passed: what a seat
     /// follows, not an edit still unsaved.
     pub fn chat_roles(&self, preset: &str) -> Vec<ChatRole> {
-        let Some(mut wiring) = wiring(&self.loom, preset) else { return Vec::new() };
+        let Some(mut wiring) = wiring(&self.presets, preset) else { return Vec::new() };
         wiring
             .seats
             .into_iter()
@@ -325,10 +325,10 @@ where
             .collect()
     }
 
-    /// A new save of loom `preset` is served, changing documents `changed`: its seats read it afresh,
+    /// A new save of the preset of key `preset` is served, changing documents `changed`: its seats read it afresh,
     /// and each that read it and whose role reads one of them names those in its next prompt.
     pub fn reread(&self, preset: &str, changed: &[String]) {
-        let Ok(loom) = self.loom() else { return };
+        let Ok(presets) = self.presets() else { return };
         let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
         for shared in tabs {
             let mut inner = shared.lock();
@@ -337,12 +337,12 @@ where
             if !inner.meta.briefed || changed.is_empty() {
                 continue;
             }
-            let Ok(reads) = loom.list(preset, &seat.role, &shared.tab) else { continue };
+            let Ok(reads) = presets.list(preset, &seat.role, &shared.tab) else { continue };
             inner.stale.extend(reads.into_iter().filter(|id| changed.contains(id)));
         }
     }
 
-    /// Every seat: its tab, its loom and its role.
+    /// Every seat: its tab, its preset and its role.
     pub fn seated(&self) -> Vec<(String, String, String)> {
         let tabs: Vec<_> = lock(&self.tabs).values().cloned().collect();
         tabs.iter().filter_map(|shared| shared.lock().meta.seat.clone().map(|seat| (shared.tab.clone(), seat.preset, seat.role))).collect()

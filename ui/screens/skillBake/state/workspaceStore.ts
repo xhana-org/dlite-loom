@@ -28,11 +28,11 @@ import {
   type State,
 } from "./graph.ts";
 import { transition, type Event, type Point } from "./session.ts";
-import type { Block, Doc, Edge, Entry, Kind, Loom, Role, TextBlock, Words } from "../../../services/bake";
-import { graphRules, isAuto, isText, sameBlock, systemLoom, templates, type GraphRules } from "../../../services/bake";
+import type { Block, Doc, Edge, Entry, Kind, Preset, Role, TextBlock, Words } from "../../../services/bake";
+import { graphRules, isAuto, isText, sameBlock, extensionBuilder, templates, type GraphRules } from "../../../services/bake";
 import { createPreset, defaultPreset, finishPreset, fixedDocs, loadPreset, savePreset, type Positions } from "../../../services/files";
 import { isSystemNode, keepSystemShown, systemShown } from "../../../shared/state/systemNodes.ts";
-import { listLooms } from "../../../services/looms";
+import { listPresets } from "../../../services/presets";
 import { rewrite, translate } from "./words";
 const OPEN_PRESET = "skillBake.preset";
 const DEFAULT_PRESET = "default";
@@ -43,14 +43,14 @@ function remember(key: string) {
   presetKey = key;
   try { localStorage.setItem(OPEN_PRESET, key); } catch { /* not remembered: this device reopens the bundled key */ }
 }
-let shipped: Promise<Loom> | undefined;
+let shipped: Promise<Preset> | undefined;
 /** The shipped pipeline, read once. */
 function shippedPreset() {
-  shipped ??= defaultPreset().then((data) => { setShippedLoom(() => data); return data; },
+  shipped ??= defaultPreset().then((data) => { setShippedData(() => data); return data; },
     (failure) => { shipped = undefined; throw failure; });
   return shipped;
 }
-const [shippedLoom, setShippedLoom] = createSignal<Loom | undefined>();
+const [shippedData, setShippedData] = createSignal<Preset | undefined>();
 let fixedRead: Promise<void> | undefined;
 const [fixedIds, setFixedIds] = createSignal<readonly string[]>([]);
 /** The shipped command documents, read once. */
@@ -64,12 +64,12 @@ const put = (w: Words | undefined, value: string) => english() ? translate(w, va
 let presetRevision:number|undefined;
 let publishing = false;
 let presetRead = 0;
-/** The app's own loom, once asked for, and whether its nodes are shown, as last set. */
-let system: Loom | undefined;
+/** The app's own preset, once asked for, and whether its nodes are shown, as last set. */
+let system: Preset | undefined;
 let showing = systemShown();
-const emptyLoom = (): Loom => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {} });
+const emptyPreset = (): Preset => ({ entry: {}, roles: {}, skills: {}, commands: {}, docs: {} });
 const [state, update] = createStore({
-  loom: emptyLoom(),
+  preset: emptyPreset(),
   session: { document: "", selected: [], mode: "edit", gesture: { type: "idle" } } as import("./session").Session,
   /** Graph rules from skill_bake; until they arrive nothing docks or connects. */
   rules: undefined as GraphRules | undefined,
@@ -77,7 +77,7 @@ const [state, update] = createStore({
   generation: 0,
   layoutRevision: 0,
   opening: false,
-  /** The loom has edits the user has not finished: no agent reads them. */
+  /** The preset has edits the user has not finished: no agent reads them. */
   edited: false,
 });
 {
@@ -99,10 +99,10 @@ function blocksOf(n: Page, kind: Kind): Block[] {
 /** The section whose documents open from a node of this kind: a command list's, a role's plugins. */
 const PAGES: Partial<Record<Kind, string>> = { Command: "commands", Role: PLUGINS };
 /** The document the editor shows: the open one of those listed at the node, else the node. */
-function pageOf(s: { loom: Loom; session: import("./session").Session }): (At & { path: string }) | undefined {
-  const n = at(s.loom, s.session.document);
+function pageOf(s: { preset: Preset; session: import("./session").Session }): (At & { path: string }) | undefined {
+  const n = at(s.preset, s.session.document);
   const open = n && PAGES[n.kind] && s.session.page?.startsWith(PAGES[n.kind] + ".") ? s.session.page : undefined;
-  const page = open ? at(s.loom, open) : n;
+  const page = open ? at(s.preset, open) : n;
   return page && { ...page, path: open ?? s.session.document };
 }
 /** Edits the document the editor shows. */
@@ -115,7 +115,7 @@ function write(fn: (n: Page, kind: Kind) => void) {
 /** Edits node `path`'s settings, leaving out what is unset. */
 function setting(path: string, key: string, value: unknown) {
   set((s) => {
-    const found = at(s.loom, path);
+    const found = at(s.preset, path);
     if (!found || !("node" in found) || isSystemNode(path)) return;
     const settings: Record<string, unknown> = { ...(found.node as Page).settings };
     if (value === undefined || value === "" || value === false || (Array.isArray(value) && !value.length)) delete settings[key];
@@ -126,7 +126,7 @@ function setting(path: string, key: string, value: unknown) {
 }
 /** The list of `kind` that is the document. */
 function listOf<K extends OwnKind>(s: State, kind: K) {
-  const n = at(s.loom, s.session.document);
+  const n = at(s.preset, s.session.document);
   return n?.kind === kind ? (n as Extract<At, { kind: K }>) : undefined;
 }
 
@@ -136,11 +136,11 @@ export const work = {
   async showSystem(on: boolean) {
     showing = on;
     keepSystemShown(on);
-    if (on) system ??= await systemLoom();
+    if (on) system ??= await extensionBuilder();
     update((s) => {
-      s.loom = withoutSystem(snapshot(s.loom));
-      if (system && showing) showSystem(s.loom, system);
-      if (!at(s.loom, s.session.document) || s.session.selected.some((p) => !at(s.loom, p))) transition(s.session, { type: "select", id: "entry" });
+      s.preset = withoutSystem(snapshot(s.preset));
+      if (system && showing) showSystem(s.preset, system);
+      if (!at(s.preset, s.session.document) || s.session.selected.some((p) => !at(s.preset, p))) transition(s.session, { type: "select", id: "entry" });
     });
   },
   opening(value: boolean) {
@@ -148,24 +148,24 @@ export const work = {
   },
   /** Where each standing card is, by path. */
   positions(): Positions {
-    const loom = snapshot(state.loom);
-    const at = places(loom);
-    return Object.fromEntries(roots(loom).map((path) => { const p = at.get(path)!; return [path, [p.x, p.y]]; }));
+    const preset = snapshot(state.preset);
+    const at = places(preset);
+    return Object.fromEntries(roots(preset).map((path) => { const p = at.get(path)!; return [path, [p.x, p.y]]; }));
   },
   restorePositions(positions: Positions) {
     update((s) => {
-      const at = places(s.loom);
+      const at = places(s.preset);
       for (const [path, [x, y]] of Object.entries(positions)) at.set(path, { x, y });
     });
   },
-  /** The loom as its `.loom` file holds it. */
-  capture(): Loom {
-    return withoutSystem(snapshot(state.loom));
+  /** The preset as its `.toml` file holds it. */
+  capture(): Preset {
+    return withoutSystem(snapshot(state.preset));
   },
-  load(loom: Loom, selected = "entry") {
+  load(preset: Preset, selected = "entry") {
     update((s) => {
-      s.loom = { ...emptyLoom(), ...loom };
-      if (system && showing) showSystem(s.loom, system);
+      s.preset = { ...emptyPreset(), ...preset };
+      if (system && showing) showSystem(s.preset, system);
       transition(s.session, { type: "select", id: selected });
       transition(s.session, { type: "edit" });
       s.revision = 0;
@@ -174,7 +174,7 @@ export const work = {
   },
   /** The node open in the editor, by its path. */
   get node() {
-    const n = at(state.loom, state.session.document);
+    const n = at(state.preset, state.session.document);
     return n && { ...n, path: state.session.document };
   },
   /** The document the editor shows: the open command document while a command list is the document, else the node itself. */
@@ -182,12 +182,12 @@ export const work = {
     return pageOf(state);
   },
   get edge() {
-    return edgeOf(state.loom, state.session.edge);
+    return edgeOf(state.preset, state.session.edge);
   },
   send(e: Event) {
     update((s) => {
       const gesture = s.session.gesture;
-      const at = places(s.loom);
+      const at = places(s.preset);
       if (e.type === "end" && gesture.type === "move" && Object.entries(gesture.origins).some(([id, p]) =>
         p.x !== at.get(id)?.x || p.y !== at.get(id)?.y)) s.layoutRevision++;
       transition(s.session, e, at);
@@ -198,33 +198,33 @@ export const work = {
   },
   pick(id: string, point?: Point, additive = false) {
     update((s) => {
-      const edges = s.loom.edges?.length;
+      const edges = s.preset.edges?.length;
       if (additive) return transition(s.session, { type: "toggle", id });
       if (s.session.selected.length > 1 && s.session.selected.includes(id)) s.session.document = id;
       else {
         choose(s, id);
-        if (edges !== s.loom.edges?.length) s.revision++;
+        if (edges !== s.preset.edges?.length) s.revision++;
       }
-      if (point) transition(s.session, { type: "start", id, point }, places(s.loom));
+      if (point) transition(s.session, { type: "start", id, point }, places(s.preset));
     });
   },
   area(ids: string[]) {
     update((s) => { transition(s.session, { type: "area", ids }); });
   },
   selectAll() {
-    work.area(roots(state.loom));
+    work.area(roots(state.preset));
   },
   /** Ports are only kept for edges that do not join a pair; undefined leaves a port unchanged. */
   connect(source: string, target: string, targetPort?: number, sourcePort?: number) {
     update((s) => {
-      if (source === target || !at(s.loom, source)) return;
+      if (source === target || !at(s.preset, source)) return;
       transition(s.session, { type: "select", id: source });
       transition(s.session, { type: "connect" });
-      const before = s.loom.edges?.length;
+      const before = s.preset.edges?.length;
       choose(s, target);
-      const edge = edgeOf(s.loom, s.session.edge);
-      let changed = before !== s.loom.edges?.length;
-      const pair = at(s.loom, source)?.kind === "Role" && at(s.loom, target)?.kind === "Role";
+      const edge = edgeOf(s.preset, s.session.edge);
+      let changed = before !== s.preset.edges?.length;
+      const pair = at(s.preset, source)?.kind === "Role" && at(s.preset, target)?.kind === "Role";
       if (edge && !pair && edge.from === source && edge.to === target) {
         if (targetPort !== undefined && edge.targetPort !== targetPort) { edge.targetPort = targetPort; changed = true; }
         if (sourcePort !== undefined && edge.sourcePort !== sourcePort) { edge.sourcePort = sourcePort; changed = true; }
@@ -255,11 +255,11 @@ export const work = {
       for (const [name, text] of files) {
         // A file named as an id names its skill; any other name leaves the kind's.
         const file = toNodeId((name.split(/[\\/]/).pop() ?? name).replace(/\.[^.]+$/, ""));
-        const id = freeId(s.loom, "skills", isNodeId(file) ? file : "skill");
+        const id = freeId(s.preset, "skills", isNodeId(file) ? file : "skill");
         const blocks = defaultBlocksFor("Skill");
         const first = blocks.find(isText) as TextBlock | undefined;
         if (first) first.body = { text };
-        s.loom.skills[id] = { position: [28, 20], blocks };
+        s.preset.skills[id] = { position: [28, 20], blocks };
         transition(s.session, { type: "select", id: `skills.${id}` });
       }
     });
@@ -319,14 +319,14 @@ export const work = {
   async loadUserPreset(accept:()=>boolean, version?:number) {
     if (publishing || (version !== undefined && version === presetRevision)) return false;
     const ticket = ++presetRead;
-    // The loom this device had open may be gone since: the one every workspace falls back to opens then.
+    // The preset this device had open may be gone since: the one every workspace falls back to opens then.
     if (presetRevision === undefined) {
-      const all = await listLooms();
+      const all = await listPresets();
       if (ticket !== presetRead || publishing) return false;
-      if (!all.looms.some((l) => l.key === presetKey)) remember(all.default);
+      if (!all.presets.some((l) => l.key === presetKey)) remember(all.default);
     }
-    // Without the system loom the user's still opens.
-    const [[revision, data, edited], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? systemLoom().catch(() => undefined) : undefined)]);
+    // Without the system preset the user's still opens.
+    const [[revision, data, edited], own] = await Promise.all([loadPreset(presetKey), system ?? (showing ? extensionBuilder().catch(() => undefined) : undefined)]);
     system ??= own;
     if (ticket !== presetRead || publishing || revision === presetRevision) return false;
     if (!accept()) throw "STALE";
@@ -339,8 +339,8 @@ export const work = {
   /** `block` as the shipped pipeline has it at `path` (the one with the same slot), else as the kind's default layout. */
   shippedBlock(path: string, block: Block, kind: Kind): Block | undefined {
     void shippedPreset().catch(() => {});
-    const loom = shippedLoom();
-    const page = loom && at(loom, path);
+    const preset = shippedData();
+    const page = preset && at(preset, path);
     const shipped = page && "node" in page ? page.node.blocks?.find((b) => sameBlock(b, block)) : undefined;
     return shipped ? structuredClone(shipped) : defaultBlocksFor(kind).find((b) => sameBlock(b, block));
   },
@@ -349,13 +349,13 @@ export const work = {
     work.state.generation;
     return presetKey;
   },
-  /** Keeps `data` as a new loom under a key of its own, and answers that. */
-  async createPreset(data: Loom) {
+  /** Keeps `data` as a new preset under a key of its own, and answers that. */
+  async createPreset(data: Preset) {
     const key = newKey();
     await createPreset(key, data);
     return key;
   },
-  /** Opens loom `key`, stored on the host, to look at or edit; no workspace follows it for that. The one open stays when
+  /** Opens preset `key`, stored on the host, to look at or edit; no workspace follows it for that. The one open stays when
    * it cannot be read. */
   async openPreset(key: string) {
     const [revision, data, edited] = await loadPreset(key);
@@ -365,12 +365,12 @@ export const work = {
     work.load(data);
     update((s) => { s.edited = edited; });
   },
-  /** Names the open loom. */
+  /** Names the open preset. */
   rename(name: string) {
     const next = name.trim();
-    if (next && next !== state.loom.name) set((s) => { s.loom.name = next; });
+    if (next && next !== state.preset.name) set((s) => { s.preset.name = next; });
   },
-  /** Finishes the edits kept so far, as this loom or as a new one called `name`, whose key it answers. */
+  /** Finishes the edits kept so far, as this preset or as a new one called `name`, whose key it answers. */
   async finish(name?: string) {
     if (presetRevision === undefined || publishing) throw "BUSY";
     const as = name === undefined ? null : { key: newKey(), name };
@@ -399,7 +399,7 @@ export const work = {
   },
   /** Why `text` cannot rename node `path`, or `undefined` when it can. */
   idProblem(path: string, text: string) {
-    return idProblem(state.loom, path, text);
+    return idProblem(state.preset, path, text);
   },
   /** Renames node `path`, and every place that names it; false when the name breaks the rule or is taken. */
   renameId(path: string, text: string) {
@@ -421,7 +421,7 @@ export const work = {
   /** Adds a command document, read by the command list that is the document, and opens it. */
   addDoc() {
     set((s) => {
-      const id = newDoc(s.loom);
+      const id = newDoc(s.preset);
       const found = listOf(s, "Command");
       if (found) found.holder.commands = [...found.list, id];
       transition(s.session, { type: "page", id: `commands.${id}` });
@@ -434,7 +434,7 @@ export const work = {
   },
   /** Deletes a user's own command document, and every list's reading of it. */
   removeDoc(id: string) {
-    set((s) => { if (!work.fixed(id)) removeDoc(s.loom, id); });
+    set((s) => { if (!work.fixed(id)) removeDoc(s.preset, id); });
   },
   /** Checks or unchecks command document `id` on the list that is the document. It follows the documents' order, so
    * every list names them the same way. */
@@ -443,7 +443,7 @@ export const work = {
       const found = listOf(s, "Command");
       if (!found || found.list.includes(id) === on) return;
       const picks = [...found.list];
-      found.holder.commands = Object.keys(s.loom.commands).filter((d) => d === id ? on : picks.includes(d));
+      found.holder.commands = Object.keys(s.preset.commands).filter((d) => d === id ? on : picks.includes(d));
       if (!on && found.holder.inlineCommands) found.holder.inlineCommands = found.holder.inlineCommands.filter((d) => d !== id);
     });
   },
@@ -477,7 +477,7 @@ export const work = {
       done = dock(s, path, from, to, copy, point, before);
       if (!done) return;
       transition(s.session, { type: "select", id: done });
-      // A card standing alone that only moved changes the layout, not the loom's meaning.
+      // A card standing alone that only moved changes the layout, not the preset's meaning.
       if (!from && !to && !copy && done === path) s.layoutRevision++;
       else s.revision++;
     });
@@ -487,7 +487,7 @@ export const work = {
   roundTrips(target: { edge: string } | { node: string }, turns: number) {
     if ("node" in target) return setting(target.node, "peerRoundTrips", turns === ROUND_TRIPS ? undefined : turns);
     set((s) => {
-      const edge = edgeOf(s.loom, target.edge);
+      const edge = edgeOf(s.preset, target.edge);
       if (!edge) return;
       if (turns === ROUND_TRIPS) delete edge.roundTrips;
       else edge.roundTrips = turns;
@@ -497,7 +497,7 @@ export const work = {
   setting,
   /** The setting `key` of node `path`, when it is set. */
   settingOf(path: string, key: string): unknown {
-    const found = at(state.loom, path);
+    const found = at(state.preset, path);
     return found && "node" in found ? (found.node.settings as Record<string, unknown> | undefined)?.[key] : undefined;
   },
 };

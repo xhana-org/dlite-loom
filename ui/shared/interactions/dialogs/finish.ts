@@ -1,15 +1,15 @@
 import type { DialogSpecs } from "./shared.ts";
 
-// ── loom 수정 완료 ────────────────────────────────────────────────────────────
+// ── preset 수정 완료 ────────────────────────────────────────────────────────────
 
-/** 워크스페이스가 쓰고 있는 loom의 수정을 마칠 때. */
+/** 워크스페이스가 쓰고 있는 preset의 수정을 마칠 때. */
 export interface FinishDialogContext {
   name: string;
-  /** 그 loom을 쓰는 워크스페이스 수. */
+  /** 그 preset을 쓰는 워크스페이스 수. */
   workspaces: number;
-  /** 수정한 것을 그 loom에 덮어쓴다. */
+  /** 수정한 것을 그 preset에 덮어쓴다. */
   overwrite: () => void;
-  /** 수정한 것으로 새 loom을 만들고 원래 것은 그대로 둔다. */
+  /** 수정한 것으로 새 preset을 만들고 원래 것은 그대로 둔다. */
   create: () => void;
   cancel: () => void;
 }

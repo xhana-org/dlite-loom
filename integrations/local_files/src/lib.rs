@@ -1,7 +1,7 @@
 mod preview;
 mod terminal_link;
 pub use terminal_link::{terminal_link, terminal_link_in, SourcePreview};
-mod loom_toml;
+mod versioned_toml;
 mod folders;
 mod attachment;
 pub use attachment::save_attachment;
@@ -56,17 +56,17 @@ fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A `.loom` file's bytes.
+/// A `.toml` file's bytes.
 pub fn encode_project<T: Serialize>(version: u32, data: &T) -> Result<Vec<u8>> {
-    loom_toml::write(version, data).map(String::into_bytes)
+    versioned_toml::write(version, data).map(String::into_bytes)
 }
 
-/// A `.loom` text held in memory, such as a bundled preset, opened into what `open` makes of it.
+/// A `.toml` text held in memory, such as a bundled preset, opened into what `open` makes of it.
 pub fn decode_project<F: DeserializeOwned, T>(text: &str, version: u32, open: fn(F) -> Result<T>) -> Result<T> {
-    open(loom_toml::read(text, version)?)
+    open(versioned_toml::read(text, version)?)
 }
 
-/// Reads a `.loom` project file; a missing file is `None`.
+/// Reads a `.toml` project file; a missing file is `None`.
 pub fn read_project<F: DeserializeOwned, T>(path: &Path, version: u32, open: fn(F) -> Result<T>) -> Result<Option<T>> {
     match fs::read(path) {
         Ok(bytes) => decode_project(std::str::from_utf8(&bytes).map_err(|_| "FORMAT")?, version, open).map(Some),
@@ -75,44 +75,44 @@ pub fn read_project<F: DeserializeOwned, T>(path: &Path, version: u32, open: fn(
     }
 }
 
-/// The names, without the extension, of the `.loom` files in `folder`, in order.
+/// The names, without the extension, of the `.toml` files in `folder`, in order.
 pub fn project_keys(folder: &Path) -> Vec<String> {
     let mut keys: Vec<String> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "loom"))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
         .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
         .collect();
     keys.sort();
     keys
 }
 
-/// Replaces a `.loom` project file atomically, creating its folder on first use.
+/// Replaces a `.toml` project file atomically, creating its folder on first use.
 pub fn write_project<T: Serialize>(path: &Path, version: u32, data: &T) -> Result<()> {
     let bytes = encode_project(version, data)?;
     fs::create_dir_all(path.parent().ok_or("WRITE")?).map_err(|_| "WRITE")?;
     replace(path, &bytes, path.exists()).map_err(|_| "WRITE")
 }
 
-/// A `.loom` file the user picks, read as a copy: nothing remembers where it came from.
+/// A `.toml` file the user picks, read as a copy: nothing remembers where it came from.
 pub fn import_project<F: DeserializeOwned, T>(version: u32, open: fn(F) -> Result<T>) -> Result<Option<T>> {
-    let Some(path) = rfd::FileDialog::new().add_filter("*.loom", &["loom"]).pick_file() else {
+    let Some(path) = rfd::FileDialog::new().add_filter("*.toml", &["toml"]).pick_file() else {
         return Ok(None);
     };
     read_project(&path, version, open)?.ok_or("READ").map(Some)
 }
 
-/// Writes a copy of the project to a `.loom` file the user picks; `None` when cancelled.
+/// Writes a copy of the project to a `.toml` file the user picks; `None` when cancelled.
 pub fn export_project<T: Serialize>(data: &T, version: u32) -> Result<Option<PathBuf>> {
-    let Some(mut path) = rfd::FileDialog::new().add_filter("*.loom", &["loom"]).save_file() else {
+    let Some(mut path) = rfd::FileDialog::new().add_filter("*.toml", &["toml"]).save_file() else {
         return Ok(None);
     };
     if path.extension().is_none() {
-        path.set_extension("loom");
+        path.set_extension("toml");
         // The dialog confirmed the name without the extension, not this file.
         if path.try_exists().map_err(|_| "READ")? {
             return Err("CONFLICT");
         }
     }
-    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("loom")) {
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("toml")) {
         return Err("EXTENSION");
     }
     replace(&path, &encode_project(version, data)?, path.exists()).map_err(|_| "WRITE")?;
@@ -196,7 +196,7 @@ fn project_files_hold_their_version_beside_the_data() {
         text: String,
     }
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("presets").join("default.loom");
+    let path = dir.path().join("presets").join("default.toml");
     let ok = |d: Data| Ok(d);
     assert_eq!(read_project(&path, 4, ok).unwrap(), None);
     let word = |text: &str| Words { text: text.to_owned() };

@@ -21,7 +21,7 @@ function message(code: string) {
     case "ID":
     case "REFERENCE": return "중복된 ID 또는 잘못된 참조가 있습니다.";
     case "CONFLICT": return "같은 이름의 파일이 이미 있습니다. 다른 이름을 고르세요.";
-    case "EXTENSION": return ".loom 확장자로 저장하세요.";
+    case "EXTENSION": return ".toml 확장자로 저장하세요.";
     case "FIXED_DOC": return "앱이 기본으로 주는 명령 문서는 지울 수 없습니다.";
     case "INVALID": return "진단을 해결해야 수정을 완료할 수 있습니다.";
     case "NAME": return "같은 이름의 구성이 있습니다. 이름을 바꾼 뒤 수정을 완료하세요.";
@@ -46,8 +46,8 @@ function menu(anchor: HTMLElement) {
     handlers: {
       showSystem: on => void work.showSystem(on).catch(e => fileSession.fail(e)),
       newPipeline: () => void fileSession.newPipeline(),
-      importLoom: () => void fileSession.importLoom(),
-      exportLoom: () => void fileSession.exportLoom(),
+      importPreset: () => void fileSession.importPreset(),
+      exportPreset: () => void fileSession.exportPreset(),
     },
   }));
 }

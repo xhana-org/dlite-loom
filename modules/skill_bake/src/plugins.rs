@@ -1,15 +1,15 @@
 //! Plugins for seats. What seats read of one is the guide its folder holds, once the user approved it and
-//! while it is placed where they are. A loom knows none of them: they join the copy that bakes.
-use crate::model::{AutoBlock, AutoSlot, Block, Doc, Kind, Loom, TextBlock, Words};
+//! while it is placed where they are. A preset knows none of them: they join the copy that bakes.
+use crate::model::{AutoBlock, AutoSlot, Block, Doc, Kind, Preset, TextBlock, Words};
 use crate::phrases::{fill, phrases};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// The version of `plugin.loom`, apart from the loom's: plugins are shared on their own.
+/// The version of `plugin.toml`, apart from the preset's: plugins are shared on their own.
 pub const GUIDE_VERSION: u32 = 1;
 
-/// A plugin's `plugin.loom`: one document, holding only words. It names no role and joins nothing.
+/// A plugin's `plugin.toml`: one document, holding only words. It names no role and joins nothing.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Guide {
@@ -106,7 +106,7 @@ pub(crate) fn listed(offers: Vec<Offer>) -> Vec<Listed> {
     }).collect()
 }
 
-impl Loom {
+impl Preset {
     /// Gives the user's roles a document for each plugin of `placed` that is approved, with a place in their
     /// own to list it. Returns the plugins each seat has a file for, with its form.
     pub(crate) fn fill_plugins(&mut self, offers: Vec<Offer>, placed: &[String]) -> HashMap<String, String> {

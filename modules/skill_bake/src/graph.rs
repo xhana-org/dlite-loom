@@ -1,5 +1,5 @@
 //! Graph rules. The content is `graph-rules.json`; the editor receives the same data and applies it the same way.
-use crate::model::{Edge, Kind, Loom, Of, OWN};
+use crate::model::{Edge, Kind, Preset, Of, OWN};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 pub struct GraphRules {
     /// Connection points on each side of a card, counted around it.
     ports: u8,
-    /// Every node kind a loom may hold.
+    /// Every node kind a preset may hold.
     kinds: BTreeMap<Kind, KindRule>,
     edges: Edges,
 }
@@ -80,12 +80,12 @@ impl GraphRules {
     }
 
     /// What edge `e` of `p` means.
-    pub(crate) fn link_of(&self, p: &Loom, e: &Edge) -> Option<Link> {
+    pub(crate) fn link_of(&self, p: &Preset, e: &Edge) -> Option<Link> {
         self.link(p.node(&e.from)?.kind, p.node(&e.to)?.kind)
     }
 
     /// Whether a node of `kind` may stack on `host`. `moving` is the node itself when it is already placed.
-    pub fn can_dock(&self, p: &Loom, kind: Kind, host: &str, moving: Option<&str>) -> bool {
+    pub fn can_dock(&self, p: &Preset, kind: Kind, host: &str, moving: Option<&str>) -> bool {
         let Some(h) = p.node(host) else { return false };
         if !self.has_stack(h.kind) || !self.holds(h.kind, kind) {
             return false;
@@ -99,7 +99,7 @@ impl GraphRules {
 
     /// Whether an edge `from → to` may exist next to the other edges, leaving out the edge `except` names
     /// by its ends (the one being moved).
-    pub fn can_connect(&self, p: &Loom, from: &str, to: &str, except: Option<(&str, &str)>) -> bool {
+    pub fn can_connect(&self, p: &Preset, from: &str, to: &str, except: Option<(&str, &str)>) -> bool {
         let (Some(a), Some(b)) = (p.node(from), p.node(to)) else { return false };
         let Some(link) = self.link(a.kind, b.kind) else { return false };
         from != to

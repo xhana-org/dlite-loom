@@ -7,9 +7,9 @@ export type TabKind = "agent"|"terminal";
  * `number` tells a terminal from the others in its workspace; the first has none. */
 export type Tab = { id:string; number?:number; kind?:TabKind; parent?:string; folded?:boolean };
 /** A workspace is a working folder (null: home) with its own tabs. `name` is the folder's; empty when there is none to show.
- * `loom`: the key of the loom it names, set by `apply_loom` alone; what it follows is `looms`' to say. */
-export type WorkspaceEntry = { id:string; name:string; folder:string|null; collapsed:boolean; tabs:Tab[]; active:string|null; loom?:string };
-export type Layout = { workspaces:WorkspaceEntry[]; active:string|null; loom?:string };
+ * `preset`: the key of the preset it names, set by `apply_preset` alone; what it follows is `presets`' to say. */
+export type WorkspaceEntry = { id:string; name:string; folder:string|null; collapsed:boolean; tabs:Tab[]; active:string|null; preset?:string };
+export type Layout = { workspaces:WorkspaceEntry[]; active:string|null; preset?:string };
 
 /** The saved sidebar (the starter layout on first run). */
 export const loadLayout = () => call<[number,Layout]>("workspace_layout");

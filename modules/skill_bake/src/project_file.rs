@@ -1,12 +1,12 @@
 use crate::graph::Link;
 use loom_contract::is_node_id;
-use crate::model::{Block, Kind, Loom, OWN, Of, Point, own_kind};
+use crate::model::{Block, Kind, Preset, OWN, Of, Point, own_kind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 pub const VERSION: u32 = 11;
 
-/// Why a loom breaks the schema, and where: the node or edge as the user names it.
+/// Why a preset breaks the schema, and where: the node or edge as the user names it.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Invalid {
     pub code: &'static str,
@@ -29,8 +29,8 @@ fn model_key(key: &str) -> bool {
     key.split_once('/').is_some_and(|(agent, model)| ![agent, model].iter().any(|part| part.trim().is_empty()))
 }
 
-/// A role's own list: names, each once, of command documents the loom holds; or model keys the dialog could show, each memo with text.
-fn list(p: &Loom, at: &str, of: Of) -> Result<(), Invalid> {
+/// A role's own list: names, each once, of command documents the preset holds; or model keys the dialog could show, each memo with text.
+fn list(p: &Preset, at: &str, of: Of) -> Result<(), Invalid> {
     match of {
         Of::Commands(ids, inline) => {
             let mut seen = HashSet::new();
@@ -48,8 +48,8 @@ fn list(p: &Loom, at: &str, of: Of) -> Result<(), Invalid> {
     }
 }
 
-impl Loom {
-    /// The loom a `.loom` file holds, once it holds to the schema; a bare code when not.
+impl Preset {
+    /// The preset a `.toml` file holds, once it holds to the schema; a bare code when not.
     pub fn open(self) -> Result<Self, &'static str> {
         self.check().map(|()| self)
     }
@@ -132,7 +132,7 @@ impl Loom {
     }
 }
 
-/// Where this device moved the loom's nodes, against the places the loom held when it looked.
+/// Where this device moved the preset's nodes, against the places the preset held when it looked.
 #[derive(Serialize, Deserialize)]
 pub struct Layout {
     baseline: BTreeMap<String, Point>,

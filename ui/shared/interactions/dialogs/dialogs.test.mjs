@@ -501,7 +501,7 @@ test("a plugin's first run recommends the review, and running once a review was 
   for (const reviewed of [false, true]) assert.doesNotMatch(JSON.stringify(view(reviewed, false)), /실행/);
 });
 
-test("finishing a loom in use asks with its count, and each answer does its own thing", () => {
+test("finishing a preset in use asks with its count, and each answer does its own thing", () => {
   const ran = [];
   const view = buildFinishDialog({ name: "기본", workspaces: 3, overwrite: () => ran.push("overwrite"), create: () => ran.push("create"), cancel: () => ran.push("cancel") });
   assert.match(view.sections[0].items[0].text, /3개 워크스페이스/);

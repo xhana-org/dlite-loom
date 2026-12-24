@@ -32,7 +32,7 @@ export function layoutSession(initial:Positions, preset:()=>string, failed:(reas
     })();
   }
 
-  /** Moves `positions` (the loom's, by path) to where this device left them; false when nothing was read. */
+  /** Moves `positions` (the preset's, by path) to where this device left them; false when nothing was read. */
   async function restore(positions:Positions, refresh=false, expected?:number) {
     if (refresh && expected !== undefined && expected === version) return false;
     const ticket = ++epoch;

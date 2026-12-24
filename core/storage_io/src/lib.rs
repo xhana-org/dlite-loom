@@ -15,6 +15,8 @@ pub enum Record {
     Remote,
     Push,
     PluginApprovals,
+    /// The plugins the app came with that it has installed once.
+    BundledPlugins,
     /// The views pinned around the chat.
     Pins,
 }
@@ -46,6 +48,7 @@ impl AppData {
             Record::Remote => "remote.json",
             Record::Push => "push.json",
             Record::PluginApprovals => "plugin-approvals.json",
+            Record::BundledPlugins => "bundled-plugins.json",
             Record::Pins => "pins.json",
         };
         operation(&self.0.join(name))
@@ -65,7 +68,7 @@ impl AppData {
     }
 
     pub fn preset_source(&self, key: &str) -> PathBuf {
-        self.presets().join(format!("{}.loom", Self::safe_name(key)))
+        self.presets().join(format!("{}.toml", Self::safe_name(key)))
     }
 
     /// The edits of preset `key` the user has not finished.

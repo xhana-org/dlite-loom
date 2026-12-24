@@ -76,7 +76,7 @@ test("a closed session takes its tabs, and one that is gone the views pinned for
 test("the places go by one set of names, in the screens, the host and what agents read", () => {
   const read = (file) => readFileSync(new URL("../../../../" + file, import.meta.url), "utf8");
   for (const side of SIDES) {
-    for (const file of ["core/contract/brief-and-refusals.toml", "modules/skill_bake/default.ko.loom"]) assert.ok(read(file).includes("`" + side + "`"), `${file}: ${side}`);
+    for (const file of ["core/contract/brief-and-refusals.toml", "modules/skill_bake/default_preset.ko.toml"]) assert.ok(read(file).includes("`" + side + "`"), `${file}: ${side}`);
     const variant = side.split("_").map((word) => word[0].toUpperCase() + word.slice(1)).join("");
     assert.match(read("modules/workspace/src/pins.rs"), new RegExp(`^    ${variant},$`, "m"));
   }

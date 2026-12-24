@@ -2,7 +2,7 @@ import { createSignal, onSettled } from "solid-js";
 import { can, watchRecord } from "../../services/host";
 import { loadPins, savePins, type KeptPin } from "../../services/workspaces";
 import { postNotice } from "../interactions/notices";
-import { shownWorkspace } from "./looms";
+import { shownWorkspace } from "./presets";
 import { shown, signOf, turned } from "./pinRules.ts";
 
 // The host's record of pinned views, the one copy every screen reads and changes. The session screen draws it; the skill

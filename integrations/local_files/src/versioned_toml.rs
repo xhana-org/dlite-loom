@@ -1,9 +1,9 @@
-//! The `.loom` text: TOML, `version` first, then the data's own fields. Comments are read past and not
+//! A preset file's text: TOML, `version` first, then the data's own fields. Comments are read past and not
 //! kept: the app writes the text anew on every save.
 use serde::{Serialize, de::DeserializeOwned};
 use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
-/// The data a `.loom` text holds, when it is `version`'s.
+/// The data a `.toml` text holds, when it is `version`'s.
 pub(crate) fn read<F: DeserializeOwned>(text: &str, version: u32) -> Result<F, &'static str> {
     let mut doc: DocumentMut = text.parse().map_err(|_| "FORMAT")?;
     if doc.remove("version").and_then(|v| v.as_integer()) != Some(version.into()) {
@@ -12,7 +12,7 @@ pub(crate) fn read<F: DeserializeOwned>(text: &str, version: u32) -> Result<F, &
     toml_edit::de::from_document(doc).map_err(|_| "FORMAT")
 }
 
-/// The `.loom` text of `data`: words (`text`/`en`) inline, a list of tables inside a node one table a
+/// The `.toml` text of `data`: words (`text`/`en`) inline, a list of tables inside a node one table a
 /// line, every other table under its own header.
 pub(crate) fn write<T: Serialize>(version: u32, data: &T) -> Result<String, &'static str> {
     let mut doc = toml_edit::ser::to_document(data).map_err(|_| "FORMAT")?;

@@ -51,32 +51,32 @@ const routing = () => ({
   commands: { open: {}, send: {} },
   edges: [{ from: "entry", to: "roles.lead" }, { from: "entry", to: "roles.worker" }, { from: "roles.lead", to: "roles.worker" }],
 });
-const state = (loom = routing()) => ({ loom, rules, session: { document: "entry", selected: ["entry"], gesture: { type: "idle" }, mode: "edit" } });
+const state = (preset = routing()) => ({ preset, rules, session: { document: "entry", selected: ["entry"], gesture: { type: "idle" }, mode: "edit" } });
 
 test("dock and connect answers match the shared skill_bake cases", () => {
-  const loom = cases.loom;
+  const preset = cases.preset;
   for (const c of cases.dock)
-    assert.equal(canDock(rules, loom, c.kind, c.host, c.moving), c.expect, JSON.stringify(c));
+    assert.equal(canDock(rules, preset, c.kind, c.host, c.moving), c.expect, JSON.stringify(c));
   for (const c of cases.connect)
-    assert.equal(canConnect(rules, loom, c.from, c.to, c.except && { from: c.except[0], to: c.except[1] }), c.expect, JSON.stringify(c));
+    assert.equal(canConnect(rules, preset, c.from, c.to, c.except && { from: c.except[0], to: c.except[1] }), c.expect, JSON.stringify(c));
   for (const c of cases.ids)
     assert.equal(isNodeId(c.id), c.expect, JSON.stringify(c));
   assert.equal(ports({ x: 0, y: 0, width: 100, height: 60 }).length, rules.ports);
-  assert.equal(canDock(undefined, loom, "Skill", "roles.lead"), false);
+  assert.equal(canDock(undefined, preset, "Skill", "roles.lead"), false);
 });
 
 test("every node is found by its path, and the canvas stands what no stack holds", () => {
-  const loom = routing();
-  loom.skills.free = { position: [9, 9] };
-  loom.island = [{ position: [1, 2], commands: [] }];
-  assert.equal(at(loom, "roles.worker.commands").kind, "Command");
-  assert.equal(at(loom, "roles.worker.modelPreferences").kind, "Model");
-  assert.equal(at(loom, "roles.lead.commands"), undefined, "a role with no list has no list node");
-  assert.equal(at(loom, "island.0").kind, "Command");
-  assert.equal(at(loom, "commands.open").kind, "CommandDoc");
-  assert.equal(at(loom, "skills.toString"), undefined, "a path names only what the loom holds");
-  assert.deepEqual(roots(loom), ["entry", "roles.lead", "roles.worker", "skills.free", "island.0"]);
-  assert.deepEqual(children(loom, "roles.worker"), ["skills.ask", "roles.worker.commands", "roles.worker.modelPreferences"]);
+  const preset = routing();
+  preset.skills.free = { position: [9, 9] };
+  preset.island = [{ position: [1, 2], commands: [] }];
+  assert.equal(at(preset, "roles.worker.commands").kind, "Command");
+  assert.equal(at(preset, "roles.worker.modelPreferences").kind, "Model");
+  assert.equal(at(preset, "roles.lead.commands"), undefined, "a role with no list has no list node");
+  assert.equal(at(preset, "island.0").kind, "Command");
+  assert.equal(at(preset, "commands.open").kind, "CommandDoc");
+  assert.equal(at(preset, "skills.toString"), undefined, "a path names only what the preset holds");
+  assert.deepEqual(roots(preset), ["entry", "roles.lead", "roles.worker", "skills.free", "island.0"]);
+  assert.deepEqual(children(preset, "roles.worker"), ["skills.ask", "roles.worker.commands", "roles.worker.modelPreferences"]);
   assert.equal(idOf("roles.worker"), "worker");
 });
 
@@ -149,7 +149,7 @@ test("live preview tracks nested changes and keeps the original document", () =>
   createRoot((dispose) => {
     work.load(routing(), "roles.lead");
     flush();
-    const input = createMemo(() => deep(work.state.loom));
+    const input = createMemo(() => deep(work.state.preset));
     const before = input();
     work.addBlock();
     flush();
@@ -172,61 +172,61 @@ test("live preview tracks nested changes and keeps the original document", () =>
 test("a document is one node wherever it is stacked: carried it moves, copied it links", () => {
   const s = state();
   assert.equal(dock(s, "skills.delegate", "roles.lead", "roles.worker", true, { x: 0, y: 0 }), "skills.delegate");
-  assert.deepEqual(s.loom.roles.lead.stack, ["skills.delegate"]);
-  assert.deepEqual(s.loom.roles.worker.stack, ["skills.ask", "commands", "modelPreferences", "skills.delegate"], "a copy is the same skill, linked");
+  assert.deepEqual(s.preset.roles.lead.stack, ["skills.delegate"]);
+  assert.deepEqual(s.preset.roles.worker.stack, ["skills.ask", "commands", "modelPreferences", "skills.delegate"], "a copy is the same skill, linked");
   assert.equal(dock(s, "skills.delegate", "roles.lead", "roles.worker", false, { x: 0, y: 0 }), undefined, "no host holds a node twice");
   assert.equal(dock(s, "skills.ask", "roles.worker", "roles.worker", false, { x: 0, y: 0 }, "roles.worker.commands"), "skills.ask", "carried within its host it moves");
   assert.equal(dock(s, "skills.delegate", "roles.lead", undefined, false, { x: 5.4, y: 6.6 }), "skills.delegate");
-  assert.equal(s.loom.skills.delegate.position, undefined, "still stacked on the worker, it stands nowhere of its own");
+  assert.equal(s.preset.skills.delegate.position, undefined, "still stacked on the worker, it stands nowhere of its own");
   assert.equal(dock(s, "skills.delegate", "roles.worker", undefined, false, { x: 5.4, y: 6.6 }), "skills.delegate");
-  assert.deepEqual(s.loom.skills.delegate.position, [5, 7], "stacked nowhere, it stands where it was left, in whole units");
-  assert.ok(roots(s.loom).includes("skills.delegate"));
+  assert.deepEqual(s.preset.skills.delegate.position, [5, 7], "stacked nowhere, it stands where it was left, in whole units");
+  assert.ok(roots(s.preset).includes("skills.delegate"));
   assert.equal(dock(s, "skills.delegate", undefined, "entry", false, { x: 0, y: 0 }), undefined, "the entry holds no stack");
 });
 
-test("new command lists inline only the default documents present in the loom", () => {
+test("new command lists inline only the default documents present in the preset", () => {
   const s = state();
-  s.loom.commands = { create: {}, talk: {}, manage: {}, askuser: {}, quota: {}, plugin: {}, resume: {} };
+  s.preset.commands = { create: {}, talk: {}, manage: {}, askuser: {}, quota: {}, plugin: {}, resume: {} };
   s.session.selected = [];
   addNode(s, "Command");
-  assert.deepEqual(s.loom.island.at(-1).inlineCommands, ["create", "talk", "manage", "askuser", "plugin"]);
-  s.loom.commands = { talk: {}, quota: {} };
+  assert.deepEqual(s.preset.island.at(-1).inlineCommands, ["create", "talk", "manage", "askuser", "plugin"]);
+  s.preset.commands = { talk: {}, quota: {} };
   s.session.selected = ["roles.lead"];
   s.session.document = "roles.lead";
   addNode(s, "Command");
-  assert.deepEqual(s.loom.roles.lead.inlineCommands, ["talk"]);
+  assert.deepEqual(s.preset.roles.lead.inlineCommands, ["talk"]);
 });
 
 test("a command list or model preferences belongs to its role, and off any role keeps its place", () => {
   const s = state();
-  s.loom.roles.worker.inlineCommands = ["open"];
+  s.preset.roles.worker.inlineCommands = ["open"];
   assert.equal(dock(s, "roles.worker.commands", "roles.worker", "roles.lead", false, { x: 0, y: 0 }), "roles.lead.commands");
-  assert.deepEqual([s.loom.roles.lead.commands, s.loom.roles.worker.commands], [["open"], undefined]);
-  assert.deepEqual([s.loom.roles.lead.inlineCommands, s.loom.roles.worker.inlineCommands], [["open"], undefined]);
-  assert.deepEqual(s.loom.roles.worker.stack, ["skills.ask", "modelPreferences"], "it takes its word in the stack with it");
+  assert.deepEqual([s.preset.roles.lead.commands, s.preset.roles.worker.commands], [["open"], undefined]);
+  assert.deepEqual([s.preset.roles.lead.inlineCommands, s.preset.roles.worker.inlineCommands], [["open"], undefined]);
+  assert.deepEqual(s.preset.roles.worker.stack, ["skills.ask", "modelPreferences"], "it takes its word in the stack with it");
   assert.equal(dock(s, "roles.lead.commands", "roles.lead", "roles.worker", true, { x: 0, y: 0 }), "roles.worker.commands", "a copy is a list of its own");
-  assert.deepEqual(s.loom.roles.worker.inlineCommands, ["open"]);
-  assert.notEqual(s.loom.roles.worker.inlineCommands, s.loom.roles.lead.inlineCommands);
+  assert.deepEqual(s.preset.roles.worker.inlineCommands, ["open"]);
+  assert.notEqual(s.preset.roles.worker.inlineCommands, s.preset.roles.lead.inlineCommands);
   assert.equal(dock(s, "roles.lead.commands", "roles.lead", "roles.worker", false, { x: 0, y: 0 }), undefined, "one list a role");
   assert.equal(dock(s, "roles.worker.modelPreferences", "roles.worker", undefined, false, { x: 10, y: 20 }), "island.0");
-  assert.deepEqual(s.loom.island, [{ position: [10, 20], modelPreferences: { "claude/opus/high": { text: "" }, "codex/gpt-6.2-sol/medium": { text: "" } } }]);
+  assert.deepEqual(s.preset.island, [{ position: [10, 20], modelPreferences: { "claude/opus/high": { text: "" }, "codex/gpt-6.2-sol/medium": { text: "" } } }]);
   assert.equal(dock(s, "island.0", undefined, "roles.lead", false, { x: 0, y: 0 }), "roles.lead.modelPreferences");
-  assert.deepEqual(s.loom.island, []);
+  assert.deepEqual(s.preset.island, []);
   addNode({ ...s, session: { ...s.session, selected: ["roles.lead"], document: "roles.lead" } }, "Command");
-  assert.deepEqual(s.loom.island.at(-1).commands, ["open", "send"], "a new list off any role reads every command document");
+  assert.deepEqual(s.preset.island.at(-1).commands, ["open", "send"], "a new list off any role reads every command document");
 });
 
 test("renaming renames every place that names it, within its section", () => {
   const s = state();
   s.session.selected = ["roles.worker.commands"];
   assert.ok(renameId(s, "skills.ask", "Ask Lead"), "written as an id: lowercase, spaces as -");
-  assert.deepEqual(s.loom.roles.worker.stack, ["skills.ask-lead", "commands", "modelPreferences"]);
+  assert.deepEqual(s.preset.roles.worker.stack, ["skills.ask-lead", "commands", "modelPreferences"]);
   assert.ok(renameId(s, "roles.worker", "doer"));
-  assert.deepEqual(Object.keys(s.loom.roles), ["lead", "doer"], "in its place");
-  assert.ok(s.loom.edges.some((e) => e.to === "roles.doer"));
+  assert.deepEqual(Object.keys(s.preset.roles), ["lead", "doer"], "in its place");
+  assert.ok(s.preset.edges.some((e) => e.to === "roles.doer"));
   assert.deepEqual(s.session.selected, ["roles.doer.commands"], "a role's own list moves with it");
   assert.ok(renameId(s, "commands.open", "start"));
-  assert.deepEqual(s.loom.roles.doer.commands, ["start"]);
+  assert.deepEqual(s.preset.roles.doer.commands, ["start"]);
   for (const bad of ["작업", "1st", "a_01", "lead"]) assert.equal(renameId(s, "roles.doer", bad), false, bad);
   assert.ok(renameId(s, "skills.delegate", "lead"), "another section may hold the same id");
 });
@@ -236,13 +236,13 @@ test("removing takes a node out of every stack and edge; the entry stays", () =>
   s.session.selected = ["entry", "skills.ask", "roles.lead"];
   removeSelected(s);
   assert.ok(deletable("roles.lead") && !deletable("entry"));
-  assert.deepEqual(Object.keys(s.loom.roles), ["worker"]);
-  assert.deepEqual(s.loom.roles.worker.stack, ["commands", "modelPreferences"]);
-  assert.deepEqual(s.loom.edges, [{ from: "entry", to: "roles.worker" }]);
+  assert.deepEqual(Object.keys(s.preset.roles), ["worker"]);
+  assert.deepEqual(s.preset.roles.worker.stack, ["commands", "modelPreferences"]);
+  assert.deepEqual(s.preset.edges, [{ from: "entry", to: "roles.worker" }]);
   s.session.selected = ["roles.worker.modelPreferences"];
   removeSelected(s);
-  assert.equal(s.loom.roles.worker.modelPreferences, undefined);
-  assert.deepEqual(s.loom.roles.worker.stack, ["commands"]);
+  assert.equal(s.preset.roles.worker.modelPreferences, undefined);
+  assert.deepEqual(s.preset.roles.worker.stack, ["commands"]);
 });
 
 test("a role holds one model list, and a model's note goes with its check", () => {
@@ -290,24 +290,24 @@ test("each command list reads the command documents it picks", () => {
   });
 });
 
-test("movement crosses both origin axes, in the loom's own places", () => {
+test("movement crosses both origin axes, in the preset's own places", () => {
   const s = state();
-  const at = places(s.loom);
+  const at = places(s.preset);
   transition(s.session, { type: "start", id: "roles.lead", point: { x: 300, y: 0 } }, at);
   transition(s.session, { type: "move", point: { x: -180, y: -90.4 } }, at);
   transition(s.session, { type: "end" }, at);
-  assert.deepEqual(s.loom.roles.lead.position, [-180, -90]);
+  assert.deepEqual(s.preset.roles.lead.position, [-180, -90]);
 });
 
 test("area selection moves and cancels nodes as one group", () => {
   const s = state();
-  const at = places(s.loom);
+  const at = places(s.preset);
   transition(s.session, { type: "area", ids: ["entry", "roles.lead"] });
   transition(s.session, { type: "start", id: "roles.lead", point: { x: 0, y: 0 } }, at);
   transition(s.session, { type: "move", point: { x: 10, y: -5 } }, at);
-  assert.deepEqual([s.loom.entry.position, s.loom.roles.lead.position], [[10, -5], [310, -5]]);
+  assert.deepEqual([s.preset.entry.position, s.preset.roles.lead.position], [[10, -5], [310, -5]]);
   transition(s.session, { type: "cancel" }, at);
-  assert.deepEqual([s.loom.entry.position, s.loom.roles.lead.position], [[0, 0], [300, 0]]);
+  assert.deepEqual([s.preset.entry.position, s.preset.roles.lead.position], [[0, 0], [300, 0]]);
 });
 
 test("twelve distinct ports snap and terminate the Bezier at the selected point", () => {
@@ -339,7 +339,7 @@ test("role pair uses facing centers and opposite paths under one edge", () => {
   transition(s.session, { type: "connect" });
   choose(s, id);
   assert.equal(s.session.edge, edge);
-  assert.equal(s.loom.edges.filter((e) => e.to === id || e.from === id).length, 1);
+  assert.equal(s.preset.edges.filter((e) => e.to === id || e.from === id).length, 1);
 });
 
 test("shortcut chords follow physical keys, not IME characters", () => {
@@ -353,7 +353,7 @@ test("arrow ends reconnect to other nodes or detach, rejecting invalid results",
   const s = state();
   addNode(s, "Role");
   const role = s.session.document;
-  const edge = (from, to) => s.loom.edges.find((e) => e.from === from && e.to === to);
+  const edge = (from, to) => s.preset.edges.find((e) => e.from === from && e.to === to);
   assert.ok(!rewire(s, "roles.lead→roles.worker", "to", "entry", 4));
   assert.ok(rewire(s, "entry→roles.lead", "to", role, 4));
   assert.deepEqual(edge("entry", role)?.targetPort, 4, "an edge is known by its ends, so moving one renames it");
@@ -378,35 +378,35 @@ test("an existing edge takes the ports the user drew from and to", () => {
   assert.ok(!work.rewire("entry→roles.lead", "from", "roles.worker", 7), "the role pair already communicates");
 });
 
-test("the graph reads the loom through the store, so it sees the loom a load puts in", () => {
+test("the graph reads the preset through the store, so it sees the preset a load puts in", () => {
   createRoot((dispose) => {
-    const before = work.state.loom;
+    const before = work.state.preset;
     work.load({ ...empty(), roles: { lead: { position: [0, 0] } } });
     flush();
-    assert.notEqual(before, work.state.loom, "a load puts in a new loom");
+    assert.notEqual(before, work.state.preset, "a load puts in a new preset");
     for (const file of ["../graph/Graph.tsx", "../graph/Card.tsx"]) {
       const source = read(new URL(file, import.meta.url), "utf8");
-      assert.doesNotMatch(source, /=\s*w\.state\.loom\s*[;,]/, `${file} holds no loom of its own`);
+      assert.doesNotMatch(source, /=\s*w\.state\.preset\s*[;,]/, `${file} holds no preset of its own`);
     }
     dispose();
   });
 });
 
 test("a role's command list and model preferences are their lists, not the role", () => {
-  const loom = { ...empty(),
+  const preset = { ...empty(),
     roles: { lead: { position: [40, 60], stack: ["skills.s", "commands", "modelPreferences"], commands: ["open"],
       modelPreferences: { "claude/opus": { text: "큰 일" } }, settings: { rules: ["짧게"] } } },
     skills: { s: {} }, commands: { open: {} },
     island: [{ position: [300, 20], commands: ["open"] }] };
   for (const path of ["roles.lead.commands", "roles.lead.modelPreferences", "island.0"]) {
-    assert.deepEqual(children(loom, path), [], `${path} stacks nothing`);
-    assert.deepEqual(cardItems(loom, path), [], `${path} lists no rules`);
+    assert.deepEqual(children(preset, path), [], `${path} stacks nothing`);
+    assert.deepEqual(cardItems(preset, path), [], `${path} lists no rules`);
   }
-  assert.deepEqual(at(loom, "roles.lead.commands").list, ["open"]);
-  assert.deepEqual(places(loom).get("roles.lead.commands"), { x: 0, y: 0 }, "a role's list stands nowhere of its own");
-  places(loom).set("roles.lead.commands", { x: 9, y: 9 });
-  assert.deepEqual(loom.roles.lead.position, [40, 60], "moving a role's list leaves its role where it is");
-  assert.deepEqual(places(loom).get("island.0"), { x: 300, y: 20 }, "a loose list stands where it was left");
+  assert.deepEqual(at(preset, "roles.lead.commands").list, ["open"]);
+  assert.deepEqual(places(preset).get("roles.lead.commands"), { x: 0, y: 0 }, "a role's list stands nowhere of its own");
+  places(preset).set("roles.lead.commands", { x: 9, y: 9 });
+  assert.deepEqual(preset.roles.lead.position, [40, 60], "moving a role's list leaves its role where it is");
+  assert.deepEqual(places(preset).get("island.0"), { x: 300, y: 20 }, "a loose list stands where it was left");
 });
 
 test("copying a command list in the store gives the other role a list of its own", () => {
@@ -416,31 +416,31 @@ test("copying a command list in the store gives the other role a list of its own
     flush();
     assert.ok(work.dock("roles.lead.commands", "roles.lead", "roles.worker", true, { x: 0, y: 0 }));
     flush();
-    const loom = work.capture();
-    assert.deepEqual(loom.roles.worker.commands, ["open"]);
-    assert.deepEqual(loom.roles.worker.stack, ["commands"]);
-    assert.deepEqual(loom.roles.lead.commands, ["open"], "a copy leaves the first role its list");
+    const preset = work.capture();
+    assert.deepEqual(preset.roles.worker.commands, ["open"]);
+    assert.deepEqual(preset.roles.worker.stack, ["commands"]);
+    assert.deepEqual(preset.roles.lead.commands, ["open"], "a copy leaves the first role its list");
     dispose();
   });
 });
 
-test("system nodes are drawn beside the loom's, never edited and never saved", () => {
+test("system nodes are drawn beside the preset's, never edited and never saved", () => {
   const system = { entry: {}, roles: { system_b: { stack: ["commands", "skills.system_g"], commands: ["system_t"] } }, skills: { system_g: {} }, commands: { system_t: {} }, edges: [{ from: "entry", to: "roles.system_b" }] };
   const s = state();
-  const before = structuredClone(s.loom);
-  showSystem(s.loom, system);
+  const before = structuredClone(s.preset);
+  showSystem(s.preset, system);
   const builder = "roles.system_b", guide = "skills.system_g";
-  assert.ok(roots(s.loom).includes(builder) && !roots(s.loom).includes(guide));
-  assert.deepEqual(withoutSystem(s.loom), before);
-  assert.equal(canConnect(rules, s.loom, "roles.lead", guide), false);
-  assert.equal(canDock(rules, s.loom, "Skill", builder), false);
-  assert.ok(idProblem(s.loom, builder, "mine"));
+  assert.ok(roots(s.preset).includes(builder) && !roots(s.preset).includes(guide));
+  assert.deepEqual(withoutSystem(s.preset), before);
+  assert.equal(canConnect(rules, s.preset, "roles.lead", guide), false);
+  assert.equal(canDock(rules, s.preset, "Skill", builder), false);
+  assert.ok(idProblem(s.preset, builder, "mine"));
   for (const copy of [false, true]) assert.equal(dock(s, guide, builder, "roles.lead", copy, { x: 0, y: 0 }), undefined);
   removeSelected({ ...s, session: { ...s.session, document: builder, selected: [builder, guide] } });
-  assert.ok(s.loom.roles.system_b && s.loom.skills.system_g);
-  assert.deepEqual(withoutSystem(s.loom), before);
+  assert.ok(s.preset.roles.system_b && s.preset.skills.system_g);
+  assert.deepEqual(withoutSystem(s.preset), before);
   // An edge from a role of the user's is the user's: it is saved.
-  s.loom.edges.push({ from: "roles.lead", to: builder });
-  const saved = structuredClone(withoutSystem(s.loom));
+  s.preset.edges.push({ from: "roles.lead", to: builder });
+  const saved = structuredClone(withoutSystem(s.preset));
   assert.deepEqual(saved, { ...before, edges: [...before.edges, { from: "roles.lead", to: builder }] });
 });

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// The collector's file names, the first one there wins.
 const SCRIPTS: [&str; 4] = [if cfg!(windows) { "collect.ps1" } else { "collect.sh" }, "collect.py", "collect.mjs", "collect.js"];
 /// How agents use the plugin: one document, its words given to them.
-pub(crate) const GUIDE: &str = "plugin.loom";
+pub(crate) const GUIDE: &str = "plugin.toml";
 /// The values of a plugin agents use. With no collector it is the form each session writes its own in.
 pub(crate) const DATA: &str = "data.jsonc";
 /// What a package may hold besides what `is_output` names: scripts, as text a reviewer can read.
@@ -242,7 +242,7 @@ fn a_package_holds_only_scripts_a_reviewer_can_read() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("cpu");
     fs::create_dir_all(dir.join("lib")).unwrap();
-    for file in ["index.html", "data.jsonc", "data.tmp", "plugin.loom", "collect.py", "lib/a.py"] { fs::write(dir.join(file), "x").unwrap(); }
+    for file in ["index.html", "data.jsonc", "data.tmp", "plugin.toml", "collect.py", "lib/a.py"] { fs::write(dir.join(file), "x").unwrap(); }
     let refused = || inspect(tmp.path(), "cpu").err();
     assert_eq!(refused(), None, "several scripts may work together");
     for file in ["lib.zip", "tool.exe", "README.md", "noext", "lib/data.jsonc", "lib/index.html"] {

@@ -16,7 +16,7 @@ const VERSION = 1;
 /** Must match nostr_signal::FRESH_SECS. */
 const FRESH_S = 120;
 /** Must match rtc_host::CHANNEL. */
-const CHANNEL = "loom";
+const CHANNEL = "preset";
 const STUN = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"];
 const GATHER_MS = 2500;
 const ANSWER_MS = 20000;
@@ -83,7 +83,7 @@ function signaling(target:Target) {
     try { socket = new WebSocket(url); } catch { continue; }
     sockets.push(socket);
     socket.onopen = () => {
-      socket.send(JSON.stringify(["REQ", "loom", { kinds:[KIND], "#p":[me], authors:[target.host], since:now() - 10 }]));
+      socket.send(JSON.stringify(["REQ", "preset", { kinds:[KIND], "#p":[me], authors:[target.host], since:now() - 10 }]));
       for (const frame of ready) socket.send(frame);
     };
     socket.onmessage = (message) => {

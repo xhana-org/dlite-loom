@@ -1,38 +1,38 @@
-//! Every loom by its key: as the editor opens and saves it, and as seats read it. A loom never saved
-//! is the shipped one in the user's language. Seats read a loom's last save that passed the checks,
+//! Every preset by its key: as the editor opens and saves it, and as seats read it. A preset never saved
+//! is the shipped one in the user's language. Seats read a preset's last save that passed the checks,
 //! baked once when it is served: its documents, what each role's seats read and how they are wired.
 //! Words whose text moved past their English bake from the text (`english`).
 use crate::english::Matched;
 use crate::graph::Link;
-use crate::model::{Kind, Loom, MODELS, Node, Words};
+use crate::model::{Kind, Preset, MODELS, Node, Words};
 use crate::plugins::{Listed, Offer, listed, seat_file};
 use crate::project_file::Invalid;
-use crate::system::{Joined, is_system};
+use crate::extension_builder::{Joined, is_system};
 use crate::slots::attached;
-use crate::wiring::{LoomWiring, wiring};
+use crate::wiring::{PresetWiring, wiring};
 use crate::output::Output;
 use crate::{bake, bake_node, default_preset, graph_rules};
 use loom_contract::head::READ;
-use loom_contract::{BUILTIN, SeatLoom};
+use loom_contract::{BUILTIN, SeatPresets};
 use loom_storage_io::Revision;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
-type Read = dyn Fn(&str) -> Result<Option<Loom>, &'static str> + Send + Sync;
-type Write = dyn Fn(&str, &Loom) -> Result<(), &'static str> + Send + Sync;
-type Decode = dyn Fn(&str) -> Result<Loom, &'static str> + Send + Sync;
+type Read = dyn Fn(&str) -> Result<Option<Preset>, &'static str> + Send + Sync;
+type Write = dyn Fn(&str, &Preset) -> Result<(), &'static str> + Send + Sync;
+type Decode = dyn Fn(&str) -> Result<Preset, &'static str> + Send + Sync;
 type ReadMatched = dyn Fn(&str) -> Result<Option<Matched>, &'static str> + Send + Sync;
 type WriteMatched = dyn Fn(&str, &Matched) -> Result<(), &'static str> + Send + Sync;
 type ReadJoined = dyn Fn(&str) -> Result<Option<Joined>, &'static str> + Send + Sync;
 type WriteJoined = dyn Fn(&str, &Joined) -> Result<(), &'static str> + Send + Sync;
 
-/// The user's edits of a loom, kept as made and read by no seat until they are finished.
+/// The user's edits of a preset, kept as made and read by no seat until they are finished.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Draft {
-    /// The loom as the editor draws it, with its edges to system roles.
-    loom: Loom,
+    /// The preset as the editor draws it, with its edges to system roles.
+    preset: Preset,
     matched: Matched,
 }
 
@@ -43,29 +43,29 @@ type WriteDraft = dyn Fn(&str, Option<&Draft>) -> Result<(), &'static str> + Sen
 /// finished (`None` when it does not pass, so cannot be), and whether it differs from the finished one.
 pub type Saved = (u64, Option<Vec<String>>, bool);
 
-/// How looms are kept as files: the app injects `loom_file`'s.
-pub struct LoomFiles {
-    /// Loom `key` as last finished; `None` when it never was.
+/// How presets are kept as files: the app injects `local_files`'s.
+pub struct PresetFiles {
+    /// Preset `key` as last finished; `None` when it never was.
     pub read: Box<Read>,
-    /// Stores loom `key`.
+    /// Stores preset `key`.
     pub write: Box<Write>,
-    /// A shipped `.loom` text, opened.
+    /// A shipped `.toml` text, opened.
     pub decode: Box<Decode>,
-    /// Loom `key`'s English with the texts each was translated from; `None` when none was kept.
+    /// Preset `key`'s English with the texts each was translated from; `None` when none was kept.
     pub read_matched: Box<ReadMatched>,
     pub write_matched: Box<WriteMatched>,
-    /// The edges the user drew from loom `key`'s roles to system roles; none when none was kept.
+    /// The edges the user drew from preset `key`'s roles to system roles; none when none was kept.
     pub read_joined: Box<ReadJoined>,
     pub write_joined: Box<WriteJoined>,
-    /// The edits of loom `key` not finished yet; none written, there are none.
+    /// The edits of preset `key` not finished yet; none written, there are none.
     pub read_draft: Box<ReadDraft>,
     pub write_draft: Box<WriteDraft>,
-    /// The keys of the looms kept as files.
+    /// The keys of the presets kept as files.
     pub keys: Box<dyn Fn() -> Vec<String> + Send + Sync>,
-    /// The loom that stands in for one whose file is gone.
+    /// The preset that stands in for one whose file is gone.
     pub stand_in: Box<dyn Fn() -> String + Send + Sync>,
-    /// The system loom (`SYSTEM`).
-    pub system: Loom,
+    /// The system preset (`EXTENSION_BUILDER`).
+    pub system: Preset,
     /// The plugins on this computer that have a guide.
     pub plugins: Box<dyn Fn() -> Vec<Offer> + Send + Sync>,
     /// The names of the plugins placed where the seat of a role on a tab is: `placed(tab, role)`.
@@ -83,21 +83,21 @@ fn refused(code: &'static str) -> Refused {
     if code == "FIXED_DOC" { Refused::Invalid(Invalid { code, at: String::new() }) } else { Refused::Store(code) }
 }
 
-/// A loom by its key, and the plugins placed where its seats are: what one copy is baked of.
+/// A preset by its key, and the plugins placed where its seats are: what one copy is baked of.
 type Copy = (String, Vec<String>);
 type Changed = dyn Fn(&str, &[String]) + Send + Sync;
 
-/// Every loom, by its key.
+/// Every preset, by its key.
 #[derive(Clone)]
-pub struct ServedLooms {
-    files: Arc<LoomFiles>,
-    /// One version for all looms' files, as the editor holds them.
+pub struct ServedPresets {
+    files: Arc<PresetFiles>,
+    /// One version for all presets' files, as the editor holds them.
     revision: Arc<Revision>,
     changed: Arc<Changed>,
     served: Arc<Mutex<HashMap<Copy, Arc<Served>>>>,
-    /// The system loom, baked once: beside every user's loom, and none of it.
+    /// The system preset, baked once: beside every user's preset, and none of it.
     system: Arc<Served>,
-    /// How a loom whose edges to system roles were never saved is joined to them.
+    /// How a preset whose edges to system roles were never saved is joined to them.
     joined: Joined,
 }
 
@@ -109,7 +109,7 @@ pub(crate) struct Served {
     pub(crate) reads: HashMap<String, Vec<String>>,
     /// The entry each role's seats come in by, by the role's path; roles no entry enters have none.
     pub(crate) entries: HashMap<String, String>,
-    pub(crate) wiring: LoomWiring,
+    pub(crate) wiring: PresetWiring,
     /// The plugins each seat writes its own values for: reading one names its file. With the form it starts as.
     pub(crate) written: HashMap<String, String>,
 }
@@ -121,50 +121,50 @@ impl Served {
     }
 }
 
-/// The key of the loom the app ships: there with no file of its own.
+/// The key of the preset the app ships: there with no file of its own.
 pub const SHIPPED: &str = "default";
 
-impl ServedLooms {
-    /// `changed(key, ids)` hears each newly served save of loom `key`, with the documents it bakes
+impl ServedPresets {
+    /// `changed(key, ids)` hears each newly served save of preset `key`, with the documents it bakes
     /// otherwise than the save served before (none for the first).
-    pub fn new(mut files: LoomFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
+    pub fn new(mut files: PresetFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
         // It ships with the app, whose tests bake it.
         let joined = files.system.take_joined();
-        let system = Arc::new(passed(&files.system).expect("system.loom"));
+        let system = Arc::new(passed(&files.system).expect("extension_builder.toml"));
         Self { system, joined, files: Arc::new(files), revision: Arc::default(), changed: Arc::new(changed), served: Arc::default() }
     }
 
-    /// The loom the app ships, in the language set in the settings (else the first one shipped).
-    pub fn shipped(&self) -> Result<Loom, &'static str> {
+    /// The preset the app ships, in the language set in the settings (else the first one shipped).
+    pub fn shipped(&self) -> Result<Preset, &'static str> {
         (self.files.decode)(default_preset(loom_policy::store().current().language))
     }
 
-    /// `loom` as the editor opens a new one.
-    pub fn fresh(&self, loom: Loom) -> Loom {
-        loom.join(self.joined.clone())
+    /// `preset` as the editor opens a new one.
+    pub fn fresh(&self, preset: Preset) -> Preset {
+        preset.join(self.joined.clone())
     }
 
-    /// Every loom, the shipped one's first: its key, and its name, `None` when its file cannot be read.
+    /// Every preset, the shipped one's first: its key, and its name, `None` when its file cannot be read.
     pub fn names(&self) -> Vec<(String, Option<String>)> {
         let others = (self.files.keys)().into_iter().filter(|key| key != SHIPPED);
         std::iter::once(SHIPPED.to_owned()).chain(others).map(|key| {
-            let name = self.current(&key).ok().map(|loom| loom.name);
+            let name = self.current(&key).ok().map(|preset| preset.name);
             (key, name)
         }).collect()
     }
 
-    /// Whether a loom other than `key` goes by `name`; one with none goes by its key.
+    /// Whether a preset other than `key` goes by `name`; one with none goes by its key.
     fn taken(&self, key: &str, name: &str) -> bool {
         !name.is_empty() && self.names().iter().any(|(other, held)| other != key && held.as_deref() == Some(name))
     }
 
-    /// `name` for a new loom, numbered when another goes by it.
+    /// `name` for a new preset, numbered when another goes by it.
     fn free_name(&self, name: &str) -> String {
         let numbered = (2..).map(|n| format!("{name} {n}"));
         std::iter::once(name.to_owned()).chain(numbered).find(|name| !self.taken("", name)).unwrap_or_default()
     }
 
-    /// The loom seats of loom `key` read: itself, or while its file is gone the one that stands in.
+    /// The preset seats of preset `key` read: itself, or while its file is gone the one that stands in.
     pub fn standing(&self, key: &str) -> String {
         let there = |key: &str| key == SHIPPED || key == BUILTIN || (self.files.keys)().iter().any(|k| k == key);
         if there(key) {
@@ -173,34 +173,34 @@ impl ServedLooms {
         Some((self.files.stand_in)()).filter(|key| there(key)).unwrap_or_else(|| SHIPPED.to_owned())
     }
 
-    /// Loom `key` as it stands: as last finished, else the shipped loom.
-    fn current(&self, key: &str) -> Result<Loom, &'static str> {
+    /// Preset `key` as it stands: as last finished, else the shipped preset.
+    fn current(&self, key: &str) -> Result<Preset, &'static str> {
         (self.files.read)(key)?.map_or_else(|| self.shipped(), Ok)
     }
 
-    /// Loom `key` as it stands, drawn with its edges to system roles.
-    fn drawn(&self, key: &str) -> Result<Loom, &'static str> {
+    /// Preset `key` as it stands, drawn with its edges to system roles.
+    fn drawn(&self, key: &str) -> Result<Preset, &'static str> {
         Ok(self.current(key)?.join(self.joined(key)?))
     }
 
-    /// Loom `key` as the editor opens it, its edits when some are not finished (then true), with the
+    /// Preset `key` as the editor opens it, its edits when some are not finished (then true), with the
     /// version a save must name.
-    pub fn open(&self, key: &str) -> Result<(u64, Loom, bool), &'static str> {
-        let (revision, (loom, edited)) = self.revision.read(|| Ok::<_, &'static str>(match (self.files.read_draft)(key)? {
-            Some(draft) => (draft.loom, true),
+    pub fn open(&self, key: &str) -> Result<(u64, Preset, bool), &'static str> {
+        let (revision, (preset, edited)) = self.revision.read(|| Ok::<_, &'static str>(match (self.files.read_draft)(key)? {
+            Some(draft) => (draft.preset, true),
             None => (self.drawn(key)?, false),
         }))?;
-        Ok((revision, loom, edited))
+        Ok((revision, preset, edited))
     }
 
-    /// The shipped loom's command documents: the user's own documents may go, these stay.
+    /// The shipped preset's command documents: the user's own documents may go, these stay.
     pub fn fixed_docs(&self) -> Vec<String> {
         self.shipped().map(|d| command_docs(&d)).unwrap_or_default()
     }
 
-    /// Keeps `data` as the edits of loom `key` when its schema holds and `revision` is the version stored.
-    /// Seats go on reading the loom as last finished. Edits that come back to that are none.
-    pub fn save(&self, key: &str, revision: u64, data: &Loom) -> Result<Saved, Refused> {
+    /// Keeps `data` as the edits of preset `key` when its schema holds and `revision` is the version stored.
+    /// Seats go on reading the preset as last finished. Edits that come back to that are none.
+    pub fn save(&self, key: &str, revision: u64, data: &Preset) -> Result<Saved, Refused> {
         if key == BUILTIN {
             return Err(Refused::Store("ARGS"));
         }
@@ -214,8 +214,8 @@ impl ServedLooms {
                 None => self.matched(key, self.current(key).as_ref().unwrap_or(&own))?,
             };
             let matched = own.matched(&before);
-            let edited = !self.drawn(key).is_ok_and(|loom| loom.same_as(data));
-            let draft = Draft { loom: data.clone(), matched };
+            let edited = !self.drawn(key).is_ok_and(|preset| preset.same_as(data));
+            let draft = Draft { preset: data.clone(), matched };
             (self.files.write_draft)(key, Some(&draft).filter(|_| edited))?;
             kept = Some((draft.matched, edited));
             Ok(())
@@ -225,9 +225,9 @@ impl ServedLooms {
         Ok((revision, untranslated, edited))
     }
 
-    /// Finishes the edits of loom `key`: they become the loom, or with `new`, its key and name, a loom of
+    /// Finishes the edits of preset `key`: they become the preset, or with `new`, its key and name, a preset of
     /// its own that leaves this one as it was. Seats read it from here on. `INVALID` when it does not pass,
-    /// `NAME` when another loom goes by its name; a new one is numbered instead.
+    /// `NAME` when another preset goes by its name; a new one is numbered instead.
     pub fn finish(&self, key: &str, revision: u64, new: Option<(&str, &str)>) -> Result<u64, Refused> {
         let target = new.map_or(key, |(key, _)| key);
         if new.is_some() && (self.files.keys)().iter().any(|k| k == target) {
@@ -235,8 +235,8 @@ impl ServedLooms {
         }
         let mut finished = None;
         let revision = self.revision.commit(revision, || {
-            let Some(Draft { loom, matched }) = (self.files.read_draft)(key)? else { return Err("ARGS") };
-            let (mut own, joined) = loom.split();
+            let Some(Draft { preset, matched }) = (self.files.read_draft)(key)? else { return Err("ARGS") };
+            let (mut own, joined) = preset.split();
             if let Some((_, name)) = new {
                 own.name = self.free_name(name);
             } else if self.taken(key, &own.name) {
@@ -254,8 +254,8 @@ impl ServedLooms {
         Ok(revision)
     }
 
-    /// Keeps `data` as a new loom `key`, finished as it is, its name numbered when another goes by it. `ARGS` when there is one by that key.
-    pub fn create(&self, key: &str, data: &Loom) -> Result<u64, Refused> {
+    /// Keeps `data` as a new preset `key`, finished as it is, its name numbered when another goes by it. `ARGS` when there is one by that key.
+    pub fn create(&self, key: &str, data: &Preset) -> Result<u64, Refused> {
         if key == BUILTIN || key == SHIPPED || (self.files.keys)().iter().any(|k| k == key) {
             return Err(Refused::Store("ARGS"));
         }
@@ -265,14 +265,14 @@ impl ServedLooms {
         self.revision.change(|| self.store(key, &own, &joined, &own.matched(&Matched::new()))).map_err(refused)
     }
 
-    fn store(&self, key: &str, own: &Loom, joined: &Joined, matched: &Matched) -> Result<(), &'static str> {
+    fn store(&self, key: &str, own: &Preset, joined: &Joined, matched: &Matched) -> Result<(), &'static str> {
         (self.files.write)(key, own)?;
         (self.files.write_joined)(key, joined)?;
         (self.files.write_matched)(key, matched)
     }
 
-    /// `Err` when `data` drops a shipped command document that loom `key` holds, as last finished.
-    fn keeps_fixed_docs(&self, key: &str, data: &Loom) -> Result<(), &'static str> {
+    /// `Err` when `data` drops a shipped command document that preset `key` holds, as last finished.
+    fn keeps_fixed_docs(&self, key: &str, data: &Preset) -> Result<(), &'static str> {
         let Ok(Some(before)) = (self.files.read)(key) else { return Ok(()) };
         let kept = command_docs(data);
         let fixed = self.fixed_docs();
@@ -280,9 +280,9 @@ impl ServedLooms {
         if dropped { Err("FIXED_DOC") } else { Ok(()) }
     }
 
-    /// Serves `data` as loom `key` when it passes, wherever its seats are; they go on reading the version
+    /// Serves `data` as preset `key` when it passes, wherever its seats are; they go on reading the version
     /// before when it does not.
-    pub fn serve(&self, key: &str, data: &Loom) -> Result<(), &'static str> {
+    pub fn serve(&self, key: &str, data: &Preset) -> Result<(), &'static str> {
         let mut served = self.served.lock().unwrap_or_else(PoisonError::into_inner);
         let mut copies: Vec<Copy> = served.keys().filter(|(k, _)| k == key).cloned().collect();
         let first = copies.is_empty();
@@ -305,7 +305,7 @@ impl ServedLooms {
         Ok(())
     }
 
-    /// The documents a seat of `role` in loom `key` goes on reading that say otherwise once the plugins
+    /// The documents a seat of `role` in preset `key` goes on reading that say otherwise once the plugins
     /// placed where it is are `after` and no longer `before`.
     pub fn rebaked(&self, key: &str, role: &str, before: Vec<String>, after: Vec<String>) -> Vec<String> {
         let (Ok(before), Ok(after)) = (self.read_from(key, role, before), self.read_from(key, role, after)) else { return Vec::new() };
@@ -318,7 +318,7 @@ impl ServedLooms {
         listed((self.files.plugins)())
     }
 
-    /// The user approved a plugin: every loom seats read is served again with its guide.
+    /// The user approved a plugin: every preset seats read is served again with its guide.
     pub fn refresh(&self) {
         let keys: BTreeSet<String> = self.served.lock().unwrap_or_else(PoisonError::into_inner).keys().map(|(key, _)| key.clone()).collect();
         for key in keys {
@@ -331,15 +331,15 @@ impl ServedLooms {
         Ok((self.files.read_joined)(key)?.unwrap_or_else(|| self.joined.clone()))
     }
 
-    /// Loom `key`'s English with the texts each was translated from: as kept, else as `now` holds them.
-    fn matched(&self, key: &str, now: &Loom) -> Result<Matched, &'static str> {
+    /// Preset `key`'s English with the texts each was translated from: as kept, else as `now` holds them.
+    fn matched(&self, key: &str, now: &Preset) -> Result<Matched, &'static str> {
         Ok((self.files.read_matched)(key)?.unwrap_or_else(|| now.matched(&Matched::new())))
     }
 
-    /// Node `path` of `data`, unsaved edits of loom `key`, as seats would read it once saved: words
+    /// Node `path` of `data`, unsaved edits of preset `key`, as seats would read it once saved: words
     /// whose text moved past their English bake from the text, and the output names their fields. A role
     /// lists the plugins `placed`; a plugin's own document is there placed or not.
-    pub fn preview(&self, key: &str, data: &Loom, path: &str, mut placed: Vec<String>) -> Result<Output, &'static str> {
+    pub fn preview(&self, key: &str, data: &Preset, path: &str, mut placed: Vec<String>) -> Result<Output, &'static str> {
         if is_system(path) {
             return Ok(bake(&self.files.system, path));
         }
@@ -359,12 +359,12 @@ impl ServedLooms {
         Ok(Output { stale, ..bake(&read, path) })
     }
 
-    /// `data` as seats of loom `key` read it where plugins `placed` are, baked, when it passes.
-    fn read_as(&self, key: &str, data: &Loom, placed: &[String]) -> Result<(Served, Loom), &'static str> {
+    /// `data` as seats of preset `key` read it where plugins `placed` are, baked, when it passes.
+    fn read_as(&self, key: &str, data: &Preset, placed: &[String]) -> Result<(Served, Preset), &'static str> {
         self.as_read(data, &self.matched(key, data)?, self.joined(key)?, placed)
     }
 
-    fn as_read(&self, data: &Loom, matched: &Matched, joined: Joined, placed: &[String]) -> Result<(Served, Loom), &'static str> {
+    fn as_read(&self, data: &Preset, matched: &Matched, joined: Joined, placed: &[String]) -> Result<(Served, Preset), &'static str> {
         data.check()?;
         let mut read = data.clone();
         read.drop_moved(matched);
@@ -373,7 +373,7 @@ impl ServedLooms {
         Ok((Served { written, ..passed(&read)? }, read))
     }
 
-    /// Loom `key` as its seats read it where plugins `placed` are.
+    /// Preset `key` as its seats read it where plugins `placed` are.
     fn served(&self, key: &str, mut placed: Vec<String>) -> Result<Arc<Served>, &'static str> {
         if key == BUILTIN {
             return Ok(Arc::new(crate::builtin::roles()));
@@ -382,29 +382,29 @@ impl ServedLooms {
         placed.dedup();
         let copy = (self.standing(key), placed);
         let mut served = self.served.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(loom) = served.get(&copy) {
-            return Ok(loom.clone());
+        if let Some(preset) = served.get(&copy) {
+            return Ok(preset.clone());
         }
         // Why it did not pass is the user's to see in the editor, not the seat's.
         let data = self.current(&copy.0).map_err(|_| "UNAVAILABLE")?;
-        let loom = Arc::new(self.read_as(&copy.0, &data, &copy.1).map_err(|_| "UNAVAILABLE")?.0);
-        served.insert(copy, loom.clone());
-        Ok(loom)
+        let preset = Arc::new(self.read_as(&copy.0, &data, &copy.1).map_err(|_| "UNAVAILABLE")?.0);
+        served.insert(copy, preset.clone());
+        Ok(preset)
     }
 }
 
-impl ServedLooms {
-    /// The system loom, for the editor to show.
-    pub fn system(&self) -> &Loom {
+impl ServedPresets {
+    /// The system preset, for the editor to show.
+    pub fn system(&self) -> &Preset {
         &self.files.system
     }
 
-    /// The roles of loom `key`, its own alone.
+    /// The roles of preset `key`, its own alone.
     pub fn roles(&self, key: &str) -> Vec<String> {
-        self.served(key, Vec::new()).map(|loom| loom.wiring.peers.keys().filter(|role| !is_system(role)).cloned().collect()).unwrap_or_default()
+        self.served(key, Vec::new()).map(|preset| preset.wiring.peers.keys().filter(|role| !is_system(role)).cloned().collect()).unwrap_or_default()
     }
 
-    /// What seats of `role` in loom `preset` read from, where plugins `placed` are.
+    /// What seats of `role` in the preset of key `preset` read from, where plugins `placed` are.
     fn read_from(&self, preset: &str, role: &str, placed: Vec<String>) -> Result<Arc<Served>, &'static str> {
         if is_system(role) { Ok(self.system.clone()) } else { self.served(preset, placed) }
     }
@@ -415,10 +415,10 @@ impl ServedLooms {
     }
 }
 
-impl SeatLoom for ServedLooms {
+impl SeatPresets for ServedPresets {
     type Text = String;
     type Docs = Vec<String>;
-    type Wiring = LoomWiring;
+    type Wiring = PresetWiring;
 
     fn list(&self, preset: &str, role: &str, tab: &str) -> Result<Self::Docs, &'static str> {
         self.seated(preset, role, tab)?.reads.get(role).cloned().ok_or("UNAVAILABLE")
@@ -446,10 +446,10 @@ impl SeatLoom for ServedLooms {
         Ok(served.entries.get(role).and_then(|path| served.texts.get(path)).cloned())
     }
 
-    fn wiring(&self, preset: &str) -> Option<LoomWiring> {
+    fn wiring(&self, preset: &str) -> Option<PresetWiring> {
         let mut wiring = self.served(preset, Vec::new()).ok()?.wiring.clone();
         if preset != BUILTIN {
-            // Its roles are the user's to open in any loom; they talk to those an edge joins them to.
+            // Its roles are the user's to open in any preset; they talk to those an edge joins them to.
             wiring.seats.extend(self.system.wiring.seats.iter().cloned());
             for (role, peers) in &self.system.wiring.peers {
                 wiring.peers.entry(role.clone()).or_default().extend(peers.clone());
@@ -460,12 +460,12 @@ impl SeatLoom for ServedLooms {
 }
 
 /// The ids of the command documents.
-fn command_docs(p: &Loom) -> Vec<String> {
+fn command_docs(p: &Preset) -> Vec<String> {
     p.commands.keys().cloned().collect()
 }
 
-/// `data`, a loom whose schema held, as seats read it, when every document bakes with no issue.
-fn passed(data: &Loom) -> Result<Served, &'static str> {
+/// `data`, a preset whose schema held, as seats read it, when every document bakes with no issue.
+fn passed(data: &Preset) -> Result<Served, &'static str> {
     let mut texts = IndexMap::new();
     for node in data.nodes() {
         let out = bake_node(data, &node.path);
@@ -480,20 +480,20 @@ fn passed(data: &Loom) -> Result<Served, &'static str> {
 }
 
 /// The command seats read document `path` of `p` by, when some role's seats read it.
-pub(crate) fn read_command(p: &Loom, path: &str) -> Option<String> {
+pub(crate) fn read_command(p: &Preset, path: &str) -> Option<String> {
     let read = p.roles().any(|(role, _)| read_by(p, &role).is_some_and(|docs| docs.iter().any(|d| d.path == path)));
     read.then(|| format!("{READ} {path}"))
 }
 
 /// The entry that enters role `key`, when one does.
-fn entry_of<'a>(p: &'a Loom, key: &str) -> Option<Node<'a>> {
+fn entry_of<'a>(p: &'a Preset, key: &str) -> Option<Node<'a>> {
     let rules = graph_rules();
     p.edges.iter().filter(|e| e.to == key && rules.link_of(p, e) == Some(Link::Enter)).find_map(|e| p.node(&e.from))
 }
 
 /// What seats of role `key` read: the entry that enters the role, the role, and what each of them
 /// reads as its own, and so on, each once. `None` when no role has that key.
-fn read_by<'a>(p: &'a Loom, key: &str) -> Option<Vec<Node<'a>>> {
+fn read_by<'a>(p: &'a Preset, key: &str) -> Option<Vec<Node<'a>>> {
     let role = p.node(key).filter(|n| n.kind == Kind::Role)?;
     let mut read: Vec<Node> = entry_of(p, key).into_iter().chain([role]).collect();
     let mut at = 0;
@@ -508,9 +508,9 @@ fn read_by<'a>(p: &'a Loom, key: &str) -> Option<Vec<Node<'a>>> {
     Some(read)
 }
 
-/// The nodes of `read` with words that bake from their text, when any words of `written` (the loom as
+/// The nodes of `read` with words that bake from their text, when any words of `written` (the preset as
 /// saved) have English: words never translated, and words whose text moved past their English.
-fn untranslated(written: &Loom, read: &Loom) -> Vec<String> {
+fn untranslated(written: &Preset, read: &Preset) -> Vec<String> {
     fn english(w: &Words) -> bool {
         w.en.as_deref().is_some_and(|en| !en.trim().is_empty())
     }

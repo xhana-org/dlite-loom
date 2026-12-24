@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "modules/terminal", "modules/agent_session", "integrations/local_shell", "core/contract", "core/storage_io", "modules/skill_bake", "integrations/loom_file", "modules/quota", "integrations/agent_quota", "integrations/acp_runtime", "modules/git", "integrations/git_cli", "integrations/file_watch", "integrations/script_process", "modules/workspace", "modules/bookmarks", "modules/plugins", "core/policy", "modules/remote_access", "integrations/web_host", "integrations/tailscale", "integrations/nostr_signal", "integrations/rtc_host", "integrations/web_push", "integrations/os_keystore", "modules/push", "app/host", "app/xhana"]
+members = ["app", "modules/terminal", "modules/agent_session", "integrations/local_shell", "core/contract", "core/storage_io", "modules/skill_bake", "integrations/local_files", "modules/quota", "integrations/agent_quota", "integrations/acp_runtime", "modules/git", "integrations/git_cli", "integrations/file_watch", "integrations/script_process", "modules/workspace", "modules/bookmarks", "modules/plugins", "core/policy", "modules/remote_access", "integrations/web_host", "integrations/tailscale", "integrations/nostr_signal", "integrations/rtc_host", "integrations/web_push", "integrations/os_keystore", "modules/push", "app/host", "app/xhana"]
 
 [workspace.package]
 edition = "2024"

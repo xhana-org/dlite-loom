@@ -2,37 +2,37 @@ import ChevronDown from "@lucide/solid/icons/chevron-down";
 import { createSignal, Show } from "solid-js";
 import { can } from "../../../services/host";
 import { openMenu } from "../../../shared/interactions/contextMenu";
-import { buildLoomListMenu, buildLoomUseMenu } from "../../../shared/interactions/menus";
-import { loomEntry, loomName, looms, shownWorkspace } from "../../../shared/state/looms";
+import { buildPresetListMenu, buildPresetUseMenu } from "../../../shared/interactions/menus";
+import { presetEntry, presetName, presets, shownWorkspace } from "../../../shared/state/presets";
 import { fileSession } from "../state/fileSession";
 import { work } from "../state/workspaceStore";
-import * as css from "./LoomBar.css";
+import * as css from "./PresetBar.css";
 
 const MAX_NAME = 48;
 
-/** Which loom the editor has open, beside it who follows that loom, and the button that finishes its edits. Opening one
+/** Which preset the editor has open, beside it who follows that preset, and the button that finishes its edits. Opening one
  * applies it to nobody, and until they are finished no agent reads its edits. */
-export function LoomBar() {
+export function PresetBar() {
   const [naming, setNaming] = createSignal(false);
   const key = () => work.presetKey();
-  const name = () => work.state.loom.name || key();
-  const followers = () => loomEntry(key())?.workspaces ?? [];
-  const isDefault = () => looms().default === key();
+  const name = () => work.state.preset.name || key();
+  const followers = () => presetEntry(key())?.workspaces ?? [];
+  const isDefault = () => presets().default === key();
   const use = () => (followers().length ? `워크스페이스 ${followers().length}개에서 사용 중` : "사용하는 워크스페이스 없음") + (isDefault() ? " · 전체 기본" : "");
   const under = (e: MouseEvent) => { const box = (e.currentTarget as HTMLElement).getBoundingClientRect(); return [box.left, box.bottom] as const; };
 
   function list(e: MouseEvent) {
-    openMenu(...under(e), buildLoomListMenu({
-      looms: looms().looms.map(l => ({ key: l.key, label: l.key === key() ? name() : loomName(l), readable: l.name !== null })),
+    openMenu(...under(e), buildPresetListMenu({
+      presets: presets().presets.map(l => ({ key: l.key, label: l.key === key() ? name() : presetName(l), readable: l.name !== null })),
       open: key(),
       canManage: can("manage"),
-      handlers: { open: to => void fileSession.openLoom(to), rename: () => setNaming(() => true), duplicate: () => void fileSession.duplicate() },
+      handlers: { open: to => void fileSession.openPreset(to), rename: () => setNaming(() => true), duplicate: () => void fileSession.duplicate() },
     }));
   }
   function apply(e: MouseEvent) {
     const here = shownWorkspace(), open = key();
-    const own = !!here && looms().own.includes(here.id);
-    openMenu(...under(e), buildLoomUseMenu({
+    const own = !!here && presets().own.includes(here.id);
+    openMenu(...under(e), buildPresetUseMenu({
       workspace: here && (here.name || "이 워크스페이스"),
       own,
       chosen: own && followers().includes(here!.id),
@@ -45,9 +45,9 @@ export function LoomBar() {
       },
     }));
   }
-  /** Says so under the field while another loom goes by what is typed. */
+  /** Says so under the field while another preset goes by what is typed. */
   function check(input: HTMLInputElement) {
-    const taken = looms().looms.some(l => l.key !== key() && l.name === input.value.trim());
+    const taken = presets().presets.some(l => l.key !== key() && l.name === input.value.trim());
     input.setCustomValidity(taken ? "이미 쓰는 이름입니다." : "");
     return !taken;
   }
@@ -61,7 +61,7 @@ export function LoomBar() {
     <Show when={naming()} fallback={
       <button class={css.name} aria-label={"구성: " + name()} aria-haspopup="menu" onClick={list}><span>{name()}</span><ChevronDown aria-hidden="true" /></button>
     }>
-      <input class={css.input} aria-label="구성 이름" maxlength={MAX_NAME} value={work.state.loom.name ?? ""}
+      <input class={css.input} aria-label="구성 이름" maxlength={MAX_NAME} value={work.state.preset.name ?? ""}
         ref={el => requestAnimationFrame(() => { el.focus(); el.select(); })}
         onInput={e => { check(e.currentTarget); e.currentTarget.reportValidity(); }}
         onBlur={e => done(e.currentTarget, true)}

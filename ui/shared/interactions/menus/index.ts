@@ -5,8 +5,8 @@ import {
   FOLDER_EMPTY_SPECS,
   FOLDER_ITEM_SPECS,
   GRAPH_CANVAS_ITEM_SPECS,
-  LOOM_LIST_ITEM_SPECS,
-  LOOM_USE_ITEM_SPECS,
+  PRESET_LIST_ITEM_SPECS,
+  PRESET_USE_ITEM_SPECS,
   PRESET_ITEM_SPECS,
   GRAPH_EDGE_ITEM_SPECS,
   GRAPH_NODE_ITEM_SPECS,
@@ -30,10 +30,10 @@ import {
   type GraphEdgeMenuItemId,
   type GraphNodeMenuContext,
   type GraphNodeMenuItemId,
-  type LoomListContext,
-  type LoomListItemId,
-  type LoomUseContext,
-  type LoomUseItemId,
+  type PresetListContext,
+  type PresetListItemId,
+  type PresetUseContext,
+  type PresetUseItemId,
   type PresetMenuContext,
   type PresetMenuItemId,
   type SidebarMenuContext,
@@ -132,13 +132,13 @@ const FILE_ITEM_MENU: Blueprint<FileItemMenuItemId> = [
 /** 파일 브라우저 빈 공간 우클릭. */
 const FOLDER_EMPTY_MENU: Blueprint<FolderEmptyMenuItemId> = ["paste"];
 
-/** 스킬 베이크 그래프 툴바 ⋯ 버튼. 조건부: import-loom·export-loom(데스크톱에서만). */
-const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-loom", "export-loom", "|", "system-nodes"];
+/** 스킬 베이크 그래프 툴바 ⋯ 버튼. 조건부: import-preset·export-preset(데스크톱에서만). */
+const PRESET_MENU: Blueprint<PresetMenuItemId> = ["new-pipeline", "|", "import-preset", "export-preset", "|", "system-nodes"];
 
-/** 스킬 화면의 loom 이름 버튼: loom 목록 아래에 붙는다. */
-const LOOM_LIST_MENU: Blueprint<LoomListItemId> = ["rename-loom", "duplicate-loom"];
+/** 스킬 화면의 preset 이름 버튼: preset 목록 아래에 붙는다. */
+const PRESET_LIST_MENU: Blueprint<PresetListItemId> = ["rename-preset", "duplicate-preset"];
 /** 그 옆의 사용처 버튼. */
-const LOOM_USE_MENU: Blueprint<LoomUseItemId> = ["use-here", "use-default", "|", "make-default"];
+const PRESET_USE_MENU: Blueprint<PresetUseItemId> = ["use-here", "use-default", "|", "make-default"];
 
 /** 모든 우클릭이 지나는 유일한 조립 경로. 빈 구분선(맨 앞·맨 뒤·연속)은 그리지 않는다. */
 export function assemble<Id extends string, Ctx>(
@@ -231,13 +231,13 @@ export function buildPresetMenu(ctx: PresetMenuContext): ContextMenuEntry[] {
   return assemble(PRESET_MENU, PRESET_ITEM_SPECS, ctx);
 }
 
-export function buildLoomListMenu(ctx: LoomListContext): ContextMenuEntry[] {
-  const [first, ...rest] = assemble(LOOM_LIST_MENU, LOOM_LIST_ITEM_SPECS, ctx);
+export function buildPresetListMenu(ctx: PresetListContext): ContextMenuEntry[] {
+  const [first, ...rest] = assemble(PRESET_LIST_MENU, PRESET_LIST_ITEM_SPECS, ctx);
   return [
-    ...ctx.looms.map(({ key, label, readable }): ContextMenuEntry =>
-      ({ id: "loom-" + key, label, checked: key === ctx.open, disabled: !readable, run: () => ctx.handlers.open(key) })),
+    ...ctx.presets.map(({ key, label, readable }): ContextMenuEntry =>
+      ({ id: "preset-" + key, label, checked: key === ctx.open, disabled: !readable, run: () => ctx.handlers.open(key) })),
     { ...first!, separatorBefore: true }, ...rest,
   ];
 }
 
-export const buildLoomUseMenu = (ctx: LoomUseContext): ContextMenuEntry[] => assemble(LOOM_USE_MENU, LOOM_USE_ITEM_SPECS, ctx);
+export const buildPresetUseMenu = (ctx: PresetUseContext): ContextMenuEntry[] => assemble(PRESET_USE_MENU, PRESET_USE_ITEM_SPECS, ctx);

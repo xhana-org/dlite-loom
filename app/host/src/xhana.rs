@@ -94,12 +94,12 @@ fn refusal(code: &'static str, detail: &str) -> Value {
     json!({ "code": code, "detail": detail })
 }
 
-/// The role an agent names (`all`: any), one of its own loom.
+/// The role an agent names (`all`: any), one of its own preset.
 fn role_named(core: &Core, tab: &str, word: &str) -> Result<Option<String>, Value> {
     if word == "all" {
         return Ok(None);
     }
-    let roles = core.looms.roles(&core.agents.preset_of(tab).map_err(refused)?);
+    let roles = core.presets.roles(&core.agents.preset_of(tab).map_err(refused)?);
     roles.into_iter().find(|role| role == word).map(Some).ok_or_else(|| refusal("NO_ROLE", word))
 }
 
@@ -118,7 +118,7 @@ fn place(core: &Core, tab: &str, a: &Placing) -> Answer {
         side: named(a.place.as_deref(), "NO_PLACE")?,
         reach: named(a.scope.as_deref(), "NO_SCOPE")?,
         role: a.role.as_deref().map(|word| role_named(core, tab, word)).transpose()?,
-        used: core.looms.plugins().iter().any(|p| p.name == name),
+        used: core.presets.plugins().iter().any(|p| p.name == name),
     };
     let changed = crate::pins::change(core, None, |layout, pins| {
         let home = |session: &str| layout.here(session).map(|here| here.workspace.to_owned());

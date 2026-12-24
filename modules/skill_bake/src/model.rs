@@ -1,4 +1,4 @@
-//! The loom: one shape for the `.loom` file, the editor and the bake. Each node lives in the section
+//! The preset: one shape for the `.toml` file, the editor and the bake. Each node lives in the section
 //! of its kind and is named by its path there (`entry`, `roles.worker`, `skills.ask`, `commands.open`,
 //! `docs.<id>`, `plugins.<id>`); the lists a role holds of its own (`OWN`) are
 //! read as `roles.<id>.<word>`.
@@ -29,7 +29,7 @@ pub enum Kind {
     Model,
 }
 
-/// Each section of the loom and the kind of the nodes it holds: a node's path is `<section>.<id>`.
+/// Each section of the preset and the kind of the nodes it holds: a node's path is `<section>.<id>`.
 const SECTIONS: [(&str, Kind); 5] =
     [("roles", Kind::Role), ("skills", Kind::Skill), ("commands", Kind::CommandDoc), ("docs", Kind::Docs), ("plugins", Kind::PluginDoc)];
 
@@ -141,11 +141,11 @@ pub struct TextBlock {
     pub body: Words,
 }
 
-/// The loom. Every section is written even when empty, so the editor reads it with no defaults of its own.
+/// The preset. Every section is written even when empty, so the editor reads it with no defaults of its own.
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Loom {
-    /// What the user calls it, a name no other loom has. Others point at a loom by its key, so it may change.
+pub struct Preset {
+    /// What the user calls it, a name no other preset has. Others point at a preset by its key, so it may change.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) name: String,
     pub(crate) entry: Entry,
@@ -389,7 +389,7 @@ impl Block {
     }
 }
 
-impl Loom {
+impl Preset {
     /// The section of documents of `kind`, for the kinds that have one.
     pub(crate) fn section(&self, kind: Kind) -> Option<&IndexMap<String, Doc>> {
         match kind {
@@ -439,7 +439,7 @@ impl Loom {
     }
 
     /// Whether the two are written the same.
-    pub(crate) fn same_as(&self, other: &Loom) -> bool {
+    pub(crate) fn same_as(&self, other: &Preset) -> bool {
         serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
     }
 }

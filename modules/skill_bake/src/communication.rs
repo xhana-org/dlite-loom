@@ -1,5 +1,5 @@
 //! What a node writes in to every agent it talks to: its own language and format, the same for each peer.
-use crate::model::{Loom, Node, Of};
+use crate::model::{Preset, Node, Of};
 use crate::phrases::{fill, phrases};
 
 /// The language a node writes in to other agents; empty when unset.
@@ -11,7 +11,7 @@ pub(crate) fn message_language<'a>(node: &Node<'a>) -> &'a str {
 }
 
 /// How a node delivers everything it sends to other agents, from its message format setting (`md` when unset).
-pub(crate) fn message_format(p: &Loom, node: &Node) -> String {
+pub(crate) fn message_format(p: &Preset, node: &Node) -> String {
     let kind = match node.of {
         Of::Role(r) if !r.settings.message_format.trim().is_empty() => r.settings.message_format.trim(),
         _ => "md",

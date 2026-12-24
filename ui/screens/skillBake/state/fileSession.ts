@@ -1,9 +1,9 @@
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { exportProject, importProject } from "../../../services/files";
-import type { Loom } from "../../../services/bake";
+import type { Preset } from "../../../services/bake";
 import { can, watchRecord } from "../../../services/host";
 import { quitApp, quitCancelled } from "../../../services/native";
-import { applyLoom } from "../../../services/looms";
+import { applyPreset } from "../../../services/presets";
 import { closeDialog, openDialog } from "../../../shared/interactions/dialog";
 import { buildFinishDialog } from "../../../shared/interactions/dialogs";
 import { layoutSession } from "./layout";
@@ -25,7 +25,7 @@ let savedRevision = 0;
 let chain = Promise.resolve();
 let exiting = false;
 
-const FINISH = "finish-loom";
+const FINISH = "finish-preset";
 
 const dirty = () => w.state.revision !== savedRevision;
 
@@ -97,7 +97,7 @@ async function refreshPreset(version?: number, discard = false) {
   }
 }
 
-/** Opens another loom in the editor once the open one is stored. If that save fails, nothing opens and the save's error
+/** Opens another preset in the editor once the open one is stored. If that save fails, nothing opens and the save's error
  * says where. `open` answers whether there was one. */
 async function turnTo(open: () => Promise<boolean>) {
   if (w.state.opening) return;
@@ -115,8 +115,8 @@ async function turnTo(open: () => Promise<boolean>) {
   }
 }
 
-/** Opens `next` as a loom of its own, called `name`. No workspace follows it until it is applied. */
-async function openNew(next: () => Promise<Loom | null>, name: (loom: Loom) => string) {
+/** Opens `next` as a preset of its own, called `name`. No workspace follows it until it is applied. */
+async function openNew(next: () => Promise<Preset | null>, name: (preset: Preset) => string) {
   if (!can("manage")) return;
   await turnTo(async () => {
     const data = await next();
@@ -127,35 +127,35 @@ async function openNew(next: () => Promise<Loom | null>, name: (loom: Loom) => s
   });
 }
 
-/** Opens loom `key` to look at or edit. */
-const openLoom = (key: string) => key === w.presetKey() ? Promise.resolve() : turnTo(async () => {
+/** Opens preset `key` to look at or edit. */
+const openPreset = (key: string) => key === w.presetKey() ? Promise.resolve() : turnTo(async () => {
   await w.openPreset(key);
   savedRevision = 0;
   return true;
 });
 
-/** Points a workspace (null: every one that names none) at a loom as last finished (null: at none of its own). */
+/** Points a workspace (null: every one that names none) at a preset as last finished (null: at none of its own). */
 async function apply(key: string | null, workspace: string | null) {
-  try { await applyLoom(key, workspace); } catch (failure) { setError(() => problem(failure)); }
+  try { await applyPreset(key, workspace); } catch (failure) { setError(() => problem(failure)); }
 }
 
-const copyName = (loom: Loom) => `${loom.name || "이름 없음"} 사본`;
+const copyName = (preset: Preset) => `${preset.name || "이름 없음"} 사본`;
 
-/** The user is done editing: agents read the edits from here on, as this loom, or `asNew` as one of its own. */
+/** The user is done editing: agents read the edits from here on, as this preset, or `asNew` as one of its own. */
 async function finish(asNew: boolean) {
   try { await commit(); } catch { return; }
   try {
     const key = await w.finish(asNew ? copyName(w.capture()) : undefined);
-    if (key) await openLoom(key);
+    if (key) await openPreset(key);
   } catch (failure) { setError(() => problem(failure)); }
 }
 
-/** Finishes at once a loom nobody follows; else asks first, saying how many workspaces do. */
+/** Finishes at once a preset nobody follows; else asks first, saying how many workspaces do. */
 function askFinish(workspaces: number) {
   if (!workspaces) return void finish(false);
   const close = () => closeDialog(FINISH);
   openDialog(FINISH, () => buildFinishDialog({
-    name: w.state.loom.name ?? "",
+    name: w.state.preset.name ?? "",
     workspaces,
     overwrite: () => { close(); void finish(false); },
     create: () => { close(); void finish(true); },
@@ -163,8 +163,8 @@ function askFinish(workspaces: number) {
   }));
 }
 
-/** Writes a `.loom` copy of the pipeline. */
-async function exportLoom() {
+/** Writes a `.toml` copy of the pipeline. */
+async function exportPreset() {
   setError(() => undefined);
   try { await exportProject(w.capture()); }
   catch (failure) { setError(() => problem(failure)); }
@@ -212,12 +212,12 @@ export const fileSession = {
   error,
   refreshPreset,
   exitWindow,
-  openLoom,
+  openPreset,
   apply,
   askFinish,
   duplicate: () => openNew(async () => w.capture(), copyName),
-  importLoom: () => openNew(importProject, loom => loom.name || "가져온 구성"),
-  exportLoom,
+  importPreset: () => openNew(importProject, preset => preset.name || "가져온 구성"),
+  exportPreset,
   newPipeline: () => openNew(w.shippedPreset, () => "새 구성"),
   fail(failure: unknown) { setError(() => problem(failure)); },
   clearError() { setError(() => undefined); },

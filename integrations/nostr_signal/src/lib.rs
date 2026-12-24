@@ -151,7 +151,7 @@ async fn run_relay(url: String, shared: Arc<Shared>, mut out: broadcast::Receive
         }
         if let Ok(Ok(mut socket)) = tokio::time::timeout(CONNECT_WAIT, connect(&url)).await {
             let filter = json!({"kinds":[KIND],"#p":[shared.keys.public_key().to_hex()],"since":now().saturating_sub(FRESH_SECS)});
-            if socket.send(Frame::text(json!(["REQ", "loom", filter]).to_string())).await.is_ok() {
+            if socket.send(Frame::text(json!(["REQ", "preset", filter]).to_string())).await.is_ok() {
                 shared.connected.fetch_add(1, Ordering::Relaxed);
                 pause = Duration::from_secs(1);
                 loop {

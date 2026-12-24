@@ -99,7 +99,8 @@ impl Pin {
         Self { side, audience, on, weight: one(), view: json!({ "kind": "plugin", "name": name }) }
     }
 
-    fn name(&self) -> Option<&str> {
+    /// The plugin it shows, when it shows one.
+    pub fn name(&self) -> Option<&str> {
         self.view["name"].as_str().filter(|_| self.view["kind"] == "plugin")
     }
 }

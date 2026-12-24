@@ -202,7 +202,7 @@ mod tests {
         let root = tmp.path();
         for name in ["next", "cpu"] {
             fs::create_dir(root.join(name)).unwrap();
-            for (file, text) in [("index.html", "<p>"), ("data.jsonc", "form"), ("plugin.loom", "")] { fs::write(root.join(name).join(file), text).unwrap(); }
+            for (file, text) in [("index.html", "<p>"), ("data.jsonc", "form"), ("plugin.toml", "")] { fs::write(root.join(name).join(file), text).unwrap(); }
         }
         fs::write(root.join("cpu/collect.py"), "").unwrap();
         let (all, by) = (Watches::default(), Followed::default());

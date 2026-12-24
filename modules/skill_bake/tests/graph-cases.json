@@ -1,5 +1,5 @@
 {
-  "loom": {
+  "preset": {
     "entry": { "position": [0, 0] },
     "roles": {
       "lead": { "position": [0, 0], "stack": ["skills.s"] },

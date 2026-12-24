@@ -8,7 +8,7 @@ import { properties } from "../state/blocks";
 import * as css from "./MessageSettings.css";
 
 /** How a role sends to other agents: its language, its format, and the shared folder file-delivered messages go to
- * (the entry's setting, one for the loom). */
+ * (the entry's setting, one for the preset). */
 export function MessageSettings(props:{owner:string;hint?:string}) {
   const format = () => w.settingOf(props.owner, "messageFormat") ?? properties.messageFormat.defaultValue;
   const directory = () => w.settingOf("entry", "messageDirectory") as string | undefined;

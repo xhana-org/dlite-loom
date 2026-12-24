@@ -8,7 +8,7 @@ import {
   buildFolderItemMenu,
   buildGraphCanvasMenu,
   buildGraphNodeMenu,
-  buildLoomListMenu, buildLoomUseMenu, buildPresetMenu,
+  buildPresetListMenu, buildPresetUseMenu, buildPresetMenu,
   buildSidebarMenu,
   buildTabMenu,
   buildTerminalMenu,
@@ -144,13 +144,13 @@ test("chord labels", () => {
   assert.equal(chordLabel("Delete"), "Del");
 });
 
-test("preset menu opens new pipelines and offers .loom copies on the desktop", () => {
+test("preset menu opens new pipelines and offers .toml copies on the desktop", () => {
   const calls = [];
-  const handlers = Object.fromEntries(["newPipeline", "importLoom", "exportLoom", "showSystem"].map((k) => [k, (on) => calls.push(on === undefined ? k : `${k} ${on}`)]));
+  const handlers = Object.fromEntries(["newPipeline", "importPreset", "exportPreset", "showSystem"].map((k) => [k, (on) => calls.push(on === undefined ? k : `${k} ${on}`)]));
   const desktop = buildPresetMenu({ canManage: true, native: true, system: false, handlers });
-  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-loom", "export-loom", "|system-nodes"]);
+  assert.deepEqual(ids(desktop), ["new-pipeline", "|import-preset", "export-preset", "|system-nodes"]);
   desktop.forEach((e) => e.run());
-  assert.deepEqual(calls, ["newPipeline", "importLoom", "exportLoom", "showSystem true"]);
+  assert.deepEqual(calls, ["newPipeline", "importPreset", "exportPreset", "showSystem true"]);
   const web = buildPresetMenu({ canManage: false, native: false, system: true, handlers });
   assert.deepEqual(ids(web), ["new-pipeline", "|system-nodes"]);
   assert.ok(web[1].checked);
@@ -208,15 +208,15 @@ test("the pin button offers every reach, with the present one checked", () => {
   assert.equal(buildPinMenu({ reach: "session", hasSession: true, shownRole: "roles.lead", handlers: { reach() {}, role() {} } }).length, 3, "a session has one role");
 });
 
-test("opening a loom and applying it are two menus", () => {
+test("opening a preset and applying it are two menus", () => {
   const calls = [];
-  const looms = [{ key: "a", label: "기본", readable: true }, { key: "b", label: "기본 2", readable: true }, { key: "c", label: "c", readable: false }];
-  const list = buildLoomListMenu({ looms, open: "b", canManage: false, handlers: { open: (k) => calls.push(k), rename() {}, duplicate() {} } });
-  assert.deepEqual(ids(list), ["loom-a", "loom-b", "loom-c", "|rename-loom", "duplicate-loom"]);
+  const presets = [{ key: "a", label: "기본", readable: true }, { key: "b", label: "기본 2", readable: true }, { key: "c", label: "c", readable: false }];
+  const list = buildPresetListMenu({ presets, open: "b", canManage: false, handlers: { open: (k) => calls.push(k), rename() {}, duplicate() {} } });
+  assert.deepEqual(ids(list), ["preset-a", "preset-b", "preset-c", "|rename-preset", "duplicate-preset"]);
   assert.deepEqual(list.map((e) => [!!e.checked, !!e.disabled]), [[false, false], [true, false], [false, true], [false, true], [false, true]]);
   list[0].run();
   assert.deepEqual(calls, ["a"]);
-  const use = (ctx) => buildLoomUseMenu({ workspace: "demo", chosen: false, own: false, isDefault: true, canManage: true, handlers: {}, ...ctx });
+  const use = (ctx) => buildPresetUseMenu({ workspace: "demo", chosen: false, own: false, isDefault: true, canManage: true, handlers: {}, ...ctx });
   assert.deepEqual(use({}).map((e) => e.checked), [false, true, true]);
   assert.deepEqual(ids(use({ workspace: null })), ["make-default"]);
 });

@@ -2,7 +2,7 @@
 //! wired to. It parses its words by the command table in `loom_contract::XHANA`, makes one call to
 //! the running DliteLoom as the session that started it (`XHANA_HOST`, `XHANA_SESSION`), and prints the answer.
 //! It holds no state and decides nothing: the host does. What a command is for and how to use it
-//! is the loom's to say, in the documents `xhana read` gives; this program says only why a call failed.
+//! is the preset's to say, in the documents `xhana read` gives; this program says only why a call failed.
 
 use loom_contract::{ArgForm, HOST_PORT, XHANA, XHANA_ERRORS, XHANA_HOST, XHANA_SESSION, XHANA_UNLISTED, XhanaVerb};
 use serde_json::{Map, Value};

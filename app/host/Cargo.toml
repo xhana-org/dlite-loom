@@ -7,7 +7,7 @@ edition.workspace = true
 loom_contract = { path = "../../core/contract", features = ["serde"] }
 loom_storage_io = { path = "../../core/storage_io" }
 loom_policy = { path = "../../core/policy" }
-loom_file = { path = "../../integrations/loom_file" }
+local_files = { path = "../../integrations/local_files" }
 skill_bake = { path = "../../modules/skill_bake" }
 loom_terminal = { path = "../../modules/terminal" }
 loom_agent_session = { path = "../../modules/agent_session" }

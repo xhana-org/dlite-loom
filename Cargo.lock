@@ -6,8 +6,8 @@ version = 4
 name = "DliteLoom"
 version = "0.1.0"
 dependencies = [
+ "local_files",
  "local_shell",
- "loom_file",
  "loom_host",
  "loom_storage_io",
  "serde",
@@ -3512,6 +3512,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "local_files"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytemuck",
+ "cfb 0.14.0",
+ "chardetng",
+ "csv",
+ "encoding_rs",
+ "gltf",
+ "loom_contract",
+ "percent-encoding",
+ "png",
+ "regex",
+ "rfd",
+ "serde",
+ "serde_json",
+ "stl_io",
+ "tempfile",
+ "tiff",
+ "tl",
+ "tobj",
+ "toml_edit",
+ "ufbx",
+ "umya-spreadsheet 3.1.1",
+ "url",
+ "windows-sys 0.61.2",
+ "xlrd",
+]
+
+[[package]]
 name = "local_shell"
 version = "0.1.0"
 dependencies = [
@@ -3565,37 +3596,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "loom_file"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "bytemuck",
- "cfb 0.14.0",
- "chardetng",
- "csv",
- "encoding_rs",
- "gltf",
- "loom_contract",
- "percent-encoding",
- "png",
- "regex",
- "rfd",
- "serde",
- "serde_json",
- "stl_io",
- "tempfile",
- "tiff",
- "tl",
- "tobj",
- "toml_edit",
- "ufbx",
- "umya-spreadsheet 3.1.1",
- "url",
- "windows-sys 0.61.2",
- "xlrd",
-]
-
-[[package]]
 name = "loom_git"
 version = "0.1.0"
 dependencies = [
@@ -3612,11 +3612,11 @@ dependencies = [
  "agent_quota",
  "file_watch",
  "git_cli",
+ "local_files",
  "local_shell",
  "loom_agent_session",
  "loom_bookmarks",
  "loom_contract",
- "loom_file",
  "loom_git",
  "loom_plugins",
  "loom_policy",

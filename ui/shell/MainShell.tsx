@@ -16,7 +16,7 @@ import { can, currentStatus, watchRecord } from "../services/host";
 import { watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs } from "../shared/state/agentTabs";
-import { loomOf, setShownWorkspace, startLooms } from "../shared/state/looms";
+import { presetOf, setShownWorkspace, startPresets } from "../shared/state/presets";
 import { followPins } from "../shared/state/pins";
 import { closeAgent, deleteAgent, sendPrompt, startAgent } from "../services/agents";
 import { close as closeTerminal } from "../services/terminal";
@@ -60,10 +60,10 @@ export function MainShell() {
   const compact = window.matchMedia(responsive.compact);
   const [mobile, setMobile] = createSignal(compact.matches);
   const [layout, setLayout] = createSignal<Layout | null>(null);
-  const loomOfTab = (tab: string) => { const l = layout(); return loomOf(l ? tabs.ownerOf(l, tab)?.id : undefined); };
-  startLooms();
+  const presetOfTab = (tab: string) => { const l = layout(); return presetOf(l ? tabs.ownerOf(l, tab)?.id : undefined); };
+  startPresets();
   followPins();
-  const agents = createAgentTabs(loomOfTab, (tab, now) => {
+  const agents = createAgentTabs(presetOfTab, (tab, now) => {
     report(tab, now.waiting ? "choice" : now.busy ? "busy" : null);
     noteAnswered(tab, now.answered_ms);
   });
@@ -387,7 +387,7 @@ export function MainShell() {
               const active = createMemo(() => screen() === "session" && tab === shownTab());
               return <Show when={kindOf(tab) === "terminal"} fallback={
                 <Firewall label="에이전트"><AgentSession tab={tab} directory={folder()} active={active()}
-                  presetKey={() => loomOfTab(tab)} group={group()} compact={mobile()} previews={previews}
+                  presetKey={() => presetOfTab(tab)} group={group()} compact={mobile()} previews={previews}
                   openProject={openProject} /></Firewall>}>
                 <Firewall label="터미널"><Session tab={tab} directory={folder()} active={active()}
                   compact={mobile()} previews={previews}

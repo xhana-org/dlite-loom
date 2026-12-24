@@ -150,7 +150,7 @@ export const answerPermission = (tab:string, request:number, choice:string|null)
 export const answerQuestions = (tab:string, question:string, answers:string[]|null) => call<void>("agent_answer",{tab,question,answers});
 export const setOption = (tab:string, id:string, value:OptionValue) => call<void>("agent_set_config",{tab,id,value});
 export const readAgent = (tab:string, cursor:ChatCursor) => call<Reading|null>("agent_chat",{tab,cursor});
-/** Saves a picked file (base64) into the project's `.loom/attachments`; resolves to its path, to send with a prompt. */
+/** Saves a picked file (base64) into the project's `.dliteloom/attachments`; resolves to its path, to send with a prompt. */
 export const attachFile = (directory:string, name:string, data:string) => call<string>("agent_attach",{directory,name,data});
 /** Opens a link or file path from the tab's conversation: a web page in the browser (null), a file as a preview. */
 export const openAgentLink = (tab:string, target:string) => call<SourcePreview|null>("agent_link",{tab,target});
@@ -164,12 +164,12 @@ export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_sche
 export const onAgentChanged = (changed:(change:{ tab:string; activity:Activity })=>void) => listen<{ tab:string; activity:Activity }>("agent-changed",changed);
 export const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<string>("agent-identity-changed",changed);
 
-/** A role a new chat can take a seat as: `key` is what the loom's wiring calls it, `name` what the user wrote. */
+/** A role a new chat can take a seat as: `key` is what the preset's wiring calls it, `name` what the user wrote. */
 /** A role a new chat can take a seat as, by its path (`roles.worker`). */
 export type ChatRole = { key: string; models: RoleModel[] };
 export type SessionIdentity = { agent: string; title: string | null; seat: (Seat & { address: string }) | null };
 export const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
 /** What the sidebar shows of the tabs whose sessions run now; a tab with none is left out. */
 export const agentActivities = (keys:string[]) => call<Record<string, Activity>>("agent_activities",{keys});
-/** The roles a new chat can take a seat as in loom `key`, by its save that passed, each with the models checked for it. */
+/** The roles a new chat can take a seat as in preset `key`, by its save that passed, each with the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });

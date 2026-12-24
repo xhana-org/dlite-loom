@@ -1,5 +1,5 @@
 [package]
-name = "loom_file"
+name = "local_files"
 version.workspace = true
 edition.workspace = true
 

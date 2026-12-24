@@ -1,24 +1,24 @@
 import { createEffect, createSignal, Show } from "solid-js";
-import { bake, loomPlugins, type LoomPlugin } from "../../../services/bake";
+import { bake, presetPlugins, type PresetPlugin } from "../../../services/bake";
 import { idOf } from "../state/graph";
 import { work as w } from "../state/workspaceStore";
 import * as css from "./PluginPage.css";
 
 /** Why seats do not read the plugin. */
 const PROBLEMS = {
-  missing: "사용법(plugin.loom)이 없는 플러그인입니다.",
+  missing: "사용법(plugin.toml)이 없는 플러그인입니다.",
   review: "사용법을 승인하지 않아 에이전트에게 보이지 않습니다. 프리뷰에서 이 플러그인을 열어 승인하세요.",
-  broken: "사용법(plugin.loom)의 형식이 잘못되어 에이전트에게 보이지 않습니다.",
+  broken: "사용법(plugin.toml)의 형식이 잘못되어 에이전트에게 보이지 않습니다.",
 };
 
-/** A plugin's document: the guide in its folder, as seats read it. The loom holds none of it to edit. */
+/** A plugin's document: the guide in its folder, as seats read it. The preset holds none of it to edit. */
 export function PluginPage(props: { path: string }) {
-  const [plugin, setPlugin] = createSignal<LoomPlugin | null | undefined>();
+  const [plugin, setPlugin] = createSignal<PresetPlugin | null | undefined>();
   const [text, setText] = createSignal("");
   const [failed, setFailed] = createSignal(false);
   createEffect(() => props.path, (path) => {
     let gone = false;
-    Promise.all([loomPlugins(), bake(w.presetKey(), w.capture(), path)]).then(([plugins, baked]) => {
+    Promise.all([presetPlugins(), bake(w.presetKey(), w.capture(), path)]).then(([plugins, baked]) => {
       if (gone) return;
       setPlugin(() => plugins.find((p) => p.name === idOf(path)) ?? null);
       setText(() => baked.text);

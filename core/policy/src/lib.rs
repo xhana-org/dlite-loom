@@ -70,7 +70,7 @@ pub const AGENTS_ACCOUNT: &str = "agents.account";
 /// What the user has `on` or `off` on this computer: an agent by its key, or one of its models
 /// (`claude/opus`). Missing or empty: an agent as its adapter has it, a model on. What is off is left
 /// out of the model picker, and an agent's usage out of the status bar and `xhana quota` too; a
-/// session or a loom that names it goes on.
+/// session or a preset that names it goes on.
 pub const AGENTS_SHOWN: &str = "agents.shown";
 /// When the app last ran each agent's install line to its end, by agent key: Unix milliseconds.
 /// Missing or empty: not through the app.

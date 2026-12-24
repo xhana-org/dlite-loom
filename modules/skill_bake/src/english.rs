@@ -1,9 +1,9 @@
-//! Whether each English still says what its text says. The loom holds only `{text, en}`; beside it the
+//! Whether each English still says what its text says. The preset holds only `{text, en}`; beside it the
 //! app keeps every English with the texts it was translated from (`Matched`). English the record does
 //! not hold yet is a new translation of the text it stands with. English it holds matches only a text
 //! it was translated from, so a text edited after its translation stays moved however many saves
 //! follow, until its English is written anew.
-use crate::model::{Block, Doc, Loom, Node, Words};
+use crate::model::{Block, Doc, Preset, Node, Words};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,8 +36,8 @@ pub(crate) fn stale(node: &Node, matched: &Matched) -> Vec<Stale> {
     description.into_iter().chain(blocks).collect()
 }
 
-impl Loom {
-    /// `before` brought up to this loom: English no words hold any more is let go, and English new to
+impl Preset {
+    /// `before` brought up to this preset: English no words hold any more is let go, and English new to
     /// it is matched to every text it stands with now.
     pub fn matched(&self, before: &Matched) -> Matched {
         let mut now = Matched::new();
