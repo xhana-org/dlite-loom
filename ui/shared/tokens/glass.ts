@@ -10,7 +10,7 @@ export const backdropBlur = (filter: string) => ({
   backdropFilter: filter,
 });
 
-/** Shared frosted-glass surface recipe: translucent fill, backdrop blur, hairline border, and specular top highlight. */
+/** Shared frosted-glass surface recipe: translucent fill, backdrop blur, 0.5px hairline rim, and top-left specular highlight. */
 export const glassSurface = (opts: {
   base?: string;
   alpha?: number;
@@ -24,14 +24,15 @@ export const glassSurface = (opts: {
     alpha = 0.72,
     blur = vars.glass.blur.lg,
     borderAlpha = 12,
-    highlightAlpha = 10,
+    highlightAlpha = 14,
     shadow = vars.shadow.float,
   } = opts;
-  const inset = `inset 0 1px 0 ${tint(vars.color.text, highlightAlpha)}`;
+  const rim = `inset 0 0 0 0.5px ${tint(vars.color.text, borderAlpha)}`;
+  const specular = `inset 0.5px 0.5px 0 0 ${tint(vars.color.text, highlightAlpha)}`;
   return {
     background: `rgb(from ${base} r g b / ${alpha})`,
     ...backdropBlur(blur),
-    border: `${vars.stroke[1]} solid ${tint(vars.color.text, borderAlpha)}`,
-    boxShadow: shadow ? `${shadow}, ${inset}` : inset,
+    border: "none",
+    boxShadow: shadow ? `${shadow}, ${rim}, ${specular}` : `${rim}, ${specular}`,
   };
 };
