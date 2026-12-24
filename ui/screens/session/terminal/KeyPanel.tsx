@@ -10,8 +10,8 @@ type TerminalKeyDef =
 /** Six to a row, as the panel draws them. */
 const KEYS: readonly TerminalKeyDef[] = [
   { label: "ESC", aria: "Escape", kind: "key", key: "Escape" },
+  { label: "`", aria: "백틱", kind: "text", text: "`" },
   { label: "|", aria: "파이프", kind: "text", text: "|" },
-  { label: "'", aria: "작은따옴표", kind: "text", text: "'" },
   { label: '"', aria: "큰따옴표", kind: "text", text: '"' },
   { label: "HOME", aria: "Home", kind: "key", key: "Home" },
   { label: "PGUP", aria: "Page Up", kind: "key", key: "PageUp" },
