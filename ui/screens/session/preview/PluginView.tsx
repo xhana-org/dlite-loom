@@ -83,13 +83,14 @@ type FrameTouch = { id: number; x: number; y: number; screenX: number; screenY: 
 type FrameMessage =
   | { kind: "ready"; data: string | null }
   | { kind: "focus" }
-  | { kind: "touch"; type: string; touches: FrameTouch[] };
+  | { kind: "touch"; type: string; touches: FrameTouch[]; scrolled?: boolean };
 
 /** Repeats the frame's touches on the frame element, so the pages around it handle them like any other.
  * They follow the finger on the screen: the frame moves under it as the page slides. */
 function repeatTouches(frame: () => HTMLIFrameElement) {
   const origins = new Map<number, { x: number; y: number }>();
-  return ({ type, touches }: Extract<FrameMessage, { kind: "touch" }>) => {
+  return ({ type, touches, scrolled }: Extract<FrameMessage, { kind: "touch" }>) => {
+    if (scrolled && frame().closest("[data-page=column]")) return;
     const box = frame().getBoundingClientRect();
     for (const id of origins.keys()) if (!touches.some(t => t.id === id)) origins.delete(id);
     const repeated = touches.map(t => {

@@ -12,6 +12,7 @@ import { modelPick, type QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { stepFocus } from "../../../shared/interactions/arrows";
+import { placeSheet } from "../../../shared/interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
 import { ensureRegistry, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { roleLabel } from "../../../shared/state/agentLabels";
@@ -102,8 +103,7 @@ export function QuestionReopen() {
 
 function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { question: unknown }> | undefined }) {
   const chat = useAgent();
-  let overlay!: HTMLDivElement;
-  let sheet!: HTMLDivElement;
+  let sheet!: HTMLDialogElement;
   let viewport!: HTMLDivElement;
   let track!: HTMLDivElement;
   let pullHandle: SheetPullHandle | undefined;
@@ -137,12 +137,18 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
   }
   onCleanup(clearAdvance);
 
+  function place() {
+    if (!compactMedia.matches && sheet?.open) placeSheet(sheet, chat.anchor());
+  }
+
   onSettled(() => {
     if (steps().some(s => s.kind === "model")) void ensureRegistry().catch(console.error);
     steps().forEach((s, i) => {
       if (s.kind === "model") void modelPick(s.models ?? []).then(k => { if (k) setModels(all => ({ ...all, [i]: k.key })); }, console.error);
     });
     viewport.addEventListener("click", onClickCapture, true);
+    window.addEventListener("resize", place);
+    compactMedia.addEventListener("change", place);
     pullHandle = attachSheetPull(sheet, {
       enabled: () => compactMedia.matches,
       onDismiss: () => {
@@ -154,7 +160,10 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
     return () => {
       pullHandle?.stop();
       pullHandle = undefined;
+      window.removeEventListener("resize", place);
+      compactMedia.removeEventListener("change", place);
       viewport.removeEventListener("click", onClickCapture, true);
+      if (sheet.open) sheet.close();
     };
   });
 
@@ -162,11 +171,15 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
     track?.style.setProperty(css.stepIndex, String(current));
   });
 
-  createEffect(() => hidden() ? null : step(), current => {
-    if (current !== null) {
-      pullHandle?.reset();
-      focusStep(current);
+  createEffect(() => hidden(), isHidden => {
+    if (isHidden) {
+      if (sheet.open) sheet.close();
+      return;
     }
+    pullHandle?.reset();
+    if (!sheet.open) sheet.showModal();
+    place();
+    focusStep(step());
   });
 
   const last = () => step() >= steps().length - 1;
@@ -350,24 +363,24 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
     }
   }
 
-  return <div ref={el => { overlay = el; }} class={css.overlay} data-hidden={hidden() ? "true" : undefined}
-      onClick={e => { if (e.target === overlay) hide(); }}>
-      <div ref={el => { sheet = el; }} class={css.sheet} role="dialog" aria-modal="true" aria-label="선택" tabindex={-1}
-        onKeyDown={onKeyDown}>
-        <div class={css.grabber} aria-hidden="true"/>
-        <div class={css.header}>
-          <div class={css.heading}>
-            <span class={css.headerIcon} aria-hidden="true"><MessageCircleQuestionMark/></span>
-            <strong class={css.title}>선택</strong>
-            <Show when={multi()}><span class={css.counter}>{step() + 1} / {steps().length}</span></Show>
-            <Show when={props.waiting()?.by}>{by => <span class={css.by}>{by()}</span>}</Show>
-          </div>
-          <Show when={can("manage")}>
-            <button type="button" class={css.close} aria-label="접기" data-tip="접기" disabled={sending()} onClick={hide}>
-              <X aria-hidden="true"/>
-            </button>
-          </Show>
-        </div>
+  return <dialog ref={el => { sheet = el; }} class={css.sheet} aria-label="선택"
+    onCancel={e => { e.preventDefault(); hide(); }}
+    onKeyDown={onKeyDown}
+    onClick={e => { if (e.target === sheet) hide(); }}>
+    <div class={css.grabber} aria-hidden="true"/>
+    <div class={css.header}>
+      <div class={css.heading}>
+        <span class={css.headerIcon} aria-hidden="true"><MessageCircleQuestionMark/></span>
+        <strong class={css.title}>선택</strong>
+        <Show when={multi()}><span class={css.counter}>{step() + 1} / {steps().length}</span></Show>
+        <Show when={props.waiting()?.by}>{by => <span class={css.by}>{by()}</span>}</Show>
+      </div>
+      <Show when={can("manage")}>
+        <button type="button" class={css.close} aria-label="접기" data-tip="접기" disabled={sending()} onClick={hide}>
+          <X aria-hidden="true"/>
+        </button>
+      </Show>
+    </div>
 
       <div ref={el => { viewport = el; }} class={css.viewport}
         onTouchStart={onTouchStart} onTouchMove={onTouchMove}
@@ -440,8 +453,7 @@ function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { questi
           </Show>
         </div>
       </Show>
-      </div>
-    </div>;
+  </dialog>;
 }
 
 /** The candidates as spacious cards, with an optional badge pill and accent highlight for role models. */

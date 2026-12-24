@@ -1,5 +1,6 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { backdrop } from "../../../shared/components/Dialog.css";
+import { SHEET_CENTER_X, SHEET_CENTER_Y } from "../../../shared/interactions/sheetPlace";
 import { SHEET_PULL_VAR } from "../../../shared/interactions/sheetPull";
 import { tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
@@ -24,31 +25,6 @@ const checkPop = keyframes({
 const dangerBreath = keyframes({
   "0%, 100%": { opacity: 0.38, transform: "scale(0.92)" },
   "50%": { opacity: 1, transform: "scale(1.14)" },
-});
-
-/** Scoped backdrop overlay: covers the entire chat pane edge-to-edge on desktop; full-viewport bottom sheet on mobile. */
-export const overlay = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: zIndex.scrim,
-  display: "grid",
-  placeItems: "center",
-  padding: space[6],
-  boxSizing: "border-box",
-  background: backdrop,
-  selectors: {
-    "&[data-hidden=true]": { display: "none" },
-  },
-  "@media": {
-    [compact]: {
-      position: "fixed",
-      zIndex: zIndex.drawer,
-      display: "flex",
-      alignItems: "flex-end",
-      justifyContent: "center",
-      padding: 0,
-    },
-  },
 });
 
 /** User-side pending chat bubble at the bottom of the feed while the sheet is minimized. */
@@ -119,14 +95,19 @@ export const reopenDismiss = style({
 });
 globalStyle(`${reopenDismiss} > svg.lucide`, { width: icon.sm, height: icon.sm });
 
-/** Spacious glass dialog centered in ChatView on desktop; stable bottom sheet on mobile. */
+/** Spacious glass dialog centered over its anchor pane and clamped to the viewport on desktop/tablet;
+ * full-width bottom sheet on mobile. */
 export const sheet = style({
-  display: "flex",
-  flexDirection: "column",
-  width: "min(100%, 720px)",
+  position: "fixed",
+  inset: "auto",
+  left: `var(${SHEET_CENTER_X}, 50vw)`,
+  top: `var(${SHEET_CENTER_Y}, 50dvh)`,
+  translate: "-50% -50%",
+  margin: 0,
+  width: `min(calc(100vw - ${space[8]}), 720px)`,
   maxWidth: "100%",
   minHeight: "420px",
-  maxHeight: "min(760px, 100%)",
+  maxHeight: "min(760px, 86dvh)",
   padding: 0,
   boxSizing: "border-box",
   overflow: "hidden",
@@ -138,10 +119,24 @@ export const sheet = style({
   border: `${stroke[1]} solid ${tint(color.text, 13)}`,
   borderRadius: radius["2xl"],
   boxShadow: `${shadow.float}, inset 0 1px 0 ${tint(color.text, 10)}`,
-  animation: `${enter} ${motion.duration.enter} ${motion.ease.out}`,
+  selectors: {
+    "&[open]": {
+      display: "flex",
+      flexDirection: "column",
+      animation: `${enter} ${motion.duration.enter} ${motion.ease.out}`,
+    },
+    "&::backdrop": { background: backdrop },
+  },
   "@media": {
-    [responsive.reducedMotion]: { animation: "none" },
+    [responsive.reducedMotion]: {
+      selectors: { "&[open]": { animation: "none" } },
+    },
     [compact]: {
+      left: 0,
+      right: 0,
+      top: "auto",
+      bottom: 0,
+      translate: "none",
       width: "100%",
       maxWidth: "none",
       minHeight: "62dvh",
@@ -152,13 +147,16 @@ export const sheet = style({
       paddingBottom: `calc(${space[4]} + env(safe-area-inset-bottom))`,
       transform: `translateY(var(${SHEET_PULL_VAR}, 0px))`,
       transition: `transform ${slideEase}`,
-      animation: `${rise} ${slideEase}`,
       selectors: {
+        "&[open]": { animation: `${rise} ${slideEase}` },
         "&[data-pulling]": { transition: "none" },
         "&[data-leaving]": { transform: "translateY(100%)" },
       },
     },
-    [`${compact} and ${responsive.reducedMotion}`]: { animation: "none", transition: "none" },
+    [`${compact} and ${responsive.reducedMotion}`]: {
+      transition: "none",
+      selectors: { "&[open]": { animation: "none" } },
+    },
   },
 });
 

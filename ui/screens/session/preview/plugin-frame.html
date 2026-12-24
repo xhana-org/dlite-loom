@@ -35,7 +35,7 @@
     }, { once: true });
   }
 
-  // A sideways drag turns the app's pages from in here too. The view keeps the touches it has a use for:
+  // A drag turns the app's pages from in here too. The view keeps the touches it has a use for:
   // on a field, on anything that scrolls sideways, and under [data-gesture].
   function forwardTouches(port) {
     let sending = false;
@@ -44,6 +44,7 @@
         (node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX))));
     const send = event => port.postMessage({
       kind: "touch", type: event.type,
+      scrolled: event.type === "touchstart" && event.composedPath().some(node => node instanceof Element && node.scrollTop > 0),
       touches: Array.from(event.touches, t => ({ id: t.identifier, x: t.clientX, y: t.clientY, screenX: t.screenX, screenY: t.screenY })),
     });
     window.addEventListener("touchstart", event => { if (sending || !own(event)) { sending = true; send(event); } }, { passive: true });

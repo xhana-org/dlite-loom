@@ -505,7 +505,7 @@ export function ChatView() {
   const [dock, setDock] = createSignal<HTMLElement>();
   createEffect(() => [dock(), composerInset()] as const, ([line, height]) => { if (line) line.style.height = height; });
 
-  return <div class={css.chatPage} data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
+  return <div class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
       <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"}>
         <Show when={status()!.title}>{title =>
@@ -514,7 +514,7 @@ export function ChatView() {
         <span data-tip={status()!.directory}>{chat.label()}</span>
       </SessionHeading>
     </Show>
-    <div class={css.feed} ref={feed} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={content}>
+    <div class={css.feed} data-chat-feed="" ref={feed} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={content}>
       <For each={chat.turns()} keyed={turn => turn.id}>{(turn, index) =>
         <TurnView
           turn={turn()}

@@ -92,7 +92,9 @@ export function SessionStage(props: {
 
   // Compact pages.
   const [turned, setTurned] = createSignal(false);
-  const columnUp = () => props.compact && turned() && column().length > 0;
+  const terminal = () => props.shown !== null && props.isTerminal(props.shown);
+  createEffect(() => props.shown, () => { setTurned(() => false); });
+  const columnUp = () => props.compact && !terminal() && turned() && column().length > 0;
   const page = (): Page => previewUp() ? "preview" : columnUp() ? "column" : "chat";
   /** Compact: the keyboard is up for the chat, so the pane below it makes way. */
   const [typing, setTyping] = createSignal(false);
@@ -228,27 +230,62 @@ export function SessionStage(props: {
     keepSizes();
   }
 
-  // Compact: a sideways drag turns the pages. From the chat it goes to the column, or to the preview when
-  // nothing is pinned there; the preview is always behind the tab button.
+  // Check the edge at touchstart so scrolling to the last message never opens the pins.
+  function canSwipePins(target: Element, surface: Element, opening: boolean) {
+    if (opening) {
+      const chat = target.closest("[data-chat-view]");
+      if (!chat || !column().length) return false;
+      const feed = chat.querySelector("[data-chat-feed]:not([hidden])") ?? chat;
+      if (feed.scrollHeight - feed.clientHeight - feed.scrollTop > 2) return false;
+    }
+    for (let node: Element | null = target; node && node !== surface; node = node.parentElement) {
+      if (node.scrollHeight <= node.clientHeight || !/auto|scroll/.test(getComputedStyle(node).overflowY)) continue;
+      if (opening ? node.scrollHeight - node.clientHeight - node.scrollTop > 2 : node.scrollTop > 0) return false;
+    }
+    return true;
+  }
+  let vertical: { x: number; y: number; distance: number; from: Page; tab: string | null } | undefined;
   let pageDrag: ReturnType<typeof followHorizontalDrag> | undefined;
+  function moveDrag(e: TouchEvent) {
+    pageDrag?.move(e);
+    if (!vertical) return;
+    const finger = e.touches[0];
+    if (!finger || e.touches.length !== 1) { vertical = undefined; return; }
+    const dx = finger.clientX - vertical.x;
+    const dy = (finger.clientY - vertical.y) * (vertical.from === "chat" ? -1 : 1);
+    if (Math.hypot(dx, dy) >= 12 && dy < Math.abs(dx) * 1.5) vertical = undefined;
+    else vertical.distance = dy;
+  }
   function endDrag(e: TouchEvent) {
-    pageDrag?.end(e);
+    const swipe = vertical;
+    vertical = undefined;
+    const sideways = pageDrag?.end(e);
     pageDrag = undefined;
+    if (!sideways && swipe && e.type === "touchend" && swipe.distance >= 64 &&
+        props.active && swipe.tab === props.shown && swipe.from === page()) {
+      setTurned(() => swipe.from === "chat");
+    }
   }
   function beginDrag(e: TouchEvent) {
     endDrag(e);
     if (!props.compact || !props.active || !previews() || !(e.target instanceof Element)) return;
     const from = page();
-    if (!canPullFrom(e, e.target.closest(`[data-page=${from}]`))) return;
-    const to = from === "chat" ? (column().length ? "column" : "preview") : from;
-    const under = to === "preview" && columnUp();
+    if (from === "chat" && terminal()) return;
+    const surface = e.target.closest(`[data-page=${from}]`);
+    if (!surface || !canPullFrom(e, surface)) return;
+    if (from !== "preview" && canSwipePins(e.target, surface, from === "chat")) {
+      const finger = e.touches[0]!;
+      vertical = { x: finger.clientX, y: finger.clientY, distance: 0, from, tab: props.shown };
+    }
+    if (from === "column") return;
+    const under = columnUp();
     let moving: HTMLElement[] = [], width = 0, start = 0, progress = 0;
     pageDrag = followHorizontalDrag(e, from === "chat" ? -1 : 1, {
       move(offset) {
         if (!width) {
           width = root.clientWidth || 1;
           const boxes = (name: Page) => [...root.querySelectorAll<HTMLElement>(`:scope > [data-page=${name}]:not([hidden])`)];
-          const pages = boxes(to);
+          const pages = boxes("preview");
           start = 1 - (pages[0] ? (pages[0].getBoundingClientRect().left - root.getBoundingClientRect().left) / width : 1);
           moving = under ? pages : [...pages, ...boxes("chat")];
         }
@@ -261,8 +298,7 @@ export function SessionStage(props: {
       release(speed) {
         for (const el of moving) delete el.dataset.sliding;
         const open = settlesOpen(progress, -speed);
-        if (to === "column") setTurned(() => open);
-        else if (open) previews()?.show();
+        if (open) previews()?.show();
         else previews()?.hide();
       },
     });
@@ -271,7 +307,7 @@ export function SessionStage(props: {
   return <div ref={el => { root = el; dropArea(el, "stageSides", area); }} class={css.stage}
     data-resizing={resizing() ? "" : undefined}
     data-column={columnUp() ? "" : undefined} data-preview={props.compact && previewUp() ? "" : undefined}
-    onTouchStart={beginDrag} onTouchMove={e => pageDrag?.move(e)} onTouchEnd={endDrag} onTouchCancel={endDrag}>
+    onTouchStart={beginDrag} onTouchMove={moveDrag} onTouchEnd={endDrag} onTouchCancel={endDrag}>
     <For each={props.tabs}>{tab =>
       <Room tab={tab} compact={props.compact} shown={tab === props.shown} active={props.active} page={page()} aside={aside()}
         isTerminal={props.isTerminal(tab)} home={props.folderOf(tab)} chatInset={chatInset()}

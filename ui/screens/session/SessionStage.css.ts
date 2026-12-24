@@ -44,15 +44,17 @@ export const box = style({
     [compact]: {
       transition: `${slide}, visibility ${motion.duration.base}`,
       selectors: {
-        [`${stage}:is([data-column], [data-preview]) > &[data-page=chat]`]: { transform: "translateX(-100vw)" },
+        [`${stage}[data-preview] > &[data-page=chat]`]: { transform: "translateX(-100vw)" },
+        [`${stage}[data-column] > &[data-page=chat]`]: { transform: "translateY(-100dvh)" },
         "&:is([data-page=column], [data-page=preview])": {
-          zIndex: zIndex.drawer, transform: "translateX(100%)", visibility: "hidden", background: color.bg,
+          zIndex: zIndex.drawer, visibility: "hidden", background: color.bg,
         },
-        "&[data-page=preview]": { position: "fixed", borderLeft: "none" },
+        "&[data-page=column]": { transform: "translateY(100dvh)" },
+        "&[data-page=preview]": { position: "fixed", borderLeft: "none", transform: "translateX(100%)" },
         [`${stage}[data-column] > &[data-page=column]`]: { transform: "none", visibility: "visible" },
         [`${stage}[data-preview] > &[data-page=preview]`]: { transform: "none", visibility: "visible" },
         [`${stage} > &[data-page=chat][data-sliding]`]: { transform: `translateX(${pageShift})`, transition: "none" },
-        [`${stage} > &:is([data-page=column], [data-page=preview])[data-sliding]`]: {
+        [`${stage} > &[data-page=preview][data-sliding]`]: {
           visibility: "visible", transform: `translateX(calc(100% + ${pageShift}))`, transition: "none",
         },
       },

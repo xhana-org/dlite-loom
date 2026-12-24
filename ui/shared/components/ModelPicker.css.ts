@@ -1,13 +1,11 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { SHEET_CENTER_X, SHEET_CENTER_Y } from "../interactions/sheetPlace";
 import { SHEET_PULL_VAR } from "../interactions/sheetPull";
 import { tint } from "../tokens/color";
 import { responsive } from "../tokens/responsive";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, radius, space, stroke, shadow, size, icon: iconSize, motion, container } = vars;
-/** The centre of the pane the picker opens over, set when it opens (ModelPicker.tsx). */
-export const centerX = "--picker-center-x";
-export const centerY = "--picker-center-y";
 const width = "--picker-width";
 
 const rise = keyframes({ from: { transform: "translateY(100%)" }, to: { transform: "none" } });
@@ -16,9 +14,9 @@ const appear = keyframes({ from: { opacity: 0, scale: ".98" }, to: { opacity: 1,
 export const sheet = style({
   position: "fixed",
   inset: "auto",
-  // Centred on the pane it opens over, kept off the window's edges.
-  left: `clamp(calc((var(${width}) + ${space[6]}) / 2), var(${centerX}, 50vw), calc(100vw - (var(${width}) + ${space[6]}) / 2))`,
-  top: `var(${centerY}, 50dvh)`,
+  // Centred over its anchor pane and clamped within the viewport on both axes (sheetPlace.ts).
+  left: `var(${SHEET_CENTER_X}, 50vw)`,
+  top: `var(${SHEET_CENTER_Y}, 50dvh)`,
   translate: "-50% -50%",
   margin: 0,
   vars: { [width]: `min(calc(100vw - ${space[6]}), ${container["3xl"]})` },

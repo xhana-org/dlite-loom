@@ -11,6 +11,7 @@ import { ProviderIcon } from "./ProviderIcon";
 import { ago } from "../ago";
 import { addProvider, askModel, effortsOf, forget, installAgent, installOf, lastOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
+import { placeSheet } from "../interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
 import { register } from "../interactions/shortcuts";
 import { shouldReduceMotion } from "../state/settings";
@@ -213,7 +214,7 @@ export function ModelPicker(props:{
   const offers=():{label:string; take:()=>unknown}[]=>{
     const text=typed().trim();
     const asked=asking();
-    if(asked)return [{label:`${name(asked.agent)}에 ${asked.id} 물어보는 중`,take:()=>{}}];
+    if(asked)return [{label:`${name(asked.agent)}에 ${asked.id} 사용가능한 effort 확인 중`,take:()=>{}}];
     if(!text||rowOf(text)||excluded(text))return [];
     const agent=provider();
     return [
@@ -299,9 +300,7 @@ export function ModelPicker(props:{
     else if(!open)go(to);
   }
   function place(){
-    const rect=props.anchor().getBoundingClientRect();
-    dialog.style.setProperty(css.centerX,rect.left+rect.width/2+"px");
-    dialog.style.setProperty(css.centerY,rect.top+rect.height/2+"px");
+    if(!compact())placeSheet(dialog,props.anchor());
   }
   /** Counts the times the picker opened: an answer that comes for an earlier one is let go. */
   let opening=0;
@@ -314,9 +313,9 @@ export function ModelPicker(props:{
     setFamily(()=>standing(provider)?.model);
     // A fixed provider's row, where it is installed, is in settings only.
     go(props.provider&&tree()[0]?.installed===false?"settings":provider?"model":"provider");
-    place();
     pullHandle?.reset();
     dialog.showModal();
+    place();
     release??=register({ArrowUp:()=>along(-1),ArrowDown:()=>along(1),ArrowLeft:()=>across(-1),ArrowRight:()=>across(1)});
   }
   function dismiss(){
