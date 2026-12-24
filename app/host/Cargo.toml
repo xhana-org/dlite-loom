@@ -21,6 +21,7 @@ file_watch = { path = "../../integrations/file_watch" }
 script_process = { path = "../../integrations/script_process" }
 loom_workspace = { path = "../../modules/workspace" }
 loom_bookmarks = { path = "../../modules/bookmarks" }
+loom_command_history = { path = "../../modules/command_history" }
 loom_plugins = { path = "../../modules/plugins" }
 loom_remote = { path = "../../modules/remote_access" }
 web_host = { path = "../../integrations/web_host" }

@@ -13,10 +13,14 @@ export type Frame = {
   shell_prompt:boolean;
   /** The last command ended with an error, as the shell said (OSC 133). */
   command_failed:boolean;
+  /** What is typed at the prompt; null while no prompt shows or the line cannot be told. `cursor` counts characters. */
+  command_line:{ text:string; cursor:number }|null;
   mouse_start:number|null; rows:Row[]; cursor:[number,number]|null; ended:boolean;
 };
 type Size = { cols:number; rows:number };
 export type Input = { Text:string } | { Paste:string } | { Submit:string } |
+  /** The shell's cursor goes `shift` characters right (left when negative), `erase` before it go, `text` comes in. */
+  { Edit:{shift:number;erase:number;text:string} } |
   { Click:{x:number;y:number} } | { Wheel:{x:number;y:number;up:boolean} } | { Resize:Size } | { Key:{key:string; shift:boolean; ctrl:boolean; alt:boolean} };
 
 /** Every session call names its tab: each terminal tab has its own shell. */

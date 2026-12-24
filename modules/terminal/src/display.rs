@@ -62,6 +62,8 @@ pub struct Frame {
     pub(super) shell_prompt: bool,
     /// The last command ended with an error, as the shell said (OSC 133;D).
     pub(super) command_failed: bool,
+    /// What is typed at the prompt; None while no prompt shows or the line cannot be told.
+    pub(super) command_line: Option<super::CommandLine>,
     /// The row mouse coordinates count from, while the program takes the mouse.
     mouse_start: Option<usize>,
     rows: Vec<Row>,
@@ -196,6 +198,7 @@ impl Frame {
             first,
             shell_prompt: false,
             command_failed: false,
+            command_line: None,
             mouse_start: (!ended && term.mode().intersects(TermMode::MOUSE_MODE)).then_some(history),
             rows,
             cursor,

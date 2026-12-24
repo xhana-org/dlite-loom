@@ -2,9 +2,11 @@
 //! frames of styled rows, and typed into. One session per tab, each with its own shell, screen
 //! and writer; readers get the rows they lack by revision.
 
+mod command_line;
 mod display;
 mod input;
 mod shell_marks;
+pub use command_line::CommandLine;
 pub use display::{Frame, TerminalUpdate};
 pub use input::Input;
 
@@ -86,8 +88,9 @@ impl Engine {
             Piece::Mark(Mark::Prompt) => {
                 shell.seen = true;
                 shell.at_prompt = true;
+                shell.line = None;
             }
-            Piece::Mark(Mark::Input) => {}
+            Piece::Mark(Mark::Input) => shell.line = command_line::Start::at_cursor(term, true),
             Piece::Mark(Mark::Command) => shell.at_prompt = false,
             Piece::Mark(Mark::Done { failed }) => {
                 shell.at_prompt = false;
@@ -296,10 +299,15 @@ where
         }
         let entered = matches!(&input, Input::Submit(_)) || matches!(&input, Input::Key { key, .. } if key == "Enter");
         let bytes = input.encode(*e.term.mode())?;
+        // A shell that marks only its prompt has drawn it by the time someone types.
+        if e.shell.at_prompt && e.shell.line.is_none() {
+            e.shell.line = command_line::Start::at_cursor(&e.term, false);
+        }
         s.tx.try_send(bytes).map_err(|_| "busy")?;
         // The command runs until the shell marks its next prompt.
         if entered {
             e.shell.at_prompt = false;
+            e.dirty = true;
         }
         Ok(())
     }
@@ -348,6 +356,12 @@ where
         let mut frame = Frame::capture(&e.term, e.ended, s.frame.as_deref(), &mut s.directory);
         frame.shell_prompt = e.shell.seen && e.shell.at_prompt;
         frame.command_failed = e.shell.failed;
+        if frame.shell_prompt && !e.ended {
+            frame.command_line = match &e.shell.line {
+                Some(start) => start.read(&e.term),
+                None => Some(Default::default()),
+            };
+        }
         if s.frame.as_deref() != Some(&frame) {
             s.revision = NEXT.fetch_add(1, Ordering::Relaxed);
             s.frame = Some(Arc::new(frame));

@@ -6,6 +6,13 @@ pub enum Input {
     Text(String),
     Paste(String),
     Submit(String),
+    /// One change of the command line: the shell's cursor goes `shift` characters right (left when
+    /// negative), `erase` characters before it go, and `text` comes in there.
+    Edit {
+        shift: i32,
+        erase: u16,
+        text: String,
+    },
     Key {
         key: String,
         shift: bool,
@@ -27,6 +34,9 @@ pub enum Input {
         rows: u16,
     },
 }
+/// How far one edit may move or erase: the longest command line the input field holds.
+const MAX_EDIT: u32 = 4096;
+
 impl Input {
     pub(crate) fn encode(self, mode: Mode) -> super::Result<Vec<u8>> {
         let submit = matches!(self, Self::Submit(_));
@@ -169,6 +179,16 @@ impl Input {
                     }
                 }
             }
+            Self::Edit { shift, erase, text } => {
+                if shift.unsigned_abs() > MAX_EDIT || u32::from(erase) > MAX_EDIT {
+                    return Err("edit");
+                }
+                let press = |key: &str| Self::Key { key: key.into(), shift: false, ctrl: false, alt: false }.encode(mode);
+                let mut keys = press(if shift < 0 { "ArrowLeft" } else { "ArrowRight" })?.repeat(shift.unsigned_abs() as usize);
+                keys.extend(press("Backspace")?.repeat(erase.into()));
+                keys.extend(Self::Text(text).encode(mode)?);
+                return Ok(keys);
+            }
             Self::Resize { .. } => unreachable!(),
         };
         Ok(bytes.into_bytes())
@@ -193,6 +213,16 @@ fn numeric_submit_types_digits_then_enter_without_paste_markers() {
         Input::Submit("1. text".into()).encode(mode).unwrap(),
         b"\x1b[200~1. text\x1b[201~\r"
     );
+}
+
+#[test]
+fn an_edit_moves_erases_then_types() {
+    let edit = |shift, erase, text: &str| Input::Edit { shift, erase, text: text.into() };
+    assert_eq!(edit(-2, 1, "한").encode(Mode::BRACKETED_PASTE).unwrap(), "\x1b[D\x1b[D\x7f한".as_bytes());
+    assert_eq!(edit(1, 0, "").encode(Mode::APP_CURSOR).unwrap(), b"\x1bOC");
+    assert_eq!(edit(0, 1, "a").encode(Mode::REPORT_ALL_KEYS_AS_ESC).unwrap(), b"\x1b[127;1u\x1b[97u");
+    assert_eq!(edit(0, 0, "a\nb").encode(Mode::empty()), Err("multiline"));
+    assert_eq!(edit(5000, 0, "").encode(Mode::empty()), Err("edit"));
 }
 
 #[test]

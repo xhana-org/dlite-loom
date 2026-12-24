@@ -2,13 +2,14 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, radius, size, stroke, space, zIndex } = vars;
+const { color, font, radius, stroke, space, zIndex } = vars;
 
 /** The terminal view's text, set on the output from terminal.fontSize and terminal.lineHeight; never a token. */
 export const terminalFontVar = "--terminal-font-size";
 export const terminalLineVar = "--terminal-line-height";
 
-const border = stroke[1] + " solid " + color.border;
+/** The space at the view's sides, which the input bar takes back. */
+export const sessionGutter = `clamp(${space[3.5]}, 3vw, ${space[14]})`;
 
 export const session = style({
   position: "relative",
@@ -16,7 +17,7 @@ export const session = style({
   height: "100%",
   display: "flex",
   flexDirection: "column",
-  padding: `0 clamp(${space[3.5]}, 3vw, ${space[14]})`,
+  padding: `0 ${sessionGutter}`,
 });
 
 export const output = style({
@@ -49,42 +50,4 @@ export const dropHint = style({
   color: color.text,
   fontSize: font.size.sm,
   background: tint(color.bg, 72),
-});
-
-export const keyBar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: space[1],
-  marginInline: `calc(-1 * clamp(${space[3.5]}, 3vw, ${space[14]}))`,
-  padding: `${space[1]} ${space[2]}`,
-  borderTop: border,
-  background: color.surface,
-  overflowX: "auto",
-  scrollbarWidth: "none",
-  touchAction: "pan-x",
-  selectors: { "&::-webkit-scrollbar": { display: "none" } },
-});
-
-export const keyButton = style({});
-globalStyle(`${keyBar} button.${keyButton}`, {
-  flex: "0 0 auto",
-  minWidth: size[8],
-  height: size[8],
-  padding: `0 ${space[2]}`,
-  borderRadius: radius.md,
-  border,
-  background: color.raised,
-  color: color.text,
-  fontFamily: font.family.mono,
-  fontSize: font.size.xs,
-  fontWeight: font.weight.medium,
-  lineHeight: 1,
-  userSelect: "none",
-  touchAction: "manipulation",
-});
-globalStyle(`${keyBar} button.${keyButton}:active`, {
-  background: color.selected,
-});
-globalStyle(`${keyBar} button.${keyButton}[aria-pressed=true]`, {
-  borderColor: color.accent,
 });

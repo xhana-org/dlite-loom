@@ -21,10 +21,11 @@
 /integrations/tailscale : Tailscale Serve로 HTTPS 노출·철회(기존 설정·Funnel은 건드리지 않음)
 /integrations/nostr_signal : Nostr 릴레이로 서명·NIP-44 암호화된 협상 메시지 주고받기와 검증(신선도·중복·서명·수신자)
 /integrations/rtc_host : webrtc-rs로 오퍼에 답하고 DataChannel을 Link로 제공(조각 나누기, 키당 연결 하나)
-/modules/terminal : 터미널 탭 셸(src/lib.rs 세션·입력 점유·리비전 델타·휴면), 화면 캡처와 링크(src/display.rs, src/display/links.rs), OSC 133/7 마크 분리(src/shell_marks.rs), 키·붙여넣기·마우스 인코딩(src/input.rs)
+/modules/terminal : 터미널 탭 셸(src/lib.rs 세션·입력 점유·리비전 델타·휴면), 화면 캡처와 링크(src/display.rs, src/display/links.rs), OSC 133/7 마크 분리(src/shell_marks.rs), 프롬프트의 입력 줄 읽기(src/command_line.rs), 키·붙여넣기·마우스 인코딩(src/input.rs)
 /integrations/local_shell : OS 셸 PTY 열기·크기 조절, 셸 통합 훅(OSC 133/7), 드롭 경로 인용
 /modules/workspace : 사이드바 배치(워크스페이스=작업 폴더, 탭=에이전트 세션 또는 터미널, 워커는 에이전트 탭 아래)과 각자 따르는 프리셋, 고정한 화면(src/pins.rs), 정리와 기본값, 좌석 워커 탭(Seats)
 /modules/bookmarks : 미리보기 북마크(웹·로컬 두 목록) 정리와 한도
+/modules/command_history : 터미널 프롬프트에서 실행한 명령어 목록(추가·편집·삭제, 중복 제거와 한도)
 /modules/git : 작업 폴더 git의 층 스택 조립, 작업 폴더·기준 설정, 브랜치 전환·생성, 연결된 worktree 목록·제거와 브랜치 좌석 worktree 마련
 /integrations/git_cli : git 실행 파일의 기계용 출력(porcelain v2, -z, 통합 diff) 읽기와 스테이지·커밋·worktree 쓰기
 /integrations/local_files : 프리셋 파일(`.toml`) 읽기·쓰기(`versioned_toml.rs`), 앱 데이터 JSON 읽기·쓰기, 대상 토큰 및 임시 파일 교체
@@ -39,9 +40,9 @@
     /screens/session : 배치(SessionStage.tsx), 에이전트 탭(AgentSession.tsx)·터미널 탭(Session.tsx) 화면, labels.ts, imeInput.ts, SourcePreview.tsx
         /chat : 에이전트 대화(ChatView.tsx, Message.tsx, PermissionDialog.tsx, QuestionSheet.tsx, Composer.tsx, StartPanel.tsx, markdown.ts, diff.ts, attachments.ts)
         /preview : 미리보기 탭(PreviewPane.tsx), 고정 패널과 손잡이(PinPane.tsx, PinHandle.tsx), 공용 본문(ViewBody.tsx)과 웹·폴더·코드·3D 모델 보기(WebView.tsx, FolderView.tsx, CodePreview.tsx, ModelViewport.tsx), 북마크 메뉴(BookmarkMenu.tsx)
-        /terminal : 터미널 탭 화면(TerminalSurface.tsx)
+        /terminal : 터미널 탭 화면(TerminalSurface.tsx), 하단 입력창(CommandBar.tsx)·최근 명령어 목록(CommandList.tsx)·터미널 키(KeyPanel.tsx)
         /grid : 터미널 행/셀 렌더러(Line.tsx, FitSheet.tsx, prose.ts)
-        /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts), 열린 뷰 목록과 배치(views.ts, viewList.ts, dockSizes.ts)
+        /state : 세션 상태·통신·구독(useAgentChat.ts, agentContext.ts, chatHistory.ts, newChat.ts, useTerminalSession.ts, terminalContext.ts, inputQueue.ts, commandLine.ts, commandHistory.ts), 열린 뷰 목록과 배치(views.ts, viewList.ts, dockSizes.ts)
     /screens/skillBake : 스킬 베이크 편집 화면(SkillBake.tsx, Divider.tsx, workspaceParts.css.ts)
         /graph : 노드 그래프 캔버스(Graph.tsx, Card.tsx, AddNodeDialog.tsx, PresetBar.tsx 프리셋 고르기와 적용, ports.ts)
         /inspector : 선택 노드 속성·통신 편집(Inspector.tsx, Checks.tsx 체크 목록, CommandDocs.tsx, PluginDocs.tsx, MessageSettings.tsx, PropertyField.tsx, Routing.tsx)
@@ -57,7 +58,7 @@
         /platform : 홈 화면 추가 판정(install.ts)과 브라우저별 전략(beforeInstallPrompt.ts, iosShareSheet.ts)
         /tokens : vanilla-extract 디자인 토큰(contract.css.ts, theme.css.ts, color.ts[tint·mix], responsive.ts, startup.ts)
         /gitFormat.ts · /quotaFormat.ts · /settingsCatalog.ts · /nodeKinds.ts : 화면·다이얼로그 공용 순수 포매터·카탈로그·라벨
-    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, deviceKey.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
+    /services : 백엔드 경계 어댑터 (host.ts, native.ts, window.ts, easy.ts, easyTarget.ts, deviceKey.ts, remote.ts, push.ts, terminal.ts, agents.ts, workspaces.ts, bookmarks.ts, commandHistory.ts, git.ts, quota.ts, settings.ts, bake.ts, external.ts, files.ts)
 /index.html, /vite.config.ts, /tsconfig.json : 프론트 빌드 설정 (vite 개발 서버가 /ws·/api를 호스트로 넘김)
 /wrangler.jsonc : 웹 앱 배포 설정 (Cloudflare Workers Builds가 읽음: dist/, app.dliteloom.com, Worker 스크립트 없음) (Easy Connect 사이트)
 /public : 웹 앱 매니페스트·서비스 워커(오프라인 셸, 알림 표시·누르면 앱 열기)·아이콘 (빌드 시 dist로 복사)

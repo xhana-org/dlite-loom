@@ -146,6 +146,7 @@ pub(crate) struct Core {
     secret: String,
     workspaces: loom_storage_io::Revision,
     bookmarks: loom_storage_io::Revision,
+    command_history: loom_storage_io::Revision,
     layouts: loom_storage_io::Revision,
     pins: loom_storage_io::Revision,
     /// Every preset: as the editor opens and saves it, and as seats read it.
@@ -268,6 +269,7 @@ pub fn access(name: &str) -> Option<Access> {
         // A paired device about itself: what the desktop knows of it, and unpairing itself.
         "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
+        | "command_history" | "command_history_add" | "command_history_edit" | "command_history_remove"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"
@@ -519,6 +521,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         secret,
         workspaces: Default::default(),
         bookmarks: Default::default(),
+        command_history: Default::default(),
         layouts: Default::default(),
         pins: Default::default(),
         presets: skill_bake::ServedPresets::new(

@@ -1,7 +1,7 @@
 use super::*;
 use std::time::Duration;
 
-fn engine(cols: u16) -> Engine {
+pub(crate) fn engine(cols: u16) -> Engine {
     let (tx, _) = sync_channel(8);
     let size = Size(cols, 6);
     Engine {

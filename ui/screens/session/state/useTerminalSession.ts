@@ -14,6 +14,8 @@ import { clearNotice, postNotice } from "../../../shared/interactions/notices";
 import { registerPullRefresh } from "../../../shared/interactions/pullRefresh";
 import { setting } from "../../../shared/state/settings";
 import { sessionNotices } from "../notices";
+import { rememberCommand } from "./commandHistory";
+import { afterInput, EMPTY_LINE, entered, lineEdit, type CommandLine } from "./commandLine";
 import { inputQueue } from "./inputQueue";
 import type { SessionPreviews } from "./views";
 
@@ -25,6 +27,8 @@ const MAX_COLUMNS = 320;
 
 /** How often a hidden tab with a command to run reads its frame (it waits for the shell's prompt). */
 const HIDDEN_READ_MS = 1000;
+/** A shell has drawn what it was sent after this long; an earlier screen may still show the line before it. */
+const ECHO_MS = 250;
 
 export interface TerminalSessionOptions {
   tab: () => string;
@@ -101,9 +105,80 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     return false;
   }));
 
-  function write(input: Input) {
+  // The command line at the prompt. What is sent changes it at once (commandLine.ts); once the shell had
+  // the time to draw that, its screen says what the line is.
+  let line = EMPTY_LINE;
+  const [commandLine, setCommandLine] = createSignal<CommandLine>(EMPTY_LINE);
+  const [atPrompt, setAtPrompt] = createSignal(false);
+  let prompting = false;
+  /** False while the shell changed the line by itself (completion, its history) and has not drawn it yet. */
+  let known = true;
+  /** Inputs on their way, and when the last one arrived; the same for the last Enter. */
+  let sending = 0, sentAt = 0, entering = 0, enteredAt = 0;
+  /** The screen of the last input is not read yet. */
+  let unsettled = false;
+
+  function showLine(next: CommandLine) {
+    if (next.text === line.text && next.cursor === line.cursor) return;
+    line = next;
+    setCommandLine(() => next);
+  }
+  function showPrompt(on: boolean) {
+    prompting = on;
+    setAtPrompt(() => on);
+  }
+
+  function follow(input: Input, sent: Promise<boolean>, remember: boolean) {
+    if ("Resize" in input || "Wheel" in input || "Click" in input) return;
+    const command = entered(line, input);
+    // Only what is entered at the shell's own prompt is a command: a program may be asking for a password.
+    if (command !== null) {
+      if (remember && prompting && known) void sent.then(ok => { if (ok) rememberCommand(command); });
+      showPrompt(false);
+      entering++;
+    }
+    const next = afterInput(line, input);
+    known = command !== null || known && next !== null;
+    if (next) showLine(next);
+    sending++;
+    unsettled = true;
+    void sent.then(() => {
+      sending--;
+      sentAt = performance.now();
+      if (command !== null) {
+        entering--;
+        enteredAt = sentAt;
+      }
+      wake(true);
+    });
+  }
+
+  /** Takes the prompt and its line from the screen a read begun at `asked` found. */
+  function readLine(frame: Frame | undefined, asked: number) {
+    if (!frame) return;
+    if (!entering && asked >= enteredAt) {
+      const on = frame.shell_prompt && !frame.ended;
+      if (on !== prompting) showPrompt(on);
+    }
+    if (sending || asked < sentAt + ECHO_MS) return;
+    unsettled = false;
+    if (!frame.command_line) return;
+    known = true;
+    showLine(frame.command_line);
+  }
+
+  function put(input: Input, remember: boolean) {
     if (!live()) return Promise.resolve(false);
-    return queueInput(input);
+    const sent = queueInput(input);
+    follow(input, sent, remember);
+    return sent;
+  }
+  const write = (input: Input) => put(input, true);
+
+  /** Makes the command line read `text`. */
+  function editLine(text: string) {
+    const edit = lineEdit(line, text);
+    if (edit) void write(edit);
   }
 
   function queueInput(input: Input) {
@@ -169,7 +244,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       options.onCommandDone?.(!!frame?.shell_prompt && !frame.command_failed);
     } else if (!command && text && frame?.shell_prompt) {
       command = "typed";
-      void write({ Submit: text }).then(ok => { command = ok ? "running" : undefined; });
+      void put({ Submit: text }, false).then(ok => { command = ok ? "running" : undefined; });
     }
   }
 
@@ -182,7 +257,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       if ((shown || performance.now() - hiddenRead >= HIDDEN_READ_MS) && (!isSelectingOutput() || !revision)) {
         if (!shown) hiddenRead = performance.now();
         const base = terminalFrame();
-        const asked = revision, ran = command === "running";
+        const asked = revision, askedAt = performance.now(), ran = command === "running";
         const update = await readFrame(options.tab(), asked);
         if (disposed) return;
         if (update && asked === revision) {
@@ -190,16 +265,20 @@ export function useTerminalSession(options: TerminalSessionOptions) {
           if (update.prefix) next.rows = base!.rows.slice(0, update.prefix).concat(next.rows);
           revision = update.revision;
           setTerminalFrame(() => next);
+          readLine(next, askedAt);
           runCommand(next, ran);
           if (next.ended) {
             setLive(() => false);
             postNotice(sessionNotices.terminalShellEnded(options.tab(), () => void connect()));
             return;
           }
-        } else if (!update) runCommand(base, ran);
+        } else if (!update) {
+          readLine(base, askedAt);
+          runCommand(base, ran);
+        }
         // Caught up (a shown tab whose read brought nothing new, a hidden tab after any read) with no command
         // to type or just typed: rest until the shell prints again; `terminal-wake`, input and showing the tab read on.
-        if (listening && (!shown || !update) && (ran || !options.command?.())) {
+        if (listening && !unsettled && (!shown || !update) && (ran || !options.command?.())) {
           woken = false;
           if (await rest(options.tab(), revision).catch(() => false)) {
             if (disposed) return;
@@ -301,6 +380,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     requestFocus,
     connect,
     write,
+    commandLine,
+    atPrompt,
+    editLine,
     openLink,
     dropPaths,
   };

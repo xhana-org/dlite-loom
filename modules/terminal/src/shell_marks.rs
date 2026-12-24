@@ -141,6 +141,8 @@ pub(crate) struct ShellState {
     pub at_prompt: bool,
     /// The last command finished with an error.
     pub failed: bool,
+    /// Where the command line starts on the prompt drawn last.
+    pub line: Option<crate::command_line::Start>,
     pub directory: Option<String>,
 }
 
