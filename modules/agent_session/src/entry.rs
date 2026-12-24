@@ -252,6 +252,8 @@ pub(crate) struct History {
     pub epoch: u64,
     pub turns: Arc<VecDeque<Arc<Turn>>>,
     pub live: Option<Turn>,
+    // Last publication changing each live entry. Zero marks edits waiting for publication.
+    versions: Vec<u64>,
     pub next_id: u64,
     /// The message id of the last piece, so pieces of one message join and the next starts anew.
     message: Option<String>,
@@ -275,7 +277,21 @@ impl History {
         self.live = Some(Turn { id, seq: Some(id), entries: vec![user] });
     }
 
+    pub fn versions(&mut self, seq: u64) -> Vec<u64> {
+        let count = self.live.as_ref().map_or(0, |t| t.entries.len());
+        self.versions.resize(count, seq);
+        for version in &mut self.versions {
+            if *version == 0 { *version = seq; }
+        }
+        self.versions.clone()
+    }
+
+    fn changed(&mut self, index: usize) {
+        if let Some(version) = self.versions.get_mut(index) { *version = 0; }
+    }
+
     fn next(&mut self) -> u64 {
+        self.versions.clear();
         self.message = None;
         self.next_id += 1;
         self.next_id - 1
@@ -316,7 +332,11 @@ impl History {
             (Speaker::Agent, Some(AgentEntry::Message { text: last }))
             | (Speaker::Thought, Some(AgentEntry::Thought { text: last }))
             | (Speaker::User, Some(AgentEntry::User { text: last, .. }))
-                if joins => last.push_str(text),
+                if joins => {
+                    last.push_str(text);
+                    let index = entries.len() - 1;
+                    self.changed(index);
+                }
             (Speaker::Agent, _) => entries.push(AgentEntry::Message { text: text.to_owned() }),
             (Speaker::Thought, _) => entries.push(AgentEntry::Thought { text: text.to_owned() }),
             (Speaker::User, _) => entries.push(AgentEntry::User { text: text.to_owned(), files: Vec::new(), origin: Origin::User }),
@@ -335,21 +355,23 @@ impl History {
     pub fn tool(&mut self, id: &str, fields: &str, resolve: impl FnOnce(&Value) -> Option<ToolTarget<String, Vec<String>>>) {
         let fields: Value = serde_json::from_str(fields).unwrap_or(Value::Null);
         let entries = &mut self.live().entries;
-        let known = entries.iter_mut().rev().find_map(|e| match e {
-            AgentEntry::Tool { id: known, call, target } if known == id => Some((call, target)),
+        let known = entries.iter_mut().enumerate().rev().find_map(|(i, e)| match e {
+            AgentEntry::Tool { id: known, call, target } if known == id => Some((i, call, target)),
             _ => None,
         });
         match (known, fields) {
-            (Some((Value::Object(call), target)), Value::Object(change)) => {
+            (Some((i, Value::Object(call), target)), Value::Object(change)) => {
                 call.extend(change);
                 let merged = Value::Object(call.clone());
                 if let Some(resolved) = resolve(&merged) {
                     *target = Some(resolved);
                 }
+                self.changed(i);
             }
-            (Some((call, target)), fields) => {
+            (Some((i, call, target)), fields) => {
                 *call = fields;
                 *target = resolve(call);
+                self.changed(i);
             }
             (None, call) => {
                 let target = resolve(&call);
@@ -361,8 +383,11 @@ impl History {
     pub fn plan(&mut self, entries: &str) {
         let plan = AgentEntry::Plan { entries: serde_json::from_str(entries).unwrap_or(Value::Null) };
         let turn = self.live();
-        match turn.entries.iter_mut().find(|e| matches!(e, AgentEntry::Plan { .. })) {
-            Some(old) => *old = plan,
+        match turn.entries.iter().position(|e| matches!(e, AgentEntry::Plan { .. })) {
+            Some(i) => {
+                turn.entries[i] = plan;
+                self.changed(i);
+            }
             None => turn.entries.push(plan),
         }
     }

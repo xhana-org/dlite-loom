@@ -2006,3 +2006,68 @@ fn a_relay_target_keeps_the_brackets_of_a_model_id() {
     assert_eq!(account.to_string(), "codex:1");
     assert_eq!(settings, Some(model_settings("huge[1m]".into(), Some("high".into()))));
 }
+
+#[tokio::test]
+async fn window_reads_page_history_and_patch_only_changed_live_entries() {
+    use loom_contract::ChatWindow;
+    let (script, data) = (script(false), folder("chat-window"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
+    idle_with(&s, 0).await;
+    let shared = s.get("tab").unwrap();
+    {
+        let mut inner = shared.lock();
+        let h = &mut inner.history;
+        for _ in 0..60 {
+            h.begin("past", &[], &Origin::User);
+            h.freeze(None);
+        }
+        h.begin(&"x".repeat(100_000), &[], &Origin::User);
+        h.tool("edit", r#"{"status":"pending"}"#, |_| None);
+        h.plan("[]");
+        h.chunk(Speaker::Thought, None, Content::Text("a"));
+    }
+    shared.publish();
+    let read = |cursor, live, before| s.read_window("tab", cursor, Some(ChatWindow { live, before })).unwrap();
+    let first = read(ChatCursor::default(), None, None);
+    assert_eq!(first.chat.history.turns.len(), 24);
+    assert_eq!(first.chat.history.turns[0].id, 36);
+    let live = first.chat.tail.as_ref().unwrap().id;
+    let cursor = ChatCursor { epoch: first.chat.history.epoch, turn: Some(59), tail: first.chat.seq };
+    let page = read(cursor, Some(live), Some(36));
+    assert_eq!((page.chat.history.turns[0].id, page.chat.history.turns.last().unwrap().id), (12, 35));
+    assert!(page.chat.tail.is_none() && page.patch.is_none() && page.status.is_none());
+    assert_eq!(read(cursor, None, Some(12)).chat.history.turns.len(), 12);
+    assert!(read(cursor, None, Some(0)).chat.history.turns.is_empty());
+
+    shared.lock().history.chunk(Speaker::Thought, None, Content::Text("b"));
+    shared.publish();
+    {
+        let mut inner = shared.lock();
+        let h = &mut inner.history;
+        h.tool("edit", r#"{"status":"completed"}"#, |_| None);
+        h.plan(r#"[{"content":"done"}]"#);
+        h.chunk(Speaker::Agent, None, Content::Text("ok"));
+    }
+    shared.publish();
+    let diff = read(cursor, Some(live), None);
+    assert!(diff.chat.tail.is_none() && diff.chat.history.turns.is_empty());
+    let patch = diff.patch.as_ref().unwrap();
+    assert_eq!(patch.base, cursor.tail);
+    assert_eq!(patch.entries.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    let full = read(cursor, None, None);
+    let mut rebuilt = first.chat.tail.unwrap().entries.clone();
+    for (i, entry) in &patch.entries {
+        if *i == rebuilt.len() { rebuilt.push(entry.clone()); } else { rebuilt[*i] = entry.clone(); }
+    }
+    assert_eq!(rebuilt, full.chat.tail.as_ref().unwrap().entries);
+    let bytes = |r: &Reading| serde_json::to_vec(r).unwrap().len();
+    println!("chat bytes full={} patch={}", bytes(&full), bytes(&diff));
+    assert!(bytes(&diff) < bytes(&full) / 10);
+    assert!(read(cursor, Some(live + 1), None).chat.tail.is_some());
+    shared.lock().history.freeze(None);
+    shared.publish();
+    let done = read(cursor, Some(live), None);
+    assert_eq!(done.chat.history.turns[0].id, live);
+    assert!(done.chat.tail.is_none() && done.patch.is_none());
+}

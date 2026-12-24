@@ -963,7 +963,11 @@ where
     }
 
     pub fn read(&self, tab: &str, cursor: ChatCursor) -> Option<Reading> {
-        self.get(tab).map(|s| s.store.read(cursor))
+        self.read_window(tab, cursor, None)
+    }
+
+    pub fn read_window(&self, tab: &str, cursor: ChatCursor, window: Option<loom_contract::ChatWindow>) -> Option<Reading> {
+        self.get(tab).map(|s| s.store.read_window(cursor, window))
     }
 
     /// Whether `target` (a link or a path) is in the tab's conversation: only what the agent or the
@@ -1706,6 +1710,7 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
     fn tied(tab: &str, ties: Ties<H>, meta: Meta, history: History) -> Arc<Self> {
         let inner = Inner::new(meta, history, None);
         let first = Published {
+            versions: Vec::new(),
             epoch: inner.history.epoch,
             turns: inner.history.turns.clone(),
             next_id: inner.history.next_id,
@@ -1798,7 +1803,9 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
         let asks = (status.permissions.iter().map(|p| p.request).collect(), status.questions.iter().map(|q| q.id.clone()).collect());
         let asks_changed = inner.published_asks != asks;
         inner.published_asks = asks;
+        let seq = inner.seq;
         self.store.publish(Published {
+            versions: inner.history.versions(seq),
             epoch: inner.history.epoch,
             turns: inner.history.turns.clone(),
             next_id: inner.history.next_id,

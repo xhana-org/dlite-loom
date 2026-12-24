@@ -330,6 +330,7 @@ struct AgentChoice {
 struct AgentChat {
     tab: String,
     cursor: loom_contract::ChatCursor,
+    window: Option<loom_contract::ChatWindow>,
 }
 
 #[derive(Deserialize)]
@@ -920,7 +921,7 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         // Turns since the reader's cursor, and the session's status when it changed; null: no session.
         "agent_chat" => {
             let a: AgentChat = args(a)?;
-            ok(core.agents.read(&a.tab, a.cursor))
+            ok(core.agents.read_window(&a.tab, a.cursor, a.window))
         }
         // A link or file path from the tab's conversation: a web page opens in the browser, a file previews.
         "agent_link" => {

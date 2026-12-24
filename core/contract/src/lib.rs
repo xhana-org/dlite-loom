@@ -1191,6 +1191,15 @@ pub struct ChatCursor {
     pub tail: u64,
 }
 
+/// An interactive reader holds the live turn identified by `live`. A `before` request
+/// reads only earlier frozen turns and does not advance the live cursor.
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatWindow {
+    pub live: Option<u64>,
+    pub before: Option<u64>,
+}
+
 /// Frozen history since a cursor. When a new conversation changes `epoch`, the reader
 /// drops all its turns first.
 /// Then it drops those older than `first` (the cap let them go) and appends `turns`.

@@ -3,8 +3,8 @@
 //! agent or the session, and sees a turn either frozen or live, never half of each.
 
 use crate::ask::Questionnaire;
-use crate::entry::{Origin, Turn};
-use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatUpdate, PermissionKind, TurnUsage};
+use crate::entry::{AgentEntry, Origin, Turn};
+use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatUpdate, ChatWindow, PermissionKind, TurnUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 /// Frozen turns a reader lacks, and the turn in progress when it changed since the reader's `tail`.
-/// A new `seq` with no tail means no turn is in progress.
+/// Interactive reads can replace `tail` with a patch against the reader’s live turn.
 pub type ChatView = ChatUpdate<Vec<Arc<Turn>>, Arc<Turn>>;
 
 /// One read: the conversation the reader lacks, and the session's status when it changed too.
@@ -20,6 +20,8 @@ pub type ChatView = ChatUpdate<Vec<Arc<Turn>>, Arc<Turn>>;
 pub struct Reading {
     #[serde(flatten)]
     pub chat: ChatView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patch: Option<LivePatch>,
     pub status: Option<Arc<Status>>,
 }
 
@@ -193,7 +195,19 @@ pub struct Status {
     pub metrics: Metrics,
 }
 
+/// Replacements by index, including any entries appended since `base`.
+#[derive(Clone, Debug, Serialize)]
+pub struct LivePatch {
+    pub base: u64,
+    pub id: u64,
+    pub len: usize,
+    pub entries: Vec<(usize, AgentEntry)>,
+}
+
+const PAGE_TURNS: usize = 24;
+
 pub(crate) struct Published {
+    pub versions: Vec<u64>,
     pub epoch: u64,
     pub turns: Arc<VecDeque<Arc<Turn>>>,
     /// The id the next frozen turn gets, which is `first` when none is kept.
@@ -225,19 +239,44 @@ impl ChatStore {
 
     /// What a reader holding `cursor` lacks.
     pub fn read(&self, cursor: ChatCursor) -> Reading {
+        self.read_window(cursor, None)
+    }
+
+    pub fn read_window(&self, cursor: ChatCursor, window: Option<ChatWindow>) -> Reading {
         let p = self.snapshot();
         let first = p.turns.front().map_or(p.next_id, |t| t.id);
         let same = cursor.epoch == p.epoch;
-        let start = cursor.turn.filter(|_| same).map_or(0, |id| {
-            id.saturating_add(1).saturating_sub(first).min(p.turns.len() as u64) as usize
-        });
-        let changed = !same || cursor.tail != p.seq;
+        let before = window.and_then(|w| w.before);
+        let end = before.map_or(p.turns.len(), |id| p.turns.partition_point(|t| t.id < id));
+        let start = if before.is_some() {
+            end.saturating_sub(PAGE_TURNS)
+        } else if let Some(id) = cursor.turn.filter(|_| same) {
+            p.turns.partition_point(|t| t.id <= id)
+        } else if window.is_some() {
+            end.saturating_sub(PAGE_TURNS)
+        } else {
+            0
+        };
+        let changed = before.is_none() && (!same || cursor.tail != p.seq);
+        let mut tail = changed.then(|| p.live.clone()).flatten();
+        let mut patch = None;
+        if let (Some(live), Some(id)) = (&tail, window.and_then(|w| w.live))
+            && same && id == live.id && cursor.tail < p.seq
+        {
+            let entries = p.versions.iter().enumerate()
+                .filter(|(_, v)| **v > cursor.tail)
+                .map(|(i, _)| (i, live.entries[i].clone()))
+                .collect();
+            patch = Some(LivePatch { base: cursor.tail, id, len: live.entries.len(), entries });
+            tail = None;
+        }
         Reading {
             chat: ChatUpdate {
-                history: ChatHistory { epoch: p.epoch, first, turns: p.turns.range(start..).cloned().collect() },
+                history: ChatHistory { epoch: p.epoch, first, turns: p.turns.range(start..end).cloned().collect() },
                 seq: p.seq,
-                tail: changed.then(|| p.live.clone()).flatten(),
+                tail,
             },
+            patch,
             status: changed.then(|| p.status.clone()),
         }
     }
