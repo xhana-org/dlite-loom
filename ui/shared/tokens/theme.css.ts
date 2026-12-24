@@ -101,10 +101,10 @@ export const themeClass = createTheme(vars, {
   glass: {
     blur: {
       veil: "blur(2px)",
-      sm: "blur(12px) saturate(1.3)",
-      md: "blur(16px) saturate(1.4)",
-      lg: "blur(20px) saturate(1.4)",
-      xl: "blur(24px) saturate(1.4)",
+      sm: "blur(8px) saturate(1.25)",
+      md: "blur(10px) saturate(1.3)",
+      lg: "blur(12px) saturate(1.35)",
+      xl: "blur(16px) saturate(1.35)",
     },
     scrim: `rgb(from ${startupBackground} r g b / 0.76)`,
   },

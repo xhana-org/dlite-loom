@@ -62,7 +62,7 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
   padding: `${space[2]} ${space[2]} calc((${sendSize} - ${inner}) / 2)`,
-  ...glassSurface({ blur: vars.glass.blur.lg }),
+  ...glassSurface({ alpha: 0.56, blur: vars.glass.blur.lg }),
   borderRadius: radius["3xl"],
   pointerEvents: "auto",
 });
