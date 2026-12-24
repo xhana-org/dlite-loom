@@ -1,5 +1,7 @@
+import ArrowUp from "@lucide/solid/icons/arrow-up";
 import ChevronsLeftRightEllipsis from "@lucide/solid/icons/chevrons-left-right-ellipsis";
 import Keyboard from "@lucide/solid/icons/keyboard";
+import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { can } from "../../../services/host";
 import { responsive } from "../../../shared/tokens/responsive";
@@ -32,6 +34,8 @@ export function CommandBar(props: { tab: string }) {
   const [query, setQuery] = createSignal("");
   const [picked, setPicked] = createSignal(-1);
   let filled: string | null = null;
+  /** The line has something to run: the list's button makes way for the one that runs it. */
+  const typed = () => !!session.commandLine().text;
   const usable = () => session.live() && can("manage");
   const matches = () => session.atPrompt() ? suggest(commandHistory(), query()) : [];
   const listed = createMemo(() => open() && !keys() ? matches() : []);
@@ -115,13 +119,6 @@ export function CommandBar(props: { tab: string }) {
     void session.write({ Key: { key: e.key, ctrl: e.ctrlKey || held.ctrl, alt: e.altKey || held.alt, shift: e.shiftKey } });
   }
 
-  /** A pressed command fills the field the user is typing in; with the field left alone, it runs. */
-  function pick(command: string) {
-    fill(command);
-    if (document.activeElement === field) setOpen(() => false);
-    else submit();
-  }
-
   createEffect(() => session.active() && (keys() || listed().length > 0), shown => {
     if (shown) return holdBack(() => { setKeys(() => false); setOpen(() => false); });
   });
@@ -150,7 +147,7 @@ export function CommandBar(props: { tab: string }) {
   return <div ref={bar} class={css.bar}>
     <Show when={listed().length}>
       <CommandList commands={listed()} picked={picked()} onEdited={() => field.focus()}
-        onPick={pick} />
+        onPick={command => { fill(command); setOpen(() => false); }} />
     </Show>
     <Show when={keys()}><KeyPanel id={props.tab + "-keys"} /></Show>
     <form class={css.form} onSubmit={e => { e.preventDefault(); submit(); }}>
@@ -158,27 +155,38 @@ export function CommandBar(props: { tab: string }) {
         aria-expanded={keys() ? "true" : "false"} aria-controls={props.tab + "-keys"}
         onPointerDown={e => e.preventDefault()}
         onClick={() => setKeys(on => !on)}><Keyboard aria-hidden="true" /></button>
-      <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
-        disabled={!usable()} maxlength={4096} spellcheck={false}
-        autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"
-        onClick={() => { setKeys(() => false); setOpen(() => true); }}
-        onKeyDown={keydown} onInput={input}
-        onCompositionStart={() => ime.start()}
-        onCompositionEnd={() => ime.end(input, key => {
-          if (key.key === "Enter") submit();
-          else void session.write({ Key: key });
-        })}
-        onPaste={e => {
-          const text = e.clipboardData?.getData("text/plain") ?? "";
-          // Several lines are one paste for the shell, which knows what to do with them.
-          if (!/[\r\n]/.test(text.trim())) return;
-          e.preventDefault();
-          void session.write({ Paste: text });
-        }} />
-      <button type="button" class={css.toggle} aria-label="최근 명령어" data-tip="최근 명령어"
-        disabled={!usable() || !session.atPrompt()} aria-expanded={listed().length ? "true" : "false"}
-        onPointerDown={e => e.preventDefault()}
-        onClick={toggleList}><ChevronsLeftRightEllipsis aria-hidden="true" /></button>
+      <div class={css.entry}>
+        <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
+          disabled={!usable()} maxlength={4096} spellcheck={false}
+          autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"
+          onClick={() => { setKeys(() => false); setOpen(() => true); }}
+          onKeyDown={keydown} onInput={input}
+          onCompositionStart={() => ime.start()}
+          onCompositionEnd={() => ime.end(input, key => {
+            if (key.key === "Enter") submit();
+            else void session.write({ Key: key });
+          })}
+          onPaste={e => {
+            const text = e.clipboardData?.getData("text/plain") ?? "";
+            // Several lines are one paste for the shell, which knows what to do with them.
+            if (!/[\r\n]/.test(text.trim())) return;
+            e.preventDefault();
+            void session.write({ Paste: text });
+          }} />
+        <Show when={typed()}>
+          <button type="button" class={css.clear} aria-label="지우기" data-tip="지우기" tabindex={-1} disabled={!usable()}
+            onPointerDown={e => e.preventDefault()}
+            onClick={() => { setOpen(() => false); session.editLine(""); }}><X aria-hidden="true" /></button>
+        </Show>
+      </div>
+      <Show when={typed()} fallback={
+        <button type="button" class={css.toggle} aria-label="최근 명령어" data-tip="최근 명령어"
+          disabled={!usable() || !session.atPrompt()} aria-expanded={listed().length ? "true" : "false"}
+          onPointerDown={e => e.preventDefault()}
+          onClick={toggleList}><ChevronsLeftRightEllipsis aria-hidden="true" /></button>}>
+        <button type="submit" class={css.send} aria-label="실행" data-tip="실행" disabled={!usable()}
+          onPointerDown={e => e.preventDefault()}><ArrowUp aria-hidden="true" /></button>
+      </Show>
     </form>
   </div>;
 }
