@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { turnOffsets, turnRange } from "../chat/turnRange.ts";
 import { EMPTY, keep } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
@@ -166,4 +167,27 @@ test("a file change shows only the lines it changed, with a little context", () 
   assert.deepEqual(lineDiff(before, after, 1).map(l => l.kind + l.text), [" d", "-e", "+E", " f"]);
   assert.deepEqual(lineDiff(null, "x\ny").map(l => l.kind), ["+", "+"]);
   assert.deepEqual(lineDiff("same", "same"), [{ kind:" ", text:"same" }]);
+});
+
+test("the visible turn window covers the viewport and preserves total scroll height", () => {
+  const turns = Array.from({ length: 1000 }, (_, id) => ({ id }));
+  const sizes = new WeakMap(turns.map(t => [t, 100 + t.id % 17]));
+  const offsets = turnOffsets(turns, sizes);
+  for (const top of [0, 100, 1200, 40000, offsets.at(-1) - 600]) {
+    const { start, end, before, after } = turnRange(offsets, top, 600);
+    assert.ok(before <= top && offsets[end] >= top + 600);
+    assert.ok(end - start <= 20);
+    const measured = turns.slice(start, end).reduce((sum, t) => sum + sizes.get(t), 0);
+    assert.equal(before + measured + after, offsets.at(-1));
+  }
+});
+
+test("a pinned window follows the tail through remeasurement, trimming and an empty history", () => {
+  const turns = [{}, {}, {}], heights = new WeakMap();
+  assert.deepEqual(turnRange([0], null, 400), { start:0, end:0, before:0, after:0 });
+  heights.set(turns[2], 2000);
+  assert.equal(turnRange(turnOffsets(turns, heights), null, 400).start, 2);
+  heights.set(turns[2], 100);
+  assert.deepEqual(turnRange(turnOffsets(turns.slice(1), heights), null, 400),
+    { start:0, end:2, before:0, after:0 });
 });

@@ -12,6 +12,7 @@ import { animation as timing } from "../../../shared/tokens/theme.css";
 import { byUser, originLabel } from "../labels";
 import { useAgent } from "../state/agentContext";
 import { composerInset } from "../state/stageInsets";
+import { createTurnWindow } from "./turnWindow";
 import { Composer } from "./Composer";
 import { ComposerSlot } from "./ComposerSlot";
 import {
@@ -79,16 +80,14 @@ function problemText(problem: AgentProblem | null | undefined, agent: string): s
 export function ChatView() {
   const chat = useAgent();
   let feed!: HTMLDivElement;
-  let bottomDock!: HTMLDivElement;
-  /** Everything the feed scrolls: its size changing is what keeps a pinned feed at its end. */
-  let content!: HTMLDivElement;
-
   const folds = new Map<HTMLDetailsElement, Animation>();
   /** A fold the user flipped at once (reduced motion): the size it changes is theirs, not news to follow. */
   let flipped = false;
-  let pinned = true;
-  const distanceFromEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-  const atEnd = () => distanceFromEnd() < 120;
+  const history = createTurnWindow(chat, () => {
+    const moving = flipped || folds.size > 0;
+    flipped = false;
+    return moving;
+  });
 
   /** Stops a fold's animation and leaves the details as its own `open` says, with no height held. */
   function releaseFold(details: HTMLDetailsElement) {
@@ -127,13 +126,22 @@ export function ChatView() {
     };
   }
 
-  function toggleDetails(e: MouseEvent) {
+  // User overrides belong to the immutable turn, even while its section is outside the window.
+  let overrides = new WeakMap<Turn, Map<number, boolean>>();
+  function toggleDetails(e: MouseEvent, frozen?: Turn) {
     const summary = e.target instanceof Element ? e.target.closest("summary") : null;
     const details = summary?.parentElement;
     if (e.defaultPrevented || !(details instanceof HTMLDetailsElement) || (e.target as Element).closest("[data-link]")) return;
     if (window.getSelection()?.toString()) return;
     e.preventDefault();
-    animateFold(details, details.dataset.closing === "true" || !details.open);
+    const opening = details.dataset.closing === "true" || !details.open;
+    if (frozen) {
+      const section = e.currentTarget as HTMLElement;
+      const choices = overrides.get(frozen) ?? new Map<number, boolean>();
+      choices.set([...section.querySelectorAll("details")].indexOf(details), opening);
+      overrides.set(frozen, choices);
+    }
+    animateFold(details, opening);
   }
 
   /** Links and paths in the conversation open through the host, never in the app's own window. */
@@ -269,17 +277,10 @@ export function ChatView() {
     }
   }
 
-  createEffect(chat.chatScrollSeq, seq => {
-    if (!seq) return;
-    pinned = true;
-    feed.scrollTop = feed.scrollHeight;
-  });
-
   onSettled(() => {
     feed.addEventListener("click", handleSelectCopyClick, true);
     feed.addEventListener("click", activate, true);
     feed.addEventListener("keydown", activate, true);
-    feed.addEventListener("click", toggleDetails);
     const onEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && activeCopy()) {
         e.preventDefault();
@@ -287,37 +288,11 @@ export function ChatView() {
       }
     };
     window.addEventListener("keydown", onEscape);
-    const noteEnd = () => { pinned = atEnd(); };
-    let lastHeight = 0;
-    // A pinned feed stays at its end as what it shows grows (right after layout, before paint), unless a
-    // fold is moving; a phone's keyboard opening under the composer pins a feed that was near its end.
-    const keepEnd = new ResizeObserver(() => {
-      const was = lastHeight;
-      lastHeight = feed.clientHeight;
-      if (lastHeight < was && feed.scrollHeight - feed.scrollTop - was < Math.max(160, was * 0.3)) pinned = true;
-      if (pinned && lastHeight && (!folds.size && !flipped || lastHeight < was)) feed.scrollTop = feed.scrollHeight;
-      flipped = false;
-    });
-    const syncDockHeight = () => {
-      const h = chat.preparing() || chat.centered() ? 0 : bottomDock.offsetHeight;
-      feed.style.setProperty(css.composerHeight, `${h}px`);
-      if (pinned && !folds.size && !flipped) feed.scrollTop = feed.scrollHeight;
-    };
-    const dockObserver = new ResizeObserver(syncDockHeight);
-    feed.addEventListener("scroll", noteEnd, { passive: true });
-    keepEnd.observe(feed);
-    keepEnd.observe(content);
-    dockObserver.observe(bottomDock);
-    syncDockHeight();
     return () => {
       feed.removeEventListener("click", handleSelectCopyClick, true);
       feed.removeEventListener("click", activate, true);
       feed.removeEventListener("keydown", activate, true);
-      feed.removeEventListener("click", toggleDetails);
       window.removeEventListener("keydown", onEscape);
-      feed.removeEventListener("scroll", noteEnd);
-      keepEnd.disconnect();
-      dockObserver.disconnect();
       for (const animation of folds.values()) animation.cancel();
       folds.clear();
       if (flashTimer != null) window.clearTimeout(flashTimer);
@@ -345,7 +320,10 @@ export function ChatView() {
     execute: setting("chat.foldExecute"),
     other: setting("chat.foldOther"),
   }), { name: "ChatView.toolFold" });
-  createEffect(toolFold, () => { setActiveCopy(() => null); });
+  createEffect(() => [toolFold(), setting("chat.foldThought")], () => {
+    overrides = new WeakMap();
+    setActiveCopy(() => null);
+  });
   const metrics = () => status()?.metrics;
   const elapsed = () => {
     const sent = metrics()?.sent_ms;
@@ -363,7 +341,7 @@ export function ChatView() {
     };
   };
   const [clock, setClock] = createSignal(Date.now());
-  createEffect(() => !chat.running() && metrics()?.answered_ms ? metrics()!.answered_ms! : null, at => {
+  createEffect(() => chat.active() && !chat.running() && metrics()?.answered_ms ? metrics()!.answered_ms! : null, at => {
     if (!at) return;
     setClock(() => Date.now());
     const id = window.setInterval(() => setClock(() => Date.now()), 15_000);
@@ -383,6 +361,18 @@ export function ChatView() {
 
   function TurnView(props: { turn: Turn; turnKey: string; live: boolean; frozen?: boolean; answered: AnsweredStamp | null }) {
     let sectionEl!: HTMLElement;
+    onSettled(() => {
+      if (!props.frozen) return;
+      const choices = overrides.get(props.turn);
+      if (choices) {
+        const details = sectionEl.querySelectorAll("details");
+        for (const [index, open] of choices) {
+          const item = details[index];
+          if (item) item.open = open;
+        }
+      }
+      return history.observe(sectionEl, props.turn);
+    });
     const items = createMemo(() => groupEntries(props.turn.entries, toolFold()), { name: "ChatView.turnItems" });
     const canCopyReply = createMemo(() => props.turn.entries.some(e => e.kind === "message" && e.text.length > 0));
     const canSelectCopy = createMemo(() => items().some(isSelectableItem));
@@ -461,6 +451,7 @@ export function ChatView() {
       class={css.turn}
       data-frozen={props.frozen ? "" : undefined}
       data-turn-key={props.turnKey}
+      onClick={e => toggleDetails(e, props.frozen ? props.turn : undefined)}
     >
       <For each={boxRects()} keyed={r => r.key}>{rect => {
         let boxEl!: HTMLDivElement;
@@ -524,17 +515,19 @@ export function ChatView() {
         <span data-tip={status()!.directory}>{chat.label()}</span>
       </SessionHeading>
     </Show>
-    <div class={css.feed} data-chat-feed="" ref={feed} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={content}>
-      <For each={chat.turns()} keyed={turn => turn.id}>{(turn, index) =>
+    <div class={css.feed} data-chat-feed="" ref={el => { feed = el; history.feed(el); }} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={history.content}>
+      <div ref={history.before} aria-hidden="true" />
+      <For each={history.visible()}>{turn =>
         <TurnView
-          turn={turn()}
-          turnKey={`turn-${turn().id}`}
+          turn={turn}
+          turnKey={`turn-${turn.id}`}
           live={false}
           frozen
-          answered={!chat.running() && !chat.live() && index() === chat.turns().length - 1 ? answered() : null}
+          answered={!chat.running() && !chat.live() && turn === chat.turns().at(-1) ? answered() : null}
         />}
       </For>
-      <Show when={chat.live()}>{turn =>
+      <div ref={history.after} aria-hidden="true" />
+      <Show when={chat.active() && chat.live()}>{turn =>
         <TurnView
           turn={turn()}
           turnKey={`live-${turn().id}`}
@@ -603,9 +596,10 @@ export function ChatView() {
         </div>
       </Show>
       <QuestionReopen />
+      <div ref={history.clearance} aria-hidden="true" />
     </div></div>
     <PermissionDialog />
-    <div ref={bottomDock} class={css.bottomDock}>
+    <div ref={history.dock} class={css.bottomDock}>
       <Show when={status() && !chat.preparing()}>
         <div ref={el => { setDock(() => el); }} class={css.statusDock}>
           <ComposerSlot active={chat.active()} feed={() => feed} />

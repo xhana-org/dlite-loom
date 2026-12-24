@@ -334,7 +334,7 @@ export function useAgentChat(options: AgentChatOptions) {
   }
 
   // While a turn runs, the elapsed time ticks.
-  createEffect(running, isRunning => {
+  createEffect(() => options.active() && running(), isRunning => {
     if (!isRunning) return;
     setNow(() => Date.now());
     const clock = window.setInterval(() => setNow(() => Date.now()), 1000);
@@ -342,9 +342,10 @@ export function useAgentChat(options: AgentChatOptions) {
   });
 
   createEffect(options.active, active => {
+    setLive(() => active ? latestTail : null);
     if (!active) return;
-    setLive(() => latestTail);
-    requestAnimationFrame(requestFocus);
+    const frame = requestAnimationFrame(requestFocus);
+    return () => cancelAnimationFrame(frame);
   });
 
   onSettled(() => {

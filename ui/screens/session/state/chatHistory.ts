@@ -10,7 +10,8 @@ export const EMPTY:Held = { cursor:{ epoch:0, turn:null, tail:0 }, turns:[] };
 export function keep(held:Held, read:Reading):Held{
   const history=read.history;
   const same=history.epoch===held.cursor.epoch;
-  const kept=same?held.turns.filter(t=>t.id>=history.first):[];
+  let kept = same ? held.turns : [];
+  if (kept.length && kept[0]!.id < history.first) kept = kept.filter(t => t.id >= history.first);
   const turns=kept.length===held.turns.length&&same&&!history.turns.length?held.turns:[...kept,...history.turns];
   return { cursor:{ epoch:history.epoch, turn:turns.at(-1)?.id??null, tail:read.seq }, turns };
 }
