@@ -1,7 +1,7 @@
 import Check from "@lucide/solid/icons/check";
 import SlidersHorizontal from "@lucide/solid/icons/sliders-horizontal";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { placeSheet } from "../../../shared/interactions/sheetPlace";
 import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
 import { shouldReduceMotion } from "../../../shared/state/settings";
@@ -41,7 +41,9 @@ export function SessionOptionsSheet(props: {
   let pullHandle: SheetPullHandle | undefined;
   const compactMedia = window.matchMedia(responsive.compact);
 
-  const [active, setActive] = createSignal(0);
+  const [selected, setSelected] = createSignal(0);
+  const active = createMemo(() => Math.min(selected(), Math.max(0, props.tabs.length - 1)),
+    { name: "SessionOptionsSheet.active" });
   const [dragging, setDragging] = createSignal(false);
   const multi = () => props.tabs.length > 1;
 
@@ -52,7 +54,7 @@ export function SessionOptionsSheet(props: {
   function go(index: number) {
     const count = props.tabs.length;
     if (!count) return;
-    setActive(() => Math.max(0, Math.min(count - 1, index)));
+    setSelected(() => Math.max(0, Math.min(count - 1, index)));
   }
 
   function close() {
@@ -63,7 +65,6 @@ export function SessionOptionsSheet(props: {
 
   function open() {
     if (!props.tabs.length || sheet.open) return;
-    if (active() >= props.tabs.length) setActive(() => 0);
     pullHandle?.reset();
     sheet.showModal();
     if (!compactMedia.matches) placeSheet(sheet, props.anchor());
@@ -71,13 +72,9 @@ export function SessionOptionsSheet(props: {
 
   props.bind(open);
 
-  createEffect(
-    () => Math.min(active(), Math.max(0, props.tabs.length - 1)),
-    idx => {
-      if (idx !== active()) setActive(() => idx);
-      track?.style.setProperty(css.tabIndex, String(idx));
-    },
-  );
+  createEffect(active, index => {
+    track.style.setProperty(css.tabIndex, String(index));
+  });
 
   onSettled(() => {
     pullHandle = attachSheetPull(sheet, {

@@ -41,7 +41,7 @@ export function AgentSession(props: {
   // Files dropped on the tab are attached to the next prompt.
   const [dropping, setDropping] = createSignal(false);
   const over = (p: Point) => {
-    if (!chat.status() || (props.compact && props.previews.visible()) || !root.clientHeight) return false;
+    if (!props.active || !chat.status() || (props.compact && props.previews.visible()) || !root.clientHeight) return false;
     const hit = document.elementFromPoint(p.x, p.y);
     return !!hit && root.contains(hit);
   };

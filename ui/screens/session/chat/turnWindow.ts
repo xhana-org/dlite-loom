@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { createEffect, createSignal, onSettled } from "solid-js";
 import type { Turn } from "../../../services/agents";
 import type { AgentChat } from "../state/useAgentChat";
 import { estimatedTurnHeight, turnOffsets, turnRange } from "./turnRange";
@@ -14,24 +14,26 @@ export function createTurnWindow(
   let turns: Turn[] = [], offsets = [0];
   let top = 0, height = window.innerHeight, pinned = true, restore = true;
   let before!: HTMLElement, after!: HTMLElement;
-  const [range, setRange] = createSignal(turnRange(offsets, null, height));
-  createEffect(range, next => {
-    before.style.height = next.before + "px";
-    after.style.height = next.after + "px";
-  });
-  const visible = createMemo(() => {
-    const { start, end } = range();
-    return chat.active() ? chat.turns().slice(start, end) : [];
-  }, { name: "ChatView.visibleTurns" });
+  const [visible, setVisible] = createSignal<Turn[]>([]);
+  let range = turnRange(offsets, null, height);
 
-  function update() {
+  function update(force = false) {
     const next = turnRange(offsets, pinned ? null : top, height);
-    setRange(old => old.start === next.start && old.end === next.end &&
-      old.before === next.before && old.after === next.after ? old : next);
+    if (range.before !== next.before) before.style.height = next.before + "px";
+    if (range.after !== next.after) after.style.height = next.after + "px";
+    if (force || range.start !== next.start || range.end !== next.end) {
+      const slice = turns.slice(next.start, next.end);
+      setVisible(() => slice);
+    }
+    range = next;
   }
 
   createEffect(() => chat.active() ? chat.turns() : null, next => {
-    if (!next) { restore = true; return; }
+    if (!next) {
+      restore = true;
+      setVisible(() => []);
+      return;
+    }
     if (turns[0] && turns[0] !== next[0]) {
       const removed = next[0] ? turns.indexOf(next[0]) : -1;
       if (removed < 0) pinned = true;
@@ -40,11 +42,18 @@ export function createTurnWindow(
     }
     turns = next;
     offsets = turnOffsets(turns, heights);
-    update();
+    update(true);
   });
+
+  function followEnd() {
+    feed.scrollTop = feed.scrollHeight;
+    top = feed.scrollTop;
+  }
 
   function scroll() {
     if (restore || !feed.clientHeight) return;
+    // A programmatic scroll can arrive after the next streamed chunk has grown the feed.
+    if (pinned && feed.scrollTop === top) return;
     top = feed.scrollTop;
     pinned = feed.scrollHeight - top - feed.clientHeight < 120;
     update();
@@ -53,9 +62,23 @@ export function createTurnWindow(
   createEffect(chat.chatScrollSeq, seq => {
     if (!seq) return;
     pinned = true;
+    if (!feed.clientHeight) return;
+    followEnd();
     update();
-    feed.scrollTop = feed.scrollHeight;
   });
+
+  // Defer any DOM changes that resize observed ancestors to the next rendering step.
+  let frame: number | undefined, dockHeight: number | undefined;
+  function schedule() {
+    frame ??= requestAnimationFrame(() => {
+      frame = undefined;
+      if (dockHeight !== undefined) {
+        clearance.style.height = dockHeight + "px";
+        dockHeight = undefined;
+      }
+      update();
+    });
+  }
 
   const resize = new ResizeObserver(entries => {
     if (!feed.clientHeight) return;
@@ -63,8 +86,13 @@ export function createTurnWindow(
     const previous = height;
     height = feed.clientHeight;
     for (const entry of entries) {
-      const turn = rows.get(entry.target);
       const size = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height;
+      if (entry.target === dock) {
+        dockHeight = size;
+        schedule();
+        continue;
+      }
+      const turn = rows.get(entry.target);
       if (!turn || !size || heights.get(turn) === size) continue;
       const old = heights.get(turn) ?? estimatedTurnHeight;
       if (!pinned && (entry.target as HTMLElement).offsetTop + old <= top + shift) shift += size - old;
@@ -73,23 +101,18 @@ export function createTurnWindow(
     }
     if (changed) offsets = turnOffsets(turns, heights);
     const folding = consumeFold();
-    if (pinned && !folding) feed.scrollTop = feed.scrollHeight;
+    if (pinned && !folding) followEnd();
     else if (restore || shift) {
       top += shift;
       feed.scrollTop = top;
     }
     restore = false;
-    if (changed || height !== previous) update();
+    if (changed || height !== previous) schedule();
   });
 
   createEffect(chat.active, active => {
     if (!active) return;
-    // Only the trailing spacer changes when the overlay grows. Content resize drives end tracking.
-    const dockSize = new ResizeObserver(([entry]) => {
-      const size = entry?.borderBoxSize[0]?.blockSize ?? 0;
-      clearance.style.height = size + "px";
-    });
-    dockSize.observe(dock);
+    resize.observe(dock);
     resize.observe(feed);
     resize.observe(content);
     feed.addEventListener("scroll", scroll, { passive: true });
@@ -97,7 +120,10 @@ export function createTurnWindow(
       feed.removeEventListener("scroll", scroll);
       resize.unobserve(feed);
       resize.unobserve(content);
-      dockSize.disconnect();
+      resize.unobserve(dock);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      dockHeight = undefined;
     };
   });
   onSettled(() => () => resize.disconnect());

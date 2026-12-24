@@ -125,7 +125,8 @@ test("release uses distance for slow pulls and direction for flicks", () => {
 
 test("a slide paints the latest position once and cancels pending work on release", t => {
   const frames = new Map();
-  globalThis.requestAnimationFrame = callback => { frames.set(0, callback); return 0; };
+  let calls = 0;
+  globalThis.requestAnimationFrame = callback => { calls++; frames.set(0, callback); return 0; };
   globalThis.cancelAnimationFrame = id => frames.delete(id);
   t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; });
   const slide = framePull(), painted = [];
@@ -134,6 +135,7 @@ test("a slide paints the latest position once and cancels pending work on releas
   slide.schedule(paint);
   position = 30;
   slide.schedule(paint);
+  assert.equal(calls, 1);
   frames.get(0)();
   assert.deepEqual(painted, [30]);
   slide.schedule(paint);

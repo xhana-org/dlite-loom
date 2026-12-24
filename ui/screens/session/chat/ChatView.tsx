@@ -277,7 +277,8 @@ export function ChatView() {
     }
   }
 
-  onSettled(() => {
+  createEffect(chat.active, active => {
+    if (!active) return;
     feed.addEventListener("click", handleSelectCopyClick, true);
     feed.addEventListener("click", activate, true);
     feed.addEventListener("keydown", activate, true);
@@ -295,9 +296,9 @@ export function ChatView() {
       window.removeEventListener("keydown", onEscape);
       for (const animation of folds.values()) animation.cancel();
       folds.clear();
-      if (flashTimer != null) window.clearTimeout(flashTimer);
     };
   });
+  onSettled(() => () => { if (flashTimer != null) window.clearTimeout(flashTimer); });
 
   const status = () => chat.status();
   const agentName = () => chat.agents().find(a => a.key === status()?.agent)?.name ?? status()?.agent ?? "";
@@ -515,7 +516,8 @@ export function ChatView() {
         <span data-tip={status()!.directory}>{chat.label()}</span>
       </SessionHeading>
     </Show>
-    <div class={css.feed} data-chat-feed="" ref={el => { feed = el; history.feed(el); }} hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={history.content}>
+    <div class={css.feed} data-chat-feed="" ref={el => { feed = el; history.feed(el); }}
+      hidden={chat.centered()} data-native-context-menu="" onContextMenu={foldMenu}><div ref={history.content}>
       <div ref={history.before} aria-hidden="true" />
       <For each={history.visible()}>{turn =>
         <TurnView
@@ -523,7 +525,7 @@ export function ChatView() {
           turnKey={`turn-${turn.id}`}
           live={false}
           frozen
-          answered={!chat.running() && !chat.live() && turn === chat.turns().at(-1) ? answered() : null}
+          answered={turn === chat.turns().at(-1) && !chat.running() && !chat.live() ? answered() : null}
         />}
       </For>
       <div ref={history.after} aria-hidden="true" />
@@ -535,7 +537,7 @@ export function ChatView() {
           answered={!chat.running() ? answered() : null}
         />}
       </Show>
-      <Show when={status()?.state === "running" || status()?.state === "starting"}>
+      <Show when={chat.active() && (status()?.state === "running" || status()?.state === "starting")}>
         <div class={css.waiting} role="status" aria-label="응답을 기다리는 중">
           <PrismLoader />
         </div>
