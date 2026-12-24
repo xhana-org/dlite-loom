@@ -47,6 +47,7 @@ export const feed = style({
   overflowAnchor: "none",
   minWidth: 0,
   overflowX: "clip",
+  contain: "layout style paint",
   padding: `${space[2]} max(${space[1]}, (100% - ${container["4xl"]}) / 2) calc(var(${composerHeight}, 0px) + ${space[8]})`,
   lineHeight: 1.75,
 });
@@ -100,12 +101,6 @@ export const status = style({
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   pointerEvents: "none",
-  selectors: {
-    "[data-pull] &, [data-sliding] &": {
-      WebkitBackdropFilter: "none",
-      backdropFilter: "none",
-    },
-  },
 });
 
 globalStyle(`${status} > *`, { flexShrink: 0 });

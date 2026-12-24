@@ -19,14 +19,10 @@ export const bottomSheetPullSelectors = {
   "&[data-pulling]": {
     transition: "none",
     willChange: "transform",
-    WebkitBackdropFilter: "none",
-    backdropFilter: "none",
   },
   "&[data-leaving]": {
     transform: "translateY(100%)",
     willChange: "transform",
-    WebkitBackdropFilter: "none",
-    backdropFilter: "none",
   },
 } as const;
 
