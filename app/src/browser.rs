@@ -68,12 +68,14 @@ pub async fn web_open(app: tauri::AppHandle, id: String, url: String, bounds: Bo
     let (moved_id, titled_id, opened_id) = (id.clone(), id.clone(), id.clone());
     let builder = WebviewBuilder::new(label(&id)?, WebviewUrl::External(url))
         // The page goes anywhere on the web; anything else (files, custom schemes) stays put.
-        .on_navigation(move |to| {
-            let web = matches!(to.scheme(), "http" | "https");
-            if web {
-                report(&moved, &moved_id, Some(to.to_string()), None);
+        .on_navigation(|to| matches!(to.scheme(), "http" | "https"))
+        // WebKit also checks subframe requests. Only the main document owns the tab address.
+        .on_page_load(move |_, page| {
+            if matches!(page.event(), tauri::webview::PageLoadEvent::Started)
+                && matches!(page.url().scheme(), "http" | "https")
+            {
+                report(&moved, &moved_id, Some(page.url().to_string()), None);
             }
-            web
         })
         .on_document_title_changed(move |_, title| report(&titled, &titled_id, None, Some(title)))
         // A page's new window opens in the same tab.

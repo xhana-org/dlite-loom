@@ -1,4 +1,4 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { fontFace, globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 import { terminalFontVar, terminalLineVar } from "../Session.css";
@@ -7,6 +7,13 @@ const { color, font, stroke, zIndex } = vars;
 const terminalFont = `var(${terminalFontVar}, 14px)`;
 const terminalLine = `var(${terminalLineVar}, 22px)`;
 
+// Symbols Nerd Font Mono v3.4.0. Only shell icons use this face, leaving cell metrics to the text font.
+const symbols = fontFace({
+  src: "url(/nerd-fonts/SymbolsNerdFontMono-Regular.woff2) format('woff2')",
+  unicodeRange: "U+E000-F8FF, U+F0000-FFFFD",
+  fontDisplay: "swap",
+});
+
 export const surface = style({
   position: "absolute",
   inset: 0,
@@ -14,7 +21,7 @@ export const surface = style({
   overflowY: "auto",
   userSelect: "text",
   scrollbarGutter: "stable",
-  fontFamily: font.family.mono,
+  fontFamily: `${symbols}, ${font.family.mono}`,
   fontSize: terminalFont,
   lineHeight: terminalLine,
   fontVariantLigatures: "none",

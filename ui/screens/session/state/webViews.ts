@@ -29,14 +29,14 @@ export function closeWeb(id: string) {
 // A native webview draws over the page, so it hides while a dialog or menu is open anywhere.
 const [covered, setCovered] = createSignal(false);
 let watching = false;
-/** Open overlays only: a popover menu stays in the page while closed, so it counts only while open. */
-const cover = () => setCovered(() => !!document.querySelector("dialog[open], :popover-open, [role=menu]:not([popover])"));
+/** Passive tooltips must not hide the page. Menus and interactive tips need to receive clicks. */
+const cover = () => setCovered(() => !!document.querySelector("dialog[open], :popover-open:not([role=tooltip]), :popover-open[data-interactive=yes], [role=menu]:not([popover])"));
 
 /** True while a dialog or menu is open over the app. */
 export function overlaid() {
   if (!watching && typeof MutationObserver === "function") {
     watching = true;
-    new MutationObserver(cover).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    new MutationObserver(cover).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "data-interactive"] });
     // A popover opens and closes without an attribute change; its toggle event does not bubble.
     document.addEventListener("toggle", cover, true);
     cover();
