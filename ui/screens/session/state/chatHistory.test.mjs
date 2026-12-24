@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { turnOffsets, turnRange } from "../chat/turnRange.ts";
-import { EMPTY, keep, mergeLive, prepend, textCursor } from "./chatHistory.ts";
+import { EMPTY, keep, mergeLive, prepend, textCursor, trimHistory } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { terminalCell } from "../grid/prose.ts";
@@ -176,10 +176,36 @@ test("the visible turn window covers the viewport and preserves total scroll hei
   for (const top of [0, 100, 1200, 40000, offsets.at(-1) - 600]) {
     const { start, end, before, after } = turnRange(offsets, top, 600);
     assert.ok(before <= top && offsets[end] >= top + 600);
-    assert.ok(end - start <= 20);
+    assert.ok(end - start <= 44);
     const measured = turns.slice(start, end).reduce((sum, t) => sum + sizes.get(t), 0);
     assert.equal(before + measured + after, offsets.at(-1));
   }
+});
+
+test("a scroll refills at the guard band, including jumps past the whole window", () => {
+  const offsets = Array.from({ length: 501 }, (_, i) => i * 100);
+  const initial = turnRange(offsets, 6000, 500);
+  assert.equal(initial.before, 4500);
+  assert.equal(turnRange(offsets, 5000, 500, initial), initial);
+  assert.equal(turnRange(offsets, 7000, 500, initial), initial);
+  assert.ok(turnRange(offsets, 4999, 500, initial).start < initial.start);
+  assert.ok(turnRange(offsets, 7200, 500, initial).end > initial.end);
+  const jumped = turnRange(offsets, 40000, 500, initial);
+  assert.deepEqual(jumped, turnRange(offsets, 40000, 500));
+  assert.equal(turnRange(offsets, 0, 500, jumped).start, 0);
+  assert.equal(turnRange(offsets, null, 500, initial).end, 500);
+});
+
+test("trimming preserves the cursor and allows fetching the same prefix again", () => {
+  const turns = Array.from({ length: 24 }, (_, id) => ({ id }));
+  const held = { turns, first:0, cursor:{ epoch:1, turn:23, tail:99 } };
+  const trimmed = trimHistory(held, 8);
+  assert.equal(trimmed.turns[0], turns[8]);
+  assert.equal(trimmed.cursor, held.cursor);
+  assert.deepEqual(prepend(trimmed, { epoch:1, first:0, turns:turns.slice(0,8) }), held);
+  const idle = trimHistory(trimmed, 100);
+  assert.deepEqual(idle.turns, turns.slice(-8));
+  assert.equal(trimHistory(idle, 8), idle);
 });
 
 test("a pinned window follows the tail through remeasurement, trimming and an empty history", () => {

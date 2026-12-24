@@ -2030,14 +2030,14 @@ async fn window_reads_page_history_and_patch_only_changed_live_entries() {
     shared.publish();
     let read = |cursor, live, before| s.read_window("tab", cursor, Some(ChatWindow { live, before, text: None })).unwrap();
     let first = read(ChatCursor::default(), None, None);
-    assert_eq!(first.chat.history.turns.len(), 24);
-    assert_eq!(first.chat.history.turns[0].id, 36);
+    assert_eq!(first.chat.history.turns.len(), 8);
+    assert_eq!(first.chat.history.turns[0].id, 52);
     let live = first.chat.tail.as_ref().unwrap().id;
     let cursor = ChatCursor { epoch: first.chat.history.epoch, turn: Some(59), tail: first.chat.seq };
-    let page = read(cursor, Some(live), Some(36));
-    assert_eq!((page.chat.history.turns[0].id, page.chat.history.turns.last().unwrap().id), (12, 35));
+    let page = read(cursor, Some(live), Some(52));
+    assert_eq!((page.chat.history.turns[0].id, page.chat.history.turns.last().unwrap().id), (44, 51));
     assert!(page.chat.tail.is_none() && page.patch.is_none() && page.status.is_none());
-    assert_eq!(read(cursor, None, Some(12)).chat.history.turns.len(), 12);
+    assert_eq!(read(cursor, None, Some(4)).chat.history.turns.len(), 4);
     assert!(read(cursor, None, Some(0)).chat.history.turns.is_empty());
 
     shared.lock().history.chunk(Speaker::Thought, None, Content::Text("b"));

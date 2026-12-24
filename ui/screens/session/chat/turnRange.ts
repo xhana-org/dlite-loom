@@ -9,10 +9,21 @@ export function turnOffsets(turns: readonly Turn[], heights: WeakMap<Turn, numbe
   return offsets;
 }
 
-/** Keep one viewport on either side. At the tail the live response follows the last frozen turn. */
-export function turnRange(offsets: readonly number[], top: number | null, height: number) {
+type Range = { start: number; end: number; before: number; after: number };
+
+/** Refill three screens at once. A fling can skip the entire previous window. */
+export function turnRange(offsets: readonly number[], top: number | null, height: number, previous?: Range): Range {
   const count = offsets.length - 1;
   const total = offsets[count]!;
+  const y = top ?? total - height;
+  if (previous && previous.end <= count) {
+    const { start, end } = previous;
+    const before = offsets[start]!, bottom = offsets[end]!;
+    if ((!start || before <= y - height) && (end === count || bottom >= y + 2 * height)) {
+      const after = total - bottom;
+      return before === previous.before && after === previous.after ? previous : { start, end, before, after };
+    }
+  }
   function row(y: number) {
     let lo = 0, hi = count;
     while (lo < hi) {
@@ -22,7 +33,7 @@ export function turnRange(offsets: readonly number[], top: number | null, height
     }
     return lo;
   }
-  const start = row(top === null ? total - 2 * height : top - height);
-  const end = top === null ? count : Math.min(count, row(top + 2 * height) + 1);
+  const start = row(y - 3 * height);
+  const end = top === null ? count : Math.min(count, row(y + 4 * height) + 1);
   return { start, end, before: offsets[start]!, after: total - offsets[end]! };
 }

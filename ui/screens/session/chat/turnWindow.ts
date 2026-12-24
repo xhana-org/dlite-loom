@@ -1,11 +1,12 @@
 import { createEffect, createSignal, onSettled } from "solid-js";
 import type { Turn } from "../../../services/agents";
+import { CHAT_PAGE } from "../state/chatHistory";
 import type { AgentChat } from "../state/useAgentChat";
 import { estimatedTurnHeight, turnOffsets, turnRange } from "./turnRange";
 
 /** Keep the reading position and measured heights with the tab, while only its visible history has DOM. */
 export function createTurnWindow(
-  chat: Pick<AgentChat, "active" | "turns" | "chatScrollSeq" | "older">,
+  chat: Pick<AgentChat, "active" | "turns" | "chatScrollSeq" | "older" | "trim">,
   consumeFold: () => boolean,
 ) {
   let feed!: HTMLElement, content!: HTMLElement, dock!: HTMLElement, clearance!: HTMLElement;
@@ -17,11 +18,11 @@ export function createTurnWindow(
   const [visible, setVisible] = createSignal<Turn[]>([]);
   let range = turnRange(offsets, null, height);
 
-  function update(force = false) {
-    const next = turnRange(offsets, pinned ? null : top, height);
+  function update(reset = false) {
+    const next = turnRange(offsets, pinned ? null : top, height, reset ? undefined : range);
     if (range.before !== next.before) before.style.height = next.before + "px";
     if (range.after !== next.after) after.style.height = next.after + "px";
-    if (force || range.start !== next.start || range.end !== next.end) {
+    if (reset || restore || range.start !== next.start || range.end !== next.end) {
       const slice = turns.slice(next.start, next.end);
       setVisible(() => slice);
     }
@@ -29,24 +30,24 @@ export function createTurnWindow(
   }
 
   createEffect(() => ({ active: chat.active(), next: chat.turns() }), ({ active, next }) => {
-    if (!active) {
-      if (!next.length) { turns = []; offsets = [0]; pinned = true; }
-      restore = true;
-      setVisible(() => []);
-      return;
-    }
-    const nextOffsets = turnOffsets(next, heights);
+    const changed = turns !== next;
+    const nextOffsets = changed ? turnOffsets(next, heights) : offsets;
     if (turns[0] && turns[0] !== next[0]) {
       const added = next.indexOf(turns[0]);
       const removed = next[0] ? turns.indexOf(next[0]) : -1;
       if (added > 0) top += nextOffsets[added]!;
-      else if (removed < 0) pinned = true;
+      else if (removed < 0 || top < offsets[removed]!) pinned = true;
       else top = Math.max(0, top - offsets[removed]!);
       restore = true;
     }
     turns = next;
     offsets = nextOffsets;
-    update(true);
+    if (!active) {
+      restore = true;
+      setVisible(() => []);
+      return;
+    }
+    update(changed);
   });
 
   function followEnd() {
@@ -54,14 +55,27 @@ export function createTurnWindow(
     top = feed.scrollTop;
   }
 
+  function prefetch(scrollHeight: number) {
+    if (turns.length && ((!pinned && top < 4 * height) || scrollHeight <= height)) void chat.older();
+  }
+
   function scroll() {
     if (restore || !feed.clientHeight) return;
     // A programmatic scroll can arrive after the next streamed chunk has grown the feed.
     if (pinned && feed.scrollTop === top) return;
     top = feed.scrollTop;
-    pinned = feed.scrollHeight - top - feed.clientHeight < 120;
+    const scrollHeight = feed.scrollHeight;
+    pinned = scrollHeight - top - feed.clientHeight < 120;
     update();
-    if (top < height) void chat.older();
+    prefetch(scrollHeight);
+  }
+
+  // Moving the scroll origin during touch momentum can stop a fling.
+  function trimPast() {
+    if (restore || !height) return;
+    let drop = 0;
+    while (drop + CHAT_PAGE <= range.start && offsets[drop + CHAT_PAGE]! <= top - 8 * height) drop += CHAT_PAGE;
+    if (drop) chat.trim(drop);
   }
 
   createEffect(chat.chatScrollSeq, seq => {
@@ -69,11 +83,12 @@ export function createTurnWindow(
     pinned = true;
     if (!feed.clientHeight) return;
     followEnd();
-    update();
+    update(true);
   });
 
   // Defer any DOM changes that resize observed ancestors to the next rendering step.
   let frame: number | undefined, dockHeight: number | undefined;
+  let heightChanged = false;
   function schedule() {
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
@@ -81,7 +96,8 @@ export function createTurnWindow(
         clearance.style.height = dockHeight + "px";
         dockHeight = undefined;
       }
-      update();
+      update(heightChanged);
+      heightChanged = false;
     });
   }
 
@@ -112,8 +128,9 @@ export function createTurnWindow(
       feed.scrollTop = top;
     }
     restore = false;
-    if (changed || height !== previous) schedule();
-    if (turns.length && feed.scrollHeight <= height) void chat.older();
+    heightChanged ||= height !== previous;
+    if (changed || heightChanged) schedule();
+    prefetch(feed.scrollHeight);
   });
 
   createEffect(chat.active, active => {
@@ -122,8 +139,10 @@ export function createTurnWindow(
     resize.observe(feed);
     resize.observe(content);
     feed.addEventListener("scroll", scroll, { passive: true });
+    feed.addEventListener("scrollend", trimPast);
     return () => {
       feed.removeEventListener("scroll", scroll);
+      feed.removeEventListener("scrollend", trimPast);
       resize.unobserve(feed);
       resize.unobserve(content);
       resize.unobserve(dock);

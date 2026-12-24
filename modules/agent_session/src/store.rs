@@ -231,7 +231,7 @@ impl LivePatch {
     }
 }
 
-const PAGE_TURNS: usize = 24;
+const PAGE_TURNS: usize = 8;
 
 pub(crate) struct Published {
     pub versions: Vec<u64>,

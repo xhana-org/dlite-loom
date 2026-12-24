@@ -3,6 +3,14 @@ import type { AgentEntry, ChatCursor, ChatTextCursor, Reading, Turn } from "../.
 /** What a reader holds of an agent session's conversation, and the cursor to read on from. */
 export type Held = { cursor:ChatCursor; turns:Turn[]; first:number };
 
+export const CHAT_PAGE = 8;
+
+/** Only drop a prefix. The live cursor and the host's oldest available id stay valid. */
+export function trimHistory(held: Held, count: number): Held {
+  const drop = Math.min(count, held.turns.length - CHAT_PAGE);
+  return drop > 0 ? { ...held, turns: held.turns.slice(drop) } : held;
+}
+
 export const EMPTY:Held = { cursor:{ epoch:0, turn:null, tail:0 }, first:0, turns:[] };
 
 /** Adds what one read brought to the frozen turns held. A new epoch starts over; turns before

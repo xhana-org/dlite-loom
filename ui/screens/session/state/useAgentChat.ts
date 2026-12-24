@@ -25,13 +25,13 @@ import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts"
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
-import { EMPTY, keep, mergeLive, prepend, textCursor, type Held } from "./chatHistory";
+import { EMPTY, keep, mergeLive, prepend, textCursor, trimHistory, type Held } from "./chatHistory";
 import { agentLabel, STANDALONE } from "../../../shared/state/agentLabels";
 import { useAgentTabs } from "../../../shared/state/agentTabs";
 import type { SessionPreviews } from "./views";
 
 /** Warm tab switches reuse the cursor. The host owns persistent history. */
-const INACTIVE_HISTORY_MS = 120_000;
+const INACTIVE_HISTORY_MS = 24 * 60 * 60_000;
 
 export interface AgentChatOptions {
   tab: () => string;
@@ -134,6 +134,13 @@ export function useAgentChat(options: AgentChatOptions) {
     setLive(() => null);
   }
 
+  function trim(count: number) {
+    const next = trimHistory(holding, count);
+    if (next === holding) return;
+    holding = next;
+    setHeld(() => next);
+  }
+
   async function older() {
     const before = holding.turns[0]?.id;
     if (disposed || paging || !options.active() || before == null || before <= holding.first) return;
@@ -185,7 +192,8 @@ export function useAgentChat(options: AgentChatOptions) {
           again = true;
           continue;
         }
-        const next = keep(holding, result);
+        const received = keep(holding, result);
+        const next = options.active() ? received : trimHistory(received, received.turns.length);
         if (next.turns !== holding.turns || next.first !== holding.first) setHeld(() => next);
         holding = next;
         latestTail = live;
@@ -380,16 +388,26 @@ export function useAgentChat(options: AgentChatOptions) {
     return () => window.clearInterval(clock);
   });
 
+  let expiresAt = 0;
+  function expire() {
+    expiresAt = 0;
+    releaseHistory();
+    setLoaded(() => false);
+    setStatus(() => null);
+  }
+
   createEffect(options.active, active => {
-    setLive(() => active ? latestTail : null);
     if (!active) {
-      const expiry = window.setTimeout(() => {
-        releaseHistory();
-        setLoaded(() => false);
-        setStatus(() => null);
-      }, INACTIVE_HISTORY_MS);
+      setLive(() => null);
+      trim(holding.turns.length);
+      expiresAt = Date.now() + INACTIVE_HISTORY_MS;
+      const expiry = window.setTimeout(expire, INACTIVE_HISTORY_MS);
       return () => window.clearTimeout(expiry);
     }
+    // A suspended PWA can resume before its overdue timer runs.
+    if (expiresAt && Date.now() >= expiresAt) expire();
+    expiresAt = 0;
+    setLive(() => latestTail);
     if (connected) queueMicrotask(read);
     const frame = requestAnimationFrame(requestFocus);
     return () => cancelAnimationFrame(frame);
@@ -414,6 +432,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
     turns: () => held().turns,
     older,
+    trim,
     live,
     status,
     loaded,
