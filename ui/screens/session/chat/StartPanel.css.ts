@@ -44,6 +44,8 @@ export const modelBar = style({
   padding: space[1],
   background: color.bg,
   borderRadius: radius.full,
+  overflow: "hidden",
+  boxShadow: `inset 0 1px 2px rgb(0 0 0 / .22), inset 0 -1px 0 ${tint(color.text, 3)}`,
 });
 export const roleChip = style({});
 const flow = keyframes({
@@ -211,6 +213,7 @@ globalStyle(`${panel} ${controls} :is(select, button)${roleChip}[data-dropdown]`
   fontSize: font.size.xs,
   fontWeight: font.weight.medium,
   borderRadius: radius.full,
+  boxShadow: shadow.float,
   "@media": { [responsive.touch]: { fontSize: font.size.xs, minHeight: size[8] } },
 });
 globalStyle(`${panel} ${controls} :is(select, button)${roleChip}[data-dropdown]:enabled:hover`, {

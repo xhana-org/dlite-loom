@@ -97,7 +97,7 @@ export const themeClass = createTheme(vars, {
   },
   icon: standard.icon,
   stroke: { 1: "1px", 2: "2px", 4: "4px" },
-  shadow: { float: "0 8px 28px #14120f52" },
+  shadow: { float: "0 1px 2px rgb(0 0 0 / .20), 0 3px 8px rgb(0 0 0 / .15), 0 8px 16px rgb(0 0 0 / .10)" },
   motion: {
     duration: { fast: `${ms.fast}ms`, enter: `${ms.enter}ms`, base: `${ms.base}ms`, slow: `${ms.slow}ms`, loop: "1.2s" },
     ease: { standard: "cubic-bezier(.25,.1,.25,1)", out: easeOut, inOut: "cubic-bezier(.42,0,.58,1)" },

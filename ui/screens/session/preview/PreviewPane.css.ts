@@ -31,7 +31,7 @@ export const chrome = style({
   margin: space[2],
   padding: space[1.5],
   borderRadius: radius["3xl"],
-  border: `${stroke[1]} solid ${color.border}`,
+  border: "none",
   background: strip,
   boxShadow: shadow.float,
   "@media": {
@@ -208,12 +208,11 @@ export const addressBar = style({
   height: size[10],
   // The tool chip sits inset by the same space[1] above, below and to the right.
   padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
-  border: `${stroke[1]} solid ${color.border}`,
+  border: `${stroke[1]} solid transparent`,
   borderRadius: radius.full,
   background: color.bg,
   transition: `border-color ${ease}`,
   selectors: {
-    "&:focus-within": { borderColor: color.textMuted },
     "&[data-invalid]": { borderColor: color.danger },
   },
 });
@@ -367,7 +366,7 @@ globalStyle(`button.${fold}${fold}`, {
   width: size[10],
   height: size[10],
   padding: 0,
-  border: `${stroke[1]} solid ${color.border}`,
+  border: "none",
   borderRadius: radius.full,
   background: color.bg,
   color: color.text,
