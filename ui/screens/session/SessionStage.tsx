@@ -15,6 +15,7 @@ import { TabCount } from "./preview/TabCount";
 import { composerSlot } from "./state/composerSlot";
 import { firstSize, keepSizes, LIMITS, resize, sizes } from "./state/dockSizes";
 import { barred, focusPin } from "./state/pinFocus";
+import { takeBack } from "./state/terminalBack";
 import { footerInset, headerInset } from "./state/stageInsets";
 import type { Side } from "../../services/workspaces";
 import { pins } from "../../shared/state/pins";
@@ -103,7 +104,7 @@ export function SessionStage(props: {
     if (barred()) focusPin(null);
     else if (previewUp()) previews()?.back();
     else if (columnUp()) setTurned(() => false);
-    else return false;
+    else return takeBack();
     return true;
   });
   /** Compact: the keyboard is up for the chat, so the pane below it makes way. */

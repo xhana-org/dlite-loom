@@ -4,7 +4,7 @@ import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, icon, motion, radius, shadow, size, space, stroke, zIndex } = vars;
-const rowHeight = size[7];
+const rowHeight = size[10];
 
 /** Bottom up: the first command is the lowest row, next to the input field. */
 export const list = style({
@@ -77,7 +77,7 @@ globalStyle(`button.${action}${action}`, {
   display: "grid",
   placeItems: "center",
   width: size[9],
-  height: size[6.5],
+  height: size[8],
   padding: 0,
   border: "none",
   borderRadius: radius.md,

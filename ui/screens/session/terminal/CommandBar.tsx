@@ -6,6 +6,7 @@ import { responsive } from "../../../shared/tokens/responsive";
 import { createImeGuard } from "../imeInput";
 import { commandHistory } from "../state/commandHistory";
 import { lineEdit, oneLine, suggest } from "../state/commandLine";
+import { holdBack } from "../state/terminalBack";
 import { useTerminal } from "../state/terminalContext";
 import { CommandList } from "./CommandList";
 import { KeyPanel } from "./KeyPanel";
@@ -120,6 +121,10 @@ export function CommandBar(props: { tab: string }) {
     if (document.activeElement === field) setOpen(() => false);
     else submit();
   }
+
+  createEffect(() => session.active() && (keys() || listed().length > 0), shown => {
+    if (shown) return holdBack(() => { setKeys(() => false); setOpen(() => false); });
+  });
 
   function toggleList() {
     // On a phone the list is for running a command without the keyboard: no field keeps it up.

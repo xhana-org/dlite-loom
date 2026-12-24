@@ -3,6 +3,7 @@ import Trash from "@lucide/solid/icons/trash";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { followRowSwipe } from "../../../shared/interactions/horizontalPull";
 import { forgetCommand, rewriteCommand } from "../state/commandHistory";
+import { holdBack } from "../state/terminalBack";
 import { oneLine } from "../state/commandLine";
 import * as css from "./CommandList.css";
 
@@ -90,7 +91,11 @@ export function CommandList(props: {
   </ul>;
 }
 
-/** One command being rewritten in its row. Enter and leaving it keep the text, Escape does not. */
+/** The page growing by more than this (px) is a phone's keyboard going down. */
+const KEYBOARD = 120;
+
+/** One command being rewritten in its row. Enter and leaving it keep the text; Escape and a phone's
+ * Back do not. */
 function Editor(props: { command: string; onDone: (to: string | null, typed: boolean) => void }) {
   let input!: HTMLInputElement;
   let done = false;
@@ -102,6 +107,20 @@ function Editor(props: { command: string; onDone: (to: string | null, typed: boo
   onSettled(() => {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
+    const cancel = () => end(null, false);
+    // The first Back only takes the keyboard down and tells the page nothing but its new height.
+    const view = window.visualViewport!;
+    let { width, height } = view;
+    const resized = () => {
+      if (view.width === width && view.height - height > KEYBOARD) cancel();
+      ({ width, height } = view);
+    };
+    view.addEventListener("resize", resized);
+    const release = holdBack(cancel);
+    return () => {
+      view.removeEventListener("resize", resized);
+      release();
+    };
   });
   return <form class={css.edit} onSubmit={e => { e.preventDefault(); end(input.value, true); }}>
     <input ref={input} class={css.field} type="text" value={props.command} maxlength={4096} aria-label="명령어 편집"
