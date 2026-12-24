@@ -181,11 +181,14 @@ pub fn append_line(path: &Path, line: &[u8]) -> std::io::Result<()> {
 }
 
 /// Where file-delivered messages between agents are written when the project names no folder.
+/// Named for the user on Unix, where every user of the computer may share one `/tmp`.
 pub fn default_message_directory() -> PathBuf {
+    let user = std::env::var("USER").ok().filter(|_| cfg!(unix));
+    let name = user.map_or("xhana.dliteloom".to_owned(), |user| format!("xhana.dliteloom-{}", AppData::safe_name(&user)));
     std::env::var_os("TEMP").map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(std::env::temp_dir)
-        .join("xhana.dliteloom")
+        .join(name)
 }
 
 /// The folder a sidebar tab's agent writes its plugins' values in, one file for each. Beside the

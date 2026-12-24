@@ -38,9 +38,9 @@ impl AgentQuota {
     }
 }
 
-/// `~/.claude/.credentials.json` token → Claude's OAuth usage endpoint (undocumented).
+/// Claude Code's own token → Claude's OAuth usage endpoint (undocumented).
 fn claude(home: Option<&Path>) -> Result<Vec<Window>, QuotaError> {
-    let creds = read_json(&config_dir(home, "CLAUDE_CONFIG_DIR", ".claude")?.join(".credentials.json"))?;
+    let creds = claude_credentials(home)?;
     let oauth = &creds["claudeAiOauth"];
     let token = oauth["accessToken"].as_str().ok_or(SignedOut)?;
     if oauth["expiresAt"].as_i64().is_some_and(|ms| ms <= now() * 1000) {
@@ -52,6 +52,32 @@ fn claude(home: Option<&Path>) -> Result<Vec<Window>, QuotaError> {
         &[("Authorization", &bearer), ("anthropic-beta", "oauth-2025-04-20")],
     )?;
     Ok(claude_windows(&usage))
+}
+
+/// Claude Code keeps its sign-in in the macOS Keychain; elsewhere, or when the Keychain refuses it,
+/// in `.credentials.json` in its folder.
+fn claude_credentials(home: Option<&Path>) -> Result<Value, QuotaError> {
+    let named = home.map(Path::to_path_buf).or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from));
+    let kept = cfg!(target_os = "macos").then(|| {
+        let service = claude_keychain_service(named.as_deref());
+        let read = Command::new("/usr/bin/security").args(["find-generic-password", "-s", &service, "-w"]).output().ok()?;
+        serde_json::from_slice(&read.stdout).ok()
+    }).flatten();
+    match kept {
+        Some(creds) => Ok(creds),
+        None => read_json(&config_dir(home, "CLAUDE_CONFIG_DIR", ".claude")?.join(".credentials.json")),
+    }
+}
+
+/// The Keychain item of the sign-in (undocumented): one for the default folder, and one for each
+/// folder named to the CLI, by the start of its path's hash.
+fn claude_keychain_service(folder: Option<&Path>) -> String {
+    use sha2::{Digest, Sha256};
+    let suffix = folder.map(|folder| {
+        let hash = Sha256::digest(folder.to_string_lossy().as_bytes());
+        hash[..4].iter().fold("-".to_owned(), |hex, byte| format!("{hex}{byte:02x}"))
+    });
+    format!("Claude Code-credentials{}", suffix.unwrap_or_default())
 }
 
 fn claude_windows(usage: &Value) -> Vec<Window> {

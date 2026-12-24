@@ -10,6 +10,12 @@ fn parses_iso_times() {
 }
 
 #[test]
+fn each_claude_folder_has_its_keychain_item() {
+    assert_eq!(claude_keychain_service(None), "Claude Code-credentials");
+    assert_eq!(claude_keychain_service(Some(Path::new("/data/accounts/claude-1"))), "Claude Code-credentials-8e7fc408");
+}
+
+#[test]
 fn reads_claude_windows() {
     let usage = json!({
         "five_hour": {"utilization": 42.0, "resets_at": "2026-12-13T04:00:00+00:00"},

@@ -24,6 +24,7 @@ const problems:Record<string,string>={
   provider:"프로바이더를 먼저 고르세요.",
   missing:"이 프로바이더는 설치되어 있지 않습니다.",
   terminal:"설치할 터미널 탭을 열지 못했습니다. 워크스페이스를 하나 연 뒤 다시 해 주세요.",
+  install_failed:"설치 명령이 실패했거나 도중에 끝났습니다. 터미널 탭에서 오류를 확인한 뒤 다시 해 주세요.",
   install:"설치 명령은 끝났지만 프로그램을 찾지 못했습니다. 터미널 탭에서 결과를 보고, 설치됐으면 앱을 다시 켜 주세요.",
 };
 /** Why a step failed: a code of ours, or what the agent said (an `AgentProblem`). */

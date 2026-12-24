@@ -121,6 +121,7 @@ version = "0.1.0"
 dependencies = [
  "loom_contract",
  "serde_json",
+ "sha2 0.10.9",
  "ureq",
 ]
 

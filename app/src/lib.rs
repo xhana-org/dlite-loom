@@ -149,6 +149,12 @@ fn own_page(url: &tauri::Url, host_port: u16) -> bool {
 }
 
 pub fn run() {
+    // The programs the app starts (agents, git, plugins) are the ones the user's terminal finds.
+    #[cfg(unix)]
+    if let Some(path) = local_shell::login_path() {
+        // SAFETY: the app has started nothing yet that reads or writes the environment.
+        unsafe { std::env::set_var("PATH", path) };
+    }
     tauri::Builder::default()
         .setup(|app| {
             let data = app.path().app_data_dir()?;

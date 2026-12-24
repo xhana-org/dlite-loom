@@ -40,7 +40,7 @@ const [installs, setInstalls] = createSignal<Readonly<Record<string, () => void>
 export const installOf = (agent: string) => installs()[agent];
 
 /** Runs `agent`'s install line, for the first time or again to update it, in a new terminal tab behind what is open; once it is done, reads whether
- * the agent is installed, and its options, and keeps the time unless the shell said the line failed. Rejects with `terminal` with no tab to run in, `install` when it is still not found. */
+ * the agent is installed, and its options, and keeps the time unless the shell said the line failed. Rejects with `terminal` with no tab to run in; when it is still not found, `install_failed` if the line failed or was cut short, else `install`. */
 export async function installAgent(agent: string, command: string) {
   const ok = await new Promise<boolean>((done, reject) => {
     const show = runInNewTerminal({ command, done });
@@ -50,7 +50,7 @@ export async function installAgent(agent: string, command: string) {
   try {
     const next = await refreshAgentOptions(agent);
     setRegistry(() => next);
-    if (!next.agents.find(a => a.key === agent)?.installed) throw "install";
+    if (!next.agents.find(a => a.key === agent)?.installed) throw ok ? "install" : "install_failed";
     if (ok) await changeSetting("agents.updated", { [agent]: String(Date.now()) });
   } finally {
     setInstalls(({ [agent]: _, ...rest }) => rest);

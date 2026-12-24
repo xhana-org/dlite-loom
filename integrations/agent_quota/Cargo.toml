@@ -6,4 +6,5 @@ edition.workspace = true
 [dependencies]
 loom_contract = { path = "../../core/contract" }
 serde_json.workspace = true
+sha2 = "0.10"
 ureq = "3"
