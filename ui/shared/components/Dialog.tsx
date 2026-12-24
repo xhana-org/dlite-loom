@@ -25,6 +25,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack, 
 import { closeDialog, openedDialog, type ChoiceField, type CountField, type DialogButton, type DialogIcon, type DialogItem, type DialogSection, type MeterField, type NoteField, type OpenDialog, type PictureField, type SelectField, type TextField, type TimeField } from "../interactions/dialog";
 import { parseCount } from "../interactions/dialogs";
 import { dragSource, dropZone } from "../interactions/drag";
+import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
 import { moveId } from "../quotaFormat";
 import * as css from "./Dialog.css";
 
@@ -55,8 +56,9 @@ function Panel(props:{open:OpenDialog}) {
   let panel:HTMLDialogElement|undefined;
   let list:HTMLDivElement|undefined;
   const view = createMemo(() => props.open.view());
-  const [shown,setShown] = createSignal(untrack(()=>props.open.section ?? ""));
-  const heading = `dialog-${props.open.id}`;
+  const [selected,setShown] = createSignal<string>();
+  const shown = () => selected() ?? props.open.section ?? "";
+  const heading = () => `dialog-${props.open.id}`;
   // 목차가 있는 넓은 창은 섹션 하나씩 넘겨 본다. 좁은 화면에서는 목차 → 섹션 두 단계로 들어간다.
   const media = window.matchMedia(responsive.compact);
   const [compact,setCompact] = createSignal(media.matches);
@@ -67,29 +69,26 @@ function Panel(props:{open:OpenDialog}) {
   });
   /** 좁은 화면의 넓은 창은 아래에서 올라오는 시트 — 끌어내리거나 바깥을 눌러 닫는다. */
   const sheet = () => compact() && view().size==="wide";
-  let leaving = false;
+  let pullHandle: SheetPullHandle | undefined;
   /** 시트는 내려가는 모습을 보인 뒤 닫는다. */
   function dismiss() {
-    const element = panel;
-    if(!element || !sheet() || shouldReduceMotion()){ closeDialog(props.open.id); return; }
-    if(leaving)return;
-    leaving = true;
-    element.dataset.leaving = "";
-    element.style.removeProperty("--sheet-pull");
-    const done = () => closeDialog(props.open.id);
-    element.addEventListener("transitionend",done,{once:true});
-    setTimeout(done,400);
+    if (pullHandle) pullHandle.dismiss();
+    else closeDialog(props.open.id);
   }
   onSettled(()=>{
     const element = panel;
     if(!element)return;
+    pullHandle = attachSheetPull(element, {
+      enabled: sheet,
+      onDismiss: () => closeDialog(props.open.id),
+      reducedMotion: shouldReduceMotion,
+    });
     const cancel = (event:Event) => { event.preventDefault(); dismiss(); };
     const outside = (event:MouseEvent) => { if(event.target===element && sheet())dismiss(); };
-    const stopPull = pullDown(element, sheet, dismiss);
     element.addEventListener("cancel",cancel);
     element.addEventListener("click",outside);
     element.showModal();
-    return ()=>{ stopPull(); element.removeEventListener("cancel",cancel); element.removeEventListener("click",outside); element.close(); };
+    return ()=>{ pullHandle?.stop(); pullHandle = undefined; element.removeEventListener("cancel",cancel); element.removeEventListener("click",outside); element.close(); };
   });
   const navigable = () => view().nav && view().size==="wide";
   /** 지금 보이는 섹션 — 고른 것이 사라졌으면 넓은 화면은 첫 섹션, 좁은 화면은 목차(null). */
@@ -128,7 +127,7 @@ function Panel(props:{open:OpenDialog}) {
     return () => cancelAnimationFrame(frame);
   });
   return (
-    <dialog class={view().size==="wide"?css.wide:css.narrow} data-paged={navigable()?"":undefined} aria-labelledby={heading} ref={panel}>
+    <dialog class={view().size==="wide"?css.wide:css.narrow} data-paged={navigable()?"":undefined} aria-labelledby={heading()} ref={panel}>
       <div class={css.grabber} aria-hidden="true"/>
       <div class={css.header}>
         <Show when={navigable() && compact() && current()}>
@@ -138,7 +137,7 @@ function Panel(props:{open:OpenDialog}) {
           const Icon = ICONS[icon];
           return <span class={css.titleIcon}><Icon aria-hidden="true"/></span>;
         }}</Show>
-        <strong id={heading}>{navigable() && compact() ? current()?.title ?? view().title : view().title}</strong>
+        <strong id={heading()}>{navigable() && compact() ? current()?.title ?? view().title : view().title}</strong>
         <Show when={view().status}>{status=><span class={css.danger} role="status">{status()}</span>}</Show>
         <Items items={view().header}/>
       </div>
@@ -179,56 +178,6 @@ function Panel(props:{open:OpenDialog}) {
       </Show>
     </dialog>
   );
-}
-
-/**
- * 네이티브 시트처럼 끌어내리기: 손가락을 따라 시트가 내려오고, 충분히 내렸거나 빠르게 튕기면 닫고 아니면 제자리로.
- * 스크롤되는 칸 안에서는 그 칸이 맨 위에 있을 때 아래로 당길 때만 시트가 움직인다(위로는 평소처럼 스크롤).
- */
-function pullDown(element:HTMLElement, enabled:()=>boolean, dismiss:()=>void) {
-  let startX = 0, startY = 0, startAt = 0, pull = 0;
-  let state:"idle"|"undecided"|"pulling"|"scrolling" = "idle";
-  const begin = (event:TouchEvent) => {
-    const touch = event.touches[0];
-    if(!enabled() || !touch || event.touches.length>1){ state = "idle"; return; }
-    startX = touch.clientX; startY = touch.clientY; startAt = event.timeStamp; pull = 0;
-    state = "undecided";
-  };
-  const move = (event:TouchEvent) => {
-    const touch = event.touches[0];
-    if(state==="idle" || state==="scrolling" || !touch)return;
-    const dy = touch.clientY - startY, dx = touch.clientX - startX;
-    if(state==="undecided"){
-      if(Math.hypot(dx,dy) < 6)return;
-      const scroller = (event.target as Element|null)?.closest?.("[data-scroll]");
-      const atTop = !scroller || scroller.scrollTop <= 0;
-      if(dy <= 0 || Math.abs(dx) > Math.abs(dy) || !atTop){ state = "scrolling"; return; }
-      state = "pulling";
-      startY = touch.clientY; startAt = event.timeStamp;
-      element.dataset.pulling = "";
-    }
-    event.preventDefault();
-    pull = Math.max(0, touch.clientY - startY);
-    element.style.setProperty("--sheet-pull", `${pull}px`);
-  };
-  const end = (event:TouchEvent) => {
-    if(state!=="pulling"){ state = "idle"; return; }
-    state = "idle";
-    delete element.dataset.pulling;
-    const speed = pull / Math.max(1, event.timeStamp - startAt);
-    if(pull > element.offsetHeight * 0.3 || (pull > 40 && speed > 0.6))dismiss();
-    else element.style.removeProperty("--sheet-pull");
-  };
-  element.addEventListener("touchstart",begin,{passive:true});
-  element.addEventListener("touchmove",move,{passive:false});
-  element.addEventListener("touchend",end);
-  element.addEventListener("touchcancel",end);
-  return () => {
-    element.removeEventListener("touchstart",begin);
-    element.removeEventListener("touchmove",move);
-    element.removeEventListener("touchend",end);
-    element.removeEventListener("touchcancel",end);
-  };
 }
 
 function Section(props:{
@@ -284,8 +233,11 @@ function Item(props:{item:Accessor<DialogItem>}) {
 }
 
 function Button(props:{item:Accessor<DialogButton>}) {
-  const icon = untrack(()=>props.item().icon);
-  if(icon){
+  return <Show when={props.item().icon} keyed fallback={
+    <button class={props.item().primary?css.primary:undefined} disabled={props.item().disabled} data-tip={props.item().title}
+      aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
+      onClick={()=>props.item().run()}>{props.item().label}</button>
+  }>{icon=>{
     const Icon = ICONS[icon];
     return (
       <button class={css.iconButton} disabled={props.item().disabled} aria-label={props.item().label}
@@ -294,12 +246,7 @@ function Button(props:{item:Accessor<DialogButton>}) {
         data-spinning={props.item().spinning?"":undefined}
         data-tip={props.item().title ?? props.item().label} onClick={()=>props.item().run()}><Icon aria-hidden="true"/></button>
     );
-  }
-  return (
-    <button class={props.item().primary?css.primary:undefined} disabled={props.item().disabled} data-tip={props.item().title}
-      aria-pressed={props.item().pressed===undefined?undefined:props.item().pressed?"true":"false"}
-      onClick={()=>props.item().run()}>{props.item().label}</button>
-  );
+  }}</Show>;
 }
 
 /** 이름·설명이 왼쪽, 고르는 것이 오른쪽에 서는 한 줄. */
@@ -316,16 +263,15 @@ function Labeled(props:{id:string; label:string; hint?:string; children:any}) {
 }
 
 function Choice(props:{item:Accessor<ChoiceField>}) {
-  const toggle = (
+  const toggle = () => (
     <SlideToggle label={props.item().label} options={props.item().options}
       value={props.item().value} pick={value=>props.item().pick(value)}/>
   );
-  if (untrack(() => props.item().inline)) return toggle;
-  return (
+  return <Show when={props.item().inline} fallback={
     <Labeled id={props.item().id} label={props.item().label} hint={props.item().hint}>
-      {toggle}
+      {toggle()}
     </Labeled>
-  );
+  }>{toggle()}</Show>;
 }
 
 function Select(props:{item:Accessor<SelectField>}) {

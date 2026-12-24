@@ -26,7 +26,8 @@ export function BookmarkMenu(props: {
   close: () => void;
 }) {
   let menu!: HTMLDivElement;
-  const [kind, setKind] = createSignal<keyof Bookmarks>(props.address ? bookmarkKind(props.address) : "local");
+  const [selected, setKind] = createSignal<keyof Bookmarks>();
+  const kind = () => selected() ?? (props.address ? bookmarkKind(props.address) : "local");
   const marked = () => isBookmarked(props.address);
 
   onSettled(() => {

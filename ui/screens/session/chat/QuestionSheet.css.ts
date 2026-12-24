@@ -1,5 +1,6 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { backdrop } from "../../../shared/components/Dialog.css";
+import { SHEET_PULL_VAR } from "../../../shared/interactions/sheetPull";
 import { tint } from "../../../shared/tokens/color";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
@@ -9,10 +10,9 @@ const compact = responsive.compact;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const slideEase = `${motion.duration.base} ${motion.ease.out}`;
 
-/** CSS custom property names set imperatively for slide position, finger drag, and composer inset. */
+/** CSS custom property names set imperatively on the track for slide position and live finger drag. */
 export const stepIndex = "--question-step";
 export const dragOffset = "--question-drag";
-export const composerBottom = "--question-composer-inset";
 
 const rise = keyframes({ from: { transform: "translateY(100%)" } });
 const enter = keyframes({ from: { opacity: 0, transform: "translateY(8px) scale(0.985)" } });
@@ -51,23 +51,22 @@ export const overlay = style({
   },
 });
 
-/** Floating pill shown above the composer when the sheet is minimized so the user can reopen or cancel it. */
+/** User-side pending chat bubble at the bottom of the feed while the sheet is minimized. */
+export const reopenWrap = style({
+  display: "flex",
+  justifyContent: "flex-end",
+  marginBlock: space[2.5],
+});
+
 export const reopenPill = style({
-  position: "absolute",
-  left: "50%",
-  bottom: `calc(var(${composerBottom}, 76px) + ${space[3]})`,
-  transform: "translateX(-50%)",
-  zIndex: zIndex.raised,
   display: "inline-flex",
   alignItems: "center",
   gap: space[1],
-  padding: `${space[1]} ${space[1.5]} ${space[1]} ${space[1.5]}`,
-  borderRadius: radius.full,
-  background: `rgb(from ${color.surface} r g b / .92)`,
-  backdropFilter: "blur(16px) saturate(1.4)",
-  WebkitBackdropFilter: "blur(16px) saturate(1.4)",
-  border: `${stroke[1]} solid ${tint(color.accent, 35)}`,
-  boxShadow: shadow.float,
+  maxWidth: "94%",
+  padding: `${space[1.5]} ${space[2]}`,
+  borderRadius: `${radius["2xl"]} ${radius.sm} ${radius["2xl"]} ${radius["2xl"]}`,
+  background: color.selected,
+  border: `${stroke[1]} dashed ${tint(color.accent, 45)}`,
   animation: `${enter} ${motion.duration.enter} ${motion.ease.out}`,
   "@media": {
     [responsive.reducedMotion]: { animation: "none" },
@@ -151,9 +150,15 @@ export const sheet = style({
       borderTop: `${stroke[1]} solid ${tint(color.text, 14)}`,
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
       paddingBottom: `calc(${space[4]} + env(safe-area-inset-bottom))`,
+      transform: `translateY(var(${SHEET_PULL_VAR}, 0px))`,
+      transition: `transform ${slideEase}`,
       animation: `${rise} ${slideEase}`,
+      selectors: {
+        "&[data-pulling]": { transition: "none" },
+        "&[data-leaving]": { transform: "translateY(100%)" },
+      },
     },
-    [`${compact} and ${responsive.reducedMotion}`]: { animation: "none" },
+    [`${compact} and ${responsive.reducedMotion}`]: { animation: "none", transition: "none" },
   },
 });
 
@@ -246,7 +251,7 @@ export const close = style({
     "&:focus-visible": { boxShadow: `0 0 0 ${stroke[2]} ${tint(color.text, 40)}` },
   },
   "@media": {
-    [compact]: { width: size[9], height: size[9] },
+    [compact]: { display: "none" },
   },
 });
 globalStyle(`${close} > svg.lucide`, { width: icon.md, height: icon.md });

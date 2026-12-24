@@ -157,9 +157,9 @@ function Frame(props: { name: string; session: string | null; html: string }) {
       channel.port2.close();
     };
   });
-  createEffect(() => ({ file: visible() ? file() : null, session: props.session }), ({ file, session }) => {
+  createEffect(() => ({ name: props.name, file: visible() ? file() : null, session: props.session }), ({ name, file, session }) => {
     if (!file) return;
-    return subscribePlugin({ name: props.name, file, session }, {
+    return subscribePlugin({ name, file, session }, {
       deliver: value => channel.port1.postMessage({ kind: "snapshot", value }),
       status: e => setError(() => !e ? "" :
         e === "PLUGIN_MISSING" ? file + " 파일을 기다리고 있습니다." : problem(e)),

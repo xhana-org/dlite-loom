@@ -11,7 +11,9 @@ import { ProviderIcon } from "./ProviderIcon";
 import { ago } from "../ago";
 import { addProvider, askModel, effortsOf, forget, installAgent, installOf, lastOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
+import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
 import { register } from "../interactions/shortcuts";
+import { shouldReduceMotion } from "../state/settings";
 import { responsive } from "../tokens/responsive";
 import * as css from "./ModelPicker.css";
 
@@ -87,6 +89,7 @@ export function ModelPicker(props:{
   let dialog!:HTMLDialogElement;
   let track!:HTMLDivElement;
   let input!:HTMLInputElement;
+  let pullHandle: SheetPullHandle | undefined;
   /** Takes the arrow keys back, while open. */
   let release:(()=>void)|undefined;
   const [step,setStep]=createSignal<Step>("model");
@@ -312,8 +315,13 @@ export function ModelPicker(props:{
     // A fixed provider's row, where it is installed, is in settings only.
     go(props.provider&&tree()[0]?.installed===false?"settings":provider?"model":"provider");
     place();
+    pullHandle?.reset();
     dialog.showModal();
     release??=register({ArrowUp:()=>along(-1),ArrowDown:()=>along(1),ArrowLeft:()=>across(-1),ArrowRight:()=>across(1)});
+  }
+  function dismiss(){
+    if(pullHandle)pullHandle.dismiss();
+    else dialog.close();
   }
   // A fixed provider changed while open: on to its models.
   createEffect(()=>props.provider,key=>{
@@ -322,19 +330,26 @@ export function ModelPicker(props:{
   });
   onSettled(()=>{
     props.bind(show);
+    pullHandle = attachSheetPull(dialog, {
+      enabled: compact,
+      onDismiss: () => { dialog.close(); pullHandle?.reset(); },
+      reducedMotion: shouldReduceMotion,
+    });
     const resized=()=>{if(dialog.open)place()};
     const narrowed=()=>setCompact(()=>media.matches);
     window.addEventListener("resize",resized);
     media.addEventListener("change",narrowed);
-    return ()=>{window.removeEventListener("resize",resized);media.removeEventListener("change",narrowed);release?.()};
+    return ()=>{pullHandle?.stop();pullHandle=undefined;window.removeEventListener("resize",resized);media.removeEventListener("change",narrowed);release?.()};
   });
   return <dialog ref={dialog} class={css.sheet} data-panes={props.provider?"2":"3"} aria-label={props.title??(props.provider?"실행 중인 모델":"새 세션 모델")}
-    onClose={()=>{release?.();release=undefined}}
+    onCancel={e=>{if(compact()){e.preventDefault();dismiss()}}}
+    onClose={()=>{pullHandle?.reset();release?.();release=undefined}}
     onKeyDown={e=>{
       // A letter typed on a row goes to the input.
       if((e.target===dialog||e.target instanceof HTMLButtonElement)&&e.key.length===1&&e.key!==" "&&!e.ctrlKey&&!e.metaKey&&!e.altKey)input.focus();
     }}
-    onClick={e=>{if(e.target===dialog)dialog.close()}}>
+    onClick={e=>{if(e.target===dialog)dismiss()}}>
+    <div class={css.grabber} aria-hidden="true"/>
     <header class={css.bar}>
       <Show when={!settings()} fallback={<strong class={css.crumbs}>모델 설정</strong>}>
       <nav class={css.crumbs} aria-label="선택 경로">
@@ -366,7 +381,7 @@ export function ModelPicker(props:{
         </Show>
         <button class={css.icon} type="button" aria-label="모델 설정" data-tip="모델 설정" aria-pressed={settings()?"true":"false"}
           onClick={()=>go(settings()?provider()?"model":"provider":"settings")}><Settings aria-hidden="true"/></button>
-        <button class={css.icon} type="button" aria-label="닫기" onClick={()=>dialog.close()}><X aria-hidden="true"/></button>
+        <button class={`${css.icon} ${css.closeButton}`} type="button" aria-label="닫기" onClick={dismiss}><X aria-hidden="true"/></button>
       </div>
     </header>
     <div class={css.viewport}>

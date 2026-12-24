@@ -135,13 +135,13 @@ export function WheelPicker(props: {
   }
 
   return <>
-    <Show when={props.trigger} fallback={
+    <Show when={props.trigger} keyed fallback={
       <button type="button" class={css.trigger} disabled={props.disabled} aria-haspopup="dialog"
         aria-label={`${props.title} · ${props.display ?? ""}`} onClick={open}>
         {props.display}
       </button>
     }>
-      {render => render()(open)}
+      {render => render(open)}
     </Show>
     <Sheet ref={el => { sheet = el; }} title={props.title} icon={props.icon}
       confirm={{ label: "완료", disabled: props.disabled, run: apply }}>

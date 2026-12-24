@@ -5,17 +5,19 @@ import MessageCircleQuestionMark from "@lucide/solid/icons/message-circle-questi
 import PenLine from "@lucide/solid/icons/pen-line";
 import SendHorizontal from "@lucide/solid/icons/send-horizontal";
 import X from "@lucide/solid/icons/x";
-import { type JSX } from "@solidjs/web";
+import { dynamic, type JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { Ask } from "../state/useAgentChat";
 import { modelPick, type QuestionStep } from "../../../services/agents";
 import { can } from "../../../services/host";
 import { ModelPicker } from "../../../shared/components/ModelPicker";
 import { stepFocus } from "../../../shared/interactions/arrows";
+import { attachSheetPull, type SheetPullHandle } from "../../../shared/interactions/sheetPull";
 import { ensureRegistry, modelKey, pickedOf, readModelKeys, refreshOptions, registry } from "../../../shared/state/agentRegistry";
 import { roleLabel } from "../../../shared/state/agentLabels";
+import { shouldReduceMotion } from "../../../shared/state/settings";
+import { responsive } from "../../../shared/tokens/responsive";
 import { useAgent } from "../state/agentContext";
-import { composerInset } from "../state/stageInsets";
 import * as css from "./QuestionSheet.css";
 
 /** What an answer area gets: its step, the answer so far and how to change it, whether the user writes
@@ -47,32 +49,71 @@ const KINDS: { [K in QuestionStep["kind"]]: { asks: (s: Of<K>) => string; Answer
 };
 const kindOf = (s: QuestionStep) => KINDS[s.kind] as { asks: (s: QuestionStep) => string; Answer: (p: Answering) => JSX.Element };
 
+const [hiddenKey, setHiddenKey] = createSignal<string | null>(null);
+const askKey = (q: Extract<Ask, { question: unknown }> | undefined) =>
+  q && JSON.stringify([q.tab, q.question.id, q.question.steps.map(s =>
+    s.kind === "model" ? [s.kind, s.role, s.models] : s.kind)]);
+
 /** Questions the agent put to the user, centered over the chat view on desktop and as a swipeable
- * bottom sheet on mobile. Picking an option advances to the next step; cancelling dismisses
- * the questionnaire without messaging the agent. */
+ * bottom sheet on mobile. Picking an option advances to the next step; closing hides the sheet
+ * until reopened or cancelled. */
 export function QuestionSheet() {
   const chat = useAgent();
   const waiting = () => { const ask = chat.awaiting(); return ask && "question" in ask ? ask : undefined; };
-  const key = () => {
-    const q = waiting();
-    return q && JSON.stringify([q.tab, q.question.id]);
-  };
-  return <Show when={key()} keyed>{_ => <QuestionForm waiting={waiting}/>}</Show>;
+  const key = () => askKey(waiting());
+  return <Show when={key()} keyed>{k => <QuestionForm key={k} waiting={waiting}/>}</Show>;
 }
 
-function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }> | undefined }) {
+/** Reopen pill rendered at the bottom of the chat feed while the active questionnaire is minimized. */
+export function QuestionReopen() {
+  const chat = useAgent();
+  const [cancelling, setCancelling] = createSignal(false);
+  const waiting = () => { const ask = chat.awaiting(); return ask && "question" in ask ? ask : undefined; };
+  const key = () => askKey(waiting());
+  const visible = () => !!key() && hiddenKey() === key();
+  const count = () => waiting()?.question.steps.length ?? 0;
+
+  async function cancel() {
+    const q = waiting();
+    if (!q || cancelling()) return;
+    setCancelling(() => true);
+    const ok = await chat.answerQuestion(q, null);
+    setCancelling(() => false);
+    if (ok && hiddenKey() === key()) setHiddenKey(() => null);
+  }
+
+  return <Show when={visible()}>
+    <div class={css.reopenWrap}>
+      <div class={css.reopenPill}>
+        <button type="button" class={css.reopenTrigger} onClick={() => setHiddenKey(() => null)}>
+          <MessageCircleQuestionMark aria-hidden="true"/>
+          <span>선택 다시 열기</span>
+          <Show when={count() > 1}><span class={css.counter}>{count()}개</span></Show>
+        </button>
+        <Show when={can("manage")}>
+          <button type="button" class={css.reopenDismiss} aria-label="선택 취소" data-tip="선택 취소" disabled={cancelling()} onClick={() => void cancel()}>
+            <X aria-hidden="true"/>
+          </button>
+        </Show>
+      </div>
+    </div>
+  </Show>;
+}
+
+function QuestionForm(props: { key: string; waiting: () => Extract<Ask, { question: unknown }> | undefined }) {
   const chat = useAgent();
   let overlay!: HTMLDivElement;
   let sheet!: HTMLDivElement;
   let viewport!: HTMLDivElement;
   let track!: HTMLDivElement;
-  const [pill, setPill] = createSignal<HTMLDivElement>();
+  let pullHandle: SheetPullHandle | undefined;
   const slides: (HTMLDivElement | undefined)[] = [];
+  const compactMedia = window.matchMedia(responsive.compact);
 
-  const steps = props.waiting()?.question.steps ?? [];
-  const multi = steps.length > 1;
+  const steps = () => props.waiting()?.question.steps ?? [];
+  const multi = () => steps().length > 1;
   const [step, setStep] = createSignal(0);
-  const [hidden, setHidden] = createSignal(false);
+  const hidden = () => hiddenKey() === props.key;
   /** Steps the user has visited (so pre-filled model steps aren't marked completed before being seen). */
   const [visited, setVisited] = createSignal<ReadonlySet<number>>(new Set([0]));
   const [edits, setEdits] = createSignal<string[]>([]);
@@ -80,7 +121,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
   const [models, setModels] = createSignal<Readonly<Record<number, string>>>({});
   /** Choice steps start unselected (first option is badged as recommended); model steps start at model_pick. */
   const answers = createMemo(
-    () => steps.map((s, i) => edits()[i] ?? (s.kind === "model" ? models()[i] : "") ?? ""),
+    () => steps().map((s, i) => edits()[i] ?? (s.kind === "model" ? models()[i] : "") ?? ""),
     { name: "QuestionForm.answers" },
   );
   const [writing, setWriting] = createSignal<boolean[]>([]);
@@ -97,13 +138,22 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
   onCleanup(clearAdvance);
 
   onSettled(() => {
-    if (steps.some(s => s.kind === "model")) void ensureRegistry().catch(console.error);
-    steps.forEach((s, i) => {
+    if (steps().some(s => s.kind === "model")) void ensureRegistry().catch(console.error);
+    steps().forEach((s, i) => {
       if (s.kind === "model") void modelPick(s.models ?? []).then(k => { if (k) setModels(all => ({ ...all, [i]: k.key })); }, console.error);
     });
     viewport.addEventListener("click", onClickCapture, true);
-    focusStep(0);
+    pullHandle = attachSheetPull(sheet, {
+      enabled: () => compactMedia.matches,
+      onDismiss: () => {
+        setHiddenKey(() => props.key);
+        pullHandle?.reset();
+      },
+      reducedMotion: shouldReduceMotion,
+    });
     return () => {
+      pullHandle?.stop();
+      pullHandle = undefined;
       viewport.removeEventListener("click", onClickCapture, true);
     };
   });
@@ -112,11 +162,14 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
     track?.style.setProperty(css.stepIndex, String(current));
   });
 
-  createEffect(() => [pill(), composerInset()] as const, ([el, inset]) => {
-    if (el) el.style.setProperty(css.composerBottom, inset);
+  createEffect(() => hidden() ? null : step(), current => {
+    if (current !== null) {
+      pullHandle?.reset();
+      focusStep(current);
+    }
   });
 
-  const last = () => step() >= steps.length - 1;
+  const last = () => step() >= steps().length - 1;
   const answered = (i: number) => (answers()[i] ?? "").trim() !== "";
   const completed = (i: number) => answered(i) && (edits()[i] !== undefined || visited().has(i));
   const dotState = (i: number): "current" | "done" | "pending" =>
@@ -126,7 +179,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
     const list = answers();
     return list.findIndex(a => a.trim() === "");
   }, { name: "QuestionForm.firstUnanswered" });
-  const allAnswered = () => steps.length > 0 && firstUnanswered() === -1;
+  const allAnswered = () => steps().length > 0 && firstUnanswered() === -1;
   const canSubmit = () => allAnswered() && !sending() && can("manage");
   const showSubmit = () => can("manage") && (last() || allAnswered());
 
@@ -144,17 +197,16 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
 
   function go(to: number) {
     clearAdvance();
-    const clamped = Math.max(0, Math.min(steps.length - 1, to));
+    const clamped = Math.max(0, Math.min(steps().length - 1, to));
     setVisited(prev => prev.has(clamped) ? prev : new Set([...prev, clamped]));
     setStep(() => clamped);
-    focusStep(clamped);
   }
 
   function pickAt(at: number, value: string) {
     clearAdvance();
     setWriting(list => setAt(list, at, false));
     setEdits(list => setAt(list, at, value));
-    if (at < steps.length - 1) {
+    if (at < steps().length - 1) {
       advanceTimer = window.setTimeout(() => {
         advanceTimer = undefined;
         if (step() === at) go(at + 1);
@@ -171,7 +223,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
   }
 
   async function nextFrom(at: number) {
-    if (at < steps.length - 1) {
+    if (at < steps().length - 1) {
       go(at + 1);
       return;
     }
@@ -184,20 +236,8 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
 
   function hide() {
     clearAdvance();
-    setHidden(() => true);
-  }
-
-  function reopen() {
-    setHidden(() => false);
-    focusStep(step());
-  }
-
-  async function cancel() {
-    const q = props.waiting();
-    if (!q || sending()) return;
-    clearAdvance();
-    setSending(() => true);
-    if (!await chat.answerQuestion(q, null)) setSending(() => false);
+    if (pullHandle) pullHandle.dismiss();
+    else setHiddenKey(() => props.key);
   }
 
   /** Keyboard navigation: Escape hides; Up/Down moves between choices; Left/Right switches steps; Enter submits on the last step once answered. */
@@ -213,10 +253,10 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
       const box = slides[step()];
       stepFocus([...box?.querySelectorAll<HTMLElement>("[role=radio]") ?? []], e.key === "ArrowDown" ? 1 : -1);
       e.preventDefault();
-    } else if (multi && e.key === "ArrowLeft" && step() > 0) {
+    } else if (multi() && e.key === "ArrowLeft" && step() > 0) {
       e.preventDefault();
       go(step() - 1);
-    } else if (multi && e.key === "ArrowRight" && !last()) {
+    } else if (multi() && e.key === "ArrowRight" && !last()) {
       e.preventDefault();
       go(step() + 1);
     } else if (e.key === "Enter" && !e.isComposing && last() && canSubmit()) {
@@ -242,7 +282,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
   }
 
   function onTouchStart(e: TouchEvent) {
-    if (!multi || e.touches.length !== 1) return;
+    if (!multi() || e.touches.length !== 1) return;
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest("textarea, input, select")) return;
     const t = e.touches[0]!;
@@ -310,8 +350,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
     }
   }
 
-  return <>
-    <div ref={el => { overlay = el; }} class={css.overlay} data-hidden={hidden() ? "true" : undefined}
+  return <div ref={el => { overlay = el; }} class={css.overlay} data-hidden={hidden() ? "true" : undefined}
       onClick={e => { if (e.target === overlay) hide(); }}>
       <div ref={el => { sheet = el; }} class={css.sheet} role="dialog" aria-modal="true" aria-label="선택" tabindex={-1}
         onKeyDown={onKeyDown}>
@@ -320,7 +359,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
           <div class={css.heading}>
             <span class={css.headerIcon} aria-hidden="true"><MessageCircleQuestionMark/></span>
             <strong class={css.title}>선택</strong>
-            <Show when={multi}><span class={css.counter}>{step() + 1} / {steps.length}</span></Show>
+            <Show when={multi()}><span class={css.counter}>{step() + 1} / {steps().length}</span></Show>
             <Show when={props.waiting()?.by}>{by => <span class={css.by}>{by()}</span>}</Show>
           </div>
           <Show when={can("manage")}>
@@ -333,7 +372,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
       <div ref={el => { viewport = el; }} class={css.viewport}
         onTouchStart={onTouchStart} onTouchMove={onTouchMove}
         onTouchEnd={e => finishSwipe(true, e.timeStamp)} onTouchCancel={e => finishSwipe(false, e.timeStamp)}>
-        <Show when={multi}>
+        <Show when={multi()}>
           <button type="button" class={css.chevron} data-side="prev" aria-label="이전 질문" disabled={step() === 0 || sending()} onClick={() => go(step() - 1)}>
             <ChevronLeft aria-hidden="true"/>
           </button>
@@ -342,29 +381,25 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
           </button>
         </Show>
         <div ref={el => { track = el; }} class={css.track} data-dragging={dragging() ? "true" : undefined}>
-          <For each={steps}>{(s, i) => {
-            const kind = kindOf(s);
-            const asks = kind.asks(s);
-            const why = s.kind === "choice" ? s.why : undefined;
-            return <div ref={el => { slides[i()] = el; }} class={css.slide} role="radiogroup" aria-label={asks}
+          <For each={steps()}>{(s, i) => {
+            const Answer = dynamic(() => kindOf(s).Answer);
+            const asks = () => kindOf(s).asks(s);
+            const why = () => s.kind === "choice" ? s.why : undefined;
+            return <div ref={el => { slides[i()] = el; }} class={css.slide} role="radiogroup" aria-label={asks()}
               aria-hidden={step() === i() ? undefined : "true"}>
               <div class={css.questionBlock}>
-                <p class={css.question} data-inset={multi ? "true" : undefined}>{asks}</p>
-                <Show when={why}><p class={css.why}>{why}</p></Show>
+                <p class={css.question} data-inset={multi() ? "true" : undefined}>{asks()}</p>
+                <Show when={why()}><p class={css.why}>{why()}</p></Show>
               </div>
               <div class={css.options}>
-                {kind.Answer({
-                  step: s,
-                  get answer() { return answers()[i()] ?? ""; },
-                  set: value => setEdits(list => setAt(list, i(), value)),
-                  pick: value => pickAt(i(), value),
-                  get writing() { return writing()[i()] ?? false; },
-                  write: on => {
+                <Answer step={s} answer={answers()[i()] ?? ""} writing={writing()[i()] ?? false}
+                  set={value => setEdits(list => setAt(list, i(), value))}
+                  pick={value => pickAt(i(), value)}
+                  write={on => {
                     setWriting(list => setAt(list, i(), on));
                     if (on) queueMicrotask(() => slides[i()]?.querySelector("textarea")?.focus());
-                  },
-                  next: () => void nextFrom(i()),
-                })}
+                  }}
+                  next={() => void nextFrom(i())}/>
               </div>
             </div>;
           }}
@@ -372,11 +407,11 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
         </div>
       </div>
 
-      <Show when={multi || can("manage")}>
+      <Show when={multi() || can("manage")}>
         <div class={css.bottomBar}>
-          <Show when={multi}>
+          <Show when={multi()}>
             <div class={css.dots} role="tablist" aria-label="질문 진행 상태">
-              <For each={steps}>{(_, i) => {
+              <For each={steps()}>{(_, i) => {
                 const state = () => dotState(i());
                 const warn = () => dotWarn(i());
                 return <button type="button" class={css.dotButton}
@@ -406,22 +441,7 @@ function QuestionForm(props: { waiting: () => Extract<Ask, { question: unknown }
         </div>
       </Show>
       </div>
-    </div>
-    <Show when={hidden()}>
-      <div ref={el => { setPill(() => el); }} class={css.reopenPill}>
-        <button type="button" class={css.reopenTrigger} onClick={reopen}>
-          <MessageCircleQuestionMark aria-hidden="true"/>
-          <span>선택 다시 열기</span>
-          <Show when={multi}><span class={css.counter}>{step() + 1} / {steps.length}</span></Show>
-        </button>
-        <Show when={can("manage")}>
-          <button type="button" class={css.reopenDismiss} aria-label="선택 취소" data-tip="선택 취소" disabled={sending()} onClick={() => void cancel()}>
-            <X aria-hidden="true"/>
-          </button>
-        </Show>
-      </div>
-    </Show>
-  </>;
+    </div>;
 }
 
 /** The candidates as spacious cards, with an optional badge pill and accent highlight for role models. */

@@ -11,6 +11,8 @@
       document.open();
       // Register before close can fire load. The reply arrives after plugin load handlers run.
       window.addEventListener("load", () => {
+        // document.open() removes the root. Apply the gesture policy to the loaded view.
+        if (window.matchMedia("(pointer: coarse)").matches) document.documentElement.style.touchAction = "pan-y pinch-zoom";
         port.postMessage({ kind: "ready", data: document.querySelector('meta[name="loom-data"]')?.content || null });
       }, { once: true });
       // The app sees nothing that happens in here, so it is told when the user comes in and where a finger goes.
@@ -50,7 +52,5 @@
       send(event);
       if (!event.touches.length) sending = false;
     }, { passive: true });
-    // Up and down scrolls the view; sideways is left to the touches above.
-    if (window.matchMedia("(pointer: coarse)").matches) document.documentElement.style.touchAction = "pan-y pinch-zoom";
   }
 </script>

@@ -26,6 +26,7 @@ import {
 } from "./copySelection";
 import { ActivityGroup, Message, type AnsweredStamp, type CopyItemState, type TurnCopyActions } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
+import { QuestionReopen } from "./QuestionSheet";
 import { groupEntries, type DisplayItem, type ToolFoldPrefs } from "./toolFormat";
 import { SessionHeading } from "../SessionHeading";
 import * as css from "./ChatView.css";
@@ -591,6 +592,7 @@ export function ChatView() {
           </Show>
         </div>
       </Show>
+      <QuestionReopen />
     </div></div>
     <Show when={status() && !chat.preparing()}>
       <div ref={el => { setDock(() => el); }} class={css.statusDock}>

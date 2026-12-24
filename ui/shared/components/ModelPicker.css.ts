@@ -1,4 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { SHEET_PULL_VAR } from "../interactions/sheetPull";
 import { tint } from "../tokens/color";
 import { responsive } from "../tokens/responsive";
 import { vars } from "../tokens/theme.css";
@@ -52,10 +53,39 @@ export const sheet = style({
       maxWidth: "100%",
       height: "68dvh",
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
+      paddingTop: space[2],
       paddingBottom: `max(${space[3]}, env(safe-area-inset-bottom))`,
-      selectors: { "&[open]": { animation: `${rise} ${motion.duration.base} ${motion.ease.out}` } },
+      transform: `translateY(var(${SHEET_PULL_VAR}, 0px))`,
+      transition: `transform ${motion.duration.base} ${motion.ease.out}`,
+      selectors: {
+        "&[open]": {
+          gridTemplateRows: "auto auto minmax(0,1fr)",
+          animation: `${rise} ${motion.duration.base} ${motion.ease.out}`,
+        },
+        "&[data-pulling]": { transition: "none" },
+        "&[data-leaving]": { transform: "translateY(100%)" },
+      },
     },
+    [`${responsive.compact} and ${responsive.reducedMotion}`]: { transition: "none" },
     [responsive.reducedMotion]: { selectors: { "&[open]": { animation: "none" } } },
+  },
+});
+
+export const grabber = style({
+  display: "none",
+  justifySelf: "center",
+  width: size[10],
+  height: size[1],
+  borderRadius: radius.full,
+  background: tint(color.text, 22),
+  "@media": {
+    [responsive.compact]: { display: "block" },
+  },
+});
+
+export const closeButton = style({
+  "@media": {
+    [responsive.compact]: { display: "none" },
   },
 });
 const spin = keyframes({ from: { rotate: "0deg" }, to: { rotate: "360deg" } });
