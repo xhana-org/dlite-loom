@@ -27,7 +27,8 @@ export function CommandBar(props: { tab: string }) {
   let bar!: HTMLDivElement, field!: HTMLInputElement;
   const ime = createImeGuard();
   const [keys, setKeys] = createSignal(false);
-  /** The user asked for the commands: by typing, a press on the field or on the list's button, or an arrow. */
+  /** The user asked for the commands: by typing, a press on the field that holds something
+   * or on the list's button, or an arrow. */
   const [open, setOpen] = createSignal(false);
   /** What the list is for: what the user typed, or nothing when its button opened it. An arrow's
    * pick fills the field without changing it. */
@@ -81,7 +82,7 @@ export function CommandBar(props: { tab: string }) {
     }
     if (text !== field.value) field.value = text;
     setKeys(() => false);
-    setOpen(() => true);
+    setOpen(() => !!text);
     session.editLine(text);
   }
 
@@ -159,7 +160,7 @@ export function CommandBar(props: { tab: string }) {
         <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
           disabled={!usable()} maxlength={4096} spellcheck={false}
           autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"
-          onClick={() => { setKeys(() => false); setOpen(() => true); }}
+          onClick={() => { setKeys(() => false); setOpen(() => !!field.value); }}
           onKeyDown={keydown} onInput={input}
           onCompositionStart={() => ime.start()}
           onCompositionEnd={() => ime.end(input, key => {
