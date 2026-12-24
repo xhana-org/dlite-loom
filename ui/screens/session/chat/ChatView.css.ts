@@ -63,6 +63,7 @@ export const bottomDock = style({
   selectors: {
     [`${chatPage}[data-preparing] &, ${chatPage}[data-centered] &`]: {
       display: "contents",
+      pointerEvents: "auto",
     },
   },
 });

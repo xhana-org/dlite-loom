@@ -25,3 +25,6 @@ globalStyle("body", {
   fontFamily: vars.font.family.ui,
   fontSize: vars.font.size.sm,
 });
+
+// Top-layer dialogs and popovers must never inherit pointer-events: none from floating overlay ancestors.
+globalStyle("dialog, [popover]", { pointerEvents: "auto" });
