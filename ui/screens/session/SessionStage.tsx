@@ -5,7 +5,7 @@ import { openAgentLink } from "../../services/agents";
 import { openTarget } from "../../services/terminal";
 import { Firewall } from "../../shared/components/Firewall";
 import { dropArea, lifted, type DragItem, type Point } from "../../shared/interactions/drag";
-import { canPullFrom, followHorizontalDrag, followVerticalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
+import { canPullFrom, framePull, followHorizontalDrag, followVerticalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
 import { shouldReduceMotion } from "../../shared/state/settings";
 import { animation } from "../../shared/tokens/theme.css";
 import { PinHandle } from "./preview/PinHandle";
@@ -241,8 +241,11 @@ export function SessionStage(props: {
     keepSizes();
   }
 
+  const slide = framePull();
+  onSettled(() => () => slide.cancel());
   function boxes(name: Page) {
-    return [...root.querySelectorAll<HTMLElement>(`:scope > [data-page=${name}]:not([hidden], [data-covered])`)];
+    return [...root.children].filter((el): el is HTMLElement =>
+      el instanceof HTMLElement && el.dataset.page === name && !el.hidden && !el.hasAttribute("data-covered"));
   }
   function dragPins(e: TouchEvent, target: Element, surface: Element, opening: boolean) {
     const chat = target.closest("[data-chat-view]");
@@ -256,6 +259,10 @@ export function SessionStage(props: {
     let height = 0;
     let moving: HTMLElement[] = [];
     let progress = opening ? 0 : 1;
+    const paint = () => {
+      const chat = `${-height * progress}px`, pins = `${height * (1 - progress)}px`;
+      for (const el of moving) el.style.setProperty("--page-shift", el.dataset.page === "chat" ? chat : pins);
+    };
     return followVerticalDrag(e, opening ? -1 : 1, {
       move(offset) {
         if (!height) {
@@ -264,10 +271,10 @@ export function SessionStage(props: {
           for (const el of moving) el.dataset.sliding = "vertical";
         }
         progress = Math.min(1, Math.max(0, (opening ? 0 : 1) - offset / height));
-        const chat = `${-height * progress}px`, pins = `${height * (1 - progress)}px`;
-        for (const el of moving) el.style.setProperty("--page-shift", el.dataset.page === "chat" ? chat : pins);
+        slide.schedule(paint);
       },
       release(speed) {
+        slide.cancel();
         for (const el of moving) delete el.dataset.sliding;
         if (props.active && props.shown === tab && page() === (opening ? "chat" : "column")) {
           setTurned(() => settlesOpen(progress, -speed));
@@ -304,6 +311,9 @@ export function SessionStage(props: {
     if (from === "column") return;
     const under = columnUp();
     let moving: HTMLElement[] = [], width = 0, start = 0, progress = 0;
+    const paint = () => {
+      for (const el of moving) el.style.setProperty("--page-shift", `${-width * progress}px`);
+    };
     pageDrag = followHorizontalDrag(e, from === "chat" ? -1 : 1, {
       move(offset) {
         if (!width) {
@@ -314,11 +324,10 @@ export function SessionStage(props: {
           for (const el of moving) el.dataset.sliding = "horizontal";
         }
         progress = Math.min(1, Math.max(0, start - offset / width));
-        for (const el of moving) {
-          el.style.setProperty("--page-shift", `${-width * progress}px`);
-        }
+        slide.schedule(paint);
       },
       release(speed) {
+        slide.cancel();
         for (const el of moving) delete el.dataset.sliding;
         const open = settlesOpen(progress, -speed);
         if (open) previews()?.show();

@@ -1,6 +1,23 @@
 /** Offset in px and release speed in px/ms, positive to the right or down. */
 export type HorizontalPull = { move: (offset: number) => void; release: (speed: number) => void };
 
+/** The gesture owns its latest position. Only paint it once per frame, never after release. */
+export function framePull() {
+  let frame: number | undefined;
+  return {
+    schedule(paint: () => void) {
+      frame ??= requestAnimationFrame(() => {
+        frame = undefined;
+        paint();
+      });
+    },
+    cancel() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    },
+  };
+}
+
 /** Pass speed towards open as positive. A slow release settles at the nearer end. */
 export function settlesOpen(progress: number, speed: number) {
   return speed > 0.3 || (speed > -0.3 && progress > 0.5);

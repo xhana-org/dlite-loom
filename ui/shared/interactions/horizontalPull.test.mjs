@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canPullFrom, followHorizontalDrag, followVerticalDrag, settlesOpen } from "./horizontalPull.ts";
+import { canPullFrom, framePull, followHorizontalDrag, followVerticalDrag, settlesOpen } from "./horizontalPull.ts";
 
 test("vertical pulls hand off mid-scroll in both directions without carrying scroll distance or velocity", () => {
   for (const sign of [-1, 1]) {
@@ -121,4 +121,22 @@ test("release uses distance for slow pulls and direction for flicks", () => {
   assert.equal(settlesOpen(0.8, 0), true);
   assert.equal(settlesOpen(0.2, 0.5), true);
   assert.equal(settlesOpen(0.8, -0.5), false);
+});
+
+test("a slide paints the latest position once and cancels pending work on release", t => {
+  const frames = new Map();
+  globalThis.requestAnimationFrame = callback => { frames.set(0, callback); return 0; };
+  globalThis.cancelAnimationFrame = id => frames.delete(id);
+  t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; });
+  const slide = framePull(), painted = [];
+  let position = 0;
+  const paint = () => painted.push(position);
+  slide.schedule(paint);
+  position = 30;
+  slide.schedule(paint);
+  frames.get(0)();
+  assert.deepEqual(painted, [30]);
+  slide.schedule(paint);
+  slide.cancel();
+  assert.equal(frames.size, 0);
 });

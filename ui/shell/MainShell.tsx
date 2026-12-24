@@ -151,7 +151,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     }
     if (tab && dots[tab] === "done") dot(tab, undefined);
     setOpened(list => {
-      const kept = list.filter(id => !removed.includes(id));
+      const kept = removed.length ? list.filter(id => !removed.includes(id)) : list;
       return tab && !kept.includes(tab) ? [...kept, tab] : kept;
     });
   }
@@ -378,10 +378,10 @@ export function MainShell(props: { splash: JSX.Element }) {
         <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
           aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
       </Show>
-      <Show when={drawer.open() || drawer.pulling()}><div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} /></Show>
+      <div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} />
       <Show when={layout()}>{current =>
         <Firewall label="워크스페이스"><Sidebar layout={current()} change={change} openTab={openTab}
-          headerNav={mobile() ? <ScreenNav screen={screen()} variant="compact" select={value => setScreen(() => value)} /> : undefined}
+          headerNav={mobile() ? <ScreenNav screen={screen()} variant="compact" select={value => { dismiss(); setScreen(() => value); }} /> : undefined}
           footer={mobile() ? <>
             <Show when={currentStatus().principal.kind === "local"}>
               <button type="button" aria-label="원격 접근" data-tip="원격 접근" onClick={() => { dismiss(); openRemote(); }}><Smartphone /></button>
@@ -390,7 +390,7 @@ export function MainShell(props: { splash: JSX.Element }) {
           </> : undefined}
           activity={activity()} answeredAt={answeredAt()} /></Firewall>}
       </Show>
-      <div ref={drawer.pageRef} inert={drawer.behind()} class={css.scroll}>
+      <div inert={drawer.open()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
           <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} workspaces={layout()?.workspaces ?? null} active={screen() === "session"} compact={mobile()}
             bindBack={back => { sessionBack = back; }}

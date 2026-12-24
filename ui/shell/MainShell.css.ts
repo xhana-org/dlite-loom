@@ -17,8 +17,13 @@ export const shade = style({
   zIndex: zIndex.scrim,
   background: "rgb(0 0 0 / .45)",
   touchAction: "none",
+  opacity: 0,
+  pointerEvents: "none",
   transition: `opacity ${motion.duration.base} ${motion.ease.out}`,
-  selectors: { "[data-pull] > &": { opacity: pull, transition: "none", willChange: "opacity" } },
+  selectors: {
+    "[data-drawer=open] > &": { opacity: 1, pointerEvents: "auto" },
+    "[data-pull] > &": { opacity: pull, transition: "none", willChange: "opacity" },
+  },
   "@media": { [responsive.mediumUp]: { display: "none" } },
 });
 /** How far the pane pinned above the chat pushes the drawer button down, set from the stage (MainShell.tsx). */
