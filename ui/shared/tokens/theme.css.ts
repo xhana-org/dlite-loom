@@ -1,9 +1,12 @@
 import { startupBackground } from "./startup";
-import { assignVars, createTheme, globalStyle } from "@vanilla-extract/css";
+import { assignVars, createGlobalVar, createTheme, globalStyle } from "@vanilla-extract/css";
 import { vars } from "./contract.css";
 import { breakpoint } from "./responsive";
 
 export { vars };
+
+/** How far a finger has pulled a bottom sheet down; non-inherited so each touchmove restyles only the sheet. */
+export const sheetPull = createGlobalVar("sheet-pull", { syntax: "<length>", inherits: false, initialValue: "0px" });
 
 /** min px up to the medium breakpoint, rising linearly to max px at the wide breakpoint. */
 const fluid = (min: number, max: number) => {
@@ -101,10 +104,10 @@ export const themeClass = createTheme(vars, {
   glass: {
     blur: {
       veil: "blur(2px)",
-      sm: "blur(8px) saturate(1.25)",
-      md: "blur(10px) saturate(1.3)",
-      lg: "blur(12px) saturate(1.35)",
-      xl: "blur(16px) saturate(1.35)",
+      sm: "blur(6px)",
+      md: "blur(8px)",
+      lg: "blur(10px)",
+      xl: "blur(12px)",
     },
     scrim: `rgb(from ${startupBackground} r g b / 0.76)`,
   },

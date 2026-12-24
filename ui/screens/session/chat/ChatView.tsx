@@ -78,7 +78,6 @@ function problemText(problem: AgentProblem | null | undefined, agent: string): s
 
 export function ChatView() {
   const chat = useAgent();
-  let page!: HTMLDivElement;
   let feed!: HTMLDivElement;
   let bottomDock!: HTMLDivElement;
   /** Everything the feed scrolls: its size changing is what keeps a pinned feed at its end. */
@@ -301,7 +300,7 @@ export function ChatView() {
     });
     const syncDockHeight = () => {
       const h = chat.preparing() || chat.centered() ? 0 : bottomDock.offsetHeight;
-      page.style.setProperty(css.composerHeight, `${h}px`);
+      feed.style.setProperty(css.composerHeight, `${h}px`);
       if (pinned && !folds.size && !flipped) feed.scrollTop = feed.scrollHeight;
     };
     const dockObserver = new ResizeObserver(syncDockHeight);
@@ -516,7 +515,7 @@ export function ChatView() {
   const [dock, setDock] = createSignal<HTMLElement>();
   createEffect(() => [dock(), composerInset()] as const, ([line, height]) => { if (line) line.style.height = height; });
 
-  return <div ref={page} class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
+  return <div class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
       <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"}>
         <Show when={status()!.title}>{title =>

@@ -8,7 +8,7 @@ import { nav } from "./titleBar/TitleBar.css";
 const { color, font, radius, contrast, stroke, motion, icon, space, size, zIndex } = vars;
 
 export { layout };
-export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
+export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0, contain: "layout style" });
 /** Sidebar beside the screens. */
 export const panes = style({ display: "flex", flex: 1, minHeight: 0, position: "relative" });
 export const shade = style({
@@ -18,7 +18,7 @@ export const shade = style({
   background: "rgb(0 0 0 / .45)",
   touchAction: "none",
   transition: `opacity ${motion.duration.base} ${motion.ease.out}`,
-  selectors: { "[data-pull] > &": { opacity: pull, transition: "none" } },
+  selectors: { "[data-pull] > &": { opacity: pull, transition: "none", willChange: "opacity" } },
   "@media": { [responsive.mediumUp]: { display: "none" } },
 });
 /** How far the pane pinned above the chat pushes the drawer button down, set from the stage (MainShell.tsx). */

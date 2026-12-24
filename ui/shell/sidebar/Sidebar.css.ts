@@ -38,6 +38,7 @@ export const sidebar = style({
       left: 0,
       zIndex: zIndex.drawer,
       width: `min(86vw, ${container.sm})`,
+      contain: "layout style paint",
       touchAction: "pan-y pinch-zoom",
       visibility: "hidden",
       transform: "translateX(-100%)",
@@ -45,7 +46,7 @@ export const sidebar = style({
       transition: `transform ${motion.duration.base} ${motion.ease.out}, visibility ${motion.duration.base} ${motion.ease.out}`,
       selectors: {
         "[data-drawer=open] &": { visibility: "visible", transform: "translateX(0)", pointerEvents: "auto" },
-        "[data-pull] &": { visibility: "visible", transform: `translateX(calc((${pull} - 1) * 100%))`, transition: "none" },
+        "[data-pull] &": { visibility: "visible", transform: `translateX(calc((${pull} - 1) * 100%))`, transition: "none", willChange: "transform" },
       },
     },
     [responsive.medium]: {

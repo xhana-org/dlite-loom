@@ -1,4 +1,4 @@
-import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { createGlobalVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { SHEET_CENTER_X, SHEET_CENTER_Y } from "../../../shared/interactions/sheetPlace";
 import { tint } from "../../../shared/tokens/color";
 import { bottomSheetGrabber, bottomSheetPull, bottomSheetPullSelectors, dialogScrim } from "../../../shared/tokens/dialog";
@@ -14,6 +14,7 @@ const slideEase = `${motion.duration.base} ${motion.ease.out}`;
 /** CSS custom property names set imperatively on the track for slide position and live finger drag. */
 export const stepIndex = "--question-step";
 export const dragOffset = "--question-drag";
+const dragOffsetVar = createGlobalVar("question-drag", { syntax: "<length>", inherits: false, initialValue: "0px" });
 
 const rise = keyframes({ from: { transform: "translateY(100%)" } });
 const enter = keyframes({ from: { opacity: 0, transform: "translateY(8px) scale(0.985)" } });
@@ -254,7 +255,7 @@ export const viewport = style({
 export const track = style({
   display: "flex",
   height: "100%",
-  transform: `translateX(calc(var(${stepIndex}, 0) * -100% + var(${dragOffset}, 0px)))`,
+  transform: `translateX(calc(var(${stepIndex}, 0) * -100% + ${dragOffsetVar}))`,
   transition: `transform ${slideEase}`,
   willChange: "transform",
   selectors: {

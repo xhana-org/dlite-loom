@@ -67,6 +67,11 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   pointerEvents: "auto",
 });
 
+globalStyle(`[data-pull] ${footer} .${compose}:not([hidden]), [data-sliding] ${footer} .${compose}:not([hidden])`, {
+  WebkitBackdropFilter: "none",
+  backdropFilter: "none",
+});
+
 /** The buttons between + and send: the model, permission mode, options sheet, then stop. */
 export const tools = style({
   display: "flex",

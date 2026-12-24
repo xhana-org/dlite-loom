@@ -59,6 +59,7 @@ export const bottomDock = style({
   zIndex: zIndex.raised,
   display: "flex",
   flexDirection: "column",
+  contain: "layout style",
   background: "transparent",
   pointerEvents: "none",
   selectors: {
@@ -99,6 +100,12 @@ export const status = style({
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   pointerEvents: "none",
+  selectors: {
+    "[data-pull] &, [data-sliding] &": {
+      WebkitBackdropFilter: "none",
+      backdropFilter: "none",
+    },
+  },
 });
 
 globalStyle(`${status} > *`, { flexShrink: 0 });

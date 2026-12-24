@@ -1,6 +1,5 @@
-import { SHEET_PULL_VAR } from "../interactions/sheetPull";
 import { tint } from "./color";
-import { vars } from "./theme.css";
+import { sheetPull, vars } from "./theme.css";
 
 const { color, motion, radius, size, space } = vars;
 
@@ -11,14 +10,24 @@ export const dialogScrim = {
 
 /** Shared pull-down gesture transform & transition rules for mobile bottom sheets. */
 export const bottomSheetPull = () => ({
-  transform: `translateY(var(${SHEET_PULL_VAR}, 0px))`,
+  transform: `translateY(${sheetPull})`,
   transition: `transform ${motion.duration.base} ${motion.ease.out}`,
 });
 
 /** Shared pull-down selector overrides (`data-pulling` follows the finger; `data-leaving` slides out). */
 export const bottomSheetPullSelectors = {
-  "&[data-pulling]": { transition: "none" },
-  "&[data-leaving]": { transform: "translateY(100%)" },
+  "&[data-pulling]": {
+    transition: "none",
+    willChange: "transform",
+    WebkitBackdropFilter: "none",
+    backdropFilter: "none",
+  },
+  "&[data-leaving]": {
+    transform: "translateY(100%)",
+    willChange: "transform",
+    WebkitBackdropFilter: "none",
+    backdropFilter: "none",
+  },
 } as const;
 
 /** Shared top drag-handle pill shown on mobile bottom sheets. */
