@@ -38,5 +38,5 @@ export function rememberCommand(command: string) {
   if (command.trim() && !command.startsWith(" ")) change(list => [...list.filter(c => c !== command.trim()), command.trim()]);
 }
 export const rewriteCommand = (from: string, to: string) =>
-  change(list => list.filter(c => c === from || c !== to).map(c => c === from ? to : c));
+  change(list => list.includes(from) ? list.filter(c => c !== to).map(c => c === from ? to : c) : list);
 export const forgetCommand = (command: string) => change(list => list.filter(c => c !== command));

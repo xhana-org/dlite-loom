@@ -18,13 +18,7 @@ function spliced(line: CommandLine, at: number, erase: number, text: string): Co
   return { text: all.join(""), cursor: start + put.length };
 }
 
-const isEnter = (input: Input) => "Submit" in input || "Key" in input && input.Key.key === "Enter";
-
-/** The command `input` runs on this line; null when it does not enter one. */
-export function entered(line: CommandLine, input: Input): string | null {
-  if (!isEnter(input)) return null;
-  return "Submit" in input ? spliced(line, line.cursor, 0, input.Submit).text : line.text;
-}
+export const isEnter = (input: Input) => "Submit" in input || "Key" in input && input.Key.key === "Enter";
 
 /** The line after `input`; null when only the shell knows (its completion, its own history). */
 export function afterInput(line: CommandLine, input: Input): CommandLine | null {

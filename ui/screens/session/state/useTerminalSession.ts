@@ -15,7 +15,7 @@ import { registerPullRefresh } from "../../../shared/interactions/pullRefresh";
 import { setting } from "../../../shared/state/settings";
 import { sessionNotices } from "../notices";
 import { rememberCommand } from "./commandHistory";
-import { afterInput, EMPTY_LINE, entered, lineEdit, type CommandLine } from "./commandLine";
+import { afterInput, EMPTY_LINE, isEnter, lineEdit, type CommandLine } from "./commandLine";
 import { inputQueue } from "./inputQueue";
 import type { SessionPreviews } from "./views";
 
@@ -127,22 +127,23 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     setAtPrompt(() => on);
   }
 
-  function follow(input: Input, sent: Promise<boolean>, remember: boolean) {
+  function follow(input: Input, sent: Promise<boolean>) {
     if ("Resize" in input || "Wheel" in input || "Click" in input) return;
-    const command = entered(line, input);
-    // Only what is entered at the shell's own prompt is a command: a program may be asking for a password.
-    if (command !== null) {
-      if (remember && prompting && known) void sent.then(ok => { if (ok) rememberCommand(command); });
+    const enter = isEnter(input), command = line.text;
+    if (enter) {
+      // Only what the user enters at the shell's own prompt: a program may be asking for a password, and a
+      // Submit is the app's own typing.
+      if ("Key" in input && prompting && known) void sent.then(ok => { if (ok) rememberCommand(command); });
       showPrompt(false);
       enteredAt = Infinity;
     }
     const next = afterInput(line, input);
-    known = command !== null || known && next !== null;
+    known = enter || known && next !== null;
     if (next) showLine(next);
     last = sent;
     sentAt = Infinity;
     void sent.then(() => {
-      if (command !== null) enteredAt = performance.now();
+      if (enter) enteredAt = performance.now();
       if (last === sent) sentAt = performance.now();
       wake(true);
     });
@@ -159,13 +160,12 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     showLine(frame.command_line);
   }
 
-  function put(input: Input, remember: boolean) {
+  function write(input: Input) {
     if (!live()) return Promise.resolve(false);
     const sent = queueInput(input);
-    follow(input, sent, remember);
+    follow(input, sent);
     return sent;
   }
-  const write = (input: Input) => put(input, true);
 
   /** Makes the command line read `text`. */
   function editLine(text: string) {
@@ -236,7 +236,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
       options.onCommandDone?.(!!frame?.shell_prompt && !frame.command_failed);
     } else if (!command && text && frame?.shell_prompt) {
       command = "typed";
-      void put({ Submit: text }, false).then(ok => { command = ok ? "running" : undefined; });
+      void write({ Submit: text }).then(ok => { command = ok ? "running" : undefined; });
     }
   }
 

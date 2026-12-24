@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { afterInput, entered, lineEdit, oneLine, suggest } from "./commandLine.ts";
+import { afterInput, lineEdit, oneLine, suggest } from "./commandLine.ts";
 
 const at = (text, cursor = [...text].length) => ({ text, cursor });
 const key = (key, mods = {}) => ({ Key: { key, ctrl: false, alt: false, shift: false, ...mods } });
@@ -23,9 +23,7 @@ test("keys move the line as the shell does, and what only the shell knows is lef
   assert.deepEqual(afterInput(at("abc"), key("c", { ctrl: true })), at(""));
   for (const input of [key("Tab"), key("ArrowUp"), key("r", { ctrl: true }), { Paste: "a\nb" }]) assert.equal(afterInput(at("a"), input), null);
   assert.deepEqual(afterInput(at("a"), { Resize: { cols: 1, rows: 1 } }), at("a"));
-  assert.equal(entered(at("ls", 0), key("Enter")), "ls");
-  assert.equal(entered(at("ls"), key("a")), null);
-  assert.equal(entered(at(""), { Submit: "ls" }), "ls");
+  assert.deepEqual(afterInput(at("ls"), key("Enter")), at(""));
   assert.equal(oneLine("a\r\n\tb"), "a b");
 });
 
