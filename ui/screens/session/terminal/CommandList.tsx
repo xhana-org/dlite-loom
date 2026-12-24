@@ -1,7 +1,7 @@
 import Pencil from "@lucide/solid/icons/pencil";
 import Trash from "@lucide/solid/icons/trash";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
-import { followHorizontalDrag, settlesOpen } from "../../../shared/interactions/horizontalPull";
+import { followRowSwipe } from "../../../shared/interactions/horizontalPull";
 import { forgetCommand, rewriteCommand } from "../state/commandHistory";
 import { oneLine } from "../state/commandLine";
 import * as css from "./CommandList.css";
@@ -19,7 +19,7 @@ export function CommandList(props: {
   let list!: HTMLUListElement;
   const [revealed, setRevealed] = createSignal<string | null>(null);
   const [editing, setEditing] = createSignal<string | null>(null);
-  let swipe: ReturnType<typeof followHorizontalDrag> | undefined;
+  let swipe: ReturnType<typeof followRowSwipe> | undefined;
   /** The touch moved a row, so its click is none. */
   let swiped = false;
 
@@ -32,26 +32,12 @@ export function CommandList(props: {
     swiped = false;
     if (e.touches.length !== 1 || actions.contains(e.target as Node)) return;
     const open = revealed() === command;
-    let width = 0, origin = 0, distance = 0;
-    swipe = followHorizontalDrag(e, open ? 1 : -1, {
-      move(offset) {
-        if (!width) {
-          const bounds = actions.getBoundingClientRect();
-          width = bounds.width;
-          if (!width) return;
-          origin = track.getBoundingClientRect().right - bounds.left;
-          track.style.setProperty("--actions-width", `${width}px`);
-          if (!open) setRevealed(() => null);
-          swiped = true;
-          track.dataset.swiping = "";
-        }
-        distance = Math.max(0, Math.min(width, origin - offset));
-        track.style.setProperty("--row-offset", `${distance}px`);
+    swipe = followRowSwipe(e, open, track, actions, {
+      begin() {
+        if (!open) setRevealed(() => null);
+        swiped = true;
       },
-      release(speed) {
-        delete track.dataset.swiping;
-        setRevealed(() => width && settlesOpen(distance / width, -speed) ? command : null);
-      },
+      settle: shown => setRevealed(() => shown ? command : null),
     });
   }
   function endSwipe(e: TouchEvent) {

@@ -3591,10 +3591,6 @@ dependencies = [
 [[package]]
 name = "loom_command_history"
 version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "loom_contract"

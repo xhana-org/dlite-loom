@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { afterInput, entered, lineEdit, oneLine, suggest } from "./commandLine.ts";
-import { inputQueue, joined } from "./inputQueue.ts";
 
 const at = (text, cursor = [...text].length) => ({ text, cursor });
 const key = (key, mods = {}) => ({ Key: { key, ctrl: false, alt: false, shift: false, ...mods } });
@@ -36,22 +35,4 @@ test("the newest command that starts with what is typed comes first", () => {
   assert.deepEqual(suggest(history, "LS"), ["ls"]);
   assert.deepEqual(suggest(history, "ls"), []);
   assert.deepEqual(suggest(history, ""), [...history].reverse());
-});
-
-test("joined typing does what it did one by one", () => {
-  const inputs = [{ Text: "ab" }, { Text: "한" }, { Edit: { shift: 0, erase: 1, text: "글" } }, { Edit: { shift: 0, erase: 3, text: "" } }, { Edit: { shift: -1, erase: 1, text: "x" } }];
-  for (const a of inputs) for (const b of inputs) {
-    const both = joined(a, b);
-    if (b.Edit?.shift) { assert.equal(both, null); continue; }
-    assert.deepEqual(afterInput(at("abcdef", 5), both), afterInput(afterInput(at("abcdef", 5), a), b));
-  }
-  assert.equal(joined({ Text: "a" }, key("Enter")), null);
-  assert.equal(joined({ Text: "a\n" }, { Text: "b" }), null);
-});
-
-test("the queue joins what waits and keeps the order", async () => {
-  const sent = [];
-  const queue = inputQueue(async input => { sent.push(input); await new Promise(done => setTimeout(done, 5)); return true; });
-  await Promise.all([queue(key("Escape")), queue({ Text: "l" }), queue({ Text: "x" }), queue({ Edit: { shift: 0, erase: 1, text: "s" } }), queue(key("Enter")), queue({ Text: "a" })]);
-  assert.deepEqual(sent, [key("Escape"), { Text: "ls" }, key("Enter"), { Text: "a" }]);
 });

@@ -269,7 +269,7 @@ pub fn access(name: &str) -> Option<Access> {
         // A paired device about itself: what the desktop knows of it, and unpairing itself.
         "remote_device" | "remote_leave" => Access::Device(View),
         "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
-        | "command_history" | "command_history_add" | "command_history_edit" | "command_history_remove"
+        | "command_history" | "save_command_history"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data"
         | "plugin_open" | "plugin_run" | "plugin_stop" | "plugin_close" | "plugin_review"

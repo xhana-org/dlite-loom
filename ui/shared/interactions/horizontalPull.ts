@@ -31,6 +31,35 @@ export function followHorizontalDrag(start: TouchEvent, direction: 1 | -1, pull:
   return followDrag(start, direction, pull);
 }
 
+/**
+ * Follows a finger that slides a row's buttons in from the right (or, `open`, back out). The row's
+ * `track` carries it in CSS: `--actions-width`, `--row-offset` and `data-swiping`.
+ */
+export function followRowSwipe(start: TouchEvent, open: boolean, track: HTMLElement, actions: HTMLElement,
+    on: { begin: () => void; settle: (open: boolean) => void }) {
+  let width = 0, origin = 0, distance = 0;
+  return followHorizontalDrag(start, open ? 1 : -1, {
+    move(offset) {
+      if (!width) {
+        const bounds = actions.getBoundingClientRect();
+        width = bounds.width;
+        if (!width) return;
+        // Catch the current position even during a settling transition.
+        origin = track.getBoundingClientRect().right - bounds.left;
+        track.style.setProperty("--actions-width", `${width}px`);
+        on.begin();
+        track.dataset.swiping = "";
+      }
+      distance = Math.max(0, Math.min(width, origin - offset));
+      track.style.setProperty("--row-offset", `${distance}px`);
+    },
+    release(speed) {
+      delete track.dataset.swiping;
+      on.settle(!!width && settlesOpen(distance / width, -speed));
+    },
+  });
+}
+
 /** Count only motion after the scroll surface reaches its edge. */
 export function followVerticalDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
     atEdge: (event: TouchEvent) => boolean) {

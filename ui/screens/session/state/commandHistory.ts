@@ -1,18 +1,16 @@
 import { createSignal } from "solid-js";
-import { addCommand, editCommand, loadCommands, removeCommand, watchCommands } from "../../../services/commandHistory";
+import { loadCommands, saveCommands, watchCommands } from "../../../services/commandHistory";
 import { can } from "../../../services/host";
 
 const [commands, setCommands] = createSignal<readonly string[]>([]);
 let started = false;
-let reads = 0;
 
 async function reload() {
   // A device that may not type is not told what was typed.
   if (!can("manage")) return;
-  const read = ++reads;
   try {
-    const next = await loadCommands();
-    if (read === reads) setCommands(() => next);
+    const [, saved] = await loadCommands();
+    setCommands(() => saved);
   } catch {}
 }
 
@@ -25,15 +23,20 @@ export function commandHistory() {
   return commands();
 }
 
-export const rememberCommand = (command: string) => void addCommand(command).catch(() => {});
-
-/** Shows the change at once; one that was refused reads the list again. */
-export function rewriteCommand(from: string, to: string) {
-  setCommands(list => list.filter(c => c === from || c !== to).map(c => c === from ? to : c));
-  void editCommand(from, to).catch(reload);
+/** One change at a time, each made to the list as it is saved now: another device may have added to it. */
+let saving = Promise.resolve();
+function change(edit: (list: string[]) => string[]) {
+  setCommands(list => edit([...list]));
+  saving = saving.then(async () => {
+    const [revision, saved] = await loadCommands();
+    await saveCommands(edit(saved), revision);
+  }).catch(reload);
 }
 
-export function forgetCommand(command: string) {
-  setCommands(list => list.filter(c => c !== command));
-  void removeCommand(command).catch(reload);
+/** Keeps an entered command as the newest; one typed after a space stays out, as in a shell. */
+export function rememberCommand(command: string) {
+  if (command.trim() && !command.startsWith(" ")) change(list => [...list.filter(c => c !== command.trim()), command.trim()]);
 }
+export const rewriteCommand = (from: string, to: string) =>
+  change(list => list.filter(c => c === from || c !== to).map(c => c === from ? to : c));
+export const forgetCommand = (command: string) => change(list => list.filter(c => c !== command));

@@ -1,7 +1,7 @@
 import { useAgentTabs } from "../../shared/state/agentTabs";
 import { registry } from "../../shared/state/agentRegistry";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
-import { followHorizontalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
+import { followRowSwipe } from "../../shared/interactions/horizontalPull";
 import { can } from "../../services/host";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -117,7 +117,7 @@ export function Sidebar(props:{
     if(revealIndex === 0)queueMicrotask(() => { revealIndex = 0; });
     el.style.setProperty("--sidebar-row-order", String(revealIndex++));
   }
-  let swipes: ReturnType<typeof followHorizontalDrag>[] = [];
+  let swipes: ReturnType<typeof followRowSwipe>[] = [];
   let handled = false;
   type RowKind = "workspace" | "tab";
   function rowMenu(x:number, y:number, kind:RowKind, id:string) {
@@ -152,28 +152,13 @@ export function Sidebar(props:{
       if (preview.restoring) return;
     }
     if (!can("manage")) return;
-    let width = 0, origin = 0, distance = 0;
-    swipes.push(followHorizontalDrag(e, open ? 1 : -1, {
-      move(offset) {
-        if (!width) {
-          const bounds = actions.getBoundingClientRect();
-          width = bounds.width;
-          if (!width) return;
-          // Catch the current position even during a settling transition.
-          origin = track.getBoundingClientRect().right - bounds.left;
-          track.style.setProperty("--actions-width", `${width}px`);
-          if (!open) setRevealed(() => null);
-          roles.dismiss();
-          handled = true;
-          track.dataset.swiping = "";
-        }
-        distance = Math.max(0, Math.min(width, origin - offset));
-        track.style.setProperty("--row-offset", `${distance}px`);
+    swipes.push(followRowSwipe(e, open, track, actions, {
+      begin() {
+        if (!open) setRevealed(() => null);
+        roles.dismiss();
+        handled = true;
       },
-      release(speed) {
-        delete track.dataset.swiping;
-        setRevealed(() => width && settlesOpen(distance / width, -speed) ? tab : null);
-      },
+      settle: shown => setRevealed(() => shown ? tab : null),
     }));
   }
   function endSwipe(e: TouchEvent) {

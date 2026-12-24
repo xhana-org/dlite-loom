@@ -68,9 +68,8 @@
 | `terminal_input` | Manage | `{tab, input}` → — | `Text`·`Paste`·`Submit`·`Edit`(셸 커서 이동·지우기·넣기를 한 번에)·`Key`·`Click`·`Wheel`·`Resize`. 다른 기기가 5초 내 입력 중이면 `held` |
 | `terminal_link` | Manage | `{tab, target}` → 미리보기 \| null | 현재 화면에 링크로 보이는 대상만 열기 |
 | `terminal_close` | Manage | `{tab}` → — | 셸 종료 |
-| `command_history` | Manage | — → `[명령어]` | 터미널 프롬프트에서 실행한 명령어, 오래된 순 |
-| `command_history_add` | Manage | `{command}` → — | 가장 최근으로 추가. 빈 줄·여러 줄·공백으로 시작한 명령어는 남기지 않음 |
-| `command_history_edit` · `command_history_remove` | Manage | `{from, to}` · `{command}` → — | 제자리에서 고치기(없으면 `GONE`, 빈 값이면 `COMMAND`) · 삭제 |
+| `command_history` | Manage | — → `[revision, [명령어]]` | 터미널 프롬프트에서 실행한 명령어, 오래된 순 |
+| `save_command_history` | Manage | `{commands, revision}` → revision | 리비전이 다르면 거절. 정규화 후 저장, 성공 시 `command-history-changed` |
 
 * **프레임:** `first`(세션 줄 번호), `shell_prompt`(OSC 133 프롬프트 표시 중), `command_failed`(마지막 명령이 실패로 끝났다고 셸이 알림, OSC 133;D), `mouse_start`, `rows[{runs[{text,width,fg,bg,style,link}], wrap}]`, `cursor`, `ended`.
 
@@ -146,7 +145,7 @@
 | --- | --- | --- | --- |
 | `agent-changed` | `{tab, activity}` | View | 에이전트 세션 스냅샷 게시(최대 33 ms에 1회). 리더는 `agent_chat`으로 읽음. `activity` `{busy, waiting, answered_ms}`는 사이드바 점·응답 시각용으로, 열지 않은 탭도 받는다(`waiting`은 그룹 워커의 대기 포함). 처음 보는 탭은 `agent_activities`로 읽음 |
 | `terminal-wake` | 탭 | View | 휴면 중인 터미널 탭에 새 출력 |
-| `command-history-changed` | 리비전 | Manage | 명령어 히스토리가 바뀜 |
+| `command-history-changed` | 리비전 | View | 명령어 히스토리가 바뀜 |
 | `workspaces-changed` · `layouts-changed` · `presets-changed` | 리비전 | View | 저장된 배치·레이아웃·프리셋 변경 |
 | `settings-changed` | 설정 뷰 | View | 설정 변경 |
 | `push-resets-changed` | 리셋 알림 시각 목록 | View | 받기로 한 리셋 알림이 추가·삭제되거나 보내짐 |

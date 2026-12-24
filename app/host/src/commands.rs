@@ -17,21 +17,6 @@ fn changed(core: &Core, event: &'static str, revision: Result<u64, &'static str>
     ok(revision)
 }
 
-/// Changes the command history; `change` says whether there is something to keep.
-fn change_history(core: &Core, change: impl FnOnce(&mut loom_command_history::History) -> Result<bool, &'static str>) -> Answer {
-    // What the list holds is for devices that may type, so its event goes no further than they do.
-    let mut kept = false;
-    let revision = core.command_history.change(|| core.data().access(Record::CommandHistory, |path| {
-        let mut history = local_files::read_app_json(path)?;
-        kept = change(&mut history)?;
-        if kept { local_files::write_app_json(path, &history) } else { Ok(()) }
-    })).map_err(|e| json!(e))?;
-    if kept {
-        core.publish("command-history-changed", Access::Device(Scope::Manage), json!(revision));
-    }
-    ok(())
-}
-
 fn args<T: DeserializeOwned>(value: Value) -> Result<T, Value> {
     serde_json::from_value(value).map_err(|_| json!("ARGS"))
 }
@@ -179,14 +164,9 @@ struct SaveBookmarks {
 }
 
 #[derive(Deserialize)]
-struct Command {
-    command: String,
-}
-
-#[derive(Deserialize)]
-struct EditCommand {
-    from: String,
-    to: String,
+struct SaveCommandHistory {
+    revision: u64,
+    commands: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -1021,19 +1001,14 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
         }
 
         "command_history" => done(core.command_history.read(|| {
-            core.data().access(Record::CommandHistory, local_files::read_app_json::<loom_command_history::History>)
-        }).map(|(_, history)| history)),
-        "command_history_add" => {
-            let command = args::<Command>(a)?.command;
-            change_history(core, |history| Ok(history.add(&command)))
-        }
-        "command_history_edit" => {
-            let a: EditCommand = args(a)?;
-            change_history(core, |history| history.edit(&a.from, &a.to).map(|()| true))
-        }
-        "command_history_remove" => {
-            let command = args::<Command>(a)?.command;
-            change_history(core, |history| { history.remove(&command); Ok(true) })
+            core.data().access(Record::CommandHistory, local_files::read_app_json).map(loom_command_history::normalized)
+        })),
+        "save_command_history" => {
+            let a: SaveCommandHistory = args(a)?;
+            let commands = loom_command_history::normalized(a.commands);
+            changed(core, "command-history-changed", core.command_history.commit(a.revision, || {
+                core.data().access(Record::CommandHistory, |path| local_files::write_app_json(path, &commands))
+            }))
         }
 
         "quota_snapshot" => ok(core.quota.snapshot(core.agents.metered())),
@@ -1328,7 +1303,7 @@ mod tests {
         for name in ["plugin_list", "plugin_view", "plugin_follow", "plugin_unfollow", "plugin_data", "plugin_open", "plugin_run", "plugin_stop", "plugin_close", "plugin_review"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
-        for name in ["command_history", "command_history_add", "command_history_edit", "command_history_remove", "host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset", "finish_preset", "create_preset", "apply_preset", "save_pins"] {
+        for name in ["command_history", "save_command_history", "host_folders", "fs_rename", "fs_delete", "fs_paste", "file_preview", "save_workspace_layout", "save_bookmarks", "save_layout", "save_preset", "finish_preset", "create_preset", "apply_preset", "save_pins"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)));
         }
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));

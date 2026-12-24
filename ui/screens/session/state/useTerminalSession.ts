@@ -113,10 +113,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   let prompting = false;
   /** False while the shell changed the line by itself (completion, its history) and has not drawn it yet. */
   let known = true;
-  /** Inputs on their way, and when the last one arrived; the same for the last Enter. */
-  let sending = 0, sentAt = 0, entering = 0, enteredAt = 0;
-  /** The screen of the last input is not read yet. */
-  let unsettled = false;
+  /** When the last input, and the last Enter, reached the shell: Infinity on the way, 0 once its screen was read. */
+  let sentAt = 0, enteredAt = 0;
+  let last: Promise<boolean> | undefined;
 
   function showLine(next: CommandLine) {
     if (next.text === line.text && next.cursor === line.cursor) return;
@@ -135,20 +134,16 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     if (command !== null) {
       if (remember && prompting && known) void sent.then(ok => { if (ok) rememberCommand(command); });
       showPrompt(false);
-      entering++;
+      enteredAt = Infinity;
     }
     const next = afterInput(line, input);
     known = command !== null || known && next !== null;
     if (next) showLine(next);
-    sending++;
-    unsettled = true;
+    last = sent;
+    sentAt = Infinity;
     void sent.then(() => {
-      sending--;
-      sentAt = performance.now();
-      if (command !== null) {
-        entering--;
-        enteredAt = sentAt;
-      }
+      if (command !== null) enteredAt = performance.now();
+      if (last === sent) sentAt = performance.now();
       wake(true);
     });
   }
@@ -156,12 +151,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   /** Takes the prompt and its line from the screen a read begun at `asked` found. */
   function readLine(frame: Frame | undefined, asked: number) {
     if (!frame) return;
-    if (!entering && asked >= enteredAt) {
-      const on = frame.shell_prompt && !frame.ended;
-      if (on !== prompting) showPrompt(on);
-    }
-    if (sending || asked < sentAt + ECHO_MS) return;
-    unsettled = false;
+    if (asked >= enteredAt) showPrompt(frame.shell_prompt && !frame.ended);
+    if (asked < sentAt + ECHO_MS) return;
+    sentAt = 0;
     if (!frame.command_line) return;
     known = true;
     showLine(frame.command_line);
@@ -278,7 +270,7 @@ export function useTerminalSession(options: TerminalSessionOptions) {
         }
         // Caught up (a shown tab whose read brought nothing new, a hidden tab after any read) with no command
         // to type or just typed: rest until the shell prints again; `terminal-wake`, input and showing the tab read on.
-        if (listening && !unsettled && (!shown || !update) && (ran || !options.command?.())) {
+        if (listening && !sentAt && (!shown || !update) && (ran || !options.command?.())) {
           woken = false;
           if (await rest(options.tab(), revision).catch(() => false)) {
             if (disposed) return;
