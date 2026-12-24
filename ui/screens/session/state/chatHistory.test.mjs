@@ -208,6 +208,23 @@ test("trimming preserves the cursor and allows fetching the same prefix again", 
   assert.equal(trimHistory(idle, 8), idle);
 });
 
+test("resizing reuses sufficient rows and the next refill drops excess rows", () => {
+  const offsets = Array.from({ length: 501 }, (_, i) => i * 100);
+  for (const top of [10000, null]) {
+    const initial = turnRange(offsets, top, 800);
+    for (const height of [600, 400, 600, 800]) {
+      assert.equal(turnRange(offsets, top, height, initial), initial);
+    }
+    const expanded = turnRange(offsets, top, 1800, initial);
+    assert.deepEqual(expanded, turnRange(offsets, top, 1800));
+    assert.ok(expanded.start < initial.start);
+  }
+  const initial = turnRange(offsets, 10000, 800);
+  const moved = turnRange(offsets, 13000, 400, initial);
+  assert.deepEqual(moved, turnRange(offsets, 13000, 400));
+  assert.ok(moved.end - moved.start < initial.end - initial.start);
+});
+
 test("a pinned window follows the tail through remeasurement, trimming and an empty history", () => {
   const turns = [{}, {}, {}], heights = new WeakMap();
   assert.deepEqual(turnRange([0], null, 400), { start:0, end:0, before:0, after:0 });

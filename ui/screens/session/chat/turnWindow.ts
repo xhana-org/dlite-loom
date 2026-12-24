@@ -88,7 +88,6 @@ export function createTurnWindow(
 
   // Defer any DOM changes that resize observed ancestors to the next rendering step.
   let frame: number | undefined, dockHeight: number | undefined;
-  let heightChanged = false;
   function schedule() {
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
@@ -96,8 +95,7 @@ export function createTurnWindow(
         clearance.style.height = dockHeight + "px";
         dockHeight = undefined;
       }
-      update(heightChanged);
-      heightChanged = false;
+      update();
     });
   }
 
@@ -128,8 +126,7 @@ export function createTurnWindow(
       feed.scrollTop = top;
     }
     restore = false;
-    heightChanged ||= height !== previous;
-    if (changed || heightChanged) schedule();
+    if (changed || height !== previous) schedule();
     prefetch(feed.scrollHeight);
   });
 
