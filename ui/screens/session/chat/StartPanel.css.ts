@@ -31,9 +31,6 @@ export const controls = style({
   minWidth: 0,
 });
 export const muted = style({ color: color.textMuted, fontSize: font.size.xs });
-export const provider = style({
-  "@media": { [responsive.compact]: { display: "none" } },
-});
 export const modelBar = style({
   flex: "1 1 0",
   minWidth: 0,

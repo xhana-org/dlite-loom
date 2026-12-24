@@ -50,7 +50,6 @@ export const question = style({
 export const compose = style({});
 /** The attach button, at the composer's left edge. */
 export const attach = style({});
-const sendSize = size[12];
 /** The composer is one card: previews (when any) and the text above, a row of buttons below. */
 const inner = size[10];
 
@@ -58,20 +57,21 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   display: "grid",
   gridTemplateColumns: "auto minmax(0, 1fr) auto",
   alignItems: "center",
-  gap: `${space[1]} ${space[1]}`,
+  gap: `${space[1]} ${space[0.5]}`,
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
-  padding: `${space[2]} ${space[2]} calc((${sendSize} - ${inner}) / 2)`,
+  // Uniform left, right, and bottom inset around the + and send buttons on every viewport.
+  padding: `${space[2]} ${space[1.5]} ${space[1.5]}`,
   ...glassSurface({ alpha: 0.56, blur: vars.glass.blur.lg }),
   borderRadius: radius["3xl"],
   pointerEvents: "auto",
 });
 
-/** The buttons between + and send: the model and the session's settings, then stop. */
+/** The buttons between + and send: the model, permission mode, options sheet, then stop. */
 export const tools = style({
   display: "flex",
   alignItems: "center",
-  gap: space[0.5],
+  gap: 0,
   minWidth: 0,
 });
 
@@ -83,7 +83,7 @@ globalStyle(`${footer} ${tools} button`, {
   minWidth: inner,
   height: inner,
   justifyContent: "center",
-  padding: `0 ${space[2]}`,
+  padding: `0 ${space[1.5]}`,
   background: "transparent",
   color: color.textMuted,
   fontSize: font.size.sm,
@@ -92,7 +92,7 @@ globalStyle(`${footer} ${tools} button`, {
 });
 
 globalStyle(`${footer} ${tools} button:first-child`, {
-  paddingInline: space[3],
+  paddingInline: space[1.5],
   flexShrink: 1,
   minWidth: 0,
   overflow: "hidden",
@@ -101,7 +101,16 @@ globalStyle(`${footer} ${tools} button:first-child`, {
   justifyContent: "start",
 });
 
-globalStyle(`${footer} ${tools} button[aria-label="중단 요청"]`, { marginLeft: "auto" });
+globalStyle(`${footer} ${tools} button[data-dropdown]`, {
+  paddingInline: space[1.5],
+});
+
+globalStyle(`${footer} ${tools} button[aria-label="세션 옵션"]`, {
+  width: inner,
+  padding: 0,
+});
+
+globalStyle(`${footer} ${tools} button[aria-label="중단"]`, { marginLeft: "auto" });
 globalStyle(`${footer} ${tools} button strong`, { color: color.text, fontWeight: font.weight.semibold });
 globalStyle(`${footer} ${tools} button[aria-expanded=true]`, { color: color.accent });
 globalStyle(`${footer} ${tools} button:enabled:hover`, {
@@ -116,7 +125,7 @@ globalStyle(`${footer} ${tools} select[data-dropdown]`, {
   flexShrink: 0,
   minHeight: inner,
   height: inner,
-  padding: `0 ${space[2.5]}`,
+  padding: `0 ${space[1.5]}`,
   fontSize: font.size.sm,
   fontWeight: font.weight.medium,
   color: color.textMuted,

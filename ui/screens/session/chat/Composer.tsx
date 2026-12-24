@@ -2,6 +2,7 @@ import ArrowUp from "@lucide/solid/icons/arrow-up";
 import FileText from "@lucide/solid/icons/file-text";
 import OctagonX from "@lucide/solid/icons/octagon-x";
 import Plus from "@lucide/solid/icons/plus";
+import SlidersHorizontal from "@lucide/solid/icons/sliders-horizontal";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { switchAccount, type ConfigOption } from "../../../services/agents";
@@ -16,11 +17,10 @@ import { useAgent } from "../state/agentContext";
 import { base64, PICKS, shrink, type AttachedItem } from "./attachments";
 import { choiceName, ModelPicker } from "../../../shared/components/ModelPicker";
 import { accountKey, accountParts } from "../../../shared/accounts";
+import { SessionOptionsSheet, type SessionOptionTab } from "./SessionOptionsSheet";
 import { StartPanel } from "./StartPanel";
 import * as css from "./Composer.css";
 
-/** Settings shown as their own dropdowns: all but the model and effort, which the picker holds. */
-const own = (o: ConfigOption) => o.category !== "model" && o.category !== "thought_level";
 const FLAG = [{ value: "true", label: "켜짐" }, { value: "false", label: "꺼짐" }];
 
 export function Composer() {
@@ -29,7 +29,7 @@ export function Composer() {
   let composer!: HTMLTextAreaElement;
   let picker!: HTMLInputElement;
   let attachMenu!: HTMLDivElement;
-  let openStart = () => {}, openRunning = () => {};
+  let openStart = () => {}, openRunning = () => {}, openOptions = () => {};
 
   const [attached, setAttached] = createSignal<AttachedItem[]>([]);
   const ime = createImeGuard();
@@ -54,6 +54,41 @@ export function Composer() {
   const optionsOf = (agent: string) => registry()?.options[agent] ?? [];
   /** The accounts the session's agent can go on with. */
   const signIns = createMemo(() => accounts().filter(a => a.agent.key === status()?.agent), { name: "Composer.signIns" });
+  /** Permission mode stays inline beside the model; all other ACP options move into the tabbed options sheet. */
+  const modeOption = createMemo(() => optionOf(options(), "mode"), { name: "Composer.modeOption" });
+  const extraTabs = createMemo<SessionOptionTab[]>(() => {
+    const mode = modeOption();
+    const list: SessionOptionTab[] = options()
+      .filter(o => o.category !== "model" && o.category !== "thought_level" && o !== mode)
+      .map(o => ({
+        id: o.id,
+        label: o.name,
+        description: o.description,
+        current: String(o.current),
+        disabled: !ready(),
+        choices: typeof o.current === "boolean"
+          ? FLAG
+          : (o.choices ?? []).map(c => ({ value: c.value, label: c.name, description: c.description })),
+        pick: value => {
+          const next = typeof o.current === "boolean" ? value === "true" : value;
+          void chat.changeOption(o.id, next).then(refused => { if (refused) chat.setError(refused); });
+        },
+      }));
+    if (signIns().length > 1) {
+      list.push({
+        id: "__account__",
+        label: "계정",
+        current: accountKey(status()?.agent ?? "", status()?.account ?? 0),
+        disabled: !ready() || chat.running(),
+        choices: signIns(),
+        pick: value => {
+          void switchAccount(chat.tab(), accountParts(value).n)
+            .catch(reason => postNotice(sessionNotices.accountSwitchFailed(reason)));
+        },
+      });
+    }
+    return list;
+  }, { name: "Composer.extraTabs" });
   /** "model · effort" as the agent names them. */
   function label(of: ConfigOption[], picked: Picked) {
     return [picked.model && choiceName(optionOf(of, "model")?.choices, picked.model), picked.effort && choiceName(effortsOf(of, picked.model), picked.effort)]
@@ -198,6 +233,7 @@ export function Composer() {
       disabled={!ready()} anchor={chat.anchor} bind={open => { openRunning = open; chat.bindModels(open); }}
       pick={applyRunning}
       refresh={agent => refreshOptions(agent, chat.directory())} />
+    <SessionOptionsSheet tabs={extraTabs()} anchor={chat.anchor} bind={open => { openOptions = open; }} />
     <footer class={css.footer}
       data-preparing={chat.preparing() ? "yes" : undefined}
       data-centered={chat.centered() ? "yes" : undefined}>
@@ -208,7 +244,7 @@ export function Composer() {
         <StartPanel folder={chat.directory()} active={chat.active() && chat.preparing()}
           ready={can("manage") && !!chat.agent()} disabled={chat.starting()}
           roles={chat.roles()} role={chat.role()} pickRole={chat.setRole}
-          provider={chat.agent()?.name} model={startModel()} openModels={() => openStart()} start={() => void chat.start()}
+          model={startModel()} openModels={() => openStart()} start={() => void chat.start()}
           installed={chat.agent()?.installed ?? true}
           onError={chat.setError} openProject={chat.openProject} />
       </Show>
@@ -246,7 +282,7 @@ export function Composer() {
               <strong>{label(options(), running()) || "기본 모델"}</strong>
             </button>
           </Show>
-          <For each={options().filter(own)} keyed={o => o.id}>{option =>
+          <Show when={modeOption()}>{option =>
             <CompactDropdown variant="quiet" label={option().name} disabled={!ready()}
               options={typeof option().current === "boolean" ? FLAG : (option().choices ?? []).map(c => ({ value: c.value, label: c.name }))}
               value={String(option().current)}
@@ -254,11 +290,10 @@ export function Composer() {
                 const next = typeof option().current === "boolean" ? value === "true" : value;
                 void chat.changeOption(option().id, next).then(refused => { if (refused) chat.setError(refused); });
               }} />}
-          </For>
-          <Show when={signIns().length > 1}>
-            {/* A turn under way is the account's own work: switching waits until it ends or is stopped. */}
-            <CompactDropdown variant="quiet" label="계정" disabled={!ready() || chat.running()} options={signIns()} value={accountKey(status()?.agent ?? "", status()?.account ?? 0)}
-              pick={value => void switchAccount(chat.tab(), accountParts(value).n).catch(reason => postNotice(sessionNotices.accountSwitchFailed(reason)))} />
+          </Show>
+          <Show when={extraTabs().length > 0}>
+            <button aria-haspopup="dialog" aria-label="세션 옵션" data-tip="세션 옵션" disabled={!ready()}
+              onClick={() => openOptions()}><SlidersHorizontal /></button>
           </Show>
           <Show when={chat.running()}>
             <button aria-label="중단" data-tip="지금 답을 중단 (Esc)" disabled={!can("manage") || status()?.state === "cancelling"}

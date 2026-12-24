@@ -22,7 +22,7 @@ export function StartPanel(props:{
   /** None until the user picks one, which starting asks for. */
   role:string|undefined;
   pickRole:(key:string)=>void;
-  provider?:string; model:string; openModels:()=>void; start:()=>void;
+  model:string; openModels:()=>void; start:()=>void;
   /** The picked agent is installed. */
   installed:boolean;
   onError:(message:string)=>void;
@@ -44,7 +44,7 @@ export function StartPanel(props:{
     measureModel();
     return ()=>observer.disconnect();
   });
-  createEffect(()=>[props.active,props.provider,props.model] as const,([active])=>{
+  createEffect(()=>[props.active,props.model] as const,([active])=>{
     if(active)requestAnimationFrame(measureModel);
     else setFlowing(()=>false);
   });
@@ -115,16 +115,10 @@ export function StartPanel(props:{
           <span ref={el=>{modelViewport=el;}} class={css.modelViewport}>
             <span class={css.modelTrack}>
               <span ref={el=>{modelSample=el;}} class={css.modelCopy}>
-                <Show when={props.provider}>
-                  <span class={css.provider}>{props.provider} · </span>
-                </Show>
                 {props.model||"모델 없음"}
               </span>
               <Show when={props.active&&flowing()}>
                 <span class={css.modelCopy} aria-hidden="true">
-                  <Show when={props.provider}>
-                    <span class={css.provider}>{props.provider} · </span>
-                  </Show>
                   {props.model||"모델 없음"}
                 </span>
               </Show>
