@@ -174,6 +174,16 @@ export function removedTabs(before:Layout, after:Layout): string[] {
   return before.workspaces.flatMap(w => w.tabs.map(t => t.id)).filter(id => !kept.has(id));
 }
 
+/** Reapply a confirmed close over intervening edits only if it still removes the same tabs. */
+export function planClose(edit: (layout: Layout) => Layout, ids: string[], deleteSessions: boolean) {
+  function apply(layout: Layout) {
+    const next = edit(layout);
+    const removed = removedTabs(layout, next);
+    return removed.length === ids.length && removed.every(id => ids.includes(id)) ? next : null;
+  }
+  return { ids, deleteSessions, apply };
+}
+
 /** 탭 표시 점: 에이전트가 일하는 중, 허가를 묻는 중, 안 보는 사이에 끝남. */
 export type TabActivity = "busy" | "choice" | "done";
 /** 에이전트 세션이 알린 상태(busy/choice/null)로 탭의 점을 고른다. 안 보던 탭이 일을 마치면 done으로 남는다. */

@@ -155,6 +155,8 @@ struct Keys {
 struct Workspaces {
     revision: u64,
     layout: loom_workspace::Layout,
+    removed: Vec<String>,
+    delete: bool,
 }
 
 #[derive(Deserialize)]
@@ -784,10 +786,6 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: TabTarget = args(a)?;
             done(core.terminal.open_link(&a.tab, &a.target, local_files::terminal_link))
         }
-        "terminal_close" => {
-            core.terminal.close(&args::<Tab>(a)?.tab);
-            ok(())
-        }
         // The rows a reader holding `revision` lacks; null when that is still the screen.
         "terminal_frame" => {
             let a: FrameArgs = args(a)?;
@@ -937,14 +935,6 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a: Attach = args(a)?;
             done(local_files::save_attachment(&a.directory, &a.name, &a.data).map(|path| path.display().to_string()))
         }
-        "agent_close" => {
-            core.agents.close(&args::<Tab>(a)?.tab);
-            ok(())
-        }
-        "agent_delete" => {
-            core.agents.delete(&args::<Tab>(a)?.tab);
-            ok(())
-        }
         "agent_refresh_options" => {
             let a: AgentRefreshOptions = args(a)?;
             let dir = a.directory.filter(|d| d.is_absolute() && d.is_dir())
@@ -981,7 +971,15 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             let a = args::<Workspaces>(a)?;
             let layout = a.layout.normalized();
             changed(core, "workspaces-changed", core.workspaces.commit(a.revision, || {
-                core.data().access(Record::Workspaces, |path| local_files::write_app_json(path, &layout))
+                core.data().access(Record::Workspaces, |path| {
+                    local_files::write_app_json_after(path, &layout, || {
+                        layout.retire(&a.removed, a.delete,
+                            || local_files::read_app_json(path),
+                            |ids| core.runtime.block_on(core.agents.delete_remote(ids)),
+                            |id| core.agents.close(id),
+                            |id| core.terminal.close(id))
+                    })
+                })
             }))
         }
 
@@ -1313,7 +1311,7 @@ mod tests {
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));
-        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_close", "agent_delete", "agent_refresh_options", "agent_schedule_retry", "agent_add", "agent_remove", "agent_try_model"] {
+        for name in ["agent_start", "agent_resume", "agent_prompt", "agent_cancel", "agent_permission", "agent_answer", "agent_set_config", "agent_refresh_options", "agent_schedule_retry", "agent_add", "agent_remove", "agent_try_model"] {
             assert_eq!(crate::access(name), Some(Access::Device(Scope::Manage)), "{name}");
         }
         assert_eq!(crate::access("save_settings"), Some(Access::Device(Scope::Manage)));

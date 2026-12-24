@@ -268,7 +268,7 @@ pub fn access(name: &str) -> Option<Access> {
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
         // A paired device about itself: what the desktop knows of it, and unpairing itself.
         "remote_device" | "remote_leave" => Access::Device(View),
-        "terminal_start" | "terminal_input" | "terminal_close" | "terminal_link"
+        "terminal_start" | "terminal_input" | "terminal_link"
         | "command_history" | "save_command_history"
         | "host_folders" | "fs_rename" | "fs_delete" | "fs_paste" | "file_preview"
         | "plugin_list" | "plugin_view" | "plugin_follow" | "plugin_unfollow" | "plugin_data"
@@ -277,8 +277,7 @@ pub fn access(name: &str) -> Option<Access> {
         | "quota_refresh" | "quota_refresh_all" | "git_open" | "git_set_base" | "git_switch" | "git_create_branch"
         | "git_stage" | "git_unstage" | "git_commit" | "git_remove_worktree"
         | "agent_start" | "agent_resume" | "agent_prompt" | "agent_cancel" | "agent_permission" | "agent_answer" | "agent_set_config"
-        | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_close"
-        | "agent_delete" | "agent_refresh_options" | "agent_schedule_retry"
+        | "agent_forget_choice" | "agent_add" | "agent_remove" | "agent_try_model" | "agent_allow_xhana" | "agent_attach" | "agent_link" | "agent_refresh_options" | "agent_schedule_retry"
         | "agent_switch_account" | "account_add" | "account_remove" => Access::Device(Manage),
         "remote_status" | "remote_enable" | "remote_disable" | "remote_code" | "remote_requests" | "remote_approve"
         | "remote_deny" | "remote_devices" | "remote_set_scope" | "remote_revoke" | "remote_easy_enable" | "remote_easy_disable"

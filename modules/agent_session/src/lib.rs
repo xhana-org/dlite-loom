@@ -1172,25 +1172,61 @@ where
         open.into_iter().map(|(_, meta)| meta).chain(saved).collect()
     }
 
-    /// The tab is gone: its agent ends and its saved session is deleted locally (agent-side session stays).
-    pub fn close(&self, tab: &str) {
-        let removed = lock(&self.tabs).remove(tab);
-        if let Some(shared) = removed {
-            {
-                let mut inner = shared.lock();
+    /// One deadline for the whole group, including connections for cold tabs.
+    pub async fn delete_remote(&self, tabs: &[&str]) -> Result<(), &'static str> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for tab in tabs {
+                self.delete_one(tab).await?;
+            }
+            Ok(())
+        }).await.map_err(|_| "SESSION_TIMEOUT")?
+    }
+
+    /// A saved tab needs only its original account's connection. Never resume the conversation.
+    async fn delete_one(&self, tab: &str) -> Result<(), &'static str> {
+        let (meta, live) = if let Some(shared) = self.get(tab) {
+            let inner = shared.lock();
+            if inner.state == State::Starting { return Err("BUSY"); }
+            (inner.meta.clone(), inner.handle.clone().zip(inner.capabilities))
+        } else {
+            let dir = self.dir(tab);
+            if !dir.try_exists().map_err(|_| "READ")? { return Ok(()); }
+            (Saved::new(dir).read_meta().ok_or("READ")?, None)
+        };
+        let Some(id) = meta.session else { return Ok(()) };
+        if !valid_external_id(&id) { return Err("SESSION_ID"); }
+        let (handle, caps) = match live {
+            Some(pair) => pair,
+            None => {
+                let home = account_home(&self.root, &meta.agent, meta.account)?;
+                let (handle, caps) = self.runtime.connect(&meta.agent, runtime_of(&meta.agent), None, home.as_deref(), Seen::default())
+                    .await.map_err(|_| "SESSION_CONNECT")?;
+                (Arc::new(handle), caps)
+            }
+        };
+        if !caps.delete_session { return Err("SESSION_UNSUPPORTED"); }
+        handle.delete_session(&id).await.map_err(|_| "SESSION_DELETE")
+    }
+
+    /// Both close and delete release local files. Keep the writer attached on I/O failure.
+    pub fn close(&self, tab: &str) -> Result<(), &'static str> {
+        let shared = self.get(tab);
+        {
+            let mut inner = shared.as_ref().map(|s| s.lock());
+            saved::remove(&loom_storage_io::seat_values(tab))?;
+            saved::remove(&self.dir(tab))?;
+            if let Some(inner) = inner.as_mut() {
                 inner.closed = true;
-                // Nothing writes to the folder once this is gone, so deleting it cannot race a save.
                 inner.saved = None;
                 inner.stop_worker();
             }
+        }
+        if let Some(shared) = shared {
+            lock(&self.tabs).remove(tab);
             shared.tell_root();
         }
-        saved::remove(&self.dir(tab));
-    }
-
-    /// The tab and its agent-side session are deleted (`session/delete` over ACP when supported).
-    pub fn delete(&self, tab: &str) {
-        delete_tab_entry(&self.tabs, &self.root, &self.wake, &self.rt, tab);
+        (self.wake)(tab, Change { identity: true, activity: Activity::default() });
+        Ok(())
     }
 
     /// The app quits: every agent ends and every session stays saved.
@@ -1204,47 +1240,6 @@ where
             inner.saved = None;
             inner.stop_worker();
         }
-    }
-}
-
-fn delete_tab_entry<H>(
-    tabs: &Mutex<HashMap<String, Arc<Shared<H>>>>,
-    root: &Path,
-    wake: &Wake,
-    rt: &Handle,
-    tab: &str,
-) where
-    H: AgentHandle<Text = String, Directory = Path>,
-{
-    let removed = lock(tabs).remove(tab);
-    let remote = if let Some(shared) = removed {
-        let mut inner = shared.lock();
-        inner.closed = true;
-        inner.saved = None;
-        let can_delete = inner.capabilities.is_some_and(|c| c.delete_session);
-        let session_id = inner.meta.session.clone();
-        let handle = inner.handle.take();
-        if let Some(worker) = inner.worker.take() {
-            worker.abort();
-        }
-        drop(inner);
-        shared.tell_root();
-        if can_delete {
-            handle.zip(session_id)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    saved::remove(&AppData(root.to_path_buf()).session_dir(tab));
-    saved::remove(&loom_storage_io::seat_values(tab));
-    wake(tab, Change { identity: true, activity: Activity::default() });
-    if let Some((handle, session_id)) = remote {
-        rt.spawn(async move {
-            let _ = tokio::time::timeout(Duration::from_secs(5), handle.delete_session(&session_id)).await;
-            drop(handle);
-        });
     }
 }
 

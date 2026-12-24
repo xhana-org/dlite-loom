@@ -226,6 +226,35 @@ impl Layout {
         self.workspaces.iter().find(|w| w.tabs.iter().any(|t| t.id == id))?.folder.clone()
     }
 
+    /// Only the saved tabs omitted by this edit can be retired. Confirm the entire
+    /// set before touching a session, including workers removed with their parent.
+    pub fn retire(
+        &self, removed: &[String], delete: bool,
+        load: impl FnOnce() -> Result<Layout, &'static str>,
+        delete_remote: impl FnOnce(&[&str]) -> Result<(), &'static str>,
+        mut close: impl FnMut(&str) -> Result<(), &'static str>,
+        mut end_terminal: impl FnMut(&str),
+    ) -> Result<(), &'static str> {
+        if removed.is_empty() { return Ok(()); }
+        let saved = load()?.normalized();
+        let kept: HashSet<_> = self.workspaces.iter().flat_map(|w| &w.tabs).map(|t| &t.id).collect();
+        let gone: Vec<_> = saved.workspaces.iter().flat_map(|w| &w.tabs).filter(|t| !kept.contains(&t.id)).collect();
+        if gone.len() != removed.len() || gone.iter().any(|t| !removed.contains(&t.id)) {
+            return Err("STALE");
+        }
+        if delete {
+            let agents: Vec<_> = gone.iter().filter(|t| t.kind == TabKind::Agent).map(|t| t.id.as_str()).collect();
+            delete_remote(&agents)?;
+        }
+        for tab in gone {
+            match tab.kind {
+                TabKind::Agent => close(&tab.id)?,
+                TabKind::Terminal => end_terminal(&tab.id),
+            }
+        }
+        Ok(())
+    }
+
     /// Removes worker or tab `id`; a removed top-level agent tab takes its workers with it, as in the sidebar.
     pub fn remove_tab(&mut self, id: &str) -> bool {
         let Some(w) = self.workspaces.iter_mut().find(|w| w.tabs.iter().any(|t| t.id == id)) else { return false };
@@ -301,6 +330,25 @@ mod tests {
             id: id.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn retirement_requires_the_exact_removed_group_and_keeps_local_tabs_on_remote_failure() {
+        let mut old = Layout::starter();
+        old.add_worker("t1", "worker").unwrap();
+        old.workspaces[0].tabs.push(Tab { kind: TabKind::Terminal, ..tab("shell") });
+        let mut next = old.clone();
+        next.remove_tab("t1");
+        let ids = ["t1".into(), "worker".into()];
+        next.retire(&[], false, || panic!(), |_| panic!(), |_| panic!(), |_| panic!()).unwrap();
+        for wrong in [vec!["t1".into()], vec!["t1".into(), "shell".into()]] {
+            assert_eq!(next.retire(&wrong, true, || Ok(old.clone()), |_| panic!(), |_| panic!(), |_| panic!()), Err("STALE"));
+        }
+        assert_eq!(next.retire(&ids, true, || Ok(old.clone()), |group| { assert_eq!(group, ["t1", "worker"]); Err("DENIED") },
+            |_| panic!(), |_| panic!()), Err("DENIED"));
+        let mut closed = Vec::new();
+        next.retire(&ids, false, || Ok(old), |_| panic!(), |id| { closed.push(id.to_owned()); Ok(()) }, |_| panic!()).unwrap();
+        assert_eq!(closed, ids);
     }
 
     #[test]

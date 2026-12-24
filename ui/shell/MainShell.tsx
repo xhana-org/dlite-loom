@@ -15,11 +15,10 @@ import { importDocuments, watchDropZone } from "../services/external";
 import { can, currentStatus, watchRecord } from "../services/host";
 import { nativeWindowControls, watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
-import { AgentTabs, createAgentTabs } from "../shared/state/agentTabs";
+import { AgentTabs, createAgentTabs, pruneReloadDrafts } from "../shared/state/agentTabs";
 import { presetOf, setShownWorkspace, startPresets } from "../shared/state/presets";
 import { followPins } from "../shared/state/pins";
-import { closeAgent, deleteAgent, sendPrompt, startAgent } from "../services/agents";
-import { close as closeTerminal } from "../services/terminal";
+import { sendPrompt, startAgent } from "../services/agents";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
 import { ContextMenu } from "../shared/components/ContextMenu";
 import { Dialog } from "../shared/components/Dialog";
@@ -136,7 +135,7 @@ export function MainShell(props: { splash: JSX.Element }) {
   let revision: number | undefined;
   let committed: Layout | null = null;
   let writing = false, reading = false, invalid = false;
-  let queued: Layout | null = null;
+  let dirty = false;
   let disposed = false;
 
   function show(next: Layout, removed: string[]) {
@@ -168,6 +167,7 @@ export function MainShell(props: { splash: JSX.Element }) {
     try {
       const [next, data] = await loadLayout();
       if (disposed || writing || (revision !== undefined && next <= revision)) return;
+      if (!committed) pruneReloadDrafts(data.workspaces.flatMap(w => w.tabs.map(t => t.id)));
       committed = data;
       revision = next;
       show(data, latest ? tabs.removedTabs(latest, data) : []);
@@ -180,47 +180,58 @@ export function MainShell(props: { splash: JSX.Element }) {
     }
   }
 
-  // Tabs marked for full ACP session deletion when flushed.
-  const pendingDeletes = new Set<string>();
+  // Keep a closing tab mounted until the host confirms. Other edits still coalesce.
+  type Edit = (layout: Layout) => Layout;
+  const closing = new Map<string, ReturnType<typeof tabs.planClose>>();
 
-  // At most one in-flight write and one replacement snapshot.
   async function flush() {
     if (writing) return;
     writing = true;
     try {
-      while (queued && revision !== undefined && !disposed) {
-        const next: Layout = queued;
-        queued = null;
-        revision = await saveLayout(next, revision);
-        if (committed) for (const id of tabs.removedTabs(committed, next)) {
-          const isTerminal = tabs.kindOf(tabs.tabOf(committed, id)) === "terminal";
-          const remove = isTerminal ? closeTerminal : pendingDeletes.delete(id) ? deleteAgent : closeAgent;
-          void remove(id).catch(reportFailure);
+      while (latest && revision !== undefined && !disposed) {
+        const close = dirty ? undefined : closing.values().next().value;
+        if (!dirty && !close) break;
+        dirty = false;
+        const before: Layout = latest;
+        const next: Layout | null = close ? close.apply(before) : before;
+        if (close) closing.delete(close.ids[0]!);
+        if (!next) continue;
+        try {
+          revision = await saveLayout(next, revision, close?.ids ?? [], close?.deleteSessions ?? false);
+        } catch (error) {
+          invalid = true;
+          if (close) continue;
+          closing.clear();
+          dirty = false;
+          if (committed) show(committed, tabs.removedTabs(latest, committed));
+          reportFailure(error);
+          break;
         }
         committed = next;
+        if (close) {
+          const current = latest === before ? next : close.apply(latest) ?? next;
+          show(current, tabs.removedTabs(latest, current));
+        }
       }
-    } catch (error) {
-      queued = null;
-      if (committed && latest) show(committed, tabs.removedTabs(latest, committed));
-      reportFailure(error);
-      invalid = true;
     } finally {
       writing = false;
       if (invalid) { invalid = false; void refresh(); }
     }
   }
 
-  function change(op: (layout: Layout) => Layout, options?: { deleteSessions?: boolean }) {
+  function change(op: Edit, options?: { deleteSessions?: boolean }) {
     if (!latest) return;
     const next = op(latest);
     if (next === latest) return;
     const removed = tabs.removedTabs(latest, next);
-    if (options?.deleteSessions) {
-      for (const id of removed) pendingDeletes.add(id);
+    if (removed.length) {
+      if (!can("manage") || revision === undefined) return;
+      closing.set(removed[0]!, tabs.planClose(op, removed, !!options?.deleteSessions));
+    } else {
+      show(next, []);
+      if (!can("manage") || revision === undefined) return;
+      dirty = true;
     }
-    show(next, removed);
-    if (!can("manage") || revision === undefined) return;
-    queued = next;
     void flush();
   }
 

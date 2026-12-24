@@ -39,21 +39,47 @@ pub fn update_app_json<T: DeserializeOwned + Default + Serialize>(
 
 /// Replaces an app-owned JSON record atomically, creating its folder on first use.
 pub fn write_app_json<T: Serialize>(path: &Path, data: &T) -> Result<()> {
+    write_app_json_after(path, data, || Ok(()))
+}
+
+/// Stage and sync the replacement before allowing the caller to retire the old record's resources.
+pub fn write_app_json_after<T: Serialize>(path: &Path, data: &T, retire: impl FnOnce() -> Result<()>) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(data).map_err(|_| "FORMAT")?;
     fs::create_dir_all(path.parent().ok_or("WRITE")?).map_err(|_| "WRITE")?;
-    replace(path, &bytes, path.exists()).map_err(|_| "WRITE")
+    let existing = path.exists();
+    let tmp = stage(path, &bytes).map_err(|_| "WRITE")?;
+    retire()?;
+    publish(path, tmp, existing).map_err(|_| "WRITE")
 }
 
 fn replace(path: &Path, bytes: &[u8], existing: bool) -> std::io::Result<()> {
+    publish(path, stage(path, bytes)?, existing)
+}
+
+fn stage(path: &Path, bytes: &[u8]) -> std::io::Result<tempfile::NamedTempFile> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
+    Ok(tmp)
+}
+
+fn publish(path: &Path, tmp: tempfile::NamedTempFile, existing: bool) -> std::io::Result<()> {
     if existing {
         tmp.persist(path)?;
     } else {
         tmp.persist_noclobber(path)?;
     }
     Ok(())
+}
+
+#[test]
+fn failed_retirement_keeps_the_saved_record_and_removes_the_staged_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("layout.json");
+    write_app_json(&path, &["kept"]).unwrap();
+    assert_eq!(write_app_json_after(&path, &["next"], || Err("BUSY")), Err("BUSY"));
+    assert_eq!(read_app_json::<Vec<String>>(&path).unwrap(), ["kept"]);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 /// A `.toml` file's bytes.

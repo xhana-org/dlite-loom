@@ -514,20 +514,23 @@ where
     /// Ends the seat at `address` in the caller's group and takes its tab away. Never the group's
     /// root or the caller itself.
     pub fn close_seat(&self, from: &str, address: &str) -> Result<String> {
-        self.end_seat(from, address, Self::close).map(|()| "closed".to_owned())
-    }
-
-    /// Like `close_seat`, and the seat's agent-side session is deleted too.
-    pub fn delete_seat(&self, from: &str, address: &str) -> Result<String> {
-        self.end_seat(from, address, Self::delete).map(|()| "deleted".to_owned())
-    }
-
-    fn end_seat(&self, from: &str, address: &str, end: fn(&Self, &str)) -> Result<()> {
         let tab = self.may_close(from, address)?;
+        self.end_seat(&tab)?;
+        Ok("closed".into())
+    }
+
+    pub async fn delete_seat(&self, from: &str, address: &str) -> Result<String> {
+        let tab = self.may_close(from, address)?;
+        self.delete_remote(&[&tab]).await.map_err(|_| "UNAVAILABLE")?;
+        self.end_seat(&tab)?;
+        Ok("deleted".into())
+    }
+
+    fn end_seat(&self, tab: &str) -> Result<()> {
+        self.close(tab).map_err(|_| "UNAVAILABLE")?;
         if let Some(places) = lock(&self.places).clone() {
-            places.remove(&tab);
+            places.remove(tab);
         }
-        end(self, &tab);
         Ok(())
     }
 

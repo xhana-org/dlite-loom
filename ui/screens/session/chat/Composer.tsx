@@ -6,6 +6,7 @@ import SlidersHorizontal from "@lucide/solid/icons/sliders-horizontal";
 import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { switchAccount, type ConfigOption } from "../../../services/agents";
+import { reloadDraftKey } from "../../../shared/state/agentTabs";
 import { beforeReload, can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
@@ -207,7 +208,7 @@ export function Composer() {
 
   onSettled(() => {
     // What is being typed survives a reload for a new host version.
-    const draftKey = `loom.draft.${chat.tab()}`;
+    const draftKey = reloadDraftKey(chat.tab());
     const kept = sessionStorage.getItem(draftKey);
     if (kept !== null) {
       composer.value = kept;

@@ -5,6 +5,20 @@ import { agentLabel, STANDALONE } from "./agentLabels";
 import { registry } from "./agentRegistry";
 import { isSystemNode, systemShown } from "./systemNodes";
 
+const DRAFT_PREFIX = "loom.draft.";
+export const reloadDraftKey = (id: string) => DRAFT_PREFIX + id;
+
+/** A host reload can leave drafts for tabs removed on another device. */
+export function pruneReloadDrafts(ids: string[]) {
+  const kept = new Set(ids);
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(DRAFT_PREFIX) && !kept.has(key.slice(DRAFT_PREFIX.length))) sessionStorage.removeItem(key);
+    }
+  } catch { /* Browser storage is optional. */ }
+}
+
 export const AgentTabs = createContext<ReturnType<typeof createAgentTabs>>();
 export const useAgentTabs = () => useContext(AgentTabs);
 
@@ -66,6 +80,7 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
   function sync(ids: string[]) {
     const added = ids.filter(id => !tabs.has(id));
     if (!added.length && tabs.size === ids.length) return;
+    if (tabs.size + added.length > ids.length) pruneReloadDrafts(ids);
     tabs = new Set(ids);
     for (const id of pending) if (!tabs.has(id)) pending.delete(id);
     known = new Map([...known].filter(([id]) => tabs.has(id)));

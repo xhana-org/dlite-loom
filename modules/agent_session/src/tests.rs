@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicU64;
 struct Script {
     log: Mutex<Vec<String>>,
     load: bool,
+    no_delete: bool,
     system_prompt: bool,
     /// The id `new_session` gives; numbered when None.
     session_id: Option<String>,
@@ -98,7 +99,7 @@ impl AgentRuntime for Fake {
                 return Err(AgentError::Missing);
             }
             *lock(&script.sink) = Some(Arc::new(sink));
-            let capabilities = AgentCapabilities { load_session: script.load, system_prompt: script.system_prompt, ..Default::default() };
+            let capabilities = AgentCapabilities { delete_session: !script.no_delete, load_session: script.load, system_prompt: script.system_prompt, ..Default::default() };
             Ok((FakeHandle(script), capabilities))
         }
     }
@@ -164,6 +165,7 @@ impl AgentHandle for FakeHandle {
         let (s, id) = (self.0.clone(), id.to_owned());
         async move {
             s.note(format!("delete {id}"));
+            if id == "denied" { return Err(AgentError::Refused(id)); }
             Ok(())
         }
     }
@@ -811,10 +813,59 @@ async fn quitting_keeps_the_session_and_closing_the_tab_deletes_it() {
     assert!(s.restore("tab"));
     until("idle", || state(&s) == State::Idle).await;
     assert_eq!(end_of(&turns(&s)[0]), None);
-    s.close("tab");
+    s.close("tab").unwrap();
     assert!(!dir.exists());
     assert!(!s.restore("tab"));
     assert!(s.status("tab").is_none());
+}
+
+#[tokio::test]
+async fn failed_remote_deletion_keeps_the_session_and_close_still_works() {
+    for (id, error) in [("unsupported", "SESSION_UNSUPPORTED"), ("denied", "SESSION_DELETE")] {
+        let script = Arc::new(Script { no_delete: id == "unsupported", session_id: Some(id.into()), ..Default::default() });
+        let data = folder(id);
+        let s = sessions(&script, &data);
+        s.start("tab", "claude", None, vec![], None).unwrap();
+        idle_with(&s, 0).await;
+        assert_eq!(s.delete_remote(&["tab"]).await, Err(error));
+        assert!(s.status("tab").is_some());
+        assert!(AppData(data).session_dir("tab").join("meta.json").exists());
+        s.close("tab").unwrap();
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_saved_session_neither_resumes_nor_creates_a_conversation() {
+    let (script, data) = (script(true), folder("delete-saved"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", None, vec![], None).unwrap();
+    idle_with(&s, 0).await;
+    s.close_all();
+    lock(&script.log).clear();
+    let s = sessions(&script, &data);
+    s.delete_remote(&["tab"]).await.unwrap();
+    assert_eq!(script.log(), ["connect claude", "delete sess-0"]);
+    s.close("tab").unwrap();
+    assert!(!s.restore("tab"));
+}
+
+#[tokio::test]
+async fn local_cleanup_propagates_errors_and_discards_plugin_values_on_close() {
+    let s = sessions(&script(false), &folder("delete-local"));
+    let tab = format!("retire-test-{}", std::process::id());
+    s.start(&tab, "claude", None, vec![], None).unwrap();
+    idle_with_tab(&s, &tab, 0).await;
+    let values = loom_storage_io::seat_values(&tab);
+    std::fs::create_dir_all(values.parent().unwrap()).unwrap();
+    std::fs::write(&values, b"not a directory").unwrap();
+    assert_eq!(s.close(&tab), Err("SESSION_REMOVE"));
+    assert!(s.status(&tab).is_some() && s.dir(&tab).is_dir());
+    std::fs::remove_file(&values).unwrap();
+    std::fs::create_dir(&values).unwrap();
+    std::fs::write(values.join("plugin.jsonc"), b"{}").unwrap();
+    s.close(&tab).unwrap();
+    assert!(!values.exists() && !s.dir(&tab).exists());
+    s.close(&tab).unwrap();
 }
 
 #[tokio::test]
@@ -883,7 +934,7 @@ async fn seats_take_addresses_free_in_their_group() {
     // Starting over in the same tab keeps its address; a closed tab's address is free again.
     s.start("a", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     assert_eq!(address(&s, "a").unwrap(), a);
-    s.close("b");
+    s.close("b").unwrap();
     s.start("d", "claude", Some(Path::new("/work")), vec![], seating("g")).unwrap();
     let d = address(&s, "d").unwrap();
 
@@ -1175,7 +1226,7 @@ async fn roster_and_peek_only_expose_wired_peers() {
     assert_eq!(tabs.len(), 5);
     assert_eq!(s.caller("nope"), None);
     assert_eq!(s.caller(""), None);
-    s.close("w2");
+    s.close("w2").unwrap();
     assert!(callers.iter().filter(|c| s.caller(c).is_some()).count() == 4);
 }
 
@@ -1258,7 +1309,7 @@ async fn a_worker_whose_agent_ends_is_reported_and_woken_by_the_next_letter() {
     s.cancel("w1");
     s.prompt("g", Prompt { text: "die".into(), files: vec![], origin: Origin::User }).unwrap();
     until("root ended", || s.status("g").is_some_and(|st| st.state == State::Ended)).await;
-    s.close("w2");
+    s.close("w2").unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(logged(&script, "stopped:").len(), 1);
 }
@@ -1407,8 +1458,9 @@ async fn a_seat_opens_in_a_placed_tab_and_closes_out_of_it() {
     assert!(s.status("t3").is_none());
     // Deleting goes the same way, by the same rules, and deletes its saved session too.
     let next = s.open_seat("w1", ask("worker", "claude/smart")).unwrap();
-    assert_eq!(s.delete_seat("w1", root), Err(refused("ROOT")));
-    assert_eq!(s.delete_seat("w1", &next), Ok("deleted".into()));
+    assert_eq!(s.delete_seat("w1", root).await, Err(refused("ROOT")));
+    idle_with_tab(&s, "t4", 0).await;
+    assert_eq!(s.delete_seat("w1", &next).await, Ok("deleted".into()));
     assert_eq!(*lock(&removed), ["t1", "t2", "t3", "t4"]);
     assert!(s.status("t4").is_none());
 }
@@ -1501,7 +1553,7 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
     until("w1 answered", || workers("g").iter().map(|w| w.tab.as_str()).collect::<Vec<_>>() == ["w2"]).await;
 
     // A closed worker takes what it waited on with it.
-    s.close("w2");
+    s.close("w2").unwrap();
     until("w2 gone", || workers("g").is_empty()).await;
     assert!(!waiting("g"));
 }
@@ -1778,7 +1830,7 @@ async fn every_list_of_agents_and_accounts_is_the_one_the_settings_and_folders_m
     assert_eq!(metered(), ["codex"]);
     s.start("tab", "claude", None, vec![], None).unwrap();
     assert_eq!(metered(), ["claude", "claude:1", "codex"]);
-    s.close("tab");
+    s.close("tab").unwrap();
     assert_eq!(metered(), ["codex"]);
     settings(serde_json::json!({ "agents.shown": { "claude": "on" } }));
 }

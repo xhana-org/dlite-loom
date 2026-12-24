@@ -13,8 +13,9 @@ export type Layout = { workspaces:WorkspaceEntry[]; active:string|null; preset?:
 
 /** The saved sidebar (the starter layout on first run). */
 export const loadLayout = () => call<[number,Layout]>("workspace_layout");
-/** Saves the sidebar and returns it as the backend kept it. */
-export const saveLayout = (layout:Layout, revision:number) => call<number>("save_workspace_layout",{layout,revision});
+/** The host confirms the removed tabs and returns the committed revision. */
+export const saveLayout = (layout:Layout, revision:number, removed:string[], deleteSessions:boolean) =>
+  call<number>("save_workspace_layout",{layout,revision,removed,delete:deleteSessions});
 /** A picked folder as [path, display name]. */
 export const pickNativeFolder = () => invoke<[string,string]|null>("workspace_pick_folder");
 

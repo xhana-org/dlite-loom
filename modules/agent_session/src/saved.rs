@@ -194,6 +194,10 @@ impl Saved {
 }
 
 /// Deletes a closed session's folder.
-pub(crate) fn remove(dir: &Path) {
-    let _ = std::fs::remove_dir_all(dir);
+pub(crate) fn remove(dir: &Path) -> std::result::Result<(), &'static str> {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("SESSION_REMOVE"),
+    }
 }

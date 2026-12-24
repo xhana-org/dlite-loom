@@ -212,6 +212,7 @@ export function useAgentChat(options: AgentChatOptions) {
   /** Opens the tab's session: a saved one comes back (and its agent resumes); none shows the start panel. */
   async function connect() {
     await ensureRegistry().catch(e => reportNotice(sessionNotices.agentRegistryFailed(), e));
+    if (disposed) return;
     if (can("manage")) await resumeAgent(options.tab()).catch(() => {});
     connected = true;
     await read();

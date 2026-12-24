@@ -36,8 +36,6 @@ export const rest = (tab:string, revision:number) => call<boolean>("terminal_res
 /** Calls `wake` with a resting tab's id at its shell's next output. Resolves to the unsubscribe. */
 export const onWake = (wake:(tab:string)=>void) => listen<string>("terminal-wake",wake);
 export const send = (tab:string, input:Input) => call<void>("terminal_input",{tab,input});
-/** Ends a closed tab's shell. */
-export const close = (tab:string) => call<void>("terminal_close",{tab});
 export type PreviewKind = "text" | "image" | "dir" | "model" | "spreadsheet" | "pdf";
 export type SpreadsheetData = { sheetNames:string[]; sheetName:string; rows:string[][]; truncated:boolean };
 export type SourcePreview = {

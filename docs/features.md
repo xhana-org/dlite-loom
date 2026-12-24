@@ -49,8 +49,6 @@
 | `agent_chat` | View | `{tab, cursor}` → `{history, seq, tail, status}` \| null | 커서 이후 확정 턴, 바뀐 경우 진행 중 턴·세션 상태. `null`은 세션 없음 |
 | `agent_attach` | Manage | `{directory, name, data(base64)}` → path | 첨부를 프로젝트 `.dliteloom/attachments`에 저장 |
 | `agent_link` | Manage | `{tab, target}` → 미리보기 \| null | 그 세션 대화에 나온 링크·경로만: 웹은 브라우저, 파일은 소스 미리보기(최대 2 MiB) |
-| `agent_close` | Manage | `{tab}` → — | 세션 종료 |
-| `agent_delete` | Manage | `{tab}` → — | 탭의 세션 기록을 지우고, 에이전트가 지원하면 에이전트 쪽 세션도 지운다(ACP `session/delete`) |
 | `agent_refresh_options` | Manage | `{agent?, directory?}` → registry | 세션을 열지 않고 에이전트 옵션(모델 등)을 다시 읽는다. `agent`가 없으면 설치돼 있고 모델 선택창에 보이는 모든 에이전트. `directory`가 없거나 잘못되면 홈. 끝나면 `agent-registry-changed` |
 | `agent_schedule_retry` | Manage | `{tab, at_s}` → — | `at_s`(Unix 초)에 세션을 깨워 `Continue where you left off.` 한 줄로 다음 턴을 연다(사용량 한도 해제 뒤 이어 하기). 한 번도 일한 적 없으면 `NO_PROMPT` |
 
@@ -67,7 +65,6 @@
 | `terminal_rest` | View | `{tab, revision}` → bool | 화면이 그대로면 `true`, 다음 셸 출력에 `terminal-wake` 1회 |
 | `terminal_input` | Manage | `{tab, input}` → — | `Text`·`Paste`·`Submit`·`Edit`(셸 커서 이동·지우기·넣기를 한 번에)·`Key`·`Click`·`Wheel`·`Resize`. 다른 기기가 5초 내 입력 중이면 `held` |
 | `terminal_link` | Manage | `{tab, target}` → 미리보기 \| null | 현재 화면에 링크로 보이는 대상만 열기 |
-| `terminal_close` | Manage | `{tab}` → — | 셸 종료 |
 | `command_history` | Manage | — → `[revision, [명령어]]` | 터미널 프롬프트에서 실행한 명령어, 오래된 순 |
 | `save_command_history` | Manage | `{commands, revision}` → revision | 리비전이 다르면 거절. 정규화 후 저장, 성공 시 `command-history-changed` |
 
@@ -78,7 +75,7 @@
 | 명령 | 권한 | 인자 → 결과 | 설명 |
 | --- | --- | --- | --- |
 | `workspace_layout` | View | — → `[revision, layout]` | 사이드바 배치. 탭 `kind: agent`(기본) \| `terminal`, 워커는 에이전트 탭 아래에만 |
-| `save_workspace_layout` | Manage | `{layout, revision}` → revision | 리비전이 다르면 거절. 성공 시 `workspaces-changed` |
+| `save_workspace_layout` | Manage | `{layout, revision, removed, delete}` → revision | 닫을 탭과 하위 워커의 ID를 `removed`에 담는다. 닫기는 셸·로컬 세션·좌석별 플러그인 값을 정리한다. `delete`가 참이면 먼저 ACP 세션 삭제를 확인한다. 리비전 불일치나 정리 실패 시 새 배치를 게시하지 않는다. 성공 시 `workspaces-changed` |
 | `bookmarks` | View | — → `[revision, {web, local}]` | 미리보기 북마크(항목: `title`·`address`) |
 | `save_bookmarks` | Manage | `{bookmarks, revision}` → revision | 리비전이 다르면 거절. 정규화 후 저장, 성공 시 `bookmarks-changed` |
 | `host_folders` | Manage | `{path, offset}` → 폴더 페이지 | 원격 기기용 PC 폴더 탐색(하위 최대 100개) |
@@ -126,7 +123,7 @@
 | `xhana relay <주소> <계정>[/<모델>[/<effort>]] [--turn N]` | `agent_relay_seat` | `{address, target, turns?}` → 준 대상 그대로(`codex:1/gpt-5`, 기다리면 `… at its limit`, 끄면 `off`) | 이 컴퓨터에서 릴레이(`agents.relay`)가 꺼져 있으면 무엇보다 먼저 `RELAY_OFF`. 그룹 루트만(`ROOT_ONLY`). 좌석이 한도에 걸리면 넘어갈 계정(`xhana quota` 줄 맨 앞의 키, 다른 프로바이더 계정도)과 거기서 돌릴 모델(선택)을 정한다. 좌석의 주소·역할·그룹은 그대로. 다른 프로바이더면 준 모델, 안 줬으면 그 좌석 역할의 모델 노드에서 그 프로바이더의 첫 모델, 둘 다 없으면 넘기지 않고 `NO_MODEL`. 같은 프로바이더에 모델을 안 줬으면 지금 모델 그대로: 한도로 멈추는 순간 그 계정의 새 에이전트 세션으로 넘어가 마지막 N턴(없으면 넘어갈 때의 설정 `agents.relayTurns`, 기본 5, 0이면 `ARGS`, 상한 없이 합쳐 `HANDOFF_LINES`(8000)줄 안에 드는 최신 턴만 온전히. 최신 턴 하나가 8000줄을 넘으면 넘기지 않음: 이미 멈춘 좌석이면 `TOO_LONG`, 한도에서 넘어갈 때면 넘어가지 않고 멈춰 루트에 알림(그 거절 문구를 붙여))을 받아 이어 간다(넘어간 계정이 곧 대상이라 거기서 또 걸리면 멈추고 루트에 알림. 대상 계정도 한도면 넘어가지 않고 `EXHAUSTED`). 이미 한도로 멈춰 있으면 바로 넘어간다. `off`는 끔(설정의 릴레이 대상도 안 씀). 안 정한 좌석은 설정 `agents.relayTarget`을 따른다. 이 컴퓨터에 없는 계정이면 `NO_ACCOUNT`, 정한 뒤 그 계정이 지워졌으면 한도에서 넘어가지 않고 멈춰 루트 알림에 `NO_ACCOUNT` 문구를 붙인다. 기본 프리셋의 `commands.relay`는 어느 역할에도 붙지 않은 문서로 들어 있어, 붙이기 전엔 아무 좌석도 못 읽는다. 좌석이 스스로 자기 계정을 바꾸는 명령은 없다 |
 | `xhana askuser [--question Q [--suggest A …] [--why W]] [--model ROLE] …` | `agent_ask_user` | `{steps:[{question, suggest?, why?} 또는 {model}]}` → 질문지 id 텍스트 | 사용자에게 질문지를 남긴다(답을 기다리지 않음). `--question`과 `--model`마다 단계 하나이고(CLI의 `ArgForm::Group`) 합쳐 1~8개. `--question` 뒤의 `--suggest`(다음 플래그까지의 값 목록, 8개까지, 첫 후보가 추천)와 `--why`는 그 질문의 것. `--model`은 역할 경로만 받고(다른 플래그를 붙이면 `ARGS`), 연결되지 않은 역할이면 `UNWIRED`. 저장 모양은 `{kind: "choice", question, why?, options?}` 또는 `{kind: "model", role, models?}`(`models`는 그 역할의 모델 노드). 앱은 `choice`면 첫 후보에서 시작하고 직접 쓰기를, `model`이면 역할의 모델을 강조색으로, 최근 모델을 그 뒤에 보이고 `model_pick`의 답에서 시작하며 직접 선택(전체 모델 창)을 둔다. `model`의 답은 모델 키 하나. 좌석 세션만(`NO_SEAT`), 답을 기다리는 질문지가 4개면 `BUSY`. id는 `q1`부터 세션마다 증가 |
 | `xhana close <주소>` | `agent_close_seat` | `{address}` → `closed` | 그룹의 좌석을 닫고 탭 제거. 루트(`ROOT`)·자기 자신(`SELF`) 불가 |
-| `xhana delete <주소>` | `agent_delete_seat` | `{address}` → `deleted` | `close`와 같고, 에이전트 쪽 세션도 지운다(ACP `session/delete`를 지원할 때, 사이드바의 세션 삭제와 같은 길) |
+| `xhana delete <주소>` | `agent_delete_seat` | `{address}` → `deleted` | `close`와 같고, 에이전트 쪽 세션이 있으면 ACP `session/delete` 성공 후 닫는다 |
 | `xhana quota` | `agent_quota` | — → 텍스트 | 켠 에이전트의(꺼졌어도 세션이 열려 있으면 포함) 읽은 적 있는 계정마다 한 줄, 맨 앞이 계정 키, 상태바와 같은 5시간·주간 창(`claude: five_hour 40% (resets in 3h 20m), seven_day 12% (resets in 2d 3h)`, 다른 계정은 `claude:1: …`), 읽기 실패면 `codex: EXPIRED`. 2분 넘은 답만 다시 읽고(요청할 때만 읽는 에이전트는 마지막 답), 상태바의 30초 제한·자동 조회 설정과 무관 |
 | `xhana place-plugin <플러그인> <자리> [--scope session\|workspace\|all] [--role <역할>\|all]` | `agent_place_plugin` | `{plugin, place, scope?, role?}` → `이름: placed at 자리 in 범위, for 역할`, 승인 전이거나 스크립트가 거절되면 그 줄 | 플러그인을 놓거나 옮긴다(`pins-changed`). 놓인 세션은 화면을 보여 주고 그 에이전트는 사용법을 읽는다(다음 요청에서 바뀐 문서를 안다). 자리는 `header`·`footer`·`composer`·`sidebar_right`. 범위는 새것이면 `workspace`, `session`은 사용자가 대화하는 세션(부른 워커의 주인). 말하지 않은 값은 옮길 때 그대로. `NOT_INSTALLED`·`NO_PLACE`·`NO_SCOPE`·`NO_ROLE`·`WHICH_ROLE`(에이전트가 쓰는데 역할을 말하지 않음)·`PLACE_TAKEN` |
 | `xhana unplace-plugin <플러그인> [--scope …] [--role <역할>]` | `agent_unplace_plugin` | `{plugin, scope?, role?}` → `이름: off in 범위, for 역할` | 놓인 범위 전체에서, 말하면 그곳에서만 끈다. 자리는 남아 다시 켜면 돌아간다. 놓인 것이 없으면 `NOT_PLACED` |

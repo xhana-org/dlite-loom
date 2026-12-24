@@ -166,10 +166,6 @@ export const readAgent = (tab:string, cursor:ChatCursor, window: {
 export const attachFile = (directory:string, name:string, data:string) => call<string>("agent_attach",{directory,name,data});
 /** Opens a link or file path from the tab's conversation: a web page in the browser (null), a file as a preview. */
 export const openAgentLink = (tab:string, target:string) => call<SourcePreview|null>("agent_link",{tab,target});
-/** Ends a closed tab's agent and deletes its locally saved session. */
-export const closeAgent = (tab:string) => call<void>("agent_close",{tab});
-/** Ends a tab's agent, deletes its locally saved session, and calls ACP `session/delete` when supported. */
-export const deleteAgent = (tab:string) => call<void>("agent_delete",{tab});
 /** Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds). */
 export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
 /** Calls `changed` with a tab's id and what the sidebar shows of it when its agent session published something new. */

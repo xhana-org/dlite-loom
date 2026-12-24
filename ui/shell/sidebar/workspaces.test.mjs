@@ -6,7 +6,7 @@ import { agentLabel, STANDALONE } from "../../shared/state/agentLabels.ts";
 import {
   addTab, addWorkspace, closeTab, closeWorkspace, current, MAX_TABS,
   moveTab, moveWorkspace,
-  visibleTabs, toggleWorkers, nextActivity, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf, terminalName, workspaceName } from "./workspaces.ts";
+  visibleTabs, toggleWorkers, nextActivity, planClose, removedTabs, selectTab, setFolder, strongest, toggleCollapsed, kindOf, tabOf, terminalName, workspaceName } from "./workspaces.ts";
 
 test("identity preview follows one parent group or just the selected worker", () => {
   const tabs = [{ id: "a" }, { id: "x", parent: "a" }, { id: "y", parent: "a" },
@@ -131,6 +131,16 @@ test("closing the shown tab shows its neighbour, and closed tabs are listed for 
   assert.equal(current(closed).tab.id, "t3");
   assert.equal(current(closeTab(closeTab(closed, "t3"), "t1")).tab, null);
   assert.deepEqual(removedTabs(layout, closed), ["t2"]);
+});
+
+test("a pending close preserves a later selection and never absorbs a newly added worker", () => {
+  const layout = addTab(addTab(starter, "w1", "t2"), "w1", "t3");
+  const close = planClose(l => closeTab(l, "t1"), ["t1"], true);
+  const next = close.apply(selectTab(layout, "t2"));
+  assert.equal(current(next).tab.id, "t2");
+  assert.deepEqual(removedTabs(layout, next), ["t1"]);
+  assert.equal(close.apply(addTab(layout, "w1", "worker", "t1")), null);
+  assert.equal(close.apply(next), null);
 });
 
 test("the last workspace stays; closing the shown one shows a neighbour", () => {

@@ -188,7 +188,7 @@ pub(crate) fn run(core: &Arc<Core>, caller: &Principal<String>, name: &str, a: V
             agents.close_seat(tab, &args::<Seat>(a)?.address).map(Value::String).map_err(refused)
         }
         "agent_delete_seat" => {
-            agents.delete_seat(tab, &args::<Seat>(a)?.address).map(Value::String).map_err(refused)
+            core.runtime.block_on(agents.delete_seat(tab, &args::<Seat>(a)?.address)).map(Value::String).map_err(refused)
         }
         "agent_quota" => Ok(Value::String(core.quota.for_agents(core.agents.metered()))),
         "agent_ask_user" => {
