@@ -113,6 +113,13 @@ export function CommandBar(props: { tab: string }) {
     void session.write({ Key: { key: e.key, ctrl: e.ctrlKey || held.ctrl, alt: e.altKey || held.alt, shift: e.shiftKey } });
   }
 
+  /** A pressed command fills the field the user is typing in; with the field left alone, it runs. */
+  function pick(command: string) {
+    fill(command);
+    if (document.activeElement === field) setOpen(() => false);
+    else submit();
+  }
+
   function toggleList() {
     const show = !listed().length;
     if (show) {
@@ -135,7 +142,7 @@ export function CommandBar(props: { tab: string }) {
   return <div ref={bar} class={css.bar}>
     <Show when={listed().length}>
       <CommandList commands={listed()} picked={picked()} onEdited={() => field.focus()}
-        onPick={command => { fill(command); setOpen(() => false); }} />
+        onPick={pick} />
     </Show>
     <Show when={keys()}><KeyPanel id={props.tab + "-keys"} /></Show>
     <form class={css.form} onSubmit={e => { e.preventDefault(); submit(); }}>
