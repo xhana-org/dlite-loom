@@ -37,22 +37,22 @@ const spaceRow = (px: readonly number[]) =>
 const textSizes = [
   {
     font: { xs: fluid(11, 12), sm: fluid(13, 14), base: fluid(15, 17) },
-    icon: { sm: "12px", md: "15px", lg: "16px" },
+    icon: { sm: "12px", md: "15px", lg: "16px", xl: "19px" },
     space: spaceRow([2, 4, 6, 7, 9, 11, 13, 15, 18, 22, 29, 44, 51]),
   },
   {
     font: { xs: fluid(12, 13), sm: fluid(14, 15), base: fluid(16, 18) },
-    icon: { sm: "13px", md: "16px", lg: "17px" },
+    icon: { sm: "13px", md: "16px", lg: "17px", xl: "20px" },
     space: spaceRow([2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 48, 56]),
   },
   {
     font: { xs: fluid(13, 14), sm: fluid(15, 16), base: fluid(17, 19) },
-    icon: { sm: "14px", md: "17px", lg: "18px" },
+    icon: { sm: "14px", md: "17px", lg: "18px", xl: "21px" },
     space: spaceRow([2, 4, 7, 9, 11, 13, 15, 17, 22, 26, 35, 52, 61]),
   },
   {
     font: { xs: fluid(14, 15), sm: fluid(16, 17), base: fluid(18, 20) },
-    icon: { sm: "15px", md: "18px", lg: "19px" },
+    icon: { sm: "15px", md: "18px", lg: "19px", xl: "22px" },
     space: spaceRow([2, 5, 7, 9, 12, 14, 16, 19, 23, 28, 37, 56, 65]),
   },
 ];

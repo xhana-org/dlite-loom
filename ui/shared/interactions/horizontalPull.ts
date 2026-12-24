@@ -1,4 +1,4 @@
-/** Offset in px and release speed in px/ms, positive to the right. */
+/** Offset in px and release speed in px/ms, positive to the right or down. */
 export type HorizontalPull = { move: (offset: number) => void; release: (speed: number) => void };
 
 /** Pass speed towards open as positive. A slow release settles at the nearer end. */
@@ -28,9 +28,21 @@ const REST_MS = 80;
  * Any other first movement leaves the touch alone for the page.
  */
 export function followHorizontalDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull) {
+  return followDrag(start, direction, pull);
+}
+
+/** Count only motion after the scroll surface reaches its edge. */
+export function followVerticalDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
+    atEdge: (event: TouchEvent) => boolean) {
+  return followDrag(start, direction, pull, atEdge);
+}
+
+function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull, atEdge?: (event: TouchEvent) => boolean) {
   const origin = start.touches[0]!;
+  const axis = atEdge ? "clientY" : "clientX";
+  let edge = !atEdge || atEdge(start) ? origin[axis] : undefined;
   let state: "waiting" | "pulling" | "ignored" = "waiting";
-  let lastX = origin.clientX, lastTime = start.timeStamp, speed = 0;
+  let last = origin[axis], lastTime = start.timeStamp, speed = 0;
   function settle(fling: number) {
     state = "ignored";
     pull.release(fling);
@@ -47,14 +59,18 @@ export function followHorizontalDrag(start: TouchEvent, direction: 1 | -1, pull:
       const dx = touch.clientX - origin.clientX, dy = touch.clientY - origin.clientY;
       if (state === "waiting") {
         if (Math.hypot(dx, dy) < SLOP) return;
-        state = dx * direction >= Math.abs(dy) * 1.5 ? "pulling" : "ignored";
-        if (state === "ignored") return;
+        const along = atEdge ? dy : dx, across = atEdge ? dx : dy;
+        if (along * direction < Math.abs(across) * 1.5) { state = "ignored"; return; }
+        if (atEdge && !atEdge(e)) { edge = undefined; return; }
+        edge ??= touch[axis];
+        if (atEdge && (touch[axis] - edge) * direction < SLOP) return;
+        state = "pulling";
       } else if (e.timeStamp > lastTime) {
-        speed = (touch.clientX - lastX) / (e.timeStamp - lastTime);
+        speed = (touch[axis] - last) / (e.timeStamp - lastTime);
       }
-      lastX = touch.clientX;
+      last = touch[axis];
       lastTime = e.timeStamp;
-      pull.move(dx - SLOP * direction);
+      pull.move(last - edge! - SLOP * direction);
     },
     /** True when the drag consumed the touch. */
     end(e: TouchEvent) {

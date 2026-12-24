@@ -4,9 +4,8 @@ import { layout } from "./layout.css";
 import { responsive } from "../shared/tokens/responsive";
 import { panelColors, vars } from "../shared/tokens/theme.css";
 import { nav } from "./titleBar/TitleBar.css";
-import { tint } from "../shared/tokens/color";
 
-const { color, font, radius, contrast, stroke, motion, icon, space, size, shadow, zIndex } = vars;
+const { color, font, radius, contrast, stroke, motion, icon, space, size, zIndex } = vars;
 
 export { layout };
 export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0 });
@@ -143,17 +142,11 @@ globalStyle(`:where(${layout} button[aria-label] > svg.lucide${scope})`, {
 });
 globalStyle(`${layout} button.${drawerTrigger}`, {
   padding: 0,
-  background: tint(color.surface, 95),
-  boxShadow: shadow.float,
-});
-// Inset in a screen's own top bar (Git): the bar is its backdrop, so it draws no fill or shadow of its own.
-globalStyle(`${layout} button.${drawerTrigger}[data-inset]`, {
   background: "transparent",
-  boxShadow: "none",
 });
 globalStyle(`${layout} button.${drawerTrigger}[aria-label] > svg.lucide`, {
-  width: icon.lg,
-  height: icon.lg,
+  width: icon.xl,
+  height: icon.xl,
   strokeWidth: 3,
 });
 

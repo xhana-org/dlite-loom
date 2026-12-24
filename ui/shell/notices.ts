@@ -3,6 +3,11 @@ import type { NoticeInput } from "../shared/interactions/notices";
 // 셸 영역(워크스페이스·탭·사이드바·문서 임포트)의 알림 문구 명세.
 
 export const shellNotices = {
+  exitHint: {
+    slot: "global", id: "exit", tone: "info", summary: "뒤로가기를 한 번 더 누르면 앱을 종료합니다.",
+    autoDismissMs: 0, dismissible: false,
+  } satisfies NoticeInput,
+
   workspaceFailure(error: unknown): NoticeInput {
     const summary =
       error === "STALE" ? "다른 기기가 먼저 변경해 최신 워크스페이스를 다시 불러옵니다."

@@ -33,6 +33,7 @@ export function PreviewPane(props: {
   home: string | null;
   /** The pane is up, on the session on screen. */
   shown: boolean;
+  bindBack: (back: () => void) => void;
   onPin: (id: string, side: Side) => void;
   /** Opens a browsed folder as a new workspace. */
   onAddWorkspace?: (path: string, name: string) => void;
@@ -55,6 +56,12 @@ export function PreviewPane(props: {
   }
   /** Compact: the list of tabs is up. */
   const [listing, setListing] = createSignal(false);
+  function back() {
+    if (listing()) setListing(() => false);
+    else if (menu()) setMenu(() => null);
+    else previews.hide();
+  }
+  props.bindBack(back);
   createEffect(() => props.compact && props.shown, shown => {
     if (!shown) setListing(() => false);
   });
@@ -157,7 +164,7 @@ export function PreviewPane(props: {
             }>{count =>
               <TabCount small count={count()} label={`열린 탭 ${count()}개 보기`} onClick={() => setListing(() => true)} />}
             </Show>
-            <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={previews.hide}>
+            <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={back}>
               <ArrowLeft aria-hidden="true" />
             </button>
           </Show>
@@ -210,7 +217,7 @@ export function PreviewPane(props: {
         <header class={css.switcherBar}>
           <strong>탭 {previews.tabs().length}개</strong>
           <button type="button" class={css.tool} aria-label="새 탭" onClick={openBlank}><Plus aria-hidden="true" /></button>
-          <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={() => setListing(() => false)}>
+          <button type="button" class={`${css.back} ${css.strong}`} aria-label="돌아가기" onClick={back}>
             <ArrowLeft aria-hidden="true" />
           </button>
         </header>

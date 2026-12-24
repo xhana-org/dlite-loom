@@ -70,7 +70,7 @@ export const vars = createThemeContract({
     quote: null,
     del: null,
   },
-  icon: { sm: null, md: null, lg: null },
+  icon: { sm: null, md: null, lg: null, xl: null },
   /** Tailwind border-* widths: key = px. */
   stroke: { 1: null, 2: null, 4: null },
   shadow: { float: null },

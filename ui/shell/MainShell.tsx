@@ -27,7 +27,10 @@ import { Firewall } from "../shared/components/Firewall";
 import { FolderPicker } from "../shared/components/FolderPicker";
 import { NoticeSlot } from "../shared/components/NoticeSlot";
 import { Tooltip } from "../shared/components/Tooltip";
-import { postNotice } from "../shared/interactions/notices";
+import { closeMenu, openedMenu } from "../shared/interactions/contextMenu";
+import { clearNotice, postNotice } from "../shared/interactions/notices";
+import { installed } from "../shared/platform/install";
+import { watchMobileBack } from "./nav/mobileBack";
 import { registerPullRefresh } from "../shared/interactions/pullRefresh";
 import { shellNotices } from "./notices";
 import { createSidebarDrawer } from "./sidebar/sidebarDrawer";
@@ -69,6 +72,21 @@ export function MainShell() {
   });
   const drawer = createSidebarDrawer(mobile);
   const { dismiss } = drawer;
+  let sessionBack: (() => boolean) | undefined;
+
+  onSettled(() => {
+    if (!installed() || !matchMedia(responsive.touch).matches) return;
+    return watchMobileBack(() => {
+      if (openedMenu()) closeMenu();
+      else if (drawer.open()) dismiss();
+      else if (screen() !== "session") setScreen(() => "session");
+      else return sessionBack?.() ?? false;
+      return true;
+    }, visible => {
+      if (visible) postNotice(shellNotices.exitHint);
+      else clearNotice("global", undefined, shellNotices.exitHint.id);
+    });
+  });
 
   onSettled(() => {
     const resize = () => {
@@ -356,7 +374,6 @@ export function MainShell() {
       onTouchStart={drawer.begin} onTouchMove={drawer.move} onTouchEnd={drawer.end} onTouchCancel={drawer.end}>
       <Show when={mobile() && !drawer.open()}>
         <button type="button" class={css.drawerTrigger} aria-label="워크스페이스" aria-expanded="false"
-          data-inset={screen() === "git" ? "" : undefined}
           aria-controls="workspace-list" onClick={drawer.show}><Menu /></button>
       </Show>
       <Show when={drawer.open() || drawer.pulling()}><div ref={drawer.shadeRef} class={css.shade} onClick={dismiss} /></Show>
@@ -374,6 +391,7 @@ export function MainShell() {
       <div ref={drawer.pageRef} inert={drawer.behind()} class={css.scroll}>
         <div ref={terminalBox} hidden={screen() !== "session"} class={css.sessionPane} data-drawer-surface="">
           <SessionStage tabs={opened()} shown={shownTab()} workspace={picked()?.workspace.id ?? null} workspaces={layout()?.workspaces ?? null} active={screen() === "session"} compact={mobile()}
+            bindBack={back => { sessionBack = back; }}
             isTerminal={tab => kindOf(tab) === "terminal"} roleOf={tab => kindOf(tab) === "terminal" ? undefined : agents.roleOf(tab)} folderOf={folderOf} onAddWorkspace={openProject}
             empty={<Show when={layout()}>
               <div class={css.noTab}>

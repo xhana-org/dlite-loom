@@ -90,17 +90,20 @@ type FrameMessage =
 function repeatTouches(frame: () => HTMLIFrameElement) {
   const origins = new Map<number, { x: number; y: number }>();
   return ({ type, touches, scrolled }: Extract<FrameMessage, { kind: "touch" }>) => {
-    if (scrolled && frame().closest("[data-page=column]")) return;
-    const box = frame().getBoundingClientRect();
     for (const id of origins.keys()) if (!touches.some(t => t.id === id)) origins.delete(id);
     const repeated = touches.map(t => {
-      const origin = origins.get(t.id) ?? { x: box.left + t.x - t.screenX, y: box.top + t.y - t.screenY };
-      origins.set(t.id, origin);
+      let origin = origins.get(t.id);
+      if (!origin) {
+        const box = frame().getBoundingClientRect();
+        origin = { x: box.left + t.x - t.screenX, y: box.top + t.y - t.screenY };
+        origins.set(t.id, origin);
+      }
       return { identifier: t.id, target: frame(), clientX: origin.x + t.screenX, clientY: origin.y + t.screenY };
     });
     // Not every browser lets a page make a TouchEvent; the listeners read only its touches.
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "touches", { value: repeated });
+    Object.defineProperty(event, "frameScrolled", { value: scrolled });
     frame().dispatchEvent(event);
   };
 }

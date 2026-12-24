@@ -1,6 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canPullFrom, followHorizontalDrag, settlesOpen } from "./horizontalPull.ts";
+import { canPullFrom, followHorizontalDrag, followVerticalDrag, settlesOpen } from "./horizontalPull.ts";
+
+test("vertical pulls hand off mid-scroll in both directions without carrying scroll distance or velocity", () => {
+  for (const sign of [-1, 1]) {
+    const touch = (y, timeStamp, edge = true) => ({
+      touches: [{ identifier: 1, clientX: 0, clientY: sign * y }], timeStamp, edge,
+    });
+    const offsets = [], speeds = [];
+    const pull = followVerticalDrag(touch(0, 0, false), sign, {
+      move: value => offsets.push(value), release: speed => speeds.push(speed),
+    }, event => event.edge);
+    pull.move(touch(200, 20, false));
+    pull.move(touch(300, 40));
+    pull.move(touch(310, 50));
+    assert.deepEqual(offsets, []);
+    pull.move(touch(332, 70));
+    pull.move(touch(322, 90));
+    assert.deepEqual(offsets, [20 * sign, 10 * sign]);
+    assert.equal(pull.end({ type: "touchend", timeStamp: 95 }), true);
+    assert.deepEqual(speeds, [-0.5 * sign]);
+  }
+});
+
+test("starting at the edge follows the finger immediately but reaching it alone does not fling", () => {
+  for (const edge of [false, true]) {
+    const offsets = [];
+    const pull = followVerticalDrag({ touches: [{ clientX: 0, clientY: 60 }], edge }, -1, {
+      move: value => offsets.push(value), release: speed => assert.equal(speed, 0),
+    }, event => event.edge);
+    pull.move({ touches: [{ clientX: 0, clientY: 10 }], edge: true, timeStamp: 50 });
+    assert.equal(pull.end({ type: "touchend", timeStamp: 55 }), edge);
+    assert.deepEqual(offsets, edge ? [-38] : []);
+  }
+});
 
 test("a nested gesture surface owns the touch up to its own boundary", t => {
   class Node {

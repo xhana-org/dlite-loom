@@ -52,8 +52,11 @@ export const box = style({
         "&[data-page=column]": { transform: "translateY(100dvh)" },
         "&[data-page=preview]": { position: "fixed", borderLeft: "none", transform: "translateX(100%)" },
         [`${stage}[data-column] > &[data-page=column]`]: { transform: "none", visibility: "visible" },
+        [`${stage} > &[data-page][data-sliding=vertical]`]: {
+          transform: `translateY(${pageShift})`, visibility: "visible", transition: "none",
+        },
         [`${stage}[data-preview] > &[data-page=preview]`]: { transform: "none", visibility: "visible" },
-        [`${stage} > &[data-page=chat][data-sliding]`]: { transform: `translateX(${pageShift})`, transition: "none" },
+        [`${stage} > &[data-page=chat][data-sliding=horizontal]`]: { transform: `translateX(${pageShift})`, transition: "none" },
         [`${stage} > &[data-page=preview][data-sliding]`]: {
           visibility: "visible", transform: `translateX(calc(100% + ${pageShift}))`, transition: "none",
         },
