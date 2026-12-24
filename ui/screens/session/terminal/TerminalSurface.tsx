@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, onSettled } from "solid-js";
 import { openMenu } from "../../../shared/interactions/contextMenu";
 import { buildTerminalMenu } from "../../../shared/interactions/menus";
+import { responsive } from "../../../shared/tokens/responsive";
 import { Line } from "../grid/Line";
 import { terminalCell } from "../grid/prose";
 import { useTerminal } from "../state/terminalContext";
@@ -49,8 +50,10 @@ export function TerminalSurface() {
     if (next && pinned) requestAnimationFrame(() => scrollToActive(next));
   });
 
+  // A phone opens its keyboard at the next press of anything while a text field has the focus, so there only
+  // a press on the terminal gives it.
   createEffect(session.focusSeq, seq => {
-    if (seq) focus();
+    if (seq && !matchMedia(responsive.touch).matches) focus();
   });
 
   function activate(e: MouseEvent | KeyboardEvent) {

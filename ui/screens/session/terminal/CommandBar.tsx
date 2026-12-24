@@ -2,6 +2,7 @@ import ChevronsLeftRightEllipsis from "@lucide/solid/icons/chevrons-left-right-e
 import Keyboard from "@lucide/solid/icons/keyboard";
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { can } from "../../../services/host";
+import { responsive } from "../../../shared/tokens/responsive";
 import { createImeGuard } from "../imeInput";
 import { commandHistory } from "../state/commandHistory";
 import { lineEdit, oneLine, suggest } from "../state/commandLine";
@@ -121,6 +122,8 @@ export function CommandBar(props: { tab: string }) {
   }
 
   function toggleList() {
+    // On a phone the list is for running a command without the keyboard: no field keeps it up.
+    if (matchMedia(responsive.touch).matches) (document.activeElement as HTMLElement | null)?.blur();
     const show = !listed().length;
     if (show) {
       setKeys(() => false);
