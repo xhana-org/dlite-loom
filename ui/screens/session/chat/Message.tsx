@@ -6,7 +6,7 @@ import Copy from "@lucide/solid/icons/copy";
 import Crosshair from "@lucide/solid/icons/crosshair";
 import SquareStack from "@lucide/solid/icons/square-stack";
 import X from "@lucide/solid/icons/x";
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
 import type { AgentEntry, ToolCall, ToolContent, ToolTarget, TurnUsage } from "../../../services/agents";
 import { tip, type TooltipContent } from "../../../shared/components/Tooltip";
 import { setting } from "../../../shared/state/settings";
@@ -142,7 +142,7 @@ export function CopyIconButton(props: {
 export function Message(props: {
   entry: AgentEntry;
   live: boolean;
-  releaseFold: (details: HTMLDetailsElement) => void;
+  folds: FoldControls;
   toolFold?: ToolFoldPrefs;
   answered?: AnsweredStamp | null;
   copyItemIndex?: number;
@@ -183,7 +183,8 @@ export function Message(props: {
     </Match>
     <Match when={props.entry.kind === "thought" && props.entry}>{entry =>
       <Fold
-        release={props.releaseFold}
+        folds={props.folds}
+        identity={entry()}
         kind="thought"
         foldKeys="chat.foldThought"
         open={!setting("chat.foldThought")}
@@ -199,7 +200,7 @@ export function Message(props: {
         call={entry().call}
         target={entry().target}
         folded={isToolFolded(entry().call.kind, props.toolFold)}
-        release={props.releaseFold}
+        folds={props.folds}
         copyItemIndex={props.copyItemIndex}
         copyItem={props.copyItem}
       />}
@@ -327,24 +328,44 @@ function Reply(props: { text: string; live: boolean; copyItemIndex?: number; cop
   </article>;
 }
 
+export interface FoldControls {
+  choices: () => WeakMap<object, boolean>;
+  release: (details: HTMLDetailsElement) => void;
+  animate: (details: HTMLDetailsElement, opening: boolean) => void;
+}
+
 function Fold(props: {
   kind: string;
   open: boolean;
   summary: unknown;
   children: unknown;
-  release: (details: HTMLDetailsElement) => void;
+  folds: FoldControls;
+  identity: object;
   foldKeys?: string;
   copyItemIndex?: number;
   copyItem?: CopyItemState | null;
 }) {
   let details!: HTMLDetailsElement;
-  // An effect re-runs whenever its source does, equal or not: the memo lets only a real change of the
-  // default stop a fold that is moving.
-  const open = createMemo(() => props.open);
-  createEffect(open, () => {
-    if (details) props.release(details);
-  }, { defer: true });
-  onSettled(() => () => props.release(details));
+  const open = createMemo(() => props.folds.choices().get(props.identity) ?? props.open, { name: "Fold.open" });
+  const [mounted, setMounted] = createSignal(false);
+  createEffect(open, value => {
+    props.folds.release(details);
+    setMounted(() => value);
+  });
+  onSettled(() => () => props.folds.release(details));
+
+  function toggle(e: MouseEvent) {
+    if (e.defaultPrevented || (e.target as Element).closest("[data-link]") || window.getSelection()?.toString()) return;
+    e.preventDefault();
+    const opening = details.dataset.closing === "true" || !details.open;
+    props.folds.choices().set(props.identity, opening);
+    if (opening && !mounted()) {
+      // The height animation measures the body once, after its first render.
+      setMounted(() => true);
+      flush();
+    }
+    props.folds.animate(details, opening);
+  }
   return <article
     class={css.message}
     data-kind={props.kind}
@@ -353,9 +374,9 @@ function Fold(props: {
     data-copy-block={props.copyItem ? String(props.copyItem.blockId) : undefined}
     data-copy-selected={props.copyItem ? (props.copyItem.selected ? "yes" : "no") : undefined}
   >
-    <details ref={details} open={open()}>
-      <summary>{props.summary as never}</summary>
-      <div class={css.children}>{props.children as never}</div>
+    <details ref={details} open={open()} onToggle={() => setMounted(() => details.open)}>
+      <summary onClick={toggle}>{props.summary as never}</summary>
+      <div class={css.children}><Show when={mounted()}>{props.children as never}</Show></div>
     </details>
   </article>;
 }
@@ -364,7 +385,7 @@ function Fold(props: {
 export function ActivityGroup(props: {
   entries: ToolEntry[];
   live: boolean;
-  releaseFold: (details: HTMLDetailsElement) => void;
+  folds: FoldControls;
   copyItemIndex?: number;
   copyItem?: CopyItemState | null;
 }) {
@@ -374,7 +395,8 @@ export function ActivityGroup(props: {
     kind="group"
     foldKeys={foldKeys()}
     open={false}
-    release={props.releaseFold}
+    folds={props.folds}
+    identity={props.entries[0]!}
     copyItemIndex={props.copyItemIndex}
     copyItem={props.copyItem}
     summary={
@@ -385,7 +407,7 @@ export function ActivityGroup(props: {
       </span>}
   >
     <For each={props.entries} keyed={false}>{item =>
-      <Message entry={item()} live={props.live} releaseFold={props.releaseFold} />}
+      <Message entry={item()} live={props.live} folds={props.folds} />}
     </For>
   </Fold>;
 }
@@ -395,12 +417,12 @@ function Tool(props: {
   call: ToolCall;
   target?: ToolTarget;
   folded: boolean;
-  release: (details: HTMLDetailsElement) => void;
+  folds: FoldControls;
   copyItemIndex?: number;
   copyItem?: CopyItemState | null;
 }) {
   const status = () => props.call.status ?? "pending";
-  const formatted = () => formatToolEntry(props.call, props.target);
+  const formatted = createMemo(() => formatToolEntry(props.call, props.target), { name: "Tool.summary" });
   const head = () => <span class={css.tool}>
     <span class={css.toolState} data-status={status()}>{TOOL_STATUS[status()] ?? status()}</span>
     <span class={css.toolTitle} title={formatted().rawTitle !== formatted().title ? formatted().rawTitle : undefined}>
@@ -412,7 +434,8 @@ function Tool(props: {
     kind="tool"
     foldKeys={foldSettingKeyForToolKind(props.call.kind)}
     open={!props.folded}
-    release={props.release}
+    folds={props.folds}
+    identity={props.call}
     copyItemIndex={props.copyItemIndex}
     copyItem={props.copyItem}
     summary={head()}

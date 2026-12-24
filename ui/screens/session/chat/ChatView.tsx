@@ -25,7 +25,7 @@ import {
   type CopyBlock,
   type CopyItemPlacement,
 } from "./copySelection";
-import { ActivityGroup, Message, type AnsweredStamp, type CopyItemState, type TurnCopyActions } from "./Message";
+import { ActivityGroup, Message, type FoldControls, type AnsweredStamp, type CopyItemState, type TurnCopyActions } from "./Message";
 import { PermissionDialog } from "./PermissionDialog";
 import { QuestionReopen } from "./QuestionSheet";
 import { groupEntries, type DisplayItem, type ToolFoldPrefs } from "./toolFormat";
@@ -124,24 +124,6 @@ export function ChatView() {
       folds.delete(details);
       animation.cancel();
     };
-  }
-
-  // User overrides belong to the immutable turn, even while its section is outside the window.
-  let overrides = new WeakMap<Turn, Map<number, boolean>>();
-  function toggleDetails(e: MouseEvent, frozen?: Turn) {
-    const summary = e.target instanceof Element ? e.target.closest("summary") : null;
-    const details = summary?.parentElement;
-    if (e.defaultPrevented || !(details instanceof HTMLDetailsElement) || (e.target as Element).closest("[data-link]")) return;
-    if (window.getSelection()?.toString()) return;
-    e.preventDefault();
-    const opening = details.dataset.closing === "true" || !details.open;
-    if (frozen) {
-      const section = e.currentTarget as HTMLElement;
-      const choices = overrides.get(frozen) ?? new Map<number, boolean>();
-      choices.set([...section.querySelectorAll("details")].indexOf(details), opening);
-      overrides.set(frozen, choices);
-    }
-    animateFold(details, opening);
   }
 
   /** Links and paths in the conversation open through the host, never in the app's own window. */
@@ -321,8 +303,17 @@ export function ChatView() {
     execute: setting("chat.foldExecute"),
     other: setting("chat.foldOther"),
   }), { name: "ChatView.toolFold" });
-  createEffect(() => [toolFold(), setting("chat.foldThought")], () => {
-    overrides = new WeakMap();
+  // Group, thought and tool identities survive virtualization. A new default resets overrides.
+  const choices = createMemo(() => {
+    toolFold();
+    setting("chat.foldThought");
+    return new WeakMap<object, boolean>();
+  }, { name: "ChatView.foldChoices" });
+  const foldControls: FoldControls = {
+    choices, release: releaseFold, animate: animateFold,
+  };
+
+  createEffect(choices, () => {
     setActiveCopy(() => null);
   });
   const metrics = () => status()?.metrics;
@@ -362,18 +353,7 @@ export function ChatView() {
 
   function TurnView(props: { turn: Turn; turnKey: string; live: boolean; frozen?: boolean; answered: AnsweredStamp | null }) {
     let sectionEl!: HTMLElement;
-    onSettled(() => {
-      if (!props.frozen) return;
-      const choices = overrides.get(props.turn);
-      if (choices) {
-        const details = sectionEl.querySelectorAll("details");
-        for (const [index, open] of choices) {
-          const item = details[index];
-          if (item) item.open = open;
-        }
-      }
-      return history.observe(sectionEl, props.turn);
-    });
+    onSettled(() => props.frozen ? history.observe(sectionEl, props.turn) : undefined);
     const items = createMemo(() => groupEntries(props.turn.entries, toolFold()), { name: "ChatView.turnItems" });
     const canCopyReply = createMemo(() => props.turn.entries.some(e => e.kind === "message" && e.text.length > 0));
     const canSelectCopy = createMemo(() => items().some(isSelectableItem));
@@ -452,7 +432,6 @@ export function ChatView() {
       class={css.turn}
       data-frozen={props.frozen ? "" : undefined}
       data-turn-key={props.turnKey}
-      onClick={e => toggleDetails(e, props.frozen ? props.turn : undefined)}
     >
       <For each={boxRects()} keyed={r => r.key}>{rect => {
         let boxEl!: HTMLDivElement;
@@ -482,7 +461,7 @@ export function ChatView() {
             <ActivityGroup
               entries={entries()}
               live={props.live}
-              releaseFold={releaseFold}
+              folds={foldControls}
               copyItemIndex={idx}
               copyItem={copyStateFor(idx)}
             />}
@@ -491,7 +470,7 @@ export function ChatView() {
             <Message
               entry={entry()}
               live={props.live}
-              releaseFold={releaseFold}
+              folds={foldControls}
               toolFold={toolFold()}
               answered={props.answered}
               copyItemIndex={idx}
