@@ -192,11 +192,17 @@ pub fn run() {
             let (width, height) = if size.0 >= 360 && size.1 >= 480 { size } else { (1664, 1040) };
             let window = WebviewWindowBuilder::new(app, "main", url)
                 .title("DliteLoom")
-                .decorations(false)
+                .decorations(cfg!(target_os = "macos"))
                 .inner_size(width as f64, height as f64)
                 .min_inner_size(360.0, 480.0)
-                .on_navigation(move |url| own_page(url, host_port))
-                .build()?;
+                .on_navigation(move |url| own_page(url, host_port));
+            #[cfg(target_os = "macos")]
+            let window = window
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0))
+                .initialization_script("window.__DLITE_NATIVE_CONTROLS__ = true;");
+            let window = window.build()?;
             if let Ok(Some(screen)) = window.current_monitor() {
                 let max = screen.work_area().size.to_logical::<u32>(screen.scale_factor());
                 window.set_size(tauri::LogicalSize::new(width.min(max.width), height.min(max.height)))?;

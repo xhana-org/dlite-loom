@@ -7,6 +7,9 @@ import { listen } from "@tauri-apps/api/event";
 /** True in the desktop window; false in a browser or the installed web app. */
 export const native = isTauri();
 
+/** Only the desktop window with system buttons over the webview reserves space for them. */
+export const nativeWindowControls = native && "__DLITE_NATIVE_CONTROLS__" in window;
+
 /** The desktop's sign-in to the host, made anew each run and handed over IPC only. */
 export const localSession = () => invoke<{ secret:string }>("local_session");
 

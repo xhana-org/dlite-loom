@@ -11,6 +11,10 @@ export const nav = style({
   gap: space[1],
   flexWrap: "wrap",
   background: color.surface,
+  // The system buttons sit in window coordinates, independent of the text-size setting.
+  selectors: {
+    "&[data-native-controls]": { paddingLeft: "88px", minHeight: "48px", flexShrink: 0 },
+  },
 });
 
 export const navSlot = style({

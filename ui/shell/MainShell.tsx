@@ -13,7 +13,7 @@ import { SessionStage } from "../screens/session/SessionStage";
 import { headerInset } from "../screens/session/state/stageInsets";
 import { importDocuments, watchDropZone } from "../services/external";
 import { can, currentStatus, watchRecord } from "../services/host";
-import { watchQuit } from "../services/native";
+import { nativeWindowControls, watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs } from "../shared/state/agentTabs";
 import { presetOf, setShownWorkspace, startPresets } from "../shared/state/presets";
@@ -365,8 +365,8 @@ export function MainShell(props: { splash: JSX.Element }) {
       e.preventDefault();
       if (can("manage") && e.dataTransfer) void importFiles(Array.from(e.dataTransfer.files));
     }}>
-    <Show when={!mobile()}>
-      <TitleBar
+    <Show when={!mobile() || nativeWindowControls}>
+      <TitleBar compact={mobile()}
         nav={<ScreenNav screen={screen()} select={value => setScreen(() => value)} />}
         openSettings={openSettings}
         openRemote={openRemote}
