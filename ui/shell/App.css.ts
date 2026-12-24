@@ -1,6 +1,7 @@
 import { keyframes, style } from "@vanilla-extract/css";
 import logo from "../shared/dlite-loom.png";
 import { splashBackground } from "../shared/tokens/startup";
+import { backdropBlur } from "../shared/tokens/glass";
 import { neutral, vars } from "../shared/tokens/theme.css";
 
 const { stroke, zIndex, color, font, motion, space, radius } = vars;
@@ -136,8 +137,7 @@ export const reconnectOverlay = style({
   display: "grid",
   placeItems: "center",
   background: `rgb(from ${color.bg} r g b / 0.45)`,
-  WebkitBackdropFilter: "blur(2px)",
-  backdropFilter: "blur(2px)",
+  ...backdropBlur(vars.glass.blur.veil),
   animation: `${fadeIn} ${motion.duration.enter} ${motion.ease.out}`,
 });
 

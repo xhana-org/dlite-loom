@@ -1,10 +1,8 @@
-import { createGlobalVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { mix, tint } from "../tokens/color";
+import { bottomSheetGrabber, bottomSheetPull, bottomSheetPullSelectors, dialogScrim } from "../tokens/dialog";
 import { vars } from "../tokens/theme.css";
 import { responsive } from "../tokens/responsive";
-
-/** How far a finger has pulled the sheet down; not inherited, so each move restyles the sheet only. */
-const sheetPull = createGlobalVar("sheet-pull", { syntax: "<length>", inherits: false, initialValue: "0px" });
 
 const { color, font, radius, shadow, space, stroke, container, size, layout, motion, icon } = vars;
 
@@ -14,8 +12,6 @@ const soft = tint(color.text, 6);
 const divide = `${stroke[1]} solid ${color.border}`;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const compact = responsive.compact;
-/** What every modal dims the screen behind it with. */
-export const backdrop = `rgb(from ${color.bg} r g b / 0.76)`;
 
 const base = {
   padding: 0,
@@ -28,7 +24,7 @@ const base = {
   boxShadow: shadow.float,
   overflow: "hidden",
   selectors: {
-    "&::backdrop": { background: backdrop },
+    "&::backdrop": dialogScrim,
   },
 } as const;
 const rise = keyframes({ from: { transform: "translateY(100%)" } });
@@ -53,27 +49,17 @@ export const wide = style({
       border: "none",
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
       paddingBottom: "env(safe-area-inset-bottom)",
-      transform: `translateY(${sheetPull})`,
-      transition: `transform ${sheetMotion}`,
+      ...bottomSheetPull(),
       animation: `${rise} ${sheetMotion}`,
-      selectors: {
-        "&[data-pulling]": { transition: "none" },
-        "&[data-leaving]": { transform: "translateY(100%)" },
-      },
+      selectors: bottomSheetPullSelectors,
     },
     [`${compact} and ${responsive.reducedMotion}`]: { animation: "none", transition: "none" },
   },
 });
 /** 시트 맨 위의 손잡이 — 끌어내릴 수 있다는 표시. 시트일 때만 선다. */
 export const grabber = style({
-  display: "none",
-  flex: "0 0 auto",
-  alignSelf: "center",
-  width: size[10],
-  height: size[1],
+  ...bottomSheetGrabber,
   marginTop: space[1],
-  borderRadius: radius.full,
-  background: tint(color.text, 22),
 });
 globalStyle(`${wide} > ${grabber}`, { "@media": { [compact]: { display: "block" } } });
 export const narrow = style({

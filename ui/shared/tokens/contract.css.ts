@@ -65,6 +65,11 @@ export const vars = createThemeContract({
   /** Tailwind border-* widths: key = px. */
   stroke: { 1: null, 2: null, 4: null },
   shadow: { float: null },
+  /** Backdrop-filter presets and modal scrim for frosted-glass surfaces and dialogs. */
+  glass: {
+    blur: { veil: null, sm: null, md: null, lg: null, xl: null },
+    scrim: null,
+  },
   motion: {
     duration: { fast: null, enter: null, base: null, slow: null, loop: null },
     ease: { standard: null, out: null, inOut: null },

@@ -1,5 +1,6 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { mix, tint } from "../tokens/color";
+import { bottomSheetGrabber, bottomSheetPull, bottomSheetPullSelectors, dialogScrim } from "../tokens/dialog";
 import { responsive } from "../tokens/responsive";
 import { vars } from "../tokens/theme.css";
 
@@ -24,7 +25,7 @@ export const dialog = style({
   overflow: "hidden",
   selectors: {
     "&[open]": { display: "flex", flexDirection: "column" },
-    "&::backdrop": { background: `rgb(from ${color.bg} r g b / 0.76)` },
+    "&::backdrop": dialogScrim,
   },
   "@media": {
     [compact]: {
@@ -37,9 +38,18 @@ export const dialog = style({
       border: "none",
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
       paddingBottom: "env(safe-area-inset-bottom)",
+      ...bottomSheetPull(),
       animation: `${rise} ${sheetMotion}`,
+      selectors: bottomSheetPullSelectors,
     },
-    [`${compact} and ${responsive.reducedMotion}`]: { animation: "none" },
+    [`${compact} and ${responsive.reducedMotion}`]: { animation: "none", transition: "none" },
+  },
+});
+
+export const grabber = style({
+  ...bottomSheetGrabber,
+  "@media": {
+    [compact]: { display: "block" },
   },
 });
 

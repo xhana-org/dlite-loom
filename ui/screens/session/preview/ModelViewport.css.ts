@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../../../shared/tokens/color";
+import { backdropBlur } from "../../../shared/tokens/glass";
 import { vars } from "../../../shared/tokens/theme.css";
 import { MODEL_BACKDROP_BOTTOM, MODEL_BACKDROP_TOP } from "./viewportPalette";
 
@@ -39,8 +40,7 @@ export const toolbar = style({
   borderRadius: radius.full,
   background: `rgb(from ${color.bg} r g b / 0.72)`,
   border: `${stroke[1]} solid ${tint(color.text, 14)}`,
-  WebkitBackdropFilter: "blur(12px) saturate(1.3)",
-  backdropFilter: "blur(12px) saturate(1.3)",
+  ...backdropBlur(vars.glass.blur.sm),
 });
 
 export const toolButton = style({

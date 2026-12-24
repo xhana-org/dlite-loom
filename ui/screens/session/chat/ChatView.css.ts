@@ -1,6 +1,7 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { responsive } from "../../../shared/tokens/responsive";
 import { tint } from "../../../shared/tokens/color";
+import { glassSurface } from "../../../shared/tokens/glass";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, stroke, space, size, zIndex, container } = vars;
@@ -92,11 +93,7 @@ export const status = style({
   maxWidth: "100%",
   padding: `${space[1]} ${space[3]}`,
   borderRadius: radius.full,
-  background: `rgb(from ${color.bg} r g b / .68)`,
-  WebkitBackdropFilter: "blur(16px) saturate(1.4)",
-  backdropFilter: "blur(16px) saturate(1.4)",
-  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
-  boxShadow: `inset 0 1px 0 ${tint(color.text, 8)}`,
+  ...glassSurface({ base: color.bg, alpha: 0.68, blur: vars.glass.blur.md, highlightAlpha: 8, shadow: false }),
   color: color.textMuted,
   fontSize: font.size.xs,
   fontVariantNumeric: "tabular-nums",

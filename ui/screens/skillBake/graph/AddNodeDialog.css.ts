@@ -1,6 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 import { tint } from "../../../shared/tokens/color";
+import { dialogScrim } from "../../../shared/tokens/dialog";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, palette, radius, shadow, space, stroke, container, icon, motion } = vars;
@@ -15,7 +16,7 @@ export const panel = style({
   boxShadow: shadow.float,
   overflow: "hidden",
   selectors: {
-    "&::backdrop": { background: `rgb(from ${color.bg} r g b / 0.76)` },
+    "&::backdrop": dialogScrim,
   },
 });
 

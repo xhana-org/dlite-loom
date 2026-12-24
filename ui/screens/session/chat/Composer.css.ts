@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { mix, tint } from "../../../shared/tokens/color";
+import { glassSurface } from "../../../shared/tokens/glass";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, shadow, space, size, container } = vars;
@@ -61,12 +62,8 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
   padding: `${space[2]} ${space[2]} calc((${sendSize} - ${inner}) / 2)`,
-  background: `rgb(from ${color.surface} r g b / .72)`,
-  WebkitBackdropFilter: "blur(20px) saturate(1.4)",
-  backdropFilter: "blur(20px) saturate(1.4)",
-  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
+  ...glassSurface({ blur: vars.glass.blur.lg }),
   borderRadius: radius["3xl"],
-  boxShadow: `${shadow.float}, inset 0 1px 0 ${tint(color.text, 10)}`,
   pointerEvents: "auto",
 });
 

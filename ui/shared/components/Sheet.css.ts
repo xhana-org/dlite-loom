@@ -1,9 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { tint } from "../tokens/color";
+import { dialogScrim } from "../tokens/dialog";
+import { glassSurface } from "../tokens/glass";
 import { vars } from "../tokens/theme.css";
-import { backdrop } from "./Dialog.css";
 
-const { color, radius, font, icon, space, size, stroke, shadow, container } = vars;
+const { color, radius, font, icon, space, size, stroke, container } = vars;
 
 /** The glass sheet centered over the screen: a muted icon and a semibold title over a hairline,
  * round buttons on the right with the accent one confirming. */
@@ -17,16 +18,12 @@ export const sheet = style({
   boxSizing: "border-box",
   overflowY: "auto",
   scrollbarWidth: "none",
-  background: `rgb(from ${color.surface} r g b / .72)`,
-  WebkitBackdropFilter: "blur(20px) saturate(1.4)",
-  backdropFilter: "blur(20px) saturate(1.4)",
+  ...glassSurface({ blur: vars.glass.blur.lg }),
   color: color.text,
-  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
   borderRadius: radius.xl,
-  boxShadow: `${shadow.float}, inset 0 1px 0 ${tint(color.text, 10)}`,
   padding: `${space[2]} ${space[3]} ${space[3]}`,
   selectors: {
-    "&::backdrop": { background: backdrop },
+    "&::backdrop": dialogScrim,
     "&::-webkit-scrollbar": { display: "none", width: 0, height: 0 },
   },
 });

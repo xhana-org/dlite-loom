@@ -8,6 +8,9 @@ import { createSignal, onSettled, Show } from "solid-js";
 import { can } from "../../services/host";
 import { native } from "../../services/native";
 import { pickNativeFolder, type Folder } from "../../services/workspaces";
+import { attachSheetPull, type SheetPullHandle } from "../interactions/sheetPull";
+import { shouldReduceMotion } from "../state/settings";
+import { responsive } from "../tokens/responsive";
 import { createFolderPage, FolderEntries } from "./FolderEntries";
 import * as css from "./FolderPicker.css";
 
@@ -51,12 +54,28 @@ export function FolderPicker() {
 
 function Browser(props: { options: BrowseOptions }) {
   let dialog!: HTMLDialogElement;
+  let pullHandle: SheetPullHandle | undefined;
   const folder = createFolderPage(false);
+  const compactMedia = window.matchMedia(responsive.compact);
+  const dismiss = () => {
+    if (pullHandle) pullHandle.dismiss();
+    else finish(null);
+  };
 
   onSettled(() => {
+    pullHandle = attachSheetPull(dialog, {
+      enabled: () => compactMedia.matches,
+      onDismiss: () => finish(null),
+      reducedMotion: shouldReduceMotion,
+    });
     dialog.showModal();
     void folder.browse(props.options.initialPath ?? null);
-    return () => { dialog.close(); if (resolve) finish(null); };
+    return () => {
+      pullHandle?.stop();
+      pullHandle = undefined;
+      dialog.close();
+      if (resolve) finish(null);
+    };
   });
 
   const path = folder.path;
@@ -69,13 +88,14 @@ function Browser(props: { options: BrowseOptions }) {
       ref={dialog}
       class={css.dialog}
       aria-label={heading()}
-      onClick={e => { if (e.target === dialog) finish(null); }}
-      onCancel={e => { e.preventDefault(); finish(null); }}
+      onClick={e => { if (e.target === dialog) dismiss(); }}
+      onCancel={e => { e.preventDefault(); dismiss(); }}
     >
+      <span class={css.grabber} aria-hidden="true" />
       <header class={css.header}>
         <span class={css.badge} aria-hidden="true"><FolderOpen /></span>
         <strong class={css.title}>{heading()}</strong>
-        <button type="button" class={css.closeButton} aria-label="닫기" onClick={() => finish(null)}>
+        <button type="button" class={css.closeButton} aria-label="닫기" onClick={dismiss}>
           <X aria-hidden="true" />
         </button>
       </header>

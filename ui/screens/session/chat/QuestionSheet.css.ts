@@ -1,12 +1,12 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { backdrop } from "../../../shared/components/Dialog.css";
 import { SHEET_CENTER_X, SHEET_CENTER_Y } from "../../../shared/interactions/sheetPlace";
-import { SHEET_PULL_VAR } from "../../../shared/interactions/sheetPull";
 import { tint } from "../../../shared/tokens/color";
+import { bottomSheetGrabber, bottomSheetPull, bottomSheetPullSelectors, dialogScrim } from "../../../shared/tokens/dialog";
+import { glassSurface } from "../../../shared/tokens/glass";
 import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, icon, motion, radius, shadow, size, space, stroke, zIndex } = vars;
+const { color, font, icon, motion, radius, size, space, stroke, zIndex } = vars;
 const compact = responsive.compact;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const slideEase = `${motion.duration.base} ${motion.ease.out}`;
@@ -112,20 +112,16 @@ export const sheet = style({
   boxSizing: "border-box",
   overflow: "hidden",
   outline: "none",
-  background: `rgb(from ${color.surface} r g b / .76)`,
-  WebkitBackdropFilter: "blur(24px) saturate(1.4)",
-  backdropFilter: "blur(24px) saturate(1.4)",
+  ...glassSurface({ alpha: 0.76, blur: vars.glass.blur.xl, borderAlpha: 13 }),
   color: color.text,
-  border: `${stroke[1]} solid ${tint(color.text, 13)}`,
   borderRadius: radius["2xl"],
-  boxShadow: `${shadow.float}, inset 0 1px 0 ${tint(color.text, 10)}`,
   selectors: {
     "&[open]": {
       display: "flex",
       flexDirection: "column",
       animation: `${enter} ${motion.duration.enter} ${motion.ease.out}`,
     },
-    "&::backdrop": { background: backdrop },
+    "&::backdrop": dialogScrim,
   },
   "@media": {
     [responsive.reducedMotion]: {
@@ -145,12 +141,10 @@ export const sheet = style({
       borderTop: `${stroke[1]} solid ${tint(color.text, 14)}`,
       borderRadius: `${radius["3xl"]} ${radius["3xl"]} 0 0`,
       paddingBottom: `calc(${space[4]} + env(safe-area-inset-bottom))`,
-      transform: `translateY(var(${SHEET_PULL_VAR}, 0px))`,
-      transition: `transform ${slideEase}`,
+      ...bottomSheetPull(),
       selectors: {
         "&[open]": { animation: `${rise} ${slideEase}` },
-        "&[data-pulling]": { transition: "none" },
-        "&[data-leaving]": { transform: "translateY(100%)" },
+        ...bottomSheetPullSelectors,
       },
     },
     [`${compact} and ${responsive.reducedMotion}`]: {
@@ -162,14 +156,7 @@ export const sheet = style({
 
 /** Top drag indicator pill, shown on mobile bottom sheet only. */
 export const grabber = style({
-  display: "none",
-  flex: "0 0 auto",
-  alignSelf: "center",
-  width: size[10],
-  height: size[1],
-  marginTop: space[2],
-  borderRadius: radius.full,
-  background: tint(color.text, 22),
+  ...bottomSheetGrabber,
   "@media": {
     [compact]: { display: "block" },
   },
