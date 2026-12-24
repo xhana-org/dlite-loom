@@ -127,7 +127,14 @@ export function TerminalSurface() {
     void session.write({ Key: { key: e.key, ctrl: e.ctrlKey || held.ctrl, alt: e.altKey || held.alt, shift: e.shiftKey } });
   }
 
+  function commit() {
+    ime.reset();
+    setPreedit(() => "");
+    type();
+  }
+
   function endComposition() {
+    session.compose(null);
     ime.end(
       () => {
         setPreedit(() => "");
@@ -177,7 +184,7 @@ export function TerminalSurface() {
       {/* Kept at the cursor so the IME candidate window opens there. */}
       <textarea ref={keyboard} class={css.keyboard} aria-label="터미널 입력" spellcheck={false}
         onKeyDown={keydown} onInput={e => { if (!e.isComposing) type(); }}
-        onCompositionStart={() => ime.start()}
+        onCompositionStart={() => { ime.start(); session.compose(commit); }}
         onCompositionUpdate={e => setPreedit(() => e.data)}
         onCompositionEnd={endComposition} onBlur={() => setPreedit(() => "")}
         onPaste={e => {

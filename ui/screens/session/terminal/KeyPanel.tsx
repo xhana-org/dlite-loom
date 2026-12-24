@@ -40,6 +40,7 @@ export function KeyPanel(props: { id: string }) {
       session.toggleHeld(item.key);
       return;
     }
+    session.commitComposing();
     const held = session.takeHeld();
     if (item.kind === "text" && !held.ctrl && !held.alt) void session.write({ Text: item.text });
     else void session.write({ Key: {

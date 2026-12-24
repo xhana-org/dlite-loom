@@ -8,12 +8,18 @@ const key = (key, mods = {}) => ({ Key: { key, ctrl: false, alt: false, shift: f
 test("an edit of the field makes the shell's line read the same, wherever its cursor is", () => {
   const texts = ["", "cargo", "cargo run", "car run", "한글 ls", "한 ls", "👍 ok", "aaaa", "aa"];
   for (const from of texts) for (const to of texts) for (let cursor = 0; cursor <= [...from].length; cursor++) {
-    const line = at(from, cursor), edit = lineEdit(line, to);
-    assert.equal(edit ? afterInput(line, edit).text : from, to, `${from} -> ${to} from ${cursor}`);
+    for (let caret = 0; caret <= [...to].length; caret++) {
+      // The text, then the cursor where the edit alone does not leave it.
+      let line = at(from, cursor);
+      for (let i = 0; i < 2; i++) { const edit = lineEdit(line, to, caret); if (edit) line = afterInput(line, edit); }
+      assert.deepEqual(line, at(to, caret), `${from} -> ${to} from ${cursor} to ${caret}`);
+    }
   }
+  // Which of two equal letters was typed shows in the cursor alone.
+  assert.deepEqual(lineEdit(at("aa", 1), "aaa", 2), { Text: "a" });
   assert.deepEqual(lineEdit(at("ca"), "car"), { Text: "r" });
   assert.deepEqual(lineEdit(at("하"), "한"), { Edit: { shift: 0, erase: 1, text: "한" } });
-  assert.deepEqual(lineEdit(at("abc"), "xabc"), { Edit: { shift: -3, erase: 0, text: "x" } });
+  assert.deepEqual(lineEdit(at("abc"), "xabc", 1), { Edit: { shift: -3, erase: 0, text: "x" } });
 });
 
 test("keys move the line as the shell does, and what only the shell knows is left to it", () => {

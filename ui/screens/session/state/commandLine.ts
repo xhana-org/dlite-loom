@@ -42,14 +42,16 @@ export function afterInput(line: CommandLine, input: Input): CommandLine | null 
   }
 }
 
-/** The one input that makes the shell's `line` read `text`; null when it already does. */
-export function lineEdit(line: CommandLine, text: string): Input | null {
-  if (line.text === text) return null;
+/** The input that makes the shell's `line` read `text`, changed right before `cursor` (where it was typed, which
+ * tells one of several equal letters from another); with the text already there, the one that moves the shell's
+ * cursor. Null when both are as asked. */
+export function lineEdit(line: CommandLine, text: string, cursor = chars(text).length): Input | null {
+  if (line.text === text) return line.cursor === cursor ? null : { Edit: { shift: cursor - line.cursor, erase: 0, text: "" } };
   const from = chars(line.text), to = chars(text);
   const shorter = Math.min(from.length, to.length);
   let head = 0, tail = 0;
-  while (head < shorter && from[head] === to[head]) head++;
-  while (tail < shorter - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++;
+  while (tail < Math.min(shorter, to.length - cursor) && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++;
+  while (head < shorter - tail && from[head] === to[head]) head++;
   const shift = from.length - tail - line.cursor, erase = from.length - tail - head;
   const put = to.slice(head, to.length - tail).join("");
   return shift || erase ? { Edit: { shift, erase, text: put } } : { Text: put };

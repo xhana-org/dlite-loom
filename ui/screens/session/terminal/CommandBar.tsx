@@ -7,7 +7,7 @@ import { can } from "../../../services/host";
 import { responsive } from "../../../shared/tokens/responsive";
 import { createImeGuard } from "../imeInput";
 import { commandHistory } from "../state/commandHistory";
-import { lineEdit, oneLine, suggest } from "../state/commandLine";
+import { lineEdit, oneLine, suggest, type CommandLine } from "../state/commandLine";
 import { holdBack } from "../state/terminalBack";
 import { useTerminal } from "../state/terminalContext";
 import { CommandList } from "./CommandList";
@@ -26,6 +26,7 @@ export function CommandBar(props: { tab: string }) {
   const session = useTerminal();
   let bar!: HTMLDivElement, field!: HTMLInputElement;
   const ime = createImeGuard();
+  /** The key panel is up; only its button changes that. The list, when asked for, stands in its place. */
   const [keys, setKeys] = createSignal(false);
   /** The user asked for the commands: by typing, a press on the field that holds something
    * or on the list's button, or an arrow. */
@@ -39,15 +40,22 @@ export function CommandBar(props: { tab: string }) {
   const typed = () => !!session.commandLine().text;
   const usable = () => session.live() && can("manage");
   const matches = () => session.atPrompt() ? suggest(commandHistory(), query()) : [];
-  const listed = createMemo(() => open() && !keys() ? matches() : []);
+  const listed = createMemo(() => open() ? matches() : []);
 
-  // While a syllable is composed the field is the one that knows; its next input brings the shell along.
-  createEffect(session.commandLine, line => {
-    if (!ime.isComposing() && field.value !== line.text) {
+  /** The field's cursor, in characters. */
+  const caret = () => [...field.value.slice(0, field.selectionStart ?? 0)].length;
+  /** Brings the field to the line: its text and, while the field is in use, its cursor. */
+  function show(line: CommandLine) {
+    if (field.value !== line.text) {
       field.value = line.text;
-      const at = [...line.text].slice(0, line.cursor).join("").length;
-      if (document.activeElement === field) field.setSelectionRange(at, at);
+      ime.reset();
     }
+    if (document.activeElement !== field || ime.isComposing() || caret() === line.cursor) return;
+    const at = [...line.text].slice(0, line.cursor).join("").length;
+    field.setSelectionRange(at, at);
+  }
+  createEffect(session.commandLine, line => {
+    show(line);
     if (line.text === filled) return;
     filled = null;
     setQuery(() => line.text);
@@ -55,11 +63,8 @@ export function CommandBar(props: { tab: string }) {
   });
 
   function fill(text: string) {
+    session.commitComposing();
     filled = text;
-    field.value = text;
-    // Safari takes the focus for a selection, and with it opens the keyboard.
-    if (document.activeElement === field) field.setSelectionRange(text.length, text.length);
-    field.scrollLeft = field.scrollWidth;
     session.editLine(text);
   }
   function step(by: 1 | -1) {
@@ -73,22 +78,22 @@ export function CommandBar(props: { tab: string }) {
   function input() {
     const text = oneLine(field.value);
     if (session.held().ctrl || session.held().alt) {
-      const edit = lineEdit(session.commandLine(), text);
+      const edit = lineEdit(session.commandLine(), text, caret());
       if (edit && "Text" in edit && /^[\x20-\x7e]$/.test(edit.Text)) {
-        field.value = session.commandLine().text;
+        session.compose(null);
+        show(session.commandLine());
         void session.write({ Key: { key: edit.Text, ...session.takeHeld(), shift: false } });
         return;
       }
     }
     if (text !== field.value) field.value = text;
-    setKeys(() => false);
-    setOpen(() => !!text);
-    session.editLine(text);
+    setOpen(() => !!text && !keys());
+    session.editLine(text, caret());
   }
 
   function submit() {
     if (!usable()) return;
-    session.editLine(oneLine(field.value));
+    session.commitComposing();
     void session.write({ Key: { key: "Enter", ctrl: false, alt: false, shift: false } });
     setOpen(() => false);
   }
@@ -120,8 +125,8 @@ export function CommandBar(props: { tab: string }) {
     void session.write({ Key: { key: e.key, ctrl: e.ctrlKey || held.ctrl, alt: e.altKey || held.alt, shift: e.shiftKey } });
   }
 
-  createEffect(() => session.active() && (keys() || listed().length > 0), shown => {
-    if (shown) return holdBack(() => { setKeys(() => false); setOpen(() => false); });
+  createEffect(() => session.active() && listed().length > 0, shown => {
+    if (shown) return holdBack(() => { setOpen(() => false); });
   });
 
   function toggleList() {
@@ -129,7 +134,6 @@ export function CommandBar(props: { tab: string }) {
     if (matchMedia(responsive.touch).matches) (document.activeElement as HTMLElement | null)?.blur();
     const show = !listed().length;
     if (show) {
-      setKeys(() => false);
       setQuery(() => "");
       setPicked(() => -1);
     }
@@ -137,9 +141,16 @@ export function CommandBar(props: { tab: string }) {
   }
 
   onSettled(() => {
+    // The user put the field's cursor somewhere: the shell's goes there too.
+    const moved = () => {
+      if (document.activeElement !== field || ime.isComposing() || field.selectionStart !== field.selectionEnd) return;
+      if (field.value === session.commandLine().text) session.editLine(field.value, caret());
+    };
+    document.addEventListener("selectionchange", moved);
     const outside = (e: PointerEvent) => { if (!bar.contains(e.target as Node)) setOpen(() => false); };
     document.addEventListener("pointerdown", outside, true);
     return () => {
+      document.removeEventListener("selectionchange", moved);
       document.removeEventListener("pointerdown", outside, true);
       ime.dispose();
     };
@@ -150,23 +161,23 @@ export function CommandBar(props: { tab: string }) {
       <CommandList commands={listed()} picked={picked()} onEdited={() => field.focus()}
         onPick={command => { fill(command); setOpen(() => false); }} />
     </Show>
-    <Show when={keys()}><KeyPanel id={props.tab + "-keys"} /></Show>
+    <Show when={keys() && !listed().length}><KeyPanel id={props.tab + "-keys"} /></Show>
     <form class={css.form} onSubmit={e => { e.preventDefault(); submit(); }}>
       <button type="button" class={css.toggle} aria-label="터미널 키" data-tip="터미널 키" disabled={!usable()}
         aria-expanded={keys() ? "true" : "false"} aria-controls={props.tab + "-keys"}
         onPointerDown={e => e.preventDefault()}
-        onClick={() => setKeys(on => !on)}><Keyboard aria-hidden="true" /></button>
+        onClick={() => { setKeys(on => !on); setOpen(() => false); }}><Keyboard aria-hidden="true" /></button>
       <div class={css.entry}>
         <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
           disabled={!usable()} maxlength={4096} spellcheck={false}
           autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"
-          onClick={() => { setKeys(() => false); setOpen(() => !!field.value); }}
+          onClick={() => setOpen(() => !!field.value && !keys())}
           onKeyDown={keydown} onInput={input}
-          onCompositionStart={() => ime.start()}
-          onCompositionEnd={() => ime.end(input, key => {
+          onCompositionStart={() => { ime.start(); session.compose(() => ime.reset()); }}
+          onCompositionEnd={() => { session.compose(null); ime.end(input, key => {
             if (key.key === "Enter") submit();
             else void session.write({ Key: key });
-          })}
+          }); }}
           onPaste={e => {
             const text = e.clipboardData?.getData("text/plain") ?? "";
             // Several lines are one paste for the shell, which knows what to do with them.
@@ -177,7 +188,7 @@ export function CommandBar(props: { tab: string }) {
         <Show when={typed()}>
           <button type="button" class={css.clear} aria-label="지우기" data-tip="지우기" tabindex={-1} disabled={!usable()}
             onPointerDown={e => e.preventDefault()}
-            onClick={() => { setOpen(() => false); session.editLine(""); }}><X aria-hidden="true" /></button>
+            onClick={() => { setOpen(() => false); session.commitComposing(); session.editLine(""); }}><X aria-hidden="true" /></button>
         </Show>
       </div>
       <Show when={typed()} fallback={

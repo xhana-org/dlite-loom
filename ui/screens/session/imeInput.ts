@@ -57,6 +57,12 @@ export function createImeGuard() {
         }, 30);
       }
     },
+    /** The text changed under the composition, which is over with it, whether or not the browser says so. */
+    reset() {
+      composing = false;
+      held = null;
+      clearTimeout(heldTimer);
+    },
     dispose() {
       clearTimeout(heldTimer);
     },

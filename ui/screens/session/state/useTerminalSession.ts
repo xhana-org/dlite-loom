@@ -123,6 +123,24 @@ export function useTerminalSession(options: TerminalSessionOptions) {
   /** When the last input, and the last Enter, reached the shell: Infinity on the way, 0 once its screen was read. */
   let sentAt = 0, enteredAt = 0;
   let last: Promise<boolean> | undefined;
+  /** Commits the text a keyboard is composing in one of the terminal's fields; null while none does. */
+  let commit: (() => void) | null = null;
+
+  /** Tells of a composition's start (`end` commits it early) and of its end (null). */
+  function compose(end: (() => void) | null) {
+    // The screen was not taken while it went on; read it now.
+    if (commit && !end) {
+      sentAt ||= performance.now();
+      wake(true);
+    }
+    commit = end;
+  }
+  /** Before anything but the keyboard types: what is being composed comes first, and is done. */
+  function commitComposing() {
+    const end = commit;
+    compose(null);
+    end?.();
+  }
 
   function showLine(next: CommandLine) {
     if (next.text === line.text && next.cursor === line.cursor) return;
@@ -162,7 +180,8 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     if (asked >= enteredAt) showPrompt(frame.shell_prompt && !frame.ended);
     if (asked < sentAt + ECHO_MS) return;
     sentAt = 0;
-    if (!frame.command_line) return;
+    // The keyboard rewrites what it is composing; an older line from the screen must not get in between.
+    if (!frame.command_line || commit) return;
     known = true;
     showLine(frame.command_line);
   }
@@ -174,10 +193,13 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     return sent;
   }
 
-  /** Makes the command line read `text`. */
-  function editLine(text: string) {
-    const edit = lineEdit(line, text);
+  /** Makes the command line read `text` with the shell's cursor at `cursor` (its end). */
+  function editLine(text: string, cursor?: number) {
+    const edit = lineEdit(line, text, cursor);
     if (edit) void write(edit);
+    // A text that changed after the cursor too leaves it there.
+    const move = edit && lineEdit(line, text, cursor);
+    if (move) void write(move);
   }
 
   function queueInput(input: Input) {
@@ -382,6 +404,8 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     commandLine,
     atPrompt,
     editLine,
+    compose,
+    commitComposing,
     openLink,
     dropPaths,
   };
