@@ -220,7 +220,9 @@ pub fn run() {
                         show_window(tray.app_handle());
                     }
                 });
-            if let Some(icon) = app.default_window_icon() {
+            if cfg!(target_os = "macos") {
+                tray = tray.icon_templated(tauri::include_image!("../ui/shared/dlite-loom.png"));
+            } else if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
