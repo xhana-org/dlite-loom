@@ -1,6 +1,5 @@
 import { call, listen } from "./host";
 import type { SourcePreview } from "./terminal";
-import type { RoleModel } from "./bake";
 
 // Agent sessions (ACP), one per agent tab. Shapes mirror modules/agent_session; tool calls,
 // plans and non-text blocks are the Agent Client Protocol's own JSON.
@@ -51,9 +50,11 @@ export type PermissionKind = "allow_once"|"allow_always"|"reject_once"|"reject_a
 export type PermissionAsk = { request:number; tool:ToolCall; choices:{ id:string; name:string; kind:PermissionKind }[] };
 /** Questions the agent put to the user (`xhana askuser`), in steps; the user may always write their own answer. */
 export type Questionnaire = { id:string; steps:QuestionStep[] };
-/** A question: what it asks, why the agent leans, and its candidates, the first recommended. `choice`: options, and
- * the user may write their own. `model`: model keys, and the user may pick any other model; the answer is one key. */
-export type QuestionStep = { kind:"choice"|"model"; question:string; why?:string; options?:string[] };
+/** `choice`: what it asks, why the agent leans, and its options, the first recommended; the user may write their own.
+ * `model`: the model a seat of `role` opens on, `models` being those its model node holds; the answer is one key, of any model. */
+export type QuestionStep =
+  | { kind:"choice"; question:string; why?:string; options?:string[] }
+  | { kind:"model"; role:string; models?:string[] };
 /** Why the session failed. `missing`: its adapter is not installed. */
 export type AgentProblem =
   | "missing"
@@ -106,9 +107,11 @@ export type AgentInfo = { key:string; name:string; runtime:string; installed:boo
 /** The agent's own rules file (on the desktop), whether it already lets `xhana` run without asking, and the rule
  * the app adds there on the user's yes. */
 export type XhanaRule = { present:boolean; file:string; rule:string };
+/** What the user last used: models, newest first, and the role last started with (`standalone` for none; null before the first start). */
+export type LastUsed = { models:ModelKey[]; role:string|null };
 /** The agents the app starts, each one's settings as its last session reported them, the rules file of each that
- * keeps one, and the runtimes this computer can start agents in. */
-export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; rules:Record<string, XhanaRule>; runtimes:string[] };
+ * keeps one, the runtimes this computer can start agents in, and what the user last used. */
+export type Registry = { agents:AgentInfo[]; options:Record<string, ConfigOption[]>; rules:Record<string, XhanaRule>; runtimes:string[]; last_used:LastUsed };
 /** A setting for a new session: `option` is an option's id, or its category (`model`, `thought_level`). */
 export type Setting = { option:string; value:OptionValue };
 export type Prompt = { text:string; files:string[] };
@@ -118,6 +121,8 @@ export const loadRegistry = () => call<Registry>("agent_registry");
  * the agent or the model is empty; `offered` when the agent lists them as it last reported. */
 export type ModelKey = { key:string; agent?:string; model?:string; effort?:string; offered:boolean };
 export const modelKeys = (keys:string[]) => call<ModelKey[]>("model_keys",{keys});
+/** The model to open on for a role that prefers `keys` (none: any role); null with nothing to go by. */
+export const modelPick = (keys:string[]) => call<ModelKey|null>("model_pick",{keys});
 export const refreshAgentOptions = (agent?:string, directory?:string|null) =>
   call<Registry>("agent_refresh_options",{agent:agent||undefined,directory:directory??undefined});
 export const onRegistryChanged = (changed:()=>void) => listen<unknown>("agent-registry-changed",changed);
@@ -166,10 +171,10 @@ export const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<str
 
 /** A role a new chat can take a seat as: `key` is what the preset's wiring calls it, `name` what the user wrote. */
 /** A role a new chat can take a seat as, by its path (`roles.worker`). */
-export type ChatRole = { key: string; models: RoleModel[] };
+export type ChatRole = { key: string; models: string[] };
 export type SessionIdentity = { agent: string; title: string | null; seat: (Seat & { address: string }) | null };
 export const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
 /** What the sidebar shows of the tabs whose sessions run now; a tab with none is left out. */
 export const agentActivities = (keys:string[]) => call<Record<string, Activity>>("agent_activities",{keys});
-/** The roles a new chat can take a seat as in preset `key`, by its save that passed, each with the models checked for it. */
+/** The roles a new chat can take a seat as in preset `key`, by its save that passed, each with the keys of the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });

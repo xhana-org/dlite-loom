@@ -2,11 +2,11 @@
 //! its own settings. Nothing here decides how an entry is written; `render` does.
 use crate::communication::{message_format, message_language};
 use crate::graph::Link;
-use crate::model::{Kind, Preset, MODELS, Node, Of, own_kind};
+use crate::model::{Kind, Preset, Node, Of, own_kind};
 use crate::output::Output;
 use crate::phrases::{fill, phrases};
 use crate::extension_builder::is_system;
-use crate::{graph_rules, wiring};
+use crate::graph_rules;
 
 /// Every entry names a node by its path.
 pub(crate) enum Entry {
@@ -17,8 +17,6 @@ pub(crate) enum Entry {
     InlineCommand { path: String, description: String, usage: String },
     /// A peer this node talks to, with the language and format it writes to that peer in.
     Peer { path: String, description: String, lang: String, format: String },
-    /// A model the role may open on, and when it suits.
-    Model { key: String, when: String },
     Instruction(String),
 }
 
@@ -46,19 +44,17 @@ pub(crate) struct Slots {
     pub(crate) commands: Vec<Listed>,
     pub(crate) plugins: Vec<Listed>,
     pub(crate) communication: Vec<Listed>,
-    pub(crate) models: Vec<Listed>,
     pub(crate) instructions: Vec<Listed>,
 }
 
 /// The documents `n` reads as its own, each once and in order: what is stacked on it, then what its
 /// edges attach; a list, the documents it names, and a role those of its own lists in their
-/// place; a role, the plugins placed for it and the model preferences of each role it can open.
+/// place; a role, the plugins placed for it. A role's model preferences are the model dialog's, no seat's.
 pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
     let rules = graph_rules();
     let mut paths: Vec<String> = Vec::new();
     for item in n.stack() {
         match own_kind(item) {
-            // A role's own preferences are listed with every role it can open, itself first.
             Some(Kind::Model) => {}
             Some(_) => paths.extend(p.node(&format!("{}.{item}", n.path)).into_iter().flat_map(|list| named(&list))),
             None => paths.push(item.clone()),
@@ -71,14 +67,12 @@ pub(crate) fn attached<'a>(p: &'a Preset, n: &Node<'a>) -> Vec<Node<'a>> {
             // What a system role reads is the app's alone.
             let plugins = p.plugins.keys().filter(|_| !is_system(&n.path));
             paths.extend(plugins.map(|name| Kind::PluginDoc.path(name)));
-            paths.extend(wiring::openable(p, &n.path).into_iter().map(|role| format!("{role}.{MODELS}")));
         }
         _ => {}
     }
     let mut list: Vec<Node<'a>> = Vec::new();
     for node in paths.iter().filter_map(|path| p.node(path)) {
-        let empty = matches!(node.of, Of::Models(m) if m.is_empty());
-        if !empty && !list.iter().any(|n| n.path == node.path) {
+        if !list.iter().any(|n| n.path == node.path) {
             list.push(node);
         }
     }
@@ -90,15 +84,6 @@ fn named(list: &Node) -> Vec<String> {
     match list.of {
         Of::Commands(ids, _) => ids.iter().map(|id| Kind::CommandDoc.path(id)).collect(),
         _ => Vec::new(),
-    }
-}
-
-/// What a document listed for reading holds, in a line: its description, or for model preferences
-/// whose role they are.
-fn summary(doc: &Node) -> String {
-    match doc.of {
-        Of::Models(_) => fill(&phrases().models, &[("role", doc.path.strip_suffix(&format!(".{MODELS}")).unwrap_or(&doc.path))]),
-        _ => doc.description().baked().to_owned(),
     }
 }
 
@@ -137,7 +122,7 @@ pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
     };
     for doc in attached(p, node) {
         let path = doc.path.clone();
-        let description = summary(&doc);
+        let description = doc.description().baked().to_owned();
         let entry = if doc.kind == Kind::CommandDoc && inline.iter().any(|id| Kind::CommandDoc.path(id) == path) {
             let items = crate::render::slot_items(collect(p, &doc, out));
             let usage = crate::render::sections(&doc, &items, "#####");
@@ -150,13 +135,7 @@ pub(crate) fn collect(p: &Preset, node: &Node, out: &mut Output) -> Slots {
             Kind::Skill | Kind::Docs => slots.references.push(listed),
             Kind::PluginDoc => slots.plugins.push(listed),
             Kind::Command | Kind::CommandDoc => slots.commands.push(listed),
-            Kind::Model => slots.models.push(listed),
-            Kind::Entry | Kind::Role => {}
-        }
-    }
-    if let Of::Models(models) = node.of {
-        for (key, when) in models {
-            slots.models.push(Listed::bare(Entry::Model { key: key.trim().to_owned(), when: when.baked().trim().to_owned() }, None));
+            Kind::Entry | Kind::Role | Kind::Model => {}
         }
     }
     let (thinking, rules) = node.instructions();

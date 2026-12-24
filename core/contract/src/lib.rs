@@ -51,7 +51,8 @@ pub enum FileImage<T> {
 /// how many times two worker seats may turn the exchange around before a user writes again.
 /// A role always lists itself: seats of one role may talk to each other. `Roles` holds the role
 /// keys whose seats notify the user when a turn ends (`notifyDone`). `Models` maps a role key to
-/// the models checked for it, as [`RoleModel`]s. `Seats` lists the roles a new chat may take a
+/// the keys of the models checked for it (`agent/model/effort`, or `agent/model` for a model with no
+/// effort), in the user's order; a key no agent offers any more stays as written. `Seats` lists the roles a new chat may take a
 /// seat as, the entry's roles in order, by key. `messages` is the folder seats write
 /// file messages in, when the preset names one. Owner: `skill_bake`.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -61,18 +62,6 @@ pub struct Wiring<Peers, Roles, Models, Seats, Folder> {
     pub models: Models,
     pub seats: Seats,
     pub messages: Option<Folder>,
-}
-
-/// A model checked for a role: its key, the path the model dialog shows (`agent/model/effort`, or
-/// `agent/model` for a model with no effort), and the user's memo on when that role uses it. The
-/// memo is a preference to weigh, not a rule; a key no agent offers any more stays as written.
-/// Owner: `skill_bake`.
-#[derive(Clone, PartialEq, Eq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct RoleModel<S> {
-    pub key: S,
-    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
-    pub when: Option<S>,
 }
 
 /// The version of the host's message protocol (owner: `web_host`): a client on another one is
@@ -872,8 +861,8 @@ pub const XHANA: &[XhanaVerb] = &[
         command: "agent_ask_user",
         args: &[
             arg(ArgForm::Group("--question", "question"), "steps", true),
+            arg(ArgForm::Group("--model", "model"), "steps", false),
             arg(ArgForm::List("--suggest"), "suggest", false),
-            arg(ArgForm::List("--model"), "model", false),
             arg(ArgForm::Flag("--why"), "why", false),
         ],
     },

@@ -15,6 +15,7 @@
 
 mod ask;
 mod entry;
+mod recent;
 mod saved;
 mod store;
 mod talk;
@@ -22,7 +23,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
-pub use ask::{AskStep, Questionnaire, Step, StepKind};
+pub use ask::{AskModel, AskQuestion, AskStep, Questionnaire, Step};
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{ChatRole, OpenSeat, Peer, Refusal, Roster};
 pub use store::{
@@ -31,6 +32,7 @@ pub use store::{
 };
 
 use entry::History;
+use recent::Recent;
 use loom_contract::{
     Account, AgentCapabilities, AgentError, AgentHandle, AgentRuntime, AgentSink, AgentUpdate, ChatCursor, ConfigOption, ConfigValue,
     BranchWorktrees, PromptBlock, Runtime, SeatPresets, TabPlaces, SessionFact, StopReason, TurnEnd,
@@ -82,6 +84,15 @@ pub struct ModelKey {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     pub offered: bool,
+}
+
+/// What the user last used, for the screens a session is started from.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct LastUsed {
+    /// The last used first.
+    pub models: Vec<ModelKey>,
+    /// The role last started with (`standalone` with no seat); none before the first start.
+    pub role: Option<String>,
 }
 
 /// How long an agent has to say whether it takes a typed-in model: it may ask its service first.
@@ -224,6 +235,16 @@ fn split_rest(agent: &str, rest: &str, options: &BTreeMap<String, Vec<OptionInfo
     let mut known = models.iter().filter_map(|m| m.efforts.as_deref()).flatten().peekable();
     let is_effort = !listed(rest) && (listed(model) || known.peek().is_none() || known.any(|e| e.value == effort));
     Some(if is_effort && !model.is_empty() && !effort.is_empty() { (model.into(), Some(effort.into())) } else { (rest.into(), None) })
+}
+
+/// The model key `settings` open a session of `agent` on; none when they name no model.
+fn settings_key(agent: &str, settings: &[Setting]) -> Option<String> {
+    let word = |name: &str| settings.iter().find(|s| s.option == name).and_then(|s| match &s.value {
+        OptionValue::Choice(value) => Some(value.as_str()),
+        OptionValue::Flag(_) => None,
+    });
+    let model = word(MODEL)?;
+    Some([agent, model].into_iter().chain(word(EFFORT)).collect::<Vec<_>>().join("/"))
 }
 
 /// The settings a session opens on to run `model`, at `effort` or the agent's own.
@@ -452,6 +473,9 @@ pub struct Sessions<R: AgentRuntime> {
     root: PathBuf,
     tabs: Arc<Mutex<HashMap<String, Arc<Shared<R::Handle>>>>>,
     cache: Arc<Cache>,
+    recent: Recent,
+    /// Hears that the agents, or what the user last used of them, changed ([`Sessions::watch_agents`]).
+    agents_changed: Arc<Mutex<Option<AgentsChanged>>>,
     wake: Wake,
     hear: Hear,
     rt: Handle,
@@ -470,6 +494,7 @@ pub struct Sessions<R: AgentRuntime> {
 /// An agent the app can start ([`Sessions::providers`]).
 pub type Provider = loom_contract::Provider<String, Vec<u8>>;
 
+type AgentsChanged = Arc<dyn Fn() + Send + Sync>;
 type ResetOf = Arc<dyn Fn(&str) -> Option<i64> + Send + Sync>;
 type ResetCell = Arc<Mutex<Option<ResetOf>>>;
 
@@ -495,12 +520,15 @@ where
         hear: impl Fn(&str, SessionFact) + Send + Sync + 'static,
     ) -> Self {
         let path = data.access(Record::AgentOptions, Path::to_path_buf);
+        let recent = Recent::open(data.access(Record::AgentRecent, Path::to_path_buf));
         let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         Self {
             runtime: Arc::new(runtime),
             root: data.0,
             tabs: Arc::default(),
             cache: Arc::new(Cache { path, saved: Mutex::new(saved) }),
+            recent,
+            agents_changed: Arc::default(),
             wake: Arc::new(wake),
             hear: Arc::new(hear),
             rt: Handle::current(),
@@ -578,8 +606,11 @@ where
     }
 
     /// Calls `changed` each time the settings change what [`Sessions::providers`] says of an agent:
-    /// where it runs (and so whether it is installed), whether it is on, when it was updated.
+    /// where it runs (and so whether it is installed), whether it is on, when it was updated; and each
+    /// time what [`Sessions::last_used`] says changes.
     pub fn watch_agents(&self, changed: impl Fn() + Send + Sync + 'static) {
+        let changed: AgentsChanged = Arc::new(changed);
+        *lock(&self.agents_changed) = Some(changed.clone());
         let seen = Mutex::new(None);
         loom_policy::store().subscribe(move |_| {
             let values = loom_policy::store().view().values;
@@ -625,6 +656,32 @@ where
             let (agent, model, effort) = parts.map_or((None, None, None), |(a, m, e)| (Some(a), Some(m), e));
             ModelKey { key: key.clone(), agent, model, effort, offered }
         }).collect()
+    }
+
+    /// What the user last used, models of agents the app does not run left out.
+    pub fn last_used(&self) -> LastUsed {
+        let used = self.recent.used();
+        LastUsed { models: self.model_keys(&self.known_keys(&used.models)), role: used.role }
+    }
+
+    /// The model a session of a role that prefers `role` opens on, or a question for one starts at:
+    /// [`recent::pick`]. None when there is none to go by.
+    pub fn pick_model(&self, role: &[String]) -> Option<ModelKey> {
+        let (recent, role) = (self.known_keys(&self.recent.used().models), self.known_keys(role));
+        self.model_keys(std::slice::from_ref(recent::pick(&recent, &role)?)).pop()
+    }
+
+    fn known_keys(&self, keys: &[String]) -> Vec<String> {
+        let options = self.cached_options();
+        keys.iter().filter(|key| self.split_key(key.trim(), &options).is_some()).cloned().collect()
+    }
+
+    /// Tells the app when `news`.
+    fn used(&self, news: bool) {
+        let changed = lock(&self.agents_changed).clone().filter(|_| news);
+        if let Some(changed) = changed {
+            changed();
+        }
     }
 
     /// Stops offering a value the user typed in for an agent's option.
@@ -705,8 +762,20 @@ where
     /// when it is none, not absolute or not a folder; `FOLDER` without one), replacing any
     /// session the tab had; `settings` apply before the first prompt. With `seating`, the session
     /// takes a seat in its group under an address free there (`FULL` when none is), once its role
-    /// has something to read (`UNAVAILABLE` when its preset has no save that passed).
+    /// has something to read (`UNAVAILABLE` when its preset has no save that passed). The user starts it:
+    /// the next one opens on the same model and role ([`Sessions::last_used`]).
     pub fn start(&self, tab: &str, agent: &str, directory: Option<&Path>, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
+        let seat = seating.as_ref().map(|s| (s.preset.clone(), s.role.clone()));
+        let model = settings_key(agent, &settings);
+        self.open(tab, agent, directory, settings, seating)?;
+        let news = self.recent.role(seat.as_ref().map(|(preset, role)| (preset.as_str(), role.as_str())));
+        let news = model.is_some_and(|key| self.recent.model(key)) || news;
+        self.used(news);
+        Ok(())
+    }
+
+    /// [`Sessions::start`], whoever asks for it.
+    pub(crate) fn open(&self, tab: &str, agent: &str, directory: Option<&Path>, settings: Vec<Setting>, seating: Option<Seating>) -> Result<(), &'static str> {
         if let Some(s) = &seating {
             self.presets()?.list(&s.preset, &s.role, tab)?;
         }
@@ -825,6 +894,13 @@ where
         }
         if user {
             self.user_wrote(tab);
+            // The user's own sessions: a worker's model was its opener's to pick.
+            let model = {
+                let inner = shared.lock();
+                let own = inner.meta.seat.as_ref().is_none_or(|s| !s.is_builtin() && s.is_root(tab));
+                own.then(|| inner.model_key()).flatten()
+            };
+            self.used(model.is_some_and(|key| self.recent.model(key)));
         }
         Ok(())
     }
@@ -1357,7 +1433,7 @@ impl<H> Inner<H> {
             let seat = self.meta.seat.as_ref()?;
             let mut wiring = talk::wiring(&ties.presets, &seat.preset)?;
             wiring.models.remove(&seat.role)?.into_iter().find_map(|m| {
-                let rest = m.key.strip_prefix(agent)?.strip_prefix('/')?;
+                let rest = m.strip_prefix(agent)?.strip_prefix('/')?;
                 split_rest(agent, rest, &options).map(|(model, effort)| model_settings(model, effort))
             })
         };
@@ -1430,6 +1506,20 @@ impl<H> Inner<H> {
         self.meta.settings.retain(|s| s.option != id && category.as_deref() != Some(s.option.as_str()));
         self.meta.settings.push(Setting { option: id.to_owned(), value });
         self.save_meta();
+    }
+
+    /// The model key it runs on: as it was set, what was not set as its agent reports it once it is open.
+    fn model_key(&self) -> Option<String> {
+        let word = |name: &str| {
+            let option = self.options.iter().find(|o| is_option(o, name));
+            let set = self.meta.settings.iter().find(|s| s.option == name || option.is_some_and(|o| o.id == s.option)).map(|s| &s.value);
+            match set.or(option.filter(|_| self.state != State::Starting).map(|o| &o.current))? {
+                OptionValue::Choice(value) => Some(value.clone()),
+                OptionValue::Flag(_) => None,
+            }
+        };
+        let model = word(MODEL)?;
+        Some([Some(self.meta.agent.clone()), Some(model), word(EFFORT)].into_iter().flatten().filter(|w| !w.is_empty()).collect::<Vec<_>>().join("/"))
     }
 
     /// What goes ahead of a prompt's own text, each part empty when it has nothing to say: the

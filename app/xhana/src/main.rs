@@ -167,15 +167,17 @@ mod tests {
     fn askuser_questions_gather_the_flags_after_each() {
         let mut stdin = "".as_bytes();
         let line = ["--question", "어느 브랜치에 병합할까?", "--suggest", "release", "main 그대로", "--why", "main은 이번 주 동결",
-            "--question", "Which model?", "--model", "claude/opus/high", "codex/gpt-6.2-sol/high"];
+            "--model", "roles.harnesser"];
         let line: Vec<String> = line.iter().map(|w| (*w).to_owned()).collect();
         assert_eq!(parse(verb("askuser"), &line, &mut stdin), Some(json!({"steps": [
             {"question": "어느 브랜치에 병합할까?", "suggest": ["release", "main 그대로"], "why": "main은 이번 주 동결"},
-            {"question": "Which model?", "model": ["claude/opus/high", "codex/gpt-6.2-sol/high"]},
+            {"model": "roles.harnesser"},
         ]})));
         assert_eq!(parse(verb("askuser"), &words("--suggest a --question q"), &mut stdin), None, "a question's flag before any question");
-        assert_eq!(parse(verb("askuser"), &words("--question q --model --why w"), &mut stdin),
-            Some(json!({"steps": [{"question": "q", "model": [], "why": "w"}]})), "a list may be empty");
+        assert_eq!(parse(verb("askuser"), &words("--model roles.harnesser"), &mut stdin), Some(json!({"steps": [{"model": "roles.harnesser"}]})));
+        assert_eq!(parse(verb("askuser"), &words("--model"), &mut stdin), None, "a model question names its role");
+        assert_eq!(parse(verb("askuser"), &words("--question q --suggest --why w"), &mut stdin),
+            Some(json!({"steps": [{"question": "q", "suggest": [], "why": "w"}]})), "a list may be empty");
         assert_eq!(parse(verb("askuser"), &words("--question q --suggest a --suggest b"), &mut stdin), None, "one list a question");
         assert_eq!(parse(verb("askuser"), &[], &mut stdin), None, "a question is required");
         assert_eq!(parse(verb("askuser"), &words("stray --question q"), &mut stdin), None, "no message");

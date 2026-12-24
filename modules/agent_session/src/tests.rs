@@ -351,10 +351,6 @@ fn peers(pairs: &[(&str, &[(&str, u8)])]) -> BTreeMap<String, BTreeMap<String, u
     pairs.iter().map(|(role, with)| (role.to_string(), with.iter().map(|(r, n)| (r.to_string(), *n)).collect())).collect()
 }
 
-fn model(key: &str, when: Option<&str>) -> loom_contract::RoleModel<String> {
-    loom_contract::RoleModel { key: key.into(), when: when.map(Into::into) }
-}
-
 fn script(load: bool) -> Arc<Script> {
     Arc::new(Script { load, ..Script::default() })
 }
@@ -979,7 +975,7 @@ async fn team(data: &Path) -> (Arc<Script>, Sessions<Fake>) {
     let wiring = Wiring {
         peers: peers(&[("orchestrator", &[("orchestrator", 5), ("worker", 5)]), ("worker", &[("worker", 2), ("orchestrator", 5)]), ("stray", &[("stray", 5)])]),
         notify: ["worker".to_owned()].into(),
-        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work")), model("claude/quick", None), model("codex/fast/low", None)])].into(),
+        models: [("worker".to_owned(), words(&["claude/smart/high", "claude/quick", "codex/fast/low"]))].into(),
         seats: Vec::new(),
         messages: None,
     };
@@ -1512,7 +1508,11 @@ async fn a_worker_seats_waits_show_with_its_groups_root() {
 
 /// A question as `xhana askuser --question <text>` writes it, with nothing after it.
 fn step(question: &str) -> AskStep {
-    AskStep { question: question.into(), suggest: Vec::new(), model: None, why: None }
+    AskStep::Question(asking(question))
+}
+
+fn asking(question: &str) -> AskQuestion {
+    AskQuestion { question: question.into(), ..AskQuestion::default() }
 }
 
 fn words(list: &[&str]) -> Vec<String> {
@@ -1523,16 +1523,18 @@ fn words(list: &[&str]) -> Vec<String> {
 async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     let data = folder("ask-user");
     let (script, s) = team(&data).await;
-    let branch = AskStep { why: Some("not main this week".into()), suggest: words(&["release/1.2", " main "]), ..step("Which branch?") };
+    let branch = AskStep::Question(AskQuestion { why: Some("not main this week".into()), suggest: words(&["release/1.2", " main "]), ..asking("Which branch?") });
     let asked = vec![branch, step("Write the migration note too?")];
     // Seats only, and only within the limits.
     assert_eq!(s.ask_user("solo", asked.clone()), Err(refused("NO_SEAT")));
     assert_eq!(s.ask_user("w1", vec![]), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", vec![step("  ")]), Err(refused("ARGS")));
     assert_eq!(s.ask_user("w1", vec![step("q"); crate::ask::MAX_STEPS + 1]), Err(refused("ARGS")));
-    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"; 9]), ..step("q") }]), Err(refused("ARGS")));
-    // Options or model keys, not both.
-    assert_eq!(s.ask_user("w1", vec![AskStep { suggest: words(&["a"]), model: Some(words(&["claude/quick"])), ..step("q") }]), Err(refused("ARGS")));
+    assert_eq!(s.ask_user("w1", vec![AskStep::Question(AskQuestion { suggest: words(&["a"; 9]), ..asking("q") })]), Err(refused("ARGS")));
+    // A model question says its role and nothing else.
+    for more in ["why", "suggest", "question"] {
+        assert!(serde_json::from_value::<AskStep>(serde_json::json!({"model": "worker", more: "x"})).is_err(), "{more}");
+    }
 
     assert_eq!(s.ask_user("w1", asked), Ok("q1".to_owned()));
     assert_eq!(s.ask_user("w1", vec![step("And this?")]), Ok("q2".to_owned()));
@@ -1540,7 +1542,7 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
     assert_eq!(heard(&script, "w1"), [SessionFact::WaitingOnUser]);
     until("shown", || s.status("w1").is_some_and(|st| st.questions.len() == 2)).await;
     let shown = &s.status("w1").unwrap().questions[0];
-    let branch = Step { kind: StepKind::Choice, question: "Which branch?".into(), why: Some("not main this week".into()), options: words(&["release/1.2", "main"]) };
+    let branch = Step::Choice { question: "Which branch?".into(), why: Some("not main this week".into()), options: words(&["release/1.2", "main"]) };
     assert_eq!(shown.steps[0], branch);
 
     // Answers must match the steps; the right ones go to the agent framed with the question.
@@ -1565,18 +1567,54 @@ async fn a_seat_asks_the_user_and_the_answer_comes_back_as_a_letter() {
 }
 
 #[tokio::test]
-async fn a_model_question_offers_its_model_keys() {
+async fn a_model_question_offers_the_models_of_the_role_it_names() {
     let data = folder("ask-model");
-    let (_, s) = team(&data).await;
-    let ask = AskStep { model: Some(words(&[" claude/smart/high", "claude/quick"])), ..step("Which model for the refactor worker?") };
-    assert_eq!(s.ask_user("g", vec![ask]), Ok("q1".to_owned()));
+    let (script, s) = team(&data).await;
+    let ask = |role: &str| AskStep::Model(AskModel { model: role.into() });
+    assert_eq!(s.ask_user("g", vec![ask("stray")]), Err(refused("UNWIRED")), "only a role it can open");
+    // A role with no model node is asked about all the same.
+    assert_eq!(s.ask_user("g", vec![ask(" worker "), ask("orchestrator")]), Ok("q1".to_owned()));
     until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 1)).await;
-    let shown = s.status("g").unwrap().questions[0].steps[0].clone();
-    assert_eq!((shown.kind, shown.options), (StepKind::Model, words(&["claude/smart/high", "claude/quick"])));
-    // With no keys it is still a model question: the whole picker.
-    assert_eq!(s.ask_user("g", vec![AskStep { model: Some(Vec::new()), ..step("Which model?") }]), Ok("q2".to_owned()));
-    until("shown", || s.status("g").is_some_and(|st| st.questions.len() == 2)).await;
-    assert_eq!(s.status("g").unwrap().questions[1].steps[0].kind, StepKind::Model);
+    assert_eq!(s.status("g").unwrap().questions[0].steps, [
+        Step::Model { role: "worker".into(), models: words(&["claude/smart/high", "claude/quick", "codex/fast/low"]) },
+        Step::Model { role: "orchestrator".into(), models: vec![] },
+    ]);
+    s.answer_questions("g", "q1", Some(words(&["claude/quick", "codex/fast/low"]))).unwrap();
+    let letter = "[xhana answer] Question: q1\n1. model for worker → claude/quick\n2. model for orchestrator → codex/fast/low";
+    until("answered", || script.log().iter().any(|l| l.ends_with(letter))).await;
+}
+
+#[tokio::test]
+async fn the_next_session_opens_on_what_the_user_last_used() {
+    let data = folder("last-used");
+    let (script, s) = team(&data).await;
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    s.watch_agents({ let told = told.clone(); move || { told.fetch_add(1, std::sync::atomic::Ordering::Relaxed); } });
+    let models = |s: &Sessions<Fake>| s.last_used().models.into_iter().map(|k| k.key).collect::<Vec<_>>();
+    let set = |model: &str| vec![Setting { option: "model".into(), value: OptionValue::Choice(model.into()) }];
+    s.start("solo", "claude", None, set("quick"), None).unwrap();
+    assert_eq!((models(&s), s.last_used().role.as_deref()), (words(&["claude/quick"]), Some("standalone")));
+    let seat = |preset: &str, role: &str| Some(Seating { preset: preset.into(), role: role.into(), group: "g2".into() });
+    s.start("g2", "claude", None, set("smart"), seat("default", "worker")).unwrap();
+    assert_eq!((models(&s), s.last_used().role.as_deref()), (words(&["claude/smart", "claude/quick"]), Some("worker")));
+    assert!(told.load(std::sync::atomic::Ordering::Relaxed) >= 2, "the screens hear of it");
+    // A session an agent opens is not the user's pick, nor is a prompt to a worker.
+    let before = models(&s);
+    s.request("g", &s.session_identities(&["w1".into()])["w1"].seat.as_ref().unwrap().address, "go".into(), vec![]).unwrap();
+    s.prompt("w1", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    assert_eq!(models(&s), before);
+    // A model changed in a running session counts once the user goes on with it.
+    until("idle", || s.status("g2").is_some_and(|st| st.state == State::Idle)).await;
+    s.set_option("g2", "model", OptionValue::Choice("quick".into())).await.unwrap();
+    s.prompt("g2", Prompt { text: "a".into(), files: vec![], origin: Origin::User }).unwrap();
+    assert!(models(&s)[0].starts_with("claude/quick"), "{:?}", models(&s));
+    // It outlives the app, and a role's own models come first.
+    let kept = models(&s);
+    let s = sessions(&script, &data);
+    assert_eq!(models(&s), kept);
+    assert_eq!(s.pick_model(&[]).unwrap().key, kept[0]);
+    assert_eq!(s.pick_model(&words(&["codex/fast/low", "claude/smart"])).unwrap().key, "claude/smart");
+    assert_eq!(s.pick_model(&words(&["codex/fast/low"])).unwrap().key, "codex/fast/low");
 }
 
 #[tokio::test]
@@ -1586,7 +1624,7 @@ async fn a_new_chat_offers_the_seats_of_the_preset_that_passed() {
     let wiring = Wiring {
         peers: BTreeMap::new(),
         notify: BTreeSet::new(),
-        models: [("worker".to_owned(), vec![model("claude/smart/high", Some("long work"))])].into(),
+        models: [("worker".to_owned(), words(&["claude/smart/high"]))].into(),
         seats: vec!["orchestrator".into(), "worker".into()],
         messages: None,
     };

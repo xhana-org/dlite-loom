@@ -9,7 +9,7 @@ import type { AgentInfo, Choice, ConfigOption } from "../../services/agents";
 import { can } from "../../services/host";
 import { ProviderIcon } from "./ProviderIcon";
 import { ago } from "../ago";
-import { addProvider, askModel, effortsOf, forget, installAgent, installOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
+import { addProvider, askModel, effortsOf, forget, installAgent, installOf, lastOf, modelKey, modelShown, optionOf, pickedOf, readModelKeys, removeProvider, show as showKey, type Picked } from "../state/agentRegistry";
 import { stepFocus } from "../interactions/arrows";
 import { register } from "../interactions/shortcuts";
 import { responsive } from "../tokens/responsive";
@@ -35,10 +35,9 @@ export function choiceName(choices:Choice[]|undefined, value:string){
 }
 
 /** A row's text; its box shows only on a row that is a checkbox. */
-function Leaf(props:{name:string; memo:string|undefined}){
+function Leaf(props:{name:string}){
   return <>
     <span class={css.name}>{props.name}</span>
-    <Show when={props.memo}><span class={css.memo}>{props.memo}</span></Show>
     <span class={css.box} aria-hidden="true"><Check/></span>
   </>;
 }
@@ -64,8 +63,8 @@ const panes:Step[]=["provider","model","effort"];
  * centred on `anchor`, and from the bottom on a phone. With `provider` (fixed by the caller: a running agent, the agent of an account picked
  * below) it is models and efforts only, and goes to a new one's models when it changes.
  * A leaf is an effort, or a model that takes none: the agent tells a model's efforts only while on it,
- * so one it has not been on is asked for as it is picked. Arrow keys move over the rows and the panes. `marks` points out leaves by key,
- * each with its memo; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes.
+ * so one it has not been on is asked for as it is picked. A provider opens on the model and effort the user last used
+ * with it. Arrow keys move over the rows and the panes. `marks` points out leaves by key; with `toggle` the leaves are checkboxes over `marks` instead, and nothing closes.
  * `footer` fills the space under the panes, for what a caller adds to a pick (an account), given
  * a way to close the picker. */
 export function ModelPicker(props:{
@@ -76,8 +75,8 @@ export function ModelPicker(props:{
   bind:(open:()=>void)=>void;
   /** Applies a pick; resolves to the agent's refusal, or null. */
   pick?:(picked:Picked)=>Promise<string|null>;
-  /** Leaves to point out, by model key, with each one's memo ("" for none). */
-  marks?:ReadonlyMap<string,string>;
+  /** Leaves to point out, by model key. */
+  marks?:readonly string[];
   /** Checks or unchecks a leaf by its key in place of picking it. */
   toggle?:(key:string)=>void;
   /** Re-probes ACP adapters for model/effort options (settings mode's button, and a provider turned on). */
@@ -115,8 +114,8 @@ export function ModelPicker(props:{
   const excluded=(id:string)=>modelOption()?.excluded?.includes(id);
   const effortsOn=(model:string)=>effortsOf(props.options(provider()??""),model);
   /** The marked leaves as their parts. */
-  const read=readModelKeys(()=>[...props.marks?.keys()??[]]);
-  const marked=createMemo(()=>[...props.marks?.keys()??[]].flatMap(key=>pickedOf(read().get(key))??[]));
+  const read=readModelKeys(()=>[...props.marks??[]]);
+  const marked=createMemo(()=>(props.marks??[]).flatMap(key=>pickedOf(read().get(key))??[]));
   /** The providers here: all of them in settings mode, else those shown and those in use. */
   const tree=createMemo(()=>props.agents.filter(a=>props.provider?a.key===props.provider
     :settings()||a.on||[props.picked.agent,...marked().map(p=>p.agent)].includes(a.key)));
@@ -133,18 +132,21 @@ export function ModelPicker(props:{
   /** A model is a leaf itself when it takes no effort. */
   const modelIsLeaf=(model:string)=>effortsOn(model)?.length===0;
   const leaf=(model:string, effort="")=>modelKey({agent:provider()??"",model,effort});
-  const memo=(key:string)=>props.marks?.get(key);
+  const isMarked=(key:string)=>!!props.marks?.includes(key);
   /** The leaf a row stands for: an effort, or a model that takes none. */
   const leafOf=(model:string, effort?:string)=>effort!==undefined||modelIsLeaf(model)?leaf(model,effort??""):undefined;
   /** A row's state, in one place: with `toggle` a leaf is a checkbox over `marks`; otherwise the row
    * is lit where the picker stands. */
   const rowState=(key:string|undefined, here:boolean)=>props.toggle
-    ?(key===undefined?{}:{role:"checkbox" as const,"aria-checked":memo(key)===undefined?"false" as const:"true" as const})
+    ?(key===undefined?{}:{role:"checkbox" as const,"aria-checked":isMarked(key)?"true" as const:"false" as const})
     :{"aria-current":here?"true" as const:undefined};
   /** A model row is marked when it, or one of its efforts, is. */
   const modelMarked=(model:string)=>marked().some(p=>p.agent===provider()&&p.model===model);
   const name=(key:string)=>props.agents.find(a=>a.key===key)?.name??key;
-  const isPicked=(effort:string)=>props.picked.agent===provider()&&props.picked.model===family()&&props.picked.effort===effort;
+  /** What a provider stands at: the pick when it is the provider's, else what the user last used with it. Checking leaves stands nowhere. */
+  const standing=(agent:string|undefined):Picked|undefined=>props.toggle||!agent?undefined
+    :props.picked.agent===agent&&props.picked.model?props.picked:lastOf(agent);
+  const isPicked=(effort:string)=>{const at=standing(provider());return !!at&&at.model===family()&&at.effort===effort};
   /** On to `next`, with nothing typed for it yet. */
   function go(next:Step){
     setStep(()=>next);
@@ -154,7 +156,7 @@ export function ModelPicker(props:{
   }
   function openProvider(key:string){
     setProvider(()=>key);
-    setFamily(()=>undefined);
+    setFamily(()=>standing(key)?.model);
     go(settings()?"settings":"model");
   }
   /** A model taken, from its row or as typed: its efforts are asked for first when not known yet. */
@@ -306,7 +308,7 @@ export function ModelPicker(props:{
     setOpenedAt(()=>Date.now());
     const provider=props.provider??(props.picked.agent||props.agents.find(a=>a.on)?.key);
     setProvider(()=>provider);
-    setFamily(()=>props.picked.model||undefined);
+    setFamily(()=>standing(provider)?.model);
     // A fixed provider's row, where it is installed, is in settings only.
     go(props.provider&&tree()[0]?.installed===false?"settings":provider?"model":"provider");
     place();
@@ -348,9 +350,11 @@ export function ModelPicker(props:{
             <button class={css.crumb} disabled={step()==="model"} onClick={()=>go("model")}>{choiceName(modelOption()?.choices,model())}</button>
           </>}
         </Show>
-        <Show when={family()&&props.picked.effort&&props.picked.agent===provider()&&props.picked.model===family()}>
-          <ChevronRight class={css.crumbArrow} aria-hidden="true"/>
-          <span class={css.crumb}>{choiceName(effortsOn(props.picked.model),props.picked.effort)}</span>
+        <Show when={standing(provider())?.model===family()&&standing(provider())?.effort}>{effort=>
+          <>
+            <ChevronRight class={css.crumbArrow} aria-hidden="true"/>
+            <span class={css.crumb}>{choiceName(effortsOn(family()!),effort())}</span>
+          </>}
         </Show>
       </nav>
       </Show>
@@ -380,7 +384,7 @@ export function ModelPicker(props:{
                   <Show when={!settings()&&agent().installed}><ChevronRight class={css.chevron}/></Show>
                 </button>
                 <Show when={settings()&&agent().installed&&agent().updates&&agent().updated}>{at=>
-                  <span class={css.memo}>{ago(at(),openedAt())}</span>}
+                  <span class={css.updated}>{ago(at(),openedAt())}</span>}
                 </Show>
                 <Show when={!agent().installed||settings()&&agent().updates}>
                   <button class={css.install} type="button" data-tip={installOf(agent().key)?"터미널 보기":agent().install??undefined}
@@ -408,7 +412,7 @@ export function ModelPicker(props:{
                       data-leaf={modelIsLeaf(m().value)?"":undefined}
                       data-marked={modelMarked(m().value)?"yes":undefined}
                       onClick={()=>void run(()=>choose(m().value))}>
-                      <Leaf name={m().name} memo={modelIsLeaf(m().value)?memo(leaf(m().value)):undefined}/>
+                      <Leaf name={m().name}/>
                     </button>}>
                     <span class={css.row}><span class={css.name}>{m().name}</span></span>
                     <Show when={m().custom}>
@@ -430,9 +434,9 @@ export function ModelPicker(props:{
                 <li class={css.item}>
                   <button class={css.row} disabled={disabled()} data-tip={e().description}
                     {...rowState(leaf(family()!,e().value),isPicked(e().value))} data-at={isPicked(e().value)?"":undefined}
-                    data-marked={memo(leaf(family()!,e().value))!==undefined?"yes":undefined}
+                    data-marked={isMarked(leaf(family()!,e().value))?"yes":undefined}
                     onClick={()=>void run(()=>press(family()!,e().value))}>
-                    <Leaf name={e().name} memo={memo(leaf(family()!,e().value))}/>
+                    <Leaf name={e().name}/>
                   </button>
                 </li>}
               </For>

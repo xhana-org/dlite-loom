@@ -15,8 +15,9 @@ const builtinLabels: Readonly<Record<string, string>> = { "builtin.security-revi
 /** A role as a label shows it: its path without the section (`roles.worker` → `worker`). */
 export const roleLabel = (key: string) => builtinLabels[key] ?? key.slice(key.indexOf(".") + 1);
 
-export function agentLabel(key: string, address?: string | null, showEmoji = true) {
-  const role = key === STANDALONE ? standaloneLabel : roleLabel(key);
+/** `key`: none while no role is picked. */
+export function agentLabel(key: string | undefined, address?: string | null, showEmoji = true) {
+  const role = key === undefined ? "새 세션" : key === STANDALONE ? standaloneLabel : roleLabel(key);
   if (!address) return role;
   const emoji = showEmoji && addressEmoji.get(address);
   return role + " · " + (emoji ? emoji + " " : "") + address;

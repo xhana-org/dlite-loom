@@ -4,7 +4,7 @@ use crate::model::{Block, Kind, Preset, OWN, Of, Point, own_kind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
 
 /// Why a preset breaks the schema, and where: the node or edge as the user names it.
 #[derive(Debug, PartialEq, Serialize)]
@@ -29,7 +29,7 @@ fn model_key(key: &str) -> bool {
     key.split_once('/').is_some_and(|(agent, model)| ![agent, model].iter().any(|part| part.trim().is_empty()))
 }
 
-/// A role's own list: names, each once, of command documents the preset holds; or model keys the dialog could show, each memo with text.
+/// A role's own list: names, each once, of command documents the preset holds; or model keys the dialog could show.
 fn list(p: &Preset, at: &str, of: Of) -> Result<(), Invalid> {
     match of {
         Of::Commands(ids, inline) => {
@@ -42,8 +42,10 @@ fn list(p: &Preset, at: &str, of: Of) -> Result<(), Invalid> {
             seen.clear();
             ids.iter().find(|id| !seen.insert(*id) || !p.commands.contains_key(*id)).map_or(Ok(()), |id| Err(invalid("REFERENCE", format!("{at} · {id}"))))
         }
-        Of::Models(models) => models.iter().find(|(key, when)| !model_key(key) || (when.en.is_some() && when.text.trim().is_empty()))
-            .map_or(Ok(()), |(key, _)| Err(invalid("FORMAT", format!("{at} · {key}")))),
+        Of::Models(keys) => {
+            let mut seen = HashSet::new();
+            keys.iter().find(|key| !model_key(key) || !seen.insert(*key)).map_or(Ok(()), |key| Err(invalid("FORMAT", format!("{at} · {key}"))))
+        }
         _ => Ok(()),
     }
 }

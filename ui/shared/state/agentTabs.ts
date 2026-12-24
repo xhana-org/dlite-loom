@@ -2,6 +2,7 @@ import { createContext, createEffect, createMemo, createSignal, onSettled, useCo
 import { agentActivities, agentIdentities, chatRoles, onAgentChanged, onAgentIdentityChanged, type Activity, type ChatRole, type SessionIdentity } from "../../services/agents";
 import { watchRecord, watchStatus } from "../../services/host";
 import { agentLabel, STANDALONE } from "./agentLabels";
+import { registry } from "./agentRegistry";
 import { isSystemNode, systemShown } from "./systemNodes";
 
 export const AgentTabs = createContext<ReturnType<typeof createAgentTabs>>();
@@ -11,7 +12,7 @@ export const useAgentTabs = () => useContext(AgentTabs);
  * activity goes to `activity`, opened or not, as its session publishes and when the tab is first seen. */
 /** `presetOf`: the preset a tab's session follows once it starts. */
 export function createAgentTabs(presetOf: (tab: string) => string, activity: (tab: string, now: Activity) => void) {
-  const [drafts, setDrafts] = createSignal(new Map<string, { role: string; agent?: string }>());
+  const [drafts, setDrafts] = createSignal(new Map<string, { role?: string; agent?: string }>());
   const [identities, setIdentities] = createSignal(new Map<string, SessionIdentity>());
   const [catalog, setCatalog] = createSignal(new Map<string, ChatRole[]>());
   const [revision, bump] = createSignal(0);
@@ -69,7 +70,7 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
     for (const id of pending) if (!tabs.has(id)) pending.delete(id);
     known = new Map([...known].filter(([id]) => tabs.has(id)));
     setIdentities(() => known);
-    setDrafts(old => new Map(ids.map(id => [id, old.get(id) ?? { role: STANDALONE }])));
+    setDrafts(old => new Map(ids.map(id => [id, old.get(id) ?? {}])));
     void read(added);
   }
 
@@ -100,9 +101,11 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
 
   /** The roles a new session can take; the system one only while this device shows them. */
   const roles = (id: string) => (catalog().get(presetOf(id)) ?? []).filter(row => systemShown() || !isSystemNode(row.key));
-  function role(id: string) {
-    const key = drafts().get(id)?.role ?? STANDALONE;
-    return catalog().has(presetOf(id)) && !roles(id).some(row => row.key === key) ? STANDALONE : key;
+  /** The role a new session takes: as picked, else the one last started with. None before the user's first start, or
+   * when its preset has no such role: theirs to pick. */
+  function role(id: string): string | undefined {
+    const key = drafts().get(id)?.role ?? registry()?.last_used.role ?? undefined;
+    return key === STANDALONE || !catalog().has(presetOf(id)) || roles(id).some(row => row.key === key) ? key : undefined;
   }
   function label(id: string, { showEmoji = true } = {}) {
     const identity = identities().get(id);
@@ -110,7 +113,7 @@ export function createAgentTabs(presetOf: (tab: string) => string, activity: (ta
     const { seat } = identity;
     return agentLabel(seat?.role ?? STANDALONE, seat?.address, showEmoji);
   }
-  /** The path of the role the session in tab `id` has, or will once it starts; none for one that stands alone. */
+  /** The path of the role the session in tab `id` has, or will once it starts; none for one that stands alone or has none picked yet. */
   function roleOf(id: string): string | undefined {
     const identity = identities().get(id);
     const key = identity ? identity.seat?.role : role(id);

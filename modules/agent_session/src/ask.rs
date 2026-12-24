@@ -1,7 +1,7 @@
-//! Questions a seat's agent puts to the user (`xhana askuser`): a questionnaire of questions, each
-//! one `--question` on the command line, with the candidates it offers, the first recommended, and
-//! why (`--why`). A question with `--model` offers model keys: the user picks one of them or any
-//! other model. Any other offers its options, and the user may always write their own. It is kept
+//! Questions a seat's agent puts to the user (`xhana askuser`): a questionnaire of steps. A
+//! `--question` offers its options, the first recommended, and says why (`--why`); the user may always
+//! write their own. A `--model` names a role alone, and the user picks the model a seat of it opens on:
+//! the role's model node says which are pointed out, never the agent. It is kept
 //! with the session until the user answers or declines it; the answer goes back as a letter that
 //! starts the agent's next turn. The agent never waits on it.
 
@@ -22,17 +22,29 @@ const QUESTION: usize = 500;
 const LABEL: usize = 120;
 const ANSWER: usize = 4000;
 
-/// One question as `xhana askuser` writes it: a `--question` and the flags after it.
+/// One step as `xhana askuser` writes it.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum AskStep {
+    Question(AskQuestion),
+    Model(AskModel),
+}
+
+/// A `--question` and the flags after it.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AskStep {
+pub struct AskQuestion {
     pub question: String,
     #[serde(default)]
     pub suggest: Vec<String>,
-    /// Candidate model keys, none for the whole picker; given, the question is a model question.
-    #[serde(default)]
-    pub model: Option<Vec<String>>,
     pub why: Option<String>,
+}
+
+/// `--model <role>`: the role a seat is to open as, by its path.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskModel {
+    pub model: String,
 }
 
 /// One questionnaire, as the user sees it and the session keeps it.
@@ -43,25 +55,35 @@ pub struct Questionnaire {
     pub steps: Vec<Step>,
 }
 
-/// One question: what it asks, why the agent leans, and its candidates, the first recommended. The
-/// kind says what the candidates are and what else the user may answer.
+/// One step: what it asks, and what it offers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Step {
-    pub kind: StepKind,
-    pub question: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub options: Vec<String>,
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Step {
+    /// A question, why the agent leans, and its options, the first recommended; the user may write their own instead.
+    Choice {
+        question: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<String>,
+    },
+    /// The model a seat of `role` opens on, `models` being those its model node holds. The answer is one
+    /// model key, one of them or any other.
+    Model {
+        role: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<String>,
+    },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StepKind {
-    /// Options; the user may write their own instead.
-    Choice,
-    /// Model keys; the user may pick any other model instead. The answer is one model key.
-    Model,
+impl Step {
+    /// What it asks, as its answer's letter says it back.
+    fn asks(&self) -> String {
+        match self {
+            Step::Choice { question, .. } => question.clone(),
+            Step::Model { role, .. } => format!("model for {role}"),
+        }
+    }
 }
 
 /// Trimmed text within `max` characters, not empty.
@@ -79,30 +101,31 @@ fn fit_opt(text: &mut Option<String>, max: usize) -> bool {
     text.as_mut().is_none_or(|t| t.chars().count() <= max)
 }
 
-/// Reads the questions the agent wrote, within the limits, every text trimmed and an empty why
-/// dropped. A question gives options or model keys, not both.
-pub(crate) fn read(asked: Vec<AskStep>) -> Option<Vec<Step>> {
+/// Reads the steps the agent wrote, within the limits, every text trimmed and an empty why dropped.
+/// `models` answers the models of a role the agent can open, or why it cannot.
+fn read(asked: Vec<AskStep>, models: impl Fn(&str) -> Result<Vec<String>, Refusal>) -> Result<Vec<Step>, Refusal> {
     if !(1..=MAX_STEPS).contains(&asked.len()) {
-        return None;
+        return Err("ARGS".into());
     }
-    asked.into_iter().map(|AskStep { mut question, suggest, model, mut why }| {
-        let (kind, mut options) = match model {
-            None => (StepKind::Choice, suggest),
-            Some(model) if suggest.is_empty() => (StepKind::Model, model),
-            Some(_) => return None,
-        };
-        (fit(&mut question, QUESTION) && fit_opt(&mut why, QUESTION)
-            && options.len() <= MAX_OPTIONS && options.iter_mut().all(|o| fit(o, LABEL)))
-            .then_some(Step { kind, question, why, options })
+    asked.into_iter().map(|step| match step {
+        AskStep::Question(AskQuestion { mut question, suggest: mut options, mut why }) => {
+            (fit(&mut question, QUESTION) && fit_opt(&mut why, QUESTION)
+                && options.len() <= MAX_OPTIONS && options.iter_mut().all(|o| fit(o, LABEL)))
+                .then_some(Step::Choice { question, why, options }).ok_or_else(|| "ARGS".into())
+        }
+        AskStep::Model(AskModel { model }) => {
+            let role = model.trim().to_owned();
+            Ok(Step::Model { models: models(&role)?, role })
+        }
     }).collect()
 }
 
-/// The answer's letter body: a line per step, `1. <question> → <answer>`; `declined` when the
+/// The answer's letter body: a line per step, `1. <question> → <answer>`, `1. model for <role> → <model key>`; `declined` when the
 /// user closed it unanswered.
 pub(crate) fn letter(questionnaire: &Questionnaire, answers: Option<&[String]>) -> String {
     let Some(answers) = answers else { return "declined".to_owned() };
     questionnaire.steps.iter().zip(answers).enumerate()
-        .map(|(n, (step, answer))| format!("{}. {} → {}", n + 1, step.question, answer.trim()))
+        .map(|(n, (step, answer))| format!("{}. {} → {}", n + 1, step.asks(), answer.trim()))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -115,7 +138,10 @@ where
     /// first one waiting is heard as [`SessionFact::WaitingOnUser`].
     pub fn ask_user(&self, tab: &str, asked: Vec<AskStep>) -> Result<String, Refusal> {
         let shared = self.get(tab).ok_or("NO_SEAT")?;
-        let steps = read(asked).ok_or("ARGS")?;
+        let steps = read(asked, |role| {
+            let (preset, _) = self.may_open(tab, role)?;
+            Ok(crate::talk::wiring(&self.presets, &preset).and_then(|mut w| w.models.remove(role)).unwrap_or_default())
+        })?;
         let (id, first) = {
             let mut inner = shared.lock();
             if inner.meta.seat.is_none() {

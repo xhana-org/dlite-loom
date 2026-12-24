@@ -261,7 +261,7 @@ pub fn access(name: &str) -> Option<Access> {
         "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "preset_plugins" | "extension_builder" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
-        | "agent_registry" | "model_keys" | "agent_chat" | "agent_identities" | "agent_activities"
+        | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_identities" | "agent_activities"
         | "git_overview" | "git_files" | "git_patch" | "git_timeline" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
@@ -443,6 +443,7 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
     let (kept_keys, layout) = (source.clone(), source.clone());
     let (draft, drafted) = (source.clone(), source.clone());
     let places = source.clone();
+    let records = source.clone();
     skill_bake::PresetFiles {
         read: Box::new(move |key: &str| local_files::read_project(&source.preset_source(key), skill_bake::VERSION, skill_bake::Preset::open)),
         write: Box::new(move |key: &str, preset: &skill_bake::Preset| local_files::write_project(&target.preset_source(key), skill_bake::VERSION, preset)),
@@ -461,6 +462,7 @@ pub(crate) fn preset_files(data: AppData) -> skill_bake::PresetFiles {
         read_joined: Box::new(move |key: &str| local_files::read_app_json(&joins.preset_joined(key))),
         write_joined: Box::new(move |key: &str, edges: &skill_bake::Joined| local_files::write_app_json(&joined.preset_joined(key), edges)),
         placed: Box::new(move |tab: &str, role: &str| pins::placed(&places, tab, role)),
+        record: Box::new(move |id: &str| records.doc_record(id)),
         plugins: Box::new(move || {
             let approved: commands::Approvals = installed.access(Record::PluginApprovals, local_files::read_app_json).unwrap_or_default();
             let guides = loom_plugins::guides(&installed.plugins(), |name| approved.get(name));

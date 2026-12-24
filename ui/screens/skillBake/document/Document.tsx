@@ -4,7 +4,6 @@ import GripVertical from "@lucide/solid/icons/grip-vertical";
 import Users from "@lucide/solid/icons/users";
 import BookOpen from "@lucide/solid/icons/book-open";
 import MessagesSquare from "@lucide/solid/icons/messages-square";
-import Cpu from "@lucide/solid/icons/cpu";
 import ListChecks from "@lucide/solid/icons/list-checks";
 import Terminal from "@lucide/solid/icons/terminal";
 import Puzzle from "@lucide/solid/icons/puzzle";
@@ -33,7 +32,6 @@ const slotLabels: Record<AutoSlot, string> = {
   commands: "CLI 명령",
   plugins: "플러그인",
   communication: "통신",
-  models: "모델 규칙",
   instructions: "기능 스택",
 };
 
@@ -43,7 +41,6 @@ const slotIcons: Record<AutoSlot, () => JSX.Element> = {
   commands: () => <Terminal />,
   plugins: () => <Puzzle />,
   communication: () => <MessagesSquare />,
-  models: () => <Cpu />,
   instructions: () => <ListChecks />,
 };
 

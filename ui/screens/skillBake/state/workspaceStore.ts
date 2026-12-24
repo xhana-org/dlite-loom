@@ -455,20 +455,14 @@ export const work = {
       found.holder.inlineCommands = found.list.filter((d) => d === id ? on : selected.includes(d));
     });
   },
-  /** Checks or unchecks a model by its key; unchecking drops its note with it. */
+  /** Checks a model by its key, after those checked before it, or unchecks it. */
   toggleModel(key: string) {
     set((s) => {
       const prefs = listOf(s, "Model")?.list;
       if (!prefs) return;
-      if (Object.hasOwn(prefs, key)) delete prefs[key];
-      else prefs[key] = { text: "" };
-    });
-  },
-  /** Writes a checked model's note. */
-  modelWhen(key: string, text: string) {
-    set((s) => {
-      const prefs = listOf(s, "Model")?.list;
-      if (prefs && Object.hasOwn(prefs, key)) prefs[key] = rewrite(prefs[key], text.trim());
+      const at = prefs.indexOf(key);
+      if (at < 0) prefs.push(key);
+      else prefs.splice(at, 1);
     });
   },
   dock(path: string, from: string | undefined, to: string | undefined, copy: boolean, point: Point, before?: string) {

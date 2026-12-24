@@ -69,7 +69,6 @@ impl Preset {
         for role in self.roles.values_mut() {
             all.push(&mut role.description);
             blocks(&mut role.blocks, &mut all);
-            all.extend(role.model_preferences.iter_mut().flat_map(|p| p.values_mut()));
         }
         for doc in [&mut self.skills, &mut self.commands, &mut self.docs].into_iter().flat_map(|s| s.values_mut()) {
             let Doc { description, blocks: own, .. } = doc;

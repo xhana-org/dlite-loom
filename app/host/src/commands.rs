@@ -405,7 +405,7 @@ fn agent_registry(core: &Core) -> Answer {
     let rules: std::collections::BTreeMap<String, Value> = core.agents.runtime().adapters().into_iter()
         .filter_map(|a| Some((a.key.clone(), xhana_rule(&a, agents.iter().find(|p| p.key == a.key)?)?))).collect();
     let runtimes: Vec<&str> = core.agents.runtimes().into_iter().map(|r| r.key()).collect();
-    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "rules": rules, "runtimes": runtimes }))
+    ok(json!({ "agents": agents, "options": core.agents.cached_options(), "rules": rules, "runtimes": runtimes, "last_used": core.agents.last_used() }))
 }
 
 /// Every client hears that the agents, or what they offer, changed.
@@ -816,6 +816,8 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             ok(core.agents.activities(&keys))
         }
         "model_keys" => ok(core.agents.model_keys(&args::<Keys>(a)?.keys)),
+        // The model a session opens on for a role that prefers these; null with nothing to go by.
+        "model_pick" => ok(core.agents.pick_model(&args::<Keys>(a)?.keys)),
         // A new conversation in the tab, working in its workspace's folder.
         "agent_start" => {
             let mut a: AgentStart = args(a)?;
@@ -1205,7 +1207,7 @@ mod tests {
         // The text the app saves is the text it ships, character for character.
         let text = String::from_utf8(local_files::encode_project(skill_bake::VERSION, &preset).unwrap()).unwrap();
         assert_eq!(text, shipped);
-        assert!(text.starts_with("version = 11\nname = \"기본\"\n\n[entry]\n"));
+        assert!(text.starts_with("version = 12\nname = \"기본\"\n\n[entry]\n"));
         assert!(text.contains("\n[roles.orchestrator]\n") && text.contains("\n[roles.worker]\n"), "a role lives in its section by its id");
         // Seats can read it; it is written in Korean, so parts of it reach them untranslated.
         let presets = |data: &std::path::Path| skill_bake::ServedPresets::new(crate::preset_files(loom_storage_io::AppData(data.to_path_buf())), |_, _| {});

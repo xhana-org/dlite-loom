@@ -6,7 +6,7 @@ use crate::entry::Origin;
 use crate::saved::Saved;
 use crate::{OptionValue, Problem, Prompt, Seat, Seating, Sessions, State, Status, lock, now_ms};
 use loom_contract::{Account, AgentError, GitError};
-use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, RoleModel, Wiring, head::PEERS_AFTER_IDLE};
+use loom_contract::{AgentRuntime, ChatCursor, MAX_ROUND_TRIPS, Wiring, head::PEERS_AFTER_IDLE};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 type Peers = BTreeMap<String, BTreeMap<String, u8>>;
 type Roles = BTreeSet<String>;
-pub(crate) type Models = BTreeMap<String, Vec<RoleModel<String>>>;
+pub(crate) type Models = BTreeMap<String, Vec<String>>;
 type Seats = Vec<String>;
 /// A preset's wiring as `agent_session` reads it.
 pub(crate) type Wired = Wiring<Peers, Roles, Models, Seats, PathBuf>;
@@ -50,11 +50,11 @@ pub(crate) fn notifies(presets: &crate::PresetsCell, seat: &Seat) -> bool {
     wiring(presets, &seat.preset).is_some_and(|w| w.notify.contains(&seat.role))
 }
 
-/// A role a new chat can take a seat as: the key the wiring calls it, and the models it prefers.
+/// A role a new chat can take a seat as: the key the wiring calls it, and the keys of the models it prefers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct ChatRole {
     pub key: String,
-    pub models: Vec<RoleModel<String>>,
+    pub models: Vec<String>,
 }
 
 
@@ -491,7 +491,7 @@ where
         let seating = Seating { preset, role: a.role.clone(), group };
         let branch = a.branch.as_deref().map(str::trim).filter(|b| !b.is_empty());
         let opened = self.seat_folder(place.folder, branch)
-            .and_then(|folder| Ok(self.start(&place.tab, &agent, folder.as_deref(), settings, Some(seating))?))
+            .and_then(|folder| Ok(self.open(&place.tab, &agent, folder.as_deref(), settings, Some(seating))?))
             .and_then(|()| self.seat_of(&place.tab).map(|seat| seat.address).ok_or_else(|| "NO_SEAT".into()));
         if opened.is_err() {
             places.remove(&place.tab);

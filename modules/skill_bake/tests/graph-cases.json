@@ -7,7 +7,7 @@
         "position": [0, 0],
         "stack": ["commands", "modelPreferences"],
         "commands": ["open"],
-        "modelPreferences": { "claude/opus": { "text": "" } }
+        "modelPreferences": ["claude/opus"]
       },
       "bare": { "position": [0, 0] }
     },

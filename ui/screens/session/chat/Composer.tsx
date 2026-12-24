@@ -191,7 +191,7 @@ export function Composer() {
   return <>
     <ModelPicker agents={chat.agents()} options={optionsOf} picked={starting()}
       disabled={chat.starting()} anchor={chat.anchor} bind={open => { openStart = open; }}
-      marks={new Map(chat.roles().find(r => r.key === chat.role())?.models.map(m => [m.key, m.when ?? ""]))}
+      marks={chat.roleModels()}
       pick={picked => { chat.choose(picked.agent, picked.model, picked.effort); return Promise.resolve(null); }}
       refresh={agent => refreshOptions(agent, chat.directory())} />
     <ModelPicker agents={chat.agents()} provider={status()?.agent} options={() => options()} picked={running()}

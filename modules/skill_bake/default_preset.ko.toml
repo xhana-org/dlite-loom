@@ -1,4 +1,4 @@
-version = 11
+version = 12
 name = "기본"
 
 [entry]
@@ -20,7 +20,7 @@ blocks = [
 [roles.orchestrator]
 position = [160, 119]
 description = { text = "작업을 위임하고 질문에 답변합니다." }
-stack = ["commands", "docs.user-pref", "skills.delegate", "skills.manage"]
+stack = ["commands", "docs.user-pref", "docs.model-pref", "skills.delegate", "skills.manage"]
 commands = ["create", "talk", "manage", "askuser", "resume", "quota", "plugin"]
 inlineCommands = ["create", "talk", "manage", "askuser", "plugin"]
 blocks = [
@@ -48,7 +48,6 @@ blocks = [
     { slot = "commands", title = { text = "사용 가능한 xhana CLI 명령" } },
     { slot = "plugins", title = { text = "사용 가능한 플러그인" } },
     { slot = "communication", title = { text = "통신" } },
-    { slot = "models", title = { text = "모델 규칙" }, description = { text = "역할에 작업을 배정할 때는 사용자가 관찰한 강점을 바탕으로 아래 기준에 따라 모델을 추천한다. 최종 지시는 사용자가 내리고 오케스트레이터는 추천만 한다." } },
     { slot = "instructions", title = { text = "지시 사항" } },
 ]
 
@@ -92,20 +91,12 @@ blocks = [
     { slot = "communication", title = { text = "통신" } },
     { slot = "instructions", title = { text = "지시 사항" } },
 ]
+modelPreferences = []
 
 [roles.worker.settings]
 messageLang = "English"
 thinking = "English"
 messageFormat = "md"
-
-[roles.worker.modelPreferences]
-"antigravity/gemini-4-neon/high" = { text = "넓은 탐색, 에이전트가 빗나간 지점을 조사하고 경로가 짧으면 바로잡기, 불필요한 복잡도 찾기" }
-"antigravity/gemini-4-hydrogen/high" = { text = "간단한 조사, 파급 없는 국소 수정, 문서 정리와 압축, 측정값과 남은 일 정리" }
-"antigravity/gemini-4-carbon/high" = { text = "컨텍스트 창을 넘는 연속 지식이 필요 없는 국소 직접 구현과 디버깅" }
-"claude/opus/high" = { text = "주력 코더: 수학 모델 설계, 일반 구현, 전체 아키텍처와 구조 정련, 리팩터링 같은 큰 코드 변경" }
-"claude/opus/medium" = { text = "넓은 탐색, 에이전트가 빗나간 지점의 조사와 정련, 불필요한 복잡도를 찾아 없애기" }
-"codex/gpt-6.2-sol/high" = { text = "날카로운 핀포인트 탐색, 아이디어와 리뷰, 간결하고 일반적인 수학적 방법 연구, 잠재 결함과 반례 찾기, 수학적 정련" }
-"codex/gpt-6.2-sol/medium" = { text = "넓은 탐색, 에이전트 사이의 수학적 모순 찾기, 불필요한 복잡도 찾기" }
 
 [roles.reviewer]
 position = [-45, 118]
@@ -137,7 +128,6 @@ blocks = [
     { slot = "commands" },
     { slot = "plugins" },
     { slot = "communication" },
-    { slot = "models" },
     { slot = "instructions" },
 ]
 
@@ -165,7 +155,6 @@ blocks = [
     { slot = "commands" },
     { slot = "plugins" },
     { slot = "communication" },
-    { slot = "models" },
     { slot = "instructions" },
 ]
 
@@ -197,7 +186,6 @@ blocks = [
     { slot = "commands" },
     { slot = "plugins" },
     { slot = "communication" },
-    { slot = "models" },
     { slot = "instructions" },
 ]
 
@@ -213,7 +201,9 @@ expected: <기대 결과 및 완료 조건>
 """ } },
     { title = { text = "규칙" }, body = { text = """
 - `xhana create`로 워커를 연 뒤 `xhana request`로 명세를 보낸다.
-- 세션 생성 시점에 적절한 에이전트 모델을 추천하고 질문한다.
+- 모델은 `docs.model-pref`를 따른다. 맞는 기록이 있으면 묻지 않고 그 모델로 열고, 없으면 `xhana askuser --model <role id>`로 묻는다.
+- 기록을 근거로 다른 모델을 추천하고 싶으면 이유와 함께 일반 질문(`--question`)으로 묻는다.
+- 사용자가 모델을 고르면 그 선택을 `docs.model-pref`의 기록 파일에 남긴다.
 - 보낸 뒤에는 답을 기다리지 말고 턴을 종료한다. 보고는 새 메시지로 도착한다.
 """ } },
     { slot = "references", title = { text = "참조 문서" } },
@@ -278,7 +268,7 @@ blocks = [
 xhana create <role id>
   --model: 모델 키 `에이전트/모델/강도`, 강도가 없는 모델은 `에이전트/모델` (필수)
   --branch: 저장소 옆에 둔 이 브랜치의 워크트리에서 작업한다. 없으면 만들고, 새 브랜치는 HEAD에서 시작한다
-모델 키는 사용자가 askuser의 모델 질문에 답한 것만 쓴다.
+모델 키는 사용자가 askuser에서 고른 것이나 `docs.model-pref`에 기록된 것만 쓴다.
 """ } },
 ]
 
@@ -329,12 +319,10 @@ xhana askuser
   --question "<질문>"
     --suggest "<추천 답>" "<다른 답>" ...
     --why "<이유>"
-  --question "<질문>"
-    --model "<추천 모델 키>" "<다른 모델 키>" ...
-    --why "<이유>"
-`--question`마다 질문 하나이고, 그 아래 플래그는 그 질문의 것이다. 한 질문에는 `--suggest`나 `--model` 중 하나만 쓴다.
-`--model` 질문에서 사용자는 후보 밖의 모델도 고를 수 있고, 답은 모델 키 하나다. 후보가 없으면 키 없이 `--model`만 쓴다.
-값은 모두 큰따옴표로 감싼다. 질문과 후보는 각 8개까지이고 `--why`는 생략할 수 있다.
+  --model <role id>
+`--question`마다 질문 하나이고, 그 아래 `--suggest`와 `--why`는 그 질문의 것이다.
+`--model`은 그 역할로 열 모델을 묻는다. 역할만 적으면 앱이 사용자에게 선택창을 띄우고, 답은 모델 키 하나다. 예: `xhana askuser --model roles.worker`
+질문, 후보, 이유는 큰따옴표로 감싼다. 질문과 후보는 각 8개까지이고 `--why`는 생략할 수 있다.
 **실제 호출은 한 줄로 쓴다.**
 답을 기다리지 않는다. 사용자의 답은 나중에 새 메시지로 도착한다.
 """ } },
@@ -427,7 +415,21 @@ blocks = [
 - 인상적인 프레이즈 또는 반복적인 요구를 사용자 허가 없이도 능동적으로 짧게 수정 및 추가 작성한다
 - 길어지지 않도록 공통요소를 정련하고 메타화하여 지속 문서화한다. 
 - 세션 교체시 사용자의 성향에 대한 단서가 된다.""" } },
-    { title = { text = "Meta-preference" } },
+    { slot = "references" },
+    { slot = "communication" },
+    { slot = "instructions" },
+]
+
+[docs.model-pref]
+description = { text = "어떤 역할과 작업에 사용자가 어떤 모델을 골랐는지 기록하고 조회하는 전역 메모리. 워커를 열기 전에 읽는다." }
+blocks = [
+    { title = { text = "Rule" }, body = { text = """
+- 사용자가 모델을 고를 때마다 역할, 작업 성격, 모델 키를 한 줄로 남긴다. 예: `roles.worker · 넓은 범위 리팩터링 · <모델 키>`
+- 프로젝트 이름이나 내용이 아니라 작업의 성격으로 일반화해 적는다.
+- 같은 역할과 작업 성격의 줄이 있으면 새로 추가하지 않고 최근 선택으로 고친다.
+- 사용자가 직접 말한 선호는 고른 횟수보다 우선한다.
+- 선택이 이전 기록과 어긋나면 한 번 더 물어 경향이 바뀐 것인지 확인한다.
+- 기록에 없는 모델을 짐작해서 쓰지 않는다.""" } },
     { slot = "references" },
     { slot = "communication" },
     { slot = "instructions" },

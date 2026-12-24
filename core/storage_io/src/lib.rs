@@ -8,6 +8,8 @@ pub enum Record {
     Window,
     AgentOptions,
     AgentAdapters,
+    /// The models and the role the user last used.
+    AgentRecent,
     GitView,
     Workspaces,
     Bookmarks,
@@ -41,6 +43,7 @@ impl AppData {
             Record::Window => "window.json",
             Record::AgentOptions => "agent-options.json",
             Record::AgentAdapters => "agent-adapters.json",
+            Record::AgentRecent => "agent-recent.json",
             Record::GitView => "git-view.json",
             Record::Workspaces => "workspaces.json",
             Record::Bookmarks => "bookmarks.json",
@@ -84,6 +87,11 @@ impl AppData {
     /// Beside preset `key`: each English of it with the texts it was translated from.
     pub fn preset_english(&self, key: &str) -> PathBuf {
         self.0.join("sources").join("presets").join(format!("{}.english.json", Self::safe_name(key)))
+    }
+
+    /// What agents write down for docs node `id`: one file for every preset and project.
+    pub fn doc_record(&self, id: &str) -> PathBuf {
+        self.0.join("docs").join(format!("{}.md", Self::safe_name(id)))
     }
 
     /// The folder of signing-key files, used only when the system has no key store of its own.

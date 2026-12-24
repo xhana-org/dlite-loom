@@ -4,13 +4,14 @@
 //! Words whose text moved past their English bake from the text (`english`).
 use crate::english::Matched;
 use crate::graph::Link;
-use crate::model::{Kind, Preset, MODELS, Node, Words};
+use crate::model::{Kind, Preset, Node, Words};
 use crate::plugins::{Listed, Offer, listed, seat_file};
 use crate::project_file::Invalid;
 use crate::extension_builder::{Joined, is_system};
 use crate::slots::attached;
 use crate::wiring::{PresetWiring, wiring};
 use crate::output::Output;
+use crate::records::keep_record;
 use crate::{bake, bake_node, default_preset, graph_rules};
 use loom_contract::head::READ;
 use loom_contract::{BUILTIN, SeatPresets};
@@ -18,6 +19,7 @@ use loom_storage_io::Revision;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 type Read = dyn Fn(&str) -> Result<Option<Preset>, &'static str> + Send + Sync;
@@ -64,6 +66,8 @@ pub struct PresetFiles {
     pub keys: Box<dyn Fn() -> Vec<String> + Send + Sync>,
     /// The preset that stands in for one whose file is gone.
     pub stand_in: Box<dyn Fn() -> String + Send + Sync>,
+    /// The file agents keep docs node `id`'s records in: one for that id, whatever the preset.
+    pub record: Box<dyn Fn(&str) -> PathBuf + Send + Sync>,
     /// The system preset (`EXTENSION_BUILDER`).
     pub system: Preset,
     /// The plugins on this computer that have a guide.
@@ -355,6 +359,7 @@ impl ServedPresets {
         read.drop_moved(&matched);
         placed.extend(path.strip_prefix("plugins.").map(str::to_owned));
         read.fill_plugins((self.files.plugins)(), &placed);
+        read.fill_records(&self.files.record);
         read.fill_system(&self.files.system, joined);
         Ok(Output { stale, ..bake(&read, path) })
     }
@@ -369,6 +374,7 @@ impl ServedPresets {
         let mut read = data.clone();
         read.drop_moved(matched);
         let written = read.fill_plugins((self.files.plugins)(), placed);
+        read.fill_records(&self.files.record);
         read.fill_system(&self.files.system, joined);
         Ok((Served { written, ..passed(&read)? }, read))
     }
@@ -428,14 +434,14 @@ impl SeatPresets for ServedPresets {
         let served = self.seated(preset, role, tab)?;
         let docs = served.reads.get(role).ok_or("UNAVAILABLE")?;
         if !docs.iter().any(|d| d == id) {
-            // The model preferences of a role it can open that has none: a model node to attach.
-            let opens = |other: &str| served.wiring.peers.get(role).is_some_and(|peers| peers.contains_key(other));
-            let unattached = id.strip_suffix(&format!(".{MODELS}")).is_some_and(opens);
-            return Err(if unattached { "NO_MODELS" } else { "UNKNOWN_ID" });
+            return Err("UNKNOWN_ID");
         }
         let mut text = served.texts.get(id).cloned().ok_or("UNKNOWN_ID")?;
         if let Some(form) = served.written.get(id) {
             text.push_str(&format!("\n{}\n", seat_file(tab, id, form)));
+        }
+        if let Some(doc) = id.strip_prefix("docs.").filter(|_| !is_system(id)) {
+            keep_record(&(self.files.record)(doc));
         }
         Ok(text)
     }

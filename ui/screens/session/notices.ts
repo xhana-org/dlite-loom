@@ -69,6 +69,16 @@ export const sessionNotices = {
     return { slot: "global", id: "agent-action", tone: "error", summary: resolveCode(reason, "에이전트에 다시 연결하지 못했습니다.") };
   },
 
+  agentRoleUnpicked(): NoticeInput {
+    return {
+      slot: "global",
+      id: "agent-role",
+      tone: "info",
+      summary: "역할을 선택해 주세요.",
+      detail: "역할은 에이전트가 따를 지침과 함께 일할 상대를 정합니다. 역할 없이 쓰려면 단독 세션을 고르세요. 고른 역할은 다음 세션에도 이어집니다.",
+    };
+  },
+
   agentStartFailed(reason: unknown): NoticeInput {
     return { slot: "global", id: "agent-action", tone: "error", summary: resolveCode(reason, "에이전트를 시작하지 못했습니다.") };
   },

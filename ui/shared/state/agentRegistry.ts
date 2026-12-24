@@ -125,6 +125,9 @@ export type Picked={ agent:string; model:string; effort:string };
 /** A model key, one leaf of the model dialog: the agent, its model and the effort when there is one, joined by `/`. */
 export const modelKey=(picked:Picked)=>[picked.agent,picked.model,picked.effort].filter(Boolean).join("/");
 
+/** What the user last used with `agent`. */
+export const lastOf = (agent: string) => pickedOf(registry()?.last_used.models.find(k => k.agent === agent));
+
 /** How agent_session reads `keys` (agent, model, effort, offered), read again whenever the keys or the
  * agents change. A failed read waits for the next change. */
 export function readModelKeys(keys: () => string[]) {

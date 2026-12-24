@@ -1,4 +1,4 @@
-import type { Doc, Edge, Entry, GraphRules, Kind, Preset, Loose, Position, Role, Words } from "../../../services/bake";
+import type { Doc, Edge, Entry, GraphRules, Kind, Preset, Loose, Position, Role } from "../../../services/bake";
 import { transition, type Places, type Point, type Session } from "./session.ts";
 import { defaultBlocksFor, defaultInlineCommands } from "./blockTemplates.ts";
 import { isSystemNode } from "../../../shared/state/systemNodes.ts";
@@ -15,7 +15,7 @@ export type OwnKind = keyof typeof OWN;
 const OWN_KINDS = Object.keys(OWN) as OwnKind[];
 export const isOwn = (kind?: Kind): kind is OwnKind => kind !== undefined && Object.hasOwn(OWN, kind);
 const isOwnWord = (word: string) => OWN_KINDS.some((kind) => OWN[kind] === word);
-type OwnList = { Command: string[]; Model: Record<string, Words> };
+type OwnList = { Command: string[]; Model: string[] };
 /** The section a plugin's document is read in: its words are its folder's, so the preset holds none. */
 export const PLUGINS = "plugins";
 
@@ -226,7 +226,7 @@ export function addNode(s: State, kind: Kind) {
   const role = session.selected.length === 1 ? session.document : "";
   let path: string;
   if (isOwn(kind)) {
-    const first: OwnList = { Command: Object.keys(preset.commands), Model: {} };
+    const first: OwnList = { Command: Object.keys(preset.commands), Model: [] };
     const list = kind === "Command"
       ? { commands: first.Command, inlineCommands: defaultInlineCommands(first.Command) }
       : { modelPreferences: first.Model };
@@ -373,7 +373,7 @@ export function dock(s: State, path: string, from: string | undefined, to: strin
     if (to && path.startsWith(to + ".")) return reorder(preset, to, path, before);
     const field = OWN[found.kind];
     // A plain copy: the list may be a live store value, which structuredClone cannot read.
-    const list = { [field]: Array.isArray(found.list) ? [...found.list] : Object.fromEntries(Object.entries(found.list).map(([key, w]) => [key, { ...w }])) };
+    const list = { [field]: [...found.list] };
     if (found.kind === "Command" && found.holder.inlineCommands?.length)
       Object.assign(list, { inlineCommands: [...found.holder.inlineCommands] });
     if (!copy) dropList(preset, path);

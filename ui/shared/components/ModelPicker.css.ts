@@ -253,8 +253,8 @@ globalStyle(`${pane} [data-enter]`, {
   "@media": { [responsive.reducedMotion]: { animation: "none" } },
 });
 
-/** A leaf's memo, after its name. */
-export const memo = style({
+/** When a provider was last updated, after its name. */
+export const updated = style({
   flex: "0 1 auto",
   maxWidth: "55%",
   minWidth: 0,

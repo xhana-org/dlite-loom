@@ -2,7 +2,7 @@ import { call } from "./host";
 
 /** Node kinds, as skill_bake names them. A command document (`CommandDoc`) is a page, never a card. */
 export type Kind = "Entry" | "Role" | "Skill" | "Docs" | "CommandDoc" | "PluginDoc" | "Command" | "Model";
-export type AutoSlot = "roles" | "references" | "commands" | "plugins" | "communication" | "models" | "instructions";
+export type AutoSlot = "roles" | "references" | "commands" | "plugins" | "communication" | "instructions";
 /** A translatable field: `text` is the truth, as the user wrote it; `en`, filled by the translate step, is what bakes when present. */
 export type Words = { text: string; en?: string };
 /** Text the user writes: a title (none for a bare body) and a body, both words. */
@@ -17,8 +17,8 @@ export const sameBlock = (a: Block, b: Block) => isAuto(a) && isAuto(b) && a.slo
 
 /** A place on the canvas, in whole units. A node only stacked on others has none: it sits under its host. */
 export type Position = [number, number];
-/** Model key (`agent/model/effort`, or `agent/model`) → the user's memo on when the role uses it, in the order written. */
-export type Preferences = Record<string, Words>;
+/** Model keys (`agent/model/effort`, or `agent/model`), in the order the model dialog and a question for a model go by. */
+export type Preferences = string[];
 export type EntrySettings = { messageDirectory?: string; thinking?: string; rules?: string[] };
 export type RoleSettings = {
   messageLang?: string;
@@ -104,6 +104,3 @@ export type PresetPlugin = { name: string; description: Words; state: "ready" | 
 export const presetPlugins = () => call<PresetPlugin[]>("preset_plugins");
 /** Node `path` of unsaved preset `key` as seats would read it once saved. */
 export const bake = (key: string, preset: Preset, path: string, workspace?: string) => call<Result>("bake", { key, preset, path, workspace });
-
-/** A model a role prefers: its key, and the note as it bakes. */
-export type RoleModel = { key: string; when?: string };

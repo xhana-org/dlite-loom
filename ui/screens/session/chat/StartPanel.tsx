@@ -18,7 +18,10 @@ import * as css from "./StartPanel.css";
  * installed opens the model dialog, which installs it. */
 export function StartPanel(props:{
   folder:string|null; active:boolean; disabled:boolean; ready:boolean;
-  roles:ChatRole[]; role:string; pickRole:(key:string)=>void;
+  roles:ChatRole[];
+  /** None until the user picks one, which starting asks for. */
+  role:string|undefined;
+  pickRole:(key:string)=>void;
   provider?:string; model:string; openModels:()=>void; start:()=>void;
   /** The picked agent is installed. */
   installed:boolean;
@@ -52,6 +55,7 @@ export function StartPanel(props:{
     return items;
   });
   const roleOptions=createMemo(()=>[
+    ...props.role===undefined?[{value:"",label:"선택 없음"}]:[],
     {value:STANDALONE,label:standaloneLabel},
     ...props.roles.map(r=>({value:r.key,label:roleLabel(r.key)})),
   ]);
@@ -103,9 +107,9 @@ export function StartPanel(props:{
     <div class={css.controls}>
       <div class={css.modelBar}>
         <CompactDropdown variant="quiet" class={css.roleChip} label="역할" sheetIcon={<Users aria-hidden="true"/>}
-          options={roleOptions()} value={props.role}
+          options={roleOptions()} value={props.role??""}
           disabled={props.disabled}
-          pick={props.pickRole} />
+          pick={role=>{if(role)props.pickRole(role)}} />
         <button class={css.model} data-flow={props.active&&flowing()?"yes":undefined}
           disabled={props.disabled} aria-haspopup="dialog" onClick={()=>props.openModels()}>
           <span ref={el=>{modelViewport=el;}} class={css.modelViewport}>

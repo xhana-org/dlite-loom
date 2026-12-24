@@ -9,9 +9,9 @@ use std::path::PathBuf;
 /// A place on the canvas. A node only stacked on others has none: it sits under its host.
 pub type Point = [i64; 2];
 
-/// Model key (`agent/model/effort`, or `agent/model`) → the user's memo on when the role uses it, in the
-/// order the user wrote them.
-pub type Preferences = IndexMap<String, Words>;
+/// The model keys (`agent/model/effort`, or `agent/model`) a role opens on, in the user's order. The
+/// model dialog picks by them; no document holds them.
+pub type Preferences = Vec<String>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize)]
 pub enum Kind {
@@ -64,7 +64,6 @@ pub enum AutoSlot {
     Commands,
     Plugins,
     Communication,
-    Models,
     Instructions,
 }
 
@@ -76,7 +75,6 @@ impl AutoSlot {
             Self::Commands => "commands",
             Self::Plugins => "plugins",
             Self::Communication => "communication",
-            Self::Models => "models",
             Self::Instructions => "instructions",
         }
     }
@@ -98,11 +96,6 @@ impl Words {
     /// What bakes: the English translation where there is one, else the text itself.
     pub fn baked(&self) -> &str {
         self.en.as_deref().filter(|en| !en.trim().is_empty()).unwrap_or(&self.text)
-    }
-
-    /// What the user reads: the text as they wrote it.
-    pub(crate) fn written(&self) -> &str {
-        &self.text
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -301,7 +294,7 @@ macro_rules! own {
         pub(crate) fn own(&self, kind: Kind) -> Option<Of<'_>> {
             match kind {
                 Kind::Command => self.commands.as_deref().map(|ids| Of::Commands(ids, &self.inline_commands)),
-                Kind::Model => self.model_preferences.as_ref().map(Of::Models),
+                Kind::Model => self.model_preferences.as_deref().map(Of::Models),
                 _ => None,
             }
         }
@@ -318,7 +311,7 @@ pub(crate) enum Of<'a> {
     /// A role's list of command documents, by their ids.
     Commands(&'a [String], &'a [String]),
     /// A role's model preferences.
-    Models(&'a Preferences),
+    Models(&'a [String]),
 }
 
 /// One node, by its path.
@@ -367,15 +360,10 @@ impl<'a> Node<'a> {
 
     /// Every field the user writes, by where it is, so a check can name the one that breaks.
     pub(crate) fn words(&self) -> impl Iterator<Item = (String, &'a Words)> + 'a {
-        let models = match self.of {
-            Of::Models(p) => Some(p),
-            _ => None,
-        };
         std::iter::once(("description".to_owned(), self.description()))
             .chain(self.blocks().iter().enumerate().flat_map(|(i, b)| {
                 b.words().into_iter().map(move |(field, w)| (format!("block {} · {field}", i + 1), w))
             }))
-            .chain(models.into_iter().flatten().map(|(key, when)| (key.clone(), when)))
     }
 }
 

@@ -217,9 +217,10 @@ mod tests {
         let mut args: serde_json::Map<_, _> = verb.args[..group].iter().map(|a| (a.key.to_owned(), value(a.form))).collect();
         if let Some(g) = verb.args.get(group) {
             let ArgForm::Group(_, inner) = g.form else { unreachable!() };
-            let mut entry: serde_json::Map<_, _> = verb.args[group + 1..].iter().map(|a| (a.key.to_owned(), value(a.form))).collect();
+            let mut entry: serde_json::Map<_, _> = verb.args[group + 1..].iter().filter(|a| !matches!(a.form, ArgForm::Group(..))).map(|a| (a.key.to_owned(), value(a.form))).collect();
             entry.insert(inner.to_owned(), json!("x"));
-            args.insert(g.key.to_owned(), json!([entry]));
+            let others = verb.args[group + 1..].iter().filter_map(|a| if let ArgForm::Group(_, inner) = a.form { Some(json!({ inner: "x" })) } else { None });
+            args.insert(g.key.to_owned(), std::iter::once(entry.into()).chain(others).collect::<Vec<Value>>().into());
         }
         args.into()
     }

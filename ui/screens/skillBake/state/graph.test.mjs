@@ -44,7 +44,7 @@ const routing = () => ({
     lead: { position: [300, 0], stack: ["skills.delegate"] },
     worker: {
       position: [300, 240], stack: ["skills.ask", "commands", "modelPreferences"], commands: ["open"],
-      modelPreferences: { "claude/opus/high": { text: "" }, "codex/gpt-6.2-sol/medium": { text: "" } },
+      modelPreferences: ["claude/opus/high", "codex/gpt-6.2-sol/medium"],
     },
   },
   skills: { delegate: {}, ask: {} },
@@ -83,8 +83,8 @@ test("every node is found by its path, and the canvas stands what no stack holds
 test("default blocks follow skill_bake's templates, one layout per kind", () => {
   assert.ok(defaultBlocksFor("Entry").some((b) => b.slot === "references"));
   assert.ok(!defaultBlocksFor("Entry").some((b) => b.slot === "roles"), "every reader already has its role");
-  assert.ok(defaultBlocksFor("Role").some((b) => b.slot === "models"));
-  assert.deepEqual(defaultBlocksFor("Model"), [{ slot: "models" }]);
+  assert.ok(defaultBlocksFor("Role").some((b) => b.slot === "communication"));
+  assert.deepEqual(defaultBlocksFor("Model"), []);
   const first = defaultBlocksFor("Role");
   assert.deepEqual(first[0].title, { text: "Role" }, "a new node's titles are words");
   first[0].title = { text: "changed" };
@@ -209,7 +209,7 @@ test("a command list or model preferences belongs to its role, and off any role 
   assert.notEqual(s.preset.roles.worker.inlineCommands, s.preset.roles.lead.inlineCommands);
   assert.equal(dock(s, "roles.lead.commands", "roles.lead", "roles.worker", false, { x: 0, y: 0 }), undefined, "one list a role");
   assert.equal(dock(s, "roles.worker.modelPreferences", "roles.worker", undefined, false, { x: 10, y: 20 }), "island.0");
-  assert.deepEqual(s.preset.island, [{ position: [10, 20], modelPreferences: { "claude/opus/high": { text: "" }, "codex/gpt-6.2-sol/medium": { text: "" } } }]);
+  assert.deepEqual(s.preset.island, [{ position: [10, 20], modelPreferences: ["claude/opus/high", "codex/gpt-6.2-sol/medium"] }]);
   assert.equal(dock(s, "island.0", undefined, "roles.lead", false, { x: 0, y: 0 }), "roles.lead.modelPreferences");
   assert.deepEqual(s.preset.island, []);
   addNode({ ...s, session: { ...s.session, selected: ["roles.lead"], document: "roles.lead" } }, "Command");
@@ -245,17 +245,17 @@ test("removing takes a node out of every stack and edge; the entry stays", () =>
   assert.deepEqual(s.preset.roles.worker.stack, ["commands"]);
 });
 
-test("a role holds one model list, and a model's note goes with its check", () => {
+test("a role holds one model list, in the order checked", () => {
   createRoot((dispose) => {
     work.load(routing(), "roles.worker.modelPreferences");
     flush();
     const models = () => work.capture().roles.worker.modelPreferences;
-    work.modelWhen("claude/opus/high", " Hard bugs ");
-    work.modelWhen("x/y", "nowhere");
-    work.toggleModel("codex/gpt-6.2-sol/medium");
     work.toggleModel("x/y");
+    work.toggleModel("claude/opus/high");
+    work.toggleModel("claude/opus/high");
+    work.toggleModel("codex/gpt-6.2-sol/medium");
     flush();
-    assert.deepEqual(models(), { "claude/opus/high": { text: "Hard bugs" }, "x/y": { text: "" } });
+    assert.deepEqual(models(), ["x/y", "claude/opus/high"]);
     dispose();
   });
 });
@@ -395,7 +395,7 @@ test("the graph reads the preset through the store, so it sees the preset a load
 test("a role's command list and model preferences are their lists, not the role", () => {
   const preset = { ...empty(),
     roles: { lead: { position: [40, 60], stack: ["skills.s", "commands", "modelPreferences"], commands: ["open"],
-      modelPreferences: { "claude/opus": { text: "큰 일" } }, settings: { rules: ["짧게"] } } },
+      modelPreferences: ["claude/opus"], settings: { rules: ["짧게"] } } },
     skills: { s: {} }, commands: { open: {} },
     island: [{ position: [300, 20], commands: ["open"] }] };
   for (const path of ["roles.lead.commands", "roles.lead.modelPreferences", "island.0"]) {

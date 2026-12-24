@@ -10,14 +10,13 @@ use std::collections::BTreeMap;
 pub(crate) type SlotItems = BTreeMap<String, Vec<SlotItem>>;
 
 pub(crate) fn slot_items(slots: Slots) -> SlotItems {
-    let Slots { roles, references, commands, plugins, communication, models, instructions } = slots;
+    let Slots { roles, references, commands, plugins, communication, instructions } = slots;
     [
         (AutoSlot::Roles, roles),
         (AutoSlot::References, references),
         (AutoSlot::Commands, commands),
         (AutoSlot::Plugins, plugins),
         (AutoSlot::Communication, communication),
-        (AutoSlot::Models, models),
         (AutoSlot::Instructions, instructions),
     ]
     .into_iter()
@@ -55,7 +54,6 @@ fn entry_text(entry: &Entry) -> String {
             parts.extend([description.trim(), usage.trim()].into_iter().filter(|s| !s.is_empty()).map(str::to_owned));
             format!("{}\n", parts.join("\n\n"))
         }
-        Entry::Model { key, when } => line(format!("`{key}`"), when),
         Entry::Peer { path, description, lang, format } => {
             let mut text = format!("- {path}");
             if !description.is_empty() {

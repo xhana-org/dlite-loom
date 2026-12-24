@@ -7,6 +7,8 @@ const { color, font, radius, space, size, stroke } = vars;
 const inset = space[3];
 
 export const step = style({ display: "grid", gap: space[0.5] });
+/** A model the role's model node holds. */
+globalStyle(`${step} [data-marked] > span`, { color: color.accent });
 
 export const question = style({
   margin: `${space[1]} 0 ${space[1.5]}`,

@@ -10,8 +10,6 @@ pub(crate) struct Phrases {
     pub(crate) inline_commands: String,
     pub(crate) linked_commands: String,
     pub(crate) thinking: String,
-    /// What a role's model preferences hold, beside the command that reads them.
-    pub(crate) models: String,
     /// How a node delivers what it sends to other agents: files at `{path}` (the folder and the
     /// format's extension, which says all), or inline.
     pub(crate) format_file: String,
@@ -22,6 +20,9 @@ pub(crate) struct Phrases {
     pub(crate) plugin_write: String,
     pub(crate) plugin_file: String,
     pub(crate) plugin_read: String,
+    /// Where a docs node's records are kept, in `{path}`: the title and the line of its last block.
+    pub(crate) record: String,
+    pub(crate) record_file: String,
     /// The file extension of each message format.
     pub(crate) formats: BTreeMap<String, String>,
 }

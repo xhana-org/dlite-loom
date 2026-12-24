@@ -4,7 +4,7 @@ import {
   answerQuestions,
   attachFile,
   cancelTurn,
-  modelKeys,
+  modelPick,
   readAgent,
   resumeAgent,
   scheduleRetry,
@@ -93,6 +93,8 @@ export function useAgentChat(options: AgentChatOptions) {
   const role = () => tabs.role(options.tab());
   const roles = () => tabs.roles(options.tab());
   const [picks, setPicks] = createSignal<Record<string, OptionValue>>({});
+  /** The user picked the model here: nothing else changes it until they pick another role. */
+  let ownModel = false;
 
   let openModels = () => {};
   const [focusSeq, setFocusSeq] = createSignal(0);
@@ -185,12 +187,14 @@ export function useAgentChat(options: AgentChatOptions) {
    * lists what the role reads, the role and its address. */
   async function start() {
     const picked = agent();
+    const as = role();
     if (!picked || starting() || !can("manage")) return;
+    if (as === undefined) return postNotice(sessionNotices.agentRoleUnpicked());
     setStarting(() => true);
     clearAgentNotice();
     try {
       const settings = Object.entries(picks()).map(([option, value]) => ({ option, value }));
-      const seat = role() === STANDALONE ? null : { preset: options.presetKey(), role: role(), group: options.group() };
+      const seat = as === STANDALONE ? null : { preset: options.presetKey(), role: as, group: options.group() };
       await startAgent(options.tab(), picked.key, options.directory(), settings, seat);
       void read();
     } catch (e) {
@@ -202,21 +206,37 @@ export function useAgentChat(options: AgentChatOptions) {
   }
 
   /** The agent, model and effort for the next start; model and effort by category, empty for the agent's default. */
-  function choose(agent: string, model: string, effort: string) {
+  function open(agent: string, model: string, effort: string) {
     tabs.pickAgent(options.tab(), agent);
     setPicks(() => ({ ...model ? { model } : {}, ...effort ? { thought_level: effort } : {} }));
   }
 
-  /** A role picks its first model, as the project's model node set it. */
-  function pickRole(key: string) {
-    tabs.pick(options.tab(), key);
-    const first = roles().find(r => r.key === key)?.models[0];
-    if (!first) return;
-    void modelKeys([first.key]).then(([k]) => {
-      if (role() !== key || !k?.agent || !k.model || !agents().some(a => a.key === k.agent)) return;
-      choose(k.agent, k.model, k.effort ?? "");
-    }, () => {});
+  function choose(agent: string, model: string, effort: string) {
+    ownModel = true;
+    open(agent, model, effort);
   }
+
+  function pickRole(key: string) {
+    ownModel = false;
+    clearNotice("global", undefined, "agent-role");
+    tabs.pick(options.tab(), key);
+  }
+
+  /** The models the picked role's model node holds. */
+  const roleModels = () => roles().find(r => r.key === role())?.models ?? [];
+
+  // The start panel stands at the model the host picks for the role, until the user picks one here.
+  createEffect(() => {
+    const last = registry()?.last_used.models.map(k => k.key);
+    return preparing() && last ? JSON.stringify({ role: role(), models: roleModels(), last }) : "";
+  }, asked => {
+    if (!asked || ownModel) return;
+    let live = true;
+    void modelPick((JSON.parse(asked) as { models: string[] }).models).then(k => {
+      if (live && !ownModel && k?.agent && k.model) open(k.agent, k.model, k.effort ?? "");
+    }, () => {});
+    return () => { live = false; };
+  });
 
   /** Sends a prompt; one sent while the agent works waits in the session's queue. */
   async function submit(text: string, files: string[]): Promise<boolean> {
@@ -364,6 +384,7 @@ export function useAgentChat(options: AgentChatOptions) {
     choose,
     roles,
     role,
+    roleModels,
     setRole: pickRole,
     starting,
 
