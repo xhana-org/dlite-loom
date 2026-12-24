@@ -109,7 +109,8 @@ export const themeClass = createTheme(vars, {
   font: {
     family: {
       ui: "system-ui, 'Segoe UI', sans-serif",
-      mono: "'Cascadia Code', Consolas, monospace",
+      // Windows' own `monospace` draws Hangul in a wide bitmap-era face.
+      mono: "'Cascadia Code', Consolas, 'Malgun Gothic', monospace",
     },
     size: standard.font,
     weight: { normal: "400", medium: "500", semibold: "600", bold: "700" },

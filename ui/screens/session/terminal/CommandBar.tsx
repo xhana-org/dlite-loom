@@ -1,3 +1,4 @@
+import ChevronsLeftRightEllipsis from "@lucide/solid/icons/chevrons-left-right-ellipsis";
 import Keyboard from "@lucide/solid/icons/keyboard";
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { can } from "../../../services/host";
@@ -22,9 +23,10 @@ export function CommandBar(props: { tab: string }) {
   let bar!: HTMLDivElement, field!: HTMLInputElement;
   const ime = createImeGuard();
   const [keys, setKeys] = createSignal(false);
-  /** The user is at the field and asked for its commands: by typing, a press on it, or an arrow. */
+  /** The user asked for the commands: by typing, a press on the field or on the list's button, or an arrow. */
   const [open, setOpen] = createSignal(false);
-  /** What the user typed; an arrow's pick fills the field without changing it. */
+  /** What the list is for: what the user typed, or nothing when its button opened it. An arrow's
+   * pick fills the field without changing it. */
   const [query, setQuery] = createSignal("");
   const [picked, setPicked] = createSignal(-1);
   let filled: string | null = null;
@@ -48,7 +50,8 @@ export function CommandBar(props: { tab: string }) {
   function fill(text: string) {
     filled = text;
     field.value = text;
-    field.setSelectionRange(text.length, text.length);
+    // Safari takes the focus for a selection, and with it opens the keyboard.
+    if (document.activeElement === field) field.setSelectionRange(text.length, text.length);
     field.scrollLeft = field.scrollWidth;
     session.editLine(text);
   }
@@ -62,12 +65,11 @@ export function CommandBar(props: { tab: string }) {
 
   function input() {
     const text = oneLine(field.value);
-    if (session.ctrlMod()) {
+    if (session.held().ctrl || session.held().alt) {
       const edit = lineEdit(session.commandLine(), text);
       if (edit && "Text" in edit && /^[\x20-\x7e]$/.test(edit.Text)) {
-        session.clearCtrl();
         field.value = session.commandLine().text;
-        void session.write({ Key: { key: edit.Text, ctrl: true, alt: false, shift: false } });
+        void session.write({ Key: { key: edit.Text, ...session.takeHeld(), shift: false } });
         return;
       }
     }
@@ -87,7 +89,7 @@ export function CommandBar(props: { tab: string }) {
   function keydown(e: KeyboardEvent) {
     e.stopPropagation();
     if (ime.beforeKeyDown(e) || e.metaKey) return;
-    const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !session.ctrlMod();
+    const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !session.held().ctrl && !session.held().alt;
     if (plain && e.key === "Escape" && listed().length) {
       e.preventDefault();
       setOpen(() => false);
@@ -106,19 +108,34 @@ export function CommandBar(props: { tab: string }) {
       && !(e.ctrlKey && (FIELD_CHORDS.includes(e.code) || e.code === "KeyC" && field.selectionStart !== field.selectionEnd));
     if (!chord && !SHELL_KEYS.includes(e.key) && !(EMPTY_KEYS.includes(e.key) && !field.value)) return;
     e.preventDefault();
-    const ctrl = e.ctrlKey || session.ctrlMod();
-    if (session.ctrlMod()) session.clearCtrl();
+    const held = session.takeHeld();
     if (e.key === "Tab") setOpen(() => false);
-    void session.write({ Key: { key: e.key, ctrl, alt: e.altKey, shift: e.shiftKey } });
+    void session.write({ Key: { key: e.key, ctrl: e.ctrlKey || held.ctrl, alt: e.altKey || held.alt, shift: e.shiftKey } });
   }
 
-  onSettled(() => () => ime.dispose());
+  function toggleList() {
+    const show = !listed().length;
+    if (show) {
+      setKeys(() => false);
+      setQuery(() => "");
+      setPicked(() => -1);
+    }
+    setOpen(() => show);
+  }
 
-  return <div ref={bar} class={css.bar}
-    onFocusOut={e => { if (!bar.contains(e.relatedTarget as Node | null)) setOpen(() => false); }}>
+  onSettled(() => {
+    const outside = (e: PointerEvent) => { if (!bar.contains(e.target as Node)) setOpen(() => false); };
+    document.addEventListener("pointerdown", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      ime.dispose();
+    };
+  });
+
+  return <div ref={bar} class={css.bar}>
     <Show when={listed().length}>
       <CommandList commands={listed()} picked={picked()} onEdited={() => field.focus()}
-        onPick={command => { fill(command); setOpen(() => false); field.focus(); }} />
+        onPick={command => { fill(command); setOpen(() => false); }} />
     </Show>
     <Show when={keys()}><KeyPanel id={props.tab + "-keys"} /></Show>
     <form class={css.form} onSubmit={e => { e.preventDefault(); submit(); }}>
@@ -126,7 +143,7 @@ export function CommandBar(props: { tab: string }) {
         aria-expanded={keys() ? "true" : "false"} aria-controls={props.tab + "-keys"}
         onPointerDown={e => e.preventDefault()}
         onClick={() => setKeys(on => !on)}><Keyboard aria-hidden="true" /></button>
-      <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder="명령어 입력"
+      <input ref={field} class={css.field} type="text" aria-label="명령어 입력" placeholder=">"
         disabled={!usable()} maxlength={4096} spellcheck={false}
         autocapitalize="none" autocomplete="off" autocorrect="off" enterkeyhint="send"
         onClick={() => { setKeys(() => false); setOpen(() => true); }}
@@ -143,6 +160,10 @@ export function CommandBar(props: { tab: string }) {
           e.preventDefault();
           void session.write({ Paste: text });
         }} />
+      <button type="button" class={css.toggle} aria-label="최근 명령어" data-tip="최근 명령어"
+        disabled={!usable() || !session.atPrompt()} aria-expanded={listed().length ? "true" : "false"}
+        onPointerDown={e => e.preventDefault()}
+        onClick={toggleList}><ChevronsLeftRightEllipsis aria-hidden="true" /></button>
     </form>
   </div>;
 }

@@ -103,9 +103,9 @@ export function TerminalSurface() {
     const text = ime.heldKey() === "Enter" ? keyboard.value.replace(/\r?\n$/, "") : keyboard.value;
     keyboard.value = "";
     if (!text) return;
-    if (session.ctrlMod() && text.length === 1 && text.charCodeAt(0) < 128) {
-      session.clearCtrl();
-      void session.write({ Key: { key: text, ctrl: true, alt: false, shift: false } });
+    const { ctrl, alt } = session.held();
+    if ((ctrl || alt) && text.length === 1 && text.charCodeAt(0) < 128) {
+      void session.write({ Key: { key: text, ...session.takeHeld(), shift: false } });
       return;
     }
     void session.write({ Text: text });
@@ -120,9 +120,8 @@ export function TerminalSurface() {
       "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) &&
       !((e.ctrlKey || e.altKey) && e.key.length === 1)) return;
     e.preventDefault();
-    const ctrl = e.ctrlKey || session.ctrlMod();
-    if (session.ctrlMod()) session.clearCtrl();
-    void session.write({ Key: { key: e.key, ctrl, alt: e.altKey, shift: e.shiftKey } });
+    const held = session.takeHeld();
+    void session.write({ Key: { key: e.key, ctrl: e.ctrlKey || held.ctrl, alt: e.altKey || held.alt, shift: e.shiftKey } });
   }
 
   function endComposition() {

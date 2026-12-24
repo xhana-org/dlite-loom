@@ -4,7 +4,7 @@ import { responsive } from "../../../shared/tokens/responsive";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, icon, motion, radius, shadow, size, space, stroke, zIndex } = vars;
-const rowHeight = size[10];
+const rowHeight = size[7];
 
 /** Bottom up: the first command is the lowest row, next to the input field. */
 export const list = style({
@@ -15,8 +15,8 @@ export const list = style({
   zIndex: zIndex.popover,
   display: "flex",
   flexDirection: "column-reverse",
-  // Half a row shows that there is more.
-  maxHeight: `min(calc(${rowHeight} * 5.5), 45dvh)`,
+  // Eight rows, fewer over a phone's keyboard.
+  maxHeight: `min(calc(${rowHeight} * 8 + 2 * (${space[1]} + ${stroke[1]})), 60dvh)`,
   margin: 0,
   padding: space[1],
   listStyle: "none",
@@ -35,7 +35,7 @@ export const list = style({
 export const row = style({
   flexShrink: 0,
   overflow: "clip",
-  borderRadius: radius.lg,
+  borderRadius: radius.md,
   selectors: { "&[data-picked]": { background: color.selected } },
 });
 
@@ -46,7 +46,7 @@ globalStyle(`button.${command}${command}`, {
   flexShrink: 0,
   width: "100%",
   height: "100%",
-  padding: `0 ${space[3]}`,
+  padding: `0 ${space[2]}`,
   border: "none",
   borderRadius: 0,
   background: "transparent",
@@ -76,11 +76,11 @@ export const action = style({});
 globalStyle(`button.${action}${action}`, {
   display: "grid",
   placeItems: "center",
-  width: size[8],
-  height: size[8],
+  width: size[9],
+  height: size[6.5],
   padding: 0,
   border: "none",
-  borderRadius: radius.lg,
+  borderRadius: radius.md,
   background: tint(color.text, 10),
   color: color.text,
   cursor: "pointer",
@@ -94,7 +94,7 @@ globalStyle(`input.${field}${field}`, {
   flex: 1,
   minWidth: 0,
   height: "100%",
-  padding: `0 ${space[3]}`,
+  padding: `0 ${space[2]}`,
   border: "none",
   borderRadius: radius.lg,
   outline: "none",

@@ -29,6 +29,7 @@ const MAX_COLUMNS = 320;
 const HIDDEN_READ_MS = 1000;
 /** A shell has drawn what it was sent after this long; an earlier screen may still show the line before it. */
 const ECHO_MS = 250;
+const NO_KEYS = { ctrl: false, alt: false };
 
 export interface TerminalSessionOptions {
   tab: () => string;
@@ -46,7 +47,13 @@ export interface TerminalSessionOptions {
 
 /** A terminal tab's shell: its screen, read by revision deltas, and what is typed into it. */
 export function useTerminalSession(options: TerminalSessionOptions) {
-  const [ctrlMod, setCtrlMod] = createSignal(false);
+  // Ctrl and Alt pressed on the key panel, held for the next key.
+  const [held, setHeld] = createSignal(NO_KEYS);
+  function takeHeld() {
+    const keys = held();
+    setHeld(() => NO_KEYS);
+    return keys;
+  }
 
   const [terminalFrame, setTerminalFrame] = createSignal<Frame>();
   const [live, setLive] = createSignal(false);
@@ -361,9 +368,9 @@ export function useTerminalSession(options: TerminalSessionOptions) {
     tab: options.tab,
     active: options.active,
     fitColumns,
-    ctrlMod,
-    toggleCtrl: () => setCtrlMod(v => !v),
-    clearCtrl: () => setCtrlMod(() => false),
+    held,
+    toggleHeld: (key: "ctrl" | "alt") => setHeld(keys => ({ ...keys, [key]: !keys[key] })),
+    takeHeld,
     terminalFrame,
     live,
     size,

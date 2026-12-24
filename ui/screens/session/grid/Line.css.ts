@@ -18,9 +18,12 @@ export const run = style({
   },
 });
 
+/** Hangul is drawn narrower than its two cells; a little larger, it fills them and stands close together. */
+const wideScale = 1.14;
 export const wide = style({
   display: "inline-block",
-  width: "2ch",
+  fontSize: `${wideScale}em`,
+  width: `calc(2ch / ${wideScale})`,
   textAlign: "center",
   overflow: "visible",
 });
