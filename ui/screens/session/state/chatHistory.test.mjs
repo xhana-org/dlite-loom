@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { turnOffsets, turnRange } from "../chat/turnRange.ts";
-import { EMPTY, keep } from "./chatHistory.ts";
+import { EMPTY, keep, mergeLive, prepend } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { terminalCell } from "../grid/prose.ts";
@@ -190,4 +190,34 @@ test("a pinned window follows the tail through remeasurement, trimming and an em
   heights.set(turns[2], 100);
   assert.deepEqual(turnRange(turnOffsets(turns.slice(1), heights), null, 400),
     { start:0, end:2, before:0, after:0 });
+});
+
+test("live patches preserve untouched entries, append and reject mismatched snapshots", () => {
+  const held = { cursor:{ epoch:1, turn:3, tail:9 }, turns:[], first:0 };
+  const live = { id:4, entries:[{ kind:"user", text:"prompt" }, { kind:"thought", text:"old" }] };
+  const updated = { kind:"thought", text:"new" }, reply = { kind:"message", text:"answer" };
+  const read = { history:{ epoch:1 }, seq:12, tail:null,
+    patch:{ base:9, id:4, len:3, entries:[[1,updated], [2,reply]] } };
+  const merged = mergeLive(held, live, read);
+  assert.equal(merged.entries[0], live.entries[0]);
+  assert.deepEqual(merged.entries.slice(1), [updated, reply]);
+  assert.equal(live.entries[1].text, "old");
+  assert.equal(mergeLive(held, live, { ...read, patch:{ ...read.patch, len:2, entries:[] } }), live);
+  for (const change of [{ id:7 }, { base:8 }, { len:4 }, { entries:[[3,reply]] }]) {
+    assert.equal(mergeLive(held, live, { ...read, patch:{ ...read.patch, ...change } }), undefined);
+  }
+  assert.equal(mergeLive(held, live, { ...read, history:{ epoch:2 } }), undefined);
+  assert.equal(mergeLive(held, live, { ...read, patch:undefined }), null);
+});
+
+test("older pages preserve concurrent additions, reject gaps and never resurrect evicted turns", () => {
+  const held = { cursor:{epoch:3, turn:6, tail:12}, first:2, turns:[{id:4},{id:5},{id:6}] };
+  const page = { epoch:3, first:0, turns:[{id:1},{id:2},{id:3}] };
+  const next = prepend(held, page);
+  assert.deepEqual(next.turns.map(t=>t.id), [2,3,4,5,6]);
+  assert.equal(next.cursor, held.cursor);
+  assert.equal(next.turns[2], held.turns[0]);
+  assert.equal(prepend(next, page), next);
+  assert.equal(prepend(held, {...page, epoch:2}), held);
+  assert.equal(prepend(held, {...page, turns:[{id:2}]}), held);
 });

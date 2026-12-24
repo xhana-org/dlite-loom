@@ -5,7 +5,7 @@ import { estimatedTurnHeight, turnOffsets, turnRange } from "./turnRange";
 
 /** Keep the reading position and measured heights with the tab, while only its visible history has DOM. */
 export function createTurnWindow(
-  chat: Pick<AgentChat, "active" | "turns" | "chatScrollSeq">,
+  chat: Pick<AgentChat, "active" | "turns" | "chatScrollSeq" | "older">,
   consumeFold: () => boolean,
 ) {
   let feed!: HTMLElement, content!: HTMLElement, dock!: HTMLElement, clearance!: HTMLElement;
@@ -28,20 +28,24 @@ export function createTurnWindow(
     range = next;
   }
 
-  createEffect(() => chat.active() ? chat.turns() : null, next => {
-    if (!next) {
+  createEffect(() => ({ active: chat.active(), next: chat.turns() }), ({ active, next }) => {
+    if (!active) {
+      if (!next.length) { turns = []; offsets = [0]; pinned = true; }
       restore = true;
       setVisible(() => []);
       return;
     }
+    const nextOffsets = turnOffsets(next, heights);
     if (turns[0] && turns[0] !== next[0]) {
+      const added = next.indexOf(turns[0]);
       const removed = next[0] ? turns.indexOf(next[0]) : -1;
-      if (removed < 0) pinned = true;
+      if (added > 0) top += nextOffsets[added]!;
+      else if (removed < 0) pinned = true;
       else top = Math.max(0, top - offsets[removed]!);
       restore = true;
     }
     turns = next;
-    offsets = turnOffsets(turns, heights);
+    offsets = nextOffsets;
     update(true);
   });
 
@@ -57,6 +61,7 @@ export function createTurnWindow(
     top = feed.scrollTop;
     pinned = feed.scrollHeight - top - feed.clientHeight < 120;
     update();
+    if (top < height) void chat.older();
   }
 
   createEffect(chat.chatScrollSeq, seq => {
@@ -108,6 +113,7 @@ export function createTurnWindow(
     }
     restore = false;
     if (changed || height !== previous) schedule();
+    if (turns.length && feed.scrollHeight <= height) void chat.older();
   });
 
   createEffect(chat.active, active => {

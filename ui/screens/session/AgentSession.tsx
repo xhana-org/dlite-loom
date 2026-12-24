@@ -10,8 +10,7 @@ import { useAgentChat } from "./state/useAgentChat";
 import type { SessionPreviews } from "./state/views";
 import * as css from "./AgentSession.css";
 
-/** An agent tab: one ACP agent session and its conversation. A hidden tab keeps its session; it
- * reads only when the host says the session changed. */
+/** A tab keeps its session and composer while its conversation reader sleeps off screen. */
 export function AgentSession(props: {
   tab: string;
   directory: string | null;

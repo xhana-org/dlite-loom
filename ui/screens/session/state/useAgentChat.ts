@@ -25,10 +25,13 @@ import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts"
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
-import { EMPTY, keep, type Held } from "./chatHistory";
+import { EMPTY, keep, mergeLive, prepend, type Held } from "./chatHistory";
 import { agentLabel, STANDALONE } from "../../../shared/state/agentLabels";
 import { useAgentTabs } from "../../../shared/state/agentTabs";
 import type { SessionPreviews } from "./views";
+
+/** Warm tab switches reuse the cursor. The host owns persistent history. */
+const INACTIVE_HISTORY_MS = 120_000;
 
 export interface AgentChatOptions {
   tab: () => string;
@@ -54,20 +57,17 @@ export interface DraftEvent {
 export type Ask = { tab: string; by: string | null } & ({ permission: PermissionAsk } | { question: Questionnaire });
 
 /** One agent tab's session: its conversation as the host published it, its status, and what the
- * user does with it. Reads only when the host says the tab's session changed. */
+ * user does with it. Active tabs catch up on entry, on reconnect and on host notifications. */
 export function useAgentChat(options: AgentChatOptions) {
   // What the reader holds; `holding` is the same value outside signals, for the next read (UI 4-2).
   const [held, setHeld] = createSignal<Held>(EMPTY);
   let holding = EMPTY;
-  // The turn in progress and the status come whole with every read; `shown` takes them in field by
-  // field, so an entry or a status field that stayed the same notifies nothing.
+  // Project only changed fields into the view.
   const [tail, setLive] = createSignal<Turn | null>(null);
   const [sent, setStatus] = createSignal<Status | null>(null);
   const shown = createProjection(() => ({ live: tail(), status: sent() }), { live: null, status: null } as { live: Turn | null; status: Status | null }, { key: null });
   const live = () => shown.live;
   const status = () => shown.status;
-  /** The turn in progress as last read. A hidden tab keeps it here, out of signals, and hands it to the screen
-   * when shown: its page draws nothing nobody sees (the status, and so the sidebar dot, still follows each read). */
   let latestTail: Turn | null = null;
   /** The first read came back: until then neither the start panel nor the feed shows. */
   const [loaded, setLoaded] = createSignal(false);
@@ -124,42 +124,77 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  let reading = false, again = false, disposed = false;
-  /** Reads what the tab's session published since the cursor held. */
-  async function read() {
-    if (reading) {
-      again = true;
-      return;
+  let reading = false, again = false, disposed = false, connected = false;
+  let generation = 0, paging = false;
+  function releaseHistory() {
+    generation++;
+    holding = EMPTY;
+    latestTail = null;
+    setHeld(() => EMPTY);
+    setLive(() => null);
+  }
+
+  async function older() {
+    const before = holding.turns[0]?.id;
+    if (disposed || paging || !options.active() || before == null || before <= holding.first) return;
+    paging = true;
+    const request = generation;
+    try {
+      const page = await readAgent(options.tab(), holding.cursor, null, before);
+      if (disposed || request !== generation || !page || !options.active()) return;
+      const next = prepend(holding, page.history);
+      if (next !== holding) {
+        holding = next;
+        setHeld(() => next);
+      }
+    } catch (e) {
+      if (!disposed && request === generation) reportNotice(sessionNotices.agentReadFailed(), e);
+    } finally {
+      paging = false;
     }
+  }
+
+  /** One outstanding read and one wakeup. Inactive tabs get activity through the sidebar. */
+  async function read() {
+    if (!connected || disposed || !options.active()) return;
+    if (reading) { again = true; return; }
     reading = true;
     try {
       do {
         again = false;
-        const reading = await readAgent(options.tab(), holding.cursor);
+        const request = generation;
+        const result = await readAgent(options.tab(), holding.cursor, latestTail?.id ?? null);
         if (disposed) return;
-        if (!reading) {
-          holding = EMPTY;
-          setHeld(() => EMPTY);
+        if (request !== generation) {
+          if (!again) return;
+          continue;
+        }
+        if (!result) {
+          releaseHistory();
           setStatus(() => null);
-          latestTail = null;
-          setLive(() => null);
           break;
         }
-        const changed = reading.seq !== holding.cursor.tail;
-        const next = keep(holding, reading);
-        if (next.turns !== holding.turns || next.cursor.epoch !== holding.cursor.epoch) setHeld(() => next);
-        holding = next;
-        if (changed) {
-          latestTail = reading.tail;
-          if (options.active()) setLive(() => latestTail);
+        const live = mergeLive(holding, latestTail, result);
+        if (live === undefined) {
+          // Retry once without a base if the host and this reader have lost sync.
+          if (!latestTail) throw new Error("agent_chat_invalid_patch");
+          releaseHistory();
+          again = true;
+          continue;
         }
-        if (reading.status) applyStatus(reading.status);
-      } while (again && !disposed);
+        const next = keep(holding, result);
+        if (next.turns !== holding.turns || next.first !== holding.first) setHeld(() => next);
+        holding = next;
+        latestTail = live;
+        if (options.active()) setLive(() => live);
+        if (result.status) applyStatus(result.status);
+      } while (again && !disposed && options.active());
       setLoaded(() => true);
     } catch (e) {
-      reportNotice(sessionNotices.agentReadFailed(), e);
+      if (!disposed) reportNotice(sessionNotices.agentReadFailed(), e);
     } finally {
       reading = false;
+      if (again) queueMicrotask(read);
     }
   }
 
@@ -167,6 +202,7 @@ export function useAgentChat(options: AgentChatOptions) {
   async function connect() {
     await ensureRegistry().catch(e => reportNotice(sessionNotices.agentRegistryFailed(), e));
     if (can("manage")) await resumeAgent(options.tab()).catch(() => {});
+    connected = true;
     await read();
   }
 
@@ -343,7 +379,15 @@ export function useAgentChat(options: AgentChatOptions) {
 
   createEffect(options.active, active => {
     setLive(() => active ? latestTail : null);
-    if (!active) return;
+    if (!active) {
+      const expiry = window.setTimeout(() => {
+        releaseHistory();
+        setLoaded(() => false);
+        setStatus(() => null);
+      }, INACTIVE_HISTORY_MS);
+      return () => window.clearTimeout(expiry);
+    }
+    if (connected) queueMicrotask(read);
     const frame = requestAnimationFrame(requestFocus);
     return () => cancelAnimationFrame(frame);
   });
@@ -366,6 +410,7 @@ export function useAgentChat(options: AgentChatOptions) {
     openProject: options.openProject,
 
     turns: () => held().turns,
+    older,
     live,
     status,
     loaded,
