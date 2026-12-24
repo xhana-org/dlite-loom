@@ -1191,11 +1191,28 @@ pub struct ChatCursor {
     pub tail: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "snake_case"))]
+pub enum ChatTextKind {
+    Message,
+    Thought,
+}
+
+/// UTF-8 extent of the last entry held at the accompanying live turn and cursor sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ChatTextCursor {
+    pub index: usize,
+    pub kind: ChatTextKind,
+    pub bytes: usize,
+}
+
 /// An interactive reader holds the live turn identified by `live`. A `before` request
 /// reads only earlier frozen turns and does not advance the live cursor.
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ChatWindow {
+    pub text: Option<ChatTextCursor>,
     pub live: Option<u64>,
     pub before: Option<u64>,
 }

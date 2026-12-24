@@ -4,7 +4,7 @@
 
 use crate::ask::Questionnaire;
 use crate::entry::{AgentEntry, Origin, Turn};
-use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatUpdate, ChatWindow, PermissionKind, TurnUsage};
+use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatTextCursor, ChatTextKind, ChatUpdate, ChatWindow, PermissionKind, TurnUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -202,6 +202,33 @@ pub struct LivePatch {
     pub id: u64,
     pub len: usize,
     pub entries: Vec<(usize, AgentEntry)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub append: Option<(ChatTextCursor, String)>,
+}
+
+impl LivePatch {
+    fn since(live: &Turn, versions: &[u64], base: u64, text: Option<ChatTextCursor>) -> Self {
+        let mut patch = Self { base, id: live.id, len: live.entries.len(), entries: Vec::new(), append: None };
+        for (index, &version) in versions.iter().enumerate() {
+            if version <= base { continue; }
+            let entry = &live.entries[index];
+            // History::chunk only extends the reader's final text entry. Later entries may
+            // already exist if several publications passed between reads.
+            if let Some(at) = text.filter(|at| at.index == index && at.bytes > 0) {
+                let source = match (at.kind, entry) {
+                    (ChatTextKind::Message, AgentEntry::Message { text })
+                    | (ChatTextKind::Thought, AgentEntry::Thought { text }) => Some(text),
+                    _ => None,
+                };
+                if let Some(suffix) = source.and_then(|s| s.get(at.bytes..)).filter(|s| !s.is_empty()) {
+                    patch.append = Some((at, suffix.to_owned()));
+                    continue;
+                }
+            }
+            patch.entries.push((index, entry.clone()));
+        }
+        patch
+    }
 }
 
 const PAGE_TURNS: usize = 24;
@@ -263,11 +290,7 @@ impl ChatStore {
         if let (Some(live), Some(id)) = (&tail, window.and_then(|w| w.live))
             && same && id == live.id && cursor.tail < p.seq
         {
-            let entries = p.versions.iter().enumerate()
-                .filter(|(_, v)| **v > cursor.tail)
-                .map(|(i, _)| (i, live.entries[i].clone()))
-                .collect();
-            patch = Some(LivePatch { base: cursor.tail, id, len: live.entries.len(), entries });
+            patch = Some(LivePatch::since(live, &p.versions, cursor.tail, window.and_then(|w| w.text)));
             tail = None;
         }
         Reading {

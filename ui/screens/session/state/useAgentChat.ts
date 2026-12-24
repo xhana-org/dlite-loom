@@ -25,7 +25,7 @@ import { toggleResetAlert, resetAsked } from "../../../shared/state/resetAlerts"
 import { setting } from "../../../shared/state/settings";
 import { errors } from "../labels";
 import { ensureRegistry, refreshRegistry, registry } from "../../../shared/state/agentRegistry";
-import { EMPTY, keep, mergeLive, prepend, type Held } from "./chatHistory";
+import { EMPTY, keep, mergeLive, prepend, textCursor, type Held } from "./chatHistory";
 import { agentLabel, STANDALONE } from "../../../shared/state/agentLabels";
 import { useAgentTabs } from "../../../shared/state/agentTabs";
 import type { SessionPreviews } from "./views";
@@ -140,7 +140,7 @@ export function useAgentChat(options: AgentChatOptions) {
     paging = true;
     const request = generation;
     try {
-      const page = await readAgent(options.tab(), holding.cursor, null, before);
+      const page = await readAgent(options.tab(), holding.cursor, { before });
       if (disposed || request !== generation || !page || !options.active()) return;
       const next = prepend(holding, page.history);
       if (next !== holding) {
@@ -163,7 +163,9 @@ export function useAgentChat(options: AgentChatOptions) {
       do {
         again = false;
         const request = generation;
-        const result = await readAgent(options.tab(), holding.cursor, latestTail?.id ?? null);
+        const result = await readAgent(options.tab(), holding.cursor, {
+          live: latestTail?.id, text: textCursor(latestTail),
+        });
         if (disposed) return;
         if (request !== generation) {
           if (!again) return;
@@ -176,9 +178,10 @@ export function useAgentChat(options: AgentChatOptions) {
         }
         const live = mergeLive(holding, latestTail, result);
         if (live === undefined) {
-          // Retry once without a base if the host and this reader have lost sync.
+          // Ask for a full live turn once, keeping the frozen pages and their scroll anchor.
           if (!latestTail) throw new Error("agent_chat_invalid_patch");
-          releaseHistory();
+          latestTail = null;
+          holding = { ...holding, cursor: { ...holding.cursor, tail: 0 } };
           again = true;
           continue;
         }

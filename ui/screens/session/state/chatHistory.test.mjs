@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { turnOffsets, turnRange } from "../chat/turnRange.ts";
-import { EMPTY, keep, mergeLive, prepend } from "./chatHistory.ts";
+import { EMPTY, keep, mergeLive, prepend, textCursor } from "./chatHistory.ts";
 import { lineDiff } from "../chat/diff.ts";
 import { inputQueue } from "./inputQueue.ts";
 import { terminalCell } from "../grid/prose.ts";
@@ -220,4 +220,31 @@ test("older pages preserve concurrent additions, reject gaps and never resurrect
   assert.equal(prepend(next, page), next);
   assert.equal(prepend(held, {...page, epoch:2}), held);
   assert.equal(prepend(held, {...page, turns:[{id:2}]}), held);
+});
+
+test("append uses UTF-8 bytes, preserves earlier objects and can precede new entries", () => {
+  const held = { cursor:{ epoch:1, turn:3, tail:9 }, turns:[], first:0 };
+  for (const kind of ["message", "thought"]) {
+    const live = { id:4, entries:[{ kind:"user", text:"q" }, { kind, text:"한🌿" }] };
+    const at = textCursor(live);
+    assert.deepEqual(at, { index:1, kind, bytes:7 });
+    const read = { history:{epoch:1}, seq:12, patch:{ base:9, id:4, len:2, entries:[], append:[at,"글!"] } };
+    const next = mergeLive(held, live, read);
+    assert.equal(next.entries[0], live.entries[0]);
+    assert.equal(live.entries[1].text, "한🌿");
+    assert.equal(next.entries[1].text, "한🌿글!");
+    assert.equal(textCursor(next).bytes, 11);
+    const tool = { kind:"tool", id:"t", call:{} };
+    const combined = mergeLive(held, live, { ...read, patch:{ ...read.patch, len:3, entries:[[2,tool]] } });
+    assert.deepEqual(combined.entries, [...next.entries, tool]);
+    assert.equal(textCursor(combined), undefined);
+    assert.equal(mergeLive(held, next, read), undefined);
+    assert.equal(mergeLive(held, live, { ...read, seq:9 }), undefined);
+    assert.equal(mergeLive(held, live, { ...read, patch:{ ...read.patch, entries:[[1,tool]] } }), undefined);
+    for (const bad of [{index:0}, {bytes:3}, {kind:kind === "message" ? "thought" : "message"}]) {
+      assert.equal(mergeLive(held, live, { ...read, patch:{ ...read.patch, append:[{ ...at,...bad },"x"] } }), undefined);
+    }
+  }
+  assert.equal(textCursor(null), undefined);
+  assert.equal(textCursor({ entries:[{ kind:"user", text:"hi" }] }), undefined);
 });

@@ -2028,7 +2028,7 @@ async fn window_reads_page_history_and_patch_only_changed_live_entries() {
         h.chunk(Speaker::Thought, None, Content::Text("a"));
     }
     shared.publish();
-    let read = |cursor, live, before| s.read_window("tab", cursor, Some(ChatWindow { live, before })).unwrap();
+    let read = |cursor, live, before| s.read_window("tab", cursor, Some(ChatWindow { live, before, text: None })).unwrap();
     let first = read(ChatCursor::default(), None, None);
     assert_eq!(first.chat.history.turns.len(), 24);
     assert_eq!(first.chat.history.turns[0].id, 36);
@@ -2070,4 +2070,66 @@ async fn window_reads_page_history_and_patch_only_changed_live_entries() {
     let done = read(cursor, Some(live), None);
     assert_eq!(done.chat.history.turns[0].id, live);
     assert!(done.chat.tail.is_none() && done.patch.is_none());
+}
+
+#[tokio::test]
+async fn readers_append_from_independent_utf8_boundaries_and_recover_without_a_cursor() {
+    use loom_contract::{ChatTextCursor, ChatTextKind, ChatWindow};
+    let (script, data) = (script(false), folder("chat-append"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
+    idle_with(&s, 0).await;
+    let shared = s.get("tab").unwrap();
+    let prefix = "한🌿".repeat(14_000);
+    let extend = |speaker, text: &str| {
+        shared.lock().history.chunk(speaker, None, Content::Text(text));
+        shared.publish();
+    };
+    extend(Speaker::Agent, &prefix);
+    let first = s.read("tab", ChatCursor::default()).unwrap().chat;
+    let id = first.tail.unwrap().id;
+    let read = |tail, text| {
+        let cursor = ChatCursor { epoch: first.history.epoch, turn: None, tail };
+        s.read_window("tab", cursor, Some(ChatWindow { live: Some(id), text, before: None })).unwrap()
+    };
+    let pc = ChatTextCursor { index: 0, bytes: prefix.len(), kind: ChatTextKind::Message };
+    extend(Speaker::Agent, "안녕");
+    let window: ChatWindow = serde_json::from_value(serde_json::json!({
+        "live": id, "text": {"index": 0, "kind": "message", "bytes": prefix.len()}
+    })).unwrap();
+    assert_eq!(window.text, Some(pc));
+    let second = read(first.seq, window.text);
+    let wire = serde_json::to_value(&second).unwrap();
+    assert_eq!(wire["patch"]["append"], serde_json::json!([
+        {"index": 0, "kind": "message", "bytes": prefix.len()}, "안녕"
+    ]));
+    let size = |r: &Reading| serde_json::to_vec(r).unwrap().len();
+    let replace = read(first.seq, None);
+    println!("message bytes replacement={} append={}", size(&replace), size(&second));
+    assert!(size(&second) * 10 < size(&replace));
+    assert_eq!(second.patch.unwrap().append, Some((pc, "안녕".into())));
+    let phone = ChatTextCursor { bytes: prefix.len() + "안녕".len(), ..pc };
+    extend(Speaker::Agent, "👋");
+    extend(Speaker::Thought, "다음");
+    for (base, at, expected) in [(first.seq, pc, "안녕👋"), (second.chat.seq, phone, "👋")] {
+        let patch = read(base, Some(at)).patch.unwrap();
+        assert_eq!(patch.append, Some((at, expected.into())));
+        assert_eq!(patch.entries, [(1, AgentEntry::Thought { text: "다음".into() })]);
+    }
+    for bad in [
+        ChatTextCursor { bytes: prefix.len() - 1, ..pc },
+        ChatTextCursor { bytes: usize::MAX, ..pc },
+        ChatTextCursor { kind: ChatTextKind::Thought, ..pc },
+        ChatTextCursor { index: 20, ..pc },
+    ] {
+        let patch = read(first.seq, Some(bad)).patch.unwrap();
+        assert!(patch.append.is_none());
+        assert_eq!(patch.entries.len(), 2);
+    }
+    let at = ChatTextCursor { index: 1, bytes: "다음".len(), kind: ChatTextKind::Thought };
+    let seq = read(first.seq, None).chat.seq;
+    extend(Speaker::Thought, " 단계");
+    let patch = read(seq, Some(at)).patch.unwrap();
+    assert_eq!(patch.append, Some((at, " 단계".into())));
+    assert!(patch.entries.is_empty());
 }

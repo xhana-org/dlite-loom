@@ -37,6 +37,7 @@ export type PlanEntry = { content:string; priority?:string; status?:"pending"|"i
 
 /** A frozen turn (one prompt and its answer), or the one in progress. `seq` is null for a turn not opened by a prompt. */
 export type Turn = { id:number; seq:number|null; entries:AgentEntry[] };
+export type ChatTextCursor = { index:number; kind:"message"|"thought"; bytes:number };
 export type ChatCursor = { epoch:number; turn:number|null; tail:number };
 
 export type State = "starting"|"idle"|"running"|"awaiting_permission"|"cancelling"|"ended";
@@ -96,7 +97,10 @@ export type Seat = { preset:string; role:string; group:string };
 /** One read: frozen turns past the cursor, the turn in progress and the status when they changed. */
 export type Reading = {
   history:{ epoch:number; first:number; turns:Turn[] }; seq:number; tail:Turn|null; status:Status|null;
-  patch?: { base:number; id:number; len:number; entries:[number,AgentEntry][] };
+  patch?: {
+    base:number; id:number; len:number; entries:[number,AgentEntry][];
+    append?: [ChatTextCursor, string];
+  };
 };
 
 /** An agent the app starts, as the host has it now. `runtime`: the runtime key it runs in (as the settings have it), `installed` there.
@@ -155,8 +159,9 @@ export const answerPermission = (tab:string, request:number, choice:string|null)
 /** Answers the agent's questionnaire, one answer per step, or cancels it without messaging the agent (null). */
 export const answerQuestions = (tab:string, question:string, answers:string[]|null) => call<void>("agent_answer",{tab,question,answers});
 export const setOption = (tab:string, id:string, value:OptionValue) => call<void>("agent_set_config",{tab,id,value});
-export const readAgent = (tab:string, cursor:ChatCursor, live:number|null, before:number|null = null) =>
-  call<Reading|null>("agent_chat", { tab, cursor, window: { live, before } });
+export const readAgent = (tab:string, cursor:ChatCursor, window: {
+  live?: number; text?: ChatTextCursor; before?: number;
+}) => call<Reading|null>("agent_chat", { tab, cursor, window });
 /** Saves a picked file (base64) into the project's `.dliteloom/attachments`; resolves to its path, to send with a prompt. */
 export const attachFile = (directory:string, name:string, data:string) => call<string>("agent_attach",{directory,name,data});
 /** Opens a link or file path from the tab's conversation: a web page in the browser (null), a file as a preview. */
