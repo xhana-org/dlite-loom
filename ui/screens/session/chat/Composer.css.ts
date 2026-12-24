@@ -6,19 +6,22 @@ const { color, font, radius, layout, stroke, shadow, space, size, container } = 
 
 export const footer = style({
   minHeight: 0,
-  overflowY: "auto",
+  overflow: "visible",
   paddingBlock: space[2.5],
   gap: space[2],
   display: "grid",
   // A column never wider than the footer: an unbroken path in the composer must not widen it.
   gridTemplateColumns: "minmax(0, 1fr)",
   alignItems: "center",
+  background: "transparent",
+  pointerEvents: "none",
   color: color.textMuted,
   fontSize: font.size.xs,
   selectors: {
     "&[data-centered]": {
       marginBlock: "auto",
       overflow: "visible",
+      pointerEvents: "auto",
     },
     "&[data-preparing]": {
       width: `min(100%, ${layout.composer})`,
@@ -28,6 +31,7 @@ export const footer = style({
       flexDirection: "column",
       alignItems: "stretch",
       gap: space[3],
+      pointerEvents: "auto",
     },
   },
 });
@@ -57,9 +61,13 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   width: `min(100%, ${container["4xl"]})`,
   margin: "auto",
   padding: `${space[2]} ${space[2]} calc((${sendSize} - ${inner}) / 2)`,
-  background: color.surface,
-  border: `${stroke[1]} solid ${color.border}`,
+  background: `rgb(from ${color.surface} r g b / .72)`,
+  WebkitBackdropFilter: "blur(20px) saturate(1.4)",
+  backdropFilter: "blur(20px) saturate(1.4)",
+  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
   borderRadius: radius["3xl"],
+  boxShadow: `${shadow.float}, inset 0 1px 0 ${tint(color.text, 10)}`,
+  pointerEvents: "auto",
 });
 
 /** The buttons between + and send: the model and the session's settings, then stop. */

@@ -136,6 +136,7 @@ export const reconnectOverlay = style({
   display: "grid",
   placeItems: "center",
   background: `rgb(from ${color.bg} r g b / 0.45)`,
+  WebkitBackdropFilter: "blur(2px)",
   backdropFilter: "blur(2px)",
   animation: `${fadeIn} ${motion.duration.enter} ${motion.ease.out}`,
 });

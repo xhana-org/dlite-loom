@@ -78,7 +78,9 @@ function problemText(problem: AgentProblem | null | undefined, agent: string): s
 
 export function ChatView() {
   const chat = useAgent();
+  let page!: HTMLDivElement;
   let feed!: HTMLDivElement;
+  let bottomDock!: HTMLDivElement;
   /** Everything the feed scrolls: its size changing is what keeps a pinned feed at its end. */
   let content!: HTMLDivElement;
 
@@ -297,9 +299,17 @@ export function ChatView() {
       if (pinned && lastHeight && (!folds.size && !flipped || lastHeight < was)) feed.scrollTop = feed.scrollHeight;
       flipped = false;
     });
+    const syncDockHeight = () => {
+      const h = chat.preparing() || chat.centered() ? 0 : bottomDock.offsetHeight;
+      page.style.setProperty(css.composerHeight, `${h}px`);
+      if (pinned && !folds.size && !flipped) feed.scrollTop = feed.scrollHeight;
+    };
+    const dockObserver = new ResizeObserver(syncDockHeight);
     feed.addEventListener("scroll", noteEnd, { passive: true });
     keepEnd.observe(feed);
     keepEnd.observe(content);
+    dockObserver.observe(bottomDock);
+    syncDockHeight();
     return () => {
       feed.removeEventListener("click", handleSelectCopyClick, true);
       feed.removeEventListener("click", activate, true);
@@ -308,6 +318,7 @@ export function ChatView() {
       window.removeEventListener("keydown", onEscape);
       feed.removeEventListener("scroll", noteEnd);
       keepEnd.disconnect();
+      dockObserver.disconnect();
       for (const animation of folds.values()) animation.cancel();
       folds.clear();
       if (flashTimer != null) window.clearTimeout(flashTimer);
@@ -505,7 +516,7 @@ export function ChatView() {
   const [dock, setDock] = createSignal<HTMLElement>();
   createEffect(() => [dock(), composerInset()] as const, ([line, height]) => { if (line) line.style.height = height; });
 
-  return <div class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
+  return <div ref={page} class={css.chatPage} data-chat-view="" data-preparing={chat.preparing() ? "yes" : undefined} data-centered={chat.centered() ? "yes" : undefined}>
     <Show when={status() && !chat.preparing()}>
       <SessionHeading connected={status()!.state !== "starting" && status()!.state !== "ended"}>
         <Show when={status()!.title}>{title =>
@@ -594,21 +605,23 @@ export function ChatView() {
       </Show>
       <QuestionReopen />
     </div></div>
-    <Show when={status() && !chat.preparing()}>
-      <div ref={el => { setDock(() => el); }} class={css.statusDock}>
-        <ComposerSlot active={chat.active()} feed={() => feed} />
-        <div class={css.status}>
-          <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
-          <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>
-          <Show when={context()}>{c =>
-            <span data-tip={`컨텍스트 창 사용량\n${c().used.toLocaleString("ko-KR")} / ${c().size.toLocaleString("ko-KR")}`}>
-              {c().ratio} {c().percent}%
-            </span>}
-          </Show>
-        </div>
-      </div>
-    </Show>
     <PermissionDialog />
-    <Composer />
+    <div ref={bottomDock} class={css.bottomDock}>
+      <Show when={status() && !chat.preparing()}>
+        <div ref={el => { setDock(() => el); }} class={css.statusDock}>
+          <ComposerSlot active={chat.active()} feed={() => feed} />
+          <div class={css.status}>
+            <span role="status" data-active={chat.running() ? "yes" : "no"}>{STATE[status()!.state] ?? status()!.state}</span>
+            <Show when={elapsed() !== null}><span>{Math.floor(elapsed()! / 60)}분 {elapsed()! % 60}초</span></Show>
+            <Show when={context()}>{c =>
+              <span data-tip={`컨텍스트 창 사용량\n${c().used.toLocaleString("ko-KR")} / ${c().size.toLocaleString("ko-KR")}`}>
+                {c().ratio} {c().percent}%
+              </span>}
+            </Show>
+          </div>
+        </div>
+      </Show>
+      <Composer />
+    </div>
   </div>;
 }

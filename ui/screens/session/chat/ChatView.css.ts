@@ -33,6 +33,8 @@ export const chatTitle = style({
   },
 });
 
+export const composerHeight = "--composer-height";
+
 export const feed = style({
   position: "relative",
   inset: 0,
@@ -44,8 +46,25 @@ export const feed = style({
   overflowAnchor: "none",
   minWidth: 0,
   overflowX: "clip",
-  padding: `${space[2]} max(${space[1]}, (100% - ${container["4xl"]}) / 2) ${space[8]}`,
+  padding: `${space[2]} max(${space[1]}, (100% - ${container["4xl"]}) / 2) calc(var(${composerHeight}, 0px) + ${space[8]})`,
   lineHeight: 1.75,
+});
+
+/** Floating bottom overlay holding the status dock and composer so the feed scrolls seamlessly behind them. */
+export const bottomDock = style({
+  position: "absolute",
+  insetInline: 0,
+  bottom: 0,
+  zIndex: zIndex.raised,
+  display: "flex",
+  flexDirection: "column",
+  background: "transparent",
+  pointerEvents: "none",
+  selectors: {
+    [`${chatPage}[data-preparing] &, ${chatPage}[data-centered] &`]: {
+      display: "contents",
+    },
+  },
 });
 
 /** The line just above the composer: the place for a pinned view, then the state. With nothing pinned it
@@ -72,8 +91,11 @@ export const status = style({
   maxWidth: "100%",
   padding: `${space[1]} ${space[3]}`,
   borderRadius: radius.full,
-  background: `rgb(from ${color.bg} r g b / .82)`,
-  border: `${stroke[1]} solid ${color.border}`,
+  background: `rgb(from ${color.bg} r g b / .68)`,
+  WebkitBackdropFilter: "blur(16px) saturate(1.4)",
+  backdropFilter: "blur(16px) saturate(1.4)",
+  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
+  boxShadow: `inset 0 1px 0 ${tint(color.text, 8)}`,
   color: color.textMuted,
   fontSize: font.size.xs,
   fontVariantNumeric: "tabular-nums",

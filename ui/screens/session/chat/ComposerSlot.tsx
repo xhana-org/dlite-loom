@@ -12,10 +12,12 @@ export function ComposerSlot(props: { active: boolean; /** What gives and takes 
       const box = slot.closest("[data-page]")?.getBoundingClientRect(), at = slot.getBoundingClientRect();
       if (box && at.width) offerSlot(owner, { x: at.left - box.left, y: at.top - box.top, width: at.width, height: at.height });
     };
-    // It moves without a new size when the composer grows, and then the feed shrinks.
+    // It moves without a new size when the composer grows inside the floating bottom dock.
     const observer = new ResizeObserver(measure);
     observer.observe(slot);
     observer.observe(props.feed());
+    const dock = slot.parentElement?.parentElement;
+    if (dock) observer.observe(dock);
     return () => { observer.disconnect(); withdrawSlot(owner); };
   });
   return <div ref={slot} class={css.slot} />;

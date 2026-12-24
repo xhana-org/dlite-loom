@@ -37,9 +37,10 @@ export const toolbar = style({
   gap: space[1],
   padding: space[1],
   borderRadius: radius.full,
-  background: `rgb(from ${color.bg} r g b / 0.78)`,
+  background: `rgb(from ${color.bg} r g b / 0.72)`,
   border: `${stroke[1]} solid ${tint(color.text, 14)}`,
-  backdropFilter: "blur(8px)",
+  WebkitBackdropFilter: "blur(12px) saturate(1.3)",
+  backdropFilter: "blur(12px) saturate(1.3)",
 });
 
 export const toolButton = style({
