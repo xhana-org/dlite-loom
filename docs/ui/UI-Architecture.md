@@ -154,11 +154,11 @@ screens/<screen>/
 - **없는 단계가 필요하면** 리터럴을 쓰지 말고 사람과 합의해 토큰을 추가한다.
 
 **5-3 (색상 의미 계약 & 혼합 규칙)**
-- **표면 층위:** `bg`(앱 바탕) · `surface`(패널·카드) · `raised`(메뉴·팝오버·토스트·칩) · `hover` · `active`(현재 항목, `focus` 텍스트와 짝) · `selected`(선택된 콘텐츠).
-- **경계선:** `border`(영역·패널·카드·다이얼로그·메뉴 경계) vs `line`(입력칸·버튼·드롭다운·힌트 테두리).
-- **텍스트·신호:** `text` · `textMuted` · `ink`(accent/focus 배경 위 텍스트) · `accent`(유일한 강조색) · `focus` · `danger`(오류·파괴적 동작).
-- **데이터 전용 색상:** `gold`·`violet`·`mint`는 데이터 카테고리(신택스·git 상태·노드 종류) 전용이며 UI 상태에 쓰지 않는다(`gold`만 경고 겸용).
-- **`vars.panel.*`, `vars.contrast.*` 직접 참조 금지** (`panelColors`와 `[data-contrast]`가 `color.*`를 스왑한다).
+- **표면 층위 (`vars.color`):** `bg`(앱 바탕) · `surface`(패널·카드·다이얼로그·팝오버·메뉴·툴바·토스트) · `surfaceLight`(surface 위의 보조 표면·내부 카드) · `raised`(모노톤 버튼·컨트롤 전용) · `hover`(포인터 호버) · `selected`(선택·활성 항목).
+- **경계선:** `border`(영역·패널·카드·다이얼로그·메뉴·컨트롤 경계).
+- **텍스트·신호:** `text` · `textMuted` · `onAccent`(accent 배경 위 텍스트) · `accent`(유일한 강조색) · `success`(정상·연결·저장) · `warning`(경고·진행 중) · `danger`(오류·연결 끊김·파괴적 동작).
+- **데이터 전용 색상 (`vars.palette`):** `mint`·`gold`·`violet`는 데이터 카테고리(신택스·git 상태·노드 종류) 전용이며 UI 상태에 쓰지 않는다.
+- **`vars.contrast.*` 직접 참조 금지** (`[data-contrast]`가 `color.text`, `color.textMuted`를 스왑한다).
 - **투명도·색상 혼합:** 컴포넌트 `.css.ts`에 `color-mix()`를 직접 쓰지 말고 `ui/shared/tokens/color.ts`의 `tint(color, percent)`(투명도) · `mix(a, percent, b)`(토큰 간 혼합) 단일 헬퍼만 사용한다.
 - 전역 스타일(`globalStyle`)은 `ui/shell/global.css.ts` 1곳에 한정한다.
 

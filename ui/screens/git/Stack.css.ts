@@ -3,7 +3,7 @@ import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { vars } from "../../shared/tokens/theme.css";
 
-const { color, font, git, radius, space, stroke } = vars;
+const { color, font, git, palette, radius, space, stroke } = vars;
 
 const border = stroke[1] + " solid " + color.border;
 export const stack = style({
@@ -18,8 +18,6 @@ export const card = style({
   background: color.surface,
   minWidth: 0,
   overflow: "clip",
-  transition: `border-color ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
-  selectors: { "&[data-open=yes]": { borderColor: color.line } },
 });
 /** The head: its toggle (kind and title), the move-all button beside the title, then counts and chevron. */
 export const headRow = style({
@@ -61,8 +59,8 @@ export const mark = style({
 globalStyle(`${mark} svg.lucide`, { width: vars.icon.lg, height: vars.icon.lg });
 export const markTone = styleVariants({
   staged: { color: color.accent, background: tint(color.accent, 14) },
-  unstaged: { color: color.gold, background: tint(color.gold, 14) },
-  commit: { color: color.violet, background: tint(color.violet, 12) },
+  unstaged: { color: palette.gold, background: tint(palette.gold, 14) },
+  commit: { color: palette.violet, background: tint(palette.violet, 12) },
 });
 export const heading = style({
   flex: 1,
@@ -145,7 +143,7 @@ export const fileRow = style({
   minWidth: 0,
   paddingRight: space[1.5],
   selectors: {
-    "&:hover": { background: color.raised },
+    "&:hover": { background: color.hover },
     // An open file's row stays under the repository bar, so its patch folds from anywhere in it.
     "&[data-open=yes]": {
       position: "sticky",
@@ -154,7 +152,7 @@ export const fileRow = style({
       background: color.surface,
       borderBottom: border,
     },
-    "&[data-open=yes]:hover": { background: color.raised },
+    "&[data-open=yes]:hover": { background: color.hover },
   },
 });
 export const file = style({});
@@ -181,7 +179,7 @@ const moveButton = {
   flex: "none",
   height: vars.size[6.5],
   padding: `0 ${space[2.5]}`,
-  border: `${stroke[1]} solid ${tint(color.text, 12)}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: "transparent",
   color: color.textMuted,
@@ -202,8 +200,8 @@ globalStyle(`button.${fileMove}${fileMove}`, {
 });
 globalStyle(`${fileRow}:hover button.${fileMove}${fileMove}, button.${fileMove}${fileMove}:focus-visible`, { opacity: 1 });
 globalStyle(`button.${move}${move}:hover, button.${fileMove}${fileMove}:hover`, {
-  background: tint(color.text, 8),
-  borderColor: tint(color.text, 20),
+  background: color.hover,
+  borderColor: color.border,
   color: color.text,
 });
 export const letter = style({
@@ -217,10 +215,10 @@ export const letterTone = styleVariants({
   untracked: { color: git.added },
   deleted: { color: git.removed },
   unmerged: { color: color.danger },
-  modified: { color: color.gold },
-  renamed: { color: color.violet },
-  copied: { color: color.violet },
-  type: { color: color.gold },
+  modified: { color: palette.gold },
+  renamed: { color: palette.violet },
+  copied: { color: palette.violet },
+  type: { color: palette.gold },
 });
 export const filePath = style({
   flex: 1,
@@ -243,7 +241,7 @@ export const baseCard = style({
   flexWrap: "wrap",
   gap: space[2],
   minWidth: 0,
-  border: `${stroke[1]} dashed ${color.line}`,
+  border: `${stroke[1]} dashed ${color.border}`,
   borderRadius: radius.lg,
   padding: `${space[0.5]} ${space[2]}`,
   color: color.textMuted,

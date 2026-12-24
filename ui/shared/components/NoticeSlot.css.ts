@@ -27,8 +27,8 @@ export const root = style({
       maxWidth: `min(92vw, ${layout.composer})`,
       padding: `${space[1.5]} ${space[2.5]} ${space[1.5]} ${space[3.5]}`,
       borderRadius: radius["2xl"],
-      background: color.raised,
-      border: `${stroke[1]} solid ${color.line}`,
+      background: color.surface,
+      border: `${stroke[1]} solid ${color.border}`,
       boxShadow: shadow.float,
     },
     "&[data-mode=chip][data-tone=error]": {
@@ -46,8 +46,8 @@ export const root = style({
       borderColor: tint(color.danger, 45),
     },
     "&[data-mode=inline][data-tone=warn]": {
-      background: tint(color.gold, 8),
-      borderColor: tint(color.gold, 40),
+      background: tint(color.warning, 8),
+      borderColor: tint(color.warning, 40),
     },
   },
 });
@@ -91,7 +91,7 @@ export const action = style({
   fontSize: font.size.xs,
   cursor: "pointer",
   selectors: {
-    "&:hover:enabled": { borderColor: color.line },
+    "&:hover:enabled": { borderColor: color.textMuted },
   },
 });
 
@@ -112,7 +112,7 @@ globalStyle(`${dismiss} > svg`, { width: icon.sm, height: icon.sm });
 
 export const detail = style({
   paddingTop: space[1.5],
-  borderTop: `${stroke[1]} solid ${tint(color.line, 40)}`,
+  borderTop: `${stroke[1]} solid ${color.border}`,
   color: color.textMuted,
   lineHeight: 1.5,
   whiteSpace: "pre-wrap",

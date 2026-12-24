@@ -14,7 +14,7 @@ export const item = style({
   display: "grid",
   gap: space[1],
   gridTemplateColumns: "minmax(0,1fr)",
-  fontSize: font.size.xs,background:color.raised,padding:space[2],borderRadius:radius.lg,
+  fontSize: font.size.xs,background:color.surface,padding:space[2],borderRadius:radius.lg,
 });
 globalStyle(`${section} label`, {
   display: "grid",

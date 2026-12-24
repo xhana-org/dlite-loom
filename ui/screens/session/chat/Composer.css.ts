@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { tint } from "../../../shared/tokens/color";
+import { mix, tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, radius, layout, stroke, shadow, space, size, container } = vars;
@@ -58,7 +58,7 @@ globalStyle(footer + " ." + compose + ":not([hidden])", {
   margin: "auto",
   padding: `${space[2]} ${space[2]} calc((${sendSize} - ${inner}) / 2)`,
   background: color.surface,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius["3xl"],
 });
 
@@ -101,7 +101,7 @@ globalStyle(`${footer} ${tools} button strong`, { color: color.text, fontWeight:
 globalStyle(`${footer} ${tools} button[aria-expanded=true]`, { color: color.accent });
 globalStyle(`${footer} ${tools} button:enabled:hover`, {
   "@media": {
-    "(hover: hover)": { background: color.line, color: color.text },
+    "(hover: hover)": { background: color.hover, color: color.text },
     "(hover: none)": { background: "transparent" },
   },
 });
@@ -118,12 +118,12 @@ globalStyle(`${footer} ${tools} select[data-dropdown]`, {
 });
 globalStyle(`${footer} ${tools} select[data-dropdown]:enabled:hover`, {
   "@media": {
-    "(hover: hover)": { backgroundColor: color.line, color: color.text },
+    "(hover: hover)": { backgroundColor: color.hover, color: color.text },
     "(hover: none)": { backgroundColor: "transparent" },
   },
 });
 globalStyle(`${footer} ${tools} select[data-dropdown]:open`, {
-  backgroundColor: color.line,
+  backgroundColor: color.selected,
   color: color.text,
 });
 
@@ -154,7 +154,7 @@ globalStyle(`${previews} img, ${previews} > li > span`, {
   height: "100%",
   objectFit: "cover",
   borderRadius: radius.lg,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
 });
 
 export const previewFile = style({
@@ -212,7 +212,7 @@ globalStyle(`${footer} ${compose} > button`, {
   height: inner,
   padding: 0,
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
 });
 
 globalStyle(`${footer} ${compose} > button.${attach}`, {
@@ -223,7 +223,7 @@ globalStyle(`${footer} ${compose} > button.${attach}`, {
 // Hover only where there is a pointer: a tap would leave it lit on a phone.
 globalStyle(`${footer} ${compose} > button.${attach}:enabled:hover`, {
   "@media": {
-    "(hover: hover)": { background: color.line, color: color.text },
+    "(hover: hover)": { background: color.hover, color: color.text },
     "(hover: none)": { background: "transparent", color: color.text },
   },
 });
@@ -238,7 +238,7 @@ export const attachMenu = style({
   gap: space[0.5],
   background: color.surface,
   color: color.text,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.xl,
   boxShadow: shadow.float,
   selectors: { "&:popover-open": { display: "flex" } },
@@ -278,13 +278,13 @@ export const attachIcon = style({
 globalStyle(`${attachIcon} > svg`, { width: vars.icon.md, height: vars.icon.md });
 
 globalStyle(footer + " button:enabled:hover", {
-  background: color.focus,
-  color: color.ink,
+  background: mix(color.text, 14, color.accent),
+  color: color.onAccent,
 });
 
 globalStyle(footer + " button", {
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   fontWeight: font.weight.semibold,
   borderRadius: radius.full,
   paddingInline: space[3],
@@ -300,7 +300,7 @@ globalStyle(`${ready} ${compose}:not([hidden])`, {
   gridTemplateColumns: "auto minmax(0,1fr) auto",
   alignItems: "end",
   gap: space[2],
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   boxShadow: shadow.float,
 });
 

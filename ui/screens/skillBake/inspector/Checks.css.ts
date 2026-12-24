@@ -11,7 +11,7 @@ export const name = style({
       flex: "1 1 auto", minHeight: 0, padding: `${space[0.5]} ${space[1.5]}`, background: "transparent",
       border: "none", borderRadius: radius.md, textAlign: "start", color: neutral.text, fontSize: font.size.xs,
     },
-    [`${item} > button&[aria-current=true]`]: { background: color.raised, fontWeight: font.weight.semibold },
+    [`${item} > button&[aria-current=true]`]: { background: color.selected, fontWeight: font.weight.semibold },
   },
 });
 export const note = style({ flex: "0 0 auto", color: neutral.muted, fontSize: font.size.xs });

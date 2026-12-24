@@ -15,7 +15,7 @@ export const menu = style({
   padding: space[1.5],
   borderRadius: radius["2xl"],
   border: `${stroke[1]} solid ${tint(color.text, 10)}`,
-  background: color.raised,
+  background: color.surface,
   boxShadow: shadow.float,
 });
 

@@ -4,7 +4,7 @@ import { container, responsive } from "../tokens/responsive";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, icon, motion, radius, size, space, stroke } = vars;
-const cardBg = tint(color.raised, 35);
+const cardBg = color.surface;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const compact = responsive.compact;
 

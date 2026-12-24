@@ -5,7 +5,7 @@ import { vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, icon, motion, radius, size, space } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
-const cardBg = tint(color.raised, 35);
+const cardBg = color.surface;
 
 export const frame = style({
   flex: 1,

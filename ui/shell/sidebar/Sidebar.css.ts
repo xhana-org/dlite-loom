@@ -3,7 +3,7 @@ import { mix, tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { neutral, vars } from "../../shared/tokens/theme.css";
 
-const { color, font, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
+const { color, font, palette, radius, layout, stroke, space, size, motion, zIndex, container } = vars;
 
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 /** The width the user dragged the sidebar to, as a factor; not inherited, so a drag restyles the sidebar box only. */
@@ -87,7 +87,7 @@ export const title = style({
       content: '""',
       flex: 1,
       height: stroke[1],
-      background: tint(color.text, 14),
+      background: color.border,
     },
     "&[data-has-nav]": {
       justifyContent: "space-between",
@@ -212,8 +212,8 @@ export const row = style({
       top: `calc(-1 * ${space[1]})`,
       height: `calc(50% + ${space[1]})`,
       width: `calc(${size[8]} / 2)`,
-      borderLeft: `${stroke[1]} solid ${color.line}`,
-      borderBottom: `${stroke[1]} solid ${color.line}`,
+      borderLeft: `${stroke[1]} solid ${color.border}`,
+      borderBottom: `${stroke[1]} solid ${color.border}`,
       borderBottomLeftRadius: radius.lg,
     },
     "&[data-kind=worker]:has(+ [data-kind=worker])::after": {
@@ -222,7 +222,7 @@ export const row = style({
       left: `calc(${size[8]} / -2)`,
       insetBlock: 0,
       width: stroke[1],
-      background: color.line,
+      background: color.border,
     },
   },
   "@media": {
@@ -418,11 +418,11 @@ export const workerLed = style({
   marginInlineStart: space[2],
   marginInlineEnd: `calc((${size[8]} - ${size[2]}) / 2)`,
   borderRadius: radius.full,
-  color: mix(color.mint, 70, color.accent),
+  color: mix(palette.mint, 70, color.accent),
   background: "currentColor",
   boxShadow: `0 0 0 ${stroke[4]} ${tint("currentColor", 18)}`,
   selectors: {
-    "&[data-age=warn]": { color: color.gold },
+    "&[data-age=warn]": { color: color.warning },
     "&[data-age=stale]": { color: color.danger },
   },
 });
@@ -444,7 +444,7 @@ export const dot = style({
       background: color.accent,
       animation: `${pulse} ${motion.duration.loop} ${motion.ease.inOut} infinite`,
     },
-    "&[data-state=choice]": { background: color.gold },
+    "&[data-state=choice]": { background: color.warning },
     "&[data-state=done]": { background: color.accent },
   },
   "@media": {

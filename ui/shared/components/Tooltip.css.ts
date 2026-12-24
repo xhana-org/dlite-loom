@@ -2,7 +2,7 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { vars } from "../tokens/theme.css";
 
 const { color, font, icon, stroke, shadow, radius, space, container } = vars;
-const line = `${stroke[1]} solid ${color.line}`;
+const line = `${stroke[1]} solid ${color.border}`;
 export const tooltip = style({
   position: "fixed",
   inset: "auto",
@@ -73,7 +73,7 @@ export const action = style({
   cursor: "pointer",
   selectors: {
     "&:hover": { textDecoration: "underline" },
-    "&:focus-visible": { outline: `${stroke[1]} solid ${color.focus}`, outlineOffset: space[0.5], borderRadius: radius.xs },
+    "&:focus-visible": { outline: `${stroke[1]} solid ${color.accent}`, outlineOffset: space[0.5], borderRadius: radius.xs },
   },
 });
 globalStyle(`${action} > svg`, { width: icon.sm, height: icon.sm, flexShrink: 0 });

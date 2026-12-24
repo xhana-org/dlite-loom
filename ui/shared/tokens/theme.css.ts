@@ -5,16 +5,6 @@ import { breakpoint } from "./responsive";
 
 export { vars };
 
-export const panelColors = {
-  [vars.color.bg]: vars.panel.bg,
-  [vars.color.surface]: vars.panel.surface,
-  [vars.color.text]: vars.panel.text,
-  [vars.color.textMuted]: vars.panel.textMuted,
-  [vars.color.border]: vars.panel.border,
-  [vars.color.raised]: vars.panel.raised,
-  [vars.color.selected]: vars.panel.selected,
-};
-
 /** min px up to the medium breakpoint, rising linearly to max px at the wide breakpoint. */
 const fluid = (min: number, max: number) => {
   const { medium, wide } = breakpoint;
@@ -68,31 +58,27 @@ export const animation = {
 
 export const themeClass = createTheme(vars, {
   scheme: "dark",
-  panel: {
-    bg:"#1A1919", surface:"#272626", text:"#eeeae3", textMuted:"#b5afa6",
-    border:"#181715", raised:"#302E2C", selected:"#403b35",
-  },
-  contrast: { text:"#ffffff", muted:"#e8e6e0", line:"#b9b6af", focus:"#a1ffe0" },
+  contrast: { text: "#ffffff", textMuted: "#e4e1db" },
   color: {
     bg: startupBackground,
-    surface: "#252525",
-    text: "#e6e8ee",
-    textMuted: "#666A72",
+    surface: "#171616",
+    surfaceLight: "#222121",
+    raised: "#2C2C2C",
+    hover: "#383533",
+    selected: "#413D3A",
+    border: "#3E3E3E",
+    text: "#ECE9E4",
+    textMuted: "#A39E96",
+    onAccent: "#1F1D1D",
     accent: "#B5D14F",
-    border: "#2E2C2C",
-    raised: "#32302F",
-    selected: "#494747",
+    success: "#48d581",
+    warning: "#ebbe79",
     danger: "#ff9299",
-    connected: "#48d581",
-    disconnected: "#ff6464",
+  },
+  palette: {
     mint: "#69d9b9",
     gold: "#ebbe79",
     violet: "#bd9df9",
-    line: "#514c45",
-    hover: "#363434",
-    active: "#4D4645",
-    focus: "#91ebcf",
-    ink: "#2B2727",
   },
   git: {
     added: "#8ccf7e",

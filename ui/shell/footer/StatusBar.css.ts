@@ -16,4 +16,4 @@ globalStyle(`${bar} button.${summary}`,{background:"transparent",border:"none",c
 globalStyle(`${bar} button.${summary}:enabled:hover`,{background:"transparent",color:color.text});
 globalStyle(summary+" b",{fontWeight:font.weight.semibold,color:color.text});
 export const compactHide = style({ "@media": { [responsive.compact]: { display: "none" } } });
-export const level = { ok:style({}), warn:style({color:color.gold}), full:style({color:color.danger}) };
+export const level = { ok:style({}), warn:style({color:color.warning}), full:style({color:color.danger}) };

@@ -3,7 +3,7 @@ import { recipe } from "@vanilla-extract/recipes";
 import { tint } from "../../../shared/tokens/color";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, radius, shadow, space, stroke, container, icon, motion } = vars;
+const { color, font, palette, radius, shadow, space, stroke, container, icon, motion } = vars;
 
 export const panel = style({
   width: container.md,
@@ -82,9 +82,9 @@ export const tile = recipe({
   variants: {
     tone: {
       accent: { selectors: { [`${grid} > &`]: { color: color.accent } } },
-      gold: { selectors: { [`${grid} > &`]: { color: color.gold } } },
-      violet: { selectors: { [`${grid} > &`]: { color: color.violet } } },
-      mint: { selectors: { [`${grid} > &`]: { color: color.mint } } },
+      gold: { selectors: { [`${grid} > &`]: { color: palette.gold } } },
+      violet: { selectors: { [`${grid} > &`]: { color: palette.violet } } },
+      mint: { selectors: { [`${grid} > &`]: { color: palette.mint } } },
     },
   },
 });

@@ -7,7 +7,7 @@ const { color, font, icon, motion, radius, shadow, size, space, stroke, zIndex }
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const compact = responsive.compact;
 /** The line between the chat and the panes: plain enough to sit back, strong enough to see. */
-const divider = tint(color.text, 22);
+const divider = color.border;
 
 // Every box sits in the stage by its own `inset`, set from the arrangement (SessionStage.tsx). No box
 // changes its parent or order when it moves, so a frame in it is not loaded again.
@@ -129,7 +129,7 @@ globalStyle(`button.${reopen}${reopen}`, {
   padding: 0,
   overflow: "hidden",
   whiteSpace: "nowrap",
-  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
+  border: "none",
   borderRadius: radius.full,
   background: color.raised,
   color: color.text,
@@ -142,5 +142,5 @@ globalStyle(`button.${reopen}${reopen}`, {
 });
 globalStyle(`button.${reopen}${reopen}[data-count]`, { padding: `0 ${space[1.5]}` });
 globalStyle(`button.${reopen}${reopen}[data-count] > svg.lucide`, { marginLeft: "-3px", marginRight: "-2px" });
-globalStyle(`button.${reopen}${reopen}:hover`, { background: tint(color.text, 10) });
+globalStyle(`button.${reopen}${reopen}:hover`, { background: color.hover });
 globalStyle(`button.${reopen}${reopen}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md, flexShrink: 0 });

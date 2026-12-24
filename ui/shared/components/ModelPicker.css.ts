@@ -26,7 +26,7 @@ export const sheet = style({
   padding: space[3],
   background: color.surface,
   color: color.text,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius["3xl"],
   boxShadow: shadow.float,
   overflow: "hidden",
@@ -272,7 +272,7 @@ export const pane = style({
 });
 // Dividers sit only between panes in view, so none shows at the viewport's edge.
 globalStyle(`${track}:not([data-stage=efforts]) > ${pane}:nth-child(2), ${track}:is([data-stage=efforts], [data-stage=all]) > ${pane}:nth-child(3)`, {
-  borderInlineStart: `${stroke[1]} solid ${color.line}`,
+  borderInlineStart: `${stroke[1]} solid ${color.border}`,
 });
 globalStyle(`${track}[data-stage=settings] > ${pane}:nth-child(3)`, { display: "none" });
 // A provider's models come in from the right as it is picked.
@@ -332,7 +332,7 @@ export const foot = style({
   alignItems: "center",
   gap: space[1.5],
   paddingTop: space[2],
-  borderTop: `${stroke[1]} solid ${color.line}`,
+  borderTop: `${stroke[1]} solid ${color.border}`,
   fontSize: font.size.sm,
 });
 /** A leaf's checkbox in check mode. */

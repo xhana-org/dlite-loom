@@ -105,8 +105,8 @@ globalStyle(`${round}.${confirm}, ${round}.${quiet}`, {
   flex: "none",
   outline: "none",
 });
-globalStyle(`${round}.${confirm}`, { background: color.accent, color: color.ink });
-globalStyle(`${round}.${confirm}:enabled:hover`, { background: color.accent, color: color.ink, filter: "brightness(1.08)" });
+globalStyle(`${round}.${confirm}`, { background: color.accent, color: color.onAccent });
+globalStyle(`${round}.${confirm}:enabled:hover`, { background: color.accent, color: color.onAccent, filter: "brightness(1.08)" });
 globalStyle(`${round}.${quiet}`, { background: tint(color.text, 6), color: color.textMuted });
 globalStyle(`${round}.${quiet}:enabled:hover`, { background: tint(color.text, 10), color: color.text });
 globalStyle(`${round}.${confirm}:disabled, ${round}.${quiet}:disabled`, { opacity: 0.4, cursor: "default" });

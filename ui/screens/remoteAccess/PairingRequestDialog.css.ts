@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { tint } from "../../shared/tokens/color";
+import { mix, tint } from "../../shared/tokens/color";
 import { vars } from "../../shared/tokens/theme.css";
 
 const { color, font, radius, space, size } = vars;
@@ -81,12 +81,12 @@ globalStyle(`${actions} > button:hover:enabled`, {
 });
 globalStyle(`${actions} > button[data-primary]`, {
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   fontWeight: font.weight.semibold,
 });
 globalStyle(`${actions} > button[data-primary]:hover:enabled`, {
-  background: color.focus,
-  color: color.ink,
+  background: mix(color.text, 14, color.accent),
+  color: color.onAccent,
 });
 globalStyle(`${actions} > button:disabled`, {
   opacity: 0.5,

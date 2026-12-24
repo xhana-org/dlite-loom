@@ -207,14 +207,14 @@ globalStyle(`${dialog} button.${primaryButton}`, {
   border: "none",
   borderRadius: radius.full,
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   fontSize: font.size.sm,
   fontWeight: font.weight.semibold,
   cursor: "pointer",
   transition: `background ${ease}, opacity ${ease}`,
 });
 globalStyle(`${dialog} button.${primaryButton}:hover:enabled`, {
-  background: color.focus,
+  background: mix(color.text, 14, color.accent),
 });
 globalStyle(`${dialog} button.${primaryButton}:disabled`, {
   opacity: 0.38,

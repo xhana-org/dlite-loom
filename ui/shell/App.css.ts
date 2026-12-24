@@ -149,7 +149,7 @@ export const banner = style({
   padding: `${space[2]} ${space[3]}`,
   borderRadius: radius.full,
   zIndex: zIndex.banner,
-  background: color.raised,
+  background: color.surface,
   color: color.text,
   border: `${stroke[1]} solid ${color.border}`,
   fontSize: font.size.xs,

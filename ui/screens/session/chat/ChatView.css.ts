@@ -73,7 +73,7 @@ export const status = style({
   padding: `${space[1]} ${space[3]}`,
   borderRadius: radius.full,
   background: `rgb(from ${color.bg} r g b / .82)`,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   color: color.textMuted,
   fontSize: font.size.xs,
   fontVariantNumeric: "tabular-nums",

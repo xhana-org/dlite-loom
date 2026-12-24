@@ -1,6 +1,6 @@
 import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
 import { responsive } from "../../shared/tokens/responsive";
-import { panelColors, vars } from "../../shared/tokens/theme.css";
+import { vars } from "../../shared/tokens/theme.css";
 import { horizontalBar } from "./Divider.css";
 import { slide } from "./workspaceParts.css";
 
@@ -137,4 +137,4 @@ for (const pane of [side, horizontalBar]) {
   });
 }
 
-globalStyle(`${side}, ${editor}`, { vars: panelColors, color: color.text });
+globalStyle(`${side}, ${editor}`, { color: color.text });

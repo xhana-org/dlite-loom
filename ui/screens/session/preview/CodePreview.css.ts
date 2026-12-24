@@ -140,6 +140,6 @@ globalStyle(`${code}[data-wrap=no] .${lineText}`, {
 
 globalStyle(`${code} mark`, {
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   borderRadius: radius.xs,
 });

@@ -21,11 +21,11 @@ export const light = style({
   height: size[2],
   borderRadius: radius.full,
   pointerEvents: "auto",
-  background: color.connected,
-  boxShadow: `0 0 0 3px rgb(from ${color.connected} r g b / 0.18)`,
+  background: color.success,
+  boxShadow: `0 0 0 3px rgb(from ${color.success} r g b / 0.18)`,
   selectors: {
-    "&[data-state=saving]": { background: color.gold, boxShadow: `0 0 0 3px rgb(from ${color.gold} r g b / 0.18)` },
-    "&[data-state=failed]": { background: color.disconnected, boxShadow: `0 0 0 3px rgb(from ${color.disconnected} r g b / 0.18)` },
+    "&[data-state=saving]": { background: color.warning, boxShadow: `0 0 0 3px rgb(from ${color.warning} r g b / 0.18)` },
+    "&[data-state=failed]": { background: color.danger, boxShadow: `0 0 0 3px rgb(from ${color.danger} r g b / 0.18)` },
   },
 });
 export const error = style({

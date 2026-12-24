@@ -114,7 +114,7 @@ globalStyle(`${markdown} :is(h1, h2, h3, h4)`, {
 globalStyle(`${markdown} :is(h1, h2)`, {
   color: color.text,
   paddingBottom: space[1],
-  borderBottom: `${stroke[1]} solid ${tint(color.line, 45)}`,
+  borderBottom: `${stroke[1]} solid ${color.border}`,
 });
 globalStyle(`${markdown} :is(h3, h4)`, {
   color: mdToken.heading,
@@ -161,7 +161,7 @@ globalStyle(`${markdown} blockquote`, {
 });
 globalStyle(`${markdown} hr`, {
   border: 0,
-  borderTop: `${stroke[1]} solid ${tint(color.line, 50)}`,
+  borderTop: `${stroke[1]} solid ${color.border}`,
   marginBlock: space[4],
 });
 globalStyle(`${markdown} :is(s, del)`, {
@@ -310,7 +310,7 @@ export const toolState = style({
   color: color.textMuted,
   selectors: {
     "&[data-status=in_progress], &[data-status=pending]": { color: color.accent },
-    "&[data-status=partial]": { color: color.gold },
+    "&[data-status=partial]": { color: color.warning },
     "&[data-status=failed]": { color: color.danger },
   },
 });
@@ -396,10 +396,10 @@ export const metric = style({
   cursor: "pointer",
   transition: `color ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: {
-    "&[data-age=warn]": { color: color.gold },
+    "&[data-age=warn]": { color: color.warning },
     "&[data-age=stale]": { color: color.danger },
     "&:hover": { color: color.text, fontWeight: font.weight.semibold },
-    "&[data-age=warn]:hover": { color: color.gold },
+    "&[data-age=warn]:hover": { color: color.warning },
     "&[data-age=stale]:hover": { color: color.danger },
   },
 });

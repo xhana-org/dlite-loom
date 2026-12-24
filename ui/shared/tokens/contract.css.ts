@@ -16,47 +16,38 @@ import { createThemeContract } from "@vanilla-extract/css";
  * Accessibility settings override tokens; a literal value never follows them:
  *   text size, whole app (appearance.textSize, textSizes in theme.css.ts): font.size.*, icon.*, space.*
  *     The terminal view is apart: its text is terminal.fontSize px, not a token.
- *   contrast, workspace controls (appearance.highContrast): color.text, color.textMuted, color.line, color.focus
+ *   contrast, whole app (appearance.highContrast): color.text, color.textMuted
  */
 export const vars = createThemeContract({
   scheme: null,
-  /** Values that panelColors swaps into color.* inside a panel. Never referenced directly. */
-  panel: { bg: null, surface: null, text: null, textMuted: null, border: null, raised: null, selected: null },
-  /** Values the contrast mode swaps into color.*. Never referenced directly. */
-  contrast: { text: null, muted: null, line: null, focus: null },
+  /** Values the contrast mode swaps into color.text and color.textMuted. Never referenced directly. */
+  contrast: { text: null, textMuted: null },
   /**
-   * Fills    bg: app backdrop · surface: panels, cards · raised: anything lifted above a surface (menu, popover, toast, chip)
-   *          hover: control under the pointer · active: the current/pressed item of a set (pair with focus text)
-   *          selected: selected content (graph card, matched line, chosen row)
-   * Edges    border: between regions and around panels, cards, dialogs, menus · line: around controls (input, button, select)
-   *          and small floating hints (tooltip, snackbar, dropdown list)
-   * Text     text · textMuted · ink: text on an accent or focus fill
-   * Signals  accent: the one emphasis color (primary fill, live state, selection outline) · focus: current-item text
-   *          danger: errors, destructive actions
-   * Hues     gold, violet, mint: categories in data only (syntax, git status, graph node kinds); never a UI state.
-   *          gold doubles as the warning signal.
+   * Fills    bg: app backdrop · surface: panels, cards, popovers, menus, toolbars, toasts · surfaceLight: cards or layers nested inside a surface
+   *          raised: monotone buttons and controls · hover: control or row under the pointer · selected: selected or active item
+   * Edges    border: region dividers, panels, cards, dialogs, menus, and controls
+   * Text     text · textMuted · onAccent: text on an accent fill
+   * Signals  accent: the one emphasis color (primary fill, live state, selection outline, focus)
+   *          success: healthy/online/saved · warning: caution/pending/partial · danger: errors, offline, destructive actions
    */
   color: {
     bg: null,
     surface: null,
+    surfaceLight: null,
+    raised: null,
+    hover: null,
+    selected: null,
+    border: null,
     text: null,
     textMuted: null,
+    onAccent: null,
     accent: null,
-    border: null,
-    raised: null,
-    selected: null,
+    success: null,
+    warning: null,
     danger: null,
-    connected: null,
-    disconnected: null,
-    mint: null,
-    gold: null,
-    violet: null,
-    line: null,
-    hover: null,
-    active: null,
-    focus: null,
-    ink: null,
   },
+  /** Categorical hues for data only (syntax highlighting, git file kinds, graph node kinds); never a UI state. */
+  palette: { mint: null, gold: null, violet: null },
   /** Line changes wherever a diff shows: added/removed are text (+/− counts, signs, change letters,
    * diff syntax), addedBg/removedBg fill the changed lines. */
   git: { added: null, removed: null, addedBg: null, removedBg: null },

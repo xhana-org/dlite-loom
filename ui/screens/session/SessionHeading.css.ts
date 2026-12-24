@@ -31,10 +31,10 @@ export const led = style({
   width: size[2],
   height: size[2],
   borderRadius: vars.radius.full,
-  color: color.disconnected,
+  color: color.danger,
   background: "currentColor",
   boxShadow: `0 0 0 ${space[0.5]} ${tint("currentColor", 16)}`,
-  selectors: { "&[data-online=yes]": { color: color.connected } },
+  selectors: { "&[data-online=yes]": { color: color.success } },
   "@media": { [responsive.compact]: { display: "block" } },
 });
 

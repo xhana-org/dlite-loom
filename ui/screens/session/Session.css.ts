@@ -83,7 +83,7 @@ globalStyle(`${keyBar} button.${keyButton}`, {
   touchAction: "manipulation",
 });
 globalStyle(`${keyBar} button.${keyButton}:active`, {
-  background: color.active,
+  background: color.selected,
 });
 globalStyle(`${keyBar} button.${keyButton}[aria-pressed=true]`, {
   borderColor: color.accent,

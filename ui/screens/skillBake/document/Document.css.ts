@@ -86,7 +86,7 @@ export const block = style({
   transition: `opacity ${motion.duration.fast} ${motion.ease.standard}`,
   selectors: {
     /** 끌리는 모양은 drag.css 한 벌이고, 여기는 떠오른 블록의 바탕만. */
-    "&[data-dragging]": { background: color.raised, borderRadius: radius.md },
+    "&[data-dragging]": { background: color.selected, borderRadius: radius.md },
     "&[data-stale]": stale,
   },
 });

@@ -469,7 +469,7 @@ export const check = style({
 globalStyle(`${choice}[aria-checked=true] ${check}`, {
   background: color.accent,
   borderColor: color.accent,
-  color: color.ink,
+  color: color.onAccent,
 });
 globalStyle(`${check} > svg.lucide`, { width: icon.sm, height: icon.sm, strokeWidth: 2.75 });
 
@@ -532,7 +532,7 @@ export const ownDone = style({
   border: 0,
   borderRadius: radius.full,
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   font: "inherit",
   fontSize: font.size.xs,
   fontWeight: font.weight.semibold,
@@ -581,7 +581,7 @@ export const submitButton = style({
   border: 0,
   borderRadius: radius.full,
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   cursor: "pointer",
   outline: "none",
   opacity: 0,

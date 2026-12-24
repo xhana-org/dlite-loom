@@ -2,7 +2,7 @@ import { style, globalStyle } from "@vanilla-extract/css";
 import { recipe } from "@vanilla-extract/recipes";
 import { vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, motion, size } = vars;
+const { color, font, motion, palette, size } = vars;
 const base = style({
   cursor: "grab",
   fill: "currentColor",
@@ -14,9 +14,9 @@ export const card = recipe({
     // The tone each kind takes is in shared/nodeKinds.
     tone: {
       accent: { color: color.accent },
-      gold: { color: color.gold },
-      violet: { color: color.violet },
-      mint: { color: color.mint },
+      gold: { color: palette.gold },
+      violet: { color: palette.violet },
+      mint: { color: palette.mint },
     },
   },
 });

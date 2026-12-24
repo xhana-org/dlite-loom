@@ -11,7 +11,7 @@ export const panel = style({
   padding: space[2],
   background: color.surface,
   borderRadius: radius["3xl"],
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   boxShadow: shadow.float,
   color: color.text,
   fontSize: font.size.sm,
@@ -124,7 +124,7 @@ globalStyle(`${panel} ${start}`, {
   minHeight: size[10],
   padding: `${space[1.5]} ${space[4]}`,
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   border: 0,
   borderRadius: radius.full,
   fontWeight: font.weight.semibold,
@@ -141,7 +141,7 @@ globalStyle(`${panel} ${start}[aria-label="시작"]`, {
     },
   },
 });
-globalStyle(`${panel} ${start}:enabled:hover`, { background: color.accent, color: color.ink, filter: "brightness(1.08)" });
+globalStyle(`${panel} ${start}:enabled:hover`, { background: color.accent, color: color.onAccent, filter: "brightness(1.08)" });
 globalStyle(`${panel} button:disabled`, { opacity: 0.5 });
 globalStyle(`${panel} ${controls} ${muted}`, { flex: "none", whiteSpace: "nowrap" });
 export const project = style({});

@@ -10,11 +10,9 @@ const { color, font, radius, shadow, space, stroke, container, size, layout, mot
 
 // 모든 다이얼로그의 한 벌 모양 — 사이드바와 같은 말투: 옅게 가라앉은 바탕, 둥근 카드에 묶인 줄,
 // 제목 뒤로 흐르는 가는 선, 강조색 그림, 고른 줄은 옅은 채움.
-const hover = tint(color.raised, 35);
 const soft = tint(color.text, 6);
-const divide = `${stroke[1]} solid ${tint(color.text, 8)}`;
+const divide = `${stroke[1]} solid ${color.border}`;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
-const sunken = mix(color.surface, 45, color.bg);
 const compact = responsive.compact;
 /** What every modal dims the screen behind it with. */
 export const backdrop = `rgb(from ${color.bg} r g b / 0.76)`;
@@ -23,7 +21,7 @@ const base = {
   padding: 0,
   display: "flex",
   flexDirection: "column",
-  background: sunken,
+  background: color.surface,
   color: color.text,
   border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius["3xl"],
@@ -125,12 +123,12 @@ globalStyle(`${header}:has(> [role=group]) > strong`, { flex: "0 1 auto" });
 globalStyle(`${header} > [role=group]`, { marginRight: "auto" });
 // 머리줄 버튼(닫기 등)은 사이드바 머리의 옅은 칩처럼.
 globalStyle(`${root} ${header} > button`, {
-  background: soft,
+  background: color.raised,
   color: color.text,
   padding: `${space[1.5]} ${space[3]}`,
   borderRadius: radius.full,
 });
-globalStyle(`${root} ${header} > button:hover:enabled`, { background: color.selected });
+globalStyle(`${root} ${header} > button:hover:enabled`, { background: color.hover });
 /** 제목 왼쪽 그림 — 타이틀바 톱니와 같은 그림, 바탕 없이 글자색. */
 export const titleIcon = style({
   display: "grid",
@@ -151,21 +149,21 @@ globalStyle(`${root} button${iconButton}`, {
   padding: 0,
   border: "none",
   borderRadius: radius.full,
-  background: soft,
+  background: color.raised,
   color: color.textMuted,
   transition: `background ${ease}, color ${ease}`,
   "@media": { [compact]: { width: size[12], height: size[12] } },
 });
 // 시트는 끌어내리거나 바깥을 눌러 닫으므로 머리줄의 그림 버튼(닫기)은 접는다.
 globalStyle(`${root}${wide} ${header} > button${iconButton}`, { "@media": { [compact]: { display: "none" } } });
-globalStyle(`${root} button${iconButton}:hover:enabled`, { background: color.selected, color: color.text });
+globalStyle(`${root} button${iconButton}:hover:enabled`, { background: color.hover, color: color.text });
 globalStyle(`${root} button${iconButton}${iconButton} > svg`, { width: icon.lg, height: icon.lg });
 globalStyle(`${root} ${header} > button${iconButton}`, {
   background: "transparent",
   padding: 0,
 });
 globalStyle(`${root} ${header} > button${iconButton}:hover:enabled`, {
-  background: soft,
+  background: color.hover,
   color: color.text,
 });
 globalStyle(`${root} ${header} > button${iconButton}${iconButton} > svg`, {
@@ -186,7 +184,7 @@ globalStyle(`${root} ${header} > button${back}`, {
   background: "transparent",
   color: color.text,
 });
-globalStyle(`${root} ${header} > button${back}:hover`, { background: hover });
+globalStyle(`${root} ${header} > button${back}:hover`, { background: color.hover });
 
 // ── 목차 ──────────────────────────────────────────────────────────────────────
 
@@ -216,7 +214,7 @@ globalStyle(`${root} ${nav} button`, {
   fontWeight: font.weight.medium,
   transition: `background ${ease}, color ${ease}`,
 });
-globalStyle(`${root} ${nav} button:hover`, { background: hover, color: color.text });
+globalStyle(`${root} ${nav} button:hover`, { background: color.hover, color: color.text });
 globalStyle(`${root} ${nav} button[aria-current=true]`, {
   background: color.selected,
   color: color.text,
@@ -256,7 +254,7 @@ export const navList = style({
       gap: space[0.5],
       padding: space[1.5],
       borderRadius: radius.xl,
-      background: hover,
+      background: color.surfaceLight,
     },
   },
 });
@@ -320,7 +318,7 @@ export const section = style({
   selectors: {
     "& + &": { marginTop: space[2] },
     /** 끌리는 모양은 drag.css 한 벌이고, 여기는 떠오른 박스의 바탕만. */
-    "&[data-dragging]": { background: sunken },
+    "&[data-dragging]": { background: color.surface },
   },
 });
 export const sectionHead = style({
@@ -384,7 +382,7 @@ globalStyle(`${sectionHead} > h3::after`, {
   content: '""',
   flex: 1,
   height: stroke[1],
-  background: tint(color.text, 14),
+  background: color.border,
 });
 // 좁은 화면에서 섹션 하나만 보일 때 제목은 머리줄에 있으므로 섹션 머리는 접는다(동작 버튼이 있으면 남긴다).
 globalStyle(`${wide}[data-paged] ${sectionHead}`, {
@@ -400,7 +398,7 @@ export const card = style({
   flexDirection: "column",
   padding: `${space[0.5]} ${space[4]}`,
   borderRadius: radius.xl,
-  background: hover,
+  background: color.surfaceLight,
   "@media": { [compact]: { paddingInline: space[3.5] } },
 });
 globalStyle(`${card} > * + *`, { borderTop: divide });
@@ -408,11 +406,11 @@ globalStyle(`${card} > * + *`, { borderTop: divide });
 globalStyle(`${root} ${card} > button`, {
   alignSelf: "flex-start",
   marginBlock: space[3],
-  background: soft,
+  background: color.raised,
   color: color.text,
   padding: `${space[2]} ${space[3.5]}`,
 });
-globalStyle(`${root} ${card} > button:hover:enabled`, { background: color.selected });
+globalStyle(`${root} ${card} > button:hover:enabled`, { background: color.hover });
 globalStyle(`${card} > button + *, ${card} > * + button`, { borderTop: "none" });
 globalStyle(`${card} > p`, { paddingBlock: space[3] });
 
@@ -428,11 +426,11 @@ globalStyle(`${noteRow} > p`, {
 });
 globalStyle(`${root} ${noteRow} > button`, {
   flex: "0 0 auto",
-  background: soft,
+  background: color.raised,
   color: color.text,
   padding: `${space[1.5]} ${space[3]}`,
 });
-globalStyle(`${root} ${noteRow} > button:hover:enabled`, { background: color.selected });
+globalStyle(`${root} ${noteRow} > button:hover:enabled`, { background: color.hover });
 
 export const footer = style({
   display: "flex",
@@ -446,12 +444,12 @@ globalStyle(`${footer} > p`, { flex: 1, margin: 0 });
 export const primary = style({});
 globalStyle(`button.${primary}:enabled`, {
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   borderColor: color.accent,
 });
-globalStyle(`button.${primary}:enabled:hover`, { background: color.focus });
-globalStyle(`${root} ${card} > button${primary}:enabled`, { background: color.accent, color: color.ink });
-globalStyle(`${root} ${card} > button${primary}:enabled:hover`, { background: color.focus });
+globalStyle(`button.${primary}:enabled:hover`, { background: mix(color.text, 14, color.accent) });
+globalStyle(`${root} ${card} > button${primary}:enabled`, { background: color.accent, color: color.onAccent });
+globalStyle(`${root} ${card} > button${primary}:enabled:hover`, { background: mix(color.text, 14, color.accent) });
 
 // ── 칸 ────────────────────────────────────────────────────────────────────────
 
@@ -516,7 +514,7 @@ globalStyle(`${root} ${numericInputRow} input`, {
 globalStyle(`${root} ${numericInputRow} input:hover`, { background: tint(color.text, 9) });
 globalStyle(`${root} ${numericInputRow} input:focus`, {
   background: color.bg,
-  borderColor: color.line,
+  borderColor: color.border,
   outline: "none",
 });
 globalStyle(`${root} ${numericInputRow} input[aria-invalid=true]`, { borderColor: color.danger });
@@ -526,7 +524,7 @@ globalStyle(`${root} ${numericInputRow} > button`, {
   background: "transparent",
   color: color.textMuted,
 });
-globalStyle(`${root} ${numericInputRow} > button:hover:enabled`, { background: hover, color: color.text });
+globalStyle(`${root} ${numericInputRow} > button:hover:enabled`, { background: color.hover, color: color.text });
 globalStyle(`${root} ${numericInputRow} > button:disabled`, { opacity: 0.35 });
 export const unit = style({
   minWidth: "1.5em",
@@ -561,15 +559,15 @@ export const warn = style({
   margin: `0 0 ${space[3]}`,
   padding: `${space[2.5]} ${space[3]}`,
   borderRadius: radius.xl,
-  background: tint(color.gold, 12),
-  color: color.gold,
+  background: tint(color.warning, 12),
+  color: color.warning,
   fontSize: font.size.xs,
   lineHeight: 1.5,
 });
 
 export const level = {
   ok: style({}),
-  warn: style({ color: color.gold }),
+  warn: style({ color: color.warning }),
   full: style({ color: color.danger }),
 };
 export const meter = style({
@@ -606,7 +604,7 @@ export const fill = style({
   background: color.accent,
   transition: `width ${ease}`,
 });
-globalStyle(`${fill}.${level.warn}`, { background: color.gold });
+globalStyle(`${fill}.${level.warn}`, { background: color.warning });
 globalStyle(`${fill}.${level.full}`, { background: color.danger });
 export const meterAside = style({
   gridColumn: 1,
@@ -652,7 +650,7 @@ globalStyle(`${root} ${meterAction} > button${iconButton}${iconButton} > svg`, {
   height: icon.md,
 });
 globalStyle(`${root} ${meterAction} > button${iconButton}:hover:enabled`, {
-  background: soft,
+  background: color.hover,
   color: color.text,
 });
 globalStyle(`${root} ${meterAction} > button${iconButton}[data-tone=emphasis]`, {
@@ -662,7 +660,7 @@ globalStyle(`${root} ${meterAction} > button${iconButton}[aria-pressed=true]`, {
   color: color.accent,
 });
 globalStyle(`${root} ${meterAction} > button${iconButton}[aria-pressed=true]:hover:enabled`, {
-  background: soft,
+  background: color.hover,
   color: color.accent,
 });
 export const picture = style({
@@ -687,4 +685,4 @@ globalStyle(`${root} input${textInput}`, {
   background: soft,
   outline: "none",
 });
-globalStyle(`${root} input${textInput}:focus`, { background: color.bg, borderColor: color.line, outline: "none" });
+globalStyle(`${root} input${textInput}:focus`, { background: color.bg, borderColor: color.border, outline: "none" });

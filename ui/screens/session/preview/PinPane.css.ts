@@ -4,7 +4,7 @@ import { neutral, vars } from "../../../shared/tokens/theme.css";
 
 const { color, font, icon, motion, radius, size, space, stroke } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
-const divider = `${stroke[1]} solid ${tint(color.text, 22)}`;
+const divider = `${stroke[1]} solid ${color.border}`;
 
 /** A pinned view: no title, only what it shows. */
 export const pin = style({
@@ -44,7 +44,7 @@ globalStyle(`${edge}::before`, {
   insetInline: 0,
   top: "50%",
   height: stroke[1],
-  background: fallbackVar(line, tint(color.text, 22)),
+  background: fallbackVar(line, color.border),
   transition: `background ${ease}`,
 });
 globalStyle(`${edge}:is(:hover, :focus-visible, [data-resizing])::before`, { height: stroke[2], background: neutral.muted });
@@ -56,7 +56,7 @@ export const bar = style({
   gap: space[0.5],
   flexShrink: 0,
   padding: `${space[1]} ${space[1.5]} ${space[1]} ${space[2.5]}`,
-  background: tint(color.raised, 35),
+  background: color.surface,
   borderBottom: `${stroke[1]} solid ${tint(color.text, 8)}`,
   color: color.textMuted,
 });
@@ -101,7 +101,7 @@ globalStyle(`${pin}[data-side=composer] > .${bar}`, {
   position: "absolute",
   insetInline: 0,
   bottom: `calc(100% + ${size[1.5]})`,
-  background: color.raised,
+  background: color.surface,
   border: `${stroke[1]} solid ${tint(color.text, 14)}`,
   borderRadius: radius.lg,
 });

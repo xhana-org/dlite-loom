@@ -31,7 +31,7 @@ export const chrome = style({
   margin: space[2],
   padding: space[1.5],
   borderRadius: radius["3xl"],
-  border: `${stroke[1]} solid ${tint(color.text, 8)}`,
+  border: `${stroke[1]} solid ${color.border}`,
   background: strip,
   boxShadow: shadow.float,
   "@media": {
@@ -41,7 +41,7 @@ export const chrome = style({
       padding: 0,
       borderRadius: 0,
       border: "none",
-      borderBottom: `${stroke[1]} solid ${tint(color.text, 8)}`,
+      borderBottom: `${stroke[1]} solid ${color.border}`,
       background: "transparent",
       boxShadow: "none",
     },
@@ -208,12 +208,12 @@ export const addressBar = style({
   height: size[10],
   // The tool chip sits inset by the same space[1] above, below and to the right.
   padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
-  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: color.bg,
   transition: `border-color ${ease}`,
   selectors: {
-    "&:focus-within": { borderColor: color.line },
+    "&:focus-within": { borderColor: color.textMuted },
     "&[data-invalid]": { borderColor: color.danger },
   },
 });
@@ -308,7 +308,7 @@ export const switcherBar = style({
   gap: space[1],
   padding: space[3.5],
   paddingLeft: space[4],
-  borderBottom: `${stroke[1]} solid ${tint(color.text, 8)}`,
+  borderBottom: `${stroke[1]} solid ${color.border}`,
 });
 globalStyle(`${switcherBar} > strong`, { flex: 1, fontSize: font.size.sm, color: color.text });
 
@@ -330,7 +330,7 @@ export const card = style({
   gap: space[1],
   paddingRight: space[1.5],
   borderRadius: radius.xl,
-  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
+  border: `${stroke[1]} solid ${color.border}`,
   background: color.bg,
   selectors: { "&[data-active]": { borderColor: color.accent } },
 });
@@ -367,14 +367,14 @@ globalStyle(`button.${fold}${fold}`, {
   width: size[10],
   height: size[10],
   padding: 0,
-  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: color.bg,
   color: color.text,
   cursor: "pointer",
   transition: `background ${ease}`,
 });
-globalStyle(`button.${fold}${fold}:hover`, { background: tint(color.text, 8) });
+globalStyle(`button.${fold}${fold}:hover`, { background: color.hover });
 globalStyle(`button.${fold}${fold}[aria-label] > svg.lucide`, { width: icon.md, height: icon.md });
 
 /** A collector's button takes the tab icon's place, and its margins. */

@@ -11,7 +11,7 @@ export const account = style({
   padding: `0 ${space[2]}`,
   background: color.surface,
   color: color.text,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.lg,
   font: "inherit",
 });
@@ -20,7 +20,7 @@ export const action = style({
   padding: `0 ${space[2.5]}`,
   background: "transparent",
   color: color.text,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.lg,
   font: "inherit",
   fontSize: font.size.sm,

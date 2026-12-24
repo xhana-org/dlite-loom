@@ -61,7 +61,7 @@ globalStyle(`${form} label`, {
 export const primary = style({});
 globalStyle(`${card} button.${primary}`, {
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   borderColor: color.accent,
   fontWeight: font.weight.semibold,
 });

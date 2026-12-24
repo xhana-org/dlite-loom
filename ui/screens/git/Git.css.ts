@@ -54,7 +54,7 @@ export const bar = style({
   minWidth: 0,
   height: size[12],
   padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
-  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: color.surface,
   fontSize: font.size.sm,
@@ -85,7 +85,7 @@ export const divider = style({
   width: stroke[1],
   height: size[4.5],
   marginInline: space[2],
-  background: tint(color.text, 14),
+  background: color.border,
   flex: "none",
 });
 // The branch picker reads as the bar's text: same size, no field box.
@@ -118,11 +118,11 @@ export const commit = style({
   alignSelf: "stretch",
   marginInline: space[2],
   padding: `${space[0.5]} ${space[0.5]} ${space[0.5]} ${space[3]}`,
-  border: `${stroke[1]} solid ${tint(color.text, 10)}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: color.bg,
   transition: `border-color ${vars.motion.duration.fast} ${vars.motion.ease.standard}`,
-  selectors: { "&:focus-within": { borderColor: color.line } },
+  selectors: { "&:focus-within": { borderColor: color.textMuted } },
   // On a phone the capsule's own line spans the bar, under the drawer button too.
   "@media": { [compact]: {
     order: 1, flexBasis: "100%", minHeight: size[10],
@@ -152,7 +152,7 @@ globalStyle(`button.${commitButton}${commitButton}`, {
   border: "none",
   borderRadius: radius.full,
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   fontSize: font.size.xs,
   fontWeight: font.weight.semibold,
   cursor: "pointer",
@@ -219,7 +219,7 @@ export const create = style({
   gap: space[1],
   minWidth: 0,
   padding: `${space[1]} ${space[1]} ${space[1]} ${space[3]}`,
-  border: `${stroke[1]} solid ${color.line}`,
+  border: `${stroke[1]} solid ${color.border}`,
   borderRadius: radius.full,
   background: color.surface,
   fontSize: font.size.sm,
@@ -253,7 +253,7 @@ globalStyle(`button.${confirm}${confirm}`, {
   border: "none",
   borderRadius: radius.full,
   background: color.accent,
-  color: color.ink,
+  color: color.onAccent,
   cursor: "pointer",
   flex: "none",
 });

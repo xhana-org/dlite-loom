@@ -42,4 +42,4 @@ globalStyle(`${track}${track} > button[aria-pressed]`, {
 globalStyle(`${track}${track} > button[aria-pressed=false]:hover`, {
   color: color.text,
 });
-globalStyle(`${track}${track} > button[aria-pressed=true]`, { color: color.ink });
+globalStyle(`${track}${track} > button[aria-pressed=true]`, { color: color.onAccent });
