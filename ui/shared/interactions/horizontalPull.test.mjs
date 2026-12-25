@@ -35,6 +35,23 @@ test("starting at the edge follows the finger immediately but reaching it alone 
   }
 });
 
+test("vertical pull threshold absorbs short drags and starts smoothly once crossed", () => {
+  const touch = (clientY, timeStamp) => ({
+    touches: [{ identifier: 1, clientX: 0, clientY }], timeStamp,
+  });
+  const offsets = [];
+  const pull = followVerticalDrag(touch(200, 0), -1, {
+    move: value => offsets.push(value), release() {},
+  }, () => true, 48);
+  pull.move(touch(180, 10));
+  pull.move(touch(160, 20));
+  assert.deepEqual(offsets, []);
+  pull.move(touch(142, 30));
+  pull.move(touch(122, 50));
+  assert.deepEqual(offsets, [-10, -30]);
+  assert.equal(pull.end({ type: "touchend", timeStamp: 55 }), true);
+});
+
 test("a nested gesture surface owns the touch up to its own boundary", t => {
   class Node {
     constructor(selector) { this.selector = selector; }

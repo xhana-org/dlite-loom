@@ -77,13 +77,14 @@ export function followRowSwipe(start: TouchEvent, open: boolean, track: HTMLElem
   });
 }
 
-/** Count only motion after the scroll surface reaches its edge. */
+/** Count only motion after the scroll surface reaches its edge, absorbing `threshold` px before following. */
 export function followVerticalDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
-    atEdge: (event: TouchEvent) => boolean) {
-  return followDrag(start, direction, pull, atEdge);
+    atEdge: (event: TouchEvent) => boolean, threshold = SLOP) {
+  return followDrag(start, direction, pull, atEdge, threshold);
 }
 
-function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull, atEdge?: (event: TouchEvent) => boolean) {
+function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull,
+    atEdge?: (event: TouchEvent) => boolean, threshold = SLOP) {
   const origin = start.touches[0]!;
   const axis = atEdge ? "clientY" : "clientX";
   let edge = !atEdge || atEdge(start) ? origin[axis] : undefined;
@@ -109,14 +110,14 @@ function followDrag(start: TouchEvent, direction: 1 | -1, pull: HorizontalPull, 
         if (along * direction < Math.abs(across) * 1.5) { state = "ignored"; return; }
         if (atEdge && !atEdge(e)) { edge = undefined; return; }
         edge ??= touch[axis];
-        if (atEdge && (touch[axis] - edge) * direction < SLOP) return;
+        if ((touch[axis] - edge) * direction < threshold) return;
         state = "pulling";
       } else if (e.timeStamp > lastTime) {
         speed = (touch[axis] - last) / (e.timeStamp - lastTime);
       }
       last = touch[axis];
       lastTime = e.timeStamp;
-      pull.move(last - edge! - SLOP * direction);
+      pull.move(last - edge! - threshold * direction);
     },
     /** True when the drag consumed the touch. */
     end(e: TouchEvent) {

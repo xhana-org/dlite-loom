@@ -5,9 +5,10 @@
   // Only a sandboxed frame can receive a view. The port carries data for this instance alone.
   if (window !== parent && self.origin === "null") {
     const policy = document.querySelector("meta[http-equiv]").outerHTML;
-    window.addEventListener("message", event => {
+    window.addEventListener("message", function connect(event) {
       const port = event.ports[0];
       if (event.source !== parent || event.origin !== location.origin || !port || typeof event.data !== "string") return;
+      window.removeEventListener("message", connect);
       document.open();
       // Register before close can fire load. The reply arrives after plugin load handlers run.
       window.addEventListener("load", () => {
@@ -42,7 +43,7 @@
           window.dispatchEvent(new CustomEvent("loom:saved", { detail: { file: data.file, error: data.error } }));
         }
       };
-    }, { once: true });
+    });
   }
 
   // A drag turns the app's pages from in here too. The view keeps the touches it has a use for:

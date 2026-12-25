@@ -36,6 +36,8 @@ const BACK = 24;
 
 /** How far (px) off the line above the composer a dragged view is still taken there. */
 const NEAR = 12;
+/** How far (px) an upward pull at the bottom of the chat is absorbed before the column follows. */
+const COLUMN_PULL = 92;
 
 type StageRoom = SessionPreviews & { back: () => void };
 type Page = "chat" | "column" | "preview";
@@ -286,7 +288,7 @@ export function SessionStage(props: {
         if (opening ? node.scrollHeight - node.clientHeight - node.scrollTop > 2 : node.scrollTop > 0) return false;
       }
       return true;
-    });
+    }, opening ? COLUMN_PULL : undefined);
   }
   let vertical: ReturnType<typeof followVerticalDrag> | undefined;
   let pageDrag: ReturnType<typeof followHorizontalDrag> | undefined;

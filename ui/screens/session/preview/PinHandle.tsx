@@ -3,6 +3,7 @@ import { createEffect, onSettled, Show } from "solid-js";
 import { native } from "../../../services/native";
 import { onWebFocused } from "../../../services/web";
 import { carried, dragSource } from "../../../shared/interactions/drag";
+import { responsive } from "../../../shared/tokens/responsive";
 import { barred, focused, focusPin, toggleBar } from "../state/pinFocus";
 import { titleOf } from "../state/previewView";
 import { viewOf } from "../state/views";
@@ -13,12 +14,13 @@ const pinAt = (target: EventTarget | null) => target instanceof Element ? target
 
 type Spot = { x: number; y: number };
 
-/** Halfway down the pane's left edge: outside it, or inside where there is no room. A native page would
+/** Halfway down the pane's left edge, inside on compact screens. A native page would
  * cover the handle, so it goes above the pane's corner when both are under one. */
 function spotFor(pane: DOMRect, width: number, height: number): Spot {
   const pages = [...document.querySelectorAll("[data-web]")].filter(el => el.checkVisibility({ visibilityProperty: true })).map(el => el.getBoundingClientRect());
   const y = pane.top + (pane.height - height) / 2;
-  const spots: Spot[] = [{ x: pane.left - width, y }, { x: pane.left, y }, { x: pane.left, y: pane.top - height }];
+  const spots: Spot[] = [{ x: pane.left, y }, { x: pane.left, y: pane.top - height }];
+  if (!matchMedia(responsive.compact).matches) spots.unshift({ x: pane.left - width, y });
   const free = ({ x, y }: Spot) => x >= 0 && y >= 0 &&
     !pages.some(p => x < p.right && x + width > p.left && y < p.bottom && y + height > p.top);
   return spots.find(free) ?? { x: Math.max(0, pane.left), y: Math.max(0, y) };
@@ -57,7 +59,8 @@ function Handle(props: { id: string }) {
       const pane = paneOf(id);
       const box = pane?.checkVisibility({ visibilityProperty: true }) ? pane.getBoundingClientRect() : null;
       const spot = box && spotFor(box, handle.offsetWidth, handle.offsetHeight);
-      const next = spot ? `translate(${spot.x}px, ${spot.y}px)` : "";
+      const stage = handle.offsetParent?.getBoundingClientRect();
+      const next = spot && stage ? `translate(${spot.x - stage.left}px, ${spot.y - stage.top}px)` : "";
       if (next !== last || !spot) {
         last = next;
         handle.style.transform = next;

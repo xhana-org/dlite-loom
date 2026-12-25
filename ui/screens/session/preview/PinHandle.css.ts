@@ -8,7 +8,7 @@ const { color, icon, radius, shadow, size, stroke, zIndex } = vars;
 /** Hangs on a pinned view's left edge; PinHandle.tsx finds the spot. */
 export const handle = style({});
 globalStyle(`button.${handle}${handle}`, {
-  position: "fixed",
+  position: "absolute",
   top: 0,
   left: 0,
   zIndex: zIndex.popover,

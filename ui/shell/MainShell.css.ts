@@ -8,7 +8,15 @@ import { nav } from "./titleBar/TitleBar.css";
 const { color, font, radius, contrast, stroke, motion, icon, space, size, zIndex } = vars;
 
 export { layout };
-export const scroll = style({ overflow: "auto", flex: 1, minWidth: 0, contain: "layout style" });
+export const scroll = style({
+  overflowX: "hidden",
+  overflowY: "auto",
+  flex: 1,
+  minWidth: 0,
+  // `style` only: `layout` would trap fixed/z-indexed stage pages inside this stacking context
+  // (below `drawerTrigger`) and make `preview`'s off-screen fixed box overflow this scroller.
+  contain: "style",
+});
 /** Sidebar beside the screens. */
 export const panes = style({ display: "flex", flex: 1, minHeight: 0, position: "relative" });
 export const shade = style({

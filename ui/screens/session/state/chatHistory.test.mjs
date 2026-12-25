@@ -22,16 +22,23 @@ test("plugin data and theme updates reuse one document and dispatch only the pay
     open: () => writes.push("open"), write: text => writes.push(text), close: () => writes.push("close"),
   };
   const window = {
-    addEventListener: (type, handler) => {
+    addEventListener: (type, handler, options) => {
+      if (type === "message" && options?.once) assert.fail("An unrelated message must not consume the connection");
       if (type === "message") connect = handler;
       else heard[type] = handler;
     },
-    matchMedia: () => ({matches:false}),
+    removeEventListener: (type, handler) => {
+      if (type === "message" && handler === connect) connect = null;
+    },
+    matchMedia: () => ({matches:true}),
     dispatchEvent: e => received.push(JSON.parse(JSON.stringify([e.type, e.detail]))),
   };
   runInNewContext(script, { window, self:{origin:"null"}, parent, location, document, CustomEvent, Element:class {} });
   const port = { postMessage: value => sent.push(JSON.parse(JSON.stringify(value))) };
+  connect({source:window, origin:"null", ports:[], data:"unrelated"});
+  assert.deepEqual(writes, []);
   connect({source:parent, origin:location.origin, ports:[port], data:"<input>"});
+  assert.equal(connect, null);
   assert.deepEqual(sent, []);
   heard.load();
   heard.pointerdown();
