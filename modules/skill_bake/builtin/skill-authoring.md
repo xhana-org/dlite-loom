@@ -125,7 +125,7 @@ Loose = { position: Point } + { commands: id[] } | { modelPreferences: ModelKey[
 | `xhana quota` | 에이전트별 잔여 사용량 |
 | `xhana askuser --question "<질문>" [--suggest "<답>"...] [--why "<이유>"]` | 사용자 의사결정 요청 |
 | `xhana askuser --model <역할 경로>` | 해당 역할에 사용할 모델 키 질의 |
-| `xhana place-plugin <플러그인> <자리> [--scope <범위>] [--role <역할 경로>]` | 플러그인 배치. 자리는 `header` `footer` `composer` `sidebar_right` `background`, 범위는 `session` `workspace` `all` |
+| `xhana place-plugin <플러그인> <자리> [--scope <범위>] [--role <역할 경로>]` | 플러그인 배치. 자리는 `header` `composer` `sidebar_right` `footer` `background`, 범위는 `session` `workspace` `all` |
 | `xhana unplace-plugin <플러그인> [--scope <범위>] [--role <역할 경로>]` | 플러그인 해제 |
 
 - 워커 주소는 런타임에 부여되므로 `.toml`에 적지 않는다.

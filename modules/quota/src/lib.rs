@@ -3,7 +3,7 @@
 use loom_contract::{Account, QuotaError, QuotaSource};
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Default cache period before a polled account is read again.
@@ -51,11 +51,13 @@ pub struct Meter<S> {
     source: S,
     /// Each account's slot by its key, locked on its own while it is read.
     slots: Mutex<BTreeMap<String, Arc<Mutex<Slot>>>>,
+    /// Hears each time an account was read or dropped.
+    changed: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl<S: Default> Default for Meter<S> {
     fn default() -> Self {
-        Self { source: S::default(), slots: Mutex::default() }
+        Self { source: S::default(), slots: Mutex::default(), changed: OnceLock::new() }
     }
 }
 
@@ -65,7 +67,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<S: QuotaSource> Meter<S> {
     pub fn new(source: S) -> Self {
-        Self { source, slots: Mutex::default() }
+        Self { source, slots: Mutex::default(), changed: OnceLock::new() }
+    }
+
+    /// Calls `changed` each time an account was read or dropped, on the thread that did: it only passes the word on.
+    pub fn watch(&self, changed: impl Fn() + Send + Sync + 'static) {
+        let _ = self.changed.set(Box::new(changed));
+    }
+
+    fn tell(&self) {
+        if let Some(changed) = self.changed.get() {
+            changed();
+        }
     }
 
     /// Account `account`'s last answer, read again first when `due` says so of its slot and whether
@@ -77,6 +90,7 @@ impl<S: QuotaSource> Meter<S> {
         let manual = self.source.on_request(account.agent);
         if due(manual, &slot) {
             self.read(account, &mut slot);
+            self.tell();
         }
         report(key, manual, &slot, now())
     }
@@ -106,6 +120,11 @@ impl<S: QuotaSource> Meter<S> {
         read.iter().filter(|r| r.fetched_at.is_some()).map(|r| r.line(now())).collect::<Vec<_>>().join("\n")
     }
 
+    /// The last answer of each of `accounts`, reading none.
+    pub fn last(&self, accounts: Vec<Account<String>>) -> Vec<Report> {
+        self.each(accounts, |_, _| false)
+    }
+
     /// Reads each of `accounts` now.
     pub fn refresh_all(&self, accounts: Vec<Account<String>>) -> Vec<Report> {
         self.each(accounts, |_, _| true)
@@ -119,6 +138,7 @@ impl<S: QuotaSource> Meter<S> {
     /// Drops what was read of account `key`: it is gone, and a new one may take its number.
     pub fn forget(&self, key: &str) {
         lock(&self.slots).remove(key);
+        self.tell();
     }
 
     /// When the account `key` can work again, read now: the latest reset of its windows that are
@@ -315,6 +335,21 @@ mod tests {
         assert_eq!(report.windows[0].scope.as_deref(), Some("Gemini"));
         assert_eq!(meter.source.0.load(Ordering::SeqCst), 1);
         assert!(meter.refresh(":1").is_none());
+    }
+
+    #[test]
+    fn tells_of_each_read_and_the_last_answers_take_none() {
+        let (meter, told) = (Meter::<Fake>::default(), Arc::new(AtomicUsize::new(0)));
+        let count = told.clone();
+        meter.watch(move || { count.fetch_add(1, Ordering::SeqCst); });
+        assert!(meter.last(own()).iter().all(|r| r.fetched_at.is_none()));
+        assert_eq!((meter.source.0.load(Ordering::SeqCst), told.load(Ordering::SeqCst)), (0, 0));
+        meter.snapshot(own());
+        meter.snapshot(own());
+        assert_eq!(told.load(Ordering::SeqCst), 2, "the two read, once");
+        assert_eq!(meter.last(own())[0].windows[0].used_pct, 40.0);
+        meter.forget("claude");
+        assert_eq!(told.load(Ordering::SeqCst), 3);
     }
 
     #[test]

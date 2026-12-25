@@ -12,6 +12,8 @@ const GUIDES: [(&str, &str, &str); 2] = [
     ("system_plugin-authoring", "플러그인 빌드법. 플러그인을 만들거나 고치기 전에 읽는다.", include_str!("../builtin/plugin-authoring.md")),
     ("system_skill-authoring", "스킬 빌드법. 스킬 프리셋(`.toml`)을 만들거나 고치기 전에 읽는다.", include_str!("../builtin/skill-authoring.md")),
 ];
+/// The commands written out in its document. Their words are the shipped preset's ([`Preset::fill_commands`]).
+const COMMANDS: [&str; 3] = ["talk", "askuser", "plugin"];
 /// What roles joined to it read of it: enough to know what to hand over.
 const DESCRIPTION: &str = "플러그인(화면, 데이터, 스크립트, MCP·외부 서비스 연동)과 스킬 프리셋(`.toml`)을 만들고 고치고 배치하는 에이전트. 이런 제작은 직접 하지 않고 여기에 맡긴다.";
 /// The shipped preset's role that talks to the user, joined to it until the user says otherwise. In a preset
@@ -23,11 +25,12 @@ pub fn extension_builder() -> Preset {
     let text = |text: &str| json!({ "body": { "text": text } });
     let guides: serde_json::Map<_, _> = GUIDES.iter()
         .map(|(id, when, guide)| ((*id).to_owned(), json!({ "description": { "text": when }, "blocks": [text(guide)] }))).collect();
-    let stack: Vec<String> = GUIDES.iter().map(|(id, ..)| format!("skills.{id}")).collect();
+    let stack: Vec<String> = std::iter::once("commands".to_owned()).chain(GUIDES.iter().map(|(id, ..)| format!("skills.{id}"))).collect();
     serde_json::from_value(json!({
         "entry": {},
         "roles": { "system_builder": {
-            "position": [-260, 8], "description": { "text": DESCRIPTION }, "stack": stack, "blocks": [text(ROLE), { "slot": "references" }],
+            "position": [-260, 8], "description": { "text": DESCRIPTION }, "stack": stack, "commands": COMMANDS, "inlineCommands": COMMANDS,
+            "blocks": [text(ROLE), { "slot": "commands", "title": { "text": "사용 가능한 xhana CLI 명령" } }, { "slot": "references" }],
         } },
         "skills": guides,
         "edges": [{ "from": "entry", "to": "roles.system_builder" }, { "from": FIRST_JOINED, "to": "roles.system_builder" }],
@@ -72,6 +75,20 @@ impl Preset {
         Joined(joined)
     }
 
+    /// Gives the system preset the command documents its roles name, as the shipped preset has them: a command is
+    /// told in one place, and no user's edit of theirs reaches a system role.
+    pub(crate) fn fill_commands(&mut self, shipped: impl FnOnce() -> Preset) {
+        let named: Vec<String> = self.roles.values().flat_map(|role| role.commands.iter().flatten().cloned()).collect();
+        if named.is_empty() {
+            return;
+        }
+        let shipped = shipped();
+        for id in named {
+            let doc = shipped.commands.get(&id).unwrap_or_else(|| panic!("the shipped preset has no command {id}"));
+            self.commands.insert(id, doc.clone());
+        }
+    }
+
     /// The system preset as the editor draws it: its roles alone. What they read is the app's to keep.
     pub(crate) fn roles_alone(&self) -> Preset {
         let mut drawn = self.clone();
@@ -81,6 +98,7 @@ impl Preset {
         for role in drawn.roles.values_mut() {
             role.stack.clear();
             role.commands = None;
+            role.inline_commands.clear();
         }
         drawn
     }

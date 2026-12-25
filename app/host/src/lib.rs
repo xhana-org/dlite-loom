@@ -7,6 +7,7 @@ mod easy;
 mod xhana;
 mod pins;
 mod plugins;
+mod usage;
 
 use loom_contract::{Access, Principal, Reach, Scope, SessionFact};
 use loom_storage_io::{AppData, Record};
@@ -558,6 +559,7 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
         runtime: rt_handle,
     });
     wire_settings(&core);
+    usage::export(&core);
     // Before any seat reads: the shipped preset's roles have it stacked. Without it they go on.
     let _ = plugins::install(&core.data());
     let _ = plugins::forget_removed(&core.data());

@@ -13,7 +13,7 @@ use std::collections::HashSet;
 pub enum Side {
     /// Above the chat.
     Header,
-    /// Below the chat.
+    /// The app's bottom bar, which lines up any number, each one line high.
     Footer,
     /// The line above the input box.
     Composer,
@@ -26,7 +26,7 @@ pub enum Side {
 impl Side {
     /// Whether it holds any number of views, none hiding another.
     fn holds_many(self) -> bool {
-        matches!(self, Side::SidebarRight | Side::Background)
+        matches!(self, Side::Footer | Side::SidebarRight | Side::Background)
     }
 }
 
@@ -98,6 +98,9 @@ pub struct Pin {
     /// Its share of the column's height, against its neighbours'.
     #[serde(default = "one")]
     pub weight: f64,
+    /// In the footer: lined up to its right end, where the user dragged it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub end: bool,
     /// When it was last put for one session (Unix ms): of a plugin's, the latest owns it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<u64>,
@@ -111,7 +114,7 @@ fn one() -> f64 {
 
 impl Pin {
     pub fn plugin(name: &str, side: Side, audience: Audience, on: bool) -> Self {
-        Self { side, audience, on, weight: one(), since: None, view: json!({ "kind": "plugin", "name": name }) }
+        Self { side, audience, on, weight: one(), end: false, since: None, view: json!({ "kind": "plugin", "name": name }) }
     }
 
     /// The plugin it shows, when it shows one.
@@ -212,7 +215,7 @@ impl Pins {
             (None, None) => None,
         };
         let since = matches!(scope, Scope::Session(_)).then_some(wish.at);
-        let pin = Pin { since, ..Pin::plugin(wish.name, side, Audience { scope, role }, wish.side.is_some()) };
+        let pin = Pin { since, end: last.is_some_and(|p| p.end), ..Pin::plugin(wish.name, side, Audience { scope, role }, wish.side.is_some()) };
         self.put(pin.clone(), here, home).map(|()| pin).map_err(Refused::Taken)
     }
 
@@ -313,6 +316,16 @@ mod tests {
         assert_eq!(ask("gone", None, None, None, false), Err(Refused::NotPlaced));
         assert_eq!(pins.plugins(here), ["done"], "over the workspace's");
         assert_eq!(serde_json::to_value(&pins.0[1]).unwrap(), json!({"side": "sidebar_right", "scope": "all", "role": "roles.lead", "on": true, "weight": 1.0, "view": {"kind": "plugin", "name": "next"}}));
+    }
+
+    #[test]
+    fn placed_again_it_stays_at_the_end_of_the_footer_the_user_dragged_it_to() {
+        let mut pins = Pins(vec![Pin { end: true, ..read("cpu footer all any on") }, read("clock footer all any on")]);
+        let here = Here { session: Some("t1"), workspace: "w1", role: None };
+        let wish = Wish { name: "cpu", side: Some(Side::Footer), has_view: true, reach: Some(Span::All), role: None, used: false, at: 7 };
+        assert!(pins.grant(wish, here, &|_| None).unwrap().end);
+        assert_eq!(pins.plugins(here), ["cpu", "clock"], "neither hides the other");
+        assert_eq!(serde_json::to_value(&pins.0[1]).unwrap().get("end"), None);
     }
 
     #[test]

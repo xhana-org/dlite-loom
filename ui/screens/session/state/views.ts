@@ -5,6 +5,7 @@ import { localDesktop } from "../../../services/host";
 import type { SourcePreview } from "../../../services/terminal";
 import { onWebMoved, webStep } from "../../../services/web";
 import type { Audience, KeptPin, PaneSide } from "../../../services/workspaces";
+import { openAppWindow } from "../../../shared/state/appWindows";
 import { signOf, type Here } from "../../../shared/state/pinRules";
 import { homeOf, keepHomes, keepPins } from "../../../shared/state/pins";
 import { meetPlugins, showPlugin, usedByAgents } from "./pluginScripts";
@@ -62,13 +63,16 @@ function settlePlugins() {
 export const viewOf = (id: string) => views().list.find(v => v.id === id);
 /** The workspace the stage shows. */
 export const shownWorkspaceId = () => shownScene().workspace;
+export const shownSessionId = () => shownScene().session;
 /** The pinned views the scene shows on a side. */
 export const pinned = (side: PaneSide) => pinnedIn(views(), side, shownScene());
 /** Every pinned view, the ones of other scenes too: they go on running. */
 export const allPins = () => views().list.filter(v => "side" in v.place);
+/** Whether a view in the footer is lined up to its right end. */
+export const atEnd = (id: string) => !!pinAt(viewOf(id))?.end;
 /** Says where every pane is; differs whenever one of them moved. */
 export const arrangement = () => {
-  return JSON.stringify([SIDES.map(side => pinned(side).map(v => [v.id, v.weight])), views().rooms]);
+  return JSON.stringify([SIDES.map(side => pinned(side).map(v => [v.id, v.weight, !!pinAt(v)?.end])), views().rooms]);
 };
 
 // Changing a view, wherever it is.
@@ -141,13 +145,13 @@ function firstFor(view: PreviewView): Audience {
 const pinAt = (open: OpenView | undefined) => open && "side" in open.place ? open.place : null;
 const find = (id: string) => latest.list.find(v => v.id === id);
 
-/** Pins a view to a side, or moves a pinned one there as it is; `at` counts among the others of the right column. That
- * column lies under the preview, which folds to show it. */
-export function pin(id: string, side: PaneSide, at?: number) {
+/** Pins a view to a side, or moves a pinned one there as it is; `at` counts among the others of a side that
+ * holds many, and in the footer among those at the same `end`. The right column lies under the preview, which folds to show it. */
+export function pin(id: string, side: PaneSide, at?: number, end?: boolean) {
   const open = find(id);
   if (!open || !canPin(open.view)) return;
-  const others = pinnedIn(latest, side, scene).filter(v => v.id !== id);
-  const next = toPin(latest, id, { ...(pinAt(open) ?? firstFor(open.view)), side }, scene, homeOf, at === undefined ? undefined : others[at]?.id ?? null);
+  const others = pinnedIn(latest, side, scene).filter(v => v.id !== id && (side !== "footer" || !!pinAt(v)?.end === !!end));
+  const next = toPin(latest, id, { ...(pinAt(open) ?? firstFor(open.view)), side, end: end || undefined }, scene, homeOf, at === undefined ? undefined : others[at]?.id ?? null);
   commit(side === "sidebar_right" && scene.session !== null ? setRoom(next, scene.session, { visible: false }) : next);
 }
 /** Puts a pinned view back among a session's tabs. */
@@ -169,13 +173,16 @@ export function aim(id: string, to: { reach: Reach } | { role: string | undefine
   // A session has one role, so a pin for one says none; for more again, it says whose as at first.
   const role = "role" in to ? to.role : to.reach === "session" ? undefined : audienceOf(open).reach === "session" ? firstFor(open.view).role : own.role;
   const scope = "role" in to ? own.scope : to.reach === "all" ? "all" : to.reach === "workspace" ? workspace !== null && { workspace } : session !== null && { session };
-  if (scope) commit(toPin(latest, id, { side: own.side, scope, role, since: scope !== "all" && "session" in scope ? Date.now() : undefined }, scene, homeOf));
+  if (scope) commit(toPin(latest, id, { side: own.side, end: own.end, scope, role, since: scope !== "all" && "session" in scope ? Date.now() : undefined }, scene, homeOf));
 }
 /** Closes the views pinned for a workspace or a session that is no more. */
 export function keepPinsFor(workspaces: readonly { id: string; tabs: readonly { id: string }[] }[]) {
   keepHomes(workspaces);
   commit(prune(latest, scope => workspaces.some(w => "workspace" in scope ? w.id === scope.workspace : w.tabs.some(t => t.id === scope.session))));
 }
+
+/** Makes a view in the footer `weight` times as wide as at first. */
+export const widen = (id: string, weight: number) => commit(change(latest, id, v => ({ ...v, weight })));
 
 /** Shares the height of two neighbours in the right column: `part` of both to the first. */
 export function share(first: string, second: string, part: number) {
@@ -186,14 +193,26 @@ export function share(first: string, second: string, part: number) {
   commit(change(change(latest, first, v => ({ ...v, weight })), second, v => ({ ...v, weight: both - weight })));
 }
 
+/** The usage is always somewhere in the footer, on or off: first of all until the record says where. */
+const USAGE: KeptPin = { side: "footer", scope: "all", on: true, weight: 1, view: { kind: "usage" } };
+const isUsage = ({ view }: { view: { kind: string } }) => view.kind === "usage";
+export const usageShown = () => views().list.some(isUsage);
+/** Shows the usage where it was, or hides it. */
+export function showUsage(on: boolean) {
+  const open = latest.list.find(isUsage);
+  if (on) keepPins(record(latest).map(pin => isUsage(pin) ? { ...pin, on } : pin));
+  else if (open) close(open.id);
+}
+
 /** Shows the record as it is now. A pin that is still there keeps its view, running on as it was. */
-export function showPins(pins: readonly KeptPin[]) {
+export function showPins(kept: readonly KeptPin[]) {
+  const pins = kept.some(isUsage) ? kept : [USAGE, ...kept];
   if (signOf(pins) === signOf(record(latest))) return;
   const shows = (pin: KeptPin): pin is KeptPin & { side: PaneSide } => pin.on && pin.side !== "background" && canPin(pin.view as PreviewView) && (pin.view.kind !== "plugin" || can("manage"));
   const before = latest.list.filter(pinAt);
   const files: string[] = [];
-  const now = pins.filter(shows).map(({ side, scope, role, since, weight, view: kept }) => {
-    const view = kept as PreviewView, place = { side, scope, role, since };
+  const now = pins.filter(shows).map(({ side, scope, role, since, end, weight, view: kept }) => {
+    const view = kept as PreviewView, place = { side, scope, role, since, end };
     const at = before.findIndex(v => (v.view.kind === view.kind || view.kind === "none") && addressOf(v.view) === addressOf(view));
     const own = at < 0 ? made(view, place) : before.splice(at, 1)[0]!;
     if (at < 0 && view.kind === "none") files.push(own.id);
@@ -283,3 +302,19 @@ export function sessionPreviews(session: string, options: {
 }
 
 export type SessionPreviews = ReturnType<typeof sessionPreviews>;
+
+/** Opens what a plugin asks for: one of the app's windows or screens (`app/<name>`), or any address the preview's address
+ * bar takes, beside `session`. Answers why it could not, or null. */
+export async function openAddress(address: string, session: string | null): Promise<string | null> {
+  const app = /^app\/(.*)$/i.exec(address.trim());
+  if (app) return openAppWindow(app[1]!.trim()) ? null : "UNKNOWN_WINDOW";
+  if (session === null) return "NO_SESSION";
+  try {
+    const shown = await sessionPreviews(session, { resolve: async () => null, base: () => null }).go(address, { picked: true });
+    // The footer is under every screen, and the preview on one.
+    if (shown) openAppWindow("session");
+    return null;
+  } catch (e) {
+    return String(e);
+  }
+}

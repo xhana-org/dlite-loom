@@ -1,166 +1,85 @@
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
-import { quotaSnapshot, refreshAllQuota, refreshQuota, type QuotaReport } from "../../services/quota";
-import { changeSetting, setting } from "../../shared/state/settings";
+import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
+import { PinPane } from "../../screens/session/preview/PinPane";
+import { atEnd, pin, pinned, shownSessionId, showUsage, unpin, usageShown, viewOf, widen } from "../../screens/session/state/views";
+import { can } from "../../services/host";
 import { accountParts } from "../../shared/accounts";
-import { accountLabel, ensureRegistry, registry } from "../../shared/state/agentRegistry";
-import { resetAsked, toggleResetAlert } from "../../shared/state/resetAlerts";
-import { everyWithActivity, MIN_POLL_INTERVAL_MS } from "../../shared/state/userActivity";
-import { ERRORS, level, percent, sortReports, span } from "../../shared/quotaFormat";
-import { closeDialog, openDialog } from "../../shared/interactions/dialog";
-import { buildQuotaDialog } from "../../shared/interactions/dialogs";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
+import { openMenu } from "../../shared/interactions/contextMenu";
+import { dragSource, dropZone } from "../../shared/interactions/drag";
+import { buildFooterMenu } from "../../shared/interactions/menus";
+import { press } from "../../shared/interactions/press";
+import { ERRORS, level, percent, span } from "../../shared/quotaFormat";
+import { accountLabel } from "../../shared/state/agentRegistry";
+import { setting } from "../../shared/state/settings";
+import { openUsage, usageReports } from "../../shared/state/usage";
 import * as css from "./StatusBar.css";
 
-const ORDER_KEY = "loom.quotaOrder";
-const MIN_AUTO_POLL_MINUTES = 2;
-const NOTICE_MS = 4_000;
-
-function readOrder(): string[] {
-  try {
-    const raw = localStorage.getItem(ORDER_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function logQuotaErrors(source: string, reports: readonly QuotaReport[]) {
-  for (const r of reports) {
-    if (r.error && r.error !== "SIGNED_OUT") {
-      console.warn(`[quota] ${source} ${r.account} -> ${r.error}`, r);
-    }
-  }
-}
-
+/** The app's bottom bar: the usage and the views pinned to it, lined up from its left and its right end. */
 export function StatusBar() {
-  const [reports,setReports] = createSignal<QuotaReport[]>([]);
+  return <footer class={css.bar} onContextMenu={e => {
+    if (openMenu(e.clientX, e.clientY, buildFooterMenu({ usageShown: usageShown(), canManage: can("manage"), showUsage }))) e.preventDefault();
+  }}><Side end={false} /><Side end={true} /></footer>;
+}
+
+function Side(props: { end: boolean }) {
+  const ids = createMemo(() => pinned("footer").filter(v => atEnd(v.id) === props.end).map(v => v.id), { name: "StatusBar.ids" });
+  return <div ref={el => dropZone(el, "footer", { axis: "x", onDrop: (item, at) => pin(item.id, "footer", at, props.end) })}
+    class={css.side} data-end={props.end ? "" : undefined}>
+    <For each={ids()}>{id => <Item id={id} end={props.end} />}</For>
+  </div>;
+}
+
+function Item(props: { id: string; end: boolean }) {
+  let item!: HTMLDivElement;
+  const id = props.id, usage = viewOf(id)?.view.kind === "usage";
+  const weight = () => viewOf(id)?.weight ?? 1;
+  // The usage is at first as wide as what it says.
+  createEffect(weight, weight => { item.style.width = usage && weight === 1 ? "" : `${weight * css.WIDTH}px`; });
+  const resize = (width: number) => widen(id, Math.max(40, width) / css.WIDTH);
+  const grow = props.end ? -1 : 1;
+  return <div ref={item} class={css.item} data-drag-id={id}>
+      <Show when={usage} fallback={<div class={css.view}>
+        <PinPane id={id} side="footer" shown home={null} previews={null} onUnpin={id => { const session = shownSessionId(); if (session !== null) unpin(id, session); }} />
+      </div>}><Usage id={id} /></Show>
+      <div class={css.separator} role="separator" aria-orientation="vertical" aria-label="너비 조정" tabindex={0} onDblClick={() => widen(id, 1)}
+        onPointerDown={e => { const from = item.offsetWidth, kept = weight(); press(e, { start() {}, move: (_, dx) => resize(from + dx * grow), end: done => { if (!done) widen(id, kept); } }); }}
+        onKeyDown={e => { const way = e.key === "ArrowRight" ? 12 : e.key === "ArrowLeft" ? -12 : 0; if (way) resize(item.offsetWidth + way * grow); }} />
+  </div>;
+}
+
+function Usage(props: { id: string }) {
+  let bar!: HTMLButtonElement;
   const used = () => setting("usage.showUsed");
-  const [busy,setBusy] = createSignal<string|null>(null);
-  const [order,setOrder] = createSignal<string[]>(readOrder());
-  const [notice,setNotice] = createSignal("");
-  let lastLoadAt = 0;
-  let lastAllFetch = 0;
-  const lastAgentFetch = new Map<string, number>();
-  let loading = false;
-  let noticeTimer: number | undefined;
-  function showNotice(message:string) {
-    if (noticeTimer !== undefined) clearTimeout(noticeTimer);
-    setNotice(() => message);
-    noticeTimer = window.setTimeout(() => {
-      setNotice(() => "");
-      noticeTimer = undefined;
-    }, NOTICE_MS);
+  /** Says the whole when it fits, else no more than the numbers. */
+  function fit() {
+    delete bar.dataset.tight;
+    if (bar.scrollWidth > bar.clientWidth) bar.dataset.tight = "";
   }
-  const load = () => {
-    const now = Date.now();
-    if (loading || (lastLoadAt > 0 && now - lastLoadAt < MIN_POLL_INTERVAL_MS)) return;
-    loading = true;
-    lastLoadAt = now;
-    quotaSnapshot()
-      .then(next => {
-        // An automatic read leaves the user's refresh free: only the user's own presses wait.
-        logQuotaErrors("snapshot", next);
-        setReports(() => next);
-      })
-      .catch(console.error)
-      .finally(() => { loading = false; });
-  };
-  createEffect(
-    () => [setting("usage.autoPoll"), setting("usage.activePollMinutes"), setting("usage.idlePollMinutes")] as const,
-    ([autoPoll, activeMins, idleMins]) => {
-      if (!autoPoll) return;
-      return everyWithActivity(
-        Math.max(MIN_AUTO_POLL_MINUTES, activeMins) * 60_000,
-        Math.max(MIN_AUTO_POLL_MINUTES, idleMins) * 60_000,
-        load,
-        lastLoadAt,
-      );
-    },
-  );
-  // Which accounts are followed changes with the agents: one turned on or off, an account more or less.
-  onSettled(() => { void ensureRegistry().catch(console.error); });
-  createEffect(() => JSON.stringify(registry()?.agents), () => {
-    quotaSnapshot().then(next => setReports(() => next)).catch(console.error);
+  createEffect(() => [pinned("footer"), usageReports(), used()], () => { const frame = requestAnimationFrame(fit); return () => cancelAnimationFrame(frame); });
+  onSettled(() => {
+    const observer = new ResizeObserver(fit);
+    observer.observe(bar.closest("footer")!);
+    return () => observer.disconnect();
   });
-  function guardCooldown(lastAt:number, now:number) {
-    const elapsed = now - lastAt;
-    if (elapsed >= MIN_POLL_INTERVAL_MS) return true;
-    const waitSec = Math.ceil((MIN_POLL_INTERVAL_MS - elapsed) / 1000);
-    showNotice(`잠시 후 다시 시도해 주세요. (${waitSec}초 남음)`);
-    return false;
-  }
-  async function refresh(account:string) {
-    if(busy())return;
-    const now = Date.now();
-    if (!guardCooldown(lastAgentFetch.get(account) ?? 0, now)) return;
-    setNotice(() => "");
-    setBusy(()=>account);
-    lastAgentFetch.set(account, now);
-    try{
-      const next = await refreshQuota(account);
-      if(next){
-        logQuotaErrors("refresh", [next]);
-        setReports(list=>list.map(r=>r.account===account?next:r));
-      }
-    }catch(error){console.error(error)}
-    setBusy(()=>null);
-  }
-  async function refreshAll() {
-    if(busy())return;
-    const now = Date.now();
-    if (!guardCooldown(lastAllFetch, now)) return;
-    setNotice(() => "");
-    setBusy(()=>"*");
-    lastLoadAt = now;
-    lastAllFetch = now;
-    for (const r of reports()) lastAgentFetch.set(r.account, now);
-    try{
-      const next = await refreshAllQuota();
-      logQuotaErrors("refreshAll", next);
-      setReports(()=>next);
-    }catch(error){console.error(error)}
-    setBusy(()=>null);
-  }
-  function toggleAlert(at:number) {
-    toggleResetAlert(at).catch(() => showNotice("초기화 알림을 바꾸지 못했어요. 잠시 뒤 다시 해 주세요."));
-  }
-  const alerts = () => new Set(shown().flatMap(r => r.windows.map(w => w.resets_at)).filter((at): at is number => resetAsked(at)));
-  function reorder(nextOrder:string[]) {
-    setOrder(prev => {
-      const merged = [...nextOrder, ...prev.filter(id => !nextOrder.includes(id))];
-      try { localStorage.setItem(ORDER_KEY, JSON.stringify(merged)); } catch {}
-      return merged;
-    });
-  }
-  function choose(next:boolean) {
-    changeSetting("usage.showUsed",next).catch(console.error);
-  }
-  const shown = () => sortReports(reports(), order());
-  const open = () => openDialog("quota",()=>buildQuotaDialog({
-    reports:shown(), label:accountLabel, used:used(), busy:busy(), alerts:alerts(), notice:notice() || undefined, choose, refresh, refreshAll, toggleAlert, reorder, close:()=>closeDialog("quota"),
-  }));
   return (
-    <footer class={css.bar}>
-      <button class={css.summary} data-tip="사용량 자세히 보기" onClick={open}>
-        <For each={shown()} fallback="사용량">{r=>(
-          <span class={css.agent}>
-            <ProviderIcon provider={accountParts(r.account).agent} name={accountLabel(r.account)} class={css.providerIcon}/>
-            <b class={css.compactHide}>{accountLabel(r.account)}</b>
-            <span>
-              <Show when={!r.error} fallback={r.error?ERRORS[r.error]:""}>
-                <Show when={r.windows.length} fallback="조회 전">
-                  <For each={r.windows.filter(w=>w.summary)}>{(w,i)=>(
-                    <>{i()?" · ":""}<span class={css.compactHide}>{span(w)}{" "}</span><span class={css.level[level(w)]}>{percent(w,used())}%</span></>
-                  )}</For>
-                </Show>
+    <button ref={bar} class={css.summary} data-tip="사용량 자세히 보기" onClick={() => openUsage()}
+      onPointerDown={e => { const item = e.currentTarget.parentElement; if (e.isPrimary) dragSource(e, { kind: "usage", id: props.id }, { float: () => item }); }}>
+      <For each={usageReports()} fallback="사용량">{r=>(
+        <span class={css.agent}>
+          <ProviderIcon provider={accountParts(r.account).agent} name={accountLabel(r.account)} class={css.providerIcon}/>
+          <b class={css.long}>{accountLabel(r.account)}</b>
+          <span>
+            <Show when={!r.error} fallback={r.error?ERRORS[r.error]:""}>
+              <Show when={r.windows.length} fallback="조회 전">
+                <For each={r.windows.filter(w=>w.summary)}>{(w,i)=>(
+                  <>{i()?" · ":""}<span class={css.long}>{span(w)}{" "}</span><span class={css.level[level(w)]}>{percent(w,used())}%</span></>
+                )}</For>
               </Show>
-            </span>
+            </Show>
           </span>
-        )}</For>
-        <Show when={shown().length}><span class={css.compactHide}>{used()?"사용됨":"남음"}</span></Show>
-      </button>
-    </footer>
+        </span>
+      )}</For>
+      <Show when={usageReports().length}><span class={css.long}>{used()?"사용됨":"남음"}</span></Show>
+    </button>
   );
 }

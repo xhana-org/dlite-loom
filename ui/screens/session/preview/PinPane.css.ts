@@ -2,7 +2,7 @@ import { createVar, fallbackVar, globalStyle, style } from "@vanilla-extract/css
 import { tint } from "../../../shared/tokens/color";
 import { neutral, vars } from "../../../shared/tokens/theme.css";
 
-const { color, font, icon, motion, radius, size, space, stroke } = vars;
+const { color, font, icon, motion, radius, size, space, stroke, zIndex } = vars;
 const ease = `${motion.duration.fast} ${motion.ease.standard}`;
 const divider = `${stroke[1]} solid ${color.border}`;
 
@@ -97,7 +97,8 @@ globalStyle(`button.${tool}${tool}[data-reach=all]:enabled`, { background: color
 
 // Above the composer the pane is a line high: all of it is the view's, and its edge and bar stand on top.
 globalStyle(`${pin}[data-side=composer] > button.${edge}`, { position: "absolute", insetInline: 0, bottom: "100%", vars: { [line]: "transparent" } });
-globalStyle(`${pin}[data-side=composer] > .${bar}`, {
+globalStyle(`${pin}:is([data-side=composer], [data-side=footer]) > .${bar}`, {
+  zIndex: zIndex.popover,
   position: "absolute",
   insetInline: 0,
   bottom: `calc(100% + ${size[1.5]})`,

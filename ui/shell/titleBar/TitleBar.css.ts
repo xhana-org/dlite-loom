@@ -34,7 +34,7 @@ globalStyle(nav + " strong", {
 });
 
 globalStyle(nav + " strong img", {
-  width: size[8],
+  width: "auto",
   height: size[8],
   pointerEvents: "none",
 });

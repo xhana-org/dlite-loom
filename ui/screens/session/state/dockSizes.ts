@@ -9,14 +9,13 @@ export type Sizes = {
   sidebar_right: number;
   /** Heights in px. */
   header: number;
-  footer: number;
   composer: number;
 };
 
 const KEY = "loom.dockSizes";
-const FIRST: Sizes = { preview: 50, sidebar_right: 30, header: 120, footer: 120, composer: 36 };
+const FIRST: Sizes = { preview: 50, sidebar_right: 30, header: 120, composer: 36 };
 export const LIMITS: Record<keyof Sizes, readonly [min: number, max: number]> = {
-  preview: [25, 75], sidebar_right: [15, 75], header: [40, 600], footer: [40, 600], composer: [28, 160],
+  preview: [25, 75], sidebar_right: [15, 75], header: [40, 600], composer: [28, 160],
 };
 
 const clamp = (key: keyof Sizes, value: number) => Math.min(LIMITS[key][1], Math.max(LIMITS[key][0], value));

@@ -1,5 +1,5 @@
 import type { Audience, KeptPin, Scope, PaneSide } from "../../../services/workspaces";
-import { besides, holds, shown, width, type Here, type Home } from "../../../shared/state/pinRules.ts";
+import { besides, holds, holdsMany, shown, width, type Here, type Home } from "../../../shared/state/pinRules.ts";
 import type { PreviewView } from "./previewView";
 
 // Every open view and where it sits, as plain values. What the changes mean to the host and the
@@ -8,7 +8,7 @@ import type { PreviewView } from "./previewView";
 /** The sides a view shows at. */
 export const SIDES = ["header", "footer", "composer", "sidebar_right"] as const satisfies readonly PaneSide[];
 /** A view is a tab in a session's preview, or pinned to a side for an audience. */
-export type Pin = Audience & { side: PaneSide };
+export type Pin = Audience & { side: PaneSide; end?: boolean };
 export type Place = { session: string } | Pin;
 
 /** An open view and the views it went through: `back` newest last, `forward` the ones stepped back from. */
@@ -20,7 +20,7 @@ export interface OpenView {
   forward: PreviewView[];
   /** Rises when the user reloads it. */
   loads: number;
-  /** Its share of the right column, against its neighbours'. */
+  /** Its share of the right column, against its neighbours'; in the footer, its width against the first one it had. */
   weight: number;
 }
 
@@ -57,11 +57,11 @@ function claim(views: Views, id: string, pin: KeptPin, home: Home): Views {
   const left = new Set(besides(standing(views), pin, home).map(p => p.id));
   return { ...views, list: views.list.filter(v => v.id === id || !pinOf(v) || left.has(v.id)), rest: besides(views.rest, pin, home) };
 }
-/** A pinned plugin that leaves its place keeps it, for when it is on again. */
+/** A pinned plugin that leaves its place keeps it, for when it is on again; so does the usage. */
 export function turnOff(views: Views, id: string, home: Home): Views {
   const view = views.list.find(v => v.id === id);
   const pin = view && pinOf(view);
-  if (!pin || view.view.kind !== "plugin") return views;
+  if (!pin || view.view.kind !== "plugin" && view.view.kind !== "usage") return views;
   const off = keptAs(view, pin, false);
   const next = claim(views, id, off, home);
   return { ...next, rest: [...next.rest, off] };
@@ -116,11 +116,11 @@ export function toPin(all: Views, id: string, pin: Pin, scene: Here, home: Home,
   if (!view) return all;
   const views = claim(all, id, keptAs(view, pin), home);
   const from = pinOf(view);
-  let next = from?.side === pin.side && pin.side === "sidebar_right" && before === undefined
+  let next = from?.side === pin.side && holdsMany(pin.side) && before === undefined
     ? change(views, id, v => ({ ...v, place: pin }))
     : add(remove(views, id), { ...view, place: pin, weight: from?.side === pin.side ? view.weight : 1 }, before ?? undefined);
-  if (pin.side === "sidebar_right") return next;
-  const free = from && from.side !== "sidebar_right" && from.side !== pin.side ? from.side : null;
+  if (holdsMany(pin.side)) return next;
+  const free = from && !holdsMany(from.side) && from.side !== pin.side ? from.side : null;
   for (const other of next.list) {
     const own = pinOf(other);
     if (other.id === id || own?.side !== pin.side || !holds(own, scene) || width(own) > width(pin)) continue;

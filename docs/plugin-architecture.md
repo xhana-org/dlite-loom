@@ -45,6 +45,8 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 | 에이전트와 스크립트의 명령 | `app/host/src/xhana.rs` `run`, `place` |
 | 스크립트 실행 | `integrations/script_process` `launch`. 명령 한 줄을 셸에 넘긴다 |
 | 화면 | `ui/screens/session/preview/PluginView.tsx` `plugin-frame.html`, `state/pluginScripts.ts` `pluginSubscription.ts` |
+| `loom:open`의 주소 | `state/views.ts` `openAddress`. 앱의 창과 화면(`app/<이름>`)은 `MainShell.tsx`의 `setAppWindows` 표 하나 |
+| 사용량 내보내기 | `app/host/src/usage.rs`. `loom_quota::Meter`가 읽을 때마다 `usage.json`에 쓴다. 앱의 사용량 바는 이 파일을 읽지 않는다 |
 | 핀의 화면 쪽 판정 | `ui/shared/state/pinRules.ts`. `modules/workspace/tests/pin-cases.json`이 Rust와 맞춘다 |
 
 ## 3. 명령과 이벤트
@@ -80,13 +82,14 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 9. **기다리기는 전달 계층에 한 번만 있다.** 표(`#` 뒤)가 맞고 요청받은 쪽이 보낸 응답만 기다리는 호출에 간다. 늦거나 맞지 않으면 보통 편지다. 좌석의 주소가 함께 있어 앱을 다시 켠 뒤에도 도착한다.
 10. 스크립트가 소유 세션에 쓰는 횟수는 사용자가 그곳에 쓸 때까지 100번이다.
 11. 데이터의 `session`·`workspace` 사본은 메시지 폴더 아래에 둔다. 에이전트의 샌드박스가 앱 데이터에 쓰지 못한다. 세션이나 워크스페이스를 지우면 함께 지운다. 있는 값은 견본으로 덮어쓰지 않는다.
-12. 프레임은 앱의 명령을 부를 수 없다. 저장 요청은 앱이 받아 선언된 파일에만 쓴다. sandbox와 CSP는 풀지 않는다.
-13. `background`는 여러 개가 함께 있는 자리다(`sidebar_right`처럼). 화면이 없는 플러그인은 어디에 놓아도 여기에 선다.
-14. **좁은 핀이 이긴다**(세션 < 워크스페이스 < 전체, 역할 하나 < 모든 역할). `sidebar_right`와 `background` 말고는 한 자리에 하나만 보인다. 에이전트가 놓을 때 가리거나 가려질 것이 있으면 `PLACE_TAKEN`이다.
+12. 프레임은 앱의 명령을 부를 수 없다. 저장 요청은 앱이 받아 선언된 파일에만 쓴다. `loom:open`은 주소를 사용자에게 열어 보일 뿐 내용을 플러그인에 돌려주지 않고, 사용자가 프레임을 누른 직후에만 받는다(주소에 값을 실어 내보내지 못하게). sandbox와 CSP는 풀지 않는다.
+13. `sidebar_right`, `footer`, `background`는 여러 개가 함께 있는 자리다. 화면이 없는 플러그인은 어디에 놓아도 여기에 선다.
+14. **좁은 핀이 이긴다**(세션 < 워크스페이스 < 전체, 역할 하나 < 모든 역할). 여러 개가 함께 있는 자리(13) 말고는 하나만 보인다. 에이전트가 놓을 때 가리거나 가려질 것이 있으면 `PLACE_TAKEN`이다.
 15. **마지막 말이 남는다.** 핀을 놓거나 끄면 그 대상 안에 따로 있던 같은 플러그인의 핀은 지워진다. 끈 핀은 자리를 남긴다.
 16. 폴더가 없는 플러그인의 핀은 `pins.json`에만 남고, 다시 설치하면 있던 자리로 돌아온다.
 17. `skill_bake`, `plugins`, `agent_session`은 서로를 모른다. 앱이 `PresetFiles`와 `PluginDesk`로 잇는다.
-18. 앱에 든 플러그인은 한 번만 설치한다. 사용자가 지우면 돌아오지 않는다.
+18. **하단바(`footer`)는 `ui/shell/footer/StatusBar.tsx`가 그린다.** 왼쪽·오른쪽은 자리가 아니라 사용자가 끌어 놓아 정하는 핀의 `end`다. 사용량은 `view.kind`가 `usage`인 핀이다. 기록에 없으면 왼쪽 맨 앞에 보이고, 숨기면 꺼진 핀으로 남는다. 지울 수 없다. 숨겨도 조회와 `usage.json`은 계속된다.
+19. 앱에 든 플러그인은 한 번만 설치한다. 사용자가 지우면 돌아오지 않는다.
 
 한도: 대기 편지 64통. 화면과 데이터의 크기는 전송 통로(16 MiB)만 제한한다.
 
@@ -95,10 +98,12 @@ index.html ──plugin_view──▶ 격리된 프레임 ──loom:save──�
 | 바꾸는 것 | 함께 |
 |---|---|
 | `plugin.toml`의 칸 | `manifest.rs`, 플러그인 빌드법 5절, 보안 검토의 `plugin.toml` 절 |
+| `usage.json`의 형식 | `loom_quota::Report`, `app/host/src/usage.rs`, 플러그인 빌드법 4절 |
+| `app/<이름>` | `setAppWindows` 표, 플러그인 빌드법 3절 |
 | 프레임의 이벤트, 색 | `plugin-frame.html`, 플러그인 빌드법 3절 |
 | 고정 자리의 처음 크기 | `dockSizes.ts`, 플러그인 빌드법의 크기 표, `bundled/`의 `@media` |
 | `session`·`workspace`·`all` | `loom_contract::Span`. 핀의 범위와 데이터의 `per`가 함께 쓴다 |
-| `xhana` 명령 | `loom_contract::XHANA`, 스킬 빌드법 5절, 플러그인 빌드법 6절, 익스텐션 빌더 역할 문서 |
-| 자리의 이름 | `Side`, `NO_PLACE` 문구, 위 세 문서, 기본 프리셋의 `commands.plugin` |
+| `xhana` 명령 | `loom_contract::XHANA`, 스킬 빌드법 5절, 플러그인 빌드법 6절, 기본 프리셋의 명령 문서(빌더도 `talk`·`askuser`·`plugin`은 이것을 읽는다) |
+| 자리의 이름 | `Side`, `NO_PLACE` 문구, 스킬 빌드법, 플러그인 빌드법, 기본 프리셋의 `commands.plugin`(빌더도 이것을 읽는다) |
 
 테스트: `cargo test -p loom_plugins -p skill_bake -p loom_agent_session -p loom_host`. `the_builders_guides_say_what_the_app_takes`가 문서의 명령 표와 manifest 예제를 실제 앱과 맞춘다.

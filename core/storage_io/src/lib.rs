@@ -24,6 +24,8 @@ pub enum Record {
     BundledPlugins,
     /// The views pinned around the chat.
     Pins,
+    /// Each account's usage as last read, for the user's plugins. The app writes it and never reads it.
+    Usage,
 }
 
 pub struct AppData(pub PathBuf);
@@ -58,6 +60,7 @@ impl AppData {
             Record::KnownPlugins => "known-plugins.json",
             Record::BundledPlugins => "bundled-plugins.json",
             Record::Pins => "pins.json",
+            Record::Usage => "usage.json",
         };
         operation(&self.0.join(name))
     }

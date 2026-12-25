@@ -16,6 +16,8 @@ export const scroll = style({
   // `style` only: `layout` would trap fixed/z-indexed stage pages inside this stacking context
   // (below `drawerTrigger`) and make `preview`'s off-screen fixed box overflow this scroller.
   contain: "style",
+  // What is dragged from here goes over the bottom bar too.
+  selectors: { "[data-carrying] &": { overflow: "visible" } },
 });
 /** Sidebar beside the screens. */
 export const panes = style({ display: "flex", flex: 1, minHeight: 0, position: "relative" });

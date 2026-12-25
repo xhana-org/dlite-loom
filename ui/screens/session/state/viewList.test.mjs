@@ -43,9 +43,9 @@ test("a tab pinned to the right leaves its session and stacks where it is droppe
 });
 
 test("the other sides show one view: pinned alike, the newcomer takes the place", () => {
-  const views = open(["a", S], ["t", at("header")], ["b", at("footer")]);
-  const swapped = toPin(views, "t", at("footer"), scene, home);
-  assert.equal(ids(swapped, "footer") + ids(swapped, "header"), "tb");
+  const views = open(["a", S], ["t", at("header")], ["b", at("composer")]);
+  const swapped = toPin(views, "t", at("composer"), scene, home);
+  assert.equal(ids(swapped, "composer") + ids(swapped, "header"), "tb");
   const pushed = toPin(views, "a", at("header"), scene, home);
   assert.equal(ids(pushed, "header") + ids(pushed, S), "at");
   assert.deepEqual(roomOf(pushed, "s"), { active: "t", visible: false });
@@ -62,8 +62,8 @@ test("a view pinned for less shows over one pinned for more, which the others ke
   const wide = toPin(views, "a", at("header", "all"), scene, home);
   assert.equal(ids(wide, "header") + ids(wide, "header", other) + ids(wide, "header", third) + ids(wide, S), "aoah");
   // One that would hide it goes too.
-  const over = toPin(open(["n", at("header", S)], ["b", at("footer", "all")]), "b", at("header", "all"), scene);
-  assert.equal(ids(over, "header") + ids(over, "footer"), "bn");
+  const over = toPin(open(["n", at("header", S)], ["b", at("composer", "all")]), "b", at("header", "all"), scene);
+  assert.equal(ids(over, "header") + ids(over, "composer"), "bn");
 });
 
 test("a closed session takes its tabs, and one that is gone the views pinned for it", () => {
@@ -97,12 +97,29 @@ test("a pin for a role shows with its sessions alone, over one for any", () => {
 
 test("a plugin closed is off for whom it was, and pinned again the last word holds", () => {
   const plugin = (id, place) => ({ ...view(id, place), view: { kind: "plugin", name: "next" } });
-  let views = add(add(EMPTY, plugin("all", at("footer", "all"))), plugin("own", at("header")));
-  assert.equal(ids(views, "header") + ids(views, "footer"), "own", "a view shows once");
+  let views = add(add(EMPTY, plugin("all", at("composer", "all"))), plugin("own", at("header")));
+  assert.equal(ids(views, "header") + ids(views, "composer"), "own", "a view shows once");
   views = remove(turnOff(views, "own", home), "own");
-  assert.equal(ids(views, "footer"), "", "off here, though on for all");
-  assert.equal(ids(views, "footer", { workspace: "x", session: "u" }), "all");
-  assert.deepEqual(record(views).map((p) => [p.side, p.on]), [["footer", true], ["header", false]]);
+  assert.equal(ids(views, "composer"), "", "off here, though on for all");
+  assert.equal(ids(views, "composer", { workspace: "x", session: "u" }), "all");
+  assert.deepEqual(record(views).map((p) => [p.side, p.on]), [["composer", true], ["header", false]]);
   views = toPin(views, "all", at("header", "all"), scene, home);
   assert.deepEqual([ids(views, "header"), views.rest.length], ["all", 0]);
+});
+
+test("the footer lines up any number, in the order they are dropped", () => {
+  let views = open(["a", at("footer", "all")], ["b", at("footer")], ["c", at("header")]);
+  views = toPin(views, "c", { ...at("footer"), end: true }, scene, home, "b");
+  assert.equal(ids(views, "footer"), "acb", "none makes way");
+  assert.deepEqual(record(views).map((p) => !!p.end), [false, true, false], "and the end it is at is kept");
+  views = toPin(views, "a", at("footer", "all"), scene, home, null);
+  assert.equal(ids(views, "footer"), "cba");
+  views = toPin(views, "c", at("footer", S), scene, home);
+  assert.equal(ids(views, "footer"), "cba", "a new reach keeps its place");
+});
+
+test("the usage hidden is off and keeps its side", () => {
+  const usage = { ...view("u", at("footer", "all")), view: { kind: "usage" } };
+  const views = remove(turnOff(add(EMPTY, usage), "u", home), "u");
+  assert.deepEqual(record(views).map((p) => [p.view.kind, p.side, p.on]), [["usage", "footer", false]]);
 });

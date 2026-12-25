@@ -2,7 +2,7 @@ import FileX from "@lucide/solid/icons/file-x";
 import { createEffect, createMemo, Show } from "solid-js";
 import { createFolderPage } from "../../../shared/components/FolderEntries";
 import { titleOf } from "../state/previewView";
-import { navigate, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
+import { navigate, shownSessionId, shownWorkspaceId, viewOf, type SessionPreviews } from "../state/views";
 import { SourceView } from "../SourcePreview";
 import { DiffTimeline, type Timeline } from "./DiffTimeline";
 import { FolderView } from "./FolderView";
@@ -27,7 +27,7 @@ export function ViewBody(props: {
   /** A plugin's frame runs, shown or not. */
   running: boolean;
   timeline: Timeline;
-  /** The shown session's tabs: where a file picked here opens, and whose values a plugin shows. */
+  /** The shown session's tabs: where a file picked here opens, and whose values a plugin shows (none: the shown one). */
   previews: SessionPreviews | null;
   onAddWorkspace?: (path: string, name: string) => void;
 }) {
@@ -44,7 +44,7 @@ export function ViewBody(props: {
 
   return <div class={css.body}>
     <Show when={plugin()} keyed>{key =>
-      <PluginView name={key.slice(key.indexOf("/") + 1)} session={props.previews?.session ?? null} workspace={shownWorkspaceId()} active={props.running}
+      <PluginView name={key.slice(key.indexOf("/") + 1)} session={props.previews?.session ?? shownSessionId()} workspace={shownWorkspaceId()} active={props.running}
         onOpen={name => navigate(props.id, { kind: "plugin", name })} />}
     </Show>
     <Show when={kind() === "diff"}><DiffTimeline timeline={props.timeline} /></Show>

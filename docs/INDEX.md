@@ -34,7 +34,6 @@
     /shell : 진입점(main.tsx)·전역 스타일(global.css.ts)·연결 상태 분기(App.tsx)·로그인 후 메인 프레임(MainShell.tsx)
         /titleBar : 상단 타이틀바 섹션(TitleBar.tsx — 화면 전환·설정·원격·창 조작)
         /sidebar : 좌측 워크스페이스·탭 사이드바 섹션(Sidebar.tsx) 및 배치 순수 함수(workspaces.ts)
-        /footer : 하단 메인 푸터 섹션(StatusBar.tsx — 에이전트 사용량 상태바)
         /install : 브라우저 홈 화면 추가 제안(offerInstall.ts)
     /screens/devicePairing : 미등록 기기 페어링 코드 입력(Pairing.tsx) 및 Easy Connect 링크 붙여넣기(EasyLink.tsx)
     /screens/session : 배치(SessionStage.tsx), 에이전트 탭(AgentSession.tsx)·터미널 탭(Session.tsx) 화면, labels.ts, imeInput.ts, SourcePreview.tsx

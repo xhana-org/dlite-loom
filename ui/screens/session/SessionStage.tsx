@@ -8,7 +8,6 @@ import { dropArea, lifted, type DragItem, type Point } from "../../shared/intera
 import { canPullFrom, framePull, followHorizontalDrag, followVerticalDrag, settlesOpen } from "../../shared/interactions/horizontalPull";
 import { shouldReduceMotion } from "../../shared/state/settings";
 import { animation } from "../../shared/tokens/theme.css";
-import { PinHandle } from "./preview/PinHandle";
 import { PinPane } from "./preview/PinPane";
 import { PreviewPane } from "./preview/PreviewPane";
 import { TabCount } from "./preview/TabCount";
@@ -16,15 +15,15 @@ import { composerSlot } from "./state/composerSlot";
 import { firstSize, keepSizes, LIMITS, resize, sizes } from "./state/dockSizes";
 import { barred, focusPin } from "./state/pinFocus";
 import { takeBack } from "./state/terminalBack";
-import { footerInset, headerInset } from "./state/stageInsets";
-import type { PaneSide } from "../../services/workspaces";
+import { headerInset } from "./state/stageInsets";
+import type { PaneSide, StageSide } from "../../services/workspaces";
 import { pins } from "../../shared/state/pins";
 import { allPins, canPin, keepPinsFor, pin, pinned, sessionPreviews, setScene, showPins, startViews, unpin, viewOf, type SessionPreviews } from "./state/views";
 import * as css from "./SessionStage.css";
 
 /** A width this near the even split (in %) lands on it. */
 const SNAP = 3;
-/** How near an edge of the chat (a share of its height) a dragged view is taken above or below it. */
+/** How near an edge of the chat (a share of its height) a dragged view is taken above it. */
 const EDGE = 0.3;
 /** With the right column not up, this much of the stage's width stands for it. */
 const COLUMN_EDGE = 0.25;
@@ -42,10 +41,10 @@ const COLUMN_PULL = 92;
 type StageRoom = SessionPreviews & { back: () => void };
 type Page = "chat" | "column" | "preview";
 /** `tabs`: back among the preview's tabs. */
-type Landing = { side: PaneSide | "tabs"; at: number; inset: string };
+type Landing = { side: PaneSide | "tabs"; at: number; box: DOMRect };
 
 /** The chat of the shown session with everything around it: its preview, and the views pinned above it,
- * below it and in the right column, which stay as the sessions change. */
+ * above its composer and in the right column, which stay as the sessions change. */
 export function SessionStage(props: {
   /** The session tabs open in this run; the others stay out of sight, still running. */
   tabs: string[];
@@ -92,7 +91,7 @@ export function SessionStage(props: {
 
   const column = createMemo(() => pinned("sidebar_right").map(v => v.id), { name: "SessionStage.column" });
   // In the order they were made, not where they are: a pane that moves must not move in the document.
-  const panes = createMemo(() => allPins().map(v => v.id)
+  const panes = createMemo(() => allPins().filter(v => !("side" in v.place && v.place.side === "footer")).map(v => v.id)
     .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))), { name: "SessionStage.panes" });
 
   // Compact pages.
@@ -109,33 +108,25 @@ export function SessionStage(props: {
     else return takeBack();
     return true;
   });
-  /** Compact: the keyboard is up for the chat, so the pane below it makes way. */
-  const [typing, setTyping] = createSignal(false);
-  const bottom = () => props.compact && typing() ? "0px" : footerInset();
 
   // Insets: top right bottom left.
   const right = () => props.compact ? "0%" : previewUp() ? `${sizes().preview}%` : column().length ? `${sizes().sidebar_right}%` : "0%";
-  const chatInset = () => `${headerInset()} ${right()} ${bottom()} 0%`;
-  /** The line above the composer at `height`, growing up from the composer. */
-  function composerInset(height: number): string {
-    const slot = composerSlot();
-    if (!slot) return "0%";
-    const bottom = slot.y + slot.height;
-    return `calc(${headerInset()} + ${bottom - height}px) calc(100% - ${slot.x + slot.width}px) calc(100% - ${headerInset()} - ${bottom}px) ${slot.x}px`;
-  }
-  /** Whether `x`, `y` (px in the stage) is on that line, or a little off it. */
-  function onComposerLine(x: number, y: number) {
+  const chatInset = () => `${headerInset()} ${right()} 0% 0%`;
+  /** The line above the composer (px in the stage), when `x`, `y` is on it or a little off it. */
+  function composerLine(x: number, y: number) {
     const slot = composerSlot(), chat = root.querySelector<HTMLElement>(":scope > [data-page=chat]:not([hidden], :has([data-pin]))");
-    if (!slot || !chat || page() !== "chat" && props.compact) return false;
-    const bottom = chat.offsetTop + slot.y + slot.height;
-    return x >= slot.x && x <= slot.x + slot.width && y <= bottom + NEAR && y >= bottom - sizes().composer - NEAR;
+    if (!slot || !chat || page() !== "chat" && props.compact) return null;
+    const bottom = chat.offsetTop + slot.y + slot.height, height = sizes().composer;
+    return x >= slot.x && x <= slot.x + slot.width && y <= bottom + NEAR && y >= bottom - height - NEAR ? { x: slot.x, y: bottom - height, width: slot.width, height } : null;
   }
   function pinInset(id: string): string {
     const place = viewOf(id)?.place;
     if (!place || !("side" in place)) return "0%";
     if (place.side === "header") return `0% ${right()} calc(100% - ${headerInset()}) 0%`;
-    if (place.side === "footer") return `calc(100% - ${footerInset()}) ${right()} 0% 0%`;
-    if (place.side === "composer") return composerInset(composerSlot()?.height ?? 0);
+    if (place.side === "composer") {
+      const slot = composerSlot();
+      return slot ? `calc(${headerInset()} + ${slot.y}px) calc(100% - ${slot.x + slot.width}px) calc(100% - ${headerInset()} - ${slot.y + slot.height}px) ${slot.x}px` : "0%";
+    }
     const views = pinned("sidebar_right");
     const all = views.reduce((sum, v) => sum + v.weight, 0);
     const index = views.findIndex(v => v.id === id);
@@ -160,11 +151,11 @@ export function SessionStage(props: {
   }
 
   // Dragging a view over the stage.
-  const [landing, setLanding] = createSignal<Landing | null>(null);
   function landingFor(item: DragItem, { x, y }: Point): Landing | null {
     const open = viewOf(item.id);
     if (!open) return null;
     const box = root.getBoundingClientRect();
+    const part = (left: number, top: number, width: number, height: number) => new DOMRect(box.left + left, box.top + top, width, height);
     const across = (x - box.left) / box.width, down = (y - box.top) / box.height;
     if (across < 0 || across > 1 || down < 0 || down > 1) return null;
     if (!props.compact && !previewUp() && previews() && box.right - x <= BACK) {
@@ -176,7 +167,7 @@ export function SessionStage(props: {
       // The preview's own area is the preview: its tabs stay in it, a pinned view joins them.
       const own = "session" in open.place;
       const edge = props.compact ? 0 : 1 - sizes().preview / 100;
-      if (across >= edge) return own ? null : { side: "tabs", at: Infinity, inset: `0% 0% 0% ${100 * edge}%` };
+      if (across >= edge) return own ? null : { side: "tabs", at: Infinity, box: part(edge * box.width, 0, (1 - edge) * box.width, box.height) };
       if (own || opened) {
         if ((edge - across) * box.width > OUT) setAside(() => true);
         return null;
@@ -191,21 +182,16 @@ export function SessionStage(props: {
         const pane = root.querySelector(`[data-pin="${id}"]`)!.getBoundingClientRect();
         return y > pane.top + pane.height / 2;
       }).length;
-      const part = 100 / (others.length + 1);
-      return { side: "sidebar_right", at, inset: `${at * part}% 0% ${100 - (at + 1) * part}% ${props.compact ? 0 : 100 - sizes().sidebar_right}%` };
+      const height = box.height / (others.length + 1), width = props.compact ? box.width : box.width * sizes().sidebar_right / 100;
+      return { side: "sidebar_right", at, box: part(box.width - width, at * height, width, height) };
     }
-    if (onComposerLine(x - box.left, y - box.top)) return { side: "composer", at: 0, inset: composerInset(sizes().composer) };
-    if (down < EDGE) return { side: "header", at: 0, inset: `0% ${right()} calc(100% - min(${sizes().header}px, 40%)) 0%` };
-    if (down > 1 - EDGE) return { side: "footer", at: 0, inset: `calc(100% - min(${sizes().footer}px, 40%)) ${right()} 0% 0%` };
+    const line = composerLine(x - box.left, y - box.top);
+    if (line) return { side: "composer", at: 0, box: part(line.x, line.y, line.width, line.height) };
+    if (down < EDGE) return { side: "header", at: 0, box: part(0, 0, box.width * (1 - parseFloat(right()) / 100), Math.min(sizes().header, box.height * 0.4)) };
     return null;
   }
   const area = {
-    over(item: DragItem, point: Point) {
-      const next = landingFor(item, point);
-      setLanding(() => next);
-      return next !== null;
-    },
-    leave: () => setLanding(() => null),
+    over: (item: DragItem, point: Point) => landingFor(item, point)?.box ?? null,
     drop(item: DragItem, point: Point) {
       const at = landingFor(item, point);
       if (at?.side === "tabs") { opened = false; unpinTo(item.id); }
@@ -347,19 +333,19 @@ export function SessionStage(props: {
         isTerminal={props.isTerminal(tab)} home={props.folderOf(tab)} chatInset={chatInset()}
         enter={room => { rooms.set(tab, room); setKnown(n => n + 1); }}
         leave={() => { rooms.delete(tab); }}
-        onTyping={on => setTyping(() => on)} onPin={pinTo} onAddWorkspace={props.onAddWorkspace}>
+        onPin={pinTo} onAddWorkspace={props.onAddWorkspace}>
         {room => props.children(tab, room)}
       </Room>}
     </For>
     <Show when={props.shown === null}><Box page="chat" inset={chatInset()}>{props.empty}</Box></Show>
     <For each={panes()}>{id => {
-      const side = createMemo((): PaneSide => { const place = viewOf(id)?.place; return place && "side" in place ? place.side : "sidebar_right"; });
+      const side = createMemo((): StageSide => { const place = viewOf(id)?.place; return place && "side" in place && place.side !== "footer" ? place.side : "sidebar_right"; });
       const on = (): Page => side() === "sidebar_right" ? "column" : "chat";
       const covered = () => !props.compact && side() === "sidebar_right" && previewUp();
       /** Pinned for another scene or under another view, or no chat on screen has the line it stands in. */
       const nowhere = () => !pinned(side()).some(v => v.id === id) || (side() === "composer" && !composerSlot());
-      const away = () => nowhere() || props.compact && ((side() === "footer" && typing()) || page() !== on());
-      return <Box page={on()} inset={pinInset(id)} covered={covered() || nowhere() || (props.compact && side() === "footer" && typing())} inert={away()}>
+      const away = () => nowhere() || props.compact && page() !== on();
+      return <Box page={on()} inset={pinInset(id)} covered={covered() || nowhere()} inert={away()}>
         <Firewall label="고정 패널">
           <PinPane id={id} side={side()} shown={props.active && !covered() && !away()} home={props.shown === null ? null : props.folderOf(props.shown)}
             previews={previews()} onUnpin={id => unpinTo(id)} onAddWorkspace={props.onAddWorkspace} />
@@ -371,28 +357,18 @@ export function SessionStage(props: {
         onPointerDown={startResize} onPointerMove={moveResize} onPointerEnd={endResize}
         onLevel={() => { resize(wide(), firstSize(wide())); keepSizes(); }} onKeyDown={resizeKeyDown} />
     </Show>
-    <Show when={landing()}>{at => <Landed inset={at().inset} />}</Show>
-    <Show when={props.active}><PinHandle /></Show>
   </div>;
 }
 
 /** One box of the stage, at `inset`. */
 function Box(props: {
   page: Page; inset: string; hidden?: boolean; covered?: boolean; inert?: boolean; children: JSX.Element;
-  onFocusIn?: (e: FocusEvent) => void; onFocusOut?: (e: FocusEvent) => void;
 }) {
   let box!: HTMLDivElement;
   createEffect(() => props.inset, inset => { box.style.inset = inset; });
   // The right-hand pages answer to their own drags, not the sidebar's.
   return <div ref={box} class={css.box} data-page={props.page} data-gesture={props.page === "chat" ? undefined : ""} hidden={props.hidden}
-    data-covered={props.covered ? "" : undefined} inert={props.inert}
-    onFocusIn={e => props.onFocusIn?.(e)} onFocusOut={e => props.onFocusOut?.(e)}>{props.children}</div>;
-}
-
-function Landed(props: { inset: string }) {
-  let box!: HTMLDivElement;
-  createEffect(() => props.inset, inset => { box.style.inset = inset; });
-  return <div ref={box} class={css.landing} aria-hidden="true" />;
+    data-covered={props.covered ? "" : undefined} inert={props.inert}>{props.children}</div>;
 }
 
 function Divider(props: {
@@ -410,8 +386,6 @@ function Divider(props: {
     onDblClick={() => props.onLevel()} onKeyDown={e => props.onKeyDown(e)} />;
 }
 
-const writes = (target: EventTarget | null) => target instanceof HTMLElement && target.matches("input, textarea, [contenteditable=true]");
-
 /** A session tab: its chat or terminal, and its preview. */
 function Room(props: {
   tab: string; compact: boolean; shown: boolean; active: boolean; page: Page; isTerminal: boolean;
@@ -419,7 +393,6 @@ function Room(props: {
   /** The preview is out of the way of a drag. */
   aside: boolean;
   enter: (room: StageRoom) => void; leave: () => void;
-  onTyping: (on: boolean) => void;
   onPin: (id: string, side: PaneSide) => void;
   onAddWorkspace?: (path: string, name: string) => void;
   children: (room: SessionPreviews) => JSX.Element;
@@ -452,8 +425,7 @@ function Room(props: {
   });
 
   return <>
-    <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}
-      onFocusIn={e => { if (writes(e.target)) props.onTyping(true); }} onFocusOut={() => props.onTyping(false)}>
+    <Box page="chat" inset={props.chatInset} hidden={!props.shown} inert={props.compact && props.page !== "chat"}>
       <div class={css.chat}>{props.children(room)}</div>
       <Show when={props.compact} fallback={
         <Show when={!up()}>

@@ -314,12 +314,27 @@ const pinSpec = (side: PaneSide, label: string) => ({ pinned, pinnable, handlers
 
 export const VIEW_ITEM_SPECS: Record<ViewMenuItemId, (ctx: ViewMenuContext) => ContextMenuEntry | null> = {
   "pin-header": pinSpec("header", "채팅 위에 고정"),
-  "pin-footer": pinSpec("footer", "채팅 아래에 고정"),
   "pin-composer": pinSpec("composer", "입력창 위에 고정"),
   "pin-sidebar_right": pinSpec("sidebar_right", "오른쪽에 고정"),
+  "pin-footer": pinSpec("footer", "하단바에 고정"),
   unpin: ({ pinned, hasSession, handlers }) =>
     !pinned || !hasSession ? null : { id: "unpin", label: "탭으로 되돌리기", run: () => handlers.unpin() },
   "close-view": ({ handlers }) => ({ id: "close-view", label: "닫기", icon: "close", run: () => handlers.close() }),
+};
+
+export type FooterMenuItemId = "usage";
+
+/** 앱 하단바. */
+export interface FooterMenuContext {
+  usageShown: boolean;
+  /** 배치를 바꿀 수 있는 기기인지. */
+  canManage: boolean;
+  showUsage: (on: boolean) => void;
+}
+
+export const FOOTER_ITEM_SPECS: Record<FooterMenuItemId, (ctx: FooterMenuContext) => ContextMenuEntry | null> = {
+  usage: ({ usageShown, canManage, showUsage }) =>
+    !canManage ? null : { id: "usage", label: usageShown ? "사용량 숨기기" : "사용량 표시", run: () => showUsage(!usageShown) },
 };
 
 export type PinReach = "session" | "workspace" | "all";

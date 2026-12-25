@@ -3,13 +3,14 @@ import type { previewAddress } from "./previewAddress";
 
 /** What a view shows. A folder at `path` null is the home and drives list; a blank one waits for an
  * address; `none` is a file there is no preview of (`reason`: the read's refusal, as `binary` or
- * `large`, or `reading` until the read is back). */
+ * `large`, or `reading` until the read is back); `usage` is the app's own usage bar, in the footer alone. */
 export type PreviewView =
   | NonNullable<ReturnType<typeof previewAddress>>
   | { kind: "file"; source: SourcePreview }
   | { kind: "folder"; path: string | null }
   | { kind: "none"; path: string; reason: string }
   | { kind: "web"; url: string; title: string }
+  | { kind: "usage" }
   | { kind: "blank" };
 
 /** A typed address without its scheme, as a web address: a host name (or localhost, or an IPv4
@@ -44,6 +45,7 @@ export const titleOf = (view: PreviewView) =>
     : view.kind === "none" ? nameOf(view.path)
     : view.kind === "web" ? view.title || hostOf(view.url)
     : view.kind === "blank" ? "새 탭"
+    : view.kind === "usage" ? "사용량"
     : view.kind === "diff" ? "변경 내역"
     : view.kind === "plugin" ? view.name || "플러그인"
     : view.path ? nameOf(view.path) : "내 PC";

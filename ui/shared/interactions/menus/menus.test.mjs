@@ -12,7 +12,7 @@ import {
   buildSidebarMenu,
   buildTabMenu,
   buildTerminalMenu,
-  buildPinMenu, buildViewMenu,
+  buildFooterMenu, buildPinMenu, buildViewMenu,
   buildWorkspaceMenu,
   GRAPH_KEYS,
 } from "./index.ts";
@@ -190,10 +190,18 @@ test("chat fold menu shows only target fold settings and toggles them", () => {
 test("a tab offers the sides to pin it to; a pinned view only the way back", () => {
   const handlers = { pin() {}, unpin() {}, close() {} };
   const menu = (pinned, more = {}) => ids(buildViewMenu({ pinned, pinnable: true, hasSession: true, handlers, ...more }));
-  assert.deepEqual(menu(false), ["pin-header", "pin-footer", "pin-composer", "pin-sidebar_right", "|close-view"]);
+  assert.deepEqual(menu(false), ["pin-header", "pin-composer", "pin-sidebar_right", "pin-footer", "|close-view"]);
   assert.deepEqual(menu(false, { pinnable: false }), ["close-view"]);
   assert.deepEqual(menu(true), ["unpin", "close-view"]);
   assert.deepEqual(menu(true, { hasSession: false }), ["close-view"]);
+});
+
+test("the footer's menu hides the usage and brings it back, on a device that may", () => {
+  const asked = [];
+  const menu = (usageShown, canManage = true) => buildFooterMenu({ usageShown, canManage, showUsage: (on) => asked.push(on) });
+  for (const shown of [true, false]) menu(shown)[0].run();
+  assert.deepEqual(asked, [false, true]);
+  assert.deepEqual(menu(true, false), []);
 });
 
 test("the pin button offers every reach, with the present one checked", () => {

@@ -3,6 +3,7 @@ import { listPlugins, pluginView, savePluginData, type PluginCatalog, type Plugi
 import { pluginStateOf, togglePlugin } from "../state/pluginScripts";
 import { subscribePlugin } from "../state/pluginSubscription";
 import { vars } from "../../../shared/tokens/theme.css";
+import { openAddress } from "../state/views";
 import * as css from "./PluginView.css";
 
 const errors: Record<string, string> = {
@@ -100,10 +101,11 @@ function Scripts(props: { name: string }) {
 
 /** A finger in the frame's document. */
 type FrameTouch = { id: number; x: number; y: number; screenX: number; screenY: number };
-/** What the frame tells: its document is up, the user came in, a touch, or a data file to keep. */
+/** What the frame tells: its document is up, the user came in, a touch, a data file to keep, or an address to open. */
 type FrameMessage =
   | { kind: "ready" }
   | { kind: "save"; file: string; text: string }
+  | { kind: "open"; address: string }
   | { kind: "focus" }
   | { kind: "touch"; type: string; touches: FrameTouch[]; scrolled?: boolean };
 
@@ -159,6 +161,7 @@ function Frame(props: { name: string; session: string | null; workspace: string 
     channel.port1.onmessage = ({ data }: MessageEvent<FrameMessage>) => {
       if (data.kind === "focus") frame.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
       else if (data.kind === "touch") touch(data);
+      else if (data.kind === "open") void open(data.address);
       else if (data.kind === "save") void save(data.file, data.text);
       else if (data.kind === "ready") {
         clearTimeout(timeout);
@@ -175,6 +178,12 @@ function Frame(props: { name: string; session: string | null; workspace: string 
     try { await savePluginData({ name: props.name, file, ...at() }, text); }
     catch (e) { error = String(e); }
     channel.port1.postMessage({ kind: "saved", file, error });
+  }
+  /** Only right after the user pressed something in the view: it opens nothing by itself. */
+  async function open(address: string) {
+    const pressed = document.activeElement === frame && (navigator.userActivation?.isActive ?? true);
+    const error = pressed ? await openAddress(address, props.session) : "NOT_PRESSED";
+    channel.port1.postMessage({ kind: "opened", address, error });
   }
   onSettled(() => {
     document.addEventListener("visibilitychange", visibility);

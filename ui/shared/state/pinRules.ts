@@ -9,7 +9,8 @@ export interface Here { workspace: string | null; session: string | null; role?:
 export type Home = (session: string) => string | undefined;
 
 /** The sides that hold any number of views, none hiding another. */
-const HOLDS_MANY: readonly Side[] = ["sidebar_right", "background"];
+const HOLDS_MANY: readonly Side[] = ["sidebar_right", "footer", "background"];
+export const holdsMany = (side: Side) => HOLDS_MANY.includes(side);
 
 const viewKey = ({ view }: KeptPin) => `${view.kind}:${view.name ?? view.path ?? view.url ?? ""}`;
 /** For how many: what is for fewer goes before what is for more. */
@@ -31,7 +32,7 @@ const narrowest = <P extends KeptPin>(pins: readonly P[]) => pins.reduce<P | und
 export function shown<P extends KeptPin>(pins: readonly P[], here: Here): P[] {
   const held = pins.filter(pin => holds(pin, here));
   const stand = held.filter(pin => pin.on && narrowest(held.filter(p => viewKey(p) === viewKey(pin))) === pin);
-  return stand.filter(pin => HOLDS_MANY.includes(pin.side) || narrowest(stand.filter(p => p.side === pin.side)) === pin);
+  return stand.filter(pin => holdsMany(pin.side) || narrowest(stand.filter(p => p.side === pin.side)) === pin);
 }
 
 /** The pins left once `pin` is put for its audience. The last word holds: what was said of its view for any of them goes. */
@@ -48,9 +49,9 @@ export function turned(pins: readonly KeptPin[], name: string, audience: Audienc
   const there = shown(rest, here);
   // What is said for more says the same: no exception to it is needed.
   if (on && last && there.some(p => own(p) && p.side === last.side)) return rest;
-  const taken = on && there.some(p => p.side === last?.side && !HOLDS_MANY.includes(p.side) && !own(p) && width(p) <= width(audience));
-  return [...rest, { ...plugin, side: last && !taken ? last.side : plugin.side, weight: last?.weight ?? 1 }];
+  const taken = on && there.some(p => p.side === last?.side && !holdsMany(p.side) && !own(p) && width(p) <= width(audience));
+  return [...rest, { ...plugin, side: last && !taken ? last.side : plugin.side, weight: last?.weight ?? 1, ...(last?.end ? { end: true } : {}) }];
 }
 
 /** Tells one record from another by what it says, however it is written. */
-export const signOf = (pins: readonly KeptPin[]) => JSON.stringify(pins.map(p => [p.side, p.since ?? null, p.scope, p.role ?? null, p.on, p.weight, viewKey(p)]));
+export const signOf = (pins: readonly KeptPin[]) => JSON.stringify(pins.map(p => [p.side, p.since ?? null, p.scope, p.role ?? null, p.on, p.weight, p.end ?? false, viewKey(p)]));

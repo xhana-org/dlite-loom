@@ -10,10 +10,10 @@ import "./drag.css";
 //
 // - 자리: dropZone(목록 요소, 표의 이름, { onDrop, accept?, blocks? }). 한 요소에 kind가 다른 자리 여럿을 달 수 있다.
 //   항목은 기본으로 그 요소의 직계 자식 중 data-drag-id를 단 것. 여러 줄이 한 덩어리로 움직이면 blocks가 묶음을 준다.
-// - 영역: dropArea(요소, 표의 이름, { over, leave, drop }). 순서가 아니라 위치로 받는 넓은 자리. 놓일 곳의 판정과 표시는 영역이 한다.
+// - 영역: dropArea(요소, 표의 이름, { over, drop }). 순서가 아니라 위치로 받는 넓은 자리. 놓일 곳은 영역이 판정한다.
 // - 출처: onPointerDown에서 dragSource(e, { kind, id }). 출처 목록은 누른 곳에서 위로 올라가며 그 kind를 받는 첫 자리.
 //   목록에 서지 않는 것은 손잡이로 끈다: options.float이 준 요소가 그대로 떠서 따라간다.
-// - 미리보기: 출처 목록 안에서는 이웃이 비켜서고, 그 kind를 받는 다른 자리 위에서는 그 자리에 테두리만.
+// - 미리보기: 출처 목록 안에서는 이웃이 비켜서고, 다른 자리 위에서는 놓일 곳에 상자 하나.
 //   받는 자리가 없는 곳에서는 출처 목록이 받는다(목록 밖으로 살짝 나가도 놓친 게 되지 않게).
 
 export type DragItem = { kind: DragKind; id: string };
@@ -34,16 +34,14 @@ export interface SourceOptions {
   lift?: () => void;
   /** 터치로 길게 누른 뒤 움직이지 않고 뗐다(그 행의 메뉴). */
   hold?: (x: number, y: number) => void;
-  /** 누른 것이 목록의 항목이 아니라 손잡이일 때, 떠서 끌릴 요소. */
+  /** 목록 안에서 줄 서는 대신 떠서 끌릴 요소. */
   float?: () => HTMLElement | null;
 }
 
 export type Point = { x: number; y: number };
 export interface AreaBinding {
-  /** 끌린 것이 위에 있다: 놓일 곳을 표시한다. 그 위치에서는 받지 않으면 표시 없이 false. */
-  over: (item: DragItem, point: Point) => boolean;
-  /** 떠났거나 끝났다: 표시를 거둔다. */
-  leave: () => void;
+  /** 끌린 것이 위에 있다: 놓일 곳(창 기준). 그 위치에서는 받지 않으면 null. */
+  over: (item: DragItem, point: Point) => DOMRect | null;
   /** 마지막 over가 받은 위치에 놓였다. */
   drop: (item: DragItem, point: Point) => void;
 }
@@ -76,13 +74,13 @@ function bind(zone: Zone) {
 
 /** 누른 항목을 끌기 시작한다(마우스는 조금 움직이면, 터치는 길게 누르면). */
 export function dragSource(e: PointerEvent, item: DragItem, options: SourceOptions = {}) {
-  const home = zonesFrom(e.currentTarget as Element, item).find(zone => "binding" in zone);
+  const home = options.float ? undefined : zonesFrom(e.currentTarget as Element, item).find(zone => "binding" in zone);
   if (!home && !options.float) return;
   let session: ReturnType<typeof lift>;
   const grab = { x: e.clientX, y: e.clientY };
   press(e, {
     start: () => {
-      session = lift(home, item, grab, home ? null : options.float?.() ?? null);
+      session = lift(home, item, grab, options.float?.() ?? null);
       if (session) options.lift?.();
       return session !== undefined;
     },
@@ -152,6 +150,15 @@ function floatCopy(row: HTMLElement, from: DOMRect, grab: Point) {
   return { ...float(copy, grab), land: () => copy.remove() };
 }
 
+/** 놓일 곳을 알리는 상자. 화면에 하나뿐이다. */
+const landing = document.createElement("div");
+landing.dataset.landing = "";
+function land(box: DOMRect | null) {
+  if (!box) return landing.remove();
+  for (const side of ["left", "top", "width", "height"] as const) landing.style[side] = `${box[side]}px`;
+  if (!landing.isConnected) document.body.append(landing);
+}
+
 /** 끌기 하나: 포인터 아래의 자리를 찾아 알리고, 출처 목록이 있으면 그 안의 순서 바꾸기를 겸한다. */
 function lift(home: List | undefined, item: DragItem, grab: Point, held: HTMLElement | null) {
   const row = home && liftRow(home, item);
@@ -161,13 +168,6 @@ function lift(home: List | undefined, item: DragItem, grab: Point, held: HTMLEle
   let at = 0;
   let afloat = held ? float(held, grab) : undefined;
 
-  const aim = (next: Zone | undefined) => {
-    if (next === target) return;
-    if (target && "area" in target) target.area.leave();
-    else if (target && target !== home) delete target.el.dataset.dropTarget;
-    if (next && "binding" in next && next !== home) next.el.dataset.dropTarget = "";
-    target = next;
-  };
   let out = false;
   const carry = (next: boolean) => {
     if (next === out) return;
@@ -178,35 +178,45 @@ function lift(home: List | undefined, item: DragItem, grab: Point, held: HTMLEle
     setCarried(() => out ? item : null);
   };
   /** 안쪽부터 묻는다. 아무도 받지 않으면 출처 목록이 받는다. */
-  const zoneAt = () => zonesFrom(document.elementFromPoint(point.x, point.y), item).find(zone =>
-    zone === home || ("area" in zone ? zone.area.over(item, point) : zone.binding.accept?.(item, false) ?? true)) ?? home;
+  function aim() {
+    let box: DOMRect | null = null;
+    target = zonesFrom(document.elementFromPoint(point.x, point.y), item).find(zone =>
+      zone === home || ("area" in zone ? box = zone.area.over(item, point) : zone.binding.accept?.(item, false) ?? true)) ?? home;
+    if (target && "binding" in target && target !== home) [at, box] = between(target);
+    land(box);
+  }
+  /** 다른 목록에서 끼워질 자리와 그 틈. 빈 목록은 전체. */
+  function between(list: List): [number, DOMRect] {
+    const across = list.binding.axis === "x", zone = list.el.getBoundingClientRect();
+    const spans = othersOf(list).map(b => spanOf(b, across));
+    const at = insertionIndex(spans.map(s => s.mid), across ? point.x : point.y);
+    const line = spans[at]?.start ?? spans.at(-1)?.end;
+    return [at, line === undefined ? zone : across ? new DOMRect(line - 2, zone.top, 4, zone.height) : new DOMRect(zone.left, line - 2, zone.width, 4)];
+  }
+  const othersOf = (list: List) => blocksOf(list, item).filter(block => idOf(block) !== item.id);
 
   setLifted(() => item);
   if (!home) carry(true);
   return {
     move(ev: PointerEvent, dx: number, dy: number) {
       point = { x: ev.clientX, y: ev.clientY };
-      aim(zoneAt());
+      aim();
       // 끄는 동안 출처 목록이 가려지면 그 안에 있는 것이 아니다.
       carry(!home || target !== home || !home.el.checkVisibility({ visibilityProperty: true }));
       // 다른 목록으로 가는 항목은 제 목록에서 따라간다. 영역 위이거나 제 목록이 가려졌으면 사본이 뜬다.
       if (out && row && !afloat && (target === home || "area" in target!)) afloat = row.copy(grab);
       afloat?.move(dx, dy);
       row?.move(point, dx, dy, !out);
-      if (target && "binding" in target && target !== home) {
-        const across = target.binding.axis === "x";
-        at = insertionIndex(blocksOf(target, item).map(b => spanOf(b, across).mid), across ? point.x : point.y);
-      }
     },
     end(commit: boolean) {
       const dest = target, within = !out;
-      aim(home);
+      land(null);
       carry(false);
       setLifted(() => null);
       row?.end(commit && within);
       if (!commit || !dest || dest === home || !dest.el.isConnected) return;
       if ("area" in dest) dest.area.drop(item, point);
-      else dest.binding.onDrop(item, at, blocksOf(dest, item).map(idOf));
+      else dest.binding.onDrop(item, at, othersOf(dest).map(idOf));
     },
   };
 }

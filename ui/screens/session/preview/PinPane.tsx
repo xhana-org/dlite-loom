@@ -10,8 +10,8 @@ import { buildPinMenu, buildViewMenu } from "../../../shared/interactions/menus"
 import { firstSize, keepSizes, resize, sizes } from "../state/dockSizes";
 import { barred } from "../state/pinFocus";
 import { addressOf, titleOf } from "../state/previewView";
-import type { PaneSide } from "../../../services/workspaces";
-import { aim, audienceOf, canPin, canStep, close, pinned, reload, share, step, viewOf, type Reach, type SessionPreviews } from "../state/views";
+import type { PaneSide, StageSide } from "../../../services/workspaces";
+import { aim, audienceOf, canPin, canStep, close, pinned, reload, share, shownSessionId, step, viewOf, type Reach, type SessionPreviews } from "../state/views";
 import { createTimeline } from "./DiffTimeline";
 import { ViewBody } from "./ViewBody";
 import { operable, PluginButton, ViewIcon } from "./ViewLabel";
@@ -47,7 +47,7 @@ export function PinPane(props: {
   let drag: { pointer: number; move: (dy: number) => void; undo: () => void; from: number } | undefined;
   function startResize(e: PointerEvent) {
     if (drag || e.button !== 0) return;
-    const side = props.side, next = below();
+    const side = props.side as StageSide, next = below();
     if (side === "sidebar_right") {
       if (!next) return;
       const mine = open()!.weight, both = mine + next.weight;
@@ -73,12 +73,12 @@ export function PinPane(props: {
     const way = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!way) return;
     e.preventDefault();
-    const side = props.side, next = below();
+    const side = props.side as StageSide, next = below();
     if (side !== "sidebar_right") { resize(side, sizes()[side] + way * (side === "header" ? 12 : -12)); keepSizes(); }
     else if (next) share(props.id, next.id, open()!.weight / (open()!.weight + next.weight) + way * 0.03);
   }
   function level() {
-    const side = props.side, next = below();
+    const side = props.side as StageSide, next = below();
     if (side !== "sidebar_right") { resize(side, firstSize(side)); keepSizes(); }
     else if (next) share(props.id, next.id, 0.5);
   }
@@ -92,7 +92,7 @@ export function PinPane(props: {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const id = props.id;
     openMenu(at.left, at.bottom, buildViewMenu({
-      pinned: true, pinnable: canPin(view()), hasSession: props.previews !== null,
+      pinned: true, pinnable: canPin(view()), hasSession: shownSessionId() !== null,
       handlers: { pin() {}, unpin: () => props.onUnpin(id), close: () => close(id) },
     }));
   }
@@ -102,13 +102,13 @@ export function PinPane(props: {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const id = props.id;
     openMenu(at.left, at.bottom, buildPinMenu({
-      ...audienceOf(open()), hasSession: props.previews !== null,
+      ...audienceOf(open()), hasSession: shownSessionId() !== null,
       handlers: { reach: reach => aim(id, { reach }), role: role => aim(id, { role }) },
     }));
   }
 
   return <section ref={pane} class={css.pin} data-pin={props.id} data-side={props.side} tabindex={-1} aria-label={titleOf(view())}>
-    <Show when={props.side === "footer" || props.side === "composer"}><Edge /></Show>
+    <Show when={props.side === "composer"}><Edge /></Show>
     <Show when={barred() === props.id}>
       <div class={css.bar} role="toolbar" aria-label={titleOf(view())}>
         <Show when={operable(view())} fallback={<ViewIcon view={view()} />}>{name => <PluginButton name={name()} />}</Show>

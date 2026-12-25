@@ -34,7 +34,7 @@ web_push = { path = "../../integrations/web_push" }
 os_keystore = { path = "../../integrations/os_keystore" }
 serde.workspace = true
 serde_json.workspace = true
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync"] }
 rust-embed = "8"
 sha2 = "0.10"
 

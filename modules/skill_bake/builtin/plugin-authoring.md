@@ -38,6 +38,8 @@ Loom 플러그인을 제작·수정할 때 따르는 지침이다. 이 문서에
 | `loom:data` | 앱 → 화면 | `{ file, value }`. 열릴 때와 바뀔 때마다 파일별로 전체 값이 온다(diff 아님) |
 | `loom:save` | 화면 → 앱 | `{ file, value }`. 파일 전체를 새 값으로 바꾼다 |
 | `loom:saved` | 앱 → 화면 | `{ file, error }`. 성공이면 `error`가 `null` |
+| `loom:open` | 화면 → 앱 | `{ address }`. 주소에 있는 것을 앱이 연다(아래 표) |
+| `loom:opened` | 앱 → 화면 | `{ address, error }`. 성공이면 `error`가 `null` |
 
 ```js
 addEventListener("loom:data", ({ detail: { file, value } }) => { /* 그린다 */ });
@@ -45,6 +47,20 @@ dispatchEvent(new CustomEvent("loom:save", { detail: { file: "list.json", value:
 addEventListener("loom:saved", ({ detail: { file, error } }) => { /* 실패하면 알린다 */ });
 ```
 
+`loom:open`의 `address`:
+
+| 주소 | 여는 것 |
+|---|---|
+| 파일·폴더의 절대 경로, `https://…`, `diff`, `plugin/<이름>` | 화면에 있는 세션의 미리보기 탭 |
+| `app/usage` | 사용량 상세 창(다시 조회, 초기화 알림) |
+| `app/settings`, `app/remote` | 설정 창, 원격 접근 창(PC에서만) |
+| `app/session`, `app/git`, `app/skills` | 앱의 화면 전환 |
+
+```js
+button.onclick = () => dispatchEvent(new CustomEvent("loom:open", { detail: { address: "app/usage" } }));
+```
+
+- `loom:open`은 사용자가 화면을 누른 직후에만 동작한다. 아니면 `NOT_PRESSED`가 온다.
 - 리스너는 스크립트가 처음 실행될 때 등록한다.
 - 저장은 사용자가 입력을 마치거나 체크하는 순간에 한다. 저장된 값은 같은 파일을 보는 모든 화면에 `loom:data`로 온다.
 - 저장에 실패하면 입력한 내용을 남겨 두고 알린다.
@@ -56,8 +72,8 @@ addEventListener("loom:saved", ({ detail: { file, error } }) => { /* 실패하�
 
 | 조건 | 자리 | 배치 규칙 |
 |---|---|---|
-| `max-height: 60px` | `composer` (기본 36px) | **정확히 한 줄.** 핵심 값 1개, 줄바꿈·스크롤 금지, 넘치면 `…`, 세로 중앙 정렬 |
-| `max-height: 140px` | `header` / `footer` (기본 120px) | 제목 숨김, 여백 축소, 넘치면 세로 스크롤 |
+| `max-height: 60px` | `composer` (기본 36px), `footer` (앱 맨 아래 하단바, 기본 폭 224px, 높이 32px·모바일 26px) | **정확히 한 줄.** 핵심 값 1개, 줄바꿈·스크롤 금지, 넘치면 `…`, 세로 중앙 정렬 |
+| `max-height: 140px` | `header` (기본 120px) | 제목 숨김, 여백 축소, 넘치면 세로 스크롤 |
 | 그 외 | 프리뷰 탭, `sidebar_right`, 모바일 | 전체 레이아웃 |
 
 - `canvas` 크기 재계산은 `ResizeObserver`를 사용한다. 좌우 드래그 요소에는 `data-gesture` 속성을 부여한다(없으면 모바일 페이지 스와이프와 충돌).
@@ -82,6 +98,7 @@ addEventListener("loom:saved", ({ detail: { file, error } }) => { /* 실패하�
   `// Values shown by a Loom plugin view as plain text: no HTML, no Markdown. Write them in the user's language.`
 - `all`을 에이전트가 쓰거나 읽으면 필드의 뜻을 `plugin.toml`의 `blocks`에 적는다.
 - 스크립트는 `all` 파일을 작업 폴더에서 직접 읽고 쓴다. 임시 파일에 다 쓴 뒤 바꿔치기한다.
+- **사용량:** 에이전트 계정별 사용량은 앱이 조회할 때마다 앱 데이터 폴더의 `usage.json`에 쓴다. `[[data]]`에 `../../usage.json`으로 선언해 구독하면 커스텀 사용량 바를 만들 수 있다. 읽기만 한다. 형식: `{ show_used, accounts: [{ account, name, fetched_at, error, windows: [{ label, scope, used_pct, resets_at, summary }] }] }`. 시각은 Unix 초, `show_used`는 사용률(`true`)과 잔여율 중 사용자가 고른 표시, `summary`는 앱의 하단바가 보여 주는 창이다. `resets_at`이 지난 창은 0%로 본다. 앱의 사용량 바는 사용자가 하단바를 우클릭해 숨긴다.
 - 화면에 보일 필요가 없는 결과물은 선언하지 않는다. 스크립트가 원하는 곳에 파일을 만들고 경로를 응답으로 알려 준다.
 
 ## 5. `plugin.toml`
@@ -183,7 +200,7 @@ for (;;) {
 새 플러그인은 처음 열리거나 놓일 때 앱이 사용자에게 한 번 알린다. 사용자가 실행을 누르면 스크립트가 돌고 에이전트가 사용법을 읽는다. 이후의 수정은 바로 적용된다.
 
 ### 완료 전 확인
-- [ ] (`index.html`이 있을 때) 폭 760px × 높이 36/120/600px 및 300×600px에서 넘침 없음(36px 한 줄), 빈 값·타입 불일치·초과 시 안전 렌더링
+- [ ] (`index.html`이 있을 때) 폭 760px × 높이 26/36/120/600px 및 300×600px에서 넘침 없음(26·36px 한 줄), 빈 값·타입 불일치·초과 시 안전 렌더링
 - [ ] 화면에 보이거나 화면이 저장하는 파일이 모두 `[[data]]`에 있음
 - [ ] 스크립트를 터미널에서 직접 실행해 동작 확인
 - [ ] 에이전트가 쓰는 플러그인이면 `description`과 요청/응답 형식이 있음

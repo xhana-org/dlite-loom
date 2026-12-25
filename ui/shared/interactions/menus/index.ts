@@ -3,6 +3,7 @@ import {
   CHAT_FOLD_ITEM_SPECS,
   FILE_ITEM_SPECS,
   FOLDER_EMPTY_SPECS,
+  FOOTER_ITEM_SPECS,
   FOLDER_ITEM_SPECS,
   GRAPH_CANVAS_ITEM_SPECS,
   PRESET_LIST_ITEM_SPECS,
@@ -24,6 +25,8 @@ import {
   type FolderEmptyMenuItemId,
   type FolderItemMenuContext,
   type FolderItemMenuItemId,
+  type FooterMenuContext,
+  type FooterMenuItemId,
   type GraphCanvasMenuContext,
   type GraphCanvasMenuItemId,
   type GraphEdgeMenuContext,
@@ -99,9 +102,12 @@ const WORKSPACE_MENU: Blueprint<WorkspaceMenuItemId> = ["close-workspace"];
 
 const TAB_MENU: Blueprint<TabMenuItemId> = ["close-tab", "delete-tab", "copy-id"];
 
-/** 미리보기 탭 우클릭·길게 누르기, 고정 패널의 상단바 ⋯. 조건부: pin-*(이미 그 자리거나 고정할 수 없으면 빠짐),
+/** 미리보기 탭 우클릭·길게 누르기, 고정 패널의 상단바 ⋯. 조건부: pin-*(이미 고정됐거나 고정할 수 없으면 빠짐),
  * unpin(고정된 것만). */
-const VIEW_MENU: Blueprint<ViewMenuItemId> = ["pin-header", "pin-footer", "pin-composer", "pin-sidebar_right", "|", "unpin", "close-view"];
+const VIEW_MENU: Blueprint<ViewMenuItemId> = ["pin-header", "pin-composer", "pin-sidebar_right", "pin-footer", "|", "unpin", "close-view"];
+
+/** 앱 하단바 우클릭·길게 누르기. */
+const FOOTER_MENU: Blueprint<FooterMenuItemId> = ["usage"];
 
 /** 고정 패널의 핀 버튼: 어디에서 보일지. */
 const PIN_MENU: Blueprint<PinMenuItemId> = ["all", "workspace", "session", "|", "any-role", "one-role"];
@@ -204,6 +210,11 @@ export function buildTabMenu(ctx: TabMenuContext): ContextMenuEntry[] {
 /** 미리보기 탭과 고정 패널. */
 export function buildViewMenu(ctx: ViewMenuContext): ContextMenuEntry[] {
   return assemble(VIEW_MENU, VIEW_ITEM_SPECS, ctx);
+}
+
+/** 앱 하단바. */
+export function buildFooterMenu(ctx: FooterMenuContext): ContextMenuEntry[] {
+  return assemble(FOOTER_MENU, FOOTER_ITEM_SPECS, ctx);
 }
 
 /** 고정 패널의 핀 버튼. */

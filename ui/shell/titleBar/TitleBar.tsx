@@ -5,7 +5,7 @@ import { desktop, nativeWindowControls } from "../../services/native";
 import { currentStatus } from "../../services/host";
 import * as css from "./TitleBar.css";
 
-import logo from "../../shared/dlite-loom.png";
+import logo from "../../shared/dlite-loom-header.png";
 import Settings from "@lucide/solid/icons/settings";
 import Smartphone from "@lucide/solid/icons/smartphone";
 import Minus from "@lucide/solid/icons/minus";

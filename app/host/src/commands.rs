@@ -1186,6 +1186,16 @@ mod tests {
         let role = presets.entry("any", "roles.system_builder").unwrap().unwrap();
         let guides = ["skills.system_plugin-authoring", "skills.system_skill-authoring"];
         for guide in guides { assert!(role.contains(&format!("- `xhana read {guide}`: ")), "{role}"); }
+        // The commands it talks by are written out in it, in the shipped preset's own words.
+        let shipped = |id: &str| presets.read("new", "roles.orchestrator", "tab", &format!("commands.{id}")).unwrap();
+        for id in ["talk", "askuser", "plugin"] {
+            let told = shipped(id);
+            assert!(role.contains(&format!("#### commands.{id}\n")) && told.lines().count() > 5, "{id}: {role}");
+            for line in told.lines().filter(|line| !line.starts_with('#')) { assert!(role.contains(line), "{id}: {line}"); }
+        }
+        // The editor draws the card alone, with no word of them left on it.
+        let drawn = serde_json::to_string(&presets.system()).unwrap();
+        assert!(!drawn.contains("askuser") && !drawn.contains("inlineCommands"), "{drawn}");
         let [plugin, skill] = guides.map(read);
         for verb in loom_contract::XHANA.iter().filter(|verb| !matches!(verb.word, "read" | "receive")) {
             let line = skill.lines().find(|line| line.starts_with('|') && line.contains(&format!("`xhana {}", verb.word))).unwrap_or_else(|| panic!("{} is not told", verb.word));

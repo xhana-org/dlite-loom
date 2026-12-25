@@ -134,6 +134,8 @@ impl ServedPresets {
     pub fn new(mut files: PresetFiles, changed: impl Fn(&str, &[String]) + Send + Sync + 'static) -> Self {
         // It ships with the app, whose tests bake it.
         let joined = files.system.take_joined();
+        // Its own documents are in this language.
+        files.system.fill_commands(|| (files.decode)(default_preset("ko")).expect("default_preset"));
         let mut system = passed(&files.system).expect("extension_builder");
         // Its role's own document is what comes ahead of the first prompt.
         for (role, docs) in &mut system.reads {

@@ -1,5 +1,4 @@
 import { createGlobalVar, globalStyle, style } from "@vanilla-extract/css";
-import { tint } from "../../shared/tokens/color";
 import { responsive } from "../../shared/tokens/responsive";
 import { neutral, vars } from "../../shared/tokens/theme.css";
 
@@ -97,15 +96,6 @@ globalStyle(`${resizeHandle}::before`, {
   transition: `background ${ease}`,
 });
 globalStyle(`${resizeHandle}:is(:hover, :focus-visible, [data-resizing])::before`, { background: neutral.muted });
-
-/** Where what is being dragged would land. */
-export const landing = style({
-  position: "absolute",
-  zIndex: zIndex.drawer,
-  pointerEvents: "none",
-  border: `${stroke[2]} dashed ${color.textMuted}`,
-  background: tint(color.textMuted, 12),
-});
 
 /** Compact, on the session: placed and sized as the drawer button on the other side (MainShell drawerTrigger). */
 export const badge = style({ position: "absolute", top: space[2.5], right: space[2.5], zIndex: zIndex.above });

@@ -28,6 +28,7 @@
         if (text === undefined) window.dispatchEvent(new CustomEvent("loom:saved", { detail: { file, error: "PLUGIN_SYNTAX" } }));
         else port.postMessage({ kind: "save", file, text });
       });
+      window.addEventListener("loom:open", ({ detail }) => port.postMessage({ kind: "open", address: String(detail?.address) }));
       forwardTouches(port);
       document.write("<!doctype html>" + policy + event.data);
       document.close();
@@ -39,6 +40,8 @@
           }
         } else if (data.kind === "snapshot") {
           window.dispatchEvent(new CustomEvent("loom:data", { detail: { file: data.file, value: data.value } }));
+        } else if (data.kind === "opened") {
+          window.dispatchEvent(new CustomEvent("loom:opened", { detail: { address: data.address, error: data.error } }));
         } else if (data.kind === "saved") {
           window.dispatchEvent(new CustomEvent("loom:saved", { detail: { file: data.file, error: data.error } }));
         }

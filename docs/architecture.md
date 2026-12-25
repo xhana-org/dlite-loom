@@ -100,7 +100,7 @@
 * **통신과 지시 사항의 경계:** 통신 슬롯은 대화 상대별 항목 아래에 내 `messageLang`과 `messageFormat`(파일이면 `entry.settings.messageDirectory`, 없으면 `TEMP/xhana.dliteloom/`(macOS·Linux는 `xhana.dliteloom-<사용자>/`)의 경로 포함)을 담는다. 두 값은 노드에 하나씩이며 모든 상대에게 같다. 지시 사항은 생각 언어와 규칙만 담는다.
 * **현지화 정책:** 생성 문서는 항상 영어로 굽는다. 사용자가 쓰고 읽는 원문 `text`가 진실이고, `en`이 있으면 그 번역이 구워진다(`Words::baked` 한 곳). `en`은 선택이고, `text` 없이 `en`만 있으면 `FORMAT`. 파서·굽기·저장은 사용자 언어를 모른다: 설정 `language`는 기본 파이프라인 파일을 고를 때만 쓴다. 앱이 정하는 기본 문구는 영어 한 벌이고 Rust 소스에는 사용자 문구가 없다. 블록은 `slot`이 있으면 자동 블록(노드마다 슬롯 하나), 그 밖은 텍스트 블록이다. 자동 블록은 `slot`, 나머지 블록은 목록 안의 자리, 연결은 두 끝으로 구별해 id가 없다.
 * **플러그인(`plugins.rs`):** 프리셋은 플러그인을 모른다. 앱이 넣어 주는 `PresetFiles::placed(탭, 역할)`이 그 세션에 놓인 이름을 답하고, 굽는 사본에 그중 사용자가 확인한 것을 문서 `plugins.<이름>`으로 넣어(`fill_plugins`) 사용자 역할이 읽는다. 그래서 같은 역할도 세션마다 다를 수 있고, (키, 놓인 플러그인)마다 한 벌 굽는다. 놓인 것이 바뀌면 `rebaked`가 달라진 문서를 답해 그 좌석에 알린다. [플러그인 구조](plugin-architecture.md).
-* **익스텐션 빌더(`extension_builder.rs`, `builtin/`):** 앱에 컴파일된 역할 `roles.system_builder`(플러그인·스킬 프리셋 제작)와 그것이 읽는 문서 두 장(플러그인 빌드법, 스킬 빌드법). 문서는 `builtin/`의 Markdown을 그대로 넣고, 역할 문서가 첫 요청 맨 앞에 간다. **사용자 프리셋과 따로 굽는다**: 사용자 프리셋(가져온 것 포함)의 진입점, 규칙, 쌓기, 연결은 이 역할이 읽는 글에 닿지 않고, 이 문서들도 사용자 노드의 이름을 적지 않는다. 사용자 프리셋이 `system_` 노드를 갖거나 가리키면 `ID`·`REFERENCE`로 열리지 않는다. 사용자 역할과 이으면 둘이 대화한다. 온보딩을 위해 처음에는 `roles.orchestrator`와 이어져 있고(그 역할이 있는 프리셋만), 그 밖의 연결은 사용자가 스킬 화면에서 한다. 연결은 프리셋 파일에 쓰지 않고 옆의 `<키>.system.json`에 따로 둔다(`Preset::split`·`join`). 굽는 사본에 그 역할의 이름과 설명만 넣어(`fill_system`) 사용자 역할의 통신 목록에 실린다. `ServedPresets`는 좌석의 역할이 시스템 역할이면 여기서 읽어 주고(`read_from`), 배선에는 열 수 있는 역할로만 더한다. 화면은 기본으로 숨기고 스킬 화면 ⋯ 메뉴의 **시스템 노드 표시**(기기마다, `ui/shared/state/systemNodes.ts`)로 역할 카드 하나를 읽기 전용으로 보인다.
+* **익스텐션 빌더(`extension_builder.rs`, `builtin/`):** 앱에 컴파일된 역할 `roles.system_builder`(플러그인·스킬 프리셋 제작)와 그것이 읽는 문서 두 장(플러그인 빌드법, 스킬 빌드법). 문서는 `builtin/`의 Markdown을 그대로 넣고, 역할 문서가 첫 요청 맨 앞에 간다. 그 안에 펼쳐 쓰는 명령(`COMMANDS`: `talk`, `askuser`, `plugin`)의 문구는 앱에 든 기본 프리셋의 명령 문서를 시작할 때 가져온 것이라(`fill_commands`) 따로 적지 않고, 사용자가 고친 명령 문서는 닿지 않는다. **사용자 프리셋과 따로 굽는다**: 사용자 프리셋(가져온 것 포함)의 진입점, 규칙, 쌓기, 연결은 이 역할이 읽는 글에 닿지 않고, 이 문서들도 사용자 노드의 이름을 적지 않는다. 사용자 프리셋이 `system_` 노드를 갖거나 가리키면 `ID`·`REFERENCE`로 열리지 않는다. 사용자 역할과 이으면 둘이 대화한다. 온보딩을 위해 처음에는 `roles.orchestrator`와 이어져 있고(그 역할이 있는 프리셋만), 그 밖의 연결은 사용자가 스킬 화면에서 한다. 연결은 프리셋 파일에 쓰지 않고 옆의 `<키>.system.json`에 따로 둔다(`Preset::split`·`join`). 굽는 사본에 그 역할의 이름과 설명만 넣어(`fill_system`) 사용자 역할의 통신 목록에 실린다. `ServedPresets`는 좌석의 역할이 시스템 역할이면 여기서 읽어 주고(`read_from`), 배선에는 열 수 있는 역할로만 더한다. 화면은 기본으로 숨기고 스킬 화면 ⋯ 메뉴의 **시스템 노드 표시**(기기마다, `ui/shared/state/systemNodes.ts`)로 역할 카드 하나를 읽기 전용으로 보인다.
 * **영어 어긋남(`english.rs`):** 프리셋 파일은 `{text, en}`만 갖고, 앱은 영어마다 그것을 번역한 원문들을 따로 둔다(`Matched`). 저장할 때 기록에 없는 영어는 새 번역이라 지금 원문과 짝지어 넣고, 아무 칸에도 없는 영어는 뺀다. 기록에 있는 영어는 짝지은 원문에만 맞는다: 원문이 바뀐 칸은 몇 번을 다시 저장해도 어긋난 채로 남고, 영어를 새로 쓰거나 원문을 되돌려야 풀린다. 서빙할 때 어긋난 칸의 영어를 뗀 사본을 굽는다(`drop_moved`). 미리보기(`preview`)는 그 노드의 어긋난 칸(설명, 블록 자리)을 `Output.stale`로 함께 돌려주고, 편집기는 그 칸을 위험색 상자로만 그린다. 기록이 없는 프리셋(가져온 사본, 처음 저장)은 지금 상태를 기준으로 삼는다.
 * **관계표:** 통과본에서 `wiring.rs`가 만든다(`Wiring`). 역할이 열 수 있는 역할은 자기 자신과 통신 연결로 이어진 역할이다.
 * **참고 문서의 기록(`records.rs`):** 참고 문서 노드(`docs.<id>`)는 무엇을 어떻게 적을지만 갖고, 에이전트가 적은 것은 앱 데이터의 `docs/<id>.md`에 산다. id마다 하나라 모든 프리셋과 프로젝트가 같이 쓴다. 굽는 사본의 노드 끝에 그 파일 경로를 붙이고(`fill_records`, 미리보기도 같음), 좌석이 `xhana read`로 읽을 때 파일이 없으면 빈 파일을 만든다. 내용은 싣지 않으므로 에이전트가 파일을 직접 열어 읽고 고친다.
@@ -198,6 +198,7 @@
 | 6-6 | `app → AppData + local_files + loom_command_history::normalized` | `command_history`·`save_command_history`(둘 다 Manage). 북마크와 같은 배선: 저장 전 정규화, 리비전 불일치 시 거절, 저장 후 `command-history-changed` |
 | 6-1 | `modules/quota → QuotaSource ← app::QuotaWire(acp_runtime + agent_quota::AgentQuota)` | 계정마다 ACP `quota/status` 먼저, 안 되면 CLI 파일: Claude Code(macOS는 키체인, 그 밖이나 키체인에 없으면 계정 폴더 또는 기본 폴더의 `.credentials.json` → OAuth usage), Codex(같은 폴더의 최근 세션 로그 끝에서 역순으로 `rate_limits` 탐색, 모든 창 경과 시 `auth.json` → wham usage), Antigravity(자기 계정만, `agy -p /usage --output-format json`). 계정 폴더는 `AppData::account_home`. 토큰은 읽기 전용(미갱신) |
 | 6-6 | `app → loom_quota::Meter ← Sessions::metered` | `quota_snapshot`·`quota_refresh_all`·`xhana quota`는 `Sessions::metered`(설치됐고 켜진 에이전트의 계정들, 꺼졌어도 세션이 열려 있으면 포함)를 받아 그 계정들만, `quota_refresh {account}`와 `exhausted_until`(resume·릴레이)은 계정 키 하나를 목록과 상관없이 읽는다. 계정마다 칸 하나, 계정을 지우면 칸도 지움(`forget`). Claude·Codex는 마지막 조회 후 5분 경과 시 재조회, Antigravity는 요청 시에만 조회(호출마다 쿼터 갱신). 초기화 시각 경과 창은 0%. 계정별 5h·주간 최다 사용 창 1개씩 `summary`로 하단바 제공 |
+| 6-6 | `app → loom_quota::Meter::watch → AppData + local_files` (`app/host/src/usage.rs`) | 계정을 읽거나 지울 때, 설정이 바뀔 때 마지막 답을 `usage.json`에 비동기로 쓴다(내용이 같으면 쓰지 않음). 사용자 플러그인용이며 앱은 읽지 않는다 |
 | 6-6 | `app → AppData + local_files + loom_policy::store` | `settings`·`save_settings`(변경 키만 점 표기로 전송), `settings.json` 입출력 및 `settings-changed`(전체 View) 발행. UI는 첫 View를 받은 뒤에 메인 화면을 띄우며 기본값을 따로 두지 않는다 |
 | 6-2 | `modules → loom_policy::store()` | 모듈이 설정 직접 구독: `store().current()` 또는 `store().subscribe(...)`(등록 시 1회 + 변경 시). `plugins`는 검토 요청을 만들 때마다 `language`를 읽어 마지막 줄에 싣는다. 채팅 보관소는 캡처마다 `chat.historyLines` 참조. `agent_session`은 세션이 열릴 때마다 `store().permission_mode(agent)`를 물어 세션의 `mode` 종류 옵션에 적용(세션 설정이 mode를 지정하면 그쪽 우선, meta에 저장하지 않음) |
 | 6-1 | `modules/git → Repository ← git_cli::GitCli` | 설치된 `git` 기계 출력 파싱: `status --porcelain=v2 --branch -z`, `diff`/`diff-tree --raw --numstat -z`(충돌 경로 1개로 병합), NUL 구분 `log`·`for-each-ref`, 통합 diff(hunk 범위 기반 읽기, 파일당 4000줄·8 MiB). 미추적 파일은 `ls-files --others --exclude-standard` + `diff --no-index /dev/null`. 쓰기는 `add -A --`·`reset -q --`(첫 커밋 전 저장소 포함)·`commit -q -m`. worktree는 `worktree list --porcelain -z`·`worktree add -q [-b 브랜치] -- 폴더 [브랜치]`(브랜치는 `check-ref-format --branch` 먼저)·`worktree remove --`. `GIT_OPTIONAL_LOCKS=0`, `--literal-pathspecs`, 사용자 입력 `-` 시작 금지 및 `--end-of-options`, Windows 콘솔 창 숨김 |
@@ -272,7 +273,7 @@
 | `shell/MainShell.tsx` | 로그인 후 앱 프레임 조립(사이드바 배치 관리·닫힌 탭 셸 종료, 탭별 터미널 마운트, 화면 전환, 문서 드롭 가져오기, 전역 오버레이 배치) |
 | `shell/titleBar/TitleBar.tsx` | 상단 타이틀바 섹션(세션·스킬 베이크·Git 전환, 원격 접근, 설정, 네이티브 창 조작) |
 | `shell/sidebar/Sidebar.tsx` · `workspaces.ts` | 좌측 워크스페이스·탭 사이드바 섹션(접기/펼치기, 추가/닫기, 메뉴, 스와이프 삭제, 활동 점, 끌어 옮기기: 워크스페이스 목록 > 탭 목록(워커를 단 채) > 같은 부모의 워커) 및 배치 편집 순수 함수 |
-| `shell/footer/StatusBar.tsx` · `format.ts` | 하단 메인 푸터 섹션(에이전트별 5h·주간 사용량 요약 및 상세 다이얼로그) |
+| `shell/footer/StatusBar.tsx` · `shared/state/usage.ts` | 하단바: 사용량 요약과 고정한 플러그인, 우클릭 메뉴(사용량 숨기기·표시). 사용량의 주기 조회와 상세 다이얼로그는 `usage.ts`가 맡고, 숨겨도 계속한다 |
 | `services/workspaces.ts` | 배치 읽기·저장(호스트), 작업 폴더 선택(IPC) |
 | `shared/components/Firewall.tsx` | 영역별 오류 격리 및 재시도 |
 | `shared/components/Sheet.tsx` · `WheelPicker.tsx` | 하단 유리 시트(아이콘·제목·보조 글·확인 체크 헤더, Esc·바깥 클릭 닫기, 선택 행 스타일), 그 위의 휠 선택기 |
@@ -291,10 +292,10 @@
 | 파일 | 역할 |
 | --- | --- |
 | `state/previewAddress.ts` · `preview/PluginView.tsx` · `preview/plugin-frame.html` | 주소창·북마크의 예약 주소 해석, 설치 목록 및 격리된 HTML 프레임. MessageChannel로 현재 뷰의 데이터만 전달하고, 화면의 저장 요청을 받는다. `state/jsonc.ts`가 주석과 끝 쉼표를 걷어 읽는다 |
-| `SessionStage.tsx` | 채팅과 그 둘레의 배치: 세션마다 대화와 미리보기, 앱 전체에 하나인 고정 패널(대화 위·아래와 입력창 위에 하나씩, 오른쪽 열에 여럿). 넓은 화면에서 미리보기는 오른쪽 열을 덮는 층이고 경계선 하나를 함께 쓴다. 좁은 화면에서는 대화·오른쪽 열·미리보기가 페이지다: 대화에서 왼쪽으로 밀면 오른쪽 열(비었으면 미리보기), 미리보기는 탭 수 버튼으로도 연다. 상자는 좌표로만 옮기고 DOM에서 자리를 바꾸지 않아 프레임이 다시 열리지 않는다 |
+| `SessionStage.tsx` | 채팅과 그 둘레의 배치: 세션마다 대화와 미리보기, 앱 전체에 하나인 고정 패널(대화 위와 입력창 위에 하나씩, 오른쪽 열에 여럿). 넓은 화면에서 미리보기는 오른쪽 열을 덮는 층이고 경계선 하나를 함께 쓴다. 좁은 화면에서는 대화·오른쪽 열·미리보기가 페이지다: 대화에서 왼쪽으로 밀면 오른쪽 열(비었으면 미리보기), 미리보기는 탭 수 버튼으로도 연다. 상자는 좌표로만 옮기고 DOM에서 자리를 바꾸지 않아 프레임이 다시 열리지 않는다 |
 | `state/views.ts` · `viewList.ts` · `previewView.ts` | 열린 뷰 전부의 목록 하나(세션 탭과 고정 패널)와 이동 규칙(순수 함수). 네이티브 웹뷰와 플러그인 화면의 수명은 이 목록에서 나온다. 고정 패널은 보일 범위(모든 화면·워크스페이스·세션)를 갖고, 하나만 들어가는 자리에서는 범위가 가장 좁은 것이 보인다. 가려진 것은 남아 다른 화면에서 보인다. 없어진 워크스페이스와 세션의 것은 함께 닫힌다. 기기에 저장된다(`loom.pins`) |
 | `state/composerSlot.ts` · `chat/ComposerSlot.tsx` | 입력창 위 상태 표시 왼쪽의 빈자리. 화면의 대화가 좌표를 알리고 배치가 고정 패널을 그 위에 놓는다. 대화 DOM에는 들어가지 않는다 |
-| `state/dockSizes.ts` · `stageInsets.ts` · `pinFocus.ts` | 패널 크기(기기별 `loom.dockSizes`), 대화 위·아래가 차지하는 높이, 사용자가 들어가 있는 고정 패널과 상단바 |
+| `state/dockSizes.ts` · `stageInsets.ts` · `pinFocus.ts` | 패널 크기(기기별 `loom.dockSizes`), 대화 위가 차지하는 높이, 사용자가 들어가 있는 고정 패널과 상단바 |
 | `preview/PreviewPane.tsx` · `PinPane.tsx` · `PinHandle.tsx` · `ViewBody.tsx` | 주소창과 탭을 단 세션 미리보기, 제목 없는 고정 패널, 포커스된 패널 왼쪽 가장자리 가운데에 붙는 손잡이 하나(끌면 옮기고 누르면 상단바), 둘이 함께 쓰는 뷰 본문 |
 | `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기) |
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기, 오류 문구 |
@@ -347,7 +348,7 @@
 | **Android Chrome** | 1차 | `beforeinstallprompt` 버튼 (`platform/beforeInstallPrompt.ts`) |
 | Firefox·기타 | 웹 표준 범위 | 브라우저 메뉴 안내(공통) |
 
-* **웹 자산 & 캐시:** `ui/shell/manifest.json` → `dist/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·오프라인 시 마지막 셸, 해시 번들은 캐시 우선, `/api`·`/ws` 비캐시), `public/icons/`. `pnpm icons`로 `app/icons/logo.png`에서 데스크톱·PWA 아이콘을 일괄 생성한다. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.
+* **웹 자산 & 캐시:** `ui/shell/manifest.json` → `dist/manifest.webmanifest`, `public/sw.js`(화면은 네트워크 우선·오프라인 시 마지막 셸, 해시 번들은 캐시 우선, `/api`·`/ws` 비캐시), `public/icons/`. 아이콘 원본은 `app/icons/logo-source/`의 `logo-background.png`(배경 있음)·`logo-transparent.png`(투명)·`logo-header.png`(창 헤더) 셋뿐이며, `pnpm icons`가 데스크톱·PWA·앱 내부 로고를 모두 생성한다. 서비스 워커는 데스크톱 창이 아닐 때만 등록한다.
 * **내장 서빙:** 빌드된 `dist/`는 `app/host`에 `rust-embed`로 내장해 직접 서빙한다(`assets/`는 1년 `immutable`, 나머지는 `no-cache`).
 
 ### 빌드 기준 및 이식성 규칙

@@ -21,7 +21,7 @@
 | 항목 | 확인할 것 |
 |---|---|
 | 구성 요소 | 화면(`index.html`), 데이터 파일, 스크립트·`xhana`, `.env` 중 무엇이 필요한지 |
-| 배치 위치 | 화면 자리(`header`, `footer`, `composer`, `sidebar_right`) 또는 `background`(화면 없음) |
+| 배치 위치 | `place-plugin`의 자리 표에서 선택. 화면이 없으면 `background` |
 | 표시 범위 | `workspace`, `all`, `session` 중 선택 |
 | 대상 역할 | 에이전트가 읽거나 쓰는 플러그인만 지정 (`roles.<id>` 또는 `all`) |
 
@@ -35,28 +35,3 @@
 
 ### 3. 플러그인 보안 검토 요청 시
 직접 검토하지 않는다. 플러그인 창에서 **검토하기** 버튼을 눌러 전용 보안 검토 에이전트로 진행하라고 안내한다.
-
----
-
-## 사용 명령
-
-### 에이전트 대화
-다른 에이전트로부터 작업을 받았을 때 사용한다.
-
-- **응답:** `xhana respond <address> [--file <파일>]... [message | -]`
-  - `<address>`는 메시지 헤더의 `Reply to` 값을 그대로 사용한다. 내용이 3줄을 넘으면 파일로 보낸다.
-- **질문:** `xhana request <address> [--wait <초>] [--file <파일>]... [message | -]`
-  - 작업 중 요청자에게 추가 확인이 필요할 때 사용한다. 전송 후 턴을 종료하면 응답이 새 메시지로 도착한다. 같은 턴에서 답을 받아 이어 가려면 `--wait`를 쓴다.
-
-### 플러그인 배치
-- **배치:** `xhana place-plugin <plugin> <place> [--scope <scope>] [--role <role>]`
-  - 플러그인을 배치하고, 해당 세션 에이전트가 `xhana read plugins.<plugin>`으로 사용법을 읽을 수 있게 연결한다.
-  - `<place>`: `header` / `footer` / `composer`(각 1개), `sidebar_right`(세로 스택, 여러 개 가능), `background`(화면 없이 세션·역할에만 연결, 여러 개 가능)
-  - `--scope`: `workspace`(기본) / `all` / `session`
-  - `--role`: `roles.<id>` / `all` (`session` 범위에서는 생략, 에이전트용 사용법이 있는 플러그인은 필수)
-  - 이미 배치된 플러그인은 위치·옵션이 갱신된다(생략한 옵션 유지). 넓은 범위로 배치하면 하위 개별 배치는 초기화되며, 이후 좁은 범위로 다시 배치하면 예외로 적용된다.
-  - 스크립트가 먼저 말을 거는 플러그인은 `--scope session`으로 놓은 세션이 그 말을 받는다. 마지막에 놓은 세션 하나다.
-  - 예: `xhana place-plugin <플러그인> composer --role roles.<id>`
-- **해제:** `xhana unplace-plugin <plugin> [--scope <scope>] [--role <role>]`
-  - 배치를 해제하고 에이전트 문서 목록에서도 제거한다(이전 위치 기억). `--scope`·`--role` 생략 시 전체 범위에서 해제.
-- **규칙:** 자리·범위·역할 중 미확정 항목은 먼저 묻는다. 기존 플러그인의 이동·해제는 사용자가 요청했을 때만 실행한다. 출력에 `Next:`가 있으면 그대로 전달한다.

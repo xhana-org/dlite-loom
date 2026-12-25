@@ -10,6 +10,7 @@ import { fileSession, startFileSession } from "../screens/skillBake/state/fileSe
 import { work as w } from "../screens/skillBake/state/workspaceStore";
 import { AgentSession } from "../screens/session/AgentSession";
 import { Session } from "../screens/session/Session";
+import { PinHandle } from "../screens/session/preview/PinHandle";
 import { SessionStage } from "../screens/session/SessionStage";
 import { headerInset } from "../screens/session/state/stageInsets";
 import { importDocuments, watchDropZone } from "../services/external";
@@ -19,6 +20,8 @@ import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs, pruneReloadDrafts } from "../shared/state/agentTabs";
 import { presetOf, setShownWorkspace, startPresets } from "../shared/state/presets";
 import { followPins } from "../shared/state/pins";
+import { followUsage, openUsage } from "../shared/state/usage";
+import { setAppWindows } from "../shared/state/appWindows";
 import { sendPrompt, startAgent } from "../services/agents";
 import { loadLayout, saveLayout, type Layout } from "../services/workspaces";
 import { ContextMenu } from "../shared/components/ContextMenu";
@@ -68,6 +71,7 @@ export function MainShell(props: { splash: JSX.Element }) {
   const presetOfTab = (tab: string) => { const l = layout(); return presetOf(l ? tabs.ownerOf(l, tab)?.id : undefined); };
   startPresets();
   followPins();
+  followUsage();
   const agents = createAgentTabs(presetOfTab, (tab, now) => {
     report(tab, now.waiting ? "choice" : now.busy ? "busy" : null);
     noteAnswered(tab, now.answered_ms);
@@ -75,6 +79,15 @@ export function MainShell(props: { splash: JSX.Element }) {
   const drawer = createSidebarDrawer(mobile);
   const { dismiss } = drawer;
   let sessionBack: (() => boolean) | undefined;
+  // What a plugin opens by name; the names are told in the plugin guide.
+  setAppWindows({
+    session: () => { setScreen(() => "session"); },
+    git: () => { setScreen(() => "git"); },
+    skills: () => { setScreen(() => "bake"); },
+    usage: openUsage,
+    settings: openSettings,
+    remote: () => { if (currentStatus().principal.kind === "local") openRemote(); },
+  });
 
   onSettled(() => {
     if (!installed() || !matchMedia(responsive.touch).matches) return;
@@ -452,7 +465,8 @@ export function MainShell(props: { splash: JSX.Element }) {
         </Show>
       </div>
     </div>
-    <Firewall label="사용량"><StatusBar /></Firewall>
+    <Firewall label="하단바"><StatusBar /></Firewall>
+    <PinHandle />
     <NoticeSlot slot="global" />
     <Firewall label="다이얼로그"><Dialog /></Firewall>
     <Show when={currentStatus().principal.kind === "local"}>
