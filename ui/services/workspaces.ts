@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { call } from "./host";
+import { activeHost, call } from "./host";
 
 /** What a tab runs: an agent session (the default, also when absent) or a plain terminal. */
 export type TabKind = "agent"|"terminal";
@@ -12,7 +12,7 @@ export type WorkspaceEntry = { id:string; name:string; folder:string|null; colla
 export type Layout = { workspaces:WorkspaceEntry[]; active:string|null; preset?:string };
 
 /** The saved sidebar (the starter layout on first run). */
-export const loadLayout = () => call<[number,Layout]>("workspace_layout");
+export const loadLayout = (host = activeHost) => host.call<[number,Layout]>("workspace_layout");
 /** The host confirms the removed tabs and returns the committed revision. */
 export const saveLayout = (layout:Layout, revision:number, removed:string[], deleteSessions:boolean) =>
   call<number>("save_workspace_layout",{layout,revision,removed,delete:deleteSessions});

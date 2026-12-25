@@ -27,7 +27,7 @@ pub use ask::{AskModel, AskQuestion, AskStep, Questionnaire, Step};
 pub use entry::{AgentEntry, Origin, Source, Turn};
 pub use talk::{ChatRole, OpenSeat, Party, Peer, Refusal, Roster, Said};
 pub use store::{
-    Activity, ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, SeatAsks,
+    Activity, ChatReaders, ChatView, ChoiceInfo, Reading, CommandInfo, Metrics, OptionInfo, OptionValue, PermissionAsk, PermissionChoiceInfo, SeatAsks,
     State, Status, Unsent, Waiting,
 };
 
@@ -455,7 +455,8 @@ impl Cache {
 pub struct Change {
     /// Its agent, title or seat changed.
     pub identity: bool,
-    pub activity: Activity,
+    /// Present on first publication and on transitions only.
+    pub activity: Option<Activity>,
 }
 
 type Wake = Arc<dyn Fn(&str, Change) + Send + Sync>;
@@ -1236,7 +1237,7 @@ where
             lock(&self.tabs).remove(tab);
             shared.tell_root();
         }
-        (self.wake)(tab, Change { identity: true, activity: Activity::default() });
+        (self.wake)(tab, Change { identity: true, activity: Some(Activity::default()) });
         Ok(())
     }
 
@@ -1334,6 +1335,7 @@ struct Inner<H> {
     resumed: Option<bool>,
     identity_changed: bool,
     /// The permission requests and questionnaires the last publish showed, by id.
+    published_activity: Option<Activity>,
     published_asks: (Vec<u64>, Vec<String>),
     options: Vec<OptionInfo>,
     commands: Vec<CommandInfo>,
@@ -1373,6 +1375,7 @@ impl<H> Inner<H> {
             capabilities: None,
             resumed: None,
             identity_changed: true,
+            published_activity: None,
             published_asks: Default::default(),
             options: Vec::new(),
             commands: Vec::new(),
@@ -1805,7 +1808,8 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
         let mut status = inner.status();
         status.options = self.ties.cache.known(&status.agent, &status.options);
         status.workers = workers;
-        let activity = Activity::of(&status);
+        let now = Activity::of(&status);
+        let activity = (inner.published_activity.replace(now) != Some(now)).then_some(now);
         let asks = (status.permissions.iter().map(|p| p.request).collect(), status.questions.iter().map(|q| q.id.clone()).collect());
         let asks_changed = inner.published_asks != asks;
         inner.published_asks = asks;
@@ -1816,9 +1820,9 @@ impl<H: AgentHandle<Text = String, Directory = Path>> Shared<H> {
             turns: inner.history.turns.clone(),
             next_id: inner.history.next_id,
             seq: inner.seq,
-            live: inner.history.live.clone().map(Arc::new),
+            live: None,
             status: Arc::new(status),
-        });
+        }, inner.history.live.as_ref());
         (Change { identity: std::mem::take(&mut inner.identity_changed), activity }, asks_changed)
     }
 

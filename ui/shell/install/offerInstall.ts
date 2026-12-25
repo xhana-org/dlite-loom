@@ -1,5 +1,5 @@
 import { currentStatus } from "../../services/host";
-import { native } from "../../services/native";
+import { desktop } from "../../services/native";
 import { installed, installWay, watchInstall } from "../../shared/platform/install";
 import { apple } from "../../shared/platform/iosShareSheet";
 import { createSignal } from "solid-js";
@@ -58,7 +58,7 @@ function tryOffer() {
 
 /** Starts watching; returns the stop. Does nothing on the desktop or inside the installed app. */
 export function offerInstall(): () => void {
-  if (native || installed() || currentStatus().principal.kind !== "device") return () => {};
+  if (desktop || installed() || currentStatus().principal.kind !== "device") return () => {};
   tryOffer();
   return watchInstall((way) => {
     // Installed while the offer is up (from the browser's own menu): it is no longer needed.

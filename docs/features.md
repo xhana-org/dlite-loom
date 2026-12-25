@@ -46,7 +46,8 @@
 | `agent_permission` | Manage | `{tab, request, choice}` → — | 권한 요청에 선택지 id로 응답, `null`은 거절 |
 | `agent_answer` | Manage | `{tab, question, answers}` → `{sent}` | 좌석이 `xhana askuser`로 남긴 질문지에 단계마다 답 하나씩(`null`은 답하지 않기). 답은 그 좌석에 편지로 간다(§7). 없는 질문 `NO_QUESTION`, 단계 수와 다르거나 빈 답 `ARGS`, 되살릴 수 없으면 `ENDED`. 보내지 못하면 질문지는 제자리에 남는다 |
 | `agent_set_config` | Manage | `{tab, id, value}` → — | 실행 중 세션 옵션 변경(`id`는 옵션 id 또는 종류). 거절 시 `{"refused": 에이전트 메시지}` |
-| `agent_chat` | View | `{tab, cursor}` → `{history, seq, tail, status}` \| null | 커서 이후 확정 턴, 바뀐 경우 진행 중 턴·세션 상태. `null`은 세션 없음 |
+| `agent_follow` · `agent_unfollow` | View | `{tab}` → null | 이 연결에서 탭의 상세 변경 알림 등록·해제. 최대 32개, 초과 시 `SIZE`. 세션을 실행하지 않음 |
+| `agent_chat` | View | `{tab, cursor, window?}` → `{history, seq, tail, patch?, status}` \| null | 커서 이후 확정 턴, 바뀐 경우 진행 중 턴·세션 상태. `null`은 세션 없음 |
 | `agent_attach` | Manage | `{directory, name, data(base64)}` → path | 첨부를 프로젝트 `.dliteloom/attachments`에 저장 |
 | `agent_link` | Manage | `{tab, target}` → 미리보기 \| null | 그 세션 대화에 나온 링크·경로만: 웹은 브라우저, 파일은 소스 미리보기(최대 2 MiB) |
 | `agent_refresh_options` | Manage | `{agent?, directory?}` → registry | 세션을 열지 않고 에이전트 옵션(모델 등)을 다시 읽는다. `agent`가 없으면 설치돼 있고 모델 선택창에 보이는 모든 에이전트. `directory`가 없거나 잘못되면 홈. 끝나면 `agent-registry-changed` |
@@ -141,7 +142,8 @@
 
 | 이벤트 | data | 권한 | 의미 |
 | --- | --- | --- | --- |
-| `agent-changed` | `{tab, activity}` | View | 에이전트 세션 스냅샷 게시(최대 33 ms에 1회). 리더는 `agent_chat`으로 읽음. `activity` `{busy, waiting, answered_ms}`는 사이드바 점·응답 시각용으로, 열지 않은 탭도 받는다(`waiting`은 그룹 워커의 대기 포함). 처음 보는 탭은 `agent_activities`로 읽음 |
+| `agent-chat-changed` | 탭 id | View | 구독한 탭의 상세 스냅샷 게시. 리더는 `agent_chat`으로 읽음 |
+| `agent-activity-changed` | `{tab, activity}` | View | 첫 발행·활동 변경·세션 해제 시 전달. `activity` `{busy, waiting, answered_ms}`는 사이드바 점·응답 시각용으로, 열지 않은 탭도 받는다(`waiting`은 그룹 워커의 대기 포함). 처음 보는 탭은 `agent_activities`로 읽음 |
 | `terminal-wake` | 탭 | View | 휴면 중인 터미널 탭에 새 출력 |
 | `command-history-changed` | 리비전 | View | 명령어 히스토리가 바뀜 |
 | `workspaces-changed` · `layouts-changed` · `presets-changed` | 리비전 | View | 저장된 배치·레이아웃·프리셋 변경 |

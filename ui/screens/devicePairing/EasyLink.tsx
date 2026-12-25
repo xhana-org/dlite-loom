@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { openEasyLink } from "../../services/host";
+import { openEasyLink } from "../../shared/state/hostNavigation";
 import * as css from "./EasyLink.css";
 
 // Taking an Easy Connect link by hand: the home-screen app on iOS does not share the browser's
@@ -8,9 +8,10 @@ import * as css from "./EasyLink.css";
 export function LinkPaste() {
   const [text, setText] = createSignal("");
   const [wrong, setWrong] = createSignal(false);
-  function submit(event: SubmitEvent) {
+  async function submit(event: SubmitEvent) {
     event.preventDefault();
-    setWrong(() => !openEasyLink(text()));
+    const valid = await openEasyLink(text());
+    setWrong(() => !valid);
   }
   return (
     <form class={css.form} onSubmit={submit}>

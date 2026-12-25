@@ -82,8 +82,36 @@ pub struct Asset {
     pub sandboxed_frame: bool,
 }
 
+/// Encode the typed result once, directly into the frame. The transport appends the
+/// correlation id, so command handlers never need to know it.
+pub struct Success(Vec<u8>);
+pub type Answer = Result<Success, Value>;
+
+pub fn ok<T: Serialize>(value: T) -> Answer {
+    let mut frame = br#"{"t":"reply","ok":"#.to_vec();
+    serde_json::to_writer(&mut frame, &value).map_err(|_| json!("FORMAT"))?;
+    Ok(Success(frame))
+}
+
+fn reply_frame(id: Value, result: Answer) -> Arc<String> {
+    let mut frame = match result {
+        Ok(Success(bytes)) => bytes,
+        Err(error) => {
+            let mut bytes = br#"{"t":"reply","err":"#.to_vec();
+            serde_json::to_writer(&mut bytes, &error).expect("JSON error");
+            bytes
+        }
+    };
+    frame.extend_from_slice(br#","id":"#);
+    serde_json::to_writer(&mut frame, &id).expect("JSON id");
+    frame.push(b'}');
+    Arc::new(String::from_utf8(frame).expect("serde_json emits UTF-8"))
+}
+
 /// What the host serves; implemented by the composition root.
 pub trait Service: Send + Sync + 'static {
+    /// Static signaling origins allowed by the shell's connection policy.
+    fn signaling_origins(&self) -> &'static [&'static str] { &[] }
     /// State owned by one authenticated connection, released on disconnect.
     type Session: Default + Send + Sync + 'static;
     type Id: Clone + PartialEq + Serialize + Send + Sync + 'static;
@@ -93,7 +121,7 @@ pub trait Service: Send + Sync + 'static {
     /// What command `name` needs; `None` for a command the host does not serve.
     fn access(&self, name: &str) -> Option<Access>;
     /// Runs a command whose access was already checked. Errors are data the client shows.
-    fn call(&self, session: Arc<Self::Session>, caller: &Principal<Self::Id>, name: &str, args: Value) -> impl Future<Output = Result<Value, Value>> + Send;
+    fn call(&self, session: Arc<Self::Session>, caller: &Principal<Self::Id>, name: &str, args: Value) -> impl Future<Output = Answer> + Send;
     /// The remote host name while remote access is on, lowercase as `Host` headers are compared.
     fn remote_host(&self) -> Option<String>;
     fn asset(&self, path: &str) -> Option<Asset>;
@@ -112,7 +140,7 @@ struct Conn<Id, Session> {
     id: u64,
     reach: Reach<String>,
     principal: Principal<Id>,
-    tx: mpsc::Sender<String>,
+    tx: mpsc::Sender<Arc<String>>,
     kill: Arc<Kill>,
 }
 
@@ -206,10 +234,17 @@ impl<S: Service> Host<S> {
     }
 
     pub fn publish_where(&self, event: Event, subscribed: impl Fn(&S::Session) -> bool) {
-        let text = json!({"t":"event","name":event.name,"data":event.data}).to_string();
+        #[derive(Serialize)]
+        struct Notification<'a> { t: &'static str, name: &'static str, data: &'a Value }
+
+        let mut text = None;
         let conns = lock(&self.inner.conns);
         for conn in conns.iter().filter(|c| c.principal.allows(event.access) && subscribed(&c.session)) {
-            send(conn, text.clone());
+            let frame = text.get_or_insert_with(|| {
+                let notification = Notification { t: "event", name: event.name, data: &event.data };
+                Arc::new(serde_json::to_string(&notification).expect("JSON event"))
+            });
+            send(conn, Arc::clone(frame));
         }
     }
 
@@ -246,7 +281,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// A full queue means the client is too slow: drop it so it reconnects and reads afresh.
-fn send<Id, Session>(conn: &Conn<Id, Session>, text: String) {
+fn send<Id, Session>(conn: &Conn<Id, Session>, text: Arc<String>) {
     if conn.tx.try_send(text).is_err() {
         conn.kill.fire(CLOSE_SLOW);
     }
@@ -292,11 +327,16 @@ fn refuse() -> Response {
 
 /// `ipc:` and `http://ipc.localhost` are the desktop window's own IPC address (the first on macOS
 /// and Linux, the second on Windows); what it may call there is still its capability's to say.
-fn secure(mut response: Response, host: &str) -> Response {
+fn secure(response: Response, host: &str) -> Response {
+    secure_with_relays(response, host, &[])
+}
+
+fn secure_with_relays(mut response: Response, host: &str, origins: &[&str]) -> Response {
+    let relays = origins.join(" ");
     let headers = response.headers_mut();
     let csp = format!(
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
-         font-src 'self' data:; connect-src 'self' ws://{host} wss://{host} ipc: http://ipc.localhost; worker-src 'self'; manifest-src 'self'; \
+         font-src 'self' data:; connect-src 'self' ws://{host} wss://{host} {relays} ipc: http://ipc.localhost; worker-src 'self'; manifest-src 'self'; \
          object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     );
     if let Ok(value) = HeaderValue::from_str(&csp) {
@@ -341,7 +381,7 @@ async fn static_file<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: He
         ));
         return frame;
     }
-    secure(response, &host)
+    secure_with_relays(response, &host, inner.service.signaling_origins())
 }
 
 async fn socket<S: Service>(State(inner): State<Arc<Inner<S>>>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
@@ -425,7 +465,7 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
         return;
     }
 
-    let (tx, mut rx) = mpsc::channel::<String>(SEND_QUEUE);
+    let (tx, mut rx) = mpsc::channel::<Arc<String>>(SEND_QUEUE);
     let kill = Arc::new(Kill::default());
     let id = inner.next.fetch_add(1, Ordering::Relaxed);
     let session = Arc::new(S::Session::default());
@@ -457,17 +497,14 @@ async fn connection<S: Service, L: Link>(inner: Arc<Inner<S>>, mut link: L, reac
 }
 
 fn handle<S: Service>(inner: &Arc<Inner<S>>, conn: Conn<S::Id, S::Session>, text: &str, in_flight: &Arc<tokio::sync::Semaphore>) {
-    let Ok(message) = serde_json::from_str::<Value>(text) else { return };
+    let Ok(Value::Object(mut message)) = serde_json::from_str::<Value>(text) else { return };
     if message.get("t").and_then(Value::as_str) != Some("call") {
         return;
     }
-    let id = message.get("id").cloned().unwrap_or(Value::Null);
-    let name = message.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
-    let args = message.get("args").cloned().unwrap_or_else(|| json!({}));
-    let reply = move |result: Result<Value, Value>| match result {
-        Ok(ok) => json!({"t":"reply","id":id,"ok":ok}).to_string(),
-        Err(err) => json!({"t":"reply","id":id,"err":err}).to_string(),
-    };
+    let id = message.remove("id").unwrap_or(Value::Null);
+    let Some(Value::String(name)) = message.remove("name") else { return };
+    let args = message.remove("args").unwrap_or_else(|| json!({}));
+    let reply = move |result| reply_frame(id, result);
     let Some(access) = inner.service.access(&name) else { return send(&conn, reply(Err(json!("UNKNOWN")))) };
     if !conn.principal.allows(access) {
         return send(&conn, reply(Err(json!("DENIED"))));

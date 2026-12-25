@@ -1,3 +1,4 @@
+import { beforePageExit } from "../shared/state/pageExit";
 import { createEffect, createMemo, createSignal, lazy, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Git } from "../screens/git/Git";
@@ -12,7 +13,7 @@ import { Session } from "../screens/session/Session";
 import { SessionStage } from "../screens/session/SessionStage";
 import { headerInset } from "../screens/session/state/stageInsets";
 import { importDocuments, watchDropZone } from "../services/external";
-import { can, currentStatus, watchRecord } from "../services/host";
+import { activeHost, can, currentStatus, watchRecord } from "../services/host";
 import { nativeWindowControls, watchQuit } from "../services/native";
 import { subscribe } from "../services/window";
 import { AgentTabs, createAgentTabs, pruneReloadDrafts } from "../shared/state/agentTabs";
@@ -168,9 +169,12 @@ export function MainShell(props: { splash: JSX.Element }) {
       const [next, data] = await loadLayout();
       if (disposed || writing || (revision !== undefined && next <= revision)) return;
       if (!committed) pruneReloadDrafts(data.workspaces.flatMap(w => w.tabs.map(t => t.id)));
+      const key = "loom.open." + activeHost.id;
+      const requested = !committed && sessionStorage.getItem(key);
+      if (requested) sessionStorage.removeItem(key);
       committed = data;
       revision = next;
-      show(data, latest ? tabs.removedTabs(latest, data) : []);
+      show(requested ? tabs.selectTab(data, requested) : data, latest ? tabs.removedTabs(latest, data) : []);
     } catch (error) {
       reportFailure(error);
       if (!latest) show(PREVIEW_LAYOUT, []);
@@ -184,8 +188,18 @@ export function MainShell(props: { splash: JSX.Element }) {
   type Edit = (layout: Layout) => Layout;
   const closing = new Map<string, ReturnType<typeof tabs.planClose>>();
 
-  async function flush() {
-    if (writing) return;
+  let pendingWrite: Promise<boolean> = Promise.resolve(true);
+  function flush() {
+    if (!writing) pendingWrite = saveChanges();
+    return pendingWrite;
+  }
+
+  onSettled(() => beforePageExit(async () => {
+    if (writing && !await pendingWrite) throw "WORKSPACE_SAVE";
+  }));
+
+  async function saveChanges() {
+    let failed = false;
     writing = true;
     try {
       while (latest && revision !== undefined && !disposed) {
@@ -200,12 +214,12 @@ export function MainShell(props: { splash: JSX.Element }) {
           revision = await saveLayout(next, revision, close?.ids ?? [], close?.deleteSessions ?? false);
         } catch (error) {
           invalid = true;
-          if (close) continue;
+          if (close) { failed = true; continue; }
           closing.clear();
           dirty = false;
           if (committed) show(committed, tabs.removedTabs(latest, committed));
           reportFailure(error);
-          break;
+          return false;
         }
         committed = next;
         if (close) {
@@ -213,6 +227,7 @@ export function MainShell(props: { splash: JSX.Element }) {
           show(current, tabs.removedTabs(latest, current));
         }
       }
+      return !failed;
     } finally {
       writing = false;
       if (invalid) { invalid = false; void refresh(); }

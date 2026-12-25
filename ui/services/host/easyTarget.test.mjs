@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { adoptLink, dropTicket, selectTarget, selectedTarget, targets } from "./easyTarget.ts";
+
+function storage() {
+  const data = new Map();
+  return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v) };
+}
+
+test("host selection, credentials and one-time tickets are independent", () => {
+  globalThis.location = { hash: "" };
+  globalThis.localStorage = storage();
+  globalThis.sessionStorage = storage();
+  const a = "a".repeat(64), b = "b".repeat(64);
+  const link = (host, ticket) => "#h=" + host + "&t=" + ticket + "&r=wss://relay.example";
+  assert.equal(selectedTarget(true), null);
+  assert.ok(adoptLink(link(a, "aa")));
+  const first = selectedTarget(true);
+  assert.ok(adoptLink(link(b, "bb")));
+  const second = selectedTarget(true);
+  assert.notEqual(first.secret, second.secret);
+  assert.ok(adoptLink(link(a, "cc")));
+  dropTicket(first);
+  assert.equal(selectedTarget(true).ticket, "cc");
+  assert.equal(selectedTarget(true).secret, first.secret);
+  dropTicket(second);
+  selectTarget(b, "t1");
+  assert.equal(selectedTarget(false).ticket, null);
+  assert.equal(selectedTarget(false).host, b);
+  assert.equal(targets().length, 2);
+  assert.equal(adoptLink("#h=" + "c".repeat(64)), false);
+  assert.equal(selectedTarget(true).host, b);
+  selectTarget("origin");
+  assert.equal(selectedTarget(true), null);
+  assert.equal(selectedTarget(false), null);
+});

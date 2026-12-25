@@ -1,3 +1,4 @@
+import { localDesktop } from "./host";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { subscribe } from "./window";
@@ -16,6 +17,7 @@ export type DropZone = {
  * Points are converted from physical pixels to CSS pixels for `document.elementFromPoint`.
  */
 export function watchDropZone(zone: DropZone, failed: () => void) {
+  if (!localDesktop) return;
   const css = (p: Point): Point => ({ x: p.x / window.devicePixelRatio, y: p.y / window.devicePixelRatio });
   return subscribe(() => getCurrentWebview().onDragDropEvent(({ payload }) => {
     if (payload.type === "leave") zone.leave();
@@ -26,5 +28,3 @@ export function watchDropZone(zone: DropZone, failed: () => void) {
 
 /** Markdown/YAML among dropped paths, read for import (at most 32 files, 2 MiB). */
 export const importDocuments = (paths: string[]) => invoke<[string, string][]>("import_documents", { paths });
-
-export { native } from "./native";

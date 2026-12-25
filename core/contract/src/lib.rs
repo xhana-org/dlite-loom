@@ -105,7 +105,7 @@ pub struct Wiring<Peers, Roles, Models, Seats, Folder> {
 
 /// The version of the host's message protocol (owner: `web_host`): a client on another one is
 /// told to reload, or, for `xhana`, that it is out of date.
-pub const HOST_PROTOCOL: u32 = 3;
+pub const HOST_PROTOCOL: u32 = 4;
 
 /// The words at the head of what the host sends a seated agent. Owner: `agent_session`. The
 /// brief itself is [`BRIEF`].

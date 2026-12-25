@@ -7,7 +7,8 @@ import X from "@lucide/solid/icons/x";
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { switchAccount, type ConfigOption } from "../../../services/agents";
 import { reloadDraftKey } from "../../../shared/state/agentTabs";
-import { beforeReload, can } from "../../../services/host";
+import { beforePageExit } from "../../../shared/state/pageExit";
+import { can } from "../../../services/host";
 import { CompactDropdown } from "../../../shared/components/CompactDropdown";
 import { createImeGuard } from "../imeInput";
 import { touchTyping } from "../labels";
@@ -214,8 +215,9 @@ export function Composer() {
       composer.value = kept;
       sessionStorage.removeItem(draftKey);
     }
-    const stopKeep = beforeReload(() => {
+    const stopKeep = beforePageExit(() => {
       if (composer.value) sessionStorage.setItem(draftKey, composer.value);
+      else sessionStorage.removeItem(draftKey);
     });
     return () => {
       stopKeep();

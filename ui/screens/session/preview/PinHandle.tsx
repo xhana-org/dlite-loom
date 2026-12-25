@@ -1,6 +1,6 @@
 import GripVertical from "@lucide/solid/icons/grip-vertical";
 import { createEffect, onSettled, Show } from "solid-js";
-import { native } from "../../../services/native";
+import { localDesktop } from "../../../services/host";
 import { onWebFocused } from "../../../services/web";
 import { carried, dragSource } from "../../../shared/interactions/drag";
 import { responsive } from "../../../shared/tokens/responsive";
@@ -38,7 +38,7 @@ export function PinHandle() {
     document.addEventListener("pointerdown", enter, true);
     document.addEventListener("focusin", enter);
     window.addEventListener("blur", blur);
-    const web = native ? onWebFocused(id => focusPin(paneOf(id) ? id : null)) : null;
+    const web = localDesktop ? onWebFocused(id => focusPin(paneOf(id) ? id : null)) : null;
     return () => {
       document.removeEventListener("pointerdown", enter, true);
       document.removeEventListener("focusin", enter);

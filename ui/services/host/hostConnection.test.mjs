@@ -1,0 +1,111 @@
+import { createRoot, flush } from "solid-js";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { setImmediate } from "node:timers/promises";
+
+// Simulate the desktop window and the two transport boundaries, leaving the host protocol intact.
+const mocks = {
+  "../native": 'export const desktop = true, localSession = async () => ({secret:"local-only"})',
+  "./deviceKey": 'export const signedHello = async name => name, forgetKey = async () => {}',
+  "./easy": 'export const openEasy = async target => globalThis.openWire(target.host)',
+};
+registerHooks({
+  resolve(specifier, context, next) {
+    if (context.parentURL?.endsWith("/sessionIndex.ts") && specifier === "../../services/agents")
+      return next(specifier + ".ts", context);
+    if (context.parentURL?.endsWith("/agents.ts") && specifier === "./host")
+      return next("data:text/javascript,export const call=null,listen=null", context);
+    if (context.parentURL?.endsWith("/hostConnection.ts")) {
+      if (Object.hasOwn(mocks, specifier))
+        return { shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(mocks[specifier]) };
+      if (specifier === "./easyTarget") return next("./easyTarget.ts", context);
+    }
+    return next(specifier, context);
+  },
+});
+const { createHost } = await import("./hostConnection.ts");
+
+test("local and Easy connections isolate authentication, matching call IDs, events and shutdown", async () => {
+  globalThis.window = Object.assign(new EventTarget(), { setTimeout });
+  globalThis.document = new EventTarget();
+  globalThis.location = { protocol:"http:", host:"localhost" };
+  globalThis.sessionStorage = { removeItem() {} };
+  const wires = new Map();
+  globalThis.openWire = id => {
+    const sent = [];
+    const wire = { sent, send(text) { sent.push(JSON.parse(text)); }, close(code = 1000) { this.closed = true; this.onclose(code); } };
+    wires.set(id, wire);
+    return wire;
+  };
+  globalThis.WebSocket = class {
+    constructor() {
+      const wire = openWire("origin");
+      wire.onmessage = data => this.onmessage({ data });
+      wire.onclose = code => this.onclose({ code });
+      this.send = wire.send;
+      this.close = () => wire.close();
+    }
+  };
+  const target = host => ({ host, relays:[], ticket:null, secret:"" });
+  const local = createHost(null), a = createHost(target("a")), b = createHost(target("b"));
+  const hosts = [local, a, b];
+  const send = (host, data) => wires.get(host.id).onmessage(JSON.stringify(data));
+  for (const host of hosts) host.startHost();
+  await setImmediate();
+  for (const host of hosts) send(host, { t:"challenge", nonce:"n" });
+  await setImmediate();
+  assert.deepEqual(hosts.map(h => wires.get(h.id).sent[0].credential),
+    ["local-only", "loom.device.a", "loom.device.b"]);
+  for (const host of hosts) send(host, { t:"welcome", versions:{ asset:"1" },
+    principal:host === local ? { kind:"local" } : { kind:"device", scope:host === a ? "view" : "manage" } });
+  flush();
+  assert.deepEqual(hosts.map(h => h.can("manage")), [true, false, true]);
+  const seen = [];
+  for (const host of hosts) await host.listen("agent-activity-changed", data => seen.push([host.id, data.tab]));
+  const replies = hosts.map(h => h.call("agent_identities", { keys:["t1"] }));
+  for (const host of [b, local, a]) send(host, { t:"reply", id:1, ok:host.id });
+  assert.deepEqual(await Promise.all(replies), ["origin", "a", "b"]);
+  const waiting = a.call("workspace_layout");
+  a.stopHost();
+  await assert.rejects(waiting, e => e === "OFFLINE");
+  for (const host of [a,b]) send(host, { t:"event", name:"agent-activity-changed", data:{ tab:"t1" } });
+  assert.deepEqual(seen, [["b", "t1"]]);
+  assert.equal(b.currentStatus().link, "open");
+  assert.equal(wires.get("a").closed, true);
+  send(b, { t:"closed", code:4001 });
+  assert.equal(b.currentStatus().link, "revoked");
+  assert.equal(local.currentStatus().link, "open");
+  b.stopHost();
+  local.stopHost();
+});
+
+test("an observed host batches metadata without subscribing to conversation bodies", async () => {
+  const { createSessionIndex } = await import("../../shared/state/sessionIndex.ts");
+  const calls = [], listeners = new Map(), updates = [];
+  const snapshot = Promise.withResolvers();
+  const host = {
+    call: async (name,args) => { calls.push([name,args.keys]); return name === "agent_activities" ? snapshot.promise : {}; },
+    watchStatus: fn => { fn({link:"open"}); return () => {}; },
+    listen: async (name,fn) => { listeners.set(name,fn); return () => listeners.delete(name); },
+  };
+  let stop;
+  const index = createRoot(dispose => {
+    stop = dispose;
+    return createSessionIndex(host, (id,now) => updates.push([id,now.busy]));
+  });
+  flush();
+  index.sync(["t1","t2"]);
+  await setImmediate();
+  index.sync(["t1","t2"]);
+  listeners.get("agent-activity-changed")({ tab:"t1", activity:{busy:true} });
+  listeners.get("agent-activity-changed")({ tab:"not-in-layout", activity:{busy:true} });
+  snapshot.resolve({ t1:{busy:false} });
+  await setImmediate();
+  assert.deepEqual(updates, [["t1",true]]);
+  assert.deepEqual(calls, [["agent_identities",["t1","t2"]], ["agent_activities",["t1","t2"]]]);
+  stop();
+  flush();
+  await setImmediate();
+  assert.equal(listeners.size, 0);
+});

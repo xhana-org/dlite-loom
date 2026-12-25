@@ -1,3 +1,4 @@
+import { HostPicker } from "./HostPicker";
 import { useAgentTabs } from "../../shared/state/agentTabs";
 import { registry } from "../../shared/state/agentRegistry";
 import { ProviderIcon } from "../../shared/components/ProviderIcon";
@@ -248,7 +249,7 @@ export function Sidebar(props:{
     <aside ref={el => { aside = el; el.style.setProperty("--sidebar-scale", String(currentScale)); }}
       id="workspace-list" class={css.sidebar} data-appearance="" aria-label="워크스페이스" onContextMenu={emptyMenu}>
     <header class={css.title} data-has-nav={headerNav() ? "" : undefined}>
-      {headerNav() || <h2>Workspace</h2>}
+      {headerNav() || <h2><HostPicker /></h2>}
       <button class={css.icon} data-tip="새 워크스페이스" aria-label="새 워크스페이스"
         disabled={!can("manage") || props.layout.workspaces.length >= ops.MAX_WORKSPACES}
         onClick={() => void handlers.addWorkspace(true)}><FolderPlus/></button>

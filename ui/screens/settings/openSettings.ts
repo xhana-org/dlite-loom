@@ -4,7 +4,7 @@ import { closeDialog, openDialog } from "../../shared/interactions/dialog";
 import { buildSettingsDialog } from "../../shared/interactions/dialogs";
 import { changeSetting, settingsView } from "../../shared/state/settings";
 import { can, currentStatus, type Scope } from "../../services/host";
-import { native } from "../../services/native";
+import { localDesktop } from "../../services/host";
 import {
   installWay,
   watchInstall,
@@ -237,7 +237,7 @@ export function openSettings(section?: string) {
   void ensureRegistry().catch(() => {});
   setResult(() => "");
   void readPush();
-  if (!native) {
+  if (!localDesktop) {
     setInstall(() => installWay());
     if (!watchingInstall) {
       watchingInstall = true;
@@ -287,7 +287,7 @@ export function openSettings(section?: string) {
         setScope: (id, scope) => void changeScope(id, scope),
         release: (id) => void releaseDevice(desktop, id),
       },
-      app: native ? null : appInstall(install()),
+      app: localDesktop ? null : appInstall(install()),
       close: () => closeDialog("settings"),
     }),
     section,

@@ -52,3 +52,16 @@ test("a new connection makes the holds anew; a refusal waits for one", async () 
   await d.reply();
   assert.deepEqual(d.log, ["open a", "failed a PLUGIN_LIMIT", "failed a OFFLINE", "open a", "opened a"]);
 });
+
+test("a late result from a lost connection cannot satisfy or cancel the new subscription", async () => {
+  for (const offline of [true, false]) {
+    const d = desk();
+    d.holds.want("a");
+    d.link(false);
+    d.link(true);
+    if (offline) await d.refuse("OFFLINE"); else await d.reply();
+    assert.deepEqual(d.log, ["open a", "failed a OFFLINE", "open a"]);
+    await d.reply();
+    assert.equal(d.log.at(-1), "opened a");
+  }
+});

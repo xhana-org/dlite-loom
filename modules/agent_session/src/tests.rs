@@ -2316,3 +2316,52 @@ async fn readers_append_from_independent_utf8_boundaries_and_recover_without_a_c
     assert_eq!(patch.append, Some((at, " 단계".into())));
     assert!(patch.entries.is_empty());
 }
+
+#[test]
+fn chat_subscriptions_are_bounded_idempotent_and_connection_local() {
+    let (a, b) = (ChatReaders::default(), ChatReaders::default());
+    for i in 0..32 { a.follow(i.to_string()).unwrap(); }
+    assert!(a.follow("0".into()).is_ok());
+    assert_eq!(a.follow("overflow".into()), Err("SIZE"));
+    assert!(!b.follows("0"));
+    b.follow("0".into()).unwrap();
+    a.release("0");
+    a.release("0");
+    assert!(!a.follows("0"));
+    assert!(b.follows("0"));
+    a.follow("next".into()).unwrap();
+}
+
+#[tokio::test]
+async fn streaming_reuses_unheld_turns_and_keeps_held_snapshots_immutable() {
+    let (script, data) = (script(false), folder("chat-reuse"));
+    let s = sessions(&script, &data);
+    s.start("tab", "claude", Some(Path::new("/work")), vec![], None).unwrap();
+    idle_with(&s, 0).await;
+    let shared = s.get("tab").unwrap();
+    shared.publish();
+    {
+        let mut inner = shared.lock();
+        inner.history.begin(&"p".repeat(100_000), &[], &Origin::User);
+        inner.history.chunk(Speaker::Agent, None, Content::Text("hello"));
+    }
+    assert!(shared.publish().0.activity.is_none());
+    let tail = || s.read("tab", ChatCursor::default()).unwrap().chat.tail.unwrap();
+    let address = Arc::as_ptr(&tail());
+    shared.lock().history.chunk(Speaker::Agent, None, Content::Text(" world"));
+    assert!(shared.publish().0.activity.is_none());
+    let held = tail();
+    assert_eq!(address, Arc::as_ptr(&held));
+    assert!(matches!(&held.entries[1], AgentEntry::Message { text } if text == "hello world"));
+    shared.lock().history.chunk(Speaker::Agent, None, Content::Text("!"));
+    shared.publish();
+    let updated = tail();
+    assert!(!Arc::ptr_eq(&held, &updated));
+    assert!(matches!(&held.entries[1], AgentEntry::Message { text } if text == "hello world"));
+    assert!(matches!(&updated.entries[1], AgentEntry::Message { text } if text == "hello world!"));
+    shared.publish();
+    assert!(Arc::ptr_eq(&updated, &tail()));
+    shared.lock().state = State::Running;
+    assert!(shared.publish().0.activity.unwrap().busy);
+    assert!(shared.publish().0.activity.is_none());
+}

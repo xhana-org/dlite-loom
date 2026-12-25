@@ -5,6 +5,9 @@ import { peekPullRefresh, registerPullRefresh } from "../shared/interactions/pul
 import { splashBackground, startupBackground } from "../shared/tokens/startup";
 import { themeClass } from "../shared/tokens/theme.css";
 import { currentStatus, hostStatus, retryNow, startHost, viaEasy, watchStatus, type Status } from "../services/host";
+import { followPageVersion } from "../shared/state/hostNavigation";
+import { hasOtherHosts } from "../shared/state/hostDirectory";
+import { HostDialog, HostPicker } from "./sidebar/HostPicker";
 import { Pairing } from "../screens/devicePairing/Pairing";
 import { startSettings } from "../shared/state/settings";
 import { NeedLink } from "../screens/devicePairing/EasyLink";
@@ -31,7 +34,11 @@ const [reconnecting, setReconnecting] = createSignal(false);
 let reconnectTimer: number | undefined;
 
 watchStatus((next) => {
-  if (next.link === "open") setEntered(() => true);
+  followPageVersion(next);
+  if (next.link === "open") {
+    if (!viaEasy && next.principal.kind === "device") localStorage.setItem("loom.origin", "paired");
+    setEntered(() => true);
+  }
   if (next.link === "pairing" || next.link === "revoked") setEntered(() => false);
 
   clearTimeout(reconnectTimer);
@@ -125,6 +132,10 @@ export function App() {
           데스크톱 앱과 버전이 달라요. 업데이트 후 다시 열어 주세요.
         </div>
       </Show>
+      <Show when={hasOtherHosts && (!entered() || reconnecting() || link() === "outdated")}>
+        <div class={css.switchHost}><HostPicker /></div>
+      </Show>
+      <HostDialog />
       <PullRefresh surface={() => rootEl} />
     </main>
   );

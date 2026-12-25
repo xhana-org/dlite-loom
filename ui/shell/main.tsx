@@ -1,7 +1,7 @@
 import { render } from "@solidjs/web";
 import "./global.css";
 import { App } from "./App";
-import { native } from "../services/native";
+import { desktop } from "../services/native";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root not found");
@@ -17,7 +17,7 @@ else window.addEventListener("contextmenu", (e) => {
     e.preventDefault();
 });
 // The home-screen app keeps its shell for when the desktop is out of reach (public/sw.js).
-if (!native && import.meta.env.PROD && "serviceWorker" in navigator)
+if (!desktop && import.meta.env.PROD && "serviceWorker" in navigator)
   void navigator.serviceWorker.register("sw.js").catch(() => {});
 render(() => <App />, root, undefined, {
   onError: (error) => {

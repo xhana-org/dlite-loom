@@ -1,3 +1,4 @@
+import { observeChat } from "./chatSubscription";
 import { createEffect, createMemo, createProjection, createSignal, onSettled } from "solid-js";
 import {
   answerPermission,
@@ -124,7 +125,7 @@ export function useAgentChat(options: AgentChatOptions) {
     }
   }
 
-  let reading = false, again = false, disposed = false, connected = false;
+  let reading = false, again = false, disposed = false, connected = false, following = false;
   let generation = 0, paging = false;
   function releaseHistory() {
     generation++;
@@ -163,7 +164,7 @@ export function useAgentChat(options: AgentChatOptions) {
 
   /** One outstanding read and one wakeup. Inactive tabs get activity through the sidebar. */
   async function read() {
-    if (!connected || disposed || !options.active()) return;
+    if (!connected || !following || disposed || !options.active()) return;
     if (reading) { again = true; return; }
     reading = true;
     try {
@@ -409,17 +410,22 @@ export function useAgentChat(options: AgentChatOptions) {
     if (expiresAt && Date.now() >= expiresAt) expire();
     expiresAt = 0;
     setLive(() => latestTail);
-    if (connected) queueMicrotask(read);
+    const release = observeChat(options.tab(), {
+      refresh() { following = true; void read(); },
+      failed(reason) { following = false; reportNotice(sessionNotices.agentReadFailed(), reason); },
+    });
     const frame = requestAnimationFrame(requestFocus);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      following = false;
+      release();
+      cancelAnimationFrame(frame);
+    };
   });
 
   onSettled(() => {
-    const stopChanged = tabs.subscribe(options.tab(), read);
     void connect();
     return () => {
       disposed = true;
-      stopChanged();
     };
   });
 

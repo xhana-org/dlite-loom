@@ -1,5 +1,5 @@
 import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
-import { call, easyShareLink, easyTicket, pairingKey, signIn, viaEasy, type Scope } from "../../services/host";
+import { activeHost, call, easyShareLink, easyTicket, pairingKey, signIn, viaEasy, type Scope } from "../../services/host";
 import { LinkPaste } from "./EasyLink";
 import { installWay, watchInstall, type InstallWay } from "../../shared/platform/install";
 import * as css from "./Pairing.css";
@@ -16,7 +16,7 @@ type Collected =
   | { state: "denied" }
   | { state: "gone" };
 
-const WAITING_KEY = "loom.pairing";
+const WAITING_KEY = "loom.pairing." + activeHost.id;
 const POLL_MS = 2000;
 /** A check with no answer by then is asked again (the link may have dropped without notice). */
 const POLL_WAIT_MS = 10000;

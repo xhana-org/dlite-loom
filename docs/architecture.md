@@ -123,7 +123,7 @@
 | 채널 | 연결 | 동작 및 제약 |
 | --- | --- | --- |
 | 6-1 | `modules/agent_session → AgentRuntime ← acp_runtime::AcpRuntime` | 앱 주입. 키로 어댑터 시작(내장 어댑터 표 `builtin()` + 사용자 추가 `agent-adapters.json`), 세션 열기·재개·프롬프트·취소·설정·권한 회신. 업데이트는 모듈의 `AgentSink`로 |
-| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 무작위 영단어 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타·확정 턴 페이지·진행 중 항목 갱신·변경된 `Status`)·`agent_activities`(지금 세션이 도는 탭들의 `Activity`)·`save_workspace_layout`(세션 닫기·삭제). 변경 시 `agent-changed`(data: `{tab, activity}`, 조회 권한) |
+| 6-6 | `app → loom_agent_session::Sessions` | `agent_start`(탭의 워크스페이스 폴더, 없으면 홈; `settings`는 옵션 id 또는 종류; `seat`는 프리셋·역할·그룹 → 그룹 안 무작위 영단어 주소, 그 역할이 읽을 통과본이 없으면 `UNAVAILABLE`. 에이전트에게 가는 글(첫 요청 앞머리: 읽기 명령·역할·주소, 편지 머리말: `Origin` 종류 낱말)은 모두 `agent_session`이 만든다)·`agent_resume`(재시작 후 복원·종료된 에이전트 재연결)·`agent_prompt`(텍스트 + 파일 경로)·`agent_cancel`·`agent_permission`·`agent_answer`(질문지 답 → 그 좌석에 `Origin::Answer` 편지)·`agent_set_config`·`agent_forget_choice`·`agent_chat`(커서 델타·확정 턴 페이지·진행 중 항목 갱신·변경된 `Status`)·`agent_activities`(지금 세션이 도는 탭들의 `Activity`)·`save_workspace_layout`(세션 닫기·삭제). `agent_follow`·`agent_unfollow`(조회 권한, 연결당 최대 32개 탭). `agent-chat-changed`는 해당 탭을 구독한 연결에, `agent-activity-changed`는 활동 상태 전환 시 조회 권한이 있는 연결에 전달 |
 | 6-1 | `acp_runtime → 어댑터 프로세스 환경` | `connect(key, runtime, caller, home, sink)`: 좌석 세션은 연결마다 새 자격 정보(`caller`)를 받아 `XHANA_SESSION`·`XHANA_HOST`(`127.0.0.1:포트`)·`XHANA_BIN`과 `PATH` 맨 앞 사이드카 폴더로 넣음. `home`이면 그 계정 폴더를 에이전트의 계정 폴더 변수(어댑터 표의 `accounts.folder`: Claude `CLAUDE_CONFIG_DIR`, Codex `CODEX_HOME`)로 넣고, 계정을 못 받는 에이전트(Antigravity: PC당 로그인 하나)면 자기 계정으로 바꾸지 않고 `Missing`. 넣는 변수는 `launch_env` 한 곳에서 모은다. 어댑터가 도는 곳(`Runtime`)마다 다른 점은 `runtime.rs`의 표 한 줄(`here` 이 운영체제가 띄울 수 있는지, `wrap` 명령 앞 단어, `forward` 건너갈 변수를 적는 목록 변수(경로는 `/p`), `shim`): `native`는 빈 줄, `wsl`은 Windows에서만, `wsl.exe --`로 시작하고 `WSLENV`로 넣은 변수 전부(`XHANA_BIN`·계정 폴더는 `/p`)를 넘기며 앱 데이터 `shims/xhana`(`xhana.exe`를 부르는 셸 스크립트)를 `PATH` 맨 앞에. 살아 있는 연결·푸시된 사용량은 에이전트와 계정 폴더로(`link_key`), ACP `quota` 지원 여부는 에이전트로 기억한다. 어느 줄을 쓸지는 `connect`가 받는 `Runtime`(설정 `agents.runtime`, `agent_session`이 읽음). 호스트 주소·폴더는 기동 후 `set_xhana`로 주입 |
 | 6-6 | `app → acp_runtime::CommandRules` | 에이전트가 자기 명령 규칙을 두는 파일은 어댑터 표의 `rules` 한 칸(지금은 Antigravity의 `~/.gemini/antigravity-cli/settings.json`, `agy acp`도 읽음). 터미널 샌드박스(Antigravity `auto` 모드)가 루프백을 막아 `xhana`마다 승인을 묻기 때문에, `agent_registry`가 설치돼 이 컴퓨터(`native`)에서 도는 에이전트마다 `xhana_rule`(파일·규칙·이미 있는지)을 싣고, `agent_allow_xhana`는 사용자가 허용했을 때만 `XHANA_RULE`(명령 하나짜리 `xhana` 줄만, `;`·`&`·`|`·`<`·`>`·`$`·`(`·`)`·백틱·줄바꿈 없음)을 넣는다. 다른 키는 그대로, 이미 있으면 쓰지 않음, 임시 파일 후 교체. 일반 JSON이 아닌 파일(주석 등)은 건드리지 않음(`FORMAT`). 화면은 실행마다 한 번 묻고, "허용 안 함"은 `agents.xhanaRule`(에이전트별 `declined`)에 남아 다시 묻지 않으며, 설정의 에이전트 권한 줄에서 언제든 넣을 수 있다 |
 | 6-6 | `app → Sessions::set_reset_lookup ← loom_quota::Meter::exhausted_until` | `xhana resume`의 깨울 시각: 좌석 계정의 사용량을 새로 읽어 다 쓴 창 중 가장 늦은 해제 시각 |
@@ -223,7 +223,8 @@
 ### 스택 및 공통 규칙
 
 * **스택 핀:** `markdown-it 15.1.0` · `solid-js 2.0.5` · `@solidjs/web 2.0.5` · `@solidjs/vite-plugin 3.0.1` · `vite 8.4.2` · `TypeScript 7.0.2` · `@vanilla-extract/css 1.21.3` · `@vanilla-extract/recipes 0.5.7` · `@vanilla-extract/vite-plugin 5.2.6` · `shiki 4.6.1` · `Tauri 2.13`(api/cli/crate).
-* **백엔드 호출 경계:** 호스트 명령·이벤트는 `ui/services/host.ts`(`call`·`listen`·연결 상태) 단일 창구만 사용하며 `@tauri-apps/api`는 `ui/services/` 내부에서만 import한다. 네이티브 전용 기능은 데스크톱 창(`native`)에서만 노출한다.
+* **런타임과 구독 화면:** 각 Rust 호스트가 자기 에이전트·터미널·워크스페이스의 실행 및 데이터 수명을 소유한다. 데스크톱 창과 PWA는 호스트별로 인증하고 명령을 보내며 상태를 구독한다. 화면의 연결 전환과 목록 구독 해제는 런타임의 종료 요청을 만들지 않는다.
+* **백엔드 호출 경계:** 호스트 명령·이벤트는 `ui/services/host.ts`(`call`·`listen`·연결 상태) 단일 창구만 사용하며 `@tauri-apps/api`는 `ui/services/` 내부에서만 import한다. 창 제어는 실행 환경(`desktop`), 네이티브 파일·웹뷰 작업은 데스크톱의 자기 호스트 연결(`localDesktop`)에 따른다.
 * **대상 플랫폼 & 브라우저 분기:** 데스크톱 창과 모바일 원격 PWA가 동일한 반응형 화면을 쓴다(§3). 공통 구현과 기능 감지를 기본으로 하고, 불가피한 브라우저 차이만 `ui/shell/platform/`에 파일로 분리해 `install.ts` 전략 목록에 주입한다(현재 Chromium `beforeinstallprompt`, iOS 공유 시트 안내 2종).
 * **진단 · i18n:** UI 프리즈 진단 절차는 `docs/ui/UI-Architecture.md` (UI 4-4, 4-5), 도구는 `ui/shell/devDiagnostics.ts`(`OBSERVE.diagnostics`, `DEV`). 백엔드는 코드+페이로드만 발신하며 프론트 문자열은 JSON 상태 라우팅 테이블 도입 전까지 유예한다(UI 5-3).
 * **단축키 라우팅 (UI 3-3):** `ui/shared/interactions/shortcuts.ts`에서 단일 `keydown`, 물리 키(`KeyboardEvent.code`), `Mod`(Ctrl/Meta)로 처리한다. 적용 범위는 Graph 캔버스 포커스 스코프(삭제·전체 선택·취소·확대/축소)와 열린 모델 창(방향키)이며, Graph 키 목록은 메뉴 안내 표(`shared/interactions/menus/items.ts`의 `GRAPH_KEYS`)와 단일 데이터를 공유한다.
@@ -248,12 +249,15 @@
 | --- | --- |
 | `shell/App.tsx` | 연결 상태별 화면 라우팅(미등록·해제는 `devicePairing`, 로그인 후 `MainShell` 로드 및 끊김 시 화면 유지 + 알림 띠, 버전 불일치 안내) |
 | `shell/platform/install.ts` | 홈 화면 추가 방식 판정(설치됨·프롬프트·수동 안내·없음) 및 브라우저별 전략 주입 |
-| `services/host.ts` | 단일 호스트 연결(`challenge`→`hello`→`welcome`, 명령·이벤트, 상태 `connecting`·`open`·`pairing`·`offline`·`revoked`·`outdated`, 0.5~5초 재연결·포그라운드 복귀 즉시 재연결, 버전 변경 시 초안 유지 후 1회 새로고침, 권한 검사 `can`). 거절(`rejected`)·해제(`4001`)·Easy `DENIED`면 기기 키를 버린다 |
-| `services/deviceKey.ts` | 기기 키: WebCrypto ECDSA P-256(비공개 키 `extractable:false`)을 IndexedDB `preset`/`device-keys`에 데스크톱별로 보관. 공개키 내보내기(페어링), 승인된 기기 id 기록, 챌린지 서명. 키가 없으면(만든 적 없음·브라우저가 지움) 자격 정보 없이 접속해 등록 화면으로 간다 |
-| `services/native.ts` | 데스크톱 창 판별(`native`), 로컬 세션 시크릿 수신, 종료 요청 구독·확정·취소 IPC |
+| `services/host.ts` · `services/host/hostConnection.ts` | 페이지의 명령 대상은 하나로 고정한다. 각 연결은 인증·재시도·요청 번호·구독·권한을 독립적으로 유지한다. WebSocket과 RTC 모두 호스트 메시지를 여기서 한 번 해석한다. |
+| `shared/state/hostDirectory.ts` · `shared/state/sessionIndex.ts` | 첫 목록 구독부터 다른 호스트의 레이아웃·탭 이름·활동을 조회하고 마지막 구독 해제 60초 후 연결을 놓는다. 선택한 호스트도 같은 탭 메타데이터 경로를 쓴다. |
+| `shared/state/hostNavigation.ts` · `shared/state/pageExit.ts` | 호스트 전환과 원본 서버의 버전 갱신은 화면별 저장 완료 후 페이지를 다시 연다. 초안과 다음에 열 탭은 호스트별로 구분한다. |
+| `services/host/deviceKey.ts` | 기기 키: WebCrypto ECDSA P-256(비공개 키 `extractable:false`)을 IndexedDB `preset`/`device-keys`에 데스크톱별로 보관. 공개키 내보내기(페어링), 승인된 기기 id 기록, 챌린지 서명. 키가 없으면(만든 적 없음·브라우저가 지움) 자격 정보 없이 접속해 등록 화면으로 간다 |
+| `services/native.ts` | 데스크톱 창 판별(`desktop`), 로컬 세션 시크릿 수신, 종료 요청 구독·확정·취소 IPC |
 | `services/window.ts` | 창 최소화·최대화·트레이 닫기 요청 |
-| `services/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…`)·붙여넣기 링크 파싱, 데스크톱 키·릴레이·티켓·기기 Nostr 키 보관 및 URL 정리, 홈 화면 앱용 링크 생성 |
-| `services/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel, 메시지 분할 및 종료 패킷 처리 |
+| `services/host/easyTarget.ts` | Easy Connect 주소 조각(`#h=…&t=…&r=…`)·붙여넣기 링크 파싱, 데스크톱 공개키별 릴레이·티켓·기기 Nostr 키 보관 및 URL 정리, 홈 화면 앱용 링크 생성 |
+| `services/host/easy.ts` | 지연 로드 청크. Nostr 서명·암호화 오퍼/답 교환, `RTCPeerConnection`·DataChannel 연결. 웹 호스트가 제공하는 페이지의 신호 릴레이는 `DEFAULT_RELAYS`로 제한한다. |
+| `services/host/rtcWire.ts` | RTC 조각 분할·재조립. 단일 조각은 직접 디코딩한다. 수신 메시지당 최대 96 MiB, 조각 수는 이 크기를 16,383바이트로 나눠 올린 값까지 허용하며 초과 시 연결을 닫는다. |
 | `services/remote.ts` | 원격 접근 상태·토글, Easy Connect 설정·QR 링크, 페어링 코드·승인·거절, 기기 목록·권한·철회(설정 창이 씀), 이 기기 정보·해제, `remote-changed` 구독 |
 | `screens/devicePairing/Pairing.tsx` | 미등록 기기 화면(홈 화면 추가 안내, 6자리 코드·기기명·공개키 전송, 2초 간격 승인 폴링, 승인 시 기기 id 기록 및 영속 저장소 요청) |
 | `screens/devicePairing/EasyLink.tsx` | Easy Connect 링크 수동 붙여넣기(대상 없음·거절·티켓 없는 홈 화면 앱 대응) |
@@ -292,14 +296,14 @@
 | `preview/PreviewPane.tsx` · `PinPane.tsx` · `PinHandle.tsx` · `ViewBody.tsx` | 주소창과 탭을 단 세션 미리보기, 제목 없는 고정 패널, 포커스된 패널 왼쪽 가장자리 가운데에 붙는 손잡이 하나(끌면 옮기고 누르면 상단바), 둘이 함께 쓰는 뷰 본문 |
 | `AgentSession.tsx` | 에이전트 탭 조립 셸(`AgentContext` 제공, 드롭존 → 첨부, 모바일 서랍 끌기) |
 | `Session.tsx` · `imeInput.ts` · `SourcePreview.tsx` · `labels.ts` | 터미널 탭 조립 셸(`TerminalContext`, 헤더·드롭존 → 인용 경로 붙여넣기), 공용 IME 조합 종료 키 보정, 소스 미리보기, 오류 문구 |
-| `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`agent-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 사용자가 직접 고르기 전에는 역할에 맞춰 호스트가 고른 모델(`model_pick`)에 서 있고, 역할이 없으면 시작하지 않고 알림으로 고르게 한다), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
+| `state/useAgentChat.ts` · `agentContext.ts` · `chatHistory.ts` · `newChat.ts` | 에이전트 탭 세션(`chatSubscription.ts`가 활성 탭의 구독 등록 후 첫 조회, `agent-chat-changed` 깨우기 + 커서 읽기, 시작·프롬프트·취소·권한·설정·첨부·링크, 시작 선택은 종류별, 사용자가 직접 고르기 전에는 역할에 맞춰 호스트가 고른 모델(`model_pick`)에 서 있고, 역할이 없으면 시작하지 않고 알림으로 고르게 한다), 확정 턴 병합 `keep`, 새 대화 역할(`chat_roles`로 프리셋이 출판한 배선에서 받고 `presets-changed`마다 다시 읽음, 단독 세션 키만 뺌) |
 | `state/useTerminalSession.ts` · `terminalContext.ts` · `inputQueue.ts` | 터미널 탭 셸 수명주기·리비전 델타 폴링·휴면(`rest`/`wake`)·첫 명령 1회 실행과 끝남 알림(`shared/state/terminalRun.ts`로 온 계정 로그인·프로바이더 설치; 프롬프트가 돌아오거나 셸이 끝나면 끝), 입력 직렬화 큐 |
 | `chat/ChatView.tsx` · `turnWindow.ts` · `turnRange.ts` · `Message.tsx` · `PermissionDialog.tsx` · `QuestionSheet.tsx` · `Composer.tsx` · `StartPanel.tsx` · `markdown.ts` · `diff.ts` · `attachments.ts` | 대화 피드(활성 탭의 확정 턴 가상 스크롤·탭별 읽기 위치·진행 중 턴·대기·미전송·오류 안내·상태 표시줄), ACP 항목 렌더러, 권한 요청·질문지 시트(같은 `Sheet`, 권한 먼저 하나씩, 내려 두면 배너 하나, 모델 단계는 역할의 모델·최근 모델과 모델 창), 입력창·설정 드롭다운·중단(시작 모델 창에 고른 역할의 키 표시), 시작 패널(설치 안 된 에이전트면 모델 창 열기), 마크다운·diff 순수 함수 |
 | `terminal/TerminalSurface.tsx` | 터미널 탭 고정폭 화면, 커서·preedit, 클릭·휠 전달 |
 | `terminal/CommandBar.tsx` · `CommandList.tsx` · `KeyPanel.tsx` | 터미널 하단 입력창(필드 = 셸의 입력 줄, 양방향; 내용이 있으면 목록 버튼이 실행 버튼으로), 최근 명령어 제안(위·아래 키로 고르기, 누르면 필드에 채움, 왼쪽 스와이프로 편집·삭제), 터미널 키 창 |
 | `state/commandLine.ts` · `commandHistory.ts` | 보낸 입력을 바로 반영하는 입력 줄 모델과 줄 차이 → `Edit`, 제안 순서(앞이 같은 것 먼저, 최신순) / 히스토리 구독. 입력 후 250ms가 지난 화면의 `command_line`이 최종값이고, 셸 자신의 프롬프트에서 실행한 줄만 기억한다 |
 | `grid/Line.tsx` · `FitSheet.tsx` · `prose.ts` | 터미널 `Row`/`Run` 렌더러, 폭 맞춤 스케일링·원본 보기, 셀 좌표 계산 |
-| `services/terminal.ts` · `services/agents.ts` | 셸 시작·프레임·휴면·입력·종료·링크·드롭 인용, 에이전트 세션 명령·`agent-changed` 구독·엔트리 진입 |
+| `services/terminal.ts` · `services/agents.ts` | 셸 시작·프레임·휴면·입력·종료·링크·드롭 인용, 에이전트 세션 명령·`agent-activity-changed`·`agent-chat-changed` 구독·엔트리 진입 |
 
 #### 스킬 베이크 (`screens/skillBake/`)
 
@@ -455,7 +459,7 @@
 ### 확정 · 동시성 · 이어받기
 
 * **확정 규칙:** 프롬프트가 끝나면(`end`) 그 턴을 확정하고 세션 폴더의 `turns.jsonl`에 한 줄 추가한다(진행 중 턴은 `pending.json`, 세션 정보는 `meta.json`). 확정 턴은 바뀌지 않는다. 누적 줄 수가 `chat.historyLines`를 넘으면 오래된 턴부터 버리고(최신 1턴 유지), 파일에 남은 턴이 보관 턴의 두 배를 넘으면 파일을 다시 쓴다. 새 세션으로 기록을 비우면 `epoch`를 올린다.
-* **동시성 (단일 작성자 · 다중 리더):** 세션 상태 잠금 안에서만 기록을 바꾸고, 33 ms에 한 번 확정 턴·진행 중 턴·`epoch`·`seq`를 스냅샷으로 묶어 `RwLock<Arc<...>>` 포인터만 교체한 뒤 `agent-changed(tab)`을 알린다. 리더는 짧은 읽기 잠금으로 `Arc`만 복제하므로 에이전트 진행과 리더가 서로를 막지 않는다.
+* **동시성 (단일 작성자 · 다중 리더):** 세션이 33 ms 간격으로 변경을 모아 확정 턴·진행 중 턴·`epoch`·`seq`·상태를 한 버전으로 발행한다. 본문 변화가 없으면 진행 중 턴을 공유하고, 다른 독자가 보유하지 않은 턴은 `LivePatch`로 갱신한다. 보유 중인 버전은 변경하지 않는다. 구독자는 연결마다 탭을 등록한 뒤 커서로 읽고 마지막 화면이 떠날 때 해제한다. 재접속 시 등록과 조회를 반복한다.
 * **이어받기 프로토콜:** 리더가 `ChatCursor { epoch, turn, tail }`로 읽으면 `ChatUpdate`로 그 턴 이후의 확정 턴, 보관 중인 가장 오래된 턴 ID `first`, 새 `seq`, 변경된 진행 중 턴(`tail`) 또는 항목별 갱신(`patch`)을 받는다. `epoch`가 다르면 리더는 가진 턴을 버리고 새로 받으며, `first`보다 앞선 턴은 용량 초과로 삭제된 것으로 본다.
 * **채팅 화면:** `ChatWindow`를 지정한 최초 조회와 `before` 이전 조회는 최신순으로 최대 8턴을 골라 시간순으로 반환한다. 이전 페이지는 현재 커서를 바꾸지 않는다. 같은 진행 턴을 가진 화면에는 기준 `seq` 뒤에 바뀐 항목의 위치와 값을 보낸다. 마지막 항목이 답변이나 생각이면 각 화면은 `window.text`에 인덱스·종류·UTF-8 바이트 수를 담는다. 호스트는 해당 항목에서 이어진 문자열만 `patch.append`로 보내며, 화면은 기준이 어긋나면 스냅샷을 다시 읽는다. 접힌 상세 본문은 펼칠 때 생성한다. 확정 턴은 피드 위아래로 3화면을 더 렌더링하고 여유가 1화면 미만이면 범위를 갱신한다. 위쪽에 4화면 미만이 남으면 이전 기록을 요청하고 스크롤이 끝나면 8화면보다 먼 과거 페이지를 해제한다. 비활성 탭은 최근 확정 8턴과 진행 턴을 유지하고 24시간 뒤 화면의 기록 캐시를 비운다. 입력 초안과 첨부는 탭이 유지한다.
 
@@ -496,9 +500,9 @@
 * **Peer 방어:** HTTP를 거치지 않으므로 서명된 Nostr 키와 SDP 내 DTLS 지문으로 상대를 검증한다.
 * **연결 한도:** 동시 연결 64개, 최대 메시지 16 MiB, 연결당 동시 명령 32개, 송신 대기열 256건(초과 시 `4008` 종료 후 클라이언트 재연결·재조회).
 
-### 프로토콜 (v3) 및 상태 동기화
+### 프로토콜 (v4) 및 상태 동기화
 
-* **핸드셰이크 & 메시지:** 호스트가 연결마다 `challenge{nonce}`(128비트 hex)를 먼저 보내고, 클라이언트 `hello{protocol, credential}` → `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(`4009`). 이후 `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
+* **핸드셰이크 & 메시지:** 호스트가 연결마다 `challenge{nonce}`(128비트 hex)를 먼저 보내고, 클라이언트 `hello{protocol, credential}` → `welcome{versions{app, protocol, asset}, principal, rejected}` 또는 `incompatible`(`4009`). 성공 응답은 `web_host`가 결과를 응답 버퍼에 직렬화하고 호출 id를 붙인다. 이벤트는 수신자가 있을 때 한 번 직렬화해 전송 큐 간에 공유한다. `call{id, name, args}` → `reply{id, ok|err}`, 서버 푸시 `event{name, data}`(이름·권한·데이터 일반형 봉투로 Watchdog 등 확장 가능).
 * **단절 & 갱신:** 오프라인 중 입력은 자동 재전송하지 않는다(`OFFLINE`, 사용자 재전송). 종료 코드: `4001`(해제됨), `4008`(느림/재로그인), `4009`(호환 불가), `1001`(서버 종료). `asset`은 내장 `index.html` 해시로, 변경 감지 시 입력 초안을 유지한 채 1회 새로고침한다.
 * **배치·프리셋 낙관적 잠금:** `workspace_layout`·`load_layout`·`load_preset`은 `[버전, 데이터]`를 반환한다. 저장은 `storage_io`의 `Revision` 일치 시에만 허용하며 불일치 시 `STALE`을 반환한다. 성공 시 `workspaces-changed`·`layouts-changed`·`presets-changed`로 버전을 전파하고, 클라이언트는 재연결·통지 시 최신 상태를 읽되 미저장 프리셋 편집은 보존한다. 프리셋은 편집이 확정될 때(텍스트 입력칸의 포커스 이탈, 그 밖의 변경은 즉시) 자동 저장되고, 저장은 한 줄로 직렬화되어 각자 아직 뒤처졌을 때만 쓴다. 종료는 대기 중인 저장을 마친 뒤에만 진행한다.
 

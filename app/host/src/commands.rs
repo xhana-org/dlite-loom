@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-type Answer = Result<Value, Value>;
+use web_host::{Answer, ok};
 
 fn changed(core: &Core, event: &'static str, revision: Result<u64, &'static str>) -> Answer {
     let revision = revision.map_err(|e| json!(e))?;
@@ -20,10 +20,6 @@ fn changed(core: &Core, event: &'static str, revision: Result<u64, &'static str>
 
 fn args<T: DeserializeOwned>(value: Value) -> Result<T, Value> {
     serde_json::from_value(value).map_err(|_| json!("ARGS"))
-}
-
-fn ok<T: Serialize>(value: T) -> Answer {
-    serde_json::to_value(value).map_err(|_| json!("FORMAT"))
 }
 
 fn done<T: Serialize, E: Serialize>(result: Result<T, E>) -> Answer {
@@ -551,7 +547,7 @@ struct ApplyPreset {
 
 pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal<String>, name: &str, a: Value) -> Answer {
     if crate::xhana::is_command(name) {
-        return crate::xhana::run(core, caller, name, a);
+        return crate::xhana::run(core, caller, name, a).and_then(ok);
     }
     match name {
         // Only subscribing makes the VAPID key; asking whether this device is subscribed reads none.
@@ -838,6 +834,8 @@ pub(crate) fn run(core: &Arc<Core>, session: &crate::Session, caller: &Principal
             agent_registry(core)
         }
         // Turns since the reader's cursor, and the session's status when it changed; null: no session.
+        "agent_follow" => done(session.chats.follow(args::<Tab>(a)?.tab)),
+        "agent_unfollow" => ok(session.chats.release(&args::<Tab>(a)?.tab)),
         "agent_chat" => {
             let a: AgentChat = args(a)?;
             ok(core.agents.read_window(&a.tab, a.cursor, a.window))
@@ -1233,6 +1231,8 @@ mod tests {
         assert_eq!(crate::access("terminal_frame"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("terminal_input"), Some(Access::Device(Scope::Manage)));
         // Reading an agent session is viewing; starting, prompting or answering it is managing.
+        assert_eq!(crate::access("agent_follow"), Some(Access::Device(Scope::View)));
+        assert_eq!(crate::access("agent_unfollow"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_chat"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_identities"), Some(Access::Device(Scope::View)));
         assert_eq!(crate::access("agent_activities"), Some(Access::Device(Scope::View)));

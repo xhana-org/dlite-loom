@@ -21,7 +21,7 @@ export function createHolds<T>(kind: HoldKind<T>) {
   const wanted = new Map<string, number>();
   const held = new Set<string>();
   const settling = new Set<string>();
-  let linked = false, listening = false;
+  let linked = false, listening = false, connection = 0;
 
   function listen() {
     if (listening) return;
@@ -29,6 +29,7 @@ export function createHolds<T>(kind: HoldKind<T>) {
     kind.link(open => {
       if (open === linked) return;
       linked = open;
+      connection++;
       held.clear();
       for (const key of [...wanted.keys()]) {
         if (open) void settle(key);
@@ -43,16 +44,18 @@ export function createHolds<T>(kind: HoldKind<T>) {
     try {
       while (linked && held.has(key) !== wanted.has(key)) {
         const opening = wanted.has(key);
+        const started = connection;
         try {
           if (opening) {
             held.add(key);
             const value = await kind.open(key);
-            if (linked && wanted.has(key)) kind.opened(key, value);
+            if (started === connection && linked && wanted.has(key)) kind.opened(key, value);
           } else {
             held.delete(key);
             await kind.close(key);
           }
         } catch (problem) {
+          if (started !== connection) continue;
           if (!linked) return;
           if (problem !== "BUSY") {
             if (opening && wanted.has(key)) kind.failed(key, problem);

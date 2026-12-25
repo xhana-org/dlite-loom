@@ -155,3 +155,8 @@ export const banner = style({
   border: `${stroke[1]} solid ${color.border}`,
   fontSize: font.size.xs,
 });
+
+export const switchHost = style({
+  position: "fixed", top: space[4], left: space[4], zIndex: zIndex.banner,
+  background: color.surface, color: color.text, padding: space[2],
+});

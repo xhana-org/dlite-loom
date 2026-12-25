@@ -1,3 +1,4 @@
+import { activeHost } from "../../../services/host";
 import { defaultBlocksFor, useTemplates } from "./blockTemplates";
 import { ROUND_TRIPS } from "./blocks";
 import { createSignal, createStore, snapshot } from "solid-js";
@@ -34,7 +35,7 @@ import { createPreset, defaultPreset, finishPreset, fixedDocs, loadPreset, saveP
 import { isSystemNode, keepSystemShown, systemShown } from "../../../shared/state/systemNodes.ts";
 import { listPresets } from "../../../services/presets";
 import { rewrite, translate } from "./words";
-const OPEN_PRESET = "skillBake.preset";
+const OPEN_PRESET = "skillBake.preset." + activeHost.id;
 const DEFAULT_PRESET = "default";
 /** The preset this editor has open (remembered per device); the shipped pipeline's key until another is opened. */
 let presetKey = (() => { try { return localStorage.getItem(OPEN_PRESET) || DEFAULT_PRESET; } catch { return DEFAULT_PRESET; } })();

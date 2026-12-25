@@ -1,3 +1,4 @@
+import { beforePageExit } from "../../../shared/state/pageExit";
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { exportProject, importProject } from "../../../services/files";
 import type { Preset } from "../../../services/bake";
@@ -170,13 +171,15 @@ async function exportPreset() {
   catch (failure) { setError(() => problem(failure)); }
 }
 
-/** Quits once pending edits are stored; a failed save keeps the window open with its error shown. */
+async function flushEdits() {
+  await Promise.all([commit(), layouts.flush()]);
+}
+
 async function exitWindow() {
   if (exiting) return;
   exiting = true;
   try {
-    await commit();
-    await layouts.flush();
+    await flushEdits();
     await quitApp();
   } catch {
     void quitCancelled().catch(() => {});
@@ -187,6 +190,7 @@ async function exitWindow() {
 
 /** Attaches autosave, layout persistence and sync watchers to the current reactive owner. */
 export function startFileSession() {
+  onSettled(() => beforePageExit(flushEdits));
   createEffect(() => w.state.layoutRevision, (_, last) => {
     if (last !== undefined) layouts.persist(w.positions());
   });

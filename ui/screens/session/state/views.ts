@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { previewPath } from "../../../services/files";
 import { can } from "../../../services/host";
-import { native } from "../../../services/native";
+import { localDesktop } from "../../../services/host";
 import type { SourcePreview } from "../../../services/terminal";
 import { onWebMoved, webStep } from "../../../services/web";
 import type { Audience, KeptPin, PaneSide } from "../../../services/workspaces";
@@ -81,7 +81,7 @@ const replace = (id: string, view: PreviewView) => commit(change(latest, id, v =
 
 /** A web page keeps its own history (desktop only); other views step through theirs. */
 export function canStep(view: OpenView | null | undefined, direction: "back" | "forward") {
-  return !!view && (view.view.kind === "web" ? native : view[direction].length > 0);
+  return !!view && (view.view.kind === "web" ? localDesktop : view[direction].length > 0);
 }
 export function step(id: string, direction: "back" | "forward") {
   const open = latest.list.find(v => v.id === id);
@@ -100,7 +100,7 @@ export async function reload(id: string) {
   const open = latest.list.find(v => v.id === id);
   if (!open) return;
   const { view } = open;
-  if (view.kind === "web") { if (native) await webStep(id, "reload").catch(() => {}); }
+  if (view.kind === "web") { if (localDesktop) await webStep(id, "reload").catch(() => {}); }
   else if (view.kind === "file" || view.kind === "none") {
     const path = addressOf(view);
     try {
@@ -122,7 +122,7 @@ const read = (found: SourcePreview | null): PreviewView | null =>
 // Pinned views.
 
 /** A web page shows only on the desktop, so only there is it worth a place of its own. */
-export const canPin = (view: PreviewView) => view.kind !== "blank" && (view.kind !== "web" || native);
+export const canPin = (view: PreviewView) => view.kind !== "blank" && (view.kind !== "web" || localDesktop);
 
 /** The stage shows another session. */
 export function setScene(next: Here) {
@@ -208,7 +208,7 @@ let started = false;
 export function startViews() {
   if (started) return;
   started = true;
-  if (native) void onWebMoved(({ id, url, title }) => {
+  if (localDesktop) void onWebMoved(({ id, url, title }) => {
     if (url) webMoved(id, url);
     commit(change(latest, id, v => v.view.kind !== "web" ? v
       : { ...v, view: { kind: "web", url: url ?? v.view.url, title: title ?? (url ? "" : v.view.title) } }));
@@ -248,7 +248,7 @@ export function sessionPreviews(session: string, options: {
     const reserved = picked ? previewAddress(target) : null;
     if (reserved) view = reserved;
     else if (isWeb(target) && !browser) view = { kind: "web", url: target.trim(), title: "" };
-    else if (isWeb(target) && !native) {
+    else if (isWeb(target) && !localDesktop) {
       // A remote device's browser is its own; the host's would open on the PC.
       window.open(target.trim(), "_blank", "noopener,noreferrer");
       return false;

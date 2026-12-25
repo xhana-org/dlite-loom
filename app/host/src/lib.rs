@@ -235,9 +235,10 @@ impl Core {
     }
 }
 
-/// What one connection keeps going: the plugin data it follows and the plugins' views it has open.
+/// Subscriptions released with this connection.
 #[derive(Default)]
 pub struct Session {
+    pub(crate) chats: loom_agent_session::ChatReaders,
     pub(crate) data: loom_plugins::Followed<file_watch::Guard>,
     pub(crate) views: loom_plugins::Held,
 }
@@ -262,7 +263,7 @@ pub fn access(name: &str) -> Option<Access> {
         "templates" | "graph_rules" | "default_preset" | "fixed_docs" | "preset_plugins" | "extension_builder" | "bake" | "chat_roles" | "presets" | "pins" | "default_message_directory"
         | "load_layout" | "load_preset" | "terminal_frame"
         | "terminal_rest" | "workspace_layout" | "bookmarks" | "quota_snapshot" | "settings"
-        | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_identities" | "agent_activities"
+        | "agent_registry" | "model_keys" | "model_pick" | "agent_chat" | "agent_follow" | "agent_unfollow" | "agent_identities" | "agent_activities"
         | "git_overview" | "git_files" | "git_patch" | "git_timeline" => Access::Device(View),
         // Notifications to the caller's own device (the desktop's test goes to every device).
         "push_key" | "push_subscribed" | "push_subscribe" | "push_unsubscribe" | "push_test" | "push_resets" | "push_schedule_reset" | "push_forget_reset" => Access::Device(View),
@@ -287,6 +288,8 @@ pub fn access(name: &str) -> Option<Access> {
 }
 
 impl Service for Hub {
+    fn signaling_origins(&self) -> &'static [&'static str] { &loom_remote::DEFAULT_RELAYS }
+
     type Session = Session;
     type Id = String;
 
@@ -315,7 +318,7 @@ impl Service for Hub {
         access(name)
     }
 
-    async fn call(&self, session: Arc<Self::Session>, caller: &Principal<String>, name: &str, args: Value) -> Result<Value, Value> {
+    async fn call(&self, session: Arc<Self::Session>, caller: &Principal<String>, name: &str, args: Value) -> web_host::Answer {
         let core = self.0.clone();
         let caller = caller.clone();
         let name = name.to_owned();
@@ -493,7 +496,13 @@ pub async fn start(config: Config) -> std::io::Result<(Running, impl std::future
             let weak = weak.clone();
             move |tab, change: loom_agent_session::Change| {
                 if let Some(core) = weak.upgrade() {
-                    core.publish("agent-changed", Access::Device(Scope::View), json!({ "tab": tab, "activity": change.activity }));
+                    if let Some(host) = core.host.get() {
+                        host.publish_where(Event { name: "agent-chat-changed", access: Access::Device(Scope::View), data: json!(tab) },
+                            |subscriber| subscriber.chats.follows(tab));
+                    }
+                    if let Some(activity) = change.activity {
+                        core.publish("agent-activity-changed", Access::Device(Scope::View), json!({ "tab": tab, "activity": activity }));
+                    }
                     if change.identity {
                         core.scripts.soon();
                         core.publish("agent-identity-changed", Access::Device(Scope::View), json!(tab));

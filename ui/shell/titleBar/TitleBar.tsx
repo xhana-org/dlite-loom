@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { minimize, maximize, requestClose } from "../../services/window";
-import { native, nativeWindowControls } from "../../services/native";
+import { desktop, nativeWindowControls } from "../../services/native";
 import { currentStatus } from "../../services/host";
 import * as css from "./TitleBar.css";
 
@@ -28,7 +28,7 @@ export function TitleBar(props: {
         </Show>
         <button aria-label="설정" data-tip="설정" onClick={() => props.openSettings()}><Settings /></button>
       </Show>
-      <Show when={native && !nativeWindowControls}>
+      <Show when={desktop && !nativeWindowControls}>
         <button aria-label="최소화" data-tip="최소화" onClick={() => void minimize()}><Minus /></button>
         <button aria-label="최대화 또는 복원" data-tip="최대화 또는 복원" onClick={() => void maximize()}><Square /></button>
         <button aria-label="닫기" data-tip="닫기" data-close="" onClick={() => void requestClose()}><X /></button>

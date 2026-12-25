@@ -5,10 +5,10 @@ import { listen } from "@tauri-apps/api/event";
 // (file dialogs, drops, scripts) live with their screens' services and are offered only here.
 
 /** True in the desktop window; false in a browser or the installed web app. */
-export const native = isTauri();
+export const desktop = isTauri();
 
 /** Only the desktop window with system buttons over the webview reserves space for them. */
-export const nativeWindowControls = native && "__DLITE_NATIVE_CONTROLS__" in window;
+export const nativeWindowControls = desktop && "__DLITE_NATIVE_CONTROLS__" in window;
 
 /** The desktop's sign-in to the host, made anew each run and handed over IPC only. */
 export const localSession = () => invoke<{ secret:string }>("local_session");

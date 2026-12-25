@@ -1,7 +1,7 @@
 import ExternalLink from "@lucide/solid/icons/external-link";
 import Globe from "@lucide/solid/icons/globe";
 import { createEffect, onSettled, Show } from "solid-js";
-import { native } from "../../../services/native";
+import { localDesktop } from "../../../services/host";
 import { carried } from "../../../shared/interactions/drag";
 import { composerSlot } from "../state/composerSlot";
 import { sizes } from "../state/dockSizes";
@@ -18,7 +18,7 @@ export function WebView(props: { id: string; url: string; title: string; shown: 
   // It draws over the page, so it makes way for what is dragged across the stage too.
   const visible = () => props.shown && !overlaid() && !carried();
 
-  if (native) {
+  if (localDesktop) {
     createEffect(() => [props.url, visible()] as const, ([url, show]) => {
       if (show) placeWeb(props.id, url, bounds());
       else hideWeb(props.id);
@@ -41,9 +41,9 @@ export function WebView(props: { id: string; url: string; title: string; shown: 
     });
   }
 
-  return <div ref={box} class={css.box} data-web={native ? "" : undefined}>
+  return <div ref={box} class={css.box} data-web={localDesktop ? "" : undefined}>
     {/* The desktop's page lies over this; it shows while the page is hidden, as in a drag. */}
-    <Show when={!native} fallback={
+    <Show when={!localDesktop} fallback={
       <div class={css.away} aria-hidden="true"><Globe class={css.awayIcon} /><strong>{props.title}</strong></div>}>
       <div class={css.away}>
         <Globe class={css.awayIcon} aria-hidden="true" />

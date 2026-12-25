@@ -7,9 +7,33 @@ use crate::entry::{AgentEntry, Origin, Turn};
 use loom_contract::{AgentCapabilities, AgentError, ChatCursor, ChatHistory, ChatTextCursor, ChatTextKind, ChatUpdate, ChatWindow, PermissionKind, TurnUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
+
+/// Active chat tabs on one connection. A reader may follow a draft before a session exists.
+#[derive(Default)]
+pub struct ChatReaders(std::sync::Mutex<HashSet<String>>);
+
+impl ChatReaders {
+    const LIMIT: usize = 32;
+
+    pub fn follow(&self, tab: String) -> Result<(), &'static str> {
+        if tab.is_empty() || tab.len() > 256 { return Err("SIZE"); }
+        let mut tabs = crate::lock(&self.0);
+        if tabs.len() >= Self::LIMIT && !tabs.contains(&tab) { return Err("SIZE"); }
+        tabs.insert(tab);
+        Ok(())
+    }
+
+    pub fn release(&self, tab: &str) {
+        crate::lock(&self.0).remove(tab);
+    }
+
+    pub fn follows(&self, tab: &str) -> bool {
+        crate::lock(&self.0).contains(tab)
+    }
+}
 
 /// Frozen turns a reader lacks, and the turn in progress when it changed since the reader's `tail`.
 /// Interactive reads can replace `tail` with a patch against the reader’s live turn.
@@ -206,7 +230,32 @@ pub struct LivePatch {
     pub append: Option<(ChatTextCursor, String)>,
 }
 
+fn text_cursor(turn: &Turn) -> Option<ChatTextCursor> {
+    let (kind, bytes) = match turn.entries.last()? {
+        AgentEntry::Message { text } => (ChatTextKind::Message, text.len()),
+        AgentEntry::Thought { text } => (ChatTextKind::Thought, text.len()),
+        _ => return None,
+    };
+    Some(ChatTextCursor { index: turn.entries.len() - 1, kind, bytes })
+}
+
 impl LivePatch {
+    /// Only patches computed from this very snapshot can be applied here.
+    fn apply(self, turn: &mut Turn) {
+        debug_assert_eq!(turn.id, self.id);
+        if let Some((at, suffix)) = self.append {
+            match &mut turn.entries[at.index] {
+                AgentEntry::Message { text } | AgentEntry::Thought { text } => text.push_str(&suffix),
+                _ => unreachable!("text cursor on a non-text entry"),
+            }
+        }
+        for (index, entry) in self.entries {
+            if index == turn.entries.len() { turn.entries.push(entry); }
+            else { turn.entries[index] = entry; }
+        }
+        debug_assert_eq!(turn.entries.len(), self.len);
+    }
+
     fn since(live: &Turn, versions: &[u64], base: u64, text: Option<ChatTextCursor>) -> Self {
         let mut patch = Self { base, id: live.id, len: live.entries.len(), entries: Vec::new(), append: None };
         for (index, &version) in versions.iter().enumerate() {
@@ -256,8 +305,37 @@ impl ChatStore {
         self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub fn publish(&self, next: Published) {
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(next);
+    /// The session lock serializes writers. Reuse an unobserved live turn with the same
+    /// delta as a remote reader. Never edit a turn still held by a reader.
+    pub fn publish(&self, mut next: Published, live: Option<&Turn>) {
+        if let Some(source) = live {
+            let previous = self.snapshot();
+            let prior = previous.live.as_ref().filter(|t| previous.epoch == next.epoch && t.id == source.id);
+            if let Some(turn) = prior {
+                if !next.versions.iter().any(|&v| v > previous.seq) {
+                    next.live = Some(turn.clone());
+                } else if Arc::strong_count(turn) == 1 {
+                    let patch = LivePatch::since(source, &next.versions, previous.seq, text_cursor(turn));
+                    drop(previous);
+                    let mut slot = self.0.write().unwrap_or_else(|e| e.into_inner());
+                    if let Some(old) = Arc::get_mut(&mut slot)
+                        && let Some(turn) = old.live.as_mut().and_then(Arc::get_mut)
+                    {
+                        patch.apply(turn);
+                        next.live = old.live.take();
+                        let retired = std::mem::replace(&mut *slot, Arc::new(next));
+                        drop(slot);
+                        drop(retired);
+                        return;
+                    }
+                }
+            }
+            if next.live.is_none() { next.live = Some(Arc::new(source.clone())); }
+        }
+        let mut slot = self.0.write().unwrap_or_else(|e| e.into_inner());
+        let retired = std::mem::replace(&mut *slot, Arc::new(next));
+        drop(slot);
+        drop(retired);
     }
 
     pub fn status(&self) -> Arc<Status> {

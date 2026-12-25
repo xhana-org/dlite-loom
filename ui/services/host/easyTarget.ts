@@ -6,11 +6,10 @@
 // kept in this browser's storage, the ticket only until it is used. A home-screen app may not
 // share that storage (iOS) and opens without the fragment, so it takes the same link pasted in.
 
-const KEY = "loom.easy";
+const KEY = "loom.targets";
 
 /** The desktop's public key, its relays, the QR link's ticket and this device's secret key (hex). */
 export type Target = { host:string; relays:string[]; ticket:string|null; secret:string };
-type Saved = { host:string; relays:string[]; secret:string; ticket?:string|null };
 
 /**
  * Why an Easy Connect attempt failed. DENIED: not let in (unpaired, or a ticket that expired) ·
@@ -20,16 +19,26 @@ type Saved = { host:string; relays:string[]; secret:string; ticket?:string|null 
  */
 export type EasyProblem = "DENIED"|"REMOTE_OFF"|"OUTDATED"|"NO_RELAY"|"NO_ANSWER"|"NO_ROUTE"|"BUSY"|"BAD"|"OFFER"|"FAILED";
 
-/** A message link, the way host.ts uses a WebSocket. */
-export type Wire = {
-  send(text:string): void;
-  close(): void;
-  onmessage: (text:string)=>void;
-  onclose: (code:number)=>void;
-};
+export function targets(): Target[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
 
-function read(): Saved|null {
-  try { return JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { return null; }
+export function selectTarget(id:string, tab?:string) {
+  sessionStorage.setItem("loom.selected", id);
+  if (tab) sessionStorage.setItem("loom.open." + id, tab);
+}
+
+export function selectedTarget(desktop:boolean): Target|null {
+  if (typeof location === "undefined") return null;
+  if (!desktop && location.hash && adoptLink(location.hash)) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  const id = sessionStorage.getItem("loom.selected");
+  const list = targets();
+  return list.find(t => t.host === id) ?? (desktop || id === "origin" ? null : list[0] ?? null);
 }
 
 const hex = (bytes:Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -39,33 +48,22 @@ function adopt(fragment:string): boolean {
   const hash = new URLSearchParams(fragment);
   const host = hash.get("h");
   if (!host || !/^[0-9a-f]{64}$/.test(host)) return false;
-  const saved = read();
+  const list = targets();
+  const saved = list.find(t => t.host === host);
   const relays = (hash.get("r") ?? "").split(",").filter((r) => /^wss?:\/\//.test(r));
   // A secp256k1 key: 32 random bytes (one outside the curve's range is too unlikely to matter).
-  const secret = saved?.host === host ? saved.secret : hex(crypto.getRandomValues(new Uint8Array(32)));
+  const secret = saved?.secret ?? hex(crypto.getRandomValues(new Uint8Array(32)));
   const ticket = hash.get("t");
-  const next: Saved = {
+  const next: Target = {
     host,
-    relays: relays.length ? relays : saved?.host === host ? saved.relays : [],
+    relays: relays.length ? relays : saved?.relays ?? [],
     secret,
     ticket: ticket && /^[0-9a-f]{1,64}$/.test(ticket) ? ticket : null,
   };
-  localStorage.setItem(KEY, JSON.stringify(next));
-  return next.relays.length > 0;
-}
-
-/**
- * The desktop this page reaches over Easy Connect: from the QR link's fragment (then taken out of
- * the address), else the one kept before. Null: not an Easy Connect page.
- */
-export function easyTarget(): Target|null {
-  if (typeof location === "undefined") return null;
-  if (location.hash.length > 1 && adopt(location.hash.slice(1))) {
-    history.replaceState(history.state, "", location.pathname + location.search);
-  }
-  const saved = read();
-  if (!saved || !saved.relays.length) return null;
-  return { host:saved.host, relays:saved.relays, ticket:saved.ticket ?? null, secret:saved.secret };
+  if (!next.relays.length) return false;
+  localStorage.setItem(KEY, JSON.stringify([next, ...list.filter(t => t.host !== host)]));
+  selectTarget(host);
+  return true;
 }
 
 /** Takes a pasted Easy Connect link (or just what follows its `#`); false if it is not one. */
@@ -75,9 +73,15 @@ export function adoptLink(text:string): boolean {
 }
 
 /** Forgets the ticket: used for pairing, or refused. */
-export function dropTicket() {
-  const saved = read();
-  if (saved?.ticket) localStorage.setItem(KEY, JSON.stringify({ ...saved, ticket:null }));
+export function dropTicket(target:Target) {
+  if (!target.ticket) return;
+  const list = targets();
+  const saved = list.find(t => t.host === target.host);
+  if (saved && saved.ticket === target.ticket) {
+    saved.ticket = null;
+    localStorage.setItem(KEY, JSON.stringify(list));
+  }
+  target.ticket = null;
 }
 
 /** The link to paste into the home-screen app: this page with what the QR link carried. */

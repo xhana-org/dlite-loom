@@ -1,4 +1,4 @@
-import { call, listen } from "./host";
+import { call, listen, type Host } from "./host";
 import type { SourcePreview } from "./terminal";
 
 // Agent sessions (ACP), one per agent tab. Shapes mirror modules/agent_session; tool calls,
@@ -159,6 +159,9 @@ export const answerPermission = (tab:string, request:number, choice:string|null)
 /** Answers the agent's questionnaire, one answer per step, or cancels it without messaging the agent (null). */
 export const answerQuestions = (tab:string, question:string, answers:string[]|null) => call<void>("agent_answer",{tab,question,answers});
 export const setOption = (tab:string, id:string, value:OptionValue) => call<void>("agent_set_config",{tab,id,value});
+export const followAgent = (tab:string) => call<void>("agent_follow", { tab });
+export const unfollowAgent = (tab:string) => call<void>("agent_unfollow", { tab });
+export const onChatChanged = (changed:(tab:string)=>void) => listen<string>("agent-chat-changed", changed);
 export const readAgent = (tab:string, cursor:ChatCursor, window: {
   live?: number; text?: ChatTextCursor; before?: number;
 }) => call<Reading|null>("agent_chat", { tab, cursor, window });
@@ -168,16 +171,17 @@ export const attachFile = (directory:string, name:string, data:string) => call<s
 export const openAgentLink = (tab:string, target:string) => call<SourcePreview|null>("agent_link",{tab,target});
 /** Schedules the last rate-limited prompt to re-run automatically at `at_s` (Unix seconds). */
 export const scheduleRetry = (tab:string, at_s:number) => call<void>("agent_schedule_retry",{tab,at_s});
-/** Calls `changed` with a tab's id and what the sidebar shows of it when its agent session published something new. */
-export const onAgentChanged = (changed:(change:{ tab:string; activity:Activity })=>void) => listen<{ tab:string; activity:Activity }>("agent-changed",changed);
-export const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<string>("agent-identity-changed",changed);
 
-/** A role a new chat can take a seat as: `key` is what the preset's wiring calls it, `name` what the user wrote. */
 /** A role a new chat can take a seat as, by its path (`roles.worker`). */
 export type ChatRole = { key: string; models: string[] };
 export type SessionIdentity = { agent: string; title: string | null; seat: (Seat & { address: string }) | null };
-export const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
-/** What the sidebar shows of the tabs whose sessions run now; a tab with none is left out. */
-export const agentActivities = (keys:string[]) => call<Record<string, Activity>>("agent_activities",{keys});
 /** The roles a new chat can take a seat as in preset `key`, by its save that passed, each with the keys of the models checked for it. */
 export const chatRoles = (key: string) => call<ChatRole[]>("chat_roles", { key });
+
+export function sessionSummaries({ call, listen }:Host) {
+  const onActivityChanged = (changed:(change:{ tab:string; activity:Activity })=>void) => listen<{ tab:string; activity:Activity }>("agent-activity-changed",changed);
+  const onAgentIdentityChanged = (changed:(tab:string)=>void) => listen<string>("agent-identity-changed",changed);
+  const agentIdentities = (keys:string[]) => call<Record<string, SessionIdentity>>("agent_identities",{keys});
+  const agentActivities = (keys:string[]) => call<Record<string, Activity>>("agent_activities",{keys});
+  return { onActivityChanged, onAgentIdentityChanged, agentIdentities, agentActivities };
+}

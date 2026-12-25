@@ -11,8 +11,9 @@ struct Fake {
 }
 
 impl Service for Fake {
+    fn signaling_origins(&self) -> &'static [&'static str] { &["wss://relay.example"] }
     type Id = u32;
-    type Session = ();
+    type Session = Mutex<Option<String>>;
     fn authenticate(&self, credential: &str, challenge: &str, reach: Reach<&str>) -> Principal<u32> {
         match credential {
             signed if signed == format!("signed:{challenge}") => Principal::Device { id: 4, scope: Scope::View },
@@ -27,15 +28,19 @@ impl Service for Fake {
     fn access(&self, name: &str) -> Option<Access> {
         Some(match name {
             "ping" => Access::Public,
-            "look" => Access::Device(Scope::View),
+            "look" | "follow" | "unfollow" => Access::Device(Scope::View),
             "type" => Access::Device(Scope::Manage),
             "admin" => Access::Local,
             "talk" => Access::Agent,
             _ => return None,
         })
     }
-    async fn call(&self, _: std::sync::Arc<()>, _caller: &Principal<u32>, name: &str, args: Value) -> Result<Value, Value> {
-        Ok(json!({"name":name,"args":args}))
+    async fn call(&self, session: Arc<Self::Session>, _caller: &Principal<u32>, name: &str, args: Value) -> Answer {
+        if name == "follow" || name == "unfollow" {
+            *lock(&session) = (name == "follow").then(|| args["tab"].as_str().unwrap().to_owned());
+            return ok(());
+        }
+        ok(json!({"name":name,"args":args}))
     }
     fn remote_host(&self) -> Option<String> {
         lock(&self.remote).clone()
@@ -135,6 +140,8 @@ async fn only_allowed_hosts_are_served() {
     let frame = get(port, "/frame.html", &format!("127.0.0.1:{port}")).await;
     assert!(frame.contains("sandbox allow-scripts; default-src 'none'"));
     assert!(frame.contains("frame-ancestors 'self'"));
+    assert!(ok.contains("wss://relay.example"));
+    assert!(!frame.contains("wss://relay.example"));
     assert!(!frame.contains("allow-same-origin"));
     assert!(!ok.contains("script-src 'unsafe-inline'"));
     // A rebinding name pointing at 127.0.0.1 is refused.
@@ -458,4 +465,24 @@ async fn no_way_in_but_straight_to_loopback_passes_for_local() {
     for credential in ["", "guess", "signed:other"] {
         assert_eq!(who(port, &local, None, &[], credential).await.as_deref(), Some("anonymous"));
     }
+}
+
+#[tokio::test]
+async fn only_a_subscribed_connection_receives_updates_and_new_connections_start_empty() {
+    let host = start().await;
+    let (mut a, _) = signed_in(host.port(), Some("view-token"), &[]).await;
+    let (mut b, _) = signed_in(host.port(), Some("view-token"), &[]).await;
+    let publish = |tab: &str| {
+        host.publish_where(Event { name: "changed", access: Access::Device(Scope::View), data: json!(tab) },
+            |session| lock(session).as_deref() == Some(tab));
+    };
+    say(&mut a, json!({"t":"call","id":1,"name":"follow","args":{"tab":"t1"}})).await;
+    assert_eq!(next(&mut a).await, json!({"t":"reply","id":1,"ok":null}));
+    publish("t2");
+    publish("t1");
+    assert_eq!(next(&mut a).await["data"], "t1");
+    assert_eq!(call(&mut b, 2, "look").await["id"], 2);
+    assert_eq!(call(&mut a, 3, "unfollow").await["id"], 3);
+    publish("t1");
+    assert_eq!(call(&mut a, 4, "look").await["id"], 4);
 }

@@ -6,7 +6,7 @@ export function layoutSession(initial:Positions, preset:()=>string, failed:(reas
   const key = () => "preset:"+preset();
   let baseline = initial;
   let version:number|undefined;
-  let pending = Promise.resolve();
+  let pending: Promise<boolean> = Promise.resolve(true);
   let epoch = 0;
   let queued:Layout|null|undefined;
   let writing = false;
@@ -25,9 +25,11 @@ export function layoutSession(initial:Positions, preset:()=>string, failed:(reas
           if (version === undefined) throw "BUSY";
           version = await saveLayout(key(),data,version);
         }
+        return true;
       } catch (error) {
         queued = undefined;
         failed(error);
+        return false;
       } finally { writing = false; }
     })();
   }
@@ -53,5 +55,9 @@ export function layoutSession(initial:Positions, preset:()=>string, failed:(reas
     } catch (error) { failed(error); return false; }
   }
 
-  return {persist,restore,flush:() => pending};
+  async function flush() {
+    // Report a failed in-flight write to the caller as well as the editor.
+    if (writing && !await pending) throw "LAYOUT_SAVE";
+  }
+  return {persist,restore,flush};
 }
